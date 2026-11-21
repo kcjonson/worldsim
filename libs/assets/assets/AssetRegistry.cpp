@@ -830,7 +830,7 @@ namespace assets {
 	bool AssetRegistry::loadDefinitions(const std::string& xmlPath) {
 		std::vector<std::string> loadedNames;
 		const bool				 loaded = parseDefinitions(xmlPath, loadedNames);
-		prewarmProceduralTemplates(loadedNames);
+		prewarmTreeVariants(loadedNames);
 		return loaded;
 	}
 
@@ -1324,7 +1324,7 @@ namespace assets {
 		// this is cheap) so nav/collision see the rect at load instead of racing the
 		// first lazy render. XML <collision> always wins; skip capture when set. Ground tiles
 		// never collide, and their generators are the heaviest scripts, so they are skipped too.
-		// A def with <ageClasses> is skipped as well: prewarmProceduralTemplates takes each class's rect
+		// A def with <ageClasses> is skipped as well: prewarmTreeVariants takes each class's rect
 		// from the variant 0 it generates anyway, after the whole load has parsed.
 		for (size_t n = firstNew; n < loadedNames.size(); ++n) {
 			auto it = definitions.find(loadedNames[n]);
@@ -1379,7 +1379,7 @@ namespace assets {
 		}
 
 		// Every shape set so far counts now, so no later early return in a load leaves the reach short;
-		// prewarmProceduralTemplates records the aged defs' shapes it sets.
+		// prewarmTreeVariants records the aged defs' shapes it sets.
 		admitCollisionShapes({loadedNames.begin() + static_cast<std::ptrdiff_t>(firstNew), loadedNames.end()});
 
 		LOG_DEBUG(Engine, "Loaded %d asset definitions from %s", loadedCount, xmlPath.c_str());
@@ -1476,7 +1476,7 @@ namespace assets {
 		// No GL; safe on the load worker thread.
 		const ValidationReport validated = AssetValidator::validate(folderPath, m_sharedScriptsPath);
 		m_validationReport.issues.insert(m_validationReport.issues.end(), validated.issues.begin(), validated.issues.end());
-		prewarmProceduralTemplates(loadedNames);
+		prewarmTreeVariants(loadedNames);
 		LOG_INFO(
 			Engine, "Asset validation: %d error(s), %d warning(s)", m_validationReport.errorCount(), m_validationReport.warningCount()
 		);
@@ -1989,13 +1989,12 @@ namespace assets {
 		return m_templates[id - 1]->defTall;
 	}
 
-	void AssetRegistry::prewarmProceduralTemplates(const std::vector<std::string>& defNames) {
+	void AssetRegistry::prewarmTreeVariants(const std::vector<std::string>& defNames) {
 		struct Job {
 			AssetDefinition* def = nullptr;
 			TreeTraits		 traits;
 			bool			 mature = false;
 			BuiltTemplate	 built;
-			AssetSilhouette	 silhouette;
 		};
 		// A name parsed twice (two files defining one def) is prewarmed once.
 		std::vector<std::string> names = defNames;
@@ -2009,17 +2008,7 @@ namespace assets {
 				continue;
 			}
 			AssetDefinition& def = found->second;
-			if (def.assetType != AssetType::Procedural) {
-				continue;
-			}
-			// A procedural def without age classes has a template a variant; prewarmed only when it can be selected,
-			// for its silhouette, which costs more than a click should wait for.
-			if (def.ageClasses.empty()) {
-				if (def.role != AssetRole::Groundcover && def.capabilities.hasAny()) {
-					for (uint16_t v = 0; v < std::max<uint32_t>(def.variantCount, 1U); ++v) {
-						jobs.push_back({.def = &def, .traits = {.ageClass = 0, .variant = v}, .mature = v == 0});
-					}
-				}
+			if (def.ageClasses.empty() || def.assetType != AssetType::Procedural) {
 				continue;
 			}
 			const TreeTraits mature = matureTraits(def);
@@ -2051,33 +2040,82 @@ namespace assets {
 		pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
 			for (size_t i = first; i < last; ++i) {
 				jobs[i].built = buildTemplate(*jobs[i].def, jobs[i].traits, referenceDetailLevel(jobs[i].def->detailLevels));
-				// A tree's silhouette costs a few times its mesh, too much for the click that would first ask for it.
-				if (jobs[i].built.mesh.has_value()) {
-					jobs[i].silhouette = silhouetteOfMesh(*jobs[i].built.mesh);
-				}
 			}
 		});
 		for (Job& job : jobs) {
 			if (!job.built.error.empty()) {
 				m_validationReport.add(Severity::Error, job.def->defName, "ageClasses", job.built.error, "");
 			}
-			if (!job.def->ageClasses.empty() && job.traits.variant == 0 && job.built.collision.has_value() &&
-				!job.def->collisionFor(job.traits.ageClass).blocks()) {
+			if (job.traits.variant == 0 && job.built.collision.has_value() && !job.def->collisionFor(job.traits.ageClass).blocks()) {
 				job.def->setCollision(job.traits.ageClass, *job.built.collision);
 			}
-			const uint32_t id = insertTemplate(*job.def, job.traits, std::move(job.built));
-			std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
-			m_silhouetteCache.try_emplace(id, std::move(job.silhouette));
+			insertTemplate(*job.def, job.traits, std::move(job.built));
 		}
 		admitCollisionShapes(names);
 		LOG_INFO(
 			Engine,
-			"Prewarmed %zu procedural templates and their silhouettes in %.1f ms",
+			"Prewarmed %zu tree variants in %.1f ms",
 			jobs.size(),
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
 		);
 	}
 
+	void AssetRegistry::prewarmSilhouettes() {
+		std::vector<std::pair<const AssetDefinition*, TreeTraits>> keys;
+		for (const auto& [name, def] : definitions) {
+			if (def.assetType != AssetType::Procedural || def.role == AssetRole::Groundcover || !def.capabilities.hasAny()) {
+				continue;
+			}
+			if (def.ageClasses.empty()) {
+				for (uint16_t variant = 0; variant < std::max<uint32_t>(def.variantCount, 1U); ++variant) {
+					keys.push_back({&def, {.ageClass = 0, .variant = variant}});
+				}
+				continue;
+			}
+			for (size_t ageClass = 0; ageClass < def.ageClasses.size(); ++ageClass) {
+				for (uint16_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
+					keys.push_back({&def, {.ageClass = static_cast<uint8_t>(ageClass), .variant = variant}});
+				}
+			}
+		}
+		// Ordered by name, so a def without age classes gets the same template ids every load.
+		std::sort(keys.begin(), keys.end(), [](const auto& left, const auto& right) {
+			if (left.first->defName != right.first->defName) {
+				return left.first->defName < right.first->defName;
+			}
+			return left.second.ageClass != right.second.ageClass ? left.second.ageClass < right.second.ageClass : left.second.variant < right.second.variant;
+		});
+		std::vector<uint32_t> ids;
+		ids.reserve(keys.size());
+		for (const auto& [def, traits] : keys) {
+			ids.push_back(templateId(def->defName, traits));
+		}
+
+		const auto					 start = std::chrono::steady_clock::now();
+		std::vector<AssetSilhouette> silhouettes(ids.size());
+		foundation::TaskPool		 pool;
+		pool.parallelFor(0, ids.size(), 1, [&](size_t first, size_t last) {
+			for (size_t i = first; i < last; ++i) {
+				if (const renderer::TessellatedMesh* mesh = getTemplate(ids[i]); mesh != nullptr) {
+					silhouettes[i] = silhouetteOfMesh(*mesh);
+				}
+			}
+		});
+		{
+			std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
+			for (size_t i = 0; i < ids.size(); ++i) {
+				if (ids[i] != 0) {
+					m_silhouetteCache.try_emplace(ids[i], std::move(silhouettes[i]));
+				}
+			}
+		}
+		LOG_INFO(
+			Engine,
+			"Built %zu selection silhouettes in %.1f ms",
+			ids.size(),
+			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
+		);
+	}
 	void AssetRegistry::admitCollisionShapes(const std::vector<std::string>& defNames) {
 		for (const std::string& name : defNames) {
 			const auto found = definitions.find(name);

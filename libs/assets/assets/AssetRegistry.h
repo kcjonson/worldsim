@@ -182,11 +182,18 @@ namespace assets {
 		const MotionDef* getMotion(const std::string& defName);
 
 		/// Get the cached selection silhouette for a template (MeshSilhouette.h), in the template's pivot
-		/// frame: a prewarmed procedural template's was built at load (prewarmProceduralTemplates); any other's is
+		/// frame: prewarmSilhouettes builds those of the selectable procedural templates ahead; any other's is
 		/// built on first ask, by silhouetteOfMesh from the template mesh's triangles, or for a parts template by
 		/// buildItemSilhouette at turn 0. Thread-safe (own
 		/// mutex, heavy compute off-lock), safe to call from chunk workers like getTemplate.
 		const AssetSilhouette* getSilhouette(uint32_t templateId);
+
+		/// Builds and caches the selection silhouette of every template of a selectable procedural def that isn't
+		/// groundcover (every tree age class and variant, every variant of a palm, pine or procedural bush), building
+		/// the templates it needs, on a task pool. A tree's silhouette costs 47 to 157 ms, too long for the click that
+		/// would first ask for it. Only the game asks for this, at its asset load (AssetSources::prewarmSilhouettes);
+		/// every other loader builds a silhouette on first ask. A clear drops them with the templates.
+		void prewarmSilhouettes();
 
 		/// getSilhouette(templateId(defName, traits)).
 		const AssetSilhouette* getSilhouette(const std::string& defName, TreeTraits traits);
@@ -458,7 +465,7 @@ namespace assets {
 
 		/// Parses one XML file into `definitions`, appending the names it defined to `loadedNames`.
 		/// Runs the per-def collision passes that need no age classes; leaves each aged def's
-		/// templates and rects to prewarmProceduralTemplates.
+		/// templates and rects to prewarmTreeVariants.
 		bool parseDefinitions(const std::string& xmlPath, std::vector<std::string>& loadedNames);
 
 		/// Reads a parts def's parts (PartsAsset.h), runs its parts script, and resolves and checks them into
@@ -472,7 +479,7 @@ namespace assets {
 		/// Each class's collision rect is taken from its variant 0 (unless the def authors one), and each
 		/// variant's selection silhouette is built with it, so getSilhouette never builds one of these on a click.
 		/// Both load entry points end here, so a def is complete however it was loaded.
-		void prewarmProceduralTemplates(const std::vector<std::string>& defNames);
+		void prewarmTreeVariants(const std::vector<std::string>& defNames);
 
 		/// Admits the named defs' collision shapes as they stand: a polygon the nav mesh can't take (a
 		/// crossing, a point spacing or edge gap under 3 mm rounded at the def's smallest scale, no area) is an
