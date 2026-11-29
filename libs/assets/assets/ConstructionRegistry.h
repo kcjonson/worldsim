@@ -185,8 +185,13 @@ namespace assets {
 	/// How competing guides are ranked: by source first, or purely by distance.
 	enum class GuidePriorityRule { SourceFirst, Closest };
 
+	/// The two foundation tools, between which the Build menu's Foundation entry, the config
+	/// strip's tool picker, and the Drawing Settings presets choose.
+	enum class FoundationTool { Rectangle, Freeform };
+
 	/// Starting value of each player-facing Drawing Setting, one field per setting: what a
-	/// new player meets, every helper off, Round lengths and Show key guide on, a 1 m grid.
+	/// new player meets, every helper off, Round lengths and Show key guide on, a 1 m grid,
+	/// and the Rectangle tool behind Build > Foundation.
 	struct DrawingSettingsDefaults {
 		bool  angleSteps = false;
 		bool  guidesFromShape = false;
@@ -197,8 +202,9 @@ namespace assets {
 		bool  guideDistances = false;
 		bool  angleReadout = false;
 		bool  roundLengths = true;
-		bool  showKeyGuide = true;
-		float rectangleGridSpacingMeters = 1.0F;
+		bool		   showKeyGuide = true;
+		float		   rectangleGridSpacingMeters = 1.0F;
+		FoundationTool foundationTool = FoundationTool::Rectangle;
 	};
 
 	/// The most common lengths the snap engine keeps and reports, so a snap never allocates

@@ -31,7 +31,7 @@ namespace world_sim {
 
 		struct Args {
 			UI_COMMON_ARGS
-			std::function<void(FoundationTool)>		onFoundationToolSelected; // a tool picker card
+			std::function<void(assets::FoundationTool)>		onFoundationToolSelected; // a tool picker card
 			std::function<void(const std::string&)> onMaterialSelected;
 			std::function<void(const std::string&)> onThicknessSelected; // wall mode
 		};
@@ -55,7 +55,7 @@ namespace world_sim {
 		void showCards();
 		void showReadouts();
 
-		std::function<void(FoundationTool)>		   onFoundationToolSelected;
+		std::function<void(assets::FoundationTool)>		   onFoundationToolSelected;
 		std::function<void(const std::string&)>	   onMaterialSelected;
 		std::function<void(const std::string&)>	   onThicknessSelected;
 		std::vector<std::pair<std::string, float>> materials;

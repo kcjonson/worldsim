@@ -348,6 +348,7 @@ TEST_F(ConstructionRegistryTest, Snapping_Parsed) {
 	EXPECT_EQ(d.roundLengths, inCode.roundLengths);
 	EXPECT_EQ(d.showKeyGuide, inCode.showKeyGuide);
 	EXPECT_FLOAT_EQ(d.rectangleGridSpacingMeters, inCode.rectangleGridSpacingMeters);
+	EXPECT_EQ(d.foundationTool, inCode.foundationTool);
 }
 
 // The click limits are the designer's to tune in the file: the shipped snapping.xml sets them, so
@@ -380,6 +381,7 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	EXPECT_TRUE(shipped.roundLengths);
 	EXPECT_TRUE(shipped.showKeyGuide);
 	EXPECT_FLOAT_EQ(shipped.rectangleGridSpacingMeters, 1.0F);
+	EXPECT_EQ(shipped.foundationTool, FoundationTool::Rectangle);
 }
 
 // Every key the drawing-tools change added or renamed, set away from its default, so a
@@ -430,6 +432,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
     <roundLengths>false</roundLengths>
     <showKeyGuide>false</showKeyGuide>
     <rectangleGridSpacingMeters>0.5</rectangleGridSpacingMeters>
+    <foundationTool>freeform</foundationTool>
   </DrawingSettingsDefaults>
 </ConstructionSnapping>)";
 	ASSERT_TRUE(validateWithSnapping(xml)) << "a non-default set that fails validation proves nothing";
@@ -486,6 +489,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_FALSE(d.roundLengths);
 	EXPECT_FALSE(d.showKeyGuide);
 	EXPECT_FLOAT_EQ(d.rectangleGridSpacingMeters, 0.5F);
+	EXPECT_EQ(d.foundationTool, FoundationTool::Freeform);
 }
 
 TEST_F(ConstructionRegistryTest, Rendering_EveryNewPreviewKeyParses) {
@@ -551,6 +555,11 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsUnknownEnumTokens) {
 		"<lengthRoundingOnGuides>rounded</lengthRoundingOnGuides>", "lengthRoundingOnGuides has unknown value 'rounded'"
 	);
 	EXPECT_EQ(ConstructionRegistry::Get().snapping().lengthRoundingOnGuides, GuideRounding::GuideDistance);
+	expectSnappingRejected(
+		"<DrawingSettingsDefaults><foundationTool>wall</foundationTool></DrawingSettingsDefaults>",
+		"foundationTool has unknown value 'wall'"
+	);
+	EXPECT_EQ(ConstructionRegistry::Get().snapping().drawingSettingsDefaults.foundationTool, FoundationTool::Rectangle);
 
 	expectLookRejected("<guideLineStyle>wavy</guideLineStyle>", "guideLineStyle has unknown value 'wavy'");
 	EXPECT_EQ(ConstructionRegistry::Get().rendering().preview.guideLineStyle, GuideLineStyle::Dotted);

@@ -24,10 +24,6 @@ namespace world_sim {
 			return "none";
 		}
 
-		const char* foundationToolName(FoundationTool tool) {
-			return tool == FoundationTool::Rectangle ? "rectangle" : "freeform";
-		}
-
 		const char* snapKindName(construction::SnapKind kind) {
 			switch (kind) {
 				case construction::SnapKind::None: return "None";
@@ -141,7 +137,7 @@ namespace world_sim {
 		std::string settingsJson(const DrawingSettings& settings) {
 			const auto flag = [](bool value) { return value ? "true" : "false"; };
 			// Binding every member fails to compile when DrawingSettings gains one, so a new setting cannot go unreported.
-			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromWorldAxes, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, rectangleGridSpacingMeters] =
+			const auto& [angleSteps, guidesFromShape, alignToExistingBuildings, guidesFromWorldAxes, guideCrossings, commonLengths, guideDistances, angleReadout, roundLengths, showKeyGuide, rectangleGridSpacingMeters, foundationTool] =
 				settings;
 			std::ostringstream out;
 			out << "{\"angleSteps\":" << flag(angleSteps) << ",\"guidesFromShape\":" << flag(guidesFromShape)
@@ -150,7 +146,8 @@ namespace world_sim {
 				<< ",\"commonLengths\":" << flag(commonLengths) << ",\"guideDistances\":" << flag(guideDistances)
 				<< ",\"angleReadout\":" << flag(angleReadout) << ",\"roundLengths\":" << flag(roundLengths)
 				<< ",\"showKeyGuide\":" << flag(showKeyGuide)
-				<< ",\"rectangleGridSpacingMeters\":" << jsonNumber(static_cast<double>(rectangleGridSpacingMeters)) << "}";
+				<< ",\"rectangleGridSpacingMeters\":" << jsonNumber(static_cast<double>(rectangleGridSpacingMeters))
+				<< ",\"foundationTool\":\"" << foundationToolName(foundationTool) << "\"}";
 			return out.str();
 		}
 
@@ -159,8 +156,7 @@ namespace world_sim {
 	std::string drawingStateJson(const DrawingSnapshot& snapshot, const DrawingStateContext& context) {
 		const bool rectangleTool = snapshot.tool == ToolKind::FoundationRectangle;
 		std::ostringstream out;
-		out << "{\"tool\":\"" << toolName(snapshot.tool) << "\",\"lastFoundationTool\":\"" << foundationToolName(snapshot.lastFoundationTool)
-			<< "\",\"followingPointer\":" << (snapshot.followingPointer ? "true" : "false")
+		out << "{\"tool\":\"" << toolName(snapshot.tool) << "\",\"followingPointer\":" << (snapshot.followingPointer ? "true" : "false")
 			<< ",\"pointer\":" << (snapshot.pointer ? pointJson(*snapshot.pointer) : "null") << ",\"points\":" << pointListJson(snapshot.points);
 
 		if (rectangleTool) {
