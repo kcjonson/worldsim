@@ -79,8 +79,8 @@ struct ChainWiring {
 	std::function<void(EntityID creature, const Task& task)> appendClaims;
 };
 
-/// A chain to start on a creature, at a step, with the targets its option already has: the decision's selection, or
-/// the chain test helper.
+/// A chain to start on a creature, at a step, with the targets its option already has: the decision's selection, or an
+/// order.
 struct ChainStart {
 	assets::EntryHandle<assets::ChainEntry> chain;
 	uint8_t									step = 0;

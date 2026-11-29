@@ -68,7 +68,7 @@ namespace ecs {
 	inline constexpr const char* kRunningChainLabel = "Busy";
 
 	/// The kind of entry a chain's option came from, which the decision's identity rule compares. None for a chain the
-	/// decision does not offer (one started by the chain test helper).
+	/// decision does not offer (an order).
 	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle };
 
 	/// One bit per NeedType, the sim's handle for a need id.

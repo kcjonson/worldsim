@@ -968,7 +968,8 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
 10,000). A script called on each of them per decision is what this design avoids.
 
 1. Score definitions, not items. The terms whose facts are definition-scoped are computed once per
-   definition and cached per creature and query, stamped with what they read (the creature's likes, its
+   definition and cached per creature, query, and goal (so a source query asked for several goals keeps a
+   wait for each), stamped with what they read (the creature's likes, its
    meal record, the meal of the hour, its traits), and recomputed only when a stamp moves. An exclusion
    on a definition-scoped fact removes every item of that definition before any is visited, and the
    work gates that depend on a definition (room to carry its yield, the tool to cut it, a box's room
@@ -2317,6 +2318,7 @@ Rules from the first build of chains in the decision:
 - 2026-11-21: A `go` naming an option target ends the chain when that target is gone or claimed against, and keeps its task under a route verdict.
 - 2026-11-21: A re-query answering the same target ends the chain.
 - 2026-11-21: A condition name may join parts with `/`, so `current_task` takes chain ids.
+- 2026-11-21: A query's cache and wait are kept per creature, query, and goal.
 
 Choices made in writing this document, not put to the owner:
 
