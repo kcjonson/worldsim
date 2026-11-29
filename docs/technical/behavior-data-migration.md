@@ -355,6 +355,8 @@ marked "behavior change" lands only with the owner's sign-off.
     - Owns the named tests of requirement 3 (hysteresis on a chain), requirement 8 (`verdictKeyOf`'s chain
       branch, which needs a mesh), requirement 14 (total order), requirement 15 (bounded lookups), and
       requirement 18.
+    - Left out: a `when` on a `<satisfiedBy>` or `<idle>` row, which the conditions pass evaluates with the rest
+      of the entries' conditions; before it, such a row offers no option and the load logs it.
     - Deleted: none.
     - Must pass: `Chains.test.cpp` decision cases, the validator on, `BM_WorkDecision` and
       `BM_ClaimIndexRebuild` within noise.
@@ -371,8 +373,8 @@ marked "behavior change" lands only with the owner's sign-off.
     - Must pass: suite unchanged, scenario 19 rewritten.
     - Depends on: 9.
 17. Enjoy nature (WOR-1054, owner-requested new behavior).
-    - Built: `human/enjoying_nature`; need options from `<satisfiedBy>` for needs outside
-      `kActionableNeeds`; the both-owners load check; the needs tab grouping by `<satisfiedBy>`.
+    - Built: `human/enjoying_nature`, whose need option the decision offers through ticket 15's chain options;
+      the both-owners load check; the needs tab grouping by `<satisfiedBy>`.
     - Deleted: none.
     - Must pass: new tests (a bored colonist goes and gains; hunger pulls it away and it keeps the
       gain), scenario 21 updated, the new enjoy-nature scenario.

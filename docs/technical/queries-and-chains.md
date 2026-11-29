@@ -1034,7 +1034,10 @@ claim never reads as taken (colony work requirement 3).
 For food the line between taken and held follows the holder, as [Task claims](./task-claims.md#need-tasks)
 says. An eater is a holder whose option serves the same need on a rung no lower than this creature's
 option: an eater takes the food, and anything else only holds it, which `held` reads. An idle chain
-reads any holder as taking it.
+reads any holder as taking it. The holder carries the needs its option serves, so the rule reads the same
+for every claim: a query for an option serving a need reads a holder as taking only when it serves one of
+the same needs on a rung no lower; a query for any other option (work, idle, an order) reads every holder
+as taking. Gathering food serves no need.
 
 A candidate passed over this way is not lost from the decision trace: the first one in score order that
 ranks ahead of every candidate offered becomes the option's Reserved row, naming its holder
@@ -1210,6 +1213,38 @@ which keeps every hard-won fix that lives there:
   amount plus its handed cargo when the goal plans one; the root's need, the destination's room, and what
   was lifted are already in that, through the claims and the put's own metering. `amount="carried"` puts
   the cargo the task's inbound claim covers.
+
+### How the decision offers a chain
+
+- A creature's options are one per chain its needs below seek name, one per `<idle>` row, and one per work
+  entry, goal, and item. A chain several needs name is one option serving every one of them: its rung is the
+  most pressing need's, and it is shown and labelled by the lowest of them. A need's option reads the level
+  the creature's need holds.
+- A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
+  available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
+  item its root has no available need for offers nothing. Its planned amount is the smallest of the root's
+  available need, what the source has left for the creature, and what the creature can lift; a cut's expected
+  yield is the harvestable's most per cut, capped at that need. A storage root's need is already measured
+  against the box's room, so the room is not read again. An option whose planned amount is zero shows as
+  NoRoom.
+- The option's first target is the first `go` the chain reaches, through unmet `have` steps and `run` steps,
+  and it is the target that `go` walks to when the chain starts. A chain that acts before it walks acts where
+  the creature stands. The first target and the destination are reach-tested at selection.
+- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's.
+- A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
+  identified by its chain alone, so its target is not compared. A chain no option of the decision names (one
+  started outside the decision, such as an order) keeps its task against options on lower rungs and yields to
+  one on its own rung or a higher one.
+- A chain that does not start, or finishes as it starts, leaves no task, and the next decision waits for the
+  interval.
+- A creature decides at once when a need its chains meet crosses into critical, as for the needs the
+  hand-written loop meets.
+- On the way, a `go`'s query is asked again when its target is gone (a thing forgotten, a box or entity gone
+  or moved more than 0.5 m from where it stood, a creature that no longer exists), when a route verdict
+  holds against it, or when another creature's claim takes it: a use another holds by the rule of Claims and
+  the query, or a pile or box whose takers' shares leave nothing. A `go` naming an option target, and one
+  whose query answers the same target, end the chain.
+- `current_task(...)` takes a chain id as written (`human/wash`): a name's parts are joined by `/`.
 
 The loader refuses, besides the rules above:
 
@@ -2246,6 +2281,21 @@ Rules from the first build of the chain runner:
 - 2026-11-21: The loader refuses a `do` acting on a target with no `on` and no `go` before it.
 - 2026-11-21: The loader refuses an action used on a kind its `go`'s query never returns.
 - 2026-11-21: The loader refuses `held_gone` on a `go`.
+
+Rules from the first build of chains in the decision (WOR-1073, Chains in the decision):
+
+- 2026-11-21: A chain several needs name is on the most pressing need's rung, shown and labelled by the lowest of them.
+- 2026-11-21: A need's chain option reads the level the creature's need holds.
+- 2026-11-21: A need's or an idle row's option is identified by its chain alone; its target is not compared.
+- 2026-11-21: A chain the decision does not offer keeps its task against lower rungs and yields to its own rung or a higher one.
+- 2026-11-21: The claim holder carries the needs its option serves; an option serving a need reads only holders of the same needs on a rung no lower as taking, any other option reads every holder as taking.
+- 2026-11-21: A work entry is offered per available goal of its type in goal id order, per accepted item or else the goal's yield; a `root` entry per available goal with no parent.
+- 2026-11-21: A work option's planned amount is the least of the root's available need, the source's share, and what the creature can lift; a cut's expected yield is the harvestable's most per cut, capped at that need.
+- 2026-11-21: An option's label is its need's, its work's category's, or its idle row's behavior's.
+- 2026-11-21: A chain that does not start, or finishes as it starts, leaves the next decision to the interval.
+- 2026-11-21: A need a creature's chains meet crossing into critical decides at once.
+- 2026-11-21: A walking `go` asks its query again when its target is gone, under a verdict, or taken by another's claim; a `go` naming an option target, or a query answering the same target, ends the chain.
+- 2026-11-21: A condition name may join parts with `/`, so `current_task` takes chain ids.
 
 Choices made in writing this document, not put to the owner:
 
