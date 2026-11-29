@@ -118,6 +118,32 @@ namespace ecs::test {
   <chain id="haul_from_pile"><have item="goal" fetch="fetch_for_goal"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
 </colonyWork>)";
 
+		/// A creature's needs met by chains, one chain named by both, and an idle row: what the decision offers as chain
+		/// options. Recreation and temperature are outside the hand-written needs loop, so nothing else offers them.
+		constexpr const char* kTending = R"(<behavior id="tending" label="Tending">
+  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/><satisfiedBy chain="bask"/></need>
+  <need id="temperature" label="Temperature" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="bask"/></need>
+  <idle chain="stroll"/>
+  <query id="pond"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
+  <query id="rocks"><from item="Rock"/><weigh fact="distance" by="-1"/></query>
+  <action id="relax" seconds="30" interruptable="true"><restore need="recreation" amount="30"/></action>
+  <action id="sun" seconds="2" interruptable="false"><restore need="temperature" amount="60"/><restore need="recreation" amount="60"/></action>
+  <chain id="unwind"><go query="pond"/><do action="relax"/></chain>
+  <chain id="bask"><go query="rocks"/><do action="sun"/></chain>
+  <chain id="stroll"><go query="ring"/></chain>
+</behavior>)";
+
+		constexpr const char* kTester = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/tending"/></creature>
+</AssetDef></AssetDefinitions>)";
+
+		/// Work the colony's goals offer as chain options: sticks fetched from a pile to a site that wants them.
+		constexpr const char* kSupplyWork = R"(<colonyWork>
+  <category id="hauling" label="Hauling" order="1"/>
+  <work id="supply_site" goal="build" category="hauling" rung="opportunistic_work"><source query="pile_for_goal"/><chain id="haul_from_pile"/></work>
+  <query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
+</colonyWork>)";
+
 		constexpr std::string_view kThoughts = R"(
   <thought id="sipped" label="Sipped" importance="trivial"><feeling is="content"/></thought>
 )";
@@ -139,11 +165,17 @@ namespace ecs::test {
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.trackedNeeds = trackedNeedIds(),
 						.shippedFolders = {"behaviors", "actions"},
+						.creatures = {"Tester"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
+				entries->write("behaviors/test/tending.xml", kTending);
+				entries->write("creatures/Tester/Tester.xml", kTester);
 				entries->write("actions/test_groups.xml", kGroups);
 				entries->write("work/test_work.xml", kWork);
+				if (supplyWork) {
+					entries->write("work/test_supply.xml", kSupplyWork);
+				}
 				assets::EntryLoad loaded = entries->load();
 				ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 				library = std::move(loaded.library);
@@ -175,6 +207,7 @@ namespace ecs::test {
 					 .regrowth = regrowing,
 					 .appendClaims = [this](EntityID creature, const Task& task) { ai->appendClaims(creature, task); }}
 				);
+				ai->setChains(library, *evaluator);
 				actionSystem->setDropResourceCallback([this](const std::string& defName, float x, float y, uint32_t quantity, glm::vec2) {
 					dropped.emplace_back(defName, quantity);
 					droppedAt.emplace_back(x, y);
@@ -295,6 +328,24 @@ namespace ecs::test {
 				return entity;
 			}
 
+			/// A colonist of the Tester creature, whose needs and idle row the decision offers as chain options.
+			EntityID createTester(glm::vec2 position = {0.0F, 0.0F}) {
+				const EntityID entity = createColonist(position);
+				world->addComponent<Appearance>(entity, Appearance{"Tester"});
+				return entity;
+			}
+
+			/// The chain options of `colonist`'s last decision.
+			[[nodiscard]] std::vector<EvaluatedOption> chainOptionsOf(EntityID colonist) {
+				std::vector<EvaluatedOption> found;
+				for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+					if (option.taskType == TaskType::Chain) {
+						found.push_back(option);
+					}
+				}
+				return found;
+			}
+
 			/// A remembered thing of `defName` at `at`, as a chain's target: what a query's pick of it would be.
 			ChainTarget remember(EntityID colonist, glm::vec2 at, const std::string& defName, assets::CapabilityType capability) {
 				Memory& memory = *world->getComponent<Memory>(colonist);
@@ -390,8 +441,9 @@ namespace ecs::test {
 				ChainTarget source;
 				ChainTarget destination;
 				ChainGoal	goal;
-				/// The rung it was selected on; committed work unless a test names one, so the needs a test lowers and the
-				/// work its world offers do not take the creature from the chain under test.
+				/// The rung it was selected on; the player-order rung unless a test names one, as an order the decision does
+				/// not offer would be, so the ordinary needs a test lowers and the work its world offers (committed work
+				/// included) do not take the creature from the chain under test.
 				std::optional<uint8_t> tier;
 			};
 
@@ -414,7 +466,7 @@ namespace ecs::test {
 					 .source = option.source,
 					 .destination = option.destination,
 					 .goal = option.goal,
-					 .tier = option.tier.value_or(assets::PriorityConfig::Get().decisionRungs().committedWork)}
+					 .tier = option.tier.value_or(rungNamed("player_order"))}
 				);
 			}
 
@@ -469,6 +521,8 @@ namespace ecs::test {
 				return claims;
 			}
 
+			/// The colony's goals offer kSupplyWork (ChainWorkTest).
+			bool											supplyWork = false;
 			std::optional<ecs::testing::SyntheticEntries>	entries;
 			assets::EntryLibrary							library;
 			ActionEntries									actionEntries;
@@ -492,6 +546,15 @@ namespace ecs::test {
 				   }
 				   return std::nullopt;
 			};
+		};
+
+		/// ChainsTest whose colony's goals offer kSupplyWork.
+		class ChainWorkTest : public ChainsTest {
+		  protected:
+			void SetUp() override {
+				supplyWork = true;
+				ChainsTest::SetUp();
+			}
 		};
 
 	} // namespace
@@ -530,17 +593,25 @@ namespace ecs::test {
 		EXPECT_FALSE(running(colonist, "dawdle")) << "a chain whose route failed is not held";
 	}
 
-	TEST_F(ChainsTest, R03_AnOptionOnTheChainsOwnRungNeverSwitchesIt) {
-		const EntityID colonist = createColonist();
-		const uint8_t  ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
-		remember(colonist, {1.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable); // water the ordinary thirst could go to
-		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
+	TEST_F(ChainsTest, R03_HysteresisHoldsAChainOptionAgainstASlightlyNearerOneAndYieldsToAClearlyNearerOne) {
+		const EntityID colonist = createTester();
+		world->getComponent<MovementTarget>(colonist)->speed = 0.0F; // it stays 30 m from the pond while it decides
+		remember(colonist, {30.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		run(0.2F);
+		ASSERT_TRUE(running(colonist, "unwind"));
 		const uint64_t instance = task(colonist).instanceId;
-		setNeed(colonist, NeedType::Thirst, 40.0F); // an ordinary need, the chain's rung
-		run(3.0F);
-		EXPECT_TRUE(running(colonist, "dawdle"));
-		EXPECT_EQ(task(colonist).instanceId, instance);
-		EXPECT_EQ(task(colonist).priorityTier, ordinary) << "the chain keeps the rung it was started on";
+		const uint8_t  ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
+		EXPECT_EQ(task(colonist).priorityTier, ordinary);
+
+		remember(colonist, {-27.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable); // 3 m nearer, less than the margin
+		run(1.0F);
+		EXPECT_TRUE(running(colonist, "unwind")) << "a slightly nearer option on its rung does not beat the margin";
+		EXPECT_EQ(task(colonist).instanceId, instance) << "the decisions kept the chain by its identity";
+
+		remember(colonist, {-15.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable); // 15 m nearer, past the margin
+		run(1.0F);
+		EXPECT_TRUE(running(colonist, "bask")) << "a clearly nearer option on its rung takes over";
 	}
 
 	TEST_F(ChainsTest, R04_ANonInterruptableDoBlocksEverySwitchAndAnInterruptableOneYieldsToAHigherRung) {
@@ -778,6 +849,121 @@ namespace ecs::test {
 	}
 
 	// --- Step kinds ---
+
+	// --- Chains in the decision ---
+
+	TEST_F(ChainsTest, R04_AnInterruptableChainActionYieldsToAnOptionOnItsOwnRung) {
+		const EntityID colonist = createTester();
+		remember(colonist, {1.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		remember(colonist, {-6.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind") && action(colonist).isActive(); }, 5.0F));
+		// Temperature seeks too: bask serves both needs, so it outranks unwind on the same rung.
+		setNeed(colonist, NeedType::Temperature, 30.0F);
+		EXPECT_TRUE(runUntil([&] { return running(colonist, "bask"); }, 1.0F)) << "the interruptable relax yields to its own rung";
+	}
+
+	TEST_F(ChainsTest, OneOptionForAChainSeveralNeedsNameRanksByTheNeedsItServes) {
+		const EntityID colonist = createTester();
+		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		remember(colonist, {-10.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, NeedType::Temperature, 30.0F);
+		world->update(kTick);
+		const std::vector<EvaluatedOption> offered = chainOptionsOf(colonist);
+		ASSERT_EQ(offered.size(), 3U) << "unwind, one bask for both needs, and the idle stroll";
+		const auto basks = std::ranges::count_if(offered, [](const EvaluatedOption& option) { return option.needsServed == 2; });
+		EXPECT_EQ(basks, 1) << "one option serves both needs that name bask";
+		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it ranks ahead of the nearer unwind";
+		EXPECT_EQ(task(colonist).chain.needs, needBit(NeedType::Recreation) | needBit(NeedType::Temperature));
+		EXPECT_EQ(task(colonist).chain.entryKind, ChainEntryKind::Need);
+		EXPECT_EQ(task(colonist).reason.rfind("Recreation at 25%", 0), 0U) << "the trace names its lowest need: " << task(colonist).reason;
+	}
+
+	TEST_F(ChainsTest, AnIdleRowIsOfferedOnTheIdleRungAndRunsItsChain) {
+		const EntityID colonist = createTester();
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "stroll"));
+		EXPECT_EQ(task(colonist).priorityTier, assets::PriorityConfig::Get().decisionRungs().idle);
+		EXPECT_EQ(task(colonist).chain.entryKind, ChainEntryKind::Idle);
+	}
+
+	TEST_F(ChainsTest, R14_EqualChainOptionsBreakTheirTieTheSameWhateverOrderTheyWereLearned) {
+		const EntityID first = createTester({0.0F, 0.0F});
+		remember(first, {5.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		remember(first, {-5.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		const EntityID second = createTester({0.0F, 40.0F});
+		remember(second, {-5.0F, 40.0F}, "Rock", assets::CapabilityType::Carryable);
+		remember(second, {5.0F, 40.0F}, "Pond", assets::CapabilityType::Drinkable);
+		setNeed(first, NeedType::Recreation, 25.0F);
+		setNeed(second, NeedType::Recreation, 25.0F);
+		world->update(kTick);
+		ASSERT_TRUE(task(first).chain.active());
+		ASSERT_TRUE(task(second).chain.active());
+		EXPECT_EQ(task(first).chain.frames[0].chain, task(second).chain.frames[0].chain) << "the final tie-break, not the memory's order";
+	}
+
+	TEST_F(ChainsTest, AChainOptionThatCannotStartDecidesAgainAtTheInterval) {
+		const EntityID colonist = createTester();
+		remember(colonist, {0.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		setNeed(colonist, NeedType::Temperature, 30.0F);
+		// Bask's sun is not interruptable and runs where it stands; once temperature is met nothing seeks it.
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "bask"));
+		EXPECT_TRUE(runUntil([&] { return !running(colonist, "bask"); }, 5.0F));
+		EXPECT_GT(need(colonist, NeedType::Temperature), 40.0F);
+	}
+
+	TEST_F(ChainWorkTest, AWorkOptionStartsItsChainWithTheGoalAndTakesEveryClaimItsStepsNameAtSelection) {
+		const EntityID colonist = createTester();
+		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
+		const Root	   site = buildRoot("Stick", 2, {8.0F, 0.0F});
+		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		const Task& working = task(colonist);
+		EXPECT_EQ(working.chain.entryKind, ChainEntryKind::Work);
+		EXPECT_EQ(working.chain.goal.goalId, site.goal);
+		EXPECT_EQ(working.chain.goal.rootGoalId, site.goal);
+		EXPECT_EQ(working.chain.goal.item, id("Stick"));
+		EXPECT_EQ(working.chain.goal.quantity, 2U);
+		EXPECT_EQ(working.chain.goal.cargo, 0U);
+		EXPECT_EQ(working.priorityTier, assets::PriorityConfig::Get().decisionRungs().committedWork) << "its root is a build";
+		EXPECT_EQ(claimed(working, ClaimKind::SourceQuantity), 2U) << "the unmet have's fetch claims its take";
+		EXPECT_EQ(claimed(working, ClaimKind::Inbound), 2U);
+		EXPECT_EQ(claimed(working, ClaimKind::InFlight), 2U);
+		EXPECT_EQ(indexedClaims(working.instanceId).size(), working.claims.size()) << "filed with the index at selection";
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "haul_from_pile"); }));
+		EXPECT_EQ(world->getComponent<StructureBlueprint>(site.site)->delivered.size(), 1U);
+	}
+
+#ifdef DEVELOPMENT_BUILD
+	TEST_F(ChainsTest, R15_AChainDecisionsNameLookupsDoNotGrowWithMemory) {
+		auto&	   registry = assets::AssetRegistry::Get();
+		const auto lookupsForOneDecision = [&](int perKind) {
+			const EntityID colonist = createTester({0.0F, 100.0F * static_cast<float>(perKind)});
+			const glm::vec2 home = position(colonist);
+			for (int i = 0; i < perKind; ++i) {
+				const float angle = static_cast<float>(i) * 0.37F;
+				const float radius = 3.0F + static_cast<float>(i) * 0.05F;
+				remember(colonist, home + radius * glm::vec2{std::cos(angle), std::sin(angle)}, "Pond", assets::CapabilityType::Drinkable);
+				remember(colonist, home - radius * glm::vec2{std::cos(angle), std::sin(angle)}, "Rock", assets::CapabilityType::Carryable);
+			}
+			setNeed(colonist, NeedType::Recreation, 25.0F);
+			setNeed(colonist, NeedType::Temperature, 30.0F);
+			registry.countNameLookups(true);
+			const uint64_t before = registry.nameLookups();
+			world->update(kTick);
+			const uint64_t lookups = registry.nameLookups() - before;
+			registry.countNameLookups(false);
+			EXPECT_TRUE(task(colonist).chain.active());
+			return lookups;
+		};
+		const uint64_t single = lookupsForOneDecision(500);
+		const uint64_t doubled = lookupsForOneDecision(1000);
+		EXPECT_EQ(doubled, single);
+	}
+#endif
 
 	TEST_F(ChainsTest, AHaveMetSkipsItsFetch) {
 		const EntityID colonist = createColonist();
