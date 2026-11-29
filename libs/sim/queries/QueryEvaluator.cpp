@@ -1690,6 +1690,9 @@ namespace queries {
 
 	QueryResult QueryEvaluator::evaluate(const QueryRequest& request, const QueryWorld& world) {
 		assert(request.query.valid() && request.memory != nullptr);
+#ifdef DEVELOPMENT_BUILD
+		++evaluations;
+#endif
 		Evaluation evaluation(*this, request, world);
 		return evaluation.run();
 	}

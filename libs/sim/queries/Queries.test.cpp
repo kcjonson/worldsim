@@ -656,6 +656,72 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(released).key, keyOf(farBush, bush));
 	}
 
+	// The eater rule is food's alone. For a creature whose option serves a need, a bed held by work, or by a creature
+	// serving another need, is taken all the same and passed over; food so held is only held.
+	TEST_F(QueriesTest, AnythingButFoodAnyOtherHolderTakes) {
+		load(R"(<query id="beds"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>)");
+		assets::AssetDefinition bedDef;
+		bedDef.defName = "Bed";
+		bedDef.capabilities.sleepable = assets::SleepableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bedDef));
+		const uint32_t	bed = assets::AssetRegistry::Get().getDefNameId("Bed");
+		const glm::vec2 nearBed{2.0F, 0.0F};
+		const glm::vec2 farBed{6.0F, 0.0F};
+		remember(nearBed, bed, assets::CapabilityType::Sleepable);
+		remember(farBed, bed, assets::CapabilityType::Sleepable);
+		QueryRequest asked = request("beds");
+		asked.claims = readingAt(kUseClaim, "ordinary_need");
+
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBed, bed)), ecs::TaskType::Haul, "opportunistic_work");
+		EXPECT_EQ(pickOf(run(asked)).key, keyOf(farBed, bed)) << "a bed work holds is taken";
+
+		claimWorld.destroyEntity(holders.back());
+		const ecs::EntityID thirsty = claimWorld.createEntity();
+		ecs::Task&			drinking = claimWorld.addComponent<ecs::Task>(thirsty);
+		drinking.type = ecs::TaskType::FulfillNeed;
+		drinking.needToFulfill = ecs::NeedType::Thirst;
+		drinking.instanceId = 500;
+		drinking.claimSeq = 500;
+		drinking.priorityTier = ecs::rungNamed("ordinary_need");
+		ASSERT_TRUE(drinking.claims.push(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBed, bed))));
+		claims.rebuild(claimWorld);
+		EXPECT_EQ(pickOf(run(asked)).key, keyOf(farBed, bed)) << "a bed held for another need is taken";
+	}
+
+	// A chain holding food is an eater by the needs its option serves: one serving hunger on a rung no lower takes the
+	// bush from a hungry creature; one serving thirst only holds it.
+	TEST_F(QueriesTest, AChainHoldingFoodTakesItOnlyWhenItServesTheSameNeed) {
+		load(R"(<query id="food"><from yields="Berry"/><weigh fact="distance" by="-1"/></query>)");
+		const glm::vec2 nearBush{2.0F, 0.0F};
+		const glm::vec2 farBush{6.0F, 0.0F};
+		remember(nearBush, bush, assets::CapabilityType::Harvestable);
+		remember(farBush, bush, assets::CapabilityType::Harvestable);
+		QueryRequest asked = request("food");
+		asked.claims = readingAt(kUseClaim, "ordinary_need");
+		const auto chainHolding = [&](ecs::NeedType need) {
+			const ecs::EntityID holder = claimWorld.createEntity();
+			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
+			task.type = ecs::TaskType::Chain;
+			task.chain.needs = ecs::needBit(need);
+			task.instanceId = ++instances;
+			task.claimSeq = instances;
+			task.priorityTier = ecs::rungNamed("ordinary_need");
+			EXPECT_TRUE(task.claims.push(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush))));
+			holders.push_back(holder);
+			claims.rebuild(claimWorld);
+			world.claims = &claims;
+		};
+
+		chainHolding(ecs::NeedType::Thirst);
+		const QueryCandidate& held = pickOf(run(asked));
+		EXPECT_EQ(held.key, keyOf(nearBush, bush)) << "a chain serving another need only holds food";
+		EXPECT_FLOAT_EQ(held.held, 1.0F);
+
+		claimWorld.destroyEntity(holders.back());
+		chainHolding(ecs::NeedType::Hunger);
+		EXPECT_EQ(pickOf(run(asked)).key, keyOf(farBush, bush)) << "a chain serving hunger takes it";
+	}
+
 	TEST_F(QueriesTest, TheReservedRowIsTheBestTakenCandidateAheadOfThePick) {
 		load(R"(<query id="food"><from pile="Berry"/><weigh fact="distance" by="-1"/></query>)");
 		const glm::vec2 nearPile{2.0F, 0.0F};

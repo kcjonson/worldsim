@@ -215,6 +215,32 @@ TEST_F(SimTermsTest, CurrentTaskMatchesATypeOrATaskGroup) {
 	EXPECT_EQ(evaluate("current_task(fulfill_need)"), Truth::True);
 }
 
+// current_task takes a chain id, a name whose parts are joined by `/`, and a task group may list it beside task types; a
+// running chain matches its own id and no task type name.
+TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
+	const assets::ConditionConfigLoad load = loadWithMod(R"(<TaskGroup name="pastime">wander human/wash</TaskGroup>)");
+	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
+	const std::vector<std::string> chainIds{"human/drink", "human/wash"};
+	ConditionVocabulary			   vocabulary;
+	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), chainIds).empty());
+	ecs::World			world;
+	const ecs::EntityID colonist = world.createEntity();
+	ecs::Task&			task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
+	task.type = ecs::TaskType::Chain;
+	task.chain.frames[0] = {.chain = {1}, .step = 0};
+	task.chain.depth = 1;
+	const auto evaluate = [&](std::string_view text) {
+		const ParseResult result = vocabulary.parse(text);
+		EXPECT_TRUE(result.ok()) << text << ": " << (result.ok() ? "" : result.error->describe());
+		return result.ok() ? vocabulary.evaluate(result.condition, {.world = world, .colonist = colonist}) : Truth::Unknown;
+	};
+	EXPECT_EQ(evaluate("current_task(human/wash)"), Truth::True);
+	EXPECT_EQ(evaluate("current_task(human/drink)"), Truth::False);
+	EXPECT_EQ(evaluate("current_task(pastime)"), Truth::True);
+	EXPECT_EQ(evaluate("current_task(wander)"), Truth::False) << "a running chain matches no task type name";
+	EXPECT_FALSE(vocabulary.parse("current_task(human/)").ok()) << "a `/` joins two parts";
+}
+
 TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 	EXPECT_EQ(evaluate("mid_craft"), Truth::False);
 

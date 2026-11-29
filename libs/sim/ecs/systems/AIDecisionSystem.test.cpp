@@ -7951,6 +7951,28 @@ namespace ecs::test {
 		EXPECT_TRUE(relaxed) << "never went to the water he can reach";
 	}
 
+	// Two waters, the nearer ringed with a gap too narrow for him: the chain's one request names both, its answer reaches
+	// the open one, and the step's target and its claims move there; he relaxes at it.
+	TEST_F(ChainMeshTest, AChainsRouteAnswerMovesItsStepTargetToTheSourceItReached) {
+		constexpr glm::vec2							 kRinged{20.0F, 20.0F};
+		constexpr glm::vec2							 kOpen{8.0F, 40.0F};
+		std::vector<std::pair<std::string, glm::vec2>> placed;
+		appendTrunkRingWithGap(placed, kRinged);
+		placeTrees(placed);
+		const EntityID colonist = createTester({8.0F, 20.0F});
+		addKnownEntity(colonist, kRinged, kWaterDefId, assets::CapabilityType::Drinkable);
+		addKnownEntity(colonist, kOpen, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+		bool moved = false;
+		for (int i = 0; i < 600 && getNeeds(colonist)->get(NeedType::Recreation).value < 50.0F; ++i) {
+			world->update(kTick);
+			moved = moved || (unwinding(colonist) && getTask(colonist)->chain.stepTarget.key == hashWorldEntity(kOpen, kWaterDefId) &&
+							  getTask(colonist)->sourceChoices.empty());
+		}
+		EXPECT_TRUE(moved) << "the step's target moved to the water the route reached";
+		EXPECT_GT(getNeeds(colonist)->get(NeedType::Recreation).value, 50.0F) << "never relaxed at the open water";
+	}
+
 	// More known waters than one request names, the nearest kNearestOfCount ringed: the chain's first request names
 	// them all, finds no known way, and the next decision's request names the one left, where he relaxes.
 	TEST_F(ChainMeshTest, R18_AChainNeedsNearestOfRequestWidensRoundByRoundToTheNextSource) {

@@ -614,7 +614,8 @@ private:
 
 	/// Per creature, the chains its needs name and its idle rows, resolved once when the library is wired.
 	struct CreatureChains {
-		uint32_t definition = 0;
+		/// The creature's definition name, which its creatures' Appearance names.
+		std::string_view name;
 		struct NeedChain {
 			NeedType								need = NeedType::Count;
 			assets::EntryHandle<assets::ChainEntry> chain;
@@ -655,8 +656,9 @@ private:
 		float						 agentRadius = 0.3F;
 		bool						 haveMesh = false;
 		geometry::nav::ComponentLabel hisLabel = geometry::nav::kNoComponent;
-		/// The chain runner whose walk the options read, found once a decision.
+		/// The chain runner whose walk the options read, and the simulation clock queries read, found once a decision.
 		ActionSystem* actions = nullptr;
+		double		  now = 0.0;
 	};
 
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names

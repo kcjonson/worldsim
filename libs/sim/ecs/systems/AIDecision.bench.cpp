@@ -18,14 +18,22 @@
 // after the last decision, all of them and the harvests among them: one option per cut goal, which
 // stands for every tree it could cut, plus a Reserved row for a goal whose best-ranked tree another
 // colonist holds, so the counts don't grow with the trees.
+//
+// BM_ChainWorkDecision: BM_WorkDecision's colony with a behavior library wired to the decision and the chain runner,
+// each colonist of a creature whose low recreation a chain to a tree meets, with an idle row and a work entry cutting
+// wood for each harvest goal: what chain options add to a decision.
 
 #include "AIDecisionSystem.h"
+#include "ActionSystem.h"
 #include "ShippedPriorityConfig.test.h"
 
+#include "../ActionEntries.h"
+#include "../ChainEntries.h"
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/Colonist.h"
@@ -42,8 +50,12 @@
 #include "../components/WorkQueue.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/EntryLoader.h>
+#include <assets/PriorityConfig.h>
 #include <assets/RecipeDef.test.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/ShippedEntries.test.h>
+#include <queries/QueryEvaluator.h>
 
 #include <benchmark/benchmark.h>
 
@@ -52,6 +64,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -307,7 +322,87 @@ namespace {
 		cut(goals.createGoal(std::move(build)), ecs::GoalOwner::ConstructionGoalSystem, site, siteAt);
 	}
 
-	void BM_WorkDecision(benchmark::State& state) {
+	// A behavior library for BM_ChainWorkDecision, written beside the shipped actions and fact tuning: a creature whose
+	// recreation a chain to a tree meets, with an idle row, and a work entry cutting wood for every harvest goal.
+	struct ChainLibrary {
+		assets::EntryLibrary					 library;
+		ecs::ActionEntries						 actions;
+		ecs::ChainEntries						 chains;
+		std::unique_ptr<queries::QueryEvaluator> evaluator;
+		std::vector<std::string>				 errors;
+	};
+
+	constexpr const char* kChainCreature = "BenchChain";
+
+	std::unique_ptr<ChainLibrary> loadChainLibrary() {
+		auto				  loaded = std::make_unique<ChainLibrary>();
+		const auto			  root = std::filesystem::temp_directory_path() / "worldsim-chain-bench";
+		const auto			  shipped = assets::testing::shippedRepoRoot() / "assets" / "config";
+		std::error_code		  ignored;
+		std::filesystem::remove_all(root, ignored);
+		for (const char* folder : {"behaviors/bench", "actions", "work", "orders", "facts", "creatures/BenchChain"}) {
+			std::filesystem::create_directories(root / folder);
+		}
+		std::filesystem::copy(shipped / "facts", root / "facts", std::filesystem::copy_options::recursive);
+		std::filesystem::copy(shipped / "actions", root / "actions", std::filesystem::copy_options::recursive);
+		// The shipped behaviors hold the actions the sim's hand-written factories read.
+		std::filesystem::copy(shipped / "behaviors", root / "behaviors", std::filesystem::copy_options::recursive);
+		std::ofstream(root / "behaviors" / "bench" / "resting.xml") << R"(<behavior id="resting" label="Resting">
+  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="rest"/></need>
+  <idle chain="loiter"/>
+  <query id="trees"><from yields="BenchWork_Wood"/><weigh fact="distance" by="-1"/></query>
+  <query id="spot"><from place="around" minRadius="2" radius="6" count="1"/><exclude fact="distance" above="6"/></query>
+  <action id="sit" seconds="5" interruptable="true"><restore need="recreation" amount="30"/></action>
+  <chain id="rest"><go query="trees"/><do action="sit"/></chain>
+  <chain id="loiter"><go query="spot"/></chain>
+</behavior>)";
+		std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
+  <category id="farming" label="Farming" order="1"/>
+  <work id="cut" goal="harvest" category="farming" rung="opportunistic_work"><source query="trees_for_goal"/><chain id="cut_and_carry"/></work>
+  <query id="trees_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
+  <chain id="cut_and_carry"><go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+</colonyWork>)";
+		std::ofstream(root / "creatures" / "BenchChain" / "BenchChain.xml")
+			<< R"(<AssetDefinitions><AssetDef><defName>BenchChain</defName><assetType>simple</assetType><creature mood="false"><behavior id="bench/resting"/></creature></AssetDef></AssetDefinitions>)";
+
+		assets::EntrySources sources{
+			.configRoot = root,
+			.creatures = {assets::creatureConfigFiles(root / "creatures" / "BenchChain")},
+			.rungs = assets::PriorityConfig::Get().rungs(),
+			.trackedNeeds = ecs::trackedNeedIds(),
+		};
+		sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
+			const auto& registry = assets::AssetRegistry::Get();
+			const uint32_t id = registry.getDefNameId(std::string(name));
+			if (registry.getDefinitionById(id) != nullptr) {
+				return id;
+			}
+			// The shipped behaviors name shipped definitions this benchmark does not register.
+			const auto shipped = assets::testing::shippedDefinitionNames().find(name);
+			return shipped != assets::testing::shippedDefinitionNames().end() ? std::optional<uint32_t>(shipped->second) : std::nullopt;
+		};
+		assets::EntryLoad entries = assets::loadEntries(sources);
+		std::filesystem::remove_all(root, ignored);
+		loaded->errors = std::move(entries.errors);
+		if (!loaded->errors.empty()) {
+			return loaded;
+		}
+		loaded->library = std::move(entries.library);
+		ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(loaded->library);
+		ecs::ChainEntriesLoad  chains = ecs::resolveChainEntries(loaded->library, actions.actions, nullptr);
+		loaded->errors = std::move(actions.errors);
+		loaded->errors.insert(loaded->errors.end(), chains.errors.begin(), chains.errors.end());
+		loaded->actions = std::move(actions.actions);
+		loaded->chains = std::move(chains.chains);
+		loaded->evaluator =
+			std::make_unique<queries::QueryEvaluator>(loaded->library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{});
+		return loaded;
+	}
+
+	// BM_WorkDecision's colony; `withChains` wires the behavior library, each colonist a BenchChain whose recreation is
+	// low, so every decision also offers a need chain (its query over the trees), a work option per harvest goal (a
+	// source query each), and the hand-written options beside them.
+	void runWorkDecision(benchmark::State& state, bool withChains) {
 		const int colonistCount = static_cast<int>(state.range(0));
 		const int treeCount		= static_cast<int>(state.range(1));
 		registerWorkDefs();
@@ -317,6 +412,14 @@ namespace {
 		}
 		const uint32_t treeId = assets::AssetRegistry::Get().getDefNameId(kTreeDef);
 		const auto	   harvestableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Harvestable));
+		std::unique_ptr<ChainLibrary> chains;
+		if (withChains) {
+			chains = loadChainLibrary();
+			if (!chains->errors.empty()) {
+				state.SkipWithError(chains->errors.front().c_str());
+				return;
+			}
+		}
 
 		for (auto _ : state) {
 			ecs::GoalTaskRegistry::Get().clear();
@@ -324,6 +427,11 @@ namespace {
 			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(
 				 assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 1234U
 			 );
+			if (chains != nullptr) {
+				ecs::ActionSystem& actions = world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
+				actions.setChains({.library = &chains->library, .chains = &chains->chains, .evaluator = chains->evaluator.get()});
+				ai.setChains(chains->library, *chains->evaluator);
+			}
 			wantWood(world);
 
 			// One memory of trees within 100 m of the colony, which every colonist holds. Memory keys a
@@ -364,6 +472,11 @@ namespace {
 				world.addComponent<ecs::SourceReachMemo>(e, ecs::SourceReachMemo{});
 				world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Worker"});
 				world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{0.3F, 1.0F});
+				if (chains != nullptr) {
+					world.addComponent<ecs::Appearance>(e, ecs::Appearance{kChainCreature, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+					world.addComponent<ecs::Action>(e, ecs::Action{});
+					world.getComponent<ecs::NeedsComponent>(e)->get(ecs::NeedType::Recreation).value = 20.0F;
+				}
 				colonists.push_back(e);
 				homes.push_back(home);
 			}
@@ -422,10 +535,24 @@ namespace {
 		ecs::GoalTaskRegistry::Get().clear();
 	}
 
+	void BM_WorkDecision(benchmark::State& state) {
+		runWorkDecision(state, false);
+	}
+
+	// BM_WorkDecision's colony with the behavior library's chains wired; compare the two at the same arguments for what
+	// chain options cost a decision.
+	void BM_ChainWorkDecision(benchmark::State& state) {
+		runWorkDecision(state, true);
+	}
+
 } // namespace
 
 BENCHMARK(BM_ClaimIndexRebuild)->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_WorkDecision)
+	->ArgsProduct({{1, 8}, {100, 1000, 5000}})
+	->Iterations(1)
+	->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_ChainWorkDecision)
 	->ArgsProduct({{1, 8}, {100, 1000, 5000}})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);

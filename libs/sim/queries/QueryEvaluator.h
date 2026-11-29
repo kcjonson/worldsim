@@ -292,6 +292,13 @@ namespace queries {
 		/// for a query that does.
 		[[nodiscard]] bool readsBoxes(assets::EntryHandle<assets::QueryEntry> query) const;
 
+#ifdef DEVELOPMENT_BUILD
+		/// Evaluations run since construction, and the records kept: tests read them to show a decision asks a fixed
+		/// number of queries and the cache stays sized to the creatures, queries, and goals asked.
+		uint64_t						  evaluations = 0;
+		[[nodiscard]] std::size_t		  recordCount() const { return records.size(); }
+#endif
+
 		/// Drop what is kept for `creature` (its definition caches and waits) once it is gone; the owner of the
 		/// evaluator calls it whenever an entity is destroyed, and an entity that kept nothing costs one search.
 		void forget(ecs::EntityID creature);

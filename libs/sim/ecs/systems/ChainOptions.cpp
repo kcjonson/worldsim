@@ -277,7 +277,7 @@ namespace ecs {
 		std::size_t mostNeedChains = 0;
 		for (const assets::CreatureEntry& creature : entries.creatures) {
 			CreatureChains chains;
-			chains.definition = m_registry.getDefNameId(creature.name);
+			chains.name = creature.name;
 			for (const assets::CreatureNeed& need : creature.needs) {
 				// A need naming a chain is one the sim tracks (resolveChainEntries refuses any other).
 				const std::optional<NeedType> tracked = trackedNeed(entries, need.id);
@@ -330,9 +330,9 @@ namespace ecs {
 		if (appearance == nullptr) {
 			return nullptr;
 		}
-		const uint32_t definition = m_registry.getDefNameId(appearance->defName);
+		// By name: a creature's definition need not be registered with the asset registry to have its chains.
 		for (const CreatureChains& chains : creatureChains) {
-			if (chains.definition == definition) {
+			if (chains.name == appearance->defName) {
 				return &chains;
 			}
 		}
@@ -349,6 +349,8 @@ namespace ecs {
 		if (decision.actions == nullptr) {
 			return;
 		}
+		const auto* time = world->tryGetSystem<TimeSystem>();
+		decision.now = time != nullptr ? time->simulationSeconds() : 0.0;
 		const CreatureChains* creature = creatureOf(decision.entity);
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
@@ -602,7 +604,7 @@ namespace ecs {
 			.world = world,
 			.piles = m_loosePiles,
 			.regrowth = onSourceRegrowth ? &onSourceRegrowth : nullptr,
-			.now = simulationSeconds(*world),
+			.now = decision.now,
 			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
 			.generator = &m_rng,
 			.routeEnds = &m_routeEnds,
