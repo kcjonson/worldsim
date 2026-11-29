@@ -117,6 +117,21 @@ namespace ecs {
 		// reserved is passed over at selection, so the carry-in wins as soon as none is left.
 		int8_t gatheringRank = 0;
 
+		// Within a tier, the needs below their seek level the option serves, compared first: a chain several needs
+		// name ranks ahead of one serving fewer. A need's own option serves its one need; work and idle serve none.
+		uint8_t needsServed = 0;
+
+		// Within a tier, after needsServed: an idle row's place in its creature's order, earlier rows higher, so a
+		// creature's idle rows rank in its order ahead of any score. 0 for everything else.
+		uint8_t orderRank = 0;
+
+		// A chain option's offer, by its index in the deciding colonist's chain offers (AIDecisionSystem::chainOffers),
+		// valid only during that decision; kNoChainOffer for every other option.
+		static constexpr uint16_t kNoChainOffer = 0xFFFF;
+		uint16_t				  chainOffer = kNoChainOffer;
+		// The goal a chain option of work serves, for the task panel; 0 for every other option.
+		uint64_t chainGoalId = 0;
+
 		// --- (tier, score) arbitration key ---
 		// tier: the position of the option's rung in the ladder, compared FIRST. Lower number = higher
 		// priority. Set by AIDecisionSystem's classifyTier() before the option is ranked; an option still at
@@ -174,13 +189,20 @@ namespace ecs {
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
-		/// Lower tier wins; within a tier, the higher gathering rank first, then higher score; ties break on tiebreakId ascending
-		/// (a multiplayer-determinism guard, since the goal registry iterates hash-bucket order).
+		/// Lower tier wins; within a tier, more needs served first, then the earlier idle row, then the higher gathering
+		/// rank, then higher score; ties break on tiebreakId ascending (a multiplayer-determinism guard, since the goal
+		/// registry iterates hash-bucket order).
 		/// This is THE arbitration: tier is inviolable, score can never cross a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {
 				return a.tier < b.tier;
+			}
+			if (a.needsServed != b.needsServed) {
+				return a.needsServed > b.needsServed;
+			}
+			if (a.orderRank != b.orderRank) {
+				return a.orderRank > b.orderRank;
 			}
 			if (a.gatheringRank != b.gatheringRank) {
 				return a.gatheringRank > b.gatheringRank;

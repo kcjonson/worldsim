@@ -118,7 +118,7 @@ namespace {
 			for (const std::string& error : load.errors) {
 				ADD_FAILURE() << error;
 			}
-			for (const std::string& error : buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits())) {
+			for (const std::string& error : buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), {})) {
 				ADD_FAILURE() << error;
 			}
 		}
@@ -383,7 +383,7 @@ TEST(SimTermsData, AKindAddedThroughDataWorksWithNear) {
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 
 	ConditionVocabulary vocabulary;
-	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits()).empty());
+	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), {}).empty());
 
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
@@ -400,7 +400,7 @@ TEST_F(SimTermsTest, AMoverKindAddedThroughDataWorksWithNear) {
 	const assets::ConditionConfigLoad load = loadWithMod(R"(<Kind name="deer" mover="Deer"/><Kind name="unicorn" mover="Unicorn"/>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ConditionVocabulary modded;
-	ASSERT_TRUE(buildSimVocabulary(modded, load.config, ecs::testing::shippedTraits()).empty());
+	ASSERT_TRUE(buildSimVocabulary(modded, load.config, ecs::testing::shippedTraits(), {}).empty());
 
 	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
 	memory().rememberDynamicEntity(world.createEntity(), defId("Deer"), {3.0F, 0.0F}, time.simulationSeconds());
@@ -419,7 +419,7 @@ TEST(SimTermsData, AModAddsNamesToTheSetsTheConditionsFilesFill) {
 		loadWithMod(R"(<Symbols name="behavior">hoard</Symbols><Symbols name="resource">wood</Symbols>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ConditionVocabulary vocabulary;
-	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits()).empty());
+	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), {}).empty());
 	const ParseResult result = vocabulary.parse("affinity(hoard) >= 2 or scarcity(wood) is short");
 	EXPECT_TRUE(result.ok()) << result.error->describe();
 	EXPECT_FALSE(vocabulary.parse("scarcity(stone) is short").ok());
@@ -430,7 +430,7 @@ TEST(SimTermsData, TaskGroupMistakesAreReportedWhenTheSimBinds) {
 		loadWithMod(R"(<TaskGroup name="busy">haul dance</TaskGroup><TaskGroup name="craft">build</TaskGroup>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ConditionVocabulary			   vocabulary;
-	const std::vector<std::string> errors = buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits());
+	const std::vector<std::string> errors = buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), {});
 	const auto					   mentions = [&](const std::string& text) {
 		return std::ranges::any_of(errors, [&](const std::string& error) { return error.find(text) != std::string::npos; });
 	};

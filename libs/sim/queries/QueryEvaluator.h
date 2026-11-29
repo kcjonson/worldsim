@@ -70,18 +70,17 @@ namespace queries {
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
-	/// creature (the candidate is passed over) or only holds it (`held` reads 1). A claim holder carries no need,
-	/// so an eater is a need task (ecs::TaskType::FulfillNeed) not on the idle rung and on a rung no lower than
-	/// this creature's option, as the decision's food search reads it.
+	/// creature (the candidate is passed over) or only holds it (`held` reads 1). For an option that serves a need,
+	/// only an eater takes: a holder serving one of the same needs (ecs::ClaimHolder::needs) on a rung no lower than
+	/// this creature's option. For any other option (work, idle, an order) every holder takes.
 	struct ClaimReading {
 		/// The claim kinds the step names, as bits of assets::ClaimKind; none passes nothing over for claims.
 		uint8_t kinds = 0;
-		/// An idle chain: every holder takes.
-		bool everyHolderTakes = false;
-		/// This creature's option's rung and the idle rung, as positions in the loaded ladder
-		/// (assets::DecisionRungs). Both are the caller's to give whenever claims are read by the eater rule.
+		/// The needs this creature's option serves, as ecs::needBit bits; none reads every holder as taking.
+		uint8_t needs = 0;
+		/// This creature's option's rung, as a position in the loaded ladder (assets::DecisionRungs): the caller's to
+		/// give whenever its option serves a need.
 		uint8_t tier = ecs::kUnrankedTier;
-		uint8_t idleTier = ecs::kUnrankedTier;
 		/// Units the step wants of any item, when it is not a meal.
 		uint32_t wanted = 1;
 		/// For a meal: the need points short of the need's seek level. The units wanted of an item are then
@@ -90,6 +89,9 @@ namespace queries {
 		std::optional<float> mealShortfall;
 		ecs::ClaimExclusion	 self{};
 	};
+
+	/// Whether `holder` takes a candidate from the creature whose claims `reading` reads (the eater rule above).
+	[[nodiscard]] bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder);
 
 	/// Whether a remembered definition can serve the request at all (a tool to cut it, room to carry its yield,
 	/// a box's room for it): asked once per definition per evaluation, before any of its things is visited, and
@@ -147,6 +149,10 @@ namespace queries {
 	/// time; none when it is ready.
 	using RegrowthQuery = std::function<std::optional<double>(uint32_t defNameId, glm::vec2 position, double now)>;
 
+	/// Where a route from one deciding creature to each target asked about in its decision ends (none: no known way),
+	/// so a target's reach is answered once per decision, whichever query or reach test asks.
+	using RouteEnds = std::vector<std::pair<glm::vec2, std::optional<glm::vec2>>>;
+
 	/// The world a query reads beyond the creature's memory, shared by every creature deciding in one update.
 	/// Anything left null is read as absent: no nav system reaches everything, no chunks know no water, no
 	/// claim index holds nothing.
@@ -167,6 +173,9 @@ namespace queries {
 		double recentSightingGameMinutes = 0.0;
 		/// The sim's seeded generator, for `place="around"` and `pick="weighted"`.
 		std::mt19937* generator = nullptr;
+		/// The deciding creature's route ends, read and filled by every query of one decision; none asks each
+		/// evaluation afresh. Valid only while every request it serves stands at one position with one radius.
+		RouteEnds* routeEnds = nullptr;
 	};
 
 	enum class CandidateKind : uint8_t { Thing, Box, Mover, Place, Destination, Spot };
@@ -275,7 +284,7 @@ namespace queries {
 		[[nodiscard]] QueryCount count(const QueryRequest& request, const QueryWorld& world);
 
 		/// Drop what is kept for `creature` (its definition caches and waits) once it is gone; the owner of the
-		/// evaluator calls it when a creature is destroyed.
+		/// evaluator calls it whenever an entity is destroyed, and an entity that kept nothing costs one search.
 		void forget(ecs::EntityID creature);
 
 	  private:

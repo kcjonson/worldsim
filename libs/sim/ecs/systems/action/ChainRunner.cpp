@@ -17,6 +17,7 @@
 #include "../../components/NavPath.h"
 #include "../../components/Needs.h"
 #include "../../components/Packaged.h"
+#include "../../components/ResourceStack.h"
 #include "../../components/SourceReachMemo.h"
 #include "../../components/Task.h"
 #include "../../components/Thoughts.h"
@@ -148,7 +149,6 @@ namespace ecs {
 			.memory = *memory,
 			.inventory = *inventory
 		};
-		const assets::ChainEntry& chain = chainWiring.library->chains[start.chain.index];
 
 		// The action in progress goes with the task it served, and a route still out was asked for that task.
 		action->clear();
@@ -177,24 +177,155 @@ namespace ecs {
 		progress.source = start.source;
 		progress.destination = start.destination;
 		progress.goal = start.goal;
+		progress.entryKind = start.entryKind;
+		progress.work = start.work;
+		progress.needs = start.needs;
 
-		// The claims of every step whose target the option already has are taken now; a step whose target a query
-		// finds later takes its claims when it is found.
-		ChainTarget walked;
-		for (std::size_t index = start.step; index < chain.steps.size(); ++index) {
-			const assets::ChainStep& step = chain.steps[index];
+		// The claims of every step whose target the option already has are taken now, in its own steps and in the chains
+		// its unmet `have` steps run; a step whose target a query finds later takes its claims when it is found. The
+		// option's target is what the first `go` reached walks to.
+		const ChainTarget* given = start.target.resolved() ? &start.target : nullptr;
+		const ChainTarget* claimsGiven = given;
+		if (!takeKnownClaims(actor, start.chain, start.step, claimsGiven, 0, true)) {
+			endChain(actor, "a claim its steps name cannot be taken");
+			return false;
+		}
+		return runSteps(actor, given);
+	}
+
+	bool ActionSystem::takeKnownClaims(
+		const ChainActor&						actor,
+		assets::EntryHandle<assets::ChainEntry> chain,
+		std::size_t								from,
+		const ChainTarget*&						given,
+		uint8_t									depth,
+		bool									claiming
+	) {
+		Task&					  task = actor.task;
+		const assets::ChainEntry& entry = chainWiring.library->chains[chain.index];
+		ChainTarget				  walked;
+		for (std::size_t index = from; index < entry.steps.size(); ++index) {
+			const assets::ChainStep& step = entry.steps[index];
 			if (const auto* go = std::get_if<assets::GoStep>(&step.step)) {
-				walked = go->to ? optionTarget(*task, *go->to) : (index == start.step ? start.target : ChainTarget{});
-			} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step); doStep != nullptr && doStep->claims != 0) {
-				const ChainTarget& target = doStep->on ? optionTarget(*task, *doStep->on) : walked;
+				walked = go->to ? optionTarget(task, *go->to) : given != nullptr ? *given : ChainTarget{};
+				given = nullptr;
+			} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step); doStep != nullptr && doStep->claims != 0 && claiming) {
+				const ChainTarget& target = doStep->on ? optionTarget(task, *doStep->on) : walked;
 				if (target.resolved() && !takeStepClaims(actor, *doStep, target)) {
-					endChain(actor, "a claim its steps name cannot be taken");
+					return false;
+				}
+			} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step); have != nullptr && depth + 1 < ChainProgress::kMaxDepth) {
+				// A `have` met at selection takes none of its fetch chain's claims.
+				if (!haveMet(*world, actor.inventory, task.chain.target, task.chain.goal, *have) &&
+					!takeKnownClaims(actor, have->fetch.handle, 0, given, static_cast<uint8_t>(depth + 1), claiming)) {
+					return false;
+				}
+			} else if (const auto* run = std::get_if<assets::RunStep>(&step.step); run != nullptr && depth + 1 < ChainProgress::kMaxDepth) {
+				// A chain run by `run` takes its claims as it runs; its first `go` may still be the one the option's target
+				// is for.
+				if (!takeKnownClaims(actor, run->chain.handle, 0, given, static_cast<uint8_t>(depth + 1), false)) {
 					return false;
 				}
 			}
 		}
-		const auto* first = start.step < chain.steps.size() ? std::get_if<assets::GoStep>(&chain.steps[start.step].step) : nullptr;
-		return runSteps(actor, first != nullptr && start.target.resolved() ? &start.target : nullptr);
+		return true;
+	}
+
+	ActionSystem::ReachedStep ActionSystem::firstReachedStep(const Inventory& inventory, const ChainStart& start) const {
+		ReachedStep reached;
+		if (chainWiring.library == nullptr || !start.chain.valid() || start.chain.index >= chainWiring.library->chains.size()) {
+			return reached;
+		}
+		struct Frame {
+			assets::EntryHandle<assets::ChainEntry> chain;
+			std::size_t								index = 0;
+		};
+		std::array<Frame, ChainProgress::kMaxDepth> frames{};
+		std::size_t									depth = 1;
+		frames[0] = {.chain = start.chain, .index = start.step};
+		while (depth > 0) {
+			Frame&									  frame = frames[depth - 1];
+			const std::vector<assets::ChainStep>& steps = chainWiring.library->chains[frame.chain.index].steps;
+			if (frame.index >= steps.size()) {
+				if (--depth > 0) {
+					++frames[depth - 1].index;
+				}
+				continue;
+			}
+			const assets::ChainStep& step = steps[frame.index];
+			if (const auto* go = std::get_if<assets::GoStep>(&step.step)) {
+				if (reached.go == nullptr) {
+					reached.go = go;
+					const auto* next = frame.index + 1 < steps.size() ? std::get_if<assets::DoStep>(&steps[frame.index + 1].step) : nullptr;
+					reached.acting = next != nullptr && !next->on ? next : nullptr;
+				}
+			} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
+				reached.firstDo = doStep;
+				return reached;
+			} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step);
+					   have != nullptr && depth < frames.size() && !haveMet(*world, inventory, start.target, start.goal, *have)) {
+				frames[depth++] = {.chain = have->fetch.handle, .index = 0};
+				continue;
+			} else if (const auto* run = std::get_if<assets::RunStep>(&step.step); run != nullptr && depth < frames.size()) {
+				frames[depth++] = {.chain = run->chain.handle, .index = 0};
+				continue;
+			}
+			++frame.index;
+		}
+		return reached;
+	}
+
+	bool ActionSystem::firstActionNeedsHands(EntityID entity, const ChainStart& start) {
+		const auto* inventory = world->getComponent<Inventory>(entity);
+		if (inventory == nullptr) {
+			return false;
+		}
+		const ReachedStep reached = firstReachedStep(*inventory, start);
+		if (reached.firstDo == nullptr) {
+			return false;
+		}
+		const assets::ActionEntry& named = chainWiring.library->actions[reached.firstDo->action.handle.index];
+		if (!named.group) {
+			return actionEntries.of(reached.firstDo->action.handle).freeHands;
+		}
+		// A group's member follows the target: the one the option names, else what the first `go` walks to, which is the
+		// option's target when it names none; with neither known, any member that needs them.
+		const assets::StepTarget* on = reached.firstDo->on ? &*reached.firstDo->on : nullptr;
+		const ChainTarget&		  target = on == nullptr ? start.target
+										   : *on == assets::StepTarget::Source		? start.source
+										   : *on == assets::StepTarget::Destination ? start.destination
+																					: start.target;
+		if (target.resolved() && (on != nullptr || reached.acting == reached.firstDo)) {
+			const assets::EntryHandle<assets::ActionEntry> member = memberFor(named, target);
+			return member.valid() && actionEntries.of(member).freeHands;
+		}
+		return std::ranges::any_of(named.members, [this](const auto& member) { return actionEntries.of(member.handle).freeHands; });
+	}
+
+	bool ActionSystem::moveGoTarget(EntityID entity, const ChainTarget& target) {
+		auto* task = world->getComponent<Task>(entity);
+		auto* action = world->getComponent<Action>(entity);
+		auto* position = world->getComponent<Position>(entity);
+		auto* needs = world->getComponent<NeedsComponent>(entity);
+		auto* memory = world->getComponent<Memory>(entity);
+		auto* inventory = world->getComponent<Inventory>(entity);
+		if (task == nullptr || action == nullptr || position == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr ||
+			task->type != TaskType::Chain || !task->chain.active() || chainWiring.library == nullptr ||
+			!std::holds_alternative<assets::GoStep>(currentStep(*task).step)) {
+			return false;
+		}
+		const ChainActor actor{
+			.entity = entity, .position = *position, .task = *task, .action = *action, .needs = *needs, .memory = *memory, .inventory = *inventory
+		};
+		ChainTarget&   walked = task->chain.stepTarget;
+		const uint64_t oldKey = walked.resolved() ? claimOn(walked, false, 0).target() : 0U;
+		task->claims.eraseIf([oldKey](const Claim& claim) {
+			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
+		});
+		walked = target;
+		task->chain.targetAtStepStart = target.position;
+		fileClaims(actor);
+		return claimForGo(actor, target);
 	}
 
 	const assets::ChainStep& ActionSystem::currentStep(const Task& task) const {
@@ -274,7 +405,9 @@ namespace ecs {
 			progress.stepStartedAt = clockSeconds();
 
 			if (const auto* go = std::get_if<assets::GoStep>(&step.step)) {
-				const ChainTarget target = given != nullptr ? *given : goTarget(actor, *go);
+				// The option's target is for the first `go` reached, the one inside an unmet `have`'s fetch included; a
+				// `go` naming an option target walks to that.
+				const ChainTarget target = given != nullptr && !go->to ? *given : goTarget(actor, *go);
 				given = nullptr;
 				if (!target.resolved()) {
 					endChain(actor, "its go step found no target");
@@ -329,7 +462,7 @@ namespace ecs {
 			}
 			const auto* have = std::get_if<assets::HaveStep>(&step.step);
 			const auto* run = std::get_if<assets::RunStep>(&step.step);
-			if (have != nullptr && haveMet(actor, *have)) {
+			if (have != nullptr && haveMet(*world, actor.inventory, progress.target, progress.goal, *have)) {
 				nextStep(task);
 				continue;
 			}
@@ -407,25 +540,26 @@ namespace ecs {
 		if (go != nullptr) {
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
-				// A remembered target forgotten on the way: a query is asked again; a target the option named is gone.
-				if (target.kind == ChainTarget::Kind::Thing && actor.memory.getWorldEntity(target.key) == nullptr) {
-					const ChainTarget again = go->query ? goTarget(actor, *go) : ChainTarget{};
-					if (!again.resolved()) {
-						endChain(actor, "the target it walked to is gone");
-						return;
-					}
-					const uint64_t oldKey = claimOn(target, false, 0).target();
-					task.claims.eraseIf([oldKey](const Claim& claim) {
-						return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
-					});
-					fileClaims(actor);
-					target = again;
-					task.chain.targetAtStepStart = again.position;
-					if (!claimForGo(actor, again)) {
-						endChain(actor, "a claim its steps name cannot be taken");
-						return;
-					}
-					headToTarget(actor.entity, task, again);
+				// A target gone on the way (a remembered thing forgotten, a box or entity no longer there, a creature that
+				// no longer exists), one a route found no known way to, or one another creature's claim now takes: its query
+				// is asked again; a target the option named ends the chain.
+				const auto* live = target.entity != kInvalidEntity && world->isAlive(target.entity)
+									   ? world->getComponent<Position>(target.entity)
+									   : nullptr;
+				const bool gone =
+					(target.kind == ChainTarget::Kind::Thing && actor.memory.getWorldEntity(target.key) == nullptr) ||
+					((target.kind == ChainTarget::Kind::Box || target.kind == ChainTarget::Kind::Entity) &&
+					 (live == nullptr || glm::distance(live->value, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
+					(target.kind == ChainTarget::Kind::Mover && live == nullptr);
+				const auto*	   memo = world->getComponent<SourceReachMemo>(actor.entity);
+				const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Box;
+				const uint64_t verdictKey = keyed ? target.key : hashWorldEntity(target.position, 0);
+				const char*	   why = gone												 ? "the target it walked to is gone"
+									 : memo != nullptr && memo->hasVerdict(verdictKey) ? "no known way to the target it walked to"
+									 : goTargetTaken(actor, target)						 ? "the target it walked to is taken"
+																						 : nullptr;
+				if (why != nullptr && !requeryGo(actor, *go, why)) {
+					return;
 				}
 				// A creature target is followed: walking on toward where it now stands.
 				if (target.kind == ChainTarget::Kind::Mover && world->isAlive(target.entity)) {
@@ -517,9 +651,7 @@ namespace ecs {
 		if (step.to) {
 			return optionTarget(actor.task, *step.to);
 		}
-		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
-		const assets::DoStep*		 acting = doStepAfterGo(actor.task);
-		queries::QueryRequest		 request;
+		queries::QueryRequest request;
 		request.query = step.query->handle;
 		request.creature = actor.entity;
 		request.position = actor.position.value;
@@ -531,26 +663,91 @@ namespace ecs {
 		if (const auto* traits = world->getComponent<Traits>(actor.entity)) {
 			request.traits = traits->ids;
 		}
-		const uint8_t tier = actor.task.rankedTier(rungs.idle);
-		request.claims = {
-			.kinds = acting != nullptr ? acting->claims : uint8_t{0},
-			.everyHolderTakes = tier == rungs.idle,
-			.tier = tier,
-			.idleTier = rungs.idle,
-			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
-			.self = ClaimExclusion::of(actor.task),
-		};
+		request.claims = claimReading(actor, doStepAfterGo(actor.task));
+		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a box's priority below its destination.
+		const ChainGoal& goal = actor.task.chain.goal;
+		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
+		queries::QueryGoal queryGoal;
+		if (served != nullptr) {
+			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), *served, goal.item);
+			request.goal = &queryGoal;
+		}
 		const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, chainQueryWorld());
 		const queries::QueryCandidate* pick = result.target();
 		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
+	}
+
+	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
+		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		return {
+			.kinds = acting != nullptr ? acting->claims : uint8_t{0},
+			.needs = actor.task.chain.needs,
+			.tier = actor.task.rankedTier(rungs.idle),
+			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
+			.self = ClaimExclusion::of(actor.task),
+		};
+	}
+
+	bool ActionSystem::goTargetTaken(const ChainActor& actor, const ChainTarget& target) const {
+		const assets::DoStep* acting = doStepAfterGo(actor.task);
+		const auto*			  ai = world->tryGetSystem<AIDecisionSystem>();
+		if (acting == nullptr || acting->claims == 0 || ai == nullptr || !target.resolved()) {
+			return false;
+		}
+		const queries::ClaimReading reading = claimReading(actor, acting);
+		const auto					taker = [&reading](const ClaimHolder& holder) { return queries::takes(reading, holder); };
+		const Claim					claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
+		const ClaimTarget			on{.kind = claim.targetKind(), .key = claim.target()};
+		if (claim.kind() == ClaimKind::Use) {
+			return (acting->claims & bit(assets::ClaimKind::Use)) != 0 && ai->claimIndex().useHolderWhere(on, reading.self, taker).has_value();
+		}
+		if ((acting->claims & bit(assets::ClaimKind::SourceQuantity)) == 0) {
+			return false;
+		}
+		// A pile or a box is taken when the takers' shares leave nothing of what it holds.
+		std::optional<uint32_t> live;
+		const std::string&		item = assets::AssetRegistry::Get().getDefName(target.item);
+		if (target.kind == ChainTarget::Kind::Box) {
+			const auto* store = world->isAlive(target.entity) ? world->getComponent<Inventory>(target.entity) : nullptr;
+			live = store != nullptr ? std::optional<uint32_t>(store->getQuantity(item)) : std::nullopt;
+		} else if (const EntityID pile = m_loosePiles.find(*world, target.item, target.position); pile != kInvalidEntity) {
+			live = world->getComponent<ResourceStack>(pile)->quantity;
+		}
+		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, target.item, reading.self, taker);
+		return live.has_value() && share.holder.has_value() && *live <= share.quantity;
+	}
+
+	bool ActionSystem::requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why) {
+		Task&		 task = actor.task;
+		ChainTarget& walked = task.chain.stepTarget;
+		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
+		const bool		  same = again.resolved() && again.kind == walked.kind && again.key == walked.key && again.entity == walked.entity;
+		if (!again.resolved() || same) {
+			endChain(actor, why);
+			return false;
+		}
+		const uint64_t oldKey = claimOn(walked, false, 0).target();
+		task.claims.eraseIf([oldKey](const Claim& claim) {
+			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
+		});
+		fileClaims(actor);
+		walked = again;
+		task.chain.targetAtStepStart = again.position;
+		if (!claimForGo(actor, again)) {
+			endChain(actor, "a claim its steps name cannot be taken");
+			return false;
+		}
+		headToTarget(actor.entity, task, again);
+		return true;
 	}
 
 	queries::QueryWorld ActionSystem::chainQueryWorld() {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
-		if (const auto* ai = world->tryGetSystem<AIDecisionSystem>()) {
+		if (auto* ai = world->tryGetSystem<AIDecisionSystem>()) {
 			query.claims = &ai->claimIndex();
+			query.boxes = ai->colonyBoxes(query.boxesStamp);
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;
@@ -817,22 +1014,21 @@ namespace ecs {
 		return item != 0 ? ecs::availableQuantity(actor.inventory, assets::AssetRegistry::Get().getDefName(item)) : 0U;
 	}
 
-	bool ActionSystem::haveMet(const ChainActor& actor, const assets::HaveStep& step) const {
-		const ChainProgress& progress = actor.task.chain;
-		const EntityID		 packagedEntity = progress.target.entity;
+	bool haveMet(World& world, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step) {
+		const EntityID packagedEntity = target.entity;
 		if (packagedEntity != kInvalidEntity) {
-			if (const auto* packaged = world->getComponent<Packaged>(packagedEntity)) {
-				const auto* at = world->getComponent<Position>(packagedEntity);
-				return actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity) ||
+			if (const auto* packaged = world.getComponent<Packaged>(packagedEntity)) {
+				const auto* at = world.getComponent<Position>(packagedEntity);
+				return inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity) ||
 					   (packaged->targetPosition.has_value() && at != nullptr &&
-						glm::distance(at->value, *packaged->targetPosition) <= kSameSpotMeters);
+						glm::distance(at->value, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters);
 			}
 		}
 		const auto& registry = assets::AssetRegistry::Get();
 		uint32_t	held = 0;
 		if (step.item && step.item->kind != assets::ItemArgument::Kind::Capability) {
-			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? progress.goal.item : step.item->defNameId;
-			held = item != 0 ? ecs::availableQuantity(actor.inventory, registry.getDefName(item)) : 0U;
+			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? goal.item : step.item->defNameId;
+			held = item != 0 ? ecs::availableQuantity(inventory, registry.getDefName(item)) : 0U;
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
 			std::vector<std::string>	 counted;
@@ -846,19 +1042,19 @@ namespace ecs {
 				  const bool has = capability == assets::CapabilityType::Edible
 													   ? def != nullptr && def->isEdible()
 													   : registry.hasCapability(registry.getDefNameId(defName), capability);
-				  held += has ? ecs::availableQuantity(actor.inventory, defName) : 0U;
+				  held += has ? ecs::availableQuantity(inventory, defName) : 0U;
 			};
-			for (const ItemStack& stack : actor.inventory.items) {
+			for (const ItemStack& stack : inventory.items) {
 				count(stack.defName);
 			}
-			for (const std::optional<ItemStack>* hand : {&actor.inventory.leftHand, &actor.inventory.rightHand}) {
+			for (const std::optional<ItemStack>* hand : {&inventory.leftHand, &inventory.rightHand}) {
 				if (hand->has_value()) {
 					count((*hand)->defName);
 				}
 			}
 		}
 		// The planned amount beyond the cargo the chain was handed.
-		return held >= std::max(progress.goal.quantity, 1U) + progress.goal.cargo;
+		return held >= std::max(goal.quantity, 1U) + goal.cargo;
 	}
 
 	void ActionSystem::giveThought(const ChainActor& actor, const assets::ThinkStep& step, ThoughtEventTypeId thought) {

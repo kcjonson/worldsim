@@ -44,8 +44,9 @@ namespace ecs {
 					addWorker(workersByGoal, goalWorking(task.placePackagedEntityId, GoalType::PlacePackaged), colonist);
 					break;
 				case TaskType::Chain:
-					if (task.chain.goal.rootGoalId != 0) {
-						addWorker(workersByGoal, task.chain.goal.rootGoalId, colonist);
+					// A work chain works for the goal it was offered for, as a haul or a cut does.
+					if (task.chain.goal.goalId != 0) {
+						addWorker(workersByGoal, task.chain.goal.goalId, colonist);
 					}
 					break;
 				case TaskType::FulfillNeed:
@@ -90,7 +91,7 @@ namespace ecs {
 					case TaskType::None:
 						break;
 					case TaskType::Chain:
-						// The decision offers no chain option, so none names a goal.
+						goal = option.chainGoalId;
 						break;
 				}
 				if (goal == 0) {

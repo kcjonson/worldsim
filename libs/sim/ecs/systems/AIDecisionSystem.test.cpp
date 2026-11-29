@@ -5854,6 +5854,7 @@ namespace ecs::test {
 		ClaimIndex claims;
 		Task&	   eater = claimWorld.addComponent<Task>(claimWorld.createEntity());
 		eater.type = TaskType::FulfillNeed;
+		eater.needToFulfill = NeedType::Thirst;
 		eater.instanceId = 1;
 		eater.priorityTier = rungNamed("critical_need");
 		ASSERT_TRUE(eater.claims.push(Claim::use(TargetKind::WorldKey, hashWorldEntity(kReachable, kWaterDefId))));
@@ -5871,8 +5872,8 @@ namespace ecs::test {
 				.memory = &taken,
 				.claims = {
 					.kinds = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Use)),
-					.tier = rungNamed("ordinary_need"),
-					.idleTier = rungNamed("idle")
+					.needs = needBit(NeedType::Thirst),
+					.tier = rungNamed("ordinary_need")
 			}
 		};
 		queries::QueryRequest forAcross{.query = library.findQuery("test/water"), .creature = 71, .position = kStart, .memory = &across};

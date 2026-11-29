@@ -332,8 +332,17 @@ namespace queries {
 		return *records.insert(found, Record{.creature = creature, .query = query});
 	}
 
+	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder) {
+		if (reading.needs == 0) {
+			return true;
+		}
+		assert(reading.tier != ecs::kUnrankedTier && "the eater rule reads the option's ladder position");
+		return (holder.needs & reading.needs) != 0 && holder.tier <= reading.tier;
+	}
+
 	void QueryEvaluator::forget(ecs::EntityID creature) {
-		std::erase_if(records, [creature](const Record& record) { return record.creature == creature; });
+		const auto first = std::ranges::lower_bound(records, creature, {}, &Record::creature);
+		records.erase(first, std::ranges::upper_bound(first, records.end(), creature, {}, &Record::creature));
 	}
 
 	// --- One evaluation ------------------------------------------------------------------------------------------
@@ -504,8 +513,7 @@ namespace queries {
 			// when nothing is left once the takers' claims are counted, which reads quantities, never the units.
 			const ClaimReading& reading = request.claims;
 			uint64_t			stamp = combined(traits, reading.kinds);
-			stamp =
-				combined(stamp, (reading.everyHolderTakes ? 1U : 0U) | (uint64_t{reading.tier} << 8) | (uint64_t{reading.idleTier} << 16));
+			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 8));
 			stamp = combined(stamp, reading.self.current);
 			stamp = combined(stamp, reading.self.suspended);
 			stamp = combined(stamp, request.keepKey.has_value() ? *request.keepKey + 1 : 0);
@@ -735,6 +743,20 @@ namespace queries {
 			if (!haveMesh) {
 				return target;
 			}
+			if (world.routeEnds == nullptr) {
+				return askRouteEnd(target);
+			}
+			for (const auto& [asked, end] : *world.routeEnds) {
+				if (asked == target) {
+					return end;
+				}
+			}
+			const std::optional<glm::vec2> end = askRouteEnd(target);
+			world.routeEnds->emplace_back(target, end);
+			return end;
+		}
+
+		[[nodiscard]] std::optional<glm::vec2> askRouteEnd(glm::vec2 target) const {
 			const geometry::nav::ComponentLabel label = world.navigation->componentAt(target);
 			if (label != geometry::nav::kNoComponent) {
 				return label == hisLabel ? std::optional<glm::vec2>(target) : std::nullopt;
@@ -752,16 +774,7 @@ namespace queries {
 				   request.reach->hasVerdict(sourceKey != 0 ? sourceKey : ecs::hashWorldEntity(target, 0));
 		}
 
-		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder) const {
-			const ClaimReading& reading = request.claims;
-			if (reading.everyHolderTakes) {
-				return true;
-			}
-			assert(
-				reading.tier != ecs::kUnrankedTier && reading.idleTier != ecs::kUnrankedTier && "the eater rule reads two ladder positions"
-			);
-			return holder.taskType == ecs::TaskType::FulfillNeed && holder.tier != reading.idleTier && holder.tier <= reading.tier;
-		}
+		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder) const { return queries::takes(request.claims, holder); }
 
 		/// A remembered thing is a loose pile when it was remembered as carryable, whichever row found it.
 		[[nodiscard]] bool isPile(const QueryCandidate& candidate) const {
@@ -843,7 +856,7 @@ namespace queries {
 			}
 			const std::optional<ecs::ClaimHolder> anyHolder = claims->useHolder(candidate.claimTarget, reading.self);
 			const std::optional<ecs::ClaimHolder> taker =
-				reading.everyHolderTakes
+				reading.needs == 0
 					? anyHolder
 					: claims->useHolderWhere(candidate.claimTarget, reading.self, [this](const ecs::ClaimHolder& each) {
 						  return takes(each);

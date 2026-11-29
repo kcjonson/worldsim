@@ -58,12 +58,19 @@ namespace ecs {
 
 	namespace {
 
-		/// The actionable needs that are critical now, one bit per NeedType (Task::criticalNeedsAtDecision).
-		[[nodiscard]] uint8_t criticalNeedMask(const NeedsComponent& needs) {
+		/// The actionable needs, and the needs `chained` names (those a creature's chains meet), that are critical now, one
+		/// bit per NeedType (Task::criticalNeedsAtDecision).
+		[[nodiscard]] uint8_t criticalNeedMask(const NeedsComponent& needs, uint8_t chained) {
 			uint8_t mask = 0;
 			for (const NeedType needType : NeedsComponent::kActionableNeeds) {
 				if (needs.get(needType).isCritical()) {
-					mask = static_cast<uint8_t>(mask | (1U << static_cast<unsigned>(needType)));
+					mask = static_cast<uint8_t>(mask | needBit(needType));
+				}
+			}
+			for (std::size_t index = 0; chained != 0 && index < static_cast<std::size_t>(NeedType::Count); ++index) {
+				const auto needType = static_cast<NeedType>(index);
+				if ((chained & needBit(needType)) != 0 && needs.get(needType).isCritical()) {
+					mask = static_cast<uint8_t>(mask | needBit(needType));
 				}
 			}
 			return mask;
@@ -135,7 +142,7 @@ namespace ecs {
 				case TaskType::None:
 					return nullptr;
 				case TaskType::Chain:
-					// The decision offers no chain option, so none has a first action here.
+					// A chain option's hands key is its offer's (AIDecisionSystem::needsFreeHands).
 					return nullptr;
 			}
 			return nullptr;
@@ -186,7 +193,10 @@ namespace ecs {
 		/// The verdict key of what a task is heading for.
 		[[nodiscard]] std::uint64_t verdictKeyOf(const Task& task) {
 			if (task.type == TaskType::Chain) {
-				return verdictKey(task.chain.stepTarget.key, task.workTarget());
+				// As a query reads its candidates' verdicts: a thing's memory key, a box's world key, else the point.
+				const ChainTarget& target = task.chain.stepTarget;
+				const bool		   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Box;
+				return verdictKey(keyed ? target.key : 0U, target.resolved() ? target.position : task.workTarget());
 			}
 			return verdictKey(task.type == TaskType::Harvest ? task.harvestTargetKey : task.needSourceKey, task.workTarget());
 		}
@@ -270,8 +280,8 @@ namespace ecs {
 				case TaskType::None:
 					return rungs.idle;
 				case TaskType::Chain:
-					// The decision offers no chain option; a running chain keeps the rung it was started on.
-					return rungs.idle;
+					// Ranked when offered (addChainOptions): its need's rung, its work entry's, or idle.
+					return option.tier;
 			}
 			return rungs.idle;
 		}
@@ -286,7 +296,9 @@ namespace ecs {
 		}
 
 		/// Check if an option matches the current task (for the hysteresis margin)
-		[[nodiscard]] bool isOptionCurrentTask(const EvaluatedOption& option, const Task& currentTask, uint32_t currentHaulItemId) {
+		[[nodiscard]] bool isOptionCurrentTask(
+			const EvaluatedOption& option, const Task& currentTask, uint32_t currentHaulItemId, std::span<const ChainOffer> offers
+		) {
 			if (!currentTask.isActive() || option.status != OptionStatus::Available) {
 				return false;
 			}
@@ -312,16 +324,18 @@ namespace ecs {
 				case TaskType::Deconstruct:
 					return option.buildBlueprintEntityId == currentTask.buildBlueprintEntityId;
 				case TaskType::Chain:
-					// The decision offers no chain option to match.
-					return false;
+					return option.chainOffer < offers.size() && chainMatches(offers[option.chainOffer], currentTask);
 				default:
 					return false;
 			}
 		}
 
 		/// The in-progress margin of an option that matches the current task, else 0.
-		[[nodiscard]] int16_t hysteresisBonusOf(const EvaluatedOption& option, const Task& currentTask, uint32_t currentHaulItemId) {
-			return isOptionCurrentTask(option, currentTask, currentHaulItemId) ? assets::PriorityConfig::Get().getInProgressBonus() : int16_t{0};
+		[[nodiscard]] int16_t hysteresisBonusOf(
+			const EvaluatedOption& option, const Task& currentTask, uint32_t currentHaulItemId, std::span<const ChainOffer> offers
+		) {
+			return isOptionCurrentTask(option, currentTask, currentHaulItemId, offers) ? assets::PriorityConfig::Get().getInProgressBonus()
+																						: int16_t{0};
 		}
 
 		/// Within a tier, where an option stands in a gathering trip (EvaluatedOption::gatheringRank).
@@ -374,12 +388,17 @@ namespace ecs {
 			const Task&					 currentTask,
 			uint32_t					 currentHaulItemId,
 			float						 currentTime,
-			const assets::DecisionRungs& rungs
+			const assets::DecisionRungs& rungs,
+			std::span<const ChainOffer>	 offers
 		) {
 			const auto& priorityConfig = assets::PriorityConfig::Get();
 
 			// Categorical tier first: it is compared before any score term.
 			option.tier = classifyTier(option, rungs);
+			// A need's own option serves its one need while it is below seek; a chain option counted its needs when offered.
+			if (option.taskType == TaskType::FulfillNeed) {
+				option.needsServed = !option.gathersFood && option.status != OptionStatus::Satisfied ? 1 : 0;
+			}
 
 			// Wander is the idle floor; no nearest-source preference applies. It never sets
 			// distanceToTarget, so the distance factor would otherwise compute to its MAX (~300) and
@@ -401,7 +420,7 @@ namespace ecs {
 			// Hysteresis margin: stick the in-progress option so a same-tier challenger must beat it
 			// by more than this to win (prevents thrashing). Only matters within a tier. Assigned, not
 			// only set: an option the walk moves to another source loses it.
-			option.hysteresisBonus = hysteresisBonusOf(option, currentTask, currentHaulItemId);
+			option.hysteresisBonus = hysteresisBonusOf(option, currentTask, currentHaulItemId, offers);
 
 			// Storage-priority within-tier bias: a storage-stocking option (a loose haul, a pull from a
 			// lower-priority box, a stocking carry-in, or a stocking cut) is ordered within opportunistic_work by
@@ -439,6 +458,12 @@ namespace ecs {
 					option.taskAgeBonus = priorityConfig.calculateTaskAgeBonus(goalAge);
 				}
 			}
+			// And for a chain option of work, by the goal it serves
+			if (option.taskType == TaskType::Chain && option.status == OptionStatus::Available && option.chainGoalId != 0) {
+				if (const auto* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId)) {
+					option.taskAgeBonus = priorityConfig.calculateTaskAgeBonus(currentTime - goal->createdAt);
+				}
+			}
 
 			// Compose the within-tier score from the breakdown fields (kept for the UI display).
 			option.score = option.computeScore();
@@ -453,9 +478,11 @@ namespace ecs {
 			uint32_t						   currentHaulItemId = 0;
 			float							   currentTime = 0.0F;
 			const assets::DecisionRungs&	   rungs;
+			/// The decision's chain offers, read as they stand when an option is ranked.
+			const std::vector<ChainOffer>& offers;
 
 			void operator()(EvaluatedOption& option) const {
-				populatePriorityBonuses(world, boxes, registry, option, currentTask, currentHaulItemId, currentTime, rungs);
+				populatePriorityBonuses(world, boxes, registry, option, currentTask, currentHaulItemId, currentTime, rungs, offers);
 			}
 			/// The score `option` would have with a source `trip` metres away: the rank of a work group's
 			/// candidate, set on the option before the candidate is one.
@@ -466,7 +493,7 @@ namespace ecs {
 				);
 			}
 			[[nodiscard]] int16_t hysteresisOf(const EvaluatedOption& option) const {
-				return hysteresisBonusOf(option, currentTask, currentHaulItemId);
+				return hysteresisBonusOf(option, currentTask, currentHaulItemId, offers);
 			}
 		};
 
@@ -1887,6 +1914,7 @@ namespace ecs {
 		m_sharedWork.invalidate();
 		m_claimsBuilt = false;
 		m_foodBoxesBuilt = false;
+		knownBoxesListed = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
 
@@ -2068,7 +2096,7 @@ namespace ecs {
 			} else {
 				task.snapWaitDecisions = 0;
 			}
-			task.criticalNeedsAtDecision = criticalNeedMask(needs);
+			task.criticalNeedsAtDecision = criticalNeedMask(needs, chainedNeeds);
 			task.decideAtInterval = false;
 			const bool decidingOnFailedRoute = task.navState == NavState::CantFindWayTo;
 
@@ -2098,7 +2126,11 @@ namespace ecs {
 
 				// Check if the new task is actually different from current task
 				bool isSameTask = false;
-				if (selected != nullptr && task.isActive()) {
+				if (selected != nullptr && task.type == TaskType::Chain) {
+					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick.
+					isSameTask = task.navState != NavState::CantFindWayTo && selected->chainOffer < chainOffers.size() &&
+								 chainMatches(chainOffers[selected->chainOffer], task);
+				} else if (selected != nullptr && task.isActive()) {
 					// Compare task type
 					bool sameType = (task.type == selected->taskType);
 
@@ -2147,17 +2179,19 @@ namespace ecs {
 					}
 				}
 
-				// A running chain matches no option: it holds against every option not on a strictly higher rung, keeping
-				// its own rung, and one whose route failed is a fresh pick.
-				const bool chainHolds = task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo &&
-										(selected == nullptr || selected->tier >= currentTier);
-				if (chainHolds) {
+				// A chain the decision does not offer (one the chain test helper started) has no option to match: it keeps
+				// its task against every option on a lower rung, and yields to its own rung or a higher one. One whose route
+				// failed is a fresh pick.
+				const bool unofferedChainHolds = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::None &&
+												 task.navState != NavState::CantFindWayTo &&
+												 (selected == nullptr || selected->tier > currentTier);
+				if (unofferedChainHolds) {
 					task.timeSinceEvaluation = 0.0F;
 				}
 
 				// Decision: Should we switch tasks?
 				// Don't switch if it's the same task we're already doing
-				bool shouldSwitch = !isSameTask && !chainHolds;
+				bool shouldSwitch = !isSameTask && !unofferedChainHolds;
 
 				// The next leg of the same gathering: a further cut toward the root the colonist carries
 				// goods for, or their carry-in. The goods ride along under the same claims, so nothing is
@@ -2284,13 +2318,19 @@ namespace ecs {
 					dropRoute(task);
 					task.clear();
 					task.timeSinceEvaluation = 0.0F;
-					selectTaskFromTrace(entity, task, movementTarget, *trace, position, memory);
-					task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
-					task.priority = newScore;
-					acceptClaims(entity, task, memory, inventory, handedCargo);
-					task.deliveryChosen = task.type == TaskType::Haul && task.chainStep == 1;
-					// Both idle outcomes, a wander and gathering food, let go of an armful nobody wants.
-					if (task.type == TaskType::Wander || (selected != nullptr && selected->gathersFood)) {
+					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
+					if (selected != nullptr && selected->chainOffer != EvaluatedOption::kNoChainOffer) {
+						startChainOption(entity, task, movementTarget, *selected, position, memory);
+					} else {
+						selectTaskFromTrace(entity, task, movementTarget, *trace, position, memory);
+						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
+						task.priority = newScore;
+						acceptClaims(entity, task, memory, inventory, handedCargo);
+						task.deliveryChosen = task.type == TaskType::Haul && task.chainStep == 1;
+					}
+					// Every idle outcome (a wander, gathering food, an idle chain) lets go of an armful nobody wants.
+					if (task.type == TaskType::Wander || (selected != nullptr && selected->gathersFood) ||
+						(idles && selected != nullptr && selected->chainOffer != EvaluatedOption::kNoChainOffer)) {
 						putDownUnwantedArmful(inventory, position, *trace);
 					}
 
@@ -2437,10 +2477,10 @@ namespace ecs {
 		// A need crossing into critical decides at once (critical_need interrupts every lower rung); one that
 		// stays critical waits for the interval, so a colonist with nothing reachable doesn't decide
 		// every frame. Already serving a critical need, he isn't interrupted for another.
-		const uint8_t newlyCritical = static_cast<uint8_t>(criticalNeedMask(needs) & ~task.criticalNeedsAtDecision);
+		const uint8_t newlyCritical = static_cast<uint8_t>(criticalNeedMask(needs, chainedNeeds) & ~task.criticalNeedsAtDecision);
 		if (newlyCritical != 0) {
-			const bool servingCriticalNeed =
-				task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical();
+			const bool servingCriticalNeed = (task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical()) ||
+											 (task.type == TaskType::Chain && (task.chain.needs & criticalNeedMask(needs, chainedNeeds)) != 0);
 			if (!servingCriticalNeed) {
 				return true;
 			}
@@ -2516,32 +2556,11 @@ namespace ecs {
 		// A cut's or a pile's candidate keeps its answer on its own entry (WorkSources), so it asks the core;
 		// every other target is kept in m_routeEnds.
 		const auto routeEndOf = [&](const glm::vec2& target) -> std::optional<glm::vec2> {
-			if (!haveMesh) {
-				return target;
-			}
-			const geometry::nav::ComponentLabel label = m_navSystem->componentAt(target);
-			if (label != geometry::nav::kNoComponent) {
-				return label == hisLabel ? std::optional<glm::vec2>(target) : std::nullopt;
-			}
-			if (hisLabel != geometry::nav::kNoComponent && m_navSystem->isOnMesh(target)) {
-				const std::optional<glm::vec2> stand = m_navSystem->standPointsBeside(target, position.value, agentRadius).nearest();
-				return stand.has_value() && connectedTo(*stand) ? stand : std::nullopt;
-			}
-			return std::nullopt;
+			return haveMesh ? askRouteEnd(position.value, hisLabel, agentRadius, target) : std::optional<glm::vec2>(target);
 		};
 		m_routeEnds.clear();
 		const auto routeEnd = [&](const glm::vec2& target) -> std::optional<glm::vec2> {
-			if (!haveMesh) {
-				return target;
-			}
-			for (const auto& [asked, end] : m_routeEnds) {
-				if (asked == target) {
-					return end;
-				}
-			}
-			const std::optional<glm::vec2> end = routeEndOf(target);
-			m_routeEnds.emplace_back(target, end);
-			return end;
+			return haveMesh ? routeEndFor(position.value, hisLabel, agentRadius, target) : std::optional<glm::vec2>(target);
 		};
 		const auto canGetTo = [&](const glm::vec2& target) { return routeEnd(target).has_value(); };
 		// A remembered source he may be sent to: no verdict, and connected to where a route to it ends,
@@ -2601,8 +2620,8 @@ namespace ecs {
 		const ClaimExclusion self = ClaimExclusion::of(currentTask);
 		const Need&			 hunger = needs.get(NeedType::Hunger);
 		const uint8_t		 hungerTier = needTier(hunger, m_rungs);
-		const auto			 eats = [hungerTier, idle = m_rungs.idle](const ClaimHolder& holder) {
-			return holder.taskType == TaskType::FulfillNeed && holder.tier != idle && holder.tier <= hungerTier;
+		const auto			 eats = [hungerTier](const ClaimHolder& holder) {
+			return (holder.needs & needBit(NeedType::Hunger)) != 0 && holder.tier <= hungerTier;
 		};
 		const bool packHasFood = hasEdibleFood(m_registry, inventory);
 		const bool seeksFood = !packHasFood && hunger.needsAttention();
@@ -3077,7 +3096,9 @@ namespace ecs {
 			.currentHaulItemId = currentTask.type == TaskType::Haul ? currentTask.haulItemDefNameId : 0U,
 			.currentTime = m_elapsedTime,
 			.rungs = m_rungs,
+			.offers = chainOffers,
 		};
+		chainOffers.clear();
 		m_workSources.begin(memory, m_registry, inventory, position.value);
 		m_workGroups.clear();
 		m_ranked.clear();
@@ -3104,6 +3125,21 @@ namespace ecs {
 
 		// Place packaged items at target locations
 		evaluatePlacePackagedOptions(m_sharedWork.packages(*world), supply, position.value, inventory, trace);
+
+		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
+		addChainOptions(
+			{.entity = entity,
+			 .position = position,
+			 .needs = needs,
+			 .memory = memory,
+			 .currentTask = currentTask,
+			 .inventory = inventory,
+			 .sourceReach = sourceReach,
+			 .agentRadius = agentRadius,
+			 .haveMesh = haveMesh,
+			 .hisLabel = hisLabel},
+			trace
+		);
 
 		// Firm "can I actually navigate right now?" gate. An idle wander picks a random point;
 		// with no navmesh yet (the costly startup window) the colonist has no idea what's walkable,
@@ -3605,13 +3641,25 @@ namespace ecs {
 						return;
 					}
 					if (answer->goalIndex > 0 && answer->goalIndex < static_cast<std::int32_t>(task.sourceChoices.size())) {
-						takeSourceChoice(task, static_cast<std::uint8_t>(answer->goalIndex));
-						movementTarget.target = task.targetPosition;
-						task.claims.clear();
-						auto* inventory = world->getComponent<Inventory>(entity);
-						if (inventory != nullptr) {
-							recordChainClaims(*world, m_needs, m_claims, m_registry, memory, *inventory, task);
+						const auto reached = static_cast<std::uint8_t>(answer->goalIndex);
+						if (task.type == TaskType::Chain) {
+							if (!moveChainTarget(entity, task, reached)) {
+								if (navPath != nullptr) {
+									navPath->valid = false;
+								}
+								movementTarget.active = false;
+								m_claims.retire(task.instanceId);
+								task.clear();
+								return;
+							}
+						} else {
+							takeSourceChoice(task, reached);
+							task.claims.clear();
+							if (auto* inventory = world->getComponent<Inventory>(entity)) {
+								recordChainClaims(*world, m_needs, m_claims, m_registry, memory, *inventory, task);
+							}
 						}
+						movementTarget.target = task.targetPosition;
 						if (m_claimsBuilt) {
 							m_claims.append(entity, task);
 						}
@@ -3638,8 +3686,8 @@ namespace ecs {
 				movementTarget.active	 = true;
 				task.snapWaitDecisions	 = 0;
 				task.routeFailureDecided = false;
-				if (auto* memo = world->getComponent<SourceReachMemo>(entity); memo != nullptr && task.type == TaskType::FulfillNeed) {
-					memo->roundWidening[needSlotOf(task)] = 0;
+				if (auto* memo = world->getComponent<SourceReachMemo>(entity); memo != nullptr && widenedSlotOf(task).has_value()) {
+					memo->roundWidening[*widenedSlotOf(task)] = 0;
 				}
 				setNavState(entity, task, NavState::Traveling);
 				return;
@@ -3684,20 +3732,52 @@ namespace ecs {
 		return m_navSystem->standPointsBeside(target, from, radius);
 	}
 
+	std::optional<glm::vec2>
+	AIDecisionSystem::askRouteEnd(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target) const {
+		const geometry::nav::ComponentLabel label = m_navSystem->componentAt(target);
+		if (label != geometry::nav::kNoComponent) {
+			return label == his ? std::optional<glm::vec2>(target) : std::nullopt;
+		}
+		if (his != geometry::nav::kNoComponent && m_navSystem->isOnMesh(target)) {
+			const std::optional<glm::vec2> stand = m_navSystem->standPointsBeside(target, from, radius).nearest();
+			return stand.has_value() && m_navSystem->componentAt(*stand) == his ? stand : std::nullopt;
+		}
+		return std::nullopt;
+	}
+
+	std::optional<glm::vec2>
+	AIDecisionSystem::routeEndFor(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target) {
+		for (const auto& [asked, end] : m_routeEnds) {
+			if (asked == target) {
+				return end;
+			}
+		}
+		const std::optional<glm::vec2> end = askRouteEnd(from, his, radius, target);
+		m_routeEnds.emplace_back(target, end);
+		return end;
+	}
+
 	bool AIDecisionSystem::sourceHeldAgainst(EntityID entity, const Task& task, const SourceChoice& choice) {
 		const auto* needs = world->getComponent<NeedsComponent>(entity);
-		if (task.needToFulfill != NeedType::Hunger || needs == nullptr) {
+		const bool	chain = task.type == TaskType::Chain;
+		if (needs == nullptr || (chain ? task.chain.needs == 0 : task.needToFulfill != NeedType::Hunger)) {
+			return false;
+		}
+		// A chain whose step names no claim on its target is held by nobody.
+		if (chain && std::none_of(task.claims.begin(), task.claims.end(), [](const Claim& claim) {
+				return claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity;
+			})) {
 			return false;
 		}
 		ensureClaimIndex();
-		const ClaimExclusion self		= ClaimExclusion::of(task);
-		const uint8_t		 hungerTier = needTier(needs->get(NeedType::Hunger), m_rungs);
-		const auto			 eats		= [hungerTier, idle = m_rungs.idle](const ClaimHolder& holder) {
-			  return holder.taskType == TaskType::FulfillNeed && holder.tier != idle && holder.tier <= hungerTier;
-		};
+		const ClaimExclusion self	= ClaimExclusion::of(task);
+		const uint8_t		 tier	= chain ? task.rankedTier(m_rungs.idle) : needTier(needs->get(NeedType::Hunger), m_rungs);
+		const uint8_t		 served = chain ? task.chain.needs : needBit(NeedType::Hunger);
+		const auto			 eats	= [tier, served](const ClaimHolder& holder) { return (holder.needs & served) != 0 && holder.tier <= tier; };
 		if (choice.itemDefNameId == 0) {
 			const ClaimTarget bush{.kind = TargetKind::WorldKey, .key = choice.sourceKey};
-			return choice.quantity == 0 ? m_claims.useHolder(bush, self).has_value() : m_claims.useHolderWhere(bush, self, eats).has_value();
+			return choice.quantity == 0 && !chain ? m_claims.useHolder(bush, self).has_value()
+												  : m_claims.useHolderWhere(bush, self, eats).has_value();
 		}
 		// A pile or box: held when what eaters at least as urgent leave of it is short of his meal.
 		const ClaimTarget target = choice.storageId != 0 ? ClaimTarget{.kind = TargetKind::Entity, .key = choice.storageId}
@@ -3752,8 +3832,8 @@ namespace ecs {
 				memo->recordVerdict(verdictKey(choice.sourceKey, choice.target), now, m_tick);
 			}
 		}
-		if (memo != nullptr && why == RouteFailure::NoKnownWay && task.type == TaskType::FulfillNeed) {
-			std::uint8_t& widening = memo->roundWidening[needSlotOf(task)];
+		if (memo != nullptr && why == RouteFailure::NoKnownWay && widenedSlotOf(task).has_value()) {
+			std::uint8_t& widening = memo->roundWidening[*widenedSlotOf(task)];
 			widening			   = std::min<std::uint8_t>(static_cast<std::uint8_t>(widening + 1), kMaxRoundWidening);
 		}
 		task.sourceChoices.clear();
@@ -3804,6 +3884,18 @@ namespace ecs {
 		return onSourceRegrowth ? onSourceRegrowth(defNameId, position, m_simulationNow) : std::nullopt;
 	}
 
+	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {
+		if (option.chainOffer == EvaluatedOption::kNoChainOffer) {
+			return taskFirstActionNeedsHands(actionEntries, option.taskType, option.needType);
+		}
+		auto*			  actions = world->tryGetSystem<ActionSystem>();
+		const ChainOffer& offer = chainOffers[option.chainOffer];
+		return actions != nullptr &&
+			   actions->firstActionNeedsHands(
+				   entity, {.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal}
+			   );
+	}
+
 	void AIDecisionSystem::handleChainInterruption(
 		EntityID		entity,
 		Task&			task,
@@ -3819,7 +3911,9 @@ namespace ecs {
 		// record, so the goods stay committed to where they were going. Called on every path that keeps
 		// them; a drop keeps none, and the pile it leaves is an ordinary source with no claims.
 		const auto keepGoods = [&]() {
-			if (selected.taskType != TaskType::FulfillNeed) {
+			const bool servesNeed = selected.chainOffer != EvaluatedOption::kNoChainOffer ? chainOffers[selected.chainOffer].needs != 0
+																						  : selected.taskType == TaskType::FulfillNeed;
+			if (!servesNeed) {
 				return;
 			}
 			auto record = suspendableWork(task, ecs::availableQuantity(inventory, item));
@@ -3834,8 +3928,9 @@ namespace ecs {
 		};
 
 		// A carry-in delivers what the colonist holds, so it needs no free hands: the goods ride along to it.
-		const bool carriesIn = selected.taskType == TaskType::Haul && selected.haulFromInventory;
-		if (carriesIn || !taskFirstActionNeedsHands(actionEntries, selected.taskType, selected.needType)) {
+		const bool carriesIn = (selected.taskType == TaskType::Haul && selected.haulFromInventory) ||
+							   (selected.chainOffer != EvaluatedOption::kNoChainOffer && chainOffers[selected.chainOffer].carriesIn);
+		if (carriesIn || !needsFreeHands(entity, selected)) {
 			keepGoods();
 			return;
 		}
@@ -3897,9 +3992,14 @@ namespace ecs {
 		if (selected.taskType == TaskType::PlacePackaged && selected.placePackagedEntityId == carried) {
 			return;
 		}
+		if (selected.chainOffer != EvaluatedOption::kNoChainOffer &&
+			chainOffers[selected.chainOffer].target.entity == static_cast<EntityID>(carried)) {
+			return;
+		}
 		// Sleep and other hands-free needs keep it, and the placement resumes after.
-		if (selected.taskType == TaskType::FulfillNeed && !selected.gathersFood &&
-			!taskFirstActionNeedsHands(actionEntries, selected.taskType, selected.needType)) {
+		const bool servesNeed = selected.chainOffer != EvaluatedOption::kNoChainOffer ? chainOffers[selected.chainOffer].needs != 0
+																					  : selected.taskType == TaskType::FulfillNeed && !selected.gathersFood;
+		if (servesNeed && !needsFreeHands(entity, selected)) {
 			return;
 		}
 		// Set down as the packaged item it is, where he stands or on the nearest valid ground off a site:
@@ -3953,6 +4053,7 @@ namespace ecs {
 			m_needs.refresh(*world, root->id);
 		}
 		m_foodBoxesBuilt = false;
+		knownBoxesListed = false;
 	}
 
 	void AIDecisionSystem::enterControl(EntityID entity) {

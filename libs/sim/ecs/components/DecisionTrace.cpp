@@ -49,6 +49,42 @@ namespace ecs {
 			return text;
 		}
 
+		/// A chain option names its entry by the entry's label (the need, the work's category, the idle row's behavior),
+		/// a need's level, and its target.
+		std::string describeChain(const assets::AssetRegistry& registry, const EvaluatedOption& option) {
+			std::string text = option.reason;
+			if (option.needsServed > 0) {
+				text += std::format(" at {}%", static_cast<int>(option.needValue));
+			}
+			const std::string target = option.targetDefNameId.has_value() ? labelOf(registry, *option.targetDefNameId) : std::string();
+			switch (option.status) {
+				case OptionStatus::NoSource:
+					text += target.empty() ? " (no known target)" : std::format(" ({} out of reach)", target);
+					break;
+				case OptionStatus::Regrowing:
+					text += std::format(" ({} regrowing)", target);
+					break;
+				case OptionStatus::NoRoom:
+					text += " (no room to carry)";
+					break;
+				case OptionStatus::Reserved:
+				case OptionStatus::Satisfied:
+					break;
+				case OptionStatus::Selected:
+				case OptionStatus::Available:
+					if (option.critical) {
+						text += " (critical)";
+					}
+					if (!target.empty() && option.distanceToTarget > 0.0F) {
+						text += std::format(" ({}, {}m away)", target, static_cast<int>(option.distanceToTarget));
+					} else if (option.distanceToTarget > 0.0F) {
+						text += std::format(" ({}m away)", static_cast<int>(option.distanceToTarget));
+					}
+					break;
+			}
+			return text;
+		}
+
 		std::string describeBase(const World& world, const EvaluatedOption& option) {
 			const auto& registry = assets::AssetRegistry::Get();
 			switch (option.taskType) {
@@ -82,8 +118,7 @@ namespace ecs {
 				case TaskType::None:
 					break;
 				case TaskType::Chain:
-					// The decision offers no chain option, so none is described.
-					break;
+					return describeChain(registry, option);
 			}
 			return option.reason;
 		}

@@ -17,6 +17,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/Entries.h>
 #include <assets/MoodConfig.h>
 #include <assets/TurnQuanta.h>
 #include <assets/placement/FloraMeasure.h>
@@ -49,6 +50,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Traits.h>
+#include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
 #include <ecs/systems/AIDecisionSystem.h>
@@ -1491,6 +1493,16 @@ namespace world_sim {
 			}
 			if (const auto* action = m_ctx.world->getComponent<ecs::Action>(entity)) {
 				out << ",\"action\":\"" << ecs::actionName(*action) << "\"";
+			}
+			// A running chain is named by its chain id and the step it is on, the outermost chain's.
+			if (const auto* task = m_ctx.world->getComponent<ecs::Task>(entity); task != nullptr && task->isActive()) {
+				out << ",\"task\":{\"reason\":\"" << jsonEscape(task->reason) << "\"";
+				if (task->type == ecs::TaskType::Chain && task->chain.active() && m_ctx.entries != nullptr &&
+					task->chain.frames[0].chain.index < m_ctx.entries->chains.size()) {
+					out << ",\"chain\":\"" << jsonEscape(m_ctx.entries->chains[task->chain.frames[0].chain.index].id)
+						<< "\",\"step\":" << static_cast<int>(task->chain.frames[0].step);
+				}
+				out << "}";
 			}
 			if (const auto* inv = m_ctx.world->getComponent<ecs::Inventory>(entity)) {
 				// Aggregate hands + backpack so each defName appears once (no duplicate keys).

@@ -83,8 +83,13 @@ namespace world_sim {
 				load.actions = std::move(actions.actions);
 			}
 		}
-		const bool			   entriesLoaded = workConfigLoaded && load.errors.empty();
-		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human);
+		const bool entriesLoaded = workConfigLoaded && load.errors.empty();
+		// current_task takes the chains' ids.
+		std::vector<std::string> chainIds;
+		for (const assets::ChainEntry& chain : load.entries.chains) {
+			chainIds.push_back(chain.id);
+		}
+		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human, chainIds);
 		load.errors.insert(load.errors.end(), colonistRules.errors.begin(), colonistRules.errors.end());
 		load.rules = std::move(colonistRules.rules);
 
@@ -112,14 +117,17 @@ namespace world_sim {
 			// The chain runner's rules, checked here so a chain it cannot run never loads. A thought name nothing declares
 			// is already reported above.
 			if (namesKnown) {
-				for (std::string& error : ecs::resolveChainEntries(load.entries, load.actions, load.rules.thoughtTypes.get()).errors) {
+				ecs::ChainEntriesLoad chains = ecs::resolveChainEntries(load.entries, load.actions, load.rules.thoughtTypes.get());
+				for (std::string& error : chains.errors) {
 					load.errors.push_back(std::move(error));
 				}
+				load.chains = std::move(chains.chains);
 			}
 		}
 		if (!load.errors.empty()) {
 			load.entries = assets::EntryLibrary{};
 			load.actions = ecs::ActionEntries{};
+			load.chains = ecs::ChainEntries{};
 			return load;
 		}
 		// A warning is worth reading only about a config that loaded; a failed load's errors say what to fix first.

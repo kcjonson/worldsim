@@ -366,6 +366,7 @@ namespace {
 			worldState->colonistRules = std::move(config.rules);
 			worldState->entries = std::move(config.entries);
 			worldState->actionEntries = std::move(config.actions);
+			worldState->chainEntries = std::move(config.chains);
 			if (!config.errors.empty()) {
 				fail(std::move(config.errors));
 				return;

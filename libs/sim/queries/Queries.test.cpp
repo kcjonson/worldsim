@@ -152,16 +152,18 @@ namespace queries::test {
 
 		[[nodiscard]] static uint64_t keyOf(glm::vec2 position, uint32_t def) { return ecs::hashWorldEntity(position, def); }
 
-		/// Claims of `kinds` read for a creature whose option is on the rung `rung`, with the loaded idle rung.
+		/// Claims of `kinds` read for a creature whose option serves hunger on the rung `rung`.
 		[[nodiscard]] static ClaimReading readingAt(uint8_t kinds, std::string_view rung) {
-			return ClaimReading{.kinds = kinds, .tier = ecs::rungNamed(rung), .idleTier = ecs::rungNamed("idle")};
+			return ClaimReading{.kinds = kinds, .needs = ecs::needBit(ecs::NeedType::Hunger), .tier = ecs::rungNamed(rung)};
 		}
 
-		/// A task in `claimWorld` holding `claim`, on the ladder's rung `rung`, doing `type`; returns its instance id.
+		/// A task in `claimWorld` holding `claim`, on the ladder's rung `rung`, doing `type` (a need task serves hunger);
+		/// returns its instance id.
 		uint64_t holdClaim(const ecs::Claim& claim, ecs::TaskType type, std::string_view rung) {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
 			task.type = type;
+			task.needToFulfill = type == ecs::TaskType::FulfillNeed ? ecs::NeedType::Hunger : ecs::NeedType::Count;
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
 			task.priorityTier = ecs::rungNamed(rung);
@@ -735,7 +737,7 @@ namespace queries::test {
 		const QueryGoal forBerries{.goalId = 7, .destination = 70, .item = berry};
 		const QueryGoal forStew{.goalId = 7, .destination = 70, .item = stew};
 		QueryRequest	haul = request("pile_for_goal");
-		haul.claims = {.kinds = kSourceClaim, .everyHolderTakes = true};
+		haul.claims = {.kinds = kSourceClaim};
 		haul.goal = &forBerries;
 		EXPECT_EQ(run(haul).outcome, QueryOutcome::AllPassedOver);
 		EXPECT_TRUE(run(haul).fromWait);
