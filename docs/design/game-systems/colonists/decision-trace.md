@@ -80,7 +80,7 @@ Options are sorted by a lexicographic key (see [Priority Config](./priority-conf
 
 No score can lift an option across a tier boundary, so a hungry colonist (`ordinary_need`) finishes a work-order delivery (`committed_work`) before eating, and a critically hungry one (`critical_need`) stops for food.
 
-The task queue shows each option's tier counted from 1 at the top rung, with its rung's label, then its reason and score: `[T8 Need] Hunger at 40% (12m away) - score 240`. The labels are Survival, Critical need, Low mood, Player order, Urgent need, Own unfinished work, Work order (`committed_work`), Need (`ordinary_need`), Opportunistic, and Idle; a rung without a label shows its name. The `[AI]` log line gives the same tier number.
+The task queue lists options in ladder order and shows each option's rung label, then its reason and score: `[Need] Hunger at 40% (12m away) - score 240`. The rung's position is not shown; the order of the list carries it. The labels are Survival, Critical need, Low mood, Player order, Urgent need, Own unfinished work, Work order (`committed_work`), Need (`ordinary_need`), Opportunistic, and Idle; a rung without a label shows its name. The `[AI]` log line gives the same tier number.
 
 ---
 
