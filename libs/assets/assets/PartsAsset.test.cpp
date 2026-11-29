@@ -1053,8 +1053,8 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		{"DeepNesting", "", drawing("0 0 100 100", repeated("<g>", 20000) + square + repeated("</g>", 20000)), "", "nests elements more than 128 deep"},
 		// A gradient's mapped transform: finite (an end NanoSVG reads as infinite makes it NaN) and no coordinate past a
 		// million within the drawing's reach (the shortest gradient NanoSVG keeps, on the smallest scale).
-		{"ShortGradient", "", gradient("0.001"), "", "has a gradient that repeats up to"},
-		{"InfiniteGradientEnd", "", gradient("1e39"), "", "has a gradient whose transform isn't finite"},
+		{"ShortGradient", "", gradient("0.001"), "", "has a gradient on <rect> on line 1 whose coordinate (0 at its start, 1 at its end) reaches"},
+		{"InfiniteGradientEnd", "", gradient("1e39"), "", "has a gradient on <rect> on line 1 whose transform isn't finite: its start and end coincide, or one is past a float's range"},
 		// Lengths the XML writes past the limit.
 		{"FootprintRect", box(rect(-3e38F, 0, 3e38F, 1)) + placed, "", "", "part 'a''s footprint has minX -3e+38 m; " + pastLimit},
 		{"FootprintRound", box("<round radius=\"1e20\" sides=\"8\"/>") + placed, "", "", "part 'a''s footprint has radius 1e+20 m"},

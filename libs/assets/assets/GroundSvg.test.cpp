@@ -4,6 +4,7 @@
 // GroundTileBaker.test.cpp and its cache key in GroundTileCache.test.cpp.
 
 #include "assets/GroundSvg.h"
+#include "assets/LodSvg.h"
 #include "assets/AssetRegistry.h"
 
 #include <gtest/gtest.h>
@@ -62,6 +63,28 @@ TEST(GroundSvgTest, DataLodIsTheLargestOnAShapeAndItsAncestors) {
 		EXPECT_FLOAT_EQ(redOf(out.paths[i]), static_cast<float>(i + 1)) << "document order";
 		EXPECT_FLOAT_EQ(out.paths[i].minPixelsPerMeter, lods[i]) << "shape " << i;
 	}
+}
+
+// The data-lod walk recurses a level an element: twenty thousand nested groups are an issue, not a stack overflow, and
+// nesting as deep as the limit still reads.
+TEST(GroundSvgTest, ElementsNestedPastTheLimitAreRefusedAndAtItRead) {
+	const auto nested = [](size_t groups) {
+		std::string open;
+		std::string close;
+		for (size_t i = 0; i < groups; ++i) {
+			open += "<g>";
+			close += "</g>";
+		}
+		return tile(open + square(0, 0, 1) + close);
+	};
+	std::vector<std::string> deep;
+	EXPECT_TRUE(read(nested(20000), deep).paths.empty());
+	EXPECT_NE(std::find(deep.begin(), deep.end(), "elements nest more than 128 deep"), deep.end()) << ::testing::PrintToString(deep);
+
+	// The root, the groups, and the square: 128 deep.
+	std::vector<std::string> atLimit;
+	EXPECT_EQ(read(nested(kDeepestSvgNesting - 2), atLimit).paths.size(), 1U);
+	EXPECT_TRUE(atLimit.empty()) << ::testing::PrintToString(atLimit);
 }
 
 TEST(GroundSvgTest, DataHeightIsTheNearestOnAShapeOrItsAncestors) {

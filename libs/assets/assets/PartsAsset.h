@@ -158,7 +158,7 @@ namespace assets {
 			Matches,  ///< within aspectTolerance
 			Mismatch, ///< outside it: the face, top, or area draws without the drawing
 			NoFill,	  ///< an area's drawing in proportion but with no filled shape, so no area (rule 11)
-			TooLarge, ///< out of scale with what it covers (rule 13): `limitProblem` says how
+			TooLarge, ///< refused by rule 13 (its scale, a point, stroke, or gradient, or its curves' points): `limitProblem` says which
 		};
 		std::string				file;
 		Kind					kind = Kind::Face;
@@ -229,7 +229,7 @@ namespace assets {
 	inline constexpr float kLargestPartsLengthMeters = 100.0F;
 	/// The least a drawing's viewBox unit may map to; the most is kLargestPartsLengthMeters.
 	inline constexpr float kSmallestDrawingUnitMeters = 1.0e-6F;
-	/// The most points a drawing's curves may flatten into: a view indexes no more (16-bit indices).
+	/// The most points a drawing's curves may flatten into: a bound on the flattening work one drawing file can cause.
 	inline constexpr size_t kMostDrawingPoints = 65535;
 	/// The shortest a part with height may be: the collider's unit.
 	inline constexpr float kShortestPartMeters = 0.001F;

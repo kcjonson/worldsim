@@ -537,8 +537,11 @@ namespace assets {
 
 		DrawingFrame frameOf(const std::string& bytes) {
 			pugi::xml_document doc;
-			if (!doc.load_buffer(bytes.data(), bytes.size())) {
-				return {.viewBox = std::nullopt, .problem = "is not well-formed XML"};
+			if (const pugi::xml_parse_result parsed = doc.load_buffer(bytes.data(), bytes.size()); !parsed) {
+				return {
+					.viewBox = std::nullopt,
+					.problem = std::string("is not well-formed XML: ") + parsed.description() + ", at byte " + std::to_string(parsed.offset)
+				};
 			}
 			const pugi::xml_node root = doc.document_element();
 			// Checked before the data-lod pass walks it, which recurses a level an element.
@@ -653,14 +656,14 @@ namespace assets {
 
 		/// Rule 13 on a mapped shape's gradient, whose numbers no other check bounds: its transform (metres to the
 		/// gradient's coordinate) finite, and no point within `reachMeters` of the drawing's corner on either axis mapped
-		/// past kLargestGradientCoordinate. As the error words it.
-		std::optional<std::string> gradientProblem(const renderer::LoadedSVGShape& shape, double reachMeters) {
+		/// past kLargestGradientCoordinate. As the error words it, naming `element`, the one that paints with it.
+		std::optional<std::string> gradientProblem(const renderer::LoadedSVGShape& shape, double reachMeters, const std::string& element) {
 			if (shape.gradient.type == renderer::GradientFill::Type::None) {
 				return std::nullopt;
 			}
 			const float(&xform)[6] = shape.gradient.xform;
 			if (!std::all_of(std::begin(xform), std::end(xform), [](float value) { return std::isfinite(value); })) {
-				return std::string("a gradient whose transform isn't finite: it is too short for any colour to show");
+				return "a gradient on " + element + " whose transform isn't finite: its start and end coincide, or one is past a float's range";
 			}
 			const auto reach = [&](float along, float across, float offset) {
 				return (std::abs(static_cast<double>(along)) + std::abs(static_cast<double>(across))) * reachMeters + std::abs(static_cast<double>(offset));
@@ -668,7 +671,8 @@ namespace assets {
 			const double largest = std::max(reach(xform[0], xform[2], xform[4]), reach(xform[1], xform[3], xform[5]));
 			if (largest > static_cast<double>(kLargestGradientCoordinate)) {
 				return formatted(
-					"a gradient that repeats up to %g times across it, past %g; it is too short for its colours to show",
+					"a gradient on %s whose coordinate (0 at its start, 1 at its end) reaches %g within the drawing's reach, past %g; its start and end are too close for its colours to show",
+					element.c_str(),
 					largest,
 					static_cast<double>(kLargestGradientCoordinate)
 				);
@@ -925,7 +929,7 @@ namespace assets {
 									{.shape = mapped(loaded.shape, scale, use->coversMeters),
 									 .minPixelsPerMeter = svg.elements[loaded.element].minPixelsPerMeter}
 								);
-								gradient = gradientProblem(drawing.shapes.back().shape, reach);
+								gradient = gradientProblem(drawing.shapes.back().shape, reach, svg.elements[loaded.element].where);
 								if (gradient.has_value()) {
 									break;
 								}

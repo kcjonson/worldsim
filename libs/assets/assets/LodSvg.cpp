@@ -3,24 +3,22 @@
 #include <glm/vec2.hpp>
 #include <pugixml.hpp>
 
-// A private copy of NanoSVG's parser, the version salal's loadSVG parses with (both from vcpkg), under names of its own:
-// salal's renderer compiles NanoSVG's public functions, and calling them from here lets the linker take NanoSVG's
-// package library for them first in some executables, which then defines them twice. These six are its only names with
-// external linkage; the rest are static.
-#define nsvg__parseXML lodSvgParseXml
-#define nsvg__colors lodSvgNamedColors
-#define nsvgParseFromFile lodSvgParseFromFile
-#define nsvgParse lodSvgParse
-#define nsvgDuplicatePath lodSvgDuplicatePath
-#define nsvgDelete lodSvgDelete
-#define NANOSVG_IMPLEMENTATION
-#include <nanosvg/nanosvg.h>
-
-#include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+
+// The game reads a parts drawing as NanoSVG does, to check it before salal's loadSVG flattens it. salal's NanoSVG is
+// compiled into its renderer and not exported (the engine-side fix is tracked against salal), so this file compiles
+// its own from the same vcpkg header, as C++ in an anonymous namespace: nothing of it links outside this file.
+#define NANOSVG_CPLUSPLUS
+#define NANOSVG_IMPLEMENTATION
+namespace {
+#include <nanosvg.h>
+} // namespace
+
+#include <algorithm>
+#include <charconv>
 #include <limits>
 #include <system_error>
 
@@ -39,8 +37,9 @@ namespace assets {
 			return character >= '0' && character <= '9';
 		}
 
-		/// How many points salal's flattenCubicBezier makes of a cubic (Bezier.cpp, step for step: its flatness test,
-		/// its subdivision, its depth of 16), counting instead of storing, and stopping once past `budget`.
+		/// How many points salal's flattenCubicBezier makes of a cubic, mirroring Bezier.cpp at the pinned salal tag step for
+		/// step (its flatness test, its subdivision, its depth of 16), counting instead of storing, and stopping once past
+		/// `budget`.
 		struct Cubic {
 			glm::vec2 start;
 			glm::vec2 first;

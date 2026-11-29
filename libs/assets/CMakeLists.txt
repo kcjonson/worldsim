@@ -67,8 +67,8 @@ target_compile_features(assets PUBLIC cxx_std_20)
 # Find pugixml
 find_package(pugixml CONFIG REQUIRED)
 
-# NanoSVG's header, which salal's loadSVG parses with: LodSvg compiles its own renamed copy to check a parts drawing as
-# NanoSVG reads it before loadSVG flattens it. Header only: linking the package's library defines NanoSVG twice.
+# NanoSVG's header, which salal's loadSVG parses with: LodSvg.cpp compiles its own copy, with internal linkage, to check
+# a parts drawing as NanoSVG reads it. Header only: linking the package's library defines NanoSVG twice.
 find_package(NanoSVG CONFIG REQUIRED)
 
 # Find Lua and sol2
