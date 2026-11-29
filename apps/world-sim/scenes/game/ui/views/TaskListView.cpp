@@ -84,11 +84,11 @@ namespace world_sim {
 			return rung;
 		}
 
-		// "T8 Need": the option's tier, counted from 1 at the top rung, and its rung's label.
-		std::string tierText(uint8_t tier) {
+		// The label of the option's rung. The list is already in ladder order, so the rung's position is not shown.
+		std::string rungText(uint8_t tier) {
 			const std::vector<std::string>& rungs = assets::PriorityConfig::Get().rungs();
 			assert(tier < rungs.size() && "a traced option's tier is a position in the loaded ladder");
-			return std::format("T{} {}", static_cast<int>(tier) + 1, rungLabel(rungs[tier]));
+			return std::string(rungLabel(rungs[tier]));
 		}
 
 		Line header(std::string key, std::string text) {
@@ -154,7 +154,7 @@ namespace world_sim {
 					const std::string reason = ecs::describeOption(world, option);
 					lines.push_back(status(
 						key,
-						std::format("[{}] {} - score {}", tierText(option.tier), reason, static_cast<int>(option.score)),
+						std::format("[{}] {} - score {}", rungText(option.tier), reason, static_cast<int>(option.score)),
 						lineStatusOf(option.status)
 					));
 					lines.push_back({
