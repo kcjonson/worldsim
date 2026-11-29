@@ -1034,10 +1034,11 @@ claim never reads as taken (colony work requirement 3).
 For food the line between taken and held follows the holder, as [Task claims](./task-claims.md#need-tasks)
 says. An eater is a holder whose option serves the same need on a rung no lower than this creature's
 option: an eater takes the food, and anything else only holds it, which `held` reads. An idle chain
-reads any holder as taking it. The holder carries the needs its option serves, so the rule reads the same
-for every claim: a query for an option serving a need reads a holder as taking only when it serves one of
-the same needs on a rung no lower; a query for any other option (work, idle, an order) reads every holder
-as taking. Gathering food serves no need.
+reads any holder as taking it. The holder carries the needs its option serves: a query for an option
+serving a need reads a holder of food as taking it only when that holder serves one of the same needs on a
+rung no lower; a query for any other option (work, idle, an order) reads every holder of food as taking it.
+Gathering food serves no need. Anything that is not food (a bed, a latrine, a tub, a pile of wood) any other
+holder takes, as the first paragraph says.
 
 A candidate passed over this way is not lost from the decision trace: the first one in score order that
 ranks ahead of every candidate offered becomes the option's Reserved row, naming its holder
@@ -1192,8 +1193,11 @@ which keeps every hard-won fix that lives there:
   creature's position when the step runs.
 - A nested chain run by `run` or an unmet `have` that fails ends the whole task, and nothing of what it
   did is undone.
-- A `go` runs its query when it starts, and again only when its remembered target is forgotten on the way.
-  A target the option named that is gone on the way ends the chain.
+- A `go` runs its query when it starts, and again on the way only when its target fails, as Evaluation rule 4
+  says: gone (a thing forgotten, a box or entity gone or moved more than 0.5 m from where it stood when the step
+  began, a creature that no longer exists), under a route verdict, or claimed against it. A target the option
+  named that is gone or claimed against on the way ends the chain; one under a route verdict keeps the task,
+  which holds only the goods it carries until a route is found.
 - A `do` start that finds its thing no longer what it was (no longer remembered as that definition, or
   with nothing a member of its group acts on) forgets it. A start that starts nothing ends the chain, and
   the creature decides again at its normal interval, not at once, so a refusal never repeats every frame.
@@ -1214,38 +1218,6 @@ which keeps every hard-won fix that lives there:
   was lifted are already in that, through the claims and the put's own metering. `amount="carried"` puts
   the cargo the task's inbound claim covers.
 
-### How the decision offers a chain
-
-- A creature's options are one per chain its needs below seek name, one per `<idle>` row, and one per work
-  entry, goal, and item. A chain several needs name is one option serving every one of them: its rung is the
-  most pressing need's, and it is shown and labelled by the lowest of them. A need's option reads the level
-  the creature's need holds.
-- A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
-  available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
-  item its root has no available need for offers nothing. Its planned amount is the smallest of the root's
-  available need, what the source has left for the creature, and what the creature can lift; a cut's expected
-  yield is the harvestable's most per cut, capped at that need. A storage root's need is already measured
-  against the box's room, so the room is not read again. An option whose planned amount is zero shows as
-  NoRoom.
-- The option's first target is the first `go` the chain reaches, through unmet `have` steps and `run` steps,
-  and it is the target that `go` walks to when the chain starts. A chain that acts before it walks acts where
-  the creature stands. The first target and the destination are reach-tested at selection.
-- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's.
-- A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
-  identified by its chain alone, so its target is not compared. A chain no option of the decision names (one
-  started outside the decision, such as an order) keeps its task against options on lower rungs and yields to
-  one on its own rung or a higher one.
-- A chain that does not start, or finishes as it starts, leaves no task, and the next decision waits for the
-  interval.
-- A creature decides at once when a need its chains meet crosses into critical, as for the needs the
-  hand-written loop meets.
-- On the way, a `go`'s query is asked again when its target is gone (a thing forgotten, a box or entity gone
-  or moved more than 0.5 m from where it stood, a creature that no longer exists), when a route verdict
-  holds against it, or when another creature's claim takes it: a use another holds by the rule of Claims and
-  the query, or a pile or box whose takers' shares leave nothing. A `go` naming an option target, and one
-  whose query answers the same target, end the chain.
-- `current_task(...)` takes a chain id as written (`human/wash`): a name's parts are joined by `/`.
-
 The loader refuses, besides the rules above:
 
 - a `drop` with no take before it in its chain or the chains it runs;
@@ -1259,6 +1231,42 @@ The loader refuses, besides the rules above:
 - a `do` whose action's rows act on two kinds of target (a take, a put, a work, a craft, an install), a take
   with an install on one packaged thing excepted;
 - `run` and unmet `have` chains nested more than four deep.
+
+### How the decision offers a chain
+
+- A creature's options are one per chain its needs below seek name, one per `<idle>` row, and one per work
+  entry, goal, and item. A chain several needs name is one option serving every one of them: its rung is the
+  most pressing need's, and it is shown and labelled by the need that set that rung (the lowest of the needs
+  on that rung), so a critical rung is always shown beside a critical need. A need's option reads the level
+  the creature's need holds.
+- A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
+  available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
+  item its root has no available need for offers nothing. Its planned amount is the smallest of the root's
+  available need, what the source has left for the creature, and what the creature can lift; a cut's expected
+  yield is the harvestable's most per cut, capped at that need. A storage root's need is already measured
+  against the box's room, so the room is not read again. An option whose planned amount is zero shows as
+  NoRoom.
+- The option's first target is the first `go` the chain reaches, through unmet `have` steps and `run` steps,
+  and it is the target that `go` walks to when the chain starts. A chain that acts before it walks acts where
+  the creature stands. The first target and the destination are reach-tested at selection.
+- A need option's query names a nearest-of round, widened as the round of the first need it serves (its
+  lowest need in the sim's order) is widened.
+- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's.
+- A creature's idle rows are given their targets only when no option on a higher rung is available, so a
+  higher option winning draws nothing from the sim's seeded generator.
+- A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
+  identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
+  displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
+- A running chain no option of the decision names (an order; or a need's or work's chain whose option is no
+  longer offered, its need back above seek between legs, its goal no longer available) keeps its task against
+  options on lower rungs and yields to one on its own rung or a higher one. One whose route failed is a fresh
+  pick.
+- A chain that finishes as it starts is done, and the creature decides again as for any ended task. A chain
+  that does not start leaves a route verdict on the option's first target, keyed as a verdict on that target
+  is, so the next decision passes it over and takes the next option; that decision waits for the interval.
+- A creature decides at once when any need it acts on crosses into critical, the needs its chains meet
+  included (requirement 5).
+- `current_task(...)` takes a chain id as written (`human/wash`): a name's parts are joined by `/`.
 
 ---
 
@@ -2282,19 +2290,32 @@ Rules from the first build of the chain runner:
 - 2026-11-21: The loader refuses an action used on a kind its `go`'s query never returns.
 - 2026-11-21: The loader refuses `held_gone` on a `go`.
 
-Rules from the first build of chains in the decision (WOR-1073, Chains in the decision):
+Rules from the first build of chains in the decision:
 
-- 2026-11-21: A chain several needs name is on the most pressing need's rung, shown and labelled by the lowest of them.
+- 2026-11-21: A chain several needs name is one option, on the most pressing need's rung.
+- 2026-11-21: That option is shown and labelled by the need that set its rung.
 - 2026-11-21: A need's chain option reads the level the creature's need holds.
-- 2026-11-21: A need's or an idle row's option is identified by its chain alone; its target is not compared.
-- 2026-11-21: A chain the decision does not offer keeps its task against lower rungs and yields to its own rung or a higher one.
-- 2026-11-21: The claim holder carries the needs its option serves; an option serving a need reads only holders of the same needs on a rung no lower as taking, any other option reads every holder as taking.
-- 2026-11-21: A work entry is offered per available goal of its type in goal id order, per accepted item or else the goal's yield; a `root` entry per available goal with no parent.
-- 2026-11-21: A work option's planned amount is the least of the root's available need, the source's share, and what the creature can lift; a cut's expected yield is the harvestable's most per cut, capped at that need.
+- 2026-11-21: A need's or an idle row's option is identified by its chain alone; its target is not compared, so a nearer source for the same chain does not displace the chosen one.
+- 2026-11-21: A running chain no option names (an order, or a chain whose option is no longer offered) keeps its task against lower rungs and yields to its own rung or a higher one.
+- 2026-11-21: The claim holder carries the needs its option serves, which the food rule reads.
+- 2026-11-21: For food, an option serving a need reads only holders of the same needs on a rung no lower as taking, and any other option reads every holder as taking.
+- 2026-11-21: Anything that is not food any other holder takes, whatever the option.
+- 2026-11-21: A work entry is offered per available goal of its type, in goal id order.
+- 2026-11-21: A work entry's items are the goal's accepted items, else the goal's yield.
+- 2026-11-21: A `root` work entry is offered per available goal with no parent.
+- 2026-11-21: A work option's planned amount is the least of the root's available need, the source's share, and what the creature can lift.
+- 2026-11-21: A cut's expected yield is the harvestable's most per cut, capped at the root's need.
+- 2026-11-21: A work option whose planned amount is zero shows as NoRoom.
+- 2026-11-21: An option's first target is the first `go` it reaches, through unmet `have` steps and `run` steps.
+- 2026-11-21: A need option's nearest-of round widens with the round of the first need it serves.
 - 2026-11-21: An option's label is its need's, its work's category's, or its idle row's behavior's.
-- 2026-11-21: A chain that does not start, or finishes as it starts, leaves the next decision to the interval.
+- 2026-11-21: Idle rows get their targets only when no option on a higher rung is available.
+- 2026-11-21: A chain that finishes as it starts is done.
+- 2026-11-21: A chain that does not start leaves a verdict on its option's first target, and the next decision waits for the interval.
 - 2026-11-21: A need a creature's chains meet crossing into critical decides at once.
-- 2026-11-21: A walking `go` asks its query again when its target is gone, under a verdict, or taken by another's claim; a `go` naming an option target, or a query answering the same target, ends the chain.
+- 2026-11-21: The runner's re-query on the way follows Evaluation rule 4 (gone, a verdict, claimed against).
+- 2026-11-21: A `go` naming an option target ends the chain when that target is gone or claimed against, and keeps its task under a route verdict.
+- 2026-11-21: A re-query answering the same target ends the chain.
 - 2026-11-21: A condition name may join parts with `/`, so `current_task` takes chain ids.
 
 Choices made in writing this document, not put to the owner:

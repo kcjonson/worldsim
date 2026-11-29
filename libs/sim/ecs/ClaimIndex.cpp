@@ -25,14 +25,13 @@ namespace ecs {
 			return task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle);
 		}
 
-		/// The needs a task serves: a chain's option's, or a need task's one need. Gathering food is a need task on the
-		/// idle rung and serves none.
-		uint8_t needsOf(const Task& task) {
+		/// The needs a task ranked on `tier` serves: a chain's option's, or a need task's one need. Gathering food is a need
+		/// task on the idle rung and serves none.
+		uint8_t needsOf(const Task& task, uint8_t tier, uint8_t idle) {
 			if (task.type == TaskType::Chain) {
 				return task.chain.needs;
 			}
-			const bool gathers = tierOf(task) == assets::PriorityConfig::Get().decisionRungs().idle;
-			return task.type == TaskType::FulfillNeed && !gathers ? needBit(task.needToFulfill) : uint8_t{0};
+			return task.type == TaskType::FulfillNeed && tier != idle ? needBit(task.needToFulfill) : uint8_t{0};
 		}
 	} // namespace
 
@@ -109,13 +108,15 @@ namespace ecs {
 	}
 
 	void ClaimIndex::addCurrent(EntityID colonist, const Task& task) {
+		const uint8_t	  idle = assets::PriorityConfig::Get().decisionRungs().idle;
+		const uint8_t	  tier = task.rankedTier(idle);
 		const ClaimHolder holder{
 			.colonist = colonist,
 			.instanceId = task.instanceId,
 			.claimSeq = task.claimSeq,
-			.tier = tierOf(task),
+			.tier = tier,
 			.taskType = task.type,
-			.needs = needsOf(task),
+			.needs = needsOf(task, tier, idle),
 		};
 		// A colonist whose route to its target failed may re-select the same stranded work at each decision,
 		// so while it stays failed it holds only the goods it carries (Inbound and InFlight up to its

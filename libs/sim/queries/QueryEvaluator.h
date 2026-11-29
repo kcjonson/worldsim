@@ -70,9 +70,9 @@ namespace queries {
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
-	/// creature (the candidate is passed over) or only holds it (`held` reads 1). For an option that serves a need,
-	/// only an eater takes: a holder serving one of the same needs (ecs::ClaimHolder::needs) on a rung no lower than
-	/// this creature's option. For any other option (work, idle, an order) every holder takes.
+	/// creature (the candidate is passed over) or only holds it (`held` reads 1). Any other holder takes a candidate,
+	/// except food read for an option that serves a need: only an eater takes that, a holder serving one of the same
+	/// needs (ecs::ClaimHolder::needs) on a rung no lower than this creature's option, and anything else only holds it.
 	struct ClaimReading {
 		/// The claim kinds the step names, as bits of assets::ClaimKind; none passes nothing over for claims.
 		uint8_t kinds = 0;
@@ -90,8 +90,13 @@ namespace queries {
 		ecs::ClaimExclusion	 self{};
 	};
 
-	/// Whether `holder` takes a candidate from the creature whose claims `reading` reads (the eater rule above).
-	[[nodiscard]] bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder);
+	/// Whether `holder` takes a candidate from the creature whose claims `reading` reads; `food` says the candidate is
+	/// food, the one kind of thing the eater rule above reads by holder.
+	[[nodiscard]] bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food);
+
+	/// Whether a thing of `defNameId` that is a source of `item` is food: an edible item, or a harvestable whose yield is
+	/// edible.
+	[[nodiscard]] bool isFood(const assets::AssetRegistry& registry, uint32_t defNameId, uint32_t item);
 
 	/// Whether a remembered definition can serve the request at all (a tool to cut it, room to carry its yield,
 	/// a box's room for it): asked once per definition per evaluation, before any of its things is visited, and
@@ -283,6 +288,10 @@ namespace queries {
 		/// nothing here (the loader refuses them in a counted query).
 		[[nodiscard]] QueryCount count(const QueryRequest& request, const QueryWorld& world);
 
+		/// Whether `query` reads the colony's boxes (a `<from box>` row, or `colony_stock`), so a caller lists them only
+		/// for a query that does.
+		[[nodiscard]] bool readsBoxes(assets::EntryHandle<assets::QueryEntry> query) const;
+
 		/// Drop what is kept for `creature` (its definition caches and waits) once it is gone; the owner of the
 		/// evaluator calls it whenever an entity is destroyed, and an entity that kept nothing costs one search.
 		void forget(ecs::EntityID creature);
@@ -330,6 +339,7 @@ namespace queries {
 			bool excludesDistance = false;
 			bool usesColonyStock = false;
 			bool hasPlaceRows = false;
+			bool hasBoxRows = false;
 			/// A `<from kind>` row naming a mover, whose sightings move no memory version.
 			bool hasMoverRows = false;
 		};
@@ -361,10 +371,12 @@ namespace queries {
 			int64_t					 component = 0;
 		};
 
-		/// What is kept for one creature and query between evaluations.
+		/// What is kept for one creature, query, and goal between evaluations: a source query asked for several goals
+		/// keeps a wait for each.
 		struct Record {
 			ecs::EntityID								  creature = ecs::kInvalidEntity;
 			uint32_t									  query = 0;
+			uint64_t									  goal = 0;
 			uint64_t									  definitionStamp = 0;
 			std::unordered_map<uint32_t, DefinitionTerms> definitions;
 			std::optional<Wait>							  wait;
@@ -408,7 +420,7 @@ namespace queries {
 		class Evaluation;
 
 		[[nodiscard]] Plan	  planFor(const assets::QueryEntry& entry) const;
-		[[nodiscard]] Record& recordFor(ecs::EntityID creature, uint32_t query);
+		[[nodiscard]] Record& recordFor(ecs::EntityID creature, uint32_t query, uint64_t goal);
 
 		const assets::EntryLibrary&	 library;
 		const assets::AssetRegistry& registry;
@@ -420,7 +432,7 @@ namespace queries {
 		};
 		std::vector<ResolvedKind> kinds;
 		std::vector<Plan>		  plans;
-		std::vector<Record>		  records; // sorted by (creature, query)
+		std::vector<Record>		  records; // sorted by (creature, query, goal)
 
 		// Scratch, reused by every evaluation.
 		std::vector<Seed>			seeds;

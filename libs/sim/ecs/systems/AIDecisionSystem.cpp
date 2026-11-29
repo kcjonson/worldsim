@@ -255,13 +255,19 @@ namespace ecs {
 		///                  else                  -> opportunistic_work
 		///   Craft/Build/Deconstruct              -> committed_work
 		///   Wander                               -> idle
+		/// A need's own option serves its need: not gathering food, and the need not satisfied. The one test both its rung
+		/// (classifyTier) and the needs it serves (EvaluatedOption::needsServed) read, so they never disagree.
+		[[nodiscard]] bool servesItsNeed(const EvaluatedOption& option) {
+			return option.taskType == TaskType::FulfillNeed && !option.gathersFood && option.status != OptionStatus::Satisfied;
+		}
+
 		[[nodiscard]] uint8_t classifyTier(const EvaluatedOption& option, const assets::DecisionRungs& rungs) {
 			switch (option.taskType) {
 				case TaskType::FulfillNeed:
 					// Gathering food for the pack is idle filler. A satisfied need needs no action; sort it to
 					// idle so it can't outrank real work in the trace (it's filtered from selection anyway by
 					// its status).
-					if (option.gathersFood || option.status == OptionStatus::Satisfied) {
+					if (!servesItsNeed(option)) {
 						return rungs.idle;
 					}
 					return option.critical ? rungs.criticalNeed : rungs.ordinaryNeed;
@@ -397,7 +403,7 @@ namespace ecs {
 			option.tier = classifyTier(option, rungs);
 			// A need's own option serves its one need while it is below seek; a chain option counted its needs when offered.
 			if (option.taskType == TaskType::FulfillNeed) {
-				option.needsServed = !option.gathersFood && option.status != OptionStatus::Satisfied ? 1 : 0;
+				option.needsServed = servesItsNeed(option) ? 1 : 0;
 			}
 
 			// Wander is the idle floor; no nearest-source preference applies. It never sets
@@ -2179,12 +2185,13 @@ namespace ecs {
 					}
 				}
 
-				// A chain the decision does not offer (one the chain test helper started) has no option to match: it keeps
-				// its task against every option on a lower rung, and yields to its own rung or a higher one. One whose route
-				// failed is a fresh pick.
-				const bool unofferedChainHolds = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::None &&
-												 task.navState != NavState::CantFindWayTo &&
-												 (selected == nullptr || selected->tier > currentTier);
+				// A running chain no option of this decision names (an order, or a need's or work's chain whose option is no
+				// longer offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
+				// one. One whose route failed is a fresh pick.
+				const bool unofferedChainHolds =
+					task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo &&
+					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
+					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
 					task.timeSinceEvaluation = 0.0F;
 				}
@@ -2334,16 +2341,19 @@ namespace ecs {
 						putDownUnwantedArmful(inventory, position, *trace);
 					}
 
-					LOG_INFO(
-						Engine,
-						"[AI] Entity %llu: %s (tier %d, score %.0f) → (%.1f, %.1f)",
-						static_cast<unsigned long long>(entity),
-						task.reason.c_str(),
-						static_cast<int>(task.priorityTier) + 1, // tiers are counted from 1 at the top rung, as the task list shows them
-						task.priority,
-						task.targetPosition.x,
-						task.targetPosition.y
-					);
+					// A chain that did not start, or finished as it started, leaves no task to report.
+					if (task.isActive()) {
+						LOG_INFO(
+							Engine,
+							"[AI] Entity %llu: %s (tier %d, score %.0f) → (%.1f, %.1f)",
+							static_cast<unsigned long long>(entity),
+							task.reason.c_str(),
+							static_cast<int>(task.priorityTier) + 1, // tiers are counted from 1 at the top rung, as the task list shows them
+							task.priority,
+							task.targetPosition.x,
+							task.targetPosition.y
+						);
+					}
 				}
 			} else if (warnedMissingDecisionComponents.insert(entity).second) {
 				LOG_WARNING(
@@ -3773,7 +3783,13 @@ namespace ecs {
 		const ClaimExclusion self	= ClaimExclusion::of(task);
 		const uint8_t		 tier	= chain ? task.rankedTier(m_rungs.idle) : needTier(needs->get(NeedType::Hunger), m_rungs);
 		const uint8_t		 served = chain ? task.chain.needs : needBit(NeedType::Hunger);
-		const auto			 eats	= [tier, served](const ClaimHolder& holder) { return (holder.needs & served) != 0 && holder.tier <= tier; };
+		// Only food is read by holder: anything else any other holder takes.
+		const auto*			 memory = world->getComponent<Memory>(entity);
+		const auto*			 known = memory != nullptr ? memory->getWorldEntity(choice.sourceKey) : nullptr;
+		const bool			 food = !chain || queries::isFood(m_registry, known != nullptr ? known->defNameId : 0U, choice.itemDefNameId);
+		const auto			 eats = [tier, served, food](const ClaimHolder& holder) {
+			  return !food || ((holder.needs & served) != 0 && holder.tier <= tier);
+		};
 		if (choice.itemDefNameId == 0) {
 			const ClaimTarget bush{.kind = TargetKind::WorldKey, .key = choice.sourceKey};
 			return choice.quantity == 0 && !chain ? m_claims.useHolder(bush, self).has_value()

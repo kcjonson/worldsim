@@ -39,6 +39,7 @@ namespace construction {
 namespace ecs {
 
 class World;
+class AIDecisionSystem;
 struct Inventory;
 
 enum class ActionMoment : uint8_t { Started, Finished };
@@ -95,6 +96,16 @@ struct ChainStart {
 	ChainEntryKind						   entryKind = ChainEntryKind::None;
 	assets::EntryHandle<assets::WorkEntry> work;
 	uint8_t								   needs = 0;
+};
+
+/// How running a chain's steps left it.
+enum class ChainRun : uint8_t {
+	/// A step waits: a `go` walking, a `do` to act.
+	Running,
+	/// Its last step completed.
+	Finished,
+	/// It ended without finishing: no target for a step, a claim it cannot take, nothing to run.
+	Failed,
 };
 
 /// A query's pick as a chain's target, with the claim the query says it takes.
@@ -223,9 +234,10 @@ public:
 
 	/// Start `start.chain` on `entity` at `start.step`: its action in progress is cleared, its task becomes the chain
 	/// (a new claim identity), the claims of every step whose target is already known are taken, and the steps run up
-	/// to the first that waits (a `go` walking, a `do` acting). False, with the task ended and the reason logged, when
-	/// the chain cannot start (no step target found, a claim it cannot size), or when it finished at once.
-	bool startChain(EntityID entity, const ChainStart& start);
+	/// to the first that waits (a `go` walking, a `do` acting). Running then; Finished, with the task ended, when its
+	/// last step completed at once; Failed, with the task ended and the reason logged, when it cannot start (no step
+	/// target found, a claim it cannot size).
+	ChainRun startChain(EntityID entity, const ChainStart& start);
 
 	/// Whether the first action `start` would perform needs free hands (the hands key at selection): the first `do` it
 	/// reaches, through unmet `have` steps and `run` steps, an action group's member for that step's target. False for a
@@ -394,9 +406,9 @@ private:
 	void runChain(float deltaTime, const ChainActor& actor);
 
 	/// Run the steps from the current one up to the first that waits (a `go` walking, a `do` to act). The first `go`
-	/// run walks to `given` when it is set (the target the option already resolved) instead of finding its own. False
-	/// once the chain has ended, finished or not.
-	bool runSteps(const ChainActor& actor, const ChainTarget* given);
+	/// run walks to `given` when it is set (the target the option already resolved) instead of finding its own. Running
+	/// while a step waits; Finished or Failed once the chain has ended.
+	ChainRun runSteps(const ChainActor& actor, const ChainTarget* given);
 
 	/// The step the chain is on: the innermost running chain's current step.
 	[[nodiscard]] const assets::ChainStep& currentStep(const struct Task& task) const;
@@ -488,7 +500,14 @@ private:
 	bool requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why);
 
 	/// Whether another creature's claim takes the current `go`'s target from this one, as its query reads claims.
-	[[nodiscard]] bool goTargetTaken(const ChainActor& actor, const ChainTarget& target) const;
+	[[nodiscard]] bool goTargetTaken(const ChainActor& actor, const ChainTarget& target);
+
+	/// Where `target` stands now: its entity's position while it exists, else where it was resolved.
+	[[nodiscard]] glm::vec2 standingAt(const ChainTarget& target) const;
+
+	/// The decision system whose claim index the runner reads, found once; none in a world without one.
+	[[nodiscard]] const AIDecisionSystem* decisionSystem();
+	const AIDecisionSystem*				  decision = nullptr;
 
 	/// The claims a step's query reads (ClaimReading) for the creature's chain: the kinds the `do` acting on the go's
 	/// target names, the needs the chain serves, and its rung.
@@ -500,8 +519,8 @@ private:
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor);
 
-	/// The world a runner's query reads.
-	[[nodiscard]] queries::QueryWorld chainQueryWorld();
+	/// The world a runner's query reads, the colony's boxes listed only when `readsBoxes`.
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsBoxes);
 
 	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.
 	[[nodiscard]] double clockSeconds() const;

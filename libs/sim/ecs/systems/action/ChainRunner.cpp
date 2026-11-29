@@ -120,7 +120,7 @@ namespace ecs {
 		return time != nullptr ? time->simulationSeconds() : 0.0;
 	}
 
-	bool ActionSystem::startChain(EntityID entity, const ChainStart& start) {
+	ChainRun ActionSystem::startChain(EntityID entity, const ChainStart& start) {
 		auto* task = world->getComponent<Task>(entity);
 		auto* action = world->getComponent<Action>(entity);
 		auto* position = world->getComponent<Position>(entity);
@@ -129,7 +129,7 @@ namespace ecs {
 		auto* inventory = world->getComponent<Inventory>(entity);
 		if (task == nullptr || action == nullptr || position == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr) {
 			LOG_ERROR(Engine, "[Chain] Entity %llu lacks what a chain runs on; nothing started", static_cast<unsigned long long>(entity));
-			return false;
+			return ChainRun::Failed;
 		}
 		if (chainWiring.library == nullptr || chainWiring.chains == nullptr || chainWiring.evaluator == nullptr || !start.chain.valid() ||
 			start.chain.index >= chainWiring.library->chains.size()) {
@@ -138,7 +138,7 @@ namespace ecs {
 				"[Chain] Entity %llu: the chain runner is not wired, or the chain named is none of its library's; nothing started",
 				static_cast<unsigned long long>(entity)
 			);
-			return false;
+			return ChainRun::Failed;
 		}
 		const ChainActor actor{
 			.entity = entity,
@@ -188,7 +188,7 @@ namespace ecs {
 		const ChainTarget* claimsGiven = given;
 		if (!takeKnownClaims(actor, start.chain, start.step, claimsGiven, 0, true)) {
 			endChain(actor, "a claim its steps name cannot be taken");
-			return false;
+			return ChainRun::Failed;
 		}
 		return runSteps(actor, given);
 	}
@@ -323,7 +323,7 @@ namespace ecs {
 			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.target() == oldKey;
 		});
 		walked = target;
-		task->chain.targetAtStepStart = target.position;
+		task->chain.targetAtStepStart = standingAt(target);
 		fileClaims(actor);
 		return claimForGo(actor, target);
 	}
@@ -379,7 +379,7 @@ namespace ecs {
 		return next == nullptr || next->claims == 0 || takeStepClaims(actor, *next, target);
 	}
 
-	bool ActionSystem::runSteps(const ChainActor& actor, const ChainTarget* given) {
+	ChainRun ActionSystem::runSteps(const ChainActor& actor, const ChainTarget* given) {
 		Task&		   task = actor.task;
 		ChainProgress& progress = task.chain;
 		for (;;) {
@@ -389,13 +389,13 @@ namespace ecs {
 					Engine, "[Chain] Entity %llu runs a chain its library does not hold", static_cast<unsigned long long>(actor.entity)
 				);
 				endChain(actor, "its chain is none of the library's");
-				return false;
+				return ChainRun::Failed;
 			}
 			const assets::ChainEntry& chain = chainWiring.library->chains[frame.chain.index];
 			if (frame.step >= chain.steps.size()) {
 				if (--progress.depth == 0) {
 					endChain(actor, "finished");
-					return false;
+					return ChainRun::Finished;
 				}
 				nextStep(task);
 				continue;
@@ -411,20 +411,20 @@ namespace ecs {
 				given = nullptr;
 				if (!target.resolved()) {
 					endChain(actor, "its go step found no target");
-					return false;
+					return ChainRun::Failed;
 				}
 				progress.stepTarget = target;
-				progress.targetAtStepStart = target.position;
+				progress.targetAtStepStart = standingAt(target);
 				if (!claimForGo(actor, target)) {
 					endChain(actor, "a claim its steps name cannot be taken");
-					return false;
+					return ChainRun::Failed;
 				}
 				if (glm::distance(actor.position.value, target.goal) <= kActionReachMeters) {
 					nextStep(task);
 					continue;
 				}
 				headToTarget(actor.entity, task, target);
-				return true;
+				return ChainRun::Running;
 			}
 			if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
 				// Where the creature stands: nothing moves it while it acts.
@@ -437,10 +437,7 @@ namespace ecs {
 					navPath->valid = false;
 				}
 				const ChainTarget& target = doTarget(task, *doStep);
-				const auto*		   live = target.entity != kInvalidEntity && world->isAlive(target.entity)
-											  ? world->getComponent<Position>(target.entity)
-											  : nullptr;
-				progress.targetAtStepStart = live != nullptr ? live->value : target.position;
+				progress.targetAtStepStart = standingAt(target);
 				progress.heldItem = 0;
 				progress.heldAtStart = 0;
 				if (names(step.ends, assets::EndEvent::HeldGone)) {
@@ -458,7 +455,7 @@ namespace ecs {
 																  : progress.goal.item;
 					progress.heldAtStart = heldUnits(actor, progress.heldItem);
 				}
-				return true;
+				return ChainRun::Running;
 			}
 			const auto* have = std::get_if<assets::HaveStep>(&step.step);
 			const auto* run = std::get_if<assets::RunStep>(&step.step);
@@ -470,7 +467,7 @@ namespace ecs {
 				if (progress.depth >= ChainProgress::kMaxDepth) {
 					LOG_ERROR(Engine, "[Chain] %s nests deeper than a chain may", chain.id.c_str());
 					endChain(actor, "it nests deeper than a chain may");
-					return false;
+					return ChainRun::Failed;
 				}
 				progress.frames[progress.depth++] = {.chain = have != nullptr ? have->fetch.handle : run->chain.handle, .step = 0};
 				continue;
@@ -492,7 +489,7 @@ namespace ecs {
 			}
 			LOG_ERROR(Engine, "[Chain] %s: <leave_colony/> needs colony membership, which the sim does not have", chain.id.c_str());
 			endChain(actor, "it asked to leave the colony, which the sim cannot do");
-			return false;
+			return ChainRun::Failed;
 		}
 	}
 
@@ -541,8 +538,9 @@ namespace ecs {
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
 				// A target gone on the way (a remembered thing forgotten, a box or entity no longer there, a creature that
-				// no longer exists), one a route found no known way to, or one another creature's claim now takes: its query
-				// is asked again; a target the option named ends the chain.
+				// no longer exists), or one another creature's claim now takes: its query is asked again, and a target the
+				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
+				// a target the option named keeps its task, which holds only the goods it carries until a route is found.
 				const auto* live = target.entity != kInvalidEntity && world->isAlive(target.entity)
 									   ? world->getComponent<Position>(target.entity)
 									   : nullptr;
@@ -554,10 +552,11 @@ namespace ecs {
 				const auto*	   memo = world->getComponent<SourceReachMemo>(actor.entity);
 				const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Box;
 				const uint64_t verdictKey = keyed ? target.key : hashWorldEntity(target.position, 0);
-				const char*	   why = gone												 ? "the target it walked to is gone"
-									 : memo != nullptr && memo->hasVerdict(verdictKey) ? "no known way to the target it walked to"
-									 : goTargetTaken(actor, target)						 ? "the target it walked to is taken"
-																						 : nullptr;
+				const bool	   picked = go->query.has_value();
+				const char*	   why = gone ? "the target it walked to is gone"
+									 : picked && memo != nullptr && memo->hasVerdict(verdictKey) ? "no known way to the target it walked to"
+									 : goTargetTaken(actor, target)								 ? "the target it walked to is taken"
+																								 : nullptr;
 				if (why != nullptr && !requeryGo(actor, *go, why)) {
 					return;
 				}
@@ -578,7 +577,7 @@ namespace ecs {
 				return;
 			}
 			nextStep(task);
-			if (!runSteps(actor, nullptr)) {
+			if (runSteps(actor, nullptr) != ChainRun::Running) {
 				return;
 			}
 		}
@@ -672,7 +671,8 @@ namespace ecs {
 			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), *served, goal.item);
 			request.goal = &queryGoal;
 		}
-		const queries::QueryResult	   result = chainWiring.evaluator->evaluate(request, chainQueryWorld());
+		const queries::QueryResult result =
+			chainWiring.evaluator->evaluate(request, chainQueryWorld(chainWiring.evaluator->readsBoxes(request.query)));
 		const queries::QueryCandidate* pick = result.target();
 		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
 	}
@@ -688,14 +688,27 @@ namespace ecs {
 		};
 	}
 
-	bool ActionSystem::goTargetTaken(const ChainActor& actor, const ChainTarget& target) const {
+	glm::vec2 ActionSystem::standingAt(const ChainTarget& target) const {
+		const auto* live = target.entity != kInvalidEntity && world->isAlive(target.entity) ? world->getComponent<Position>(target.entity) : nullptr;
+		return live != nullptr ? live->value : target.position;
+	}
+
+	const AIDecisionSystem* ActionSystem::decisionSystem() {
+		if (decision == nullptr) {
+			decision = world->tryGetSystem<AIDecisionSystem>();
+		}
+		return decision;
+	}
+
+	bool ActionSystem::goTargetTaken(const ChainActor& actor, const ChainTarget& target) {
 		const assets::DoStep* acting = doStepAfterGo(actor.task);
-		const auto*			  ai = world->tryGetSystem<AIDecisionSystem>();
+		const auto*			  ai = decisionSystem();
 		if (acting == nullptr || acting->claims == 0 || ai == nullptr || !target.resolved()) {
 			return false;
 		}
 		const queries::ClaimReading reading = claimReading(actor, acting);
-		const auto					taker = [&reading](const ClaimHolder& holder) { return queries::takes(reading, holder); };
+		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
+		const auto					taker = [&reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food); };
 		const Claim					claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
 		const ClaimTarget			on{.kind = claim.targetKind(), .key = claim.target()};
 		if (claim.kind() == ClaimKind::Use) {
@@ -732,7 +745,7 @@ namespace ecs {
 		});
 		fileClaims(actor);
 		walked = again;
-		task.chain.targetAtStepStart = again.position;
+		task.chain.targetAtStepStart = standingAt(again);
 		if (!claimForGo(actor, again)) {
 			endChain(actor, "a claim its steps name cannot be taken");
 			return false;
@@ -741,13 +754,15 @@ namespace ecs {
 		return true;
 	}
 
-	queries::QueryWorld ActionSystem::chainQueryWorld() {
+	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsBoxes) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
 		if (auto* ai = world->tryGetSystem<AIDecisionSystem>()) {
 			query.claims = &ai->claimIndex();
-			query.boxes = ai->colonyBoxes(query.boxesStamp);
+			if (readsBoxes) {
+				query.boxes = ai->colonyBoxes(query.boxesStamp);
+			}
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;
@@ -1031,26 +1046,24 @@ namespace ecs {
 			held = item != 0 ? ecs::availableQuantity(inventory, registry.getDefName(item)) : 0U;
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
-			std::vector<std::string>	 counted;
-			const auto					 count = [&](const std::string& defName) {
-				  if (std::ranges::find(counted, defName) != counted.end()) {
-					  return;
-				  }
-				  counted.push_back(defName);
-				  const auto* def = registry.getDefinition(defName);
-				  // Food is an item's property, not a capability of the thing.
-				  const bool has = capability == assets::CapabilityType::Edible
-													   ? def != nullptr && def->isEdible()
-													   : registry.hasCapability(registry.getDefNameId(defName), capability);
-				  held += has ? ecs::availableQuantity(inventory, defName) : 0U;
+			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
+			// both hands and counts once.
+			const auto counts = [&](const ItemStack& stack) {
+				const auto* def = registry.getDefinition(stack.defName);
+				// Food is an item's property, not a capability of the thing.
+				return def != nullptr &&
+					   (capability == assets::CapabilityType::Edible ? def->isEdible() : registry.hasCapability(registry.getDefNameId(stack.defName), capability));
 			};
 			for (const ItemStack& stack : inventory.items) {
-				count(stack.defName);
+				held += counts(stack) ? stack.quantity : 0U;
 			}
-			for (const std::optional<ItemStack>* hand : {&inventory.leftHand, &inventory.rightHand}) {
-				if (hand->has_value()) {
-					count((*hand)->defName);
-				}
+			if (inventory.leftHand.has_value() && counts(*inventory.leftHand)) {
+				held += inventory.leftHand->quantity;
+			}
+			const bool mirrored = inventory.leftHand.has_value() && inventory.rightHand.has_value() &&
+								  inventory.leftHand->defName == inventory.rightHand->defName && ecs::itemIsTwoHand(registry, inventory.rightHand->defName);
+			if (inventory.rightHand.has_value() && !mirrored && counts(*inventory.rightHand)) {
+				held += inventory.rightHand->quantity;
 			}
 		}
 		// The planned amount beyond the cargo the chain was handed.

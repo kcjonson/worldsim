@@ -456,6 +456,17 @@ namespace ecs::test {
 				const ChainTarget& target,
 				const ChainOption& option = {}
 			) {
+				return startChainRun(colonist, chain, step, target, option) == ChainRun::Running;
+			}
+
+			/// startChainAt, telling a chain that finished as it started from one that failed.
+			ChainRun startChainRun(
+				EntityID		   colonist,
+				const std::string& chain,
+				uint8_t			   step,
+				const ChainTarget& target,
+				const ChainOption& option = {}
+			) {
 				const auto handle = library.findChain(chainId(chain));
 				EXPECT_TRUE(handle.valid()) << chain;
 				return actionSystem->startChain(
@@ -753,7 +764,7 @@ namespace ecs::test {
 		other.addComponent<Inventory>(again, Inventory::createForColonist());
 		other.addComponent<Task>(again, Task{});
 		other.addComponent<Action>(again, Action{});
-		ASSERT_TRUE(otherActions.startChain(again, {.chain = library.findChain("test/wander"), .tier = 0}));
+		ASSERT_TRUE(otherActions.startChain(again, {.chain = library.findChain("test/wander"), .tier = 0}) == ChainRun::Running);
 		EXPECT_EQ(other.getComponent<Task>(again)->targetPosition, first);
 	}
 
@@ -871,7 +882,7 @@ namespace ecs::test {
 		setNeed(colonist, NeedType::Temperature, 30.0F);
 		world->update(kTick);
 		const std::vector<EvaluatedOption> offered = chainOptionsOf(colonist);
-		ASSERT_EQ(offered.size(), 3U) << "unwind, one bask for both needs, and the idle stroll";
+		ASSERT_EQ(offered.size(), 2U) << "unwind and one bask for both needs; the idle stroll waits while they are on offer";
 		const auto basks = std::ranges::count_if(offered, [](const EvaluatedOption& option) { return option.needsServed == 2; });
 		EXPECT_EQ(basks, 1) << "one option serves both needs that name bask";
 		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it ranks ahead of the nearer unwind";

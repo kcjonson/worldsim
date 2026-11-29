@@ -59,6 +59,7 @@ namespace ecs {
 struct EvaluatedOption;
 class LoosePileIndex;
 class NavigationSystem;
+class ActionSystem;
 
 /// The colonist whose task this is decides at the AI's next update: shouldReEvaluate's interval check
 /// passes. The one way another system asks for a decision now.
@@ -316,6 +317,8 @@ struct ChainOffer {
 	ChainTarget source;
 	ChainTarget destination;
 	ChainGoal	goal;
+	/// The first target the chain walks to (or acts at), once resolved: what a start that fails leaves its verdict on.
+	ChainTarget first;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
 };
@@ -609,46 +612,6 @@ private:
 
 	// --- Chain options (ChainOptions.cpp) ---
 
-	/// What one deciding colonist's chain options read, gathered once per decision.
-	struct ChainDecision {
-		EntityID					 entity = kInvalidEntity;
-		const struct Position&		 position;
-		const struct NeedsComponent& needs;
-		const struct Memory&		 memory;
-		const struct Task&			 currentTask;
-		const struct Inventory&		 inventory;
-		struct SourceReachMemo&		 sourceReach;
-		float						 agentRadius = 0.3F;
-		bool						 haveMesh = false;
-		geometry::nav::ComponentLabel hisLabel = geometry::nav::kNoComponent;
-	};
-
-	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
-	/// it), for each of its idle rows, and for each work entry, goal, and item the colony's goals offer, each with its
-	/// first target resolved, its claims read, and its rung set.
-	void addChainOptions(const ChainDecision& decision, struct DecisionTrace& trace);
-
-	/// Resolve `offer`'s first target (the first `go` it reaches, through unmet `have` steps and `run` steps) into
-	/// `option` and `offer`: its status, target, distance, and Reserved holder. `round` is the nearest-of round size for
-	/// a need option, 0 for one target.
-	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option, std::size_t round);
-
-	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
-	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does
-	/// not start, or finished at once, leaves no task, and the next decision waits for the interval.
-	void startChainOption(
-		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, const struct Position& position,
-		const struct Memory& memory
-	);
-
-	/// The first action `option` performs needs free hands: a chain option's hands key (for `entity`), else its task
-	/// type's first action.
-	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
-
-	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.
-	/// False when they cannot.
-	bool moveChainTarget(EntityID entity, Task& task, std::uint8_t index);
-
 	/// Per creature, the chains its needs name and its idle rows, resolved once when the library is wired.
 	struct CreatureChains {
 		uint32_t definition = 0;
@@ -674,8 +637,92 @@ private:
 		const char* label = "";
 	};
 
+	/// One chain a deciding colonist's seeking needs name, and the needs that name it.
+	struct NamedChain {
+		assets::EntryHandle<assets::ChainEntry> chain;
+		uint8_t									needs = 0;
+	};
+
+	/// What one deciding colonist's chain options read, gathered once per decision.
+	struct ChainDecision {
+		EntityID					 entity = kInvalidEntity;
+		const struct Position&		 position;
+		const struct NeedsComponent& needs;
+		const struct Memory&		 memory;
+		const struct Task&			 currentTask;
+		const struct Inventory&		 inventory;
+		struct SourceReachMemo&		 sourceReach;
+		float						 agentRadius = 0.3F;
+		bool						 haveMesh = false;
+		geometry::nav::ComponentLabel hisLabel = geometry::nav::kNoComponent;
+		/// The chain runner whose walk the options read, found once a decision.
+		ActionSystem* actions = nullptr;
+	};
+
+	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
+	/// it), for each work entry, goal, and item the colony's goals offer, and, when nothing on a higher rung is on offer,
+	/// for each of its idle rows, each with its first target resolved, its claims read, and its rung set. Costs nothing
+	/// when the library offers no chain.
+	void addChainOptions(const ChainDecision& asked, struct DecisionTrace& trace);
+
+	/// The creature's chains, by its appearance's definition; none for a creature the library does not know.
+	[[nodiscard]] const CreatureChains* creatureOf(EntityID entity) const;
+
+	void addNeedOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
+
+	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
+	void offerWork(
+		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, struct DecisionTrace& trace
+	);
+
+	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero.
+	void sizeWorkOption(const ChainDecision& decision, uint32_t item, EvaluatedOption& option, ChainOffer& offer);
+
+	/// File `offer` as the decision's next chain offer, `option` its trace row with its first target resolved.
+	void offerChain(
+		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, std::size_t round,
+		struct DecisionTrace& trace
+	);
+
+	/// Resolve `offer`'s first target (the first `go` it reaches, through unmet `have` steps and `run` steps) into
+	/// `option` and `offer`: its status, target, distance, and Reserved holder. `round` is the nearest-of round size for
+	/// a need option, 0 for one target.
+	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option, std::size_t round);
+
+	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
+	/// first; the colony's boxes listed only when the query reads them.
+	[[nodiscard]] queries::QueryResult askChainQuery(
+		const ChainDecision& decision, const ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
+		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep
+	);
+
+	/// Where a route to `target` ends for the deciding creature, none under a verdict or with no known way.
+	[[nodiscard]] std::optional<glm::vec2> chainRouteEnd(const ChainDecision& decision, const ChainTarget& target);
+
+	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
+	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does
+	/// not start, or finished at once, leaves no task, and the next decision waits for the interval.
+	void startChainOption(
+		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, const struct Position& position,
+		const struct Memory& memory
+	);
+
+	/// The first action `option` performs needs free hands: a chain option's hands key (for `entity`), else its task
+	/// type's first action.
+	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
+
+	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.
+	/// False when they cannot.
+	bool moveChainTarget(EntityID entity, Task& task, std::uint8_t index);
+
 	const assets::EntryLibrary* library = nullptr;
 	queries::QueryEvaluator*	evaluator = nullptr;
+	/// The library offers some chain: a creature's need or idle row names one, or a work entry exists.
+	bool offersChains = false;
+	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.
+	std::vector<NamedChain> namedChains;
 	/// Every need some creature's chains meet, as needBit bits: a need of these crossing into critical decides at once.
 	uint8_t						chainedNeeds = 0;
 	std::vector<CreatureChains> creatureChains;
