@@ -5,7 +5,9 @@
 
 #include <boolean/RingBoolean.h>
 #include <polygon/Polygon.h>
+#include <utils/Log.h>
 #include <vector/ArtBuild.h>
+#include <vector/Tessellator.h>
 
 #include <glm/common.hpp>
 #include <glm/vec3.hpp>
@@ -468,6 +470,85 @@ namespace assets {
 		return {low, high};
 	}
 
+	// ─── A drawing's shapes as views draw them ────────────────────────────────────────────────────────────
+
+	namespace {
+
+		/// renderer::appendShapeMesh's limit: a mesh's indices are 16-bit.
+		constexpr size_t kMeshVertexLimit = 65535;
+
+		/// CSS brightness() as appendShapeMesh applies it: RGB times the brightness, clamped, alpha untouched.
+		Foundation::Color brightened(const Foundation::Color& color, float brightness) {
+			return {
+				std::clamp(color.r * brightness, 0.0F, 1.0F), std::clamp(color.g * brightness, 0.0F, 1.0F), std::clamp(color.b * brightness, 0.0F, 1.0F), color.a
+			};
+		}
+
+	} // namespace
+
+	// Both follow renderer::appendShapeMesh's fill step by step (the tessellator's options, which subpaths it takes, the
+	// colour at each source vertex, the transform after), so a view drawn from the cache equals one drawn by it.
+	ItemDrawingShape drawingShape(renderer::LoadedSVGShape shape, float minPixelsPerMeter) {
+		ItemDrawingShape out;
+		if (shape.hasFill) {
+			const bool					 hasGradient = shape.gradient.type != renderer::GradientFill::Type::None;
+			renderer::TessellatorOptions options;
+			options.fanFromCentroid = hasGradient && shape.paths.size() == 1;
+			renderer::Tessellator	  tessellator;
+			renderer::TessellatedMesh mesh;
+			bool					  tessellated = false;
+			if (shape.paths.size() == 1) {
+				tessellated = shape.paths[0].vertices.size() >= 3 && tessellator.Tessellate(shape.paths[0], mesh, options);
+			} else {
+				std::vector<renderer::VectorPath> contours;
+				for (const renderer::VectorPath& path : shape.paths) {
+					if (path.vertices.size() >= 3) {
+						contours.push_back(path);
+					}
+				}
+				tessellated = !contours.empty() && tessellator.Tessellate(contours, mesh, options);
+			}
+			if (tessellated) {
+				mesh.colors.clear();
+				mesh.colors.reserve(mesh.vertices.size());
+				for (const Foundation::Vec2& vertex : mesh.vertices) {
+					mesh.colors.push_back(hasGradient ? shape.gradient.colorAt(vertex) : shape.fillColor);
+				}
+				mesh.parts.clear();
+				out.fill = std::move(mesh);
+			} else {
+				LOG_WARNING(Engine, "a parts drawing's fill (%zu subpaths) failed to tessellate; it draws without it", shape.paths.size());
+			}
+		}
+		if (shape.hasStroke) {
+			out.stroke = renderer::LoadedSVGShape{
+				.paths = shape.paths, .hasFill = false, .hasStroke = true, .strokeColor = shape.strokeColor, .strokeWidth = shape.strokeWidth
+			};
+		}
+		out.shape = std::move(shape);
+		out.minPixelsPerMeter = minPixelsPerMeter;
+		return out;
+	}
+
+	void appendDrawingShape(const ItemDrawingShape& shape, renderer::TessellatedMesh& out, const renderer::ShapeMeshArgs& args) {
+		const renderer::TessellatedMesh& fill = shape.fill;
+		if (out.vertices.size() + fill.vertices.size() > kMeshVertexLimit) {
+			LOG_WARNING(Engine, "a parts view would exceed %zu vertices; dropping a fill", kMeshVertexLimit);
+		} else if (!fill.vertices.empty()) {
+			const auto base = static_cast<uint16_t>(out.vertices.size());
+			for (size_t i = 0; i < fill.vertices.size(); ++i) {
+				out.vertices.push_back(args.transform.applyToPoint(fill.vertices[i]));
+				out.colors.push_back(brightened(fill.colors[i], args.brightness));
+			}
+			for (const uint16_t index : fill.indices) {
+				out.indices.push_back(static_cast<uint16_t>(base + index));
+			}
+		}
+		if (shape.stroke.has_value()) {
+			renderer::appendShapeMesh(*shape.stroke, out, args);
+		}
+	}
+
 	namespace {
 
 		// ─── Drawings ────────────────────────────────────────────────────────────────────────────────
@@ -563,7 +644,7 @@ namespace assets {
 			const glm::vec2					  cell = size / static_cast<float>(kLattice);
 			for (const ItemDrawingShape& item : shapes) {
 				renderer::TessellatedMesh mesh;
-				renderer::appendShapeMesh(item.shape, mesh);
+				appendDrawingShape(item, mesh);
 				for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3) {
 					const std::array<uint16_t, 3> corners = {mesh.indices[t], mesh.indices[t + 1], mesh.indices[t + 2]};
 					const glm::vec2				  first = mesh.vertices[corners[0]];
@@ -783,8 +864,7 @@ namespace assets {
 							ItemDrawing drawing{.file = file, .sizeMeters = use->coversMeters, .shapes = {}};
 							for (const LodSvgShape& loaded : svg.shapes) {
 								drawing.shapes.push_back(
-									{.shape = mapped(loaded.shape, origin, scale, use->coversMeters),
-									 .minPixelsPerMeter = svg.elements[loaded.element].minPixelsPerMeter}
+									drawingShape(mapped(loaded.shape, origin, scale, use->coversMeters), svg.elements[loaded.element].minPixelsPerMeter)
 								);
 							}
 							drawing.averageColor = averageColorOf(drawing.shapes, drawing.sizeMeters);

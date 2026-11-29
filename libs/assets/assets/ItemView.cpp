@@ -129,15 +129,43 @@ namespace assets {
 			return {current.position + (following.position - current.position) * along, mixed(current.color, following.color, along), kNone, kNone, Place::OnPlane};
 		}
 
-		/// Appends `source`'s triangles clipped to the intersection of `planes`. A triangle wholly inside keeps its
-		/// vertices (shared with its neighbours); a cut one is a convex piece fanned back into triangles, its colours
-		/// interpolated linearly along the cut edges.
-		void clipInto(const WorkMesh& source, std::span<const HalfPlane> planes, WorkMesh& out) {
-			std::vector<uint32_t>	kept(source.positions.size(), kNone);
-			std::vector<ClipVertex> polygon;
-			std::vector<ClipVertex> next;
-			for (size_t t = 0; t + 2 < source.indices.size(); t += 3) {
-				const std::array<uint32_t, 3> corners = {source.indices[t], source.indices[t + 1], source.indices[t + 2]};
+		/// Appends a source mesh's triangles clipped to the intersection of half-planes. A triangle wholly inside keeps
+		/// its vertices (shared with its neighbours in the same clip); a cut one is a convex piece fanned back into
+		/// triangles, its colours interpolated linearly along the cut edges. Its scratch is kept from clip to clip.
+		class Clipper {
+		  public:
+			explicit Clipper(const WorkMesh& newSource)
+				: source(newSource),
+				  kept(newSource.positions.size(), kNone) {}
+
+			/// Every triangle.
+			void clipAll(std::span<const HalfPlane> planes, WorkMesh& out) {
+				for (uint32_t triangle = 0; triangle < source.indices.size() / 3; ++triangle) {
+					clipTriangle(triangle, planes, out);
+				}
+				forgetCopies();
+			}
+
+			/// The triangles numbered in `triangles`, in their order.
+			void clip(std::span<const uint32_t> triangles, std::span<const HalfPlane> planes, WorkMesh& out) {
+				for (const uint32_t triangle : triangles) {
+					clipTriangle(triangle, planes, out);
+				}
+				forgetCopies();
+			}
+
+		  private:
+			// Each clip shares vertices only within itself.
+			void forgetCopies() {
+				for (const uint32_t index : copied) {
+					kept[index] = kNone;
+				}
+				copied.clear();
+			}
+
+			void clipTriangle(uint32_t triangle, std::span<const HalfPlane> planes, WorkMesh& out) {
+				const size_t				  firstIndex = static_cast<size_t>(triangle) * 3;
+				const std::array<uint32_t, 3> corners = {source.indices[firstIndex], source.indices[firstIndex + 1], source.indices[firstIndex + 2]};
 				// Nothing strictly inside one plane (for a band, its x range misses the band's or only touches its edge):
 				// no area to keep, so nothing to clip, and a corner merely on the line doesn't become a triangle.
 				bool outside = false;
@@ -154,16 +182,17 @@ namespace assets {
 					inside = inside && insideCount == 3;
 				}
 				if (outside) {
-					continue;
+					return;
 				}
 				if (inside) {
 					for (const uint32_t index : corners) {
 						if (kept[index] == kNone) {
 							kept[index] = out.add(source.positions[index], source.colors[index]);
+							copied.push_back(index);
 						}
 						out.indices.push_back(kept[index]);
 					}
-					continue;
+					return;
 				}
 				polygon.clear();
 				for (const uint32_t index : corners) {
@@ -191,7 +220,7 @@ namespace assets {
 					}
 				}
 				if (polygon.size() < 3) {
-					continue;
+					return;
 				}
 				const uint32_t first = out.add(polygon[0].position, polygon[0].color);
 				uint32_t	   previous = out.add(polygon[1].position, polygon[1].color);
@@ -201,7 +230,13 @@ namespace assets {
 					previous = current;
 				}
 			}
-		}
+
+			const WorkMesh&			source;
+			std::vector<uint32_t>	kept;	///< a source vertex's copy in the clip's output, kNone when not copied
+			std::vector<uint32_t>	copied; ///< the entries of `kept` set in this clip
+			std::vector<ClipVertex> polygon;
+			std::vector<ClipVertex> next;
+		};
 
 		/// The half-planes of a convex polygon, whichever way it is wound.
 		std::vector<HalfPlane> halfPlanesOf(const std::vector<glm::vec2>& polygon) {
@@ -229,6 +264,56 @@ namespace assets {
 				planes.push_back({{maxX, 0.0F}, {-1.0F, 0.0F}});
 			}
 			return planes;
+		}
+
+		/// For every piece of a layout, numbered strip by strip and piece by piece, the triangles of its placement's mesh
+		/// that reach strictly inside its x range, in mesh order: the only ones its band clip keeps anything of, since
+		/// the clip drops a triangle with no corner strictly inside one band edge. A triangle is matched against its
+		/// placement's pieces sorted by minX, from the first whose running largest maxX passes the triangle's least x,
+		/// until one starts past its greatest, so each meets only the pieces near it.
+		std::vector<std::vector<uint32_t>> pieceTriangles(const StripLayout& layout, const std::vector<WorkMesh>& meshes) {
+			struct Piece {
+				size_t number = 0;
+				float  minX = 0.0F;
+				float  maxX = 0.0F;
+			};
+			std::vector<std::vector<Piece>> byPlacement(meshes.size());
+			size_t							count = 0;
+			for (const ItemStrip& strip : layout.strips) {
+				for (const StripPiece& piece : strip.pieces) {
+					byPlacement[piece.placement].push_back({count++, piece.minX, piece.maxX});
+				}
+			}
+			std::vector<std::vector<uint32_t>> triangles(count);
+			std::vector<float>				   reach;
+			for (size_t placement = 0; placement < meshes.size(); ++placement) {
+				std::vector<Piece>& pieces = byPlacement[placement];
+				if (pieces.empty()) {
+					continue;
+				}
+				std::sort(pieces.begin(), pieces.end(), [](const Piece& left, const Piece& right) { return left.minX < right.minX; });
+				reach.clear();
+				for (const Piece& piece : pieces) {
+					reach.push_back(reach.empty() ? piece.maxX : std::max(reach.back(), piece.maxX));
+				}
+				const WorkMesh& mesh = meshes[placement];
+				for (uint32_t triangle = 0; triangle < mesh.indices.size() / 3; ++triangle) {
+					const size_t firstIndex = static_cast<size_t>(triangle) * 3;
+					const float	 first = mesh.positions[mesh.indices[firstIndex]].x;
+					const float	 second = mesh.positions[mesh.indices[firstIndex + 1]].x;
+					const float	 third = mesh.positions[mesh.indices[firstIndex + 2]].x;
+					const float	 low = std::min({first, second, third});
+					const float	 high = std::max({first, second, third});
+					for (size_t index = static_cast<size_t>(std::upper_bound(reach.begin(), reach.end(), low) - reach.begin());
+						 index < pieces.size() && pieces[index].minX < high;
+						 ++index) {
+						if (pieces[index].maxX > low) {
+							triangles[pieces[index].number].push_back(triangle);
+						}
+					}
+				}
+			}
+			return triangles;
 		}
 
 		/// A closed stroke round `ring`, built in screen space.
@@ -290,14 +375,14 @@ namespace assets {
 				renderer::TessellatedMesh drawn;
 				for (const ItemDrawingShape& shape : parts.drawings[*partFace.drawing].shapes) {
 					if (keeps(shape)) {
-						renderer::appendShapeMesh(
-							shape.shape, drawn, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke, .brightness = face.shade}
+						appendDrawingShape(
+							shape, drawn, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke, .brightness = face.shade}
 						);
 					}
 				}
 				WorkMesh art;
 				art.append(drawn);
-				clipInto(art, halfPlanesOf(corners), out);
+				Clipper(art).clipAll(halfPlanesOf(corners), out);
 			}
 
 			// The top: drawn over the footprint's bounding box, turned with the placement and the item, lifted, and clipped
@@ -318,12 +403,12 @@ namespace assets {
 				renderer::TessellatedMesh drawn;
 				for (const ItemDrawingShape& shape : parts.drawings[*part.topDrawing].shapes) {
 					if (keeps(shape)) {
-						renderer::appendShapeMesh(shape.shape, drawn, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke});
+						appendDrawingShape(shape, drawn, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke});
 					}
 				}
 				WorkMesh art;
 				art.append(drawn);
-				clipInto(art, halfPlanesOf(top), out);
+				Clipper(art).clipAll(halfPlanesOf(top), out);
 			} else {
 				appendConvexFill(top, part.topColor, out);
 			}
@@ -1058,17 +1143,26 @@ namespace assets {
 		}
 
 		// Each strip's triangles in one contiguous index range, the parts order kept within it.
+		const std::vector<std::vector<uint32_t>> triangles = pieceTriangles(layout, placementMeshes);
+		std::vector<Clipper>					 clippers;
+		clippers.reserve(placementMeshes.size());
+		for (const WorkMesh& mesh : placementMeshes) {
+			clippers.emplace_back(mesh);
+		}
 		WorkMesh assembled;
+		size_t	 firstPiece = 0;
 		for (const ItemStrip& strip : layout.strips) {
 			ViewStrip& out = view.strips.emplace_back();
 			out.firstIndex = static_cast<uint32_t>(assembled.indices.size());
 			for (const uint32_t placement : order) {
-				for (const StripPiece& piece : strip.pieces) {
+				for (size_t index = 0; index < strip.pieces.size(); ++index) {
+					const StripPiece& piece = strip.pieces[index];
 					if (piece.placement == placement) {
-						clipInto(placementMeshes[placement], bandPlanes(piece.minX, piece.maxX), assembled);
+						clippers[placement].clip(triangles[firstPiece + index], bandPlanes(piece.minX, piece.maxX), assembled);
 					}
 				}
 			}
+			firstPiece += strip.pieces.size();
 			out.indexCount = static_cast<uint32_t>(assembled.indices.size()) - out.firstIndex;
 			out.anchorLocalY = strip.anchorLocalY;
 			out.minX = strip.minX;

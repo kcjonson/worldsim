@@ -137,7 +137,21 @@ namespace assets {
 	struct ItemDrawingShape {
 		renderer::LoadedSVGShape shape;					///< in metres over [0, size]
 		float					 minPixelsPerMeter = 0.0F; ///< its effective data-lod
+		/// Its fill tessellated once at load, in metres, each vertex with its colour unshaded (the gradient there, or
+		/// the fill colour): every view at every turn and level, and the average colour, draw from it. Empty with no
+		/// fill or a fill that doesn't tessellate.
+		renderer::TessellatedMesh fill;
+		/// The shape without its fill, when it has a stroke: a stroke is built per view, after the face's transform
+		/// (section 6.4), so it can't be kept as triangles.
+		std::optional<renderer::LoadedSVGShape> stroke;
 	};
+
+	/// A mapped shape as views draw it: its fill tessellated and its stroke split off.
+	[[nodiscard]] ItemDrawingShape drawingShape(renderer::LoadedSVGShape shape, float minPixelsPerMeter);
+
+	/// renderer::appendShapeMesh of a drawing's shape, from its fill tessellated at load: the same triangles and
+	/// colours, bit for bit, without tessellating again.
+	void appendDrawingShape(const ItemDrawingShape& shape, renderer::TessellatedMesh& out, const renderer::ShapeMeshArgs& args = {});
 
 	/// One drawing at the size it covers: its viewBox mapped onto [0, width] x [0, height] metres, its top
 	/// left at the origin. A file covering two sizes is read once and mapped once for each.

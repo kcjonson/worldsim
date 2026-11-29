@@ -12,7 +12,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <numeric>
@@ -1954,4 +1959,183 @@ TEST_F(ItemViewTest, TheCullReachHoldsATallSecondPartAtEveryTurn) {
 		north = std::min(north, strip.minY);
 	}
 	EXPECT_LT(north, -1.8F) << "at 270 degrees the chimney's top stands north past the bench's whole length";
+}
+
+// ─── Drawings tessellated once ───────────────────────────────────────────────────────────────────────────
+
+// Each drawing as a view draws it, from its fill tessellated at load, equals salal's appendShapeMesh of the same shapes
+// bit for bit: every drawing of the demo workbench, the test parts items, and the fixture workbench, at every level
+// (its shapes appended in order, as a face appends them), under each visible face's matrix and shade at six turns, the
+// identity, and a turn as a top's.
+TEST_F(ItemViewTest, ADrawingFromItsTessellationAtLoadEqualsAppendShapeMeshBitForBit) {
+	const auto sameBits = [](const renderer::TessellatedMesh& cached, const renderer::TessellatedMesh& direct) {
+		return cached.vertices.size() == direct.vertices.size() && cached.colors.size() == direct.colors.size() && cached.indices == direct.indices &&
+			   std::memcmp(cached.vertices.data(), direct.vertices.data(), cached.vertices.size() * sizeof(Foundation::Vec2)) == 0 &&
+			   std::memcmp(cached.colors.data(), direct.colors.data(), cached.colors.size() * sizeof(Foundation::Color)) == 0;
+	};
+	size_t compared = 0;
+	const auto check = [&](const AssetDefinition& def) {
+		SCOPED_TRACE(def.defName);
+		ASSERT_NE(def.parts, nullptr);
+		const PartsAsset& parts = *def.parts;
+		std::vector<std::pair<renderer::ShapeMeshArgs, std::string>> placings = {
+			{{}, "identity"},
+			{{.transform = {.a = 0.8F, .b = 0.6F, .c = -0.6F, .d = 0.8F, .e = 0.3F, .f = -0.7F}, .vectorEffect = renderer::VectorEffect::NonScalingStroke}, "a top's turn"},
+		};
+		for (const double degrees : {0.0, 35.0, 90.0, 200.0, 271.0, 325.0}) {
+			for (const VisibleFace& face : visibleFaces(parts, radiansOf(degrees), viewConfig())) {
+				placings.push_back(
+					{{.transform = face.matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke, .brightness = face.shade},
+					 "a face at " + std::to_string(degrees) + " degrees"}
+				);
+			}
+		}
+		for (const ItemDrawing& drawing : parts.drawings) {
+			for (size_t level = 0; level < std::max<size_t>(def.detailLevels.size(), 1); ++level) {
+				const float pixelsPerMeter = def.detailLevels.empty() ? std::numeric_limits<float>::infinity() : def.detailLevels[level];
+				for (const auto& [args, what] : placings) {
+					renderer::TessellatedMesh cached;
+					renderer::TessellatedMesh direct;
+					for (const ItemDrawingShape& shape : drawing.shapes) {
+						if (shape.minPixelsPerMeter <= pixelsPerMeter) {
+							appendDrawingShape(shape, cached, args);
+							renderer::appendShapeMesh(shape.shape, direct, args);
+						}
+					}
+					EXPECT_TRUE(sameBits(cached, direct)) << drawing.file << " at level " << level << " under " << what;
+					++compared;
+				}
+			}
+		}
+	};
+
+	ASSERT_TRUE(loadShippedViewConfig());
+	const std::filesystem::path assetsRoot = shippedConfigFolder().parent_path();
+	AssetRegistry&				registry = AssetRegistry::Get();
+	registry.clearDefinitions();
+	registry.loadDefinitionsFromFolder((assetsRoot / "sandbox" / "items").string());
+	ASSERT_NE(registry.getDefinition("Workbench"), nullptr);
+	check(*registry.getDefinition("Workbench"));
+	registry.clearDefinitions();
+	registry.loadDefinitionsFromFolder((assetsRoot / "world" / "misc").string());
+	for (const char* name : {"TestPartsBox", "TestPartsAreas", "TestClearanceBench"}) {
+		ASSERT_NE(registry.getDefinition(name), nullptr) << name;
+		check(*registry.getDefinition(name));
+	}
+	ASSERT_TRUE(loadTestViewConfig());
+	writeWorkbench();
+	const AssetDefinition* fixture = load("Workbench");
+	ASSERT_NE(fixture, nullptr);
+	check(*fixture);
+	EXPECT_GT(compared, 100U);
+}
+
+// The tessellation is the def's: a reload reads the edited drawing and views draw it, and a view built from the def
+// before the reload keeps drawing the old one for as long as it holds that def.
+TEST_F(ItemViewTest, AReloadDrawsTheEditedDrawing) {
+	const auto writeFront = [&](const char* fill) {
+		folder.write("Crate/front.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><rect width=\"100\" height=\"100\" fill=\"" + std::string(fill) + "\"/></svg>");
+	};
+	writeFront("#ff0000");
+	writeDef(
+		"Crate",
+		"<parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.5F, 0.5F, 0.5F) + "</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#000000\"/>"
+		"<sides color=\"#000000\"><face side=\"front\" drawing=\"front.svg\"/></sides></part></parts><placements>" + place("box") + "</placements>"
+	);
+	const auto reddest = [](const ItemView& view) {
+		float most = 0.0F;
+		for (const Foundation::Color& color : view.mesh.colors) {
+			most = std::max(most, color.r - color.b);
+		}
+		return most;
+	};
+	const AssetDefinition* before = load("Crate");
+	ASSERT_NE(before, nullptr);
+	const std::shared_ptr<const PartsAsset> held = before->parts;
+	EXPECT_GT(reddest(checkedView(*before, 0, 0, viewConfig())), 0.5F);
+	writeFront("#0000ff");
+	const AssetDefinition* after = load("Crate");
+	ASSERT_NE(after, nullptr);
+	EXPECT_LT(reddest(checkedView(*after, 0, 0, viewConfig())), 0.2F) << "the reloaded def draws the edited drawing";
+	EXPECT_NE(after->parts, held);
+	EXPECT_EQ(held->drawings[0].shapes[0].fill.colors.front().r, 1.0F) << "what a builder still holds is the def it started with";
+}
+
+// ─── Timings ─────────────────────────────────────────────────────────────────────────────────────────────
+
+// Not a check: the view build and load times for a PR's numbers, run by hand with --gtest_also_run_disabled_tests.
+// The shipped view config, the demo workbench (assets/sandbox/items/Workbench), and the shipped libraries.
+TEST_F(ItemViewTest, DISABLED_TimesViewBuildsAndLoads) {
+	ASSERT_TRUE(loadShippedViewConfig());
+	const std::filesystem::path assetsRoot = shippedConfigFolder().parent_path();
+	AssetRegistry&				registry = AssetRegistry::Get();
+	const auto					milliseconds = [](auto&& work, int repeats) {
+		 std::vector<double> times;
+		 for (int run = 0; run < repeats; ++run) {
+			 const auto start = std::chrono::steady_clock::now();
+			 work();
+			 times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+		 }
+		 std::sort(times.begin(), times.end());
+		 return times[times.size() / 2];
+	};
+	registry.clearDefinitions();
+	registry.loadDefinitionsFromFolder((assetsRoot / "sandbox" / "items").string());
+	const AssetDefinition* workbench = registry.getDefinition("Workbench");
+	ASSERT_NE(workbench, nullptr);
+	const auto finest = static_cast<uint8_t>(std::max<size_t>(workbench->detailLevels.size(), 1) - 1);
+	const ViewConfig& config = GameViewConfig::Get().config();
+	size_t cachedBytes = 0;
+	size_t fillTriangles = 0;
+	for (const ItemDrawing& drawing : workbench->parts->drawings) {
+		for (const ItemDrawingShape& shape : drawing.shapes) {
+			cachedBytes += shape.fill.vertices.size() * sizeof(Foundation::Vec2) + shape.fill.colors.size() * sizeof(Foundation::Color) +
+						   shape.fill.indices.size() * sizeof(uint16_t);
+			fillTriangles += shape.fill.indices.size() / 3;
+			if (shape.stroke.has_value()) {
+				for (const renderer::VectorPath& path : shape.stroke->paths) {
+					cachedBytes += path.vertices.size() * sizeof(Foundation::Vec2);
+				}
+			}
+		}
+	}
+	std::printf(
+		"CACHE workbench: %zu drawings, %zu fill triangles, %zu bytes of tessellation and stroke paths\n",
+		workbench->parts->drawings.size(),
+		fillTriangles,
+		cachedBytes
+	);
+	const double oneBuild = milliseconds([&] { (void)buildItemMesh(*workbench, 0, finest, config); }, 51);
+	const double oneTurnedBuild = milliseconds([&] { (void)buildItemMesh(*workbench, quantaOf(45.0), finest, config); }, 51);
+	const double rule12 = milliseconds(
+		[&] {
+			for (uint32_t turn = 0; turn < kTurnQuantaPerTurn; turn += 1500) {
+				(void)buildItemMesh(*workbench, turn, finest, config);
+			}
+		},
+		11
+	);
+	const double sandboxLoad = milliseconds(
+		[&] {
+			registry.clearDefinitions();
+			registry.loadDefinitionsFromFolder((assetsRoot / "sandbox" / "items").string());
+		},
+		5
+	);
+	registry.setSharedScriptsPath(assetsRoot / "shared" / "scripts");
+	const double worldLoad = milliseconds(
+		[&] {
+			registry.clearDefinitions();
+			registry.loadDefinitionsFromFolder((assetsRoot / "world").string());
+		},
+		3
+	);
+	std::printf(
+		"TIMINGS ms (median): buildItemMesh turn 0 %.3f, turn 45 %.3f; rule 12 pass %.2f; load sandbox/items %.1f; load world %.1f\n",
+		oneBuild,
+		oneTurnedBuild,
+		rule12,
+		sandboxLoad,
+		worldLoad
+	);
 }
