@@ -54,6 +54,10 @@ namespace assets {
 	/// Ten thousand lines is a polygon a kilometre across at 0.1 m, far past any item, and still a cheap draw.
 	inline constexpr int64_t kMaxHatchLinesPerPolygon = 10000;
 
+	/// An area's polygons turned by `radians` (turnedPoint) and moved to `position`: the one way an area is put at a turn,
+	/// for the overlays (at the pivot) and for an item placed in the world (PlacedItemIndex).
+	[[nodiscard]] std::vector<AreaPolygon> placedArea(const std::vector<AreaPolygon>& polygons, glm::vec2 position, float radians);
+
 	/// The overlays of a parts def at a turn, the clearance hatched every hatchSpacingMeters; empty for a def that isn't
 	/// parts.
 	[[nodiscard]] ItemOverlays itemOverlays(const AssetDefinition& def, uint32_t turnQuanta, float hatchSpacingMeters);

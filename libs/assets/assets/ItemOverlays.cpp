@@ -66,12 +66,8 @@ namespace assets {
 			std::vector<renderer::VectorPath> contours;
 			size_t							  largest = 0;
 			double							  largestArea = -1.0;
-			for (const AreaPolygon& polygon : area.polygons) {
-				AreaPolygon& turned = result.polygons.emplace_back();
-				turned.outer = turnedRing(polygon.outer, radians);
-				for (const std::vector<glm::vec2>& hole : polygon.holes) {
-					turned.holes.push_back(turnedRing(hole, radians));
-				}
+			result.polygons = placedArea(area.polygons, glm::vec2{0.0F}, radians);
+			for (const AreaPolygon& turned : result.polygons) {
 				const auto contour = [&contours](const std::vector<glm::vec2>& ring) {
 					renderer::VectorPath& path = contours.emplace_back();
 					for (const glm::vec2& point : ring) {
@@ -84,7 +80,7 @@ namespace assets {
 				}
 				if (const double size = ringArea(turned.outer); size > largestArea) {
 					largestArea = size;
-					largest = result.polygons.size() - 1;
+					largest = static_cast<size_t>(&turned - result.polygons.data());
 				}
 			}
 			if (!contours.empty()) {
@@ -101,6 +97,26 @@ namespace assets {
 		}
 
 	} // namespace
+
+	std::vector<AreaPolygon> placedArea(const std::vector<AreaPolygon>& polygons, glm::vec2 position, float radians) {
+		const auto place = [&](const std::vector<glm::vec2>& ring) {
+			std::vector<glm::vec2> placed = turnedRing(ring, radians);
+			for (glm::vec2& point : placed) {
+				point += position;
+			}
+			return placed;
+		};
+		std::vector<AreaPolygon> out;
+		out.reserve(polygons.size());
+		for (const AreaPolygon& polygon : polygons) {
+			AreaPolygon& placed = out.emplace_back();
+			placed.outer = place(polygon.outer);
+			for (const std::vector<glm::vec2>& hole : polygon.holes) {
+				placed.holes.push_back(place(hole));
+			}
+		}
+		return out;
+	}
 
 	glm::vec2 pointInside(const AreaPolygon& polygon) {
 		if (polygon.outer.empty()) {

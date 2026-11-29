@@ -8,6 +8,7 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <assets/ItemOverlays.h>
 #include <assets/PartsAsset.h>
 #include <assets/placement/InstanceTransform.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -59,10 +60,7 @@ namespace ecs {
 		};
 		ItemOutlines out{.collider = place(local.collider), .reserved = place(local.reserved)};
 		for (const std::vector<assets::AreaPolygon>& area : local.useAreas) {
-			std::vector<assets::AreaPolygon>& moved = out.useAreas.emplace_back();
-			for (const assets::AreaPolygon& polygon : area) {
-				moved.push_back({.outer = moveRing(polygon.outer), .holes = place(polygon.holes)});
-			}
+			out.useAreas.push_back(assets::placedArea(area, position, turnRadians));
 		}
 		return out;
 	}
