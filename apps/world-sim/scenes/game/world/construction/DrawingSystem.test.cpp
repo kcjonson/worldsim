@@ -1686,7 +1686,7 @@ namespace {
 
 } // namespace
 
-TEST_F(DrawingFoundationPickTest, TheFoundationEntryOpensTheToolTheSettingNames) {
+TEST_F(DrawingFoundationPickTest, TheFirstFoundationPickThisSessionOpensRectangle) {
 	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Rectangle);
 	pickFoundationEntry();
 	EXPECT_TRUE(drawing->isRectangleTool());
@@ -2626,7 +2626,7 @@ namespace {
 
 } // namespace
 
-TEST_F(DrawingSnapshotTest, NoToolHoldsNothingAndLeavesTheFoundationToolSetting) {
+TEST_F(DrawingSnapshotTest, NoToolHoldsNothingButTheLastFoundationPick) {
 	drawing->deactivate();
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	EXPECT_FALSE(shot.tool.has_value());
