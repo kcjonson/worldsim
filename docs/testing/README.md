@@ -429,7 +429,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 
 `what=drawing` answers what the drawing tools hold, so a check reads it instead of the screen. It is built when asked for and costs nothing between requests. The game scene answers it; any other scene answers 404. Every number is printed to three decimals, lengths and areas are in meters and square meters, points are `{x, y}` in world meters, and the enum names are the engine's own. Under the dev server's `control?action=pause` the view still answers, but injected input waits, so it shows the state before the pause.
 
-- `tool`: `none`, `foundationRectangle`, `foundationFreeform`, `foundationEdit`, `wall` or `opening`. `lastFoundationTool` (`rectangle` or `freeform`) is the foundation tool picked last this session, which the Build menu's Foundation entry opens. With `none` the view holds nothing of the last tool: `snap`, `pointer` and the per-tool keys are null or absent, and `status` is `active` false and the material.
+- `tool`: `none`, `foundationRectangle`, `foundationFreeform`, `foundationEdit`, `wall` or `opening`. The foundation tool the Build menu's Foundation entry opens is `settings.foundationTool`. With `none` the view holds nothing of the last tool: `snap`, `pointer` and the per-tool keys are null or absent, and `status` is `active` false and the material.
 - `followingPointer`: false while the tool is paused (the pointer is outside the window, or the window is unfocused) and before its first move. Then `snap` and `pointer` are null and `verdict.proposed` is false, and the placed `points` stay.
 - `pointer`: the pointer's world position as the tool last saw it, before any snap, or null when the tool is not following the pointer. A move over a HUD panel (the top bar, the zoom buttons, the strip, the key guide) leaves `pointer` and `snap` at their last values, and a click there is taken by the ui.
 - `points`: the placed points. In the Rectangle tool, its first corner.
@@ -468,7 +468,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 A Freeform shape with two points placed and the pointer on a third:
 
 ```json
-{"tool":"foundationFreeform","lastFoundationTool":"freeform","followingPointer":true,
+{"tool":"foundationFreeform","followingPointer":true,
  "pointer":{"x":26.248,"y":-2.304},
  "points":[{"x":16.875,"y":-8.625},{"x":26.275,"y":-8.625}],
  "snap":{"point":{"x":26.250,"y":-2.325},"kind":"None","guides":[],"lengthSnap":"Rounded",
@@ -476,7 +476,8 @@ A Freeform shape with two points placed and the pointer on a third:
  "verdict":{"valid":true,"proposed":true,"reason":""},
  "status":{"active":true,"material":"Wood","pointCount":2,"areaSquareMeters":0.000,"valid":true,"message":"","hint":"Keep placing points"},
  "settings":{"angleSteps":false,"guidesFromShape":false,"alignToExistingBuildings":false,"guidesFromWorldAxes":false,"guideCrossings":false,
-             "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,"rectangleGridSpacingMeters":1.000},
+             "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,"rectangleGridSpacingMeters":1.000,
+             "foundationTool":"Freeform"},
  "keyGuide":{"shown":true,"collapsed":false},"dialogOpen":false}
 ```
 
@@ -499,8 +500,9 @@ The defaults are `<DrawingSettingsDefaults>` in `assets/config/construction/snap
 | `roundLengths` | true | Round lengths to 0.1 m |
 | `showKeyGuide` | true | Show key guide while drawing |
 | `rectangleGridSpacingMeters` | 1.000 | Grid spacing (rectangle tool): 1 meter or 0.5 meters |
+| `foundationTool` | Rectangle | No row: the presets and the config strip's tool picker set it |
 
-Every key but the last is true or false. `rectangleGridSpacingMeters` is 1.000 or 0.500.
+Every key but the last two is true or false. `rectangleGridSpacingMeters` is 1.000 or 0.500, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`.
 
 ### The camera view
 
@@ -536,7 +538,7 @@ For a scenario author. Everything goes through `/api/input`, the way a player's 
    - Subtract is offered only for an editable blueprint. It starts the Subtract tool.
    - Demolish starts the demolition; the wall and opening panels' only button is "Demolish".
    - A foundation that hosts walls offers "Demolish building" instead of "Demolish".
-4. The menus' and Settings' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash; `menu_quick_start` and `menu_settings` on the main menu; `top_bar_menu` and, in the pause menu, `pause_menu_main_menu`; in Settings `settings_back`, one `drawing_<name>_toggle` per switch (`drawing_align_existing_toggle`, `drawing_key_guide_toggle`) and `drawing_grid_spacing` (its segments are found by their text). A click on a Settings switch at the row's left switches it. A click or a menu pick can take a frame to show in a state view, so a read sent right after it can still show the state from before; read again after a moment.
+4. The menus' and Settings' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash; `menu_quick_start` and `menu_settings` on the main menu; `top_bar_menu` and, in the pause menu, `pause_menu_settings`, `pause_menu_resume` and `pause_menu_main_menu`; in Settings `settings_back`, one `drawing_<name>_toggle` per switch (`drawing_align_existing_toggle`, `drawing_key_guide_toggle`) and `drawing_grid_spacing` (its segments are found by their text), and the three Drawing Settings presets, `drawing_preset_basic`, `drawing_preset_freeform` and `drawing_preset_helpers`. A click on a Settings switch at the row's left switches it. A click or a menu pick can take a frame to show in a state view, so a read sent right after it can still show the state from before; read again after a moment.
 5. Place points with `ev=click,x,y`, the pixel from the camera formulas above. A point that is buildable at the Quick Start landing is (30, 10); the Rectangle from (30, 10) to (34, 13) places there, while (10, 10) is water.
 6. Read `what=construction` to see what was committed. The drawing view does not say that a shape was committed; it shows the tool's state, not the shapes it built.
 

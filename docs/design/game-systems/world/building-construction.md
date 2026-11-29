@@ -64,7 +64,7 @@ Drawing comes in three levels, and a new player meets the first. The point is on
 
 The wall tool has no rectangle; it follows the same helper settings (Walls > Drawing).
 
-Select Foundation in the Build menu: it opens the foundation tool last picked this session, Rectangle the first time. A config strip appears with the tool picker, which switches between Rectangle and Freeform, material choices, and a live cost readout ([Config strip](#config-strip)). Material is picked **before** drawing; the ghost renders in that material's blueprint style. While the tool is active a small [key guide](#key-guide) panel lists its keys.
+Select Foundation in the Build menu: it opens the foundation tool [Drawing Settings](#drawing-settings) holds, Rectangle until the player picks another; a preset or the strip's tool picker sets it, and it is kept between sessions. A config strip appears with the tool picker, which switches between Rectangle and Freeform, material choices, and a live cost readout ([Config strip](#config-strip)). Material is picked **before** drawing; the ghost renders in that material's blueprint style. While the tool is active a small [key guide](#key-guide) panel lists its keys.
 
 Every drawing tool pauses while the pointer is outside the game's window or the game is in the background: nothing follows the pointer and nothing reads refused, the points already placed stay, and the tool picks up from the pointer when it comes back.
 
@@ -486,13 +486,13 @@ Foundations and walls are procedurally drawn from material definitions, not hand
 
 ### Build menu
 
-The gameplay bar's [Build▾] menu gets a **Structure** category: Foundation, Wall, Door, Window. Selecting one activates its tool and opens the config strip. Foundation opens the foundation tool last picked this session, Rectangle the first time; the strip's tool picker switches between Rectangle and Freeform.
+The gameplay bar's [Build▾] menu gets a **Structure** category: Foundation, Wall, Door, Window. Selecting one activates its tool and opens the config strip. Foundation opens the foundation tool Drawing Settings holds; the strip's tool picker switches between Rectangle and Freeform.
 
 ### Config strip
 
 A horizontal strip docked above the gameplay bar while a structure tool is active:
 
-- **Tool picker** (Foundation): switches between Rectangle ("Two corners") and Freeform ("Point by point"). The Build menu's Foundation entry opens the one last picked this session, Rectangle the first time.
+- **Tool picker** (Foundation): switches between Rectangle ("Two corners") and Freeform ("Point by point"). The pick is the foundation tool Drawing Settings holds, so the Build menu's Foundation entry opens it next time, in this game and the next.
 - **Material cards:** icon, name, per-unit cost (per m² or per m). One selected at a time; each tool keeps its own selection for the session. Add / Subtract shows none, since it keeps the edited foundation's material.
 - **Thickness presets** (Wall tool): the selected material's presets, each its name over its thickness in meters, with their stat summary (HP, insulation, cost) on hover.
 - **Type picker** (Door/Window tool): the opening types.
@@ -504,6 +504,8 @@ Changing material or thickness mid-session applies to the next shape, not shapes
 ### Drawing Settings
 
 A "Drawing Settings" pane in the game's Settings holds the player's choices about the drawing tools. Everything else about snapping (every radius, range, tolerance, count, the priority rule, the length increment's value, and the look) is tuning in the construction config file, not a player setting. Defaults are what a new player meets: the rectangle tool and no helpers.
+
+Three buttons lead the pane, under its heading and above the first switch, for the three levels of drawing: **Basic** (the Rectangle tool, every helper off), **Freeform** (the Freeform tool, every helper off), and **Freeform with helpers** (the Freeform tool, every helper on). Each sets the eight helpers, turns Round lengths on, and makes its tool the one Build > Foundation opens; it leaves Show key guide and the grid spacing as they are. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A foundation tool left on in the paused game with nothing placed becomes the preset's tool on returning to it; one with a point or a corner placed keeps its shape, and the preset's tool opens next time.
 
 | Setting | Default | What the player reads |
 |---------|---------|-----------------------|
@@ -518,6 +520,7 @@ A "Drawing Settings" pane in the game's Settings holds the player's choices abou
 | Round lengths to 0.1 m | on | Segment lengths come out round. |
 | Show key guide while drawing | on | A small panel with the keys and what the lines mean. |
 | Grid spacing (rectangle tool) | 1 m (or 0.5 m) | Rectangle corners snap to this grid. |
+| Foundation tool | Rectangle (or Freeform) | No control of its own: the presets and the config strip's tool picker set it. |
 
 The first eight are the helpers (Foundations > Drawing > Helpers); each turns on its snapping and its drawing together, in the Freeform and wall tools. The "15 degree" and "0.1 m" in the labels come from the config values.
 
@@ -685,6 +688,14 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **The key guide starts open in each game, and collapsing it is not saved**, over remembering the fold: the panel is for new players.
 - **Walls match a foundation edge's inset length** (4.796 m off a 5 m edge under a 0.2 m wall), over the edge's own length: a wall drawn to match an outer-face-flush perimeter wall comes out the same length, at the cost of an odd-looking number.
 - **No raw-pointer ring or pull line**, over the prototype's: the operating system's pointer already shows the raw position, so the game draws only the snapped-point marker and the close halo.
+
+## Addendum: drawing presets decisions
+
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the Drawing Settings presets settle, over what, and why, where the sources give a reason.
+
+- **The prototype's three presets, as they behave there**, from the owner: "whatever we had in the html/js demo I approved. we want the same behavior." and "Add the presets". Of snapping he also said "no key to toggle, just hold to disable", so the presets add no key.
+- **One-shot, with no highlight**, chosen in the build, not by the owner, as in the prototype: a preset is a shortcut to a set of switches, not a mode, so nothing remembers which was pressed.
+- **The tool a preset sets is a saved setting**, chosen in the build, not by the owner, over a tool remembered within one game: the preset changes the tool from Settings, where no game may be running, so the tool lives with the other Drawing Settings, and the tool last picked now persists between games and launches.
 
 ## Addendum: enclosed look decisions
 
