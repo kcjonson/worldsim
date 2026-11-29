@@ -584,7 +584,7 @@ namespace asset_manager {
 					verdict = "no filled shape, so no area: strokes are guides";
 					break;
 				case assets::DrawingUseCheck::Verdict::TooLarge:
-					verdict = "out of scale: mapped onto what it covers it passes the parts length limit";
+					verdict = "out of scale: " + check.limitProblem;
 					break;
 			}
 			entry.addChild<ui::Text>({.layout = kKeepHeight, .style = *style, .text = verdict, .wrap = true});

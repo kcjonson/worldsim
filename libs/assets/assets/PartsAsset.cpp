@@ -57,18 +57,18 @@ namespace assets {
 			float		meters;
 		};
 
-		/// The first of `lengths` past rule 13's limit, as its error words it ("maxX 3e+38"); empty when none is.
-		std::string firstPastLimit(std::initializer_list<NamedLength> lengths) {
+		/// The first of `lengths` past rule 13's limit, as its error words it ("maxX -3e+38 m").
+		std::optional<std::string> firstPastLimit(std::initializer_list<NamedLength> lengths) {
 			for (const NamedLength& length : lengths) {
 				if (!withinPartsLimit(length.meters)) {
-					return formatted("%s %g", length.name, static_cast<double>(length.meters));
+					return formatted("%s %g m", length.name, static_cast<double>(length.meters));
 				}
 			}
-			return {};
+			return std::nullopt;
 		}
 
 		std::string pastLimitMessage(const std::string& where, const std::string& offending) {
-			return where + " has " + offending + formatted("; a parts length is a finite number within %g m", static_cast<double>(kLargestPartsLengthMeters));
+			return where + " has " + offending + formatted("; a parts length is finite and at most %g m from zero", static_cast<double>(kLargestPartsLengthMeters));
 		}
 
 		// ─── Reading the XML ─────────────────────────────────────────────────────────────────────────
@@ -529,27 +529,33 @@ namespace assets {
 			return withoutSpaces(node.attribute("style").value()).find("fill-rule:evenodd") != std::string::npos;
 		}
 
-		std::optional<std::array<float, 4>> viewBoxOf(const std::string& bytes) {
+		/// A drawing's root viewBox, read before anything else of it, or why it has none a parts drawing may have.
+		struct DrawingFrame {
+			std::optional<std::array<float, 4>> viewBox;
+			std::string							problem;
+		};
+
+		DrawingFrame frameOf(const std::string& bytes) {
 			pugi::xml_document doc;
 			if (!doc.load_buffer(bytes.data(), bytes.size())) {
-				return std::nullopt;
+				return {.viewBox = std::nullopt, .problem = "is not well-formed XML"};
 			}
 			const pugi::xml_node root = doc.document_element();
-			std::array<float, 4> box{};
-			std::istringstream	 stream(std::string(root.attribute("viewBox").value()));
-			std::string			 text;
-			for (float& value : box) {
-				if (!(stream >> text)) {
-					return std::nullopt;
-				}
-				text.erase(std::remove(text.begin(), text.end(), ','), text.end());
-				const std::optional<float> number = parseSvgNumber(text.c_str());
-				if (!number.has_value()) {
-					return std::nullopt;
-				}
-				value = *number;
+			// Checked before the data-lod pass walks it, which recurses a level an element.
+			if (svgNestingDepth(root) > kDeepestSvgNesting) {
+				return {.viewBox = std::nullopt, .problem = "nests elements more than " + std::to_string(kDeepestSvgNesting) + " deep"};
 			}
-			return box;
+			// NanoSVG takes an <svg> at any depth as a new viewport with its own viewBox and size, which the root's
+			// viewBox, its proportions (rule 7), and its scale (rule 13) would not cover.
+			const pugi::xml_node nested = root.find_node([&](const pugi::xml_node& node) { return node != root && std::string_view(node.name()) == "svg"; });
+			if (nested) {
+				return {.viewBox = std::nullopt, .problem = "has an <svg> inside its root; a parts drawing is one viewport, so draw its shapes in a <g>"};
+			}
+			const std::optional<std::array<float, 4>> box = parseViewBox(root.attribute("viewBox").value());
+			if (!box.has_value() || !((*box)[2] > 0.0F) || !((*box)[3] > 0.0F)) {
+				return {.viewBox = std::nullopt, .problem = "has no viewBox with a width and height; its proportions are the viewBox's"};
+			}
+			return {.viewBox = box, .problem = {}};
 		}
 
 		/// The shape moved from viewBox units onto [0, size] metres: vertices scaled, stroke width by the mean
@@ -608,10 +614,12 @@ namespace assets {
 					};
 					const glm::vec2 low = glm::min(first, glm::min(second, third));
 					const glm::vec2 high = glm::max(first, glm::max(second, third));
-					const int		fromColumn = std::max(0, static_cast<int>(std::ceil(low.x / cell.x - 0.5F)));
-					const int		toColumn = std::min(kLattice - 1, static_cast<int>(std::floor(high.x / cell.x - 0.5F)));
-					const int		fromRow = std::max(0, static_cast<int>(std::ceil(low.y / cell.y - 0.5F)));
-					const int		toRow = std::min(kLattice - 1, static_cast<int>(std::floor(high.y / cell.y - 0.5F)));
+					// Clamped in double before the cast: a quotient past an int's range is no lattice point anyway.
+					const auto lattice = [](double value) { return static_cast<int>(std::clamp(value, -1.0, static_cast<double>(kLattice))); };
+					const int  fromColumn = std::max(0, lattice(std::ceil(static_cast<double>(low.x / cell.x - 0.5F))));
+					const int  toColumn = std::min(kLattice - 1, lattice(std::floor(static_cast<double>(high.x / cell.x - 0.5F))));
+					const int  fromRow = std::max(0, lattice(std::ceil(static_cast<double>(low.y / cell.y - 0.5F))));
+					const int  toRow = std::min(kLattice - 1, lattice(std::floor(static_cast<double>(high.y / cell.y - 0.5F))));
 					for (int row = fromRow; row <= toRow; ++row) {
 						for (int column = fromColumn; column <= toColumn; ++column) {
 							const glm::vec2 point{(static_cast<float>(column) + 0.5F) * cell.x, (static_cast<float>(row) + 0.5F) * cell.y};
@@ -643,23 +651,27 @@ namespace assets {
 			return {static_cast<float>(total.r / total.a), static_cast<float>(total.g / total.a), static_cast<float>(total.b / total.a), 1.0F};
 		}
 
-		/// Rule 13 on a drawing mapped onto what it covers: what passes kLargestPartsLengthMeters, as the error words it
-		/// ("a point at (1e+30, 0) m"), or a gradient a viewBox too large for its scale left with no finite transform;
-		/// nothing when it is within the limit.
-		std::optional<std::string> mappedPastLimit(const renderer::LoadedSVGShape& shape) {
-			for (const renderer::VectorPath& path : shape.paths) {
-				for (const Foundation::Vec2& vertex : path.vertices) {
-					if (!withinPartsLimit(vertex.x) || !withinPartsLimit(vertex.y)) {
-						return formatted("a point at (%g, %g) m", static_cast<double>(vertex.x), static_cast<double>(vertex.y));
-					}
-				}
+		/// Rule 13 on a mapped shape's gradient, whose numbers no other check bounds: its transform (metres to the
+		/// gradient's coordinate) finite, and no point within `reachMeters` of the drawing's corner on either axis mapped
+		/// past kLargestGradientCoordinate. As the error words it.
+		std::optional<std::string> gradientProblem(const renderer::LoadedSVGShape& shape, double reachMeters) {
+			if (shape.gradient.type == renderer::GradientFill::Type::None) {
+				return std::nullopt;
 			}
-			if (shape.hasStroke && !withinPartsLimit(shape.strokeWidth)) {
-				return formatted("a stroke %g m wide", static_cast<double>(shape.strokeWidth));
+			const float(&xform)[6] = shape.gradient.xform;
+			if (!std::all_of(std::begin(xform), std::end(xform), [](float value) { return std::isfinite(value); })) {
+				return std::string("a gradient whose transform isn't finite: it is too short for any colour to show");
 			}
-			if (shape.gradient.type != renderer::GradientFill::Type::None &&
-				!std::all_of(std::begin(shape.gradient.xform), std::end(shape.gradient.xform), [](float value) { return std::isfinite(value); })) {
-				return std::string("a gradient with no finite size");
+			const auto reach = [&](float along, float across, float offset) {
+				return (std::abs(static_cast<double>(along)) + std::abs(static_cast<double>(across))) * reachMeters + std::abs(static_cast<double>(offset));
+			};
+			const double largest = std::max(reach(xform[0], xform[2], xform[4]), reach(xform[1], xform[3], xform[5]));
+			if (largest > static_cast<double>(kLargestGradientCoordinate)) {
+				return formatted(
+					"a gradient that repeats up to %g times across it, past %g; it is too short for its colours to show",
+					largest,
+					static_cast<double>(kLargestGradientCoordinate)
+				);
 			}
 			return std::nullopt;
 		}
@@ -670,6 +682,10 @@ namespace assets {
 
 		bool sameAspect(glm::vec2 drawing, glm::vec2 covered, float tolerance) {
 			return aspectDifference(drawing, covered) <= tolerance;
+		}
+
+		std::string describeSize(glm::vec2 size) {
+			return formatted("%g x %g", static_cast<double>(size.x), static_cast<double>(size.y));
 		}
 
 		std::string describeAspect(glm::vec2 size) {
@@ -726,15 +742,70 @@ namespace assets {
 						continue;
 					}
 					const std::string bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-					const std::optional<std::array<float, 4>> box = viewBoxOf(bytes);
-					if (!box.has_value() || (*box)[2] <= 0.0F || (*box)[3] <= 0.0F) {
-						fail("drawing " + inQuotes(file) + " has no viewBox with a width and height; its proportions are the viewBox's", resolved.string());
+					const DrawingFrame frame = frameOf(bytes);
+					if (!frame.viewBox.has_value()) {
+						fail("drawing " + inQuotes(file) + " " + frame.problem, resolved.string());
 						continue;
 					}
-					const glm::vec2 viewBoxSize{(*box)[2], (*box)[3]};
-					float			finestScale = 0.0F;
+					const glm::vec2 viewBoxSize{(*frame.viewBox)[2], (*frame.viewBox)[3]};
+					const auto		moreUses = [&](size_t others) {
+						 return others == 0 ? std::string() : formatted(" (and %zu more use%s)", others, others == 1 ? "" : "s");
+					};
+					// Rule 13, the scale: a viewBox unit maps to a micrometre or more and to kLargestPartsLengthMeters or less on
+					// every use. That bounds the flattening tolerance from below, curveToleranceMeters over the largest scale.
+					std::vector<const DrawingUse*> outOfScale;
 					for (const DrawingUse* use : fileUses) {
-						finestScale = std::max({finestScale, use->coversMeters.x / viewBoxSize.x, use->coversMeters.y / viewBoxSize.y});
+						const glm::vec2 scale = use->coversMeters / viewBoxSize;
+						const auto		inRange = [](float metersPerUnit) {
+							 return metersPerUnit >= kSmallestDrawingUnitMeters && metersPerUnit <= kLargestPartsLengthMeters;
+						};
+						if (!inRange(scale.x) || !inRange(scale.y)) {
+							outOfScale.push_back(use);
+						}
+					}
+					if (!outOfScale.empty()) {
+						const DrawingUse* use = outOfScale.front();
+						const glm::vec2	  scale = use->coversMeters / viewBoxSize;
+						const std::string problem = formatted(
+							"a viewBox unit maps to %g m by %g m; it must map to %g m to %g m",
+							static_cast<double>(scale.x),
+							static_cast<double>(scale.y),
+							static_cast<double>(kSmallestDrawingUnitMeters),
+							static_cast<double>(kLargestPartsLengthMeters)
+						);
+						error(
+							"drawing",
+							"drawing " + inQuotes(file) + " has a viewBox of " + describeSize(viewBoxSize) + " units on " + use->what + ", " +
+								describeSize(use->coversMeters) + " m" + moreUses(outOfScale.size() - 1) + ": " + problem,
+							resolved.string(),
+							fileParts
+						);
+						for (DrawingUse* each : fileUses) {
+							each->failed = true;
+							DrawingUseCheck& check = checks.emplace_back(checkOf(*each));
+							check.viewBoxSize = viewBoxSize;
+							check.verdict = DrawingUseCheck::Verdict::TooLarge;
+							check.limitProblem = problem;
+						}
+						continue;
+					}
+					// What every use allows, in viewBox units from its corner: points no further than the limit past what it
+					// covers, and strokes no wider than the limit.
+					float		 finestScale = 0.0F;
+					LodSvgLimits limits{
+						.low = {std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()},
+						.high = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()},
+						.widestStroke = std::numeric_limits<float>::max(),
+						.mostPoints = kMostDrawingPoints,
+					};
+					for (const DrawingUse* use : fileUses) {
+						const glm::vec2 scale = use->coversMeters / viewBoxSize;
+						finestScale = std::max({finestScale, scale.x, scale.y});
+						for (int axis = 0; axis < 2; ++axis) {
+							limits.low[axis] = std::max(limits.low[axis], -kLargestPartsLengthMeters / scale[axis]);
+							limits.high[axis] = std::min(limits.high[axis], (use->coversMeters[axis] + kLargestPartsLengthMeters) / scale[axis]);
+						}
+						limits.widestStroke = std::min(limits.widestStroke, kLargestPartsLengthMeters / std::sqrt(scale.x * scale.y));
 					}
 					// Rule 6: the engine's art check, what loadSVG would drop or draw as plain geometry.
 					std::vector<renderer::svg::Problem> problems;
@@ -754,25 +825,51 @@ namespace assets {
 					};
 					const LodSvg svg = readLodSvg(
 						{.svg = std::as_bytes(std::span(bytes)),
-						 .curveTolerance = finestScale > 0.0F ? config.curveToleranceMeters / finestScale : 1.0F,
+						 .curveTolerance = config.curveToleranceMeters / finestScale,
 						 .name = resolved.string(),
-						 .onElement = checkElement},
+						 .onElement = checkElement,
+						 .limits = limits},
 						issues
 					);
 					const bool artSaysNothing = std::any_of(problems.begin(), problems.end(), [](const renderer::svg::Problem& problem) {
 						return problem.message.starts_with("draws nothing");
 					});
 					for (const std::string& issue : issues) {
-						// The art check reports a drawing that draws nothing already.
-						if (issue == "draws no shapes" && artSaysNothing) {
+						// The art check reports a drawing that draws nothing already, and limits are reported below.
+						if ((issue == "draws no shapes" && artSaysNothing) || (svg.pastLimits && &issue == &issues.back())) {
 							continue;
 						}
 						error("drawing", "drawing " + inQuotes(file) + ": " + issue, resolved.string(), fileParts);
 					}
+					if (svg.pastLimits) {
+						const std::string problem = issues.back().substr(std::string_view("has ").size());
+						error(
+							"drawing",
+							"drawing " + inQuotes(file) + " has " + problem + ", on " + fileUses.front()->what + moreUses(fileUses.size() - 1) +
+								formatted(
+									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, and its curves "
+									"flatten into at most %zu points",
+									static_cast<double>(kLargestPartsLengthMeters),
+									static_cast<double>(kLargestPartsLengthMeters),
+									kMostDrawingPoints
+								),
+							resolved.string(),
+							fileParts
+						);
+						for (DrawingUse* use : fileUses) {
+							use->failed = true;
+							DrawingUseCheck& check = checks.emplace_back(checkOf(*use));
+							check.viewBoxSize = viewBoxSize;
+							check.verdict = DrawingUseCheck::Verdict::TooLarge;
+							check.limitProblem = problem;
+						}
+						continue;
+					}
 
-					std::map<std::pair<long long, long long>, uint32_t> mappedBySize;
+					std::map<std::pair<long, long>, uint32_t> mappedBySize;
 					bool						   proportionReported = false;
-					bool						   limitReported = false;
+					std::vector<const DrawingUse*> gradientFailures;
+					std::string					   gradientFailure;
 					for (DrawingUse* use : fileUses) {
 						DrawingUseCheck& check = checks.emplace_back(checkOf(*use));
 						check.viewBoxSize = viewBoxSize;
@@ -794,42 +891,22 @@ namespace assets {
 							continue;
 						}
 						const glm::vec2 scale = use->coversMeters / viewBoxSize;
-						const auto		tooLarge = [&](const std::string& offending) {
-							 use->failed = true;
-							 check.verdict = DrawingUseCheck::Verdict::TooLarge;
-							 if (!limitReported) {
-								 error(
-									 "drawing",
-									 "drawing " + inQuotes(file) + ", mapped onto " + use->what + ", has " + offending +
-										 formatted("; a mapped drawing stays within %g m", static_cast<double>(kLargestPartsLengthMeters)),
-									 resolved.string(),
-									 fileParts
-								 );
-								 limitReported = true;
-							 }
-						};
 						if (use->fillGroups != nullptr) {
-							std::vector<renderer::LoadedSVGShape> fills;
-							std::optional<std::string>			  offending;
+							size_t filled = 0;
 							for (const LodSvgShape& loaded : svg.shapes) {
-								if (loaded.shape.hasFill && !offending.has_value()) {
-									offending = mappedPastLimit(fills.emplace_back(mapped(loaded.shape, scale, use->coversMeters)));
+								if (!loaded.shape.hasFill) {
+									continue;
 								}
-							}
-							if (offending.has_value()) {
-								tooLarge(*offending);
-								continue;
-							}
-							for (const renderer::LoadedSVGShape& fill : fills) {
 								std::vector<Ring2>& group = use->fillGroups->emplace_back();
-								for (const renderer::VectorPath& path : fill.paths) {
+								for (const renderer::VectorPath& path : mapped(loaded.shape, scale, use->coversMeters).paths) {
 									Ring2& ring = group.emplace_back();
 									for (const Foundation::Vec2& vertex : path.vertices) {
 										ring.push_back(use->originMeters + glm::vec2{vertex.x, vertex.y});
 									}
 								}
+								++filled;
 							}
-							if (fills.empty()) {
+							if (filled == 0) {
 								use->failed = true;
 								check.verdict = DrawingUseCheck::Verdict::NoFill;
 								error("useAreas", "area drawing " + inQuotes(file) + " has no filled shape", use->what);
@@ -837,24 +914,30 @@ namespace assets {
 							continue;
 						}
 						// Sizes equal to a micrometre are one size: a round's faces differ in their last float bits.
-						// In long long: a 2 km face is 2e9 micrometres, past a 32-bit long.
-						const auto key = std::make_pair(std::llround(use->coversMeters.x * 1.0e6F), std::llround(use->coversMeters.y * 1.0e6F));
+						const auto key = std::make_pair(std::lround(use->coversMeters.x * 1.0e6F), std::lround(use->coversMeters.y * 1.0e6F));
 						auto	   found = mappedBySize.find(key);
 						if (found == mappedBySize.end()) {
 							ItemDrawing				   drawing{.file = file, .sizeMeters = use->coversMeters, .shapes = {}};
-							std::optional<std::string> offending;
+							std::optional<std::string> gradient;
+							const double			   reach = static_cast<double>(std::max(use->coversMeters.x, use->coversMeters.y) + kLargestPartsLengthMeters);
 							for (const LodSvgShape& loaded : svg.shapes) {
 								drawing.shapes.push_back(
 									{.shape = mapped(loaded.shape, scale, use->coversMeters),
 									 .minPixelsPerMeter = svg.elements[loaded.element].minPixelsPerMeter}
 								);
-								offending = mappedPastLimit(drawing.shapes.back().shape);
-								if (offending.has_value()) {
+								gradient = gradientProblem(drawing.shapes.back().shape, reach);
+								if (gradient.has_value()) {
 									break;
 								}
 							}
-							if (offending.has_value()) {
-								tooLarge(*offending);
+							if (gradient.has_value()) {
+								use->failed = true;
+								check.verdict = DrawingUseCheck::Verdict::TooLarge;
+								check.limitProblem = *gradient;
+								if (gradientFailures.empty()) {
+									gradientFailure = *gradient;
+								}
+								gradientFailures.push_back(use);
 								continue;
 							}
 							drawing.averageColor = averageColorOf(drawing.shapes, drawing.sizeMeters);
@@ -863,6 +946,15 @@ namespace assets {
 							drawings.push_back(std::move(drawing));
 						}
 						*use->target = found->second;
+					}
+					if (!gradientFailures.empty()) {
+						error(
+							"drawing",
+							"drawing " + inQuotes(file) + ", mapped onto " + gradientFailures.front()->what + moreUses(gradientFailures.size() - 1) + ", has " +
+								gradientFailure,
+							resolved.string(),
+							fileParts
+						);
 					}
 				}
 			}
@@ -912,16 +1004,16 @@ namespace assets {
 			return inradius < kOverlapToleranceMeters * 0.5;
 		}
 
-		/// A footprint's first length past rule 13's limit, as its error words it; empty when none is.
-		std::string footprintPastLimit(const AuthoredFootprint& footprint) {
+		/// A footprint's first length past rule 13's limit, as its error words it.
+		std::optional<std::string> footprintPastLimit(const AuthoredFootprint& footprint) {
 			if (footprint.shape == AuthoredFootprint::Shape::Rect) {
 				return firstPastLimit({{"minX", footprint.minX}, {"minY", footprint.minY}, {"maxX", footprint.maxX}, {"maxY", footprint.maxY}});
 			}
 			return firstPastLimit({{"x", footprint.x}, {"y", footprint.y}, {"radius", footprint.radius}});
 		}
 
-		/// An area shape's first length past rule 13's limit, as its error words it; empty when none is.
-		std::string areaShapePastLimit(const AuthoredAreaShape& shape) {
+		/// An area shape's first length past rule 13's limit, as its error words it.
+		std::optional<std::string> areaShapePastLimit(const AuthoredAreaShape& shape) {
 			switch (shape.kind) {
 				case AuthoredAreaShape::Kind::Around:
 					return firstPastLimit({{"distanceMeters", shape.distanceMeters}});
@@ -933,7 +1025,7 @@ namespace assets {
 				case AuthoredAreaShape::Kind::Drawing:
 					return firstPastLimit({{"minX", shape.minX}, {"minY", shape.minY}, {"maxX", shape.maxX}, {"maxY", shape.maxY}});
 			}
-			return {};
+			return std::nullopt;
 		}
 
 		/// A footprint's polygon in the part's frame, or empty when rule 3 refuses it.
@@ -1253,12 +1345,12 @@ namespace assets {
 			if (written.footprint.shapeCount != 1) {
 				partError("parts", where + " needs one footprint, a <rect> or a <round>", where);
 			}
-			const std::string pastLimit = footprintPastLimit(written.footprint);
-			if (pastLimit.empty()) {
+			const std::optional<std::string> pastLimit = footprintPastLimit(written.footprint);
+			if (!pastLimit.has_value()) {
 				part.footprint = footprintPolygon(written.footprint);
 			}
-			if (written.footprint.shapeCount == 1 && !pastLimit.empty()) {
-				partError("parts", pastLimitMessage(where + "'s footprint", pastLimit), where);
+			if (written.footprint.shapeCount == 1 && pastLimit.has_value()) {
+				partError("parts", pastLimitMessage(where + "'s footprint", *pastLimit), where);
 			} else if (written.footprint.shapeCount == 1 && part.footprint.empty()) {
 				partError(
 					"parts",
@@ -1279,18 +1371,35 @@ namespace assets {
 				part.footprint.clear();
 			}
 
+			// A part whose height fails is left out, as one whose footprint fails is: it isn't drawn, placed, or rested on.
+			bool heightFailed = true;
 			if (!written.hasHeight) {
 				partError("parts", where + " needs a <height bottom top>", where);
-			} else if (const std::string heightPastLimit = firstPastLimit({{"bottom", written.bottom}, {"top", written.top}}); !heightPastLimit.empty()) {
-				partError("parts", pastLimitMessage(where + "'s height", heightPastLimit), where);
+			} else if (const std::optional<std::string> heightPastLimit = firstPastLimit({{"bottom", written.bottom}, {"top", written.top}});
+					   heightPastLimit.has_value()) {
+				partError("parts", pastLimitMessage(where + "'s height", *heightPastLimit), where);
 			} else if (!(written.bottom >= 0.0F && written.bottom <= written.top)) {
-				partError("parts", where + formatted(" has bottom %g and top %g; 0 <= bottom <= top", static_cast<double>(written.bottom), static_cast<double>(written.top)), where);
+				partError("parts", where + formatted(" has bottom %g m and top %g m; 0 <= bottom <= top", static_cast<double>(written.bottom), static_cast<double>(written.top)), where);
+			} else if (written.top > written.bottom && written.top - written.bottom < kShortestPartMeters) {
+				partError(
+					"parts",
+					where + formatted(
+								" is %g m tall; a part with height is at least %g m tall (the collider's unit), so make it taller or flat (top equal to bottom)",
+								static_cast<double>(written.top - written.bottom),
+								static_cast<double>(kShortestPartMeters)
+							),
+					where
+				);
 			} else {
 				part.bottomMeters = written.bottom;
 				part.topMeters = written.top;
+				heightFailed = false;
+			}
+			if (heightFailed) {
+				part.footprint.clear();
 			}
 			const bool flat = part.flat();
-			if (flat && written.hasSides) {
+			if (flat && written.hasSides && !heightFailed) {
 				partError("parts", where + " is flat (top equals bottom), so it has no sides; drop its <sides>", where);
 			}
 
@@ -1408,8 +1517,8 @@ namespace assets {
 			}
 			placed[found->second] = true;
 			const std::string where = "a <place> of part " + inQuotes(written.part);
-			if (const std::string pastLimit = firstPastLimit({{"x", written.x}, {"y", written.y}}); !pastLimit.empty()) {
-				error("placements", pastLimitMessage(where, pastLimit), "", {written.part});
+			if (const std::optional<std::string> pastLimit = firstPastLimit({{"x", written.x}, {"y", written.y}}); pastLimit.has_value()) {
+				error("placements", pastLimitMessage(where, *pastLimit), "", {written.part});
 				continue;
 			}
 			// Any finite turn is a turn: taken modulo 360 (exact) before it becomes radians, so 3e38 degrees doesn't
@@ -1628,8 +1737,8 @@ namespace assets {
 		const auto shapesOf = [&](const AuthoredArea& area, const std::string& field, const std::string& where) {
 			PendingArea pending{.name = area.name, .field = field, .groups = {}, .shapes = area.shapes};
 			for (const AuthoredAreaShape& shape : area.shapes) {
-				if (const std::string pastLimit = areaShapePastLimit(shape); !pastLimit.empty()) {
-					error(field, pastLimitMessage(where, pastLimit));
+				if (const std::optional<std::string> pastLimit = areaShapePastLimit(shape); pastLimit.has_value()) {
+					error(field, pastLimitMessage(where, *pastLimit));
 					continue;
 				}
 				switch (shape.kind) {
@@ -1699,7 +1808,7 @@ namespace assets {
 		const auto queueAreaDrawings = [&](const AuthoredArea& area, PendingArea& pending, const std::string& where) {
 			for (const AuthoredAreaShape& shape : area.shapes) {
 				if (shape.kind == AuthoredAreaShape::Kind::Drawing && !shape.file.empty() && shape.maxX > shape.minX && shape.maxY > shape.minY &&
-					areaShapePastLimit(shape).empty()) {
+					!areaShapePastLimit(shape).has_value()) {
 					uses.push_back(
 						{.file = shape.file,
 						 .coversMeters = {shape.maxX - shape.minX, shape.maxY - shape.minY},

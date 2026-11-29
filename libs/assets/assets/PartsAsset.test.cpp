@@ -994,15 +994,17 @@ TEST_F(PartsAssetTest, TheSandboxDemoItemsLoadWithNoIssues) {
 
 // ─── Malformed numbers (rule 13) ────────────────────────────────────────────────────────────────────────
 
-// Each row a def that once crashed the loader, loaded silently out of scale, or built a view that wasn't finite: it
-// loads, fails by its message, and every view rule 12 builds of what is left is finite.
+// Each row a def with a malformed number, in the XML, a script, or a drawing: it loads, fails by its message (and not
+// by `absent`, a follow-on error what fails would cause if it stayed in), and every view rule 12 builds of what is left
+// is finite.
 TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoader) {
 	struct Row {
 		std::string name;
-		std::string inner; ///< the def after <parts>, or the whole def when it starts with <parts>
+		std::string inner;	 ///< the def after <parts>, or the whole def when it starts with <parts>
 		std::string drawing; ///< front.svg, the box's front face's drawing; a plain square when empty
 		std::string script;	 ///< parts.lua, run when not empty
 		std::string message;
+		std::string absent = {};
 	};
 	const auto box = [](const std::string& footprint, const std::string& height = "<height bottom=\"0\" top=\"1\"/>") {
 		return "<parts><part name=\"a\"><footprint>" + footprint + "</footprint>" + height +
@@ -1010,53 +1012,81 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 	};
 	const std::string unit = rect(0, 0, 1, 1);
 	const std::string placed = "<placements>" + place("a") + "</placements>";
+	const std::string scripted = box(unit) + placed + "<partsScript>parts.lua</partsScript>";
 	const auto drawing = [](const std::string& viewBox, const std::string& inner) {
 		return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"" + viewBox + "\">" + inner + "</svg>";
 	};
-	const std::string pastLimit = "a parts length is a finite number within 1000 m";
-	const std::string outOfScale = "a mapped drawing stays within 1000 m";
+	const std::string square = "<rect width=\"100\" height=\"100\" fill=\"#000\"/>";
+	const auto repeated = [](const std::string& text, int count) {
+		std::string out;
+		for (int i = 0; i < count; ++i) {
+			out += text;
+		}
+		return out;
+	};
+	const auto gradient = [&](const std::string& end) {
+		return drawing(
+			"0 0 1000000 1000000",
+			"<defs><linearGradient id=\"g\" gradientUnits=\"userSpaceOnUse\" x1=\"0\" y1=\"0\" x2=\"" + end +
+				"\" y2=\"0\"><stop offset=\"0\" stop-color=\"#000\"/><stop offset=\"1\" stop-color=\"#fff\"/></linearGradient></defs>"
+				"<rect width=\"1000000\" height=\"1000000\" fill=\"url(#g)\"/>"
+		);
+	};
+	const std::string pastLimit = "a parts length is finite and at most 100 m from zero";
 	const std::vector<Row> rows = {
-		// Drawings mapped past the limit: the crash was salal tessellating an infinite vertex for the average colour.
-		{"TinyViewBoxToInfinity", "", drawing("0 0 1e-37 1e-37", "<rect width=\"1e10\" height=\"1e10\" fill=\"#000\"/>"), "", "has a point at (inf, 0) m; " + outOfScale},
-		{"TinyViewBox", "", drawing("0 0 1e-30 1e-30", "<rect width=\"100\" height=\"100\" fill=\"#000\"/>"), "", "has a point at (1e+32, 0) m"},
-		{"HugeCoordinates", "", drawing("0 0 100 100", "<path d=\"M0 0 L3e38 0 L3e38 3e38 Z\" fill=\"#000\"/>"), "", "has a point at (3e+36, 0) m"},
-		{"InfiniteCoordinates", "", drawing("0 0 100 100", "<path d=\"M0 0 L1e39 0 L0 100 Z\" fill=\"#000\"/>"), "", "mapped onto face front of part 'a', has a point at"},
-		{"FarViewBoxOrigin", "", drawing("1e9 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\"/>"), "", "has a point at (-1e+07, 0) m"},
-		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+36 m wide"},
-		{"AreaDrawingToInfinity",
+		// A drawing's scale: a viewBox unit maps to a micrometre to 100 m.
+		{"TinyViewBox", "", drawing("0 0 1e-37 1e-37", "<rect width=\"1e10\" height=\"1e10\" fill=\"#000\"/>"), "", "a viewBox unit maps to 1e+37 m by 1e+37 m; it must map to 1e-06 m to 100 m"},
+		{"HugeViewBox", "", drawing("0 0 1e7 1e7", "<rect width=\"1e7\" height=\"1e7\" fill=\"#000\"/>"), "", "has a viewBox of 1e+07 x 1e+07 units on face front of part 'a', 1 x 1 m"},
+		{"AreaDrawingScale",
 		 placed + "<useAreas><drawing file=\"area.svg\" minX=\"-1\" minY=\"2\" maxX=\"1\" maxY=\"4\"/></useAreas>",
 		 "",
 		 "",
-		 "drawing 'area.svg', mapped onto the drawing rectangle of the use area, has a point at (inf, 0) m"},
+		 "drawing 'area.svg' has a viewBox of 1e-37 x 1e-37 units on the drawing rectangle of the use area, 2 x 2 m"},
+		// What NanoSVG reads, before anything is flattened: points and strokes no further than 100 m past what it covers.
+		{"InfiniteSegments", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" L1e39 0 L0 0", 5000) + "\"/>"), "", "has a point at (inf, "},
+		{"HugeCoordinates", "", drawing("0 0 100 100", "<path d=\"M0 0 L3e38 0 L3e38 3e38 Z\" fill=\"#000\"/>"), "", "viewBox units from its corner, outside (-10000, -10000) to (10100, 10100)"},
+		{"FarViewBoxOrigin", "", drawing("1e9 0 100 100", square), "", "has a point at (-1e+09, 0) viewBox units"},
+		{"ScaledUpByATransform", "", drawing("0 0 100 100", "<g transform=\"scale(1000)\"><g transform=\"scale(1000)\">" + square + "</g></g>"), "", "has a point at (3.33333e+07, 0) viewBox units"},
+		{"HugeStroke", "", drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\" stroke=\"#fff\" stroke-width=\"1e38\"/>"), "", "has a stroke 1e+38 viewBox units wide"},
+		{"TooManyPoints", "", drawing("0 0 100 100", "<path fill=\"#000\" d=\"M0 0" + repeated(" C9000 9000 -9000 9000 0 0", 400) + "\"/>"), "", "has curves that flatten into more than 65535 points"},
+		{"NestedViewport", "", drawing("0 0 100 100", "<svg viewBox=\"0 0 100 100\" width=\"1e-20\" height=\"1e-20\">" + square + "</svg>"), "", "has an <svg> inside its root"},
+		{"DeepNesting", "", drawing("0 0 100 100", repeated("<g>", 20000) + square + repeated("</g>", 20000)), "", "nests elements more than 128 deep"},
+		// A gradient's mapped transform: finite (an end NanoSVG reads as infinite makes it NaN) and no coordinate past a
+		// million within the drawing's reach (the shortest gradient NanoSVG keeps, on the smallest scale).
+		{"ShortGradient", "", gradient("0.001"), "", "has a gradient that repeats up to"},
+		{"InfiniteGradientEnd", "", gradient("1e39"), "", "has a gradient whose transform isn't finite"},
 		// Lengths the XML writes past the limit.
-		{"FootprintRect", box(rect(-3e38F, 0, 3e38F, 1)) + placed, "", "", "part 'a''s footprint has minX -3e+38; " + pastLimit},
-		{"FootprintRound", box("<round radius=\"1e20\" sides=\"8\"/>") + placed, "", "", "part 'a''s footprint has radius 1e+20"},
-		{"FootprintCentre", box("<round x=\"2000\" radius=\"1\" sides=\"8\"/>") + placed, "", "", "part 'a''s footprint has x 2000"},
-		{"Height", box(unit, "<height bottom=\"0\" top=\"3e38\"/>") + placed, "", "", "part 'a''s height has top 3e+38"},
-		{"Offset", box(unit) + "<placements><place part=\"a\" y=\"-1e30\"/></placements>", "", "", "a <place> of part 'a' has y -1e+30"},
-		{"Around", box(unit) + placed + "<useAreas><around distanceMeters=\"3e38\"/></useAreas>", "", "", "the use area has distanceMeters 3e+38"},
-		{"Circle", box(unit) + placed + "<useAreas><circle x=\"0\" y=\"3\" radius=\"3e38\"/></useAreas>", "", "", "the use area has radius 3e+38"},
-		{"AreaRect", box(unit) + placed + "<useAreas><area name=\"front\">" + rect(-3e38F, 2, 3e38F, 3) + "</area></useAreas>", "", "", "use area 'front' has minX -3e+38"},
-		{"Margin", box(unit) + placed + "<clearance marginMeters=\"3e38\"/>", "", "", "the clearance has marginMeters 3e+38"},
-		// A script's numbers pass no XML reader: infinity and NaN reach the loader as they are.
-		{"ScriptOffset", box(unit) + "<partsScript>parts.lua</partsScript>", "", "asset:place{ part = 'a', x = 1 / 0 }\n", "a <place> of part 'a' has x inf"},
-		{"ScriptTurn", box(unit) + "<partsScript>parts.lua</partsScript>", "", "asset:place{ part = 'a', turnDegrees = 1e300 }\n", "has turnDegrees inf; a turn is a finite number"},
-		{"ScriptFootprint",
-		 box(unit) + placed + "<partsScript>parts.lua</partsScript>",
+		{"FootprintRect", box(rect(-3e38F, 0, 3e38F, 1)) + placed, "", "", "part 'a''s footprint has minX -3e+38 m; " + pastLimit},
+		{"FootprintRound", box("<round radius=\"1e20\" sides=\"8\"/>") + placed, "", "", "part 'a''s footprint has radius 1e+20 m"},
+		{"FootprintCentre", box("<round x=\"200\" radius=\"1\" sides=\"8\"/>") + placed, "", "", "part 'a''s footprint has x 200 m"},
+		{"Top", box(unit, "<height bottom=\"0\" top=\"3e38\"/>") + placed, "", "", "part 'a''s height has top 3e+38 m", "is flat"},
+		{"Bottom", box(unit, "<height bottom=\"500\" top=\"501\"/>") + placed, "", "", "part 'a''s height has bottom 500 m", "is flat"},
+		{"Sliver", box(unit, "<height bottom=\"0\" top=\"1e-30\"/>") + placed, "", "", "part 'a' is 1e-30 m tall; a part with height is at least 0.001 m tall"},
+		{"OffsetX", box(unit) + "<placements><place part=\"a\" x=\"200\"/></placements>", "", "", "a <place> of part 'a' has x 200 m"},
+		{"OffsetY", box(unit) + "<placements><place part=\"a\" y=\"-1e30\"/></placements>", "", "", "a <place> of part 'a' has y -1e+30 m"},
+		{"Around", box(unit) + placed + "<useAreas><around distanceMeters=\"3e38\"/></useAreas>", "", "", "the use area has distanceMeters 3e+38 m"},
+		{"Circle", box(unit) + placed + "<useAreas><circle x=\"0\" y=\"3\" radius=\"3e38\"/></useAreas>", "", "", "the use area has radius 3e+38 m"},
+		{"AreaRect", box(unit) + placed + "<useAreas><area name=\"front\">" + rect(-3e38F, 2, 3e38F, 3) + "</area></useAreas>", "", "", "use area 'front' has minX -3e+38 m"},
+		{"AreaDrawingRect",
+		 box(unit) + placed + "<useAreas><drawing file=\"front.svg\" minX=\"-1\" minY=\"2\" maxX=\"1\" maxY=\"300\"/></useAreas>",
 		 "",
-		 "asset:setFootprint('a', { rect = { minX = 0, minY = 0, maxX = 0 / 0, maxY = 1 } })\n",
-		 "part 'a''s footprint has maxX"},
-		{"ScriptCircle",
-		 box(unit) + placed + "<partsScript>parts.lua</partsScript>",
 		 "",
-		 "asset:addUseArea{ name = 'back', shapes = { { circle = { x = 0, y = -2, radius = 1 / 0 } } } }\n",
-		 "use area 'back' has radius inf"},
+		 "the use area has maxY 300 m"},
+		{"Margin", box(unit) + placed + "<clearance marginMeters=\"3e38\"/>", "", "", "the clearance has marginMeters 3e+38 m"},
+		// A script's numbers pass no XML reader: infinity and NaN reach the loader as they are, and other types are refused.
+		{"ScriptOffset", box(unit) + "<partsScript>parts.lua</partsScript>", "", "asset:place{ part = 'a', x = 1 / 0 }\n", "a <place> of part 'a' has x inf m"},
+		{"ScriptTurn", box(unit) + "<partsScript>parts.lua</partsScript>", "", "asset:place{ part = 'a', turnDegrees = 0 / 0 }\n", "a turn is a finite number"},
+		{"ScriptPastAFloat", box(unit) + "<partsScript>parts.lua</partsScript>", "", "asset:place{ part = 'a', turnDegrees = 1e300 }\n", "'turnDegrees' is past the largest number a float holds"},
+		{"ScriptText", box(unit) + "<partsScript>parts.lua</partsScript>", "", "asset:place{ part = 'a', x = '1.5' }\n", "'x' is a string, not a number"},
+		{"ScriptFootprint", scripted, "", "asset:setFootprint('a', { rect = { minX = 0, minY = 0, maxX = 0 / 0, maxY = 1 } })\n", "part 'a''s footprint has maxX"},
+		{"ScriptHeight", scripted, "", "asset:setHeight('a', { bottom = 0, top = 0 / 0 })\n", "part 'a''s height has top", "is flat"},
+		{"ScriptCircle", scripted, "", "asset:addUseArea{ name = 'back', shapes = { { circle = { x = 0, y = -2, radius = 1 / 0 } } } }\n", "use area 'back' has radius inf m"},
+		{"ScriptMargin", scripted, "", "asset:addClearance{ marginMeters = 1 / 0 }\n", "the clearance has marginMeters inf m"},
 	};
 	const ViewConfig& config = GameViewConfig::Get().config();
 	for (const Row& row : rows) {
 		SCOPED_TRACE(row.name);
-		const std::string square = drawing("0 0 100 100", "<rect width=\"100\" height=\"100\" fill=\"#000\"/>");
-		folder.write(row.name + "/front.svg", row.drawing.empty() ? square : row.drawing);
+		folder.write(row.name + "/front.svg", row.drawing.empty() ? drawing("0 0 100 100", square) : row.drawing);
 		folder.write(row.name + "/area.svg", drawing("0 0 1e-37 1e-37", "<rect width=\"1e10\" height=\"1e10\" fill=\"#000\"/>"));
 		if (!row.script.empty()) {
 			folder.write(row.name + "/parts.lua", row.script);
@@ -1070,6 +1100,9 @@ TEST_F(PartsAssetTest, Rule13MalformedNumbersFailValidationAndNeverCrashTheLoade
 		const AssetDefinition* def = AssetRegistry::Get().getDefinition(row.name);
 		ASSERT_NE(def, nullptr);
 		EXPECT_TRUE(hasIssue(row.name, row.message));
+		if (!row.absent.empty()) {
+			EXPECT_FALSE(hasIssue(row.name, row.absent));
+		}
 		for (uint32_t turn = 0; turn < kTurnQuantaPerTurn; turn += 1500) {
 			const ItemView view = buildItemMesh(*def, turn, 0, config);
 			EXPECT_TRUE(std::all_of(view.mesh.vertices.begin(), view.mesh.vertices.end(), [](const Foundation::Vec2& vertex) {
@@ -1087,4 +1120,19 @@ TEST_F(PartsAssetTest, Rule13AnyFiniteTurnIsATurn) {
 	ASSERT_EQ(def->parts->placements.size(), 2U);
 	EXPECT_NEAR(def->parts->placements[0].turnRadians, std::fmod(3e38F, 360.0F) * std::numbers::pi_v<float> / 180.0F, 1e-6F);
 	EXPECT_NEAR(def->parts->placements[1].turnRadians, -0.5F * std::numbers::pi_v<float>, 1e-6F) << "-450 degrees is -90";
+}
+
+// The limits compose: a part as large as the limit allows takes a drawing that fills its top, and a viewBox written with
+// commas reads as one written with spaces.
+TEST_F(PartsAssetTest, Rule13ALegalPartsOwnDrawingIsNeverOutOfScale) {
+	folder.write("Vast/top.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0,0,200,10\"><rect width=\"200\" height=\"10\" fill=\"#808080\"/></svg>");
+	writeDef(
+		"Vast",
+		"<parts><part name=\"slab\"><footprint>" + rect(-100, -5, 100, 5) + "</footprint><height bottom=\"0\" top=\"0.5\"/><top drawing=\"top.svg\"/>"
+		"<sides color=\"#808080\"/></part></parts><placements>" + place("slab") + "</placements>"
+	);
+	const AssetDefinition* def = load("Vast");
+	ASSERT_NE(def, nullptr);
+	EXPECT_FALSE(hasIssue("Vast", "drawing 'top.svg'")) << "its view may pass rule 12 at a turn; its drawing is in scale";
+	ASSERT_TRUE(def->parts->parts[0].topDrawing.has_value());
 }
