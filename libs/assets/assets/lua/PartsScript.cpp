@@ -159,9 +159,10 @@ namespace assets {
 
 		sol::table asset = lua.create_named_table("asset");
 		asset.set_function("addPart", [&authored](const sol::table&, const sol::table& table) {
-			onlyKeys(table, {"name", "footprint", "height", "top", "sides"}, "addPart");
+			onlyKeys(table, {"name", "footprint", "height", "top", "sides", "outline"}, "addPart");
 			AuthoredPart part;
 			part.name = text(table, "name");
+			part.outline = text(table, "outline");
 			if (const sol::optional<sol::table> footprint = table["footprint"]; footprint.has_value()) {
 				part.footprint = footprintFrom(*footprint);
 			}

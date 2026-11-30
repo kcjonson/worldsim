@@ -86,7 +86,7 @@ A parts def is `<assetType>parts</assetType>`, a third value for `parseAssetType
 
 ```xml
 <parts>
-  <part name="...">
+  <part name="..." outline="none"?>
     <footprint> <rect .../> | <round .../> </footprint>
     <height bottom="m" top="m"/>
     <top color="#RRGGBB" drawing="file.svg"?/>
@@ -110,7 +110,7 @@ A parts def is `<assetType>parts</assetType>`, a third value for `parseAssetType
 - `<sides>`: `color` is every side's plain colour. `drawing` on `<sides>` goes on every face not given one by a `<face>`; it is how a round's facet strip is given. `<face side="left right" drawing=.../>` puts one drawing on several faces, which must have the same proportions.
 - `<place>`: the part at `(x, y)` metres in the item's frame, turned `turnDegrees` clockwise about its own origin. Defaults 0, 0, 0. A part placed nowhere is an error.
 - `<useAreas>` and `<clearance>`: section 4.2.
-- Colours are `#RRGGBB`. Part outlines take the config's colour (section 6.5); an item has no outline colour of its own.
+- Colours are `#RRGGBB`. Part outlines take the config's colour (section 6.5); an item has no outline colour of its own. `outline="none"` on a `<part>` draws that part with no part outline, as CSS's `outline: none` does: a mark on the ground that should read as drawn on the earth, not as a solid thing with an edge. Left out, the part is outlined; any other value is an error.
 - `<partsScript>`: section 4.5.
 
 Every polygon in the item's frame is wound the same way, vertex angle increasing from +X toward +Y (clockwise on the screen): a rect's corners back-left, back-right, front-right, front-left, and a round's vertices by `i`. Turns preserve it.
@@ -348,7 +348,7 @@ A fill is tessellated and coloured in the drawing's own space (a gradient evalua
 
 The top drawing is already in metres over the footprint's bounding box (section 6.1). Its matrix is the offset to the bounding box's minimum corner in the part's frame, then the placement's turn and offset, then the item's turn, then a lift of `-top * heightRatio` in y: a rotation and translation, so widths are kept with or without the vector effect, and it is passed the same way. What it draws is clipped to the lifted footprint polygon, as a side's art is clipped to its face (section 6.3), so art past the viewBox, or a round part's bounding box beyond its facets, never leaves the top. A plain top is the footprint polygon filled with `<top color>`. Tops are not shaded.
 
-The part's outline is drawn after its top: a closed stroke round the convex hull of the footprint projected at `bottom` and at `top`, `widthMeters` (0.03 m) in `partOutline color`, and a closed stroke round the top polygon, `topWidthMeters` (0.025 m) at `topOpacity` (0.8). Both are built in screen space, never skewed.
+The part's outline is drawn after its top: a closed stroke round the convex hull of the footprint projected at `bottom` and at `top`, `widthMeters` (0.03 m) in `partOutline color`, and a closed stroke round the top polygon, `topWidthMeters` (0.025 m) at `topOpacity` (0.8). Both are built in screen space, never skewed. A part with `outline="none"` (section 4.1) has neither stroke; its footprint, collider, and selection silhouette are as for any part.
 
 ### 6.6 Order inside an item
 

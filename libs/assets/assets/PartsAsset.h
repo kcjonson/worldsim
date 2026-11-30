@@ -63,6 +63,7 @@ namespace assets {
 		std::string				  sideColor;
 		std::string				  sidesDrawing;
 		std::vector<AuthoredFace> faces;
+		std::string				  outline; ///< <part outline>: empty (outlined) or none
 	};
 
 	struct AuthoredPlacement {
@@ -123,6 +124,8 @@ namespace assets {
 		Foundation::Color	   sideColor;
 		/// One a footprint edge, in winding order (a rect's back, right, front, left); none for a flat part.
 		std::vector<PartFace> faces;
+		/// <part outline="none">: the view draws no part outline round it.
+		bool outlined = true;
 
 		/// A top only: no sides and no collision.
 		[[nodiscard]] bool flat() const { return topMeters == bottomMeters; }

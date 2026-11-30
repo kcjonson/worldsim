@@ -400,6 +400,9 @@ namespace assets {
 			}
 
 			// The outline: round the footprint projected at its bottom and its top, then round the top.
+			if (!part.outlined) {
+				return out;
+			}
 			std::vector<glm::vec2> projected;
 			for (const glm::vec2& point : footprint) {
 				projected.push_back(point + glm::vec2{0.0F, -part.bottomMeters * ratio});
