@@ -108,6 +108,24 @@ void nearestAdmitted(
 	});
 }
 
+/// A need's nearest-of route request, filled with the survivors of its search nearest first: complete at `size`
+/// sources, or at the source the creature heads for (`keptKey`) when that comes first, which is then named alone.
+class NearestOfRound {
+  public:
+	NearestOfRound(SourceChoices& newChoices, std::size_t newSize, std::optional<uint64_t> newKeptKey)
+		: choices(newChoices),
+		  size(newSize),
+		  keptKey(newKeptKey) {}
+
+	[[nodiscard]] bool complete() const { return choices.size() >= size || (choices.size() == 1 && keptKey == choices[0].sourceKey); }
+	void			   push(const SourceChoice& choice) { choices.push(choice); }
+
+  private:
+	SourceChoices&			choices;
+	std::size_t				size;
+	std::optional<uint64_t> keptKey;
+};
+
 /// Every known world entity with `capability` that `accept(memoryKey, entity)` admits, as candidates seen
 /// from `fromPosition`, into `scratch` (caller-owned and reused, so no allocation once it has grown).
 template <typename Accept>
