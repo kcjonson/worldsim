@@ -4,6 +4,7 @@
 // camera over the origin that maps metres to screen pixels for the click handlers.
 
 #include <ecs/World.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
@@ -45,6 +46,7 @@ namespace world_sim::testing {
 			const ecs::EntityID colonist = world.createEntity();
 			world.addComponent<ecs::Position>(colonist, ecs::Position{at});
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Tester"});
+			ecs::joinColony(world, colonist);
 			ecs::Memory memory;
 			memory.sightRadius = sightRadius;
 			world.addComponent<ecs::Memory>(colonist, std::move(memory));

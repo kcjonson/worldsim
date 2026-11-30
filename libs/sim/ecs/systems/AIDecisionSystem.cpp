@@ -3,6 +3,7 @@
 #include "GoalSystemHelpers.h"
 #include "WallStandPoint.h"
 
+#include "../ColonyMembership.h"
 #include "../FoodServices.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
@@ -60,6 +61,24 @@
 namespace ecs {
 
 	namespace {
+
+		/// Whether `task` is colony work: a work chain, or a hand-written craft, build, deconstruct, harvest, haul (a
+		/// carry-in included), or placement.
+		[[nodiscard]] bool isColonyWork(const Task& task) {
+			switch (task.type) {
+				case TaskType::Harvest:
+				case TaskType::Craft:
+				case TaskType::Haul:
+				case TaskType::PlacePackaged:
+				case TaskType::Build:
+				case TaskType::Deconstruct:
+					return true;
+				case TaskType::Chain:
+					return task.chain.entryKind == ChainEntryKind::Work;
+				default:
+					return false;
+			}
+		}
 
 		/// Whether `task` serves a goal that is, or whose root is, NowhereToStand, or works at an item with nowhere to
 		/// stand: a haul or a cut toward it, the craft or deposit at its item, or a chain with such a goal or target.
@@ -2228,8 +2247,11 @@ namespace ecs {
 				// A running chain no option of this decision names (an order, or a need's or work's chain whose option is no
 				// longer offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
 				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand.
+				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
+				// keeps it and no action, however uninterruptable, finishes it.
+				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool unofferedChainHolds =
-					task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
@@ -2238,7 +2260,7 @@ namespace ecs {
 
 				// Decision: Should we switch tasks?
 				// Don't switch if it's the same task we're already doing
-				bool shouldSwitch = !isSameTask && !unofferedChainHolds;
+				bool shouldSwitch = (!isSameTask && !unofferedChainHolds) || leftColonyWork;
 
 				// The next leg of the same gathering: a further cut toward the root the colonist carries
 				// goods for, or their carry-in. The goods ride along under the same claims, so nothing is
@@ -2275,7 +2297,8 @@ namespace ecs {
 							   claimedCargo(task, GoalTaskRegistry::Get().rootOf(option.haulGoalId), chainGoods) > 0;
 					});
 				};
-				if (shouldSwitch && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr && rootStillWants()) {
+				if (shouldSwitch && !leftColonyWork && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
+					rootStillWants()) {
 					// Case 1: a Harvest of the same yield (e.g. a construction material Harvest for Wood). Held regardless of tier -- the chop->drop->chop loop it forms is the
 					// original two-hand-drop bug this guard was built for.
 					const bool sameYieldHarvest = selected->taskType == TaskType::Harvest && selected->harvestYieldDefNameId == chainGoods;
@@ -2325,7 +2348,7 @@ namespace ecs {
 				// option carries the hysteresis bonus), so re-applying a score gap here would
 				// double-count it. The gate's remaining job is the tier rule and the
 				// non-interruptable block.
-				if (shouldSwitch && hasActiveAction && previousState == TaskState::Arrived) {
+				if (shouldSwitch && !leftColonyWork && hasActiveAction && previousState == TaskState::Arrived) {
 					if (!action->interruptable) {
 						// Biological necessities (Eat, Drink, Toilet) cannot be interrupted
 						shouldSwitch = false;
@@ -3069,57 +3092,62 @@ namespace ecs {
 			trace.options.push_back(gatherOption);
 		}
 
+		// Colony work is offered to colony members alone.
+		const bool member = isColonyMember(*world, entity);
+
 		// Add "Crafting Work" options and "Gather" options (tier classification set by the evaluators)
 		// Find all stations with pending work that colonist can do
-		for (const SharedWork::Station& station : m_sharedWork.stations(*world, m_recipeRegistry)) {
-			const EntityID	 stationEntity = station.entity;
-			const glm::vec2& stationPos = station.position;
-			// No craft at a station with nowhere to stand; its bills wait on it.
-			if (const GoalTask* craft = GoalTaskRegistry::Get().getGoalByDestination(stationEntity);
-				craft != nullptr && craft->status == GoalStatus::NowhereToStand) {
-				continue;
-			}
-
-			// Add craft option with skill bonus
-			EvaluatedOption craftOption;
-			craftOption.taskType = TaskType::Craft;
-			craftOption.needType = NeedType::Count; // N/A for crafting
-			craftOption.needValue = 100.0F;			// Not a need
-			craftOption.threshold = 0.0F;
-			craftOption.targetPosition = stationPos;
-			craftOption.distanceToTarget = glm::distance(position.value, stationPos);
-			craftOption.craftRecipeDefName = station.recipeDefName;
-			craftOption.stationEntityId = static_cast<uint64_t>(stationEntity);
-			craftOption.tiebreakId = static_cast<uint64_t>(stationEntity);
-
-			// Calculate skill bonus for crafting
-			applySkill(craftOption, workSkills.crafting);
-
-			// Provisioning the materials is the goal-driven Harvest/Haul options' job; the Craft
-			// option is the crafting WORK, workable only once the station holds every input.
-			if (station.hasAllInputs) {
-				craftOption.status = OptionStatus::Available;
-				craftOption.reason = "Crafting {}";
-				// Another crafter on its way holds the station's slot from its Craft selection.
-				if (const auto holder = m_claims.slotHolder(
-						{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(stationEntity)}, kAnySlot, self
-					)) {
-					craftOption.status = OptionStatus::Reserved;
-					craftOption.reservedBy = holder->colonist;
+		if (member) {
+			for (const SharedWork::Station& station : m_sharedWork.stations(*world, m_recipeRegistry)) {
+				const EntityID	 stationEntity = station.entity;
+				const glm::vec2& stationPos = station.position;
+				// No craft at a station with nowhere to stand; its bills wait on it.
+				if (const GoalTask* craft = GoalTaskRegistry::Get().getGoalByDestination(stationEntity);
+					craft != nullptr && craft->status == GoalStatus::NowhereToStand) {
+					continue;
 				}
-			} else {
-				craftOption.status = OptionStatus::NoSource;
-				craftOption.reason = "Crafting {} (awaiting materials)";
-			}
-			// No room on seen ground, but maybe on ground nobody has seen: the option says so, and is not taken.
-			if (const PlacedItemSystem* placed = world->tryGetSystem<PlacedItemSystem>()) {
-				if (const PlacedItemIndex::Entry* item = placed->items().find(stationEntity); item != nullptr && item->use == UseState::Unexplored) {
+
+				// Add craft option with skill bonus
+				EvaluatedOption craftOption;
+				craftOption.taskType = TaskType::Craft;
+				craftOption.needType = NeedType::Count; // N/A for crafting
+				craftOption.needValue = 100.0F;			// Not a need
+				craftOption.threshold = 0.0F;
+				craftOption.targetPosition = stationPos;
+				craftOption.distanceToTarget = glm::distance(position.value, stationPos);
+				craftOption.craftRecipeDefName = station.recipeDefName;
+				craftOption.stationEntityId = static_cast<uint64_t>(stationEntity);
+				craftOption.tiebreakId = static_cast<uint64_t>(stationEntity);
+
+				// Calculate skill bonus for crafting
+				applySkill(craftOption, workSkills.crafting);
+
+				// Provisioning the materials is the goal-driven Harvest/Haul options' job; the Craft
+				// option is the crafting WORK, workable only once the station holds every input.
+				if (station.hasAllInputs) {
+					craftOption.status = OptionStatus::Available;
+					craftOption.reason = "Crafting {}";
+					// Another crafter on its way holds the station's slot from its Craft selection.
+					if (const auto holder = m_claims.slotHolder(
+							{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(stationEntity)}, kAnySlot, self
+						)) {
+						craftOption.status = OptionStatus::Reserved;
+						craftOption.reservedBy = holder->colonist;
+					}
+				} else {
 					craftOption.status = OptionStatus::NoSource;
-					craftOption.reason = "Crafting {} (use area unexplored)";
+					craftOption.reason = "Crafting {} (awaiting materials)";
 				}
-			}
+				// No room on seen ground, but maybe on ground nobody has seen: the option says so, and is not taken.
+				if (const PlacedItemSystem* placed = world->tryGetSystem<PlacedItemSystem>()) {
+					if (const PlacedItemIndex::Entry* item = placed->items().find(stationEntity); item != nullptr && item->use == UseState::Unexplored) {
+						craftOption.status = OptionStatus::NoSource;
+						craftOption.reason = "Crafting {} (use area unexplored)";
+					}
+				}
 
-			trace.options.push_back(std::move(craftOption));
+				trace.options.push_back(std::move(craftOption));
+			}
 		}
 		// Goal-driven work: fetch goods for storage and crafts, carry in what the colonist holds, cut
 		// for what a root still needs (committed_work when serving an active work order, else opportunistic_work).
@@ -3151,18 +3179,20 @@ namespace ecs {
 			 .reach = pileReach,
 			 .position = position.value,
 		 };
-		evaluateHaulOptions(world, m_registry, m_colonyStorage, supply, pickupRoom, inventory, priority, candidates, m_offeredPiles, trace);
-		evaluateCarryInOptions(supply, m_carried, position.value, trace);
-		evaluateHarvestOptions(supply, pickupRoom, workSkills, m_offeredPiles, priority, candidates, trace);
+		if (member) {
+			evaluateHaulOptions(world, m_registry, m_colonyStorage, supply, pickupRoom, inventory, priority, candidates, m_offeredPiles, trace);
+			evaluateCarryInOptions(supply, m_carried, position.value, trace);
+			evaluateHarvestOptions(supply, pickupRoom, workSkills, m_offeredPiles, priority, candidates, trace);
 
-		// Build staged construction blueprints (goal-driven)
-		evaluateBuildOptions(m_sharedWork.buildSites(*world), position.value, workSkills, m_claims, self, trace);
+			// Build staged construction blueprints (goal-driven)
+			evaluateBuildOptions(m_sharedWork.buildSites(*world), position.value, workSkills, m_claims, self, trace);
 
-		// Deconstruct demolishing structures (goal-driven, same tier as Build)
-		evaluateDeconstructOptions(m_sharedWork.teardownSites(*world), position.value, workSkills, trace);
+			// Deconstruct demolishing structures (goal-driven, same tier as Build)
+			evaluateDeconstructOptions(m_sharedWork.teardownSites(*world), position.value, workSkills, trace);
 
-		// Place packaged items at target locations
-		evaluatePlacePackagedOptions(m_sharedWork.packages(*world), supply, position.value, inventory, trace);
+			// Place packaged items at target locations
+			evaluatePlacePackagedOptions(m_sharedWork.packages(*world), supply, position.value, inventory, trace);
+		}
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
 		ChainDecision chainDecision{

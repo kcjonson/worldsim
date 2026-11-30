@@ -66,6 +66,7 @@
 #include <core/Vec2i64.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SystemSeeds.h>
 #include <ecs/World.h>
@@ -1021,6 +1022,11 @@ namespace {
 				pileSel != nullptr && !ecsWorld->hasComponent<ecs::ResourceStack>(pileSel->entityId)) {
 				m_selectionSystem->clearSelection();
 			}
+			// A colonist who leaves the colony is no longer one the player selects, or controls.
+			if (const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_selectionSystem->current());
+				colonistSel != nullptr && !ecs::isColonyMember(*ecsWorld, colonistSel->entityId)) {
+				m_selectionSystem->clearSelection();
+			}
 
 			// Feed the current selection's room id to the overlay so it can draw the
 			// gold selected highlight; 0 (no room selected) clears it.
@@ -1704,8 +1710,9 @@ namespace {
 			ecsWorld->addComponent<ecs::MovementTarget>(entity, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
 			ecsWorld->addComponent<ecs::FacingDirection>(entity, ecs::FacingDirection{}); // Default: Down
 			ecsWorld->addComponent<ecs::AnimationState>(entity, ecs::AnimationState{});	  // Walk-cycle phase
-			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{"Human", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{std::string(ecs::kHumanDefinition), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			ecsWorld->addComponent<ecs::Colonist>(entity, ecs::Colonist{newName});
+			ecs::joinColony(*ecsWorld, entity);
 			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(needLevels));
 			ecsWorld->getSystem<ecs::MoodSystem>().startMood(entity);
 

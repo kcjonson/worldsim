@@ -6,6 +6,7 @@
 #include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
 #include "../ChainWiring.test.h"
+#include "../../ColonyMembership.h"
 #include "../FootprintRectangle.test.h"
 #include "../MovementSystem.h"
 #include "../PhysicsSystem.h"
@@ -89,6 +90,7 @@ namespace ecs::test {
   <chain id="fetch_berry"><go to="source"/><do action="pickup" claims="source_quantity"/></chain>
   <chain id="have_berry"><have item="Berry" fetch="fetch_berry"/><do action="snack"/></chain>
   <chain id="run_drink"><run chain="drink"/><need id="hunger" change="5"/></chain>
+  <chain id="sip_then_leave"><do action="sip"/><leave_colony/></chain>
   <chain id="deliver"><go to="source"/><do action="pickup" claims="source_quantity"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
   <chain id="build"><go to="destination"/><do action="build" claims="slot"/></chain>
   <chain id="tear_down"><go to="destination"/><do action="deconstruct"/></chain>
@@ -428,6 +430,7 @@ namespace ecs::test {
 				world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 				world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
 				world->addComponent<Thoughts>(entity, Thoughts{});
+				joinColony(*world, entity);
 				return entity;
 			}
 
@@ -1874,6 +1877,54 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hunger), 55.0F);
 	}
 
+	TEST_F(ChainsTest, ALeaveColonyStepEndsMembershipAndTheChainGoesOn) {
+		const EntityID colonist = createColonist();
+		setNeed(colonist, NeedType::Thirst, 30.0F);
+		ASSERT_TRUE(isColonyMember(*world, colonist));
+		ASSERT_TRUE(startChainAt(colonist, "sip_then_leave", 0, {}));
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "sip_then_leave"); }));
+		EXPECT_FALSE(isColonyMember(*world, colonist));
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Thirst), 70.0F);
+		EXPECT_TRUE(world->isAlive(colonist)) << "he leaves the colony, not the world";
+	}
+
+	TEST_F(ChainWorkTest, AHumanWhoIsNotAMemberIsOfferedNoWorkEntry) {
+		const EntityID colonist = createTester();
+		leaveColony(*world, colonist);
+		buildRoot("Stick", 2, {8.0F, 0.0F});
+		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "haul_from_pile"));
+		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+			EXPECT_NE(option.tier, rungs.committedWork);
+			EXPECT_NE(option.tier, rungs.opportunisticWork);
+		}
+	}
+
+	// A hauler who leaves the colony mid-haul drops it as an interruption does: his claims go, and a member takes it up.
+	TEST_F(ChainWorkTest, AHaulerWhoLeavesTheColonyDropsTheHaulForAMemberToTakeUp) {
+		const EntityID first = createTester({0.0F, 0.0F});
+		const EntityID second = createTester({0.0F, 1.0F});
+		buildRoot("Stick", 2, {8.0F, 0.0F});
+		pileAt(first, {3.0F, 0.0F}, "Stick", 5, 2);
+		remember(second, {3.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		world->update(kTick);
+		const EntityID hauler = running(first, "haul_from_pile") ? first : second;
+		const EntityID other = hauler == first ? second : first;
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		ASSERT_FALSE(running(other, "haul_from_pile")) << "the hauler's claims hold the whole job";
+		run(0.3F);
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		const uint64_t instance = task(hauler).instanceId;
+
+		leaveColony(*world, hauler);
+		world->update(kTick);
+		EXPECT_FALSE(running(hauler, "haul_from_pile"));
+		EXPECT_TRUE(indexedClaims(instance).empty());
+		EXPECT_TRUE(runUntil([&] { return running(other, "haul_from_pile"); }, 10.0F)) << "the job is free for a member";
+	}
+
 	TEST_F(ChainsTest, TheLoadRefusesWhatTheRunnerCannotRun) {
 		entries->write("behaviors/test/faulty.xml", R"(<behavior id="faulty">
   <chain id="leave"><leave_colony/></chain>
@@ -1896,7 +1947,7 @@ namespace ecs::test {
 		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
 		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
 		const std::string		all = ::testing::PrintToString(chains.errors);
-		EXPECT_NE(all.find("<chain id=\\\"leave\\\"> step 1 <leave_colony> ends colony membership"), std::string::npos) << all;
+		EXPECT_EQ(all.find("<chain id=\\\"leave\\\">"), std::string::npos) << "a <leave_colony/> step loads: " << all;
 		EXPECT_NE(all.find("<chain id=\\\"deep_1\\\"> nests chains more than 4 deep"), std::string::npos) << all;
 		EXPECT_EQ(all.find("<chain id=\\\"deep_2\\\"> nests"), std::string::npos) << all;
 		EXPECT_NE(all.find("<chain id=\\\"half\\\"> step 2 <do> names inbound without in_flight"), std::string::npos) << all;

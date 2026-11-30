@@ -28,6 +28,7 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "../ColonyMembership.h"
 #include "ShippedPriorityConfig.test.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
@@ -827,6 +828,7 @@ namespace {
 				rig.world.addComponent<ecs::DecisionTrace>(e, ecs::DecisionTrace{});
 				rig.world.addComponent<ecs::SourceReachMemo>(e, ecs::SourceReachMemo{});
 				rig.world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Walker"});
+				ecs::joinColony(rig.world, e);
 				rig.world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{kAgentRadius, 1.0F});
 				ai.enterControl(e);
 				static_cast<void>(ai.issuePlayerMoveOrder(e, at + glm::vec2{80.0F, 0.0F}));
@@ -967,6 +969,7 @@ namespace {
 			rig.world.addComponent<ecs::DecisionTrace>(e, ecs::DecisionTrace{});
 			rig.world.addComponent<ecs::SourceReachMemo>(e, ecs::SourceReachMemo{});
 			rig.world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Drinker"});
+			ecs::joinColony(rig.world, e);
 			rig.world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{kAgentRadius, 1.0F});
 			rig.settle();
 			TickStats warmup;

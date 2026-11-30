@@ -1,5 +1,6 @@
 #include "QueryEvaluator.h"
 
+#include <ecs/ColonyMembership.h>
 #include <ecs/FoodServices.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
@@ -200,6 +201,9 @@ namespace queries {
 			ResolvedKind resolved{.name = kind.name, .capability = kind.capability};
 			if (!kind.mover.empty()) {
 				resolved.mover = registry.getDefNameId(kind.mover);
+			} else if (!kind.capability.has_value() && kind.name == ecs::kColonistKind) {
+				resolved.mover = registry.getDefNameId(std::string(ecs::kHumanDefinition));
+				resolved.members = true;
 			}
 			kinds.push_back(std::move(resolved));
 		}
@@ -257,6 +261,7 @@ namespace queries {
 						if (kind.name == from.kind) {
 							source.required = kind.capability;
 							source.mover = kind.mover;
+							source.members = kind.members;
 						}
 					}
 					plan.hasMoverRows = plan.hasMoverRows || source.mover != 0;
@@ -1509,6 +1514,9 @@ namespace queries {
 						}
 						memory.forEachDynamicEntitySeenWithin(
 							source.mover, world.now, world.recentSightingGameMinutes, [&](const ecs::KnownDynamicEntity& known) {
+								if (source.members && (world.world == nullptr || !ecs::isColonyMember(*world.world, known.entityId))) {
+									return true;
+								}
 								QueryCandidate candidate =
 									directCandidate(CandidateKind::Mover, source, fallbackPhase, known.lastKnownPosition);
 								candidate.key = known.entityId;

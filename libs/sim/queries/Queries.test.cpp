@@ -13,6 +13,7 @@
 #include <conditions/RowConditions.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/ColonistRules.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
@@ -212,8 +213,19 @@ namespace queries::test {
 		QueryWorld							  world;
 		std::vector<assets::ConditionKindDef> kinds{
 			{.name = "bed", .capability = assets::CapabilityType::Sleepable},
-			{.name = "colonist", .mover = "Human"}
+			{.name = "colonist"}
 		};
+
+		/// A human in `conditionWorld` the creature saw at `at` at `seenAt`, a colony member or not.
+		ecs::EntityID humanSeenAt(glm::vec2 at, double seenAt, bool member = true) {
+			const ecs::EntityID seen = conditionWorld.createEntity();
+			if (member) {
+				ecs::joinColony(conditionWorld, seen);
+			}
+			memory.rememberDynamicEntity(seen, human, at, seenAt);
+			world.world = &conditionWorld;
+			return seen;
+		}
 		ecs::World				   claimWorld;
 		ecs::ClaimIndex			   claims;
 		std::vector<ecs::EntityID> holders;
@@ -249,15 +261,25 @@ namespace queries::test {
 		load(R"(<query id="bed"><from kind="bed"/><weigh fact="distance" by="-1"/></query>
 			<query id="someone"><from kind="colonist"/><weigh fact="distance" by="-1"/></query>)");
 		remember({4.0F, 0.0F}, kBed, assets::CapabilityType::Sleepable);
-		memory.rememberDynamicEntity(7, human, {2.0F, 0.0F}, 100.0);
-		memory.rememberDynamicEntity(8, human, {1.0F, 0.0F}, 10.0);
+		const ecs::EntityID recent = humanSeenAt({2.0F, 0.0F}, 100.0);
+		humanSeenAt({1.0F, 0.0F}, 10.0);
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
 
 		EXPECT_EQ(pickOf(run("bed")).key, keyOf({4.0F, 0.0F}, kBed));
 		const QueryCandidate& someone = pickOf(run("someone"));
 		EXPECT_EQ(someone.kind, CandidateKind::Mover);
-		EXPECT_EQ(someone.entity, 7U) << "the nearer mover was seen too long ago to count";
+		EXPECT_EQ(someone.entity, recent) << "the nearer mover was seen too long ago to count";
+	}
+
+	// The engine answers the kind colonist: a recently seen human who is a colony member.
+	TEST_F(QueriesTest, AHumanWhoIsNotAColonyMemberIsNoColonistCandidate) {
+		load(R"(<query id="someone"><from kind="colonist"/><weigh fact="distance" by="-1"/></query>)");
+		const ecs::EntityID member = humanSeenAt({3.0F, 0.0F}, 100.0);
+		humanSeenAt({1.0F, 0.0F}, 100.0, false);
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		EXPECT_EQ(pickOf(run("someone")).entity, member) << "the nearer human left the colony";
 	}
 
 	TEST_F(QueriesTest, ItemRowTakesOneDefinition) {
@@ -964,10 +986,10 @@ namespace queries::test {
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 99), ecs::TaskType::Haul, "opportunistic_work");
 		EXPECT_TRUE(run("food").fromWait) << "no claim took a bush, so the claims were not stamped";
 
-		memory.rememberDynamicEntity(7, human, {2.0F, 0.0F}, 100.0);
+		const ecs::EntityID seen = humanSeenAt({2.0F, 0.0F}, 100.0);
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
-		holdClaim(ecs::Claim::use(ecs::TargetKind::Entity, 7), ecs::TaskType::FulfillNeed, "critical_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::Entity, static_cast<uint64_t>(seen)), ecs::TaskType::FulfillNeed, "critical_need");
 		QueryRequest toSomeone = request("someone");
 		toSomeone.claims = readingAt(kUseClaim, "ordinary_need");
 		EXPECT_EQ(run(toSomeone).outcome, QueryOutcome::AllPassedOver);

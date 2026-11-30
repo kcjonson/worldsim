@@ -33,8 +33,8 @@ All of it is on `main` and on this branch.
 - The human: the asset folder `assets/world/creatures/Human/` (`Human.xml` with the `Human`,
   `Human_up` and the other facing definitions, `biped.motion.xml`, the SVGs), and its config beside them,
   found by root element (`mood.xml`, `memory.xml`, `traits.xml`, `attributes.xml`). Code names
-  the definition `"Human"` in `GameScene.cpp` (the spawned `Appearance`), in `kinds.xml`
-  (`<Kind name="colonist" mover="Human"/>`), and in the facing variants.
+  the definition `"Human"` in `ColonyMembership.h` (`kHumanDefinition`, the spawned `Appearance` and the
+  `colonist` kind), in `GameConfig.cpp`, and in the facing variants.
 - Options: `AIDecisionSystem.cpp` (about 4,000 lines). The needs loop with its hunger special case
   (about lines 2,560 to 2,956, with the gather-food option built inside it), `needToCapability`,
   `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted `findToiletLocation`, whose grid and weights are the
@@ -65,7 +65,13 @@ All of it is on `main` and on this branch.
 - Thought sources: `ThoughtTypes.cpp` resolves `actionStarts` and `actionFinishes` through
   `actionTypeFromName`, and `ThoughtSourceSystem` holds an `ActionType`. The thought data names
   actions by entry id since ticket 11 and needs by need id (`need="hunger"`) since ticket 16.
-- Colony membership does not exist: `kinds.xml` maps `colonist` to every mover of the definition.
+- Colony membership: since ticket 32, `ColonyMembership.{h,cpp}` holds the `ColonyMember` tag, granted when the
+  colony spawns a human (`joinColony`) and removed by a `<leave_colony/>` step or the dev `leave-colony` verb
+  (`leaveColony`). Colony work (the hand-written builders, the craft options, and the `<work>` entries), player
+  sight, the colonist list, selection, the details dialog, and drawing unseen movers read it; needs, mood, thoughts,
+  traits, claims, and the human's own memory and vision do not. The kind `colonist` (`ecs::kColonistKind`), in a
+  condition or a query's `<from kind>`, is answered by the engine: a recently seen human who is a member. A human
+  who leaves drops the colony work he is doing at his next decision, and the goals count members' memories only.
 - Config: `assets/config/work/categories.xml`, the seven work categories as `<category>` entries (ids,
   labels, order, `canDisable`; ticket 37 deleted `legacy/work-types.xml`, `WorkTypeRegistry`, and
   `<WorkCategoryOrder>`, with the work types, which nothing read, and `Skills::canPerformWorkType`), and
@@ -103,9 +109,6 @@ owner-requested as WOR-1054.
 
 Every other section of Changes to behavior is its own ticket after its path has moved. It lands only
 with the owner's sign-off and lists the test expectations it changes.
-
-Until the colony-membership ticket lands, the condition kind `colonist` and every rule the spec gives
-to colony members mean every Human.
 
 ### Seams
 
@@ -646,13 +649,16 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: none.
     - Must pass: new tests for an order's chain and rung.
     - Depends on: 15, 21 (`relieve_here` performs `human/urinate`).
-32. Colony membership.
+32. Colony membership (WOR-1090).
     - Built: membership as engine state, granted when the colony spawns a human and removed by
       `<leave_colony/>`: this ticket lifts its load refusal in `ChainEntries.cpp` and runs it; the condition kind `colonist` as a human who is a member; colony work, the
       colonist UI, and sight counted for members. A human who is not a member keeps its mood,
       thoughts, and traits; only what the player sees follows membership.
+    - Also: the dev `leave-colony` verb, which runs the step's path; `what=colonists` lists every human with
+      `member`. The step ends membership and nothing more: the walk to the edge and the unload are WOR-1057's.
     - Deleted: `kinds.xml`'s mover mapping for `colonist`.
-    - Must pass: suite, scenario 18, a test that a human who is not a member is offered no colony work.
+    - Must pass: suite, scenario 18, `AIDecisionSystemTest.AHumanWhoIsNotAMemberIsOfferedNoColonyWork`,
+      `ChainWorkTest.AHumanWhoIsNotAMemberIsOfferedNoWorkEntry`.
     - Depends on: 7, 15.
 
 ### Phase 5

@@ -5,6 +5,7 @@
 
 #include "../ActionSystem.h"
 
+#include "../../ColonyMembership.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
@@ -499,9 +500,8 @@ namespace ecs {
 				nextStep(task);
 				continue;
 			}
-			LOG_ERROR(Engine, "[Chain] %s: <leave_colony/> needs colony membership, which the sim does not have", chain.id.c_str());
-			endChain(actor, "it asked to leave the colony, which the sim cannot do");
-			return ChainRun::Failed;
+			leaveColony(*world, actor.entity);
+			nextStep(task);
 		}
 	}
 

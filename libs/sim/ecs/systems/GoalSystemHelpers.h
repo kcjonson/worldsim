@@ -4,6 +4,7 @@
 // ConstructionSystem). Each was duplicated across two systems; this is the single home so
 // "does any colonist know a source" and "does the colony know this box" have one definition.
 
+#include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/Appearance.h"
 #include "../components/Memory.h"
@@ -17,6 +18,11 @@
 #include <vector>
 
 namespace ecs {
+
+	/// What the colony knows: its members' memories. A human who left the colony fetches nothing for its goals.
+	[[nodiscard]] inline auto colonyMemories(World& world) {
+		return world.view<Memory, ColonyMember>();
+	}
 
 	/// The storage boxes any colonist remembers. A storage-to-storage pull may only source from a box
 	/// the colony actually knows about (no god-view), mirroring how a loose pickup is gated on the pile
@@ -70,7 +76,7 @@ namespace ecs {
 			if (defNameId == 0) {
 				return false;
 			}
-			for (auto [colonist, memory] : world.view<Memory>()) {
+			for (auto [colonist, memory, member] : colonyMemories(world)) {
 				(void)colonist;
 				if (memory.knowsWorldEntity(boxPos->value, defNameId)) {
 					return true;
@@ -88,7 +94,7 @@ namespace ecs {
 	/// this is still only fulfilled by a colonist that actually remembers the source.
 	[[nodiscard]] inline bool colonyKnowsHarvestableSource(World* world, const assets::AssetRegistry& reg, uint32_t yieldDefNameId) {
 		const auto harvestable = static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Harvestable));
-		for (auto [colonist, memory] : world->view<Memory>()) {
+		for (auto [colonist, memory, member] : colonyMemories(*world)) {
 			(void)colonist;
 			for (uint32_t source : reg.harvestablesYielding(yieldDefNameId)) {
 				for (uint64_t key : memory.worldEntitiesOfDef(source)) {

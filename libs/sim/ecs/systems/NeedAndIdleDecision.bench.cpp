@@ -41,6 +41,7 @@
 #include "AIDecisionSystem.h"
 #include "ShippedPriorityConfig.test.h"
 
+#include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
@@ -235,6 +236,7 @@ namespace {
 		world.addComponent<ecs::DecisionTrace>(colonist, ecs::DecisionTrace{});
 		world.addComponent<ecs::SourceReachMemo>(colonist, ecs::SourceReachMemo{});
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bencher"});
+		ecs::joinColony(world, colonist);
 		world.addComponent<ecs::AgentRadius>(colonist, ecs::AgentRadius{0.3F, 1.0F});
 		return colonist;
 	}
