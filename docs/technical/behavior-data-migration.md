@@ -527,7 +527,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `docs/testing/scenarios/22-colonists-sleep.md` to match.
     - `human/sleep` gets `label="Sleep"`, so the task list's action line reads as it does today.
     - Depends on: 21.
-23. Food services extracted (refactor).
+23. Food services extracted (refactor, WOR-1081, PR 569).
     - Built: the meal amount, the free-before-held line, the nearest-of request among survivors, and
       `makeRoomToEat` as services the old hunger code calls.
     - Deleted: the inline copies of those services in the hunger code.
