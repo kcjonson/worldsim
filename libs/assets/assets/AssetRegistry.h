@@ -195,6 +195,9 @@ namespace assets {
 		/// every other loader builds a silhouette on first ask. A clear drops them with the templates.
 		void prewarmSilhouettes();
 
+		/// Whether a template's selection silhouette is already built (by prewarmSilhouettes or an earlier getSilhouette).
+		[[nodiscard]] bool hasSilhouette(uint32_t templateId) const;
+
 		/// getSilhouette(templateId(defName, traits)).
 		const AssetSilhouette* getSilhouette(const std::string& defName, TreeTraits traits);
 

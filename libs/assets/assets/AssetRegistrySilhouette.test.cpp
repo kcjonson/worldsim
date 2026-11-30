@@ -5,6 +5,7 @@
 // (it fills holes, so silhouette >= fill), and stroke-only assets get a real
 // silhouette from their stroke bands (no bounds-rect fallback).
 
+#include "assets/AssetBootstrap.h"
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
 
@@ -175,6 +176,7 @@ TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutl
 	ASSERT_NE(oak, nullptr);
 	const std::vector<std::pair<std::string, TreeTraits>> templates{
 		{"Flora_TreeOak", AssetRegistry::matureTraits(*oak)},
+		{"Flora_TreePine", {}},
 		{"PlantFiber", {}},
 		{"Human_down", {}},
 		{"Human_up", {}},
@@ -191,7 +193,7 @@ TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutl
 		EXPECT_LE(reach.worstMm, static_cast<double>(reach.boundMm)) << name << " draws " << reach.worstMm << " mm outside its outline";
 		// The formula's bound is loose for small objects (about 10 mm for a colonist facing). Measured: 1.0 mm for every
 		// colonist facing, 0.7 mm for plant fibre; the mask this replaced reached 2 to 4 mm. A fixed 2 mm holds them there.
-		if (name != "Flora_TreeOak") {
+		if (name != "Flora_TreeOak" && name != "Flora_TreePine") {
 			EXPECT_LE(reach.worstMm, 2.0) << name << " draws " << reach.worstMm << " mm outside its outline";
 		}
 		for (const auto& ring : sil->rings) {
@@ -220,5 +222,45 @@ TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutl
 	}
 	EXPECT_TRUE(insideAny(sil->hitRegion, {drawnRightmost.x - 5, drawnRightmost.y}));
 	EXPECT_FALSE(insideAny(sil->hitRegion, {hitRightmost.x + 20, hitRightmost.y}));
+	reg.clear();
+}
+// Only a load that asks for it builds the selectable procedural silhouettes (the game's); any other load leaves them
+// to the first ask, and a clear drops them with the templates.
+TEST(AssetRegistrySilhouette, OnlyALoadThatAsksBuildsTheSilhouettesAhead) {
+	const TempAssetFolder folder;
+	const std::string	  script = R"(
+local p = Path()
+p:addVertex(-1, -1) p:addVertex(1, -1) p:addVertex(1, 1) p:addVertex(-1, 1)
+p:setColor(0.2, 0.3, 0.1, 1.0)
+asset:addPath(p)
+)";
+	folder.write("Picked/Picked.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>
+  <defName>Flora_TestPicked</defName>
+  <assetType>procedural</assetType>
+  <generator><scriptPath>gen.lua</scriptPath></generator>
+  <capabilities><harvestable yield="Stick" amountMin="1" amountMax="1"/></capabilities>
+</AssetDef></AssetDefinitions>)");
+	folder.write("Picked/gen.lua", script);
+	folder.write("Scenery/Scenery.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>
+  <defName>Flora_TestScenery</defName>
+  <assetType>procedural</assetType>
+  <generator><scriptPath>gen.lua</scriptPath></generator>
+</AssetDef></AssetDefinitions>)");
+	folder.write("Scenery/gen.lua", script);
+	auto&		reg = AssetRegistry::Get();
+	const auto	load = [&](bool prewarm) {
+		 loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}, .prewarmSilhouettes = prewarm}, false);
+	};
+
+	load(false);
+	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "a tool's or a test's load builds none ahead";
+
+	load(true);
+	EXPECT_TRUE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "the game's load builds a selectable one";
+	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestScenery", {}))) << "nothing selects scenery";
+
+	reg.clear();
+	load(false);
+	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "a clear drops them with the templates";
 	reg.clear();
 }

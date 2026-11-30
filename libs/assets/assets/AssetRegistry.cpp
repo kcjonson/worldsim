@@ -2381,6 +2381,11 @@ namespace assets {
 		return &it->second;
 	}
 
+	bool AssetRegistry::hasSilhouette(uint32_t templateId) const {
+		std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
+		return m_silhouetteCache.contains(templateId);
+	}
+
 	const MotionDef* AssetRegistry::getMotion(const std::string& defName) {
 		{
 			std::lock_guard<std::mutex> lk(m_motionCacheMutex);
