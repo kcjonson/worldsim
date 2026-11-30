@@ -4,6 +4,7 @@
 #include "SymbolBindings.h"
 
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/NeedLevels.h>
 #include <ecs/World.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Needs.h>
@@ -90,19 +91,21 @@ namespace conditions {
 			}
 		}
 
-		/// need(id) takes every need id of the library the colonists' needs are built from, bound to its interned id; a
-		/// colonist without that need reads unknown.
+		/// need(id) takes every need id of the behavior library, bound to its interned id, which a colonist's need list
+		/// resolves to its slot (ecs::NeedSlots); a colonist without that need reads unknown.
 		void provideNeed(ConditionVocabulary& vocabulary, std::span<const std::string> needIds, std::vector<std::string>& errors) {
 			std::vector<std::pair<std::string, assets::NeedId>> names;
 			for (std::size_t index = 0; index < needIds.size(); ++index) {
 				names.emplace_back(needIds[index], assets::NeedId{static_cast<uint16_t>(index)});
 			}
 			auto needs = bindEngineNames(vocabulary, assets::kNeedSymbols, names, errors);
-			record(errors, vocabulary.provide("need", ValueType::Number, {ValueType::Symbol}, [needs](const TermCall& call) {
+			auto slots = std::make_shared<ecs::NeedSlots>();
+			slots->wire(std::vector<std::string>(needIds.begin(), needIds.end()));
+			record(errors, vocabulary.provide("need", ValueType::Number, {ValueType::Symbol}, [needs, slots](const TermCall& call) {
 				const assets::NeedId*	   needId = needs->find(call.arguments[0].symbol());
 				const ecs::NeedsComponent* component = call.context.world.getComponent<ecs::NeedsComponent>(call.context.colonist);
-				const ecs::Need*		   need = needId != nullptr && component != nullptr ? component->find(*needId) : nullptr;
-				return need != nullptr ? TermValue::fromNumber(need->value) : TermValue::unknown();
+				const uint8_t			   slot = needId != nullptr && component != nullptr ? slots->slotOf(*component, *needId) : ecs::kNoNeedSlot;
+				return slot != ecs::kNoNeedSlot ? TermValue::fromNumber(component->at(slot).value) : TermValue::unknown();
 			}));
 		}
 

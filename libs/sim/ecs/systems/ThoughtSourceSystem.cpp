@@ -158,12 +158,12 @@ namespace ecs {
 			if (source.trigger != ThoughtTrigger::NeedFalls && source.trigger != ThoughtTrigger::NeedRises) {
 				continue;
 			}
-			const std::optional<std::size_t> slot = needs.slotOf(source.need);
-			if (!slot) {
+			const uint8_t slot = thoughtTypes.needSlots().slotOf(needs, source.need);
+			if (slot == kNoNeedSlot) {
 				continue;
 			}
-			const std::size_t before = previous[*slot];
-			const std::size_t after = levels[*slot];
+			const std::size_t before = previous[slot];
+			const std::size_t after = levels[slot];
 			const bool		  fell = source.trigger == ThoughtTrigger::NeedFalls && after > before && after == source.threshold + 1;
 			const bool		  rose = source.trigger == ThoughtTrigger::NeedRises && after < before && after == source.threshold;
 			if ((fell || rose) && world->isAlive(colonist)) {

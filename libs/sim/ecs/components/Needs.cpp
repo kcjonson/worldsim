@@ -32,7 +32,6 @@ namespace ecs {
 		typeSlots = needList->typeSlots;
 		for (std::size_t slot = 0; slot < count; ++slot) {
 			const NeedLevel& level = needList->needs[slot];
-			ids[slot] = level.id;
 			needs[slot] = Need{
 				.value = 100.0F,
 				.decayRate = level.drain,

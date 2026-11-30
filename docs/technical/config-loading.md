@@ -188,18 +188,22 @@ chains](./queries-and-chains.md) defines into an `assets::EntryLibrary` (libs/as
 A need is a `<need>` entry of a behavior, with its three levels and how its level moves (`<drains>` or
 `<setBy>`), and a creature has the needs of the behaviors it includes, each with the `<moodCost>` its
 `<creature>` block gives. An action's `<restore>` and `<consume>` name any need some behavior or creature
-brings, a mod's included; any other name is an error, and a creature without the need is not restored. Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the
-human's needs, in the creature's order, into its need list: each need's id, label, levels, drain, and mood
-cost, and the slot of each need the hand-written needs code names (`NeedType`). `loadGameConfig` returns it
-beside the library. The list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's
-included, up to 16 (`ecs::kNeedCapacity`). More than 16, a `<drains>` with `<rate>` rows, and a human without
-a need the hand-written needs code meets (hunger, thirst, energy, bladder, digestion, hygiene) are errors
-naming the creature (`[creatures] Human: has no need "hygiene", which the hand-written needs code meets for
-every colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load
-logs that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
-`NeedsComponent` is constructed from the loaded `NeedLevels`, one slot per need of the list with its id and a
-`Need` carrying its thresholds, its `decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought
-sources, `MoodSystem`, the needs tab, and the dev tools read the same needs and the same numbers.
+brings, a mod's included; any other name is an error, and a creature without the need is not restored.
+
+Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the human's needs, in
+the creature's order, into its need list: each need's id, label, levels, drain, and mood cost, and the slot of
+each need the hand-written needs code names (`NeedType`). `loadGameConfig` returns it beside the library. The
+list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's included, up to 16
+(`ecs::kNeedCapacity`). More than 16, a `<drains>` with `<rate>` rows, and a human without a need the
+hand-written needs code meets (hunger, thirst, energy, bladder, digestion, hygiene) are errors naming the
+creature (`[creatures] Human: has no need "hygiene", which the hand-written needs code meets for every
+colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load logs
+that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
+`NeedsComponent` is constructed from the loaded `NeedLevels`, one slot per need of the list with a `Need`
+carrying its thresholds, its `decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought sources,
+`MoodSystem`, the needs tab, and the dev tools read the same needs and the same numbers. A system holding
+entries names a need by its interned id and finds a colonist's slot of it through `ecs::NeedSlots`, which
+matches the library's need ids to a list by name once.
 
 Once the library loads clean, `ecs::resolveActionEntries` (libs/sim/ecs/ActionEntries.h) resolves every action entry, once, to its handle and
 plain values in a table by handle, so nothing reads the library when an action runs. That pass refuses what the

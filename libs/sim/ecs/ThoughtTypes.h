@@ -3,6 +3,7 @@
 // The thought types and feelings, built from data with their conditions parsed, which ThoughtSystem
 // creates thoughts from. See /docs/design/game-systems/colonists/thoughts.md.
 
+#include "NeedLevels.h"
 #include "ThoughtPruning.h"
 #include "components/Thoughts.h"
 
@@ -118,6 +119,8 @@ namespace ecs {
 		[[nodiscard]] double								 whileCheckSimulationSeconds() const { return whileCheckSeconds; }
 		[[nodiscard]] const ThoughtKeeping&					 keeping() const { return thoughtKeeping; }
 		[[nodiscard]] const conditions::ConditionVocabulary& vocabulary() const { return conditionVocabulary; }
+		/// The need sources' needs, by the library resolveEntries read, in each colonist's need list.
+		[[nodiscard]] const NeedSlots& needSlots() const { return sourceNeedSlots; }
 
 	  private:
 		/// A source's need or action as written, and where, until resolveEntries resolves it.
@@ -129,6 +132,7 @@ namespace ecs {
 
 		const conditions::ConditionVocabulary&				conditionVocabulary;
 		std::vector<EntryName>								needNames;
+		NeedSlots											sourceNeedSlots;
 		std::vector<EntryName>								actionNames;
 		std::vector<FeelingDefinition>						feelings;
 		std::vector<ThoughtType>							types;

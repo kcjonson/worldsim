@@ -33,7 +33,6 @@ namespace ecs {
 				loadedList->typeSlots[static_cast<std::size_t>(*type)] = static_cast<uint8_t>(loadedList->needs.size());
 			}
 			loadedList->needs.push_back(NeedLevel{
-				.id = need.id,
 				.name = name,
 				.label = need.label,
 				.type = type.value_or(NeedType::Count),

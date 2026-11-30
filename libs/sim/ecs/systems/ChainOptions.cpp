@@ -416,11 +416,6 @@ namespace ecs {
 		return chained;
 	}
 
-	std::optional<std::uint32_t> AIDecisionSystem::reachedGoQuery(const ChainDecision& decision, assets::EntryHandle<assets::ChainEntry> chain) const {
-		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.inventory, ChainStart{.chain = chain});
-		return reached.go != nullptr && reached.go->query ? std::optional<std::uint32_t>(reached.go->query->handle.index) : std::nullopt;
-	}
-
 	std::uint8_t* AIDecisionSystem::roundWideningOf(SourceReachMemo& memo, const Task& task) const {
 		if (task.type == TaskType::FulfillNeed) {
 			return &memo.roundWidening[needSlotOf(task)];
@@ -428,7 +423,7 @@ namespace ecs {
 		if (task.type != TaskType::Chain || task.chain.needs == 0 || !task.chain.active() || library == nullptr) {
 			return nullptr;
 		}
-		// The route is the running `go`'s, the one the option's round was asked for (reachedGoQuery), nested in a `<run>`
+		// The route is the running `go`'s, the one the option's round was asked for (resolveChainTarget), nested in a `<run>`
 		// or an unmet `<have>` included.
 		const ChainFrame&			 frame = task.chain.frame();
 		const assets::ChainEntry&	 chain = library->chains[frame.chain.index];
@@ -477,7 +472,7 @@ namespace ecs {
 		}
 		ChainOffer& offer = chainOffers[option.chainOffer];
 		offer.deferred = false;
-		resolveChainTarget(decision, offer, option, 0);
+		resolveChainTarget(decision, offer, option);
 		return true;
 	}
 
@@ -491,7 +486,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::offerChain(
-		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, std::size_t round, DecisionTrace& trace
+		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, DecisionTrace& trace
 	) {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
 		option.taskType = TaskType::Chain;
@@ -502,7 +497,7 @@ namespace ecs {
 		if (chainOffers.back().deferred) {
 			option.status = OptionStatus::Available;
 		} else {
-			resolveChainTarget(decision, chainOffers.back(), option, round);
+			resolveChainTarget(decision, chainOffers.back(), option);
 		}
 		trace.options.push_back(option);
 	}
@@ -566,10 +561,7 @@ namespace ecs {
 			option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
 			option.needsServed = static_cast<uint8_t>(std::popcount(served.needs));
 			option.reason = label;
-			// Its round widens by the query of the `go` it first reaches (roundWideningOf).
-			const std::optional<std::uint32_t> query = reachedGoQuery(decision, served.chain);
-			const std::size_t round = kNearestOfCount << (query ? decision.sourceReach.queryWidening(*query) : std::uint8_t{0});
-			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, round, trace);
+			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, trace);
 		}
 		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
 		// left unmet.
@@ -610,7 +602,7 @@ namespace ecs {
 			option.tier = m_rungs.idle;
 			option.orderRank = static_cast<uint8_t>(std::numeric_limits<uint8_t>::max() - std::min<std::size_t>(row, 254));
 			option.reason = idle.label;
-			offerChain(decision, {.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = true}, option, idle.chain.index, 0, trace);
+			offerChain(decision, {.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = true}, option, idle.chain.index, trace);
 		}
 	}
 
@@ -694,7 +686,7 @@ namespace ecs {
 		const bool carryingPlacement =
 			goal.type == GoalType::PlacePackaged && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
 		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carryingPlacement ? m_rungs.committedWork : work.rung;
-		offerChain(decision, std::move(offer), option, goal.id, 0, trace);
+		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, trace.options.back(), chainOffers.back());
 		}
@@ -792,10 +784,14 @@ namespace ecs {
 		return evaluator->evaluate(request, queryWorld);
 	}
 
-	void AIDecisionSystem::resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option, std::size_t round) {
+	void AIDecisionSystem::resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option) {
 		option.status = OptionStatus::NoSource;
 		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
 		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.inventory, start);
+		// A need's option asks a nearest-of round, widened by the query of the `go` it reaches (roundWideningOf).
+		const std::size_t round = offer.kind == ChainEntryKind::Need && reached.go != nullptr && reached.go->query
+									  ? kNearestOfCount << decision.sourceReach.queryWidening(reached.go->query->handle.index)
+									  : 0;
 		ChainTarget						first;
 		if (reached.go == nullptr) {
 			// A chain that acts before it walks acts where the creature stands.

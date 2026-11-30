@@ -2540,13 +2540,16 @@ namespace ecs {
 		// A need crossing into critical decides at once (critical_need interrupts every lower rung); one that
 		// stays critical waits for the interval, so a colonist with nothing reachable doesn't decide
 		// every frame. Already serving a critical need, he isn't interrupted for another.
-		const NeedMask critical = criticalNeedMask(needs, chainedNeedsOf(needs));
-		const auto	   newlyCritical = static_cast<NeedMask>(critical & ~task.criticalNeedsAtDecision);
-		if (newlyCritical != 0) {
-			const bool servingCriticalNeed = (task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical()) ||
-											 (task.type == TaskType::Chain && (task.chain.needs & critical) != 0);
-			if (!servingCriticalNeed) {
-				return true;
+		// The masks are worked out only while some need is critical; most ticks none is.
+		if (std::ranges::any_of(needs.all(), &Need::isCritical)) {
+			const NeedMask critical = criticalNeedMask(needs, chainedNeedsOf(needs));
+			const auto	   newlyCritical = static_cast<NeedMask>(critical & ~task.criticalNeedsAtDecision);
+			if (newlyCritical != 0) {
+				const bool servingCriticalNeed = (task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical()) ||
+												 (task.type == TaskType::Chain && (task.chain.needs & critical) != 0);
+				if (!servingCriticalNeed) {
+					return true;
+				}
 			}
 		}
 

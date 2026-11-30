@@ -92,7 +92,7 @@ namespace ecs::test {
 
 		/// The label the shipped human gives the need its row names, by the need ids of the entries' library.
 		[[nodiscard]] std::string labelOf(const std::vector<std::string>& needIds, assets::NeedId need) {
-			const std::span<const NeedLevel> human = testing::shippedNeedLevels().needs();
+			const std::vector<NeedLevel>& human = testing::shippedNeedLevels().shared()->needs;
 			return std::ranges::find(human, needIds[need.index], &NeedLevel::name)->label;
 		}
 

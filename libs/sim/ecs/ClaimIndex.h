@@ -177,7 +177,8 @@ namespace ecs {
 	  private:
 		static constexpr uint32_t kNone = 0xFFFFFFFF;
 
-		/// The world the last rebuild read, whose holders' need lists say which needs their need tasks serve.
+		/// The world the last rebuild read, whose holders' need lists say which needs their need tasks serve. An index
+		/// serves one world, and what is added before its first rebuild is cleared by it, so this is never another world's.
 		const World* holdersWorld = nullptr;
 
 		enum class KeyTag : uint8_t { Use, Source, Slot, InboundItem, InboundDestination, InFlight, Instance };

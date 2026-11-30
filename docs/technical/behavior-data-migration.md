@@ -17,13 +17,12 @@ All of it is on `main` and on this branch.
   `<satisfiedBy>` (`human/enjoy_nature`), and a need both a `<satisfiedBy>` row and `kActionableNeeds`
   name is a load error (`resolveChainEntries`); each mood cost is a
   `<moodCost>` row of the human's `<creature>` block. Since ticket 18 `NeedLevels` reads the human's needs
-  into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need with
-  its id: mood, thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer
-  client's dropdown go over the list, a mod's need included; an action may restore any loaded need; masks
-  are a bit per slot; a need chain's nearest-of round widens by the query of the `go` it first reaches;
-  and each `NeedType` resolves at load to its slot,
-  the human lacking one of `kActionableNeeds` a load error. `kNeedLabels` and `needLabel` are gone.
-  Before ticket 16 the decay rates were literals in
+  into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
+  thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
+  dropdown go over the list, a mod's need included; an action may restore any loaded need; masks are a bit
+  per slot; a need chain's nearest-of round widens by the query of the `go` it first reaches; and each
+  `NeedType` resolves at load to its slot, the human lacking one of `kActionableNeeds` a load error.
+  `kNeedLabels` and `needLabel` are gone. Before ticket 16 the decay rates were literals in
   `libs/sim/ecs/components/Needs.cpp` and the thresholds and costs were in
   `assets/world/creatures/Human/needs.xml` (PR 506, WOR-1055, replaced `mood.xml`'s averaged
   `<NeedWeights>` with summed costs there).
@@ -108,8 +107,8 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   `classifyTier`, `verdictKeyOf`, the trace names, the claim holder's task type, `current_task` and the
   task groups (which list both task type names and chain ids while both exist, each path editing the
   `work` group), the UI adapters, and the dev `what=colonists` JSON.
-- `NeedType` stays as the old loop's handle, resolved at load to its slot in the creature's need list, until Eat deletes its last
-  case, so the tests change once.
+- `NeedType` stays as the old loop's handle, resolved at load to its slot in the creature's need list, until
+  Eat deletes its last case, so the tests change once.
 - The needs: a need id is a need only when a behavior or a creature brings it, and the human's eight
   come from the behaviors it includes. `NeedLevels` reads the human's needs into the creature's list in
   its order, each `NeedType` resolved to its slot by need id (`ecs::trackedNeed`), and the load fails on
@@ -433,9 +432,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Also: the creature's list is `NeedLevels`' `NeedList`, shared by every colonist's component for its
       ids' names and labels; each `NeedType` resolves at load to its slot, and a human without one of
       `kActionableNeeds` is a load error (scenario 19 step 39 reworded); more than 16 needs is a load error.
-      At run time a need is an interned id or a slot: the need term and the thought sources go by the id;
-      the chain rows, the `<need>` step, and the action rows go through `NeedSlots`, which matches a library's
-      need ids to a creature's list by name once per list. `<restore>` and `<consume>` take any loaded need. The
+      At run time a need is an interned id or a slot: the need term, the thought sources, the chain rows, the
+      `<need>` step, and the action rows go through `NeedSlots`, which matches a library's need ids to a
+      creature's list by name once per list. `<restore>` and `<consume>` take any loaded need. The
       claim index reads a need task's bit from its holder's needs. The old loop's own nearest-of rounds stay
       keyed by its need choice slot; a need chain's by the query of the `go` it first reaches.
     - Deleted: `kNeedLabels`, `needLabel`, `needBit`, the fixed arrays (the component's, `NeedLevels`',
@@ -447,7 +446,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       drains it, MoodSystem costs it, and the conditions read it), `NeedLevels.ACreatureHoldsAtMostSixteenNeeds`,
       `NeedLevels.ACreatureOfSixteenNeedsUsesEverySlot`, `NeedLevels.ACreatureWithoutTemperatureLoads`,
       `ChainMeshTest.ANeedChainsRoundWidensByItsFirstGosQueryAndARoutedRoundStartsItOver`,
-      `ChainMeshRunTest.ANeedChainOpeningWithRunWidensByTheRunChainsGoQuery`, suite unchanged; scenario 18's
+      `ChainMeshRunTest.ANeedChainOpeningWithRunWidensByTheRunChainsGoQuery`,
+      `ActionEffectsTest.ACreatureWithoutARowsNeedIsNeitherRestoredNorRunTowardIt`, suite unchanged; scenario 18's
       mod's-need section.
     - Depends on: 16, 17 (both touch the needs loop).
 

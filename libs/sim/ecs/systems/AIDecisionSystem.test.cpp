@@ -7932,16 +7932,17 @@ namespace ecs::test {
 			return task.type == TaskType::Chain && task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == "test/unwind";
 		}
 
-		/// Nine known waters a nearest-of round of kNearestOfCount cannot all name, each ringed with a gap too narrow for
-		/// him: the first round fails and widens to twice its size, the second fails and widens to four times, by the
-		/// query of the `go` the chain reaches; open water learned then is routed, and a routed round starts it over.
+		/// More known waters than two widened rounds name (kNearestOfCount, then twice that, then one), each ringed with a gap
+		/// too narrow for him: each round fails, and the next route request names twice as many, by the query of the `go`
+		/// the chain reaches; open water learned then is routed, and a routed round starts it over.
 		void expectTheRoundWidensByItsGosQuery() {
 			constexpr glm::vec2							 kStart{8.0F, 20.0F};
 			constexpr glm::vec2							 kOpen{8.0F, 64.0F};
+			constexpr size_t							 kRinged = (3 * kNearestOfCount) + 1;
 			std::vector<std::pair<std::string, glm::vec2>> placed;
 			std::vector<glm::vec2>						 ringed;
-			for (size_t i = 0; i <= kNearestOfCount; ++i) {
-				ringed.push_back({14.0F + 4.0F * static_cast<float>(i), 20.0F});
+			for (size_t i = 0; i < kRinged; ++i) {
+				ringed.push_back({14.0F + 4.0F * static_cast<float>(i % 5), 12.0F + 4.0F * static_cast<float>(i / 5)});
 				appendTrunkRingWithGap(placed, ringed.back());
 			}
 			placeTrees(placed);
@@ -7953,11 +7954,25 @@ namespace ecs::test {
 			const auto*			 memo = world->getComponent<SourceReachMemo>(colonist);
 			const std::uint32_t water = library.findQuery("test/water").index;
 			std::vector<uint8_t> widened{0};
+			std::vector<size_t>	 named;
+			std::uint64_t		 ticket = 0;
 			const auto			 note = [&] {
 				 if (memo->queryWidening(water) != widened.back()) {
 					 widened.push_back(memo->queryWidening(water));
 				 }
+				 const Task& task = *getTask(colonist);
+				 if (task.routeTicket != 0 && task.routeTicket != ticket && task.type == TaskType::Chain) {
+					 named.push_back(task.sourceChoices.empty() ? 1U : task.sourceChoices.size());
+				 }
+				 ticket = task.routeTicket;
 			};
+			for (int i = 0; i < 600 && named.size() < 3; ++i) {
+				world->update(kTick);
+				note();
+			}
+			ASSERT_GE(named.size(), 2U) << "the waters took fewer than two requests";
+			EXPECT_EQ(named[0], kNearestOfCount) << "the first round names the nearest few";
+			EXPECT_EQ(named[1], 2 * kNearestOfCount) << "the round after one that found no known way names twice as many";
 			for (int i = 0; i < 300 && widened.back() < 2; ++i) {
 				world->update(kTick);
 				note();

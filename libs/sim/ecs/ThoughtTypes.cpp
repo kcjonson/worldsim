@@ -257,6 +257,7 @@ namespace ecs {
 
 	std::vector<std::string> ThoughtTypes::resolveEntries(const assets::EntryLibrary& entries) {
 		std::vector<std::string> errors;
+		sourceNeedSlots.wire(entries.needIds);
 		for (const EntryName& name : needNames) {
 			const std::optional<assets::NeedId> need = entries.findNeed(name.written);
 			if (!need) {

@@ -24,7 +24,6 @@ namespace ecs {
 
 	/// One need of a creature's list.
 	struct NeedLevel {
-		assets::NeedId id;
 		/// The need's id as written (hunger), and its label (Hunger).
 		std::string name;
 		std::string label;
@@ -57,11 +56,7 @@ namespace ecs {
 		/// True once a load had no errors; a colonist's needs are built only from loaded levels.
 		[[nodiscard]] bool loaded() const { return list != nullptr; }
 
-		/// The creature's needs, in its order.
-		[[nodiscard]] std::span<const NeedLevel> needs() const {
-			return list != nullptr ? std::span<const NeedLevel>(list->needs) : std::span<const NeedLevel>();
-		}
-
+		/// The creature's list, which every colonist's needs built from these share; null until a load succeeds.
 		[[nodiscard]] const std::shared_ptr<const NeedList>& shared() const { return list; }
 
 	  private:

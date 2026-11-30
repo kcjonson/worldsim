@@ -563,7 +563,7 @@ private:
 	}
 
 	/// How many times the nearest-of round a task's route asks is doubled, in `memo`: a need task's by its need choice
-	/// slot, or a need chain's by the query its running `go` asks (reachedGoQuery); null for a task that asks no round.
+	/// slot, or a need chain's by the query its running `go` asks (resolveChainTarget); null for a task that asks no round.
 	[[nodiscard]] std::uint8_t* roundWideningOf(struct SourceReachMemo& memo, const struct Task& task) const;
 
 	/// Times a need's round can be doubled (SourceReachMemo::roundWidening): kNearestOfCount up to kWidestRound.
@@ -685,11 +685,6 @@ private:
 	/// The creature's chains, by its appearance's definition; none for a creature the library does not know.
 	[[nodiscard]] const CreatureChains* creatureOf(EntityID entity) const;
 
-	/// The query of the `go` a need chain's option first reaches (ActionSystem::firstReachedStep, through `<run>` and unmet
-	/// `<have>` steps), by its entry's index, which its nearest-of round widens by; none for a `go` that asks none.
-	[[nodiscard]] std::optional<std::uint32_t>
-	reachedGoQuery(const ChainDecision& decision, assets::EntryHandle<assets::ChainEntry> chain) const;
-
 	void addNeedOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
@@ -704,14 +699,14 @@ private:
 
 	/// File `offer` as the decision's next chain offer, `option` its trace row with its first target resolved.
 	void offerChain(
-		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, std::size_t round,
-		struct DecisionTrace& trace
+		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, struct DecisionTrace& trace
 	);
 
 	/// Resolve `offer`'s first target (the first `go` it reaches, through unmet `have` steps and `run` steps) into
-	/// `option` and `offer`: its status, target, distance, and Reserved holder. `round` is the nearest-of round size for
-	/// a need option, 0 for one target.
-	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option, std::size_t round);
+	/// `option` and `offer`: its status, target, distance, and Reserved holder. A need option asks a nearest-of round of
+	/// that `go`'s query, widened as the creature's rounds of the query have been (SourceReachMemo::queryWidening); any
+	/// other asks one target.
+	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option);
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
 	/// first; the colony's boxes listed only when the query reads them.

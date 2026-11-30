@@ -267,6 +267,52 @@ namespace ecs::test {
 		EXPECT_EQ(values("feast").pays, assets::Pays::Along) << "an open-ended action pays as it goes, pays left out";
 	}
 
+	// A creature without a row's need: an open-ended consume toward it completes at once with no round, and a restore of
+	// it moves nothing, while the restore of a need it has, beside it, moves that need.
+	TEST_F(ActionEffectsTest, ACreatureWithoutARowsNeedIsNeitherRestoredNorRunTowardIt) {
+		write("actions/absent.xml", R"(<actions>
+  <action id="savor" interruptable="true">
+    <consume capability="edible" count="1" seconds="2" upTo="95" need="temperature"/>
+    <restore need="hunger" from="nutrition" scale="100"/>
+  </action>
+  <action id="warm" seconds="1" interruptable="false"><restore need="hygiene" amount="10"/><restore need="temperature" amount="10"/></action>
+</actions>)");
+		ASSERT_NO_FATAL_FAILURE(load());
+		const ecs::testing::SyntheticEntries beast("action-effects-beast", ecs::testing::SyntheticEntryOptions{.creatures = {"Beast"}});
+		beast.write("behaviors/test/living.xml", R"(<behavior id="living">
+  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10"><drains perGameMinute="0.08"/></need>
+  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/></need>
+  <need id="energy" label="Energy" seek="30" urgent="20" critical="10"><drains perGameMinute="0.05"/></need>
+  <need id="bladder" label="Bladder" seek="30" urgent="20" critical="10"><drains perGameMinute="0.03"/></need>
+  <need id="digestion" label="Digestion" seek="30" urgent="20" critical="10"><drains perGameMinute="0.02"/></need>
+  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/></need>
+</behavior>)");
+		beast.write(
+			"creatures/Beast/Beast.xml",
+			R"(<AssetDefinitions><AssetDef><defName>Beast</defName><assetType>simple</assetType><creature mood="false"><behavior id="test/living"/></creature></AssetDef></AssetDefinitions>)"
+		);
+		const assets::EntryLoad beastLoad = beast.load();
+		ASSERT_TRUE(beastLoad.errors.empty()) << ::testing::PrintToString(beastLoad.errors);
+		NeedLevels levels;
+		ASSERT_EQ(levels.load(beastLoad.library, "Beast"), std::vector<std::string>{});
+		const EntityID bob = createColonist();
+		*world->getComponent<NeedsComponent>(bob) = NeedsComponent(levels);
+		ASSERT_FALSE(world->getComponent<NeedsComponent>(bob)->slotOf(NeedType::Temperature).has_value());
+
+		inventory(bob).addItem("Berry", 3);
+		start(bob, Action::fromEntry(ActionType::Eat, values("savor")));
+		world->update(2.0F);
+		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 3U) << "nothing to consume toward, so no round";
+		EXPECT_FALSE(action(bob).isActive()) << "it ends at once";
+		EXPECT_EQ(finished[bob], 0) << "having eaten nothing, as one already at its bound";
+
+		setNeed(bob, NeedType::Hygiene, 50.0F);
+		start(bob, Action::fromEntry(ActionType::Wash, values("warm")));
+		world->update(2.0F);
+		EXPECT_EQ(finished[bob], 1) << "the restore of a need it lacks ends the action like any other";
+		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 60.0F) << "the need it has, by its id, moves";
+	}
+
 	TEST_F(ActionEffectsTest, RestoreMovesItsNeedByEachFormOfItsRow) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();

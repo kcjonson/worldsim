@@ -4,6 +4,7 @@
 #include "NeedLevels.h"
 
 #include "ChainEntries.h"
+#include "ClaimIndex.h"
 #include "ColonistRules.h"
 #include "ShippedConfig.test.h"
 #include "SyntheticEntries.test.h"
@@ -14,6 +15,7 @@
 #include "systems/TimeSystem.h"
 
 #include <assets/MoodConfig.h>
+#include <assets/PriorityConfig.h>
 #include <conditions/ConditionVocabulary.h>
 
 #include <gtest/gtest.h>
@@ -67,8 +69,9 @@ namespace ecs::test {
 
 		/// The list's need of type `type`; the creature has it.
 		const NeedLevel& levelOf(const NeedLevels& levels, NeedType type) {
-			const auto found = std::ranges::find(levels.needs(), type, &NeedLevel::type);
-			EXPECT_NE(found, levels.needs().end()) << needIdOf(type);
+			const std::vector<NeedLevel>& list = levels.shared()->needs;
+			const auto					  found = std::ranges::find(list, type, &NeedLevel::type);
+			EXPECT_NE(found, list.end()) << needIdOf(type);
 			return *found;
 		}
 
@@ -114,7 +117,7 @@ namespace ecs::test {
 		EXPECT_EQ(levelOf(levels, NeedType::Hunger).thresholds, (NeedLevels::Thresholds{60.0F, 30.0F, 5.0F}));
 		EXPECT_EQ(levelOf(levels, NeedType::Hunger).drain, 0.5F);
 		EXPECT_EQ(levelOf(levels, NeedType::Temperature).drain, 0.0F);
-		for (const NeedLevel& need : levels.needs()) {
+		for (const NeedLevel& need : levels.shared()->needs) {
 			EXPECT_EQ(need.moodCost, 0.0F) << need.name;
 		}
 
@@ -181,32 +184,51 @@ namespace ecs::test {
 		EXPECT_FALSE(levels.loaded());
 	}
 
+	// Sixteen needs, hygiene last: its slot is the mask's top bit, and the claim index files a hygiene task's holder under it.
 	TEST(NeedLevels, ACreatureOfSixteenNeedsUsesEverySlot) {
 		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
 		std::string						 more = R"(<behavior id="more">)";
 		for (std::size_t index = 0; index < kNeedCapacity - kNeedTypeCount; ++index) {
 			more += R"(<need id="extra)" + std::to_string(index) + R"(" label="Extra" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/></need>)";
 		}
-		entries.write("behaviors/test/living.xml", kEveryNeed);
+		std::string living(kEveryNeed);
+		const std::string hygiene = R"(  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/></need>
+)";
+		living.erase(living.find(hygiene), hygiene.size());
+		living.insert(living.find("</behavior>"), hygiene);
 		entries.write("behaviors/test/more.xml", more + "</behavior>");
+		entries.write("behaviors/test/living.xml", living);
 		entries.write(
 			"creatures/Beast/Beast.xml",
-			creature("Beast", R"(<creature mood="false"><behavior id="test/living"/><behavior id="test/more"/></creature>)")
+			creature("Beast", R"(<creature mood="false"><behavior id="test/more"/><behavior id="test/living"/></creature>)")
 		);
 		const assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 
 		NeedLevels levels;
 		ASSERT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
-		NeedsComponent	  needs(levels);
 		const std::size_t last = kNeedCapacity - 1;
+		World			  world;
+		const EntityID	  beast = world.createEntity();
+		NeedsComponent&	  needs = world.addComponent<NeedsComponent>(beast, NeedsComponent(levels));
 		ASSERT_EQ(needs.all().size(), kNeedCapacity);
-		EXPECT_EQ(needs.nameOf(last), "extra7");
-		needs.at(last).value = 5.0F;
-		EXPECT_TRUE(needs.at(last).isCritical());
-		EXPECT_EQ(needs.slotOf(loaded.library.findNeed("extra7").value()), last);
-		const NeedMask critical = slotBit(last);
-		EXPECT_EQ(critical, NeedMask{0x8000}) << "the last slot is the mask's top bit";
+		EXPECT_EQ(needs.nameOf(last), "hygiene");
+		EXPECT_EQ(needs.slotOf(NeedType::Hygiene), last);
+		needs.get(NeedType::Hygiene).value = 5.0F;
+		EXPECT_TRUE(needs.at(last).isCritical()) << "written through the need type, read through the slot";
+
+		Task& washing = world.addComponent<Task>(beast);
+		washing.type = TaskType::FulfillNeed;
+		washing.needToFulfill = NeedType::Hygiene;
+		washing.instanceId = 1;
+		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;
+		washing.priorityTier = static_cast<uint8_t>(idle == 0 ? 1 : 0);
+		ASSERT_TRUE(washing.claims.push(Claim::use(TargetKind::WorldKey, 7)));
+		ClaimIndex claims;
+		claims.rebuild(world);
+		const std::optional<ClaimHolder> holder = claims.useHolder({.kind = TargetKind::WorldKey, .key = 7}, {});
+		ASSERT_TRUE(holder.has_value());
+		EXPECT_EQ(holder->needs, NeedMask{0x8000}) << "the last slot is the mask's top bit";
 	}
 
 	// A need the hand-written needs code names but does not meet may be missing.
@@ -223,7 +245,7 @@ namespace ecs::test {
 		EXPECT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
 		const NeedsComponent needs(levels);
 		EXPECT_EQ(needs.all().size(), kNeedTypeCount - 1);
-		EXPECT_EQ(needs.find(NeedType::Temperature), nullptr);
+		EXPECT_EQ(needs.slotOf(NeedType::Temperature), std::nullopt);
 		EXPECT_EQ(needs.bitOf(NeedType::Temperature), NeedMask{0});
 		EXPECT_EQ(needs.bitOf(NeedType::Count), NeedMask{0});
 	}
@@ -270,11 +292,12 @@ namespace ecs::test {
 
 		NeedLevels levels;
 		ASSERT_EQ(levels.load(loaded.library, "Human"), std::vector<std::string>{});
-		ASSERT_EQ(levels.needs().size(), kNeedTypeCount + 1);
+		const std::vector<NeedLevel>& list = levels.shared()->needs;
+		ASSERT_EQ(list.size(), kNeedTypeCount + 1);
 		for (const NeedValues& shipped : kShippedHumanNeeds) {
-			EXPECT_EQ(levels.needs()[static_cast<std::size_t>(shipped.need)].type, shipped.need) << "the shipped eight keep their order";
+			EXPECT_EQ(list[static_cast<std::size_t>(shipped.need)].type, shipped.need) << "the shipped eight keep their order";
 		}
-		const NeedLevel& wonder = levels.needs().back();
+		const NeedLevel& wonder = list.back();
 		EXPECT_EQ(wonder.name, "wonder");
 		EXPECT_EQ(wonder.label, "Wonder");
 		EXPECT_EQ(wonder.type, NeedType::Count) << "the hand-written needs code names no mod's need";
@@ -293,7 +316,9 @@ namespace ecs::test {
 		world.addComponent<NeedsComponent>(human, NeedsComponent(levels));
 		const auto needs = [&]() -> NeedsComponent& { return *world.getComponent<NeedsComponent>(human); };
 		ASSERT_EQ(needs().all().size(), kNeedTypeCount + 1);
-		EXPECT_EQ(needs().slotOf(loaded.library.findNeed("wonder").value()), slot);
+		NeedSlots modNeeds;
+		modNeeds.wire(loaded.library.needIds);
+		EXPECT_EQ(modNeeds.slotOf(needs(), loaded.library.findNeed("wonder").value()), slot);
 		EXPECT_EQ(needs().labelOf(slot), "Wonder");
 
 		const float gameMinutes = 10.0F * time.effectiveTimeScale();

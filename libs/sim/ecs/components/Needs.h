@@ -97,10 +97,10 @@ namespace ecs {
 		}
 	};
 
-	/// A creature's own needs: one slot per need of its list, in the creature's order, each with its id and its value.
-	/// Every colonist's list is the human's, so a slot (and a NeedMask bit) means the same need for every colonist.
-	/// At run time a need is found by its interned id or its slot; names are matched only when a system resolves its
-	/// entries against a list (NeedSlots).
+	/// A creature's own needs: one slot per need of its list, in the creature's order, each with its value; the list holds
+	/// each slot's need id. Every colonist's list is the human's, so a slot (and a NeedMask bit) means the same need for
+	/// every colonist. At run time a need is a slot: the hand-written code's NeedType resolves to one here, and a
+	/// library's interned need id through NeedSlots, which matches names once per list.
 	struct NeedsComponent {
 		/// Every need of `levels`' list full, with its decay rate, thresholds, and mood cost.
 		explicit NeedsComponent(const NeedLevels& levels);
@@ -129,11 +129,6 @@ namespace ecs {
 		/// The need type the hand-written code names the slot by; Count for a need it does not name.
 		[[nodiscard]] NeedType typeOf(std::size_t slot) const;
 
-		/// By the need's id interned in the library the list was loaded from.
-		[[nodiscard]] std::optional<std::size_t> slotOf(assets::NeedId id) const {
-			const auto found = std::ranges::find(ids.begin(), ids.begin() + count, id);
-			return found == ids.begin() + count ? std::nullopt : std::optional<std::size_t>(found - ids.begin());
-		}
 		/// None for a need the creature lacks, and for NeedType::Count.
 		[[nodiscard]] std::optional<std::size_t> slotOf(NeedType type) const {
 			if (type >= NeedType::Count) {
@@ -143,14 +138,8 @@ namespace ecs {
 			return slot == kNoNeedSlot ? std::nullopt : std::optional<std::size_t>(slot);
 		}
 
-		/// The need, or null when the creature lacks it.
-		[[nodiscard]] Need*		  find(assets::NeedId id) { return pointerAt(slotOf(id)); }
-		[[nodiscard]] const Need* find(assets::NeedId id) const { return pointerAt(slotOf(id)); }
-		[[nodiscard]] Need*		  find(NeedType type) { return pointerAt(slotOf(type)); }
-		[[nodiscard]] const Need* find(NeedType type) const { return pointerAt(slotOf(type)); }
-
 		/// One of kActionableNeeds, which every colonist's creature has (NeedLevels refuses one without them). Any other
-		/// need type may be missing: ask find. Asking for a need the creature lacks stops the game.
+		/// need type may be missing: ask slotOf. Asking for a need the creature lacks stops the game.
 		[[nodiscard]] Need&		  get(NeedType type) { return needs[actionableSlot(type)]; }
 		[[nodiscard]] const Need& get(NeedType type) const { return needs[actionableSlot(type)]; }
 
@@ -180,8 +169,6 @@ namespace ecs {
 		[[nodiscard]] const std::shared_ptr<const NeedList>& list() const { return needList; }
 
 	  private:
-		[[nodiscard]] Need*		  pointerAt(std::optional<std::size_t> slot) { return slot ? &needs[*slot] : nullptr; }
-		[[nodiscard]] const Need* pointerAt(std::optional<std::size_t> slot) const { return slot ? &needs[*slot] : nullptr; }
 		[[nodiscard]] std::size_t actionableSlot(NeedType type) const {
 			const std::optional<std::size_t> slot = slotOf(type);
 			if (!slot) {
@@ -191,12 +178,11 @@ namespace ecs {
 			return *slot;
 		}
 
-		// The values, ids, and need types' slots are inline: the decision, the decay, and mood read them every tick,
-		// without following the shared list.
-		std::array<Need, kNeedCapacity>			  needs{};
-		std::array<assets::NeedId, kNeedCapacity> ids{};
-		std::array<uint8_t, kNeedTypeCount>		  typeSlots{};
-		uint8_t									  count = 0;
+		// The values and the need types' slots are inline: the decision, the decay, and mood read them every tick, without
+		// following the shared list.
+		std::array<Need, kNeedCapacity>		needs{};
+		std::array<uint8_t, kNeedTypeCount> typeSlots{};
+		uint8_t								count = 0;
 		/// The creature's list, one per creature and never reloaded while colonists live (a new game loads a new one): the
 		/// names and labels the UI and the dev tools show, and the key a system resolves its entries' need ids by.
 		std::shared_ptr<const NeedList> needList;
