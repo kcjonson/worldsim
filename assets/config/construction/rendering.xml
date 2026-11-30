@@ -79,7 +79,6 @@
     <guideWidth>1.5</guideWidth>
     <vertexRadiusPx>4.0</vertexRadiusPx>
     <invalidVertexRadiusPx>7.0</invalidVertexRadiusPx>
-    <originHaloMinRadiusPx>8.0</originHaloMinRadiusPx>
 
     <!-- Guide look. Solid is geometry; dotted and part transparent is alignment; small solid
          markers state a fact. guideLineStyle: solid, dashed, or dotted. guideColorMode: one

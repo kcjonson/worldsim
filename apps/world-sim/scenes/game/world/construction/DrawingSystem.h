@@ -139,6 +139,7 @@ namespace world_sim {
 		};
 
 		std::optional<ToolKind>							tool;
+		float											lengthIncrementMeters = 0.0F; // what Round lengths rounds to at the current zoom
 		construction::FoundationId						editTarget = construction::kInvalidFoundation; // the Add / Subtract tool only
 		std::optional<construction::FoundationEditMode> editMode;									   // the Add / Subtract tool only
 		std::string										openingType;								   // the opening tool only
@@ -593,10 +594,12 @@ namespace world_sim {
 		/// to be evaluated and returns false.
 		bool reuseSnapMemo(const SnapMemoKey& key);
 
-		/// Origin-close catch radius in world meters, floored to `originHaloMinRadiusPx` on
-		/// screen so it stays reachable at every zoom. Drives the snap() override and the
-		/// dotted close ring, drawn at this radius so it shows the catch exactly; the close
-		/// halo (DrawingFeedback) has its own floor.
+		/// The snapping config at the current zoom (assets::snappingAtScale): its catch distances in meters
+		/// from their screen pixels, and the length increment from the rounding bands. Every snap reads it.
+		[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
+
+		/// Origin-close catch radius in world meters at the current zoom, the same on screen at every zoom.
+		/// Drives the snap and the dotted close ring, drawn at this radius so it shows the catch exactly.
 		[[nodiscard]] float effectiveOriginCloseRadiusMeters() const;
 
 		/// Whether a close of the placed points passes, or why not: a toast's title and its

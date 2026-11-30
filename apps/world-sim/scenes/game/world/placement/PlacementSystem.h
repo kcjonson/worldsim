@@ -10,6 +10,7 @@
 #include "PlacementMode.h"
 #include "PlacementTypes.h"
 
+#include <assets/ConstructionRegistry.h>
 #include <construction/ItemClearance.h>
 #include <ecs/EntityID.h>
 #include <ecs/PlacedItemIndex.h>
@@ -287,6 +288,9 @@ class PlacementSystem {
 	[[nodiscard]] const std::vector<std::vector<glm::vec2>>& wallRings() const;
 	mutable std::vector<std::vector<glm::vec2>> wallRingsCache;
 	mutable std::uint64_t						wallRingsVersion = UINT64_MAX;
+	/// The snapping config at the camera's zoom (assets::snappingAtScale): the flush slide's edge catch and the turn's
+	/// alignment range are screen pixels, the same on screen at every zoom.
+	[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
 	static constexpr float kPixelsPerMeter = 8.0F;
 };
 

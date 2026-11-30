@@ -604,7 +604,7 @@ TEST_F(SnapGuides, GuideMergeDistance) {
 	};
 	const std::vector<Vec2> points{{0.0F, 0.0F}};
 	const Vec2				cursor{1.5F, 0.15F};
-	ASSERT_FLOAT_EQ(snapping.effectiveGuideMergeDistanceMeters(), 0.3F);
+	ASSERT_FLOAT_EQ(snapping.guideMergeDistanceMeters, 0.3F);
 
 	SnapWorld apart;
 	apart.addFoundation({{3.0, 0.31}, {5.0, 0.31}, {5.0, 2.0}, {3.0, 2.0}});

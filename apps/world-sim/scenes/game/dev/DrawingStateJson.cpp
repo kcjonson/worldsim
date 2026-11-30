@@ -154,7 +154,9 @@ namespace world_sim {
 	std::string drawingStateJson(const DrawingSnapshot& snapshot, const DrawingStateContext& context) {
 		const bool rectangleTool = snapshot.tool == ToolKind::FoundationRectangle;
 		std::ostringstream out;
-		out << "{\"tool\":\"" << toolName(snapshot.tool) << "\",\"followingPointer\":" << (snapshot.followingPointer ? "true" : "false")
+		out << "{\"tool\":\"" << toolName(snapshot.tool)
+			<< "\",\"lengthIncrementMeters\":" << jsonNumber(static_cast<double>(snapshot.lengthIncrementMeters))
+			<< ",\"followingPointer\":" << (snapshot.followingPointer ? "true" : "false")
 			<< ",\"pointer\":" << (snapshot.pointer ? pointJson(*snapshot.pointer) : "null")
 			<< ",\"points\":" << pointListJson(snapshot.points);
 

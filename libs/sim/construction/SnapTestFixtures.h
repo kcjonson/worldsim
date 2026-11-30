@@ -28,6 +28,9 @@ namespace construction::snap_test {
 	inline constexpr double		  kRadiansPerDegree = std::numbers::pi / 180.0;
 	inline constexpr std::int64_t kWallHalfThicknessMm = 100; // a 0.2 m wall
 
+	// The cases build SnappingConfig{} as it is: its catch metres are the prototype's (the screen pixels at
+	// assets::kSnapTuningPixelsPerMeter) and its length increment is given straight as the prototype's 0.1 m.
+
 	/// Every guide helper and the angle step on, common lengths and length rounding off:
 	/// the prototype's legacy mode, in which the guide cases are checked.
 	inline DrawingAids guideAidsOn() {

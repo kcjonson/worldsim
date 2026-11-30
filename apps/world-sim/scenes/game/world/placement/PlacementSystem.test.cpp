@@ -166,6 +166,8 @@ namespace {
 			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
 			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
+			// 40 px per metre, where the screen-pixel catch distances are the metres these cases were written for.
+			seen.camera.setZoom(assets::kSnapTuningPixelsPerMeter / world_sim::testing::kPixelsPerMeter);
 			placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
 				.world = &seen.world, .camera = &seen.camera, .placementExecutor = nullptr, .navigation = navigation, .worldSeed = 7, .callbacks = {}
 			});

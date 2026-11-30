@@ -461,7 +461,8 @@ namespace world_sim {
 		auto&			  registry = ConstructionRegistry::Get();
 		const SnapMemoKey key = snapMemoKey({world.x, world.y}, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
-			const ec::SnapEngine snap(registry.snapping(), constructionWorld_);
+			const assets::SnappingConfig snapping = snappingAtZoom();
+			const ec::SnapEngine		 snap(snapping, constructionWorld_);
 			snapMemoResult_ = snap.snap(
 				points_,
 				key.cursorWorld,
@@ -715,7 +716,7 @@ namespace world_sim {
 		if (!reuseSnapMemo(key)) {
 			const std::optional<Foundation::Vec2>	firstCorner = points_.empty() ? std::nullopt : std::optional(points_.front());
 			const construction::RectangleCornerSnap corner =
-				construction::snapRectangleCorner(constructionWorld_, registry.snapping(), key.aids, world, firstCorner, freeform);
+				construction::snapRectangleCorner(constructionWorld_, snappingAtZoom(), key.aids, world, firstCorner, freeform);
 			snapMemoResult_ = construction::SnapResult{.point = corner.point};
 			snapMemoRectangleSnapKind_ = corner.kind;
 			snapMemoValidation_ = {};
@@ -745,16 +746,12 @@ namespace world_sim {
 		return kPixelsPerMeter * (zoom > 0.0F ? zoom : 1.0F);
 	}
 
+	assets::SnappingConfig DrawingSystem::snappingAtZoom() const {
+		return assets::snappingAtScale(ConstructionRegistry::Get().snapping(), pixelsPerWorldMeter());
+	}
+
 	float DrawingSystem::effectiveOriginCloseRadiusMeters() const {
-		auto&		registry = ConstructionRegistry::Get();
-		const float configMeters = registry.snapping().originCloseRadiusMeters;
-		// Floor to a screen-px minimum so the catch radius stays reachable at every zoom.
-		// The dotted close ring is drawn at this radius, so it shows the catch exactly;
-		// the closing halo has its own floor (DrawingFeedback).
-		const float floorPx = registry.rendering().preview.originHaloMinRadiusPx;
-		const float scale = pixelsPerWorldMeter();
-		const float floorMeters = (scale > 0.0F) ? floorPx / scale : 0.0F;
-		return std::max(configMeters, floorMeters);
+		return snappingAtZoom().originCloseRadiusMeters;
 	}
 
 	DrawingSystem::SnapMemoKey
@@ -1337,7 +1334,8 @@ namespace world_sim {
 		const auto*		  preset = activePreset();
 		const SnapMemoKey key = snapMemoKey(world, freeform, preset);
 		if (!reuseSnapMemo(key)) {
-			const ec::SnapEngine snap(registry.snapping(), constructionWorld_);
+			const assets::SnappingConfig snapping = snappingAtZoom();
+			const ec::SnapEngine		 snap(snapping, constructionWorld_);
 			snapMemoResult_ = snap.snapWall(
 				points_,
 				world,
@@ -1874,15 +1872,15 @@ namespace world_sim {
 			return;
 		}
 
-		auto&		   registry = ConstructionRegistry::Get();
-		ec::SnapEngine snap(registry.snapping(), constructionWorld_);
+		const assets::SnappingConfig snapping = snappingAtZoom();
+		ec::SnapEngine				 snap(snapping, constructionWorld_);
 		openingSnap_ = snap.snapOpening(world, type->widthMeters);
 		cursor_ = openingSnap_.point;
 		openingUnexplored_ = openingSnap_.valid && !openingSeen(type->widthMeters);
 		openingHostDemolishing_ = openingSnap_.valid && openingHostIsDemolishing(openingSnap_.segment);
 
 		if (openingSnap_.valid) {
-			ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
+			ec::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
 			openingValidation_ = validator.validateOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material);
 		} else {
 			openingValidation_ = {};
@@ -2135,6 +2133,7 @@ namespace world_sim {
 	DrawingSnapshot DrawingSystem::snapshot() const {
 		DrawingSnapshot shot;
 		shot.tool = activeTool();
+		shot.lengthIncrementMeters = snappingAtZoom().lengthIncrementMeters;
 		if (!shot.tool) {
 			// The tool kind outlives the tool, so status() would still carry the last tool's extras.
 			shot.verdict = {.valid = true, .proposed = false};

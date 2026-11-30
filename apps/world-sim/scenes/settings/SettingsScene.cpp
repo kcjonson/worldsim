@@ -322,8 +322,10 @@ namespace {
 			);
 			addDrawingSwitch(
 				"drawing_round_lengths",
-				"Round lengths to " + formatNumber(snapping.lengthIncrementMeters) + " m",
-				"Segment lengths come out round.",
+				"Round lengths",
+				"Segment lengths come out round: to " +
+					formatNumber(snapping.lengthIncrementBands[snapping.lengthIncrementBandCount - 1].incrementMeters) +
+					" m up close, in coarser steps as the view zooms out.",
 				drawing.roundLengths
 			);
 			addDrawingSwitch(

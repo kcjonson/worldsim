@@ -49,6 +49,10 @@ namespace {
 		return (root / "assets" / "config" / "construction").string();
 	}
 
+	// The zoom these cases draw at, 48 px per metre (kPixelsPerMeter 8 times 6): the closest band\x27s, where Round
+	// lengths rounds to 0.1 m. The catch distances are their screen pixels there.
+	constexpr float kDrawingZoom = 6.0F;
+
 	// The drawing settings these cases are written against, set explicitly so they don't follow
 	// the player's defaults: angle steps, align to existing buildings, world-axis guides, and
 	// crossings on, lengths unrounded.
@@ -68,6 +72,7 @@ namespace {
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(constructionConfigFolder()));
 			playerSettings = world_sim::UserSettings::Get().drawing;
 			world_sim::UserSettings::Get().drawing = testedSettings();
+			seen.camera.setZoom(kDrawingZoom);
 			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
 				.world = &seen.world,
 				.camera = &seen.camera,
@@ -760,11 +765,10 @@ namespace {
 			return 20.0F - tool.status().totalLengthMeters;
 		}
 
-		// The close radius the tool uses at the fixture's zoom of 1.
+		// The close radius the tool uses at the fixture's zoom: its screen pixels in meters there.
 		static float originCloseRadiusMeters() {
 			const auto& registry = assets::ConstructionRegistry::Get();
-			return std::max(registry.snapping().originCloseRadiusMeters,
-							registry.rendering().preview.originHaloMinRadiusPx / world_sim::testing::kPixelsPerMeter);
+			return assets::snappingAtScale(registry.snapping(), world_sim::testing::kPixelsPerMeter * kDrawingZoom).originCloseRadiusMeters;
 		}
 	};
 
@@ -775,7 +779,7 @@ TEST_F(DrawingWallEdgeChainTest, ClickNearTheFirstPointClosesTheLoop) {
 	drawing->activateWallTool();
 	const float firstY = clickEdgeStartedRoom(*drawing);
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
-	const glm::vec2 nearFirst{0.4F, -14.5F};
+	const glm::vec2 nearFirst{0.2F, -14.6F};
 	ASSERT_LT(glm::length(nearFirst - glm::vec2{0.0F, firstY}), originCloseRadiusMeters());
 	hover(nearFirst);
 	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
@@ -861,6 +865,7 @@ namespace {
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(constructionConfigFolder()));
 			playerSettings = world_sim::UserSettings::Get().drawing;
 			world_sim::UserSettings::Get().drawing = testedSettings();
+			seen.camera.setZoom(kDrawingZoom);
 			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
 			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
 				.world = &seen.world,
@@ -1377,11 +1382,11 @@ TEST_F(DrawingCloseTest, AFoundationAddedBetweenHoversDropsTheHalo) {
 	EXPECT_EQ(lastToast(), "Cannot close: " + construction::validationReason(construction::ValidationCode::OverlapsExisting));
 }
 
-// Zoomed in, the close catch (0.5 m) is smaller than the rescue's reach (1 m), so a pointer
-// 0.8 m from the first corner, just outside the shape, is past the catch, refused as a point
-// (its edge crosses the first edge), and inside the rescue's reach.
+// Zoomed in, the close catch (20 px, 0.42 m at 48 px per metre) is smaller than the rescue's reach (1 m), so
+// a pointer 0.8 m from the first corner, just outside the shape, is past the catch, refused as a point (its
+// edge crosses the first edge), and inside the rescue's reach.
 namespace {
-	constexpr float		kRescueZoom = 2.0F;
+	constexpr float		kRescueZoom = 6.0F;
 	constexpr glm::vec2 kPastTheCatch{0.7F, -0.4F};
 } // namespace
 
@@ -1909,10 +1914,10 @@ TEST_F(DrawingStripVerdictTest, AfterBackspaceTheRestNoLongerHidesATooCloseRefus
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true, .showKeyGuide = true};
 	drawing->activateFoundationTool();
 	ASSERT_TRUE(click({0.0F, 0.0F}));
-	ASSERT_TRUE(click({0.45F, 0.0F}));
+	ASSERT_TRUE(click({0.46F, 0.0F})); // rounds to 0.5 m, the closest a point may be
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	ASSERT_TRUE(drawing->removeLastPoint());
-	hoverFreeform({0.45F, 0.0F});
+	hoverFreeform({0.46F, 0.0F});
 	EXPECT_FALSE(drawing->status().valid);
 	EXPECT_FALSE(drawing->status().message.empty());
 }
@@ -3172,4 +3177,67 @@ TEST_F(DrawingSnapshotTest, ThePointerIsTheRawOneAndGoneWhileTheToolIsPaused) {
 		SCOPED_TRACE("paused");
 		EXPECT_FALSE(drawing->snapshot().pointer.has_value());
 	}
+}
+
+// The catch distances are screen pixels: a pointer 14 px from an existing corner lands on it at every
+// zoom, one 18 px away does not (the corner catch is 16 px).
+TEST_F(DrawingSnapshotTest, ACornerCatchesAtTheSameScreenDistanceAtEveryZoom) {
+	builtFloor({{1.0F, 0.0F}, {3.0F, 0.0F}, {3.0F, 2.0F}, {1.0F, 2.0F}});
+	drawing->activateFoundationTool();
+	const glm::vec2 corner{1.0F, 0.0F};
+	const glm::vec2 outward = glm::normalize(glm::vec2{-1.0F, -1.0F});
+	for (const float zoom : {1.0F, 3.0F, 8.0F}) {
+		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);
+		seen.camera.setZoom(zoom);
+		const float pixelsPerMeter = world_sim::testing::kPixelsPerMeter * zoom;
+		hover(corner + outward * (14.0F / pixelsPerMeter));
+		auto shot = drawing->snapshot();
+		ASSERT_TRUE(shot.snap.has_value());
+		EXPECT_EQ(shot.snap->kind, construction::SnapKind::Vertex);
+		hover(corner + outward * (18.0F / pixelsPerMeter));
+		shot = drawing->snapshot();
+		ASSERT_TRUE(shot.snap.has_value());
+		EXPECT_NE(shot.snap->kind, construction::SnapKind::Vertex);
+	}
+}
+
+// The close catch is 20 px at every zoom, far out included: no floor of its own.
+TEST_F(DrawingSnapshotTest, TheCloseRadiusIsTwentyPixelsAtEveryZoom) {
+	drawing->activateFoundationTool();
+	place({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}});
+	const assets::PreviewStyle& style = assets::ConstructionRegistry::Get().rendering().preview;
+	for (const float zoom : {0.25F, 3.0F, 20.0F}) {
+		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);
+		seen.camera.setZoom(zoom);
+		hover({4.0F, 4.0F});
+		const world_sim::DrawingFeedbackInput input =
+			drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText);
+		EXPECT_FLOAT_EQ(input.closeRadiusMeters * world_sim::testing::kPixelsPerMeter * zoom, 20.0F);
+	}
+}
+
+// Round lengths rounds to the zoom's band: 0.5 m at the default zoom, 0.1 m at the closest. The state
+// view reads the increment in use.
+TEST_F(DrawingSnapshotTest, ALengthRoundsToTheIncrementOfTheZoomsBand) {
+	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true};
+	drawing->activateFoundationTool();
+	place({{0.0F, 0.0F}});
+	for (const auto& [zoom, increment, length] : {std::tuple{3.0F, 0.5F, 1.5F}, std::tuple{20.0F, 0.1F, 1.4F}}) {
+		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);
+		seen.camera.setZoom(zoom);
+		hover({1.37F, 0.3F}); // 1.40 m out
+		const world_sim::DrawingSnapshot shot = drawing->snapshot();
+		EXPECT_FLOAT_EQ(shot.lengthIncrementMeters, increment);
+		ASSERT_TRUE(shot.snap.has_value() && shot.snap->segmentLengthMeters.has_value());
+		EXPECT_NEAR(*shot.snap->segmentLengthMeters, length, 1e-3F);
+	}
+}
+
+// The rectangle's sides round by the same function: 0.5 m at the default zoom.
+TEST_F(DrawingSnapshotTest, TheRectanglesSidesRoundToTheZoomsBand) {
+	seen.camera.setZoom(3.0F);
+	clickCorner({0.0F, 0.0F});
+	hover({4.37F, 3.12F});
+	const world_sim::DrawingSnapshot shot = drawing->snapshot();
+	EXPECT_EQ(shot.rectangleLabel, "4.5 m x 3 m");
 }
