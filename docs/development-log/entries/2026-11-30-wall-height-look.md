@@ -2,7 +2,7 @@
 
 ## Summary
 
-Walls were drawn as flat plan bands with no height, beside placed items that now stand up as boxes in a planometric oblique view. Kevin's brief: "the key item here is that walls need to visually have a height." Approaches were mocked in rounds and the result is the design spec [Wall look](../../design/game-systems/world/wall-look.md): a wall is a prism (a lifted cap, a base tapered out 0.08 m, faces between), a default short-wall view with a lift of 0.08 per metre of height, a full-height view at the placed items' 0.35, and a full-height view with roofs, plus shadows from one light, depth-strip sorting, a joins requirement, and a local reveal around colonists and the cursor. Docs only; nothing was built. Kevin's words below are dated 2026-11-30.
+Walls were drawn as flat plan bands with no height, beside placed items that now stand up as boxes in a planometric oblique view. Kevin's brief: "the key item here is that walls need to visually have a height." Approaches were mocked in rounds and the result is the design spec [Wall look](../../design/game-systems/world/wall-look.md): a wall is a prism (a lifted cap, a base tapered out 0.08 m, faces between), a default short-wall view with a lift of 0.08 per metre of height, a full-height view at the placed items' 0.35, and a full-height view with roofs, plus shadows from one light, depth-strip sorting, and a joins requirement. How colonists hidden behind tall things are shown is a follow-up spec. Docs only; nothing was built. Kevin's words below are dated 2026-11-30.
 
 ## Details
 
@@ -43,11 +43,11 @@ Reveal options, for tall things in front of colonists:
 
 | Mock | What it was | Outcome |
 |---|---|---|
-| F2 | Local reveal: a soft circle round each covered colonist and the cursor thins the tall thing | Kevin's own proposal, written into the spec: "I think there is another option like F but also on top of the of the wall fading, colonists and the cursor increase visibility around them. we'll need this for when colonists walk behind trees" |
-| F3 | The whole wall or crown fades | Not yet compared by Kevin against F2 |
-| F4 | A colonist's silhouette drawn through what covers it | Not yet compared by Kevin against F2 |
+| F2 | Local reveal: a soft circle round each covered colonist and the cursor thins the tall thing | Kevin's own proposal: "I think there is another option like F but also on top of the of the wall fading, colonists and the cursor increase visibility around them. we'll need this for when colonists walk behind trees" |
+| F3 | The whole wall or crown fades | Not compared |
+| F4 | A colonist's silhouette drawn through what covers it | Not compared |
 
-F2 is the least confirmed part of the spec: Kevin proposed it but has not chosen it against F3 and F4 with the mocks side by side.
+The reveal is out of the wall look. Kevin: "followup spec, not part of this yet."
 
 ### Numbers from the mock
 
@@ -62,17 +62,29 @@ The mock drew a 0.22 m wood wall, 2.4 m tall, lifting 0.19 m (`wallLift` 0.08), 
 - "and we should have a max item height constant for putting things inside. all our furnature and almost everything for now should be under that hight." Shipped placed items: Storage Box 0.5 m, Workbench 1.0 m, Shelf 1.5 m, Crafting Area flat; TestTallBox, a test asset, is 2.0 m.
 - "the max item height and the wall height are the same constant and it should be 2.5m". One config constant, `wallHeight`, 2.5 m, is every wall's height and the most anything placed indoors may stand; an item may be exactly as tall as the wall. No shipped item exceeds it. The mocks were drawn with 2.4 m walls, and every figure in the spec is recomputed for 2.5 m.
 
+### Decided in the question round
+
+Kevin answered the open proposals on 2026-11-30. Free-text answers are quoted; the rest were picks from written options.
+
+- Items over the wall height: "over 2.5m means outdoor only, but that's derived data not its own setting." An item taller than `wallHeight` stands only outdoors by its height alone; nothing in its definition marks it, and there is no validation report for it.
+- The reveal: "followup spec, not part of this yet." Removed from the spec.
+- Shading: "shared for now. may change together when we add weather and daytime/nightime effects." Kevin chose the B3b wall tones for the shared rule: wall faces and placed-item sides take one tone by plan bearing (west 0.88, south 0.56, south-east 0.44, east 0.44). This changes placed-item side shading from the rule now in the rendering view config (`sideShading`, west 0.985, south and east 0.66) and section 7 of the technical rotatable placed items doc, neither edited here.
+- Unbuilt walls: Kevin chose height growing with progress. A blueprint draws flat; a wall's drawn height is `wallHeight` times its build progress; deconstruction runs it down.
+- Openings: Kevin chose what was written, on the face in every view and on the cap in the short-wall view only, with door sill 0 and head 2.0 m, window sill 0.9 m and head 2.0 m.
+- Doors: Kevin chose doors that open and close, as its own piece of work. The wall look states only the wall's side: a closed door's leaf fills its opening and casts as wall, and an open door leaves its opening clear to its head and lets light through by the window rule with a sill of 0. `building-construction.md` says doors have no open/close simulation; doors opening and closing is new work.
+- The taper band draws with the ground, under everything standing: Kevin chose what was written.
+- The view setting: Kevin chose a HUD control that steps through the three states, plus a hotkey.
+- Tools act on the plan footprint, and the player visibility cover draws over lifted walls: Kevin chose what was written.
+
 ### Rules written as design that await Kevin
 
 These are the orchestrating session's calls, written into the spec and tracked on the epic:
 
-- The outline and highlight values: the placed-item part outline reused, and a highlight 0.04 m wide, the cap colour lightened about 18%, inset 0.03 m, on cap edges facing the light (measured from the approved mock).
+- The highlight line: 0.04 m wide, the cap colour lightened about 18%, inset 0.03 m, on cap edges facing the light (measured from the approved mock); the placed-item part outline is reused.
 - Small sizes: no stroke under one screen pixel, and faces under one pixel not drawn.
-- Openings: on the face in every view, on the cap only in the short-wall view; door sill 0 and head 2.0 m, window sill 0.9 m and head 2.0 m (mock values); a door's leaf fills its opening on the face, and a colonist standing in a door's opening draws in front of the leaf and the face there, up to the head, and behind the wall above the head.
-- The taper band draws with the ground, and the rest of the wall sorts as its depth strips.
-- Unbuilt walls draw flat; tools act on the plan footprint; the player visibility cover draws over walls.
-- The 0.66 m of shadow per metre of height is stated in the wall look for walls; placed-item shadows belong to the shadows work.
-- An item taller than the wall height is an outdoor item which says so in its definition, and asset validation reports one that does not.
+- The 0.66 m of shadow per metre of height, stated in the wall look for walls; placed-item shadows belong to the shadows work.
+- The base's mitre limit of 4 times the taper, and the bevel past it.
+- The roofs paragraph of the Views section.
 
 ### Docs that now disagree, left alone
 
@@ -119,6 +131,6 @@ The chosen look sits between the second and third families: a cap and a cast sha
 
 ## Next Steps
 
-- Kevin to pick between the local reveal (F2) and the alternatives (F3, F4).
-- Kevin to confirm the rules written as design above.
-- Decide where the three-state view setting lives in the interface.
+- A follow-up spec for showing colonists hidden behind tall things (the reveal options above).
+- Doors that open and close, as their own work.
+- Kevin to confirm the rules still awaiting him above.

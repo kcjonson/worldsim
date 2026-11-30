@@ -8,7 +8,9 @@ Screen directions below are the plan's: x right, y down the screen, so south is 
 
 ## Wall height
 
-One height constant in config, `wallHeight`, is 2.5 m. It is the height of every wall and the most anything placed indoors may stand; an item may be exactly as tall as the wall. An item taller than `wallHeight` is an outdoor item and says so in its definition, and asset validation reports a placed item over it that does not.
+One height constant in config, `wallHeight`, is 2.5 m. It is the height of every wall and the most anything placed indoors may stand; an item may be exactly as tall as the wall. An item taller than `wallHeight` can stand only outdoors; that follows from its height, and nothing in its definition says it.
+
+A wall's drawn `height` is `wallHeight`, or less while it is being built or taken down (see Unbuilt walls). The lift, the faces, and the shadow all come from `height`.
 
 ## The prism
 
@@ -20,7 +22,7 @@ From the footprint come three things.
 - The **base**, where the wall meets the ground: the footprint's outline offset outward by `taper`, 0.08 m, on every side (see Joins for its corners). A Standard wall, 0.20 m thick, is 0.36 m wide at the ground.
 - A **face** on each edge of the footprint's outline: the quad, or at a bevel or a dropped edge the triangle, between that edge on the cap and what it maps to on the base.
 
-`lift = wallHeight * wallLift`, and `wallLift` is the one number the view changes (see Views).
+`lift = height * wallLift`, and `wallLift` is the one number the view changes (see Views).
 
 With `n` an outline edge's outward unit normal in the plan, its face shows on the screen with a width of
 
@@ -30,13 +32,13 @@ faceWidth = taper + lift * n.y
 
 measured across the edge. A face with `faceWidth <= 0` is hidden. A face looking south shows `taper + lift`, and one looking due east or west shows `taper`. A side strip narrows as its wall turns: a face whose normal tilts north of east or west by an angle `t` shows `taper - lift * sin t`, and is gone at `sin t = taper / lift`, 23.6 degrees in the short-wall view and 5.2 degrees in the full-height views. A face whose normal tilts south of east or west widens. The inner ring of a closed room is outline like any other, so the inside of a north wall shows its south-looking face into the room.
 
-A point at height `z` on a face sits `z / wallHeight` of the way from the base to the cap. A face is the wall's elevation squashed to its width, and anything on the wall at a height (an opening's sill and head) lands on the face at that fraction.
+A point at height `z` on a face sits `z / height` of the way from the base to the cap. A face is the wall's elevation squashed to its width, and anything on the wall at a height (an opening's sill and head) lands on the face at that fraction. The face reaches only to `height`, so the part of an opening above it is not drawn.
 
 Visible faces draw first, then the cap over them, then the outline.
 
 ## Views
 
-The view is one setting with three states, chosen by the player as a view setting. A new game opens in the short-wall view.
+The view is one setting with three states. The player changes it with a control in the game HUD that steps through the three, and with a hotkey. A new game opens in the short-wall view.
 
 | View | `wallLift` | `lift` | South face shows | Floor behind a south wall under its cap |
 |---|---|---|---|---|
@@ -44,7 +46,7 @@ The view is one setting with three states, chosen by the player as a view settin
 | Full-height walls | 0.35, the placed-item `heightRatio` | 0.88 m | 0.96 m | 0.88 m |
 | Full-height walls with roofs | 0.35 | 0.88 m | 0.96 m | the whole room, under its roof |
 
-In the short-wall view almost nothing of the floor plan is hidden. In the full-height views a wall stands at the placed items' scale. In the roofs view, roofs draw on the full-height walls and cover the rooms; what a roof is, how it is drawn over a freeform plan, and its materials belong to [Roofs](./roofs.md). Roof slopes take the same light as wall faces. With roofs shown, what is under a roof is placed, selected, and seen through the reveal rule (see Seeing what tall things hide).
+In the short-wall view almost nothing of the floor plan is hidden. In the full-height views a wall stands at the placed items' scale. In the roofs view, roofs draw on the full-height walls and cover the rooms; what a roof is, how it is drawn over a freeform plan, and its materials belong to [Roofs](./roofs.md). Roof slopes take the same light as wall faces.
 
 The view changes how walls and roofs are drawn and nothing else. Shadows, sorting, collision, and sight are the same in all three.
 
@@ -60,7 +62,7 @@ There is one light, the one placed items are shaded by: azimuth 315 degrees, ele
 
 The cap carries the wall material's wall-top look, the procedural pattern a built wall shows in plan (plank runs, stone courses), continuous across junctions, unshaded.
 
-A face is the material's colour times a tone set by the plan bearing of its outward normal (degrees clockwise from north):
+A face is the material's colour times a tone set by the plan bearing of its outward normal (degrees clockwise from north). The rule is the same for wall faces and placed-item sides, so a workbench's front and the wall behind it, facing the same way, are the same shade.
 
 | Face looks | Bearing | Tone |
 |---|---|---|
@@ -92,13 +94,13 @@ In every view an opening draws on the visible face as its elevation, between its
 | Door | 0 (the ground) | 2.0 m |
 | Window | 0.9 m | 2.0 m |
 
-A door's leaf fills its opening on the face.
+A closed door's leaf fills its opening on the face. An open door leaves its opening clear from the ground to its head, so what stands in it or behind it shows through. When a door is open or closed is the door's own design.
 
 ## Shadows
 
 A wall casts a shadow along the one light and away from it (toward the lower right). The shadow is 0.66 m long per metre of height, 1.65 m for a wall. Placed-item shadows are the shadow system's, by the same rule, so heights read by comparing shadows. The 0.66 is a look value, not derived from the light's elevation.
 
-A wall's shadow is its footprint swept along the shadow direction, `-toLight`, from 0 to `wallHeight * 0.66`. A window lets light through only where both faces of the opening are cleared: the patch is the intersection of the opening's two face lines (the light side and the far side), each swept from `sill * 0.66` to `head * 0.66` along the shadow direction, and it is taken out of the wall's shadow. A door casts as wall.
+A wall's shadow is its footprint swept along the shadow direction, `-toLight`, from 0 to `height * 0.66`. A window lets light through only where both faces of the opening are cleared: the patch is the intersection of the opening's two face lines (the light side and the far side), each swept from `sill * 0.66` to `head * 0.66` along the shadow direction, and it is taken out of the wall's shadow. A closed door casts as wall; an open door lets light through by the window rule with a sill of 0.
 
 Shadows are the same in all three views. A wall contributes its swept shape and its openings' patches; how shadows are drawn (soft vector-feathered edges, and how they stack with the player visibility cover and the enclosed look) is the shadow system's, shared with placed items and sight edges.
 
@@ -110,7 +112,7 @@ To hold that along an angled or bent wall, a wall enters the order the way a pla
 
 The **taper band**, the part of every face that lies outside the footprint's outline, draws with the ground, before every upright. Everything of the wall that lies over its footprint or up the screen from it (the cap, and the rest of each visible face) sorts as the wall's depth strips. So a thing touching a wall's side or its south foot draws over the base strip there.
 
-A storage box against the inside of a south wall is partly covered by that wall's cap, and a shelf against the inside of a north wall draws over that wall. A colonist standing in a door's opening draws in front of the leaf and the face there, up to the head, and behind the wall above the head.
+A storage box against the inside of a south wall is partly covered by that wall's cap, and a shelf against the inside of a north wall draws over that wall.
 
 ## Joins
 
@@ -131,20 +133,9 @@ The cases a build shows clean, square to the screen and turned:
 7. A door next to a corner, at the least distance an opening may sit from a junction.
 8. A free wall end, whose end edge is a face like any other.
 
-## Seeing what tall things hide
-
-Tall things can stand in front of a colonist: tree crowns in every view, and wall faces, caps, and roofs in the full-height views. Wherever a tall thing draws over a colonist, and wherever it lies under the cursor, it thins out in a soft-edged circle so what is behind it shows through. Elsewhere it stays solid. The thinned thing keeps its outline at full strength, so where it stands still reads. One rule covers walls, roofs, and tree crowns.
-
-| Around | Opacity 10% within | Rising linearly to solid at |
-|---|---|---|
-| A colonist (centred on the middle of its drawing) | 0.5 m | 0.9 m |
-| The cursor | 0.9 m | 1.4 m |
-
-Where circles overlap the lower opacity wins. The soft edge is a vector feather, a fan of triangles whose opacity runs from the inner radius to the outer one, drawn the way sight softening draws its feathers; nothing is blurred or masked by a texture.
-
 ## Unbuilt walls
 
-This look is a built wall's. A blueprint and a wall under construction draw flat in plan as [Building & Construction](./building-construction.md) describes, with no cap lift, faces, or shadow; a wall takes its height when it completes. A wall being deconstructed loses its height when the work starts.
+A blueprint draws flat in plan as [Building & Construction](./building-construction.md) describes. As a wall is built its drawn height is `wallHeight` times its build progress, so its lift, its faces, and its shadow grow with the work and reach full at completion; the construction visuals that show the work invested draw on that rising cap and its faces. Deconstruction runs the same way down.
 
 ## Selection and tools
 
