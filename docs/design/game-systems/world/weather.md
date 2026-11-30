@@ -57,5 +57,5 @@ The player can see the expected year for a place, the normals by month, beside w
 - [Groundwater](./groundwater.md): the ground's water, recharged by rain.
 - [Wetness](./wetness.md): rain and drying on colonists, items, and ground.
 - [Farming](./farming.md): crops that live by the weather.
-- [Soil fertility](./soil-fertility.md): the ground crops grow in.
+- [Soil](./soil.md): the ground crops grow in.
 - [Terrain polygons architecture](../../../technical/organic-terrain/terrain-polygons-architecture.md): the polygons that hold the truth about water and ground.

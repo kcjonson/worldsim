@@ -8,7 +8,7 @@ Weeds in fields are this, with no farming spawner of their own. Regrowth into a 
 
 - Seed rain from nearby parents, by species: each wild plant sheds seed in its own season, over a dispersal distance its def gives, more from a large stand than a small one.
 - The seed bank: seed that lands and doesn't sprout lies in the soil for as many years as its species' seed lasts. Seed left to ripen in a field raises the bank; tilling turns weeds under before they seed and sprouts part of the bank, so working ground year after year lowers it.
-- Soil fertility ([Soil fertility](./soil-fertility.md)): rich ground takes seed more readily and grows it faster.
+- Soil ([Soil](./soil.md)): ground high in Fertility takes seed more readily and grows it faster, and each species has its own range of Acidity and Grain.
 - Groundwater ([Groundwater](./groundwater.md)): each species sprouts and grows within its own band of wetness.
 - Season, from [Weather](./weather.md): seed sprouts when the soil at its depth is warm enough for its species and stops in cold or drought.
 - Open ground: bare and freshly tilled ground takes seed most readily, short grass less, and ground already under a closed cover hardly at all.
@@ -30,14 +30,14 @@ Fields and foundations exclude regenerated wild flora: when a chunk regenerates 
 ## Requirements
 
 - Spread places plants by position, sampled from the parents and the ground's polygons. Plants are placed by position, never snapped to tiles.
-- The seed bank lives in the terrain tile data, with species and amounts, beside the ground's history ([Soil fertility](./soil-fertility.md)). Play's changes are written into the tiles and saved with the chunk.
+- The seed bank lives in the terrain tile data, with species and amounts, beside the ground's history ([Soil](./soil.md)). Play's changes are kept as a saved layer over the generated values, like the rest of the terrain properties.
 - Spread over open ground runs on the slow plant tick. Inside a field it runs with the field's daily update, where weeds compete with crops ([Farming](./farming.md#simulation-and-scale)).
 
 ## Related documents
 
 - [Farming](./farming.md): weeds, volunteers, and what grows back on a removed field.
 - [Area clearing](./area-clearing.md): ground emptied for fields, foundations, dumping zones, and paths.
-- [Soil fertility](./soil-fertility.md): the ground seed lands in, and the regions that carry its history.
+- [Soil](./soil.md): the ground seed lands in, and the history it keeps.
 - [Groundwater](./groundwater.md): how wet that ground is.
 - [Weather](./weather.md): the soil temperature and rain that wake seed.
 - [Tree variety](../../../technical/asset-system/tree-variety.md): placement, plant age, the slow plant tick, and why trees don't regrow.
