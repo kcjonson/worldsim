@@ -1,11 +1,16 @@
 #pragma once
 
 // How things with height are drawn: assets/config/rendering/view.xml (docs/technical/rendering/
-// rotatable-placed-items.md, sections 2, 6, 7, and 18). Every length is in metres.
+// rotatable-placed-items.md, sections 2, 6, 7, 10, and 18). Every length is in metres.
 
 #include <graphics/Color.h>
 
+#include <atomic>
+#include <cstdint>
+#include <deque>
 #include <filesystem>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,30 +53,69 @@ namespace assets {
 		[[nodiscard]] float outlineHalfWidthMeters() const;
 	};
 
-	/// The game's view config, read once with the asset system (loadAssetSystem) and kept until the next load.
+	/// What reading a view config file gave: the config, or why there is none.
+	struct ViewConfigRead {
+		std::optional<ViewConfig> config;
+		/// Each names the file, the element and the attribute.
+		std::vector<std::string> problems;
+	};
+
+	/// Reads `configRoot / file`, naming it as `file` is written in every problem. Touches no running config.
+	[[nodiscard]] ViewConfigRead readViewConfig(const std::filesystem::path& configRoot, const std::filesystem::path& file);
+
+	/// One key whose value two configs disagree on, as view.xml writes it ("sideShading ambient").
+	struct ViewConfigDifference {
+		std::string key;
+		/// For a key read as definitions load or where depth strips are cut, which a running game takes only at an asset
+		/// load (rotatable-placed-items 10), what it acts on; empty for every other key, followed by rebuilding the views.
+		std::string atLoadReason;
+
+		[[nodiscard]] bool atLoadOnly() const { return !atLoadReason.empty(); }
+	};
+
+	/// Every key `from` and `to` disagree on, in view.xml's order.
+	[[nodiscard]] std::vector<ViewConfigDifference> differences(const ViewConfig& from, const ViewConfig& to);
+
+	/// The view config the game runs under. Read with the asset system (loadAssetSystem), and changed while a game runs
+	/// by reloadViewConfig. Every config it has run is kept for the life of the program, so a reference config() gave a
+	/// build on another thread stays valid after a change: the build finishes on the config it started with, and
+	/// whoever wanted it tells a stale result by revision(). A change is a person tuning the file, so what is kept stays
+	/// a few hundred bytes.
 	class GameViewConfig {
 	  public:
 		static GameViewConfig& Get();
 
-		/// Replaces the config with `configRoot / file`: false, with problems() saying why, when the file can't be
-		/// read or a value in it is missing, malformed, or out of range. Errors name the file as `file` is written.
+		/// An asset load's read of `configRoot / file`: its config runs from now on. When the file can't be read or a
+		/// value in it is missing, malformed, or out of range, the running config stays (none before the first load) and
+		/// problems() says why; false then.
 		bool loadFromFile(const std::filesystem::path& configRoot, const std::filesystem::path& file);
 
-		/// Forgets the config, with `problem` as the reason when it is not empty.
-		void clear(const std::string& problem = {});
+		/// An asset load with no file to read: the running config stays, and `problem` is problems()' one reason.
+		void reportUnread(const std::string& problem);
 
-		[[nodiscard]] bool loaded() const { return isLoaded; }
+		/// Runs `config` from now on, moving revision(), unless it is the running config already. On the main thread
+		/// only, with no load running: config() is read anywhere, but only this and loadFromFile change it.
+		void run(const ViewConfig& config);
 
-		/// Only meaningful while loaded().
-		[[nodiscard]] const ViewConfig& config() const { return values; }
+		[[nodiscard]] bool loaded() const { return live.load(std::memory_order_acquire) != nullptr; }
 
-		/// What the file got wrong: each names the file, the element and the attribute.
+		/// The running config, on any thread; only meaningful while loaded().
+		[[nodiscard]] const ViewConfig& config() const;
+
+		/// Moves each time another config starts running.
+		[[nodiscard]] uint64_t revision() const { return revisionNumber.load(std::memory_order_acquire); }
+
+		/// What the last load's file got wrong: each names the file, the element and the attribute.
 		[[nodiscard]] const std::vector<std::string>& problems() const { return problemList; }
 
 	  private:
-		bool					 isLoaded = false;
-		ViewConfig				 values;
-		std::vector<std::string> problemList;
+		static const ViewConfig kNone;
+
+		std::mutex						 keptMutex;
+		std::deque<ViewConfig>			 kept; // every config run, the running one last; a deque keeps their addresses
+		std::atomic<const ViewConfig*>	 live{nullptr};
+		std::atomic<uint64_t>			 revisionNumber{0};
+		std::vector<std::string>		 problemList;
 	};
 
 } // namespace assets

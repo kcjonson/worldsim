@@ -18,6 +18,7 @@
 #include <polygon/Polygon.h>
 #include <vector/Types.h>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <functional>
@@ -120,14 +121,23 @@ namespace assets {
 
 		/// A parts template's strip layout at a turn (rotatable-placed-items 8): computed from its def the first time
 		/// it is asked for, on the asking thread, and kept while something asks for it between two calls of
-		/// releaseUnaskedLayouts. The pointer is valid until the next releaseUnaskedLayouts or clear. Null for a
-		/// template that isn't a parts def's.
+		/// releaseUnaskedLayouts. The pointer is valid until the next releaseUnaskedLayouts or clear; a view config
+		/// change (followViewConfig) updates the layout behind it in place. Null for a template that isn't a parts def's.
 		[[nodiscard]] const ItemLayout* stripLayout(uint32_t templateId, uint32_t turnQuanta);
 
 		/// The selection silhouette of a parts template at a turn (rotatable-placed-items 15, buildItemSilhouette), built
-		/// on the asking thread the first time and kept with the strip layout, which this asks for. Valid as
-		/// stripLayout's pointer is; null for a template that isn't a parts def's.
+		/// on the asking thread the first time and kept with the strip layout, which this asks for. Valid until the next
+		/// releaseUnaskedLayouts, view config change, or clear; null for a template that isn't a parts def's.
 		[[nodiscard]] const ItemSilhouette* itemSilhouette(uint32_t templateId, uint32_t turnQuanta);
+
+		/// Follows a change of the running view config (GameViewConfig::run) while a game runs, on the main thread,
+		/// for a change of keys a running game takes (ViewConfigDifference::atLoadOnly false, which leave every
+		/// layout's strips and anchors as they are): stops the silhouette prewarm, files each parts template's rebuild
+		/// (its turn-0 view at the reference level) as a new mesh, keeping the one it replaces until the next clear so a
+		/// pointer getTemplate gave never dangles, and drops its silhouette; works the parts templates' reach out again
+		/// from nothing; and recomputes each kept strip layout in place, dropping its silhouette. Item views are the
+		/// renderer's, which follows GameViewConfig::revision itself.
+		void followViewConfig();
 
 		/// Releases every strip layout, and its silhouette, that nothing asked for since the last call. Every installed
 		/// parts item asks for its layout each frame (DynamicEntityRenderSystem), which calls this first, so a layout
@@ -173,7 +183,9 @@ namespace assets {
 		/// from its origin an entity can draw or be clicked. Every placed static has its
 		/// template built at placement, so this covers what can be on screen. A def with
 		/// <detailLevels> is measured at its reference level and widened by kLevelReachMargin.
-		[[nodiscard]] float maxReachMeters() const { return m_maxReach.load(std::memory_order_relaxed); }
+		[[nodiscard]] float maxReachMeters() const {
+			return std::max(m_maxReach.load(std::memory_order_relaxed), partsReach.load(std::memory_order_relaxed));
+		}
 
 		/// The farthest any loaded def's collision shape reaches from its pivot, times the def's
 		/// largest placement scale (at least 1), over every def and age class: how far from its position a
@@ -473,7 +485,9 @@ namespace assets {
 		struct TemplateEntry {
 			const AssetDefinition*					 def = nullptr;
 			TreeTraits								 traits;
-			std::optional<renderer::TessellatedMesh> mesh;
+			// On the heap, so a pointer getTemplate gave stays valid until the next clear: a view config change files a
+			// parts template's rebuild as a new mesh and keeps the one it replaces (retiredTemplateMeshes).
+			std::unique_ptr<const renderer::TessellatedMesh> mesh;
 			bool									 defTall = false;
 		};
 
@@ -520,7 +534,9 @@ namespace assets {
 		std::unordered_map<TemplateKey, uint32_t, TemplateKeyHash> m_templateIds;
 		std::vector<std::unique_ptr<TemplateEntry>>				m_templates;
 		mutable std::mutex										templateCacheMutex;
-		std::atomic<float>										m_maxReach{0.0F};
+		std::vector<std::unique_ptr<const renderer::TessellatedMesh>> retiredTemplateMeshes; // until the next clear
+		std::atomic<float>										m_maxReach{0.0F}; // every template but parts templates'
+		std::atomic<float>										partsReach{0.0F}; // parts templates', at every turn, under the running view config
 		std::atomic<float>										largestCollisionReach{0.0F};
 		std::atomic<float>										largestCollidingScale{0.0F};
 

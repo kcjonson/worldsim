@@ -47,18 +47,28 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // Check if entity is packaged
         auto* packaged = world->getComponent<ecs::Packaged>(entity);
 
-        // Skip entities that are being carried by a colonist
-        if (packaged != nullptr && packaged->beingCarried) {
-            continue;
-        }
-
-        // Packaged furniture (not being carried): the item inside a two-layer crate via the
-        // shared layout, so the packaged hit-test/outline match the drawn sprites. Pushed back,
-        // item, front: equal anchorY + the stable depth sort keep that order.
         if (packaged != nullptr) {
+            const bool pending = packaged->targetPosition.has_value();
+            // Skip entities that are being carried by a colonist
+            if (packaged->beingCarried && !pending) {
+                continue;
+            }
+            const uint32_t packagedTemplate = assetRegistry.templateId(appearance.defName, {});
+            // A pending install asks for the layout at its target's turn, carried or not, so the item's reference view
+            // stays resident until a colonist installs it there and it draws on its first frame (rotatable-placed-items 10).
+            if (pending) {
+                (void)assetRegistry.stripLayout(packagedTemplate, assets::turnQuantaFromRadians(packaged->targetRotation.value_or(rot.radians)));
+            }
+            if (packaged->beingCarried) {
+                continue;
+            }
+
+            // Packaged furniture (not being carried): the item inside a two-layer crate via the
+            // shared layout, so the packaged hit-test/outline match the drawn sprites. Pushed back,
+            // item, front: equal anchorY + the stable depth sort keep that order.
             const worldview::PackagedLayout pl = worldview::packagedLayout(
                 pos.value, appearance.defName, appearance.scale, appearance.colorTint,
-                worldview::templateBounds(assetRegistry.getTemplate(appearance.defName, {}))
+                worldview::templateBounds(assetRegistry.getTemplate(packagedTemplate))
             );
             renderData.push_back(pl.crateBack);
             renderData.push_back(pl.item);

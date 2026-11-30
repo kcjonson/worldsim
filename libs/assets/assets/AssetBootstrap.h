@@ -4,7 +4,10 @@
 
 #include <utils/ResourcePath.h>
 
+#include <filesystem>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace assets {
 
@@ -14,8 +17,8 @@ namespace assets {
 		std::string sharedScripts; // Lua behind the @shared/ prefix; empty for none
 		std::string recipes;	   // recipe XML; empty for none
 		// The config root the view config (ViewConfig.h) is read from: the shipped assets/config unless a caller
-		// names another; empty when it can't be found, which leaves the view config unloaded and its parts defs
-		// unread.
+		// names another; empty when it can't be found, which keeps the running view config (none before the first
+		// load, when parts defs are then unread) and reports why.
 		std::string config = Foundation::findResourceString("assets/config");
 	};
 
@@ -30,5 +33,22 @@ namespace assets {
 
 	/// Find the shipped assets root, shared Lua scripts and recipes, and load them.
 	void initializeAssetSystem(bool async, AssetChecks checks, const std::string& assetsRootPath = "assets/world");
+
+	/// What reloadViewConfig did.
+	struct ViewConfigReload {
+		/// Why the file was refused, the running config untouched: what it got wrong, or each key it changes that a
+		/// running game takes only at an asset load. Empty when it was taken.
+		std::vector<std::string> refusals;
+		/// The keys it changed, as view.xml writes them; empty for a file the same as the running config.
+		std::vector<std::string> changed;
+	};
+
+	/// Reads the view config again while a game runs and runs it (rotatable-placed-items 10), on the main thread with
+	/// the definitions loaded: the registry follows it at once (AssetRegistry::followViewConfig), and the renderer
+	/// rebuilds every item view it keeps, each drawing its old view until its replacement is uploaded. A file that
+	/// can't be read, has a bad value, or changes a key a running game takes only at an asset load is refused; that last
+	/// refusal ends with `atLoadAdvice`, what the reader of the app calling this does to take it ("restart the game").
+	/// Logs one line when a change runs.
+	ViewConfigReload reloadViewConfig(std::string_view atLoadAdvice, const std::filesystem::path& configRoot = Foundation::findResourceString("assets/config"));
 
 } // namespace assets

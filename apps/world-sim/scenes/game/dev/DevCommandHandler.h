@@ -137,6 +137,11 @@ namespace world_sim {
 		// package?def=<parts def>&at=<x>,<y>&target=<x>,<y>&turn=<degrees>: a crated item at `at` waiting to be installed
 		// at the target, as a crafted crate or a moved item is; the target held to the placement rules.
 		DevRefusal devPackage(const app::DevRequest& cmd);
+		// view-config: reads the view config (rendering/view.xml, the copy the game loaded beside the exe) again and runs
+		// it (assets::reloadViewConfig): placed items, their ghosts, and crated items follow, each view drawing until its
+		// rebuild is up. Answers ok with the keys changed and the config's revision; a file that can't be read, has a bad
+		// value, or changes a key a running game takes only at an asset load is a 400 naming why, the running config kept.
+		DevRefusal devViewConfig(const app::DevRequest& cmd);
 		void devKill(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
 		DevRefusal devFoundation(const app::DevRequest& cmd);

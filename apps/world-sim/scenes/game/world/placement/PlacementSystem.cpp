@@ -484,7 +484,7 @@ namespace world_sim {
 		}
 	}
 
-	void PlacementSystem::render(int viewportW, int viewportH, float uiScale) {
+	void PlacementSystem::render(worldview::InstancedEntityRenderer& itemViews, int viewportW, int viewportH, float uiScale) {
 		if (camera == nullptr) {
 			return;
 		}
@@ -493,7 +493,7 @@ namespace world_sim {
 		// Render active placement ghost (during placement mode)
 		if (placementMode.state() == PlacementState::Placing) {
 			ghostRenderer.render(
-				placementMode.selectedDefName(), placementMode.ghostPosition(), placementMode.ghostTurnQuanta(), *camera, viewportW, viewportH, true,
+				itemViews, placementMode.selectedDefName(), placementMode.ghostPosition(), placementMode.ghostTurnQuanta(), *camera, viewportW, viewportH, true,
 				placementMode.isValidPlacement(),
 				uiScale
 			);
@@ -539,6 +539,7 @@ namespace world_sim {
 					const auto* rotation = ecsWorld->getComponent<ecs::Rotation>(entity);
 					const float turn = packaged.targetRotation.value_or(rotation != nullptr ? rotation->radians : 0.0F);
 					ghostRenderer.render(
+						itemViews,
 						appearance.defName,
 						{target.x, target.y},
 						assets::turnQuantaFromRadians(turn),

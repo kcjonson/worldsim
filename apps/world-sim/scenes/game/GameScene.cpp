@@ -655,7 +655,8 @@ namespace {
 					   ",\"uprightOverlapSplits\":" + std::to_string(m_entityRenderer->lastUprightOverlapSplits()) +
 					   ",\"itemDrawCalls\":" + std::to_string(m_entityRenderer->lastItemDrawCallCount()) +
 					   ",\"residentViews\":" + std::to_string(levels.residentViews) +
-					   ",\"residentViewBytes\":" + std::to_string(levels.residentViewBytes) + ",\"viewLevels\":[" + usesJson(levels.viewUses) + "]" +
+					   ",\"residentViewBytes\":" + std::to_string(levels.residentViewBytes) +
+					   ",\"viewBuilds\":" + std::to_string(m_entityRenderer->itemViews().viewBuilds()) + ",\"viewLevels\":[" + usesJson(levels.viewUses) + "]" +
 					   ",\"screenPxPerMeter\":" + number(levels.screenPixelsPerMeter) + ",\"levels\":[" + uses +
 					   "],\"levelRequestsPending\":" + std::to_string(levels.pendingRequests) +
 					   ",\"residentLevels\":" + std::to_string(levels.residentLevels) +
@@ -1157,7 +1158,7 @@ namespace {
 			}
 
 			// Render placement ghost preview (if in placing mode)
-			m_placementSystem->render(w, h, ui().getScale());
+			m_placementSystem->render(m_entityRenderer->itemViews(), w, h, ui().getScale());
 
 			// Submit the world's batched draws now so the scene's GPU timer span ends after them;
 			// the ui's draw order comes from SceneStack's sort barrier, not from this flush.
