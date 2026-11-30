@@ -78,7 +78,7 @@ namespace worldview {
 		[[nodiscard]] bool readable(uint64_t layoutGeneration) const { return followed && layoutGeneration == seenGeneration; }
 
 		/// Follows the running view config's revision (rotatable-placed-items 10): a view of another revision that is
-		/// Ready, or Waiting for its upload, is stale and keeps drawing until its replacement is uploaded; a failure of
+		/// Ready, Built, or Waiting for its upload, is stale and keeps drawing until its replacement is uploaded; a failure of
 		/// another revision is forgotten, so its next want builds it again; a request is of the running revision from
 		/// now on. True when the revision moved, and the caller drops every replacement under way.
 		bool followRevision(uint64_t revision);

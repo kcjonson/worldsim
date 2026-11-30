@@ -59,9 +59,9 @@ namespace assets {
 			return out;
 		}
 		for (const ViewConfigDifference& difference : differences(running.config(), *read.config)) {
-			if (difference.atLoadOnly) {
+			if (difference.atLoadOnly()) {
 				out.refusals.push_back(
-					std::string(kViewConfigFile) + ": " + difference.key + " changes only at an asset load, since " + difference.reason + "; " + std::string(atLoadAdvice)
+					std::string(kViewConfigFile) + ": " + difference.key + " changes only at an asset load, since " + difference.atLoadReason + "; " + std::string(atLoadAdvice)
 				);
 			} else {
 				out.changed.push_back(difference.key);

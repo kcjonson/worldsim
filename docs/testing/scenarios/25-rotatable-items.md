@@ -1,7 +1,7 @@
 # Scenario 25: rotatable items
 
 **Status:** draft  
-**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 105 on 2026-11-29 with the shipped placed items as parts items, the ghost overlays of 94 and 97 not looked at, and 106 at scenario 14's spot; 107 to 131 on 2026-11-30 before PR 560 merged, the items of 87 to 106 set up without running those steps (the Crafting Area, Storage Box and Shelf placed with the build tool at PX,PY = -26.5,-16 with the box turned 45 and the shelf 330, the TestTallBox spawned at `<PX+4>,<PY+3>`), TX,TY = `<PX+2.5>,<PY-4>` open as written, and the Shelf's build tool still placing after its click until an Esc before step 113
+**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 105 on 2026-11-29 with the shipped placed items as parts items, the ghost overlays of 94 and 97 not looked at, and 106 at scenario 14's spot; 107 to 137 on 2026-11-30 before PR 560 merged, as the same actions numbered 107 to 131 then (no TestPartsBox stood at the turns of 117), the items of 87 to 106 set up without running those steps (the Crafting Area, Storage Box and Shelf placed with the build tool at PX,PY = -26.5,-16 with the box turned 45 and the shelf 330, the TestTallBox spawned at `<PX+4>,<PY+3>`), TX,TY = `<PX+2.5>,<PY-4>` open as written, and the Shelf's build tool still placing after its click until an Esc before step 114
 
 A parts item draws at any turn with the faces the turn shows, sorts against a colonist and another item along its whole length, doesn't pop at the edge of the screen, draws its detail levels as the camera zooms, selects by its turned shape, and is turned while placing it with Q/E or a drag, snapped square to a wall and flush against it. Placed, it is an obstacle colonists walk round; a ghost over another item, across a wall, or in a clearance is refused with the reason, and a wall can't be drawn through an item or its clearance. A colonist works an item from its use area; one with nowhere to stand shows a marker, a panel note, and one toast, its orders wait, and a ghost that would leave an item no room, or have none itself, is refused. An item installed from a crate draws from its ghost's view, and a view config reload changes the items on the screen with none going missing. Spec: [rotatable-placed-items.md](../../technical/rendering/rotatable-placed-items.md), sections 3, 6.8, 8, 9, 10, 11, 12, 13, 14, and 15.
 
@@ -19,9 +19,9 @@ Obstacles and refusals (steps 34 on), at the Quick Start landing on open ground 
 
 Placed items (steps 87 on), on open ground clear of trees near Bob, PX,PY the centre of the Crafting Area, with the box and the shelf 2.5 m and 5 m east of it; `time?speed=1` and Bob working on his own (not drafted).
 
-Pending install (steps 107 to 117): TX,TY is a spot on open ground 3 m or more from the other items with no tree canopy over it, so the installed box is seen whole; try `<PX+2.5>,<PY-4>` and check it in a screenshot, moving it a few metres if a canopy covers it.
+Pending install (steps 107 to 113): TX,TY is a spot on open ground 3 m or more from the other items with no tree canopy over it, so the installed box is seen whole; try `<PX+2.5>,<PY-4>` and check it in a screenshot, moving it a few metres if a canopy covers it.
 
-View config (steps 118 on): the game reads the `view.xml` staged beside its executable, `build/apps/world-sim/<config>/assets/config/rendering/view.xml`; edit that copy, then `curl.exe "http://127.0.0.1:<PORT>/api/dev/view-config"`. The shipped file is `assets/config/rendering/view.xml`.
+View config (steps 124 on): the game reads the `view.xml` staged beside its executable, `build/apps/world-sim/<config>/assets/config/rendering/view.xml`; edit that copy, then `curl.exe "http://127.0.0.1:<PORT>/api/dev/view-config"`. The shipped file is `assets/config/rendering/view.xml`.
 
 Use areas (steps 63 on), on open ground clear of trees near Bob, its centre UX,UY: `time?speed=1`, click Draft again in Bob's panel so he works on his own, then `spawn?def=TestPartsStation&at=<UX>,<UY>&n=1&scatter=0&turn=0` (a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it, +y at turn 0, with an arrow on its top pointing to the front), `give?material=SmallStone&n=4&where=colonist&at=<BX>,<BY>` and the same for `Stick` and `PlantFiber` with `n=2`, and `craft?recipe=Recipe_AxePrimitive&n=3&at=<UX>,<UY>`. `what=placement` lists each parts item's `useAreas` and `standing` (where a colonist may stand in them) and `use`; `what=colonists` gives Bob's `task.standPoint`.
 
@@ -155,28 +155,34 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 104. `give?material=Stick&n=8&where=loose&at=<PX-1>,<PY-2>` and `give?material=PlantFiber&n=3&where=loose&at=<PX-1>,<PY-2>`: two more loose piles.
 105. `craft?recipe=StorageBox&n=1&at=<PX>,<PY>`: a second StorageBox appears in `what=storage` a metre or so off the patch, installed, its body clear of the patch.
 106. `spawn?def=TestTallBox&at=<PX+4>,<PY+3>&n=1&scatter=0&turn=30`: a box 2 m tall with the stencil on every side it shows, its 1.2 m square footprint centred on the spawn point.
-107. `time?speed=0`, then `camera&x=<PX+3>&y=<PY>&zoom=3` (24 px/m, the reference density, which the build counts below assume).
-108. Read `what=uprights` `viewBuilds` (VB).
-109. `package?def=StorageBox&at=<PX+1>,<PY+4>&target=<TX>,<TY>&turn=60`: a crate at the spot, and at TX,TY a see-through Storage Box turned 60, its front and right end showing.
-110. `what=uprights`: `viewBuilds` is VB+1.
-111. `time?speed=1` and wait until `what=placement` lists a StorageBox at TX,TY at `turnDegrees` 60: Bob has carried the crate there and installed the box, drawn whole, the see-through ghost gone.
-112. `what=uprights`: `viewBuilds` is still VB+1.
-113. `place?def=TestPartsBox` and `input?ev=move,<window centre>`: the ghost follows the pointer; read `viewBuilds` (VG).
-114. Press E five times, one key a request: `viewBuilds` is VG+5, one build a turn.
-115. `camera&x=<PX+3>&y=<PY>&zoom=10` (80 px/m, not the reference) and read `viewBuilds` a second later: VG+6, the ghost's finer level.
-116. Read `viewBuilds` again three seconds later: still VG+6, the ghost held still builds nothing more.
-117. Press Esc: placement ends.
-118. `camera&x=<PX+3>&y=<PY+1>&zoom=8` and take a screenshot.
-119. In the `view.xml` the game loaded, set `sideShading` `ambient` to 0.1.
-120. `view-config`: it answers `"changed":["sideShading ambient"]`.
-121. Take a screenshot: the sides of the boxes, the shelf, and the tall box are darker, their tops as before, and every item is still there.
-122. Set `heightRatio` to 0.6 in that file.
-123. `view-config`: `"changed":["heightRatio"]`, and every item stands taller on the screen, none missing.
-124. Set `depthStripWidthMeters` to 0.3 in that file.
-125. `view-config`: a 400 naming `depthStripWidthMeters`, a key taken only at an asset load, and saying to restart the game; the items unchanged.
-126. Set `depthStripWidthMeters` back to 0.25 and `ambient` to `dim`.
-127. `view-config`: a 400 naming `ambient`; the items unchanged.
-128. Copy the shipped `view.xml` back over the one the game loaded.
-129. `view-config`: `changed` names `heightRatio` and `sideShading ambient`, and the items look as at step 118.
-130. `ui/lint` reads `"count":0`.
-131. Exit the game.
+107. `time?speed=0`.
+108. `camera&x=<PX+3>&y=<PY>&zoom=3`: 24 px/m, the reference density, which the build counts below assume.
+109. Read `what=uprights` `viewBuilds` (VB).
+110. `package?def=StorageBox&at=<PX+1>,<PY+4>&target=<TX>,<TY>&turn=60`: a crate at the spot, and at TX,TY a see-through Storage Box turned 60, its front and right end showing.
+111. `what=uprights`: `viewBuilds` is VB+1.
+112. `time?speed=1` and wait until `what=placement` lists a StorageBox at TX,TY at `turnDegrees` 60: Bob has carried the crate there and installed the box, drawn whole, the see-through ghost gone.
+113. `what=uprights`: `viewBuilds` is still VB+1.
+114. `place?def=TestPartsBox`: placing starts, at the turn last used for it.
+115. `input?ev=move,<window centre>`: the ghost follows the pointer.
+116. Read `viewBuilds` (VG).
+117. Press E five times, one key a request: `viewBuilds` is VG+5, one build a turn, less one for each of the five turns passed that a TestPartsBox already stands at (`what=placement` lists each with its `turnDegrees`).
+118. `camera&x=<PX+3>&y=<PY>&zoom=10`: 80 px/m, not the reference.
+119. Read `viewBuilds` a second later: one more than at step 117, the ghost's finer level.
+120. Read `viewBuilds` again three seconds later: unchanged, the ghost held still builds nothing more.
+121. Press Esc: placement ends.
+122. `camera&x=<PX+3>&y=<PY+1>&zoom=8`: the items fill the middle of the view.
+123. Take a screenshot.
+124. In the `view.xml` the game loaded, set `sideShading` `ambient` to 0.1.
+125. `view-config`: it answers `"changed":["sideShading ambient"]`.
+126. Take a screenshot: the sides of the boxes, the shelf, and the tall box are darker, their tops as before, and every item is still there.
+127. Set `heightRatio` to 0.6 in that file.
+128. `view-config`: `"changed":["heightRatio"]`, and every item stands taller on the screen, none missing.
+129. Set `depthStripWidthMeters` to 0.3 in that file.
+130. `view-config`: a 400 naming `depthStripWidthMeters`, a key taken only at an asset load, and saying to restart the game; the items unchanged.
+131. Set `depthStripWidthMeters` back to 0.25 in that file.
+132. Set `ambient` to `dim` in that file.
+133. `view-config`: a 400 naming `ambient`; the items unchanged.
+134. Copy the shipped `view.xml` back over the one the game loaded.
+135. `view-config`: `changed` names `heightRatio` and `sideShading ambient`, and the items look as at step 123.
+136. `ui/lint` reads `"count":0`.
+137. Exit the game.

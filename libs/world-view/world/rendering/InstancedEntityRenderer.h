@@ -71,10 +71,12 @@ class InstancedEntityRenderer {
 	void emitSorted(const std::vector<assets::DepthSortItem>& items, uint32_t stripUprights, const assets::RenderContext& ctx, RenderStats& stats);
 
 	/// The mesh of the view the placement ghost of (template, turn) draws at a screen density (rotatable-placed-items
-	/// 14.4), from the item view cache, wanted as an item in the stream wants its view: the reference level built on
-	/// this thread at its first want and uploaded, the density's level from the view builder, and the nearest ready one
-	/// drawn; null while none is (a refused view). So a pending install's ghost and the item a colonist installs there
-	/// draw from one view. Called on the GL thread after the frame's emitSorted.
+	/// 14.4), from the item view cache: the reference level built on this thread at its first want and left Built (on
+	/// the CPU, not uploaded, until an item in the stream wants it), and the density's level asked of the view builder
+	/// once the ghost has stood at that turn for a frame. The density's level is drawn when Ready or Built, else the
+	/// reference, never another level; null while neither is (a refused view). So a pending install's ghost and the item
+	/// a colonist installs there draw from one view. Called on the GL thread after the frame's emitSorted; the pointer is
+	/// valid until the next call.
 	[[nodiscard]] const renderer::TessellatedMesh* ghostView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter);
 
 	/// Item views built so far, on any path (this thread, the first frame's task pool, the view builder), replacements
@@ -82,7 +84,7 @@ class InstancedEntityRenderer {
 	[[nodiscard]] uint64_t viewBuilds() const { return viewBuildCount.load(std::memory_order_relaxed); }
 
 	/// What the item view cache holds for (template, turn, level): its state, the view config revision of the view it
-	/// draws, and that view's mesh (null unless Ready). Nullopt when it holds nothing there.
+	/// draws, and that view's mesh (null unless Ready or Built). Nullopt when it holds nothing there.
 	struct CachedView {
 		ViewState						 state = ViewState::Absent;
 		uint64_t						 revision = 0;

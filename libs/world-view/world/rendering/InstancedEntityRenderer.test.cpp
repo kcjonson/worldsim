@@ -122,6 +122,22 @@ namespace {
 		std::vector<assets::Upright>		   uprights;
 	};
 
+	// Lets a test's log sink go however the test ends: declared after what the sink's context points at, so it goes first.
+	struct SinkReset {
+		SinkReset() = default;
+		SinkReset(const SinkReset&) = delete;
+		SinkReset& operator=(const SinkReset&) = delete;
+		~SinkReset() { foundation::Logger::setSink(nullptr, nullptr); }
+	};
+
+	// Puts the tests' view config back however a test that changes it ends.
+	struct ViewConfigReset {
+		ViewConfigReset() = default;
+		ViewConfigReset(const ViewConfigReset&) = delete;
+		ViewConfigReset& operator=(const ViewConfigReset&) = delete;
+		~ViewConfigReset() { (void)assets::loadTestViewConfig(); }
+	};
+
 } // namespace
 
 // At the reference density (24 px/m) and zoomed in (80 px/m) alike, the first frame draws every item at the level it
@@ -171,6 +187,7 @@ TEST_F(ItemFirstFrameTest, AViewPastTheLimitFailsOnceOnEveryBuildPathAndOtherTur
 		},
 		&lines
 	);
+	const SinkReset sinkReset;
 	const auto framesOf = [&](int frames, float zoom) {
 		for (int index = 0; index < frames; ++index) {
 			frame(zoom);
@@ -207,7 +224,6 @@ TEST_F(ItemFirstFrameTest, AViewPastTheLimitFailsOnceOnEveryBuildPathAndOtherTur
 	EXPECT_EQ(renderer->levelStats().pendingRequests, 0U);
 	framesOf(30, 10.0F);
 	EXPECT_EQ(lines.count.load(), 1);
-	foundation::Logger::setSink(nullptr, nullptr);
 }
 
 namespace {
@@ -401,6 +417,7 @@ TEST_F(ItemFirstFrameTest, AViewConfigChangeSwapsEachViewWhenItsReplacementIsUp)
 // has none; the slot goes Failed at the new revision with one log line and frees its old view; the item draws nothing
 // there; and a crate's template, drawn through the template path, draws nothing either.
 TEST_F(ItemFirstFrameTest, AConfigChangeThatRefusesAViewAndItsTemplateDrawsNothingThere) {
+	const ViewConfigReset configReset;
 	ASSERT_TRUE(reloadWith(testViewXmlWith({{"faceDetailMinWidthMeters=\"0.04\"", "faceDetailMinWidthMeters=\"1\""}})).refusals.empty());
 	writeOverflowingBox("Overflowing", false, 135.0F); // its art faces show at the item's turn 0
 	ASSERT_NE(load("Overflowing", assets::AssetChecks::Game), nullptr);
@@ -422,6 +439,7 @@ TEST_F(ItemFirstFrameTest, AConfigChangeThatRefusesAViewAndItsTemplateDrawsNothi
 		},
 		&lines
 	);
+	const SinkReset sinkReset;
 	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
 	placeBoxes({0.0});
 	assets::PlacedEntity crate;
@@ -458,8 +476,6 @@ TEST_F(ItemFirstFrameTest, AConfigChangeThatRefusesAViewAndItsTemplateDrawsNothi
 	}
 	EXPECT_EQ(renderer->levelStats().residentViews, 0U) << "the old view's buffers are freed";
 	EXPECT_EQ(lines.count.load(), 2) << "and the view's refusal, once";
-	foundation::Logger::setSink(nullptr, nullptr);
-	ASSERT_TRUE(assets::loadTestViewConfig());
 }
 
 // A record made before a registry clear points at a layout the clear freed: the renderer skips it, and the next

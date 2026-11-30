@@ -2,7 +2,6 @@
 
 #include <glm/common.hpp>
 
-#include <algorithm>
 #include <limits>
 
 namespace worldview {
@@ -120,10 +119,9 @@ namespace worldview {
 		for (const auto& [key, slot] : slotOfKey) {
 			const ViewRecord& record = records[slot];
 			const bool		  ghosts = !record.streamWanted && record.state != ViewState::Failed;
-			// The ghost wants a reference view it doesn't draw while its finer level is up, so its views age from the later.
-			const uint64_t lastUse = ghosts ? std::max(record.wantedFrame, record.drawnFrame)
-									 : record.state == ViewState::Ready ? record.drawnFrame
-																		 : record.wantedFrame;
+			// A ghost's view is never on the GPU (Built, or on its way there), and the ghost wants the reference view every
+			// frame it shows even while it draws its finer level, so its views age from the last want.
+			const uint64_t lastUse = ghosts || record.state != ViewState::Ready ? record.wantedFrame : record.drawnFrame;
 			const uint64_t window = ghosts ? kGhostFrames : evictAfter;
 			if (frame - lastUse <= window || (record.reference && kept(record.templateId, record.turnQuanta))) {
 				continue;

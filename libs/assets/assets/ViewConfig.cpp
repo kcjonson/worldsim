@@ -114,14 +114,14 @@ namespace assets {
 		constexpr const char* kActsAtLoad = "it acts as definitions load";
 		const auto			  number = [&](const char* key, float ViewConfig::* field, const char* atLoadReason) {
 			 if (from.*field != to.*field) {
-				 found.push_back({.key = key, .atLoadOnly = *atLoadReason != '\0', .reason = atLoadReason});
+				 found.push_back({.key = key, .atLoadReason = atLoadReason});
 			 }
 		};
 		const auto rgb = [&](const char* key, Foundation::Color ViewConfig::* field) {
 			const Foundation::Color& left = from.*field;
 			const Foundation::Color& right = to.*field;
 			if (left.r != right.r || left.g != right.g || left.b != right.b) {
-				found.push_back({.key = key, .atLoadOnly = false});
+				found.push_back({.key = key});
 			}
 		};
 		number("heightRatio", &ViewConfig::heightRatio, kTakenLive);
@@ -136,7 +136,7 @@ namespace assets {
 		rgb("partOutline topColor", &ViewConfig::outlineTopColor);
 		number("partOutline topWidthMeters", &ViewConfig::outlineTopWidthMeters, kCutsStrips);
 		if (from.outlineTopColor.a != to.outlineTopColor.a) {
-			found.push_back({.key = "partOutline topOpacity", .atLoadOnly = false});
+			found.push_back({.key = "partOutline topOpacity"});
 		}
 		// Drawings are flattened and checked against these as their definitions load (section 6.1).
 		number("drawings aspectTolerance", &ViewConfig::aspectToleranceRelative, kActsAtLoad);

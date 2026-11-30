@@ -66,11 +66,11 @@ namespace assets {
 	/// One key whose value two configs disagree on, as view.xml writes it ("sideShading ambient").
 	struct ViewConfigDifference {
 		std::string key;
-		/// Read as definitions load or where depth strips are cut, so a running game takes it only at an asset load
-		/// (rotatable-placed-items 10); every other key is followed by rebuilding the item views.
-		bool atLoadOnly = false;
-		/// Why, for a key taken only at an asset load: what it acts on.
-		std::string reason;
+		/// For a key read as definitions load or where depth strips are cut, which a running game takes only at an asset
+		/// load (rotatable-placed-items 10), what it acts on; empty for every other key, followed by rebuilding the views.
+		std::string atLoadReason;
+
+		[[nodiscard]] bool atLoadOnly() const { return !atLoadReason.empty(); }
 	};
 
 	/// Every key `from` and `to` disagree on, in view.xml's order.
