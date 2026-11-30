@@ -455,19 +455,10 @@ Discovery gates seed as it gates everything: colonists never go looking for plan
 
 - Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which is its season: wild barley in late summer, a wild turnip early in the summer of its second year. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food saves seed by keeping part of the harvest, a potato field keeps part of its tubers, and a biennial leaves part of its planting in the ground to flower the next year.
-- The crashed ship. Colonists may land with seed carried from home ([Ship's seed](#ships-seed)).
+- Items found at the start. A start may scatter items around where the colony begins, or none, as its scenario sets ([Scenario select](../../ui/screens/scenario-select.md)), and a package of seed is an ordinary item among them. Seed of a crop with no wild form found this way may be all the colony ever gets, and the game shows it as plain seed; the player learns its worth by never finding more.
 - Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
 
 Farming needs three facts per plant from the colony's knowledge, which research basics owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen. The colony knows a fact once any colonist has learned it (the union of what its colonists remember), and any colonist with the work type does the work. Until the colony knows how to cultivate a plant, it isn't offered as a crop; until it knows how to gather its seed, the plant's wild stands aren't a seed source.
-
-### Ship's seed
-
-Colonists may land with seed carried from home, of crops this world doesn't grow. A few kg of it is all there will ever be: no wild stand to fall back on and no second shipment, so a sowing that fails can lose the crop for good. Keeping it alive is part of the game, and the game never says so. Items from the ship carry no origin and nothing special: ship's seed is seed like any other, its kg are what the colony holds, and the reserve, warnings, and notifications are the same as for every crop. The player works out that it is precious by never finding it wild or in trade, and plays accordingly.
-
-- The colonists know these crops from home, so cultivating them and saving their seed need no investigating.
-- The ordinary safeguards apply to it as to any seed: the reserve, the crop picker's suitability and season risk for the crop on that ground, and the one-line notifications when a crop is lost or seed runs out ([Failure and feedback](#failure-and-feedback)).
-
-The ship's manifest decides which crops and how much. It belongs to the scenario and the landing party ([Scenario select](../../ui/screens/scenario-select.md), [Party selection](../../ui/screens/party-selection.md)) and differs between starts.
 
 ### Seed demand
 
@@ -1076,3 +1067,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: fertilizing covers organic matter in general, human waste included. Owner: "bio-mass should be generalized beyond manure here. you should have the option to spread human poo on things. when we get germs in play later ... you might not want to do that. or smell ... yuck."
 - 2026-11-30: the game never tells the player that ship's seed is rare or irreplaceable; it shows and behaves like any seed and the player deduces its worth. Owner: "nope. the player won't know this." and "no, won't even say that its rare. the player must deduce this."
 - 2026-11-30: items from the ship carry no origin; they are ordinary items. Owner: "do other things have an origin? things from the ship are just things. could be literally any item. they're not special."
+- 2026-11-30: there is no ship's seed. A start may scatter items or none, and seed among them is an ordinary item; the Ship's seed section is removed. Owner: "there is no thing as a "ships seed". we may even have a gameplay mode with no ship. at the first second of gameplay, there may be some things scattered about, or maybe not. some of these things might be a package of seeds. nothing special about it."
