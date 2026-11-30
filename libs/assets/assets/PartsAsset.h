@@ -158,6 +158,7 @@ namespace assets {
 			Matches,  ///< within aspectTolerance
 			Mismatch, ///< outside it: the face, top, or area draws without the drawing
 			NoFill,	  ///< an area's drawing in proportion but with no filled shape, so no area (rule 11)
+			TooLarge, ///< refused by rule 13 (its scale, a point, stroke, or gradient, or its curves' points): `limitProblem` says which
 		};
 		std::string				file;
 		Kind					kind = Kind::Face;
@@ -168,6 +169,8 @@ namespace assets {
 		/// |viewBox width / height over covered width / height - 1|, the number rule 7 holds within aspectTolerance.
 		float	aspectDifference = 0.0F;
 		Verdict verdict = Verdict::Unread;
+		/// For TooLarge, what passes rule 13, as its error words it: "a viewBox unit maps to 1e+30 m, past 100 m".
+		std::string limitProblem;
 	};
 
 	struct AreaPolygon {
@@ -219,6 +222,20 @@ namespace assets {
 
 	/// The largest colonist collider's radius: a use area has room when a disc this size fits in it.
 	inline constexpr float kLargestColonistRadiusMeters = 0.3F;
+
+	// Rule 13's bounds; the reasons are in rotatable-placed-items.md, section 5, rule 13.
+
+	/// How far from zero a length a parts def writes may lie, and how far past what it covers a mapped drawing may reach.
+	inline constexpr float kLargestPartsLengthMeters = 100.0F;
+	/// The least a drawing's viewBox unit may map to; the most is kLargestPartsLengthMeters.
+	inline constexpr float kSmallestDrawingUnitMeters = 1.0e-6F;
+	/// The most points a drawing's curves may flatten into: a bound on the flattening work one drawing file can cause.
+	inline constexpr size_t kMostDrawingPoints = 65535;
+	/// The shortest a part with height may be: the collider's unit.
+	inline constexpr float kShortestPartMeters = 0.001F;
+	/// The largest gradient coordinate a mapped drawing may reach anywhere within its limit: a gradient repeating more
+	/// than this often across a drawing is no picture, and salal casts the coordinate to an int.
+	inline constexpr float kLargestGradientCoordinate = 1.0e6F;
 
 	/// The def elements a parts def may not have (rule 1).
 	inline constexpr std::array<const char*, 6> kElementsPartsRefuses = {"svgPath", "worldHeight", "variantCount", "placement", "collision", "generator"};
