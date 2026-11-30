@@ -269,7 +269,7 @@ A stand's yield starts from its crop's potential, in kg/m2 times the stand's are
 - Disease built up from the crop's family on this ground.
 - How the ground was prepared: hand-scratched soil gives a little less than dug ground.
 - Stoniness, for root crops, whose roots fork in stony soil.
-- The sower's and harvester's skill, a small effect (below).
+- The farmers' skill and the colony's knowledge of the crop ([Skill and tools](#skill-and-tools)).
 
 Sowing late needs no factor of its own: a late crop has less season to develop in, and frost or the end of the year catches it smaller.
 
@@ -458,7 +458,7 @@ Discovery gates seed as it gates everything: colonists never go looking for plan
 - Items found at the start. A start may scatter items around where the colony begins, or none, as its scenario sets ([Scenario select](../../ui/screens/scenario-select.md)), and seed may be among them like any other item.
 - Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
 
-Farming needs three facts per plant from the colony's knowledge, which research basics owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen. The colony knows a fact once any colonist has learned it (the union of what its colonists remember), and any colonist with the work type does the work. Until the colony knows how to cultivate a plant, it isn't offered as a crop; until it knows how to gather its seed, the plant's wild stands aren't a seed source.
+Farming needs three facts per plant from the colony's knowledge, which research basics owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen. The colony knows a fact once any colonist has learned it (the union of what its colonists remember), and any colonist with the work type does the work. Until the colony knows how to cultivate a plant, it isn't offered as a crop; until it knows how to gather its seed, the plant's wild stands aren't a seed source. Knowledge grows past these facts as the colony grows a crop, and with it the crop's results ([Skill and tools](#skill-and-tools)).
 
 ### Seed demand
 
@@ -657,7 +657,12 @@ Field work is ordinary work. Colonists pick it by their work priorities ([Work p
 
 ### Skill and tools
 
-Farming skill speeds every piece of field work. It also has a small effect on yield, at most about 10% either way, through even sowing and clean harvesting: a novice sows patchily and leaves more in the field.
+How well a crop does depends on who farms it and what the colony knows, as well as on the ground and the weather. Two things carry that, each with its own spec, and farming reads both:
+
+- Skill. A colonist's Farming skill ([Skills](../colonists/skills.md)) sets how fast and how well they work: even sowing and good spacing (more seed comes up), thorough weeding, timely watering, clean harvesting (less left in the field). A novice's field shows it in gaps, weeds, and losses.
+- Knowledge. What the colony knows about a crop ([Technology discovery](../colonists/technology-discovery.md)) grows past the three facts above as it grows the crop season after season: its signals, its pests and diseases, the timing that suits this ground and climate. More knowledge means better default windows in the scheduler, earlier warnings, and higher success and growth for that crop.
+
+The skills and knowledge specs own the curves; farming owns where they apply: germination, growth rate, losses to weeds and disease, yield, and harvest losses.
 
 A colonist works with the best tool they have for the job: a spade or hoe to dig, a sickle to reap. A colonist with no digging tool scratches the soil with a stick or their hands, which counts as tilling, though it is slower than digging, gives a little less yield than dug ground, and lets weeds back sooner. The tools themselves are [Equipment](../colonists/equipment.md)'s; the plough and draft animals are [Technology extensions](#technology-extensions).
 
@@ -1069,3 +1074,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: items from the ship carry no origin; they are ordinary items. Owner: "do other things have an origin? things from the ship are just things. could be literally any item. they're not special."
 - 2026-11-30: there is no ship's seed. A start may scatter items or none, and seed among them is an ordinary item; the Ship's seed section is removed. Owner: "there is no thing as a "ships seed". we may even have a gameplay mode with no ship. at the first second of gameplay, there may be some things scattered about, or maybe not. some of these things might be a package of seeds. nothing special about it."
 - 2026-11-30: a crop's seed may or may not occur on the world; nothing more is designed around it. Owner: "the point is that there may or may not be seeds that occur on the world. thats it."
+- 2026-11-30: crop success, growth rate, and yield relate to the farmers' skill and the colony's knowledge of the crop; skill and knowledge are their own specs. Owner: "we'll need to expand this with skill and knowledge. which are their own specs. but we'll need to note that crop success, growth rate, etc are somehow related."
