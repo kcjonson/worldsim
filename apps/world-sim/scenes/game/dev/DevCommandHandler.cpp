@@ -722,7 +722,7 @@ namespace world_sim {
 		return {};
 	}
 
-	void DevCommandHandler::devSelect(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devSelect(const app::DevRequest& cmd) {
 		ecs::EntityID id = ecs::kInvalidEntity;
 		if (hasParam(cmd, "colonist")) {
 			id = parseEntity(param(cmd, "colonist"));
@@ -730,15 +730,19 @@ namespace world_sim {
 			id = nearestColonist(parsePoint(param(cmd, "at")));
 		} else {
 			LOG_WARNING(Game, "[DevAPI] select: needs colonist=<id> or at=x,y");
-			return;
+			return {};
 		}
 		if (id == ecs::kInvalidEntity || !m_ctx.world->isAlive(id)) {
 			LOG_WARNING(Game, "[DevAPI] select: no colonist to select");
 			m_ctx.ui->pushNotification("Dev", "No colonist to select", ui::ToastSeverity::Warning);
-			return;
+			return {};
+		}
+		if (!ecs::isColonyMember(*m_ctx.world, id)) {
+			return refuse("select: #" + param(cmd, "colonist") + " is no colony member");
 		}
 		m_ctx.selection->selectColonist(id);
 		LOG_INFO(Game, "[DevAPI] select: colonist #%llu", static_cast<unsigned long long>(id));
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devPlace(const app::DevRequest& cmd) {

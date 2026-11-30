@@ -132,7 +132,8 @@ namespace world_sim {
 		// teleport?colonist=<id>&to=x,y: refused for an entity that does not exist, and on water or a placed
 		// obstacle (moverGroundRefusal); ground no mover has meshed takes him.
 		DevRefusal devTeleport(const app::DevRequest& cmd);
-		void devSelect(const app::DevRequest& cmd);
+		// select?colonist=<id> or at=x,y: a colonist who is no colony member is a 400.
+		DevRefusal devSelect(const app::DevRequest& cmd);
 		// place?def=<asset>: starts placing the def as the build menu does, its ghost at the turn last used for it.
 		// An unknown def is a 400.
 		DevRefusal devPlace(const app::DevRequest& cmd);

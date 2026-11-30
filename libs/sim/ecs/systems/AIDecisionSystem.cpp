@@ -63,6 +63,24 @@ namespace ecs {
 
 	namespace {
 
+		/// Whether `task` is colony work: a work chain, or a hand-written craft, build, deconstruct, harvest, haul (a
+		/// carry-in included), or placement.
+		[[nodiscard]] bool isColonyWork(const Task& task) {
+			switch (task.type) {
+				case TaskType::Harvest:
+				case TaskType::Craft:
+				case TaskType::Haul:
+				case TaskType::PlacePackaged:
+				case TaskType::Build:
+				case TaskType::Deconstruct:
+					return true;
+				case TaskType::Chain:
+					return task.chain.entryKind == ChainEntryKind::Work;
+				default:
+					return false;
+			}
+		}
+
 		/// Whether `task` serves a goal that is, or whose root is, NowhereToStand, or works at an item with nowhere to
 		/// stand: a haul or a cut toward it, the craft or deposit at its item, or a chain with such a goal or target.
 		[[nodiscard]] bool servesNowhereToStand(World& world, const Task& task) {
@@ -2234,8 +2252,11 @@ namespace ecs {
 				// A running chain no option of this decision names (an order, or a need's or work's chain whose option is no
 				// longer offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
 				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand.
+				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
+				// keeps it and no action, however uninterruptable, finishes it.
+				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool unofferedChainHolds =
-					task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
@@ -2244,7 +2265,7 @@ namespace ecs {
 
 				// Decision: Should we switch tasks?
 				// Don't switch if it's the same task we're already doing
-				bool shouldSwitch = !isSameTask && !unofferedChainHolds;
+				bool shouldSwitch = (!isSameTask && !unofferedChainHolds) || leftColonyWork;
 
 				// The next leg of the same gathering: a further cut toward the root the colonist carries
 				// goods for, or their carry-in. The goods ride along under the same claims, so nothing is
@@ -2281,7 +2302,8 @@ namespace ecs {
 							   claimedCargo(task, GoalTaskRegistry::Get().rootOf(option.haulGoalId), chainGoods) > 0;
 					});
 				};
-				if (shouldSwitch && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr && rootStillWants()) {
+				if (shouldSwitch && !leftColonyWork && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
+					rootStillWants()) {
 					// Case 1: a Harvest of the same yield (e.g. a construction material Harvest for Wood). Held regardless of tier -- the chop->drop->chop loop it forms is the
 					// original two-hand-drop bug this guard was built for.
 					const bool sameYieldHarvest = selected->taskType == TaskType::Harvest && selected->harvestYieldDefNameId == chainGoods;
@@ -2331,7 +2353,7 @@ namespace ecs {
 				// option carries the hysteresis bonus), so re-applying a score gap here would
 				// double-count it. The gate's remaining job is the tier rule and the
 				// non-interruptable block.
-				if (shouldSwitch && hasActiveAction && previousState == TaskState::Arrived) {
+				if (shouldSwitch && !leftColonyWork && hasActiveAction && previousState == TaskState::Arrived) {
 					if (!action->interruptable) {
 						// Biological necessities (Eat, Drink, Toilet) cannot be interrupted
 						shouldSwitch = false;

@@ -3496,9 +3496,11 @@ TEST(NavPathStalenessTest, DetectsBeliefAndNavDrift) {
 // --- Off-mesh recovery: AIDecisionSystem snaps a stranded colonist onto the mesh ---
 
 namespace {
-	// A minimal colonist with no Colonist tag, so it asks for nothing of its own.
+	// A minimal colonist with no Colonist tag, so it asks for nothing of its own; a colony member, so it decides as
+	// the game's colonists do.
 	EntityID spawnRecoverableColonist(World& world, glm::vec2 at) {
 		EntityID c = world.createEntity();
+		joinColony(world, c);
 		world.addComponent<Position>(c, Position{at});
 		world.addComponent<Velocity>(c, Velocity{{0.0F, 0.0F}});
 		world.addComponent<MovementTarget>(c, MovementTarget{{0.0F, 0.0F}, 2.0F, false});

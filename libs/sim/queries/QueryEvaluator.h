@@ -331,8 +331,9 @@ namespace queries {
 			bool					fallback = false;
 			/// The capability a remembered thing of the row must carry; none for `<from item>`.
 			std::optional<assets::CapabilityType> required;
-			/// `<from kind>` naming a mover: its definition.
+			/// `<from kind>` naming a mover: its definition, and whether only colony members of it are candidates.
 			uint32_t mover = 0;
+			bool	 members = false;
 			/// The definitions a row's remembered things are of, sorted; empty when they come from the
 			/// capability (Capability, Kind) or from the goal.
 			std::vector<uint32_t> definitions;
@@ -452,11 +453,13 @@ namespace queries {
 		const assets::EntryLibrary&		 library;
 		const assets::AssetRegistry&	 registry;
 		const conditions::RowConditions& rowConditions;
-		/// Each `<Kind>`: its capability, or its mover's definition id.
+		/// Each `<Kind>`: its capability, or its mover's definition id; the colonist kind the files map to nothing is
+		/// the human movers who are colony members (ecs::kColonistKind).
 		struct ResolvedKind {
 			std::string							  name;
 			std::optional<assets::CapabilityType> capability;
 			uint32_t							  mover = 0;
+			bool								  members = false;
 		};
 		std::vector<ResolvedKind> kinds;
 		std::vector<Plan>		  plans;

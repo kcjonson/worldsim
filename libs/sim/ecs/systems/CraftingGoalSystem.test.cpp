@@ -8,6 +8,7 @@
 #include "GoalSystemHelpers.h"
 #include "StorageGoalSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../components/Inventory.h"
@@ -454,6 +455,7 @@ TEST_F(MultiSystemGoalTest, HarvestableInputCreatesHarvestNotHaul) {
 	// Resolution is memory-driven: a colonist must KNOW a harvestable source for the input to
 	// resolve to a Harvest (otherwise it waits as NoSource). Give one a remembered TestTree.
 	auto  colonist = world->createEntity();
+	joinColony(*world, colonist);
 	auto& mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
@@ -502,6 +504,7 @@ TEST_F(MultiSystemGoalTest, LeftoverInOtherStationStoreDoesNotBlockHarvest) {
 
 	// A colonist who KNOWS a TestTree (so the input CAN resolve to a Harvest).
 	auto	 colonist = world->createEntity();
+	joinColony(*world, colonist);
 	auto&	 mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
@@ -610,6 +613,7 @@ TEST_F(MultiSystemGoalTest, NoSourceReresolvesToHarvestWhenSourceDiscovered) {
 
 	// A colonist discovers a tree.
 	auto  colonist = world->createEntity();
+	joinColony(*world, colonist);
 	auto& mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
@@ -807,6 +811,7 @@ namespace {
 	void giveColonistKnownTree(World& world, glm::vec2 treePos) {
 		auto&	 assetReg = assets::AssetRegistry::Get();
 		auto	 colonist = world.createEntity();
+		joinColony(world, colonist);
 		auto&	 mem = world.addComponent<Memory>(colonist);
 		uint32_t treeId = assetReg.getDefNameId("TestTree");
 		mem.rememberWorldEntity(treePos, treeId, assetReg.getCapabilityMask(treeId));
@@ -978,6 +983,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 	// Inline the colonist so we can vanish its knowledge of the tree later.
 	auto&	 assetReg = assets::AssetRegistry::Get();
 	auto	 colonist = world->createEntity();
+	joinColony(*world, colonist);
 	auto&	 mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity({5.0F, 5.0F}, treeId, assetReg.getCapabilityMask(treeId));

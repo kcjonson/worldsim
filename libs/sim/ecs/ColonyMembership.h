@@ -18,6 +18,10 @@ namespace ecs {
 	/// The asset definition the colony's humans appear as.
 	inline constexpr std::string_view kHumanDefinition = "Human";
 
+	/// The kind conditions (near, count_near) and queries (`<from kind>`) look for that the engine answers when the
+	/// conditions files map it to nothing: a recently seen kHumanDefinition mover who is a colony member.
+	inline constexpr std::string_view kColonistKind = "colonist";
+
 	/// The tag a member holds.
 	struct ColonyMember {};
 

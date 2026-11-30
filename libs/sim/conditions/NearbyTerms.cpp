@@ -31,9 +31,6 @@ namespace conditions {
 			bool		members = false;
 		};
 
-		/// The kind the engine answers when the conditions files map it to nothing: a human who is a colony member.
-		constexpr std::string_view kColonistKind = "colonist";
-
 		using KindSource = std::variant<assets::CapabilityType, MoverKind>;
 
 		/// The colonist's memory and where he stands, the two things every nearby count reads.
@@ -117,7 +114,7 @@ namespace conditions {
 				kinds->bind(*symbol, *kind.capability);
 			} else if (!kind.mover.empty()) {
 				kinds->bind(*symbol, MoverKind{.defName = kind.mover});
-			} else if (kind.name == kColonistKind) {
+			} else if (kind.name == ecs::kColonistKind) {
 				kinds->bind(*symbol, MoverKind{.defName = std::string(ecs::kHumanDefinition), .members = true});
 			}
 		}

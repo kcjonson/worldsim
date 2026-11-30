@@ -1719,6 +1719,29 @@ namespace ecs::test {
 		}
 	}
 
+	// A hauler who leaves the colony mid-haul drops it as an interruption does: his claims go, and a member takes it up.
+	TEST_F(ChainWorkTest, AHaulerWhoLeavesTheColonyDropsTheHaulForAMemberToTakeUp) {
+		const EntityID first = createTester({0.0F, 0.0F});
+		const EntityID second = createTester({0.0F, 1.0F});
+		buildRoot("Stick", 2, {8.0F, 0.0F});
+		pileAt(first, {3.0F, 0.0F}, "Stick", 5, 2);
+		remember(second, {3.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		world->update(kTick);
+		const EntityID hauler = running(first, "haul_from_pile") ? first : second;
+		const EntityID other = hauler == first ? second : first;
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		ASSERT_FALSE(running(other, "haul_from_pile")) << "the hauler's claims hold the whole job";
+		run(0.3F);
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		const uint64_t instance = task(hauler).instanceId;
+
+		leaveColony(*world, hauler);
+		world->update(kTick);
+		EXPECT_FALSE(running(hauler, "haul_from_pile"));
+		EXPECT_TRUE(indexedClaims(instance).empty());
+		EXPECT_TRUE(runUntil([&] { return running(other, "haul_from_pile"); }, 10.0F)) << "the job is free for a member";
+	}
+
 	TEST_F(ChainsTest, TheLoadRefusesWhatTheRunnerCannotRun) {
 		entries->write("behaviors/test/faulty.xml", R"(<behavior id="faulty">
   <chain id="leave"><leave_colony/></chain>
