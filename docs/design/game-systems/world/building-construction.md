@@ -631,7 +631,7 @@ In the spirit of everything else in the game, no magic numbers in code. Constrai
 | Drawing Settings defaults | each setting's default (helpers off, Round lengths on, key guide on, 1 m grid) |
 | Drawing look | guide dot pattern, width, opacity, colour (one, or by source), marker opacity and sizes, label size and decimals |
 | Construction | refund percentage, max concurrent builders per size, work formulas' factors |
-| Opening types | widths (meters), margins, materials allowed |
+| Opening types | widths (meters), thickness presets, margins, materials allowed |
 
 Every key, its default, and its meaning: [architecture D12 config](../../../technical/building-construction-architecture.md#config) and [D16](../../../technical/building-construction-architecture.md#d16-guide-rendering-look).
 

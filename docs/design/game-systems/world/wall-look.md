@@ -103,7 +103,7 @@ No stroke draws thinner than one screen pixel. A face narrower than one screen p
 
 ## Doors and windows
 
-A door's leaf and a window's glazing are thinner than the wall and sit inset from both of its faces, about a quarter of the wall's thickness from each. The wall's thickness shows around them: on the cap as a strip of threshold or sill either side of the leaf or glass, and on a face as a recess with the leaf or glass set back in it.
+A door or window has its own thickness, independent of the wall it sits in. The player picks it from a few thickness presets, as a wall's thickness is picked, so a thin window can sit in a thick wall. An opening is centred in the wall's thickness and is never thicker than its wall. Where it is thinner, the wall shows either side of it: on the cap the wall's top runs on past the leaf or glass, and on a face the leaf or glass sits back in a recess.
 
 In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain.
 
