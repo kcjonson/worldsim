@@ -212,9 +212,14 @@ regressed, past 25% is major.
 No benchmark number is stored anywhere. A sim benchmark is compared against `main` built and run in
 the same session with `perf.mjs bench` and `compare`, and that comparison is what "within noise of
 the baseline" means for a migration ticket. The runner gives every target the shared planet
-(`WORLDSIM_PLANET`), and `sim-benchmarks` runs five times and takes each benchmark's median, since
-its benchmarks are one cold iteration each. A benchmark that skips itself is named in the report and
-not judged.
+(`WORLDSIM_PLANET`), and `sim-benchmarks` runs three times and takes each benchmark's median, since
+its benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
+report and not judged.
+
+The nightly leaves out the sim sight-forest benches (`BM_SightForest*`), because one pass of them
+takes about ten minutes. A change to the sight-forest code times them by hand, on `main` and on the
+branch, with `node scripts/perf.mjs bench --exe <sim-benchmarks.exe> --filter BM_SightForest`. A
+`--filter` takes the place of the target's own filter, so it also times any few cases.
 
 Reading the result:
 

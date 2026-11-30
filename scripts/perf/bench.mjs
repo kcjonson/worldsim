@@ -11,6 +11,23 @@ import { startLoadSampler, startProcessWatch, voidReasons } from './capture.mjs'
 const kToMs = { ns: 1e-6, us: 1e-3, ms: 1, s: 1e3 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// The executable's arguments: where it writes its report, how often it repeats, and which cases run
+export function benchArguments({ report, repetitions, filter }) {
+	const args = [`--benchmark_out=${report}`, '--benchmark_out_format=json'];
+	if (repetitions > 1) args.push(`--benchmark_repetitions=${repetitions}`);
+	if (filter) args.push(`--benchmark_filter=${filter}`);
+	return args;
+}
+
+// A benchmark's definitions are read from ..\assets, relative to the directory it runs in. A bench
+// snapshot keeps the exe in <sha>/<target>/, so the SHA's assets/ goes in <sha>/assets/: files
+// copied (never linked into a build directory the batch may delete), planets left out, since the
+// planet comes from WORLDSIM_PLANET.
+export function stageBenchAssets(from, to) {
+	fs.rmSync(to, { recursive: true, force: true });
+	fs.cpSync(from, to, { recursive: true, filter: (source) => path.relative(from, source).split(path.sep)[0] !== 'planets' });
+}
+
 // The timed benchmarks and the skipped ones of a Google Benchmark JSON report. With repetitions
 // above 1 the time is the median aggregate; with 1 it is the run itself. A benchmark that skipped
 // itself (no planet to read) or failed is listed in skipped, with its message, and never enters
@@ -36,10 +53,9 @@ export function readReport(json, repetitions) {
 // realTimeMs is the one compared: the planet pipeline benchmark works on another thread.
 // planet is the .wsplanet the planet-reading benchmarks load (WORLDSIM_PLANET), set for every target.
 // repetitions: a target whose benchmarks are one cold iteration each needs several, or a run has no noise to judge by.
-export async function runBenchmarks({ exe, planet, repetitions = 1, log = console.log }) {
+export async function runBenchmarks({ exe, planet, repetitions = 1, filter, log = console.log }) {
 	const report = path.join(os.tmpdir(), `bench-${process.pid}-${Date.now()}.json`);
-	const args = [`--benchmark_out=${report}`, '--benchmark_out_format=json'];
-	if (repetitions > 1) args.push(`--benchmark_repetitions=${repetitions}`);
+	const args = benchArguments({ report, repetitions, filter });
 	const child = spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore', env: { ...process.env, WORLDSIM_PLANET: planet } });
 	const exited = new Promise((resolve, reject) => {
 		child.on('error', reject);

@@ -15,8 +15,9 @@
 //   measure   --refs <base>,<tip> [--views river,river-cover,coast,desert] [--runs 2] [--stop-at 07:00] [--night <dir>]
 //             --plan [--views ...] [--runs 2]     print the captures and launches a night would take, run nothing
 //   bench     --refs <base>,<tip> --targets world,assets,worldgen,sim [--runs 2] [--stop-at 07:00] [--night <dir>]
-//             --exe <a *-benchmarks executable> [--out file]      one run of one you built (a target's
-//             repetitions, from kBenchTargets, apply; every run gets the shared planet in WORLDSIM_PLANET)
+//             --exe <a *-benchmarks executable> [--filter <benchmark_filter>] [--out file]      one run of one you
+//             built (a target's repetitions and filter, from kBenchTargets, apply unless --filter replaces the
+//             filter; every run gets the shared planet in WORLDSIM_PLANET)
 //   state     [--set-tested <sha>] [--open-regression '<json>'] [--close-regression <pr>]
 //   setup                                       the batch's worktree and its first state
 //
@@ -28,7 +29,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMachineLoad } from './machine-load.mjs';
 import { capture, kDefaultZooms } from './perf/capture.mjs';
-import { runBenchmarks } from './perf/bench.mjs';
+import { runBenchmarks, stageBenchAssets } from './perf/bench.mjs';
 import { benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, normalizeCapture, toMarkdown, unjudgedToMarkdown, worstVerdict } from './perf/compare.mjs';
 
 // A view is a place plus capture options. `river-cover` is the river with the player visibility cover
@@ -51,12 +52,15 @@ const kNeverPerf = [/\.test\.cpp$/, /\.bench\.cpp$/, /\.md$/];
 // many times the runner repeats it (repetitions; the median is the time). `world` samples chunks
 // through worldgen's data, so a worldgen change reaches it too. `sim` links geometry, world and
 // assets and loads the planet for its landing benches; its benchmarks are one cold iteration each,
-// so it repeats where the others, which average many iterations themselves, run once.
+// so it repeats where the others, which average many iterations themselves, run once. An optional
+// filter is passed as --benchmark_filter (a leading '-' leaves cases out): sim's nightly leaves out
+// the sight-forest benches, one pass of which takes about ten minutes, and a change to that code
+// times them by hand with `bench --exe ... --filter`.
 const kBenchTargets = {
 	world: { paths: [/^libs\/(world|worldgen)\//], repetitions: 1 },
 	assets: { paths: [/^libs\/assets\//], repetitions: 1 },
 	worldgen: { paths: [/^libs\/worldgen\//], repetitions: 1 },
-	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//], repetitions: 5 },
+	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//], repetitions: 3, filter: '-BM_SightForest' },
 };
 const kIdleChecksNeeded = 2;
 const kBatchPort = 8097;
@@ -281,6 +285,8 @@ async function benchSnapshot(sha, night, deadline, targets) {
 		}
 		fs.writeFileSync(path.join(dirOf(target), '.complete'), `${new Date().toISOString()}\n`);
 	}
+	// The worktree is at this SHA from the build above; a snapshot with nothing missing keeps its assets
+	if (missing.length > 0) stageBenchAssets(path.join(buildTree, 'assets'), path.join(nightlyDir, 'bench-builds', sha, 'assets'));
 	return Object.fromEntries(targets.map((target) => [target, path.join(dirOf(target), `${target}-benchmarks${kWindows ? '.exe' : ''}`)]));
 }
 
@@ -464,12 +470,15 @@ function benchTargets(text) {
 }
 
 // A session's own --exe run repeats as the nightly does, by the target its file name carries
-const benchRepetitions = (exe) => kBenchTargets[path.basename(exe).replace(/-benchmarks(\.exe)?$/i, '')]?.repetitions ?? 1;
+const benchTargetOf = (exe) => kBenchTargets[path.basename(exe).replace(/-benchmarks(\.exe)?$/i, '')] ?? { repetitions: 1 };
 
 async function bench(options) {
 	// A session's own run: one executable it built, timed where it stands
+	if (typeof options.filter === 'string' && typeof options.exe !== 'string') fail('--filter goes with --exe');
 	if (typeof options.exe === 'string') {
-		const result = await runBenchmarks({ exe: path.resolve(options.exe), planet: kSharedPlanet, repetitions: benchRepetitions(options.exe), log: progress });
+		const target = benchTargetOf(options.exe);
+		const filter = typeof options.filter === 'string' ? options.filter : target.filter;
+		const result = await runBenchmarks({ exe: path.resolve(options.exe), planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });
 		const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 		const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `bench-${stamp}.json`));
 		fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -487,7 +496,7 @@ async function bench(options) {
 	if (result.stopped) return result;
 	await takeInterleaved(run, result, {
 		built, items: targets, key: 'target', folder: 'bench',
-		take: (exes, target) => runBenchmarks({ exe: exes[target], planet: kSharedPlanet, repetitions: kBenchTargets[target].repetitions, log: progress }),
+		take: (exes, target) => runBenchmarks({ exe: exes[target], planet: kSharedPlanet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, log: progress }),
 	});
 	return result;
 }
