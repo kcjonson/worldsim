@@ -1,7 +1,7 @@
 #pragma once
 
-// Each need's levels, drain, and mood cost from data: a creature's needs as its behaviors and its <creature>
-// block settle them (assets::CreatureEntry), which a colonist's NeedsComponent is built from. See
+// A creature's need list from data: each need its behaviors and its <creature> block bring (assets::CreatureEntry), in
+// the creature's order, with its levels, drain, and mood cost, which a colonist's NeedsComponent is built from. See
 // /docs/technical/queries-and-chains.md (Needs) and /docs/technical/interruptable-crafts.md (Needs in three levels).
 
 #include "components/Needs.h"
@@ -11,36 +11,78 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace ecs {
 
+	using NeedThresholds = std::array<float, assets::kNeedThresholdNames.size()>;
+
+	/// One need of a creature's list.
+	struct NeedLevel {
+		/// The need's id as written (hunger), and its label (Hunger).
+		std::string name;
+		std::string label;
+		/// The hand-written code's handle for it; Count for a need that code does not name.
+		NeedType	   type = NeedType::Count;
+		NeedThresholds thresholds{};
+		/// Percent per game minute; 0 for a need a provider sets, which holds where it is put.
+		float drain = 0.0F;
+		/// 0 for every need of a creature with no mood.
+		float moodCost = 0.0F;
+	};
+
+	/// A creature's needs in its order, and the slot of each need type it has. Shared by every creature of the kind.
+	struct NeedList {
+		std::vector<NeedLevel> needs;
+		/// Each need type's slot in `needs`; kNoNeedSlot for one the creature lacks.
+		std::array<uint8_t, kNeedTypeCount> typeSlots{};
+	};
+
 	class NeedLevels {
 	  public:
-		using Thresholds = std::array<float, assets::kNeedThresholdNames.size()>;
+		using Thresholds = NeedThresholds;
 
-		/// Replaces every need's levels, drain, and mood cost with those of `library`'s creature `creatureName`.
-		/// Returns every error, each naming the creature and the need: a need of the creature's the sim does not
-		/// track, a need the sim tracks that the creature lacks, a drain with <rate> rows, and no creature of
-		/// that name. Nothing is kept when there are errors.
+		/// Replaces the list with that of `library`'s creature `creatureName`. Returns every error, each naming the
+		/// creature: no creature of that name, more needs than a creature holds (kNeedCapacity), a need's drain with
+		/// <rate> rows, and a need the hand-written needs code meets (NeedsComponent::kActionableNeeds) it lacks.
+		/// Nothing is kept when there are errors.
 		std::vector<std::string> load(const assets::EntryLibrary& library, std::string_view creatureName);
 
 		/// True once a load had no errors; a colonist's needs are built only from loaded levels.
-		[[nodiscard]] bool loaded() const { return isLoaded; }
+		[[nodiscard]] bool loaded() const { return list != nullptr; }
 
-		[[nodiscard]] const Thresholds& thresholdsOf(NeedType need) const { return thresholds[static_cast<std::size_t>(need)]; }
-		/// Percent per game minute; 0 for a need a provider sets, which holds where it is put.
-		[[nodiscard]] float drainOf(NeedType need) const { return drains[static_cast<std::size_t>(need)]; }
-		/// 0 for every need of a creature with no mood.
-		[[nodiscard]] float moodCostOf(NeedType need) const { return moodCosts[static_cast<std::size_t>(need)]; }
+		/// The creature's list, which every colonist's needs built from these share; null until a load succeeds.
+		[[nodiscard]] const std::shared_ptr<const NeedList>& shared() const { return list; }
 
 	  private:
-		std::array<Thresholds, static_cast<std::size_t>(NeedType::Count)> thresholds{};
-		std::array<float, static_cast<std::size_t>(NeedType::Count)>	  drains{};
-		std::array<float, static_cast<std::size_t>(NeedType::Count)>	  moodCosts{};
-		bool															  isLoaded = false;
+		std::shared_ptr<const NeedList> list;
+	};
+
+	/// The slots in creatures' need lists of one library's need ids: what lets a system holding entries of a library (its
+	/// chains' rows and steps, its actions' rows) act on a creature's needs. Each list is matched by name once, the first
+	/// time a creature of it is asked about, and kept; after that a need is an index and a slot. A list may come from
+	/// another library than the entries (a test's synthetic chains on the shipped human), which is why it goes by name.
+	class NeedSlots {
+	  public:
+		/// The library's need ids, by NeedId index; forgets every list matched before.
+		void wire(std::vector<std::string> needIds);
+
+		/// The slot of the library's need `id` in `needs`' list; kNoNeedSlot for a need the creature lacks.
+		[[nodiscard]] uint8_t slotOf(const NeedsComponent& needs, assets::NeedId id) const;
+
+	  private:
+		struct Matched {
+			/// Held so the list, the key, outlives its entry here.
+			std::shared_ptr<const NeedList> list;
+			std::vector<uint8_t>			slots;
+		};
+
+		std::vector<std::string>	 names;
+		mutable std::vector<Matched> matched;
 	};
 
 	/// One line for each need of `library`'s creature `creatureName` set by a provider (<setBy>) that nothing in

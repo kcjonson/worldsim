@@ -225,7 +225,6 @@ namespace ecs::test {
 		const std::vector<std::pair<std::string, std::string>> cases = {
 			{"both", faulty + "<actionGroup id=\"both\"> is an action group; the engine performs one action"},
 			{"bash", faulty + "<action id=\"bash\"> effect 1 <damage> lowers a condition, which nothing in the sim has"},
-			{"mope", faulty + "<action id=\"mope\"> effect 1 <restore> need \"mojo\" is no need the sim tracks"},
 			{"primp",
 			 faulty +
 				 "<action id=\"primp\"> effect 1 <restore> scaleBy must be sleep_quality, the one fact of a target the engine scales an "
@@ -253,15 +252,78 @@ namespace ecs::test {
 			EXPECT_EQ(resolveAction(library, handle).errors, std::vector<std::string>{error});
 		}
 
+		// A row may restore any need a behavior brings, one the hand-written code does not name included.
+		EXPECT_EQ(resolveAction(library, library.findAction("mope")).errors, std::vector<std::string>{});
+		EXPECT_EQ(std::get<RestoreRow>(values("mope").effects[0]).need, library.findNeed("mojo"));
+
 		const ActionValues& soak = values("soak");
 		ASSERT_EQ(soak.effects.size(), 2U);
-		EXPECT_EQ(std::get<RestoreRow>(soak.effects[0]).need, NeedType::Hygiene);
-		EXPECT_EQ(std::get<RestoreRow>(soak.effects[1]).need, NeedType::Thirst) << "rows keep the order written";
+		EXPECT_EQ(std::get<RestoreRow>(soak.effects[0]).need, library.findNeed("hygiene"));
+		EXPECT_EQ(std::get<RestoreRow>(soak.effects[1]).need, library.findNeed("thirst")) << "rows keep the order written";
 		EXPECT_EQ(soak.bound, ActionBound::None);
 		const ActionValues& unwind = values("unwind");
 		EXPECT_EQ(unwind.bound, ActionBound::Restore);
 		EXPECT_EQ(unwind.boundRow, 0U);
 		EXPECT_EQ(values("feast").pays, assets::Pays::Along) << "an open-ended action pays as it goes, pays left out";
+	}
+
+	// A creature without a row's need: an open-ended consume toward it completes at once with no round, and a restore of
+	// it moves nothing, while the restore of a need it has, beside it, moves that need.
+	TEST_F(ActionEffectsTest, ACreatureWithoutARowsNeedIsNeitherRestoredNorRunTowardIt) {
+		write("actions/absent.xml", R"(<actions>
+  <action id="savor" interruptable="true">
+    <consume capability="edible" count="1" seconds="2" upTo="95" need="temperature"/>
+    <restore need="hunger" from="nutrition" scale="100"/>
+  </action>
+  <action id="warm" seconds="1" interruptable="false"><restore need="hygiene" amount="10"/><restore need="temperature" amount="10"/></action>
+</actions>)");
+		ASSERT_NO_FATAL_FAILURE(load());
+		const ecs::testing::SyntheticEntries beast("action-effects-beast", ecs::testing::SyntheticEntryOptions{.creatures = {"Beast"}});
+		beast.write("behaviors/test/living.xml", R"(<behavior id="living">
+  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10"><drains perGameMinute="0.08"/></need>
+  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/></need>
+  <need id="energy" label="Energy" seek="30" urgent="20" critical="10"><drains perGameMinute="0.05"/></need>
+  <need id="bladder" label="Bladder" seek="30" urgent="20" critical="10"><drains perGameMinute="0.03"/></need>
+  <need id="digestion" label="Digestion" seek="30" urgent="20" critical="10"><drains perGameMinute="0.02"/></need>
+  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/></need>
+</behavior>)");
+		beast.write(
+			"creatures/Beast/Beast.xml",
+			R"(<AssetDefinitions><AssetDef><defName>Beast</defName><assetType>simple</assetType><creature mood="false"><behavior id="test/living"/></creature></AssetDef></AssetDefinitions>)"
+		);
+		const assets::EntryLoad beastLoad = beast.load();
+		ASSERT_TRUE(beastLoad.errors.empty()) << ::testing::PrintToString(beastLoad.errors);
+		NeedLevels levels;
+		ASSERT_EQ(levels.load(beastLoad.library, "Beast"), std::vector<std::string>{});
+		const EntityID bob = createColonist();
+		*world->getComponent<NeedsComponent>(bob) = NeedsComponent(levels);
+		NeedsComponent& needs = *world->getComponent<NeedsComponent>(bob);
+		ASSERT_FALSE(needs.slotOf(NeedType::Temperature).has_value());
+		// Every need below the consume's upTo and below full, so a row read against the wrong need would show.
+		for (Need& each : needs.all()) {
+			each.value = 50.0F;
+		}
+		const auto othersUnmoved = [&](std::optional<std::size_t> moved) {
+			for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+				if (slot != moved) {
+					EXPECT_FLOAT_EQ(needs.at(slot).value, 50.0F) << needs.nameOf(slot);
+				}
+			}
+		};
+
+		inventory(bob).addItem("Berry", 3);
+		start(bob, Action::fromEntry(ActionType::Eat, values("savor")));
+		world->update(2.0F);
+		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 3U) << "nothing to consume toward, so no round";
+		EXPECT_FALSE(action(bob).isActive()) << "it ends at once";
+		EXPECT_EQ(finished[bob], 0) << "having eaten nothing, as one already at its bound";
+		othersUnmoved(std::nullopt);
+
+		start(bob, Action::fromEntry(ActionType::Wash, values("warm")));
+		world->update(2.0F);
+		EXPECT_EQ(finished[bob], 1) << "the restore of a need it lacks ends the action like any other";
+		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 60.0F) << "the need it has, by its id, moves";
+		othersUnmoved(needs.slotOf(NeedType::Hygiene));
 	}
 
 	TEST_F(ActionEffectsTest, RestoreMovesItsNeedByEachFormOfItsRow) {

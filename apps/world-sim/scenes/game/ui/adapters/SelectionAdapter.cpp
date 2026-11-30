@@ -25,9 +25,6 @@
 namespace world_sim {
 
 	namespace {
-		// Use ecs::kNeedLabels from Needs.h - single source of truth
-		constexpr size_t kNeedCount = ecs::kNeedLabels.size();
-
 		// Format task description
 		std::string formatTask(const ecs::Task& task) {
 			if (!task.isActive()) {
@@ -161,17 +158,11 @@ namespace world_sim {
 		// traveling or idle, which the meter renders as an empty track).
 		data.taskProgress = adapters::getColonistActivity(world, entityId).progress;
 
-		// Needs bars
+		// Needs bars, one per need of the colonist's list
 		if (auto* needs = world.getComponent<ecs::NeedsComponent>(entityId)) {
-			data.needs.reserve(kNeedCount);
-			for (size_t i = 0; i < kNeedCount; ++i) {
-				auto needType = static_cast<ecs::NeedType>(i);
-				data.needs.push_back(
-					ProgressBarSlot{
-						.label = ecs::needLabel(needType), // Uses bounds-checked helper
-						.value = needs->get(needType).value,
-					}
-				);
+			data.needs.reserve(needs->all().size());
+			for (size_t slot = 0; slot < needs->all().size(); ++slot) {
+				data.needs.push_back(ProgressBarSlot{.label = needs->labelOf(slot), .value = needs->at(slot).value});
 			}
 		}
 

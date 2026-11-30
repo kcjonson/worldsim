@@ -49,9 +49,9 @@ namespace ecs {
 		uint64_t claimSeq = 0;
 		uint8_t	 tier = kUnrankedTier;		// the holding task's rankedTier at index time, a ladder position; lower is higher rank
 		TaskType taskType = TaskType::None; // what the holding task is doing (a record is a Haul)
-		/// The needs the holding task serves, as needBit bits: what the eater rule reads. None for work, idle (gathering
-		/// food included), and a record.
-		uint8_t needs = 0;
+		/// The needs the holding task serves, a bit per slot of the holder's need list: what the eater rule reads. None for
+		/// work, idle (gathering food included), and a record.
+		NeedMask needs = 0;
 		bool	suspended = false;
 	};
 
@@ -176,6 +176,10 @@ namespace ecs {
 
 	  private:
 		static constexpr uint32_t kNone = 0xFFFFFFFF;
+
+		/// The world the last rebuild read, whose holders' need lists say which needs their need tasks serve. An index
+		/// serves one world, and what is added before its first rebuild is cleared by it, so this is never another world's.
+		const World* holdersWorld = nullptr;
 
 		enum class KeyTag : uint8_t { Use, Source, Slot, InboundItem, InboundDestination, InFlight, Instance };
 

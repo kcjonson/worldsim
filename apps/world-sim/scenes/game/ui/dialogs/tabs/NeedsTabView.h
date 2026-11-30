@@ -7,25 +7,32 @@
 
 #include "scenes/game/ui/models/ThoughtLogModel.h"
 
-#include <ecs/components/Mood.h>
 #include <ui/Component.h>
 #include <ui/components/ProgressBar.h>
 #include <ui/shapes/Text.h>
 
-#include <array>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace world_sim {
 
-	struct NeedsData {
-		// 0-100 for every need, by NeedType.
-		std::array<float, ecs::kNeedCount> needValues{};
+	/// One need of the colonist's list.
+	struct NeedRow {
+		std::string label;
+		// 0-100.
+		float value = 100.0F;
 		// Below its seek threshold.
-		std::array<bool, ecs::kNeedCount> needsAttention{};
-		std::array<bool, ecs::kNeedCount> isCritical{};
+		bool needsAttention = false;
+		bool isCritical = false;
 		// The colonist acts on it (AIDecisionSystem::actsOn): listed under Needs, else dimmed under Comfort.
-		std::array<bool, ecs::kNeedCount> actedOn{};
+		bool actedOn = false;
+	};
+
+	struct NeedsData {
+		// Every need of the colonist's list, in its order.
+		std::vector<NeedRow> needs;
 
 		float		  mood = 100.0F;
 		std::string	  moodLabel;
@@ -46,22 +53,25 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		void showNeedGroups(const std::array<bool, ecs::kNeedCount>& actedOn);
+		/// The meters' grouping, which is rebuilt when a need's label or whether it is acted on changes.
+		using NeedGroups = std::vector<std::pair<std::string, bool>>;
+
+		void showNeedGroups(const std::vector<NeedRow>& needs);
 		void showBreakdown(const MoodBreakdown& breakdown);
 
-		ui::Ref<ui::ProgressBar>							  moodMeter;
-		ui::Ref<ui::Component>								  needColumn;
-		ui::Ref<ui::Component>								  needList;
-		std::optional<std::array<bool, ecs::kNeedCount>>	  shownActedOn;
-		std::array<ui::Ref<ui::ProgressBar>, ecs::kNeedCount> needMeters;
-		ui::Ref<ui::Component>								  needRows;
-		ui::Ref<ui::Text>									  needsFloor;
-		ui::Ref<ui::Component>								  thoughtRows;
-		ui::Ref<ui::Text>									  noThoughts;
-		ui::Ref<ui::Text>									  moodTarget;
-		ui::Ref<ui::Text>									  clampedNote;
-		MoodBreakdown										  shownBreakdown;
-		bool												  breakdownShown = false;
+		ui::Ref<ui::ProgressBar>			  moodMeter;
+		ui::Ref<ui::Component>				  needColumn;
+		ui::Ref<ui::Component>				  needList;
+		std::optional<NeedGroups>			  shownGroups;
+		std::vector<ui::Ref<ui::ProgressBar>> needMeters;
+		ui::Ref<ui::Component>				  needRows;
+		ui::Ref<ui::Text>					  needsFloor;
+		ui::Ref<ui::Component>				  thoughtRows;
+		ui::Ref<ui::Text>					  noThoughts;
+		ui::Ref<ui::Text>					  moodTarget;
+		ui::Ref<ui::Text>					  clampedNote;
+		MoodBreakdown						  shownBreakdown;
+		bool								  breakdownShown = false;
 	};
 
 } // namespace world_sim

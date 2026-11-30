@@ -107,11 +107,28 @@ namespace ecs {
 
 		[[nodiscard]] std::size_t verdictCount() const { return verdicts.size(); }
 
-		/// How many times a need's next nearest-of round is doubled, by AIDecisionSystem::needChoiceSlot:
-		/// each round of a need that found no known way names twice the last (kNearestOfCount, then 2x, then
-		/// 4x, kWidestRound), so the next sources are reached whether or not the verdicts on the nearer ones
-		/// still hold. A round that is routed starts it over.
-		std::array<std::uint8_t, static_cast<std::size_t>(NeedType::Count) + 1> roundWidening{};
+		/// How many times a need's next nearest-of round is doubled: each round of a need that found no known way names
+		/// twice the last (kNearestOfCount, then 2x, then 4x, kWidestRound), so the next sources are reached whether or
+		/// not the verdicts on the nearer ones still hold. A round that is routed starts it over. The hand-written needs
+		/// code's rounds are kept by AIDecisionSystem::needChoiceSlot; a need chain's by the query its first `go` asks.
+		std::array<std::uint8_t, kNeedTypeCount + 1> roundWidening{};
+
+		struct QueryWidening {
+			std::uint32_t query = 0; // the query entry's index in the behavior library
+			std::uint8_t  times = 0;
+		};
+		std::vector<QueryWidening> queryRoundWidening;
+
+		/// How many times the round of the query at `query` (its entry's index) is doubled; 0 for one never widened.
+		[[nodiscard]] std::uint8_t queryWidening(std::uint32_t query) const {
+			const auto found = std::ranges::find(queryRoundWidening, query, &QueryWidening::query);
+			return found != queryRoundWidening.end() ? found->times : std::uint8_t{0};
+		}
+
+		[[nodiscard]] std::uint8_t& queryWideningOf(std::uint32_t query) {
+			const auto found = std::ranges::find(queryRoundWidening, query, &QueryWidening::query);
+			return found != queryRoundWidening.end() ? found->times : queryRoundWidening.emplace_back(QueryWidening{.query = query}).times;
+		}
 
 		/// Set when the last food search found every edible source the colonist remembers regrowing:
 		/// until the earliest of them is ready, or the colonist remembers or forgets a world entity, the

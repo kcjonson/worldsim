@@ -209,14 +209,11 @@ namespace world_sim {
 			.onSelect = [this](const std::string& tabId) { setActiveTab(tabId); },
 		});
 
-		// Needs: a bar per need.
+		// Needs: a bar for each slot a creature's need list can hold, labelled and shown for the needs it has.
 		needsBody = root.addChild<ui::Component>({.id = "entity_info_needs", .layout = column(tight)});
-		const auto needCount = static_cast<std::size_t>(ecs::NeedType::Count);
 		needBars.clear();
-		for (std::size_t i = 0; i < needCount; ++i) {
-			needBars.push_back(needsBody.addChild<NeedBar>(
-				{.id = "entity_info_need_" + std::to_string(i), .label = ecs::needLabel(static_cast<ecs::NeedType>(i))}
-			));
+		for (std::size_t slot = 0; slot < ecs::kNeedCapacity; ++slot) {
+			needBars.push_back(needsBody.addChild<NeedBar>({.id = "entity_info_need_" + std::to_string(slot)}));
 		}
 
 		bioBody = root.addChild<ui::Component>({.id = "entity_info_bio", .visible = false, .layout = column(tight)});

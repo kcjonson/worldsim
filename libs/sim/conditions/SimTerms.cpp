@@ -12,10 +12,11 @@ namespace conditions {
 		ConditionVocabulary&		   vocabulary,
 		const assets::ConditionConfig& config,
 		const assets::TraitRegistry&   traits,
-		std::span<const std::string>   chainIds
+		std::span<const std::string>   chainIds,
+		std::span<const std::string>   needIds
 	) {
 		std::vector<std::string> errors = vocabulary.declare(config);
-		provideColonistTerms(vocabulary, config, traits, chainIds, errors);
+		provideColonistTerms(vocabulary, config, traits, chainIds, needIds, errors);
 		provideNearbyTerms(vocabulary, config, errors);
 		provideTimeTerms(vocabulary, config, errors);
 		vocabulary.freeze();

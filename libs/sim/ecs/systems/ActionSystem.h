@@ -12,6 +12,7 @@
 #include "../EntityID.h"
 #include "../ISystem.h"
 #include "../LoosePileIndex.h"
+#include "../NeedLevels.h"
 #include "../components/Action.h"
 #include "../components/ChainProgress.h"
 #include "../components/Task.h"
@@ -95,7 +96,7 @@ struct ChainStart {
 	/// The entry its option came from, and the needs it serves (ChainProgress's fields of the same names).
 	ChainEntryKind						   entryKind = ChainEntryKind::None;
 	assets::EntryHandle<assets::WorkEntry> work;
-	uint8_t								   needs = 0;
+	NeedMask							   needs = 0;
 };
 
 /// How running a chain's steps left it.
@@ -121,7 +122,9 @@ public:
 	/// `actions` must outlive the system.
 	ActionSystem(const ActionEntries& actions, uint32_t rngSeed)
 		: actionEntries(actions),
-		  m_rng(rngSeed) {}
+		  m_rng(rngSeed) {
+		actionNeedSlots.wire(actions.needIds);
+	}
 
 	void update(float deltaTime) override;
 
@@ -230,7 +233,10 @@ public:
 	/// Give the chain runner the library, its resolved chains, and the query evaluator. Unwired, a Chain task is an
 	/// error and ends at once. Every Chain task holds handles into `wiring.library`, so whoever reloads the library ends
 	/// every Chain task first.
-	void setChains(ChainWiring wiring) { chainWiring = std::move(wiring); }
+	void setChains(ChainWiring wiring) {
+		chainWiring = std::move(wiring);
+		chainNeedSlots.wire(chainWiring.library != nullptr ? chainWiring.library->needIds : std::vector<std::string>{});
+	}
 
 	/// Start `start.chain` on `entity` at `start.step`: its action in progress is cleared, its task becomes the chain
 	/// (a new claim identity), the claims of every step whose target is already known are taken, and the steps run up
@@ -275,6 +281,9 @@ private:
 
 	/// The values every action this system starts takes from its entry.
 	const ActionEntries& actionEntries;
+	/// The action entries' need ids, and the chain library's (a `<need>` step's), in each creature's need list.
+	NeedSlots actionNeedSlots;
+	NeedSlots chainNeedSlots;
 
 	ChainWiring chainWiring;
 	/// A Chain task met with the runner unwired has been reported.

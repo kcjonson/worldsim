@@ -46,7 +46,7 @@ rely on).
 
 1. Pause, spawn one bush (`/api/dev/spawn?def=Flora_BerryBush&at=<FX>,<FY>&n=1&scatter=0`) and two colonists 2 m from it (`/api/dev/colonist?at=<FX+2>,<FY>&n=2&name=Hungry`), read their ids from `what=colonists` (it also lists Bob and any earlier spawns: ignore them), set both Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`), then resume: each cuts a bush and eats, and at no time are both cutting the same bush (with other bushes around, one cuts the placed bush and the other walks to a different one).
 
-2. Read `what=colonists` a little later: both Hungry colonists have eaten, each with `needs.Hunger` above 50.
+2. Read `what=colonists` a little later: both Hungry colonists have eaten, each with `needs.hunger` above 50.
 
 3. Pause, spawn a `StorageBox` 20 m from the bush (`/api/dev/spawn?def=StorageBox&at=<FX+20>,<FY>&n=1&scatter=0`), put 10 berries in it (`/api/dev/give?material=Berry&n=10&where=storage&at=<FX+20>,<FY>`), spawn Eve 1 m from it (`/api/dev/colonist?at=<FX+21>,<FY>&name=Eve`), and read her `id` from `what=colonists`. Note it. On a retry, spawn only a new Eve (see Preconditions).
 
@@ -67,7 +67,7 @@ GET /api/state?what=storage
   -> the box's inventory.Berry dropped by the meal size each time (1 at Hunger 40, 2 at Hunger 5)
 
 GET /api/state?what=colonists
-  -> each colonist that ate has needs.Hunger > 50 afterwards
+  -> each colonist that ate has needs.hunger > 50 afterwards
   -> Eve's thoughts.recent entries newer than step 5's noted id: exactly one starving; no
      getting_peckish, very_hungry or ate_good_meal; thoughts.held still holds ate_good_meal; other
      needs' thoughts may sit among them

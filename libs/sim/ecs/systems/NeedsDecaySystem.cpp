@@ -18,8 +18,8 @@ void NeedsDecaySystem::update(float deltaTime) {
 
 	// Decay all needs for entities with NeedsComponent
 	for (auto [entity, needs] : world->view<NeedsComponent>()) {
-		for (size_t i = 0; i < static_cast<size_t>(NeedType::Count); ++i) {
-			needs.needs[i].decay(gameMinutes);
+		for (Need& need : needs.all()) {
+			need.decay(gameMinutes);
 		}
 	}
 }

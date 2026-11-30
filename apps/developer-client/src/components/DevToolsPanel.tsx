@@ -14,7 +14,6 @@ const FLORA = [
 ];
 const PLACEABLES = [...FLORA, 'CraftingArea', 'StorageBox', 'Shelf', 'Workbench'];
 const MATERIALS = ['Wood', 'Stick', 'SmallStone', 'Berry', 'PlantFiber', 'Misc_BioPile'];
-const NEEDS = ['Hunger', 'Thirst', 'Energy', 'Bladder', 'Digestion', 'Hygiene', 'Recreation', 'Temperature'];
 const GIVE_WHERE = ['site', 'loose', 'colonist', 'storage'];
 
 function DevToolsPanel({ serverUrl }: DevToolsPanelProps) {
@@ -41,7 +40,7 @@ function DevToolsPanel({ serverUrl }: DevToolsPanelProps) {
   // Colonist controls
   const [colonists, setColonists] = useState<ColonistState[]>([]);
   const [selected, setSelected] = useState<number | ''>('');
-  const [needType, setNeedType] = useState('Hunger');
+  const [needName, setNeedName] = useState('');
   const [needValue, setNeedValue] = useState(50);
   const [thoughtTypes, setThoughtTypes] = useState<ThoughtTypeState[]>([]);
   const [thoughtType, setThoughtType] = useState('');
@@ -121,6 +120,9 @@ function DevToolsPanel({ serverUrl }: DevToolsPanelProps) {
     [svc, takeSightTunables]
   );
 
+  // The picked colonist's own needs, as the state view lists them (its creature's list, mods' needs included).
+  const needNames = Object.keys(colonists.find((c) => c.id === selected)?.needs ?? {});
+  const needPicked = needNames.includes(needName) ? needName : (needNames[0] ?? '');
   const attributeNames = Object.keys(colonists.find((c) => c.id === selected)?.attributes ?? {});
   const attributePicked = attributeNames.includes(attributeName) ? attributeName : (attributeNames[0] ?? '');
 
@@ -227,16 +229,16 @@ function DevToolsPanel({ serverUrl }: DevToolsPanelProps) {
         </div>
         <div className={styles.row}>
           <label className={styles.field}>need
-            <select className={styles.input} value={needType} onChange={(e) => setNeedType(e.target.value)}>
-              {NEEDS.map((n) => <option key={n} value={n}>{n}</option>)}
+            <select className={styles.input} value={needPicked} onChange={(e) => setNeedName(e.target.value)}>
+              {needNames.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
           <label className={styles.fieldNarrow}>value
             <input className={styles.input} type="number" min={0} max={100} value={needValue}
               onChange={(e) => setNeedValue(Number(e.target.value))} />
           </label>
-          <button className={styles.button} disabled={selected === ''}
-            onClick={() => run('need', 'need', { ...colonistArg, need: needType, value: needValue })}>
+          <button className={styles.button} disabled={selected === '' || needPicked === ''}
+            onClick={() => run('need', 'need', { ...colonistArg, need: needPicked, value: needValue })}>
             Set need
           </button>
           <label className={styles.field}>teleport to (x,y)

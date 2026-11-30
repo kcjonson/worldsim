@@ -14,9 +14,11 @@
 
 #include <glm/vec2.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -27,7 +29,7 @@ namespace ecs {
 	class NavigationSystem;
 	struct Inventory;
 	struct Thoughts;
-	enum class NeedType : std::uint8_t;
+	struct NeedsComponent;
 }
 namespace world {
 	class ChunkManager;
@@ -220,7 +222,8 @@ namespace world_sim {
 		static std::string					 param(const app::DevRequest& cmd, const std::string& key, const std::string& fallback = "");
 		static bool							 hasParam(const app::DevRequest& cmd, const std::string& key);
 		static ecs::EntityID				 parseEntity(const std::string& spec);
-		static bool							 parseNeedType(const std::string& name, ecs::NeedType& out);
+		// The slot of the colonist's need whose id, or else label, is `name`, in any case.
+		static std::optional<std::size_t>	 parseNeed(const ecs::NeedsComponent& needs, const std::string& name);
 		static bool							 equalsIgnoreCase(const std::string& a, const char* b);
 		static float						 parseClock(const std::string& spec);
 		static float						 parseDuration(const std::string& spec);

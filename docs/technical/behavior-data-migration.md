@@ -11,13 +11,18 @@ old code for a path in the same change that moves it.
 
 All of it is on `main` and on this branch.
 
-- Needs: `NeedType` (eight values), `kNeedLabels`, `NeedsComponent` with a fixed array and
+- Needs: `NeedType` (eight values, the old loop's handle), `NeedsComponent` and
   `kActionableNeeds` (six, Wash included). Since ticket 16 each need is a `<need>` entry of a behavior
   the human includes, with its levels and its drain; since ticket 17 Recreation's has the one
   `<satisfiedBy>` (`human/enjoy_nature`), and a need both a `<satisfiedBy>` row and `kActionableNeeds`
   name is a load error (`resolveChainEntries`); each mood cost is a
-  `<moodCost>` row of the human's `<creature>` block; and `NeedLevels` reads the human's needs into the
-  fixed array by need id. Before it the decay rates were literals in
+  `<moodCost>` row of the human's `<creature>` block. Since ticket 18 `NeedLevels` reads the human's needs
+  into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
+  thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
+  dropdown go over the list, a mod's need included; an action may restore any loaded need; masks are a bit
+  per slot; a need chain's nearest-of round widens by the query of the `go` it first reaches; and each
+  `NeedType` resolves at load to its slot, the human lacking one of `kActionableNeeds` a load error.
+  `kNeedLabels` and `needLabel` are gone. Before ticket 16 the decay rates were literals in
   `libs/sim/ecs/components/Needs.cpp` and the thresholds and costs were in
   `assets/world/creatures/Human/needs.xml` (PR 506, WOR-1055, replaced `mood.xml`'s averaged
   `<NeedWeights>` with summed costs there).
@@ -102,14 +107,16 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   `classifyTier`, `verdictKeyOf`, the trace names, the claim holder's task type, `current_task` and the
   task groups (which list both task type names and chain ids while both exist, each path editing the
   `work` group), the UI adapters, and the dev `what=colonists` JSON.
-- `NeedType` stays as the old loop's handle, resolved to a need id at load, until Eat deletes its last
-  case, so the tests change once.
-- The fixed list of needs: a need id is a need only when a behavior or a creature brings it, and the
-  human's eight come from the behaviors it includes. `NeedLevels` reads the human's needs into the
-  sim's fixed array by need id (`ecs::trackedNeed`, a label as conditions write it), and the load
-  fails on a need of the human's the array does not hold, on a need it holds that the human lacks, and
-  on a `<drains>` with `<rate>` rows, which nothing evaluates. Ticket 18 deletes the first two with
-  the fixed array; no ticket evaluates `<rate>` rows, so that refusal stays until one does.
+- `NeedType` stays as the old loop's handle, resolved at load to its slot in the creature's need list, until
+  Eat deletes its last case, so the tests change once.
+- The needs: a need id is a need only when a behavior or a creature brings it, and the human's eight
+  come from the behaviors it includes. `NeedLevels` reads the human's needs into the creature's list in
+  its order, each `NeedType` resolved to its slot by need id (`ecs::trackedNeed`), and the load fails on
+  more than 16 needs, on a human without a need of `kActionableNeeds`, which the old loop reaches by
+  `NeedType` for every colonist, and on a `<drains>` with `<rate>` rows, which nothing evaluates. Each
+  need's move to a chain takes it out of `kActionableNeeds` and so out of that refusal; no ticket
+  evaluates `<rate>` rows, so that refusal stays until one does. An action's `<restore>` and `<consume>`
+  rows name any need the library loaded, by its interned id.
 - Action values: every action entry is resolved at load (`ecs::ActionEntries`, `resolveActionEntries`), and
   every action applies its entry's resolved rows through the one primitive per effect kind. The
   hand-written factories take their durations, interruptability, and hands from the entries, and supply
@@ -422,9 +429,26 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Built: `NeedsComponent` as a list of capacity 16 with ids; mood, thoughts, conditions, the UI,
       the dev handler, and the developer-client dropdown over the creature's needs; masks per slot;
       `roundWidening` per query; `NeedType` kept as the old loop's handle.
-    - Deleted: `kNeedLabels`, `needLabel`, the fixed array, and with it `NeedLevels`' two load errors
-      for a need outside the fixed list (`NeedLevels.test.cpp` and scenario 19 name them).
-    - Must pass: a test of a mod folder adding a need to humans, suite unchanged.
+    - Also: the creature's list is `NeedLevels`' `NeedList`, shared by every colonist's component for its
+      ids' names and labels; each `NeedType` resolves at load to its slot, and a human without one of
+      `kActionableNeeds` is a load error (scenario 19 step 39 reworded); more than 16 needs is a load error.
+      At run time a need is an interned id or a slot: the need term, the thought sources, the chain rows, the
+      `<need>` step, and the action rows go through `NeedSlots`, which matches a library's need ids to a
+      creature's list by name once per list. `<restore>` and `<consume>` take any loaded need. The
+      claim index reads a need task's bit from its holder's needs. The old loop's own nearest-of rounds stay
+      keyed by its need choice slot; a need chain's by the query of the `go` it first reaches.
+    - Deleted: `kNeedLabels`, `needLabel`, `needBit`, the fixed arrays (the component's, `NeedLevels`',
+      `Mood::needContributions`' and the thought sources' by `NeedType`), the `<need>` step's resolved
+      `NeedType`, the action rows' `NeedType` and their "is no need the sim tracks" refusal, and `NeedLevels`'
+      two load errors for a need outside the fixed list.
+    - Must pass: `NeedLevels.AModFolderAddsANeedToHumans` (a mod's behavior folder and a creature file add
+      a need to humans with a chain whose action restores it: it loads after the shipped eight, NeedsDecaySystem
+      drains it, MoodSystem costs it, and the conditions read it), `NeedLevels.ACreatureHoldsAtMostSixteenNeeds`,
+      `NeedLevels.ACreatureOfSixteenNeedsUsesEverySlot`, `NeedLevels.ACreatureWithoutTemperatureLoads`,
+      `ChainMeshTest.ANeedChainsRoundWidensByItsFirstGosQueryAndARoutedRoundStartsItOver`,
+      `ChainMeshRunTest.ANeedChainOpeningWithRunWidensByTheRunChainsGoQuery`,
+      `ActionEffectsTest.ACreatureWithoutARowsNeedIsNeitherRestoredNorRunTowardIt`, suite unchanged; scenario 18's
+      mod's-need section.
     - Depends on: 16, 17 (both touch the needs loop).
 
 ### Phase 3

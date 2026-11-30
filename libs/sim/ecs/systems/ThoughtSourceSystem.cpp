@@ -141,10 +141,10 @@ namespace ecs {
 	}
 
 	void ThoughtSourceSystem::watchNeeds(EntityID colonist, ThoughtSourceState& state) {
-		const NeedsComponent&											   needs = *world->getComponent<NeedsComponent>(colonist);
-		std::array<std::size_t, static_cast<std::size_t>(NeedType::Count)> levels{};
-		for (std::size_t need = 0; need < levels.size(); ++need) {
-			levels[need] = needs.needs[need].level();
+		const NeedsComponent&			  needs = *world->getComponent<NeedsComponent>(colonist);
+		std::array<uint8_t, kNeedCapacity> levels{};
+		for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+			levels[slot] = static_cast<uint8_t>(needs.at(slot).level());
 		}
 		if (!state.needLevels.has_value()) {
 			state.needLevels = levels;
@@ -158,9 +158,12 @@ namespace ecs {
 			if (source.trigger != ThoughtTrigger::NeedFalls && source.trigger != ThoughtTrigger::NeedRises) {
 				continue;
 			}
-			const auto		  need = static_cast<std::size_t>(source.need);
-			const std::size_t before = previous[need];
-			const std::size_t after = levels[need];
+			const uint8_t slot = thoughtTypes.needSlots().slotOf(needs, source.need);
+			if (slot == kNoNeedSlot) {
+				continue;
+			}
+			const std::size_t before = previous[slot];
+			const std::size_t after = levels[slot];
 			const bool		  fell = source.trigger == ThoughtTrigger::NeedFalls && after > before && after == source.threshold + 1;
 			const bool		  rose = source.trigger == ThoughtTrigger::NeedRises && after < before && after == source.threshold;
 			if ((fell || rose) && world->isAlive(colonist)) {

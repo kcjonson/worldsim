@@ -274,15 +274,12 @@ namespace ecs {
 			return found;
 		}
 
-		/// `row` as the engine applies it; none for a `<damage>` or a need the sim does not track.
-		[[nodiscard]] std::optional<EffectRow> resolveRow(const assets::EffectRow& row, const assets::EntryLibrary& library) {
+		/// `row` as the engine applies it; none for a `<damage>`. A row's need is one some behavior or creature brings (the
+		/// loader refuses any other).
+		[[nodiscard]] std::optional<EffectRow> resolveRow(const assets::EffectRow& row) {
 			if (const auto* restore = std::get_if<assets::RestoreEffect>(&row)) {
-				const std::optional<NeedType> need = trackedNeed(library, restore->need);
-				if (!need) {
-					return std::nullopt;
-				}
 				return RestoreRow{
-					.need = *need,
+					.need = restore->need,
 					.onTarget = restore->onTarget,
 					.amount = restore->from ? restore->scale : restore->amount.value_or(0.0F),
 					.fromNutrition = restore->from.has_value(),
@@ -294,13 +291,9 @@ namespace ecs {
 			if (const auto* consume = std::get_if<assets::ConsumeEffect>(&row)) {
 				ConsumeRow resolved{.capability = consume->capability, .count = static_cast<uint32_t>(consume->count)};
 				if (consume->upTo) {
-					const std::optional<NeedType> need = trackedNeed(library, *consume->need);
-					if (!need) {
-						return std::nullopt;
-					}
 					resolved.seconds = *consume->seconds;
 					resolved.upTo = *consume->upTo;
-					resolved.need = *need;
+					resolved.need = *consume->need;
 				}
 				return resolved;
 			}
@@ -340,7 +333,7 @@ namespace ecs {
 		}
 
 		/// What every action entry has, read as written: its timing, hands, payout, and effect rows.
-		void readCommon(const assets::ActionEntry& entry, const assets::EntryLibrary& library, ActionValues& values) {
+		void readCommon(const assets::ActionEntry& entry, ActionValues& values) {
 			values.id = entry.id;
 			values.duration = entry.duration;
 			values.seconds = entry.seconds;
@@ -352,7 +345,7 @@ namespace ecs {
 				values.skill = entry.skill;
 			}
 			for (const assets::EffectRow& row : entry.effects) {
-				std::optional<EffectRow> resolved = resolveRow(row, library);
+				std::optional<EffectRow> resolved = resolveRow(row);
 				if (!resolved) {
 					continue;
 				}
@@ -378,7 +371,7 @@ namespace ecs {
 		}
 
 		/// The engine's rules for one action entry.
-		void checkEngineRules(const assets::ActionEntry& entry, const assets::EntryLibrary& library, std::vector<std::string>& errors) {
+		void checkEngineRules(const assets::ActionEntry& entry, std::vector<std::string>& errors) {
 			const std::string		   where = whereOf(entry);
 			const bool				   fixedAlong = entry.duration != ActionDuration::OpenEnded && entry.pays == Pays::Along;
 			const char*				   paying = nullptr;
@@ -392,9 +385,7 @@ namespace ecs {
 				if (const auto* restore = std::get_if<assets::RestoreEffect>(&row)) {
 					paying = paying != nullptr ? paying : "restore";
 					fromNutrition = fromNutrition || restore->from.has_value();
-					if (!trackedNeed(library, restore->need)) {
-						errors.push_back(effect + " need \"" + library.needIds[restore->need.index] + "\" is no need the sim tracks");
-					} else if (restore->scaleBy && restore->scaleBy->fact != kSleepQualityFact) {
+					if (restore->scaleBy && restore->scaleBy->fact != kSleepQualityFact) {
 						errors.push_back(
 							effect + " scaleBy must be sleep_quality, the one fact of a target the engine scales an action by"
 						);
@@ -428,13 +419,11 @@ namespace ecs {
 				} else if (const auto* consume = std::get_if<assets::ConsumeEffect>(&row)) {
 					if (consume->capability != CapabilityType::Edible) {
 						errors.push_back(effect + " capability must be edible, the one capability the engine finds held units of");
-					} else if (consume->need && !trackedNeed(library, *consume->need)) {
-						errors.push_back(effect + " need \"" + library.needIds[consume->need->index] + "\" is no need the sim tracks");
 					} else if (consume->count != 1) {
 						countedConsume = effect;
 					}
 				}
-				if (const std::optional<EffectRow> resolved = resolveRow(row, library);
+				if (const std::optional<EffectRow> resolved = resolveRow(row);
 					resolved && boundOf(*resolved) != ActionBound::None && ++bounds > 1) {
 					errors.push_back(effect + " is a second bound; an open-ended action runs until one");
 				}
@@ -570,13 +559,8 @@ namespace ecs {
 
 			void
 			readRestore(const assets::RestoreEffect& restore, const Expected& expected, const std::string& effect, EffectTally& tally) {
-				const std::optional<NeedType> tracked = trackedNeed(library, restore.need);
-				if (!tracked) {
-					return;
-				}
 				const std::string& needId = library.needIds[restore.need.index];
-				const NeedType	   need = *tracked;
-				const bool		   primary = need == expected.primary;
+				const bool		   primary = expected.primary != NeedType::Count && needId == needIdOf(expected.primary);
 				if (primary && tally.primarySeen) {
 					refuse(effect + " restores " + needId + " a second time; the sim's " + factory + " action restores it once");
 					return;
@@ -636,8 +620,8 @@ namespace ecs {
 			return load;
 		}
 		load.values.entry = action;
-		readCommon(entry, library, load.values);
-		checkEngineRules(entry, library, load.errors);
+		readCommon(entry, load.values);
+		checkEngineRules(entry, load.errors);
 		return load;
 	}
 
@@ -662,15 +646,17 @@ namespace ecs {
 				continue;
 			}
 			// The factory's action serves its need wherever the entry writes that row.
-			ActionValues& values = load.actions.entries[handle.index];
+			ActionValues&						values = load.actions.entries[handle.index];
+			const std::optional<assets::NeedId> primary = library.findNeed(needIdOf(expected.primary));
 			for (std::size_t index = 0; index < values.effects.size(); ++index) {
 				if (const auto* restore = std::get_if<RestoreRow>(&values.effects[index]);
-					restore != nullptr && restore->need == expected.primary) {
+					restore != nullptr && primary && restore->need == *primary) {
 					values.primaryRow = static_cast<uint8_t>(index);
 				}
 			}
 		}
 		load.actions.groundSleepQuality = library.factTuning[kSleepQualityFact];
+		load.actions.needIds = library.needIds;
 		return load;
 	}
 
