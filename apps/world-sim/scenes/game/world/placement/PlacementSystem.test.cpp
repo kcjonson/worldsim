@@ -622,7 +622,7 @@ namespace {
 			root = root.parent_path();
 		}
 		ASSERT_TRUE(assets::loadTestViewConfig());
-		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions((root / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string()));
+		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions((root / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string(), assets::AssetChecks::Game));
 		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("TestPartsStation"), nullptr);
 	}
 
