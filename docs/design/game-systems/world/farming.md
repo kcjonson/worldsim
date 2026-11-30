@@ -2,7 +2,7 @@
 
 Colonists grow food and fibre in fields the player draws on the ground. A field is a polygon with a plan: what grows there this year and the years after, and when each piece of work happens. Crops behave the way the real plant does. They sprout when the soil is warm enough, develop as warmth accumulates, ripen, and spoil in the field if nobody brings them in; frost kills the tender ones and a heat wave at flowering costs grain. The ground matters as much as the weather, so a field on damp river silt and a field on a stony slope in the same biome are different farms.
 
-Farming starts small and gets big. A first field at landing is three steps (clear it, plant it, harvest it), with a hardy crop that rides on rain or damp riverside soil. A grown colony runs several large fields on multi-year rotations, with harder crops that need weeding, water, and fertilizer, and a schedule that keeps it all going without the player re-entering it each year.
+Farming starts small and gets big. A first field at landing is three steps (clear it, plant it, harvest it), with a hardy crop (barley or turnips, for example) that rides on rain or damp riverside soil. A grown colony runs several large fields on multi-year rotations, with harder crops that need weeding, water, and fertilizer, and a schedule that keeps it all going without the player re-entering it each year.
 
 ## Design pillars
 
@@ -84,7 +84,7 @@ Every field has a row direction, set while drawing. It starts along the field's 
 
 How stands are laid out is the layout, which the crop's def gives a default for and the player can change per entry:
 
-| Layout | Stands | Crops it suits |
+| Layout | Stands | Example crops |
 |--------|--------|----------------|
 | Rows | Laid end to end along row lines, each a length of row | Potatoes, beans, maize, roots, brassicas |
 | Broadcast | Scattered evenly over the ground, no lines, by a seeded scatter | Barley, wheat, flax, wild rice |
@@ -172,6 +172,8 @@ A colony can have any number of fields. Each has a name (Field 1, Field 2, renam
 
 ## Crops and how they grow
 
+The design rests on categories: life cycle, care profile, family, soil needs (Grain, Acidity, Fertility draw), climate and water needs, layout, and seed habit. Every crop is a point in that space, defined in data. The crops named in this spec (barley, potato, squash, and the rest) are examples that show the range the definitions cover, and the set of crops can grow or change without touching the rules.
+
 ### Life cycles
 
 | Life cycle | Behaviour | Examples |
@@ -212,7 +214,7 @@ Development between stages runs on thermal time (growing degree days), the stand
 gain = ratio x max(0, min(daily mean, ceiling) - base)
 ```
 
-Each stage needs a set amount of thermal time, from the crop's def, in degree-days. Barley (base 0 C) needs about 1300 to 1500 degree-days from sowing to ripe; maize (base 10 C) needs about 1300 to 1600 above its higher base, which is why maize fails where barley thrives.
+Each stage needs a set amount of thermal time, from the crop's def, in degree-days. For example, barley (base 0 C) needs about 1300 to 1500 degree-days from sowing to ripe; maize (base 10 C) needs about 1300 to 1600 above its higher base, which is why maize fails where barley thrives.
 
 #### The calendar ratio
 
@@ -288,7 +290,7 @@ Losses are gradual, a share per day, never the whole field at once, except a kil
 
 ### Crops
 
-Default values from agronomy, tuned in data. Seasons are real days on Earth from sowing to harvest; thermal time is in degree-days above the base.
+Example crops, which show the range the definitions cover. Default values from agronomy, tuned in data. Seasons are real days on Earth from sowing to harvest; thermal time is in degree-days above the base.
 
 | Crop | Life cycle | Family | Care profile | Real season | Base, thermal time | Frost | Heat sensitivity |
 |------|-----------|--------|--------------|-------------|--------------------|-------|------------------|
@@ -328,7 +330,7 @@ These yields are for good ground and fair care without modern inputs. Grain, bea
 
 ### Families
 
-A crop's family sets how many years it rests before the same family grows on the same ground again; planting it sooner builds disease (below).
+Example families, with the example crops in each. A crop's family sets how many years it rests before the same family grows on the same ground again; planting it sooner builds disease (below).
 
 | Family | Rest years | Crops |
 |--------|-----------|-------|
@@ -343,10 +345,10 @@ A crop's family sets how many years it rests before the same family grows on the
 
 ### Wild forms
 
-Every crop is a plant that also grows wild, by its def's `<placement>` block, and the colony's first seed comes from its wild stands. These wild forms are content the spec needs:
+A crop may grow wild, by its def's `<placement>` block, and then its wild stands are a seed source. Some crops have no wild form at all and their seed comes only from elsewhere: salvage, trade, other survivors, or discovery (below). The colony's first seed usually comes from wild stands, so each landing biome needs at least one plantable wild grain-like crop and one root or legume-like crop within reach of water, so a first field is possible wherever the colony lands. Example wild forms by biome, which show the placement the content carries:
 
-| Biome | Wild crops |
-|-------|------------|
+| Biome | Example wild crops |
+|-------|--------------------|
 | Temperate deciduous forest | Wild barley and wild turnip in clearings and meadows near water, wild field beans at forest edges, berry bushes |
 | Temperate grassland | Wild barley, wild wheat, wild carrot, wild flax, wild field beans |
 | Temperate wetland, boreal forest | Wild rice in lake and slow-river margins, wild turnip on banks, berry bushes |
@@ -355,7 +357,7 @@ Every crop is a plant that also grows wild, by its def's `<placement>` block, an
 | Xeric shrubland, semi-desert | Wild squash in washes |
 | Beach | Wild cabbage on dunes and sea cliffs |
 
-The Quick Start landing biome, temperate deciduous forest, holds a wild grain and a wild root and legume within reach of the river, which the first-landing walkthrough relies on.
+The Quick Start landing biome, temperate deciduous forest, holds a wild grain and a wild root and legume within reach of the river (wild barley, wild turnip, and wild field beans in the examples above), which the first-landing walkthrough relies on.
 
 ## Tending
 
@@ -404,6 +406,8 @@ Care profiles can name further tending tasks, each a reusable definition with a 
 
 ### Care profiles
 
+Example profiles, with example crops in each.
+
 | Profile | Difficulty | Weed sensitivity | Water need | Fertilizer response | Fertility draw | Tending | Examples |
 |---------|-----------|------------------|------------|---------------------|----------------|---------|----------|
 | Hardy grain | 1 | Low | Low | Low | Light | Weed | Barley, wheat |
@@ -442,7 +446,7 @@ Discovery gates seed as it gates everything: colonists never go looking for plan
 
 - Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which is its season: wild barley in late summer, a wild turnip early in the summer of its second year. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food saves seed by keeping part of the harvest, a potato field keeps part of its tubers, and a biennial leaves part of its planting in the ground to flower the next year.
-- Wreckage and trade, where seed turns up as an item like any other; seeing it teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
+- Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
 
 Farming needs three facts per plant from the colony's knowledge, which research basics owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen. The colony knows a fact once any colonist has learned it (the union of what its colonists remember), and any colonist with the work type does the work. Until the colony knows how to cultivate a plant, it isn't offered as a crop; until it knows how to gather its seed, the plant's wild stands aren't a seed source.
 
@@ -553,7 +557,7 @@ The prediction is a forecast from climate, never a promise. A late frost can sti
 
 Picking a crop fills its steps with defaults for this field's climate, read from the crop's def and care profile: the sow conditions, the tending its profile calls for, weeding and watering on, fertilizing off, seed kept as needed.
 
-Picking a crop for a field also fills its rotation. A light crop whose family needs no rest repeats on its own: barley, year after year. A crop whose family needs rest, or that draws Fertility down heavily, fills a suggested rotation from the crops the colony can cultivate here, following the rules rotation runs on (a legume just before a heavy feeder, each family's rest years kept, a fallow year where nothing restores Fertility). Potatoes with barley and beans known become Potatoes, Barley, Field Beans; with only beans known, Potatoes, Fallow, Field Beans. Turnips with only barley known become Turnips, Barley, Fallow.
+Picking a crop for a field also fills its rotation. A light crop whose family needs no rest repeats on its own: barley, year after year. A crop whose family needs rest, or that draws Fertility down heavily, fills a suggested rotation from the crops the colony can cultivate here, following the rules rotation runs on (a legume just before a heavy feeder, each family's rest years kept, a fallow year where nothing restores Fertility). For example, potatoes with barley and beans known become Potatoes, Barley, Field Beans; with only beans known, Potatoes, Fallow, Field Beans. Turnips with only barley known become Turnips, Barley, Fallow.
 
 Suggest rotation, in the scheduler, fills a rotation by the same rules at any time. Every entry stays editable.
 
@@ -658,7 +662,7 @@ Default values, per working hour of one colonist of middling skill, in config:
 | Dig with a spade or hoe, worked ground | 15 m2 |
 | Dig with a spade or hoe, new ground | 5 m2 |
 | Sow broadcast grain | 400 m2 |
-| Sow in rows (beans, maize, roots) | 60 m2 |
+| Sow in rows (for example beans, maize, roots) | 60 m2 |
 | Plant potatoes | 40 m2 |
 | Weed, young weeds | 30 m2 |
 | Weed, grown weeds | 10 m2 |
@@ -719,6 +723,8 @@ Colonists enjoy it. The first sprouts in a new field give whoever sowed it a goo
 
 ## Walkthroughs
 
+The walkthroughs use the example crops.
+
 ### A first field by the river
 
 1. The colony lands in spring, in temperate deciduous forest beside a river. In the first days colonists see the meadow along the bank: wild turnips, some in their second year and flowering; wild barley, still green; berry bushes.
@@ -755,13 +761,13 @@ How the designer's six steps map to the systems above:
 
 ## Definitions
 
-Every crop, family, care profile, and tending task is XML that works on its own, with an optional named Lua script for logic the XML can't express. The examples are illustrative.
+Every crop, family, care profile, and tending task is XML that works on its own, with an optional named Lua script for logic the XML can't express. The crops in the examples are illustrative.
 
 The `<cultivation>` and `<states>` blocks, `kgMin` and `kgMax` on `<harvestable>`, the CropFamilyDef, CareProfileDef, and TendingTaskDef defs, and on items `countedBy`, `nutritionPerKg`, `<keeps>`, and `<fertilizer>` are schema this spec adds. `<generator>`, `<placement>`, and `<capabilities>` are the existing schema of [Asset definitions](../../../technical/asset-system/asset-definitions.md).
 
 ### Crop
 
-A crop is a plant def with a cultivation block. The same def places the plant wild, by its `<placement>` block, and grows it in fields, so a wild potato and a field potato are one species with one look and one phenology. A plant without a cultivation block can't be planted; one without placement never grows wild. A wild stand yields by its `<harvestable>`, in kg per stand (`kgMin` to `kgMax`), since a plant growing wild has no stand area; it names the same item as `<cultivation><products>` at the lower wild rate. A stand in a field yields by `<products>`, in kg per m2 of field times the stand's derived area and its factors. The stand's size comes from its asset, so a def gives no stand area or row spacing.
+A crop is a plant def with a cultivation block. Where the plant also grows wild, the same def places it, by its `<placement>` block, and grows it in fields, so a wild potato and a field potato are one species with one look and one phenology. A plant without a cultivation block can't be planted; one without placement never grows wild, and its seed comes only from other sources ([Where seed comes from](#where-seed-comes-from)). A wild stand yields by its `<harvestable>`, in kg per stand (`kgMin` to `kgMax`), since a plant growing wild has no stand area; it names the same item as `<cultivation><products>` at the lower wild rate. A stand in a field yields by `<products>`, in kg per m2 of field times the stand's derived area and its factors. The stand's size comes from its asset, so a def gives no stand area or row spacing.
 
 ```xml
 <AssetDefinitions>
@@ -1027,3 +1033,5 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: a new field also never overlaps a foundation, and placed items in a cleared region are uninstalled and moved out like any other item. Owner: "or foundation. placed items such as workbenches. would get cleared in the clear area behavior like any other (uninstalled and moved)".
 - 2026-11-30: reshaping a placed field (Add, Subtract, Split, Merge from its panel) stays in the spec as behavior, and its build order is tracked on the board. Owner: "later. thats a followup", then "can still be in the spec, just noted as a followup", then "the spec should be the behavior needed, we just want to make sure when we make tickets its noted as a followup".
 - 2026-11-30: groundcover and weeds are one set of plants in two places. A field's Cleared ground keeps its groundcover, tilling turns it under, and groundcover growing back on Tilled or Sown ground is a weed. Owner: "yes. note the relation between 'groundcover' and 'weeds' here".
+- 2026-11-30: the named crops are examples. Owner: "note that the exact crops may differ. I may add in a whole bunch of alien totally made up crops that loosely resemble real world things. I'll need to think of the gameplay narrative here. treat all actual crops/assets as examples for now. we'll build as is, but I don't want the spec reading like this is our final list." The design rests on the categories (life cycle, care profile, family, soil needs, climate and water needs, layout, seed habit); the wild-form requirement is a grain-like and a root or legume-like plantable crop per landing biome.
+- 2026-11-30: a crop need not grow wild; some seed comes only from salvage, trade, other survivors, or discovery. Owner: "this is not true. certain seeds may only be available from other means."

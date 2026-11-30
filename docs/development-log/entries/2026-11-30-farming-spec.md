@@ -2,7 +2,7 @@
 
 ## Summary
 
-Design specs for farming (WOR-1216) and the systems it reads, docs only. Farming covers fields drawn with the shared area tools, crops as stands that yield real mass, growth driven by weather against the planet's climate normals, seeds gathered from wild plants with a bootstrap that never waits on a full seed supply, tending with weeds as real wild plants, and a per-field multi-year rotation scheduler with defaults. Stubs were written for soil, weather, groundwater, and wild plant spread, plus one shared clear-area behavior for foundations, fields, and zones.
+Design specs for farming (WOR-1216) and the systems it reads, docs only. Farming covers fields drawn with the shared area tools, crops as stands that yield real mass (the named crops are examples of what the definitions express), growth driven by weather against the planet's climate normals, seeds gathered from wild plants with a bootstrap that never waits on a full seed supply, tending with weeds as real wild plants, and a per-field multi-year rotation scheduler with defaults. Stubs were written for soil, weather, groundwater, and wild plant spread, plus one shared clear-area behavior for foundations, fields, and zones.
 
 ## Details
 
