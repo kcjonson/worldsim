@@ -251,7 +251,8 @@ namespace world_sim {
 						bioData.currentTask = "Wandering";
 						break;
 					case ecs::TaskType::Chain:
-						bioData.currentTask = ecs::kRunningChainLabel;
+						// The option it was started from, as the decision named it.
+						bioData.currentTask = task->reason.empty() ? std::string(ecs::kRunningChainLabel) : task->reason;
 						break;
 					default:
 						bioData.currentTask = "Idle";

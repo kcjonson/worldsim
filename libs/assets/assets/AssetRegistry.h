@@ -11,6 +11,7 @@
 #include "assets/ItemView.h"
 #include "assets/MeshSilhouette.h"
 #include "assets/MotionDef.h"
+#include "assets/SilhouettePrewarm.h"
 #include "assets/TessellatedPaths.h"
 #include "assets/TreeTraits.h"
 
@@ -25,6 +26,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -118,9 +120,9 @@ namespace assets {
 		/// template that isn't a parts def's.
 		[[nodiscard]] const ItemLayout* stripLayout(uint32_t templateId, uint32_t turnQuanta);
 
-		/// The selection silhouette of a parts template at a turn (rotatable-placed-items 15): its view at the reference
-		/// level rasterised, built on the asking thread the first time and kept with the strip layout, which this asks
-		/// for. Valid as stripLayout's pointer is; null for a template that isn't a parts def's.
+		/// The selection silhouette of a parts template at a turn (rotatable-placed-items 15, buildItemSilhouette), built
+		/// on the asking thread the first time and kept with the strip layout, which this asks for. Valid as
+		/// stripLayout's pointer is; null for a template that isn't a parts def's.
 		[[nodiscard]] const ItemSilhouette* itemSilhouette(uint32_t templateId, uint32_t turnQuanta);
 
 		/// Releases every strip layout, and its silhouette, that nothing asked for since the last call. Every installed
@@ -185,9 +187,33 @@ namespace assets {
 		const MotionDef* getMotion(const std::string& defName);
 
 		/// Get the cached selection silhouette for a template (MeshSilhouette.h), in the template's pivot
-		/// frame: lazily rasterized from the template mesh's triangles by silhouetteOfMesh. Thread-safe (own
+		/// frame: prewarmSilhouettes builds those of the selectable procedural templates ahead; any other's is
+		/// built on first ask, by silhouetteOfMesh from the template mesh's triangles, or for a parts template by
+		/// buildItemSilhouette at turn 0. Thread-safe (own
 		/// mutex, heavy compute off-lock), safe to call from chunk workers like getTemplate.
 		const AssetSilhouette* getSilhouette(uint32_t templateId);
+
+		/// Starts building, in the background, the selection silhouettes still missing: those of the templates in
+		/// `firstTemplateIds` (the placed world's) first, then those of every selectable procedural def that isn't
+		/// groundcover, its mature class first and then the older classes before the younger (every tree age class and
+		/// variant, every variant of a palm, pine or procedural bush). Returns at once: a tree's silhouette costs 47 to
+		/// 157 ms (seconds in Debug), too long for the click that would first ask for it. Each one is filed in the cache
+		/// as it lands; getSilhouette never waits on the work, and builds one not yet landed itself. One thread
+		/// (SilhouettePrewarm says why). With nothing missing it starts no thread; with a builder for this registry
+		/// generation still running it leaves that one running. Only the game asks for this, at its scene's first frame,
+		/// once the world is loaded; everything else builds a silhouette on first ask.
+		void prewarmSilhouettes(const std::vector<uint32_t>& firstTemplateIds = {});
+
+		/// Whether the background silhouette builds prewarmSilhouettes started have all landed (true when none ran).
+		[[nodiscard]] bool silhouettePrewarmDone() const;
+
+		/// Stops the background silhouette builds and joins them, waiting for at most the one build in progress. Every
+		/// function here that frees, changes, or adds to what a build reads calls it first; a host tearing the game down
+		/// calls it before its own teardown, so no build outlives what it reads (world-sim's shutdown, the game scene's exit).
+		void stopSilhouettePrewarm();
+
+		/// Whether a template's selection silhouette is already built (by prewarmSilhouettes or an earlier getSilhouette).
+		[[nodiscard]] bool hasSilhouette(uint32_t templateId) const;
 
 		/// getSilhouette(templateId(defName, traits)).
 		const AssetSilhouette* getSilhouette(const std::string& defName, TreeTraits traits);
@@ -516,9 +542,9 @@ namespace assets {
 		std::unordered_map<std::string, MotionDef> m_motionCache;
 		mutable std::mutex						   m_motionCacheMutex;
 
-		// Lazily-computed selection silhouette per template id. Guarded separately; the raster
-		// rasterize/flood-fill runs off-lock (like getMotion), the cache lock is held only
-		// to check/insert. Rasterized from the template mesh triangles.
+		// Lazily-computed selection silhouette per template id. Guarded separately; the union of the
+		// template mesh's triangles runs off-lock (like getMotion), the cache lock is held only
+		// to check/insert.
 		std::unordered_map<uint32_t, AssetSilhouette> m_silhouetteCache;
 		mutable std::mutex							  m_silhouetteCacheMutex;
 
@@ -569,6 +595,20 @@ namespace assets {
 		std::atomic<bool>			  m_countingNameLookups{false};
 		mutable std::atomic<uint64_t> m_nameLookups{0};
 #endif
+
+		// A template's silhouette (silhouetteOfMesh, or a parts template's item silhouette at turn 0); touches no cache.
+		[[nodiscard]] AssetSilhouette buildSilhouette(uint32_t templateId);
+
+		std::function<void(const std::stop_token&)> m_silhouettePrewarmHold;
+		mutable std::mutex							m_silhouettePrewarmMutex; // guards the two below
+		uint64_t									m_silhouettePrewarmGeneration = 0; // the generation it was started for
+		std::atomic<uint32_t>						m_silhouettesFiledInBackground{0}; // read by tests
+
+		// Tests hold a background build and count what it filed.
+		friend struct SilhouettePrewarmTestAccess;
+		void setSilhouettePrewarmHold(std::function<void(const std::stop_token&)> hold);
+		// Last, so it is stopped and joined before every member it reads is destroyed.
+		std::unique_ptr<SilhouettePrewarm> m_silhouettePrewarm;
 	};
 
 } // namespace assets

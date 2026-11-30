@@ -34,6 +34,8 @@ namespace world_sim {
 	}
 
 	void shutdownResources() {
+		// Before the registry's static teardown, which would otherwise wait for a build after the window is gone.
+		assets::AssetRegistry::Get().stopSilhouettePrewarm();
 		g_groundTiles.reset();
 		g_groundCache.reset();
 	}

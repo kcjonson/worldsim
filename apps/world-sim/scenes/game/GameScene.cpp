@@ -54,6 +54,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/DetailLevels.h>
+#include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/AsyncChunkProcessor.h>
@@ -62,6 +63,7 @@
 // ECS
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
+#include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SystemSeeds.h>
@@ -166,6 +168,8 @@ namespace {
 			m_party = std::move(loadedState->party);
 			colonistRules = std::move(loadedState->colonistRules);
 			actionEntries = std::move(loadedState->actionEntries);
+			entries = std::move(loadedState->entries);
+			chainEntries = std::move(loadedState->chainEntries);
 			LOG_INFO(Game, "Loaded world: %zu chunks, %zu processed", m_chunkManager->loadedChunkCount(), m_processedChunks.size());
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			// The camera loads only chunks that can show; the rest would be drawn under the cover's opaque fill.
@@ -590,6 +594,7 @@ namespace {
 				.pixelsPerMeter = kPixelsPerMeter,
 				.dialogOpen = [this] { return modalDialogOpen(); },
 				.cover = m_visibilityCover.get(),
+				.entries = &entries,
 				.planet = m_planet,
 				.landing = &landingSite,
 				.spawnColonist = [this](glm::vec2 pos, const std::string& name) { return spawnColonist(pos, name); },
@@ -1086,6 +1091,10 @@ namespace {
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
 			m_entityRenderer->render(*m_placementExecutor, m_processedChunks, dynamicEntities, drawBound, *m_camera, w, h);
 			float entityMs = elapsedMs(entityStart, Clock::now());
+			if (!m_silhouettesRequested) {
+				m_silhouettesRequested = true;
+				requestSilhouettes();
+			}
 
 			// Player visibility: unseen ground black, seen ground out of sight tinted. Over everything the
 			// world draws, under every overlay, preview, marker and ghost drawn after it.
@@ -1171,6 +1180,9 @@ namespace {
 		void onExit() override {
 			LOG_INFO(Game, "GameScene - Exiting");
 
+			// The silhouette builds this scene started; at most the build in progress is waited for.
+			assets::AssetRegistry::Get().stopSilhouettePrewarm();
+
 			// The dev routes and the camera control point into the systems below
 			m_devRegistrations.clear();
 			m_pendingCamera.reset();
@@ -1189,8 +1201,11 @@ namespace {
 			m_asyncProcessor.reset();
 			gameUI.reset();
 			ecsWorld.reset();
+			queryEvaluator.reset();
 			colonistRules = {};
 			actionEntries = {};
+			chainEntries = {};
+			entries = {};
 			m_placementExecutor.reset();
 			m_chunkManager.reset();
 			m_camera.reset();
@@ -1439,9 +1454,25 @@ namespace {
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setSetDownSpotCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
 			constructionSystem.setPackagedSetDownCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
-			aiDecisionSystem.setSourceRegrowthCallback([this](uint32_t defNameId, glm::vec2 at, double now) {
+			const auto regrowingUntil = [this](uint32_t defNameId, glm::vec2 at, double now) {
 				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
+			};
+			aiDecisionSystem.setSourceRegrowthCallback(regrowingUntil);
+
+			// The chains of the behavior library: the decision offers them and the runner runs them, over one query
+			// evaluator, which forgets a creature once it is destroyed.
+			queryEvaluator = std::make_unique<queries::QueryEvaluator>(entries, assetRegistry, colonistRules.kinds);
+			aiDecisionSystem.setChains(entries, *queryEvaluator);
+			actionSystem.setChains({
+				.library = &entries,
+				.chains = &chainEntries,
+				.evaluator = queryEvaluator.get(),
+				.chunks = m_chunkManager.get(),
+				.regrowth = regrowingUntil,
+				.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
+				.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
 			});
+			ecsWorld->addDestroyObserver([evaluator = queryEvaluator.get()](ecs::EntityID entity) { evaluator->forget(entity); });
 
 			// Wire up ActionSystem to take a harvested or picked-up source from the world as the action
 			// completes, reporting what it was just before: gone, standing, or regrowing.
@@ -2285,6 +2316,11 @@ namespace {
 		// The action entries ActionSystem's factories and AIDecisionSystem's hands rule read. Declared before
 		// ecsWorld, like the rules.
 		ecs::ActionEntries									actionEntries;
+		// The behavior library, its chains resolved for the runner, and the one query evaluator the decision and the
+		// runner share. Declared before ecsWorld, which holds handles into them.
+		assets::EntryLibrary								entries;
+		ecs::ChainEntries									chainEntries;
+		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
 		std::unique_ptr<worldview::ChunkRenderer>		   m_renderer;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;
 		std::unique_ptr<worldview::VisibilityCoverRenderer> m_visibilityCover;
@@ -2298,8 +2334,31 @@ namespace {
 		// Async chunk processor (shared implementation with GameLoadingScene)
 		std::unique_ptr<assets::AsyncChunkProcessor> m_asyncProcessor;
 
+		// Starts the background build of the selection silhouettes, the loaded world's placed templates first, once the
+		// world is loaded and drawing, so the builds never compete with the load (AssetRegistry::prewarmSilhouettes).
+		void requestSilhouettes() {
+			const auto			  start = Clock::now();
+			std::vector<uint32_t> placed;
+			for (const world::ChunkCoordinate& coord : m_processedChunks) {
+				if (const assets::SpatialIndex* index = m_placementExecutor->getChunkIndex(coord); index != nullptr) {
+					for (const assets::PlacedEntity& entity : index->allEntities()) {
+						placed.push_back(entity.templateId);
+					}
+				}
+			}
+			std::sort(placed.begin(), placed.end());
+			placed.erase(std::unique(placed.begin(), placed.end()), placed.end());
+			assets::AssetRegistry::Get().prewarmSilhouettes(placed);
+			LOG_DEBUG(
+				Engine, "Asked for the selection silhouettes, %zu placed templates first, in %.1f ms", placed.size(), elapsedMs(start, Clock::now())
+			);
+		}
+
 		// Track processed chunk coordinates for cleanup detection
 		std::unordered_set<world::ChunkCoordinate> m_processedChunks;
+
+		// Whether the first frame has asked for the selection silhouettes (requestSilhouettes).
+		bool m_silhouettesRequested = false;
 
 		// Timing for metrics (persistent vectors to avoid per-frame heap allocation)
 		float									 m_lastUpdateMs = 0.0F;

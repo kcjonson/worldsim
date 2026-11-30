@@ -10,11 +10,13 @@
 
 #include <conditions/ConditionVocabulary.h>
 
+#include <assets/ConditionConfig.h>
 #include <assets/CreatureConfigFiles.h>
 #include <assets/TraitRegistry.h>
 
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,8 @@ namespace ecs {
 		std::unique_ptr<conditions::ConditionVocabulary> vocabulary;
 		std::unique_ptr<ThoughtTypes>					 thoughtTypes;
 		std::unique_ptr<NeedLevels>						 needLevels;
+		/// The condition config's `<Kind>` declarations, which a query's `<from kind>` rows name.
+		std::vector<assets::ConditionKindDef> kinds;
 	};
 
 	struct ColonistRulesLoad {
@@ -42,10 +46,16 @@ namespace ecs {
 	loadAttributeRolls(AttributeRolls& rolls, const std::vector<std::filesystem::path>& files, const std::filesystem::path& folder);
 
 	/// Declare `vocabulary` from the condition config in `folder`, answer it with the sim's terms (trait
-	/// names from `traits`), and freeze it. An empty error list means it is ready; that is logged with its
+	/// names from `traits`, the behavior library's chain ids `chainIds` for current_task), and freeze it, with the
+	/// config's `<Kind>` declarations into `kinds`. An empty error list means it is ready; that is logged with its
 	/// term count.
-	[[nodiscard]] std::vector<std::string>
-	loadConditionVocabulary(conditions::ConditionVocabulary& vocabulary, const std::filesystem::path& folder, const assets::TraitRegistry& traits);
+	[[nodiscard]] std::vector<std::string> loadConditionVocabulary(
+		conditions::ConditionVocabulary&	   vocabulary,
+		std::vector<assets::ConditionKindDef>& kinds,
+		const std::filesystem::path&		   folder,
+		const assets::TraitRegistry&		   traits,
+		std::span<const std::string>		   chainIds
+	);
 
 	/// Build `types` from the thought config in `folder`. An empty error list means they are ready; that is
 	/// logged with the feeling, thought type, and source counts.
@@ -58,11 +68,14 @@ namespace ecs {
 
 	/// Load the traits, the attribute ranges, and the need levels from `human`'s <Traits>, <Attributes>, and
 	/// <Needs> files, build the vocabulary from `configRoot`/conditions, then the thought types from
-	/// `configRoot`/thoughts, stopping at the first stage with errors. `human` must have no errors and a file
+	/// `configRoot`/thoughts, stopping at the first stage with errors. `chainIds` are the behavior library's chain
+	/// ids, which current_task takes. `human` must have no errors and a file
 	/// of each kind this reads (asserted): a caller with a broken human folder reports its errors and loads
 	/// nothing. Errors name their stage; an
 	/// empty list means all are ready. Every part of the rules exists either way; a stage that failed or never
 	/// ran is empty.
-	[[nodiscard]] ColonistRulesLoad loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human);
+	[[nodiscard]] ColonistRulesLoad loadColonistRules(
+		const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, std::span<const std::string> chainIds
+	);
 
 } // namespace ecs

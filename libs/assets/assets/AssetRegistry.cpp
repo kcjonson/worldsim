@@ -848,6 +848,7 @@ namespace assets {
 	}
 
 	bool AssetRegistry::loadDefinitions(const std::string& xmlPath, AssetChecks checks) {
+		stopSilhouettePrewarm(); // it adds to what a build reads
 		std::vector<std::string> loadedNames;
 		const bool				 loaded = parseDefinitions(xmlPath, checks, loadedNames);
 		prewarmTreeVariants(loadedNames);
@@ -1407,6 +1408,7 @@ namespace assets {
 	}
 
 	size_t AssetRegistry::loadDefinitionsFromFolder(const std::string& folderPath, AssetChecks checks, const std::function<void(int)>& onProgress) {
+		stopSilhouettePrewarm(); // it adds to what a build reads
 		namespace fs = std::filesystem;
 
 		// Record load-blocking failures in the report too: in async mode the splash
@@ -1527,6 +1529,7 @@ namespace assets {
 		if (m_loadThread.joinable()) {
 			m_loadThread.join();
 		}
+		stopSilhouettePrewarm();
 	}
 
 	const AssetDefinition* AssetRegistry::getDefinition(const std::string& defName) const {
@@ -1965,11 +1968,9 @@ namespace assets {
 				return layouts[found->second]->silhouette.get();
 			}
 		}
-		// Rasterised off the lock; another thread that got there first keeps its own.
-		const AssetDefinition& def = *templateRecord(templateId).def;
-		auto silhouette = std::make_unique<ItemSilhouette>(
-			buildItemView(def, turnQuanta, referenceDetailLevel(def.detailLevels), GameViewConfig::Get().config()).silhouette
-		);
+		// Built off the lock; another thread that got there first keeps its own.
+		auto silhouette =
+			std::make_unique<ItemSilhouette>(buildItemSilhouette(*templateRecord(templateId).def, turnQuanta, GameViewConfig::Get().config()));
 		std::lock_guard<std::mutex> lock(layoutMutex);
 		const auto					found = layoutIds.find(key);
 		if (found == layoutIds.end()) {
@@ -2088,6 +2089,136 @@ namespace assets {
 		);
 	}
 
+	void AssetRegistry::prewarmSilhouettes(const std::vector<uint32_t>& firstTemplateIds) {
+		// A job is a template id known now (the placed world's, first) or a def and traits whose template the job
+		// resolves itself, so asking builds no template on this thread. Only what is missing is queued.
+		struct Job {
+			uint32_t	templateId = 0;
+			std::string defName;
+			TreeTraits	traits;
+			int			rank = 0; // the order among the defs' templates: the mature class, then the oldest first
+		};
+		std::vector<Job> jobs;
+		for (const uint32_t id : firstTemplateIds) {
+			if (id != 0 && !hasSilhouette(id)) {
+				jobs.push_back({.templateId = id, .defName = {}, .traits = {}, .rank = 0});
+			}
+		}
+		const auto built = [this](const std::string& name, TreeTraits traits) {
+			uint32_t id = 0;
+			{
+				std::lock_guard<std::mutex> lock(templateCacheMutex);
+				const auto					found = m_templateIds.find(TemplateKey{name, traits});
+				id = found != m_templateIds.end() ? found->second : 0;
+			}
+			return id != 0 && hasSilhouette(id);
+		};
+		std::vector<Job> rest;
+		for (const auto& [name, def] : definitions) {
+			if (def.assetType != AssetType::Procedural || def.role == AssetRole::Groundcover || !def.capabilities.hasAny()) {
+				continue;
+			}
+			if (def.ageClasses.empty()) {
+				for (uint16_t variant = 0; variant < std::max<uint32_t>(def.variantCount, 1U); ++variant) {
+					const TreeTraits traits{.ageClass = 0, .variant = variant};
+					if (!built(name, traits)) {
+						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = 0});
+					}
+				}
+				continue;
+			}
+			const uint8_t mature = matureTraits(def).ageClass;
+			for (size_t ageClass = 0; ageClass < def.ageClasses.size(); ++ageClass) {
+				const int rank = ageClass == mature ? 0 : 1 + static_cast<int>(def.ageClasses.size() - ageClass);
+				for (uint16_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
+					const TreeTraits traits{.ageClass = static_cast<uint8_t>(ageClass), .variant = variant};
+					if (!built(name, traits)) {
+						rest.push_back({.templateId = 0, .defName = name, .traits = traits, .rank = rank});
+					}
+				}
+			}
+		}
+		// The mature class of every def first (the trees most of a world holds), then the older classes before the
+		// younger, each by name and variant.
+		std::sort(rest.begin(), rest.end(), [](const Job& left, const Job& right) {
+			if (left.rank != right.rank) {
+				return left.rank < right.rank;
+			}
+			if (left.defName != right.defName) {
+				return left.defName < right.defName;
+			}
+			return left.traits.ageClass != right.traits.ageClass ? left.traits.ageClass < right.traits.ageClass : left.traits.variant < right.traits.variant;
+		});
+		jobs.insert(jobs.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end()));
+		if (jobs.empty()) {
+			return; // nothing missing, so no thread
+		}
+
+		const uint64_t generation = cacheGeneration.load(std::memory_order_acquire);
+		{
+			std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+			if (m_silhouettePrewarm != nullptr && m_silhouettePrewarmGeneration == generation && !m_silhouettePrewarm->done()) {
+				return; // a builder for these templates is still running; left to finish
+			}
+		}
+		stopSilhouettePrewarm(); // a finished one, which joins at once
+
+		// Lifetime: a job reads the definitions, the view config and the template meshes through the registry
+		// (templateId, templateRecord, each under its own lock) and holds no pointer past its build. Every function
+		// that frees, changes, or adds to them calls stopSilhouettePrewarm first, which stops the work and joins it:
+		// clear, clearDefinitions, clearCaches, overrideGeneratorParams, loadDefinitions, loadDefinitionsFromFolder,
+		// registerTestDefinition, and the destructor (a reload goes through clear). Callers that tear the game down
+		// call it themselves first (world-sim's shutdown, the game scene's exit), so no build outlives them.
+		auto ids = std::make_shared<std::vector<uint32_t>>(jobs.size(), 0U);
+		std::function<void(const std::stop_token&)> hold;
+		{
+			std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+			hold = m_silhouettePrewarmHold;
+		}
+		auto prewarm = std::make_unique<SilhouettePrewarm>(
+			jobs.size(),
+			[this, jobs, ids, hold](size_t job, const std::stop_token& stop) -> std::optional<AssetSilhouette> {
+				const uint32_t id = jobs[job].templateId != 0 ? jobs[job].templateId : templateId(jobs[job].defName, jobs[job].traits);
+				(*ids)[job] = id;
+				if (hold) {
+					hold(stop); // tests hold a build here, its template built and its silhouette not yet
+				}
+				if (id == 0 || hasSilhouette(id)) {
+					return std::nullopt; // built meanwhile, by a click
+				}
+				return buildSilhouette(id);
+			},
+			[this, ids](size_t job, AssetSilhouette&& silhouette) {
+				std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
+				// One built on the calling thread by getSilhouette meanwhile wins; it is the same silhouette.
+				if (m_silhouetteCache.try_emplace((*ids)[job], std::move(silhouette)).second) {
+					m_silhouettesFiledInBackground.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+		);
+		std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+		m_silhouettePrewarm = std::move(prewarm);
+		m_silhouettePrewarmGeneration = generation;
+	}
+	bool AssetRegistry::silhouettePrewarmDone() const {
+		std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+		return m_silhouettePrewarm == nullptr || m_silhouettePrewarm->done();
+	}
+
+	void AssetRegistry::setSilhouettePrewarmHold(std::function<void(const std::stop_token&)> hold) {
+		std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+		m_silhouettePrewarmHold = std::move(hold);
+	}
+
+	void AssetRegistry::stopSilhouettePrewarm() {
+		std::unique_ptr<SilhouettePrewarm> stopping;
+		{
+			std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+			stopping = std::move(m_silhouettePrewarm);
+		}
+		// Destroyed with no lock held: the destructor stops the work and joins it, and the work takes the cache locks.
+		stopping.reset();
+	}
 	void AssetRegistry::admitCollisionShapes(const std::vector<std::string>& defNames) {
 		for (const std::string& name : defNames) {
 			const auto found = definitions.find(name);
@@ -2310,6 +2441,7 @@ namespace assets {
 			LOG_ERROR(Engine, "Definition not found: %s", defName.c_str());
 			return;
 		}
+		stopSilhouettePrewarm(); // it reads the params
 		for (const auto& [name, value] : params) {
 			found->second.params.setString(name.c_str(), value);
 		}
@@ -2320,6 +2452,15 @@ namespace assets {
 		return getSilhouette(templateId(defName, traits));
 	}
 
+	AssetSilhouette AssetRegistry::buildSilhouette(uint32_t templateId) {
+		// templateRecord guards itself with its own mutex. A parts template's silhouette is its item silhouette at
+		// turn 0, so a packaged item and a placed one at turn 0 select alike.
+		const TemplateRecord record = templateRecord(templateId);
+		if (record.def != nullptr && record.def->parts != nullptr) {
+			return buildItemSilhouette(*record.def, 0, GameViewConfig::Get().config()).silhouette;
+		}
+		return record.mesh != nullptr ? silhouetteOfMesh(*record.mesh) : AssetSilhouette{};
+	}
 	const AssetSilhouette* AssetRegistry::getSilhouette(uint32_t templateId) {
 		{
 			std::lock_guard<std::mutex> lk(m_silhouetteCacheMutex);
@@ -2329,14 +2470,26 @@ namespace assets {
 			}
 		}
 
-		// Compute outside the silhouette lock (rasterization can be heavy), mirroring
-		// getMotion. getTemplate guards itself with a separate mutex.
-		const renderer::TessellatedMesh* tmpl = getTemplate(templateId);
-		AssetSilhouette					 sil = tmpl != nullptr ? silhouetteOfMesh(*tmpl) : AssetSilhouette{};
+		// Compute outside the silhouette lock (the union can be heavy), mirroring getMotion.
+		const auto		start = std::chrono::steady_clock::now();
+		AssetSilhouette sil = buildSilhouette(templateId);
+		const AssetDefinition* def = templateRecord(templateId).def;
+		LOG_DEBUG(
+			Engine,
+			"Built the silhouette of template %u (%s) on demand in %.1f ms, the silhouette alone",
+			templateId,
+			def != nullptr ? def->defName.c_str() : "none",
+			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
+		);
 
 		std::lock_guard<std::mutex> lk(m_silhouetteCacheMutex);
 		auto [it, inserted] = m_silhouetteCache.emplace(templateId, std::move(sil));
 		return &it->second;
+	}
+
+	bool AssetRegistry::hasSilhouette(uint32_t templateId) const {
+		std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
+		return m_silhouetteCache.contains(templateId);
 	}
 
 	const MotionDef* AssetRegistry::getMotion(const std::string& defName) {
@@ -2594,6 +2747,7 @@ namespace assets {
 		if (m_loadThread.joinable()) {
 			m_loadThread.join();
 		}
+		stopSilhouettePrewarm();
 		definitions.clear();
 		clearCaches();
 		largestCollisionReach.store(0.0F, std::memory_order_relaxed);
@@ -2840,6 +2994,7 @@ namespace assets {
 	// ============================================================================
 
 	void AssetRegistry::registerTestDefinition(AssetDefinition def) {
+		stopSilhouettePrewarm(); // it adds to what a build reads
 		std::string defName = def.defName;
 		const uint16_t mask = computeCapabilityMask(def);
 		const bool edible = def.isEdible();
@@ -2899,6 +3054,7 @@ namespace assets {
 	}
 
 	void AssetRegistry::clearCaches() {
+		stopSilhouettePrewarm();
 		{
 			std::lock_guard<std::mutex> lk(templateCacheMutex);
 			m_templateIds.clear();
@@ -2923,6 +3079,7 @@ namespace assets {
 	}
 
 	void AssetRegistry::clearDefinitions() {
+		stopSilhouettePrewarm();
 		definitions.clear();
 		clearCaches();
 		largestCollisionReach.store(0.0F, std::memory_order_relaxed);

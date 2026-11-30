@@ -138,42 +138,72 @@ namespace conditions {
 			}));
 		}
 
-		/// Each task group's mask, from the engine task types it names; mistakes in a group are errors.
-		std::vector<std::pair<std::string, TaskMask>>
-		taskGroups(const assets::ConditionConfig& config, const std::vector<std::pair<std::string, TaskMask>>& types, std::vector<std::string>& errors) {
-			std::vector<std::pair<std::string, TaskMask>> groups;
+		/// What a current_task() name stands for: task types, and chains of the behavior library by index (sorted). A
+		/// running chain matches by its chain id, never by a task type name.
+		struct TaskKinds {
+			TaskMask			  mask = 0;
+			std::vector<uint32_t> chains;
+
+			[[nodiscard]] bool matches(const ecs::Task& task) const {
+				if (task.type == ecs::TaskType::Chain) {
+					return task.chain.active() && std::ranges::binary_search(chains, task.chain.frames[0].chain.index);
+				}
+				return (mask & maskOf(task.type)) != 0;
+			}
+		};
+
+		/// Each task group's kinds, from the engine task types and the chain ids it names; mistakes in a group are errors.
+		std::vector<std::pair<std::string, TaskKinds>> taskGroups(
+			const assets::ConditionConfig&						  config,
+			const std::vector<std::pair<std::string, TaskKinds>>& named,
+			std::vector<std::string>&							  errors
+		) {
+			std::vector<std::pair<std::string, TaskKinds>> groups;
 			for (const assets::ConditionTaskGroupDef& group : config.taskGroups) {
 				const std::string where = "task group '" + group.name + "'";
-				if (std::ranges::find(types, group.name, &std::pair<std::string, TaskMask>::first) != types.end()) {
-					errors.push_back(where + ": its name is already a task type");
+				if (const auto taken = std::ranges::find(named, group.name, &std::pair<std::string, TaskKinds>::first); taken != named.end()) {
+					errors.push_back(where + (taken->second.chains.empty() ? ": its name is already a task type" : ": its name is already a chain"));
 					continue;
 				}
-				TaskMask mask = 0;
+				TaskKinds kinds;
 				for (const std::string& task : group.tasks) {
-					const auto type = std::ranges::find(types, task, &std::pair<std::string, TaskMask>::first);
-					if (type == types.end()) {
+					const auto found = std::ranges::find(named, task, &std::pair<std::string, TaskKinds>::first);
+					if (found == named.end()) {
 						errors.push_back(where + ": the sim has no task type '" + task + "'");
-					} else {
-						mask |= type->second;
+						continue;
 					}
+					kinds.mask |= found->second.mask;
+					kinds.chains.insert(kinds.chains.end(), found->second.chains.begin(), found->second.chains.end());
 				}
-				groups.emplace_back(group.name, mask);
+				std::ranges::sort(kinds.chains);
+				groups.emplace_back(group.name, std::move(kinds));
 			}
 			return groups;
 		}
 
-		void provideCurrentTask(ConditionVocabulary& vocabulary, const assets::ConditionConfig& config, std::vector<std::string>& errors) {
-			std::vector<std::pair<std::string, TaskMask>> names = engineTaskTypes();
-			std::vector<std::pair<std::string, TaskMask>> groups = taskGroups(config, names, errors);
+		void provideCurrentTask(
+			ConditionVocabulary&		   vocabulary,
+			const assets::ConditionConfig& config,
+			std::span<const std::string>   chainIds,
+			std::vector<std::string>&	   errors
+		) {
+			std::vector<std::pair<std::string, TaskKinds>> names;
+			for (const auto& [name, mask] : engineTaskTypes()) {
+				names.emplace_back(name, TaskKinds{.mask = mask, .chains = {}});
+			}
+			for (std::size_t chain = 0; chain < chainIds.size(); ++chain) {
+				names.emplace_back(chainIds[chain], TaskKinds{.mask = 0, .chains = {static_cast<uint32_t>(chain)}});
+			}
+			std::vector<std::pair<std::string, TaskKinds>> groups = taskGroups(config, names, errors);
 			names.insert(names.end(), std::make_move_iterator(groups.begin()), std::make_move_iterator(groups.end()));
 			auto kinds = bindEngineNames(vocabulary, "current_task", names, errors);
 			record(errors, vocabulary.provide("current_task", ValueType::Truth, {ValueType::Symbol}, [kinds](const TermCall& call) {
-				const TaskMask*	 mask = kinds->find(call.arguments[0].symbol());
+				const TaskKinds* named = kinds->find(call.arguments[0].symbol());
 				const ecs::Task* task = call.context.world.getComponent<ecs::Task>(call.context.colonist);
-				if (mask == nullptr || task == nullptr) {
+				if (named == nullptr || task == nullptr) {
 					return TermValue::unknown();
 				}
-				return TermValue::fromTruth((*mask & maskOf(task->type)) != 0);
+				return TermValue::fromTruth(named->matches(*task));
 			}));
 		}
 
@@ -226,12 +256,13 @@ namespace conditions {
 		ConditionVocabulary&		   vocabulary,
 		const assets::ConditionConfig& config,
 		const assets::TraitRegistry&   traits,
+		std::span<const std::string>   chainIds,
 		std::vector<std::string>&	   errors
 	) {
 		provideNeed(vocabulary, errors);
 		provideAttribute(vocabulary, errors);
 		provideTrait(vocabulary, traits, errors);
-		provideCurrentTask(vocabulary, config, errors);
+		provideCurrentTask(vocabulary, config, chainIds, errors);
 		provideMidCraft(vocabulary, errors);
 	}
 

@@ -13,6 +13,7 @@ add_library(assets
     assets/ItemOverlays.cpp
     assets/TurnQuanta.cpp
     assets/MeshSilhouette.cpp
+    assets/SilhouettePrewarm.cpp
     assets/ViewConfig.cpp
     assets/GroundTint.cpp
     assets/GroundTransition.cpp
