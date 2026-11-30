@@ -68,7 +68,7 @@ A field is drawn on explored ground. Ground in the unexplored area can't be part
 
 ### Drawing a field
 
-Fields use the shared area drawing tools ([Area drawing](./area-drawing.md)): Rectangle, Freeform, and Paint with a circle or square brush of adjustable size, each in add or subtract. The same family draws foundations, dumping zones, and paths. Paint suits fields best, since good ground rarely comes in rectangles: a player can paint along a river bank where the suitability overlay is green and leave out the stony patch in the middle.
+Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rectangle, Freeform, and Paint with a circle or square brush of adjustable size, each in add or subtract. The same family draws foundations, dumping zones, and paths. Paint suits fields best, since good ground rarely comes in rectangles: a player can paint along a river bank where the suitability overlay is green and leave out the stony patch in the middle.
 
 What the shared tools do (snapping, brush shapes and sizes, turning painted strokes into a clean polygon, the shape rules) is that spec's. What's particular to a field:
 
@@ -1021,7 +1021,7 @@ Technology adds to farming at set points. Each is designed here as far as where 
 
 ## Related documents
 
-- [Area drawing](./area-drawing.md): the shared Rectangle, Freeform, and Paint tools fields are drawn with.
+- [Drawing system](./drawing-system.md): the shared Rectangle, Freeform, and Paint tools fields are drawn with.
 - [Area clearing](./area-clearing.md): the shared clear-area behaviour and the parameters a field sets.
 - [Wild plant spread](./wild-plant-spread.md): weeds, volunteers, and regrowth on cleared and removed ground.
 - [Building and construction](./building-construction.md): foundations, the other main user of area clearing.

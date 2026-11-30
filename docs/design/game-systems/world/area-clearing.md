@@ -46,7 +46,7 @@ One policy, used by every user:
 
 ## Keep-clear areas
 
-A keep-clear area is a persistent area, unlike a clear order, which is a temporary work order over a region. While it exists, anything that arrives in it (an item set down, a plant spreading in, per the area's own rules) gets a clear order for that one thing, not for the whole area. Zones inherit this behaviour: a field, a dumping zone, and a path are keep-clear areas, each with its own rules for what counts as an arrival. A player may also draw a standalone keep-clear area with the [shared area tools](./area-drawing.md), a zone type that keeps its ground free of items and plants.
+A keep-clear area is a persistent area, unlike a clear order, which is a temporary work order over a region. While it exists, anything that arrives in it (an item set down, a plant spreading in, per the area's own rules) gets a clear order for that one thing, not for the whole area. Zones inherit this behaviour: a field, a dumping zone, and a path are keep-clear areas, each with its own rules for what counts as an arrival. A player may also draw a standalone keep-clear area with the [shared drawing tools](./drawing-system.md), a zone type that keeps its ground free of items and plants.
 
 | Keep-clear area | What counts as an arrival, and what happens |
 |-----------------|---------------------------------------------|
@@ -73,7 +73,7 @@ The region is the user's polygon.
 
 - [Building and construction](./building-construction.md): foundations, which clear their footprint.
 - [Farming](./farming.md): fields, which mark cleared ground Cleared by position and keep groundcover for tilling.
-- [Area drawing](./area-drawing.md): the shared tools regions are drawn with.
+- [Drawing system](./drawing-system.md): the shared tools regions are drawn with.
 - [Wild plant spread](./wild-plant-spread.md): what grows back into cleared ground, and persistence.
 - [Storage system](../../features/storage-system.md): where cleared produce goes.
 - [Task claims: build-site clear](../../../technical/task-claims.md#build-site-clear): how a foundation's footprint is emptied in code.
