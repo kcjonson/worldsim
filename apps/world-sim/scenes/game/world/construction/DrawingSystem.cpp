@@ -26,7 +26,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <limits>
 #include <span>
 
@@ -768,7 +767,13 @@ namespace world_sim {
 			.preset = preset,
 			.wallHost = wallHost_,
 			.editTarget = editTarget_,
+			.placedItemsRevision = placedItemsRevision(),
 		};
+	}
+
+	std::uint64_t DrawingSystem::placedItemsRevision() const {
+		const ecs::PlacedItemSystem* items = ecsWorld_ != nullptr ? ecsWorld_->tryGetSystem<ecs::PlacedItemSystem>() : nullptr;
+		return items != nullptr ? items->items().revision() : 0;
 	}
 
 	bool DrawingSystem::reuseSnapMemo(const SnapMemoKey& key) {

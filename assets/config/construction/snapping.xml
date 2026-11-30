@@ -27,7 +27,8 @@
   <edgeSnapRadiusPx>12</edgeSnapRadiusPx>
 
   <!-- Placing an item: the nearest wall face or foundation edge within this distance
-       of the item's pivot turns it square to itself. The item's other snaps share the
+       of the item's pivot turns it square to itself. A world range in metres, the same
+       at every zoom, unlike the catch distances above. The item's other snaps share the
        values above: the angle step, the angle catch window, the edge snap radius (its
        flush slide), guideDirectionToleranceDegrees, and doubleClickDistancePx (a drag
        that turns it). -->

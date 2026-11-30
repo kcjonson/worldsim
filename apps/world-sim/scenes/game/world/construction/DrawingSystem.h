@@ -583,9 +583,13 @@ namespace world_sim {
 			const assets::ThicknessPreset*		 preset = nullptr; // the wall's thickness, from the material and preset name
 			construction::FoundationId			 wallHost = construction::kInvalidFoundation;
 			construction::FoundationId			 editTarget = construction::kInvalidFoundation;
+			std::uint64_t						 placedItemsRevision = 0; // the wall trial's item check reads the placed items
 
 			bool operator==(const SnapMemoKey&) const = default;
 		};
+
+		/// The placed items' revision (PlacedItemIndex::revision), 0 with no placed item system.
+		[[nodiscard]] std::uint64_t placedItemsRevision() const;
 
 		[[nodiscard]] SnapMemoKey snapMemoKey(Foundation::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const;
 

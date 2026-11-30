@@ -667,6 +667,30 @@ TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) 
 	EXPECT_EQ(lastToast(), "Wall not built: 1 segment: " + construction::validationReason(construction::ValidationCode::XCrossing));
 }
 
+// The same mid-chain commit, then the chain closed on its first point: the close verdict reads red, the closing pair
+// itself passes, so the click closes, builds the rest, and tells what it did not build.
+TEST_F(DrawingWallCloseTest, AClosedChainTellsTheSegmentAWallWasCommittedAcross) {
+	placeFreeform({{3.0F, 1.0F}, {3.0F, -2.0F}, {6.0F, -1.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	const construction::FoundationId host = drawing->world().foundations().front().id;
+	ASSERT_TRUE(drawing->world()
+					.commitSegment(
+						geometry::quantize(Foundation::Vec2{2.0F, -0.5F}), geometry::quantize(Foundation::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						drawing->world().version()
+					)
+					.ok());
+	hover({3.0F, 1.0F});
+	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
+	toasts.clear();
+	clickWith(*drawing, {3.0F, 1.0F});
+	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(segmentCount(), 2U + 2U);
+	ASSERT_EQ(toasts.size(), 2U) << lastToast();
+	EXPECT_EQ(toasts[0].first + ": " + toasts[0].second, "Wall placed: 2 segments (Wood)");
+	EXPECT_EQ(lastToast(), "Wall not built: 1 segment: " + construction::validationReason(construction::ValidationCode::XCrossing));
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+}
+
 // Clear of the wall, the whole chain builds: the halo, and three new segments.
 TEST_F(DrawingWallCloseTest, ChainClearOfTheWallDrawsTheHaloAndBuildsWhole) {
 	placeFreeform({{3.0F, 1.0F}, {3.0F, -2.0F}, {6.0F, -1.0F}});
@@ -1056,6 +1080,40 @@ TEST_F(DrawingFordTest, AWallThroughAPlacedItemIsRefused) {
 	};
 	EXPECT_FALSE(across(0.85F)) << "the centreline clear of the clearance, the band in it";
 	EXPECT_TRUE(across(0.95F)) << drawing->status().message;
+	assets::AssetRegistry::Get().clearDefinitions();
+}
+
+// The item a segment met is hauled away while the pointer stays still: the next move at the same spot reads the
+// placed items again, and the click places the point.
+TEST_F(DrawingFordTest, AnItemRemovedUnderAStillPointerNoLongerRefusesTheSegment) {
+	constexpr const char* kCrateItem = "Test_DrawingWallRemovedCrate";
+	assets::AssetDefinition item;
+	item.defName = kCrateItem;
+	item.assetType = assets::AssetType::Parts;
+	item.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+	item.partsColliders.push_back(
+		{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.3F, -0.3F}, {0.3F, -0.3F}, {0.3F, 0.3F}, {-0.3F, 0.3F}}}
+	);
+	assets::AssetRegistry::Get().registerTestDefinition(item);
+	const ecs::EntityID crate = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{5.0F, kCreekY - 13.0F}});
+	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{10.0F, kCreekY - 8.0F}});
+	seen.world.update(0.016F);
+
+	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
+	drawing->activateWallTool();
+	click({10.0F, kCreekY - 11.0F});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	hover({10.0F, kCreekY - 5.0F});
+	ASSERT_EQ(drawing->status().message, "an item or its clearance is in the way");
+
+	seen.world.destroyEntity(crate);
+	seen.world.update(0.016F);
+	hover({10.0F, kCreekY - 5.0F});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	click({10.0F, kCreekY - 5.0F});
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
 	assets::AssetRegistry::Get().clearDefinitions();
 }
 
