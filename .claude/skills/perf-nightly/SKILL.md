@@ -39,7 +39,7 @@ node scripts/perf.mjs range
 It answers `base` (the last tested SHA), `tip`, every merge between them with its PR, `Perf:` line and whether it is perf-relevant, and the open regressions. Two lists decide the night:
 
 - `relevant`: merges that could move frame time. Not empty means the frame captures run (`measure`).
-- `benchTargets`: the libraries whose microbenchmarks a merge reached (`world`, `assets`, `worldgen`). Not empty means those run (`bench`). They time chunk and planet generation directly, with no game. `benchRewritten` names a target left out because a merge changed its `.bench.cpp`, so base and tip time different work: say so in the report.
+- `benchTargets`: the libraries whose microbenchmarks a merge reached (`world`, `assets`, `worldgen`, `sim`). Not empty means those run (`bench`). They time chunk and planet generation directly, with no game. `benchRewritten` names a target left out because a merge changed its `.bench.cpp`, so base and tip time different work: say so in the report.
 
 Then:
 

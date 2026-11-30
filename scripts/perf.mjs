@@ -52,6 +52,7 @@ const kBenchTargets = {
 	world: [/^libs\/(world|worldgen)\//],
 	assets: [/^libs\/assets\//],
 	worldgen: [/^libs\/worldgen\//],
+	sim: [/^libs\/(sim|world|worldgen|assets)\//],
 };
 const kIdleChecksNeeded = 2;
 const kBatchPort = 8097;
