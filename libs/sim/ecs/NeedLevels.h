@@ -7,7 +7,7 @@
 #include "components/Needs.h"
 
 #include <assets/Entries.h>
-#include <assets/ThoughtConfig.h>
+#include <assets/NeedLevelNames.h>
 
 #include <array>
 #include <cstddef>
@@ -27,6 +27,9 @@ namespace ecs {
 		/// that name. Nothing is kept when there are errors.
 		std::vector<std::string> load(const assets::EntryLibrary& library, std::string_view creatureName);
 
+		/// True once a load had no errors; a colonist's needs are built only from loaded levels.
+		[[nodiscard]] bool loaded() const { return isLoaded; }
+
 		[[nodiscard]] const Thresholds& thresholdsOf(NeedType need) const { return thresholds[static_cast<std::size_t>(need)]; }
 		/// Percent per game minute; 0 for a need a provider sets, which holds where it is put.
 		[[nodiscard]] float drainOf(NeedType need) const { return drains[static_cast<std::size_t>(need)]; }
@@ -37,6 +40,7 @@ namespace ecs {
 		std::array<Thresholds, static_cast<std::size_t>(NeedType::Count)> thresholds{};
 		std::array<float, static_cast<std::size_t>(NeedType::Count)>	  drains{};
 		std::array<float, static_cast<std::size_t>(NeedType::Count)>	  moodCosts{};
+		bool															  isLoaded = false;
 	};
 
 	/// One line for each need of `library`'s creature `creatureName` set by a provider (<setBy>) that nothing in

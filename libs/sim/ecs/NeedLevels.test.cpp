@@ -1,5 +1,5 @@
-// NeedLevels: the shipped human's need entries give the levels, drains, and mood costs the hand-written list and
-// needs.xml gave, and each thing the sim's fixed list of needs cannot take is refused with its exact text.
+// NeedLevels: the shipped human's levels, drains, and mood costs, value for value, and each thing the sim's fixed
+// list of needs cannot take refused with its exact text.
 
 #include "NeedLevels.h"
 
@@ -25,9 +25,8 @@ namespace ecs::test {
 			float	 moodCost;
 		};
 
-		/// Every need's values before the need entries: thresholds and costs as needs.xml gave them, drains as the
-		/// literals in Needs.cpp did.
-		constexpr std::array<NeedValues, static_cast<std::size_t>(NeedType::Count)> kCarriedOver = {{
+		/// The shipped human's needs. A change to a shipped need's value changes play, and this table with it.
+		constexpr std::array<NeedValues, static_cast<std::size_t>(NeedType::Count)> kShippedHumanNeeds = {{
 			{NeedType::Hunger, 50.0F, 25.0F, 10.0F, 0.08F, 25.0F},
 			{NeedType::Thirst, 50.0F, 25.0F, 10.0F, 0.12F, 25.0F},
 			{NeedType::Energy, 30.0F, 20.0F, 10.0F, 0.05F, 20.0F},
@@ -57,10 +56,12 @@ namespace ecs::test {
 
 	} // namespace
 
-	TEST(NeedLevels, TheShippedHumanCarriesOverEveryLevelDrainAndMoodCost) {
+	TEST(NeedLevels, TheShippedHumansLevelsDrainsAndMoodCostsAreExact) {
 		const NeedLevels&	 levels = testing::shippedNeedLevels();
+		EXPECT_TRUE(levels.loaded());
+		EXPECT_FALSE(NeedLevels{}.loaded());
 		const NeedsComponent spawned = testing::shippedNeeds();
-		for (const NeedValues& expected : kCarriedOver) {
+		for (const NeedValues& expected : kShippedHumanNeeds) {
 			const char* name = needLabel(expected.need);
 			EXPECT_EQ(levels.thresholdsOf(expected.need), (NeedLevels::Thresholds{expected.seek, expected.urgent, expected.critical})) << name;
 			EXPECT_EQ(levels.drainOf(expected.need), expected.drainPerGameMinute) << name;
@@ -136,7 +137,7 @@ namespace ecs::test {
 				"[creatures] Beast: has no need \"temperature\", which the sim tracks for every colonist",
 			})
 		);
-		EXPECT_EQ(levels.drainOf(NeedType::Thirst), 0.0F) << "nothing is kept when there are errors";
+		EXPECT_FALSE(levels.loaded()) << "nothing is kept when there are errors";
 	}
 
 } // namespace ecs::test

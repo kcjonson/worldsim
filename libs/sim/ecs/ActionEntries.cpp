@@ -1,7 +1,6 @@
 #include "ActionEntries.h"
 
 #include <assets/AssetRegistry.h>
-#include <conditions/ColonistTerms.h>
 
 #include <algorithm>
 #include <optional>
@@ -252,10 +251,6 @@ namespace ecs {
 		[[nodiscard]] bool canFail(const assets::EffectRow& row) {
 			const Performs performs = performedBy(row);
 			return performs != Performs::Nothing && performs != Performs::WorkUp && performs != Performs::WorkDown;
-		}
-
-		[[nodiscard]] std::string needIdOf(NeedType need) {
-			return conditions::conditionName(needLabel(need));
 		}
 
 		[[nodiscard]] std::string whereOf(const assets::ActionEntry& entry) {
@@ -628,15 +623,6 @@ namespace ecs {
 		};
 
 	} // namespace
-
-	std::optional<NeedType> trackedNeed(std::string_view needId) {
-		const auto tracked =
-			std::ranges::find_if(kNeedLabels, [needId](const char* label) { return conditions::conditionName(label) == needId; });
-		if (tracked == kNeedLabels.end()) {
-			return std::nullopt;
-		}
-		return static_cast<NeedType>(tracked - kNeedLabels.begin());
-	}
 
 	std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id) {
 		return trackedNeed(library.needIds[id.index]);

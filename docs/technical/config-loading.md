@@ -194,11 +194,13 @@ human's needs into the levels, drains, and mood costs of the sim's fixed list of
 need of the human's it does not hold, a need it holds that the human lacks, and a `<drains>` with `<rate>`
 rows are errors naming the creature and the need
 (`[creatures] Human: has no need "hygiene", which the sim tracks for every colonist`). A need set by a
-provider does not drain; nothing in the sim answers a provider, so the need holds at full and the load logs
-that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
+provider the sim does not answer does not drain and holds at full; the load logs that once at info level.
+There is no C++ default for a level, a drain, or a cost: every colonist's
 `NeedsComponent` is constructed from the loaded `NeedLevels`, each `Need` carrying its thresholds, its
 `decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought sources, and `MoodSystem` read the
-same numbers. Also once the library loads clean, `ecs::resolveActionEntries` (libs/sim/ecs/ActionEntries.h) resolves every action entry, once, to its handle and
+same numbers.
+
+Once the library loads clean, `ecs::resolveActionEntries` (libs/sim/ecs/ActionEntries.h) resolves every action entry, once, to its handle and
 plain values in a table by handle, so nothing reads the library when an action runs. That pass refuses what the
 engine cannot do, each an error naming the file, the entry, and the element: a need the sim does not track, a
 `scaleBy` other than `sleep_quality`, a `<damage>`, a `<consume>` of other than edible units or of more than one

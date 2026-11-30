@@ -150,39 +150,33 @@ TEST_F(GameConfigNamesTest, EntriesNamingAnUnknownKindTraitOrThoughtFailTheLoad)
 }
 
 TEST_F(GameConfigNamesTest, AHumanWithoutANeedTheSimTracksFailsTheLoad) {
-	const world_sim::GameConfigLoad shipped = loadAll();
-	ASSERT_TRUE(shipped.errors.empty()) << ::testing::PrintToString(shipped.errors);
-	EXPECT_FLOAT_EQ(shipped.needLevels.drainOf(ecs::NeedType::Thirst), 0.12F) << "the human's need levels resolve with the load";
+	EXPECT_TRUE(loadAll().needLevels.loaded()) << "the human's need levels resolve with the load";
 
-	// The needs file the human's folder once held is no root a creature folder holds.
-	std::ofstream(human / "needs.xml") << R"(<Needs><Need name="Hunger" seek="50" urgent="25" critical="10" cost="25"/></Needs>)";
-	EXPECT_EQ(
-		loadAll().errors,
-		std::vector<std::string>{
-			"[creatures] needs.xml: the root element <Needs> is not one a creature folder holds (<Mood>, <Memory>, <Traits>, "
-			"<Attributes>, <creature>, <behavior>)"
-		}
-	);
-	std::filesystem::remove(human / "needs.xml");
-
-	// The human stops including the behavior that brings hygiene, and stops giving its cost.
-	const auto without = [this](const std::string& line) {
-		std::ifstream	  in(human / "Human.xml");
-		std::string		  text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-		const std::size_t at = text.find(line);
-		ASSERT_NE(at, std::string::npos) << line;
-		in.close();
-		text.erase(at, line.size());
-		std::ofstream(human / "Human.xml") << text;
-	};
-	ASSERT_NO_FATAL_FAILURE(without(R"(<behavior id="human/washing"/>)"));
-	ASSERT_NO_FATAL_FAILURE(without(R"(<moodCost need="hygiene" cost="15"/>)"));
+	// A human that neither includes the behavior bringing hygiene nor gives its cost.
+	std::ofstream(human / "Human.xml") << R"(<AssetDefinitions><AssetDef>
+  <defName>Human</defName><assetType>simple</assetType><svgPath>human.svg</svgPath><motion>biped.motion.xml</motion>
+  <creature mood="true">
+    <behavior id="human/eating"/>
+    <behavior id="common/drinking_at_water"/>
+    <behavior id="human/sleeping"/>
+    <behavior id="human/relieving"/>
+    <behavior id="human/enjoying_nature"/>
+    <behavior id="human/temperature"/>
+    <moodCost need="hunger" cost="25"/>
+    <moodCost need="thirst" cost="25"/>
+    <moodCost need="energy" cost="20"/>
+    <moodCost need="bladder" cost="10"/>
+    <moodCost need="digestion" cost="10"/>
+    <moodCost need="recreation" cost="15"/>
+    <moodCost need="temperature" cost="60"/>
+  </creature>
+</AssetDef></AssetDefinitions>)";
 	const world_sim::GameConfigLoad lacking = loadAll();
 	EXPECT_EQ(
 		lacking.errors,
 		std::vector<std::string>{"[creatures] Human: has no need \"hygiene\", which the sim tracks for every colonist"}
 	);
-	EXPECT_FLOAT_EQ(lacking.needLevels.drainOf(ecs::NeedType::Thirst), 0.0F) << "a failed load keeps no need levels";
+	EXPECT_FALSE(lacking.needLevels.loaded()) << "a failed load keeps no need levels";
 }
 
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {

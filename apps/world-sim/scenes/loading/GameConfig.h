@@ -31,9 +31,8 @@ namespace world_sim {
 	/// the human (`creaturesRoot/Human`) lacks a file of any of the four kinds it reads (one error per kind), those
 	/// are the load's errors and no loader runs; otherwise load the work config from `configRoot`, then, when it
 	/// loaded clean, the behavior library and the creatures with the factories' action entries and the human's need
-	/// levels resolved from it, and
-	/// the colonist rules from `configRoot` and the human's files, with the thought sources' actions resolved once
-	/// both have loaded. An empty error list means everything is loaded and valid.
+	/// levels resolved from it, and the colonist rules from `configRoot` and the human's files, with the thought
+	/// sources' actions resolved once both have loaded. An empty error list means everything is loaded and valid.
 	[[nodiscard]] GameConfigLoad loadGameConfig(const std::filesystem::path& configRoot, const std::filesystem::path& creaturesRoot);
 
 } // namespace world_sim

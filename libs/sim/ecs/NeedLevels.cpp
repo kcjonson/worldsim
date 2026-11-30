@@ -1,9 +1,5 @@
 #include "NeedLevels.h"
 
-#include "ActionEntries.h"
-
-#include <conditions/ColonistTerms.h>
-
 #include <optional>
 
 namespace ecs {
@@ -22,7 +18,7 @@ namespace ecs {
 		std::array<bool, static_cast<std::size_t>(NeedType::Count)>		  given{};
 		for (const assets::CreatureNeed& need : creature->needs) {
 			const std::string			  needWhere = where + "need \"" + library.needIds[need.id.index] + "\"";
-			const std::optional<NeedType> tracked = trackedNeed(library, need.id);
+			const std::optional<NeedType> tracked = trackedNeed(library.needIds[need.id.index]);
 			if (!tracked) {
 				errors.push_back(needWhere + " is no need the sim tracks");
 				continue;
@@ -41,7 +37,7 @@ namespace ecs {
 		for (std::size_t index = 0; index < given.size(); ++index) {
 			if (!given[index]) {
 				errors.push_back(
-					where + "has no need \"" + conditions::conditionName(kNeedLabels[index]) + "\", which the sim tracks for every colonist"
+					where + "has no need \"" + needIdOf(static_cast<NeedType>(index)) + "\", which the sim tracks for every colonist"
 				);
 			}
 		}
@@ -49,6 +45,7 @@ namespace ecs {
 			thresholds = loaded;
 			drains = loadedDrains;
 			moodCosts = loadedMoodCosts;
+			isLoaded = true;
 		}
 		return errors;
 	}

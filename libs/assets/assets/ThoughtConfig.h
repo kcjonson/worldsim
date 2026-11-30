@@ -5,7 +5,8 @@
 // type by adding a file. Conditions are kept as text here; the sim parses them against its vocabulary.
 // See /docs/design/game-systems/colonists/thoughts.md (Data).
 
-#include <array>
+#include "assets/NeedLevelNames.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -16,13 +17,6 @@
 namespace assets {
 
 	enum class ThoughtImportance : uint8_t { Trivial, Normal, Major };
-
-	/// The names a need's levels go by, highest first: the attributes of a <need>, which a need source's
-	/// `threshold` names. A need is at its top level at or above the first, and one level lower below each.
-	inline constexpr std::array<const char*, 3> kNeedThresholdNames = {"seek", "urgent", "critical"};
-
-	/// The index of a threshold name in kNeedThresholdNames; size() when it names none.
-	[[nodiscard]] std::size_t needThresholdIndex(const std::string& name);
 
 	/// An emotion word from the shared list, the closed set a thought type's feelings are checked against.
 	struct FeelingDef {

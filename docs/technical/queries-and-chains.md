@@ -1958,7 +1958,7 @@ for the next relief.
 
 ### Enjoying nature
 
-Recreation is acted on (WOR-1054, enjoy nature). A bored colonist walks to a pleasant spot near it and
+Recreation is acted on. A bored colonist walks to a pleasant spot near it and
 restores a little Recreation over a long time, keeping what it gained when something pulls it away:
 
 ```xml
@@ -2353,9 +2353,7 @@ Rules from the first build of the need entries:
 
 - 2026-11-29: A colonist's needs are built from the human's entries: levels, drain, and mood cost, with no value in code.
 - 2026-11-29: A behavior may hold a need and nothing else; `human/temperature` holds Temperature, and `human/enjoying_nature` holds Recreation.
-- 2026-11-29: The sim's fixed list of needs is exactly the human's: a need of the human's outside it, and a need of the list the human lacks, are load errors naming the creature and the need.
-- 2026-11-29: A `<rate>` row on a drain of the human's is a load error, since nothing evaluates a drain's rate rows.
-- 2026-11-29: A need set by a provider has no drain, and each one whose provider nothing answers is logged once at load.
+- 2026-11-29: A drain's rate rows are not evaluated yet; a creature with one is a load error naming the need.
 - 2026-11-29: A creature with no mood takes no mood cost from any need.
 - 2026-11-29: A thought source names a need by its id, and one naming none of the sim's needs is a load error.
 - 2026-11-29: A `<Needs>` file in a creature folder is a load error, like any root the folder does not hold.

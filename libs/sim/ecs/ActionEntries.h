@@ -45,7 +45,6 @@
 #include <limits>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -195,9 +194,6 @@ namespace ecs {
 		ActionEntries			 actions;
 		std::vector<std::string> errors;
 	};
-
-	/// The sim's need for a need id, its label as conditions write it (hunger); none for a need it does not track.
-	[[nodiscard]] std::optional<NeedType> trackedNeed(std::string_view needId);
 
 	/// The sim's need for a need id of `library`; none for a need it does not track. Resolved at load, never per tick.
 	[[nodiscard]] std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id);

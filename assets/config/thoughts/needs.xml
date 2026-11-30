@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Thoughts about a need changing level. They carry no mood effect: a low need already lowers mood
-  through the needs score (assets/world/creatures/Human/mood.xml). A need is named by its id,
-  and its thresholds are on its <need> entry (assets/config/behaviors); the <source> form is described in
-  events.xml.
+  through the needs score (assets/world/creatures/Human/mood.xml). A need is named by its id, and
+  its thresholds are on its <need> entry (assets/config/behaviors); the <source> form is described
+  in events.xml.
 -->
 <thoughts>
   <thought id="getting_peckish" label="Getting peckish" importance="trivial">

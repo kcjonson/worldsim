@@ -4,6 +4,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace ecs {
 
@@ -29,6 +32,12 @@ namespace ecs {
 		auto index = static_cast<size_t>(type);
 		return (index < kNeedLabels.size()) ? kNeedLabels[index] : "Unknown";
 	}
+
+	/// A need's id, its label as the behaviors' <need> entries and the conditions write it (hunger).
+	[[nodiscard]] std::string needIdOf(NeedType need);
+
+	/// The sim's need for a need id; none for a need it does not track.
+	[[nodiscard]] std::optional<NeedType> trackedNeed(std::string_view needId);
 
 	class NeedLevels;
 
