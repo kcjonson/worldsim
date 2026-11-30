@@ -32,7 +32,6 @@ TEST(DrawingStateJson, NoToolIsNoneWithNothingProposed) {
 	shot.verdict = {.valid = true, .proposed = false};
 	const std::string json = render(shot);
 	EXPECT_TRUE(contains(json, "\"tool\":\"none\"")) << json;
-	EXPECT_TRUE(contains(json, "\"lastFoundationTool\":\"rectangle\"")) << json;
 	EXPECT_TRUE(contains(json, "\"points\":[]")) << json;
 	EXPECT_TRUE(contains(json, "\"pointer\":null")) << json;
 	EXPECT_TRUE(contains(json, "\"snap\":null")) << json;
@@ -42,7 +41,6 @@ TEST(DrawingStateJson, NoToolIsNoneWithNothingProposed) {
 TEST(DrawingStateJson, AFreeformShapeMidDrawNamesItsSnapGuidesAndRefusal) {
 	DrawingSnapshot shot;
 	shot.tool = world_sim::ToolKind::Foundation;
-	shot.lastFoundationTool = world_sim::FoundationTool::Freeform;
 	shot.followingPointer = true;
 	shot.pointer = Foundation::Vec2{4.2F, -2.6F};
 	shot.points = {{0.0F, 0.0F}, {4.0F, 0.0F}};
@@ -113,7 +111,7 @@ TEST(DrawingStateJson, SettingsKeyGuideAndDialogAreThereWithOrWithoutATool) {
 	for (const DrawingSnapshot& shot : {DrawingSnapshot{}, withTool}) {
 		const auto parsed = nlohmann::json::parse(render(shot, context));
 		const auto& settings = parsed.at("settings");
-		EXPECT_EQ(settings.size(), 11U);
+		EXPECT_EQ(settings.size(), 12U);
 		EXPECT_TRUE(settings.at("angleSteps").get<bool>());
 		EXPECT_FALSE(settings.at("guidesFromShape").get<bool>());
 		EXPECT_DOUBLE_EQ(settings.at("rectangleGridSpacingMeters").get<double>(), 0.5);
@@ -151,7 +149,7 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 		return nlohmann::json::parse(render(DrawingSnapshot{}, context)).at("settings");
 	};
 	const auto baseline = settingsOf(DrawingSettings{});
-	EXPECT_EQ(baseline.size(), flags.size() + 1);
+	EXPECT_EQ(baseline.size(), flags.size() + 2);
 	for (const Flag& flag : flags) {
 		DrawingSettings changed;
 		changed.*flag.member = true;
@@ -164,6 +162,11 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 	auto expected = baseline;
 	expected["rectangleGridSpacingMeters"] = 0.5;
 	EXPECT_EQ(settingsOf(finer), expected);
+	DrawingSettings freeform;
+	freeform.foundationTool = assets::FoundationTool::Freeform;
+	expected = baseline;
+	expected["foundationTool"] = "Freeform";
+	EXPECT_EQ(settingsOf(freeform), expected);
 
 	DrawingStateContext context;
 	EXPECT_TRUE(contains(render(DrawingSnapshot{}, context), "\"rectangleGridSpacingMeters\":1.000"));
@@ -207,10 +210,14 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		StatusHintTone tone;
 	};
 	const auto rectangle = [](int points, bool valid, const char* message) {
-		return DrawingStatus{.active = true, .foundationTool = world_sim::FoundationTool::Rectangle, .pointCount = points, .valid = valid, .message = message};
+		return DrawingStatus{
+			.active = true, .foundationTool = assets::FoundationTool::Rectangle, .pointCount = points, .valid = valid, .message = message
+		};
 	};
 	const auto freeform = [](int points, bool valid, const char* message) {
-		return DrawingStatus{.active = true, .foundationTool = world_sim::FoundationTool::Freeform, .pointCount = points, .valid = valid, .message = message};
+		return DrawingStatus{
+			.active = true, .foundationTool = assets::FoundationTool::Freeform, .pointCount = points, .valid = valid, .message = message
+		};
 	};
 	const auto wall = [](int points, bool valid, const char* message) {
 		return DrawingStatus{.active = true, .wall = true, .pointCount = points, .valid = valid, .message = message};

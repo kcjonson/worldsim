@@ -407,6 +407,13 @@ namespace assets {
 			defaults.showKeyGuide = settingFlag("showKeyGuide", defaults.showKeyGuide);
 			defaults.rectangleGridSpacingMeters =
 				d.child("rectangleGridSpacingMeters").text().as_float(defaults.rectangleGridSpacingMeters);
+			defaults.foundationTool = parseEnum(
+				d,
+				"foundationTool",
+				defaults.foundationTool,
+				snappingErrors,
+				{{"rectangle", FoundationTool::Rectangle}, {"freeform", FoundationTool::Freeform}}
+			);
 		}
 
 		cfg.originCloseRadiusMeters = root.child("originCloseRadiusMeters").text().as_float(0.5F);

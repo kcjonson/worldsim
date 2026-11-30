@@ -128,7 +128,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 
 Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's drawing view has them. Their points are world points (x, y) in meters on open ground east of the creek, clear of the foundations built above: centre the camera on (40, 10) with `control?action=camera&x=40&y=10&zoom=3` and convert each to the pixel `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)). The camera resets with each new game, so centre it again after each Quick Start (steps 37, 48 and 60). A move out of the window is `ev=move,-5,-5`, which pauses a tool the way a real exit does.
 
-12. Open the Build menu: it has one Foundation entry. Pick it: the Rectangle tool opens, the first pick this session (`tool` `foundationRectangle`, `lastFoundationTool` `rectangle`). The config strip shows the tool picker with Rectangle picked, the Wood material card, and "Click or drag from a corner" (`status.hint`).
+12. Open the Build menu: it has one Foundation entry. Pick it: the Rectangle tool opens, the first pick this session (`tool` `foundationRectangle`, `settings.foundationTool` `Rectangle`). The config strip shows the tool picker with Rectangle picked, the Wood material card, and "Click or drag from a corner" (`status.hint`).
 
 13. Move the pointer to (40.4, 10.3): the white snapped-point marker (a dot with four ticks) sits on the whole-metre grid point nearest the pointer (`snap.kind` `Grid`, `snap.point` (40, 10)).
 
@@ -160,7 +160,7 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 27. Click (55, 14), (55, 19) and (50, 19), then move to (50.2, 14.1) (`snap.kind` `Origin`, `snap.closesShape` true) and click the first point again: it closes into another foundation with `"area":25`.
 
-28. Press Esc to leave the tool and pick Foundation in the Build menu: Freeform opens (`tool` `foundationFreeform`, `lastFoundationTool` `freeform`), picked in the strip.
+28. Press Esc to leave the tool and pick Foundation in the Build menu: Freeform opens (`tool` `foundationFreeform`, `settings.foundationTool` `Freeform`), picked in the strip.
 
 29. Pick Rectangle in the picker: the Rectangle tool is on again (`tool` `foundationRectangle`).
 

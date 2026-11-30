@@ -1,7 +1,8 @@
 // Settings Scene - game options.
 //
 // Options screen: a title, then the interface size, the landing settings, and the drawing settings, each
-// under its kicker, one switch (or choice) each. Every change applies at once and is saved to the settings
+// under its kicker, one switch (or choice) each, the drawing settings led by three one-shot presets that set
+// the helper switches and the foundation tool together. Every change applies at once and is saved to the settings
 // file as it changes: the interface size is the App's ui.scale, the rest world_sim::UserSettings. Opened over the
 // main menu or the paused game, ESC or Back pops it; reached by name (--scene, the dev server's control),
 // with nothing under it, they go to the main menu.
@@ -23,10 +24,12 @@
 #include <ui/shapes/Text.h>
 #include <utils/Log.h>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -55,6 +58,18 @@ namespace {
 		}
 		return labels;
 	}
+
+	struct PresetButton {
+		const char*				 id;
+		const char*				 label;
+		world_sim::DrawingPreset preset;
+	};
+
+	constexpr std::array<PresetButton, 3> kPresets{{
+		{"drawing_preset_basic", "Basic", world_sim::DrawingPreset::Basic},
+		{"drawing_preset_freeform", "Freeform", world_sim::DrawingPreset::Freeform},
+		{"drawing_preset_helpers", "Freeform with helpers", world_sim::DrawingPreset::FreeformWithHelpers},
+	}};
 
 	struct SettingsArgs {
 		bool overAnotherScene = false;
@@ -95,11 +110,20 @@ namespace {
 			}
 		}
 
-		void saveSettings() {
-			world_sim::UserSettings::Get().store(owner->settings());
-			if (!owner->settings().save()) {
-				LOG_ERROR(Game, "SettingsScene: the settings file couldn't be saved");
+		void saveSettings() { world_sim::UserSettings::Get().save(owner->settings()); }
+
+		void applyPreset(world_sim::DrawingPreset preset, const char* label) {
+			world_sim::DrawingSettings& drawing = world_sim::UserSettings::Get().drawing;
+			drawing = world_sim::withPreset(drawing, preset);
+			for (const auto& [field, toggle] : drawingToggles) {
+				if (ui::Toggle* shown = toggle.get()) {
+					shown->setOn(*field);
+				}
 			}
+			LOG_INFO(
+				Game, "Setting: drawing preset -> %s (foundation tool %s)", label, world_sim::foundationToolName(drawing.foundationTool)
+			);
+			saveSettings();
 		}
 
 		void build() {
@@ -200,23 +224,28 @@ namespace {
 					.id = id,
 					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2},
 				});
-				row.addChild<ui::Toggle>({
-					.id = std::string(id) + "_toggle",
-					.size = {kRowWidth, ui::kAuto},
-					.label = label,
-					.on = field,
-					.onChange = [this, &field, label](bool on) {
-						field = on;
-						LOG_INFO(Game, "Setting: %s -> %s", label.c_str(), on ? "on" : "off");
-						saveSettings();
-					},
-				});
+				ui::Ref<ui::Toggle>	   toggle = row.addChild<ui::Toggle>({
+					   .id = std::string(id) + "_toggle",
+					   .size = {kRowWidth, ui::kAuto},
+					   .label = label,
+					   .on = field,
+					   .onChange = [this, &field, label](bool on) {
+						   field = on;
+						   LOG_INFO(Game, "Setting: %s -> %s", label.c_str(), on ? "on" : "off");
+						   saveSettings();
+					   },
+				   });
 				row.addChild<ui::Text>({
 					.id = std::string(id) + "_line",
 					.style = description,
 					.text = line,
 					.wrap = true,
 				});
+				return toggle;
+			};
+			// A preset sets these fields under their toggles, so the toggles are kept to show it.
+			const auto addDrawingSwitch = [&](const char* id, const std::string& label, const std::string& line, bool& field) {
+				drawingToggles.emplace_back(&field, addSwitch(id, label, line, field));
 			};
 
 			list.addChild<ui::Text>({.id = "settings_landing_kicker", .style = kicker, .text = "// LANDING"});
@@ -229,45 +258,75 @@ namespace {
 
 			list.addChild<ui::Text>({.id = "settings_drawing_kicker", .style = kicker, .text = "// DRAWING SETTINGS"});
 
+			ui::Ref<ui::Component> presets = list.addChild<ui::Component>({
+				.id = "drawing_presets",
+				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2},
+			});
+			ui::Ref<ui::Component> presetRow = presets.addChild<ui::Component>({
+				.layout = {.display = ui::Display::Flex, .gap = space2, .alignItems = ui::AlignItems::Center},
+			});
+			for (const PresetButton& button : kPresets) {
+				presetRow.addChild<ui::Button>({
+					.id = button.id,
+					.label = button.label,
+					.variant = ui::ButtonVariant::Secondary,
+					.controlSize = ui::ControlSize::Sm,
+					.onPress = [this, &button] { applyPreset(button.preset, button.label); },
+				});
+			}
+			presets.addChild<ui::Text>({
+				.id = "drawing_presets_line",
+				.style = description,
+				.text = "Basic: the rectangle tool, no helpers. Freeform: point by point, no helpers. Freeform with helpers: every helper "
+						"on. Each turns Round lengths on.",
+				.wrap = true,
+			});
+
 			const assets::SnappingConfig& snapping = assets::ConstructionRegistry::Get().snapping();
 			world_sim::DrawingSettings&	  drawing = world_sim::UserSettings::Get().drawing;
 
-			addSwitch(
+			addDrawingSwitch(
 				"drawing_angle_steps",
 				"Angle steps",
 				"Turn segments in " + formatNumber(snapping.angleIncrementDegrees) +
 					(snapping.angleIncrementDegrees == 1.0F ? " degree step." : " degree steps."),
 				drawing.angleSteps
 			);
-			addSwitch(
+			addDrawingSwitch(
 				"drawing_guides_from_shape",
 				"Guides from the shape",
 				"Line up with the shape's own edges, parallel or square.",
 				drawing.guidesFromShape
 			);
-			addSwitch(
+			addDrawingSwitch(
 				"drawing_align_existing",
 				"Align to existing buildings",
 				"Line up with nearby buildings' edges and corners.",
 				drawing.alignToExistingBuildings
 			);
-			addSwitch(
+			addDrawingSwitch(
 				"drawing_guides_from_world_axes",
 				"Guides from the world axes",
 				"Line up north-south and east-west with points and corners.",
 				drawing.guidesFromWorldAxes
 			);
-			addSwitch("drawing_crossings", "Crossings", "Snap to where two guides meet.", drawing.guideCrossings);
-			addSwitch("drawing_common_lengths", "Common lengths", "Match the lengths of edges already built.", drawing.commonLengths);
-			addSwitch("drawing_guide_distances", "Guide distances", "Show how far the cursor is along each guide.", drawing.guideDistances);
-			addSwitch("drawing_angle_readout", "Angle readout", "Show the angle of a corner that is not square.", drawing.angleReadout);
-			addSwitch(
+			addDrawingSwitch("drawing_crossings", "Crossings", "Snap to where two guides meet.", drawing.guideCrossings);
+			addDrawingSwitch(
+				"drawing_common_lengths", "Common lengths", "Match the lengths of edges already built.", drawing.commonLengths
+			);
+			addDrawingSwitch(
+				"drawing_guide_distances", "Guide distances", "Show how far the cursor is along each guide.", drawing.guideDistances
+			);
+			addDrawingSwitch(
+				"drawing_angle_readout", "Angle readout", "Show the angle of a corner that is not square.", drawing.angleReadout
+			);
+			addDrawingSwitch(
 				"drawing_round_lengths",
 				"Round lengths to " + formatNumber(snapping.lengthIncrementMeters) + " m",
 				"Segment lengths come out round.",
 				drawing.roundLengths
 			);
-			addSwitch(
+			addDrawingSwitch(
 				"drawing_key_guide",
 				"Show key guide while drawing",
 				"A small panel with the keys and what the lines mean.",
@@ -328,10 +387,11 @@ namespace {
 			}
 		}
 
-		bool						  overAnotherScene;
-		app::App*					  owner = nullptr;
-		ui::Ref<ui::SegmentedControl> sizeChoice;
-		ui::Ref<ui::Button>			  sizeReset;
+		bool											   overAnotherScene;
+		app::App*										   owner = nullptr;
+		ui::Ref<ui::SegmentedControl>					   sizeChoice;
+		ui::Ref<ui::Button>								   sizeReset;
+		std::vector<std::pair<bool*, ui::Ref<ui::Toggle>>> drawingToggles;
 	};
 
 } // namespace
