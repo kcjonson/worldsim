@@ -195,8 +195,9 @@ and game processes. Past a threshold it marks itself void, and `compare` then an
 timings out of the files by eye. With one capture a side it has no noise to measure against and
 flags only a step the size of a major regression; two a side measures the noise.
 
-Chunk and planet generation have microbenchmarks (`*.bench.cpp`, built as `world-benchmarks`,
-`assets-benchmarks` and `worldgen-benchmarks`), which time them directly and launch no game. For a
+Chunk and planet generation, and the sim's decision, vision and navigation work, have
+microbenchmarks (`*.bench.cpp`, built as `world-benchmarks`, `assets-benchmarks`,
+`worldgen-benchmarks` and `sim-benchmarks`), which time them directly and launch no game. For a
 change to that code, build the target in RelWithDebInfo on `main` and on the branch and run it
 through the same watch:
 
@@ -207,6 +208,24 @@ node scripts/perf.mjs compare --base <main>.json --tip <branch>.json
 
 The same rules apply, with thresholds as shares of the base time: past the noise and 5% is
 regressed, past 25% is major.
+
+No benchmark number is stored anywhere. A sim benchmark is compared against `main` built and run in
+the same session with `perf.mjs bench` and `compare`, and that comparison is what "within noise of
+the baseline" means for a migration ticket. The runner supplies what the benchmarks read, so a
+session stages nothing by hand: the shared planet (`WORLDSIM_PLANET`) for every target, and a copy of
+`assets/` (without `planets/`), taken from the checkout the exe was built in, where the exe's
+`..\assets` resolves; the `assets` and `sim` benchmarks both read it. (The benchmarks find `..\assets`
+and the default planet path from `__FILE__`, which is relative to the working directory only while
+ccache's `base_dir` rewrites it; a build without ccache reads the checkout's own files.) `--exe`
+refuses a bare `--filter`, and `compare` refuses two files that ran different filters or
+repetitions. `sim-benchmarks` runs three times and takes each benchmark's median, since its
+benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
+report and not judged.
+
+The nightly leaves out the sim sight-forest benches (`BM_SightForest*`), because one pass of them
+takes about ten minutes. A change to the sight-forest code times them by hand, on `main` and on the
+branch, with `node scripts/perf.mjs bench --exe <sim-benchmarks.exe> --filter BM_SightForest`. A
+`--filter` takes the place of the target's own filter, so it also times any few cases.
 
 Reading the result:
 

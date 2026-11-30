@@ -97,6 +97,28 @@ test('benchmarks are judged by share of base, whatever their scale', () => {
 	assert.equal(compareBenchRuns([bench(10.0), bench(10.1)], [bench(13.0, true), bench(13.1)]).verdict, 'inconclusive');
 });
 
+test('a benchmark skipped in any run is named and not judged', () => {
+	const skipping = (ms) => ({ ...bench(ms), skipped: [{ name: 'BM_Real', message: 'no planet' }] });
+	const result = compareBenchRuns([skipping(10.0), skipping(10.1)], [bench(10.0), bench(10.1)]);
+	assert.deepEqual(result.skipped, ['BM_Real']);
+	assert.equal(result.verdict, 'clean');
+	assert.equal(compareBenchRuns([bench(10.0), bench(10.1)], [bench(10.0), bench(10.1)]).skipped.length, 0);
+});
+
+test('a benchmark with an errored repetition is not judged, though its median row exists', () => {
+	const partial = (ms) => ({ ...bench(ms), skipped: [{ name: 'BM_Build', message: 'repetition 2 failed' }] });
+	const result = compareBenchRuns([partial(10.0), bench(10.1)], [bench(13.0), bench(13.1)]);
+	assert.deepEqual(result.cells.map((cell) => cell.benchmark), ['BM_Lookup']);
+	assert.deepEqual(result.skipped, ['BM_Build']);
+});
+
+test('runs of different filters or repetitions are refused, naming both', () => {
+	const ran = (filter, repetitions) => ({ ...bench(10), filter, repetitions });
+	assert.throws(() => compareBenchRuns([ran(null, 3), ran(null, 3)], [ran('BM_RealChunksGround', 3), ran('BM_RealChunksGround', 3)]), /filter none.*filter BM_RealChunksGround/);
+	assert.throws(() => compareBenchRuns([ran(null, 1), ran(null, 1)], [ran(null, 3), ran(null, 3)]), /1 repetition.*3 repetition/);
+	assert.equal(compareBenchRuns([ran(null, 3), ran(null, 3)], [ran(null, 3), ran(null, 3)]).verdict, 'clean');
+});
+
 test("a night's files for a view are picked by the whole view name, not a prefix of another's", () => {
 	const sha = '30320bc1b3fd0123456789';
 	const names = ['river', 'river-cover'].flatMap((view) => [1, 2].map((run) => nightFileName(sha, view, run)));
