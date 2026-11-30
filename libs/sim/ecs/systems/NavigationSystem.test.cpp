@@ -2,6 +2,7 @@
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
 #include "PlayerVisibilitySystem.h"
@@ -4413,6 +4414,9 @@ namespace {
 		PlacementExecutor					executor{AssetRegistry::Get()};
 		std::unordered_set<ChunkCoordinate> processed;
 		ConstructionWorld					cw;
+		// The shipped chains, wired once a colonist the AI drives on its own is added (needyColonist); the decision and
+		// the actions hold them, so they go after the world.
+		ecs::testing::WiredChains			chains;
 		World								world;
 		NavigationSystem&					nav = world.registerSystem<NavigationSystem>();
 		AIDecisionSystem*					ai	= nullptr;
@@ -4806,11 +4810,21 @@ TEST_F(ForwardSnapTest, IdleColonistBesideAWallStaysOnItsSide) {
 namespace {
 	constexpr std::uint32_t kTestWaterDefId = 1002;
 
-	// A colonist the real AI drives on its own (no move order): needs met but the one given.
+	// A Human the real AI drives on its own (no move order), offered the shipped chains: needs met but the one given.
 	EntityID needyColonist(WalkRig& rig, glm::vec2 at, NeedType need, float value) {
+		if (rig.chains.evaluator == nullptr) {
+			rig.world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), 1234u);
+			rig.chains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			);
+			EXPECT_TRUE(rig.chains.errors.empty()) << ::testing::PrintToString(rig.chains.errors);
+			ecs::testing::wireChains(rig.world, ecs::testing::shippedEntries(), rig.chains);
+		}
 		const EntityID	colonist = spawnRecoverableColonist(rig.world, at);
 		rig.world.addComponent<Colonist>(colonist, Colonist{"Far"});
 		rig.world.addComponent<AgentRadius>(colonist, AgentRadius{kAgentRadius, 1.0F});
+		rig.world.addComponent<Appearance>(colonist, Appearance{"Human"});
+		rig.world.addComponent<Action>(colonist, Action{});
 		NeedsComponent& needs = *rig.world.getComponent<NeedsComponent>(colonist);
 		for (const NeedType n : {NeedType::Hunger, NeedType::Thirst, NeedType::Energy, NeedType::Bladder, NeedType::Digestion}) {
 			needs.get(n).value = n == need ? value : 100.0F;
@@ -4876,7 +4890,7 @@ TEST_F(NavigationSystemTest, FarColonistDoesNotHoldForWaterNobodyWalkedTo) {
 	ASSERT_FALSE(rig.nav.inSimArea(water));
 	const EvaluatedOption* thirst = nullptr;
 	for (const EvaluatedOption& option : rig.world.getComponent<DecisionTrace>(colonist)->options) {
-		if (option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Thirst) {
+		if (option.taskType == TaskType::Chain && option.needType == NeedType::Thirst) {
 			thirst = &option;
 		}
 	}
@@ -4961,7 +4975,7 @@ TEST_F(NavigationSystemTest, WalkingRouteIsNotAskedAgainAsLimitsLand) {
 namespace {
 	const EvaluatedOption* thirstOption(World& world, EntityID colonist) {
 		for (const EvaluatedOption& option : world.getComponent<DecisionTrace>(colonist)->options) {
-			if (option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Thirst) {
+			if (option.taskType == TaskType::Chain && option.needType == NeedType::Thirst) {
 				return &option;
 			}
 		}

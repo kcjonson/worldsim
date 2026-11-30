@@ -192,10 +192,12 @@ namespace ecs {
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
 		/// Lower tier wins; within a tier, more needs served first, then the earlier idle row, then the higher gathering
-		/// rank, then higher score; then a hand-written option before a chain option (the two kinds make their ids apart, so
-		/// their ids do not order one against the other: Thirst drinks before a tied wash whatever the washing chain's place
-		/// in the library); then tiebreakId ascending (a multiplayer-determinism guard, since the goal registry iterates
-		/// hash-bucket order). This is THE arbitration: tier is inviolable, score can never cross a tier boundary.
+		/// rank, then higher score; then, between two options serving needs, the one shown by the earlier NeedType, whoever
+		/// meets it (Thirst drinks before a tied wash whatever the two chains' places in the library, and a hand-written need
+		/// and a chain's tie as two hand-written needs do); then a hand-written option before a chain option (the two kinds
+		/// make their ids apart, so their ids do not order one against the other); then tiebreakId ascending (a
+		/// multiplayer-determinism guard, since the goal registry iterates hash-bucket order). This is THE arbitration: tier
+		/// is inviolable, score can never cross a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {
@@ -212,6 +214,9 @@ namespace ecs {
 			}
 			if (a.score != b.score) {
 				return a.score > b.score;
+			}
+			if (a.needsServed > 0 && a.needType != b.needType) {
+				return a.needType < b.needType;
 			}
 			const bool aChain = a.taskType == TaskType::Chain;
 			if (aChain != (b.taskType == TaskType::Chain)) {

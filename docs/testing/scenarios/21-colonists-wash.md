@@ -42,7 +42,7 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 17. Set Bob's Thirst to 30 (`/api/dev/need?colonist=<id>&need=Thirst&value=30`): ok.
 18. Set Bob's Hygiene to 30 (`/api/dev/need?colonist=<id>&need=Hygiene&value=30`): ok.
 19. Resume the game (`/api/control?action=resume`): ok.
-20. Read Bob in `what=colonists` every half second: his `action` is `Drink` first; note his `x`, `y` while he drinks.
+20. Read Bob in `what=colonists` every half second: his `action` is `common/drink` first and `task.chain` is `common/drink_at_water`; note his `x`, `y` while he drinks.
 21. Keep reading: his `action` turns `human/wash` after the drink and `task.chain` is `human/wash_at_water`, with his `x`, `y` within 0.5 m of step 20's, so he washes at the shore point he drank at.
 22. Read Bob after both: `needs.thirst` and `needs.hygiene` are both above 90.
 23. Press the dialog's NEEDS tab: Hygiene is listed under "Needs" with Hunger, Thirst, Energy, Bladder, Digestion, and Recreation, at full brightness.
@@ -57,5 +57,5 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 Thirst and Hygiene low he does both.
 
 **Fail:** Bob stands still or wanders with low Hygiene while he knows water; the action at the water is
-`Drink` when he went to wash (`task.chain` is `human/wash_at_water`); Hygiene stays low after the wash; a second `freshly_washed` arrives for one
+`common/drink` when he went to wash (`task.chain` is `human/wash_at_water`); Hygiene stays low after the wash; a second `freshly_washed` arrives for one
 wash.

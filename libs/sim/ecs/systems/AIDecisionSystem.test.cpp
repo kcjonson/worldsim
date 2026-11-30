@@ -357,6 +357,28 @@ namespace ecs::test {
 			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 		}
 
+		/// A colonist made a Human (its Appearance, and an Action), offered the shipped chains, as a need a chain meets asks:
+		/// the ActionSystem that starts them is registered and the chains wired once.
+		void makeHuman(EntityID colonist) {
+			if (world->tryGetSystem<ActionSystem>() == nullptr) {
+				world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			}
+			if (shippedChains.evaluator == nullptr) {
+				wireShippedChains();
+			}
+			world->addComponent<Appearance>(colonist, Appearance{"Human"});
+			if (world->getComponent<Action>(colonist) == nullptr) {
+				world->addComponent<Action>(colonist, Action{});
+			}
+		}
+
+		/// createColonist made a Human (makeHuman).
+		EntityID createHuman(glm::vec2 position = {0.0F, 0.0F}) {
+			const EntityID colonist = createColonist(position);
+			makeHuman(colonist);
+			return colonist;
+		}
+
 		/// He runs the shipped chain `chain`.
 		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
@@ -476,7 +498,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, CriticalNeedTakesPriorityOverActionable) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Give colonist berries in inventory so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
@@ -501,7 +523,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, ActionableNeedTriggersMovement) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Add known water source - use Drinkable capability (simpler path without yield validation)
 		glm::vec2 waterPosition = {8.0F, 3.0F};
@@ -517,8 +539,8 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Thirst);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 		EXPECT_EQ(task->state, TaskState::Moving);
 
 		// Target should be the water source position
@@ -527,7 +549,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, MostUrgentNeedSelectedWhenMultipleActionable) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Add known entities for both needs - hunger uses Harvestable
 		addKnownEntity(colonist, {5.0F, 0.0F}, kBerryBushDefId, assets::CapabilityType::Harvestable);
@@ -543,8 +565,8 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Thirst); // Should select most urgent
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "common/drink_at_water")); // Should select most urgent
 	}
 
 	// =============================================================================
@@ -711,7 +733,7 @@ namespace ecs::test {
 	// A colonist on a task that only decides on the interval (walking to water) decides the frame a need
 	// crosses into critical, not at the next interval.
 	TEST_F(AIDecisionSystemTest, CrossingIntoCriticalDecidesAtOnce) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
 		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -720,7 +742,7 @@ namespace ecs::test {
 		setNeedValue(colonist, NeedType::Bladder, 100.0F);
 		world->update(0.016F);
 		auto* task = getTask(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Thirst);
+		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
 		world->update(0.016F);
 		ASSERT_GT(task->timeSinceEvaluation, 0.0F) << "walking to water, he waits for the interval";
 
@@ -731,7 +753,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, DoesNotReEvaluateWhileHandlingCriticalNeed) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Give colonist berries so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
@@ -764,7 +786,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TimerIncrementsWhenNotReEvaluating) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// A reachable water source + actionable thirst -> a FulfillNeed task (Moving). Unlike wander
 		// (which now re-evaluates every tick), a moving need task is not re-evaluated, so its
@@ -779,7 +801,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->type, TaskType::FulfillNeed) << "a real need task, not wander";
+		ASSERT_EQ(task->type, TaskType::Chain) << "a real need task, not wander";
 		EXPECT_EQ(task->timeSinceEvaluation, 0.0F); // Just evaluated
 
 		// Multiple updates while moving (not arrived)
@@ -793,7 +815,7 @@ namespace ecs::test {
 	// Bug 89: idle wander must yield to a higher-tier task the very next tick, not lag until the
 	// periodic kReEvalInterval (0.5s) re-eval. A moving wander now re-evaluates every tick.
 	TEST_F(AIDecisionSystemTest, WanderYieldsImmediatelyToActionableNeed) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// All needs satisfied -> the colonist wanders.
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -813,8 +835,8 @@ namespace ecs::test {
 		setNeedValue(colonist, NeedType::Thirst, 40.0F);
 
 		world->update(0.016F);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed) << "wander yields immediately to the actionable need";
-		EXPECT_EQ(task->needToFulfill, NeedType::Thirst);
+		EXPECT_EQ(task->type, TaskType::Chain) << "wander yields immediately to the actionable need";
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 	}
 
 	// =============================================================================
@@ -840,7 +862,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, FindsNearestKnownEntity) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Add multiple water sources at different distances - use Drinkable for simpler path
 		glm::vec2 farWater = {20.0F, 20.0F};
@@ -860,7 +882,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
+		EXPECT_EQ(task->type, TaskType::Chain);
 
 		// Should target the nearest water source
 		EXPECT_FLOAT_EQ(task->targetPosition.x, nearWater.x);
@@ -1257,8 +1279,8 @@ namespace ecs::test {
 		constexpr int kPiles = 3;
 		constexpr int kTrees = 2;
 		constexpr int kWaters = 9990;
-		const EntityID lean = createColonist({0.0F, 0.0F});
-		const EntityID full = createColonist({0.0F, 0.0F});
+		const EntityID lean = createHuman({0.0F, 0.0F});
+		const EntityID full = createHuman({0.0F, 0.0F});
 		for (EntityID colonist : {lean, full}) {
 			for (int i = 0; i < kPiles; ++i) {
 				addKnownEntity(colonist, {3.0F + static_cast<float>(i), 0.0F}, woodId, assets::CapabilityType::Carryable);
@@ -1287,7 +1309,7 @@ namespace ecs::test {
 		// Should have found an entity and created task
 		auto* task = getTask(full);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
+		EXPECT_EQ(task->type, TaskType::Chain);
 
 		// The first to decide fetches a pile before it cuts; its fetch covers the box's minimum, so the
 		// second is offered no cut. One haul option stands for the three piles and one cut option for both
@@ -1484,9 +1506,9 @@ namespace ecs::test {
 		EXPECT_EQ(hygiene->status, OptionStatus::NoSource) << "drinkable-only water is no place to wash";
 	}
 
-	// Thirst and Hygiene equally low at one shore point, with the washing chain first in its library, so its option's
-	// tie-break id (0) is below Thirst's NeedType: the drink still ranks first, since a hand-written option ranks before
-	// a tied chain option whatever their ids.
+	// Thirst and Hygiene equally low at one shore point, with the washing chain first in its library and in the creature,
+	// so its option's tie-break id (0) is below the drinking chain's: the drink still ranks first, since tied need options
+	// rank in NeedType order whatever their ids.
 	TEST_F(AIDecisionSystemTest, ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary) {
 		const ecs::testing::SyntheticEntries entries(
 			"wash-first",
@@ -1502,7 +1524,7 @@ namespace ecs::test {
   <query id="water_to_wash_in"><from capability="washable"/><weigh fact="distance" by="-1"/></query>
 </behavior>)");
 		entries.write("creatures/Washer/Washer.xml", R"(<AssetDefinitions><AssetDef><defName>Washer</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="a/washing"/></creature>
+  <creature mood="false"><behavior id="a/washing"/><behavior id="common/drinking_at_water"/></creature>
 </AssetDef></AssetDefinitions>)");
 		assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -1523,13 +1545,13 @@ namespace ecs::test {
 		setNeedValue(colonist, NeedType::Hygiene, 30.0F);
 		world->update(0.016F);
 
-		EXPECT_EQ(getTask(colonist)->needToFulfill, NeedType::Thirst) << "the tied wash took the shore";
+		EXPECT_TRUE(ecs::testing::isRunning(loaded.library, *getTask(colonist), "common/drink_at_water")) << "the tied wash took the shore";
 		const auto& options = getTrace(colonist)->options;
 		const auto	wash = std::ranges::find_if(options, [](const EvaluatedOption& option) {
 			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
 		 });
 		const auto drink = std::ranges::find_if(options, [](const EvaluatedOption& option) {
-			return option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Thirst;
+			return option.taskType == TaskType::Chain && option.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(wash, options.end());
 		ASSERT_NE(drink, options.end());
@@ -1984,7 +2006,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceCriticalNeedHasHighestPriority) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Give colonist berries so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
@@ -2817,7 +2839,7 @@ namespace ecs::test {
 
 	// An actionable need (below its seek threshold but not critical) classifies on ordinary_need.
 	TEST_F(AIDecisionSystemTest, ActionableNeedClassifiesOrdinaryNeed) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		// A known water source so thirst is actionable (Available), not NoSource.
 		addKnownEntity(colonist, {3.0F, 4.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 
@@ -2831,7 +2853,7 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 		const auto* thirst = findOption(*trace, [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Thirst;
+			return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected) << "the actionable thirst is the chosen task";
@@ -4542,7 +4564,7 @@ namespace ecs::test {
 	// Under player control the AI must NOT pick a task even when a need is actionable and a
 	// fulfilling source is known; releasing control resumes normal selection.
 	TEST_F(AIDecisionSystemTest, PlayerControlSuppressesTaskSelection) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 40.0F); // actionable: normally picks a FulfillNeed task
@@ -4565,8 +4587,8 @@ namespace ecs::test {
 		world->update(0.016F);
 		task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Thirst);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 	}
 
 	// A player move order sets a Moving task pointed at the goal, and the control gate keeps it
@@ -4608,15 +4630,15 @@ namespace ecs::test {
 	// Taking control mid-action abandons the in-progress Action too, not just the Task. Otherwise
 	// ActionSystem (which starts a new action only when the current one is inactive) would later run
 	// the stale action against whatever task the colonist picks up after release, applying a
-	// mismatched effect. Uses a non-interruptable Drink -- the case the normal task-switch path is
+	// mismatched effect. Uses a non-interruptable Toilet -- the case the normal task-switch path is
 	// structurally forbidden from abandoning, which taking control abandons unconditionally.
 	TEST_F(AIDecisionSystemTest, EnterControlClearsInProgressAction) {
 		auto colonist = createColonist({0.0F, 0.0F});
-		Action drinking;
-		drinking.type = ActionType::Drink;
-		drinking.state = ActionState::InProgress;
-		drinking.interruptable = false;
-		world->addComponent<Action>(colonist, drinking);
+		Action relieving;
+		relieving.type = ActionType::Toilet;
+		relieving.state = ActionState::InProgress;
+		relieving.interruptable = false;
+		world->addComponent<Action>(colonist, relieving);
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
@@ -4962,7 +4984,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionFirstMeshTest, ColonistStandsUntilHisRouteArrivesThenWalksIt) {
 		constexpr glm::vec2 kStart{0.0F, 0.0F};
 		constexpr glm::vec2 kWater{12.0F, 0.0F};
-		const auto			colonist = createColonist(kStart);
+		const auto			colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -4971,7 +4993,7 @@ namespace ecs::test {
 
 		world->update(kTick);
 		const Task* task = getTask(colonist);
-		ASSERT_EQ(task->type, TaskType::FulfillNeed);
+		ASSERT_EQ(task->type, TaskType::Chain);
 		ASSERT_EQ(task->navState, NavState::AwaitingRoute);
 		EXPECT_NE(task->routeTicket, 0U);
 		EXPECT_FALSE(getMovementTarget(colonist)->active);
@@ -4996,7 +5018,7 @@ namespace ecs::test {
 	// the water, its route comes, and he arrives. The wander's ticket is never answered.
 	TEST_F(AIDecisionFirstMeshTest, CriticalNeedWhileAwaitingARouteCancelsItAndIsServed) {
 		constexpr glm::vec2 kWater{10.0F, 0.0F};
-		const auto			colonist = createColonist({0.0F, 0.0F});
+		const auto			colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		addKnownEntity(colonist, kWater, kWaterDefId, assets::CapabilityType::Drinkable);
@@ -5011,8 +5033,8 @@ namespace ecs::test {
 
 		setNeedValue(colonist, NeedType::Thirst, 5.0F);
 		world->update(kTick);
-		ASSERT_EQ(task->type, TaskType::FulfillNeed) << "the critical need wasn't decided";
-		EXPECT_EQ(task->needToFulfill, NeedType::Thirst);
+		ASSERT_EQ(task->type, TaskType::Chain) << "the critical need wasn't decided";
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 		EXPECT_NE(task->routeTicket, wanderTicket);
 
 		const glm::vec2& at = world->getComponent<Position>(colonist)->value;
@@ -5311,15 +5333,15 @@ namespace ecs::test {
 
 		getNeeds(colonist)->get(NeedType::Thirst).value = 5.0F;
 		world->update(kTick);
-		ASSERT_EQ(task->needToFulfill, NeedType::Thirst) << "the critical need did not wake the sleeper";
+		ASSERT_TRUE(running(colonist, "common/drink_at_water")) << "the critical need did not wake the sleeper";
 		EXPECT_FALSE(action->isActive()) << "the Sleep action outlived the task it served";
 		EXPECT_EQ(task->state, TaskState::Moving);
 
-		for (int i = 0; i < 400 && action->type != ActionType::Drink; ++i) {
+		for (int i = 0; i < 400 && !performing(colonist, "common/drink"); ++i) {
 			world->update(kTick);
 			EXPECT_NE(action->type, ActionType::Sleep) << "the Sleep came back";
 		}
-		ASSERT_EQ(action->type, ActionType::Drink) << "never began drinking on arrival";
+		ASSERT_TRUE(performing(colonist, "common/drink")) << "never began drinking on arrival";
 		for (int i = 0; i < 200 && action->isActive(); ++i) {
 			world->update(kTick);
 		}
@@ -5360,13 +5382,13 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Thirst);
+		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
 
-		for (int i = 0; i < 400 && action->type != ActionType::Drink; ++i) {
+		for (int i = 0; i < 400 && !performing(colonist, "common/drink"); ++i) {
 			world->update(kTick);
-			ASSERT_EQ(task->needToFulfill, NeedType::Thirst) << "switched to washing on the way to drink";
+			ASSERT_TRUE(running(colonist, "common/drink_at_water")) << "switched to washing on the way to drink";
 		}
-		ASSERT_EQ(action->type, ActionType::Drink);
+		ASSERT_TRUE(performing(colonist, "common/drink"));
 		for (int i = 0; i < 400 && !performing(colonist, "human/wash"); ++i) {
 			world->update(kTick);
 		}
@@ -5380,20 +5402,20 @@ namespace ecs::test {
 	}
 
 	// Pins the need tie-break: Thirst and Hygiene equally below seek, one shore point known, decided once
-	// from idle. Their options tie on tier and score, so the tie-break picks Drink: a hand-written option ranks before a
-	// tied chain option (ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary holds it when the ids would not).
+	// from idle. Their options tie on tier and score, so the tie-break picks Drink: tied need options rank in NeedType
+	// order (ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary holds it when the ids would not).
 	TEST_F(NeedActionInPlaceTest, EquallyLowThirstAndHygieneAtOneShoreTieBreakToThirst) {
 		const auto colonist = createActingColonist({-8.0F, 6.0F});
 		addKnownShore(colonist, {2.0F, 6.0F});
 		getNeeds(colonist)->get(NeedType::Thirst).value = 30.0F;
 		getNeeds(colonist)->get(NeedType::Hygiene).value = 30.0F;
 		world->update(kTick);
-		ASSERT_EQ(getTask(colonist)->needToFulfill, NeedType::Thirst);
+		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
 
 		const EvaluatedOption* thirst = nullptr;
 		const EvaluatedOption* hygiene = nullptr;
 		for (const EvaluatedOption& option : getTrace(colonist)->options) {
-			if (option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Thirst) {
+			if (option.taskType == TaskType::Chain && option.needType == NeedType::Thirst) {
 				thirst = &option;
 			} else if (option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene) {
 				hygiene = &option;
@@ -5416,7 +5438,7 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Thirst);
+		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
 		const glm::vec2 shore = task->targetPosition;
 		world->update(kTick);
 		ASSERT_EQ(task->state, TaskState::Moving);
@@ -5435,10 +5457,10 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		ASSERT_TRUE(performing(colonist, "human/wash"));
-		for (int i = 0; i < 400 && action->type != ActionType::Drink; ++i) {
+		for (int i = 0; i < 400 && !performing(colonist, "common/drink"); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(action->type, ActionType::Drink) << "never went back to drinking";
+		ASSERT_TRUE(performing(colonist, "common/drink")) << "never went back to drinking";
 		for (int i = 0; i < 200 && action->isActive(); ++i) {
 			world->update(kTick);
 		}
@@ -5470,10 +5492,10 @@ namespace ecs::test {
 		}
 		ASSERT_TRUE(performing(colonist, "human/wash"));
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, shore), 1.0F) << "washed away from the shore he set out for";
-		for (int i = 0; i < 400 && action->type != ActionType::Drink; ++i) {
+		for (int i = 0; i < 400 && !performing(colonist, "common/drink"); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(action->type, ActionType::Drink) << "never drank after washing";
+		ASSERT_TRUE(performing(colonist, "common/drink")) << "never drank after washing";
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, shore), 1.0F) << "drank away from the shore he washed at";
 	}
 
@@ -5487,8 +5509,8 @@ namespace ecs::test {
 		addKnownShore(colonist, otherShore);
 		getNeeds(colonist)->get(NeedType::Thirst).value = 30.0F;
 		world->update(kTick);
-		ASSERT_EQ(getTask(colonist)->needToFulfill, NeedType::Thirst);
-		ASSERT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(drinkShore, kWaterDefId)) << "the nearer shore is the drink's";
+		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
+		ASSERT_EQ(getTask(colonist)->needSourceHeadingFor(), hashWorldEntity(drinkShore, kWaterDefId)) << "the nearer shore is the drink's";
 		refuseShippedChain(colonist, "human/wash_at_water", hashWorldEntity(drinkShore, kWaterDefId));
 
 		getNeeds(colonist)->get(NeedType::Hygiene).value = 30.0F;
@@ -5616,6 +5638,7 @@ namespace ecs::test {
 
 	TEST_F(AIDecisionRiverTest, ThirstSkipsUnreachableNearestWaterForReachableFartherOne) {
 		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1); // no gather-food option in the way
 		setNeedValue(colonist, NeedType::Thirst, 40.0F);
 		addKnownEntity(colonist, northBank(0.0F), kWaterDefId, assets::CapabilityType::Drinkable);
@@ -5626,7 +5649,7 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 		const auto* thirst = findOption(*trace, [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Thirst;
+			return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected);
@@ -5643,8 +5666,7 @@ namespace ecs::test {
 		vision.setChunkManager(twoRiverChunks());
 		vision.setUpdateInterval(1);
 		const glm::vec2 start{0.0F, 6.0F};
-		const auto		colonist = createColonist(start);
-		world->addComponent<Action>(colonist, Action{});
+		const auto		colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 20.0F);
@@ -5656,8 +5678,8 @@ namespace ecs::test {
 		for (int i = 0; i < 600 && !drank; ++i) {
 			world->update(kTick);
 			const Task& task = *getTask(colonist);
-			if (task.type == TaskType::FulfillNeed && task.needToFulfill == NeedType::Thirst) {
-				chosen = task.workTarget();
+			if (running(colonist, "common/drink_at_water")) {
+				chosen = task.chain.stepTarget.position;
 			}
 			drank = getNeeds(colonist)->get(NeedType::Thirst).value > 50.0F;
 		}
@@ -5665,7 +5687,7 @@ namespace ecs::test {
 		ASSERT_NE(shoreId, 0U);
 		ASSERT_TRUE(chosen.has_value()) << "thirst never chose water: "
 										<< static_cast<int>(findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-											   return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Thirst;
+											   return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
 										   })->status);
 		EXPECT_TRUE(world->getComponent<Memory>(colonist)->knowsWorldEntity(*chosen, shoreId)) << "the target is a shore point";
 		EXPECT_NEAR(std::abs(chosen->y), kRiverY - kRiverHalfWidth, 1.0F) << "on the bank";
@@ -6691,7 +6713,7 @@ namespace ecs::test {
 		world->addComponent<Colonist>(farColonist, Colonist{"B"});
 		world->addComponent<AgentRadius>(farColonist, AgentRadius{});
 
-		const auto colonist = createColonist(start);
+		const auto colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 40.0F);
@@ -6705,7 +6727,7 @@ namespace ecs::test {
 		world->update(kTick);
 
 		const auto* thirst = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Thirst;
+			return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected);
@@ -7616,7 +7638,7 @@ namespace ecs::test {
 			placeTrees({{boulder, rock}});
 			// Ground he has walked round about, so being put down or let go nearby brings no new ground.
 			addLookout(rock, 3.0F * kDefaultSightRadius);
-			const auto colonist = createColonist(rock + glm::vec2{0.0F, -10.0F});
+			const auto colonist = createHuman(rock + glm::vec2{0.0F, -10.0F});
 			satisfyAllNeeds(*getNeeds(colonist));
 			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 			setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -7770,8 +7792,7 @@ namespace ecs::test {
 		std::vector<std::pair<std::string, glm::vec2>> placed;
 		appendTrunkRingWithGap(placed, kRinged);
 		placeTrees(placed);
-		const auto colonist = createColonist({8.0F, 20.0F});
-		world->addComponent<Action>(colonist, Action{});
+		const auto colonist = createHuman({8.0F, 20.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -7807,10 +7828,9 @@ namespace ecs::test {
 		appendTrunkRingWithGap(placed, kRingedA);
 		appendTrunkRingWithGap(placed, kRingedB);
 		placeTrees(placed);
-		const auto colonist = createColonist({8.0F, 30.0F});
+		const auto colonist = createHuman({8.0F, 30.0F});
 		// Ground he has walked round about, so his wandering while sealed in brings no new ground.
 		addLookout({8.0F, 30.0F}, 3.0F * kDefaultSightRadius);
-		world->addComponent<Action>(colonist, Action{});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -7829,7 +7849,7 @@ namespace ecs::test {
 				const std::uint64_t before = nav->routeStats().requests;
 				world->update(kTick);
 				const Task& task = *getTask(colonist);
-				asked += task.type == TaskType::FulfillNeed && task.needToFulfill == NeedType::Thirst ? nav->routeStats().requests - before : 0;
+				asked += running(colonist, "common/drink_at_water") ? nav->routeStats().requests - before : 0;
 				decisions += getTrace(colonist)->lastEvaluationTime != lastDecision ? 1 : 0;
 				lastDecision = getTrace(colonist)->lastEvaluationTime;
 			}
@@ -7875,8 +7895,7 @@ namespace ecs::test {
 			appendTrunkRingWithGap(placed, ringed.back());
 		}
 		placeTrees(placed);
-		const auto colonist = createColonist(kStart);
-		world->addComponent<Action>(colonist, Action{});
+		const auto colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -7893,8 +7912,7 @@ namespace ecs::test {
 		for (int i = 0; i < 600 && getNeeds(colonist)->get(NeedType::Thirst).value < 50.0F; ++i) {
 			world->update(kTick);
 			const Task& task = *getTask(colonist);
-			if (task.routeTicket != 0 && task.routeTicket != ticket && task.type == TaskType::FulfillNeed &&
-				task.needToFulfill == NeedType::Thirst) {
+			if (task.routeTicket != 0 && task.routeTicket != ticket && running(colonist, "common/drink_at_water")) {
 				named.push_back(task.sourceChoices.empty() ? 1U : task.sourceChoices.size());
 			}
 			ticket = task.routeTicket;
@@ -7916,7 +7934,7 @@ namespace ecs::test {
 		std::vector<std::pair<std::string, glm::vec2>> placed;
 		appendTrunkRingWithGap(placed, kRinged);
 		placeTrees(placed);
-		const auto colonist = createColonist({8.0F, 20.0F});
+		const auto colonist = createHuman({8.0F, 20.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 5.0F);
@@ -8000,8 +8018,7 @@ namespace ecs::test {
 		}
 		placeTrees(placed);
 		startChurn();
-		const auto colonist = createColonist(kStart);
-		world->addComponent<Action>(colonist, Action{});
+		const auto colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -8017,10 +8034,7 @@ namespace ecs::test {
 			churn(i);
 			world->update(kTick);
 			const Task& task = *getTask(colonist);
-			thirstRequests += task.routeTicket != 0 && task.routeTicket != ticket && task.type == TaskType::FulfillNeed &&
-									  task.needToFulfill == NeedType::Thirst
-								  ? 1
-								  : 0;
+			thirstRequests += task.routeTicket != 0 && task.routeTicket != ticket && running(colonist, "common/drink_at_water") ? 1 : 0;
 			ticket = task.routeTicket;
 		}
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Thirst).value, 50.0F) << "never drank at the ninth";
@@ -8636,8 +8650,7 @@ namespace ecs::test {
 		}
 		placeTrees(placed);
 		startChurn();
-		const auto colonist = createColonist(kStart);
-		world->addComponent<Action>(colonist, Action{});
+		const auto colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -8665,8 +8678,7 @@ namespace ecs::test {
 		std::vector<std::pair<std::string, glm::vec2>> placed;
 		appendWideTrunkRingWithGap(placed, kInside);
 		placeTrees(placed);
-		const auto colonist = createColonist(kInside);
-		world->addComponent<Action>(colonist, Action{});
+		const auto colonist = createHuman(kInside);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -8732,7 +8744,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kRock{100.0F, 100.0F};
 		constexpr glm::vec2 kWater{130.0F, 100.0F};
 		placeTrees({{boulder, kRock}});
-		const auto colonist = createColonist(kRock + glm::vec2{0.0F, -10.0F});
+		const auto colonist = createHuman(kRock + glm::vec2{0.0F, -10.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -8754,7 +8766,7 @@ namespace ecs::test {
 		ASSERT_TRUE(nav->snapHolds(colonist)) << "the snap freed him";
 		ASSERT_FALSE(task.awaitingSnap);
 		EXPECT_EQ(task.instanceId, instance) << "a decision while the snap held him dropped his task";
-		EXPECT_EQ(task.needToFulfill, NeedType::Thirst);
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 	}
 
 	// Two hungry colonists side by side whose nearest bush is ringed with a gap too narrow for them. The
@@ -9040,7 +9052,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kWater{130.0F, 100.0F};
 		const auto			colonist = thirstyColonistHeldBySnap(boulder, kRock, kWater);
 		const Task&			task	 = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_EQ(task.type, TaskType::Chain);
 		ASSERT_TRUE(nav->snapHolds(colonist)) << "the snap freed him";
 		ASSERT_TRUE(task.awaitingSnap);
 		const std::uint64_t asked = nav->routeStats().requests;
@@ -9049,7 +9061,7 @@ namespace ecs::test {
 			ASSERT_TRUE(nav->snapHolds(colonist));
 		}
 		EXPECT_EQ(nav->routeStats().requests, asked) << "he asked while held";
-		EXPECT_EQ(task.type, TaskType::FulfillNeed);
+		EXPECT_EQ(task.type, TaskType::Chain);
 
 		world->getComponent<Position>(colonist)->value = kRock + glm::vec2{10.0F, 0.0F};
 		world->update(kTick);
@@ -9665,8 +9677,7 @@ namespace ecs::test {
 		);
 		ASSERT_TRUE(commit.ok());
 		const glm::vec2 waterAt{0.0F, 20.0F};
-		const auto		colonist = createColonist({0.0F, 0.0F});
-		world->addComponent<Action>(colonist, Action{});
+		const auto		colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 20.0F);
@@ -9683,7 +9694,7 @@ namespace ecs::test {
 		for (int i = 0; i < 3000 && getNeeds(colonist)->get(NeedType::Thirst).value < 50.0F; ++i) {
 			world->update(kTick);
 			const Task& task = *getTask(colonist);
-			if (task.type == TaskType::FulfillNeed && task.needToFulfill == NeedType::Thirst) {
+			if (running(colonist, "common/drink_at_water")) {
 				drinkTasks.insert(task.instanceId);
 			}
 			farthest = std::max(farthest, glm::distance(world->getComponent<Position>(colonist)->value, waterAt));
@@ -9832,8 +9843,7 @@ namespace ecs::test {
 		const glm::vec2 start{40.0F, 0.0F};
 		const glm::vec2 far{3000.0F, 0.0F};
 		const glm::vec2 near{5.0F, 0.0F};
-		const auto		colonist = createColonist(start);
-		world->addComponent<Action>(colonist, Action{});
+		const auto		colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 20.0F);
@@ -9864,8 +9874,7 @@ namespace ecs::test {
 		water.label	  = "Water";
 		assets::AssetRegistry::Get().registerTestDefinition(water);
 		const glm::vec2 waterAt{560.0F, 250.0F};
-		const auto		colonist = createColonist(kAt);
-		world->addComponent<Action>(colonist, Action{});
+		const auto		colonist = createHuman(kAt);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 20.0F);
@@ -9902,8 +9911,7 @@ namespace ecs::test {
 			water.label	  = "Water";
 			assets::AssetRegistry::Get().registerTestDefinition(water);
 			const uint32_t waterId	= assets::AssetRegistry::Get().getDefNameId("Water");
-			const auto	   colonist = createColonist(kAt);
-			world->addComponent<Action>(colonist, Action{});
+			const auto	   colonist = createHuman(kAt);
 			satisfyAllNeeds(*getNeeds(colonist));
 			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 			setNeedValue(colonist, NeedType::Thirst, 20.0F);
@@ -9929,10 +9937,11 @@ namespace ecs::test {
 				world->update(kTick);
 				landings += nav->navQueryStats().groundWaterWallPatches > before ? 1 : 0;
 				const Task& task = *getTask(colonist);
-				if (task.type == TaskType::FulfillNeed && task.needToFulfill == NeedType::Thirst &&
-					(!last.has_value() || glm::distance(*last, task.targetPosition) > 0.01F)) {
+				// The water the drink heads for: its step's target, which a `do` leaves in place where he stands.
+				if (running(colonist, "common/drink_at_water") &&
+					(!last.has_value() || glm::distance(*last, task.chain.stepTarget.position) > 0.01F)) {
 					++changes;
-					last = task.targetPosition;
+					last = task.chain.stepTarget.position;
 				}
 			}
 			EXPECT_EQ(landings > 1, groundLandsElsewhere) << "ground landed elsewhere, or did not";
@@ -10087,14 +10096,14 @@ namespace ecs::test {
 	// it the next update decides nothing.
 	TEST_F(AIDecisionFirstMeshTest, RequestDecisionDecidesAtTheNextUpdate) {
 		constexpr float kShortTick = 0.01F;
-		const auto		colonist   = createColonist({0.0F, 0.0F});
+		const auto		colonist   = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
 		addKnownEntity(colonist, {40.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		nav->finishPendingBuilds();
 		world->update(kShortTick);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
+		ASSERT_EQ(getTask(colonist)->type, TaskType::Chain);
 		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
 
 		const float decided = getTrace(colonist)->lastEvaluationTime;
@@ -10151,7 +10160,7 @@ namespace ecs::test {
 		constexpr glm::vec2 kSpot{0.0F, 0.0F};
 		constexpr glm::vec2 kNear{5.0F, 0.0F};
 		constexpr glm::vec2 kFar{-20.0F, 0.0F};
-		const auto			colonist = createColonist(kSpot);
+		const auto			colonist = createHuman(kSpot);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -10161,7 +10170,7 @@ namespace ecs::test {
 
 		const auto thirstTarget = [&]() -> std::optional<glm::vec2> {
 			const auto* thirst = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-				return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Thirst;
+				return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
 			});
 			return thirst != nullptr && thirst->status == OptionStatus::Selected ? thirst->targetPosition : std::nullopt;
 		};
@@ -10221,7 +10230,7 @@ namespace ecs::test {
 		for (const auto id : commit.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
 		}
-		const auto colonist = createColonist({0.0F, 0.0F});
+		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -10231,7 +10240,7 @@ namespace ecs::test {
 
 		world->update(kTick);
 		const auto* thirst = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Thirst;
+			return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
 		});
 		ASSERT_NE(thirst, nullptr);
 		EXPECT_EQ(thirst->status, OptionStatus::Selected);
@@ -10265,7 +10274,7 @@ namespace ecs::test {
 		const auto besideWater = buildWallAt({64000, -3000}, {64000, 3000});
 		addLookout(kWater + glm::vec2{-4.0F, 0.0F});
 
-		const auto colonist = createColonist(kSpot);
+		const auto colonist = createHuman(kSpot);
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Thirst, 30.0F);
@@ -10280,7 +10289,7 @@ namespace ecs::test {
 
 		const auto thirstTarget = [&]() -> std::optional<glm::vec2> {
 			const auto* thirst = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-				return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Thirst;
+				return o.taskType == TaskType::Chain && o.needType == NeedType::Thirst;
 			});
 			return thirst != nullptr && thirst->status == OptionStatus::Selected ? thirst->targetPosition : std::nullopt;
 		};
@@ -10352,7 +10361,7 @@ namespace ecs::test {
 				}
 			}
 
-			const auto colonist = createColonist(kStart);
+			const auto colonist = createHuman(kStart);
 			satisfyAllNeeds(*getNeeds(colonist));
 			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 			setNeedValue(colonist, NeedType::Thirst, 40.0F);
@@ -10391,7 +10400,7 @@ namespace ecs::test {
 			for (int i = 0; i < ticks; ++i) {
 				world->update(kTick);
 				const Task& task = *getTask(colonist);
-				if (task.type == TaskType::FulfillNeed && task.needToFulfill == NeedType::Thirst && followingRoute(colonist)) {
+				if (running(colonist, "common/drink_at_water") && followingRoute(colonist)) {
 					choseRoom += task.workTarget() == kInRoom ? 1 : 0;
 					choseOutside += task.workTarget() == kOutside ? 1 : 0;
 				}
@@ -10687,7 +10696,7 @@ namespace ecs::test {
 			world->addComponent<Position>(station, Position{{0.0F, -8.0F}});
 			makeStationNeed(station, "Wood", 5);
 
-			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID colonist = createHuman({0.0F, 0.0F});
 			setNeedValue(colonist, NeedType::Hunger, 40.0F);
 			setNeedValue(colonist, NeedType::Thirst, 40.0F);
 			setNeedValue(colonist, NeedType::Energy, 100.0F);

@@ -7,6 +7,7 @@
 #include "ShippedPriorityConfig.test.h"
 #include "ActionSystem.h"
 #include "ChainClaims.h"
+#include "ChainWiring.test.h"
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
 #include "CraftingGoalSystem.h"
@@ -325,6 +326,26 @@ namespace ecs::test {
 
 		Task* getTask(EntityID entity) { return world->getComponent<Task>(entity); }
 
+		/// The colonist made a Human, offered the shipped chains, which are wired into the decision and the actions once.
+		void makeHuman(EntityID colonist) {
+			if (shippedChains.evaluator == nullptr) {
+				shippedChains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				);
+				ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
+				ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
+			}
+			world->addComponent<Appearance>(colonist, Appearance{"Human"});
+		}
+
+		/// He runs the shipped chain `chain`.
+		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
+			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
+		}
+
+		// The decision and the actions hold the shipped chains, so they go after the world.
+		ecs::testing::WiredChains shippedChains;
+
 		std::unique_ptr<World> world;
 		AIDecisionSystem*	   ai = nullptr;
 		ActionSystem*		   actions = nullptr;
@@ -528,10 +549,11 @@ namespace ecs::test {
 		EXPECT_EQ(task.claims[0].target(), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")));
 
 		const EntityID thirsty = createColonist({0.0F, 20.0F});
+		makeHuman(thirsty);
 		remember(thirsty, {0.0F, 25.0F}, "Crate", assets::CapabilityType::Drinkable);
 		world->getComponent<NeedsComponent>(thirsty)->get(NeedType::Thirst).value = 30.0F;
 		decide(thirsty);
-		ASSERT_EQ(getTask(thirsty)->needToFulfill, NeedType::Thirst);
+		ASSERT_TRUE(running(thirsty, "common/drink_at_water"));
 		EXPECT_TRUE(getTask(thirsty)->claims.empty()) << "water is unbounded";
 	}
 
@@ -4103,6 +4125,7 @@ namespace ecs::test {
 			std::vector<EntityID> drinkers;
 			for (const glm::vec2 start : {glm::vec2{-4.0F, 6.0F}, glm::vec2{4.0F, 6.0F}, glm::vec2{0.0F, 2.0F}}) {
 				const EntityID colonist = walker(start);
+				makeHuman(colonist);
 				world->getComponent<NeedsComponent>(colonist)->get(NeedType::Thirst).value = 8.0F;
 				remember(colonist, shore, "Water", assets::CapabilityType::Drinkable);
 				drinkers.push_back(colonist);

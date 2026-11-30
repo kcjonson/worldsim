@@ -26,6 +26,8 @@
 #include "NavigationSystem.h"
 
 #include "AIDecisionSystem.h"
+#include "ActionSystem.h"
+#include "ChainWiring.test.h"
 #include "ShippedPriorityConfig.test.h"
 #include "MovementSystem.h"
 #include "PhysicsSystem.h"
@@ -33,7 +35,9 @@
 #include "QuickStartLanding.bench.h"
 
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
+#include "../components/Appearance.h"
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
@@ -920,13 +924,22 @@ namespace {
 			return;
 		}
 		for (auto _ : state) {
+			// Thirst is met by the shipped drinking chain, which the decision offers and the actions start; both hold the
+			// chains, so they go after the rig.
+			ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			);
 			Rig					   rig(0);
 			ecs::AIDecisionSystem& ai = rig.world.registerSystem<ecs::AIDecisionSystem>(
 				assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 1234U
 			);
 			ai.setNavigationSystem(&rig.nav);
+			rig.world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
+			ecs::testing::wireChains(rig.world, ecs::testing::shippedEntries(), chains);
 			colony(rig);
 			const ecs::EntityID e = rig.world.createEntity();
+			rig.world.addComponent<ecs::Appearance>(e, ecs::Appearance{"Human"});
+			rig.world.addComponent<ecs::Action>(e, ecs::Action{});
 			rig.world.addComponent<ecs::Position>(e, ecs::Position{kColony});
 			rig.world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
 			rig.world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});

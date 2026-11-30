@@ -1313,9 +1313,10 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
 
-	// The human's needs in its order, each from the behavior that brings it; hygiene and recreation are met by a chain,
-	// washing at water and enjoying nature, and the rest by the hand-written needs code or nothing.
+	// The human's needs in its order, each from the behavior that brings it; thirst, hygiene, and recreation are met by
+	// a chain, drinking and washing at water and enjoying nature, and the rest by the hand-written needs code or nothing.
 	const std::vector<std::pair<std::string, std::string>> chainOf = {
+		{"thirst", "common/drink_at_water"},
 		{"hygiene", "human/wash_at_water"},
 		{"recreation", "human/enjoy_nature"},
 	};
