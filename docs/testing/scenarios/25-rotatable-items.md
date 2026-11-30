@@ -111,7 +111,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 66. Read the toasts: one reads "Test parts station blocked" with "Nowhere to stand." A craft already under way finishes first.
 67. `what=stations`: `"blocked":true`, `"use":"blocked"`, and its job still listed.
 68. Click the bench: its panel opens with "Blocked: nowhere to stand" first, then what to do about it in a plain sentence.
-69. Click Open Crafting Menu: Add to Queue is disabled, with "Blocked: nowhere to stand" beside it.
+69. Click Open Crafting Menu: Add to Queue is disabled, with "Blocked: nowhere to stand" by it.
 70. Press Esc: the dialog closes.
 71. Open Tasks: the bench's craft row reads "Blocked: nowhere to stand - move what is in the way", its feeder rows "Blocked: nowhere to stand - needs 1", and Bob does other work.
 72. Wait half a minute: no second toast.

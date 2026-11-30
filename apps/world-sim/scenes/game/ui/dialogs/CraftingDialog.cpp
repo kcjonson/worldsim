@@ -217,9 +217,10 @@ namespace world_sim {
 		step("+10", 10);
 		const ui::Ref<ui::Component> adding = details.addChild<ui::Component>({
 			.margin = {kPickerGap, 0.0F, 0.0F, 0.0F},
-			.layout = {.display = ui::Display::Flex, .gap = 8.0F, .alignItems = ui::AlignItems::Center},
+			.layout = {.display = ui::Display::Flex, .flexWrap = ui::FlexWrap::Wrap, .gap = 8.0F, .alignItems = ui::AlignItems::Center},
 		});
 		addButton = adding.addChild<ui::Button>({
+			.layout = {.flexShrink = 0.0F},
 			.label = "Add to Queue",
 			.variant = ui::ButtonVariant::Primary,
 			.onPress = [this] { addToQueue(); },
