@@ -69,6 +69,8 @@ namespace assets {
 		/// Read as definitions load or where depth strips are cut, so a running game takes it only at an asset load
 		/// (rotatable-placed-items 10); every other key is followed by rebuilding the item views.
 		bool atLoadOnly = false;
+		/// Why, for a key taken only at an asset load: what it acts on.
+		std::string reason;
 	};
 
 	/// Every key `from` and `to` disagree on, in view.xml's order.
@@ -91,7 +93,8 @@ namespace assets {
 		/// An asset load with no file to read: the running config stays, and `problem` is problems()' one reason.
 		void reportUnread(const std::string& problem);
 
-		/// Runs `config` from now on, moving revision(), unless it is the running config already.
+		/// Runs `config` from now on, moving revision(), unless it is the running config already. On the main thread
+		/// only, with no load running: config() is read anywhere, but only this and loadFromFile change it.
 		void run(const ViewConfig& config);
 
 		[[nodiscard]] bool loaded() const { return live.load(std::memory_order_acquire) != nullptr; }

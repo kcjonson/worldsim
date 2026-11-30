@@ -2,6 +2,7 @@
 
 #include <glm/common.hpp>
 
+#include <algorithm>
 #include <limits>
 
 namespace worldview {
@@ -36,6 +37,7 @@ namespace worldview {
 			}
 			switch (record.state) {
 				case ViewState::Ready:
+				case ViewState::Built:
 				case ViewState::Waiting:
 					stale.push_back(slot);
 					break;
@@ -117,8 +119,12 @@ namespace worldview {
 		std::vector<uint32_t> released;
 		for (const auto& [key, slot] : slotOfKey) {
 			const ViewRecord& record = records[slot];
-			const uint64_t	  lastUse = record.state == ViewState::Ready ? record.drawnFrame : record.wantedFrame;
-			const uint64_t	  window = !record.streamWanted && record.state != ViewState::Failed ? kGhostFrames : evictAfter;
+			const bool		  ghosts = !record.streamWanted && record.state != ViewState::Failed;
+			// The ghost wants a reference view it doesn't draw while its finer level is up, so its views age from the later.
+			const uint64_t lastUse = ghosts ? std::max(record.wantedFrame, record.drawnFrame)
+									 : record.state == ViewState::Ready ? record.drawnFrame
+																		 : record.wantedFrame;
+			const uint64_t window = ghosts ? kGhostFrames : evictAfter;
 			if (frame - lastUse <= window || (record.reference && kept(record.templateId, record.turnQuanta))) {
 				continue;
 			}
@@ -155,6 +161,14 @@ namespace worldview {
 		return true;
 	}
 
+	void ItemViewIndex::measure(LayoutFrame& frame, const std::vector<assets::ViewStrip>& strips) {
+		frame.boxMin = glm::vec2{std::numeric_limits<float>::max()};
+		frame.boxMax = glm::vec2{std::numeric_limits<float>::lowest()};
+		for (const assets::ViewStrip& strip : strips) {
+			frame.boxMin = glm::min(frame.boxMin, glm::vec2{strip.minX, strip.minY});
+			frame.boxMax = glm::max(frame.boxMax, glm::vec2{strip.maxX, strip.maxY});
+		}
+	}
 
 	void ItemViewIndex::noteItem(LayoutFrame& frame, glm::vec2 position) {
 		if (frame.itemsMeet) {

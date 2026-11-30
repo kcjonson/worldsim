@@ -97,19 +97,33 @@ TEST(ViewConfigTest, AReloadRefusesABadFileAndKeepsTheRunningConfig) {
 	const auto	   reloadWith = [](const std::string& text) {
 		  const TempAssetFolder config;
 		  config.write(kViewConfigFile, text);
-		  return reloadViewConfig(config.root);
+		  return reloadViewConfig("restart the game to take it", config.root);
+	};
+	const auto refusedFor = [](const ViewConfigReload& reload, const std::string& part) {
+		return reload.refusals.size() == 1U && reload.refusals.front().find(part) != std::string::npos;
 	};
 
 	const ViewConfigReload malformed = reloadWith(viewXmlWith("ambient=\"0.66\"", "ambient=\"dim\""));
-	ASSERT_EQ(malformed.refusals.size(), 1U);
-	EXPECT_NE(malformed.refusals.front().find("ambient"), std::string::npos) << malformed.refusals.front();
+	EXPECT_TRUE(refusedFor(malformed, "ambient")) << ::testing::PrintToString(malformed.refusals);
 	const ViewConfigReload loadOnly = reloadWith(viewXmlWith("<depthStripWidthMeters>0.25", "<depthStripWidthMeters>0.3"));
-	ASSERT_EQ(loadOnly.refusals.size(), 1U);
-	EXPECT_NE(loadOnly.refusals.front().find("depthStripWidthMeters changes how definitions load or where depth strips are cut"), std::string::npos)
-		<< loadOnly.refusals.front();
-	EXPECT_TRUE(reloadWith("<WorldView>").refusals.size() == 1U) << "not readable XML";
+	EXPECT_TRUE(refusedFor(loadOnly, "depthStripWidthMeters changes only at an asset load, since it moves where depth strips are cut; restart the game"))
+		<< ::testing::PrintToString(loadOnly.refusals);
+	const ViewConfigReload drawings = reloadWith(viewXmlWith("curveToleranceMeters=\"0.002\"", "curveToleranceMeters=\"0.003\""));
+	EXPECT_TRUE(refusedFor(drawings, "curveToleranceMeters changes only at an asset load, since it acts as definitions load"))
+		<< ::testing::PrintToString(drawings.refusals);
+	EXPECT_EQ(reloadWith("<WorldView>").refusals.size(), 1U) << "not readable XML";
+	EXPECT_TRUE(refusedFor(reloadWith(viewXmlWith("<heightRatio>0.35", "<heightRatio>35")), "heightRatio must be above 0 and at most 2"));
+	// A misspelt attribute or element is named, not passed over.
+	EXPECT_TRUE(refusedFor(reloadWith(viewXmlWith("ambient=\"0.66\"", "ambient=\"0.66\" ambiant=\"0.3\"")), "<sideShading>: unknown attribute 'ambiant'"));
+	EXPECT_TRUE(refusedFor(reloadWith(viewXmlWith("<heightRatio>", "<heightRatios>1</heightRatios><heightRatio>")), "unknown element <heightRatios>"));
+	// A shading change beside a refused key: nothing of it runs.
+	const ViewConfigReload mixed =
+		reloadWith(viewXmlWith("<depthStripWidthMeters>0.25", "<depthStripWidthMeters>0.3").replace(std::string(kTestViewXml).find("diffuse=\"0.6\""), 13, "diffuse=\"0.5\""));
+	EXPECT_EQ(mixed.refusals.size(), 1U) << ::testing::PrintToString(mixed.refusals);
+	EXPECT_TRUE(mixed.changed.empty());
 	EXPECT_EQ(GameViewConfig::Get().revision(), revision);
 	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().ambient, 0.66F);
+	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().diffuse, 0.6F);
 	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().depthStripWidthMeters, 0.25F);
 
 	const ViewConfigReload same = reloadWith(kTestViewXml);

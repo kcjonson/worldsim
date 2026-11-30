@@ -10,7 +10,6 @@
 #include <assets/DetailLevels.h>
 #include <assets/ItemView.h>
 
-#include <glm/common.hpp>
 #include <glm/vec2.hpp>
 
 #include <array>
@@ -43,6 +42,7 @@ namespace worldview {
 	enum class ViewState : uint8_t {
 		Absent,	   // not built
 		Requested, // with the view builder
+		Built,	   // built for the placement ghost, which draws it on the CPU; uploaded once an item in the stream wants it
 		Waiting,   // built, waiting for an upload
 		Ready,	   // on the GPU
 		Failed,	   // the build or upload failed (logged); not retried while the slot is kept
@@ -89,7 +89,8 @@ namespace worldview {
 		/// Whether a slot holds a view of a revision older than the running one, which a replacement is to take over.
 		[[nodiscard]] bool isStale(uint32_t slot) const {
 			const ViewRecord& record = records[slot];
-			return (record.state == ViewState::Ready || record.state == ViewState::Waiting) && record.revision != runningRevision;
+			return (record.state == ViewState::Ready || record.state == ViewState::Built || record.state == ViewState::Waiting) &&
+				   record.revision != runningRevision;
 		}
 
 		/// Drops from staleSlots the slots that are no longer stale; true while any is.
@@ -128,17 +129,9 @@ namespace worldview {
 		/// given planner mesh ids from `nextMesh` on, which moves past them.
 		bool settle(const assets::ItemLayout& layout, uint64_t frame, uint32_t& nextMesh, LayoutFrame*& out);
 
-		/// Sets a settled layout's box about the pivot from the strips of the view it draws this frame (each with
-		/// minX, minY, maxX, and maxY), so whether two of its items meet is told by what is drawn.
-		template <typename Strips>
-		static void measure(LayoutFrame& frame, const Strips& strips) {
-			frame.boxMin = glm::vec2{std::numeric_limits<float>::max()};
-			frame.boxMax = glm::vec2{std::numeric_limits<float>::lowest()};
-			for (const auto& strip : strips) {
-				frame.boxMin = glm::min(frame.boxMin, glm::vec2{strip.minX, strip.minY});
-				frame.boxMax = glm::max(frame.boxMax, glm::vec2{strip.maxX, strip.maxY});
-			}
-		}
+		/// Sets a settled layout's box about the pivot from the strips of the view it draws this frame, so whether two of
+		/// its items meet is told by what is drawn.
+		static void measure(LayoutFrame& frame, const std::vector<assets::ViewStrip>& strips);
 
 		/// Notes one of a layout's items, at its position, once a frame: once two items' boxes meet on the screen,
 		/// the layout's frame says so for the rest of the frame.

@@ -42,7 +42,7 @@ namespace assets {
 		}
 	}
 
-	ViewConfigReload reloadViewConfig(const std::filesystem::path& configRoot) {
+	ViewConfigReload reloadViewConfig(std::string_view atLoadAdvice, const std::filesystem::path& configRoot) {
 		ViewConfigReload out;
 		if (configRoot.empty()) {
 			out.refusals.push_back(std::string("no config folder was found, so ") + kViewConfigFile + " wasn't read");
@@ -60,7 +60,9 @@ namespace assets {
 		}
 		for (const ViewConfigDifference& difference : differences(running.config(), *read.config)) {
 			if (difference.atLoadOnly) {
-				out.refusals.push_back(std::string(kViewConfigFile) + ": " + difference.key + " changes how definitions load or where depth strips are cut, so it changes only at an asset load");
+				out.refusals.push_back(
+					std::string(kViewConfigFile) + ": " + difference.key + " changes only at an asset load, since " + difference.reason + "; " + std::string(atLoadAdvice)
+				);
 			} else {
 				out.changed.push_back(difference.key);
 			}

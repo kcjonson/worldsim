@@ -270,6 +270,7 @@ namespace {
 				{.id = "am_tree_layout", .layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column}}
 			);
 
+			addLibraryProblems();
 			addRecipeProblems();
 
 			const std::string								needle = toLower(searchText);
@@ -298,6 +299,31 @@ namespace {
 					});
 				}
 			}
+		}
+
+		// A validation issue of no one asset (the view config, the definitions folder) has no asset to select, so those
+		// head the tree too, whatever the search: the header's error count counts them.
+		void addLibraryProblems() {
+			std::string text;
+			for (const assets::ValidationIssue& issue : assets::AssetRegistry::Get().getValidationReport().issues) {
+				if (!issue.defName.empty()) {
+					continue;
+				}
+				const bool		  named = issue.context.empty() || issue.message.find(issue.context) != std::string::npos;
+				const std::string where = named ? "" : " (" + issue.context + ")";
+				text += std::string(text.empty() ? "" : "\n") + (issue.severity == assets::Severity::Error ? "[error] " : "[warning] ") + issue.message + where;
+			}
+			if (text.empty()) {
+				return;
+			}
+			list.addChild<ui::Text>({.layout = {.flexShrink = 0.0F}, .style = ui::styles::label, .text = "LIBRARY"});
+			list.addChild<ui::Text>({
+				.id = "am_library_problems",
+				.layout = {.flexShrink = 0.0F},
+				.style = ui::styles::text::body.extend({.color = ui().getTheme().get(t::color::statusCrit)}),
+				.text = text,
+				.wrap = true,
+			});
 		}
 
 		// A recipe has no asset to select, so the recipes' problems head the tree, shown whatever the search.

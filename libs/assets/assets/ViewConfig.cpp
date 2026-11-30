@@ -46,9 +46,8 @@ namespace assets {
 			  }
 			  return value;
 		};
-		constexpr float kAny = 1.0e30F;
-		const auto		child = [&](const char* name, float low, bool inclusive, const std::string& expected) {
-			   return bounded(reader.childNumber(root, "WorldView", name), root, name, nullptr, low, inclusive, kAny, expected);
+		const auto child = [&](const char* name, float low, bool inclusive, float high, const std::string& expected) {
+			return bounded(reader.childNumber(root, "WorldView", name), root, name, nullptr, low, inclusive, high, expected);
 		};
 		const auto attribute = [&](const char* elementName, const char* name, float low, bool inclusive, float high, const std::string& expected) {
 			const pugi::xml_node element = root.child(elementName);
@@ -64,26 +63,44 @@ namespace assets {
 			return *parsed;
 		};
 
-		read.heightRatio = child("heightRatio", 0.0F, false, "above 0");
+		// Every key is bounded above as well as below, so a slip of a digit is refused rather than drawn.
+		read.heightRatio = child("heightRatio", 0.0F, false, 2.0F, "above 0 and at most 2");
 		read.lightAzimuthDegrees = attribute("light", "azimuthDegrees", 0.0F, true, 360.0F, "from 0 to 360");
 		read.lightElevationDegrees = attribute("light", "elevationDegrees", 0.0F, true, 90.0F, "from 0 to 90");
-		read.ambient = attribute("sideShading", "ambient", 0.0F, true, kAny, "at least 0");
-		read.diffuse = attribute("sideShading", "diffuse", 0.0F, true, kAny, "at least 0");
-		read.wrap = attribute("sideShading", "wrap", 0.0F, true, kAny, "at least 0");
+		read.ambient = attribute("sideShading", "ambient", 0.0F, true, 2.0F, "from 0 to 2");
+		read.diffuse = attribute("sideShading", "diffuse", 0.0F, true, 2.0F, "from 0 to 2");
+		read.wrap = attribute("sideShading", "wrap", 0.0F, true, 1.0F, "from 0 to 1");
 		read.outlineColor = color("partOutline", "color");
-		read.outlineWidthMeters = attribute("partOutline", "widthMeters", 0.0F, false, kAny, "above 0");
+		read.outlineWidthMeters = attribute("partOutline", "widthMeters", 0.0F, false, 0.5F, "above 0 and at most 0.5");
 		read.outlineTopColor = color("partOutline", "topColor");
-		read.outlineTopWidthMeters = attribute("partOutline", "topWidthMeters", 0.0F, false, kAny, "above 0");
+		read.outlineTopWidthMeters = attribute("partOutline", "topWidthMeters", 0.0F, false, 0.5F, "above 0 and at most 0.5");
 		read.outlineTopColor.a = attribute("partOutline", "topOpacity", 0.0F, true, 1.0F, "from 0 to 1");
-		read.aspectToleranceRelative = attribute("drawings", "aspectTolerance", 0.0F, false, kAny, "above 0");
-		read.curveToleranceMeters = attribute("drawings", "curveToleranceMeters", 0.0F, false, kAny, "above 0");
-		read.overflowMeters = attribute("drawings", "overflowMeters", 0.0F, true, kAny, "at least 0");
-		read.faceDetailMinWidthMeters = attribute("drawings", "faceDetailMinWidthMeters", 0.0F, true, kAny, "at least 0");
-		read.depthStripWidthMeters = child("depthStripWidthMeters", 0.0F, false, "above 0");
-		read.depthStripRiseMeters = child("depthStripRiseMeters", 0.0F, false, "above 0");
-		read.depthStripMergeMeters = child("depthStripMergeMeters", 0.0F, true, "at least 0");
+		read.aspectToleranceRelative = attribute("drawings", "aspectTolerance", 0.0F, false, 0.5F, "above 0 and at most 0.5");
+		read.curveToleranceMeters = attribute("drawings", "curveToleranceMeters", 0.0F, false, 0.1F, "above 0 and at most 0.1");
+		read.overflowMeters = attribute("drawings", "overflowMeters", 0.0F, true, 1.0F, "from 0 to 1");
+		read.faceDetailMinWidthMeters = attribute("drawings", "faceDetailMinWidthMeters", 0.0F, true, 1.0F, "from 0 to 1");
+		read.depthStripWidthMeters = child("depthStripWidthMeters", 0.0F, false, 10.0F, "above 0 and at most 10");
+		read.depthStripRiseMeters = child("depthStripRiseMeters", 0.0F, false, 10.0F, "above 0 and at most 10");
+		read.depthStripMergeMeters = child("depthStripMergeMeters", 0.0F, true, 1.0F, "from 0 to 1");
 
 		out.problems = reader.takeProblems();
+		// A misspelt key would otherwise be read as missing at best, or pass unread beside a valid one.
+		onlyAttributes(root, {}, "<WorldView>", source, out.problems);
+		onlyChildren(
+			root,
+			{"heightRatio", "light", "sideShading", "partOutline", "drawings", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters"},
+			"<WorldView>", source, out.problems
+		);
+		onlyAttributes(root.child("light"), {"azimuthDegrees", "elevationDegrees"}, "<light>", source, out.problems);
+		onlyAttributes(root.child("sideShading"), {"ambient", "diffuse", "wrap"}, "<sideShading>", source, out.problems);
+		onlyAttributes(root.child("partOutline"), {"color", "widthMeters", "topColor", "topWidthMeters", "topOpacity"}, "<partOutline>", source, out.problems);
+		onlyAttributes(
+			root.child("drawings"), {"aspectTolerance", "curveToleranceMeters", "overflowMeters", "faceDetailMinWidthMeters"}, "<drawings>", source,
+			out.problems
+		);
+		for (const char* number : {"heightRatio", "depthStripWidthMeters", "depthStripRiseMeters", "depthStripMergeMeters"}) {
+			onlyAttributes(root.child(number), {}, std::string("<") + number + ">", source, out.problems);
+		}
 		if (out.problems.empty()) {
 			out.config = read;
 		}
@@ -92,10 +109,13 @@ namespace assets {
 
 	std::vector<ViewConfigDifference> differences(const ViewConfig& from, const ViewConfig& to) {
 		std::vector<ViewConfigDifference> found;
-		const auto number = [&](const char* key, float ViewConfig::* field, bool atLoadOnly) {
-			if (from.*field != to.*field) {
-				found.push_back({.key = key, .atLoadOnly = atLoadOnly});
-			}
+		constexpr const char* kTakenLive = "";
+		constexpr const char* kCutsStrips = "it moves where depth strips are cut";
+		constexpr const char* kActsAtLoad = "it acts as definitions load";
+		const auto			  number = [&](const char* key, float ViewConfig::* field, const char* atLoadReason) {
+			 if (from.*field != to.*field) {
+				 found.push_back({.key = key, .atLoadOnly = *atLoadReason != '\0', .reason = atLoadReason});
+			 }
 		};
 		const auto rgb = [&](const char* key, Foundation::Color ViewConfig::* field) {
 			const Foundation::Color& left = from.*field;
@@ -104,28 +124,28 @@ namespace assets {
 				found.push_back({.key = key, .atLoadOnly = false});
 			}
 		};
-		number("heightRatio", &ViewConfig::heightRatio, false);
-		number("light azimuthDegrees", &ViewConfig::lightAzimuthDegrees, false);
-		number("light elevationDegrees", &ViewConfig::lightElevationDegrees, false);
-		number("sideShading ambient", &ViewConfig::ambient, false);
-		number("sideShading diffuse", &ViewConfig::diffuse, false);
-		number("sideShading wrap", &ViewConfig::wrap, false);
+		number("heightRatio", &ViewConfig::heightRatio, kTakenLive);
+		number("light azimuthDegrees", &ViewConfig::lightAzimuthDegrees, kTakenLive);
+		number("light elevationDegrees", &ViewConfig::lightElevationDegrees, kTakenLive);
+		number("sideShading ambient", &ViewConfig::ambient, kTakenLive);
+		number("sideShading diffuse", &ViewConfig::diffuse, kTakenLive);
+		number("sideShading wrap", &ViewConfig::wrap, kTakenLive);
 		rgb("partOutline color", &ViewConfig::outlineColor);
 		// The outline's half width is where depth strip bands start and end (section 6.7).
-		number("partOutline widthMeters", &ViewConfig::outlineWidthMeters, true);
+		number("partOutline widthMeters", &ViewConfig::outlineWidthMeters, kCutsStrips);
 		rgb("partOutline topColor", &ViewConfig::outlineTopColor);
-		number("partOutline topWidthMeters", &ViewConfig::outlineTopWidthMeters, true);
+		number("partOutline topWidthMeters", &ViewConfig::outlineTopWidthMeters, kCutsStrips);
 		if (from.outlineTopColor.a != to.outlineTopColor.a) {
 			found.push_back({.key = "partOutline topOpacity", .atLoadOnly = false});
 		}
 		// Drawings are flattened and checked against these as their definitions load (section 6.1).
-		number("drawings aspectTolerance", &ViewConfig::aspectToleranceRelative, true);
-		number("drawings curveToleranceMeters", &ViewConfig::curveToleranceMeters, true);
-		number("drawings overflowMeters", &ViewConfig::overflowMeters, true);
-		number("drawings faceDetailMinWidthMeters", &ViewConfig::faceDetailMinWidthMeters, false);
-		number("depthStripWidthMeters", &ViewConfig::depthStripWidthMeters, true);
-		number("depthStripRiseMeters", &ViewConfig::depthStripRiseMeters, true);
-		number("depthStripMergeMeters", &ViewConfig::depthStripMergeMeters, true);
+		number("drawings aspectTolerance", &ViewConfig::aspectToleranceRelative, kActsAtLoad);
+		number("drawings curveToleranceMeters", &ViewConfig::curveToleranceMeters, kActsAtLoad);
+		number("drawings overflowMeters", &ViewConfig::overflowMeters, kActsAtLoad);
+		number("drawings faceDetailMinWidthMeters", &ViewConfig::faceDetailMinWidthMeters, kTakenLive);
+		number("depthStripWidthMeters", &ViewConfig::depthStripWidthMeters, kCutsStrips);
+		number("depthStripRiseMeters", &ViewConfig::depthStripRiseMeters, kCutsStrips);
+		number("depthStripMergeMeters", &ViewConfig::depthStripMergeMeters, kCutsStrips);
 		return found;
 	}
 

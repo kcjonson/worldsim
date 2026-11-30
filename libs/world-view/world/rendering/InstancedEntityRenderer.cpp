@@ -33,6 +33,14 @@ namespace worldview {
 		uint64_t runningRevision() {
 			return assets::GameViewConfig::Get().revision();
 		}
+
+		/// The view config revision a template level is keyed by: the running one for a parts template, which is built
+		/// from the view config, and 0 for any other, so a config change never discards a tree's level under way.
+		/// TemplateLevels::parts is resolved with the template, so this looks nothing up.
+		template <typename Levels>
+		uint64_t templateRevision(const Levels& levels) {
+			return levels.parts ? runningRevision() : 0;
+		}
 	} // namespace
 
 	InstancedEntityRenderer::InstancedEntityRenderer()
@@ -44,12 +52,7 @@ namespace worldview {
 		  // the view config once, which stays valid after a change (GameViewConfig), and a result of a revision no longer
 		  // running is dropped where it is collected.
 		  viewBuilder([this](const ItemViewKey& key) -> std::optional<assets::ItemView> {
-			  const assets::AssetDefinition* def = assets::AssetRegistry::Get().templateRecord(key.templateId).def;
-			  if (def == nullptr) {
-				  return std::nullopt;
-			  }
-			  viewBuildCount.fetch_add(1, std::memory_order_relaxed);
-			  return assets::buildItemMesh(*def, key.turnQuanta, key.level, assets::GameViewConfig::Get().config());
+			  return buildView(assets::AssetRegistry::Get().templateRecord(key.templateId).def, key.templateId, key.turnQuanta, key.level);
 		  }) {}
 
 	InstancedEntityRenderer::TemplateLevels& InstancedEntityRenderer::levelsOf(uint32_t templateId) {
@@ -139,8 +142,10 @@ namespace worldview {
 		const uint64_t revision = runningRevision();
 		for (const uint32_t slot : itemViews.staleSlots()) {
 			ViewRecord& record = itemViews.view(slot);
-			if (record.state != ViewState::Ready || record.replacement == ViewState::Waiting) {
-				continue; // a view waiting for its upload is replaced once it is up
+			// Wanted every frame until it comes back, as the builder drops what a frame didn't want; a view waiting for its
+			// upload is replaced once it is up.
+			if ((record.state != ViewState::Ready && record.state != ViewState::Built) || record.replacement == ViewState::Waiting) {
+				continue;
 			}
 			record.replacement = ViewState::Requested;
 			viewBuilder.want({.templateId = record.templateId, .turnQuanta = record.turnQuanta, .level = record.level, .generation = generation, .revision = revision});
@@ -172,7 +177,7 @@ namespace worldview {
 			slot.state = SlotState::Requested;
 		}
 		if (slot.state == SlotState::Requested) {
-			levelBuilder.want({.templateId = templateId, .level = level, .revision = runningRevision()});
+			levelBuilder.want({.templateId = templateId, .level = level, .revision = templateRevision(levelsOf(templateId))});
 		}
 	}
 
@@ -181,7 +186,7 @@ namespace worldview {
 		for (auto& done : levelBuilder.takeFinished()) {
 			const uint32_t index = slotIndex(done.key.templateId, done.key.level);
 			MeshSlot&	   slot = slotAt(index);
-			if (slot.state != SlotState::Requested || done.key.revision != revision) {
+			if (slot.state != SlotState::Requested || done.key.revision != templateRevision(levelsOf(done.key.templateId))) {
 				continue; // released, or built under a view config no longer running; wanted again, it is requested again
 			}
 			if (!done.result.has_value() || done.result->vertices.empty()) {
@@ -203,18 +208,16 @@ namespace worldview {
 				continue; // released, or from before a clear or a view config change
 			}
 			ViewRecord& record = itemViews.view(*slot);
-			const bool	replacing = record.state == ViewState::Ready && record.replacement == ViewState::Requested;
+			const bool	replacing = (record.state == ViewState::Ready || record.state == ViewState::Built) && record.replacement == ViewState::Requested;
 			if (!replacing && record.state != ViewState::Requested) {
 				continue;
 			}
 			if (!done.result.has_value() || !done.result->error.empty() || done.result->mesh.vertices.empty()) {
-				// Logged once a build: the slot stays Failed while wanted; a level other than the reference is released after
-				// evictAfter frames unwanted and built, and logged, again on a later want. A refused replacement is the
-				// view under the running config, so it takes the old view's place.
+				// Logged once a build (a build that threw, the builder logged): the slot stays Failed while wanted; it is
+				// released after evictAfter frames unwanted and built, and logged, again on a later want. A refused
+				// replacement is the view under the running config, so it takes the old view's place.
 				if (done.result.has_value()) {
 					logRefusal(*done.result, done.key.templateId, done.key.turnQuanta, done.key.level);
-				} else {
-					LOG_ERROR(Engine, "Template %u has no definition, so no item view", done.key.templateId);
 				}
 				if (replacing) {
 					viewSlots[*slot] = ViewSlot{};
@@ -225,6 +228,14 @@ namespace worldview {
 				continue;
 			}
 			ViewSlot& view = viewSlots[*slot];
+			if (replacing && record.state == ViewState::Built) {
+				// Never on the GPU: the ghost draws the new mesh from now on.
+				view.mesh = std::move(done.result->mesh);
+				view.strips = std::move(done.result->strips);
+				record.replacement = ViewState::Absent;
+				record.revision = revision;
+				continue;
+			}
 			if (replacing) {
 				view.replacementMesh = std::move(done.result->mesh);
 				view.replacementStrips = std::move(done.result->strips);
@@ -234,6 +245,10 @@ namespace worldview {
 			}
 			view.mesh = std::move(done.result->mesh);
 			view.strips = std::move(done.result->strips);
+			if (!record.streamWanted) {
+				itemViews.setState(*slot, ViewState::Built); // the ghost's: uploaded once an item wants it
+				continue;
+			}
 			itemViews.setState(*slot, ViewState::Waiting);
 			uploadQueue.push_back({.index = *slot, .kind = UploadKind::View});
 		}
@@ -364,6 +379,10 @@ namespace worldview {
 		}
 		viewSlots[slot].mesh = std::move(view.mesh);
 		viewSlots[slot].strips = std::move(view.strips);
+		if (!record.streamWanted) {
+			itemViews.setState(slot, ViewState::Built); // the ghost draws it on the CPU; an item's first want uploads it
+			return;
+		}
 		uploadView(slot);
 	}
 
@@ -386,7 +405,9 @@ namespace worldview {
 		ViewSlot&	view = viewSlots[slot];
 		ViewRecord& record = itemViews.view(slot);
 		record.replacement = ViewState::Absent;
-		Renderer::InstancedMeshHandle handle = Renderer::Primitives::uploadInstancedMesh(view.replacementMesh, kInitialViewInstanceCapacity);
+		// The room the old view grew to, so a view drawn many times a frame isn't uploaded twice.
+		const uint32_t				  capacity = std::max(view.capacity, kInitialViewInstanceCapacity);
+		Renderer::InstancedMeshHandle handle = Renderer::Primitives::uploadInstancedMesh(view.replacementMesh, capacity);
 		if (!handle.isValid()) {
 			LOG_ERROR(
 				Engine, "The rebuilt view of template %u at %u quanta, detail level %u, failed to upload", record.templateId, record.turnQuanta,
@@ -403,7 +424,7 @@ namespace worldview {
 		view.strips = std::move(view.replacementStrips);
 		view.replacementMesh = {};
 		view.replacementStrips.clear();
-		view.capacity = kInitialViewInstanceCapacity;
+		view.capacity = capacity;
 		record.revision = runningRevision();
 	}
 
@@ -423,6 +444,10 @@ namespace worldview {
 				return;
 			}
 			itemViews.setState(slot, ViewState::Requested);
+		}
+		if (record.state == ViewState::Built && stream) {
+			uploadView(slot); // the ghost built it; an item draws it from now on, with no build
+			return;
 		}
 		if (record.state == ViewState::Requested) {
 			viewBuilder.want(
@@ -452,8 +477,33 @@ namespace worldview {
 
 	const renderer::TessellatedMesh* InstancedEntityRenderer::ghostView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter) {
 		followSources();
-		const uint32_t slot = settleView(templateId, turnQuanta, screenPixelsPerMeter, false);
-		return slot != kNotAView ? &viewSlots[slot].mesh : nullptr;
+		const TemplateLevels& levels = levelsOf(templateId);
+		const uint8_t		  wanted = assets::detailLevelFor(levels.densities, screenPixelsPerMeter);
+		// The camera's level is asked for only at a turn wanted last frame too: a drag passing through a turn in one
+		// frame builds its reference view alone.
+		const std::optional<uint32_t> earlier = itemViews.findView(templateId, turnQuanta, levels.reference);
+		const bool					  steady = earlier.has_value() && itemViews.view(*earlier).wantedFrame + 1 >= frameIndex;
+		wantView(templateId, turnQuanta, levels.reference, levels.reference, false);
+		if (steady) {
+			wantView(templateId, turnQuanta, wanted, levels.reference, false);
+		}
+		// Drawn on the CPU, so a view built for the ghost alone (Built) draws as well as one on the GPU.
+		const auto drawable = [&](uint8_t level) -> std::optional<uint32_t> {
+			const std::optional<uint32_t> slot = itemViews.findView(templateId, turnQuanta, level);
+			if (!slot.has_value() || (itemViews.view(*slot).state != ViewState::Ready && itemViews.view(*slot).state != ViewState::Built)) {
+				return std::nullopt;
+			}
+			return slot;
+		};
+		std::optional<uint32_t> slot = drawable(wanted);
+		if (!slot.has_value()) {
+			slot = drawable(levels.reference);
+		}
+		if (!slot.has_value()) {
+			return nullptr;
+		}
+		itemViews.view(*slot).drawnFrame = frameIndex;
+		return &viewSlots[*slot].mesh;
 	}
 
 	std::optional<InstancedEntityRenderer::CachedView> InstancedEntityRenderer::cachedView(uint32_t templateId, uint32_t turnQuanta, uint8_t level) const {
@@ -465,7 +515,7 @@ namespace worldview {
 		return CachedView{
 			.state = record.state,
 			.revision = record.revision,
-			.mesh = record.state == ViewState::Ready ? &viewSlots[*slot].mesh : nullptr,
+			.mesh = record.state == ViewState::Ready || record.state == ViewState::Built ? &viewSlots[*slot].mesh : nullptr,
 		};
 	}
 

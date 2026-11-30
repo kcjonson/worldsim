@@ -1434,8 +1434,12 @@ namespace assets {
 		}
 
 		m_validationReport.issues.clear();
+		// A load keeps the config that ran before a file it can't take, and says so beside the problem.
+		const bool keptRunning = GameViewConfig::Get().loaded();
 		for (const std::string& problem : GameViewConfig::Get().problems()) {
-			m_validationReport.add(Severity::Error, "", "view", problem, kViewConfigFile);
+			m_validationReport.add(
+				Severity::Error, "", "view", keptRunning ? problem + "; the running view config is kept" : problem, kViewConfigFile
+			);
 		}
 		size_t totalLoaded = 0;
 		size_t filesProcessed = 0;
@@ -1821,13 +1825,18 @@ namespace assets {
 				return it->second;
 			}
 			m_templates.push_back(std::make_unique<TemplateEntry>(
-				TemplateEntry{.def = &def, .traits = traits, .mesh = std::move(built.mesh), .defTall = defTall}
+				TemplateEntry{
+					.def = &def,
+					.traits = traits,
+					.mesh = built.mesh.has_value() ? std::make_unique<const renderer::TessellatedMesh>(std::move(*built.mesh)) : nullptr,
+					.defTall = defTall,
+				}
 			));
 			id			= static_cast<uint32_t>(m_templates.size());
 			it->second = id;
 		}
 		if (!groundcover) {
-			raiseTo(m_maxReach, reach);
+			raiseTo(def.parts != nullptr ? partsReach : m_maxReach, reach);
 		}
 		return id;
 	}
@@ -1894,8 +1903,7 @@ namespace assets {
 		if (templateId > m_templates.size()) {
 			return nullptr;
 		}
-		const std::optional<renderer::TessellatedMesh>& mesh = m_templates[templateId - 1]->mesh;
-		return mesh.has_value() ? &*mesh : nullptr;
+		return m_templates[templateId - 1]->mesh.get();
 	}
 
 	uint32_t AssetRegistry::templateCount() const {
@@ -1913,7 +1921,7 @@ namespace assets {
 			return {};
 		}
 		const TemplateEntry& entry = *m_templates[templateId - 1];
-		return {.mesh = entry.mesh.has_value() ? &*entry.mesh : nullptr, .def = entry.def};
+		return {.mesh = entry.mesh.get(), .def = entry.def};
 	}
 
 	namespace {
@@ -2016,6 +2024,7 @@ namespace assets {
 	}
 
 	void AssetRegistry::followViewConfig() {
+		stopSilhouettePrewarm(); // it reads templates and their silhouettes, which this replaces
 		const ViewConfig& config = GameViewConfig::Get().config();
 
 		struct PartsTemplate {
@@ -2033,15 +2042,24 @@ namespace assets {
 				}
 			}
 		}
+		// The parts reach is worked out again from nothing, so a height ratio turned up and back down gives the cull margin back.
+		float reach = 0.0F;
 		for (const PartsTemplate& parts : partsTemplates) {
 			BuiltTemplate built = buildTemplate(*parts.def, parts.traits, referenceDetailLevel(parts.def->detailLevels));
 			if (!built.mesh.has_value() && !built.error.empty()) {
 				LOG_ERROR(Engine, "%s", built.error.c_str());
 			}
-			raiseTo(m_maxReach, itemReachMeters(*parts.def->parts, config));
+			if (parts.def->role != AssetRole::Groundcover) {
+				reach = std::max(reach, itemReachMeters(*parts.def->parts, config));
+			}
 			std::lock_guard<std::mutex> lock(templateCacheMutex);
-			m_templates[parts.id - 1]->mesh = std::move(built.mesh);
+			std::unique_ptr<const renderer::TessellatedMesh>& mesh = m_templates[parts.id - 1]->mesh;
+			if (mesh != nullptr) {
+				retiredTemplateMeshes.push_back(std::move(mesh));
+			}
+			mesh = built.mesh.has_value() ? std::make_unique<const renderer::TessellatedMesh>(std::move(*built.mesh)) : nullptr;
 		}
+		partsReach.store(reach, std::memory_order_relaxed);
 		{
 			std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
 			for (const PartsTemplate& parts : partsTemplates) {
@@ -2073,7 +2091,6 @@ namespace assets {
 			current->layout.layout = std::move(fresh);
 			current->silhouette.reset();
 		}
-		LOG_INFO(Engine, "Followed the view config: %zu parts templates and %zu kept layouts rebuilt", partsTemplates.size(), kept.size());
 	}
 
 	bool AssetRegistry::isTallDef(const std::string& defName) {
@@ -3130,8 +3147,10 @@ namespace assets {
 			std::lock_guard<std::mutex> lk(templateCacheMutex);
 			m_templateIds.clear();
 			m_templates.clear();
+			retiredTemplateMeshes.clear();
 		}
 		m_maxReach.store(0.0F, std::memory_order_relaxed);
+		partsReach.store(0.0F, std::memory_order_relaxed);
 		{
 			std::lock_guard<std::mutex> lk(layoutMutex);
 			layoutIds.clear();

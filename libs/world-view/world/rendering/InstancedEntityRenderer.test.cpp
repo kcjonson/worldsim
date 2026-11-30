@@ -210,9 +210,39 @@ TEST_F(ItemFirstFrameTest, AViewPastTheLimitFailsOnceOnEveryBuildPathAndOtherTur
 	foundation::Logger::setSink(nullptr, nullptr);
 }
 
+namespace {
+
+	uint32_t drawnBoxesOf(const worldview::InstancedEntityRenderer& renderer) {
+		uint32_t drawn = 0;
+		for (const auto& use : renderer.levelStats().viewUses) {
+			drawn += use.instances;
+		}
+		return drawn;
+	}
+
+	// Runs `text` as the view config, as the dev verb does.
+	assets::ViewConfigReload reloadWith(const std::string& text) {
+		const assets::TempAssetFolder config;
+		config.write(assets::kViewConfigFile, text);
+		return assets::reloadViewConfig("restart the game to take it", config.root);
+	}
+
+	// kTestViewXml with each `from` replaced by its `to`.
+	std::string testViewXmlWith(std::initializer_list<std::pair<std::string, std::string>> changes) {
+		std::string text = assets::kTestViewXml;
+		for (const auto& [from, to] : changes) {
+			const size_t at = text.find(from);
+			EXPECT_NE(at, std::string::npos) << from;
+			text.replace(at, from.size(), to);
+		}
+		return text;
+	}
+
+} // namespace
+
 // One item view cache (rotatable-placed-items 10, 14.4): the placement ghost's view is built into the renderer's cache,
-// a pending install's ask for its layout keeps that reference view resident past the release window, and the item a
-// colonist installs there draws on its first frame from it. The view is built once in all.
+// on the CPU alone, a pending install's ask for its layout keeps that reference view past the release window, and the
+// item a colonist installs there uploads it and draws on its first frame. The view is built once in all.
 TEST_F(ItemFirstFrameTest, PlacingAnItemAndHavingItInstalledBuildsItsViewOnce) {
 	constexpr float		   kReferenceDensity = 24.0F;
 	constexpr float		   kReferenceZoom = kReferenceDensity / kPixelsPerMeter;
@@ -227,6 +257,7 @@ TEST_F(ItemFirstFrameTest, PlacingAnItemAndHavingItInstalledBuildsItsViewOnce) {
 		ASSERT_NE(renderer->ghostView(box, turn, kReferenceDensity), nullptr) << "drawn from the frame it is first wanted";
 	}
 	EXPECT_EQ(renderer->viewBuilds(), 1U);
+	EXPECT_EQ(renderer->levelStats().residentViews, 0U) << "the ghost draws on the CPU; nothing is on the GPU for it";
 
 	// The crate waits for a colonist: its target asks for the layout every frame, as DynamicEntityRenderSystem does, and
 	// draws no ghost while it is carried.
@@ -237,13 +268,14 @@ TEST_F(ItemFirstFrameTest, PlacingAnItemAndHavingItInstalledBuildsItsViewOnce) {
 	}
 	const std::optional<worldview::InstancedEntityRenderer::CachedView> pending = renderer->cachedView(box, turn, 1);
 	ASSERT_TRUE(pending.has_value()) << "the reference view stays while the install is pending";
-	EXPECT_EQ(pending->state, worldview::ViewState::Ready);
+	EXPECT_EQ(pending->state, worldview::ViewState::Built);
 
-	// Installed: drawn on its first frame from the cached view, nothing built, nothing left for the builder.
+	// Installed: uploaded and drawn on its first frame, nothing built, nothing left for the builder.
 	placeBoxes({35.0});
 	const worldview::RenderStats installed = frame(kReferenceZoom);
 	EXPECT_GE(installed.itemDrawCalls, 1U);
 	EXPECT_EQ(renderer->levelStats().pendingRequests, 0U);
+	EXPECT_EQ(renderer->cachedView(box, turn, 1)->state, worldview::ViewState::Ready);
 	EXPECT_EQ(renderer->viewBuilds(), 1U) << "the ghost's build is the installed item's view";
 
 	// A ghost's view at a turn nothing stands at goes once the ghost stops drawing it.
@@ -255,34 +287,56 @@ TEST_F(ItemFirstFrameTest, PlacingAnItemAndHavingItInstalledBuildsItsViewOnce) {
 	EXPECT_EQ(renderer->levelStats().residentViews, 1U);
 }
 
-// A change of the view config's shading and height ratio (rotatable-placed-items 10): every item keeps drawing its old
-// view on every frame until its replacement is built and uploaded, then draws the new one, built under the new config;
-// the registry's kept layouts follow the new height ratio, with the same strips and anchors.
+// A ghost held still where the camera's level isn't the reference builds two views, the reference and the camera's
+// level, and keeps the reference it no longer draws for as long as it shows; a sweep through turns one frame each
+// builds one view a turn, the reference, since a turn passed through in a frame never asks for the camera's level.
+TEST_F(ItemFirstFrameTest, AGhostHeldStillBuildsTwoViewsAndASweepOneATurn) {
+	constexpr float kFineDensity = 80.0F;
+	constexpr float kFineZoom = kFineDensity / kPixelsPerMeter;
+	const uint32_t	turn = assets::turnQuantaFromDegrees(35.0);
+	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
+	for (int index = 0; index < 60; ++index) {
+		frame(kFineZoom);
+		ASSERT_NE(renderer->ghostView(box, turn, kFineDensity), nullptr) << "frame " << index;
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	for (int index = 0; index < 5000 && renderer->levelStats().pendingRequests > 0; ++index) {
+		frame(kFineZoom);
+		ASSERT_NE(renderer->ghostView(box, turn, kFineDensity), nullptr);
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	EXPECT_EQ(renderer->viewBuilds(), 2U) << "the reference and the camera's level, once each";
+	ASSERT_TRUE(renderer->cachedView(box, turn, 1).has_value()) << "the reference stays while the ghost shows";
+	ASSERT_TRUE(renderer->cachedView(box, turn, 2).has_value());
+	EXPECT_EQ(renderer->cachedView(box, turn, 2)->state, worldview::ViewState::Built);
+
+	const uint64_t before = renderer->viewBuilds();
+	for (int step = 1; step <= 20; ++step) {
+		frame(kFineZoom);
+		ASSERT_NE(renderer->ghostView(box, assets::turnQuantaFromDegrees(35.0 + step), kFineDensity), nullptr);
+	}
+	EXPECT_EQ(renderer->viewBuilds() - before, 20U);
+	EXPECT_EQ(renderer->levelStats().residentViews, 0U) << "nothing the ghost alone wants reaches the GPU";
+}
+
+// A change of the view config's shading and height ratio (rotatable-placed-items 10), and a second change while the
+// first one's replacements are under way: every item draws on every frame from a view of one of the three revisions,
+// and ends drawing the last one's, built under the last config; the registry's kept layouts follow the new height
+// ratio, with the same strips and anchors.
 TEST_F(ItemFirstFrameTest, AViewConfigChangeSwapsEachViewWhenItsReplacementIsUp) {
-	constexpr float kZoom = 3.0F;
+	constexpr float			  kZoom = 3.0F;
 	const std::vector<double> degrees{0.0, 35.0, 90.0, 271.0};
 	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
 	placeBoxes(degrees);
 	frame(kZoom);
 	const uint64_t before = assets::GameViewConfig::Get().revision();
-	const auto	   drawnBoxes = [&] {
-		uint32_t drawn = 0;
-		for (const auto& use : renderer->levelStats().viewUses) {
-			drawn += use.instances;
-		}
-		return drawn;
-	};
 
-	const assets::TempAssetFolder config;
-	std::string					  text = assets::kTestViewXml;
-	text.replace(text.find("ambient=\"0.66\""), 14, "ambient=\"0.40\"");
-	text.replace(text.find("<heightRatio>0.35</heightRatio>"), 31, "<heightRatio>0.50</heightRatio>");
-	config.write(assets::kViewConfigFile, text);
-	const assets::ViewConfigReload reload = assets::reloadViewConfig(config.root);
+	const assets::ViewConfigReload reload =
+		reloadWith(testViewXmlWith({{"ambient=\"0.66\"", "ambient=\"0.40\""}, {"<heightRatio>0.35</heightRatio>", "<heightRatio>0.50</heightRatio>"}}));
 	ASSERT_TRUE(reload.refusals.empty());
 	EXPECT_EQ(reload.changed, (std::vector<std::string>{"heightRatio", "sideShading ambient"}));
-	const uint64_t after = assets::GameViewConfig::Get().revision();
-	ASSERT_NE(after, before);
+	const uint64_t middle = assets::GameViewConfig::Get().revision();
+	ASSERT_NE(middle, before);
 
 	assets::AssetRegistry&		   registry = assets::AssetRegistry::Get();
 	const assets::AssetDefinition* def = registry.getDefinition("Box");
@@ -296,25 +350,41 @@ TEST_F(ItemFirstFrameTest, AViewConfigChangeSwapsEachViewWhenItsReplacementIsUp)
 		}
 	}
 
-	bool allSwapped = false;
-	int	 framesDrawingOld = 0;
-	for (int index = 0; index < 10000 && !allSwapped; ++index) {
-		frame(kZoom);
-		EXPECT_EQ(drawnBoxes(), degrees.size()) << "every item draws on every frame, frame " << index;
-		allSwapped = true;
+	uint64_t   last = middle;
+	const auto everyItemDraws = [&](int index) {
+		bool swapped = true;
 		for (const double turn : degrees) {
 			const auto cached = renderer->cachedView(box, assets::turnQuantaFromDegrees(turn), 1);
-			ASSERT_TRUE(cached.has_value());
-			ASSERT_EQ(cached->state, worldview::ViewState::Ready) << turn << " degrees, frame " << index;
-			ASSERT_NE(cached->mesh, nullptr);
-			EXPECT_TRUE(cached->revision == before || cached->revision == after);
-			allSwapped = allSwapped && cached->revision == after;
+			EXPECT_TRUE(cached.has_value() && cached->state == worldview::ViewState::Ready && cached->mesh != nullptr)
+				<< turn << " degrees, frame " << index;
+			if (!cached.has_value()) {
+				return false;
+			}
+			EXPECT_TRUE(cached->revision == before || cached->revision == middle || cached->revision == last);
+			swapped = swapped && cached->revision == last;
 		}
+		EXPECT_EQ(drawnBoxesOf(*renderer), degrees.size()) << "every item draws on every frame, frame " << index;
+		return swapped;
+	};
+
+	// A frame of the first change's replacements under way, then a second change.
+	frame(kZoom);
+	(void)everyItemDraws(0);
+	ASSERT_TRUE(reloadWith(testViewXmlWith({{"ambient=\"0.66\"", "ambient=\"0.20\""}, {"<heightRatio>0.35</heightRatio>", "<heightRatio>0.50</heightRatio>"}}))
+					.refusals.empty());
+	last = assets::GameViewConfig::Get().revision();
+	ASSERT_NE(last, middle);
+
+	bool allSwapped = false;
+	int	 framesDrawingOld = 0;
+	for (int index = 1; index < 10000 && !allSwapped; ++index) {
+		frame(kZoom);
+		allSwapped = everyItemDraws(index);
 		framesDrawingOld += allSwapped ? 0 : 1;
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
-	ASSERT_TRUE(allSwapped) << "every view swapped to its replacement";
-	EXPECT_GE(framesDrawingOld, 1) << "the replacements are built off this thread while the old views draw";
+	ASSERT_TRUE(allSwapped) << "every view swapped to the last change's replacement";
+	EXPECT_GE(framesDrawingOld, 1) << "at least one frame after the change drew views of an earlier revision";
 	for (const double turn : degrees) {
 		const auto			   cached = renderer->cachedView(box, assets::turnQuantaFromDegrees(turn), 1);
 		const assets::ItemView fresh = assets::buildItemMesh(*def, assets::turnQuantaFromDegrees(turn), 1, assets::GameViewConfig::Get().config());
@@ -324,6 +394,72 @@ TEST_F(ItemFirstFrameTest, AViewConfigChangeSwapsEachViewWhenItsReplacementIsUp)
 			EXPECT_EQ(cached->mesh->vertices[vertex].y, fresh.mesh.vertices[vertex].y) << turn << " degrees, vertex " << vertex;
 		}
 	}
+}
+
+// A config change under which a view the item draws, and its parts template, are refused (faces whose art showed no
+// longer plain, past the vertex limit): the template's old mesh stays readable for whoever holds it while the registry
+// has none; the slot goes Failed at the new revision with one log line and frees its old view; the item draws nothing
+// there; and a crate's template, drawn through the template path, draws nothing either.
+TEST_F(ItemFirstFrameTest, AConfigChangeThatRefusesAViewAndItsTemplateDrawsNothingThere) {
+	ASSERT_TRUE(reloadWith(testViewXmlWith({{"faceDetailMinWidthMeters=\"0.04\"", "faceDetailMinWidthMeters=\"1\""}})).refusals.empty());
+	writeOverflowingBox("Overflowing", false, 135.0F); // its art faces show at the item's turn 0
+	ASSERT_NE(load("Overflowing", assets::AssetChecks::Game), nullptr);
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	box = registry.templateId("Overflowing", {});
+	const renderer::TessellatedMesh* plainTemplate = registry.getTemplate(box);
+	ASSERT_NE(plainTemplate, nullptr) << "every face plain, under the limit";
+	const size_t plainVertices = plainTemplate->vertices.size();
+
+	struct Lines {
+		std::atomic<int> count{0};
+	};
+	Lines lines;
+	foundation::Logger::setSink(
+		[](void* context, const foundation::LogRecord& record) {
+			if (std::string_view(record.message).find("Overflowing: view at 0 degrees") != std::string_view::npos) {
+				++static_cast<Lines*>(context)->count;
+			}
+		},
+		&lines
+	);
+	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
+	placeBoxes({0.0});
+	assets::PlacedEntity crate;
+	crate.templateId = box;
+	crate.position = {20.0F, 0.0F};
+	crate.anchorY = 0.0F;
+	records.push_back(crate);
+	frame(3.0F);
+	ASSERT_EQ(drawnBoxesOf(*renderer), 1U);
+	ASSERT_EQ(renderer->levelStats().residentViews, 1U);
+
+	ASSERT_TRUE(reloadWith(assets::kTestViewXml).refusals.empty()); // faces draw their art again: past the limit
+	EXPECT_EQ(registry.getTemplate(box), nullptr) << "the template's rebuild is refused";
+	EXPECT_EQ(plainTemplate->vertices.size(), plainVertices) << "the mesh it replaced is still there for a pointer taken before";
+	EXPECT_EQ(lines.count.load(), 1) << "the template's refusal";
+
+	const uint64_t revision = assets::GameViewConfig::Get().revision();
+	for (int index = 0; index < 10000; ++index) {
+		frame(3.0F);
+		const auto cached = renderer->cachedView(box, 0, 1);
+		ASSERT_TRUE(cached.has_value());
+		if (cached->state == worldview::ViewState::Failed) {
+			break;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	const auto cached = renderer->cachedView(box, 0, 1);
+	EXPECT_EQ(cached->state, worldview::ViewState::Failed);
+	EXPECT_EQ(cached->revision, revision);
+	for (int index = 0; index < 30; ++index) {
+		const worldview::RenderStats stats = frame(3.0F);
+		EXPECT_EQ(stats.itemDrawCalls, 0U) << "the item draws nothing at that view";
+		EXPECT_EQ(stats.uprightDrawCalls, 0U) << "nor the crate's template";
+	}
+	EXPECT_EQ(renderer->levelStats().residentViews, 0U) << "the old view's buffers are freed";
+	EXPECT_EQ(lines.count.load(), 2) << "and the view's refusal, once";
+	foundation::Logger::setSink(nullptr, nullptr);
+	ASSERT_TRUE(assets::loadTestViewConfig());
 }
 
 // A record made before a registry clear points at a layout the clear freed: the renderer skips it, and the next

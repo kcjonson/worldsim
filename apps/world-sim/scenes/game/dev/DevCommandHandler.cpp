@@ -748,7 +748,7 @@ namespace world_sim {
 	}
 
 	DevRefusal DevCommandHandler::devViewConfig(const app::DevRequest& /*cmd*/) {
-		const assets::ViewConfigReload reload = assets::reloadViewConfig();
+		const assets::ViewConfigReload reload = assets::reloadViewConfig("restart the game to take it");
 		if (!reload.refusals.empty()) {
 			std::string message = "view-config: ";
 			for (size_t index = 0; index < reload.refusals.size(); ++index) {
@@ -761,7 +761,6 @@ namespace world_sim {
 			changed += (index == 0 ? "\"" : ",\"") + jsonEscape(reload.changed[index]) + "\"";
 		}
 		changed += "],\"revision\":" + std::to_string(assets::GameViewConfig::Get().revision());
-		LOG_INFO(Game, "[DevAPI] view-config: %zu key(s) changed", reload.changed.size());
 		return {.okFields = changed};
 	}
 

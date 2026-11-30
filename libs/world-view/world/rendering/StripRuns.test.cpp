@@ -135,7 +135,12 @@ namespace {
 			worldview::LayoutFrame*	  settled = nullptr;
 			if (views.settle(layout, 1, nextMesh, settled)) {
 				settled->view = layout.id;
-				worldview::ItemViewIndex::measure(*settled, layout.layout.strips);
+				// The view's strips carry the layout's boxes (ItemView.test), so the layout stands in for the view here.
+				std::vector<assets::ViewStrip> viewStrips;
+				for (const assets::ItemStrip& strip : layout.layout.strips) {
+					viewStrips.push_back({.minX = strip.minX, .maxX = strip.maxX, .minY = strip.minY, .maxY = strip.maxY});
+				}
+				worldview::ItemViewIndex::measure(*settled, viewStrips);
 				planner.reserveOrders(settled->firstMesh, static_cast<uint32_t>(layout.layout.strips.size()));
 			}
 			if (entry.strip == 0) {
