@@ -32,6 +32,7 @@ One policy, used by every user:
 
 - A plant with ripe yield is harvested before it is removed: berries in fruit, and seed in its season where the colony knows how to gather it. A felled tree gives its wood, a broken rock its stone.
 - Produce, wood, and stone are hauled by storage, the way any harvest is.
+- Placed items (workbenches, stations, furniture, storage boxes) are uninstalled into their packaged form, and what they hold is hauled by storage; the packaged item is then moved out like any other item.
 - Items and loose things that storage doesn't take are hauled out to the nearest walkable ground outside the region and outside any other zone, field, or foundation footprint. Nothing is ever dropped into one of the region's holes.
 
 ## Users
