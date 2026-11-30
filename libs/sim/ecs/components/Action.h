@@ -46,7 +46,6 @@ namespace ecs {
 
 		// Need Fulfillment Actions
 		Eat,	// Consuming food item from inventory
-		Drink,	// Drinking from water tile (Pond)
 		Sleep,	// Sleeping on ground or bed
 		Toilet, // Using toilet or ground relief
 
@@ -305,7 +304,7 @@ namespace ecs {
 		glm::vec2 startPosition{0.0F, 0.0F};
 
 		/// Whether this action can be interrupted by higher-priority tasks.
-		/// Biological needs (Eat, Drink, Toilet) are NOT interruptable.
+		/// Biological needs (Eat, Toilet) are NOT interruptable.
 		/// Sleep can be interrupted for critical needs.
 		bool interruptable = true;
 
@@ -411,9 +410,6 @@ namespace ecs {
 			action.context.nutrition = nutrition;
 			return action;
 		}
-
-		/// Factory: Drink action at water, which is inexhaustible.
-		static Action Drink(const ActionEntries& actions) { return fromEntry(ActionType::Drink, actions.drink()); }
 
 		/// Factory: Sleep action - restores energy by its entry's amount times the sleep quality.
 		/// @param quality The place's sleep quality (the ground's from ActionEntries, 1.0 for a bed)
@@ -664,10 +660,9 @@ namespace ecs {
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 15> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 14> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Eat, "Eat"},
-		{ActionType::Drink, "Drink"},
 		{ActionType::Sleep, "Sleep"},
 		{ActionType::Toilet, "Toilet"},
 		{ActionType::Pickup, "Pickup"},

@@ -163,17 +163,6 @@ namespace ecs::test {
 			 ActionBound::None,
 			 NeedType::Hunger,
 			 {"consume edible 1", "restore Hunger 100 nutrition", "restore Digestion -100 nutrition"}},
-			{"drink",
-			 FactoryAction::Drink,
-			 Seconds,
-			 1.5F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 NeedType::Thirst,
-			 {"restore Thirst 100", "restore Bladder -15"}},
 			{"sleep",
 			 FactoryAction::Sleep,
 			 Seconds,
@@ -312,6 +301,21 @@ namespace ecs::test {
 		EXPECT_EQ(describe(wash, load.actions.needIds), std::vector<std::string>{"restore Hygiene 100"});
 		EXPECT_EQ(primaryNeed(wash, load.actions.needIds), NeedType::Hygiene);
 		EXPECT_EQ(wash.label, "Wash");
+
+		// common/drink is a chain's action, held by its handle, with the values the Drink factory had.
+		const ActionValues& drink = load.actions.of(loaded().findAction("common/drink"));
+		EXPECT_EQ(drink.duration, Seconds);
+		EXPECT_FLOAT_EQ(drink.seconds, 1.5F);
+		EXPECT_FALSE(drink.interruptable);
+		EXPECT_TRUE(drink.freeHands);
+		EXPECT_EQ(drink.pays, Pays::End);
+		EXPECT_FLOAT_EQ(drink.curve, 1.0F);
+		EXPECT_EQ(drink.skill, "");
+		EXPECT_EQ(drink.bound, ActionBound::None);
+		EXPECT_EQ(drink.effects.size(), 2U);
+		EXPECT_EQ(describe(drink, load.actions.needIds), (std::vector<std::string>{"restore Thirst 100", "restore Bladder -15"}));
+		EXPECT_EQ(primaryNeed(drink, load.actions.needIds), NeedType::Thirst);
+		EXPECT_EQ(drink.label, "Drink");
 	}
 
 	TEST_F(ActionEntriesTest, TheNeedAnActionServesIsItsPrimaryRestoreWhereverItIsWritten) {
@@ -323,7 +327,7 @@ namespace ecs::test {
 		);
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
-		const ActionValues& drink = load.actions.drink();
+		const ActionValues& drink = load.actions.of(loaded().findAction("common/drink"));
 		EXPECT_EQ(primaryNeed(drink, load.actions.needIds), NeedType::Thirst);
 		EXPECT_FLOAT_EQ(std::get<RestoreRow>(drink.effects[drink.primaryRow]).amount, 100.0F);
 		EXPECT_EQ(load.actions.needIds[std::get<RestoreRow>(drink.effects[0]).need.index], "bladder");
@@ -336,25 +340,22 @@ namespace ecs::test {
 		const std::string		washing = "behaviors/human/washing.xml";
 		const std::string		sleeping = "behaviors/human/sleeping.xml";
 		const std::string		relieving = "behaviors/human/relieving.xml";
-		const std::string		drinking = "behaviors/common/drinking_at_water.xml";
 		const std::string		carrying = "actions/carrying.xml";
 		const std::string		making = "actions/making.xml";
 		const std::string		eat = "[behaviors] human/eating.xml: <action id=\"eat\"> ";
 		const std::string		wash = "[behaviors] human/washing.xml: <action id=\"wash\"> ";
 		const std::string		sleep = "[behaviors] human/sleeping.xml: <action id=\"sleep\"> ";
-		const std::string		drink = "[behaviors] common/drinking_at_water.xml: <action id=\"drink\"> ";
 		const std::string		urinate = "[behaviors] human/relieving.xml: <action id=\"urinate\"> ";
 		const std::string		defecate = "[behaviors] human/relieving.xml: <action id=\"defecate\"> ";
 		const std::string		washRow = R"(<restore need="hygiene" amount="100"/>)";
-		const std::string		drinkRow = R"(<restore need="thirst" amount="100"/>)";
 		const std::string		urinateRow = R"(<restore need="bladder" amount="100"/>)";
 		const std::string		defecateSpawn = R"(<spawn def="Misc_BioPile"/>)";
 		const std::vector<Case> cases = {
 			// Entries.
-			{drinking,
-			 R"(id="drink")",
-			 R"(id="sip")",
-			 "action \"common/drink\" is missing; the sim's Drink action reads it from behaviors/common/drinking_at_water.xml"},
+			{relieving,
+			 R"(id="urinate")",
+			 R"(id="pee")",
+			 "action \"human/urinate\" is missing; the sim's Toilet action reads it from behaviors/human/relieving.xml"},
 			{carrying,
 			 R"(<action id="deposit")",
 			 R"(<actionGroup id="deposit">pickup withdraw</actionGroup><action id="old_deposit")",
@@ -375,14 +376,14 @@ namespace ecs::test {
 			 "[actions] making.xml: <action id=\"craft\"> takes a duration from the job's work amount (workFrom=\"job\") in the sim's "
 			 "Craft action"},
 			// Entry attributes.
-			{drinking,
+			{relieving,
 			 R"(interruptable="false">)",
 			 R"(interruptable="false" pays="along">)",
-			 drink + "pays must be end; the sim's Drink action pays when it completes"},
-			{drinking,
+			 urinate + "pays must be end; the sim's Toilet action pays when it completes"},
+			{relieving,
 			 R"(interruptable="false">)",
 			 R"(interruptable="false" asleep="true">)",
-			 drink + "asleep must be left out; the sim's Drink action is not sleep"},
+			 urinate + "asleep must be left out; the sim's Toilet action is not sleep"},
 			{sleeping, R"( asleep="true")", "", sleep + "asleep must be true; the sim's Sleep action is sleep"},
 			{carrying,
 			 R"(on="storage")",
@@ -442,23 +443,23 @@ namespace ecs::test {
 			 defecate + "effect 3 <spawn> is a second <spawn>; the sim's Toilet action spawns one bio pile"},
 			{relieving, defecateSpawn, "", defecate + "has no <spawn> effect; the sim's Toilet action spawns one bio pile"},
 			// Restores.
-			{drinking,
-			 R"(<restore need="thirst" amount="100"/>)",
-			 "",
-			 drink + "has no <restore> of thirst, the need the sim's Drink action serves"},
-			{drinking,
-			 R"(<restore need="bladder" amount="-15"/>)",
-			 R"(<restore need="bladder" amount="-15"/><restore need="hygiene" amount="5"/>)",
-			 drink + "effect 3 <restore> restores hygiene; the sim's Drink action restores thirst and at most one side effect"},
-			{drinking,
+			{relieving,
+			 urinateRow,
+			 R"(<restore need="hunger" amount="-15"/>)",
+			 urinate + "has no <restore> of bladder, the need the sim's Toilet action serves"},
+			{relieving,
+			 urinateRow,
+			 urinateRow + R"(<restore need="hunger" amount="-15"/><restore need="hygiene" amount="5"/>)",
+			 urinate + "effect 3 <restore> restores hygiene; the sim's Toilet action restores bladder and at most one side effect"},
+			{relieving,
 			 R"(amount="100")",
 			 R"(amount="-50")",
-			 drink + "effect 1 <restore> restores thirst, the need the sim's Drink action serves, so its amount must be above 0; only its "
-					 "side effect may lower a need"},
-			{drinking,
-			 drinkRow,
-			 drinkRow + drinkRow,
-			 drink + "effect 2 <restore> restores thirst a second time; the sim's Drink action restores it once"},
+			 urinate + "effect 1 <restore> restores bladder, the need the sim's Toilet action serves, so its amount must be above 0; only "
+					   "its side effect may lower a need"},
+			{relieving,
+			 urinateRow,
+			 urinateRow + urinateRow,
+			 urinate + "effect 2 <restore> restores bladder a second time; the sim's Toilet action restores it once"},
 			{sleeping,
 			 R"(scaleBy="sleep_quality"/>)",
 			 R"(scaleBy="sleep_quality"/><restore need="hunger" amount="5"/>)",
@@ -468,16 +469,16 @@ namespace ecs::test {
 			 R"(<restore need="hunger" amount="30"/>)",
 			 eat + "effect 2 <restore> must restore from=\"nutrition\" with a scale, the creature's own, with no seconds or upTo; that is "
 				   "what the sim's Eat action applies"},
-			{drinking,
+			{relieving,
 			 R"(amount="100")",
 			 R"(amount="100" who="target")",
-			 drink + "effect 1 <restore> must restore a plain amount, the creature's own, with no seconds or upTo; that is what the sim's "
-					 "Drink action applies"},
-			{drinking,
+			 urinate + "effect 1 <restore> must restore a plain amount, the creature's own, with no seconds or upTo; that is what the "
+					   "sim's Toilet action applies"},
+			{relieving,
 			 R"(amount="100")",
 			 R"(amount="100" scaleBy="sleep_quality")",
-			 drink + "effect 1 <restore> must restore a plain amount, the creature's own, with no seconds or upTo; that is what the sim's "
-					 "Drink action applies"},
+			 urinate + "effect 1 <restore> must restore a plain amount, the creature's own, with no seconds or upTo; that is what the "
+					   "sim's Toilet action applies"},
 			{sleeping,
 			 R"( scaleBy="sleep_quality")",
 			 "",

@@ -3,6 +3,7 @@
 
 #include "ActionSystem.h"
 #include "BuildGoalSystem.h"
+#include "ChainWiring.test.h"
 
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
@@ -101,9 +102,12 @@ TEST(ActionFactoryTest, EatActionCreation) {
 }
 
 TEST(ActionFactoryTest, DrinkActionCreation) {
-	auto action = Action::Drink(ecs::testing::shippedActions());
+	// A chain's action, with no factory: built from the shipped entry as the chain's `do` builds it.
+	const auto action = Action::fromEntry(
+		ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("common/drink"))
+	);
 
-	EXPECT_EQ(action.type, ActionType::Drink);
+	EXPECT_TRUE(ecs::testing::isPerforming(action, "common/drink"));
 	EXPECT_EQ(action.state, ActionState::Starting);
 	EXPECT_FLOAT_EQ(action.duration, 1.5F);
 
@@ -229,6 +233,11 @@ class ActionSystemTest : public ::testing::Test {
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(berryDef));
 
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		shippedChains = ecs::testing::WiredChains::of(
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+		);
+		ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
+		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 	}
 
 	void TearDown() override {
@@ -260,12 +269,42 @@ class ActionSystemTest : public ::testing::Test {
 		task->targetPosition = targetPos;
 	}
 
+	/// A colonist arrived at water he remembers, where he stands, on the shipped drinking chain: its walk ends at once.
+	void setupArrivedToDrink(EntityID entity) {
+		const glm::vec2 at = world->getComponent<Position>(entity)->value;
+		const auto		drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
+		world->getComponent<Memory>(entity)->rememberWorldEntity(at, kWaterDefId, drinkable);
+		ChainTarget water;
+		water.kind = ChainTarget::Kind::Thing;
+		water.key = hashWorldEntity(at, kWaterDefId);
+		water.defNameId = kWaterDefId;
+		water.position = at;
+		water.goal = at;
+		const NeedMask thirst = world->getComponent<NeedsComponent>(entity)->bitOf(NeedType::Thirst);
+		ASSERT_EQ(
+			ecs::testing::startChainAt(
+				*world,
+				ecs::testing::shippedEntries(),
+				entity,
+				"common/drink_at_water",
+				0,
+				{.target = water, .entryKind = ChainEntryKind::Need, .needs = thirst}
+			),
+			ChainRun::Running
+		);
+	}
+
 	/// Set a specific need value (0-100)
 	void setNeedValue(EntityID entity, NeedType need, float value) {
 		auto* needs = world->getComponent<NeedsComponent>(entity);
 		ASSERT_NE(needs, nullptr);
 		needs->get(need).value = value;
 	}
+
+	static constexpr uint32_t kWaterDefId = 1002;
+
+	// The ActionSystem holds the shipped chains, so they go after the world.
+	ecs::testing::WiredChains shippedChains;
 
 	std::unique_ptr<World> world;
 };
@@ -378,13 +417,13 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 
 TEST_F(ActionSystemTest, StartsDrinkActionOnArrival) {
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Thirst);
+	setupArrivedToDrink(colonist);
 
 	world->update(0.1F);
 
 	auto* action = world->getComponent<Action>(colonist);
 	EXPECT_TRUE(action->isActive());
-	EXPECT_EQ(action->type, ActionType::Drink);
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "common/drink"));
 }
 
 TEST_F(ActionSystemTest, StartsSleepActionOnArrival) {
@@ -411,7 +450,7 @@ TEST_F(ActionSystemTest, StartsToiletActionOnArrival) {
 
 TEST_F(ActionSystemTest, ActionProgressesOverTime) {
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Thirst);
+	setupArrivedToDrink(colonist);
 
 	// Start the action
 	world->update(0.1F);
@@ -428,7 +467,7 @@ TEST_F(ActionSystemTest, ActionProgressesOverTime) {
 
 TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Thirst);
+	setupArrivedToDrink(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 
 	// Start and complete the action (Drink is 1.5s)
@@ -445,7 +484,7 @@ TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 
 TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Thirst);
+	setupArrivedToDrink(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 
 	// Complete the drink action
@@ -454,13 +493,13 @@ TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Thirst should be fully restored (water tiles are inexhaustible)
-	EXPECT_GT(needs->thirst().value, 50.0F);
-	EXPECT_FLOAT_EQ(needs->thirst().value, 100.0F); // Full restoration
+	EXPECT_GT(needs->get(NeedType::Thirst).value, 50.0F);
+	EXPECT_FLOAT_EQ(needs->get(NeedType::Thirst).value, 100.0F); // Full restoration
 }
 
 TEST_F(ActionSystemTest, DrinkFillsBladder) {
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Thirst);
+	setupArrivedToDrink(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 	setNeedValue(colonist, NeedType::Bladder, 80.0F);
 
@@ -476,7 +515,7 @@ TEST_F(ActionSystemTest, DrinkFillsBladder) {
 
 TEST_F(ActionSystemTest, BladderDoesNotGoBelowZero) {
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Thirst);
+	setupArrivedToDrink(colonist);
 	setNeedValue(colonist, NeedType::Bladder, 5.0F); // Low bladder
 
 	// Complete the drink action

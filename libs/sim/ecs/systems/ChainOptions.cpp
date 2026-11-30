@@ -509,7 +509,8 @@ namespace ecs {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
 		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
-		// The offer's index keeps two chain options apart; a hand-written option tied with one ranks first (higherPriority).
+		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need, and any other
+		// hand-written option tied with one ranks first (higherPriority).
 		option.tiebreakId = (stableKey << 16) | index;
 		chainOffers.push_back(std::move(offer));
 		if (chainOffers.back().deferred) {
@@ -885,6 +886,11 @@ namespace ecs {
 				decision, offer, option, reached.go->query->handle, reached.acting != nullptr ? reached.acting->claims : uint8_t{0},
 				round > 0 ? round - 1 : 0, keep
 			);
+#ifdef DEVELOPMENT_BUILD
+			if (offer.kind == ChainEntryKind::Need) {
+				needSourceVisits += picked.visits;
+			}
+#endif
 			if (!takeQueryPick(picked, first, option)) {
 				return;
 			}

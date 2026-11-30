@@ -831,8 +831,8 @@ private:
 	std::vector<SourceCandidate> sourceScratch;
 	std::vector<SourceCandidate> m_chosenScratch;
 #ifdef DEVELOPMENT_BUILD
-	/// Need-source candidates the nearest-first walks have asked to admit since construction. Tests read
-	/// it to show a need looks at the nearest few, not the size of the memory.
+	/// Need-source candidates the nearest-first walks, and a need chain's query, have asked to admit since construction.
+	/// Tests read it to show a need looks at the nearest few, not the size of the memory.
 	uint64_t needSourceVisits = 0;
 #endif
 

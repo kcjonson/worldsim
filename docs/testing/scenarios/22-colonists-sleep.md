@@ -39,7 +39,7 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 10. Read `thoughts.held`: it holds `slept_on_ground`.
 11. Set Bob's Energy to 25 again and read until his `action` is `Sleep`; note his `needs.energy`.
 12. Set Bob's Thirst to 5 (`need=Thirst&value=5`): on the next read his `action` is no longer `Sleep`.
-13. Read the log until it shows "Completed Drink action": he walked to the river and drank.
+13. Read the log until it shows "Completed common/drink action": he walked to the river and drank.
 14. Read Bob: `needs.thirst` above 90, `needs.energy` about 25 and no higher than step 11's value, and `action` is `Sleep` again.
 15. Set Bob's Energy to 100.
 16. Exit the game (`/api/control?action=exit`).

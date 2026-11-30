@@ -243,7 +243,7 @@ creature gets by including it.
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="drink" seconds="1.5" hands="free" interruptable="false">
+  <action id="drink" label="Drink" seconds="1.5" hands="free" interruptable="false">
     <restore need="thirst" amount="100"/>
     <restore need="bladder" amount="-15"/>
   </action>
@@ -1364,8 +1364,11 @@ The loader refuses, besides the rules above:
   interval. The refusal is no route verdict, since why a start fails (a claim on another step,
   a step with no target) need not be about that target, and the hand-written options and the queries read
   verdicts.
-- A hand-written option and a chain option tied on every term of the ranking before the tie-break id rank the
-  hand-written one first, whatever their ids, since the two kinds make their ids apart.
+- Two options serving needs, tied on every term of the ranking before the tie-break id, rank by the need each
+  is shown by, in the hand-written code's need order (hunger, thirst, energy, bladder, digestion, hygiene,
+  recreation, temperature, then the needs it does not name), whichever path meets each. Otherwise a
+  hand-written option and a chain option tied on those terms rank the hand-written one first, whatever their
+  ids, since the two kinds make their ids apart.
 - A creature decides at once when any need it acts on crosses into critical, the needs its chains meet
   included (requirement 5).
 - `current_task(...)` takes a chain id as written (`human/wash_at_water`): a name's parts are joined by `/`.
@@ -2495,6 +2498,10 @@ Rules from the first build of washing:
 - 2026-11-30: A hand-written option ranks before a chain option tied with it on everything before the tie-break id, whatever their ids.
 - 2026-11-30: An action a chain runs has a `label`, the name the player sees it by; one without is a load error.
 - 2026-11-30: A need met by a chain reads in the decision trace as a hand-written need's option does, a satisfied row included.
+
+Rules from the first build of drinking:
+
+- 2026-11-30: Tied need options rank in the hand-written code's need order, whichever path meets each need.
 
 The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
 
