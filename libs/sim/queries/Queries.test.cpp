@@ -9,11 +9,16 @@
 #include "QueryEntries.test.h"
 #include "QueryEvaluator.h"
 
+#include <conditions/ConditionVocabulary.h>
+#include <conditions/RowConditions.h>
 #include <ecs/ClaimIndex.h>
+#include <ecs/ColonistRules.h>
 #include <ecs/LoosePileIndex.h>
+#include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/MemoryQueries.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/Task.h>
@@ -27,6 +32,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <new>
 #include <optional>
 #include <random>
@@ -132,7 +138,42 @@ namespace queries::test {
 
 		void load(const std::string& queries, const std::string& workQueries = {}) {
 			library = test_entries::loadQueryEntries(queries, workQueries);
-			evaluator.emplace(library, assets::AssetRegistry::Get(), kinds);
+			conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, shippedVocabulary());
+			EXPECT_TRUE(compiled.errors.empty()) << ::testing::PrintToString(compiled.errors);
+			rowConditions = std::move(compiled.conditions);
+			evaluator.emplace(library, assets::AssetRegistry::Get(), kinds, rowConditions);
+		}
+
+		/// The shipped condition vocabulary, which a row's `when` is written in; built once for the binary.
+		[[nodiscard]] static const conditions::ConditionVocabulary& shippedVocabulary() {
+			static const std::unique_ptr<conditions::ConditionVocabulary> vocabulary = [] {
+				auto								  built = std::make_unique<conditions::ConditionVocabulary>();
+				std::vector<assets::ConditionKindDef> declared;
+				for (const std::string& error : ecs::loadConditionVocabulary(
+						 *built, declared, ecs::testing::repoConfig() / "conditions", ecs::testing::shippedTraits(), {}
+					 )) {
+					ADD_FAILURE() << error;
+				}
+				return built;
+			}();
+			return *vocabulary;
+		}
+
+		/// A creature in `conditionWorld` with every need at 100, which the queries are then asked for: a row's
+		/// condition reads its components.
+		ecs::EntityID askForACreatureWithNeeds() {
+			const ecs::EntityID creature = conditionWorld.createEntity();
+			ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
+			for (ecs::Need& need : needs.needs) {
+				need.value = 100.0F;
+			}
+			conditionWorld.addComponent<ecs::NeedsComponent>(creature, needs);
+			world.world = &conditionWorld;
+			return creature;
+		}
+
+		void setNeed(ecs::EntityID creature, ecs::NeedType need, float value) {
+			conditionWorld.getComponent<ecs::NeedsComponent>(creature)->get(need).value = value;
 		}
 
 		[[nodiscard]] QueryRequest request(std::string_view name) {
@@ -182,7 +223,9 @@ namespace queries::test {
 
 		ecs::Memory							  memory;
 		assets::EntryLibrary				  library;
+		conditions::RowConditions			  rowConditions;
 		std::optional<QueryEvaluator>		  evaluator;
+		ecs::World							  conditionWorld;
 		QueryWorld							  world;
 		std::vector<assets::ConditionKindDef> kinds{
 			{.name = "bed", .capability = assets::CapabilityType::Sleepable},
@@ -1278,9 +1321,9 @@ namespace queries::test {
 
 	// --- What is not evaluated -----------------------------------------------------------------------------------
 
-	// A condition on a row is not evaluated; an exclude or prefer row on a fact nothing answers would decide on a
-	// value the sim does not have; both name the row and walk nothing. A weigh row on such a fact reads 0 for
-	// every candidate, and the load log names each row.
+	// An exclude or prefer row on a fact nothing answers would decide on a value the sim does not have: the answer
+	// names the row and nothing is walked. A weigh row on such a fact reads 0 for every candidate, and the load log
+	// names each row.
 	TEST_F(QueriesTest, RowsThatCannotBeEvaluatedAreNamedAndWalkNothing) {
 		load(
 			R"xml(<query id="seat"><from capability="sleepable"/><weigh fact="distance" by="-1"/><weigh fact="comfort" by="3" when="need(energy) &lt; 30"/></query>
@@ -1290,12 +1333,6 @@ namespace queries::test {
 		);
 		remember({2.0F, 0.0F}, kBed, assets::CapabilityType::Sleepable);
 		remember({3.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
-
-		const QueryResult seat = run("seat");
-		EXPECT_EQ(seat.outcome, QueryOutcome::ConditionNotEvaluated);
-		EXPECT_EQ(seat.row, 2U);
-		EXPECT_TRUE(seat.ranked.empty());
-		EXPECT_EQ(evaluator->count(request("seat"), world).outcome, QueryOutcome::ConditionNotEvaluated);
 
 		const QueryResult fresh = run("fresh_food");
 		EXPECT_EQ(fresh.outcome, QueryOutcome::FactNotAnswered);
@@ -1318,6 +1355,123 @@ namespace queries::test {
 				file + "meaty\"> row 3 <weigh> fact \"contains\"" + readsZero,
 			})
 		);
+	}
+
+	// --- Conditions on rows ----------------------------------------------------------------------------------------
+
+	// A row with a `when` applies only while its condition is true of the creature the query is asked for: a weigh
+	// row adds nothing and an exclude row removes nothing while it is false.
+	TEST_F(QueriesTest, ARowAppliesOnlyWhileItsConditionHolds) {
+		load(R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="40" when="need(recreation) &lt; 30"/></query>
+			<query id="near_food"><from pile="edible"/><weigh fact="distance" by="-1"/><exclude fact="distance" above="5" when="need(recreation) &lt; 30"/></query>
+			<query id="plain_food"><from pile="edible"/><weigh fact="distance" by="-1"/><exclude fact="quality" above="0.6" when="need(recreation) &lt; 30"/></query>)xml");
+		remember({2.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		remember({8.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
+		const ecs::EntityID creature = askForACreatureWithNeeds();
+		const auto			asked = [&](std::string_view name) {
+			 QueryRequest made = request(name);
+			 made.creature = creature;
+			 return made;
+		};
+
+		EXPECT_EQ(pickOf(run(asked("food"))).defNameId, berry) << "recreation is not low, so quality weighs nothing";
+		EXPECT_FLOAT_EQ(pickOf(run(asked("food"))).score, -2.0F);
+		EXPECT_EQ(evaluator->count(asked("near_food"), world).survivors, 2U);
+		QueryRequest both = asked("plain_food");
+		both.alternates = 1;
+		EXPECT_EQ(run(both).ranked.size(), 2U);
+
+		setNeed(creature, ecs::NeedType::Recreation, 20.0F);
+		EXPECT_EQ(pickOf(run(asked("food"))).defNameId, stew) << "the better food 6 m further wins once quality weighs 40";
+		EXPECT_FLOAT_EQ(pickOf(run(asked("food"))).score, -8.0F + 40.0F * 0.75F);
+		EXPECT_EQ(evaluator->count(asked("near_food"), world).survivors, 1U) << "the stew is beyond the bound that now applies";
+		EXPECT_EQ(pickOf(run(asked("near_food"))).defNameId, berry);
+		const QueryResult plain = run(both);
+		ASSERT_EQ(plain.ranked.size(), 1U) << "every stew is removed by the definition's quality";
+		EXPECT_EQ(plain.ranked.front().defNameId, berry);
+
+		setNeed(creature, ecs::NeedType::Recreation, 100.0F);
+		EXPECT_EQ(pickOf(run(asked("food"))).defNameId, berry) << "the definition terms worked out while the row applied are not kept";
+		EXPECT_FLOAT_EQ(pickOf(run(asked("food"))).score, -2.0F);
+		EXPECT_EQ(evaluator->count(asked("near_food"), world).survivors, 2U);
+		EXPECT_EQ(run(both).ranked.size(), 2U);
+	}
+
+	// Unknown is not true: a condition about a creature with no needs, or asked with no world to read, leaves its row
+	// out, as a false one does.
+	TEST_F(QueriesTest, ARowWhoseConditionIsUnknownDoesNotApply) {
+		load(R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="40" when="need(recreation) &lt; 30 or need(recreation) >= 30"/></query>)xml");
+		remember({2.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		remember({8.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
+		EXPECT_EQ(pickOf(run("food")).defNameId, berry) << "no world to ask the condition in";
+
+		const ecs::EntityID creature = askForACreatureWithNeeds();
+		QueryRequest		asked = request("food");
+		asked.creature = conditionWorld.createEntity();
+		EXPECT_EQ(pickOf(run(asked)).defNameId, berry) << "a creature with no needs";
+		asked.creature = creature;
+		EXPECT_EQ(pickOf(run(asked)).defNameId, stew) << "true of a creature that has the need, whatever its level";
+	}
+
+	// A recorded wait is for the rows that applied when it was recorded: a condition turning walks the query again.
+	TEST_F(QueriesTest, AWaitEndsWhenARowsConditionTurns) {
+		load(R"xml(<query id="bushes"><from yields="Berry"/><weigh fact="distance" by="-1"/><exclude fact="distance" above="5" when="need(recreation) &lt; 30"/></query>)xml");
+		remember({8.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
+		regrowUntil(100.0);
+		world.now = 10.0;
+		const ecs::EntityID creature = askForACreatureWithNeeds();
+		QueryRequest		asked = request("bushes");
+		asked.creature = creature;
+		ASSERT_EQ(run(asked).outcome, QueryOutcome::AllPassedOver);
+		ASSERT_TRUE(run(asked).fromWait);
+
+		setNeed(creature, ecs::NeedType::Recreation, 20.0F);
+		const QueryResult bounded = run(asked);
+		EXPECT_FALSE(bounded.fromWait);
+		EXPECT_EQ(bounded.outcome, QueryOutcome::AllExcluded) << "the bush is beyond the bound that now applies";
+
+		setNeed(creature, ecs::NeedType::Recreation, 100.0F);
+		const QueryResult unbounded = run(asked);
+		EXPECT_FALSE(unbounded.fromWait);
+		EXPECT_EQ(unbounded.outcome, QueryOutcome::AllPassedOver);
+	}
+
+	// Conditions are parsed at load, and asking one allocates nothing.
+	TEST_F(QueriesTest, AConditionalRowAllocatesNothingOnceWarm) {
+		load(R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="40" when="need(recreation) &lt; 30 and not need(hunger) > 90"/>
+			<exclude fact="distance" above="50" when="need(recreation) >= 30"/></query>)xml");
+		rememberTenThousand(memory, {berry, stew}, 5, false);
+		const ecs::EntityID creature = askForACreatureWithNeeds();
+		QueryRequest		asked = request("food");
+		asked.creature = creature;
+		// Both sets of rows are asked before counting, so the scratch has held each.
+		for (const float level : {100.0F, 20.0F, 100.0F}) {
+			setNeed(creature, ecs::NeedType::Recreation, level);
+			(void)run(asked);
+		}
+		allocationsCounted = 0;
+		countAllocations = true;
+		uint32_t found = 0;
+		for (int i = 0; i < 50; ++i) {
+			found += run(asked).outcome == QueryOutcome::Found ? 1U : 0U;
+		}
+		countAllocations = false;
+		EXPECT_EQ(found, 50U);
+		EXPECT_EQ(allocationsCounted, 0U);
+	}
+
+	// A condition the vocabulary cannot parse is a load error naming the file, the query, the row, and the column.
+	TEST_F(QueriesTest, AConditionTheVocabularyLacksIsALoadError) {
+		const assets::EntryLibrary broken = test_entries::loadQueryEntries(
+			R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="2" when="carried_food &lt; 1"/>
+			<exclude fact="held" when="need(recreation) &lt;"/><exclude fact="held" when="need(recreation) &lt; 30"/></query>)xml"
+		);
+		const conditions::RowConditionsLoad compiled = conditions::compileRowConditions(broken, shippedVocabulary());
+		ASSERT_EQ(compiled.errors.size(), 2U) << ::testing::PrintToString(compiled.errors);
+		EXPECT_EQ(compiled.errors[0].rfind("[behaviors] test/sample.xml: <query id=\"food\"> row 3 <weigh>: ", 0), 0U) << compiled.errors[0];
+		EXPECT_NE(compiled.errors[0].find("carried_food"), std::string::npos) << compiled.errors[0];
+		EXPECT_NE(compiled.errors[0].find("at column 1 in 'carried_food < 1'"), std::string::npos) << compiled.errors[0];
+		EXPECT_EQ(compiled.errors[1].rfind("[behaviors] test/sample.xml: <query id=\"food\"> row 4 <exclude>: ", 0), 0U) << compiled.errors[1];
 	}
 
 	// --- Counting and the definition facts ------------------------------------------------------------------------

@@ -186,6 +186,17 @@ namespace ecs::test {
   <creature mood="false"><behavior id="test/idling"/></creature>
 </AssetDef></AssetDefinitions>)";
 
+		/// Rows with conditions: a need's chain offered while the creature is cold, another whose condition reads an
+		/// attribute the test creatures lack (Unknown), and an idle row offered while it is not cold.
+		constexpr const char* kChoosing = R"(<behavior id="choosing" label="Choosing">
+  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind" when="need(temperature) &lt; 50"/><satisfiedBy chain="bask" when="attribute(sanity) >= 0"/></need>
+  <idle chain="stroll" when="need(temperature) >= 50"/>
+</behavior>)";
+
+		constexpr const char* kChooser = R"(<AssetDefinitions><AssetDef><defName>Chooser</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/choosing"/></creature>
+</AssetDef></AssetDefinitions>)";
+
 		/// Work the colony's goals offer as chain options: sticks fetched from a pile to a site that wants them.
 		constexpr const char* kSupplyWork = R"(<colonyWork>
   <category id="hauling" label="Hauling" order="1"/>
@@ -217,7 +228,7 @@ namespace ecs::test {
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.trackedNeeds = trackedNeedIds(),
 						.shippedFolders = {"behaviors", "actions"},
-						.creatures = {"Tester", "Backward", "Doomer", "Arriver", "Idler"},
+						.creatures = {"Tester", "Backward", "Doomer", "Arriver", "Idler", "Chooser"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
@@ -231,6 +242,8 @@ namespace ecs::test {
 				entries->write("creatures/Arriver/Arriver.xml", kArriver);
 				entries->write("behaviors/test/idling.xml", kIdling);
 				entries->write("creatures/Idler/Idler.xml", kIdler);
+				entries->write("behaviors/test/choosing.xml", kChoosing);
+				entries->write("creatures/Chooser/Chooser.xml", kChooser);
 				entries->write("actions/test_groups.xml", kGroups);
 				entries->write("work/test_work.xml", kWork);
 				if (supplyWork) {
@@ -247,8 +260,11 @@ namespace ecs::test {
 				ChainEntriesLoad chains = resolveChainEntries(library, actionEntries, &thoughts->types);
 				ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 				chainEntries = std::move(chains.chains);
+				conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, thoughts->vocabulary);
+				ASSERT_TRUE(compiled.errors.empty()) << ::testing::PrintToString(compiled.errors);
+				rowConditions = std::move(compiled.conditions);
 				evaluator = std::make_unique<queries::QueryEvaluator>(
-					library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}
+					library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, rowConditions
 				);
 
 				world = std::make_unique<World>();
@@ -267,7 +283,7 @@ namespace ecs::test {
 					 .regrowth = regrowing,
 					 .appendClaims = [this](EntityID creature, const Task& task) { ai->appendClaims(creature, task); }}
 				);
-				ai->setChains(library, *evaluator);
+				ai->setChains(library, *evaluator, rowConditions);
 				actionSystem->setDropResourceCallback([this](const std::string& defName, float x, float y, uint32_t quantity, glm::vec2) {
 					dropped.emplace_back(defName, quantity);
 					droppedAt.emplace_back(x, y);
@@ -599,6 +615,7 @@ namespace ecs::test {
 			ActionEntries									actionEntries;
 			ChainEntries									chainEntries;
 			std::unique_ptr<ecs::testing::TestThoughtTypes> thoughts;
+			conditions::RowConditions						rowConditions;
 			std::unique_ptr<queries::QueryEvaluator>		evaluator;
 			std::unique_ptr<World>							world;
 			AIDecisionSystem*								ai = nullptr;
@@ -960,6 +977,114 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "stroll"));
 		EXPECT_EQ(task(colonist).priorityTier, assets::PriorityConfig::Get().decisionRungs().idle);
 		EXPECT_EQ(task(colonist).chain.entryKind, ChainEntryKind::Idle);
+	}
+
+	TEST_F(ChainsTest, ASatisfiedByRowIsOfferedOnlyWhileItsConditionHolds) {
+		const auto&	   rungs = assets::PriorityConfig::Get().decisionRungs();
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Chooser");
+		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		remember(colonist, {-2.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		const auto needOptions = [&] {
+			return std::ranges::count_if(chainOptionsOf(colonist), [&](const EvaluatedOption& option) { return option.tier == rungs.ordinaryNeed; });
+		};
+		const auto decidesAgain = [&] {
+			const float last = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+			return runUntil([&] { return world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != last; }, 5.0F);
+		};
+
+		// Recreation seeks, and neither row applies: unwind's condition is false of a warm creature, and bask's reads an
+		// attribute the creature lacks, so it is Unknown.
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		world->update(kTick);
+		EXPECT_EQ(needOptions(), 0);
+		EXPECT_FALSE(running(colonist, "unwind"));
+		EXPECT_FALSE(running(colonist, "bask"));
+
+		setNeed(colonist, NeedType::Temperature, 40.0F);
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind"); }, 5.0F)) << "offered once the creature is cold";
+		EXPECT_EQ(needOptions(), 1) << "unwind alone: bask's condition is still Unknown";
+		EXPECT_EQ(task(colonist).chain.needs, needBit(NeedType::Recreation));
+
+		setNeed(colonist, NeedType::Temperature, 100.0F);
+		ASSERT_TRUE(decidesAgain());
+		EXPECT_EQ(needOptions(), 0) << "no longer offered once the condition is false again";
+	}
+
+	TEST_F(ChainsTest, AnIdleRowIsOfferedOnlyWhileItsConditionHolds) {
+		const auto&	   rungs = assets::PriorityConfig::Get().decisionRungs();
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Chooser");
+		const auto	   idleChains = [&] {
+			return std::ranges::count_if(chainOptionsOf(colonist), [&](const EvaluatedOption& option) { return option.tier == rungs.idle; });
+		};
+		const auto decidesAgain = [&] {
+			const float last = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+			return runUntil([&] { return world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != last; }, 5.0F);
+		};
+
+		world->update(kTick);
+		EXPECT_EQ(idleChains(), 1);
+		EXPECT_TRUE(running(colonist, "stroll")) << "warm, so the idle row applies";
+
+		setNeed(colonist, NeedType::Temperature, 40.0F);
+		ASSERT_TRUE(decidesAgain());
+		EXPECT_EQ(idleChains(), 0) << "not offered to a cold creature";
+
+		setNeed(colonist, NeedType::Temperature, 100.0F);
+		ASSERT_TRUE(decidesAgain());
+		EXPECT_EQ(idleChains(), 1);
+	}
+
+	// A condition that does not parse is one load error naming the file, the entry, and the row, however many creatures
+	// include the behavior; a creature's own need names the creature's file.
+	TEST_F(ChainsTest, ARowConditionTheVocabularyLacksIsALoadError) {
+		const ecs::testing::SyntheticEntries broken(
+			"row-conditions",
+			ecs::testing::SyntheticEntryOptions{
+				.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
+				.trackedNeeds = trackedNeedIds(),
+				.shippedFolders = {"actions"},
+				.creatures = {"First", "Second"},
+			}
+		);
+		broken.write("behaviors/test/tending.xml", kTending);
+		broken.write("behaviors/test/chains.xml", kChains);
+		broken.write("actions/test_groups.xml", kGroups);
+		broken.write("work/test_work.xml", kWork);
+		broken.write(
+			"behaviors/test/guessing.xml",
+			R"xml(<behavior id="guessing" label="Guessing">
+  <need id="hygiene" label="Hygiene" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/><satisfiedBy chain="bask" when="carried_food &lt; 1"/></need>
+  <idle chain="stroll" when="need(hygiene) &lt; 30"/>
+  <idle chain="stroll" when="seeking(digestion)"/>
+</behavior>)xml"
+		);
+		broken.write(
+			"creatures/First/First.xml",
+			R"(<AssetDefinitions><AssetDef><defName>First</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/guessing"/>
+    <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="test/unwind" when="need(thirst) &lt;"/></need>
+  </creature>
+</AssetDef></AssetDefinitions>)"
+		);
+		broken.write(
+			"creatures/Second/Second.xml",
+			R"(<AssetDefinitions><AssetDef><defName>Second</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/guessing"/></creature>
+</AssetDef></AssetDefinitions>)"
+		);
+		const assets::EntryLoad loaded = broken.load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+
+		const conditions::RowConditionsLoad compiled = conditions::compileRowConditions(loaded.library, thoughts->vocabulary);
+		ASSERT_EQ(compiled.errors.size(), 3U) << ::testing::PrintToString(compiled.errors);
+		const auto named = [&](std::string_view start) {
+			return std::ranges::count_if(compiled.errors, [&](const std::string& error) { return error.rfind(start, 0) == 0; });
+		};
+		EXPECT_EQ(named("[behaviors] test/guessing.xml: <behavior id=\"guessing\"> row 2 <idle>: "), 1) << ::testing::PrintToString(compiled.errors);
+		EXPECT_EQ(named("[behaviors] test/guessing.xml: <need id=\"hygiene\"> row 2 <satisfiedBy>: "), 1)
+			<< "once, for the two creatures that include it: " << ::testing::PrintToString(compiled.errors);
+		EXPECT_EQ(named("[creatures] First/First.xml: <creature> <need id=\"thirst\"> row 1 <satisfiedBy>: "), 1)
+			<< ::testing::PrintToString(compiled.errors);
 	}
 
 	TEST_F(ChainsTest, R14_EqualChainOptionsBreakTheirTieTheSameWhateverOrderTheyWereMadeOrLearned) {

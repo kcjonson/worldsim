@@ -304,8 +304,6 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       per-definition spatial index in `Memory`; the nearest-first walk with horizons; rows including
       `prefer`; `fallback` rows; `pick`; `place="around"` and `place="grid"`; the claims pass-over;
       Reserved rows; the wait when everything is passed over.
-    - Left out: a `when` on a query row, which ticket 15a evaluates; before it, a query with one answers that its
-      condition is not evaluated.
     - Deleted: none.
     - Must pass: new `Queries.test.cpp` (10,000 memories, no allocation warm, determinism), the vision
       bench within noise.
@@ -355,9 +353,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Owns the named tests of requirement 3 (hysteresis on a chain), requirement 8 (`verdictKeyOf`'s chain
       branch, which needs a mesh), requirement 14 (total order), requirement 15 (bounded lookups), and
       requirement 18.
-    - Left out: a `when` on a `<satisfiedBy>` or `<idle>` row, which ticket 15a evaluates; before it, such a row
-      offers no option and the load logs it. Ticket 39's: `ChainGoal::cargo` stays 0 (no cargo is handed to a
-      chain), and `nextGatheringLeg`, `rootStillWants`, and the suspended record's adoption read no chain option.
+    - Left out, ticket 39's: `ChainGoal::cargo` stays 0 (no cargo is handed to a chain), and `nextGatheringLeg`,
+      `rootStillWants`, and the suspended record's adoption read no chain option.
     - Deleted: none.
     - Must pass: `Chains.test.cpp` decision cases, the validator on, `BM_WorkDecision` and
       `BM_ClaimIndexRebuild` within noise; `BM_ChainWorkDecision` added beside them.

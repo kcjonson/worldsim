@@ -8,6 +8,8 @@
 
 #include "Facts.h"
 
+#include <conditions/RowConditions.h>
+
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
 
@@ -166,7 +168,8 @@ namespace queries {
 		const ecs::NavigationSystem* navigation = nullptr;
 		const world::ChunkManager*	 chunks = nullptr;
 		const ecs::ClaimIndex*		 claims = nullptr;
-		/// With `piles`, a remembered pile's live count.
+		/// The world a row's condition is asked in (none leaves every condition Unknown, so its row does not apply),
+		/// and with `piles`, a remembered pile's live count.
 		const ecs::World*		   world = nullptr;
 		const ecs::LoosePileIndex* piles = nullptr;
 		std::span<const KnownBox>  boxes;
@@ -229,11 +232,8 @@ namespace queries {
 		/// Every candidate that survived the exclusions was passed over (a route verdict, regrowing, not
 		/// joined, a packaged box, nothing left, taken by a claim): the spec's wait.
 		AllPassedOver,
-		/// A row with a `when` is in the query, and conditions on query rows are not evaluated; nothing was
-		/// walked.
-		ConditionNotEvaluated,
 		/// An `exclude` or `prefer` row reads a fact nothing answers, so its line would decide on a value the
-		/// sim does not have; nothing was walked.
+		/// sim does not have; nothing was walked. A row's condition does not change this.
 		FactNotAnswered
 	};
 
@@ -251,7 +251,7 @@ namespace queries {
 		/// joined), and that reason.
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
-		/// With ConditionNotEvaluated or FactNotAnswered: the row, by its position among the query's rows.
+		/// With FactNotAnswered: the row, by its position among the query's rows.
 		uint16_t row = 0;
 		/// Candidates whose pass-overs were asked (verdicts, regrowth, reach, claims).
 		uint32_t visits = 0;
@@ -267,7 +267,7 @@ namespace queries {
 	struct QueryCount {
 		QueryOutcome outcome = QueryOutcome::Found;
 		uint32_t	 survivors = 0;
-		/// With ConditionNotEvaluated or FactNotAnswered: the row, by its position among the query's rows.
+		/// With FactNotAnswered: the row, by its position among the query's rows.
 		uint16_t row = 0;
 	};
 
@@ -276,10 +276,14 @@ namespace queries {
 	class QueryEvaluator {
 	  public:
 		/// `kinds` are the condition vocabulary's `<Kind>` declarations, which `<from kind>` rows name.
+		/// `rowConditions` are `library`'s compiled row conditions, which must outlive the evaluator: a `<weigh>`,
+		/// `<exclude>`, or `<prefer>` row with a `when` applies to an evaluation only while its condition is true of
+		/// the request's creature in QueryWorld::world.
 		QueryEvaluator(
 			const assets::EntryLibrary&				  library,
 			const assets::AssetRegistry&			  registry,
-			std::span<const assets::ConditionKindDef> kinds
+			std::span<const assets::ConditionKindDef> kinds,
+			const conditions::RowConditions&		  rowConditions
 		);
 
 		[[nodiscard]] QueryResult evaluate(const QueryRequest& request, const QueryWorld& world);
@@ -332,9 +336,6 @@ namespace queries {
 			float				  minRadius = 0.0F;
 			float				  spacing = 0.0F;
 			int					  count = 0;
-			/// A place row every prefer row ranks below what they keep, whatever the place: walked only while
-			/// nothing of the upper class survives.
-			bool placesBelow = false;
 		};
 
 		struct FactRowPlan {
@@ -343,16 +344,18 @@ namespace queries {
 			float				 by = 0.0F;
 			std::optional<float> above;
 			std::optional<float> below;
+			/// The row's `when`, in the evaluator's row conditions; none for a row that always applies.
+			std::optional<uint32_t> condition;
 		};
 
 		struct Plan {
 			std::vector<SourcePlan>	 sources;
 			std::vector<FactRowPlan> rows;
-			std::optional<uint16_t>	 conditionRow;
 			std::optional<uint16_t>	 unansweredRow;
-			/// The smallest `<exclude fact="distance" above>`.
-			float distanceAbove = std::numeric_limits<float>::infinity();
-			/// An `<exclude fact="distance">` row, above or below, so where the creature stands decides it.
+			/// Some row has a condition, so the rows that apply are found at every evaluation.
+			bool hasConditions = false;
+			/// An `<exclude fact="distance">` row, above or below, applying or not, so where the creature stands may
+			/// decide it.
 			bool excludesDistance = false;
 			bool usesColonyStock = false;
 			bool hasPlaceRows = false;
@@ -436,11 +439,12 @@ namespace queries {
 
 		class Evaluation;
 
-		[[nodiscard]] Plan	  planFor(const assets::QueryEntry& entry) const;
+		[[nodiscard]] Plan	  planFor(std::size_t query) const;
 		[[nodiscard]] Record& recordFor(ecs::EntityID creature, uint32_t query, uint64_t goal);
 
-		const assets::EntryLibrary&	 library;
-		const assets::AssetRegistry& registry;
+		const assets::EntryLibrary&		 library;
+		const assets::AssetRegistry&	 registry;
+		const conditions::RowConditions& rowConditions;
 		/// Each `<Kind>`: its capability, or its mover's definition id.
 		struct ResolvedKind {
 			std::string							  name;
@@ -461,6 +465,8 @@ namespace queries {
 		std::vector<QueryCandidate> ranked;
 		std::vector<Proximity>		proximities;
 		std::vector<float>			rowWeights;
+		/// The rows that apply to the evaluation, of a query some row of which has a condition.
+		std::vector<FactRowPlan> appliedRows;
 	};
 
 } // namespace queries

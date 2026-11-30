@@ -418,9 +418,11 @@ public:
 	void appendClaims(EntityID colonist, const Task& task) { m_claims.append(colonist, task); }
 
 	/// Give the decision the behavior library and the query evaluator it shares with the chain runner, so it offers the
-	/// chains a creature's needs, idle rows, and the colony's work entries name. Unwired, it offers none. Both must
-	/// outlive the system; whoever reloads the library rewires it.
-	void setChains(const assets::EntryLibrary& library, queries::QueryEvaluator& evaluator);
+	/// chains a creature's needs, idle rows, and the colony's work entries name, and the library's compiled row
+	/// conditions: a `<satisfiedBy>` or `<idle>` row with a `when` is offered only while its condition is true of the
+	/// deciding creature. Unwired, it offers none. All three must outlive the system; whoever reloads the library
+	/// rewires it.
+	void setChains(const assets::EntryLibrary& library, queries::QueryEvaluator& evaluator, const conditions::RowConditions& rowConditions);
 
 	/// The storage boxes the colony knows, each with one item it holds, listed at most once per update, and the stamp
 	/// that moves whenever what they list does (QueryWorld::boxes, boxesStamp).
@@ -623,11 +625,14 @@ private:
 			NeedType								need = NeedType::Count;
 			assets::EntryHandle<assets::ChainEntry> chain;
 			const char*								label = "";
+			/// The row's `when`, in the wired row conditions; none for a row that always applies.
+			std::optional<uint32_t> condition;
 		};
 		std::vector<NeedChain> needChains;
 		struct IdleChain {
 			assets::EntryHandle<assets::ChainEntry> chain;
 			const char*								label = "";
+			std::optional<uint32_t>					condition;
 		};
 		std::vector<IdleChain> idleChains;
 	};
@@ -734,8 +739,9 @@ private:
 	/// False when they cannot.
 	bool moveChainTarget(EntityID entity, Task& task, std::uint8_t index);
 
-	const assets::EntryLibrary* library = nullptr;
-	queries::QueryEvaluator*	evaluator = nullptr;
+	const assets::EntryLibrary*		 library = nullptr;
+	queries::QueryEvaluator*		 evaluator = nullptr;
+	const conditions::RowConditions* rowConditions = nullptr;
 	/// The library offers some chain: a creature's need or idle row names one, or a work entry exists.
 	bool offersChains = false;
 	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.

@@ -114,6 +114,10 @@ namespace world_sim {
 			for (const std::string& error : load.rules.thoughtTypes->resolveActions(load.entries)) {
 				load.errors.push_back("[thoughts] " + error);
 			}
+			// A row's `when` is written in the vocabulary, which the colonist rules just froze.
+			conditions::RowConditionsLoad rowConditions = conditions::compileRowConditions(load.entries, *load.rules.vocabulary);
+			load.errors.insert(load.errors.end(), rowConditions.errors.begin(), rowConditions.errors.end());
+			load.rowConditions = std::move(rowConditions.conditions);
 			// The chain runner's rules, checked here so a chain it cannot run never loads. A thought name nothing declares
 			// is already reported above.
 			if (namesKnown) {
@@ -128,6 +132,7 @@ namespace world_sim {
 			load.entries = assets::EntryLibrary{};
 			load.actions = ecs::ActionEntries{};
 			load.chains = ecs::ChainEntries{};
+			load.rowConditions = conditions::RowConditions{};
 			return load;
 		}
 		// A warning is worth reading only about a config that loaded; a failed load's errors say what to fix first.
