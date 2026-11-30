@@ -145,7 +145,7 @@ At placement and afterwards, ground not explored or not meshed is taken out of t
 One SVG per drawing, in the item's folder. A drawing may be named by several faces or parts of the same item; a path outside the item's folder (including `@shared/`) is an error, since parts and their art belong to their item.
 
 ```
-assets/world/stations/Workbench/
+assets/sandbox/items/Workbench/
 ├── Workbench.xml
 ├── carcass-front.svg      face 2.84 m x 0.72 m
 ├── carcass-back.svg       face 2.84 m x 0.72 m
@@ -164,6 +164,8 @@ assets/world/stations/Workbench/
 Each drawing's viewBox has the proportions of what it covers, at any scale.
 
 ### 4.4 Worked example: the workbench
+
+The ui-sandbox's demo bench, which its item-turntable scene shows. The game's Workbench (`assets/world/stations/Workbench`) is a timber bench 1.8 m by 0.7 m built the same way, its four legs one part placed four times and its use area and clearance a strip along its front.
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>

@@ -570,7 +570,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 
 ## Def names and recipes
 
-**Stations:** `CraftingArea` (crafting), `StorageBox` (container/storage).
+**Stations:** `CraftingArea` and `Workbench` (crafting), `StorageBox` and `Shelf` (container/storage).
 
 **Flora (yield Wood on fell, require an axe):** `Flora_TreeOak` (~20-30 wood), `Flora_TreeMaple`,
 `Flora_TreePine`. Sticks from `Flora_WoodyBush` (harvest, no tool). Fiber from `Flora_Reed`.
@@ -586,6 +586,8 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 |---------------|--------|
 | `Recipe_AxePrimitive` | 2 SmallStone + 1 Stick + 1 PlantFiber |
 | `StorageBox` | 8 Stick + 3 PlantFiber |
+| `Workbench` | 6 Wood + 4 Stick + 4 PlantFiber |
+| `Shelf` | 10 Stick + 5 PlantFiber, at a `Workbench` |
 
 ---
 
