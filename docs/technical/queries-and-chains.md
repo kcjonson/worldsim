@@ -1126,7 +1126,8 @@ it serves, ranked as the decision ranks them, with the target the creature walke
   applies, the chain ends there, its action does not start, and the creature decides again at once.
 - Which row fits. When another chain of a need it serves ranks first and its first `go` takes where the creature
   stands (the thing it walked to, or the place, when that `go` asks the query that drew it), that chain starts in its
-  place and acts there in the same update, with no second walk.
+  place and acts there in the same update, with no second walk. One that cannot start leaves him his own chain as it
+  was, acting in that update, with no refusal on the spot he stands at.
 
 Otherwise the action starts in the update the walk ends. Nothing else is offered at that moment, so no option takes the
 creature at arrival that a decision a moment earlier would not have given it; once the action starts, the next decision's
@@ -1353,7 +1354,8 @@ The loader refuses, besides the rules above:
   option is no longer offered, its need back above seek between legs, its row's `when` false, its goal
   no longer available) keeps its task against
   options on lower rungs and yields to one on its own rung or a higher one. One whose route failed is a fresh
-  pick.
+  pick. A need's chain holds this way while the creature walks, and ends where its walk ends
+  ([Re-checked on arrival](#re-checked-on-arrival)).
 - A chain that finishes as it starts is done, and the creature's next decision waits for the interval, so a
   chain whose steps are already met is not started every frame. A chain that does not start leaves a refusal
   on its chain, goal, and first target for 300 AI updates, which only chain options read: meanwhile that option
@@ -2414,7 +2416,7 @@ Rules from the first build of chains in the decision:
 - 2026-11-29: That option is shown and labelled by the need that set its rung.
 - 2026-11-29: A need's chain option reads the level the creature's need holds.
 - 2026-11-29: A need's or an idle row's option is identified by its chain alone; its target is not compared, so a nearer source for the same chain does not displace the chosen one.
-- 2026-11-29: A running chain no option names (an order, or a chain whose option is no longer offered) keeps its task against lower rungs.
+- 2026-11-29: A running chain no option names (an order, or a chain whose option is no longer offered) keeps its task against lower rungs; a need's chain holds while the creature walks and ends where the walk ends (2026-11-30).
 - 2026-11-29: A running chain no option names yields to an option on its own rung or a higher one.
 - 2026-11-29: The claim holder carries the needs its option serves, which the food rule reads.
 - 2026-11-29: For food, an option serving a need reads only holders of the same needs on a rung no lower as taking.

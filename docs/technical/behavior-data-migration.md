@@ -515,10 +515,17 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Must pass: the `ToiletActionCreation_*` tests ported to the entries, `StartsToiletActionOnArrival`,
       `ToiletFullyRelievesBladder`, `PoopingSpawnsBioPile`, `PeeingDoesNotSpawnBioPile`,
       `BladderNeedUsesGroundFallback`, `UnreachableBedAndToiletFallBackToGround`, the relief-spot
-      test, the relieving scenario. Relief decides on arrival as the hand-written code does, so the
-      on-arrival tests keep their expectations. The one deliberate difference, the spec's Relief decided
-      on arrival: a need not below seek on arrival is not relieved; a test that expects it relieved lists
-      its changed expectation in the PR.
+      test, the relieving scenario. Relief decides on arrival as the hand-written code does. The one
+      deliberate difference, the spec's Relief decided on arrival: a need not below seek on arrival is not
+      relieved. A test that restores the need he came for before he arrives changes its expectation, and
+      is listed in the PR; the other on-arrival tests keep theirs.
+    - For the arrival re-check to carry relief: the three chains' first `go` asks one shared query (the
+      place he walked to is kept for another chain only when its `go` asks the query that drew it), the
+      first target is of the same kind across the three, and `relieve_both` has a row under Bladder and
+      one under Digestion, each with `when="seeking(<the other>)"`. On arrival: set out for one and the
+      other crossed seek, both in one stop; set out for both and one was restored, the one still needed
+      only; set out for one and it was restored, nothing, and if the other crossed seek on that same walk,
+      the trip ends and the next decision sets out for it.
     - The log names the entry id (`Started human/urinate action (2.0s duration)`), so scenario 23 steps 4,
       6, 12, and 17 change; this ticket edits `docs/testing/scenarios/23-colonists-relieve-themselves.md`
       to match.

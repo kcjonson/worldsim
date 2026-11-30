@@ -203,10 +203,11 @@ namespace ecs::test {
 </AssetDef></AssetDefinitions>)";
 
 		/// Two needs with a chain each and one chain for both, which each need's row offers while the other seeks too, all
-		/// walking to a place the ring draws; and a third need met at the pond, which shares no need with them.
+		/// walking to a place the ring draws; a third need met at the pond, which shares no need with them; and a chain both
+		/// of the first two name, also at the pond.
 		constexpr const char* kPairing = R"xml(<behavior id="pairing" label="Pairing">
-  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="rest_alone"/><satisfiedBy chain="rest_and_warm" when="seeking(temperature)"/></need>
-  <need id="temperature" label="Temperature" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="warm_alone"/><satisfiedBy chain="rest_and_warm" when="seeking(recreation)"/></need>
+  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="rest_alone"/><satisfiedBy chain="rest_and_warm" when="seeking(temperature)"/><satisfiedBy chain="soak"/></need>
+  <need id="temperature" label="Temperature" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="warm_alone"/><satisfiedBy chain="rest_and_warm" when="seeking(recreation)"/><satisfiedBy chain="soak"/></need>
   <need id="hygiene" label="Hygiene" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="scrub"/></need>
   <action id="rest" label="Rest" seconds="2" interruptable="false"><restore need="recreation" amount="60"/></action>
   <action id="warm" label="Warm" seconds="2" interruptable="false"><restore need="temperature" amount="60"/></action>
@@ -216,10 +217,22 @@ namespace ecs::test {
   <chain id="warm_alone"><go query="ring"/><do action="warm"/></chain>
   <chain id="rest_and_warm"><go query="ring"/><do action="rest_and_warm"/></chain>
   <chain id="scrub"><go query="pond"/><do action="scrub"/></chain>
+  <chain id="soak"><go query="pond"/><do action="rest_and_warm"/></chain>
 </behavior>)xml";
 
 		constexpr const char* kPairer = R"(<AssetDefinitions><AssetDef><defName>Pairer</defName><assetType>simple</assetType>
   <creature mood="false"><behavior id="test/pairing"/></creature>
+</AssetDef></AssetDefinitions>)";
+
+		/// kPairing's two needs, whose chain for both cannot start (its action names goods' claims with no goal to size them).
+		constexpr const char* kPairingDoomed = R"xml(<behavior id="pairing_doomed" label="Pairing">
+  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="rest_alone"/><satisfiedBy chain="doomed_both" when="seeking(temperature)"/></need>
+  <need id="temperature" label="Temperature" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="warm_alone"/><satisfiedBy chain="doomed_both" when="seeking(recreation)"/></need>
+  <chain id="doomed_both"><go query="ring"/><do action="rest_and_warm" claims="inbound in_flight"/></chain>
+</behavior>)xml";
+
+		constexpr const char* kDoomedPairer = R"(<AssetDefinitions><AssetDef><defName>DoomedPairer</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/pairing_doomed"/></creature>
 </AssetDef></AssetDefinitions>)";
 
 		/// Work the colony's goals offer as chain options: sticks fetched from a pile to a site that wants them.
@@ -252,7 +265,7 @@ namespace ecs::test {
 					ecs::testing::SyntheticEntryOptions{
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.shippedFolders = {"behaviors", "actions"},
-						.creatures = {"Tester", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer"},
+						.creatures = {"Tester", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
@@ -270,6 +283,8 @@ namespace ecs::test {
 				entries->write("creatures/Chooser/Chooser.xml", kChooser);
 				entries->write("behaviors/test/pairing.xml", kPairing);
 				entries->write("creatures/Pairer/Pairer.xml", kPairer);
+				entries->write("behaviors/test/pairing_doomed.xml", kPairingDoomed);
+				entries->write("creatures/DoomedPairer/DoomedPairer.xml", kDoomedPairer);
 				entries->write("actions/test_groups.xml", kGroups);
 				entries->write("work/test_work.xml", kWork);
 				if (supplyWork) {
@@ -994,6 +1009,51 @@ namespace ecs::test {
 		EXPECT_EQ(task(colonist).chain.needs, needs.bitOf(NeedType::Recreation) | needs.bitOf(NeedType::Temperature));
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest_and_warm") == 1; }, 3.0F));
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Temperature), 90.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Recreation), 85.0F);
+	}
+
+	// He sets out to meet both needs, and one is met by something else on the way: where the walk ends the chain for the
+	// one still below seek acts, at the same place, and the need met on the way is left as it is.
+	TEST_F(ChainsTest, OneOfTwoNeedsMetOnTheWayLeavesTheOtherMetAloneWhereTheWalkEnds) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		setNeed(colonist, NeedType::Temperature, 30.0F);
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "rest_and_warm"); }, 1.0F));
+		const glm::vec2 walkedTo = task(colonist).chain.stepTarget.position;
+		setNeed(colonist, NeedType::Temperature, 100.0F);
+		bool walking = false;
+		for (int tick = 0; tick < 100 && !action(colonist).isActive(); ++tick) {
+			task(colonist).timeSinceEvaluation = 0.0F;
+			walking = running(colonist, "rest_and_warm") && task(colonist).state == TaskState::Moving;
+			world->update(kTick);
+		}
+		EXPECT_TRUE(walking) << "the update that ended the walk started the action";
+		EXPECT_TRUE(running(colonist, "rest_alone"));
+		EXPECT_TRUE(ecs::testing::isPerforming(action(colonist), "test/rest"));
+		EXPECT_EQ(startedCount("test/rest_and_warm"), 0U);
+		EXPECT_LE(glm::distance(task(colonist).chain.stepTarget.position, walkedTo), ActionSystem::kSameSpotMeters) << "no second walk";
+		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest") == 1; }, 3.0F));
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Recreation), 85.0F);
+		EXPECT_NEAR(need(colonist, NeedType::Temperature), 100.0F, 0.5F) << "the need met on the way is not acted on";
+	}
+
+	// The chain that ranks first where the walk ends cannot start: he acts on his own chain there, in the same update, and
+	// the spot he stands at is not refused.
+	TEST_F(ChainsTest, AReplacementThatCannotStartLeavesHimHisOwnTripWhereTheWalkEnds) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "DoomedPairer");
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "rest_alone"); }, 1.0F));
+		setNeed(colonist, NeedType::Temperature, 30.0F);
+		bool walking = false;
+		for (int tick = 0; tick < 100 && !action(colonist).isActive(); ++tick) {
+			task(colonist).timeSinceEvaluation = 0.0F;
+			walking = running(colonist, "rest_alone") && task(colonist).state == TaskState::Moving;
+			world->update(kTick);
+		}
+		EXPECT_TRUE(walking) << "the update that ended the walk started the action";
+		EXPECT_TRUE(running(colonist, "rest_alone"));
+		EXPECT_TRUE(ecs::testing::isPerforming(action(colonist), "test/rest"));
+		EXPECT_FALSE(task(colonist).decideAtInterval);
 	}
 
 	// Nothing changed on the way: the action starts in the update the walk ends, as it always has.
@@ -1010,9 +1070,10 @@ namespace ecs::test {
 		EXPECT_TRUE(walking) << "the update that ended the walk started the action: no update between them";
 	}
 
-	// Needs the trip does not serve cross seek in the last moment of the walk. Their chain serves two needs, so it outranks
-	// the trip's on the same rung at any decision, but no decision fell before the walk ended, and the re-check where it
-	// ends offers only the trip's own needs: he does what he walked there for.
+	// Needs the trip does not serve cross seek in the last moment of the walk. Their chain serves two needs and walks to the
+	// same pond, so it outranks the trip's on the same rung at any decision and would act where he stands, but no decision
+	// fell before the walk ended, and the re-check where it ends offers only the trip's own needs: he does what he walked
+	// there for.
 	TEST_F(ChainsTest, AnOptionOfNeedsTheTripDoesNotServeDoesNotTakeHimWhereItsWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
 		remember(colonist, {3.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);

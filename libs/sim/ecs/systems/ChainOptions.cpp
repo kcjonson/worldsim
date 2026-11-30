@@ -988,9 +988,22 @@ namespace ecs {
 		// Another chain ranking first starts in his chain's place only where he stands, so no trip is walked twice.
 		if (best != nullptr && !chainMatches(chainOffers[best->chainOffer], *task) &&
 			sameChainTarget(chainOffers[best->chainOffer].first, task->chain.stepTarget)) {
-			setDownUnplacedFurniture(entity, *inventory, *position, *best);
+			// A replacement that does not start leaves him his own chain as it was, with no refusal on the spot he stands
+			// at: the trip he walked is not lost to it.
+			const Task		  arrived = *task;
+			const std::size_t refusals = chainRefusals.size();
 			m_claims.retire(task->instanceId);
 			startChainOption(entity, *task, *movementTarget, *best, *position, *memory);
+			if (task->type == TaskType::Chain && task->chain.active()) {
+				setDownUnplacedFurniture(entity, *inventory, *position, *best);
+				return Arrival::Replaced;
+			}
+			if (chainRefusals.size() > refusals) {
+				*task = arrived;
+				chainRefusals.resize(refusals);
+				m_claims.append(entity, *task);
+				return Arrival::GoesOn;
+			}
 			return Arrival::Replaced;
 		}
 		const bool offered = std::ranges::any_of(chainOffers, [task](const ChainOffer& offer) { return chainMatches(offer, *task); });
