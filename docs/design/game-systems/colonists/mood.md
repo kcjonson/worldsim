@@ -30,6 +30,8 @@ A colonist's mood has two parts, added together and clamped to 0-100.
 
 A mood effect always belongs to a thought. It is either timed ("slept on the ground", -10 for a day; "vented to Idris", +8 for 12 hours) or lasts while its cause does ("something reeks", "crowded", "soaked"). A repeat of a held thought about the same subject does not pile up unless the type says it stacks; a stacking thought shows its count ("bottled up x3"). Every other system that affects how a colonist feels does so by giving a thought. What a thought is, what creates one, and which ones the player sees as bubbles are defined in [Thoughts](./thoughts.md).
 
+"Ate a good meal" comes from the meal's quality, not from eating: it is given only for food of the Good tier or better ([Quality](../world/entity-capabilities.md#quality)). Eating to full is not a good meal, and neither is a handful of berries, which are Normal.
+
 The sum of the two parts is the colonist's **target mood**. Mood itself moves toward the target at up to 5 points per game hour, so one bad event is felt as a slide the player can watch, never a jump.
 
 **Mood cause** is the single largest negative contributor, a need or a thought. It is shown to the player and steers which behavior a colonist reaches for.

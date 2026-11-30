@@ -24,8 +24,8 @@ namespace assets {
 
 	/// Properties of an edible item (extracted from AssetDefinition.itemProperties)
 	struct EdibleItemInfo {
-		float			  nutrition = 0.3F; // 0-1 scale, how much hunger is restored
-		CapabilityQuality quality = CapabilityQuality::Normal;
+		float nutrition = 0.3F;			 // 0-1 scale, how much hunger is restored
+		float quality = kQualityDefault; // 0 to 100 (Quality.h)
 	};
 
 	/// Lookup edible properties for an item by defName.
@@ -42,7 +42,7 @@ namespace assets {
 
 		EdibleItemInfo info;
 		info.nutrition = def->itemProperties->getNutrition();
-		info.quality = def->itemProperties->getQuality();
+		info.quality = def->itemProperties->edible->quality;
 		return info;
 	}
 

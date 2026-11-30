@@ -146,7 +146,7 @@ What colonists can do with the asset. Each capability is a child element; one as
 | storage | element | - | - | - | no | Child elements `<capacity>` (integer, default 50) and `<acceptsCategories>` holding `<category>` elements. |
 | washable | element | - | - | - | no | Marker, no attributes. |
 
-The quality attribute takes terrible, poor, normal, good, excellent. Text it does not recognise reads as normal.
+The quality attribute is a number from 0 to 100, 50 when left out; the player sees it as a tier (Terrible, Poor, Normal, Good, Excellent; thresholds in [entity-capabilities.md](../../design/game-systems/world/entity-capabilities.md#quality)). Anything else is an error and the capability is dropped.
 
 #### harvestable
 
@@ -340,13 +340,13 @@ An item, copied in full from `assets/world/misc/Berry/Berry.xml`:
     <item>
       <stackSize>200</stackSize>
       <mass>0.15</mass>
-      <edible nutrition="0.3" quality="normal" spoilable="true"/>
+      <edible nutrition="0.3" quality="50" spoilable="true"/>
     </item>
 
     <!-- Entity capabilities -->
     <capabilities>
       <carryable quantity="1"/>
-      <edible nutrition="0.3" quality="normal"/>
+      <edible nutrition="0.3" quality="50"/>
     </capabilities>
 
     <!-- No placement - berries don't spawn naturally, they're harvested -->
@@ -370,6 +370,7 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' harvestable: totalResourceMax (%u) < totalResourceMin (%u); swapping` | totalResourceMax is below totalResourceMin. |
 | `AssetDef '%s' harvestable: totalResourceMin/Max specified with destructive=true or regrowthTime>0; these modes are mutually exclusive (resource pool takes priority)` | A resource pool is set together with destructive true (the default) or a regrowth time. |
 | `Unknown storage category '%s' in %s` | A storage `<category>` is not one of the four values. |
+| `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
 | `AssetDef '%s' <collision><rect> is degenerate (max <= min); ignoring` | The rect has no area. |
 | `AssetDef '%s' <collision><polygon> has fewer than 3 points (%zu); ignoring` | The polygon has under 3 points. |
 | `AssetDef '%s' has <collision> with no valid <rect> or <polygon>; ignoring` | Neither child is present. |

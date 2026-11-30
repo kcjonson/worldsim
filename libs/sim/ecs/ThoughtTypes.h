@@ -73,6 +73,8 @@ namespace ecs {
 		ThingFilter				thing = ThingFilter::Any;
 		assets::CapabilityType	capability{};
 		bool					first = false;
+		/// The lowest quality tier of `capability` that counts; nothing for any.
+		std::optional<assets::QualityTier> qualityAtLeast;
 		double					rollEverySimulationSeconds = 0.0;
 		float					chance = 0.0F;
 	};

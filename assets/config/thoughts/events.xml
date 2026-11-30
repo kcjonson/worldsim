@@ -16,12 +16,16 @@
       trigger="needRises" need threshold            urgent, critical on its <need> entry in
                                                     assets/config/behaviors) or rises back to it; a change
                                                     across several is told once, by the level it lands in
-      trigger="actionStarts|actionFinishes" action [on] [first]
+      trigger="actionStarts|actionFinishes" action [on] [first] [qualityAtLeast]
                                                     a colonist starts or finishes an action, named by its
                                                     action entry id (human/eat, human/sleep, craft, build,
                                                     ...); on="ground" for one about no thing,
                                                     or a capability its kind of thing has (sleepable);
-                                                    first="true" only the first time for that kind of thing
+                                                    first="true" only the first time for that kind of thing;
+                                                    qualityAtLeast the lowest quality tier that counts
+                                                    (terrible, poor, normal, good, excellent) of the
+                                                    capability on names (edible, drinkable, sleepable);
+                                                    left out, any quality counts
                                                     Taking up work already begun (a blueprint with work
                                                     on it, a craft batch past its first unit) is no start.
       trigger="firstSight" [of]                     a colonist sees a kind of thing with a name for the first
@@ -37,7 +41,7 @@
 -->
 <thoughts>
   <thought id="ate_good_meal" label="Ate a good meal" importance="normal">
-    <source trigger="actionFinishes" action="human/eat"/>
+    <source trigger="actionFinishes" action="human/eat" on="edible" qualityAtLeast="good"/>
     <feeling is="content" mood="+5" hours="6"/>
     <feeling is="grateful" when="attribute(kindness) >= 14" mood="+5" hours="6"/>
     <line>That hit the spot.</line>

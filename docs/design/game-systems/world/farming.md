@@ -957,7 +957,7 @@ A biennial's second year is its seed year. A crop overrides any value of its car
 
 ### Produce, seed, and fertilizer items
 
-Produce and seed are items counted by mass. Food value is per kg, and `quality` is the edible capability's existing Terrible to Excellent scale, which the food choice weighs. A seed item that is also produce (Potatoes) is one def; a seed item of its own (Turnip Seed) is edible like any food, with low nutrition and Poor quality. A fertilizer's `germs` and `smell` are the load and strength it carries (0 to 1) when spread or stored; `composts` names what it becomes after `days` in a compost bin, and the values it ends at. `allowedByDefault="false"` keeps it off a new field's allowed list.
+Produce and seed are items counted by mass. Food value is per kg, and `quality` is the edible capability's number from 0 to 100, shown as a tier from Terrible to Excellent ([Quality](./entity-capabilities.md#quality)), which the food choice weighs. A seed item that is also produce (Potatoes) is one def; a seed item of its own (Turnip Seed) is edible like any food, with low nutrition and Poor quality. A fertilizer's `germs` and `smell` are the load and strength it carries (0 to 1) when spread or stored; `composts` names what it becomes after `days` in a compost bin, and the values it ends at. `allowedByDefault="false"` keeps it off a new field's allowed list.
 
 ```xml
 <AssetDef>
@@ -965,7 +965,7 @@ Produce and seed are items counted by mass. Food value is per kg, and `quality` 
   <label>Potatoes</label>
   <category>Food</category>
   <item countedBy="mass">
-    <edible nutritionPerKg="0.8" quality="normal" spoilable="true"/>
+    <edible nutritionPerKg="0.8" quality="50" spoilable="true"/>
     <keeps days="120"/>
   </item>
 </AssetDef>
@@ -974,7 +974,7 @@ Produce and seed are items counted by mass. Food value is per kg, and `quality` 
   <defName>TurnipSeed</defName>
   <label>Turnip Seed</label>
   <item countedBy="mass">
-    <edible nutritionPerKg="0.2" quality="poor"/>
+    <edible nutritionPerKg="0.2" quality="25"/>
     <keeps days="1500"/>   <!-- real days, scaled; old seed sprouts less well -->
   </item>
 </AssetDef>

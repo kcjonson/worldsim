@@ -6,6 +6,7 @@
 // See /docs/design/game-systems/colonists/thoughts.md (Data).
 
 #include "assets/NeedLevelNames.h"
+#include "assets/Quality.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -74,6 +75,9 @@ namespace assets {
 		/// the kind of thing it is about has. FirstSight (`of`): a capability the kind seen has. Empty for any.
 		std::string thing;
 		bool		first = false;		// ActionStarts, ActionFinishes: only the first time for this kind of thing
+		/// ActionStarts, ActionFinishes: the lowest tier of the quality of the capability `thing` names that
+		/// counts; nothing for any quality.
+		std::optional<QualityTier> qualityAtLeast;
 		float		everyMinutes = 0.0F; // Idle: game minutes between rolls
 		float		chance = 0.0F;		 // Idle: the chance a roll gives the thought, above 0 and at most 1
 	};

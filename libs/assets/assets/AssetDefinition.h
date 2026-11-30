@@ -20,6 +20,7 @@
 
 #include "GroundTint.h"
 #include "GroundTransition.h"
+#include "Quality.h"
 #include "placement/PlacementTypes.h"
 
 #include <glm/vec2.hpp>
@@ -86,31 +87,22 @@ namespace assets {
 		Count
 	};
 
-	/// Quality level for capabilities (affects mood, health effects)
-	enum class CapabilityQuality {
-		Terrible, // Ground sleeping, dirty water
-		Poor,	  // Basic/raw
-		Normal,	  // Standard
-		Good,	  // Comfortable
-		Excellent // Luxury
-	};
-
 	/// Edible capability - entity can be eaten
 	struct EdibleCapability {
-		float			  nutrition = 0.3F; // How much hunger is restored (0-1 scale per eat action)
-		CapabilityQuality quality = CapabilityQuality::Normal;
-		bool			  spoilable = false; // Does it decay over time?
+		float nutrition = 0.3F;			 // How much hunger is restored (0-1 scale per eat action)
+		float quality = kQualityDefault; // 0 to 100 (Quality.h)
+		bool  spoilable = false;		 // Does it decay over time?
 	};
 
 	/// Drinkable capability - entity can be drunk from
 	struct DrinkableCapability {
-		CapabilityQuality quality = CapabilityQuality::Normal; // Affects health (dirty water = illness risk)
+		float quality = kQualityDefault; // 0 to 100 (Quality.h); affects health (dirty water = illness risk)
 	};
 
 	/// Sleepable capability - entity can be slept on
 	struct SleepableCapability {
-		CapabilityQuality quality = CapabilityQuality::Normal;
-		float			  recoveryMultiplier = 1.0F; // Energy recovery rate (0.5 = slow, 1.0 = normal, 1.2 = good)
+		float quality = kQualityDefault; // 0 to 100 (Quality.h)
+		float recoveryMultiplier = 1.0F; // Energy recovery rate (0.5 = slow, 1.0 = normal, 1.2 = good)
 	};
 
 	/// Toilet capability - entity can be used to relieve bladder
@@ -181,11 +173,6 @@ namespace assets {
 		[[nodiscard]] float getNutrition() const {
 			return edible.has_value() ? edible->nutrition : 0.0F;
 		}
-
-		/// Get quality (Normal if not edible)
-		[[nodiscard]] CapabilityQuality getQuality() const {
-			return edible.has_value() ? edible->quality : CapabilityQuality::Normal;
-		}
 	};
 
 	/// Container for all capabilities an entity may have
@@ -232,6 +219,26 @@ namespace assets {
 					return washable.has_value();
 			}
 			return false;
+		}
+
+		/// The quality of `type` when it is a capability this entity has that carries one (edible, drinkable,
+		/// sleepable); nothing otherwise.
+		[[nodiscard]] std::optional<float> qualityOf(CapabilityType type) const {
+			switch (type) {
+				case CapabilityType::Edible:
+					return edible.has_value() ? std::optional(edible->quality) : std::nullopt;
+				case CapabilityType::Drinkable:
+					return drinkable.has_value() ? std::optional(drinkable->quality) : std::nullopt;
+				case CapabilityType::Sleepable:
+					return sleepable.has_value() ? std::optional(sleepable->quality) : std::nullopt;
+				default:
+					return std::nullopt;
+			}
+		}
+
+		/// Whether `type` is a capability that carries a quality.
+		[[nodiscard]] static constexpr bool hasQuality(CapabilityType type) {
+			return type == CapabilityType::Edible || type == CapabilityType::Drinkable || type == CapabilityType::Sleepable;
 		}
 	};
 

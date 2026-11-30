@@ -105,8 +105,8 @@ namespace queries::test {
 			// The ladder the claim holders' rungs and the eater rule read.
 			ASSERT_TRUE(ecs::loadShippedPriorityConfig());
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			berry = registerEdible(registry, "Berry", assets::CapabilityQuality::Normal, 0.3F);
-			stew = registerEdible(registry, "Stew", assets::CapabilityQuality::Good, 0.3F);
+			berry = registerEdible(registry, "Berry", 50.0F, 0.3F);
+			stew = registerEdible(registry, "Stew", 75.0F, 0.3F);
 			assets::AssetDefinition bushDef;
 			bushDef.defName = "BerryBush";
 			bushDef.label = "Berry bush";
@@ -123,8 +123,7 @@ namespace queries::test {
 
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
-		static uint32_t
-		registerEdible(assets::AssetRegistry& registry, const char* name, assets::CapabilityQuality quality, float nutrition) {
+		static uint32_t registerEdible(assets::AssetRegistry& registry, const char* name, float quality, float nutrition) {
 			assets::AssetDefinition def;
 			def.defName = name;
 			def.label = name;
@@ -436,6 +435,13 @@ namespace queries::test {
 
 		remember({10.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
 		EXPECT_EQ(pickOf(run("food")).key, keyOf({10.0F, 0.0F}, stew)) << "stew at 10 m scores 2";
+	}
+
+	TEST_F(QueriesTest, TheQualityFactIsTheAssetsQualityOnZeroToOne) {
+		const uint32_t porridge = registerEdible(assets::AssetRegistry::Get(), "Porridge", 62.0F, 0.3F);
+		load(R"(<query id="food"><from pile="edible"/><weigh fact="quality" by="1"/></query>)");
+		remember({1.0F, 0.0F}, porridge, assets::CapabilityType::Carryable);
+		EXPECT_FLOAT_EQ(pickOf(run("food")).score, 0.62F) << "quality 62 of 100";
 	}
 
 	TEST_F(QueriesTest, ExcludeRemovesWhatIsBeyondItsLine) {
@@ -785,7 +791,7 @@ namespace queries::test {
 	// (80). Each box holds 2, one of them claimed by a hauler. By the decision's rule (unclaimed < the smaller
 	// of the meal and what is left) the berries are held and the meat is free.
 	TEST_F(QueriesTest, AMealIsSizedPerItemAndHeldFollowsIt) {
-		const uint32_t meat = registerEdible(assets::AssetRegistry::Get(), "Meat", assets::CapabilityQuality::Normal, 0.8F);
+		const uint32_t meat = registerEdible(assets::AssetRegistry::Get(), "Meat", 50.0F, 0.8F);
 		load(R"(<query id="food_box"><from box="edible"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<KnownBox> boxes = {
 			{.box = 60, .key = 600, .position = {3.0F, 0.0F}, .item = berry, .quantity = 2},
@@ -1140,7 +1146,7 @@ namespace queries::test {
 	} // namespace
 
 	TEST_F(QueriesTest, TenThousandRememberedThingsVisitOnlyTheNearest) {
-		const uint32_t cabbage = registerEdible(assets::AssetRegistry::Get(), "Cabbage", assets::CapabilityQuality::Poor, 0.3F);
+		const uint32_t cabbage = registerEdible(assets::AssetRegistry::Get(), "Cabbage", 25.0F, 0.3F);
 		load(R"(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/></query>)");
 		rememberTenThousand(memory, {berry, stew, cabbage}, 11, false);
 		ASSERT_EQ(memory.worldEntityCount(), ecs::Memory::kMaxWorldEntities);

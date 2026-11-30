@@ -146,7 +146,7 @@ namespace ecs::test {
 			berryDef.label = "Berry";
 			berryDef.itemProperties = assets::ItemProperties{};
 			berryDef.itemProperties->stackSize = 20;
-			berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+			berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 			registry.registerTestDefinition(std::move(berryDef));
 
 			// Register system with deterministic RNG seed for reproducible tests
@@ -3165,7 +3165,7 @@ namespace ecs::test {
 			berryDef.label = "Berry";
 			berryDef.itemProperties = assets::ItemProperties{};
 			berryDef.itemProperties->stackSize = 20;
-			berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+			berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 			registry.registerTestDefinition(std::move(berryDef));
 
 			// Register BOTH systems to test their interaction
