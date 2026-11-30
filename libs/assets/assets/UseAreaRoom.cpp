@@ -18,10 +18,10 @@ namespace assets {
 
 		/// The disc that sweeps an edge: a polygon round the colonist's circle, so the erosion is conservative, not exact:
 		/// never more room than a true disc, up to 6 mm less (2% of the radius, at its corners), or 11 mm on chorded runs
-		/// (kChordToleranceMeters), with flat sides facing
-		/// the item's own axes and its diagonals, so a strip along the item exactly two radii wide erodes to nothing and
-		/// one a millimetre wider keeps a millimetre, at any turn. Each side more makes every swept edge's capsule two
-		/// vertices longer, and the boolean's work grows with how those capsules cross.
+		/// (kChordToleranceMeters), with flat sides facing the item's own axes and its diagonals, so a strip along the item
+		/// exactly two radii wide erodes to nothing and one a millimetre wider keeps a millimetre, at any turn. Each side
+		/// more makes every swept edge's capsule two vertices longer, and the boolean's work grows with how those capsules
+		/// cross.
 		constexpr int kDiscSides = 16;
 
 		/// A run of edges that strays no further than this from the chord across it (a rounded corner of a drawn area,
