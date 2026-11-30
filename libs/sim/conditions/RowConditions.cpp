@@ -211,9 +211,8 @@ namespace conditions {
 			for (const assets::FactRow& row : query.rows) {
 				rows.push_back(compile(row.when, [&] { return entry + " " + rowLabel(row.row, elementOf(row.kind)); }));
 			}
-			const auto conditional = static_cast<std::size_t>(std::ranges::count_if(query.rows, [](const assets::FactRow& row) {
-				return !row.when.empty();
-			}));
+			const auto conditional =
+				static_cast<std::size_t>(std::ranges::count_if(query.rows, [](const assets::FactRow& row) { return !row.when.empty(); }));
 			if (conditional > kMaxConditionalQueryRows) {
 				load.errors.push_back(
 					entry + " has " + std::to_string(conditional) + " rows with a condition; a query takes at most " +
@@ -242,12 +241,13 @@ namespace conditions {
 		for (const assets::CreatureEntry& creature : library.creatures) {
 			std::vector<RowConditions::Rows> needs;
 			for (const assets::CreatureNeed& need : creature.needs) {
-				const auto brought = need.behavior.valid()
-										 ? std::ranges::find_if(
-											   library.needs,
-											   [&](const assets::NeedEntry& entry) { return entry.id == need.id && entry.behavior == need.behavior; }
-										   )
-										 : library.needs.end();
+				const auto brought =
+					need.behavior.valid()
+						? std::ranges::find_if(
+							  library.needs,
+							  [&](const assets::NeedEntry& entry) { return entry.id == need.id && entry.behavior == need.behavior; }
+						  )
+						: library.needs.end();
 				needs.push_back(
 					brought != library.needs.end()
 						? behaviorNeeds[static_cast<std::size_t>(brought - library.needs.begin())]
