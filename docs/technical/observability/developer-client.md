@@ -23,8 +23,9 @@ The developer client is an external TypeScript/Vite web application that connect
   ground, and `craft`; each answers with its JSON result once the game thread ran it) and
   the synchronous world-state readback (`GET /api/state?what=summary|colonists|construction|stations|time`).
   `craft?recipe=<def>&n=<count>&at=<x,y>` validates the recipe against the RecipeRegistry and queues
-  N jobs at the nearest installed station of the kind the recipe names (a 400 when there is none, or for a
-  recipe made at no station) — the on-demand way to
+  N jobs at the nearest installed station of the kind the recipe names, one with nowhere to stand included,
+  where the order waits as any order at a blocked station does (a 400 when there is none, or for a recipe
+  made at no station) — the on-demand way to
   exercise the craft/provisioning chain without setting up a colony by hand. `what=stations` reads
   back each crafting station's id, position, queued jobs (recipe/completed/quantity), and material
   store, so a stalled craft can be inspected without screenshots. colonist and teleport

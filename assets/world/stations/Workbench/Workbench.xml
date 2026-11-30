@@ -3,11 +3,12 @@
      0.85 m above the ground. The top is three split slabs 8 cm thick, lashed with plant fiber onto
      four posts hewn 10 cm square (one leg part placed four times), with a stick rail lashed between
      the front legs and another between the back legs. A billet being worked, a stone chopper and a
-     wooden mallet are drawn on the top; the slabs' edges and the rails are plain wood. It stands under a colonist's eye, so he sees over it.
-     Colonists work it standing in a strip along its front; its clearance is as deep as that strip,
-     so a wall drawn flush against the clearance still leaves room to stand. Its back and ends have
-     none, so it backs flush onto a wall and stands end to end with another bench. Crafted, it comes
-     out packaged and is set up where the player places it. -->
+     wooden mallet are drawn on the top; the slabs' edges and the rails are plain wood. It stands
+     under a colonist's eye, so he sees over it. Colonists work it standing in a strip along its
+     front; its clearance is as deep as that strip, so a wall drawn flush against the clearance still
+     leaves room to stand. Its back and ends have none, so it backs flush onto a wall and stands end
+     to end with another bench. Crafted, it comes out packaged and is set up where the player places
+     it. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>Workbench</defName>

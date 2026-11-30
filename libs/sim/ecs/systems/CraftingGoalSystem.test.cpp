@@ -168,7 +168,7 @@ TEST_F(CraftingGoalSystemTest, GoalRemovedWhenJobCompleted) {
 	EXPECT_EQ(goal, nullptr) << "Goal should be removed when job is complete";
 }
 
-TEST_F(CraftingGoalSystemTest, AStationInItsCrateIsOfferedNoCraftWorkAndKeepsItsOrders) {
+TEST_F(CraftingGoalSystemTest, AStationInItsCrateHasNoCraftGoalAndKeepsItsOrder) {
 	auto station = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 1);
 	runUpdates(60);
 	auto& registry = GoalTaskRegistry::Get();

@@ -245,8 +245,7 @@ TEST_F(SelectionPartsTest, OfTwoOverlappingItemsTheOneDrawnInFrontIsPicked) {
 	EXPECT_GT(nearerTheBack, 0U) << "some of those clicks are nearer the box behind";
 }
 
-// A packaged item or station a colonist is carrying is not drawn where it was, so it isn't picked there. A station on the
-// ground in its crate is crated furniture, to be placed; installed, it is a station.
+// A packaged item a colonist is carrying is not drawn where it was, so it isn't picked there.
 TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 	const glm::vec2		at{5.0F, 5.0F};
 	const ecs::EntityID box = addBox(at, 0.0);
@@ -254,7 +253,11 @@ TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 	EXPECT_EQ(clickAt(at), box) << "packaged and on the ground";
 	seen.world.getComponent<ecs::Packaged>(box)->beingCarried = true;
 	EXPECT_EQ(clickAt(at), 0U);
+}
 
+// A station on the ground in its crate is crated furniture, to be placed, and not picked while carried; installed, it is
+// a station.
+TEST_F(SelectionPartsTest, ACratedStationIsPickedAsCratedFurnitureAndAnInstalledOneAsAStation) {
 	const glm::vec2		stationAt{8.0F, 5.0F};
 	const ecs::EntityID station = addBox(stationAt, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
@@ -288,7 +291,7 @@ TEST_F(SelectionPartsTest, ACrateDrawnInFrontOfAPlacedItemIsPicked) {
 	EXPECT_EQ(clickAt(overlap), crate);
 }
 
-// A packaged station draws as its crate, so it outlines as its crate, as packaged furniture does.
+// An installed station outlines as its turned item; in its crate it is crated furniture, drawn and outlined as its crate.
 TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
 	const ecs::EntityID station = addBox({5.0F, 5.0F}, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
@@ -298,6 +301,7 @@ TEST_F(SelectionPartsTest, APackagedStationOutlinesAsItsCrate) {
 	EXPECT_NE(installed.itemLayout, nullptr) << "installed: the turned item's strip pieces";
 
 	seen.world.addComponent<ecs::Packaged>(station, ecs::Packaged{});
+	selection->setSelection(world_sim::FurnitureSelection{station, "Box", Foundation::Vec2{5.0F, 5.0F}, true});
 	const worldview::SelectionOutline packaged = selection->buildEntityOutline();
 	ASSERT_TRUE(packaged.valid);
 	EXPECT_EQ(packaged.itemLayout, nullptr);
