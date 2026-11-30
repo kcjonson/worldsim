@@ -5,6 +5,7 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "../ColonyMembership.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
@@ -176,6 +177,7 @@ namespace ecs::test {
 			world->addComponent<Task>(entity, Task{});
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			joinColony(*world, entity);
 			return entity;
 		}
 
@@ -3217,6 +3219,7 @@ namespace ecs::test {
 			world->addComponent<Action>(entity, Action{});				 // Required for ActionSystem
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{}); // Required for priority-based switching
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			joinColony(*world, entity);
 			return entity;
 		}
 
@@ -3796,6 +3799,109 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_EQ(task->type, TaskType::Deconstruct);
 		EXPECT_EQ(task->buildBlueprintEntityId, static_cast<uint64_t>(blueprint));
+	}
+
+	// Colony work is offered to colony members: beside a member offered a deconstruct, a storage haul, a craft, and a
+	// build, a human who left the colony is offered none of them, nor anything on a work rung.
+	TEST_F(AIDecisionSystemTest, AHumanWhoIsNotAMemberIsOfferedNoColonyWork) {
+		auto& registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition pelletDef;
+		pelletDef.defName = "Pellet";
+		pelletDef.label = "Pellet";
+		pelletDef.handsRequired = 1;
+		pelletDef.category = assets::ItemCategory::RawMaterial;
+		pelletDef.capabilities.carryable = assets::CarryableCapability{1};
+		pelletDef.itemProperties = assets::ItemProperties{};
+		pelletDef.itemProperties->stackSize = 40;
+		pelletDef.itemProperties->massKg = 0.1F;
+		registry.registerTestDefinition(std::move(pelletDef));
+		const uint32_t pelletId = registry.getDefNameId("Pellet");
+
+		const auto worker = [&] {
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			setNeedValue(colonist, NeedType::Hunger, 100.0F);
+			setNeedValue(colonist, NeedType::Thirst, 100.0F);
+			setNeedValue(colonist, NeedType::Energy, 100.0F);
+			setNeedValue(colonist, NeedType::Bladder, 100.0F);
+			Skills skills;
+			skills.setLevel("Construction", 5.0F);
+			world->addComponent<Skills>(colonist, std::move(skills));
+			addKnownEntity(colonist, {2.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
+			return colonist;
+		};
+		const EntityID member = worker();
+		const EntityID leaver = worker();
+		leaveColony(*world, leaver);
+
+		const auto blueprintAt = [&](glm::vec2 at, StructureBlueprint::BuildPhase phase, float workDone, bool demolishing, GoalType type) {
+			const EntityID blueprint = world->createEntity();
+			world->addComponent<Position>(blueprint, Position{at});
+			world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
+			StructureBlueprint bp;
+			bp.phase = phase;
+			bp.workTotal = 50.0F;
+			bp.workDone = workDone;
+			bp.demolishing = demolishing;
+			world->addComponent<StructureBlueprint>(blueprint, bp);
+			GoalTask goal;
+			goal.type = type;
+			goal.owner = GoalOwner::ConstructionGoalSystem;
+			goal.destinationEntity = blueprint;
+			goal.destinationPosition = at;
+			goal.status = GoalStatus::Available;
+			GoalTaskRegistry::Get().createGoal(std::move(goal));
+		};
+		blueprintAt({3.0F, 0.0F}, StructureBlueprint::BuildPhase::Complete, 50.0F, true, GoalType::Deconstruct);
+		blueprintAt({-3.0F, 0.0F}, StructureBlueprint::BuildPhase::UnderConstruction, 0.0F, false, GoalType::Build);
+
+		const EntityID storage = world->createEntity();
+		world->addComponent<Position>(storage, Position{{4.0F, 0.0F}});
+		Inventory storageInv;
+		storageInv.maxCapacity = 5;
+		world->addComponent<Inventory>(storage, storageInv);
+		world->addComponent<StorageConfiguration>(storage, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+		GoalTask haul;
+		haul.type = GoalType::Haul;
+		haul.owner = GoalOwner::StorageGoalSystem;
+		haul.destinationEntity = storage;
+		haul.destinationPosition = {4.0F, 0.0F};
+		haul.acceptedCategory = assets::ItemCategory::RawMaterial;
+		haul.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(haul));
+
+		const EntityID station = world->createEntity();
+		world->addComponent<Position>(station, Position{{0.0F, 4.0F}});
+		makeStationNeed(station, "Pellet", 2);
+
+		world->update(0.016F);
+
+		const auto offers = [&](EntityID colonist, TaskType type) {
+			return std::ranges::any_of(getTrace(colonist)->options, [type](const EvaluatedOption& option) { return option.taskType == type; });
+		};
+		for (const TaskType type : {TaskType::Deconstruct, TaskType::Haul, TaskType::Craft, TaskType::Build}) {
+			EXPECT_TRUE(offers(member, type)) << "the member is offered task type " << static_cast<int>(type);
+			EXPECT_FALSE(offers(leaver, type)) << "the leaver is offered task type " << static_cast<int>(type);
+		}
+		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		for (const EvaluatedOption& option : getTrace(leaver)->options) {
+			EXPECT_NE(option.tier, rungs.committedWork);
+			EXPECT_NE(option.tier, rungs.opportunisticWork);
+		}
+	}
+
+	// He keeps his needs and meets them: leaving the colony takes nothing from the person.
+	TEST_F(AIDecisionSystemTest, AHumanWhoLeftTheColonyStillMeetsHisNeeds) {
+		auto colonist = createHuman({0.0F, 0.0F});
+		leaveColony(*world, colonist);
+		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
+		setNeedValue(colonist, NeedType::Hunger, 100.0F);
+		setNeedValue(colonist, NeedType::Thirst, 40.0F);
+		setNeedValue(colonist, NeedType::Energy, 100.0F);
+		setNeedValue(colonist, NeedType::Bladder, 100.0F);
+
+		world->update(0.016F);
+
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 	}
 
 	// =============================================================================

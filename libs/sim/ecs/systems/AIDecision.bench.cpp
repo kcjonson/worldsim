@@ -30,6 +30,7 @@
 
 #include "../ActionEntries.h"
 #include "../ClaimIndex.h"
+#include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
@@ -469,6 +470,7 @@ namespace {
 				world.addComponent<ecs::DecisionTrace>(e, ecs::DecisionTrace{});
 				world.addComponent<ecs::SourceReachMemo>(e, ecs::SourceReachMemo{});
 				world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Worker"});
+				ecs::joinColony(world, e);
 				world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{0.3F, 1.0F});
 				if (chains != nullptr) {
 					world.addComponent<ecs::Appearance>(e, ecs::Appearance{kChainCreature, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});

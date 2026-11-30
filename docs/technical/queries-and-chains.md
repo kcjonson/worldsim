@@ -2505,6 +2505,17 @@ Rules from the first build of drinking:
 
 - 2026-11-30: Tied need options rank in the hand-written code's need order, whichever path meets each need.
 
+Rules from the first build of colony membership:
+
+- 2026-11-30: A human who is not a member is a mover like any other to the player: drawn only while a member
+  sees him, and not selectable; a selected colonist who leaves is deselected, his details dialog closes, and
+  direct control of him ends.
+- 2026-11-30: The kind `colonist`, in a condition or a query's `<from kind>`, counts a remembered sighting of a
+  human by whether he is a member when it is asked, not when he was seen.
+- 2026-11-30: A human who leaves the colony drops the colony work he is doing at his next decision, as an
+  interruption drops it, whatever the action; a need's task or chain he is running goes on.
+- 2026-11-30: The goals count what the colony knows from its members' memories alone.
+
 The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
 
 - 2026-11-30: A need's chain asks again where its walk ends whether its trip is still needed and which of its needs'

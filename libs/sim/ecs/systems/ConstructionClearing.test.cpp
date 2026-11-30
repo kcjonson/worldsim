@@ -8,6 +8,7 @@
 #include "ConstructionSystem.h"
 #include "TimeSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
@@ -207,6 +208,7 @@ namespace ecs::test {
 				world->addComponent<Action>(entity, Action{});
 				world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 				world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+				joinColony(*world, entity);
 				Memory memory;
 				for (const glm::vec2& pos : knownTrees) {
 					remember(memory, pos);

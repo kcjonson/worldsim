@@ -1,5 +1,6 @@
 #include "ColonistAdapter.h"
 
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Mood.h>
@@ -68,8 +69,8 @@ namespace world_sim::adapters {
 	std::vector<ColonistData> getColonists(ecs::World& world) {
 		std::vector<ColonistData> result;
 
-		// Query all colonist entities
-		for (auto [entity, colonist, mood] : world.view<ecs::Colonist, ecs::Mood>()) {
+		// The colony's members; a human who left the colony is no colonist the player sees.
+		for (auto [entity, colonist, member, mood] : world.view<ecs::Colonist, ecs::ColonyMember, ecs::Mood>()) {
 			Foundation::Vec2 position{0.0F, 0.0F};
 			if (const auto* pos = world.getComponent<ecs::Position>(entity)) {
 				position = {pos->value.x, pos->value.y};

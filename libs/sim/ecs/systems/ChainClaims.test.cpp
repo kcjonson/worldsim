@@ -9,6 +9,7 @@
 #include "ChainClaims.h"
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
+#include "../ColonyMembership.h"
 #include "ColonyGoalWork.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
@@ -160,6 +161,7 @@ namespace ecs::test {
 			world->addComponent<Action>(entity, Action{});
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			joinColony(*world, entity);
 			return entity;
 		}
 

@@ -3,6 +3,7 @@
 #include "ConditionVocabulary.h"
 #include "SymbolBindings.h"
 
+#include <ecs/ColonyMembership.h>
 #include <ecs/World.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
@@ -16,15 +17,18 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
 namespace conditions {
 
 	namespace {
 
-		/// A kind that is a mover: the asset definition its sightings are remembered under.
+		/// A kind that is a mover: the asset definition its sightings are remembered under, and whether only colony
+		/// members of it count.
 		struct MoverKind {
 			std::string defName;
+			bool		members = false;
 		};
 
 		using KindSource = std::variant<assets::CapabilityType, MoverKind>;
@@ -85,6 +89,9 @@ namespace conditions {
 				time->simulationSeconds(),
 				config.recentSightingGameMinutes(),
 				[&](const ecs::KnownDynamicEntity& known) {
+					if (mover.members && !ecs::isColonyMember(context.world, known.entityId)) {
+						return true;
+					}
 					if (rememberer.within(known.lastKnownPosition)) {
 						++count;
 					}
@@ -107,6 +114,8 @@ namespace conditions {
 				kinds->bind(*symbol, *kind.capability);
 			} else if (!kind.mover.empty()) {
 				kinds->bind(*symbol, MoverKind{.defName = kind.mover});
+			} else if (kind.name == ecs::kColonistKind) {
+				kinds->bind(*symbol, MoverKind{.defName = std::string(ecs::kHumanDefinition), .members = true});
 			}
 		}
 		vocabulary.reportUnbound("near", 0, *kinds);
