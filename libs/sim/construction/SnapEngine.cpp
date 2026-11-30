@@ -128,6 +128,7 @@ namespace construction {
 			if (!squared) {
 				return hit;
 			}
+			hit.footPoint = hit.point;
 			hit.point = toVec2(squared->point);
 			hit.guides[0] = snap_guides::makeGuide(context, study, study.lines[squared->line], squared->point);
 			hit.guideCount = 1;
@@ -630,7 +631,9 @@ namespace construction {
 		if (const auto corner = nearestFoundationCorner(*world_, cursor, snapping_->vertexSnapRadiusMeters)) {
 			const ::Foundation::Vec2 point =
 				insetMm > 0 ? outerFaceFlushCorner(world_->get(corner->foundation)->ring, corner->vertexIndex, insetMm) : corner->point;
-			return {point, SnapKind::Vertex};
+			SnapResult hit{point, SnapKind::Vertex};
+			hit.rawCorner = corner->point;
+			return hit;
 		}
 
 		GuideStudy& study = scratch().guides;

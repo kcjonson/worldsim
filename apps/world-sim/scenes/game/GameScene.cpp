@@ -805,10 +805,10 @@ namespace {
 				case world_sim::PointerAction::CancelPress:
 					m_drawingSystem->cancelPress();
 					return true;
-				case world_sim::PointerAction::CancelTool:
-					// Foundation: cancel the shape. Wall: end (commit) the chain.
+				case world_sim::PointerAction::RightClick:
+					// Foundation: cancel the shape. Wall: end (commit) the chain and leave the tool.
 					wallDoubleClick.forget();
-					m_drawingSystem->cancel();
+					m_drawingSystem->rightClick();
 					return true;
 				case world_sim::PointerAction::Ignore:
 					return false;

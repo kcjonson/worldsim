@@ -1,7 +1,7 @@
 # Scenario 03: Build wood foundation over trees
 
 **Status:** ready  
-**Last verified:** 2026-11-20, steps 1 to 11 at (18, 7) to (21, 10) and X=26, Y=1.5 (the three trees and the spawned bush were cleared and no Berry was delivered; the notch's oak stood through Clearing and the build; the armful became a heap where Bob stood; the Deconstruct structure row showed in the Tasks panel and under Known work, and left both). Not seen on that run: step 4, since the cleared trees' logs covered all 18 Wood and no tree was felled during AwaitingMaterials; step 2's bush was the spawned one, as no generated bush stands near the footprint; step 8's packaged box. Steps 12 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
+**Last verified:** 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged box; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
 
 Verifies the full foundation construction lifecycle: a colonist clears on-footprint trees, chops
 for materials, and builds a `Wood` foundation to completion, unaided, without freezing.
@@ -130,11 +130,11 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 12. Open the Build menu: it has one Foundation entry. Pick it: the Rectangle tool opens, the first pick this session (`tool` `foundationRectangle`, `settings.foundationTool` `Rectangle`). The config strip shows the tool picker with Rectangle picked, the Wood material card, and "Click or drag from a corner" (`status.hint`).
 
-13. Move the pointer to (40.4, 10.3): the white snapped-point marker (a dot with four ticks) sits on the whole-metre grid point nearest the pointer (`snap.kind` `Grid`, `snap.point` (40, 10)).
+13. Move the pointer to (40.4, 10.3): the white snapped-point marker (a dot with four ticks) sits where the pointer is (`snap.kind` `None`, `snap.point` (40.4, 10.3)). Move it to (40, 10).
 
 14. Click: a dot marks the first corner (`rectangle.firstCorner` (40, 10)), and the strip reads "Click the opposite corner" in its usual colour, not red (`status.valid` true).
 
-15. Move the pointer to (44, 7), 4 m right and 3 m up: a faint fill and outline follow it, labelled `4 m x 3 m` up and to the right of the marker (`rectangle.sizeLabel`, four `rectangle.corners`).
+15. Move the pointer to (44.04, 6.97), about 4 m right and 3 m up: a faint fill and outline follow it, its sides rounded to 0.5 m at this zoom, labelled `4 m x 3 m` up and to the right of the marker (`snap.kind` `Rounded`, `snap.point` (44, 7), `rectangle.sizeLabel`, four `rectangle.corners`).
 
 16. Click: `?what=construction` lists another foundation with `"area":12`.
 
@@ -178,7 +178,7 @@ Run steps 33 to 61 after the pass / fail check below: they go to the main menu a
 
 35. Pick Settings: the Settings scene shows a Drawing Settings section.
 
-36. Switch on Angle steps, Guides from the shape, Common lengths, and Angle readout: each reads on.
+36. Pick the Basic preset (every helper on by default; it turns them off), then switch on Angle steps, Guides from the shape, Common lengths, and Angle readout: each reads on, and the other four helpers read off.
 
 37. Pick Back, then Quick Start: a new game shows, and `settings` has `angleSteps`, `guidesFromShape`, `commonLengths` and `angleReadout` true.
 

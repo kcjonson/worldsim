@@ -894,10 +894,10 @@ TEST(SnapLengths, PrototypeGuideCasesWithLengthsOn) {
 	}
 }
 
-// --- The shipped settings ---------------------------------------------------------------
+// --- Every helper off --------------------------------------------------------------------
 
-TEST(SnapLengths, ShippedAidsRoundLengthsAndKeepNoCommonLengths) {
-	// Round lengths ships on and common lengths off: a segment's length rounds to whatever
+TEST(SnapLengths, HelpersOffRoundLengthsAndKeepNoCommonLengths) {
+	// With Round lengths on and common lengths off (the Basic and Freeform presets): a segment's length rounds to whatever
 	// increment the config sets, and no common length catches however far its catch reaches.
 	SnapWorld built;
 	built.addFoundation(rectangle(0.0, 0.0, 0.0, 4.0, 3.0));
@@ -918,7 +918,7 @@ TEST(SnapLengths, ShippedAidsRoundLengthsAndKeepNoCommonLengths) {
 		{{{0.0F, -10.0F}, {6.03F, -10.0F}, {6.03F, -5.93F}}, {0.15F, -6.0F}}, // near where two guides would cross
 	};
 	for (const bool wallTool : {false, true}) {
-		const SnapInput input = wallTool ? wallInput(shippedAids()) : foundationInput(shippedAids());
+		const SnapInput input = wallTool ? wallInput(helpersOffAids()) : foundationInput(helpersOffAids());
 		for (const auto& [points, cursor] : inputs) {
 			const SnapResult usual = wallTool ? SnapEngine(shipped, built.world).snapWall(points, cursor, input)
 											  : SnapEngine(shipped, built.world).snap(points, cursor, input);
