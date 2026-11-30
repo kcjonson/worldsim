@@ -130,8 +130,12 @@ reads Unknown. The condition is asked about the creature the row is read for, as
 bound as `target`, so a term about `target` reads Unknown. Asking it allocates nothing.
 
 Rows that each add an option (`<satisfiedBy>`, `<idle>`) are independent options, scored against each
-other by arbitration, and never alternatives: no row is written as the else of another. Two rows of
-one entry whose conditions are exact negations of each other load with a warning naming both.
+other by arbitration, and never alternatives: no row is written as the else of another. Two
+`<satisfiedBy>` rows of one need, or two `<idle>` rows of one behavior, whose conditions are exact
+negations of each other load with a warning naming both. Two conditions are exact negations when one is
+`not` of the other (`is_night` and `not is_night`), or when both are one comparison of the same two
+operands with complementary operators: `<` with `>=`, `<=` with `>`, `==` with `!=`
+(`need(hunger) < 30` and `need(hunger) >= 30`). Nothing else counts, however equivalent.
 
 Repetition is never a row. An action that goes on until something holds carries that as a numeric
 bound on its effect (`upTo`), and a step ends only on events the engine reports.
@@ -876,8 +880,9 @@ depends on the one thing. A fact may take one argument, as a condition term does
 
 A fact the sim declares and nothing answers has no value. A `weigh` or `scale` row on it gives every
 candidate the same 0. An `exclude` or `prefer` row on it would draw its line on a value the sim does not
-have, so the query walks nothing and answers that the fact is not answered, naming the row, as a row with
-a condition does; a counted query answers the same. The load logs each row that reads such a fact.
+have, so the query walks nothing and answers that the fact is not answered, naming the row; a counted
+query answers the same, and a row's `when` does not change it. The load logs each row that reads such a
+fact.
 
 The values a fact reads from tuning are in `assets/config/facts/`, never in C++:
 
@@ -941,16 +946,17 @@ one fact, `fits_meal_time`; no query asks what hour it is.
   a condition.
 
 A row's `when` is asked each time the query is asked, about the creature it is asked for, by the
-decision and by the chain runner alike. The rows that apply are the query for that evaluation: a row
-that does not apply weighs nothing, removes nothing, and bounds no search. What the evaluator keeps
+decision and by the chain runner alike. A query asked with no world to read reads every row's `when` as
+Unknown, so a conditional row does not apply. The rows that apply are the query for that evaluation: a
+row that does not apply weighs nothing, removes nothing, and bounds no search. What the evaluator keeps
 between evaluations (a definition's terms, a recorded wait) is kept only while the same rows apply. An
-`exclude` row on a fact nothing answers makes the query answer that the fact is not answered whatever
-the row's `when`.
+`exclude` or `prefer` row on a fact nothing answers makes the query answer that the fact is not answered
+whatever the row's `when`. A query takes at most 64 rows with a `when`; more is a load error.
 
 A query weighs `distance` with a negative weight or excludes it above a bound, on a row with no `when`;
 one that does neither is a load error, since nothing would end its search (see
-[Evaluation](#evaluation)). A query only counted
-(`count_of`), which no `go` step, work `<source>`, or low-mood `<target>` names, ranks nothing and is exempt.
+[Evaluation](#evaluation)). A query only counted (`count_of`), which no `go` step, work `<source>`, or
+low-mood `<target>` names, ranks nothing and is exempt.
 
 `<prefer fact="held"/>` is the food rule of [Task claims](./task-claims.md#need-tasks): free
 food first at any distance, held food only when no free food is known, and food that is taken never.
@@ -1261,7 +1267,9 @@ The loader refuses, besides the rules above:
   creature, asked once per decision as its options are made. A need below seek names a chain only through
   a row that applies, so a chain several needs name serves the needs whose rows apply. An idle row that does
   not apply leaves the order of the other idle rows as written. A need with a `<satisfiedBy>` row is the
-  chains' to meet whether or not a row applies now, so it decides at once on critical either way.
+  chains' to meet whether or not a row applies at the decision, so its decision on critical is not delayed by
+  a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace shows
+  it as a need nothing that meets it applies to at that decision.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
@@ -1283,7 +1291,7 @@ The loader refuses, besides the rules above:
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
 - A running chain no option of the decision names (an order; or a need's, an idle row's, or work's chain whose
-  option is no longer offered, its need back above seek between legs, its row's `when` no longer true, its goal
+  option is no longer offered, its need back above seek between legs, its row's `when` false, its goal
   no longer available) keeps its task against
   options on lower rungs and yields to one on its own rung or a higher one. One whose route failed is a fresh
   pick.
@@ -2369,13 +2377,19 @@ Rules from the first build of conditions on rows:
 - 2026-11-29: A `<satisfiedBy>` or `<idle>` row's `when` is asked once per decision, as the creature's options are made.
 - 2026-11-29: A need below seek names a chain only through a row that applies.
 - 2026-11-29: An idle row that does not apply leaves the order of the other idle rows as written.
-- 2026-11-29: A need with a `<satisfiedBy>` row is the chains' to meet whether or not a row applies now.
-- 2026-11-29: A running chain whose row's `when` is no longer true is a running chain no option names.
+- 2026-11-29: A need with a `<satisfiedBy>` row is the chains' to meet whether or not a row applies at the decision.
+- 2026-11-29: A need below seek none of whose rows applies is shown in the decision's trace as a need nothing that meets it applies to.
+- 2026-11-29: A running chain whose row's `when` is false is a running chain no option names.
 - 2026-11-29: A query row's `when` is asked each time the query is asked, by the decision and the runner alike.
 - 2026-11-29: A query row that does not apply bounds no search, as it weighs and removes nothing.
 - 2026-11-29: A query's kept definition terms and recorded wait are kept only while the same rows apply.
-- 2026-11-29: A query with an `exclude` row on an unanswered fact answers so whatever the row's `when`.
+- 2026-11-29: A query with an `exclude` or `prefer` row on an unanswered fact answers so whatever the row's `when`.
 - 2026-11-29: The row that bounds a query's search by distance carries no `when`.
+- 2026-11-29: A query asked with no world to read reads every row's `when` as Unknown, so a conditional row does not apply.
+- 2026-11-29: A query takes at most 64 rows with a `when`; more is a load error.
+- 2026-11-29: Two conditions are exact negations when one is `not` of the other, or both are one comparison of the same operands with complementary operators.
+- 2026-11-29: The negation warning is for two `<satisfiedBy>` rows of one need and two `<idle>` rows of one behavior.
+- 2026-11-29: Row conditions wired with a library they were not compiled from stop the game with a logged error.
 
 Choices made in writing this document, not put to the owner:
 

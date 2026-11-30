@@ -15,12 +15,16 @@
 
 #include <core/Vec2i64.h>
 
+#include <utils/Log.h>
+
 #include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <bit>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <numbers>
 #include <string_view>
 #include <tuple>
@@ -184,6 +188,11 @@ namespace queries {
 		: library(newLibrary),
 		  registry(newRegistry),
 		  rowConditions(newRowConditions) {
+		// Conditions of another library would leave rows with a `when` applying always, or ask the wrong ones.
+		if (!rowConditions.compiledFrom(library)) {
+			LOG_ERROR(Engine, "[Queries] The row conditions were not compiled from the behavior library they are wired with");
+			std::abort();
+		}
 		for (const assets::ConditionKindDef& kind : declaredKinds) {
 			ResolvedKind resolved{.name = kind.name, .capability = kind.capability};
 			if (!kind.mover.empty()) {
@@ -221,13 +230,13 @@ namespace queries {
 		for (std::size_t index = 0; index < entry.rows.size(); ++index) {
 			const assets::FactRow&		  row = entry.rows[index];
 			const std::optional<uint32_t> condition = rowConditions.ofQueryRow(query, index);
-			assert((condition.has_value() || row.when.empty()) && "the row conditions compiled from this library");
+			assert(condition.has_value() == !row.when.empty() && "the row conditions compiled from this library");
 			plan.rows.push_back(
 				{.kind = row.kind, .fact = row.fact.fact, .by = row.by, .above = row.above, .below = row.below, .condition = condition}
 			);
 			plan.hasConditions = plan.hasConditions || condition.has_value();
 			if (row.kind != assets::FactRowKind::Weigh && !kFactSpecs[row.fact.fact].answered && !plan.unansweredRow.has_value()) {
-				plan.unansweredRow = writtenPositionOfFactRow(entry, index);
+				plan.unansweredRow = row.row;
 			}
 			plan.excludesDistance = plan.excludesDistance || (row.kind == assets::FactRowKind::Exclude && row.fact.fact == fact::kDistance);
 			plan.usesColonyStock = plan.usesColonyStock || row.fact.fact == fact::kColonyStock;
@@ -472,20 +481,26 @@ namespace queries {
 			if (!plan.hasConditions) {
 				return;
 			}
-			evaluator.appliedRows.clear();
-			for (std::size_t index = 0; index < plan.rows.size(); ++index) {
-				const FactRowPlan& row = plan.rows[index];
-				if (row.condition.has_value()) {
-					const bool applies =
-						world.world != nullptr &&
-						evaluator.rowConditions.holds(*row.condition, {.world = *world.world, .colonist = request.creature});
-					if (!applies) {
-						continue;
-					}
-					conditionStamp = combined(conditionStamp, index + 1);
+			// Every condition is asked before the shared scratch is touched: a term that asks a query of its own runs
+			// a whole evaluation on this evaluator, scratch and all.
+			uint64_t	holding = 0;
+			std::size_t conditional = 0;
+			for (const FactRowPlan& row : plan.rows) {
+				if (!row.condition.has_value()) {
+					continue;
 				}
-				evaluator.appliedRows.push_back(row);
+				const bool applies = world.world != nullptr &&
+									 evaluator.rowConditions.holds(*row.condition, {.world = *world.world, .colonist = request.creature});
+				holding |= uint64_t{applies} << conditional++;
 			}
+			evaluator.appliedRows.clear();
+			conditional = 0;
+			for (const FactRowPlan& row : plan.rows) {
+				if (!row.condition.has_value() || ((holding >> conditional++) & 1U) != 0) {
+					evaluator.appliedRows.push_back(row);
+				}
+			}
+			conditionStamp = holding == 0 ? 0 : combined(0, holding);
 			rows = evaluator.appliedRows;
 		}
 

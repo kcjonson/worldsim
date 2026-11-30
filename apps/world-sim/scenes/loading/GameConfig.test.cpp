@@ -150,29 +150,26 @@ TEST_F(GameConfigNamesTest, EntriesNamingAnUnknownKindTraitOrThoughtFailTheLoad)
 }
 
 TEST_F(GameConfigNamesTest, ARowConditionTheVocabularyCannotParseFailsTheLoad) {
-	const auto behaviorWhen = [this](const std::string& idleWhen, const std::string& rowWhen) {
+	// The config load compiles the rows' conditions once the vocabulary is frozen; what a condition that does not parse
+	// reads like is the row conditions' own test.
+	const auto behaviorWhen = [this](const std::string& idleWhen) {
 		std::filesystem::create_directories(root / "config" / "behaviors" / "test");
 		std::ofstream(root / "config" / "behaviors" / "test" / "rows.xml")
 			<< "<behavior id=\"rows\"><idle chain=\"look\" when=\"" << idleWhen << "\"/>\n"
 			<< "  <chain id=\"look\"><go query=\"near\"/></chain>\n"
-			<< "  <query id=\"near\"><from kind=\"food\"/><weigh fact=\"distance\" by=\"-1\"/><exclude fact=\"held\" when=\"" << rowWhen
-			<< "\"/></query>\n</behavior>";
+			<< "  <query id=\"near\"><from kind=\"food\"/><weigh fact=\"distance\" by=\"-1\"/></query>\n</behavior>";
 	};
-	behaviorWhen("need(hunger) &lt; 50", "is_night");
+	behaviorWhen("need(hunger) &lt; 50");
 	const world_sim::GameConfigLoad known = loadAll();
 	EXPECT_TRUE(known.errors.empty()) << ::testing::PrintToString(known.errors);
-	const auto rows = known.entries.findBehavior("test/rows");
-	ASSERT_TRUE(rows.valid());
-	EXPECT_TRUE(known.rowConditions.ofIdle(rows.index, 0).has_value()) << "compiled with the load";
-	EXPECT_TRUE(known.rowConditions.ofQueryRow(known.entries.findQuery("test/near").index, 1).has_value());
+	EXPECT_TRUE(known.rowConditions.compiledFrom(known.entries)) << "compiled with the load";
 
-	behaviorWhen("carried_food &lt; 1", "seeking(digestion)");
+	behaviorWhen("carried_food &lt; 1");
 	const world_sim::GameConfigLoad unknown = loadAll();
-	ASSERT_EQ(unknown.errors.size(), 2U) << ::testing::PrintToString(unknown.errors);
-	EXPECT_EQ(unknown.errors[0].rfind("[behaviors] test/rows.xml: <query id=\"near\"> row 3 <exclude>: ", 0), 0U) << unknown.errors[0];
-	EXPECT_EQ(unknown.errors[1].rfind("[behaviors] test/rows.xml: <behavior id=\"rows\"> row 1 <idle>: ", 0), 0U) << unknown.errors[1];
+	ASSERT_EQ(unknown.errors.size(), 1U) << ::testing::PrintToString(unknown.errors);
+	EXPECT_EQ(unknown.errors[0].rfind("[behaviors] test/rows.xml: <behavior id=\"rows\"> row 1 <idle>: ", 0), 0U) << unknown.errors[0];
 	EXPECT_FALSE(unknown.entries.findBehavior("test/rows").valid()) << "a failed load leaves the library empty";
-	EXPECT_FALSE(unknown.rowConditions.ofIdle(rows.index, 0).has_value()) << "and no row conditions";
+	EXPECT_TRUE(unknown.rowConditions.compiledFrom(unknown.entries)) << "and its row conditions with it";
 }
 
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {

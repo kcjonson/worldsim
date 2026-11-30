@@ -9,6 +9,9 @@
 
 #include "components/Attributes.h"
 
+#include <conditions/ConditionVocabulary.h>
+#include <conditions/RowConditions.h>
+
 #include <assets/CreatureConfigFiles.h>
 #include <assets/EntryLoader.h>
 #include <assets/ShippedEntries.test.h>
@@ -18,6 +21,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <initializer_list>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -58,6 +62,24 @@ namespace ecs::testing {
 		const assets::CreatureConfigFiles human = shippedHumanConfig();
 		stopOnErrors("traits", traits.loadFromFiles(human.traits, human.folder));
 		return traits;
+	}
+
+	/// The shipped condition vocabulary with no chain ids, built once for the binary.
+	inline const conditions::ConditionVocabulary& shippedVocabulary() {
+		static const std::unique_ptr<conditions::ConditionVocabulary> vocabulary = [] {
+			auto								  built = std::make_unique<conditions::ConditionVocabulary>();
+			std::vector<assets::ConditionKindDef> kinds;
+			stopOnErrors("condition vocabulary", loadConditionVocabulary(*built, kinds, repoConfig() / "conditions", shippedTraits(), {}));
+			return built;
+		}();
+		return *vocabulary;
+	}
+
+	/// `library`'s row conditions compiled against the shipped vocabulary; a condition that does not parse stops the run.
+	inline conditions::RowConditions rowConditionsOf(const assets::EntryLibrary& library) {
+		conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, shippedVocabulary());
+		stopOnErrors("row conditions", compiled.errors);
+		return std::move(compiled.conditions);
 	}
 
 	/// Every attribute at `level` but the `overrides`, for tests that set only the ones they read. The

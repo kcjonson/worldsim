@@ -626,7 +626,7 @@ private:
 			assets::EntryHandle<assets::ChainEntry> chain;
 			const char*								label = "";
 			/// The row's `when`, in the wired row conditions; none for a row that always applies.
-			std::optional<uint32_t> condition;
+			std::optional<uint32_t>					condition;
 		};
 		std::vector<NeedChain> needChains;
 		struct IdleChain {

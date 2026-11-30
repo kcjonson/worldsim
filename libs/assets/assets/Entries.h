@@ -144,6 +144,8 @@ namespace assets {
 		std::optional<float> below;
 		/// The row's one condition, as written; empty when it has none.
 		std::string when;
+		/// The row's position among the query's rows, for messages.
+		uint16_t row = 0;
 	};
 
 	struct ScaleRow {
@@ -453,6 +455,8 @@ namespace assets {
 	struct CreatureEntry {
 		/// The creature's definition name, its folder's name.
 		std::string name;
+		/// The folder's primary file, as the creature loader's messages name it.
+		std::string file;
 		bool		mood = false;
 		/// The behaviors it includes, in the creature's order.
 		std::vector<EntryHandle<BehaviorEntry>> behaviors;

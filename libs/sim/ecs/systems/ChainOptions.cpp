@@ -36,6 +36,7 @@
 #include <array>
 #include <bit>
 #include <cassert>
+#include <cstdlib>
 #include <limits>
 
 namespace ecs {
@@ -291,6 +292,11 @@ namespace ecs {
 		queries::QueryEvaluator&		 queries,
 		const conditions::RowConditions& conditions
 	) {
+		// Conditions of another library would offer rows with a `when` always, or ask the wrong ones.
+		if (!conditions.compiledFrom(entries)) {
+			LOG_ERROR(Engine, "[AI] The row conditions were not compiled from the behavior library they are wired with");
+			std::abort();
+		}
 		library = &entries;
 		evaluator = &queries;
 		rowConditions = &conditions;
@@ -314,7 +320,7 @@ namespace ecs {
 						continue;
 					}
 					const std::optional<uint32_t> condition = conditions.ofSatisfiedBy(creatureIndex, needIndex, rowIndex);
-					assert((condition.has_value() || row.when.empty()) && "the row conditions compiled from this library");
+					assert(condition.has_value() == !row.when.empty() && "the row conditions compiled from this library");
 					chains.needChains.push_back(
 						{.need = *tracked, .chain = row.chain->handle, .label = need.label.c_str(), .condition = condition}
 					);
@@ -327,7 +333,7 @@ namespace ecs {
 				for (std::size_t rowIndex = 0; rowIndex < entry.idle.size(); ++rowIndex) {
 					const assets::IdleRow&		  row = entry.idle[rowIndex];
 					const std::optional<uint32_t> condition = conditions.ofIdle(behavior.index, rowIndex);
-					assert((condition.has_value() || row.when.empty()) && "the row conditions compiled from this library");
+					assert(condition.has_value() == !row.when.empty() && "the row conditions compiled from this library");
 					chains.idleChains.push_back({
 						.chain = row.chain.handle,
 						.label = entry.label.empty() ? entry.id.c_str() : entry.label.c_str(),
@@ -428,11 +434,17 @@ namespace ecs {
 		// One option per chain the creature's seeking needs name through rows that apply, serving every one of them.
 		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
 		namedChains.clear();
+		uint8_t seekingNeeds = 0;
+		uint8_t offeredNeeds = 0;
 		for (const CreatureChains::NeedChain& row : creature.needChains) {
-			if (!decision.needs.get(row.need).needsAttention() ||
-				(row.condition.has_value() && !rowConditions->holds(*row.condition, asked))) {
+			if (!decision.needs.get(row.need).needsAttention()) {
 				continue;
 			}
+			seekingNeeds = static_cast<uint8_t>(seekingNeeds | needBit(row.need));
+			if (row.condition.has_value() && !rowConditions->holds(*row.condition, asked)) {
+				continue;
+			}
+			offeredNeeds = static_cast<uint8_t>(offeredNeeds | needBit(row.need));
 			const auto existing = std::ranges::find(namedChains, row.chain, &NamedChain::chain);
 			if (existing != namedChains.end()) {
 				existing->needs = static_cast<uint8_t>(existing->needs | needBit(row.need));
@@ -471,6 +483,29 @@ namespace ecs {
 			const auto		  slot = static_cast<std::size_t>(std::countr_zero(served.needs));
 			const std::size_t round = kNearestOfCount << decision.sourceReach.roundWidening[slot];
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, round, trace);
+		}
+		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
+		// left unmet.
+		const auto unmet = static_cast<uint8_t>(seekingNeeds & ~offeredNeeds);
+		for (const CreatureChains::NeedChain& row : creature.needChains) {
+			if ((unmet & needBit(row.need)) == 0 ||
+				std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
+					return option.status == OptionStatus::NoRowApplies && option.needType == row.need;
+				})) {
+				continue;
+			}
+			const Need&		need = decision.needs.get(row.need);
+			EvaluatedOption option;
+			option.taskType = TaskType::Chain;
+			option.needType = row.need;
+			option.needValue = need.value;
+			option.threshold = need.seekThreshold;
+			option.critical = need.isCritical();
+			option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
+			option.needsServed = 1;
+			option.reason = row.label;
+			option.status = OptionStatus::NoRowApplies;
+			trace.options.push_back(option);
 		}
 	}
 

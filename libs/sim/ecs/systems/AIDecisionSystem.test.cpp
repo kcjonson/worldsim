@@ -5710,8 +5710,8 @@ namespace ecs::test {
 			<weigh fact="food_nearby" by="-20"/>
 		</query>)");
 		ASSERT_TRUE(library.findQuery("test/place_to_relieve").valid());
-		const conditions::RowConditions noConditions;
-		queries::QueryEvaluator			evaluator(library, assets::AssetRegistry::Get(), {}, noConditions);
+		const conditions::RowConditions rowConditions = ecs::testing::rowConditionsOf(library);
+		queries::QueryEvaluator			evaluator(library, assets::AssetRegistry::Get(), {}, rowConditions);
 		world::ChunkManager		unready(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
 		makeColonistBetweenRivers();
 
@@ -5850,8 +5850,8 @@ namespace ecs::test {
 		const assets::EntryLibrary library = queries::test_entries::loadQueryEntries(
 			R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)"
 		);
-		const conditions::RowConditions noConditions;
-		queries::QueryEvaluator			evaluator(library, assets::AssetRegistry::Get(), {}, noConditions);
+		const conditions::RowConditions rowConditions = ecs::testing::rowConditionsOf(library);
+		queries::QueryEvaluator			evaluator(library, assets::AssetRegistry::Get(), {}, rowConditions);
 		makeColonistBetweenRivers();
 		const auto drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
 
@@ -7883,6 +7883,7 @@ namespace ecs::test {
 			ChainEntriesLoad chains = resolveChainEntries(library, actionEntries, nullptr);
 			ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 			chainEntries = std::move(chains.chains);
+			rowConditions = ecs::testing::rowConditionsOf(library);
 			evaluator = std::make_unique<queries::QueryEvaluator>(
 				library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, rowConditions
 			);

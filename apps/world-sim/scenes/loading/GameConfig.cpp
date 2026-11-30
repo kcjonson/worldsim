@@ -117,6 +117,7 @@ namespace world_sim {
 			// A row's `when` is written in the vocabulary, which the colonist rules just froze.
 			conditions::RowConditionsLoad rowConditions = conditions::compileRowConditions(load.entries, *load.rules.vocabulary);
 			load.errors.insert(load.errors.end(), rowConditions.errors.begin(), rowConditions.errors.end());
+			entryWarnings.insert(entryWarnings.end(), rowConditions.warnings.begin(), rowConditions.warnings.end());
 			load.rowConditions = std::move(rowConditions.conditions);
 			// The chain runner's rules, checked here so a chain it cannot run never loads. A thought name nothing declares
 			// is already reported above.

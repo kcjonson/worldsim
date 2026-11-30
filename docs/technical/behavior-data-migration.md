@@ -362,7 +362,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 15a. Conditions on rows.
     - Built: the `when` on `<satisfiedBy>`, `<idle>`, and query rows compiled at load against the condition
       vocabulary and evaluated for the deciding creature, so a row whose condition is false or Unknown offers no
-      option and a query row whose condition is false or Unknown does not apply.
+      option and a query row whose condition is false or Unknown does not apply; the load warning for two
+      `<satisfiedBy>` rows of one need or two `<idle>` rows of one behavior whose conditions are exact negations of
+      each other; a trace row for a need below seek none of whose rows applies.
     - Deleted: the load warning for a row with a condition, and the query's answer that its condition is not
       evaluated.
     - Must pass: new tests (a `<satisfiedBy>` row offered only while its condition holds, an `<idle>` row likewise,
@@ -466,6 +468,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `FindsANeedSourceInALargeMemory`, `GatheringFoodNeedsRoomForTheYield`,
       `AColonistGatheringKeepsItsBushWithAStoredBoxNearer`, `TurningHungryOnTheWayToGatherEatsTheNearerFood`,
       `GatherFoodRanksAboveWanderInIdleTier`; scenario 12; the need bench.
+    - Settles: a gatherer whose idle row's `when="carried_food < 1"` turns false on the way is a running chain
+      no option names (queries-and-chains.md, Decision rules); the decision lets it finish or yield to an idle
+      option, and a test says which.
     - Depends on: 15a, 22, 23.
 25. Urgent-need rung (behavior change).
     - Built: the `urgent_need` rung and the decision at once on urgent.

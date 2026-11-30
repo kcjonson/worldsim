@@ -88,10 +88,6 @@ namespace queries {
 		return !(distanceToWaterMm > static_cast<double>(withinMeters) * 1000.0);
 	}
 
-	/// The position among `query`'s rows, as written, of its fact row `index` (the loaders keep the position of
-	/// `<from>` and `<scale>` rows; a fact row's is the one left between them, in order).
-	[[nodiscard]] uint16_t writtenPositionOfFactRow(const assets::QueryEntry& query, std::size_t index);
-
 	/// One line per query row in `library` that reads a fact nothing answers, naming the file, the query,
 	/// the row, and the fact, for the load to log once.
 	[[nodiscard]] std::vector<std::string> unansweredFactUses(const assets::EntryLibrary& library);

@@ -400,6 +400,7 @@ namespace {
 		loaded->errors.insert(loaded->errors.end(), chains.errors.begin(), chains.errors.end());
 		loaded->actions = std::move(actions.actions);
 		loaded->chains = std::move(chains.chains);
+		loaded->rowConditions = ecs::testing::rowConditionsOf(loaded->library);
 		loaded->evaluator = std::make_unique<queries::QueryEvaluator>(
 			loaded->library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, loaded->rowConditions
 		);

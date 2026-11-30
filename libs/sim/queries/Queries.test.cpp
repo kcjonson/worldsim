@@ -138,25 +138,8 @@ namespace queries::test {
 
 		void load(const std::string& queries, const std::string& workQueries = {}) {
 			library = test_entries::loadQueryEntries(queries, workQueries);
-			conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, shippedVocabulary());
-			EXPECT_TRUE(compiled.errors.empty()) << ::testing::PrintToString(compiled.errors);
-			rowConditions = std::move(compiled.conditions);
+			rowConditions = ecs::testing::rowConditionsOf(library);
 			evaluator.emplace(library, assets::AssetRegistry::Get(), kinds, rowConditions);
-		}
-
-		/// The shipped condition vocabulary, which a row's `when` is written in; built once for the binary.
-		[[nodiscard]] static const conditions::ConditionVocabulary& shippedVocabulary() {
-			static const std::unique_ptr<conditions::ConditionVocabulary> vocabulary = [] {
-				auto								  built = std::make_unique<conditions::ConditionVocabulary>();
-				std::vector<assets::ConditionKindDef> declared;
-				for (const std::string& error : ecs::loadConditionVocabulary(
-						 *built, declared, ecs::testing::repoConfig() / "conditions", ecs::testing::shippedTraits(), {}
-					 )) {
-					ADD_FAILURE() << error;
-				}
-				return built;
-			}();
-			return *vocabulary;
 		}
 
 		/// A creature in `conditionWorld` with every need at 100, which the queries are then asked for: a row's
@@ -1319,25 +1302,29 @@ namespace queries::test {
 		EXPECT_EQ(result.visits, 8U);
 	}
 
-	// --- What is not evaluated -----------------------------------------------------------------------------------
+	// --- Facts nothing answers -------------------------------------------------------------------------------------
 
 	// An exclude or prefer row on a fact nothing answers would decide on a value the sim does not have: the answer
-	// names the row and nothing is walked. A weigh row on such a fact reads 0 for every candidate, and the load log
-	// names each row.
+	// names the row and nothing is walked, whether or not the row's condition holds. A weigh row on such a fact reads 0
+	// for every candidate, and the load log names each row.
 	TEST_F(QueriesTest, RowsThatCannotBeEvaluatedAreNamedAndWalkNothing) {
 		load(
-			R"xml(<query id="seat"><from capability="sleepable"/><weigh fact="distance" by="-1"/><weigh fact="comfort" by="3" when="need(energy) &lt; 30"/></query>
-			<query id="fresh_food"><from pile="edible"/><weigh fact="distance" by="-1"/><exclude fact="freshness" below="0.5"/></query>
+			R"xml(<query id="fresh_food"><from pile="edible"/><weigh fact="distance" by="-1"/><exclude fact="freshness" below="0.5" when="need(recreation) &lt; 30"/></query>
 			<query id="own_bed"><from kind="bed"/><exclude fact="owned_by_self" below="1"/></query>
 			<query id="meaty"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="contains(meat)" by="5"/></query>)xml"
 		);
-		remember({2.0F, 0.0F}, kBed, assets::CapabilityType::Sleepable);
 		remember({3.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 
-		const QueryResult fresh = run("fresh_food");
+		// Asked for a creature whose recreation is not low, so the row's condition is false.
+		QueryRequest freshFood = request("fresh_food");
+		freshFood.creature = askForACreatureWithNeeds();
+		const QueryResult fresh = run(freshFood);
 		EXPECT_EQ(fresh.outcome, QueryOutcome::FactNotAnswered);
 		EXPECT_EQ(fresh.row, 2U);
 		EXPECT_EQ(fresh.visits, 0U);
+		const QueryCount freshCount = evaluator->count(freshFood, world);
+		EXPECT_EQ(freshCount.outcome, QueryOutcome::FactNotAnswered);
+		EXPECT_EQ(freshCount.row, 2U);
 		const QueryCount ownBeds = evaluator->count(request("own_bed"), world);
 		EXPECT_EQ(ownBeds.outcome, QueryOutcome::FactNotAnswered);
 		EXPECT_EQ(ownBeds.row, 1U);
@@ -1349,7 +1336,6 @@ namespace queries::test {
 		EXPECT_EQ(
 			unansweredFactUses(library),
 			(std::vector<std::string>{
-				file + "seat\"> row 3 <weigh> fact \"comfort\"" + readsZero,
 				file + "fresh_food\"> row 3 <exclude> fact \"freshness\"" + notAnswered,
 				file + "own_bed\"> row 2 <exclude> fact \"owned_by_self\"" + notAnswered,
 				file + "meaty\"> row 3 <weigh> fact \"contains\"" + readsZero,
@@ -1436,8 +1422,10 @@ namespace queries::test {
 		EXPECT_EQ(unbounded.outcome, QueryOutcome::AllPassedOver);
 	}
 
-	// Conditions are parsed at load, and asking one allocates nothing.
-	TEST_F(QueriesTest, AConditionalRowAllocatesNothingOnceWarm) {
+	// Conditions are parsed at load, and asking one allocates nothing. The evaluation allocates nothing either while the
+	// same rows apply; a condition turning drops the definition terms kept for the old rows, which are then worked out
+	// and stored again.
+	TEST_F(QueriesTest, AConditionalRowAllocatesNothingWhileTheSameRowsApply) {
 		load(R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="40" when="need(recreation) &lt; 30 and not need(hunger) > 90"/>
 			<exclude fact="distance" above="50" when="need(recreation) >= 30"/></query>)xml");
 		rememberTenThousand(memory, {berry, stew}, 5, false);
@@ -1466,7 +1454,7 @@ namespace queries::test {
 			R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="2" when="carried_food &lt; 1"/>
 			<exclude fact="held" when="need(recreation) &lt;"/><exclude fact="held" when="need(recreation) &lt; 30"/></query>)xml"
 		);
-		const conditions::RowConditionsLoad compiled = conditions::compileRowConditions(broken, shippedVocabulary());
+		const conditions::RowConditionsLoad compiled = conditions::compileRowConditions(broken, ecs::testing::shippedVocabulary());
 		ASSERT_EQ(compiled.errors.size(), 2U) << ::testing::PrintToString(compiled.errors);
 		EXPECT_EQ(compiled.errors[0].rfind("[behaviors] test/sample.xml: <query id=\"food\"> row 3 <weigh>: ", 0), 0U) << compiled.errors[0];
 		EXPECT_NE(compiled.errors[0].find("carried_food"), std::string::npos) << compiled.errors[0];

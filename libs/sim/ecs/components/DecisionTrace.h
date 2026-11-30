@@ -27,6 +27,7 @@ namespace ecs {
 		Regrowing, // The known source is regrowing: skipped now, chosen again once it is ready
 		NoRoom,	   // The colonist can't lift any of the item now (pack full, or hands busy with another load)
 		Reserved,  // Another colonist's claim holds the source, station, or item (reservedBy names it)
+		NoRowApplies, // A need below its seek level whose every <satisfiedBy> row has a condition that does not hold
 		Satisfied  // Need above threshold, no action needed
 	};
 
