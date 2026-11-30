@@ -103,11 +103,11 @@ No stroke draws thinner than one screen pixel. A face narrower than one screen p
 
 ## Doors and windows
 
-A door or window has its own thickness, independent of the wall it sits in. The player picks it from a few thickness presets, as a wall's thickness is picked, so a thin window can sit in a thick wall. An opening is centred in the wall's thickness and is never thicker than its wall. Where it is thinner, the wall shows either side of it: on the cap the wall's top runs on past the leaf or glass, and on a face the leaf or glass sits back in a recess.
+A door or window has its own thickness, independent of the wall it sits in. The player picks it from a few thickness presets, as a wall's thickness is picked, so a thin window can sit in a thick wall. An opening is centred in the wall's thickness and is never thicker than its wall. Where it is thinner, the wall is notched: across the opening the wall's outline steps in to the opening's own thickness on both sides, with a jamb face at each end of the notch. In a notch the view passes down to whatever stands lower: beside a door, the leaf's own face and the ground; beside a window, the glass's own face and the top of the wall below the sill.
 
-In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain.
+In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain. The notch shows as a recess in the face, with the leaf or glass set back in it.
 
-The short-wall view's face is too short to read as an elevation, so it draws openings its own way. An opening draws on the cap as its plan drawing. A window then runs a short way down the face from the cap's edge, about a quarter of the face, with wall below it down to the ground. A door runs down the whole face to the ground.
+The short-wall view shows the notch on the cap: the cap steps in to the leaf or glass, which draws there as its plan drawing. In the notch on the side toward the viewer, a door shows its leaf running down to the ground between its jambs, and a window shows its glass down to the sill, then the sill's top, then the wall below it running to the ground.
 
 | Opening | Sill | Head |
 |---|---|---|
