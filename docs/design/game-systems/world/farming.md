@@ -381,16 +381,25 @@ Watering is a tending task. A colonist fills a vessel at open water, carries it 
 
 ### Fertilizing
 
-Fertilizing is an optional step in a crop's schedule, off unless the player turns it on. It spreads a fertilizer material over the field before sowing (or, for a perennial, at the start of its year) at a rate in kg/m2. Each fertilizer material gives what it adds to the soil: each gives the soil values it moves, and by how much per kg/m2:
+Fertilizing is an optional step in a crop's schedule, off unless the player turns it on. It spreads fertilizer over the field before sowing (or, for a perennial, at the start of its year) at a rate in kg/m2. A fertilizer is any organic matter or mineral worth putting on soil: animal manure, human waste (night soil), compost, crop residue and other plant waste, bone meal, wood ash, lime. Each is an item whose def gives the soil values it moves, per kg/m2, and what else it carries: a germ load ([Germs](./germs.md)) and a smell ([Smell](./smell.md)).
 
-| Material | Fertility | Organics | Acidity |
-|----------|----------|----------|---------|
-| Wood ash | Raises | None | Raises |
-| Manure | Raises | Raises | None |
-| Compost | Raises | Raises | None |
-| Lime | None | None | Raises |
+| Fertilizer | Fertility | Organics | Acidity | Germs | Smell |
+|------------|-----------|----------|---------|-------|-------|
+| Wood ash | Raises | None | Raises | None | None |
+| Lime | None | None | Raises | None | None |
+| Bone meal | Raises | None | None | None | Faint |
+| Animal manure, raw | Raises | Raises | None | Some | Strong, fades in days |
+| Night soil, raw | Raises | Raises | None | Heavy | Strong, fades in days |
+| Compost | Raises | Raises | None | Almost none | Earthy |
+| Plant waste (straw, stalks, leaves, spent crop) | Raises a little | Raises | None | None | Faint |
 
-The soil's response is [Soil](./soil.md)'s, and each crop's care profile gives how much yield it gains from added Fertility, so heavy feeders (potatoes, cabbage, maize) repay fertilizer and hardy grain barely notices. Where each material comes from is [Crafting](./crafting.md)'s. Turning the step on in the scheduler shows the predicted gain in kg beside the material it will take.
+Raw manure and night soil are fast and rich. Spread raw, they put their germs on the ground and onto the crop, which matters most for crops eaten raw and for the colonists who spread and harvest them, and they smell while fresh. Composting takes both down over time, as hot composting does in reality: a pile of manure, night soil, or plant waste turns into compost at a bin, and its germ load and smell fall as it ages, so spreading older compost is safe and spreading fresh waste is not. Raw animal manure is the milder case of the same thing.
+
+Each field's Fertilize step has an allowed list, the fertilizers it may take from storage. The default list is everything except raw night soil; the player adds it by hand. A field's schedule picks from its list by what the colony has, and the scheduler shows the predicted gain in kg beside the material it will take and a germ and smell tag where one applies.
+
+The soil's response is [Soil](./soil.md)'s, and each crop's care profile gives how much yield it gains from added Fertility, so heavy feeders (potatoes, cabbage, maize) repay fertilizer and hardy grain barely notices. Where each fertilizer comes from is [Crafting](./crafting.md)'s, kept animals', and the colony's own waste.
+
+`Sickness traced to Field 2: raw night soil on the lettuce` is the shape of the notification when it goes wrong, once, per [Failure and feedback](#failure-and-feedback).
 
 ### Other tending
 
@@ -446,21 +455,17 @@ Discovery gates seed as it gates everything: colonists never go looking for plan
 
 - Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which is its season: wild barley in late summer, a wild turnip early in the summer of its second year. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food saves seed by keeping part of the harvest, a potato field keeps part of its tubers, and a biennial leaves part of its planting in the ground to flower the next year.
-- The crashed ship. Colonists may land with seed carried from home, of crops that don't exist on this world ([Ship's seed](#ships-seed)).
+- The crashed ship. Colonists may land with seed carried from home ([Ship's seed](#ships-seed)).
 - Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
 
 Farming needs three facts per plant from the colony's knowledge, which research basics owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen. The colony knows a fact once any colonist has learned it (the union of what its colonists remember), and any colonist with the work type does the work. Until the colony knows how to cultivate a plant, it isn't offered as a crop; until it knows how to gather its seed, the plant's wild stands aren't a seed source.
 
 ### Ship's seed
 
-Seed from the ship is the colony's most precious stock. It is a few kg of a crop the planet doesn't grow, with no wild stand to fall back on and no second shipment, so a sowing that fails can lose the crop for good. Keeping it alive is part of the game: the colony multiplies it carefully, and losing it is a real blow the player feels.
+Colonists may land with seed carried from home, of crops this world doesn't grow. A few kg of it is all there will ever be: no wild stand to fall back on and no second shipment, so a sowing that fails can lose the crop for good. Keeping it alive is part of the game, and the game never says so. Ship's seed shows and behaves like any other seed: its origin (the ship) is what the colonists know, its kg are what the colony holds, and the reserve, warnings, and notifications are the same as for every crop. The player works out that it is precious by never finding it wild or in trade, and plays accordingly.
 
 - The colonists know these crops from home, so cultivating them and saving their seed need no investigating.
-- Ship's seed is marked as irreplaceable everywhere it shows: in storage, on the field panel, and in the crop picker.
-- For a ship's crop, a season's sowing uses at most half of the seed the colony holds by default, so one bad season never takes the last of it. Colonists eat ship's seed only after every other seed is gone. Sowing past the reserve asks the player first, in plain words: `This is the last of the Spring Wheat from the ship.`
-- Before sowing ship's seed, the crop picker shows the field's suitability and the season's risk (late frost, heat, a dry spell from the normals) for that crop on that ground, so the player places it where it has the best chance.
-- Losses are visible and named. Seed eaten in a famine, burned in a store fire ([Fire](./fire.md)), or sown into a crop that then fails gets a one-line notification naming the crop ([Failure and feedback](#failure-and-feedback)), and when the last of it is gone the crop leaves the picker.
-- Each ship's crop that takes is its own small success: the first harvest that returns more seed than was sown gives the sowers a good thought and gets a one-line notification.
+- The ordinary safeguards apply to it as to any seed: the reserve, the crop picker's suitability and season risk for the crop on that ground, and the one-line notifications when a crop is lost or seed runs out ([Failure and feedback](#failure-and-feedback)).
 
 The ship's manifest decides which crops and how much. It belongs to the scenario and the landing party ([Scenario select](../../ui/screens/scenario-select.md), [Party selection](../../ui/screens/party-selection.md)) and differs between starts.
 
@@ -526,7 +531,7 @@ The scheduler is a Dialog, opened with Schedule on a field's panel. It holds the
 A rotation is an ordered list of entries the field cycles through, repeating on its own: crops, Fallow, and Field maintenance. In a climate with seasons the entries are grouped into years, and a year can hold more than one crop where the season is long enough (barley, then turnips after it). A winter crop's entry spans the turn of the year. A rotation is one to six years long.
 
 - Fallow rests the ground. It is tilled through the season, as fallow was ploughed, so weeds are turned under before they set seed and the weed seed bank falls; Fertility recovers slowly.
-- Field maintenance is a year of work in place of a crop: pick stones (lowering Stoniness), dig deep, and spread whatever fertilizer the step names.
+- Field maintenance is a year of work in place of a crop: pick stones (lowering Stoniness), dig deep, and spread whatever fertilizer the step names, from the field's allowed list.
 - Any crop entry can end with Till in, which turns the crop under as green manure (beans and the like) and gives its Fertility and Organics to the next crop in place of food now.
 
 A perennial field has no rotation: its schedule is one repeating year until the planting is removed.
@@ -538,7 +543,7 @@ Each crop entry is a sequence of steps, each with a trigger:
 | Step | Default trigger | Optional |
 |------|-----------------|----------|
 | Prepare (till) | Before the sow window opens, early enough to finish it, over the ground the seed will cover | No |
-| Fertilize | Just before sowing | Yes, off by default |
+| Fertilize | Just before sowing, with fertilizer from the field's allowed list | Yes, off by default |
 | Sow | The crop's sow conditions (soil temperature, frost risk, cooling, soil moisture), until the latest-sow date. Sowing prepares the seedbed and turns under any weeds on the Tilled ground | No |
 | Thin, Earth up, other tending | At the stage the care profile names | Per the profile |
 | Weed | Whenever weeds compete with the crop, through its critical period and after | Yes, on by default |
@@ -605,7 +610,7 @@ Where the normals at a field never bring the night minimum below the kill temper
 
 - A list of the rotation's entries down the left, year by year, each with its crop, its Fertility effect, and its predicted harvest in kg. Add, remove, and reorder entries there; the picker opens from each.
 - A timeline across the year on the right, the planet's seasons as bands across the top, the frost-risk bands shaded at the ends, and a line for now. Each crop entry is a bar divided into its stages, with its steps and its latest-sow date as markers on it. All years of the rotation stack, so a winter crop's bar wraps visibly from one year into the next.
-- Clicking a step opens its settings beside the timeline: its trigger, thresholds, and options (fertilizer material and rate, seed share, Grow for).
+- Clicking a step opens its settings beside the timeline: its trigger, thresholds, and options (fertilizer and rate, seed share, Grow for).
 - A foot with the totals: predicted harvest per product in kg, seed needed and in the reserve, work estimated against the window, Fertility per rotation, and the warnings.
 
 The dialog takes the room its content needs and doesn't resize as entries are selected.
@@ -917,7 +922,7 @@ A biennial's second year is its seed year. A crop overrides any value of its car
     <weeds sensitivity="0.5" criticalUntil="0.35" shadesOutFrom="0.4"/>
     <water need="medium" stressSensitivity="0.7" sensitiveStage="Flowering"/>
     <waterlogging tolerance="0.3"/>
-    <fertilizer response="0.7"/>
+    <fertilizerResponse>0.7</fertilizerResponse>
     <stones percentForMaxLoss="60" yieldLossAtMax="0.15"/>
 
     <tending>
@@ -946,7 +951,7 @@ A biennial's second year is its seed year. A crop overrides any value of its car
 
 ### Produce, seed, and fertilizer items
 
-Produce and seed are items counted by mass. Food value is per kg.
+Produce and seed are items counted by mass. Food value is per kg. A fertilizer's `germs` and `smell` are the load and strength it carries (0 to 1) when spread or stored; `composts` names what it becomes after `days` in a compost bin, and the values it ends at. `allowedByDefault="false"` keeps it off a new field's allowed list.
 
 ```xml
 <AssetDef>
@@ -963,7 +968,25 @@ Produce and seed are items counted by mass. Food value is per kg.
   <defName>WoodAsh</defName>
   <label>Wood Ash</label>
   <item countedBy="mass">
-    <soilEffect fertilityPerKgPerM2="0.4" acidityPerKgPerM2="0.3"/>
+    <fertilizer fertilityPerKgPerM2="0.4" acidityPerKgPerM2="0.3" germs="0" smell="0"/>
+  </item>
+</AssetDef>
+
+<AssetDef>
+  <defName>NightSoil</defName>
+  <label>Night Soil</label>
+  <item countedBy="mass">
+    <fertilizer fertilityPerKgPerM2="0.5" organicsPerKgPerM2="0.2" germs="0.8" smell="0.7"
+                allowedByDefault="false"/>
+    <composts into="Compost" days="120" germsAfter="0.02" smellAfter="0.1"/>
+  </item>
+</AssetDef>
+
+<AssetDef>
+  <defName>Compost</defName>
+  <label>Compost</label>
+  <item countedBy="mass">
+    <fertilizer fertilityPerKgPerM2="0.3" organicsPerKgPerM2="0.2" germs="0.02" smell="0.1"/>
   </item>
 </AssetDef>
 ```
@@ -972,7 +995,7 @@ Produce and seed are items counted by mass. Food value is per kg.
 
 Technology adds to farming at set points. Each is designed here as far as where it attaches.
 
-- Fertilizers: compost, manure, bone meal, and lime are fertilizer items, made by crafting and kept animals. The Fertilize step takes any, and each gives its effect on the soil values it moves (Fertility, Organics, Acidity).
+- Fertilizers: manure, night soil, compost, plant waste, bone meal, ash, and lime are fertilizer items, made by crafting, kept animals, and the colony's own waste. The Fertilize step takes any on the field's allowed list, and each gives its effect on the soil values it moves (Fertility, Organics, Acidity) and the germs and smell it carries.
 - Irrigation: channels from a river and wells raise the wetness of the ground they serve, as rain does ([Groundwater](./groundwater.md)), and pumped water carries it further. A field they serve needs no Water step.
 - Tools and traction: the plough, draft animals, and a seed drill are faster Prepare and Sow rates and deeper tillage than digging, chosen by the best-tool rule.
 - Trellises and espalier: layouts. Grapes and climbing beans grow on trellises, and fruit trees are trained flat against a wall or wire. Orchards of free-standing fruit trees are perennial fields of trees.
@@ -1050,3 +1073,5 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: the named crops are examples. Owner: "note that the exact crops may differ. I may add in a whole bunch of alien totally made up crops that loosely resemble real world things. I'll need to think of the gameplay narrative here. treat all actual crops/assets as examples for now. we'll build as is, but I don't want the spec reading like this is our final list." The design rests on the categories (life cycle, care profile, family, soil needs, climate and water needs, layout, seed habit); the wild-form requirement is a grain-like and a root or legume-like plantable crop per landing biome.
 - 2026-11-30: a crop need not grow wild; some seed comes only from salvage, trade, other survivors, or discovery. Owner: "this is not true. certain seeds may only be available from other means."
 - 2026-11-30: seed carried from the crashed ship, of crops the world doesn't grow, is irreplaceable and precious, and keeping it alive is gameplay. Owner: "colonists may have come with some seeds that did not exist on the world. these would obviously be extremely precious and it would be a huge loss to the colony if they were lost or planted then the crop failed. this is a gameplay element".
+- 2026-11-30: fertilizing covers organic matter in general, human waste included. Owner: "bio-mass should be generalized beyond manure here. you should have the option to spread human poo on things. when we get germs in play later ... you might not want to do that. or smell ... yuck."
+- 2026-11-30: the game never tells the player that ship's seed is rare or irreplaceable; it shows and behaves like any seed and the player deduces its worth. Owner: "nope. the player won't know this." and "no, won't even say that its rare. the player must deduce this."
