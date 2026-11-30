@@ -732,7 +732,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "linger", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
 		run(0.3F);
 		// A hand-written need met where he stands (the ground), so nothing but the action in progress holds it off.
-		setNeed(colonist, NeedType::Bladder, 5.0F);
+		setNeed(colonist, NeedType::Energy, 5.0F);
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
 
@@ -778,7 +778,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, R08_AChainWhoseRouteFailedIsLeftForWhatTheCreatureCanReach) {
 		const EntityID colonist = createColonist();
 		// A hand-written need met where he stands (the ground): a fix he can reach.
-		setNeed(colonist, NeedType::Bladder, 25.0F);
+		setNeed(colonist, NeedType::Energy, 25.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
 		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});

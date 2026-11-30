@@ -12,10 +12,12 @@ old code for a path in the same change that moves it.
 All of it is on `main` and on this branch.
 
 - Needs: `NeedType` (eight values, the old loop's handle), `NeedsComponent` and
-  `kActionableNeeds` (four since tickets 19 and 20 took Hygiene and Thirst out). Since ticket 16 each need is a
+  `kActionableNeeds` (Hunger and Energy since tickets 19, 20, and 21 took Hygiene, Thirst, Bladder, and Digestion
+  out). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
-  has a `<satisfiedBy>` (`human/enjoy_nature`), since ticket 19 Hygiene's (`human/wash_at_water`), and since
-  ticket 20 Thirst's (`common/drink_at_water`), and a
+  has a `<satisfiedBy>` (`human/enjoy_nature`), since ticket 19 Hygiene's (`human/wash_at_water`), since
+  ticket 20 Thirst's (`common/drink_at_water`), and since ticket 21 Bladder's and Digestion's (`human/relieve_bladder`
+  and `human/relieve_bowels`, and `human/relieve_both` under each while the other seeks too), and a
   need both a `<satisfiedBy>` row and `kActionableNeeds` name is a load error (`resolveChainEntries`);
   each mood cost is a
   `<moodCost>` row of the human's `<creature>` block. Since ticket 18 `NeedLevels` reads the human's needs
@@ -35,17 +37,17 @@ All of it is on `main` and on this branch.
   (`<Kind name="colonist" mover="Human"/>`), and in the facing variants.
 - Options: `AIDecisionSystem.cpp` (about 4,000 lines). The needs loop with its hunger special case
   (about lines 2,560 to 2,956, with the gather-food option built inside it), `needToCapability`,
-  `firstAction`, `taskFirstActionNeedsHands`, `findToiletLocation`
-  (`components/ToiletLocationFinder.cpp`, a 3 m grid out to 25 m, with no unit test),
-  `evaluateHaulOptions`, `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
+  `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted `findToiletLocation`, whose grid and weights are the
+  `human/place_to_relieve` query's), `evaluateHaulOptions`, `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
   `evaluateDeconstructOptions`, `evaluatePlacePackagedOptions`, the craft station options, wander,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
   `putDownUnwantedArmful`, `setDownUnplacedFurniture`.
 - Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
   (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
-  and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, and since ticket 20 `common/drink`, runs
-  only as a chain's `do`, with no
+  and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
+  ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), runs only as a chain's
+  `do`, with no
   factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
   error without one), which the task list's action line shows. The line shows a hand-written action by
   `actionTypeName` and a chain-run action by its entry's label, so each path's move labels its entries with
@@ -533,6 +535,14 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       to match.
     - `human/urinate`, `human/defecate`, and `human/relieve_both` each get `label="Toilet"`, so the task
       list's action line reads as it does today.
+    - Also: `NeedsComponent::bladder` and `digestion`, `SourceReachMemo::lastToiletSpot`, and
+      `findKnownWithCapability` go with the finder; no factory spawns, so the factory shapes' spawn rules go too. The
+      factory-shape cases and `config-loading.md`'s example move to `human/eat` and `human/sleep`, and the tests that
+      used a Toilet as their hand-written action to Eat. A need chain's option whose first target is a place reads
+      `(using ground)` where he stands, as the hand-written relief did.
+    - Not expressible by the query, for the owner: on `main` a route verdict on the finder's best spot relieved him
+      where he stood; the query passes that spot over and takes the next one
+      (`SpotWhoseRouteFailedIsPassedOverForTheNextSpot`).
     - Depends on: 2, 15a, 20.
 22. Sleep (pays at its end).
     - Built: `human/sleeping` with the bed-before-ground prefer row, `sleep_quality`, the `asleep`

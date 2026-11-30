@@ -934,6 +934,7 @@ namespace ecs {
 		option.targetReachable = true;
 		option.targetDefNameId = first.defNameId;
 		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::Box ? first.key : 0U;
+		option.targetIsPlace = first.kind == ChainTarget::Kind::Place;
 		option.distanceToTarget = glm::distance(decision.position.value, first.position);
 	}
 

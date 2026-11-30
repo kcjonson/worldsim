@@ -30,10 +30,9 @@ namespace ecs {
 	void ActionSystem::startNeedAction(
 		Task&				  task,
 		Action&				  action,
-		const Position&		  position,
-		Memory&				  memory,
-		const NeedsComponent& needs,
-		Inventory&	  inventory
+		const Position& position,
+		Memory&			memory,
+		Inventory&		inventory
 	) {
 		auto& registry = assets::AssetRegistry::Get();
 
@@ -156,27 +155,6 @@ namespace ecs {
 				bool  isGroundFallback = (task.targetPosition == position.value);
 				float quality = isGroundFallback ? actionEntries.groundSleepQuality : 1.0F;
 				action = Action::Sleep(actionEntries, quality);
-				break;
-			}
-
-			case NeedType::Bladder:
-			case NeedType::Digestion: {
-				// Smart Toilet: check both bladder and digestion needs
-				// If both need attention, handle both efficiently
-				bool needsPee = needs.bladder().needsAttention();
-				bool needsPoop = needs.digestion().needsAttention();
-
-				// Honor the committed task even if need value fluctuated above threshold.
-				// The colonist traveled to this location for a reason; complete the action.
-				// Also opportunistically handle the other need if it also needs attention.
-				if (task.needToFulfill == NeedType::Bladder) {
-					needsPee = true; // Always do what we came for
-				}
-				if (task.needToFulfill == NeedType::Digestion) {
-					needsPoop = true; // Always do what we came for
-				}
-
-				action = Action::Toilet(actionEntries, position.value, needsPee, needsPoop);
 				break;
 			}
 

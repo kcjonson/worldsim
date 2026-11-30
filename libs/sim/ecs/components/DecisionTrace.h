@@ -59,6 +59,8 @@ namespace ecs {
 		bool					 targetReachable = false;
 		// Memory key of the remembered source a need option targets; 0 for none (ground, pack, work)
 		std::uint64_t			 sourceKey = 0;
+		// A chain option's first target is a place (`here`, `around`, `grid`), not a thing: the ground
+		bool					 targetIsPlace = false;
 		// Hunger from stored food (Task::needItemDefNameId and the rest): the item, one meal of it, and
 		// the box it comes from, 0 for a loose pile
 		uint32_t needItemDefNameId = 0;

@@ -649,14 +649,14 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="waste_nearby" by="10"/>
     <weigh fact="food_nearby" by="-20"/>
   </query>
-  <action id="urinate" seconds="2" hands="any" interruptable="false">
+  <action id="urinate" label="Toilet" seconds="2" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
   </action>
-  <action id="defecate" seconds="4" hands="any" interruptable="false">
+  <action id="defecate" label="Toilet" seconds="4" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
   </action>
-  <action id="relieve_both" seconds="5" hands="any" interruptable="false">
+  <action id="relieve_both" label="Toilet" seconds="5" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
@@ -2504,6 +2504,11 @@ Rules from the first build of washing:
 Rules from the first build of drinking:
 
 - 2026-11-30: Tied need options rank in the hand-written code's need order, whichever path meets each need.
+
+Rules from the first build of relieving:
+
+- 2026-11-30: A need's chain option whose first target is a place reads `(using ground)` while that place is where the
+  creature stands, as a hand-written need met on the ground reads.
 
 The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
 

@@ -49,7 +49,6 @@
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
-#include "../components/ToiletLocationFinder.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 
@@ -599,7 +598,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, BladderNeedUsesGroundFallback) {
-		auto colonist = createColonist({-3.0F, 7.0F});
+		auto colonist = createHuman({-3.0F, 7.0F});
 
 		// No toilet entities in memory - Bladder should use ground fallback
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -611,13 +610,30 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Bladder);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/relieve_bladder"));
 
 		// Target should be current position (ground fallback)
 		EXPECT_FLOAT_EQ(task->targetPosition.x, -3.0F);
 		EXPECT_FLOAT_EQ(task->targetPosition.y, 7.0F);
-		EXPECT_EQ(task->state, TaskState::Arrived);
+		EXPECT_TRUE(performing(colonist, "human/urinate")) << "relieving where he stands, with no walk";
+	}
+
+	// A relief reads as the hand-written one did: on the ground where he stands "(using ground)", and a spot he walks to
+	// by its distance.
+	TEST_F(AIDecisionSystemTest, AReliefReadsUsingGroundWhereHeStandsAndItsDistanceElsewhere) {
+		const auto here = createHuman({-3.0F, 7.0F});
+		setNeedValue(here, NeedType::Bladder, 25.0F);
+		const auto walker = createHuman({20.0F, 7.0F});
+		setNeedValue(walker, NeedType::Digestion, 25.0F);
+		addKnownEntity(walker, {14.0F, 7.0F}, 1005, assets::CapabilityType::Waste);
+
+		world->update(0.016F);
+
+		EXPECT_TRUE(running(here, "human/relieve_bladder"));
+		EXPECT_EQ(getTask(here)->reason, "Bladder at 25% (using ground)");
+		EXPECT_TRUE(running(walker, "human/relieve_bowels"));
+		EXPECT_EQ(getTask(walker)->reason, "Digestion at 25% (6m away)");
 	}
 
 	TEST_F(AIDecisionSystemTest, CriticalEnergyUsesGroundFallback) {
@@ -1010,11 +1026,11 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, MovementTargetDeactivatedForArrivedTask) {
 		auto colonist = createColonist({5.0F, 5.0F});
 
-		// Bladder with no toilet - will use ground fallback (already at position)
+		// Energy with no bed - will use ground fallback (already at position)
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
-		setNeedValue(colonist, NeedType::Energy, 100.0F);
-		setNeedValue(colonist, NeedType::Bladder, 25.0F); // Actionable, uses ground fallback
+		setNeedValue(colonist, NeedType::Energy, 20.0F); // Actionable, uses ground fallback
+		setNeedValue(colonist, NeedType::Bladder, 100.0F);
 
 		world->update(0.016F);
 
@@ -1686,7 +1702,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceGroundFallbackForEnergyAndBladder) {
-		auto colonist = createColonist({5.0F, 5.0F});
+		auto colonist = createHuman({5.0F, 5.0F});
 
 		// Energy and Bladder need attention, no entities in memory
 		// Note: Energy/Bladder seek threshold is 30%, so values must be < 30% to be actionable
@@ -1704,12 +1720,10 @@ namespace ecs::test {
 		const EvaluatedOption* energyOption = nullptr;
 		const EvaluatedOption* bladderOption = nullptr;
 		for (const auto& option : trace->options) {
-			if (option.taskType == TaskType::FulfillNeed) {
-				if (option.needType == NeedType::Energy) {
-					energyOption = &option;
-				} else if (option.needType == NeedType::Bladder) {
-					bladderOption = &option;
-				}
+			if (option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Energy) {
+				energyOption = &option;
+			} else if (option.taskType == TaskType::Chain && option.needType == NeedType::Bladder) {
+				bladderOption = &option;
 			}
 		}
 
@@ -3239,14 +3253,15 @@ namespace ecs::test {
 	TEST_F(AIActionIntegrationTest, ActionCompletesWithoutReEvaluationInterrupt) {
 		auto colonist = createColonist({0.0F, 0.0F});
 
-		// Set up low bladder need (uses ground fallback, so arrives immediately)
-		setNeedValue(colonist, NeedType::Hunger, 100.0F);
+		// Set up low hunger with food in the pack (eaten where he stands, so arrives immediately)
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		setNeedValue(colonist, NeedType::Hunger, 20.0F); // Actionable - eats from the pack
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
-		setNeedValue(colonist, NeedType::Bladder, 20.0F); // Actionable - will use ground fallback
+		setNeedValue(colonist, NeedType::Bladder, 100.0F);
 
-		// Frame 1: AI assigns task, state = Arrived (ground fallback)
-		// Action system starts the toilet action
+		// Frame 1: AI assigns task, state = Arrived (eating from the pack)
+		// Action system starts the eat action, which is not interruptable
 		world->update(0.016F);
 
 		auto* task = getTask(colonist);
@@ -3257,12 +3272,12 @@ namespace ecs::test {
 
 		// Verify action started
 		EXPECT_TRUE(action->isActive()) << "Action should have started";
-		EXPECT_EQ(action->type, ActionType::Toilet);
+		EXPECT_EQ(action->type, ActionType::Eat);
 		EXPECT_EQ(task->state, TaskState::Arrived);
 		EXPECT_EQ(task->type, TaskType::FulfillNeed);
 
 		// Frame 2-N: Continue processing
-		// The action duration is 3 seconds (Toilet action)
+		// The action duration is 2 seconds (Eat action)
 		// We'll update in small increments to observe behavior
 
 		// Store initial state
@@ -3271,7 +3286,7 @@ namespace ecs::test {
 		ActionType initialActionType = action->type;
 
 		// Run several frames to complete the action
-		// Toilet action is 3.0s, so we need at least 3.5s to ensure completion
+		// Eat action is 2.0s, so 4s ensures completion
 		for (int i = 0; i < 20; ++i) {
 			world->update(0.2F);
 
@@ -3282,17 +3297,16 @@ namespace ecs::test {
 			}
 		}
 
-		// After 4 seconds total (20 * 0.2), action should be complete (Toilet is 3s)
+		// After 4 seconds total (20 * 0.2), action should be complete (Eat is 2s)
 
 		// The critical check: the action should have been able to complete
 		// and the need should have been restored
 		auto* needs = getNeeds(colonist);
 		ASSERT_NE(needs, nullptr);
 
-		// If the bug exists, bladder won't be restored because the action was interrupted
-		// If fixed, bladder should be 100% (toilet fully relieves bladder)
-		EXPECT_GT(needs->bladder().value, 20.0F)
-			<< "Bladder should have been restored by completed toilet action, but action was interrupted";
+		// If the bug exists, hunger won't be restored because the action was interrupted
+		EXPECT_GT(needs->hunger().value, 20.0F)
+			<< "Hunger should have been restored by completed eat action, but action was interrupted";
 	}
 
 	/// Test that eat action completes successfully and restores hunger
@@ -3748,7 +3762,7 @@ namespace ecs::test {
 		EXPECT_TRUE(actions.craft().freeHands) << "Craft action should need hands";
 		EXPECT_TRUE(actions.harvest().freeHands) << "Harvest action should need hands";
 		EXPECT_FALSE(actions.sleep().freeHands) << "Sleep action should NOT need hands";
-		EXPECT_FALSE(actions.urinate().freeHands) << "Relieving should NOT need hands";
+		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/urinate")).freeHands) << "Relieving should NOT need hands";
 		EXPECT_TRUE(actions.eat().freeHands) << "Eat action should need hands";
 	}
 
@@ -4630,15 +4644,15 @@ namespace ecs::test {
 	// Taking control mid-action abandons the in-progress Action too, not just the Task. Otherwise
 	// ActionSystem (which starts a new action only when the current one is inactive) would later run
 	// the stale action against whatever task the colonist picks up after release, applying a
-	// mismatched effect. Uses a non-interruptable Toilet -- the case the normal task-switch path is
+	// mismatched effect. Uses a non-interruptable Eat -- the case the normal task-switch path is
 	// structurally forbidden from abandoning, which taking control abandons unconditionally.
 	TEST_F(AIDecisionSystemTest, EnterControlClearsInProgressAction) {
 		auto colonist = createColonist({0.0F, 0.0F});
-		Action relieving;
-		relieving.type = ActionType::Toilet;
-		relieving.state = ActionState::InProgress;
-		relieving.interruptable = false;
-		world->addComponent<Action>(colonist, relieving);
+		Action eating;
+		eating.type = ActionType::Eat;
+		eating.state = ActionState::InProgress;
+		eating.interruptable = false;
+		world->addComponent<Action>(colonist, eating);
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
@@ -5193,7 +5207,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	// The whole frame pipeline a need action runs through: AI, nav, movement, physics, and actions,
-	// over a built mesh with a pond. A ground-fallback need action (Sleep, Eat from inventory, Toilet)
+	// over a built mesh with a pond. A ground-fallback need action (Sleep, Eat from inventory, a relief)
 	// starts in place with the movement target switched off, so whatever velocity the colonist was
 	// walking at when it decided must not carry it anywhere for the action's duration.
 	class NeedActionInPlaceTest : public AIDecisionFirstMeshTest {
@@ -5266,7 +5280,7 @@ namespace ecs::test {
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
 		ASSERT_TRUE(action->isActive());
-		ASSERT_EQ(action->type, ActionType::Toilet);
+		ASSERT_TRUE(performing(colonist, "human/defecate"));
 		const glm::vec2 squatSpot = task->targetPosition;
 
 		const Stillness still = stepThroughAction(colonist, squatSpot);
@@ -5287,9 +5301,9 @@ namespace ecs::test {
 	}
 
 	// Sleep is interruptable: a critical need wakes a colonist sleeping off a non-critical one, and the
-	// Sleep action goes with the task it served. The toilet starts in place, so the Toilet action must
+	// Sleep action goes with the task it served. The relief starts in place, so its action must
 	// start on the switch's own tick and run, not wait out a stale Sleep whose completion would clear
-	// the toilet task undone (WOR-820).
+	// the relief task undone (WOR-820).
 	TEST_F(NeedActionInPlaceTest, WokenSleeperCarriesOutTheNewTask) {
 		const auto colonist = createActingColonist({-8.0F, 6.0F});
 		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
@@ -5303,8 +5317,8 @@ namespace ecs::test {
 
 		getNeeds(colonist)->get(NeedType::Digestion).value = 5.0F;
 		world->update(kTick);
-		ASSERT_EQ(task->needToFulfill, NeedType::Digestion) << "the critical need did not wake the sleeper";
-		EXPECT_EQ(action->type, ActionType::Toilet) << "the Sleep action outlived the task it served";
+		ASSERT_TRUE(running(colonist, "human/relieve_bowels")) << "the critical need did not wake the sleeper";
+		EXPECT_TRUE(performing(colonist, "human/defecate")) << "the Sleep action outlived the task it served";
 
 		const glm::vec2 squatSpot = task->targetPosition;
 		stepThroughAction(colonist, squatSpot);
@@ -5528,6 +5542,164 @@ namespace ecs::test {
 		EXPECT_LT(glm::distance(*wash->targetPosition, otherShore), 1.0F) << "the wash goes to the other shore";
 	}
 
+	// Relief settled where the walk ends (queries-and-chains.md, Relief decided on arrival), on the shipped chains. A bio
+	// pile he remembers 6 m west draws the relief spot onto it, so each trip is a walk, and no decision of the interval
+	// falls on the way, so only the re-check where the walk ends sees what changed.
+	class ReliefOnArrivalTest : public NeedActionInPlaceTest {
+	  protected:
+		void SetUp() override {
+			NeedActionInPlaceTest::SetUp();
+			world->getSystem<ActionSystem>().addActionObserver([this](const ActionEvent& event) {
+				if (event.moment == ActionMoment::Started && event.action.valid()) {
+					started.push_back(ecs::testing::shippedEntries().actions[event.action.index].id);
+				}
+			});
+		}
+
+		EntityID createRelieving() {
+			const auto colonist = createActingColonist(kStart);
+			addKnownEntity(colonist, kPile, kBioPileDefId, assets::CapabilityType::Waste);
+			return colonist;
+		}
+
+		/// He sets out on `chain`, toward the spot on the pile.
+		void setsOut(EntityID colonist, std::string_view chain) {
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, chain));
+			ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "the spot on the pile is a walk away";
+			ASSERT_LT(glm::distance(getTask(colonist)->chain.stepTarget.position, kPile), 0.5F);
+		}
+
+		/// The trip walked to where it ends, with no decision of the interval on the way.
+		void walkToTheEnd(EntityID colonist) {
+			const Action& action = *world->getComponent<Action>(colonist);
+			for (int tick = 0; tick < 400 && getTask(colonist)->state == TaskState::Moving && !action.isActive(); ++tick) {
+				getTask(colonist)->timeSinceEvaluation = 0.0F;
+				world->update(kTick);
+			}
+		}
+
+		void finishAction(EntityID colonist) {
+			const Action& action = *world->getComponent<Action>(colonist);
+			for (int tick = 0; tick < 200 && action.isActive(); ++tick) {
+				world->update(kTick);
+			}
+		}
+
+		[[nodiscard]] float need(EntityID colonist, NeedType type) { return getNeeds(colonist)->get(type).value; }
+
+		[[nodiscard]] int piles() {
+			int count = 0;
+			for (auto [entity, appearance] : world->view<Appearance>()) {
+				count += appearance.defName == "Misc_BioPile" ? 1 : 0;
+			}
+			return count;
+		}
+
+		std::vector<std::string> started;
+
+		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
+		static constexpr glm::vec2 kPile{-14.0F, 6.0F};
+		static constexpr uint32_t  kBioPileDefId = 1005;
+	};
+
+	// Set out for the bladder, the bowels cross seek on the way: both, in one stop where the walk ends, with no second walk.
+	TEST_F(ReliefOnArrivalTest, SetOutForTheBladderWithTheBowelsCrossingSeekOnTheWayRelievesBothInOneStop) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bladder"));
+		const glm::vec2 walkedTo = getTask(colonist)->chain.stepTarget.position;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_TRUE(running(colonist, "human/relieve_both"));
+		EXPECT_TRUE(performing(colonist, "human/relieve_both")) << "both, in the update the walk ended";
+		EXPECT_LE(glm::distance(getTask(colonist)->chain.stepTarget.position, walkedTo), ActionSystem::kSameSpotMeters) << "no second walk";
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// Set out for both, both still below seek where the walk ends: both.
+	TEST_F(ReliefOnArrivalTest, SetOutForBothWithBothStillSeekingRelievesBoth) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_both"));
+
+		walkToTheEnd(colonist);
+		EXPECT_TRUE(performing(colonist, "human/relieve_both"));
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// Set out for both, the bowels restored on the way: the bladder alone, where the walk ends, and no pile.
+	TEST_F(ReliefOnArrivalTest, SetOutForBothWithOneRestoredOnTheWayRelievesOnlyTheOneStillNeeded) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_both"));
+		const glm::vec2 walkedTo = getTask(colonist)->chain.stepTarget.position;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 90.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_TRUE(running(colonist, "human/relieve_bladder"));
+		EXPECT_TRUE(performing(colonist, "human/urinate"));
+		EXPECT_LE(glm::distance(getTask(colonist)->chain.stepTarget.position, walkedTo), ActionSystem::kSameSpotMeters) << "no second walk";
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 90.0F) << "the need met on the way is not acted on";
+		EXPECT_EQ(started, std::vector<std::string>{"human/urinate"});
+		EXPECT_EQ(piles(), 0);
+	}
+
+	// Set out for the bladder, restored on the way: nothing where the walk ends, and he decides again at once. On main he
+	// relieved the need he came for whatever its level; the one deliberate difference.
+	TEST_F(ReliefOnArrivalTest, SetOutForTheBladderRestoredOnTheWayDoesNothingWhereTheWalkEnds) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bladder"));
+		getNeeds(colonist)->get(NeedType::Bladder).value = 90.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_FALSE(running(colonist, "human/relieve_bladder")) << "the trip ended where the walk did";
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "it ended where the walk did";
+		world->update(kTick);
+		EXPECT_TRUE(started.empty());
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 90.0F);
+		EXPECT_EQ(piles(), 0);
+	}
+
+	// Set out for the bladder, restored on the way while the bowels crossed seek: that trip ends where the walk does, and
+	// the next decision sets out for the bowels.
+	TEST_F(ReliefOnArrivalTest, SetOutForTheBladderRestoredWhileTheBowelsCrossedSeekEndsAndSetsOutForTheBowels) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bladder"));
+		getNeeds(colonist)->get(NeedType::Bladder).value = 90.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_FALSE(running(colonist, "human/relieve_bladder"));
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "human/relieve_bowels")) << "the next decision sets out for the bowels";
+		finishAction(colonist);
+		for (int tick = 0; tick < 400 && need(colonist, NeedType::Digestion) < 100.0F; ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 90.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/defecate"});
+	}
+
 	// A critical sleeper that slides into water is snapped back ashore, which clears its task, so it
 	// re-decides; still sliding, it goes straight back in. The sleep must hold one decision throughout.
 	TEST_F(NeedActionInPlaceTest, CriticalSleeperDoesNotReDecideEveryTick) {
@@ -5602,16 +5774,22 @@ namespace ecs::test {
 		}
 
 		// With `need` at 20 (food in his pack keeps gather-food out of the way), the task he takes serves it at
-		// `expected`.
+		// `expected`: Energy the hand-written needs code's, Bladder and Digestion the relief chains' (a Human's).
 		void expectNeedTarget(EntityID colonist, NeedType need, glm::vec2 expected) {
 			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 			setNeedValue(colonist, need, 20.0F);
 			world->update(kTick);
 			const Task* task = getTask(colonist);
 			ASSERT_NE(task, nullptr);
-			EXPECT_EQ(task->type, TaskType::FulfillNeed) << static_cast<int>(need);
-			EXPECT_EQ(task->needToFulfill, need);
-			EXPECT_EQ(task->targetPosition, expected) << static_cast<int>(need);
+			if (need == NeedType::Energy) {
+				EXPECT_EQ(task->type, TaskType::FulfillNeed) << static_cast<int>(need);
+				EXPECT_EQ(task->needToFulfill, need);
+				EXPECT_EQ(task->targetPosition, expected) << static_cast<int>(need);
+				return;
+			}
+			EXPECT_EQ(task->type, TaskType::Chain) << static_cast<int>(need);
+			EXPECT_TRUE(running(colonist, need == NeedType::Bladder ? "human/relieve_bladder" : "human/relieve_bowels"));
+			EXPECT_EQ(task->chain.stepTarget.position, expected) << static_cast<int>(need);
 		}
 
 		static constexpr glm::vec2 kStart{0.0F, 0.0F};
@@ -5701,6 +5879,7 @@ namespace ecs::test {
 	// take the ground fallback, as when no source is known.
 	TEST_F(AIDecisionRiverTest, UnreachableBedAndToiletFallBackToGround) {
 		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Energy, 20.0F);
 		setNeedValue(colonist, NeedType::Bladder, 20.0F);
@@ -5712,9 +5891,11 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 		for (const NeedType need : {NeedType::Energy, NeedType::Bladder}) {
-			const auto* option = findOption(*trace, [need](const EvaluatedOption& o) {
-				return o.taskType == TaskType::FulfillNeed && o.needType == need;
-			});
+			// Energy is the hand-written needs code's, Bladder the relief chains'.
+			const TaskType taskType = need == NeedType::Energy ? TaskType::FulfillNeed : TaskType::Chain;
+			const auto*	   option = findOption(*trace, [need, taskType](const EvaluatedOption& o) {
+				   return o.taskType == taskType && o.needType == need;
+			   });
 			ASSERT_NE(option, nullptr);
 			EXPECT_NE(option->status, OptionStatus::NoSource) << static_cast<int>(need);
 			ASSERT_TRUE(option->targetPosition.has_value());
@@ -5724,23 +5905,46 @@ namespace ecs::test {
 		}
 	}
 
-	// The relief spot (findToiletLocation): a 3 m grid round the colonist, each point scored 100 less its
-	// distance, plus 10 x (1 - d / 8) per known waste pile within 8 m, less 20 x (1 - d / 15) per known food
-	// within 15 m. Finder-only tests mesh the band between the rivers with one colonist at kStart and ask
-	// from the origin with a memory of their own.
+	// The relief spot (the shipped `human/place_to_relieve` query): a 3 m grid round the colonist, each point scored 100
+	// less its distance, plus 10 x (1 - d / 8) per known waste pile within 8 m, less 20 x (1 - d / 15) per known food
+	// within 15 m. Spot-only tests mesh the band between the rivers with one colonist at kStart and ask from the origin
+	// with a memory of their own.
 	class RelievingSpotTest : public AIDecisionRiverTest {
 	  protected:
 		void SetUp() override {
 			AIDecisionRiverTest::SetUp();
 			world->getSystem<AIDecisionSystem>().setChunkManager(twoRiverChunks());
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			wireShippedChains();
 		}
 
-		[[nodiscard]] std::optional<glm::vec2> spotFromMemory(glm::vec2 from, const Memory& memory) {
-			return findToiletLocation(from, *twoRiverChunks(), *nav, memory);
+		/// The shipped relief query asked by `knower` from `from`, over `chunks`.
+		[[nodiscard]] queries::QueryResult
+		reliefQuery(EntityID knower, glm::vec2 from, world::ChunkManager& chunks, const SourceReachMemo* reach = nullptr) {
+			const Memory& memory = *world->getComponent<Memory>(knower);
+			return shippedChains.evaluator->evaluate(
+				{.query = ecs::testing::shippedEntries().findQuery("human/place_to_relieve"),
+				 .creature = knower,
+				 .position = from,
+				 .memory = &memory,
+				 .reach = reach},
+				{.navigation = nav, .chunks = &chunks}
+			);
+		}
+
+		/// The relief query's spot on the ground for `knower` from `from`; none when it falls back to where he stands.
+		[[nodiscard]] std::optional<glm::vec2> spotFromMemory(EntityID knower, glm::vec2 from) {
+			const queries::QueryResult result = reliefQuery(knower, from, *twoRiverChunks());
+			return result.target() == nullptr || result.target()->fallback ? std::nullopt : std::optional(result.target()->position);
 		}
 
 		// Asks from `from` with a memory holding only these piles and foods, kept on an entity of its own.
 		[[nodiscard]] std::optional<glm::vec2> spotFrom(glm::vec2 from, const std::vector<glm::vec2>& wastes, const std::vector<glm::vec2>& foods = {}) {
+			return spotFromMemory(knowerOf(wastes, foods), from);
+		}
+
+		/// An entity remembering only these piles and foods.
+		[[nodiscard]] EntityID knowerOf(const std::vector<glm::vec2>& wastes, const std::vector<glm::vec2>& foods) {
 			const EntityID knower = world->createEntity();
 			world->addComponent<Memory>(knower, Memory{});
 			for (const glm::vec2 waste : wastes) {
@@ -5749,7 +5953,7 @@ namespace ecs::test {
 			for (const glm::vec2 food : foods) {
 				addKnownEntity(knower, food, kFoodDefId, assets::CapabilityType::Edible);
 			}
-			return spotFromMemory(from, *world->getComponent<Memory>(knower));
+			return knower;
 		}
 
 		void addKnownWaste(EntityID colonist, glm::vec2 at) { addKnownEntity(colonist, at, kBioPileDefId, assets::CapabilityType::Waste); }
@@ -5849,18 +6053,20 @@ namespace ecs::test {
 		);
 	}
 
-	// A known latrine 12 m east is taken over the finder's spot on a pile 6 m west.
+	// A known latrine 12 m east is taken over the spot on a pile 6 m west.
 	TEST_F(RelievingSpotTest, KnownLatrineIsTakenBeforeTheGroundEvenFarther) {
-		const auto		colonist = makeColonistBetweenRivers();
+		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		const glm::vec2 latrine = kStart + glm::vec2(12.0F, 0.0F);
 		addKnownWaste(colonist, kStart + glm::vec2(-6.0F, 0.0F));
 		addKnownEntity(colonist, latrine, kToiletDefId, assets::CapabilityType::Toilet);
 		expectNeedTarget(colonist, NeedType::Bladder, latrine);
 	}
 
-	// With no latrine known, Bladder and Digestion each go to the finder's spot.
+	// With no latrine known, Bladder and Digestion each go to the spot on the ground.
 	TEST_F(RelievingSpotTest, NoLatrineGoesToTheFinderSpot) {
 		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		addKnownWaste(colonist, kStart + glm::vec2(-6.0F, 0.0F));
 		for (const NeedType need : {NeedType::Bladder, NeedType::Digestion}) {
 			getTask(colonist)->clear();
@@ -5870,16 +6076,19 @@ namespace ecs::test {
 		}
 	}
 
-	// The finder's spot had a route that failed (a verdict on it): relieve where he stands. A real failed
-	// route can't be staged on open land, so the verdict is written by hand.
-	TEST_F(RelievingSpotTest, SpotWhoseRouteFailedFallsBackToWhereTheColonistStands) {
-		const auto		colonist = makeColonistBetweenRivers();
+	// The best spot had a route that failed (a verdict on it): the query passes it over, as it passes over every target
+	// with a verdict, and takes the next spot, 3 m west (103.25). On main the hand-written finder relieved where he stood
+	// instead; the query cannot say "a verdict on the best spot falls back", and the owner rules on which the game keeps.
+	// A real failed route can't be staged on open land, so the verdict is written by hand.
+	TEST_F(RelievingSpotTest, SpotWhoseRouteFailedIsPassedOverForTheNextSpot) {
+		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		const glm::vec2 spot = kStart + glm::vec2(-6.0F, 0.0F);
 		addKnownWaste(colonist, spot);
 		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion};
 		// The key mirrors verdictKey(0, spot) in AIDecisionSystem.cpp.
 		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(spot, 0), now, 0);
-		expectNeedTarget(colonist, NeedType::Bladder, kStart);
+		expectNeedTarget(colonist, NeedType::Bladder, kStart + glm::vec2(-3.0F, 0.0F));
 	}
 
 	// No latrine and no spot (no chunk is ready, so nothing is meshed): relieve where he stands.
@@ -5887,61 +6096,41 @@ namespace ecs::test {
 		withholdChunks();
 		world->getSystem<AIDecisionSystem>().setChunkManager(pendingChunks.get());
 		const glm::vec2 standing{4.0F, -2.0F};
-		const auto		colonist = createColonist(standing);
+		const auto		colonist = createHuman(standing);
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownWaste(colonist, standing + glm::vec2(-6.0F, 0.0F));
-		ASSERT_EQ(spotFromMemory(standing, *world->getComponent<Memory>(colonist)), std::nullopt);
+		const queries::QueryResult noSpot = reliefQuery(colonist, standing, *pendingChunks);
+		ASSERT_NE(noSpot.target(), nullptr);
+		ASSERT_TRUE(noSpot.target()->fallback) << "no spot on the ground";
 		expectNeedTarget(colonist, NeedType::Bladder, standing);
 	}
 
-	// The spec's place_to_relieve query (queries-and-chains.md, The human behaviors), read by the loader, against
-	// findToiletLocation on every layout the tests above use, plus two: mirrored piles that tie (the finder keeps
-	// the first point in its scan, the query the lowest key at equal score and distance, which is the scan order),
-	// and chunks that are not ready while the mesh is. Where the finder finds no spot the query takes its fallback,
-	// where the colonist stands, as the decision does.
+	// The shipped place_to_relieve query on every layout the tests above use, plus two: mirrored piles that tie (the
+	// lowest key at equal score and distance wins, which is the grid's scan order, as the hand-written finder kept the
+	// first point in its scan), and chunks that are not ready while the mesh is. With no spot the query takes its
+	// fallback, where the colonist stands.
 	TEST_F(RelievingSpotTest, ThePlaceToRelieveQueryPicksTheFindersSpot) {
-		const assets::EntryLibrary library = queries::test_entries::loadQueryEntries(R"(<query id="place_to_relieve">
-			<from capability="toilet"/>
-			<from place="grid" spacing="3" radius="25"/>
-			<from place="here" fallback="true"/>
-			<exclude fact="on_shore"/>
-			<prefer fact="is_place"/>
-			<weigh fact="distance" by="-1"/>
-			<weigh fact="waste_nearby" by="10"/>
-			<weigh fact="food_nearby" by="-20"/>
-		</query>)");
-		ASSERT_TRUE(library.findQuery("test/place_to_relieve").valid());
-		const conditions::RowConditions rowConditions = ecs::testing::rowConditionsOf(library);
-		queries::QueryEvaluator			evaluator(library, assets::AssetRegistry::Get(), {}, rowConditions);
-		world::ChunkManager		unready(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
+		ASSERT_TRUE(ecs::testing::shippedEntries().findQuery("human/place_to_relieve").valid());
+		world::ChunkManager unready(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
 		makeColonistBetweenRivers();
 
 		const auto bothFrom = [&](glm::vec2						from,
 								  const std::vector<glm::vec2>& wastes,
 								  const std::vector<glm::vec2>& foods,
 								  world::ChunkManager&			chunks) -> std::optional<glm::vec2> {
-			const EntityID knower = world->createEntity();
-			world->addComponent<Memory>(knower, Memory{});
-			for (const glm::vec2 waste : wastes) {
-				addKnownWaste(knower, waste);
-			}
-			for (const glm::vec2 food : foods) {
-				addKnownEntity(knower, food, kFoodDefId, assets::CapabilityType::Edible);
-			}
-			const Memory&				   memory = *world->getComponent<Memory>(knower);
-			const std::optional<glm::vec2> spot = findToiletLocation(from, chunks, *nav, memory);
-			const queries::QueryWorld	   on{.navigation = nav, .chunks = &chunks};
-			const queries::QueryResult	   result = evaluator.evaluate(
-				{.query = library.findQuery("test/place_to_relieve"), .creature = knower, .position = from, .memory = &memory}, on
-			);
+			const queries::QueryResult result = reliefQuery(knowerOf(wastes, foods), from, chunks);
 			EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
 			if (result.target() == nullptr) {
-				return spot;
+				return std::nullopt;
 			}
 			EXPECT_EQ(result.target()->kind, queries::CandidateKind::Place);
-			EXPECT_EQ(result.target()->fallback, !spot.has_value()) << "at (" << from.x << ", " << from.y << ")";
-			EXPECT_EQ(result.target()->position, spot.value_or(from)) << "at (" << from.x << ", " << from.y << ")";
-			return spot;
+			if (result.target()->fallback) {
+				EXPECT_EQ(result.target()->position, from) << "the fallback is where he stands, at (" << from.x << ", " << from.y << ")";
+				return std::nullopt;
+			}
+			EXPECT_EQ(nav->componentAt(result.target()->position), nav->componentAt(from))
+				<< "a spot joined to where he stands, at (" << from.x << ", " << from.y << ")";
+			return result.target()->position;
 		};
 		world::ChunkManager& ready = *twoRiverChunks();
 		const auto			 both = [&](glm::vec2 from, const std::vector<glm::vec2>& wastes, const std::vector<glm::vec2>& foods = {}) {
@@ -5986,13 +6175,9 @@ namespace ecs::test {
 		// are, and so does the query, whose place facts read 0 on a thing. A latrine 0.25 m inside the shore line
 		// against one farther on dry ground; then a near latrine against a far one ringed by bio piles.
 		const auto latrineFrom = [&](const std::vector<glm::vec2>& latrines, const std::vector<glm::vec2>& wastes) {
-			const EntityID knower = world->createEntity();
-			world->addComponent<Memory>(knower, Memory{});
+			const EntityID knower = knowerOf(wastes, {});
 			for (const glm::vec2 latrine : latrines) {
 				addKnownEntity(knower, latrine, kToiletDefId, assets::CapabilityType::Toilet);
-			}
-			for (const glm::vec2 waste : wastes) {
-				addKnownWaste(knower, waste);
 			}
 			const Memory&				 memory = *world->getComponent<Memory>(knower);
 			std::vector<SourceCandidate> scratch;
@@ -6006,10 +6191,7 @@ namespace ecs::test {
 				[&](SourceCandidate& candidate) { return nav->componentAt(candidate.position) == nav->componentAt(kStart); },
 				kNearestOfCount
 			);
-			const queries::QueryResult result = evaluator.evaluate(
-				{.query = library.findQuery("test/place_to_relieve"), .creature = knower, .position = kStart, .memory = &memory},
-				{.navigation = nav, .chunks = &ready}
-			);
+			const queries::QueryResult result = reliefQuery(knower, kStart, ready);
 			EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
 			EXPECT_FALSE(chosen.empty());
 			if (result.target() != nullptr && !chosen.empty()) {
@@ -6022,22 +6204,15 @@ namespace ecs::test {
 		EXPECT_EQ(latrineFrom({onShore, {18.0F, 0.0F}}, {}), onShore);
 		EXPECT_EQ(latrineFrom({{6.0F, 0.0F}, {-10.0F, 0.0F}}, pileCluster({-10.0F, 1.0F})), glm::vec2(6.0F, 0.0F));
 
-		// A route verdict on the finder's spot. The query passes the spot over, as it passes over every target with
-		// a verdict, and takes the next spot. The decision's hand-written path relieves where he stands instead
-		// (SpotWhoseRouteFailedFallsBackToWhereTheColonistStands). The spec states both; the owner rules on which
-		// the data path keeps.
-		const EntityID knower = world->createEntity();
-		world->addComponent<Memory>(knower, Memory{});
-		addKnownWaste(knower, kStart + glm::vec2(-6.0F, 0.0F));
+		// A route verdict on the best spot. The query passes the spot over, as it passes over every target with a
+		// verdict, and takes the next spot (SpotWhoseRouteFailedIsPassedOverForTheNextSpot).
+		const EntityID	knower = knowerOf({kStart + glm::vec2(-6.0F, 0.0F)}, {});
 		const Memory&	memory = *world->getComponent<Memory>(knower);
 		SourceReachMemo reach;
 		reach.recordVerdict(
 			hashWorldEntity(kStart + glm::vec2(-6.0F, 0.0F), 0), {.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0
 		);
-		const queries::QueryResult passedOver = evaluator.evaluate(
-			{.query = library.findQuery("test/place_to_relieve"), .creature = knower, .position = kStart, .memory = &memory, .reach = &reach},
-			{.navigation = nav, .chunks = &ready}
-		);
+		const queries::QueryResult passedOver = reliefQuery(knower, kStart, ready, &reach);
 		ASSERT_EQ(passedOver.outcome, queries::QueryOutcome::Found);
 		EXPECT_FALSE(passedOver.target()->fallback);
 		EXPECT_NE(passedOver.target()->position, kStart + glm::vec2(-6.0F, 0.0F));
