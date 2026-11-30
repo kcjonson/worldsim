@@ -54,6 +54,10 @@ docs/
 │   ├── observability/          # Developer tools
 │   └── ...                     # Other technical systems
 │
+├── public/                      # Public documentation for modders and content authors
+│   ├── README.md               # Scope, page shape, index
+│   └── data/                   # Data reference: one page per definition kind
+│
 └── development-log/             # Implementation history
     ├── README.md               # Index and process documentation
     └── entries/                # Individual dated entries
@@ -66,6 +70,10 @@ docs/
 ### Specboard
 
 Current work, planned epics, bugs, and blockers live in Specboard (board: Worldsim), not in this folder. Each epic links its spec here in `docs/`.
+
+### public/
+
+Public documentation for modders and content authors: the XML and Lua data the game reads, one reference page per definition kind. Start at [public/README.md](./public/README.md).
 
 ### development-log/
 
