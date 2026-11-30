@@ -1457,15 +1457,22 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<StructureBlueprint>(site.site)->delivered.size(), 1U) << "delivered once a route was found again";
 	}
 
-	TEST_F(ChainsTest, ANeedChainWhoseNeedIsMetBetweenLegsKeepsItsTaskAgainstLowerRungs) {
+	TEST_F(ChainsTest, ANeedChainWhoseNeedIsMetOnTheWayHoldsAgainstLowerRungsAndIsNotActedOnWhereItEnds) {
 		const EntityID colonist = createTester();
-		remember(colonist, {1.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		remember(colonist, {4.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind"); }, 1.0F));
 		setNeed(colonist, NeedType::Recreation, 100.0F); // its option is no longer offered
+		// The walk outlasts several decisions of the interval, none of which hands him to the idle stroll.
+		int walkingUpdates = 0;
+		while (task(colonist).state == TaskState::Moving && walkingUpdates < 100) {
+			ASSERT_TRUE(running(colonist, "unwind")) << "no idle option took it from its chain on the way";
+			world->update(kTick);
+			++walkingUpdates;
+		}
+		EXPECT_GT(walkingUpdates, 10);
 		run(2.0F);
-		EXPECT_TRUE(running(colonist, "unwind") || finishedCount("test/relax") == 1U) << "no idle option took it from its chain";
-		EXPECT_EQ(startedCount("test/relax"), 1U);
+		EXPECT_EQ(startedCount("test/relax"), 0U) << "a need no longer below seek is not acted on where the walk ends";
 	}
 
 	TEST_F(ChainWorkTest, AWorkChainWhoseGoalIsNoLongerAvailableKeepsItsTaskAgainstLowerRungs) {
