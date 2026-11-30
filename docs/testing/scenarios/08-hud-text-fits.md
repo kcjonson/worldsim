@@ -12,7 +12,7 @@ Every label in the game's HUD sits inside its box: buttons size to their labels,
 Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the dev server is on 127.0.0.1:8081. Bob's position is in `/api/state?what=colonists`.
 
 1. Look at the bottom bar: BUILD, PRODUCTION, ZONES and ROOMS each sit inside their own button, none touching the next.
-2. Spawn a crafting area beside Bob (`/api/dev/spawn?def=CraftingArea&at=<x+5>,<y>&n=1&scatter=0`), select it, open its crafting menu and queue Storage Box and Shelf.
+2. Spawn a crafting area beside Bob (`/api/dev/spawn?def=CraftingArea&at=<x+5>,<y>&n=1&scatter=0`), select it, open its crafting menu and queue Storage Box and Workbench.
 3. Expand Tasks on the right: each row's description wraps inside the panel with its position and distance at the right end, nothing past the panel's edge.
 4. Click Bob's card: in the panel, his task reads on one or more lines above a thin bar, and DRAFT, GO TO and PRIORITIES each fit their buttons.
 5. Build > Wall: the material and thickness cards hold their names.

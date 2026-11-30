@@ -9193,6 +9193,27 @@ namespace ecs::test {
 		EXPECT_LE(std::abs(local.x), 0.6F);
 	}
 
+	// A station in its crate, its store holding every input (the recipe has none), is offered to no one: nothing is
+	// crafted at it, and its bill and its store wait in the crate.
+	TEST_F(AIDecisionUseAreaTest, AStationInItsCrateIsNeverCraftedAt) {
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		const EntityID station = addStation();
+		world->getComponent<Inventory>(station)->addItem("Berry", 2);
+		world->addComponent<Packaged>(station, Packaged{});
+		const EntityID colonist = createColonist(kStationAt + glm::vec2{0.0F, 2.0F});
+		world->addComponent<Action>(colonist, Action{});
+		satisfyAllNeeds(*getNeeds(colonist));
+		for (int i = 0; i < 600; ++i) {
+			world->update(kTick);
+			ASSERT_NE(getTask(colonist)->type, TaskType::Craft) << "tick " << i;
+		}
+		const WorkQueue* queue = world->getComponent<WorkQueue>(station);
+		ASSERT_EQ(queue->jobs.size(), 1U);
+		EXPECT_EQ(queue->jobs.front().completed, 0U);
+		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Berry"), 2U) << "the store went";
+	}
+
 	// A box set down in the strip leaves the bench with nowhere to stand: one toast, its craft NowhereToStand across
 	// later polls (never Blocked or Available), its bills kept, and a colonist on his way there drops the task. The box
 	// taken away, the craft comes back of itself and the bills are worked; set down again, a second toast.

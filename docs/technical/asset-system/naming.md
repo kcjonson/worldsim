@@ -29,6 +29,7 @@ A def's `defName` is its key in its registry: unique among every definition in t
 | Storage Box | `StorageBox` |
 | Shelf | `Shelf` |
 | Crafting Area | `CraftingArea` |
+| Workbench | `Workbench` |
 | Big Rock | `BigRock` |
 
 ## Files and folders

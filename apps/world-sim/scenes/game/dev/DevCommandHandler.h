@@ -137,7 +137,8 @@ namespace world_sim {
 		// An unknown def is a 400.
 		DevRefusal devPlace(const app::DevRequest& cmd);
 		// package?def=<parts def>&at=<x>,<y>&target=<x>,<y>&turn=<degrees>: a crated item at `at` waiting to be installed
-		// at the target, as a crafted crate or a moved item is; the target held to the placement rules.
+		// at the target, as a crafted crate or a moved item is; the target held to the placement rules. Without a target
+		// it waits for the player to place it, as a crafted crate with no spot found does, and takes no turn.
 		DevRefusal devPackage(const app::DevRequest& cmd);
 		// view-config: reads the view config (rendering/view.xml, the copy the game loaded beside the exe) again and runs
 		// it (assets::reloadViewConfig): placed items, their ghosts, and crated items follow, each view drawing until its
@@ -170,7 +171,9 @@ namespace world_sim {
 		DevRefusal devWalls(const app::DevRequest& cmd);
 		// opening?seg=<id>&t= | pt=x,y&type=&built=: refused unless validateOpening accepts the placement.
 		DevRefusal	devOpening(const app::DevRequest& cmd);
-		void		devCraft(const app::DevRequest& cmd);
+		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is
+		// a 400.
+		DevRefusal	devCraft(const app::DevRequest& cmd);
 		// storage?at=x,y&item=<def>|*&category=&priority=&min=&max=: adds a rule to the nearest box. A
 		// named item's category comes from its definition (category= may only repeat it); an unknown
 		// item is a 400. category= picks the wildcard's category, RawMaterial by default.
