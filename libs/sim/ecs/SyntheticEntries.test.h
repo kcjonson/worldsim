@@ -6,6 +6,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/EntryLoader.h>
+#include <assets/PriorityConfig.h>
 #include <assets/ShippedEntries.test.h>
 
 #include <gtest/gtest.h>
@@ -40,6 +41,8 @@ namespace ecs::testing {
 		std::vector<std::string> trackedNeeds;
 		/// Shipped config folders (`behaviors`, `actions`) copied in beside what the test writes.
 		std::vector<std::string> shippedFolders;
+		/// Creature folders the test writes under `creatures/<Name>/`, loaded as creatures.
+		std::vector<std::string> creatures;
 	};
 
 	class SyntheticEntries {
@@ -88,7 +91,13 @@ namespace ecs::testing {
 
 		/// Everything under the root, read by loadEntries.
 		[[nodiscard]] assets::EntryLoad load() const {
-			assets::EntrySources sources{.configRoot = rootPath, .trackedNeeds = settings.trackedNeeds};
+			// A work entry's rung names a rung of the loaded ladder, if one is loaded.
+			assets::EntrySources sources{
+				.configRoot = rootPath, .rungs = assets::PriorityConfig::Get().rungs(), .trackedNeeds = settings.trackedNeeds
+			};
+			for (const std::string& creature : settings.creatures) {
+				sources.creatures.push_back(assets::creatureConfigFiles(rootPath / "creatures" / creature));
+			}
 			sources.definitionId = [lookup = settings.definitions](std::string_view name) -> std::optional<uint32_t> {
 				if (lookup != SyntheticDefinitions::Shipped) {
 					const assets::AssetRegistry& registry = assets::AssetRegistry::Get();

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <typeindex>
 #include <unordered_map>
@@ -50,9 +51,17 @@ public:
         return registry.createEntity();
     }
 
-    /// Destroy an entity
+    /// Destroy an entity; each destroy observer hears of it first.
     void destroyEntity(EntityID entity) {
+        for (const auto& observer : destroyObservers) {
+            observer(entity);
+        }
         registry.destroyEntity(entity);
+    }
+
+    /// Hear of every entity destroyed, just before it goes.
+    void addDestroyObserver(std::function<void(EntityID)> observer) {
+        destroyObservers.push_back(std::move(observer));
     }
 
     /// Check if entity is alive
@@ -220,6 +229,7 @@ private:
     }
 
     Registry registry;
+    std::vector<std::function<void(EntityID)>> destroyObservers;
     std::vector<std::unique_ptr<ISystem>> systems;
     std::unordered_map<std::type_index, ISystem*> systemMap;
     std::vector<SystemTiming> systemTimings;

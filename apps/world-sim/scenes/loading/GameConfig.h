@@ -5,6 +5,7 @@
 
 #include <assets/Entries.h>
 #include <ecs/ActionEntries.h>
+#include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 
 #include <filesystem>
@@ -18,6 +19,8 @@ namespace world_sim {
 		assets::EntryLibrary	 entries;
 		/// The action entries the sim's action factories read, resolved from `entries`.
 		ecs::ActionEntries		 actions;
+		/// Every chain of `entries` resolved for the chain runner.
+		ecs::ChainEntries		 chains;
 		std::vector<std::string> errors;
 	};
 

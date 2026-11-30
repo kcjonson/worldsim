@@ -9,6 +9,7 @@
 #include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <ecs/ActionEntries.h>
+#include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/components/Colony.h>
 #include <world/camera/WorldCamera.h>
@@ -65,6 +66,9 @@ namespace world_sim {
 
 		/// The action entries the sim's action factories read, resolved from `entries`.
 		ecs::ActionEntries actionEntries;
+
+		/// The chains of `entries` resolved for the chain runner.
+		ecs::ChainEntries chainEntries;
 
 		/// Store pending state (call from GameLoadingScene when done)
 		static void SetPending(std::unique_ptr<GameWorldState> state);
