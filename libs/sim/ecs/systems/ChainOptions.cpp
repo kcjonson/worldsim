@@ -992,16 +992,17 @@ namespace ecs {
 			// at: the trip he walked is not lost to it.
 			const Task		  arrived = *task;
 			const std::size_t refusals = chainRefusals.size();
+			// Set down before the attempt, as any selection does; a failed one leaves it down, which only loses a carry.
+			setDownUnplacedFurniture(entity, *inventory, *position, *best);
 			m_claims.retire(task->instanceId);
 			startChainOption(entity, *task, *movementTarget, *best, *position, *memory);
-			if (task->type == TaskType::Chain && task->chain.active()) {
-				setDownUnplacedFurniture(entity, *inventory, *position, *best);
-				return Arrival::Replaced;
-			}
 			if (chainRefusals.size() > refusals) {
 				*task = arrived;
 				chainRefusals.resize(refusals);
 				m_claims.append(entity, *task);
+				if (task->suspended) {
+					m_claims.suspend(entity, *task);
+				}
 				return Arrival::GoesOn;
 			}
 			return Arrival::Replaced;

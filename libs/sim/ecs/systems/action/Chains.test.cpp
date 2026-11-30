@@ -1054,6 +1054,16 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "rest_alone"));
 		EXPECT_TRUE(ecs::testing::isPerforming(action(colonist), "test/rest"));
 		EXPECT_FALSE(task(colonist).decideAtInterval);
+		// No refusal was left on him: once rest is done and both needs seek again, the next decision still picks the chain
+		// for both rather than passing it over as refused.
+		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest") == 1; }, 3.0F));
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		task(colonist).timeSinceEvaluation = 1.0F;
+		world->update(kTick);
+		const std::vector<EvaluatedOption> offered = chainOptionsOf(colonist);
+		const auto both = std::ranges::find(offered, uint8_t{2}, &EvaluatedOption::needsServed);
+		ASSERT_NE(both, offered.end());
+		EXPECT_EQ(both->status, OptionStatus::Selected) << "not refused where the walk ended";
 	}
 
 	// Nothing changed on the way: the action starts in the update the walk ends, as it always has.
