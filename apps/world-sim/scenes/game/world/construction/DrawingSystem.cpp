@@ -239,6 +239,9 @@ namespace world_sim {
 	}
 
 	std::string DrawingSystem::cursorGroundReason() const {
+		if (activeTool_ == ToolKind::Wall && !wallSegmentRefusal_.empty()) {
+			return wallSegmentRefusal_;
+		}
 		return pointSeen(cursor_) ? std::string("not on buildable ground") : std::string("the area is unexplored");
 	}
 
@@ -409,6 +412,7 @@ namespace world_sim {
 		willClose_ = false;
 		pendingClose_ = {};
 		cursorOffBuildableGround = false;
+		wallSegmentRefusal_.clear();
 		rectangleCorners_.clear();
 		rectangleLabel_.clear();
 		rectangleSnapKind_ = construction::RectangleSnapKind::None;
@@ -659,6 +663,7 @@ namespace world_sim {
 		lastValidation_ = {};
 		willClose_ = false;		// recomputed on the next move; don't leave a stale closing halo
 		cursorOffBuildableGround = false; // recomputed on the next move
+		wallSegmentRefusal_.clear();
 		editPreviewActive_ = false;
 		pendingClose_ = {};
 		if (points_.empty()) {
@@ -1368,8 +1373,15 @@ namespace world_sim {
 		}
 
 		// Live nav feedback for the wall rubber-band: off-mesh cursor reads red (see
-		// renderWallChainPreview). The commit gate re-checks the whole chain regardless.
+		// renderWallChainPreview). The segment to the cursor is checked too, the way the commit
+		// checks the chain, so a placed segment is one the end of the chain builds: a segment over
+		// a tree or water is refused when it is placed, never with the whole chain when it ends.
 		cursorOffBuildableGround = !pointOnBuildableGround(cursor_);
+		wallSegmentRefusal_.clear();
+		if (!cursorOffBuildableGround && !points_.empty()) {
+			wallSegmentRefusal_ = placementRefusal({points_.back(), cursor_});
+			cursorOffBuildableGround = !wallSegmentRefusal_.empty();
+		}
 
 		willClose_ = preset != nullptr && lastSnap_.closesShape() && lastValidation_.ok() && !cursorOffBuildableGround;
 		pendingClose_ = willClose_ ? closeVerdict() : CloseVerdict{};

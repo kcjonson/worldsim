@@ -927,15 +927,22 @@ TEST_F(DrawingFordTest, WallVertexInTheCreekIsRefused) {
 	EXPECT_TRUE(lastToastSaysNotBuildable());
 }
 
-TEST_F(DrawingFordTest, WallChainAcrossTheCreekIsRefusedAtCommit) {
+// A segment across the creek is refused as it is placed, both its ends on the bank, so the segments
+// placed before it are never lost with the chain when it ends (WOR-1205).
+TEST_F(DrawingFordTest, AWallSegmentAcrossTheCreekIsRefusedWhenPlacedAndTheChainKeepsTheRest) {
 	hostFoundation(kCreekY - 6.0F, kCreekY + 6.0F);
 	drawing->activateWallTool();
 	click({10.0F, kCreekY - 3.0F});
-	click({10.0F, kCreekY + 3.0F});
-	ASSERT_EQ(drawing->status().pointCount, 2) << "both ends are on the bank" << (toasts.empty() ? "" : ": " + toasts.back().second);
-	ASSERT_TRUE(drawing->finishChain());
-	EXPECT_TRUE(drawing->world().segments().empty());
+	click({14.0F, kCreekY - 3.0F});
+	ASSERT_EQ(drawing->status().pointCount, 2) << (toasts.empty() ? "" : toasts.back().second);
+	hover({14.0F, kCreekY + 3.0F});
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_EQ(drawing->status().message, "not on buildable ground");
+	click({14.0F, kCreekY + 3.0F});
+	EXPECT_EQ(drawing->status().pointCount, 2) << "the far bank is buildable, the segment to it is not";
 	EXPECT_TRUE(lastToastSaysNotBuildable()) << (toasts.empty() ? "no toast" : toasts.back().second);
+	ASSERT_TRUE(drawing->rightClick());
+	EXPECT_EQ(drawing->world().segments().size(), 1U) << (toasts.empty() ? "no toast" : toasts.back().second);
 }
 
 TEST_F(DrawingFordTest, WallChainOnTheBankIsCommitted) {
@@ -948,20 +955,17 @@ TEST_F(DrawingFordTest, WallChainOnTheBankIsCommitted) {
 	EXPECT_FALSE(drawing->world().segments().empty()) << (toasts.empty() ? "no toast" : toasts.back().second);
 }
 
-TEST_F(DrawingFordTest, WallCloseAcrossTheCreekIsRefused) {
+// A loop that would close over the creek never gets its far point: the segment to it is refused as it
+// is placed, and the two placed points stay.
+TEST_F(DrawingFordTest, AWallLoopCannotReachOverTheCreek) {
 	hostFoundation(kCreekY - 6.0F, kCreekY + 6.0F);
 	drawing->activateWallTool();
 	for (const glm::vec2 point : {glm::vec2{6.0F, kCreekY - 3.0F}, glm::vec2{14.0F, kCreekY - 3.0F}, glm::vec2{10.0F, kCreekY + 3.0F}}) {
 		click(point);
 	}
-	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	hoverToClose({6.0F, kCreekY - 3.0F});
-	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	EXPECT_FALSE(drawing->previewVerdict().valid);
-	clickToClose({6.0F, kCreekY - 3.0F});
-	EXPECT_TRUE(drawing->world().segments().empty());
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
 	EXPECT_EQ(lastToast(), "Can't build here: wall: not on buildable ground");
-	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_TRUE(drawing->world().segments().empty());
 }
 
 TEST_F(DrawingFordTest, WallCloseOnTheBankIsAccepted) {

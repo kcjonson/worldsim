@@ -799,6 +799,9 @@ namespace world_sim {
 		// they can't place there BEFORE committing. The commit gate re-checks every vertex regardless, so
 		// this is feedback only.
 		bool cursorOffBuildableGround = false;
+		// The wall tool: why the segment from the last placed point to the snapped cursor may not be built
+		// (placementRefusal), empty when it may or with no point placed. Sets cursorOffBuildableGround.
+		std::string wallSegmentRefusal_;
 
 		// Rectangle tool: the corners and the size label of the rectangle the first corner
 		// (points_) and the snapped cursor span, refreshed every move; empty when they make
