@@ -735,7 +735,7 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "linger", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
 		run(0.3F);
 		// A hand-written need met where he stands (the ground), so nothing but the action in progress holds it off.
-		setNeed(colonist, NeedType::Bladder, 5.0F);
+		setNeed(colonist, NeedType::Energy, 5.0F);
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
 
@@ -781,7 +781,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, R08_AChainWhoseRouteFailedIsLeftForWhatTheCreatureCanReach) {
 		const EntityID colonist = createColonist();
 		// A hand-written need met where he stands (the ground): a fix he can reach.
-		setNeed(colonist, NeedType::Bladder, 25.0F);
+		setNeed(colonist, NeedType::Energy, 25.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
 		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});
@@ -1057,8 +1057,8 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "rest_alone"));
 		EXPECT_TRUE(ecs::testing::isPerforming(action(colonist), "test/rest"));
 		EXPECT_FALSE(task(colonist).decideAtInterval);
-		// No refusal was left on him: once rest is done and both needs seek again, the next decision still picks the chain
-		// for both rather than passing it over as refused.
+		// No refusal was left on him: once rest is done and both needs seek again, the next decision still offers the chain
+		// for both rather than passing it over as refused (whether it is picked is the ring's draw: it wins only a tie).
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest") == 1; }, 3.0F));
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		task(colonist).timeSinceEvaluation = 1.0F;
@@ -1066,7 +1066,7 @@ namespace ecs::test {
 		const std::vector<EvaluatedOption> offered = chainOptionsOf(colonist);
 		const auto both = std::ranges::find(offered, uint8_t{2}, &EvaluatedOption::needsServed);
 		ASSERT_NE(both, offered.end());
-		EXPECT_EQ(both->status, OptionStatus::Selected) << "not refused where the walk ended";
+		EXPECT_TRUE(both->status == OptionStatus::Selected || both->status == OptionStatus::Available) << "not refused where the walk ended";
 	}
 
 	// Nothing changed on the way: the action starts in the update the walk ends, as it always has.
@@ -1103,21 +1103,24 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return finishedCount("test/scrub") == 1; }, 3.0F));
 	}
 
-	TEST_F(ChainsTest, R04_AnInterruptableChainActionYieldsToAnOptionOnItsOwnRung) {
+	// Temperature seeks too: bask serves both needs, but serving more needs only breaks a tie of score, so the relax in
+	// progress (its distance 0 and its in-progress bonus) holds against the farther bask on the same rung. An option
+	// clearly ahead on its rung takes over (R03); a higher rung interrupts the action (R04, the non-interruptable test).
+	TEST_F(ChainsTest, R04_AnInterruptableChainActionHoldsAgainstAFartherChainForMoreNeedsOnItsRung) {
 		const EntityID colonist = createTester();
 		remember(colonist, {1.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		remember(colonist, {-6.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind") && action(colonist).isActive(); }, 5.0F));
-		// Temperature seeks too: bask serves both needs, so it outranks unwind on the same rung.
 		setNeed(colonist, NeedType::Temperature, 30.0F);
-		EXPECT_TRUE(runUntil([&] { return running(colonist, "bask"); }, 1.0F)) << "the interruptable relax yields to its own rung";
+		EXPECT_FALSE(runUntil([&] { return running(colonist, "bask"); }, 1.0F)) << "the chain for both needs jumped the relax in progress";
 	}
 
+	// Unwind and bask tied on score (the pond and the rock 2 m either side): the chain serving both needs wins the tie.
 	TEST_F(ChainsTest, OneOptionForAChainSeveralNeedsNameRanksByTheNeedsItServes) {
 		const EntityID colonist = createTester();
 		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		remember(colonist, {-10.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		remember(colonist, {-2.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		setNeed(colonist, NeedType::Temperature, 30.0F);
 		world->update(kTick);
@@ -1128,11 +1131,11 @@ namespace ecs::test {
 		EXPECT_FALSE(stroll->targetPosition.has_value()) << "never reached, so its target drew nothing from the generator";
 		const auto basks = std::ranges::count_if(offered, [](const EvaluatedOption& option) { return option.needsServed == 2; });
 		EXPECT_EQ(basks, 1) << "one option serves both needs that name bask";
-		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it ranks ahead of the nearer unwind";
+		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it wins its tie with unwind";
 		const NeedsComponent& needs = *world->getComponent<NeedsComponent>(colonist);
 		EXPECT_EQ(task(colonist).chain.needs, needs.bitOf(NeedType::Recreation) | needs.bitOf(NeedType::Temperature));
 		EXPECT_EQ(task(colonist).chain.entryKind, ChainEntryKind::Need);
-		EXPECT_EQ(task(colonist).reason.rfind("Recreation at 25%", 0), 0U) << "the trace names its lowest need: " << task(colonist).reason;
+		EXPECT_EQ(task(colonist).reason.rfind("Recreation at 25%", 0), 0U) << "the trace names its earlier need: " << task(colonist).reason;
 	}
 
 	TEST_F(ChainsTest, AnIdleRowIsOfferedOnTheIdleRungAndRunsItsChain) {

@@ -1083,7 +1083,7 @@ Chunk::generate()                                   worker thread
         ├── NavInputBuilder::buildInput      navRings → NavInputPolygon (D9)
         ├── ChunkRenderer                    uploads the textures; tile.frag paints (D10, D16)
         ├── VisionSystem pass 3              shorePoints (D11)
-        ├── ToiletLocationFinder             distanceToWaterMm (not on the shore)
+        ├── QueryEvaluator (on_shore fact)   distanceToWaterMm (not on the shore)
         └── PlacementExecutor                isInsideWater, the land field (D16); later
                                              distanceToWater, ring side, curvature (R8, R9, L5)
 ```

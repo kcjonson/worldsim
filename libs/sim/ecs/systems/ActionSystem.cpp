@@ -99,7 +99,7 @@ namespace ecs {
 				if (task.type == TaskType::Build || task.type == TaskType::Deconstruct) {
 					startBuildAction(entity, task, action);
 				} else {
-					startAction(entity, task, action, position, memory, needs, inventory);
+					startAction(entity, task, action, position, memory, inventory);
 				}
 
 				// Only a genuine start counts. A start routine may decline to start an action (no reachable pickup,
@@ -186,7 +186,6 @@ namespace ecs {
 		Action&				  action,
 		const Position&		  position,
 		Memory&				  memory,
-		const NeedsComponent& needs,
 		Inventory&			  inventory
 	) {
 		// Handle Craft tasks separately
@@ -214,7 +213,7 @@ namespace ecs {
 		}
 
 		// Handle FulfillNeed tasks
-		startNeedAction(task, action, position, memory, needs, inventory);
+		startNeedAction(task, action, position, memory, inventory);
 	}
 
 	void ActionSystem::advanceAction(float deltaTime, const Actor& actor, Action& action) {

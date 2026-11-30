@@ -11,11 +11,11 @@ namespace ecs {
 
 	namespace {
 
-		/// The one effect besides `<restore>` and `<spawn>` an action's factory performs, required exactly once.
+		/// The one effect besides `<restore>` an action's factory performs, required exactly once.
 		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, WorkUp, WorkDown };
 
 		/// How the action's `<restore>` rows are written.
-		enum class RestoreForm : uint8_t { None, Amount, Nutrition, SleepQuality };
+		enum class RestoreForm : uint8_t { None, Nutrition, SleepQuality };
 
 		using assets::ActionDuration;
 		using assets::ActionTarget;
@@ -36,7 +36,6 @@ namespace ecs {
 			RestoreForm					restoreForm = RestoreForm::None;
 			/// The need the action serves, restored by its primary row; Count for none.
 			NeedType primary = NeedType::Count;
-			bool	 spawns = false;
 		};
 
 		constexpr ActionTarget kLooseItem{.kind = ActionTarget::Kind::LooseItem};
@@ -59,26 +58,6 @@ namespace ecs {
 			 .asleep = true,
 			 .restoreForm = RestoreForm::SleepQuality,
 			 .primary = NeedType::Energy},
-			{.id = "human/urinate",
-			 .factory = "Toilet",
-			 .file = "behaviors/human/relieving.xml",
-			 .action = FactoryAction::Urinate,
-			 .restoreForm = RestoreForm::Amount,
-			 .primary = NeedType::Bladder},
-			{.id = "human/defecate",
-			 .factory = "Toilet",
-			 .file = "behaviors/human/relieving.xml",
-			 .action = FactoryAction::Defecate,
-			 .restoreForm = RestoreForm::Amount,
-			 .primary = NeedType::Digestion,
-			 .spawns = true},
-			{.id = "human/relieve_both",
-			 .factory = "Toilet",
-			 .file = "behaviors/human/relieving.xml",
-			 .action = FactoryAction::RelieveBoth,
-			 .restoreForm = RestoreForm::Amount,
-			 .primary = NeedType::Bladder,
-			 .spawns = true},
 			{.id = "pickup",
 			 .factory = "Pickup",
 			 .file = "actions/carrying.xml",
@@ -455,7 +434,6 @@ namespace ecs {
 			/// What the effects of one entry have shown so far.
 			struct EffectTally {
 				std::size_t performed = 0;
-				std::size_t spawns = 0;
 				std::size_t sideRows = 0;
 				/// A row names the need the action serves.
 				bool primarySeen = false;
@@ -503,11 +481,7 @@ namespace ecs {
 							readRestore(*restore, expected, effect, tally);
 						}
 					} else if (std::holds_alternative<assets::SpawnEffect>(row)) {
-						if (!expected.spawns) {
-							refuse(effect + " is not an effect the sim's " + factory + " action performs");
-						} else if (++tally.spawns > 1) {
-							refuse(effect + " is a second <spawn>; the sim's " + factory + " action spawns one bio pile");
-						}
+						refuse(effect + " is not an effect the sim's " + factory + " action performs");
 					} else if (std::holds_alternative<assets::DamageEffect>(row)) {
 						continue;
 					} else if (performs == Performs::Nothing || performs != expected.performs) {
@@ -529,9 +503,6 @@ namespace ecs {
 				}
 				if (expected.primary != NeedType::Count && !tally.primarySeen) {
 					refuse("has no <restore> of " + needIdOf(expected.primary) + ", the need the sim's " + factory + " action serves");
-				}
-				if (expected.spawns && tally.spawns == 0) {
-					refuse("has no <spawn> effect; the sim's " + factory + " action spawns one bio pile");
 				}
 			}
 
@@ -569,9 +540,7 @@ namespace ecs {
 					(scaled && restore.scaleBy->fact != kSleepQualityFact)) {
 					refuse(
 						effect + " must restore " +
-						(wantsNutrition ? std::string("from=\"nutrition\" with a scale")
-						 : wantsSleep	? std::string("an amount with scaleBy=\"sleep_quality\"")
-										: std::string("a plain amount")) +
+						(wantsNutrition ? std::string("from=\"nutrition\" with a scale") : std::string("an amount with scaleBy=\"sleep_quality\"")) +
 						", the creature's own, with no seconds or upTo; that is what the sim's " + factory + " action applies"
 					);
 					return;

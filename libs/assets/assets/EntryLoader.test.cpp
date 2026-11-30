@@ -1358,22 +1358,29 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
 
-	// The human's needs in its order, each from the behavior that brings it; thirst, hygiene, and recreation are met by
-	// a chain, drinking and washing at water and enjoying nature, and the rest by the hand-written needs code or nothing.
-	const std::vector<std::pair<std::string, std::string>> chainOf = {
-		{"thirst", "common/drink_at_water"},
-		{"hygiene", "human/wash_at_water"},
-		{"recreation", "human/enjoy_nature"},
+	// The human's needs in its order, each from the behavior that brings it; thirst, hygiene, recreation, bladder, and
+	// digestion are met by chains, drinking and washing at water, enjoying nature, and relieving (one for each need and
+	// one for both, while the other need seeks too), and the rest by the hand-written needs code or nothing.
+	const std::vector<std::pair<std::string, std::vector<std::string>>> chainsOf = {
+		{"thirst", {"common/drink_at_water"}},
+		{"hygiene", {"human/wash_at_water"}},
+		{"recreation", {"human/enjoy_nature"}},
+		{"bladder", {"human/relieve_bladder", "human/relieve_both"}},
+		{"digestion", {"human/relieve_bowels", "human/relieve_both"}},
 	};
 	std::vector<std::pair<std::string, std::string>> needs;
 	for (const CreatureNeed& need : creature->needs) {
 		ASSERT_TRUE(need.behavior.valid());
 		needs.emplace_back(loaded.library.needIds[need.id.index], loaded.library.behaviors[need.behavior.index].id);
-		const auto chained = std::ranges::find(chainOf, needs.back().first, &std::pair<std::string, std::string>::first);
-		EXPECT_EQ(need.satisfiedBy.size(), chained != chainOf.end() ? 1U : 0U) << needs.back().first;
+		const auto chained = std::ranges::find(chainsOf, needs.back().first, &std::pair<std::string, std::vector<std::string>>::first);
+		EXPECT_EQ(need.satisfiedBy.size(), chained != chainsOf.end() ? chained->second.size() : 0U) << needs.back().first;
 		EXPECT_TRUE(need.moodCost.has_value()) << needs.back().first;
-		if (chained != chainOf.end() && need.satisfiedBy.size() == 1U && need.satisfiedBy.front().chain.has_value()) {
-			EXPECT_EQ(loaded.library.chains[need.satisfiedBy.front().chain->handle.index].id, chained->second);
+		if (chained != chainsOf.end() && need.satisfiedBy.size() == chained->second.size()) {
+			std::vector<std::string> rows;
+			for (const auto& row : need.satisfiedBy) {
+				rows.push_back(row.chain.has_value() ? loaded.library.chains[row.chain->handle.index].id : std::string());
+			}
+			EXPECT_EQ(rows, chained->second) << needs.back().first;
 		}
 	}
 	EXPECT_EQ(

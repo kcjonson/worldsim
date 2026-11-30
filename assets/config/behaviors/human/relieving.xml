@@ -3,19 +3,47 @@
 <behavior id="relieving" label="Relieving self">
   <need id="bladder" label="Bladder" seek="30" urgent="20" critical="10">
     <drains perGameMinute="0.03"/>
+    <satisfiedBy chain="relieve_bladder"/>
+    <satisfiedBy chain="relieve_both" when="seeking(digestion)"/>
   </need>
   <need id="digestion" label="Digestion" seek="30" urgent="20" critical="10">
     <drains perGameMinute="0.02"/>
+    <satisfiedBy chain="relieve_bowels"/>
+    <satisfiedBy chain="relieve_both" when="seeking(bladder)"/>
   </need>
 
-  <action id="urinate" seconds="2" hands="any" interruptable="false">
+  <chain id="relieve_bladder">
+    <go query="place_to_relieve"/>
+    <do action="urinate"/>
+  </chain>
+  <chain id="relieve_bowels">
+    <go query="place_to_relieve"/>
+    <do action="defecate"/>
+  </chain>
+  <chain id="relieve_both">
+    <go query="place_to_relieve"/>
+    <do action="relieve_both"/>
+  </chain>
+
+  <query id="place_to_relieve">
+    <from capability="toilet"/>
+    <from place="grid" spacing="3" radius="25"/>
+    <from place="here" fallback="true"/>
+    <exclude fact="on_shore"/>
+    <prefer fact="is_place"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="waste_nearby" by="10"/>
+    <weigh fact="food_nearby" by="-20"/>
+  </query>
+
+  <action id="urinate" label="Toilet" seconds="2" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
   </action>
-  <action id="defecate" seconds="4" hands="any" interruptable="false">
+  <action id="defecate" label="Toilet" seconds="4" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
   </action>
-  <action id="relieve_both" seconds="5" hands="any" interruptable="false">
+  <action id="relieve_both" label="Toilet" seconds="5" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>

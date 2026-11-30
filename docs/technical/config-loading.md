@@ -207,11 +207,11 @@ row in a fixed-duration action paying along, a second bound in an open-ended act
 amount 0, and a `<spawn>` on the ground of a carryable, harvestable, craftable, or storage definition (`[actions]
 extra.xml: <action id="bash"> effect 1 <damage> lowers a condition, which nothing in the sim has`). The
 loader itself refuses `pays="end"` and a `curve` on an open-ended action. Over those rules, each entry the
-hand-written action factories and the hands rule read (`human/eat`, `human/urinate`, `pickup`, `craft`, and the rest)
+hand-written action factories and the hands rule read (`human/eat`, `human/sleep`, `pickup`, `craft`, and the rest)
 is checked against the fixed shape its factory reads, listed in that header; an entry missing, or with anything its
-factory does not read, is an error the same way (`[behaviors] human/relieving.xml: <action id="urinate"> pays must be end; the sim's
-Toilet action pays when it completes`; a missing one, `action "human/urinate" is missing; the sim's Toilet action reads
-it from behaviors/human/relieving.xml`). An action's `label` is read as written, what the task list calls
+factory does not read, is an error the same way (`[behaviors] human/sleeping.xml: <action id="sleep"> pays must be end; the sim's
+Sleep action pays when it completes`; a missing one, `action "human/sleep" is missing; the sim's Sleep action reads
+it from behaviors/human/sleeping.xml`). An action's `label` is read as written, what the task list calls
 it while it runs; `ecs::resolveChainEntries` refuses a chain whose `do` names an action without one
 (`[behaviors] human/washing.xml: <chain id="wash_at_water"> step 2 <do> performs "human/wash", which has no label;
 the player sees a running action by its label`).

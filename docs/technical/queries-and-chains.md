@@ -649,14 +649,14 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="waste_nearby" by="10"/>
     <weigh fact="food_nearby" by="-20"/>
   </query>
-  <action id="urinate" seconds="2" hands="any" interruptable="false">
+  <action id="urinate" label="Toilet" seconds="2" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
   </action>
-  <action id="defecate" seconds="4" hands="any" interruptable="false">
+  <action id="defecate" label="Toilet" seconds="4" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
   </action>
-  <action id="relieve_both" seconds="5" hands="any" interruptable="false">
+  <action id="relieve_both" label="Toilet" seconds="5" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
@@ -691,14 +691,19 @@ condition term: the number of edible units the creature carries in hands, belt, 
 included. The `eat` action's Digestion effect is why `human/relieving` brings Digestion.
 
 `seeking(need)` is true while that need of the creature is below its seek level. A chain that several
-needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek,
-and among options on one rung the one serving more needs ranks first, ahead of score. So when Bladder
+needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek.
+It ranks ahead of its sibling chains, the chains of the needs it serves: at a decision by winning a
+tie of score (they ask one query, so with none of them running they tie), and on arrival by rule
+([Re-checked on arrival](#re-checked-on-arrival)). It does not rank ahead of anything else on its rung
+by serving more needs, and a running sibling keeps its in-progress bonus against it. So when Bladder
 and Digestion are both below seek, `relieve_both` is offered once and wins over `relieve_bladder` and
-`relieve_bowels` every time; when only one is below seek, `relieve_both` is not offered.
+`relieve_bowels` at a fresh decision; when only one is below seek, `relieve_both` is not offered. It is
+shown by the need that set its rung, a critical one first and then the earliest in the hand-written
+code's need order, so Bladder and Digestion both below seek read as Bladder.
 
 Any known latrine is taken before a spot on the ground, at any distance. With none, the grid's spots
-off the shore are scored as the toilet finder scores them; with no such spot, or one with a route
-verdict, the colonist relieves itself where it stands.
+off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
+for the next one, and with no spot left the colonist relieves itself where it stands.
 
 Sleep takes any known bed before the ground, at any distance, and the ground where the colonist stands
 when it knows none.
@@ -1135,7 +1140,8 @@ switch gate applies to it as to any action. The chain's steps stay a straight li
 step or a `when` on one.
 
 Relief meets both needs this way: a colonist sets out on `relieve_bladder`, Digestion crosses seek on the way, and where
-the walk ends `relieve_both` ranks first, since it serves more needs, and acts at the same spot. A need something else
+the walk ends `relieve_both` ranks first, since there the sibling serving more of the needs that seek ranks ahead of the
+arriving chain's in-progress bonus, and acts at the same spot. A need something else
 met on the way is not acted on.
 
 Work and idle chains are not asked again on arrival; the checks on their targets, their claims, and their action's start
@@ -1686,8 +1692,8 @@ is the authority for the (rung, score) key and the switch gate.
 `urgent_need` and `own_unfinished_work` are given options by [An urgent-need rung](#an-urgent-need-rung)
 and [Interruptable crafts](#interruptable-crafts) under Changes to behavior. `survival` is reserved for
 the threats of [Interruptable crafts](./interruptable-crafts.md#the-ladder), and no entry names it.
-Within a rung an option serving more of the creature's needs ranks first; then the score is
-arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
+Within a rung an option serving a need ranks before one serving none, and among options tied on score the one serving
+more of the creature's needs ranks first. The score is arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
 margin, a box's storage priority for stocking, and the colony member's priority for the work's
 category.
 
@@ -2504,6 +2510,16 @@ Rules from the first build of washing:
 Rules from the first build of drinking:
 
 - 2026-11-30: Tied need options rank in the hand-written code's need order, whichever path meets each need.
+
+Rules from the first build of relieving:
+
+- 2026-11-30: A need's chain option whose first target is a place reads `(using ground)` while that place is where the
+  creature stands, as a hand-written need met on the ground reads.
+- 2026-11-30: A chain several needs name ranks ahead of its sibling chains only: by a tie of score at a decision, and by
+  rule where a walk ends; elsewhere on its rung serving more needs changes nothing, replacing "ranks first, ahead of score".
+- 2026-11-30: A chain several needs name is shown by a critical need first, then the earliest in the hand-written code's
+  need order, replacing "the lowest".
+- 2026-11-30: A relief spot with a route verdict is passed over for the next spot (owner ruling).
 
 Rules from the first build of colony membership:
 

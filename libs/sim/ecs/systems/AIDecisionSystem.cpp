@@ -29,7 +29,6 @@
 #include "../components/StorageConfiguration.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
-#include "../components/ToiletLocationFinder.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 #include "ActionSystem.h"
@@ -131,11 +130,9 @@ namespace ecs {
 					return assets::CapabilityType::Edible;
 				case NeedType::Energy:
 					return assets::CapabilityType::Sleepable;
+				case NeedType::Thirst:
 				case NeedType::Bladder:
 				case NeedType::Digestion:
-					// Both bladder and digestion use Toilet capability
-					return assets::CapabilityType::Toilet;
-				case NeedType::Thirst:
 				case NeedType::Hygiene:
 				case NeedType::Recreation:
 				case NeedType::Temperature:
@@ -170,11 +167,9 @@ namespace ecs {
 							return &actions.eat();
 						case NeedType::Energy:
 							return &actions.sleep();
-						case NeedType::Bladder:
-							return &actions.urinate();
-						case NeedType::Digestion:
-							return &actions.defecate();
 						case NeedType::Thirst:
+						case NeedType::Bladder:
+						case NeedType::Digestion:
 						case NeedType::Hygiene:
 						case NeedType::Recreation:
 						case NeedType::Temperature:
@@ -2907,7 +2902,7 @@ namespace ecs {
 			const auto& need = needs.get(needType);
 
 			// Check if we're already pursuing this need - if so, preserve the target
-			// This prevents "chasing a moving target" when toilet/sleep location is recalculated
+			// This prevents "chasing a moving target" when the sleep location is recalculated
 			// Also preserve when Arrived to prevent recalculation while action is starting
 			bool alreadyPursuingThisNeed = currentTask.isActive() && currentTask.type == TaskType::FulfillNeed &&
 										   currentTask.needToFulfill == needType &&
@@ -2920,8 +2915,7 @@ namespace ecs {
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
 			option.critical = need.isCritical();
-			// Needs tied on rung and score are taken in NeedType order, a chain's need among them (higherPriority): bladder and
-			// digestion tie when both fall back to the ground where he stands (distance 0).
+			// Needs tied on rung and score are taken in NeedType order, a chain's need among them (higherPriority).
 			option.tiebreakId = static_cast<uint64_t>(needType);
 
 			// Special handling for hunger: check inventory first
@@ -3034,47 +3028,20 @@ namespace ecs {
 				} else {
 					option.status = OptionStatus::Satisfied;
 				}
-			} else if (needType == NeedType::Energy || needType == NeedType::Bladder || needType == NeedType::Digestion) {
-				// Ground fallback for sleep and toilet
-				// Only do expensive location finding if the need actually needs attention
-				if (!need.needsAttention()) {
-					option.status = OptionStatus::Satisfied;
-					option.targetPosition = position.value;
-					option.distanceToTarget = 0.0F;
-				} else if (alreadyPursuingThisNeed && !hasVerdict(0, currentTask.workTarget())) {
-					// Preserve existing target to avoid "chasing" a moving target
-					option.targetPosition = currentTask.targetPosition;
-					option.distanceToTarget = glm::distance(position.value, currentTask.targetPosition);
-					option.status = OptionStatus::Available;
-				} else if ((needType == NeedType::Bladder || needType == NeedType::Digestion) && m_chunkManager != nullptr &&
-						   m_navSystem != nullptr) {
-					// For toilet needs, try smart location finder
-					// A spot whose route already failed is no spot: go where the colonist stands instead.
-					auto location = findToiletLocation(position.value, *m_chunkManager, *m_navSystem, memory);
-					// Asked at every decision while the need waits behind other work: say only when the answer moves.
-					if (location != sourceReach.lastToiletSpot) {
-						sourceReach.lastToiletSpot = location;
-						if (location.has_value()) {
-							LOG_DEBUG(Engine, "[ToiletLocation] Entity %llu: found at (%.1f, %.1f)", static_cast<unsigned long long>(entity), location->x, location->y);
-						}
-					}
-					if (location.has_value() && !hasVerdict(0, *location)) {
-						option.targetPosition = *location;
-						option.distanceToTarget = glm::distance(position.value, *location);
-						option.status = OptionStatus::Available;
-					} else {
-						// Fallback to current position
-						option.targetPosition = position.value;
-						option.distanceToTarget = 0.0F;
-						option.status = OptionStatus::Available;
-					}
-				} else {
-					option.targetPosition = position.value;
-					option.distanceToTarget = 0.0F;
-					option.status = OptionStatus::Available;
-				}
+			} else if (!need.needsAttention()) {
+				// No bed: sleep's ground fallback, where he stands
+				option.status = OptionStatus::Satisfied;
+				option.targetPosition = position.value;
+				option.distanceToTarget = 0.0F;
+			} else if (alreadyPursuingThisNeed && !hasVerdict(0, currentTask.workTarget())) {
+				// Preserve existing target to avoid "chasing" a moving target
+				option.targetPosition = currentTask.targetPosition;
+				option.distanceToTarget = glm::distance(position.value, currentTask.targetPosition);
+				option.status = OptionStatus::Available;
 			} else {
-				option.status = !need.needsAttention() ? OptionStatus::Satisfied : OptionStatus::NoSource;
+				option.targetPosition = position.value;
+				option.distanceToTarget = 0.0F;
+				option.status = OptionStatus::Available;
 			}
 
 			trace.options.push_back(option);

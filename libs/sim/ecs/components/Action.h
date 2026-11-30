@@ -45,9 +45,8 @@ namespace ecs {
 		None = 0,
 
 		// Need Fulfillment Actions
-		Eat,	// Consuming food item from inventory
-		Sleep,	// Sleeping on ground or bed
-		Toilet, // Using toilet or ground relief
+		Eat,   // Consuming food item from inventory
+		Sleep, // Sleeping on ground or bed
 
 		// Resource Collection Actions
 		Pickup,	  // Pick up ground item directly into inventory
@@ -304,7 +303,7 @@ namespace ecs {
 		glm::vec2 startPosition{0.0F, 0.0F};
 
 		/// Whether this action can be interrupted by higher-priority tasks.
-		/// Biological needs (Eat, Toilet) are NOT interruptable.
+		/// Eating is NOT interruptable.
 		/// Sleep can be interrupted for critical needs.
 		bool interruptable = true;
 
@@ -416,18 +415,6 @@ namespace ecs {
 		static Action Sleep(const ActionEntries& actions, float quality) {
 			Action action = fromEntry(ActionType::Sleep, actions.sleep());
 			action.context.sleepQuality = quality;
-			return action;
-		}
-
-		/// Factory: Toilet action - relieves the bladder, the bowels, or both, from the matching entry; only a relief
-		/// whose entry spawns (the bowels) leaves a bio pile.
-		/// @param position Where the colonist relieves himself
-		/// @param doPee Whether to relieve bladder; at least one of doPee and doPoop is true
-		/// @param doPoop Whether to relieve digestion
-		static Action Toilet(const ActionEntries& actions, glm::vec2 position, bool doPee, bool doPoop) {
-			const ActionValues& values = doPee && doPoop ? actions.relieveBoth() : (doPoop ? actions.defecate() : actions.urinate());
-			Action				action = fromEntry(ActionType::Toilet, values);
-			action.targetPosition = position;
 			return action;
 		}
 
@@ -660,11 +647,10 @@ namespace ecs {
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 14> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 13> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Eat, "Eat"},
 		{ActionType::Sleep, "Sleep"},
-		{ActionType::Toilet, "Toilet"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
 		{ActionType::Withdraw, "Withdraw"},

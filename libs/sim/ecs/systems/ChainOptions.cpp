@@ -560,7 +560,8 @@ namespace ecs {
 				continue;
 			}
 			// On the rung of the most pressing need it serves, and shown by the need that set that rung: a critical need
-			// before any other, the lowest within that.
+			// before any other, the earliest in the hand-written code's need order within that (as two tied hand-written
+			// needs rank), then the earliest in the creature's list.
 			const Need* shown = nullptr;
 			std::size_t shownSlot = 0;
 			const char* label = "";
@@ -572,8 +573,9 @@ namespace ecs {
 					continue;
 				}
 				const Need& need = decision.needs.at(slot);
+				const auto	order = [&](std::size_t of) { return std::pair(decision.needs.typeOf(of), of); };
 				const bool	presses = shown == nullptr || (need.isCritical() && !shown->isCritical()) ||
-								 (need.isCritical() == shown->isCritical() && need.value < shown->value);
+								 (need.isCritical() == shown->isCritical() && order(slot) < order(shownSlot));
 				if (presses) {
 					shown = &need;
 					shownSlot = slot;
@@ -937,6 +939,7 @@ namespace ecs {
 		option.targetReachable = true;
 		option.targetDefNameId = first.defNameId;
 		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::Box ? first.key : 0U;
+		option.targetIsPlace = first.kind == ChainTarget::Kind::Place;
 		option.distanceToTarget = glm::distance(decision.position.value, first.position);
 	}
 
@@ -978,13 +981,24 @@ namespace ecs {
 		arrivalOptions.clear();
 		addNeedOptions(decision, *creature, arrivalOptions, &task->chain);
 
+		// Where the walk ends the sibling serving more of the needs that seek ranks first, ahead of the arriving chain's
+		// in-progress bonus: a need that crossed seek on the way is met in the same stop.
+		const auto ranksAbove = [](const EvaluatedOption& option, const EvaluatedOption& other) {
+			if (option.tier != other.tier) {
+				return option.tier < other.tier;
+			}
+			if (option.needsServed != other.needsServed) {
+				return option.needsServed > other.needsServed;
+			}
+			return EvaluatedOption::higherPriority(option, other);
+		};
 		const EvaluatedOption* best = nullptr;
 		for (EvaluatedOption& option : arrivalOptions.options) {
 			if (option.status != OptionStatus::Available || option.chainOffer >= chainOffers.size()) {
 				continue;
 			}
 			rankChainOption(option, *task);
-			if (best == nullptr || EvaluatedOption::higherPriority(option, *best)) {
+			if (best == nullptr || ranksAbove(option, *best)) {
 				best = &option;
 			}
 		}

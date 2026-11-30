@@ -18,9 +18,6 @@
 //
 // - human/eat (Eat): `seconds`; one `<consume count>`; a `<restore need="hunger" from="nutrition" scale>` above 0, and
 //   at most one other `<restore from="nutrition">`, its side effect.
-// - human/urinate, human/defecate, human/relieve_both (Toilet): `seconds`; a `<restore amount>` above 0 of the need it
-//   serves (bladder, digestion, bladder), and at most one other `<restore amount>`, its side effect, of either sign.
-//   human/defecate and human/relieve_both each have one `<spawn def into>`.
 // - human/sleep (Sleep): `seconds`; `asleep="true"`; one `<restore need="energy" amount scaleBy="sleep_quality">`
 //   above 0.
 // - pickup, withdraw, pickup_packaged (Pickup, Withdraw, PickupPackaged): `seconds`; one `<take>` without `clears`;
@@ -144,9 +141,6 @@ namespace ecs {
 	enum class FactoryAction : uint8_t {
 		Eat,
 		Sleep,
-		Urinate,
-		Defecate,
-		RelieveBoth,
 		Pickup,
 		Withdraw,
 		Harvest,
@@ -178,9 +172,6 @@ namespace ecs {
 
 		[[nodiscard]] const ActionValues& eat() const { return of(FactoryAction::Eat); }
 		[[nodiscard]] const ActionValues& sleep() const { return of(FactoryAction::Sleep); }
-		[[nodiscard]] const ActionValues& urinate() const { return of(FactoryAction::Urinate); }
-		[[nodiscard]] const ActionValues& defecate() const { return of(FactoryAction::Defecate); }
-		[[nodiscard]] const ActionValues& relieveBoth() const { return of(FactoryAction::RelieveBoth); }
 		[[nodiscard]] const ActionValues& pickup() const { return of(FactoryAction::Pickup); }
 		[[nodiscard]] const ActionValues& withdraw() const { return of(FactoryAction::Withdraw); }
 		[[nodiscard]] const ActionValues& harvest() const { return of(FactoryAction::Harvest); }
