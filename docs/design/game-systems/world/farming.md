@@ -511,6 +511,8 @@ Crops that fit poorly are listed in orange or red with their reason; none is hid
 
 ## The scheduler
 
+The scheduler is a follow-up (WOR-1234), built after the first farming implementation. Until it exists, each field runs on its crop's defaults ([Defaults](#defaults)): the crop's steps and triggers, its default rotation, and no adjustments.
+
 The scheduler is a Dialog, opened with Schedule on a field's panel. It holds the field's rotation and every step of every entry in it.
 
 ### Rotation
@@ -1082,3 +1084,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: crop success, growth rate, and yield relate to the farmers' skill and the colony's knowledge of the crop; skill and knowledge are their own specs. Owner: "we'll need to expand this with skill and knowledge. which are their own specs. but we'll need to note that crop success, growth rate, etc are somehow related."
 - 2026-11-30: there is no seed reserve; the reserve and the Grow for setting are removed. Seed is an ordinary item, stored and hauled like any other, and keeping enough for sowing is the player's stock management through storage. Owner: "there is no seed reserve. seeds are just an asset, an item. they get stored and moved around like any other. they're not a special thing." The starving colonist's eat-seed-last rule becomes ordinary food data: a seed item is edible with low nutrition and Poor quality, and the food choice leaves it until better food is gone. Owner: "this should just naturally be part of the food priority system. seeds are low calorie and undesirable, but edible."
 - 2026-11-30: how much an eater wants seed is the eater's own taste, a colonist or an animal; keeping seed safe is where it is stored. Owner: "who knows, maybe some colonist will LOVE eating seeds. Or maybe a chicken. Better keep the seeds stored in a place where a chicken can't get to them".
+- 2026-11-30: the scheduler is a follow-up ticket (WOR-1234), outside the first implementation; the spec says so at the top of the scheduler section. Owner: "note in the spec that the crop scheduler is a followup ticket. not part of the initial implementation."
