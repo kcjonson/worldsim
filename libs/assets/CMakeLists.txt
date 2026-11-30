@@ -37,7 +37,6 @@ add_library(assets
     assets/EntrySharedReading.cpp
     assets/MemoryConfig.cpp
     assets/MoodConfig.cpp
-    assets/NeedsConfig.cpp
     assets/PriorityConfig.cpp
     assets/RecipeRegistry.cpp
     assets/ThoughtConfig.cpp

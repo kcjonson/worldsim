@@ -32,12 +32,11 @@ namespace assets {
 			bool humanReads;
 		};
 
-		constexpr std::array<RootList, 7> kRootLists = {{
+		constexpr std::array<RootList, 6> kRootLists = {{
 			{.root = "Mood", .files = &CreatureConfigFiles::mood, .oneFile = true, .humanReads = true},
 			{.root = "Memory", .files = &CreatureConfigFiles::memory, .oneFile = true, .humanReads = true},
 			{.root = "Traits", .files = &CreatureConfigFiles::traits, .oneFile = false, .humanReads = true},
 			{.root = "Attributes", .files = &CreatureConfigFiles::attributes, .oneFile = false, .humanReads = true},
-			{.root = "Needs", .files = &CreatureConfigFiles::needs, .oneFile = false, .humanReads = true},
 			{.root = "creature", .files = &CreatureConfigFiles::creature, .oneFile = false, .humanReads = false},
 			{.root = "behavior", .files = &CreatureConfigFiles::behaviors, .oneFile = false, .humanReads = false},
 		}};

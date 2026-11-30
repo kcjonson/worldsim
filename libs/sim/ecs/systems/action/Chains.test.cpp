@@ -215,7 +215,6 @@ namespace ecs::test {
 					"chains",
 					ecs::testing::SyntheticEntryOptions{
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
-						.trackedNeeds = trackedNeedIds(),
 						.shippedFolders = {"behaviors", "actions"},
 						.creatures = {"Tester", "Backward", "Doomer", "Arriver", "Idler"},
 					}

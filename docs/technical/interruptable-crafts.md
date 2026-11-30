@@ -41,8 +41,8 @@ Read from the code on `main` at 0b12648a.
   energy, bladder and digestion 30) a need is an option on the `ordinary_need` rung. Below its
   critical threshold it is on `critical_need`; the rung and the decide-at-once trigger
   (`criticalNeedMask`, `shouldReEvaluate`) both read the need's own `criticalThreshold`. The urgent threshold is read only by `Need::level()`.
-  The thresholds are data in `assets/world/creatures/Human/needs.xml`; the decay
-  rates are literals in `Needs.cpp`.
+  The thresholds and the decay rates are data on each need's `<need>` entry in a behavior under
+  `assets/config/behaviors/`.
 - **Build progress is already on the thing built.** `StructureBlueprint::workDone` and `workTotal`;
   the Build action has no duration and adds work each tick. A builder who stops loses nothing and
   anyone may continue. The Build and Deconstruct actions are still non-interruptable, so a builder

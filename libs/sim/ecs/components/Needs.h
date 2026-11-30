@@ -32,7 +32,7 @@ namespace ecs {
 
 	class NeedLevels;
 
-	/// One need: its value and decay, and its thresholds and mood cost from data (NeedLevels). See
+	/// One need: its value, and its decay, thresholds, and mood cost from data (NeedLevels). See
 	/// /docs/technical/interruptable-crafts.md (Needs in three levels).
 	struct Need {
 		float value;			 // Current value 0-100%
@@ -75,7 +75,7 @@ namespace ecs {
 
 	/// Component containing all needs for an entity
 	struct NeedsComponent {
-		/// Every need full, at its decay rate, with its thresholds and mood cost from `levels`.
+		/// Every need full, with its decay rate, thresholds, and mood cost from `levels`.
 		explicit NeedsComponent(const NeedLevels& levels);
 
 		std::array<Need, static_cast<size_t>(NeedType::Count)> needs{};

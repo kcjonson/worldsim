@@ -12,15 +12,16 @@ old code for a path in the same change that moves it.
 All of it is on `main` and on this branch.
 
 - Needs: `NeedType` (eight values), `kNeedLabels`, `NeedsComponent` with a fixed array and
-  `kActionableNeeds` (six, Wash included), decay rates as literals in
-  `libs/sim/ecs/components/Needs.cpp`, thresholds in `assets/world/creatures/Human/needs.xml` read by
-  `NeedLevels`, mood weights in `assets/world/creatures/Human/mood.xml` (`<NeedWeights>`, an average). PR 506
-  (WOR-1055) replaces the average with summed costs and ships each cost on the human's need entries in
-  `needs.xml`, not in a `<NeedCosts>` block; the config-move ticket carries `needs.xml` into the human's
-  folder, and the need-entries ticket turns each cost into a `<moodCost>` row of the human's definition.
+  `kActionableNeeds` (six, Wash included). Since ticket 16 each need is a `<need>` entry of a behavior
+  the human includes, with its levels and its drain, none with a `<satisfiedBy>`; each mood cost is a
+  `<moodCost>` row of the human's `<creature>` block; and `NeedLevels` reads the human's needs into the
+  fixed array by need id. Before it the decay rates were literals in
+  `libs/sim/ecs/components/Needs.cpp` and the thresholds and costs were in
+  `assets/world/creatures/Human/needs.xml` (PR 506, WOR-1055, replaced `mood.xml`'s averaged
+  `<NeedWeights>` with summed costs there).
 - The human: the asset folder `assets/world/creatures/Human/` (`Human.xml` with the `Human`,
   `Human_up` and the other facing definitions, `biped.motion.xml`, the SVGs), and its config beside them,
-  found by root element (`mood.xml`, `memory.xml`, `traits.xml`, `attributes.xml`, `needs.xml`). Code names
+  found by root element (`mood.xml`, `memory.xml`, `traits.xml`, `attributes.xml`). Code names
   the definition `"Human"` in `GameScene.cpp` (the spawned `Appearance`), in `kinds.xml`
   (`<Kind name="colonist" mover="Human"/>`), and in the facing variants.
 - Options: `AIDecisionSystem.cpp` (about 4,000 lines). The needs loop with its hunger special case
@@ -41,8 +42,7 @@ All of it is on `main` and on this branch.
   `CraftingGoalSystem`, `BuildGoalSystem`, `ConstructionSystem`, `ColonyGoalWork.cpp` for the panel.
 - Thought sources: `ThoughtTypes.cpp` resolves `actionStarts` and `actionFinishes` through
   `actionTypeFromName`, and `ThoughtSourceSystem` holds an `ActionType`. The thought data names
-  actions and needs by their old names: `events.xml` and `work.xml` use `action="Eat"`, `"Sleep"`,
-  `"Craft"`, `"Build"`, and `needs.xml` uses `need="Hunger"` and the rest.
+  actions by entry id since ticket 11 and needs by need id (`need="hunger"`) since ticket 16.
 - Colony membership does not exist: `kinds.xml` maps `colonist` to every mover of the definition.
 - Config: `assets/config/legacy/work-types.xml` (`WorkTypeRegistry`, read by nothing but `ConfigValidator`), and
   `assets/config/arbitration/priority-tuning.xml` (the `<ladder>`, read by `PriorityConfig::decisionRungs`
@@ -57,8 +57,8 @@ All of it is on `main` and on this branch.
   `AIDecision.bench.cpp`. The tests hold about 310 `== TaskType::X` asserts and 104 hand assignments of
   `task.type`. `BM_WorkDecision` sets every need to 100, so no bench covers the needs path.
 - Scenarios: none covers sleep, relieving (and the bio pile), or the box-to-box pull. Scenario 19
-  names `creatures/Human/needs.xml` and its error text; scenario 21 expects Recreation and Temperature
-  dimmed under Comfort.
+  breaks the need entries in `assets/config/behaviors/` and the human's `<creature>` block; scenario 21
+  expects Recreation and Temperature dimmed under Comfort.
 
 ## Rules for the move
 
@@ -100,9 +100,12 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   `work` group), the UI adapters, and the dev `what=colonists` JSON.
 - `NeedType` stays as the old loop's handle, resolved to a need id at load, until Eat deletes its last
   case, so the tests change once.
-- Need ids before the need entries: the entry loader takes the sim's fixed list of needs as need ids
-  (`EntrySources::trackedNeeds`, `ecs::trackedNeedIds`), so the action entries' `<restore>` rows name
-  `hunger` and the rest with no behavior bringing the need. Ticket 16 deletes it.
+- The fixed list of needs: a need id is a need only when a behavior or a creature brings it, and the
+  human's eight come from the behaviors it includes. `NeedLevels` reads the human's needs into the
+  sim's fixed array by need id (`ecs::trackedNeed`, a label as conditions write it), and the load
+  fails on a need of the human's the array does not hold, on a need it holds that the human lacks, and
+  on a `<drains>` with `<rate>` rows, which nothing evaluates. Ticket 18 deletes the first two with
+  the fixed array; no ticket evaluates `<rate>` rows, so that refusal stays until one does.
 - Action values: every action entry is resolved at load (`ecs::ActionEntries`, `resolveActionEntries`), and
   every action applies its entry's resolved rows through the one primitive per effect kind. The
   hand-written factories take their durations, interruptability, and hands from the entries, and supply
@@ -378,12 +381,16 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Built: the human behaviors' `<need>` entries without `<satisfiedBy>`; the human's includes;
       levels and drains read from entries; the costs from `needs.xml` as `<moodCost>` rows; the fixed
       array kept; `assets/config/thoughts/needs.xml` renamed to need ids (`hunger`).
+    - Also: `human/enjoying_nature` and `human/temperature` ship holding only their need (Recreation's
+      drain, Temperature's `<setBy>`), since every need comes from a behavior; `NeedLevels` moves from
+      the colonist rules to the config load beside the action entries, resolved from the library.
     - Deleted: `needs.xml`, `NeedLevels`' fixed list, the decay literals, `EntrySources::trackedNeeds`,
-      `ecs::trackedNeedIds`.
+      `ecs::trackedNeedIds`, `assets::NeedsConfig` and the `<Needs>` root of a creature folder.
     - Must pass: suite unchanged, scenario 19 rewritten.
     - Depends on: 9.
 17. Enjoy nature (WOR-1054, owner-requested new behavior).
-    - Built: `human/enjoying_nature`, whose need option the decision offers through ticket 15's chain options;
+    - Built: `human/enjoying_nature`'s chain, query, and action, and the `<satisfiedBy>` on the Recreation
+      need its file already holds, whose need option the decision offers through ticket 15's chain options;
       the both-owners load check; the needs tab grouping by `<satisfiedBy>`.
     - Deleted: none.
     - Must pass: new tests (a bored colonist goes and gains; hunger pulls it away and it keeps the
@@ -393,7 +400,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Built: `NeedsComponent` as a list of capacity 16 with ids; mood, thoughts, conditions, the UI,
       the dev handler, and the developer-client dropdown over the creature's needs; masks per slot;
       `roundWidening` per query; `NeedType` kept as the old loop's handle.
-    - Deleted: `kNeedLabels`, `needLabel`, the fixed array.
+    - Deleted: `kNeedLabels`, `needLabel`, the fixed array, and with it `NeedLevels`' two load errors
+      for a need outside the fixed list (`NeedLevels.test.cpp` and scenario 19 name them).
     - Must pass: a test of a mod folder adding a need to humans, suite unchanged.
     - Depends on: 16, 17 (both touch the needs loop).
 

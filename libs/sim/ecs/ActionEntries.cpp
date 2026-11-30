@@ -629,22 +629,17 @@ namespace ecs {
 
 	} // namespace
 
-	std::vector<std::string> trackedNeedIds() {
-		std::vector<std::string> ids;
-		for (const char* label : kNeedLabels) {
-			ids.push_back(conditions::conditionName(label));
-		}
-		return ids;
-	}
-
-	std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id) {
-		const std::string& needId = library.needIds[id.index];
-		const auto		   tracked =
-			std::ranges::find_if(kNeedLabels, [&needId](const char* label) { return conditions::conditionName(label) == needId; });
+	std::optional<NeedType> trackedNeed(std::string_view needId) {
+		const auto tracked =
+			std::ranges::find_if(kNeedLabels, [needId](const char* label) { return conditions::conditionName(label) == needId; });
 		if (tracked == kNeedLabels.end()) {
 			return std::nullopt;
 		}
 		return static_cast<NeedType>(tracked - kNeedLabels.begin());
+	}
+
+	std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id) {
+		return trackedNeed(library.needIds[id.index]);
 	}
 
 	ActionValuesLoad resolveAction(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {

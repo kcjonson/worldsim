@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/enjoying_nature. See /docs/technical/queries-and-chains.md (Enjoying nature). -->
+<behavior id="enjoying_nature" label="Enjoying nature">
+  <need id="recreation" label="Recreation" seek="30" urgent="20" critical="10">
+    <drains perGameMinute="0.01"/>
+  </need>
+</behavior>

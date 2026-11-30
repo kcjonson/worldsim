@@ -68,7 +68,7 @@ TEST_F(GameConfigTest, ABrokenHumanFolderIsTheLoadsOnlyErrorsAndNeitherLoaderRun
 		result.errors,
 		std::vector<std::string>{
 			"[creatures] herd.xml: the root element <Herd> is not one a creature folder holds (<Mood>, <Memory>, <Traits>, <Attributes>, "
-			"<Needs>, <creature>, <behavior>)"
+			"<creature>, <behavior>)"
 		}
 	);
 	EXPECT_TRUE(assets::MoodConfig::Get().loaded()) << "loadWorkConfig never ran";
@@ -76,7 +76,7 @@ TEST_F(GameConfigTest, ABrokenHumanFolderIsTheLoadsOnlyErrorsAndNeitherLoaderRun
 }
 
 TEST_F(GameConfigTest, EachKindTheHumanLacksIsOneErrorAndNeitherLoaderRuns) {
-	std::filesystem::remove(human / "needs.xml");
+	std::filesystem::remove(human / "attributes.xml");
 	std::filesystem::remove(human / "memory.xml");
 
 	const world_sim::GameConfigLoad result = load();
@@ -84,7 +84,7 @@ TEST_F(GameConfigTest, EachKindTheHumanLacksIsOneErrorAndNeitherLoaderRuns) {
 		result.errors,
 		(std::vector<std::string>{
 			"[creatures] creatures/Human: no file has a <Memory> root",
-			"[creatures] creatures/Human: no file has a <Needs> root",
+			"[creatures] creatures/Human: no file has a <Attributes> root",
 		})
 	);
 	EXPECT_TRUE(assets::MoodConfig::Get().loaded()) << "loadWorkConfig never ran";
@@ -147,6 +147,42 @@ TEST_F(GameConfigNamesTest, EntriesNamingAnUnknownKindTraitOrThoughtFailTheLoad)
 		})
 	);
 	EXPECT_FALSE(unknown.entries.findChain("test/look").valid()) << "a failed load leaves the library empty";
+}
+
+TEST_F(GameConfigNamesTest, AHumanWithoutANeedTheSimTracksFailsTheLoad) {
+	const world_sim::GameConfigLoad shipped = loadAll();
+	ASSERT_TRUE(shipped.errors.empty()) << ::testing::PrintToString(shipped.errors);
+	EXPECT_FLOAT_EQ(shipped.needLevels.drainOf(ecs::NeedType::Thirst), 0.12F) << "the human's need levels resolve with the load";
+
+	// The needs file the human's folder once held is no root a creature folder holds.
+	std::ofstream(human / "needs.xml") << R"(<Needs><Need name="Hunger" seek="50" urgent="25" critical="10" cost="25"/></Needs>)";
+	EXPECT_EQ(
+		loadAll().errors,
+		std::vector<std::string>{
+			"[creatures] needs.xml: the root element <Needs> is not one a creature folder holds (<Mood>, <Memory>, <Traits>, "
+			"<Attributes>, <creature>, <behavior>)"
+		}
+	);
+	std::filesystem::remove(human / "needs.xml");
+
+	// The human stops including the behavior that brings hygiene, and stops giving its cost.
+	const auto without = [this](const std::string& line) {
+		std::ifstream	  in(human / "Human.xml");
+		std::string		  text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		const std::size_t at = text.find(line);
+		ASSERT_NE(at, std::string::npos) << line;
+		in.close();
+		text.erase(at, line.size());
+		std::ofstream(human / "Human.xml") << text;
+	};
+	ASSERT_NO_FATAL_FAILURE(without(R"(<behavior id="human/washing"/>)"));
+	ASSERT_NO_FATAL_FAILURE(without(R"(<moodCost need="hygiene" cost="15"/>)"));
+	const world_sim::GameConfigLoad lacking = loadAll();
+	EXPECT_EQ(
+		lacking.errors,
+		std::vector<std::string>{"[creatures] Human: has no need \"hygiene\", which the sim tracks for every colonist"}
+	);
+	EXPECT_FLOAT_EQ(lacking.needLevels.drainOf(ecs::NeedType::Thirst), 0.0F) << "a failed load keeps no need levels";
 }
 
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {

@@ -450,6 +450,9 @@ A need is an entry in a behavior, from the library or from a creature's own fold
 - `<satisfiedBy>` names what meets it (below). A need with none is tracked, costs mood where the
   creature has one, and is never acted on.
 
+A colonist's needs are built from the human's: each need's levels, its drain, and its mood cost come
+from the entries, and no value of a need is written in code.
+
 ### How a level moves
 
 A level is how well the need is met: 100 is fully met and 0 is empty. A need that builds up in the
@@ -690,6 +693,10 @@ the one whose behavior is included first
 
 `common/sleeping_on_the_ground`, which a cow or a deer includes, has Energy with a chain whose only
 query candidate is `<from place="here"/>`.
+
+A behavior may hold a need and nothing else, as `human/temperature` does: the need is tracked and costs
+mood, and nothing acts on it. Every need of the human's comes from a behavior it includes; Recreation's
+is `human/enjoying_nature` ([Enjoying nature](#enjoying-nature)).
 
 ---
 
@@ -2341,6 +2348,17 @@ Rules from the first build of chains in the decision:
 - 2026-11-29: A query's cache and wait are kept per creature, query, and goal.
 - 2026-11-29: What the query evaluator keeps for a goal is dropped once the goal is removed.
 - 2026-11-29: A hand-written option and a chain option tied on every term and on their tie-break id rank the hand-written one first.
+
+Rules from the first build of the need entries:
+
+- 2026-11-29: A colonist's needs are built from the human's entries: levels, drain, and mood cost, with no value in code.
+- 2026-11-29: A behavior may hold a need and nothing else; `human/temperature` holds Temperature, and `human/enjoying_nature` holds Recreation.
+- 2026-11-29: The sim's fixed list of needs is exactly the human's: a need of the human's outside it, and a need of the list the human lacks, are load errors naming the creature and the need.
+- 2026-11-29: A `<rate>` row on a drain of the human's is a load error, since nothing evaluates a drain's rate rows.
+- 2026-11-29: A need set by a provider has no drain, and each one whose provider nothing answers is logged once at load.
+- 2026-11-29: A creature with no mood takes no mood cost from any need.
+- 2026-11-29: A thought source names a need by its id, and one naming none of the sim's needs is a load error.
+- 2026-11-29: A `<Needs>` file in a creature folder is a load error, like any root the folder does not hold.
 
 Choices made in writing this document, not put to the owner:
 

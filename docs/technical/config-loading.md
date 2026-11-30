@@ -12,9 +12,9 @@ This document specifies **when** and **how** work configuration files are loaded
 
 ## Numbers
 
-Config numbers and true-or-false values go through the strict parsers (`parseConfigNumber` and `parseConfigInteger`, read by `ConfigReader`, in `libs/assets/assets/ConfigNumber.h`). A leading `+` is accepted; empty text, trailing characters ("30abc"), `nan`, `inf`, and values too large for the type are refused rather than read as a number. A true-or-false value (`ConfigReader`'s boolean readers) is exactly `true` or `false`; `1`, `yes`, and `ture` are refused rather than read as true or false. Text inside an element is trimmed first. Attribute text is not trimmed, so `gameMinutes=" 30"` is refused. A missing, malformed, or out-of-range value (a field stored in 16 bits or 8 bits is checked against its range, never truncated) is a config error naming the file, the element by its instance (its `name` or `defName` attribute, or its `<defName>` child, as in `<Need name="Hunger"> seek` or `<RecipeDef defName="Recipe_AxePrimitive"> workAmount`; an entry of the behavior library by its `id`, as in `<need id="hunger"> seek`), and the attribute, in the shape `<file>: <element> <attribute> must be <what is allowed>, got "<text>"` or `... is missing`. A loader that names a nested element itself (the thoughts' `thought 'ate' feeling 1 mood`) uses the same shape. The errors are shown on the loading scene ([where load errors surface](#where-load-errors-surface)). Base tuning lives in XML, so there is no C++ default for it.
+Config numbers and true-or-false values go through the strict parsers (`parseConfigNumber` and `parseConfigInteger`, read by `ConfigReader`, in `libs/assets/assets/ConfigNumber.h`). A leading `+` is accepted; empty text, trailing characters ("30abc"), `nan`, `inf`, and values too large for the type are refused rather than read as a number. A true-or-false value (`ConfigReader`'s boolean readers) is exactly `true` or `false`; `1`, `yes`, and `ture` are refused rather than read as true or false. Text inside an element is trimmed first. Attribute text is not trimmed, so `gameMinutes=" 30"` is refused. A missing, malformed, or out-of-range value (a field stored in 16 bits or 8 bits is checked against its range, never truncated) is a config error naming the file, the element by its instance (its `name` or `defName` attribute, or its `<defName>` child, as in `<Band name="Content"> from` or `<RecipeDef defName="Recipe_AxePrimitive"> workAmount`; an entry of the behavior library by its `id`, as in `<need id="hunger"> seek`), and the attribute, in the shape `<file>: <element> <attribute> must be <what is allowed>, got "<text>"` or `... is missing`. A loader that names a nested element itself (the thoughts' `thought 'ate' feeling 1 mood`) uses the same shape. The errors are shown on the loading scene ([where load errors surface](#where-load-errors-surface)). Base tuning lives in XML, so there is no C++ default for it.
 
-A file is named by its path relative to the folder its load was given, with forward slashes on every platform: `loadWorkConfig`'s files relative to the config root (`legacy/work-types.xml`), the arbitration file relative to its folder after `[arbitration]` (`[arbitration] priority-tuning.xml`), the human's config files relative to its folder (`mood.xml`, and after the colonist rules' stage prefix `[needs] needs.xml`), the condition and thought files relative to their folder after their prefix, the behavior library's files relative to their folder after its prefix (`[behaviors] human/eating.xml`, `[actions] shared.xml`), a creature's files relative to the creatures folder after `[creatures]` (`[creatures] Human/Human.xml`), and the recipes relative to `assets/recipes` after `[recipes]` (`[recipes] tools/AxePrimitive.xml`).
+A file is named by its path relative to the folder its load was given, with forward slashes on every platform: `loadWorkConfig`'s files relative to the config root (`legacy/work-types.xml`), the arbitration file relative to its folder after `[arbitration]` (`[arbitration] priority-tuning.xml`), the human's config files relative to its folder (`mood.xml`, and after the colonist rules' stage prefix `[traits] traits.xml`), the condition and thought files relative to their folder after their prefix, the behavior library's files relative to their folder after its prefix (`[behaviors] human/eating.xml`, `[actions] shared.xml`), a creature's files relative to the creatures folder after `[creatures]` (`[creatures] Human/Human.xml`), and the recipes relative to `assets/recipes` after `[recipes]` (`[recipes] tools/AxePrimitive.xml`).
 
 Any problem in a file (a bad number, an unknown element or attribute, a missing name, a name declared twice) means the load fails: the registry holds nothing from it and its errors reach the loading failure view.
 
@@ -88,8 +88,9 @@ Configs load in dependency order:
 3. ConstructionRegistry, MoodConfig, MemoryConfig
 4. ConfigValidator       ← Validates cross-references
 5. The behavior library and the creatures   ← References the ladder's rungs and the asset definitions;
-                                              the action factories' entries are resolved from it
-6. The colonist rules    ← traits, attributes, needs, conditions, thoughts; the thought sources'
+                                              the action factories' entries and the human's need
+                                              levels are resolved from it
+6. The colonist rules    ← traits, attributes, conditions, thoughts; the thought sources'
                            actions are resolved against the behavior library
 ```
 
@@ -111,7 +112,6 @@ assets/world/creatures/Human/mood.xml
 assets/world/creatures/Human/memory.xml
 assets/world/creatures/Human/traits.xml
 assets/world/creatures/Human/attributes.xml
-assets/world/creatures/Human/needs.xml
 ```
 
 `legacy/` holds `work-types.xml`, which a later ticket of the behavior data migration replaces with entries, so
@@ -132,13 +132,13 @@ A creature's config sits in its asset folder beside its definition and is found 
 - a file not ending in lower-case `.xml` is ignored (the SVGs, notes);
 - the definition, named for the folder exactly (`Human.xml`, compared case-sensitively on every
   platform), and the motion files it names in `<motion>` elements belong to the asset registry;
-- every other `.xml` file is a `<Mood>`, `<Memory>`, `<Traits>`, `<Attributes>`, `<Needs>`, `<creature>`, or
+- every other `.xml` file is a `<Mood>`, `<Memory>`, `<Traits>`, `<Attributes>`, `<creature>`, or
   `<behavior>` file, read in file name order;
 - any subfolder, and any other `.xml` file, is an error.
 
 The finder reports structural faults, one error each, prefixed `[creatures]` by the finder itself:
 
-- a file that is not readable XML, or whose root is none of the seven, names the file
+- a file that is not readable XML, or whose root is none of the six, names the file
   (`[creatures] mood.xml: not readable XML: ...`); a `<Motion>` file the definition does not name, or
   an `<AssetDefinitions>` file not named for its folder, says so;
 - a subfolder names the subfolder;
@@ -148,9 +148,9 @@ The finder reports structural faults, one error each, prefixed `[creatures]` by 
   from the rest without it;
 - a filesystem fault names the entry, or the folder by its last two parts.
 
-A kind with no file is not a fault of the folder: a deer has no mood. The human needs all five, so the
-human's load adds one error per missing kind (`assets::missingKinds`,
-`[creatures] creatures/Human: no file has a <Needs> root`).
+A kind with no file is not a fault of the folder: a deer has no mood. The human needs `<Mood>`, `<Memory>`,
+`<Traits>`, and `<Attributes>`, so the human's load adds one error per missing kind (`assets::missingKinds`,
+`[creatures] creatures/Human: no file has a <Memory> root`).
 
 Where each appears:
 
@@ -185,10 +185,20 @@ chains](./queries-and-chains.md) defines into an `assets::EntryLibrary` (libs/as
 `GameLoadingScene` hands to `GameScene` through `GameWorldState` beside the colonist rules. The tickets of
 [Behavior data migration](./behavior-data-migration.md) are what read it when a creature decides.
 
-The loader is given the sim's fixed list of needs as need ids (`EntrySources::trackedNeeds`, from
-`ecs::trackedNeedIds`), so an action's `<restore>` may name `hunger` with no behavior bringing it
-([Behavior data migration](./behavior-data-migration.md), Seams). Once the library loads clean,
-`ecs::resolveActionEntries` (libs/sim/ecs/ActionEntries.h) resolves every action entry, once, to its handle and
+A need is a `<need>` entry of a behavior, with its three levels and how its level moves (`<drains>` or
+`<setBy>`), and a creature has the needs of the behaviors it includes, each with the `<moodCost>` its
+`<creature>` block gives. An action's `<restore>` names a need some behavior or creature brings; any other
+name is an error. Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the
+human's needs into the levels, drains, and mood costs of the sim's fixed list of needs, and
+`loadGameConfig` returns it beside the library. The fixed list holds exactly the human's eight needs, so a
+need of the human's it does not hold, a need it holds that the human lacks, and a `<drains>` with `<rate>`
+rows are errors naming the creature and the need
+(`[creatures] Human: has no need "hygiene", which the sim tracks for every colonist`). A need set by a
+provider does not drain; nothing in the sim answers a provider, so the need holds at full and the load logs
+that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
+`NeedsComponent` is constructed from the loaded `NeedLevels`, each `Need` carrying its thresholds, its
+`decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought sources, and `MoodSystem` read the
+same numbers. Also once the library loads clean, `ecs::resolveActionEntries` (libs/sim/ecs/ActionEntries.h) resolves every action entry, once, to its handle and
 plain values in a table by handle, so nothing reads the library when an action runs. That pass refuses what the
 engine cannot do, each an error naming the file, the entry, and the element: a need the sim does not track, a
 `scaleBy` other than `sleep_quality`, a `<damage>`, a `<consume>` of other than edible units or of more than one
@@ -243,32 +253,25 @@ Conditions (`when`, `per`) and skill names (`skill`, `<work rate>`) are kept as 
 nothing at load: the conditions wait on the vocabulary owning the loaded need ids, and no loaded config
 declares the skills.
 
-The human's traits, attributes, and needs, then `conditions/` and `thoughts/`, load through
+The human's traits and attributes, then `conditions/` and `thoughts/`, load through
 `ecs::loadColonistRules(configRoot, human)` (libs/sim/ecs/ColonistRules.h), stopping at the first stage
-with errors. The traits load first, then the attribute ranges, then the needs (`loadNeedLevels`:
-`assets::loadNeedsConfig` reads the `<Needs>` files, each `<Need>` giving its thresholds and its mood
-`cost`, a later file's `<Need>` replacing an earlier one of the same name, cost included, and logged at
-info level, and `ecs::NeedLevels` checks that every need is given and each name is a need). A missing or
-malformed threshold or cost, or a cost below 0, is an error; a needs file with any error adds nothing, and
-its errors name the file (relative to the human's folder) and the `<Need name="...">`. There is no C++
-default for a threshold or a cost: every colonist's `NeedsComponent` is constructed from the loaded
-`NeedLevels`, each `Need` carrying its thresholds and its `moodCost`, so the AI, the thought sources, and
-`MoodSystem` read the same numbers. Then the condition vocabulary is declared, answered by the sim's terms,
+with errors. The traits load first, then the attribute ranges. Then the condition vocabulary is declared, answered by the sim's terms,
 and frozen, then the thought types are read and their conditions parsed against it
 (`loadConditionVocabulary` and `loadThoughtTypes`, which the tests use too). Each of `conditions/` and
 `thoughts/` loads its own files before its subfolders' (`assets::configFilesIn`), so a mod adds or
 replaces by adding a file there; the human's files load in file name order, so a later file replaces in
-the same way. A clean load logs its counts at info level (traits; needs; terms; feelings, thought types,
-and sources). Its errors carry their stage's prefix (`[traits]`, `[attributes]`,
-`[needs]`, `[conditions]`, or `[thoughts]`), added by `loadColonistRules`; `loadGameConfig` returns them
+the same way. A clean load logs its counts at info level (traits; terms; feelings, thought types,
+and sources). A thought source's `need` names a need by its id (`hunger`), and one that names none of the
+sim's needs is an error. Its errors carry their stage's prefix (`[traits]`, `[attributes]`,
+`[conditions]`, or `[thoughts]`), added by `loadColonistRules`; `loadGameConfig` returns them
 with the work config's, and `GameLoadingScene` shows them and hands the rules to `GameScene` through
 `GameWorldState`. A switch to the game scene with no loaded world waiting (the dev server's `scene`
 action, `reload`, `--scene=game`) builds the loading scene instead, so the game scene never runs without
 this config.
 
 `mood.xml` loads into `assets::MoodConfig` (the mood rate, the need penalty curve, and the band names)
-and is checked by `ConfigValidator::validateMood`. It names no need: each need's mood cost is on its own
-`<Need>` in `needs.xml`, above. The loader refuses an element under `<Mood>` other than
+and is checked by `ConfigValidator::validateMood`. It names no need: each need's mood cost is a `<moodCost>`
+row of the human's `<creature>` block, above. The loader refuses an element under `<Mood>` other than
 `Easing`, `NeedPenalty`, and `Bands` (the error names the file and the element).
 
 Every `<Traits>` file in the human's folder loads into an `assets::TraitRegistry` (the trait ids, names and

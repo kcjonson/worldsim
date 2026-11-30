@@ -1,5 +1,6 @@
 #include "ThoughtTypes.h"
 
+#include "ActionEntries.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Colonist.h"
@@ -62,11 +63,6 @@ namespace ecs {
 			std::vector<std::string>&			   errors;
 		};
 
-		std::optional<NeedType> needFromLabel(std::string_view label) {
-			const auto found = std::ranges::find(kNeedLabels, label, [](const char* need) { return std::string_view(need); });
-			return found == kNeedLabels.end() ? std::nullopt : std::optional(static_cast<NeedType>(found - kNeedLabels.begin()));
-		}
-
 		/// The loader checked the trigger's own attributes; the names that belong to the sim are checked here.
 		std::optional<ThoughtSource> buildSource(
 			const assets::ThoughtSourceDef& def, ThoughtEventTypeId thought, const std::string& where, std::vector<std::string>& errors
@@ -80,7 +76,7 @@ namespace ecs {
 				.chance = def.chance,
 			};
 			if (def.trigger == ThoughtTrigger::NeedFalls || def.trigger == ThoughtTrigger::NeedRises) {
-				const std::optional<NeedType> need = needFromLabel(def.need);
+				const std::optional<NeedType> need = trackedNeed(def.need);
 				if (!need.has_value()) {
 					errors.push_back(where + ": no need is called '" + def.need + "'");
 					return std::nullopt;

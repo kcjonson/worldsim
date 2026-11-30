@@ -496,6 +496,13 @@ namespace assets {
 
 	} // namespace
 
+	std::size_t needThresholdIndex(const std::string& name) {
+		const auto found = std::ranges::find(kNeedThresholdNames, std::string_view(name), [](const char* threshold) {
+			return std::string_view(threshold);
+		});
+		return static_cast<std::size_t>(found - kNeedThresholdNames.begin());
+	}
+
 	ThoughtConfigLoad loadThoughtConfig(const std::filesystem::path& folder) {
 		ThoughtConfigLoad result;
 		const ConfigFiles found = configFilesIn(folder);
