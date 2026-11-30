@@ -15,7 +15,7 @@ Other docs touched: `building-construction.md` (Auto-Clear uses the shared clear
 Decisions, all 2026-11-30:
 
 - Crop development runs on a crop clock scaled to the planet's year; weather spells use the same clock.
-- Seed demand is a standing per-crop colony goal. Fields till only what seed covers, sowing stops at a latest-sow date from the normals, and a "Grow for" setting defaults to seed and food.
+- Seed demand is a standing per-crop colony goal: colonists gather seed when upcoming sowings need more than storage holds. Fields till only what seed covers, and sowing stops at a latest-sow date from the normals. Seed is an ordinary item, stored and hauled like any other, and keeping enough for sowing is stock management through storage; a seed item is edible with low nutrition and Poor quality, so the food choice leaves it for last.
 - Default rotations for crops that wear out the soil.
 - Fields clear everything in them.
 - Terrain properties (soil, groundwater, wetness, seed bank, ground history) live in the tile data and are generated at chunk generation. Play's changes are a saved layer over them, read by world position through one blending helper, and shown to the player as vector shapes. In Kevin's words, the game is vector "to the player".
