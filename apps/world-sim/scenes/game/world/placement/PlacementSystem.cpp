@@ -47,6 +47,41 @@ namespace world_sim {
 
 		// A straight line tested against the walls as a strip this far either side of it, past the flush tolerance.
 		constexpr float kWallLineHalfWidth = 0.01F;
+
+		// A ring with its bounding box, so a test against many rings skips those whose box misses.
+		struct BoxedRing {
+			std::vector<glm::vec2> ring;
+			glm::vec2			   lower{0.0F, 0.0F};
+			glm::vec2			   upper{0.0F, 0.0F};
+		};
+
+		BoxedRing boxedRing(std::vector<glm::vec2> ring) {
+			BoxedRing boxed{.ring = std::move(ring)};
+			if (!boxed.ring.empty()) {
+				boxed.lower = boxed.ring.front();
+				boxed.upper = boxed.ring.front();
+			}
+			for (const glm::vec2 point : boxed.ring) {
+				boxed.lower = glm::min(boxed.lower, point);
+				boxed.upper = glm::max(boxed.upper, point);
+			}
+			return boxed;
+		}
+
+		std::vector<BoxedRing> boxedRings(const std::vector<std::vector<glm::vec2>>& rings) {
+			std::vector<BoxedRing> boxed;
+			boxed.reserve(rings.size());
+			for (const std::vector<glm::vec2>& ring : rings) {
+				boxed.push_back(boxedRing(ring));
+			}
+			return boxed;
+		}
+
+		// Whether `shape` meets `boxed` (construction::ringsMeet), skipped when the shape's box misses the ring's.
+		bool shapeMeets(const BoxedRing& shape, const BoxedRing& boxed) {
+			return boxed.lower.x <= shape.upper.x && shape.lower.x <= boxed.upper.x && boxed.lower.y <= shape.upper.y &&
+				   shape.lower.y <= boxed.upper.y && construction::ringsMeet(shape.ring, boxed.ring);
+		}
 	} // namespace
 
 	const ecs::PlacedItemIndex* PlacementSystem::placedItems() const {
@@ -314,17 +349,22 @@ namespace world_sim {
 	}
 
 	glm::vec2 PlacementSystem::crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const {
-		const ecs::PlacedItemIndex*				   items = placedItems();
-		const std::vector<std::vector<glm::vec2>>& walls = wallRings();
-		std::vector<std::vector<glm::vec2>>		   sites;
+		const ecs::PlacedItemIndex* items = placedItems();
+		// The crate keeps off planned walls as well as built ones; only a built one stops a colonist reaching across it.
+		const std::vector<BoxedRing> walls = boxedRings(wallRings());
+		const std::vector<BoxedRing> builtWalls =
+			constructionWorld != nullptr ? boxedRings(construction::wallOutlines(*constructionWorld, construction::WallsOf::Built))
+										 : std::vector<BoxedRing>{};
+		std::vector<BoxedRing> sites;
 		if (unbuiltSites) {
 			for (const ecs::FootprintBounds& site : unbuiltSites()) {
-				std::vector<glm::vec2>& ring = sites.emplace_back();
+				std::vector<glm::vec2> ring;
 				for (const geometry::Vec2i64& point : site.ring) {
 					ring.emplace_back(
 						static_cast<float>(static_cast<double>(point.x) * 1.0e-3), static_cast<float>(static_cast<double>(point.y) * 1.0e-3)
 					);
 				}
+				sites.push_back(boxedRing(std::move(ring)));
 			}
 		}
 		const glm::vec2 halfCrate{worldview::kCrateWidth * 0.5F, worldview::kCrateHeight * 0.5F};
@@ -337,10 +377,15 @@ namespace world_sim {
 		// The crate's drawn box around a footprint center meets an unbuilt site, a wall, or an item's reserved region (its
 		// body among it), flat footprint, or use area.
 		const auto kept = [&](glm::vec2 center) {
-			const auto meetsCrate = [crate = crateBox(center)](const std::vector<glm::vec2>& ring) {
-				return construction::ringsMeet(crate, ring);
+			const BoxedRing crate = boxedRing(crateBox(center));
+
+			const auto meetsCrate = [&crate](const std::vector<glm::vec2>& ring) {
+				return construction::ringsMeet(crate.ring, ring);
 			};
-			if (std::ranges::any_of(sites, meetsCrate) || std::ranges::any_of(walls, meetsCrate)) {
+			const auto meetsBoxed = [&crate](const BoxedRing& boxed) {
+				return shapeMeets(crate, boxed);
+			};
+			if (std::ranges::any_of(sites, meetsBoxed) || std::ranges::any_of(walls, meetsBoxed)) {
 				return true;
 			}
 			if (items == nullptr) {
@@ -356,17 +401,27 @@ namespace world_sim {
 			});
 		};
 		// Ground on the colonist's own side: connected to `at` over the mesh (never beyond water), and in a straight line
-		// from him that crosses no wall. The mesh's components read every wall open, so the line is what keeps a crate in
-		// the room he stands in.
+		// from him that crosses no built wall. The mesh's components read every wall open, so the line is what keeps a crate
+		// in the room he stands in. A wall he stands in (a doorway, whose band runs whole across the opening) is no wall to
+		// him.
+		const glm::vec2 standHalf{kWallLineHalfWidth, kWallLineHalfWidth};
+		const BoxedRing standing =
+			boxedRing({at - standHalf, {at.x + standHalf.x, at.y - standHalf.y}, at + standHalf, {at.x - standHalf.x, at.y + standHalf.y}});
+		std::vector<BoxedRing> blocking;
+		for (const BoxedRing& wall : builtWalls) {
+			if (!shapeMeets(standing, wall)) {
+				blocking.push_back(wall);
+			}
+		}
 		const auto acrossAWall = [&](glm::vec2 center) {
 			const glm::vec2 along = center - at;
 			const float		length = glm::length(along);
 			if (length < 1.0e-4F) {
 				return false;
 			}
-			const glm::vec2				 side = glm::vec2{-along.y, along.x} * (kWallLineHalfWidth / length);
-			const std::vector<glm::vec2> line{at + side, center + side, center - side, at - side};
-			return std::ranges::any_of(walls, [&line](const std::vector<glm::vec2>& wall) { return construction::ringsMeet(line, wall); });
+			const glm::vec2 side = glm::vec2{-along.y, along.x} * (kWallLineHalfWidth / length);
+			const BoxedRing line = boxedRing({at + side, center + side, center - side, at - side});
+			return std::ranges::any_of(blocking, [&line](const BoxedRing& wall) { return shapeMeets(line, wall); });
 		};
 		const auto reachable = [&](glm::vec2 center) {
 			return navigation != nullptr && navigation->connected(at, center) && !acrossAWall(center);

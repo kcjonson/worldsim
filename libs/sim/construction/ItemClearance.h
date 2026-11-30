@@ -55,10 +55,13 @@ namespace construction {
 	/// the item's edge doesn't refuse it.
 	[[nodiscard]] std::vector<glm::vec2> takenIn(const std::vector<glm::vec2>& ring);
 
-	/// Every wall of `world`, blueprint and built, as the offsetter outlines it (geometry::resolveWallBands over each
+	/// Which walls an outline takes: every wall, blueprint and built, or the built ones only.
+	enum class WallsOf : std::uint8_t { Every, Built };
+
+	/// The walls of `world` that `which` takes, as the offsetter outlines them (geometry::resolveWallBands over each
 	/// connected wall graph: trimmed bands and the junctions that fill their corners, so an L joint's outer corner is
 	/// wall), in metres. A band runs whole across its openings. A graph the offsetter rejects is its raw bands.
-	[[nodiscard]] std::vector<std::vector<glm::vec2>> wallOutlines(const ConstructionWorld& world);
+	[[nodiscard]] std::vector<std::vector<glm::vec2>> wallOutlines(const ConstructionWorld& world, WallsOf which = WallsOf::Every);
 
 	/// The outline the last segment of `chain` (points in metres, its walls `halfThicknessMm` each side) would have
 	/// among the walls of `world` and the chain's earlier segments: the offsetter resolves the graph with the chain

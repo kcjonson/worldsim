@@ -162,8 +162,9 @@ stepped by the pile's footprint, each spot clear ground (`isValidPosition`), off
 clear of the piles and crates around, topping up same-item piles first. A crate, crafted or set down
 by a colonist, goes by the same spiral through `PlacementSystem::crateSetDownSpot`: ground on his
 side from where he sets it down (connected to him over the mesh, so never beyond water, and in a
-straight line from him that crosses no wall, since the mesh's components read every wall open),
-buildable now (off water and fords), its box clear of unbuilt sites, walls, and every placed
+straight line from him that crosses no built wall but the one he stands in, a doorway, since the
+mesh's components read every wall open), buildable now (off water and fords), its box clear of
+unbuilt sites, walls planned or built, and every placed
 item's body, clearance, flat footprint, and use areas. A reachable spot further out is taken over
 an unreachable near one; with no buildable ground in reach it takes reachable clear ground, then any
 clear ground. The dev spawn snaps a point to the nearest clear ground with
