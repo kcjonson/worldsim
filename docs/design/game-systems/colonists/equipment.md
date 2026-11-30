@@ -88,6 +88,8 @@ until set down or hauled.
 
 ## Weight & encumbrance
 
+Produce is carried by mass. A pack entry of Berries is a mass in kilograms, standing for however many berries make it; see [Plants and produce are stands](../../game-philosophy.md#plants-and-produce-are-stands-not-individuals).
+
 Inventory is weight-first. Carrying capacity is strength-derived; the pack has its
 own kilogram cap on top of that. Belt tools and held items still count toward total
 carried weight even though the belt is slotted rather than weighed. Over-encumbrance
@@ -135,9 +137,6 @@ New systems this spec introduces (not yet built):
 - Weight-based pack capacity and total carry/encumbrance.
 - The pocket (0) hand class actually gating placement.
 - Hand-freeing swap logic when picking up two-hand items.
-
-**MVP Status:** See [MVP Scope](../../mvp-scope.md) — post-MVP; the survival loop
-does not require apparel or a belt yet.
 
 ## Related Documentation
 

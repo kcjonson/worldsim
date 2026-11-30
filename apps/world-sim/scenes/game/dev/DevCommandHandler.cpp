@@ -55,6 +55,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/WorkingStation.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
 #include <ecs/systems/NavigationSystem.h>
@@ -780,11 +781,13 @@ namespace world_sim {
 			return refuse("package: at='" + param(cmd, "at") + "' is not a point <x>,<y>");
 		}
 		const std::optional<Foundation::Vec2> targetSpot = parseOnePoint(param(cmd, "target"));
-		if (!targetSpot.has_value()) {
+		if (hasParam(cmd, "target") && !targetSpot.has_value()) {
 			return refuse("package: target='" + param(cmd, "target") + "' is not a point <x>,<y>");
 		}
+		if (!targetSpot.has_value() && hasParam(cmd, "turn")) {
+			return refuse("package: turn= is the target's turn, and there is no target=; a crate waiting to be placed is turned as it is placed");
+		}
 		const Foundation::Vec2 at = *crateSpot;
-		const Foundation::Vec2 target = *targetSpot;
 		char*				   end = nullptr;
 		const std::string	   turnText = param(cmd, "turn", "0");
 		const double		   degrees = std::strtod(turnText.c_str(), &end);
@@ -796,15 +799,22 @@ namespace world_sim {
 			return refuse("package: the crate at " + refusal);
 		}
 		// The target is held to the rules a target the player picks is, but for the explored rule, as for any dev verb.
-		if (const std::optional<construction::PlacementRefusal> refusal =
-				m_ctx.placement->refusalAt(def, target, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
-			return refuse("package: the target is refused: " + std::string(construction::placementRefusalLabel(*refusal)));
+		if (targetSpot.has_value()) {
+			if (const std::optional<construction::PlacementRefusal> refusal =
+					m_ctx.placement->refusalAt(def, *targetSpot, turn, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev)) {
+				return refuse("package: the target is refused: " + std::string(construction::placementRefusalLabel(*refusal)));
+			}
 		}
 		const ecs::EntityID crate = m_ctx.placement->spawnEntity(def, at, 0);
-		m_ctx.world->addComponent<ecs::Packaged>(
-			crate, ecs::Packaged{.targetPosition = glm::vec2{target.x, target.y}, .targetRotation = assets::turnRadiansFromQuanta(turn)}
-		);
-		LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), target (%.1f, %.1f)", def.c_str(), at.x, at.y, target.x, target.y);
+		if (targetSpot.has_value()) {
+			m_ctx.world->addComponent<ecs::Packaged>(
+				crate, ecs::Packaged{.targetPosition = glm::vec2{targetSpot->x, targetSpot->y}, .targetRotation = assets::turnRadiansFromQuanta(turn)}
+			);
+			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), target (%.1f, %.1f)", def.c_str(), at.x, at.y, targetSpot->x, targetSpot->y);
+		} else {
+			m_ctx.world->addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+			LOG_INFO(Game, "[DevAPI] package: '%s' at (%.1f, %.1f), waiting to be placed", def.c_str(), at.x, at.y);
+		}
 		return {.okFields = ",\"entity\":" + std::to_string(static_cast<unsigned long long>(crate))};
 	}
 
@@ -1307,43 +1317,46 @@ namespace world_sim {
 		return {};
 	}
 
-	void DevCommandHandler::devCraft(const app::DevRequest& cmd) {
-		const std::string recipe = param(cmd, "recipe", "Recipe_AxePrimitive");
-		const long		  qtyRaw = std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10);
-		const auto		  qty = static_cast<uint32_t>(qtyRaw < 1 ? 1 : qtyRaw);
+	DevRefusal DevCommandHandler::devCraft(const app::DevRequest& cmd) {
+		const std::string recipeName = param(cmd, "recipe", "Recipe_AxePrimitive");
+		const long		  quantityAsked = std::strtol(param(cmd, "n", "1").c_str(), nullptr, 10);
+		const auto		  quantity = static_cast<uint32_t>(quantityAsked < 1 ? 1 : quantityAsked);
 
-		if (assets::RecipeRegistry::Get().getRecipe(recipe) == nullptr) {
-			LOG_WARNING(Game, "[DevAPI] craft: unknown recipe '%s'", recipe.c_str());
-			m_ctx.ui->pushNotification("Dev", "Unknown recipe: " + recipe, ui::ToastSeverity::Warning);
-			return;
+		const assets::RecipeDef* recipe = assets::RecipeRegistry::Get().getRecipe(recipeName);
+		if (recipe == nullptr) {
+			return refuse("craft: unknown recipe '" + recipeName + "'");
+		}
+		if (recipe->isStationless()) {
+			return refuse("craft: " + recipeName + " is made at no station; place it from the Production menu");
 		}
 
-		// Queue the job at the nearest crafting station (entity with a WorkQueue) to `at`.
+		// The nearest installed station of the kind the recipe names, whether or not it has room to stand: a blocked
+		// station keeps its orders, and the blocked-station checks queue at one.
 		const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
-		ecs::WorkQueue*		   best = nullptr;
-		float				   bestDistSq = 0.0F;
-		ecs::EntityID		   bestEntity = ecs::kInvalidEntity;
-		for (auto [entity, workQueue, pos] : m_ctx.world->view<ecs::WorkQueue, ecs::Position>()) {
-			const float dx = pos.value.x - at.x;
-			const float dy = pos.value.y - at.y;
-			const float distSq = dx * dx + dy * dy;
-			if (best == nullptr || distSq < bestDistSq) {
-				best = &workQueue;
-				bestDistSq = distSq;
-				bestEntity = entity;
+		ecs::EntityID		   station = ecs::kInvalidEntity;
+		float				   stationDistanceSquared = 0.0F;
+		for (auto [entity, workQueue, position, appearance] : m_ctx.world->view<ecs::WorkQueue, ecs::Position, ecs::Appearance>()) {
+			if (appearance.defName != recipe->stationDefName || !ecs::isWorkingStation(*m_ctx.world, entity)) {
+				continue;
+			}
+			const float distanceX = position.value.x - at.x;
+			const float distanceY = position.value.y - at.y;
+			const float distanceSquared = distanceX * distanceX + distanceY * distanceY;
+			if (station == ecs::kInvalidEntity || distanceSquared < stationDistanceSquared) {
+				station = entity;
+				stationDistanceSquared = distanceSquared;
 			}
 		}
-		if (best == nullptr) {
-			LOG_WARNING(Game, "[DevAPI] craft: no crafting station found (spawn a CraftingArea first)");
-			m_ctx.ui->pushNotification("Dev", "No crafting station to queue at", ui::ToastSeverity::Warning);
-			return;
+		if (station == ecs::kInvalidEntity) {
+			return refuse("craft: " + recipeName + " is made at a " + recipe->stationDefName + ", and no " + recipe->stationDefName + " is installed");
 		}
 
-		best->addJob(recipe, qty);
+		m_ctx.world->getComponent<ecs::WorkQueue>(station)->addJob(recipeName, quantity);
 		LOG_INFO(
-			Game, "[DevAPI] craft: queued %u x %s at station #%llu", qty, recipe.c_str(), static_cast<unsigned long long>(bestEntity)
+			Game, "[DevAPI] craft: queued %u x %s at station #%llu", quantity, recipeName.c_str(), static_cast<unsigned long long>(station)
 		);
-		m_ctx.ui->pushNotification("Dev", "Queued " + std::to_string(qty) + " " + recipe, ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", "Queued " + std::to_string(quantity) + " " + recipeName, ui::ToastSeverity::Info);
+		return {};
 	}
 
 	app::DevResponse DevCommandHandler::devStorage(const app::DevRequest& cmd) {
@@ -1744,6 +1757,9 @@ namespace world_sim {
 		out << "{\"stations\":[";
 		bool first = true;
 		for (auto [entity, workQueue, pos] : m_ctx.world->view<ecs::WorkQueue, ecs::Position>()) {
+			if (!ecs::isWorkingStation(*m_ctx.world, entity)) {
+				continue;
+			}
 			out << (first ? "" : ",");
 			first = false;
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"x\":" << pos.value.x << ",\"y\":" << pos.value.y

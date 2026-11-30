@@ -17,8 +17,7 @@ Project documentation for World-Sim organized by purpose and audience.
 
 1. Check [design/INDEX.md](./design/INDEX.md) for game design requirements
 2. Check [technical/INDEX.md](./technical/INDEX.md) for implementation details
-3. Check [design/mvp-scope.md](./design/mvp-scope.md) for what's in scope
-4. Update the Specboard item when done
+3. Update the Specboard item when done
 
 ---
 
@@ -32,7 +31,6 @@ docs/
 │
 ├── design/                      # Game design documents
 │   ├── INDEX.md                # Master list of design docs
-│   ├── mvp-scope.md            # Single source of truth for MVP
 │   ├── game-overview.md        # Core game concept
 │   ├── visual-style.md         # Art direction
 │   │
@@ -54,6 +52,10 @@ docs/
 │   ├── observability/          # Developer tools
 │   └── ...                     # Other technical systems
 │
+├── public/                      # Public documentation for modders and content authors
+│   ├── README.md               # Scope, page shape, index
+│   └── data/                   # Data reference: one page per definition kind
+│
 └── development-log/             # Implementation history
     ├── README.md               # Index and process documentation
     └── entries/                # Individual dated entries
@@ -66,6 +68,10 @@ docs/
 ### Specboard
 
 Current work, planned epics, bugs, and blockers live in Specboard (board: Worldsim), not in this folder. Each epic links its spec here in `docs/`.
+
+### public/
+
+Public documentation for modders and content authors: the XML and Lua data the game reads, one reference page per definition kind. Start at [public/README.md](./public/README.md).
 
 ### development-log/
 
@@ -116,14 +122,6 @@ Development environment setup:
 ---
 
 ## Documentation Standards
-
-### MVP References
-
-Do NOT create "MVP Scope" sections in individual docs. Instead write:
-
-```markdown
-**MVP Status:** See [MVP Scope](./design/mvp-scope.md) — This feature: Phase X
-```
 
 ### Historical Addendums
 

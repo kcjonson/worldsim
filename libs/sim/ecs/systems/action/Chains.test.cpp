@@ -5,6 +5,7 @@
 
 #include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
+#include "../ChainWiring.test.h"
 #include "../FootprintRectangle.test.h"
 #include "../MovementSystem.h"
 #include "../PhysicsSystem.h"
@@ -62,20 +63,20 @@ namespace ecs::test {
   <query id="toilet_or_here"><from capability="toilet"/><from place="here" fallback="true"/><weigh fact="distance" by="-1"/></query>
   <query id="ring"><from place="around" minRadius="2" radius="6" count="1"/><exclude fact="distance" above="6"/></query>
 
-  <action id="sip" seconds="1" interruptable="false"><restore need="thirst" amount="40"/></action>
-  <action id="rinse" seconds="1" interruptable="false"><restore need="hygiene" amount="30"/></action>
-  <action id="snack" seconds="1" interruptable="false"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
-  <action id="dawdle" seconds="30" interruptable="true"><restore need="recreation" amount="5"/></action>
-  <action id="linger" seconds="30" interruptable="false"><restore need="recreation" amount="5"/></action>
-  <action id="snooze" seconds="1" interruptable="false"><restore need="energy" amount="40" scaleBy="sleep_quality"/></action>
-  <action id="mark" seconds="1" interruptable="false"><spawn def="Misc_BioPile"/></action>
+  <action id="sip" label="Sip" seconds="1" interruptable="false"><restore need="thirst" amount="40"/></action>
+  <action id="rinse" label="Rinse" seconds="1" interruptable="false"><restore need="hygiene" amount="30"/></action>
+  <action id="snack" label="Snack" seconds="1" interruptable="false"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
+  <action id="dawdle" label="Dawdle" seconds="30" interruptable="true"><restore need="recreation" amount="5"/></action>
+  <action id="linger" label="Linger" seconds="30" interruptable="false"><restore need="recreation" amount="5"/></action>
+  <action id="snooze" label="Snooze" seconds="1" interruptable="false"><restore need="energy" amount="40" scaleBy="sleep_quality"/></action>
+  <action id="mark" label="Mark" seconds="1" interruptable="false"><spawn def="Misc_BioPile"/></action>
 
   <chain id="drink"><go query="water"/><do action="sip"/></chain>
   <chain id="drink_and_rinse"><go query="water"/><do action="sip"/><do action="rinse"/></chain>
   <chain id="snack_then_settle"><do action="snack"/><need id="digestion" change="-10"/></chain>
   <chain id="dawdle"><go to="target"/><do action="dawdle"/></chain>
   <chain id="dawdle_watching"><go to="target"/><do action="dawdle"><ends on="target_gone"/><ends on="target_left"/></do><need id="hygiene" change="-7"/></chain>
-  <action id="nibble" seconds="30" interruptable="true"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
+  <action id="nibble" label="Nibble" seconds="30" interruptable="true"><consume capability="edible" count="1"/><restore need="hunger" from="nutrition" scale="100"/></action>
   <chain id="snack_watching"><do action="nibble"><ends on="held_gone"/></do></chain>
   <chain id="linger"><go to="target"/><do action="linger"/></chain>
   <chain id="gather"><go query="bush"/><do action="take" claims="use source_quantity"/></chain>
@@ -106,10 +107,10 @@ namespace ecs::test {
   <chain id="take_drop_take_deliver"><go to="target"/><do action="take" claims="use source_quantity"/><drop/><do action="sip"/><go to="source"/><do action="take" claims="use source_quantity"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
   <chain id="tool_then_deliver"><go to="target"/><do action="take" claims="use source_quantity"/><go to="source"/><do action="pickup" claims="source_quantity"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
   <chain id="take_then_run_deliver"><go to="source"/><do action="pickup" claims="source_quantity"/><run chain="deliver_carried"/></chain>
-  <action id="clear_cut" on="harvestable" workFrom="durability" skill="Harvesting" hands="free" interruptable="false"><take clears="true"/></action>
+  <action id="clear_cut" label="Clear" on="harvestable" workFrom="durability" skill="Harvesting" hands="free" interruptable="false"><take clears="true"/></action>
   <chain id="clear_site"><go to="source"/><do action="clear_cut" claims="use"/></chain>
   <query id="beds"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
-  <action id="doze" seconds="30" interruptable="true"><restore need="energy" amount="10"/></action>
+  <action id="doze" label="Doze" seconds="30" interruptable="true"><restore need="energy" amount="10"/></action>
   <chain id="nap"><go query="beds"/><do action="doze" claims="use"/></chain>
   <query id="stick_boxes"><from box="Stick"/><weigh fact="distance" by="-1"/></query>
   <chain id="raid"><go query="stick_boxes"/><do action="take" claims="source_quantity"/></chain>
@@ -133,8 +134,8 @@ namespace ecs::test {
   <idle chain="stroll"/>
   <query id="pond"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
   <query id="rocks"><from item="Rock"/><weigh fact="distance" by="-1"/></query>
-  <action id="relax" seconds="30" interruptable="true"><restore need="recreation" amount="30"/></action>
-  <action id="sun" seconds="2" hands="free" interruptable="false"><restore need="temperature" amount="60"/><restore need="recreation" amount="60"/></action>
+  <action id="relax" label="Relax" seconds="30" interruptable="true"><restore need="recreation" amount="30"/></action>
+  <action id="sun" label="Sun" seconds="2" hands="free" interruptable="false"><restore need="temperature" amount="60"/><restore need="recreation" amount="60"/></action>
   <chain id="unwind"><go query="pond"/><do action="relax"/></chain>
   <chain id="bask"><go query="rocks"/><do action="sun"/></chain>
   <chain id="stroll"><go query="ring"/></chain>
@@ -260,15 +261,8 @@ namespace ecs::test {
 				actionEntries = std::move(actions.actions);
 				thoughts = std::make_unique<ecs::testing::TestThoughtTypes>(kThoughts);
 				ASSERT_TRUE(thoughts->errors.empty()) << ::testing::PrintToString(thoughts->errors);
-				ChainEntriesLoad chains = resolveChainEntries(library, actionEntries, &thoughts->types);
-				ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
-				chainEntries = std::move(chains.chains);
-				conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, thoughts->vocabulary);
-				ASSERT_TRUE(compiled.errors.empty()) << ::testing::PrintToString(compiled.errors);
-				rowConditions = std::move(compiled.conditions);
-				evaluator = std::make_unique<queries::QueryEvaluator>(
-					library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, rowConditions
-				);
+				wired = ecs::testing::WiredChains::of(library, actionEntries, &thoughts->types, thoughts->vocabulary);
+				ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
 
 				world = std::make_unique<World>();
 				world->registerSystem<TimeSystem>();
@@ -279,14 +273,7 @@ namespace ecs::test {
 				world->registerSystem<PhysicsSystem>();
 				actionSystem = &world->registerSystem<ActionSystem>(actionEntries, 42U);
 				world->registerSystem<ThoughtSystem>(thoughts->types, 42U);
-				actionSystem->setChains(
-					{.library = &library,
-					 .chains = &chainEntries,
-					 .evaluator = evaluator.get(),
-					 .regrowth = regrowing,
-					 .appendClaims = [this](EntityID creature, const Task& task) { ai->appendClaims(creature, task); }}
-				);
-				ai->setChains(library, *evaluator, rowConditions);
+				ecs::testing::wireChains(*world, library, wired, regrowing);
 				actionSystem->setDropResourceCallback([this](const std::string& defName, float x, float y, uint32_t quantity, glm::vec2) {
 					dropped.emplace_back(defName, quantity);
 					droppedAt.emplace_back(x, y);
@@ -298,7 +285,7 @@ namespace ecs::test {
 
 			void TearDown() override {
 				world.reset();
-				evaluator.reset();
+				wired.evaluator.reset();
 				assets::AssetRegistry::Get().clearDefinitions();
 				assets::RecipeRegistry::Get().clear();
 				GoalTaskRegistry::Get().clear();
@@ -589,9 +576,7 @@ namespace ecs::test {
 				world->getComponent<NeedsComponent>(colonist)->get(type).value = value;
 			}
 			[[nodiscard]] bool running(EntityID colonist, const std::string& chain) {
-				const Task& current = task(colonist);
-				return current.type == TaskType::Chain && current.chain.active() &&
-					   library.chains[current.chain.frames[0].chain.index].id == chainId(chain);
+				return ecs::testing::isRunning(library, task(colonist), chainId(chain));
 			}
 			/// A chain's full id: the behavior's, or work's top-level one.
 			[[nodiscard]] std::string chainId(const std::string& chain) const {
@@ -616,10 +601,8 @@ namespace ecs::test {
 			std::optional<ecs::testing::SyntheticEntries>	entries;
 			assets::EntryLibrary							library;
 			ActionEntries									actionEntries;
-			ChainEntries									chainEntries;
 			std::unique_ptr<ecs::testing::TestThoughtTypes> thoughts;
-			conditions::RowConditions						rowConditions;
-			std::unique_ptr<queries::QueryEvaluator>		evaluator;
+			ecs::testing::WiredChains						wired;
 			std::unique_ptr<World>							world;
 			AIDecisionSystem*								ai = nullptr;
 			ActionSystem*									actionSystem = nullptr;
@@ -836,7 +819,7 @@ namespace ecs::test {
 		// A second world seeded alike, its runner wired to the same library.
 		World		  other;
 		ActionSystem& otherActions = other.registerSystem<ActionSystem>(actionEntries, 42U);
-		otherActions.setChains({.library = &library, .chains = &chainEntries, .evaluator = evaluator.get()});
+		otherActions.setChains({.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get()});
 		const EntityID again = other.createEntity();
 		other.addComponent<Position>(again, Position{{0.0F, 0.0F}});
 		other.addComponent<NeedsComponent>(again, ecs::testing::shippedNeeds());
@@ -1057,11 +1040,12 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AnIdleRowIsOfferedOnlyWhileItsConditionHolds) {
 		const auto&	   rungs = assets::PriorityConfig::Get().decisionRungs();
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Chooser");
-		// The idle rows offered, by their rank: 255 for the creature's first row as written, 254 for its second.
+		// The idle rows offered, by their rank: 255 for the creature's first row as written, 254 for its second. A met
+		// need's satisfied row sits on the idle rung too, and is no idle row.
 		const auto idleRanks = [&] {
 			std::vector<int> ranks;
 			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
-				if (option.tier == rungs.idle) {
+				if (option.tier == rungs.idle && option.status != OptionStatus::Satisfied) {
 					ranks.push_back(option.orderRank);
 				}
 			}
@@ -1162,8 +1146,8 @@ namespace ecs::test {
 		);
 
 		// Conditions are wired only with the library they were compiled from.
-		EXPECT_TRUE(rowConditions.compiledFrom(library));
-		EXPECT_FALSE(rowConditions.compiledFrom(loaded.library));
+		EXPECT_TRUE(wired.rowConditions->compiledFrom(library));
+		EXPECT_FALSE(wired.rowConditions->compiledFrom(loaded.library));
 		EXPECT_FALSE(compiled.conditions.compiledFrom(loaded.library)) << "a row whose condition did not parse has none";
 	}
 
@@ -1442,10 +1426,10 @@ namespace ecs::test {
 		const Root site = buildRoot("Stick", 2, {8.0F, 0.0F});
 		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
 		world->update(kTick);
-		ASSERT_GT(evaluator->recordCount(site.goal), 0U) << "the work option's source query kept a record for the goal";
+		ASSERT_GT(wired.evaluator->recordCount(site.goal), 0U) << "the work option's source query kept a record for the goal";
 		GoalTaskRegistry::Get().removeGoal(site.goal);
 		world->update(kTick);
-		EXPECT_EQ(evaluator->recordCount(site.goal), 0U);
+		EXPECT_EQ(wired.evaluator->recordCount(site.goal), 0U);
 	}
 #endif
 
@@ -1584,15 +1568,15 @@ namespace ecs::test {
 
 #ifdef DEVELOPMENT_BUILD
 	TEST_F(ChainsTest, DestroyingACreatureForgetsWhatTheEvaluatorKeptForIt) {
-		world->addDestroyObserver([this](EntityID entity) { evaluator->forget(entity); });
-		const std::size_t before = evaluator->recordCount();
+		world->addDestroyObserver([this](EntityID entity) { wired.evaluator->forget(entity); });
+		const std::size_t before = wired.evaluator->recordCount();
 		const EntityID	  colonist = createTester();
 		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		world->update(kTick);
-		ASSERT_GT(evaluator->recordCount(), before);
+		ASSERT_GT(wired.evaluator->recordCount(), before);
 		world->destroyEntity(colonist);
-		EXPECT_EQ(evaluator->recordCount(), before);
+		EXPECT_EQ(wired.evaluator->recordCount(), before);
 	}
 
 	TEST_F(ChainWorkTest, R15_AChainDecisionsLookupsQueriesAndCachesDoNotGrowWithMemory) {
@@ -1621,14 +1605,14 @@ namespace ecs::test {
 			}
 			setNeed(colonist, NeedType::Recreation, 25.0F);
 			setNeed(colonist, NeedType::Temperature, 30.0F);
-			const std::size_t recordsBefore = evaluator->recordCount();
-			const uint64_t	  queriesBefore = evaluator->evaluations;
+			const std::size_t recordsBefore = wired.evaluator->recordCount();
+			const uint64_t	  queriesBefore = wired.evaluator->evaluations;
 			registry.countNameLookups(true);
 			const uint64_t before = registry.nameLookups();
 			world->update(kTick);
-			Asked asked{.lookups = registry.nameLookups() - before, .queries = evaluator->evaluations - queriesBefore};
+			Asked asked{.lookups = registry.nameLookups() - before, .queries = wired.evaluator->evaluations - queriesBefore};
 			registry.countNameLookups(false);
-			asked.records = evaluator->recordCount() - recordsBefore;
+			asked.records = wired.evaluator->recordCount() - recordsBefore;
 			EXPECT_TRUE(task(colonist).chain.active());
 			return asked;
 		};
@@ -1750,14 +1734,32 @@ namespace ecs::test {
 		EXPECT_NE(all.find("<chain id=\\\"held_walk\\\"> step 1 <go> ends on held_gone"), std::string::npos) << all;
 	}
 
+	// An action a chain runs is shown to the player by its label, so one without is refused, naming the chain, the step,
+	// and the action.
+	TEST_F(ChainsTest, TheLoadRefusesAChainRunningAnActionWithNoLabel) {
+		entries->write("behaviors/test/mute.xml", R"(<behavior id="mute">
+  <action id="hum" seconds="1" interruptable="false"><restore need="recreation" amount="5"/></action>
+  <chain id="hum_along"><do action="hum"/></chain>
+</behavior>)");
+		const assets::EntryLoad loaded = entries->load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
+		EXPECT_EQ(
+			chains.errors,
+			(std::vector<std::string>{"[behaviors] test/mute.xml: <chain id=\"hum_along\"> step 1 <do> performs \"test/hum\", which has no "
+									  "label; the player sees a running action by its label"})
+		);
+	}
+
 	// A need the hand-written needs code meets, named by a <satisfiedBy> row too, would have two owners: an option from
 	// each, or one beside a trace row saying no row applies. The load refuses it; recreation, outside that code, loads.
 	TEST_F(ChainsTest, TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets) {
-		entries->write("behaviors/test/washing_too.xml", R"(<behavior id="washing_too" label="Washing too">
-  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/><satisfiedBy chain="unwind"/></need>
+		entries->write("behaviors/test/drinking_too.xml", R"(<behavior id="drinking_too" label="Drinking too">
+  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/><satisfiedBy chain="unwind"/></need>
 </behavior>)");
 		entries->write("creatures/Tester/Tester.xml", R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/tending"/><behavior id="test/washing_too"/></creature>
+  <creature mood="false"><behavior id="test/tending"/><behavior id="test/drinking_too"/></creature>
 </AssetDef></AssetDefinitions>)");
 		const assets::EntryLoad loaded = entries->load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -1765,7 +1767,7 @@ namespace ecs::test {
 		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
 		EXPECT_EQ(
 			chains.errors,
-			(std::vector<std::string>{"[creatures] Tester: need \"hygiene\" names a chain in <satisfiedBy>, and the hand-written needs "
+			(std::vector<std::string>{"[creatures] Tester: need \"thirst\" names a chain in <satisfiedBy>, and the hand-written needs "
 									  "code meets it too; a need has one owner"})
 		);
 	}

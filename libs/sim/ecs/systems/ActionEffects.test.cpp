@@ -319,7 +319,7 @@ namespace ecs::test {
 		EXPECT_EQ(finished[bob], 0) << "having eaten nothing, as one already at its bound";
 		othersUnmoved(std::nullopt);
 
-		start(bob, Action::fromEntry(ActionType::Wash, values("warm")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("warm")));
 		world->update(2.0F);
 		EXPECT_EQ(finished[bob], 1) << "the restore of a need it lacks ends the action like any other";
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 60.0F) << "the need it has, by its id, moves";
@@ -333,7 +333,7 @@ namespace ecs::test {
 		// A plain amount: a rise stops at 100, a fall at 0.
 		setNeed(bob, NeedType::Hygiene, 30.0F);
 		setNeed(bob, NeedType::Thirst, 5.0F);
-		start(bob, Action::fromEntry(ActionType::Wash, values("soak")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("soak")));
 		world->update(2.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 70.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Thirst), 0.0F);
@@ -357,7 +357,7 @@ namespace ecs::test {
 		const EntityID eve = createColonist({1.0F, 0.0F});
 		setNeed(eve, NeedType::Hygiene, 50.0F);
 		setNeed(bob, NeedType::Hygiene, 50.0F);
-		Action soothe = Action::fromEntry(ActionType::Wash, values("soothe"));
+		Action soothe = Action::fromEntry(ActionType::Chain, values("soothe"));
 		soothe.context.targetCreature = eve;
 		start(bob, soothe);
 		world->update(1.0F);
@@ -692,7 +692,7 @@ namespace ecs::test {
 		const EntityID bob = createColonist();
 		setNeed(bob, NeedType::Recreation, 80.0F);
 		setNeed(bob, NeedType::Hygiene, 50.0F);
-		start(bob, Action::fromEntry(ActionType::Wash, values("unwind")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("unwind")));
 		world->update(60.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Recreation), 82.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 50.0F) << "the row beside the bound waits for the end";
@@ -705,7 +705,7 @@ namespace ecs::test {
 
 		// Already at its bound: nothing happens and nothing finishes.
 		setNeed(bob, NeedType::Recreation, 95.0F);
-		start(bob, Action::fromEntry(ActionType::Wash, values("unwind")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("unwind")));
 		world->update(1.0F);
 		EXPECT_FALSE(action(bob).isActive());
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Recreation), 95.0F);

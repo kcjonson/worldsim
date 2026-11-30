@@ -12,6 +12,7 @@
 #include "../World.h"
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
+#include "../components/Packaged.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
@@ -165,6 +166,23 @@ TEST_F(CraftingGoalSystemTest, GoalRemovedWhenJobCompleted) {
 
 	const auto* goal = registry.getGoalByDestination(station);
 	EXPECT_EQ(goal, nullptr) << "Goal should be removed when job is complete";
+}
+
+TEST_F(CraftingGoalSystemTest, AStationInItsCrateHasNoCraftGoalAndKeepsItsOrder) {
+	auto station = createCraftingStation({0.0F, 0.0F}, "TestRecipe", 1);
+	runUpdates(60);
+	auto& registry = GoalTaskRegistry::Get();
+	ASSERT_NE(registry.getGoalByDestination(station), nullptr);
+
+	world->addComponent<Packaged>(station, Packaged{});
+	runUpdates(60);
+	EXPECT_EQ(registry.getGoalByDestination(station), nullptr) << "a crated station is no craft goal's destination";
+	EXPECT_EQ(registry.goalCount(), 0U);
+	EXPECT_EQ(world->getComponent<WorkQueue>(station)->jobs.size(), 1U) << "its order waits in the crate";
+
+	world->removeComponent<Packaged>(station);
+	runUpdates(60);
+	EXPECT_NE(registry.getGoalByDestination(station), nullptr) << "installed again, it is worked again";
 }
 
 // =============================================================================

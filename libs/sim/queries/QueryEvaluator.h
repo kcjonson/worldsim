@@ -92,8 +92,7 @@ namespace queries {
 		/// Units the step wants of any item, when it is not a meal.
 		uint32_t wanted = 1;
 		/// For a meal: the need points short of the need's seek level. The units wanted of an item are then
-		/// what takes the need back to seek at the item's nutrition (x 100), at least one, as the meal amount
-		/// is sized.
+		/// the meal amount (ecs::mealUnits).
 		std::optional<float> mealShortfall;
 		ecs::ClaimExclusion	 self{};
 	};

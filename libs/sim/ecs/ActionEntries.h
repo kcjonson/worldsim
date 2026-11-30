@@ -18,10 +18,9 @@
 //
 // - human/eat (Eat): `seconds`; one `<consume count>`; a `<restore need="hunger" from="nutrition" scale>` above 0, and
 //   at most one other `<restore from="nutrition">`, its side effect.
-// - common/drink (Drink), human/wash (Wash), human/urinate, human/defecate, human/relieve_both (Toilet): `seconds`;
-//   a `<restore amount>` above 0 of the need it serves (thirst, hygiene, bladder, digestion, bladder), and at most
-//   one other `<restore amount>`, its side effect, of either sign. human/defecate and human/relieve_both each have
-//   one `<spawn def into>`.
+// - common/drink (Drink), human/urinate, human/defecate, human/relieve_both (Toilet): `seconds`; a `<restore amount>`
+//   above 0 of the need it serves (thirst, bladder, digestion, bladder), and at most one other `<restore amount>`, its
+//   side effect, of either sign. human/defecate and human/relieve_both each have one `<spawn def into>`.
 // - human/sleep (Sleep): `seconds`; `asleep="true"`; one `<restore need="energy" amount scaleBy="sleep_quality">`
 //   above 0.
 // - pickup, withdraw, pickup_packaged (Pickup, Withdraw, PickupPackaged): `seconds`; one `<take>` without `clears`;
@@ -113,8 +112,10 @@ namespace ecs {
 	/// One action entry's values.
 	struct ActionValues {
 		assets::EntryHandle<assets::ActionEntry> entry;
-		/// The entry's id, for warnings.
-		std::string			   id;
+		/// The entry's id, for warnings, the logs, and the dev tools.
+		std::string id;
+		/// What the player sees the running action called; every action a chain runs has one (resolveChainEntries).
+		std::string			   label;
 		assets::ActionDuration duration = assets::ActionDuration::Seconds;
 		/// The fixed duration; 0 for a duration from the target's durability or the job, or an open-ended action.
 		float		 seconds = 0.0F;
@@ -143,7 +144,6 @@ namespace ecs {
 	enum class FactoryAction : uint8_t {
 		Eat,
 		Drink,
-		Wash,
 		Sleep,
 		Urinate,
 		Defecate,
@@ -179,7 +179,6 @@ namespace ecs {
 
 		[[nodiscard]] const ActionValues& eat() const { return of(FactoryAction::Eat); }
 		[[nodiscard]] const ActionValues& drink() const { return of(FactoryAction::Drink); }
-		[[nodiscard]] const ActionValues& wash() const { return of(FactoryAction::Wash); }
 		[[nodiscard]] const ActionValues& sleep() const { return of(FactoryAction::Sleep); }
 		[[nodiscard]] const ActionValues& urinate() const { return of(FactoryAction::Urinate); }
 		[[nodiscard]] const ActionValues& defecate() const { return of(FactoryAction::Defecate); }

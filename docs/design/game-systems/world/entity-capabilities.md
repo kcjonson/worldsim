@@ -2,7 +2,6 @@
 
 **Status:** Design  
 **Created:** 2024-12-04  
-**MVP Status:** See [MVP Scope](../mvp-scope.md) — Edible, Drinkable, Sleepable, Toilet in Phase 1
 
 ---
 
@@ -210,4 +209,3 @@ The original file had:
 **Phase 3:** Washable, Recreational, work-related capabilities.
 ```
 
-This is now consolidated in [MVP Scope](../mvp-scope.md).

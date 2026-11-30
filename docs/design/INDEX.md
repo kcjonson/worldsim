@@ -21,7 +21,6 @@ This directory contains game design documents describing **what** we're building
 
 ## Quick Links
 
-- **[MVP Scope](./mvp-scope.md)** — What's included in each development phase
 - **[Game Overview](./game-overview.md)** — Core concept, world mechanics
 - **[Visual Style](./visual-style.md)** — Art direction, aesthetics
 - **[UI Design](./ui/INDEX.md)** — Interface design system, screen specs, mocks
@@ -89,7 +88,13 @@ World mechanics, rooms, resources, and entity interactions.
 | [Wetness](./game-systems/world/wetness.md) | Rain, wet clothes, drying |
 | [Roofs](./game-systems/world/roofs.md) | Which spaces are indoors, open-air enclosures |
 | [Rotatable Placed Items](./game-systems/world/rotatable-placed-items.md) | Furniture and stations that turn to any angle and show their height: parts, the art contract, use areas and clearance, placing with turn snapping |
-| [Wall Look](./game-systems/world/wall-look.md) | How built walls show their height: the cap, base, and faces, the three views, light and shadows, draw order, joins, and seeing through tall things |
+| [Wall Look](./game-systems/world/wall-look.md) | How built walls show their height: the cap, base, and faces, the three views, light and shadows, draw order, joins, and doors and windows |
+| [Farming](./game-systems/world/farming.md) | Fields drawn by rectangle, freeform, or paint; crops as stands yielding by mass; environment-driven growth; seeds and the seed bootstrap; tending, weeds, water; per-field rotation scheduler |
+| [Soil](./game-systems/world/soil.md) | How well ground grows plants, as five physical values (Grain, Organics, Acidity, Fertility, Stoniness): what sets them, what farming changes, how farming and wild plant placement read them |
+| [Weather](./game-systems/world/weather.md) | Daily temperature, rain, frost, heat waves, and dry spells at a place and date, from climate normals plus variation; expected versus actual |
+| [Groundwater](./game-systems/world/groundwater.md) | How wet the ground is at a spot: set by nearby water, elevation, soil, and rain; read by farming and wild plants |
+| [Area Clearing](./game-systems/world/area-clearing.md) | The one shared behaviour that empties a drawn region (foundation, field, dumping zone, path), and the parameters each user sets |
+| [Wild Plant Spread](./game-systems/world/wild-plant-spread.md) | Wild plants spreading, regrowing, and colonizing open and tilled ground in play: weeds, density caps, and keeping play's changes to wild flora |
 
 ### Features
 
@@ -118,14 +123,6 @@ Discrete player-facing features.
 ---
 
 ## Document Standards
-
-### MVP References
-
-Do NOT create "MVP Scope" sections in individual docs. Instead reference:
-
-```markdown
-**MVP Status:** See [MVP Scope](./mvp-scope.md) — This feature: Phase X
-```
 
 ### Cross-References
 

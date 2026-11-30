@@ -12,9 +12,6 @@ hungry colonist leaves its work and a slightly hungry one does not, and gives th
 the station that lasts while it is away. It also covers what a cancelled part-done job gives back,
 how sleep pays out when it is cut short, and what the player sees.
 
-**MVP Status:** See [MVP Scope](../design/mvp-scope.md). Core colonist plumbing; the player-facing
-part is the paused-craft status and the bench's work-in-progress look.
-
 ---
 
 ## What is built today

@@ -140,7 +140,6 @@ namespace ecs::test {
   <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/></need>
   <need id="energy" label="Energy" seek="30" urgent="20" critical="10"><drains perGameMinute="0.05"/></need>
   <need id="bladder" label="Bladder" seek="30" urgent="20" critical="10"><drains perGameMinute="0.03"/></need>
-  <need id="digestion" label="Digestion" seek="30" urgent="20" critical="10"><drains perGameMinute="0.02"/></need>
   <need id="recreation" label="Recreation" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/></need>
 </behavior>)xml"
 		);
@@ -148,14 +147,14 @@ namespace ecs::test {
 		const assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 
-		// A need the hand-written code does not name (mojo), or one it names but does not act on (temperature), may be
-		// there or not; a need it meets for every colonist may not be missing.
+		// A need the hand-written code does not name (mojo), or one it names but does not meet (hygiene, temperature), may
+		// be there or not; a need it meets for every colonist may not be missing.
 		NeedLevels levels;
 		EXPECT_EQ(
 			levels.load(loaded.library, "Beast"),
 			(std::vector<std::string>{
 				"[creatures] Beast: need \"hunger\" <drains> has <rate> rows, which the sim does not evaluate",
-				"[creatures] Beast: has no need \"hygiene\", which the hand-written needs code meets for every colonist",
+				"[creatures] Beast: has no need \"digestion\", which the hand-written needs code meets for every colonist",
 			})
 		);
 		EXPECT_FALSE(levels.loaded()) << "nothing is kept when there are errors";
@@ -184,7 +183,8 @@ namespace ecs::test {
 		EXPECT_FALSE(levels.loaded());
 	}
 
-	// Sixteen needs, hygiene last: its slot is the mask's top bit, and the claim index files a hygiene task's holder under it.
+	// Sixteen needs, digestion last: its slot is the mask's top bit, and the claim index files a digestion task's holder under
+	// it.
 	TEST(NeedLevels, ACreatureOfSixteenNeedsUsesEverySlot) {
 		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
 		std::string						 more = R"(<behavior id="more">)";
@@ -192,10 +192,10 @@ namespace ecs::test {
 			more += R"(<need id="extra)" + std::to_string(index) + R"(" label="Extra" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/></need>)";
 		}
 		std::string living(kEveryNeed);
-		const std::string hygiene = R"(  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/></need>
+		const std::string digestion = R"(  <need id="digestion" label="Digestion" seek="30" urgent="20" critical="10"><drains perGameMinute="0.02"/></need>
 )";
-		living.erase(living.find(hygiene), hygiene.size());
-		living.insert(living.find("</behavior>"), hygiene);
+		living.erase(living.find(digestion), digestion.size());
+		living.insert(living.find("</behavior>"), digestion);
 		entries.write("behaviors/test/more.xml", more + "</behavior>");
 		entries.write("behaviors/test/living.xml", living);
 		entries.write(
@@ -212,18 +212,18 @@ namespace ecs::test {
 		const EntityID	  beast = world.createEntity();
 		NeedsComponent&	  needs = world.addComponent<NeedsComponent>(beast, NeedsComponent(levels));
 		ASSERT_EQ(needs.all().size(), kNeedCapacity);
-		EXPECT_EQ(needs.nameOf(last), "hygiene");
-		EXPECT_EQ(needs.slotOf(NeedType::Hygiene), last);
-		needs.get(NeedType::Hygiene).value = 5.0F;
+		EXPECT_EQ(needs.nameOf(last), "digestion");
+		EXPECT_EQ(needs.slotOf(NeedType::Digestion), last);
+		needs.get(NeedType::Digestion).value = 5.0F;
 		EXPECT_TRUE(needs.at(last).isCritical()) << "written through the need type, read through the slot";
 
-		Task& washing = world.addComponent<Task>(beast);
-		washing.type = TaskType::FulfillNeed;
-		washing.needToFulfill = NeedType::Hygiene;
-		washing.instanceId = 1;
+		Task& relieving = world.addComponent<Task>(beast);
+		relieving.type = TaskType::FulfillNeed;
+		relieving.needToFulfill = NeedType::Digestion;
+		relieving.instanceId = 1;
 		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;
-		washing.priorityTier = static_cast<uint8_t>(idle == 0 ? 1 : 0);
-		ASSERT_TRUE(washing.claims.push(Claim::use(TargetKind::WorldKey, 7)));
+		relieving.priorityTier = static_cast<uint8_t>(idle == 0 ? 1 : 0);
+		ASSERT_TRUE(relieving.claims.push(Claim::use(TargetKind::WorldKey, 7)));
 		ClaimIndex claims;
 		claims.rebuild(world);
 		const std::optional<ClaimHolder> holder = claims.useHolder({.kind = TargetKind::WorldKey, .key = 7}, {});
@@ -274,7 +274,7 @@ namespace ecs::test {
   <query id="open_sky" pick="weighted">
     <from place="around" radius="20" count="4"/><exclude fact="distance" above="20"/><weigh fact="distance" by="-0.1"/>
   </query>
-  <action id="gaze" seconds="60" hands="any" interruptable="true" pays="along"><restore need="wonder" amount="30"/></action>
+  <action id="gaze" label="Gaze" seconds="60" hands="any" interruptable="true" pays="along"><restore need="wonder" amount="30"/></action>
 </behavior>)xml"
 		);
 		entries.write(

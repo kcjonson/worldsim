@@ -3,11 +3,13 @@
 #include "GoalSystemHelpers.h"
 #include "WallStandPoint.h"
 
+#include "../FoodServices.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
 #include "../StoreOrDrop.h"
 #include "../World.h"
+#include "../WorkingStation.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -117,10 +119,9 @@ namespace ecs {
 					// Both bladder and digestion use Toilet capability
 					return assets::CapabilityType::Toilet;
 				case NeedType::Hygiene:
-					return assets::CapabilityType::Washable;
 				case NeedType::Recreation:
 				case NeedType::Temperature:
-					break; // Non-actionable for now
+					break; // Met by a chain, or by nothing
 				case NeedType::Count:
 					break;
 			}
@@ -158,11 +159,10 @@ namespace ecs {
 						case NeedType::Digestion:
 							return &actions.defecate();
 						case NeedType::Hygiene:
-							return &actions.wash();
 						case NeedType::Recreation:
 						case NeedType::Temperature:
 						case NeedType::Count:
-							return nullptr; // Non-actionable needs
+							return nullptr; // Needs the hand-written code does not meet
 					}
 					return nullptr; // Unreachable but satisfies compiler
 				case TaskType::Wander:
@@ -1714,7 +1714,7 @@ namespace ecs {
 		stationsBuilt = true;
 		stationList.clear();
 		for (auto [stationEntity, stationPos, workQueue] : world.view<Position, WorkQueue>()) {
-			if (!workQueue.hasPendingWork()) {
+			if (!workQueue.hasPendingWork() || !isWorkingStation(world, stationEntity)) {
 				continue;
 			}
 			const CraftingJob* nextJob = workQueue.getNextJob();
@@ -2649,9 +2649,9 @@ namespace ecs {
 
 		// A need asks one route for the nearest kNearestOfCount sources by straight line he may be sent to,
 		// and the answer picks among them (requestRoute), so a sealed nearer source loses to the next in the
-		// same request. The source he is heading for is kept while he may still be sent to it.
-		const std::optional<std::uint64_t> headingFor =
-			currentTask.needSourceKey != 0 ? std::optional<std::uint64_t>(currentTask.needSourceKey) : std::nullopt;
+		// same request. The source he is heading for, for this need or another (a need chain's included), is kept while he
+		// may still be sent to it.
+		const std::optional<std::uint64_t> headingFor = currentTask.needSourceHeadingFor();
 		for (SourceChoices& choices : m_needChoices) {
 			choices.clear();
 		}
@@ -2707,14 +2707,7 @@ namespace ecs {
 		EntityID						reservedFoodHolder = kInvalidEntity;
 		bool							searchExhausted = true;
 		const auto						isBush = [](const SourceCandidate& source) { return source.item == 0; };
-		const auto						mealOf = [&](uint32_t item) {
-			const auto* def = m_registry.getDefinitionById(item);
-			const float restore = def != nullptr && def->itemProperties.has_value() && def->itemProperties->edible.has_value()
-									  ? def->itemProperties->edible->nutrition * 100.0F
-									  : 0.0F;
-			const float shortfall = hunger.seekThreshold - hunger.value;
-			return restore > 0.0F && shortfall > restore ? static_cast<uint32_t>(std::ceil(shortfall / restore)) : 1U;
-		};
+		const float						mealShortfall = hunger.seekThreshold - hunger.value;
 		if (!packHasFood) {
 			const double now = m_simulationNow;
 			const auto*	 wait = sourceReach.waitingForFood(memory.worldEntityVersion, now);
@@ -2776,24 +2769,22 @@ namespace ecs {
 			// for when it comes first (it comes off first when it is a candidate). That one is kept only when
 			// he heads for it for the option this search answers: a bush he walks to for idle gathering is
 			// not his meal, so turning hungry on the way looks for the nearest food.
-			SourceChoices&	  foodChoices	= m_needChoices[needChoiceSlot(NeedType::Hunger, false)];
-			SourceChoices&	  gatherChoices = m_needChoices[needChoiceSlot(NeedType::Hunger, true)];
-			const std::size_t foodRound		= roundSize(needChoiceSlot(NeedType::Hunger, false));
-			const std::size_t gatherRound	= roundSize(needChoiceSlot(NeedType::Hunger, true));
-			const bool		  keepsHeading	= currentTask.type == TaskType::FulfillNeed &&
-										  needSlotOf(currentTask) == needChoiceSlot(NeedType::Hunger, !seeksFood);
+			const bool keepsHeading =
+				currentTask.type == TaskType::FulfillNeed && needSlotOf(currentTask) == needChoiceSlot(NeedType::Hunger, !seeksFood);
 			const std::optional<std::uint64_t> keptFood = keepsHeading ? headingFor : std::nullopt;
-			const auto						   complete = [&](const SourceChoices& choices) {
-				 const std::size_t round = &choices == &foodChoices ? foodRound : gatherRound;
-				 return choices.size() >= round || (choices.size() == 1 && keptFood == choices[0].sourceKey);
-			};
+			NearestOfRound					   foodRound(
+				m_needChoices[needChoiceSlot(NeedType::Hunger, false)], roundSize(needChoiceSlot(NeedType::Hunger, false)), keptFood
+			);
+			NearestOfRound gatherRound(
+				m_needChoices[needChoiceSlot(NeedType::Hunger, true)], roundSize(needChoiceSlot(NeedType::Hunger, true)), keptFood
+			);
 			const auto mealChoice = [&](const SourceCandidate& source, uint32_t left) {
 				SourceChoice choice = choiceOf(source);
 				if (isBush(source)) {
-					choice.quantity = mealOf(edibleYieldOf(m_registry, source.entity->defNameId));
+					choice.quantity = mealUnits(m_registry, edibleYieldOf(m_registry, source.entity->defNameId), mealShortfall);
 				} else {
 					choice.itemDefNameId = source.item;
-					choice.quantity = std::min(mealOf(source.item), left);
+					choice.quantity = std::min(mealUnits(m_registry, source.item, mealShortfall), left);
 					choice.storageId = static_cast<uint64_t>(source.storage);
 				}
 				return choice;
@@ -2802,9 +2793,11 @@ namespace ecs {
 				if (!foodSource.has_value()) {
 					foodSource = FoodChoice{source, left};
 				}
-				foodChoices.push(mealChoice(source, left));
+				foodRound.push(mealChoice(source, left));
 			};
-			const auto answered = [&] { return seeksFood ? complete(foodChoices) : complete(gatherChoices); };
+			const auto answered = [&] {
+				return seeksFood ? foodRound.complete() : gatherRound.complete();
+			};
 			putKeptFirst(sourceScratch, keptFood);
 			searchExhausted = visitNearestFirst(sourceScratch, [&](SourceCandidate& source) {
 				if (isBush(source)) {
@@ -2825,14 +2818,14 @@ namespace ecs {
 					const auto		  holder = m_claims.useHolder(bush, self);
 					if (!holder.has_value()) {
 						gatherSource = gatherSource.value_or(source);
-						if (!complete(gatherChoices)) {
-							gatherChoices.push(choiceOf(source));
+						if (!gatherRound.complete()) {
+							gatherRound.push(choiceOf(source));
 						}
 					} else if (!heldBush.has_value()) {
 						heldBush = source;
 						heldBushHolder = holder->colonist;
 					}
-					if (seeksFood && !complete(foodChoices)) {
+					if (seeksFood && !foodRound.complete()) {
 						if (const auto eater = m_claims.useHolderWhere(bush, self, eats)) {
 							if (!reservedFood.has_value()) {
 								reservedFood = source;
@@ -2849,10 +2842,9 @@ namespace ecs {
 				// A pile or a box: what it has left once eaters at least as urgent take theirs. A remembered
 				// pile the world can't find has no count; it is offered while no eater claims it, so the
 				// colonist goes to look and its memory is corrected on arrival.
-				const ClaimTarget target = source.storage != kInvalidEntity
-											   ? ClaimTarget{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(source.storage)}
-											   : ClaimTarget{.kind = TargetKind::WorldKey, .key = source.key};
-				const uint32_t			meal = mealOf(source.item);
+				const ClaimTarget		target = source.storage != kInvalidEntity
+													 ? ClaimTarget{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(source.storage)}
+													 : ClaimTarget{.kind = TargetKind::WorldKey, .key = source.key};
 				std::optional<uint32_t> live;
 				if (source.storage != kInvalidEntity) {
 					live = m_foodBoxes[source.storageIndex].quantity;
@@ -2860,23 +2852,22 @@ namespace ecs {
 						   pile != kInvalidEntity) {
 					live = world->getComponent<ResourceStack>(pile)->quantity;
 				}
-				const auto	   eaten = m_claims.sourceClaimedWhere(target, source.item, self, eats);
-				const uint32_t claimed = m_claims.sourceClaimed(target, source.item, self);
-				const uint32_t have = live.value_or(eaten.quantity > 0 ? 0U : meal);
-				const uint32_t left = have > eaten.quantity ? have - eaten.quantity : 0U;
-				if (left == 0) {
+				const auto				 eaten = m_claims.sourceClaimedWhere(target, source.item, self, eats);
+				const uint32_t			 claimed = m_claims.sourceClaimed(target, source.item, self);
+				const SourceAvailability availability =
+					sourceAvailability(live, eaten.quantity, claimed, mealUnits(m_registry, source.item, mealShortfall));
+				if (availability.left == 0) {
 					if (!reservedFood.has_value() && eaten.holder.has_value()) {
 						reservedFood = source;
 						reservedFoodHolder = eaten.holder->colonist;
 					}
 					return true;
 				}
-				const uint32_t unclaimed = live.has_value() ? (have > claimed ? have - claimed : 0U) : (claimed > 0 ? 0U : meal);
-				if (unclaimed < std::min(meal, left)) {
-					heldFood = heldFood.value_or(FoodChoice{source, left});
+				if (availability.held) {
+					heldFood = heldFood.value_or(FoodChoice{source, availability.left});
 					return true;
 				}
-				offerFood(source, left);
+				offerFood(source, availability.left);
 				return !answered();
 			});
 			if (seeksFood && !foodSource.has_value() && heldFood.has_value()) {
@@ -2908,7 +2899,8 @@ namespace ecs {
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
 			option.critical = need.isCritical();
-			// Needs tied at one source (thirst and hygiene at one shore point) are taken in NeedType order.
+			// Needs tied on rung and score are taken in NeedType order: bladder and digestion tie when both fall back to the
+			// ground where he stands (distance 0). A chain option tied with a need's ranks after it (higherPriority).
 			option.tiebreakId = static_cast<uint64_t>(needType);
 
 			// Special handling for hunger: check inventory first
@@ -2936,12 +2928,12 @@ namespace ecs {
 					option.status = OptionStatus::Available;
 					option.reason = isBush(source) ? "harvest" : source.storage != kInvalidEntity ? "from storage" : "from a pile";
 					// The meal is sized whatever the pack holds: a full pack still eats, because the take
-					// starts by making room for the meal (ActionSystem::makeRoomToEat), for every kind of source.
+					// starts by making room for the meal (makeRoomToEat), for every kind of source.
 					if (isBush(source)) {
-						option.needQuantity = mealOf(edibleYieldOf(m_registry, source.entity->defNameId));
+						option.needQuantity = mealUnits(m_registry, edibleYieldOf(m_registry, source.entity->defNameId), mealShortfall);
 					} else {
 						option.needItemDefNameId = source.item;
-						option.needQuantity = std::min(mealOf(source.item), foodSource->left);
+						option.needQuantity = std::min(mealUnits(m_registry, source.item, mealShortfall), foodSource->left);
 						option.needSourceStorageId = static_cast<uint64_t>(source.storage);
 					}
 					trace.options.push_back(option);

@@ -39,6 +39,7 @@ add_library(sim
     ecs/ClaimIndex.cpp
     ecs/ColliderEntityIndex.cpp
     ecs/ColonistRules.cpp
+    ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp
