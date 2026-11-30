@@ -367,6 +367,7 @@ namespace {
 			worldState->entries = std::move(config.entries);
 			worldState->actionEntries = std::move(config.actions);
 			worldState->chainEntries = std::move(config.chains);
+			worldState->rowConditions = std::move(config.rowConditions);
 			worldState->needLevels = config.needLevels;
 			if (!config.errors.empty()) {
 				fail(std::move(config.errors));

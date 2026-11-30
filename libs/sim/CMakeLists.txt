@@ -58,6 +58,7 @@ add_library(sim
     conditions/ConditionParser.cpp
     conditions/ConditionVocabulary.cpp
     conditions/NearbyTerms.cpp
+    conditions/RowConditions.cpp
     conditions/SimTerms.cpp
     conditions/TimeTerms.cpp
     construction/BuilderSpots.cpp

@@ -5716,7 +5716,8 @@ namespace ecs::test {
 			<weigh fact="food_nearby" by="-20"/>
 		</query>)");
 		ASSERT_TRUE(library.findQuery("test/place_to_relieve").valid());
-		queries::QueryEvaluator evaluator(library, assets::AssetRegistry::Get(), {});
+		const conditions::RowConditions rowConditions = ecs::testing::rowConditionsOf(library);
+		queries::QueryEvaluator			evaluator(library, assets::AssetRegistry::Get(), {}, rowConditions);
 		world::ChunkManager		unready(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
 		makeColonistBetweenRivers();
 
@@ -5855,7 +5856,8 @@ namespace ecs::test {
 		const assets::EntryLibrary library = queries::test_entries::loadQueryEntries(
 			R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)"
 		);
-		queries::QueryEvaluator evaluator(library, assets::AssetRegistry::Get(), {});
+		const conditions::RowConditions rowConditions = ecs::testing::rowConditionsOf(library);
+		queries::QueryEvaluator			evaluator(library, assets::AssetRegistry::Get(), {}, rowConditions);
 		makeColonistBetweenRivers();
 		const auto drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
 
@@ -7886,7 +7888,10 @@ namespace ecs::test {
 			ChainEntriesLoad chains = resolveChainEntries(library, actionEntries, nullptr);
 			ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
 			chainEntries = std::move(chains.chains);
-			evaluator = std::make_unique<queries::QueryEvaluator>(library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{});
+			rowConditions = ecs::testing::rowConditionsOf(library);
+			evaluator = std::make_unique<queries::QueryEvaluator>(
+				library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, rowConditions
+			);
 			auto& ai = world->getSystem<AIDecisionSystem>();
 			auto& actionSystem = world->registerSystem<ActionSystem>(actionEntries, kTestRngSeed);
 			actionSystem.setChains(
@@ -7895,7 +7900,7 @@ namespace ecs::test {
 				 .evaluator = evaluator.get(),
 				 .appendClaims = [&ai](EntityID creature, const Task& task) { ai.appendClaims(creature, task); }}
 			);
-			ai.setChains(library, *evaluator);
+			ai.setChains(library, *evaluator, rowConditions);
 		}
 
 		void TearDown() override {
@@ -7923,6 +7928,7 @@ namespace ecs::test {
 		assets::EntryLibrary						  library;
 		ActionEntries								  actionEntries;
 		ChainEntries								  chainEntries;
+		conditions::RowConditions					  rowConditions;
 		std::unique_ptr<queries::QueryEvaluator>	  evaluator;
 	};
 

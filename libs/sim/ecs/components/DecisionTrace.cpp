@@ -67,6 +67,9 @@ namespace ecs {
 				case OptionStatus::NoRoom:
 					text += " (no room to carry)";
 					break;
+				case OptionStatus::NoRowApplies:
+					text += option.critical ? " (critical) (no way to meet it now)" : " (no way to meet it now)";
+					break;
 				case OptionStatus::Reserved:
 				case OptionStatus::Satisfied:
 					break;

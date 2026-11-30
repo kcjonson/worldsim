@@ -4,6 +4,7 @@
 // creatures, the human's config, and the colonist rules. See /docs/technical/config-loading.md.
 
 #include <assets/Entries.h>
+#include <conditions/RowConditions.h>
 #include <ecs/ActionEntries.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
@@ -24,7 +25,10 @@ namespace world_sim {
 		ecs::ChainEntries		 chains;
 		/// The human's need levels, drains, and mood costs, which every colonist's needs are built from.
 		ecs::NeedLevels			 needLevels;
-		std::vector<std::string> errors;
+		/// The `when` of every `<satisfiedBy>`, `<idle>`, and query row of `entries`, compiled against the rules'
+		/// vocabulary.
+		conditions::RowConditions rowConditions;
+		std::vector<std::string>  errors;
 	};
 
 	/// Find every creature folder's config files under `creaturesRoot`. When any folder has structural errors, or
@@ -32,7 +36,8 @@ namespace world_sim {
 	/// are the load's errors and no loader runs; otherwise load the work config from `configRoot`, then, when it
 	/// loaded clean, the behavior library and the creatures with the factories' action entries and the human's need
 	/// levels resolved from it, and the colonist rules from `configRoot` and the human's files, with the thought
-	/// sources' actions resolved once both have loaded. An empty error list means everything is loaded and valid.
+	/// sources' actions resolved and the entries' row conditions compiled against the vocabulary once both have
+	/// loaded. An empty error list means everything is loaded and valid.
 	[[nodiscard]] GameConfigLoad loadGameConfig(const std::filesystem::path& configRoot, const std::filesystem::path& creaturesRoot);
 
 } // namespace world_sim

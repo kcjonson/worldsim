@@ -36,6 +36,8 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cassert>
+#include <cstdlib>
 #include <limits>
 
 namespace ecs {
@@ -289,45 +291,58 @@ namespace ecs {
 		return knownBoxes;
 	}
 
-	void AIDecisionSystem::setChains(const assets::EntryLibrary& entries, queries::QueryEvaluator& queries) {
+	void AIDecisionSystem::setChains(
+		const assets::EntryLibrary&		 entries,
+		queries::QueryEvaluator&		 queries,
+		const conditions::RowConditions& conditions
+	) {
+		// Conditions of another library would offer rows with a `when` always, or ask the wrong ones.
+		if (!conditions.compiledFrom(entries)) {
+			LOG_ERROR(Engine, "[AI] The row conditions were not compiled from the behavior library they are wired with");
+			std::abort();
+		}
 		library = &entries;
 		evaluator = &queries;
+		rowConditions = &conditions;
 		chainedNeeds = 0;
 		creatureChains.clear();
 		// Refusals and warnings name chains by their index in the library being replaced.
 		chainRefusals.clear();
 		warnedFinishedUnmet.clear();
 		std::size_t mostNeedChains = 0;
-		for (const assets::CreatureEntry& creature : entries.creatures) {
-			CreatureChains chains;
+		for (std::size_t creatureIndex = 0; creatureIndex < entries.creatures.size(); ++creatureIndex) {
+			const assets::CreatureEntry& creature = entries.creatures[creatureIndex];
+			CreatureChains				 chains;
 			chains.name = creature.name;
-			for (const assets::CreatureNeed& need : creature.needs) {
+			for (std::size_t needIndex = 0; needIndex < creature.needs.size(); ++needIndex) {
+				const assets::CreatureNeed& need = creature.needs[needIndex];
 				// A need naming a chain is one the sim tracks (resolveChainEntries refuses any other).
 				const std::optional<NeedType> tracked = trackedNeed(entries, need.id);
-				for (const assets::SatisfiedBy& row : need.satisfiedBy) {
+				for (std::size_t rowIndex = 0; rowIndex < need.satisfiedBy.size(); ++rowIndex) {
+					const assets::SatisfiedBy& row = need.satisfiedBy[rowIndex];
 					if (!row.chain.has_value() || !tracked.has_value()) {
 						continue;
 					}
-					// A row's condition is evaluated by the conditions on rows, which the decision does not run.
-					if (!row.when.empty()) {
-						LOG_WARNING(
-							Engine, "[AI] %s's %s: a <satisfiedBy> row with a condition offers no option", creature.name.c_str(),
-							entries.needIds[need.id.index].c_str()
-						);
-						continue;
-					}
-					chains.needChains.push_back({.need = *tracked, .chain = row.chain->handle, .label = need.label.c_str()});
+					const std::optional<uint32_t> condition = conditions.ofSatisfiedBy(creatureIndex, needIndex, rowIndex);
+					assert(condition.has_value() == !row.when.empty() && "the row conditions compiled from this library");
+					chains.needChains.push_back(
+						{.need = *tracked, .chain = row.chain->handle, .label = need.label.c_str(), .condition = condition}
+					);
+					// The need is the chains' to meet whether or not a row's condition holds now.
 					chainedNeeds = static_cast<uint8_t>(chainedNeeds | needBit(*tracked));
 				}
 			}
 			for (const assets::EntryHandle<assets::BehaviorEntry> behavior : creature.behaviors) {
 				const assets::BehaviorEntry& entry = entries.behaviors[behavior.index];
-				for (const assets::IdleRow& row : entry.idle) {
-					if (!row.when.empty()) {
-						LOG_WARNING(Engine, "[AI] %s: an <idle> row with a condition offers no option", entry.id.c_str());
-						continue;
-					}
-					chains.idleChains.push_back({.chain = row.chain.handle, .label = entry.label.empty() ? entry.id.c_str() : entry.label.c_str()});
+				for (std::size_t rowIndex = 0; rowIndex < entry.idle.size(); ++rowIndex) {
+					const assets::IdleRow&		  row = entry.idle[rowIndex];
+					const std::optional<uint32_t> condition = conditions.ofIdle(behavior.index, rowIndex);
+					assert(condition.has_value() == !row.when.empty() && "the row conditions compiled from this library");
+					chains.idleChains.push_back({
+						.chain = row.chain.handle,
+						.label = entry.label.empty() ? entry.id.c_str() : entry.label.c_str(),
+						.condition = condition,
+					});
 				}
 			}
 			mostNeedChains = std::max(mostNeedChains, chains.needChains.size());
@@ -420,12 +435,20 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::addNeedOptions(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
-		// One option per chain the creature's seeking needs name, serving every one of them.
+		// One option per chain the creature's seeking needs name through rows that apply, serving every one of them.
+		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
 		namedChains.clear();
+		uint8_t seekingNeeds = 0;
+		uint8_t offeredNeeds = 0;
 		for (const CreatureChains::NeedChain& row : creature.needChains) {
 			if (!decision.needs.get(row.need).needsAttention()) {
 				continue;
 			}
+			seekingNeeds = static_cast<uint8_t>(seekingNeeds | needBit(row.need));
+			if (row.condition.has_value() && !rowConditions->holds(*row.condition, asked)) {
+				continue;
+			}
+			offeredNeeds = static_cast<uint8_t>(offeredNeeds | needBit(row.need));
 			const auto existing = std::ranges::find(namedChains, row.chain, &NamedChain::chain);
 			if (existing != namedChains.end()) {
 				existing->needs = static_cast<uint8_t>(existing->needs | needBit(row.need));
@@ -438,6 +461,7 @@ namespace ecs {
 			// before any other, the lowest within that.
 			NeedType	shown = NeedType::Count;
 			const char* label = "";
+			// A need served has a row that applies, so its other rows naming the chain change nothing here.
 			for (const CreatureChains::NeedChain& row : creature.needChains) {
 				if ((served.needs & needBit(row.need)) == 0 || row.chain != served.chain) {
 					continue;
@@ -464,15 +488,40 @@ namespace ecs {
 			const std::size_t round = kNearestOfCount << decision.sourceReach.roundWidening[slot];
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, round, trace);
 		}
+		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
+		// left unmet.
+		auto unmet = static_cast<uint8_t>(seekingNeeds & ~offeredNeeds);
+		for (const CreatureChains::NeedChain& row : creature.needChains) {
+			if ((unmet & needBit(row.need)) == 0) {
+				continue;
+			}
+			unmet = static_cast<uint8_t>(unmet & ~needBit(row.need));
+			const Need&		need = decision.needs.get(row.need);
+			EvaluatedOption option;
+			option.taskType = TaskType::Chain;
+			option.needType = row.need;
+			option.needValue = need.value;
+			option.threshold = need.seekThreshold;
+			option.critical = need.isCritical();
+			option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
+			option.needsServed = 1;
+			option.reason = row.label;
+			option.status = OptionStatus::NoRowApplies;
+			trace.options.push_back(option);
+		}
 	}
 
 	void AIDecisionSystem::addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
 		// Ranked in the creature's order ahead of any score, so where its target lies never moves it among the options;
 		// the target, which may draw from the sim's seeded generator (`place="around"`), waits for the selection to reach
-		// it (resolveDeferredChain).
+		// it (resolveDeferredChain). A row whose condition does not hold is not offered, and keeps its place in the order.
+		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
 		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
 			const CreatureChains::IdleChain& idle = creature.idleChains[row];
-			EvaluatedOption					 option;
+			if (idle.condition.has_value() && !rowConditions->holds(*idle.condition, asked)) {
+				continue;
+			}
+			EvaluatedOption option;
 			option.tier = m_rungs.idle;
 			option.orderRank = static_cast<uint8_t>(std::numeric_limits<uint8_t>::max() - std::min<std::size_t>(row, 254));
 			option.reason = idle.label;

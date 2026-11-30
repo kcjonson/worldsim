@@ -330,6 +330,7 @@ namespace {
 		assets::EntryLibrary					 library;
 		ecs::ActionEntries						 actions;
 		ecs::ChainEntries						 chains;
+		conditions::RowConditions				 rowConditions;
 		std::unique_ptr<queries::QueryEvaluator> evaluator;
 		std::vector<std::string>				 errors;
 	};
@@ -398,8 +399,10 @@ namespace {
 		loaded->errors.insert(loaded->errors.end(), chains.errors.begin(), chains.errors.end());
 		loaded->actions = std::move(actions.actions);
 		loaded->chains = std::move(chains.chains);
-		loaded->evaluator =
-			std::make_unique<queries::QueryEvaluator>(loaded->library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{});
+		loaded->rowConditions = ecs::testing::rowConditionsOf(loaded->library);
+		loaded->evaluator = std::make_unique<queries::QueryEvaluator>(
+			loaded->library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, loaded->rowConditions
+		);
 		return loaded;
 	}
 
@@ -434,7 +437,7 @@ namespace {
 			if (chains != nullptr) {
 				ecs::ActionSystem& actions = world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
 				actions.setChains({.library = &chains->library, .chains = &chains->chains, .evaluator = chains->evaluator.get()});
-				ai.setChains(chains->library, *chains->evaluator);
+				ai.setChains(chains->library, *chains->evaluator, chains->rowConditions);
 			}
 			wantWood(world);
 

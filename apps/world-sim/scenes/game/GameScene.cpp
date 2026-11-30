@@ -171,6 +171,7 @@ namespace {
 			actionEntries = std::move(loadedState->actionEntries);
 			entries = std::move(loadedState->entries);
 			chainEntries = std::move(loadedState->chainEntries);
+			rowConditions = std::move(loadedState->rowConditions);
 			needLevels = loadedState->needLevels;
 			LOG_INFO(Game, "Loaded world: %zu chunks, %zu processed", m_chunkManager->loadedChunkCount(), m_processedChunks.size());
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
@@ -1224,6 +1225,7 @@ namespace {
 			gameUI.reset();
 			ecsWorld.reset();
 			queryEvaluator.reset();
+			rowConditions = {};
 			colonistRules = {};
 			actionEntries = {};
 			chainEntries = {};
@@ -1484,8 +1486,8 @@ namespace {
 
 			// The chains of the behavior library: the decision offers them and the runner runs them, over one query
 			// evaluator, which forgets a creature once it is destroyed.
-			queryEvaluator = std::make_unique<queries::QueryEvaluator>(entries, assetRegistry, colonistRules.kinds);
-			aiDecisionSystem.setChains(entries, *queryEvaluator);
+			queryEvaluator = std::make_unique<queries::QueryEvaluator>(entries, assetRegistry, colonistRules.kinds, rowConditions);
+			aiDecisionSystem.setChains(entries, *queryEvaluator, rowConditions);
 			actionSystem.setChains({
 				.library = &entries,
 				.chains = &chainEntries,
@@ -2354,10 +2356,12 @@ namespace {
 		// The action entries ActionSystem's factories and AIDecisionSystem's hands rule read. Declared before
 		// ecsWorld, like the rules.
 		ecs::ActionEntries									actionEntries;
-		// The behavior library, its chains resolved for the runner, and the one query evaluator the decision and the
-		// runner share. Declared before ecsWorld, which holds handles into them.
+		// The behavior library, its chains resolved for the runner, its rows' conditions compiled against the rules'
+		// vocabulary, and the one query evaluator the decision and the runner share. Declared before ecsWorld, which
+		// holds handles into them.
 		assets::EntryLibrary								entries;
 		ecs::ChainEntries									chainEntries;
+		conditions::RowConditions							rowConditions;
 		// The human's need levels, drains, and mood costs, which each spawned colonist's needs are built from.
 		ecs::NeedLevels										needLevels;
 		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
