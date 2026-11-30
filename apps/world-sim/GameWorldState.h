@@ -8,6 +8,7 @@
 
 #include <assets/Entries.h>
 #include <assets/placement/PlacementExecutor.h>
+#include <conditions/RowConditions.h>
 #include <ecs/ActionEntries.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
@@ -70,6 +71,9 @@ namespace world_sim {
 
 		/// The chains of `entries` resolved for the chain runner.
 		ecs::ChainEntries chainEntries;
+
+		/// The `when` of every row of `entries`, compiled against `colonistRules`' vocabulary.
+		conditions::RowConditions rowConditions;
 
 		/// The human's need levels, drains, and mood costs, resolved from `entries`.
 		ecs::NeedLevels needLevels;

@@ -191,7 +191,7 @@ namespace assets::entry_loading {
 	void Loader::resolveCreatures() {
 		EntryLibrary& library = result.library;
 		for (CreatureRows& rows : creatureRows) {
-			CreatureEntry	  creature{.name = rows.name, .mood = rows.mood};
+			CreatureEntry	  creature{.name = rows.name, .file = rows.primarySource, .mood = rows.mood};
 			const std::size_t errorsBefore = result.errors.size();
 
 			// The creature's order: the primary block's includes, then its <creature> files', then its own

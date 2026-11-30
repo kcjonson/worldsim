@@ -1,0 +1,264 @@
+#include "RowConditions.h"
+
+#include "ConditionVocabulary.h"
+
+#include <algorithm>
+#include <cassert>
+#include <string_view>
+#include <utility>
+
+namespace conditions {
+
+	namespace {
+
+		[[nodiscard]] std::string_view shortOf(std::string_view id) {
+			const std::size_t slash = id.rfind('/');
+			return slash == std::string_view::npos ? id : id.substr(slash + 1);
+		}
+
+		[[nodiscard]] std::string rowLabel(std::size_t index, std::string_view element) {
+			return "row " + std::to_string(index + 1) + " <" + std::string(element) + ">";
+		}
+
+		[[nodiscard]] std::string needLabel(const assets::EntryLibrary& library, assets::NeedId need) {
+			return "<need id=\"" + library.needIds[need.index] + "\">";
+		}
+
+		[[nodiscard]] const char* elementOf(assets::FactRowKind kind) {
+			switch (kind) {
+				case assets::FactRowKind::Weigh:
+					return "weigh";
+				case assets::FactRowKind::Exclude:
+					return "exclude";
+				case assets::FactRowKind::Prefer:
+					break;
+			}
+			return "prefer";
+		}
+
+		/// Whether the trees under `firstNode` and `secondNode` are written alike: the same nodes with the same values, in
+		/// the same order. A term's count limit is left out, since it follows the comparison the term stands in.
+		[[nodiscard]] bool sameTree(const Condition& first, uint16_t firstNode, const Condition& second, uint16_t secondNode) {
+			const ConditionNode& one = first.nodes[firstNode];
+			const ConditionNode& other = second.nodes[secondNode];
+			if (one.kind != other.kind) {
+				return false;
+			}
+			const auto sameChildren = [&] {
+				if (one.childCount != other.childCount) {
+					return false;
+				}
+				for (uint16_t child = 0; child < one.childCount; ++child) {
+					if (!sameTree(first, first.children[one.firstChild + child], second, second.children[other.firstChild + child])) {
+						return false;
+					}
+				}
+				return true;
+			};
+			switch (one.kind) {
+				case NodeKind::And:
+				case NodeKind::Or:
+					return sameChildren();
+				case NodeKind::Not:
+					return sameTree(first, one.left, second, other.left);
+				case NodeKind::Compare:
+					return one.comparison == other.comparison && sameTree(first, one.left, second, other.left) &&
+						   sameTree(first, one.right, second, other.right);
+				case NodeKind::Is:
+					return one.symbol == other.symbol && sameTree(first, one.left, second, other.left);
+				case NodeKind::Term:
+					return one.term == other.term && sameChildren();
+				case NodeKind::NumberLiteral:
+					return one.number == other.number;
+				case NodeKind::SymbolLiteral:
+					return one.symbol == other.symbol;
+				case NodeKind::Self:
+				case NodeKind::BoundTarget:
+					break;
+			}
+			return true;
+		}
+
+		[[nodiscard]] Comparison complementOf(Comparison comparison) {
+			switch (comparison) {
+				case Comparison::Less:
+					return Comparison::GreaterOrEqual;
+				case Comparison::LessOrEqual:
+					return Comparison::Greater;
+				case Comparison::Greater:
+					return Comparison::LessOrEqual;
+				case Comparison::GreaterOrEqual:
+					return Comparison::Less;
+				case Comparison::Equal:
+					return Comparison::NotEqual;
+				case Comparison::NotEqual:
+					break;
+			}
+			return Comparison::Equal;
+		}
+
+		[[nodiscard]] bool isNotOf(const Condition& negation, const Condition& negated) {
+			const ConditionNode& root = negation.nodes[negation.root()];
+			return root.kind == NodeKind::Not && sameTree(negation, root.left, negated, negated.root());
+		}
+
+		template <typename Row>
+		[[nodiscard]] bool conditionsWhereWritten(const std::vector<std::optional<uint32_t>>& compiled, const std::vector<Row>& written) {
+			if (compiled.size() != written.size()) {
+				return false;
+			}
+			for (std::size_t row = 0; row < written.size(); ++row) {
+				if (compiled[row].has_value() == written[row].when.empty()) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+	} // namespace
+
+	bool exactNegations(const Condition& first, const Condition& second) {
+		if (isNotOf(first, second) || isNotOf(second, first)) {
+			return true;
+		}
+		const ConditionNode& one = first.nodes[first.root()];
+		const ConditionNode& other = second.nodes[second.root()];
+		return one.kind == NodeKind::Compare && other.kind == NodeKind::Compare && other.comparison == complementOf(one.comparison) &&
+			   sameTree(first, one.left, second, other.left) && sameTree(first, one.right, second, other.right);
+	}
+
+	bool RowConditions::holds(uint32_t condition, const ConditionContext& context) const {
+		assert(vocabulary != nullptr && condition < compiled.size() && "a condition these row conditions compiled");
+		return vocabulary->evaluate(compiled[condition], context) == Truth::True;
+	}
+
+	bool RowConditions::compiledFrom(const assets::EntryLibrary& library) const {
+		if (queryRows.size() != library.queries.size() || idleRows.size() != library.behaviors.size() ||
+			satisfiedByRows.size() != library.creatures.size()) {
+			return false;
+		}
+		for (std::size_t query = 0; query < library.queries.size(); ++query) {
+			const std::vector<assets::FactRow>& rows = library.queries[query].rows;
+			const auto conditional = std::ranges::count_if(rows, [](const assets::FactRow& row) { return !row.when.empty(); });
+			if (!conditionsWhereWritten(queryRows[query], rows) || static_cast<std::size_t>(conditional) > kMaxConditionalQueryRows) {
+				return false;
+			}
+		}
+		for (std::size_t behavior = 0; behavior < library.behaviors.size(); ++behavior) {
+			if (!conditionsWhereWritten(idleRows[behavior], library.behaviors[behavior].idle)) {
+				return false;
+			}
+		}
+		for (std::size_t creature = 0; creature < library.creatures.size(); ++creature) {
+			const std::vector<assets::CreatureNeed>& needs = library.creatures[creature].needs;
+			if (satisfiedByRows[creature].size() != needs.size()) {
+				return false;
+			}
+			for (std::size_t need = 0; need < needs.size(); ++need) {
+				if (!conditionsWhereWritten(satisfiedByRows[creature][need], needs[need].satisfiedBy)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary) {
+		RowConditionsLoad load;
+		RowConditions&	  conditions = load.conditions;
+		conditions.vocabulary = &vocabulary;
+		const auto compile = [&](const std::string& when, const auto& where) -> std::optional<uint32_t> {
+			if (when.empty()) {
+				return std::nullopt;
+			}
+			ParseResult parsed = vocabulary.parse(when);
+			if (!parsed.ok()) {
+				load.errors.push_back(where() + ": " + parsed.error->describe());
+				return std::nullopt;
+			}
+			conditions.compiled.push_back(std::move(parsed.condition));
+			return static_cast<uint32_t>(conditions.compiled.size() - 1);
+		};
+		// Rows that each add an option are never alternatives: a pair written as each other's else is named.
+		const auto warnOfNegations = [&](const RowConditions::Rows& rows, const std::string& entry, std::string_view element) {
+			for (std::size_t first = 0; first < rows.size(); ++first) {
+				for (std::size_t second = first + 1; second < rows.size(); ++second) {
+					if (!rows[first].has_value() || !rows[second].has_value()) {
+						continue;
+					}
+					const Condition& one = conditions.compiled[*rows[first]];
+					const Condition& other = conditions.compiled[*rows[second]];
+					if (exactNegations(one, other)) {
+						load.warnings.push_back(
+							entry + " " + rowLabel(first, element) + " and " + rowLabel(second, element) +
+							" have conditions that are exact negations of each other ('" + one.text + "' and '" + other.text +
+							"'); each row is its own option, never the else of another; when what they ask is Unknown, neither applies"
+						);
+					}
+				}
+			}
+		};
+		const auto satisfiedBy = [&](const std::vector<assets::SatisfiedBy>& written, const std::string& need) {
+			RowConditions::Rows rows;
+			for (std::size_t row = 0; row < written.size(); ++row) {
+				rows.push_back(compile(written[row].when, [&] { return need + " " + rowLabel(row, "satisfiedBy"); }));
+			}
+			warnOfNegations(rows, need, "satisfiedBy");
+			return rows;
+		};
+
+		for (const assets::QueryEntry& query : library.queries) {
+			const std::string	entry = query.file + ": <query id=\"" + std::string(shortOf(query.id)) + "\">";
+			RowConditions::Rows rows;
+			for (const assets::FactRow& row : query.rows) {
+				rows.push_back(compile(row.when, [&] { return entry + " " + rowLabel(row.row, elementOf(row.kind)); }));
+			}
+			const auto conditional =
+				static_cast<std::size_t>(std::ranges::count_if(query.rows, [](const assets::FactRow& row) { return !row.when.empty(); }));
+			if (conditional > kMaxConditionalQueryRows) {
+				load.errors.push_back(
+					entry + " has " + std::to_string(conditional) + " rows with a condition; a query takes at most " +
+					std::to_string(kMaxConditionalQueryRows)
+				);
+			}
+			conditions.queryRows.push_back(std::move(rows));
+		}
+
+		for (const assets::BehaviorEntry& behavior : library.behaviors) {
+			const std::string	entry = behavior.file + ": <behavior id=\"" + std::string(shortOf(behavior.id)) + "\">";
+			RowConditions::Rows rows;
+			for (std::size_t row = 0; row < behavior.idle.size(); ++row) {
+				rows.push_back(compile(behavior.idle[row].when, [&] { return entry + " " + rowLabel(row, "idle"); }));
+			}
+			warnOfNegations(rows, entry, "idle");
+			conditions.idleRows.push_back(std::move(rows));
+		}
+
+		// A behavior's need is parsed once, so its fault is one error however many creatures include the behavior; a
+		// creature's need a behavior brings has that need's rows.
+		std::vector<RowConditions::Rows> behaviorNeeds;
+		for (const assets::NeedEntry& need : library.needs) {
+			behaviorNeeds.push_back(satisfiedBy(need.satisfiedBy, need.file + ": " + needLabel(library, need.id)));
+		}
+		for (const assets::CreatureEntry& creature : library.creatures) {
+			std::vector<RowConditions::Rows> needs;
+			for (const assets::CreatureNeed& need : creature.needs) {
+				const auto brought =
+					need.behavior.valid()
+						? std::ranges::find_if(
+							  library.needs,
+							  [&](const assets::NeedEntry& entry) { return entry.id == need.id && entry.behavior == need.behavior; }
+						  )
+						: library.needs.end();
+				needs.push_back(
+					brought != library.needs.end()
+						? behaviorNeeds[static_cast<std::size_t>(brought - library.needs.begin())]
+						: satisfiedBy(need.satisfiedBy, creature.file + ": <creature> " + needLabel(library, need.id))
+				);
+			}
+			conditions.satisfiedByRows.push_back(std::move(needs));
+		}
+		return load;
+	}
+
+} // namespace conditions

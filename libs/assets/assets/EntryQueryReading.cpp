@@ -132,6 +132,7 @@ namespace assets::entry_loading {
 				}
 			} else if (element == "weigh" || element == "exclude" || element == "prefer") {
 				FactRow factRow;
+				factRow.row = static_cast<uint16_t>(index - 1);
 				if (element == "weigh") {
 					attributesOnly(row, {"fact", "by", "when"}, where);
 					factRow.kind = FactRowKind::Weigh;

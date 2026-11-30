@@ -1,0 +1,91 @@
+#pragma once
+
+// The `when` of every `<satisfiedBy>`, `<idle>`, and query row of the behavior library, parsed once at load against
+// the condition vocabulary. The decision and the query evaluator look a row's condition up when the library is wired
+// and ask it for the deciding creature; a row whose condition is false or Unknown does not apply.
+// See /docs/technical/queries-and-chains.md (Data rule).
+
+#include "Condition.h"
+#include "TermSignature.h"
+#include "TermValue.h"
+
+#include <assets/Entries.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace conditions {
+
+	class ConditionVocabulary;
+	struct RowConditionsLoad;
+
+	/// The most rows of one query that may carry a condition: an evaluation holds which of them apply in one word.
+	inline constexpr std::size_t kMaxConditionalQueryRows = 64;
+
+	/// Parse every row condition of `library` against `vocabulary`, which must be frozen and outlive the result. Each
+	/// condition that does not parse (a term or a name the vocabulary lacks, a type that does not fit) is one error
+	/// naming the file, the entry, the row, and the column, as is a query with more than kMaxConditionalQueryRows
+	/// conditional rows. Two `<satisfiedBy>` rows of one need, or two `<idle>` rows of one behavior, whose conditions
+	/// are exact negations of each other are one warning naming both.
+	[[nodiscard]] RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary);
+
+	/// Whether `first` and `second`, parsed by one vocabulary, are exact negations of each other: one is `not` of the
+	/// other, or both are one comparison of the same two operands with complementary operators (`<` and `>=`, `<=` and
+	/// `>`, `==` and `!=`). Nothing else counts, however equivalent.
+	[[nodiscard]] bool exactNegations(const Condition& first, const Condition& second);
+
+	class RowConditions {
+	  public:
+		/// The conditions of a library with no entries.
+		RowConditions() = default;
+
+		/// Whether these are the conditions compiled from a library of `library`'s shape: the same queries, creatures'
+		/// needs, and behaviors, each with the same rows, a condition exactly where a row has a `when`, and no query with
+		/// more than kMaxConditionalQueryRows conditional rows. What wires a library with its conditions checks this in
+		/// every build.
+		[[nodiscard]] bool compiledFrom(const assets::EntryLibrary& library) const;
+
+		/// The condition of fact row `row` (its index in QueryEntry::rows) of the query at `query` in the library; none
+		/// for a row without one.
+		[[nodiscard]] std::optional<uint32_t> ofQueryRow(std::size_t query, std::size_t row) const { return found(queryRows, query, row); }
+
+		/// The condition of `<satisfiedBy>` row `row` of need `need` (its index in CreatureEntry::needs) of the creature
+		/// at `creature` in the library.
+		[[nodiscard]] std::optional<uint32_t> ofSatisfiedBy(std::size_t creature, std::size_t need, std::size_t row) const {
+			return creature < satisfiedByRows.size() ? found(satisfiedByRows[creature], need, row) : std::nullopt;
+		}
+
+		/// The condition of `<idle>` row `row` of the behavior at `behavior` in the library.
+		[[nodiscard]] std::optional<uint32_t> ofIdle(std::size_t behavior, std::size_t row) const { return found(idleRows, behavior, row); }
+
+		/// Whether the row applies: its condition is true of the context's creature. False and Unknown both say no. Does
+		/// not allocate.
+		[[nodiscard]] bool holds(uint32_t condition, const ConditionContext& context) const;
+
+	  private:
+		friend RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary);
+
+		using Rows = std::vector<std::optional<uint32_t>>;
+
+		[[nodiscard]] static std::optional<uint32_t> found(const std::vector<Rows>& table, std::size_t entry, std::size_t row) {
+			return entry < table.size() && row < table[entry].size() ? table[entry][row] : std::nullopt;
+		}
+
+		const ConditionVocabulary*	   vocabulary = nullptr;
+		std::vector<Condition>		   compiled;
+		std::vector<Rows>			   queryRows;
+		std::vector<std::vector<Rows>> satisfiedByRows;
+		std::vector<Rows>			   idleRows;
+	};
+
+	struct RowConditionsLoad {
+		RowConditions			 conditions;
+		std::vector<std::string> errors;
+		/// For the caller to log once the whole config has loaded.
+		std::vector<std::string> warnings;
+	};
+
+} // namespace conditions

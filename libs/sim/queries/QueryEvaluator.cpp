@@ -17,12 +17,16 @@
 
 #include <core/Vec2i64.h>
 
+#include <utils/Log.h>
+
 #include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <bit>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <numbers>
 #include <string_view>
 #include <tuple>
@@ -180,10 +184,17 @@ namespace queries {
 	QueryEvaluator::QueryEvaluator(
 		const assets::EntryLibrary&				  newLibrary,
 		const assets::AssetRegistry&			  newRegistry,
-		std::span<const assets::ConditionKindDef> declaredKinds
+		std::span<const assets::ConditionKindDef> declaredKinds,
+		const conditions::RowConditions&		  newRowConditions
 	)
 		: library(newLibrary),
-		  registry(newRegistry) {
+		  registry(newRegistry),
+		  rowConditions(newRowConditions) {
+		// Conditions of another library would leave rows with a `when` applying always, or ask the wrong ones.
+		if (!rowConditions.compiledFrom(library)) {
+			LOG_ERROR(Engine, "[Queries] The row conditions were not compiled from the behavior library they are wired with");
+			std::abort();
+		}
 		for (const assets::ConditionKindDef& kind : declaredKinds) {
 			ResolvedKind resolved{.name = kind.name, .capability = kind.capability};
 			if (!kind.mover.empty()) {
@@ -192,13 +203,14 @@ namespace queries {
 			kinds.push_back(std::move(resolved));
 		}
 		plans.reserve(library.queries.size());
-		for (const assets::QueryEntry& entry : library.queries) {
-			plans.push_back(planFor(entry));
+		for (std::size_t query = 0; query < library.queries.size(); ++query) {
+			plans.push_back(planFor(query));
 		}
 	}
 
-	QueryEvaluator::Plan QueryEvaluator::planFor(const assets::QueryEntry& entry) const {
-		Plan	   plan;
+	QueryEvaluator::Plan QueryEvaluator::planFor(std::size_t query) const {
+		const assets::QueryEntry& entry = library.queries[query];
+		Plan					  plan;
 		const auto itemsWith = [&](assets::CapabilityType capability) {
 			if (capability == assets::CapabilityType::Edible) {
 				return registry.edibleItemIds();
@@ -218,42 +230,19 @@ namespace queries {
 																		   : itemsWith(argument.capability);
 		};
 		for (std::size_t index = 0; index < entry.rows.size(); ++index) {
-			const assets::FactRow& row = entry.rows[index];
-			plan.rows.push_back({.kind = row.kind, .fact = row.fact.fact, .by = row.by, .above = row.above, .below = row.below});
-			if (!row.when.empty() && !plan.conditionRow.has_value()) {
-				plan.conditionRow = writtenPositionOfFactRow(entry, index);
-			}
+			const assets::FactRow&		  row = entry.rows[index];
+			const std::optional<uint32_t> condition = rowConditions.ofQueryRow(query, index);
+			assert(condition.has_value() == !row.when.empty() && "the row conditions compiled from this library");
+			plan.rows.push_back(
+				{.kind = row.kind, .fact = row.fact.fact, .by = row.by, .above = row.above, .below = row.below, .condition = condition}
+			);
+			plan.hasConditions = plan.hasConditions || condition.has_value();
 			if (row.kind != assets::FactRowKind::Weigh && !kFactSpecs[row.fact.fact].answered && !plan.unansweredRow.has_value()) {
-				plan.unansweredRow = writtenPositionOfFactRow(entry, index);
+				plan.unansweredRow = row.row;
 			}
-			if (row.kind == assets::FactRowKind::Exclude && row.fact.fact == fact::kDistance) {
-				plan.excludesDistance = true;
-				if (row.above.has_value()) {
-					plan.distanceAbove = std::min(plan.distanceAbove, *row.above);
-				}
-			}
+			plan.excludesDistance = plan.excludesDistance || (row.kind == assets::FactRowKind::Exclude && row.fact.fact == fact::kDistance);
 			plan.usesColonyStock = plan.usesColonyStock || row.fact.fact == fact::kColonyStock;
 		}
-
-		// A place row whose every prefer row reads a fact that is the same at every place has one class
-		// wherever the place is; when that is the lower class, the row is walked only while nothing above
-		// survives.
-		bool placesBelow = false;
-		bool placeClassKnown = true;
-		bool anyPrefer = false;
-		for (const FactRowPlan& row : plan.rows) {
-			if (row.kind != assets::FactRowKind::Prefer) {
-				continue;
-			}
-			anyPrefer = true;
-			const std::optional<float> value = placeConstant(row.fact, library);
-			if (!value.has_value()) {
-				placeClassKnown = false;
-			} else if (beyondLine(*value, row)) {
-				placesBelow = true;
-			}
-		}
-		placesBelow = anyPrefer && placeClassKnown && placesBelow;
 
 		for (const assets::FromRow& from : entry.from) {
 			SourcePlan source{.source = from.source, .row = from.row, .fallback = from.fallback};
@@ -313,7 +302,6 @@ namespace queries {
 					source.minRadius = from.minRadius;
 					source.spacing = from.spacing;
 					source.count = from.count;
-					source.placesBelow = placesBelow;
 					break;
 				case assets::CandidateSource::GoalDestination:
 				case assets::CandidateSource::GoalSpots:
@@ -375,9 +363,10 @@ namespace queries {
 			hisLabel = haveMesh ? world.navigation->componentAt(request.position) : geometry::nav::kNoComponent;
 			centerX = ecs::memoryCellCoordinate(request.position.x);
 			centerY = ecs::memoryCellCoordinate(request.position.y);
+			applyConditions();
 			weighRows();
 			capacity = std::max<std::size_t>(request.alternates + 1, entry.pick == assets::QueryPick::Weighted ? kWeightedPool : 1);
-			itemPreferRows = std::ranges::any_of(plan.rows, [](const FactRowPlan& row) {
+			itemPreferRows = std::ranges::any_of(rows, [](const FactRowPlan& row) {
 				return row.kind == assets::FactRowKind::Prefer && kFactSpecs[row.fact].scope == FactScope::Item;
 			});
 			for (std::vector<QueryCandidate>* list : {&evaluator.upperClass, &evaluator.lowerClass, &evaluator.fallbackClass}) {
@@ -388,11 +377,6 @@ namespace queries {
 
 		QueryResult run() {
 			QueryResult result;
-			if (plan.conditionRow.has_value()) {
-				result.outcome = QueryOutcome::ConditionNotEvaluated;
-				result.row = *plan.conditionRow;
-				return result;
-			}
 			if (plan.unansweredRow.has_value()) {
 				result.outcome = QueryOutcome::FactNotAnswered;
 				result.row = *plan.unansweredRow;
@@ -474,11 +458,6 @@ namespace queries {
 
 		QueryCount count() {
 			QueryCount counted;
-			if (plan.conditionRow.has_value()) {
-				counted.outcome = QueryOutcome::ConditionNotEvaluated;
-				counted.row = *plan.conditionRow;
-				return counted;
-			}
 			if (plan.unansweredRow.has_value()) {
 				counted.outcome = QueryOutcome::FactNotAnswered;
 				counted.row = *plan.unansweredRow;
@@ -496,15 +475,59 @@ namespace queries {
 	  private:
 		// --- Weights, stamps, and the definition cache ---
 
+		/// The rows that apply to this evaluation: every row without a condition, and each row whose condition is
+		/// true of the creature now. Which conditional rows apply is stamped, so the definition cache and a
+		/// recorded wait are kept only while the same rows apply.
+		void applyConditions() {
+			rows = plan.rows;
+			if (!plan.hasConditions) {
+				return;
+			}
+			// Every condition is asked before the shared scratch is touched: a term that asks a query of its own would
+			// run a whole evaluation on this evaluator, scratch and all.
+			uint64_t	holding = 0;
+			std::size_t conditional = 0;
+			for (const FactRowPlan& row : plan.rows) {
+				if (!row.condition.has_value()) {
+					continue;
+				}
+				const bool applies = world.world != nullptr &&
+									 evaluator.rowConditions.holds(*row.condition, {.world = *world.world, .colonist = request.creature});
+				holding |= uint64_t{applies} << conditional++;
+			}
+			evaluator.appliedRows.clear();
+			conditional = 0;
+			for (const FactRowPlan& row : plan.rows) {
+				if (!row.condition.has_value() || ((holding >> conditional++) & 1U) != 0) {
+					evaluator.appliedRows.push_back(row);
+				}
+			}
+			conditionStamp = holding == 0 ? 0 : combined(0, holding);
+			rows = evaluator.appliedRows;
+		}
+
 		void weighRows() {
-			evaluator.rowWeights.assign(plan.rows.size(), 0.0F);
-			uint64_t traits = 0;
+			evaluator.rowWeights.assign(rows.size(), 0.0F);
+			uint64_t traits = conditionStamp;
 			for (const std::string& trait : request.traits) {
 				traits = combined(traits, std::hash<std::string_view>{}(trait));
 			}
 			definitionStamp = plan.usesColonyStock ? combined(traits, world.boxesStamp) : traits;
-			for (std::size_t index = 0; index < plan.rows.size(); ++index) {
-				const FactRowPlan& row = plan.rows[index];
+			// A place row whose every prefer row reads a fact that is the same at every place has one class
+			// wherever the place is; when that is the lower class, the row is walked only while nothing above
+			// survives.
+			bool placeClassKnown = true;
+			bool placeBeyondSomeLine = false;
+			for (std::size_t index = 0; index < rows.size(); ++index) {
+				const FactRowPlan& row = rows[index];
+				if (row.kind == assets::FactRowKind::Exclude && row.fact == fact::kDistance && row.above.has_value()) {
+					distanceAbove = std::min(distanceAbove, *row.above);
+				}
+				if (row.kind == assets::FactRowKind::Prefer) {
+					const std::optional<float> value = placeConstant(row.fact, evaluator.library);
+					placeClassKnown = placeClassKnown && value.has_value();
+					placeBeyondSomeLine = placeBeyondSomeLine || (value.has_value() && beyondLine(*value, row));
+				}
 				if (row.kind != assets::FactRowKind::Weigh) {
 					continue;
 				}
@@ -523,6 +546,7 @@ namespace queries {
 					itemBound += std::max(weight * spec.low, weight * spec.high);
 				}
 			}
+			placesRankBelow = placeClassKnown && placeBeyondSomeLine;
 			// What the wait must be asked with again: the goal, the claim reading's kinds, tiers, and exclusion,
 			// the traits, and the kept target. Not the units wanted: a candidate is passed over for claims only
 			// when nothing is left once the takers' claims are counted, which reads quantities, never the units.
@@ -586,8 +610,8 @@ namespace queries {
 				return found->second;
 			}
 			DefinitionTerms terms;
-			for (std::size_t index = 0; index < plan.rows.size(); ++index) {
-				const FactRowPlan& row = plan.rows[index];
+			for (std::size_t index = 0; index < rows.size(); ++index) {
+				const FactRowPlan& row = rows[index];
 				if (kFactSpecs[row.fact].scope != FactScope::Definition) {
 					continue;
 				}
@@ -948,7 +972,7 @@ namespace queries {
 		}
 
 		[[nodiscard]] bool excludedBy(const QueryCandidate& candidate, bool heldRows) {
-			for (const FactRowPlan& row : plan.rows) {
+			for (const FactRowPlan& row : rows) {
 				if (row.kind == assets::FactRowKind::Exclude && kFactSpecs[row.fact].scope == FactScope::Item &&
 					(row.fact == fact::kHeld) == heldRows && beyondLine(itemFact(row.fact, candidate), row)) {
 					return true;
@@ -983,8 +1007,8 @@ namespace queries {
 			}
 			float score = terms != nullptr ? terms->score : 0.0F;
 			bool  below = !candidate.fallback && terms != nullptr && terms->preferredBelow;
-			for (std::size_t index = 0; index < plan.rows.size(); ++index) {
-				const FactRowPlan& row = plan.rows[index];
+			for (std::size_t index = 0; index < rows.size(); ++index) {
+				const FactRowPlan& row = rows[index];
 				if (kFactSpecs[row.fact].scope != FactScope::Item) {
 					continue;
 				}
@@ -1105,7 +1129,7 @@ namespace queries {
 			if (distanceWeight < 0.0F && threshold != -kInfinity && bound != kInfinity) {
 				byScore = (bound - threshold) / -distanceWeight;
 			}
-			return std::min(byScore, plan.distanceAbove);
+			return std::min(byScore, distanceAbove);
 		}
 
 		[[nodiscard]] float seedHorizon(const Seed& seed, bool fallbackPhase) const {
@@ -1523,7 +1547,7 @@ namespace queries {
 					case assets::CandidateSource::PlaceHere:
 					case assets::CandidateSource::PlaceAround:
 					case assets::CandidateSource::PlaceGrid:
-						if (fallbackPhase || source.placesBelow == placesBelow) {
+						if (fallbackPhase || placesRankBelow == placesBelow) {
 							considerPlaces(source, fallbackPhase);
 						}
 						break;
@@ -1668,6 +1692,16 @@ namespace queries {
 		const assets::QueryEntry&	  entry;
 		const Plan&					  plan;
 		const ecs::Memory&			  memory;
+		/// The plan's rows that apply to this evaluation; the weights in QueryEvaluator::rowWeights go by their
+		/// index here.
+		std::span<const FactRowPlan> rows;
+		/// Which conditional rows apply; 0 when none does.
+		uint64_t conditionStamp = 0;
+		/// The smallest `<exclude fact="distance" above>` among the rows that apply.
+		float distanceAbove = kInfinity;
+		/// The prefer rows rank every place below what they keep, wherever the place is, so place rows are walked
+		/// only while nothing of the upper class survives.
+		bool						  placesRankBelow = false;
 		Record*						  record = nullptr;
 		uint64_t					  definitionStamp = 0;
 		bool						  haveMesh = false;

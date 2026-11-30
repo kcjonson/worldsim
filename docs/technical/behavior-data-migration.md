@@ -307,8 +307,6 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       per-definition spatial index in `Memory`; the nearest-first walk with horizons; rows including
       `prefer`; `fallback` rows; `pick`; `place="around"` and `place="grid"`; the claims pass-over;
       Reserved rows; the wait when everything is passed over.
-    - Left out: a `when` on a query row, which ticket 15a evaluates; before it, a query with one answers that its
-      condition is not evaluated.
     - Deleted: none.
     - Must pass: new `Queries.test.cpp` (10,000 memories, no allocation warm, determinism), the vision
       bench within noise.
@@ -358,9 +356,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Owns the named tests of requirement 3 (hysteresis on a chain), requirement 8 (`verdictKeyOf`'s chain
       branch, which needs a mesh), requirement 14 (total order), requirement 15 (bounded lookups), and
       requirement 18.
-    - Left out: a `when` on a `<satisfiedBy>` or `<idle>` row, which ticket 15a evaluates; before it, such a row
-      offers no option and the load logs it. Ticket 39's: `ChainGoal::cargo` stays 0 (no cargo is handed to a
-      chain), and `nextGatheringLeg`, `rootStillWants`, and the suspended record's adoption read no chain option.
+    - Left out, ticket 39's: `ChainGoal::cargo` stays 0 (no cargo is handed to a chain), and `nextGatheringLeg`,
+      `rootStillWants`, and the suspended record's adoption read no chain option.
     - Deleted: none.
     - Must pass: `Chains.test.cpp` decision cases, the validator on, `BM_WorkDecision` and
       `BM_ClaimIndexRebuild` within noise; `BM_ChainWorkDecision` added beside them.
@@ -368,7 +365,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 15a. Conditions on rows.
     - Built: the `when` on `<satisfiedBy>`, `<idle>`, and query rows compiled at load against the condition
       vocabulary and evaluated for the deciding creature, so a row whose condition is false or Unknown offers no
-      option and a query row whose condition is false or Unknown does not apply.
+      option and a query row whose condition is false or Unknown does not apply; the load warning for two
+      `<satisfiedBy>` rows of one need or two `<idle>` rows of one behavior whose conditions are exact negations of
+      each other; a trace row for a need below seek none of whose rows applies.
     - Deleted: the load warning for a row with a condition, and the query's answer that its condition is not
       evaluated.
     - Must pass: new tests (a `<satisfiedBy>` row offered only while its condition holds, an `<idle>` row likewise,
@@ -392,7 +391,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 17. Enjoy nature (WOR-1054, owner-requested new behavior).
     - Built: `human/enjoying_nature`'s chain, query, and action, and the `<satisfiedBy>` on the Recreation
       need its file already holds, whose need option the decision offers through ticket 15's chain options;
-      the both-owners load check; the needs tab grouping by `<satisfiedBy>`.
+      the both-owners load check; the needs tab grouping by `<satisfiedBy>`. Without that check, a need both a
+      hand-written option and a `<satisfiedBy>` row serve can show a FulfillNeed option beside a "no way to meet
+      it" trace row; the check removes that.
     - Deleted: none.
     - Must pass: new tests (a bored colonist goes and gains; hunger pulls it away and it keeps the
       gain), scenario 21 updated, the new enjoy-nature scenario.
@@ -478,6 +479,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `FindsANeedSourceInALargeMemory`, `GatheringFoodNeedsRoomForTheYield`,
       `AColonistGatheringKeepsItsBushWithAStoredBoxNearer`, `TurningHungryOnTheWayToGatherEatsTheNearerFood`,
       `GatherFoodRanksAboveWanderInIdleTier`; scenario 12; the need bench.
+    - Settles: a gatherer whose idle row's `when="carried_food < 1"` turns false on the way is a running chain
+      no option names (queries-and-chains.md, Decision rules); the decision lets it finish or yield to an idle
+      option, and a test says which.
     - Depends on: 15a, 22, 23.
 25. Urgent-need rung (behavior change).
     - Built: the `urgent_need` rung and the decision at once on urgent.
