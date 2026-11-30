@@ -37,8 +37,24 @@ namespace assets {
 		std::size_t				 element = 0;
 	};
 
+	/// Elements nest at most this deep under the root (the root is depth 1). NanoSVG keeps an attribute stack this deep
+	/// and draws deeper elements with the wrong attributes, and the walk here recurses a level an element.
+	inline constexpr std::size_t kDeepestSvgNesting = 128;
+
+	/// What a drawing may hold once NanoSVG has parsed it (every transform, unit, and nested viewport applied), checked
+	/// before any curve is flattened: a point outside the box or a non-finite one, a stroke wider than widestStroke, or
+	/// flattening into more than mostPoints points refuses the drawing, and nothing is flattened.
+	struct LodSvgLimits {
+		std::array<float, 2> low{};	 ///< in viewBox units, from its top left corner
+		std::array<float, 2> high{};
+		float				 widestStroke = 0.0F;
+		std::size_t			 mostPoints = 0;
+	};
+
 	struct LodSvg {
 		bool								parsed = false; ///< the text was well-formed XML with an <svg> root
+		/// The limits refused it (the issue says why): it has no shapes, and its reader leaves it out.
+		bool								pastLimits = false;
 		std::optional<std::string>			viewBoxText;	///< the viewBox attribute as written; unset when missing
 		std::optional<std::array<float, 4>> viewBox;		///< min x, min y, width, height; unset when missing or malformed
 		std::vector<LodSvgElement>			elements;
@@ -53,14 +69,25 @@ namespace assets {
 		/// (never drawn), and, for a drawable element, its index in LodSvg::elements: the hook a reader adds
 		/// its own checks on.
 		std::function<void(const pugi::xml_node& element, const std::string& where, bool defined, std::optional<std::size_t> drawable)> onElement;
+		/// Unset: no limits.
+		std::optional<LodSvgLimits> limits;
 	};
 
-	/// An attribute's text as a finite number, surrounding whitespace allowed.
+	/// An attribute's text as a finite number in NanoSVG's grammar (an optional sign, digits with an optional
+	/// fraction, an optional exponent; no hex, inf, or nan), surrounding whitespace allowed.
 	[[nodiscard]] std::optional<float> parseSvgNumber(const char* text);
 
+	/// A viewBox's four numbers (min x, min y, width, height) by parseSvgNumber's grammar, separated by whitespace or
+	/// commas; nothing for anything else.
+	[[nodiscard]] std::optional<std::array<float, 4>> parseViewBox(const char* text);
+
+	/// The depth of the deepest element under `root`, the root 1, walked without recursion.
+	[[nodiscard]] std::size_t svgNestingDepth(const pugi::xml_node& root);
+
 	/// Reads an SVG through the data-lod pass and loadSVG. Problems go in `issues`, one message each naming
-	/// the element and its line: not well-formed XML, no <svg> root, a data-lod that isn't a number of 0 or
-	/// more, a shape that can't be traced to its element, and an SVG that draws nothing.
+	/// the element and its line: not well-formed XML, no <svg> root, elements nested past kDeepestSvgNesting, a
+	/// data-lod that isn't a number of 0 or more, a shape that can't be traced to its element, an SVG that draws
+	/// nothing, and what passes args.limits.
 	[[nodiscard]] LodSvg readLodSvg(const LodSvgArgs& args, std::vector<std::string>& issues);
 
 } // namespace assets
