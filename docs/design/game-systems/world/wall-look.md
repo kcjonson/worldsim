@@ -103,7 +103,9 @@ No stroke draws thinner than one screen pixel. A face narrower than one screen p
 
 ## Doors and windows
 
-In every view an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it. In the short-wall view, where the face is too short to read, the opening also draws on the cap as its plan drawing; in the full-height views the cap is plain.
+In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain.
+
+The short-wall view's face is too short to read as an elevation, so it draws openings its own way. An opening draws on the cap as its plan drawing. A window then runs a short way down the face from the cap's edge, about a quarter of the face, with wall below it down to the ground. A door runs down the whole face to the ground.
 
 | Opening | Sill | Head |
 |---|---|---|
