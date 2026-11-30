@@ -37,7 +37,7 @@ namespace ecs {
 	struct EvaluatedOption {
 		TaskType taskType = TaskType::None;
 		NeedType	needType = NeedType::Count; // For FulfillNeed tasks
-		const char* needLabel = "";				// For FulfillNeed tasks: the need's label, from the creature's entries
+		std::string needLabel;					// For FulfillNeed tasks: the need's label, from the creature's entries
 
 		// Need state at evaluation time
 		float needValue = 100.0F; // Current value (0-100%)

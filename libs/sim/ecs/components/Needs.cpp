@@ -26,12 +26,12 @@ namespace ecs {
 	}
 
 	NeedsComponent::NeedsComponent(const NeedLevels& levels)
-		: list(levels.shared()) {
+		: needList(levels.shared()) {
 		assert(levels.loaded() && "a colonist's needs are built from loaded need levels");
-		count = static_cast<uint8_t>(list->needs.size());
-		typeSlots = list->typeSlots;
+		count = static_cast<uint8_t>(needList->needs.size());
+		typeSlots = needList->typeSlots;
 		for (std::size_t slot = 0; slot < count; ++slot) {
-			const NeedLevel& level = list->needs[slot];
+			const NeedLevel& level = needList->needs[slot];
 			ids[slot] = level.id;
 			needs[slot] = Need{
 				.value = 100.0F,
@@ -44,25 +44,16 @@ namespace ecs {
 		}
 	}
 
-	std::optional<std::size_t> NeedsComponent::slotOf(std::string_view name) const {
-		for (std::size_t slot = 0; slot < count; ++slot) {
-			if (list->needs[slot].name == name) {
-				return slot;
-			}
-		}
-		return std::nullopt;
-	}
-
 	const std::string& NeedsComponent::nameOf(std::size_t slot) const {
-		return list->needs[slot].name;
+		return needList->needs[slot].name;
 	}
 
 	const std::string& NeedsComponent::labelOf(std::size_t slot) const {
-		return list->needs[slot].label;
+		return needList->needs[slot].label;
 	}
 
 	NeedType NeedsComponent::typeOf(std::size_t slot) const {
-		return list->needs[slot].type;
+		return needList->needs[slot].type;
 	}
 
 } // namespace ecs

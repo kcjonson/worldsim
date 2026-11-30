@@ -68,6 +68,29 @@ namespace ecs {
 		std::shared_ptr<const NeedList> list;
 	};
 
+	/// The slots in creatures' need lists of one library's need ids: what lets a system holding entries of a library (its
+	/// chains' rows and steps, its actions' rows) act on a creature's needs. Each list is matched by name once, the first
+	/// time a creature of it is asked about, and kept; after that a need is an index and a slot. A list may come from
+	/// another library than the entries (a test's synthetic chains on the shipped human), which is why it goes by name.
+	class NeedSlots {
+	  public:
+		/// The library's need ids, by NeedId index; forgets every list matched before.
+		void wire(std::vector<std::string> needIds);
+
+		/// The slot of the library's need `id` in `needs`' list; kNoNeedSlot for a need the creature lacks.
+		[[nodiscard]] uint8_t slotOf(const NeedsComponent& needs, assets::NeedId id) const;
+
+	  private:
+		struct Matched {
+			/// Held so the list, the key, outlives its entry here.
+			std::shared_ptr<const NeedList> list;
+			std::vector<uint8_t>			slots;
+		};
+
+		std::vector<std::string>	 names;
+		mutable std::vector<Matched> matched;
+	};
+
 	/// One line for each need of `library`'s creature `creatureName` set by a provider (<setBy>) that nothing in
 	/// the sim answers, which holds the need at full; for the load to log once.
 	[[nodiscard]] std::vector<std::string> unansweredNeedProviders(const assets::EntryLibrary& library, std::string_view creatureName);

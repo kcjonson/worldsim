@@ -1,7 +1,6 @@
 #include "NeedsTabView.h"
 #include "MeterDraw.h"
 
-#include <ecs/components/Needs.h>
 #include <ui/Context.h>
 
 #include <algorithm>
@@ -241,7 +240,7 @@ namespace world_sim {
 		ui::Component& needs = *needRows.get();
 		needs.reconcileChildren(
 			breakdown.needs,
-			[](const MoodNeedRow& row) { return std::to_string(static_cast<int>(row.need)); },
+			[](const MoodNeedRow& row) { return std::to_string(static_cast<int>(row.needSlot)); },
 			[&needs](const MoodNeedRow& row) -> ui::Ref<ui::Component> {
 				return needs.addChild<BreakdownRow>({.id = "mood_breakdown_need", .row = rowText(row)});
 			},

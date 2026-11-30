@@ -2123,7 +2123,7 @@ namespace ecs {
 			}
 
 			// Check if we should re-evaluate (uses current timer value)
-			if (!shouldReEvaluate(entity, task, needs, movementTarget.active)) {
+			if (!shouldReEvaluate(task, needs, movementTarget.active)) {
 				// Only increment timer when NOT re-evaluating (timer tracks time since last eval)
 				task.timeSinceEvaluation += deltaTime;
 				continue;
@@ -2149,7 +2149,7 @@ namespace ecs {
 			} else {
 				task.snapWaitDecisions = 0;
 			}
-			task.criticalNeedsAtDecision = criticalNeedMask(needs, chainedNeedsOf(entity));
+			task.criticalNeedsAtDecision = criticalNeedMask(needs, chainedNeedsOf(needs));
 			task.decideAtInterval = false;
 			const bool decidingOnFailedRoute = task.navState == NavState::CantFindWayTo;
 
@@ -2506,7 +2506,7 @@ namespace ecs {
 		m_claims.append(entity, task);
 	}
 
-	bool AIDecisionSystem::shouldReEvaluate(EntityID entity, const Task& task, const NeedsComponent& needs, bool movementTargetActive) {
+	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive) {
 		// Always re-evaluate if no active task, at the interval when a start refused.
 		if (!task.isActive()) {
 			return !task.decideAtInterval || task.timeSinceEvaluation >= kReEvalInterval;
@@ -2540,16 +2540,13 @@ namespace ecs {
 		// A need crossing into critical decides at once (critical_need interrupts every lower rung); one that
 		// stays critical waits for the interval, so a colonist with nothing reachable doesn't decide
 		// every frame. Already serving a critical need, he isn't interrupted for another.
-		// The creature's chains are looked up only while some need is critical.
-		if (std::ranges::any_of(needs.all(), &Need::isCritical)) {
-			const NeedMask critical = criticalNeedMask(needs, chainedNeedsOf(entity));
-			const auto	   newlyCritical = static_cast<NeedMask>(critical & ~task.criticalNeedsAtDecision);
-			if (newlyCritical != 0) {
-				const bool servingCriticalNeed = (task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical()) ||
-												 (task.type == TaskType::Chain && (task.chain.needs & critical) != 0);
-				if (!servingCriticalNeed) {
-					return true;
-				}
+		const NeedMask critical = criticalNeedMask(needs, chainedNeedsOf(needs));
+		const auto	   newlyCritical = static_cast<NeedMask>(critical & ~task.criticalNeedsAtDecision);
+		if (newlyCritical != 0) {
+			const bool servingCriticalNeed = (task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical()) ||
+											 (task.type == TaskType::Chain && (task.chain.needs & critical) != 0);
+			if (!servingCriticalNeed) {
+				return true;
 			}
 		}
 
@@ -2904,7 +2901,7 @@ namespace ecs {
 			EvaluatedOption option;
 			option.taskType = TaskType::FulfillNeed;
 			option.needType = needType;
-			option.needLabel = needs.labelOf(*needs.slotOf(needType)).c_str();
+			option.needLabel = needs.labelOf(*needs.slotOf(needType));
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
 			option.critical = need.isCritical();
@@ -3541,8 +3538,6 @@ namespace ecs {
 
 		task.type = selected->taskType;
 		task.needToFulfill = selected->needType;
-		const auto* needs = world->getComponent<NeedsComponent>(entity);
-		task.needToFulfillBit = task.type == TaskType::FulfillNeed && needs != nullptr ? needs->bitOf(task.needToFulfill) : NeedMask{0};
 		task.targetPosition = selected->targetPosition.value_or(position.value);
 		task.reason = describeOption(*world, *selected);
 		task.needSourceKey = selected->sourceKey;

@@ -300,8 +300,9 @@ namespace ecs {
 		if (action.state == ActionState::Starting) {
 			action.state = ActionState::InProgress;
 		}
-		const Need& need = actor.needs.get(row.need);
-		while (need.value < row.upTo) {
+		// A creature without the need has nothing to consume toward.
+		const uint8_t slot = actionNeedSlots.slotOf(actor.needs, row.need);
+		while (slot != kNoNeedSlot && actor.needs.at(slot).value < row.upTo) {
 			if (action.elapsed < static_cast<float>(action.rounds + 1) * row.seconds) {
 				return;
 			}
@@ -359,11 +360,9 @@ namespace ecs {
 
 	Need* ActionSystem::restoredNeed(const RestoreRow& row, const EffectContext& context, NeedsComponent& needs) {
 		// A creature without the need is not restored.
-		if (!row.onTarget) {
-			return needs.find(row.need);
-		}
-		auto* target = world->getComponent<NeedsComponent>(context.targetCreature);
-		return target != nullptr ? target->find(row.need) : nullptr;
+		NeedsComponent* restored = row.onTarget ? world->getComponent<NeedsComponent>(context.targetCreature) : &needs;
+		const uint8_t	slot = restored != nullptr ? actionNeedSlots.slotOf(*restored, row.need) : kNoNeedSlot;
+		return slot != kNoNeedSlot ? &restored->at(slot) : nullptr;
 	}
 
 	bool ActionSystem::finishAction(

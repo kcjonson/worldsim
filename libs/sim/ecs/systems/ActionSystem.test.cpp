@@ -80,6 +80,11 @@ static const RestoreRow& restoreRowOf(const Action& action, std::size_t index) {
 	return std::get<RestoreRow>(action.values->effects[index]);
 }
 
+/// The shipped library's id for the need type, which the shipped action entries' rows name.
+static assets::NeedId shippedNeed(NeedType need) {
+	return ecs::testing::shippedEntries().findNeed(needIdOf(need)).value();
+}
+
 TEST(ActionFactoryTest, EatActionCreation) {
 	auto action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.5F);
 
@@ -91,7 +96,7 @@ TEST(ActionFactoryTest, EatActionCreation) {
 	// The eat's rows: a consume, then hunger restored by the food's nutrition.
 	ASSERT_TRUE(std::holds_alternative<ConsumeRow>(action.values->effects[0]));
 	EXPECT_EQ(action.context.consumedDefNameId, kBerryId);
-	EXPECT_EQ(restoreRowOf(action, 1).need, NeedType::Hunger);
+	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed(NeedType::Hunger));
 	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 1), action.context), 50.0F); // 0.5 * 100
 }
 
@@ -104,9 +109,9 @@ TEST(ActionFactoryTest, DrinkActionCreation) {
 
 	// The drink's rows: thirst, then its side effect
 	ASSERT_EQ(action.values->effects.size(), 2U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, NeedType::Thirst);
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Thirst));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F); // Full thirst restoration from water tiles
-	EXPECT_EQ(restoreRowOf(action, 1).need, NeedType::Bladder);
+	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed(NeedType::Bladder));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, -15.0F); // negative = drains bladder
 }
 
@@ -119,7 +124,7 @@ TEST(ActionFactoryTest, SleepActionCreation) {
 
 	// The sleep's row, scaled by the place's quality
 	ASSERT_EQ(action.values->effects.size(), 1U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, NeedType::Energy);
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Energy));
 	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 0), action.context), 30.0F); // 60% * 0.5 quality
 }
 
@@ -136,7 +141,7 @@ TEST(ActionFactoryTest, ToiletActionCreation_PeeOnly) {
 	EXPECT_TRUE(std::ranges::none_of(action.values->effects, [](const EffectRow& row) { return std::holds_alternative<SpawnRow>(row); }));
 
 	ASSERT_EQ(action.values->effects.size(), 1U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, NeedType::Bladder);
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Bladder));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F);
 }
 
@@ -150,7 +155,7 @@ TEST(ActionFactoryTest, ToiletActionCreation_PoopOnly) {
 	EXPECT_EQ(std::get<SpawnRow>(action.values->effects.back()).def, "Misc_BioPile");
 
 	ASSERT_EQ(action.values->effects.size(), 2U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, NeedType::Digestion);
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Digestion));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F);
 }
 
@@ -164,9 +169,9 @@ TEST(ActionFactoryTest, ToiletActionCreation_Both) {
 	EXPECT_EQ(std::get<SpawnRow>(action.values->effects.back()).def, "Misc_BioPile");
 
 	ASSERT_EQ(action.values->effects.size(), 3U);
-	EXPECT_EQ(restoreRowOf(action, 0).need, NeedType::Bladder); // Primary is bladder
+	EXPECT_EQ(restoreRowOf(action, 0).need, shippedNeed(NeedType::Bladder)); // Primary is bladder
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F);
-	EXPECT_EQ(restoreRowOf(action, 1).need, NeedType::Digestion); // Side effect is digestion
+	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed(NeedType::Digestion)); // Side effect is digestion
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, 100.0F);	  // Full relief
 }
 

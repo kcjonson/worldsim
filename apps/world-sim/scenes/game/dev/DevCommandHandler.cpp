@@ -572,8 +572,14 @@ namespace world_sim {
 	}
 
 	std::optional<std::size_t> DevCommandHandler::parseNeed(const ecs::NeedsComponent& needs, const std::string& name) {
+		// An id is unique in a list and a label need not be, so an id is matched before any label.
 		for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
-			if (equalsIgnoreCase(name, needs.labelOf(slot).c_str()) || equalsIgnoreCase(name, needs.nameOf(slot).c_str())) {
+			if (equalsIgnoreCase(name, needs.nameOf(slot).c_str())) {
+				return slot;
+			}
+		}
+		for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+			if (equalsIgnoreCase(name, needs.labelOf(slot).c_str())) {
 				return slot;
 			}
 		}
@@ -1540,7 +1546,7 @@ namespace world_sim {
 			}
 			out << "],\"needs\":{";
 			for (size_t slot = 0; slot < needs.all().size(); ++slot) {
-				out << (slot > 0 ? "," : "") << "\"" << jsonEscape(needs.labelOf(slot)) << "\":" << needs.at(slot).value;
+				out << (slot > 0 ? "," : "") << "\"" << jsonEscape(needs.nameOf(slot)) << "\":" << needs.at(slot).value;
 			}
 			out << "},\"mood\":{\"value\":" << mood.value << ",\"target\":" << mood.target << ",\"band\":\""
 				<< jsonEscape(assets::MoodConfig::Get().bandFor(mood.value).name) << "\",\"cause\":";
@@ -1549,7 +1555,7 @@ namespace world_sim {
 					out << "null";
 					break;
 				case ecs::MoodCauseKind::Need:
-					out << "{\"need\":\"" << jsonEscape(needs.labelOf(mood.cause.need)) << "\"}";
+					out << "{\"need\":\"" << jsonEscape(needs.nameOf(mood.cause.needSlot)) << "\"}";
 					break;
 				case ecs::MoodCauseKind::Thought:
 					out << "{\"thought\":" << mood.cause.thought << "}";

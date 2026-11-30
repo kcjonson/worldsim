@@ -187,8 +187,8 @@ chains](./queries-and-chains.md) defines into an `assets::EntryLibrary` (libs/as
 
 A need is a `<need>` entry of a behavior, with its three levels and how its level moves (`<drains>` or
 `<setBy>`), and a creature has the needs of the behaviors it includes, each with the `<moodCost>` its
-`<creature>` block gives. An action's `<restore>` names a need some behavior or creature brings; any other
-name is an error. Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the
+`<creature>` block gives. An action's `<restore>` and `<consume>` name any need some behavior or creature
+brings, a mod's included; any other name is an error, and a creature without the need is not restored. Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the
 human's needs, in the creature's order, into its need list: each need's id, label, levels, drain, and mood
 cost, and the slot of each need the hand-written needs code names (`NeedType`). `loadGameConfig` returns it
 beside the library. The list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's
@@ -203,7 +203,7 @@ sources, `MoodSystem`, the needs tab, and the dev tools read the same needs and 
 
 Once the library loads clean, `ecs::resolveActionEntries` (libs/sim/ecs/ActionEntries.h) resolves every action entry, once, to its handle and
 plain values in a table by handle, so nothing reads the library when an action runs. That pass refuses what the
-engine cannot do, each an error naming the file, the entry, and the element: a need the sim does not track, a
+engine cannot do, each an error naming the file, the entry, and the element: a
 `scaleBy` other than `sleep_quality`, a `<damage>`, a `<consume>` of other than edible units or of more than one
 unit beside a `from="nutrition"` restore, a row that can take nothing written after a `<restore>` or `<spawn>`, such a
 row in a fixed-duration action paying along, a second bound in an open-ended action, an open-ended `<restore>` of

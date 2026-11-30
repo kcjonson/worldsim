@@ -7,7 +7,6 @@
 
 #include "scenes/game/ui/models/ThoughtLogModel.h"
 
-#include <ecs/components/Mood.h>
 #include <ui/Component.h>
 #include <ui/components/ProgressBar.h>
 #include <ui/shapes/Text.h>

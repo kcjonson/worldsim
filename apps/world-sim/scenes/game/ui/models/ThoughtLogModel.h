@@ -45,7 +45,7 @@ namespace world_sim {
 	};
 
 	struct MoodNeedRow {
-		uint8_t		need = 0; // its slot in the colonist's need list
+		uint8_t		needSlot = 0; // its slot in the colonist's need list
 		std::string label;	  // "Hunger"
 		std::string amount;	  // "-12.5"
 

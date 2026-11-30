@@ -318,8 +318,8 @@ namespace world_sim {
 		EXPECT_EQ(
 			breakdown.needs,
 			(std::vector<MoodNeedRow>{
-				{.need = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-7.5"},
-				{.need = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-4.5"},
+				{.needSlot = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-7.5"},
+				{.needSlot = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-4.5"},
 			})
 		) << "the largest cost first, and a need whose cost rounds to nothing is not listed";
 		EXPECT_FALSE(breakdown.needsAtFloor);
@@ -374,14 +374,14 @@ namespace world_sim {
 		EXPECT_EQ(
 			breakdown.needs,
 			(std::vector<MoodNeedRow>{
-				{.need = slotOf(ecs::NeedType::Temperature), .label = "Temperature", .amount = "-60"},
-				{.need = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-25"},
-				{.need = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-25"},
-				{.need = slotOf(ecs::NeedType::Energy), .label = "Energy", .amount = "-20"},
-				{.need = slotOf(ecs::NeedType::Hygiene), .label = "Hygiene", .amount = "-15"},
-				{.need = slotOf(ecs::NeedType::Recreation), .label = "Recreation", .amount = "-15"},
-				{.need = slotOf(ecs::NeedType::Bladder), .label = "Bladder", .amount = "-10"},
-				{.need = slotOf(ecs::NeedType::Digestion), .label = "Digestion", .amount = "-10"},
+				{.needSlot = slotOf(ecs::NeedType::Temperature), .label = "Temperature", .amount = "-60"},
+				{.needSlot = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-25"},
+				{.needSlot = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-25"},
+				{.needSlot = slotOf(ecs::NeedType::Energy), .label = "Energy", .amount = "-20"},
+				{.needSlot = slotOf(ecs::NeedType::Hygiene), .label = "Hygiene", .amount = "-15"},
+				{.needSlot = slotOf(ecs::NeedType::Recreation), .label = "Recreation", .amount = "-15"},
+				{.needSlot = slotOf(ecs::NeedType::Bladder), .label = "Bladder", .amount = "-10"},
+				{.needSlot = slotOf(ecs::NeedType::Digestion), .label = "Digestion", .amount = "-10"},
 			})
 		);
 		EXPECT_TRUE(breakdown.needsAtFloor) << "the costs come to 180, and the needs take mood to 0 at most";
@@ -402,10 +402,10 @@ namespace world_sim {
 		EXPECT_EQ(
 			breakdown.needs,
 			(std::vector<MoodNeedRow>{
-				{.need = slotOf(ecs::NeedType::Temperature), .label = "Temperature", .amount = "-60"},
-				{.need = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-25"},
-				{.need = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-25"},
-				{.need = slotOf(ecs::NeedType::Energy), .label = "Energy", .amount = "-20"},
+				{.needSlot = slotOf(ecs::NeedType::Temperature), .label = "Temperature", .amount = "-60"},
+				{.needSlot = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-25"},
+				{.needSlot = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-25"},
+				{.needSlot = slotOf(ecs::NeedType::Energy), .label = "Energy", .amount = "-20"},
 			})
 		);
 		EXPECT_TRUE(breakdown.needsAtFloor) << "the costs come to 130";

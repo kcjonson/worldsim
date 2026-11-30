@@ -32,15 +32,15 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 3. Resume (`/api/control?action=resume`): Bob's `action` turns `Sleep`, at once or when the action he was in ends (a fresh Bob is often mid-`Harvest`, which a need that isn't critical doesn't interrupt).
 4. Read the log: an `[AI]` line for Bob reads "Energy at 24% (using ground)" or "Energy at 25% (using ground)", and its final `(x, y)` is his own position.
 5. Read the log again: an `[Action]` line reads "Started Sleep action (8.0s duration)".
-6. Read Bob about 4 s after that line: `action` still `Sleep`, `x, y` unchanged, `needs.Energy` still about 25.
+6. Read Bob about 4 s after that line: `action` still `Sleep`, `x, y` unchanged, `needs.energy` still about 25.
 7. Read the log after the 8 s are up: "Completed Sleep action (restored 30.0%)".
-8. Read Bob: `action` is not `Sleep` and `needs.Energy` is about 55.
+8. Read Bob: `action` is not `Sleep` and `needs.energy` is about 55.
 9. Straight away read Bob's `thoughts.recent` (it holds only the 5 newest): newer than step 1's id are a `getting_tired`, then exactly one `slept_on_ground`.
 10. Read `thoughts.held`: it holds `slept_on_ground`.
-11. Set Bob's Energy to 25 again and read until his `action` is `Sleep`; note his `needs.Energy`.
+11. Set Bob's Energy to 25 again and read until his `action` is `Sleep`; note his `needs.energy`.
 12. Set Bob's Thirst to 5 (`need=Thirst&value=5`): on the next read his `action` is no longer `Sleep`.
 13. Read the log until it shows "Completed Drink action": he walked to the river and drank.
-14. Read Bob: `needs.Thirst` above 90, `needs.Energy` about 25 and no higher than step 11's value, and `action` is `Sleep` again.
+14. Read Bob: `needs.thirst` above 90, `needs.energy` about 25 and no higher than step 11's value, and `action` is `Sleep` again.
 15. Set Bob's Energy to 100.
 16. Exit the game (`/api/control?action=exit`).
 

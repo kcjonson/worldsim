@@ -150,7 +150,7 @@ namespace world_sim {
 		breakdown.needs.reserve(costing.size());
 		for (const uint8_t slot : costing) {
 			breakdown.needs.push_back({
-				.need = slot,
+				.needSlot = slot,
 				.label = needs.labelOf(slot),
 				.amount = moodAmountText(mood.needContributions[slot]),
 			});

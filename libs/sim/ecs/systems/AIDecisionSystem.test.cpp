@@ -5864,10 +5864,11 @@ namespace ecs::test {
 
 		World	   claimWorld;
 		ClaimIndex claims;
-		Task&	   eater = claimWorld.addComponent<Task>(claimWorld.createEntity());
+		const EntityID eaterEntity = claimWorld.createEntity();
+		claimWorld.addComponent<NeedsComponent>(eaterEntity, testing::shippedNeeds());
+		Task& eater = claimWorld.addComponent<Task>(eaterEntity);
 		eater.type = TaskType::FulfillNeed;
 		eater.needToFulfill = NeedType::Thirst;
-		eater.needToFulfillBit = testing::shippedNeeds().bitOf(NeedType::Thirst);
 		eater.instanceId = 1;
 		eater.priorityTier = rungNamed("critical_need");
 		ASSERT_TRUE(eater.claims.push(Claim::use(TargetKind::WorldKey, hashWorldEntity(kReachable, kWaterDefId))));
@@ -7931,6 +7932,46 @@ namespace ecs::test {
 			return task.type == TaskType::Chain && task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == "test/unwind";
 		}
 
+		/// Nine known waters a nearest-of round of kNearestOfCount cannot all name, each ringed with a gap too narrow for
+		/// him: the first round fails and widens to twice its size, the second fails and widens to four times, by the
+		/// query of the `go` the chain reaches; open water learned then is routed, and a routed round starts it over.
+		void expectTheRoundWidensByItsGosQuery() {
+			constexpr glm::vec2							 kStart{8.0F, 20.0F};
+			constexpr glm::vec2							 kOpen{8.0F, 64.0F};
+			std::vector<std::pair<std::string, glm::vec2>> placed;
+			std::vector<glm::vec2>						 ringed;
+			for (size_t i = 0; i <= kNearestOfCount; ++i) {
+				ringed.push_back({14.0F + 4.0F * static_cast<float>(i), 20.0F});
+				appendTrunkRingWithGap(placed, ringed.back());
+			}
+			placeTrees(placed);
+			const EntityID colonist = createTester(kStart);
+			for (const glm::vec2 at : ringed) {
+				addKnownEntity(colonist, at, kWaterDefId, assets::CapabilityType::Drinkable);
+			}
+			nav->finishPendingBuilds();
+			const auto*			 memo = world->getComponent<SourceReachMemo>(colonist);
+			const std::uint32_t water = library.findQuery("test/water").index;
+			std::vector<uint8_t> widened{0};
+			const auto			 note = [&] {
+				 if (memo->queryWidening(water) != widened.back()) {
+					 widened.push_back(memo->queryWidening(water));
+				 }
+			};
+			for (int i = 0; i < 300 && widened.back() < 2; ++i) {
+				world->update(kTick);
+				note();
+			}
+			ASSERT_EQ(widened, (std::vector<uint8_t>{0, 1, 2})) << "each round that found no known way doubled the next";
+			addKnownEntity(colonist, kOpen, kWaterDefId, assets::CapabilityType::Drinkable);
+			for (int i = 0; i < 600 && getNeeds(colonist)->get(NeedType::Recreation).value < 50.0F; ++i) {
+				world->update(kTick);
+				note();
+			}
+			EXPECT_GT(getNeeds(colonist)->get(NeedType::Recreation).value, 50.0F) << "never relaxed at the open water";
+			EXPECT_EQ(widened, (std::vector<uint8_t>{0, 1, 2, 0})) << "the routed round started it over";
+		}
+
 		std::optional<ecs::testing::SyntheticEntries> entries;
 		assets::EntryLibrary						  library;
 		ActionEntries								  actionEntries;
@@ -8030,6 +8071,26 @@ namespace ecs::test {
 			EXPECT_TRUE(memo->hasVerdict(hashWorldEntity(at, kWaterDefId)));
 		}
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Recreation).value, 50.0F) << "never relaxed at the next one";
+	}
+
+	TEST_F(ChainMeshTest, ANeedChainsRoundWidensByItsFirstGosQueryAndARoutedRoundStartsItOver) {
+		expectTheRoundWidensByItsGosQuery();
+	}
+
+	/// Recreation met by a chain that opens with `<run>`: the `go` its round is asked for is the run chain's.
+	class ChainMeshRunTest : public ChainMeshTest {
+	  protected:
+		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
+			std::string unwinding(kUnwinding);
+			unwinding.replace(unwinding.find("<satisfiedBy chain=\"unwind\"/>"), 29, "<satisfiedBy chain=\"start_unwind\"/>");
+			unwinding.insert(unwinding.find("</behavior>"), "  <chain id=\"start_unwind\"><run chain=\"unwind\"/></chain>\n");
+			written.write("behaviors/test/unwinding.xml", unwinding);
+			written.write("creatures/Tester/Tester.xml", kTester);
+		}
+	};
+
+	TEST_F(ChainMeshRunTest, ANeedChainOpeningWithRunWidensByTheRunChainsGoQuery) {
+		expectTheRoundWidensByItsGosQuery();
 	}
 
 	// A chain's query target that is a parts item used from a use area (rotatable-placed-items 12): the query's route end

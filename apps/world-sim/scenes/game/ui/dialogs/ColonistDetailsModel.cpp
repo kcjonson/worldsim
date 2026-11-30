@@ -278,9 +278,10 @@ namespace world_sim {
 
 	void ColonistDetailsModel::extractNeedsData(const ecs::World& world, ecs::EntityID colonistId) {
 		const auto* needs = world.getComponent<ecs::NeedsComponent>(colonistId);
+		assert(needs != nullptr && "every colonist is spawned with needs");
 		const auto& decision = world.getSystem<ecs::AIDecisionSystem>();
 		needsData.needs.clear();
-		for (size_t slot = 0; needs != nullptr && slot < needs->all().size(); ++slot) {
+		for (size_t slot = 0; slot < needs->all().size(); ++slot) {
 			const ecs::Need& need = needs->at(slot);
 			needsData.needs.push_back({
 				.label = needs->labelOf(slot),
@@ -294,7 +295,6 @@ namespace world_sim {
 		assert(mood != nullptr && "Every colonist is given a Mood at spawn");
 		needsData.mood = mood->value;
 		needsData.moodLabel = assets::MoodConfig::Get().bandFor(needsData.mood).name;
-		assert(needs != nullptr && "a colonist with a Mood has needs");
 		needsData.moodBreakdown = moodBreakdown(
 			world.getSystem<ecs::ThoughtSystem>().types(),
 			world.getComponent<ecs::Thoughts>(colonistId),

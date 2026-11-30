@@ -7,6 +7,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
@@ -98,6 +99,8 @@ namespace ecs {
 
 	/// A creature's own needs: one slot per need of its list, in the creature's order, each with its id and its value.
 	/// Every colonist's list is the human's, so a slot (and a NeedMask bit) means the same need for every colonist.
+	/// At run time a need is found by its interned id or its slot; names are matched only when a system resolves its
+	/// entries against a list (NeedSlots).
 	struct NeedsComponent {
 		/// Every need of `levels`' list full, with its decay rate, thresholds, and mood cost.
 		explicit NeedsComponent(const NeedLevels& levels);
@@ -120,20 +123,22 @@ namespace ecs {
 		[[nodiscard]] Need&		  at(std::size_t slot) { return needs[slot]; }
 		[[nodiscard]] const Need& at(std::size_t slot) const { return needs[slot]; }
 
-		[[nodiscard]] assets::NeedId idOf(std::size_t slot) const { return ids[slot]; }
 		/// The need's id as written (hunger) and its label (Hunger), from the creature's entries.
 		[[nodiscard]] const std::string& nameOf(std::size_t slot) const;
 		[[nodiscard]] const std::string& labelOf(std::size_t slot) const;
 		/// The need type the hand-written code names the slot by; Count for a need it does not name.
 		[[nodiscard]] NeedType typeOf(std::size_t slot) const;
 
+		/// By the need's id interned in the library the list was loaded from.
 		[[nodiscard]] std::optional<std::size_t> slotOf(assets::NeedId id) const {
 			const auto found = std::ranges::find(ids.begin(), ids.begin() + count, id);
 			return found == ids.begin() + count ? std::nullopt : std::optional<std::size_t>(found - ids.begin());
 		}
-		/// By the need's id as written (hunger).
-		[[nodiscard]] std::optional<std::size_t> slotOf(std::string_view name) const;
+		/// None for a need the creature lacks, and for NeedType::Count.
 		[[nodiscard]] std::optional<std::size_t> slotOf(NeedType type) const {
+			if (type >= NeedType::Count) {
+				return std::nullopt;
+			}
 			const uint8_t slot = typeSlots[static_cast<std::size_t>(type)];
 			return slot == kNoNeedSlot ? std::nullopt : std::optional<std::size_t>(slot);
 		}
@@ -141,20 +146,13 @@ namespace ecs {
 		/// The need, or null when the creature lacks it.
 		[[nodiscard]] Need*		  find(assets::NeedId id) { return pointerAt(slotOf(id)); }
 		[[nodiscard]] const Need* find(assets::NeedId id) const { return pointerAt(slotOf(id)); }
-		[[nodiscard]] Need*		  find(std::string_view name) { return pointerAt(slotOf(name)); }
-		[[nodiscard]] const Need* find(std::string_view name) const { return pointerAt(slotOf(name)); }
 		[[nodiscard]] Need*		  find(NeedType type) { return pointerAt(slotOf(type)); }
 		[[nodiscard]] const Need* find(NeedType type) const { return pointerAt(slotOf(type)); }
 
-		/// A need the creature has: every one of kActionableNeeds is (NeedLevels refuses a creature without them).
-		[[nodiscard]] Need& get(NeedType type) {
-			assert(slotOf(type).has_value() && "the creature has the need");
-			return needs[typeSlots[static_cast<std::size_t>(type)]];
-		}
-		[[nodiscard]] const Need& get(NeedType type) const {
-			assert(slotOf(type).has_value() && "the creature has the need");
-			return needs[typeSlots[static_cast<std::size_t>(type)]];
-		}
+		/// One of kActionableNeeds, which every colonist's creature has (NeedLevels refuses one without them). Any other
+		/// need type may be missing: ask find. Asking for a need the creature lacks stops the game.
+		[[nodiscard]] Need&		  get(NeedType type) { return needs[actionableSlot(type)]; }
+		[[nodiscard]] const Need& get(NeedType type) const { return needs[actionableSlot(type)]; }
 
 		/// The need's bit in this list; 0 for a need the creature lacks.
 		[[nodiscard]] NeedMask bitOf(NeedType type) const {
@@ -177,16 +175,31 @@ namespace ecs {
 		[[nodiscard]] const Need& digestion() const { return get(NeedType::Digestion); }
 		[[nodiscard]] const Need& hygiene() const { return get(NeedType::Hygiene); }
 
+		/// The creature's list this was built from, which every colonist of the creature shares: what a system holding
+		/// entries of a library resolves their need ids against once (NeedSlots).
+		[[nodiscard]] const std::shared_ptr<const NeedList>& list() const { return needList; }
+
 	  private:
 		[[nodiscard]] Need*		  pointerAt(std::optional<std::size_t> slot) { return slot ? &needs[*slot] : nullptr; }
 		[[nodiscard]] const Need* pointerAt(std::optional<std::size_t> slot) const { return slot ? &needs[*slot] : nullptr; }
+		[[nodiscard]] std::size_t actionableSlot(NeedType type) const {
+			const std::optional<std::size_t> slot = slotOf(type);
+			if (!slot) {
+				assert(false && "the creature has every need of kActionableNeeds");
+				std::abort();
+			}
+			return *slot;
+		}
 
+		// The values, ids, and need types' slots are inline: the decision, the decay, and mood read them every tick,
+		// without following the shared list.
 		std::array<Need, kNeedCapacity>			  needs{};
 		std::array<assets::NeedId, kNeedCapacity> ids{};
 		std::array<uint8_t, kNeedTypeCount>		  typeSlots{};
 		uint8_t									  count = 0;
-		/// The creature's entries the names and labels are read from, shared by every creature of the kind.
-		std::shared_ptr<const NeedList> list;
+		/// The creature's list, one per creature and never reloaded while colonists live (a new game loads a new one): the
+		/// names and labels the UI and the dev tools show, and the key a system resolves its entries' need ids by.
+		std::shared_ptr<const NeedList> needList;
 	};
 
 } // namespace ecs

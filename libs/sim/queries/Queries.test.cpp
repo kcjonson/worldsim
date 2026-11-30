@@ -188,7 +188,7 @@ namespace queries::test {
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
 			task.type = type;
 			task.needToFulfill = type == ecs::TaskType::FulfillNeed ? ecs::NeedType::Hunger : ecs::NeedType::Count;
-			task.needToFulfillBit = type == ecs::TaskType::FulfillNeed ? ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger) : ecs::NeedMask{0};
+			claimWorld.addComponent<ecs::NeedsComponent>(holder, ecs::testing::shippedNeeds());
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
 			task.priorityTier = ecs::rungNamed(rung);
@@ -714,7 +714,7 @@ namespace queries::test {
 		ecs::Task&			drinking = claimWorld.addComponent<ecs::Task>(thirsty);
 		drinking.type = ecs::TaskType::FulfillNeed;
 		drinking.needToFulfill = ecs::NeedType::Thirst;
-		drinking.needToFulfillBit = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Thirst);
+		claimWorld.addComponent<ecs::NeedsComponent>(thirsty, ecs::testing::shippedNeeds());
 		drinking.instanceId = 500;
 		drinking.claimSeq = 500;
 		drinking.priorityTier = ecs::rungNamed("ordinary_need");

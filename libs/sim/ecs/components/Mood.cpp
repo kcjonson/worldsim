@@ -39,7 +39,7 @@ namespace ecs {
 		for (size_t slot = 0; slot < mood.needContributions.size(); ++slot) {
 			if (mood.needContributions[slot] < largest) {
 				largest = mood.needContributions[slot];
-				cause = {.kind = MoodCauseKind::Need, .need = static_cast<uint8_t>(slot)};
+				cause = {.kind = MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(slot)};
 			}
 		}
 		for (const MoodThoughtContribution& contribution : mood.thoughtContributions) {

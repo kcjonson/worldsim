@@ -225,7 +225,6 @@ namespace ecs::test {
 		const std::vector<std::pair<std::string, std::string>> cases = {
 			{"both", faulty + "<actionGroup id=\"both\"> is an action group; the engine performs one action"},
 			{"bash", faulty + "<action id=\"bash\"> effect 1 <damage> lowers a condition, which nothing in the sim has"},
-			{"mope", faulty + "<action id=\"mope\"> effect 1 <restore> need \"mojo\" is no need the sim tracks"},
 			{"primp",
 			 faulty +
 				 "<action id=\"primp\"> effect 1 <restore> scaleBy must be sleep_quality, the one fact of a target the engine scales an "
@@ -253,10 +252,14 @@ namespace ecs::test {
 			EXPECT_EQ(resolveAction(library, handle).errors, std::vector<std::string>{error});
 		}
 
+		// A row may restore any need a behavior brings, one the hand-written code does not name included.
+		EXPECT_EQ(resolveAction(library, library.findAction("mope")).errors, std::vector<std::string>{});
+		EXPECT_EQ(std::get<RestoreRow>(values("mope").effects[0]).need, library.findNeed("mojo"));
+
 		const ActionValues& soak = values("soak");
 		ASSERT_EQ(soak.effects.size(), 2U);
-		EXPECT_EQ(std::get<RestoreRow>(soak.effects[0]).need, NeedType::Hygiene);
-		EXPECT_EQ(std::get<RestoreRow>(soak.effects[1]).need, NeedType::Thirst) << "rows keep the order written";
+		EXPECT_EQ(std::get<RestoreRow>(soak.effects[0]).need, library.findNeed("hygiene"));
+		EXPECT_EQ(std::get<RestoreRow>(soak.effects[1]).need, library.findNeed("thirst")) << "rows keep the order written";
 		EXPECT_EQ(soak.bound, ActionBound::None);
 		const ActionValues& unwind = values("unwind");
 		EXPECT_EQ(unwind.bound, ActionBound::Restore);

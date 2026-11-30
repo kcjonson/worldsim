@@ -1,6 +1,8 @@
 #include "NeedLevels.h"
 
+#include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace ecs {
 
@@ -51,6 +53,28 @@ namespace ecs {
 			list = std::move(loadedList);
 		}
 		return errors;
+	}
+
+	void NeedSlots::wire(std::vector<std::string> needIds) {
+		names = std::move(needIds);
+		matched.clear();
+	}
+
+	uint8_t NeedSlots::slotOf(const NeedsComponent& needs, assets::NeedId id) const {
+		const NeedList* list = needs.list().get();
+		auto			found = std::ranges::find(matched, list, [](const Matched& entry) { return entry.list.get(); });
+		if (found == matched.end()) {
+			Matched entry{.list = needs.list(), .slots = std::vector<uint8_t>(names.size(), kNoNeedSlot)};
+			for (std::size_t index = 0; index < names.size(); ++index) {
+				const auto need = std::ranges::find(list->needs, names[index], &NeedLevel::name);
+				if (need != list->needs.end()) {
+					entry.slots[index] = static_cast<uint8_t>(need - list->needs.begin());
+				}
+			}
+			matched.push_back(std::move(entry));
+			found = matched.end() - 1;
+		}
+		return id.index < found->slots.size() ? found->slots[id.index] : kNoNeedSlot;
 	}
 
 	std::vector<std::string> unansweredNeedProviders(const assets::EntryLibrary& library, std::string_view creatureName) {

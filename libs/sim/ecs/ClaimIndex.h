@@ -177,6 +177,9 @@ namespace ecs {
 	  private:
 		static constexpr uint32_t kNone = 0xFFFFFFFF;
 
+		/// The world the last rebuild read, whose holders' need lists say which needs their need tasks serve.
+		const World* holdersWorld = nullptr;
+
 		enum class KeyTag : uint8_t { Use, Source, Slot, InboundItem, InboundDestination, InFlight, Instance };
 
 		struct Entry {

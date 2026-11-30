@@ -90,15 +90,16 @@ namespace conditions {
 			}
 		}
 
-		/// need(id) takes every need id a behavior or creature brings; a colonist without that need reads unknown.
+		/// need(id) takes every need id of the library the colonists' needs are built from, bound to its interned id; a
+		/// colonist without that need reads unknown.
 		void provideNeed(ConditionVocabulary& vocabulary, std::span<const std::string> needIds, std::vector<std::string>& errors) {
-			std::vector<std::pair<std::string, std::string>> names;
-			for (const std::string& needId : needIds) {
-				names.emplace_back(needId, needId);
+			std::vector<std::pair<std::string, assets::NeedId>> names;
+			for (std::size_t index = 0; index < needIds.size(); ++index) {
+				names.emplace_back(needIds[index], assets::NeedId{static_cast<uint16_t>(index)});
 			}
 			auto needs = bindEngineNames(vocabulary, assets::kNeedSymbols, names, errors);
 			record(errors, vocabulary.provide("need", ValueType::Number, {ValueType::Symbol}, [needs](const TermCall& call) {
-				const std::string*		   needId = needs->find(call.arguments[0].symbol());
+				const assets::NeedId*	   needId = needs->find(call.arguments[0].symbol());
 				const ecs::NeedsComponent* component = call.context.world.getComponent<ecs::NeedsComponent>(call.context.colonist);
 				const ecs::Need*		   need = needId != nullptr && component != nullptr ? component->find(*needId) : nullptr;
 				return need != nullptr ? TermValue::fromNumber(need->value) : TermValue::unknown();

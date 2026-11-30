@@ -279,10 +279,8 @@ struct Task {
 	/// Target position to move to
 	glm::vec2 targetPosition{0.0F, 0.0F};
 
-	/// For FulfillNeed tasks: which need is being addressed, and its bit in the colonist's need list
-	/// (NeedsComponent::bitOf), which the claim index files the task as serving
+	/// For FulfillNeed tasks: which need is being addressed
 	NeedType needToFulfill = NeedType::Count;
-	NeedMask needToFulfillBit = 0;
 
 	/// For Harvest tasks: target to harvest and goal context
 	uint64_t harvestTargetKey = 0;	   // Memory key of the harvestable (tree, bush), not an ECS id
@@ -411,7 +409,6 @@ struct Task {
 		needSourceKey = 0;
 		targetPosition = glm::vec2{0.0F, 0.0F};
 		needToFulfill = NeedType::Count;
-		needToFulfillBit = 0;
 		needItemDefNameId = 0;
 		needQuantity = 0;
 		needSourceStorageId = 0;

@@ -3,11 +3,15 @@
 
 #include "NeedLevels.h"
 
+#include "ChainEntries.h"
 #include "ColonistRules.h"
 #include "ShippedConfig.test.h"
 #include "SyntheticEntries.test.h"
 #include "World.h"
 #include "components/Mood.h"
+#include "systems/MoodSystem.h"
+#include "systems/NeedsDecaySystem.h"
+#include "systems/TimeSystem.h"
 
 #include <assets/MoodConfig.h>
 #include <conditions/ConditionVocabulary.h>
@@ -177,8 +181,56 @@ namespace ecs::test {
 		EXPECT_FALSE(levels.loaded());
 	}
 
-	// A mod's behavior brings a need, and a creature file adds it to humans with its mood cost: every human has it after
-	// the shipped eight, it drains, it costs mood, and conditions read it by its id.
+	TEST(NeedLevels, ACreatureOfSixteenNeedsUsesEverySlot) {
+		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
+		std::string						 more = R"(<behavior id="more">)";
+		for (std::size_t index = 0; index < kNeedCapacity - kNeedTypeCount; ++index) {
+			more += R"(<need id="extra)" + std::to_string(index) + R"(" label="Extra" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/></need>)";
+		}
+		entries.write("behaviors/test/living.xml", kEveryNeed);
+		entries.write("behaviors/test/more.xml", more + "</behavior>");
+		entries.write(
+			"creatures/Beast/Beast.xml",
+			creature("Beast", R"(<creature mood="false"><behavior id="test/living"/><behavior id="test/more"/></creature>)")
+		);
+		const assets::EntryLoad loaded = entries.load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+
+		NeedLevels levels;
+		ASSERT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
+		NeedsComponent	  needs(levels);
+		const std::size_t last = kNeedCapacity - 1;
+		ASSERT_EQ(needs.all().size(), kNeedCapacity);
+		EXPECT_EQ(needs.nameOf(last), "extra7");
+		needs.at(last).value = 5.0F;
+		EXPECT_TRUE(needs.at(last).isCritical());
+		EXPECT_EQ(needs.slotOf(loaded.library.findNeed("extra7").value()), last);
+		const NeedMask critical = slotBit(last);
+		EXPECT_EQ(critical, NeedMask{0x8000}) << "the last slot is the mask's top bit";
+	}
+
+	// A need the hand-written needs code names but does not meet may be missing.
+	TEST(NeedLevels, ACreatureWithoutTemperatureLoads) {
+		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
+		std::string						 living(kEveryNeed);
+		living.erase(living.find("  <need id=\"temperature\""), living.find("</behavior>") - living.find("  <need id=\"temperature\""));
+		entries.write("behaviors/test/living.xml", living);
+		entries.write("creatures/Beast/Beast.xml", creature("Beast", R"(<creature mood="false"><behavior id="test/living"/></creature>)"));
+		const assets::EntryLoad loaded = entries.load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+
+		NeedLevels levels;
+		EXPECT_EQ(levels.load(loaded.library, "Beast"), std::vector<std::string>{});
+		const NeedsComponent needs(levels);
+		EXPECT_EQ(needs.all().size(), kNeedTypeCount - 1);
+		EXPECT_EQ(needs.find(NeedType::Temperature), nullptr);
+		EXPECT_EQ(needs.bitOf(NeedType::Temperature), NeedMask{0});
+		EXPECT_EQ(needs.bitOf(NeedType::Count), NeedMask{0});
+	}
+
+	// A mod's behavior brings a need with a chain whose action restores it, and a creature file adds it to humans with its
+	// mood cost: it loads, every human has it after the shipped eight, the running systems drain it and cost mood for it,
+	// and conditions read it by its id.
 	TEST(NeedLevels, AModFolderAddsANeedToHumans) {
 		const testing::SyntheticEntries entries(
 			"need-levels",
@@ -188,12 +240,19 @@ namespace ecs::test {
 				.creatures = {"Human"},
 			}
 		);
+		// The loader reads no `<creature for="Human">` file from a mod's own folder, so the creature file stands in for one
+		// in a copy of the human's folder; the behavior sits in the mod's own behavior folder.
 		std::filesystem::create_directories(entries.root() / "creatures");
 		std::filesystem::copy(testing::repoHuman(), entries.root() / "creatures" / "Human", std::filesystem::copy_options::recursive);
 		entries.write(
 			"behaviors/stargazers/stargazing.xml",
 			R"xml(<behavior id="stargazing" label="Stargazing">
-  <need id="wonder" label="Wonder" seek="40" urgent="20" critical="5"><drains perGameMinute="0.02"/></need>
+  <need id="wonder" label="Wonder" seek="40" urgent="20" critical="5"><drains perGameMinute="0.02"/><satisfiedBy chain="gaze"/></need>
+  <chain id="gaze"><go query="open_sky"/><do action="gaze"/></chain>
+  <query id="open_sky" pick="weighted">
+    <from place="around" radius="20" count="4"/><exclude fact="distance" above="20"/><weigh fact="distance" by="-0.1"/>
+  </query>
+  <action id="gaze" seconds="60" hands="any" interruptable="true" pays="along"><restore need="wonder" amount="30"/></action>
 </behavior>)xml"
 		);
 		entries.write(
@@ -202,6 +261,12 @@ namespace ecs::test {
 		);
 		const assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		ASSERT_EQ(actions.errors, std::vector<std::string>{}) << "an action may restore a mod's need";
+		EXPECT_EQ(resolveChainEntries(loaded.library, actions.actions, nullptr).errors, std::vector<std::string>{});
+		const ActionValues& gaze = actions.actions.of(loaded.library.findAction("stargazers/gaze"));
+		ASSERT_EQ(gaze.effects.size(), 1U);
+		EXPECT_EQ(std::get<RestoreRow>(gaze.effects[0]).need, loaded.library.findNeed("wonder"));
 
 		NeedLevels levels;
 		ASSERT_EQ(levels.load(loaded.library, "Human"), std::vector<std::string>{});
@@ -217,20 +282,29 @@ namespace ecs::test {
 		EXPECT_EQ(wonder.drain, 0.02F);
 		EXPECT_EQ(wonder.moodCost, 12.0F);
 
-		World				  world;
-		const EntityID		  human = world.createEntity();
-		NeedsComponent&		  needs = world.addComponent<NeedsComponent>(human, NeedsComponent(levels));
-		const std::size_t	  slot = kNeedTypeCount;
-		ASSERT_EQ(needs.all().size(), kNeedTypeCount + 1);
-		EXPECT_EQ(needs.slotOf("wonder"), slot);
-		EXPECT_EQ(needs.labelOf(slot), "Wonder");
-		needs.at(slot).decay(100.0F);
-		EXPECT_FLOAT_EQ(needs.at(slot).value, 98.0F) << "it drains at its own rate";
+		assets::MoodConfig moodConfig;
+		ASSERT_TRUE(moodConfig.loadFromFile(testing::repoHuman(), "mood.xml"));
+		World				   world;
+		const TimeSystem&	   time = world.registerSystem<TimeSystem>();
+		world.registerSystem<NeedsDecaySystem>();
+		world.registerSystem<MoodSystem>(moodConfig);
+		const EntityID	  human = world.createEntity();
+		const std::size_t slot = kNeedTypeCount;
+		world.addComponent<NeedsComponent>(human, NeedsComponent(levels));
+		const auto needs = [&]() -> NeedsComponent& { return *world.getComponent<NeedsComponent>(human); };
+		ASSERT_EQ(needs().all().size(), kNeedTypeCount + 1);
+		EXPECT_EQ(needs().slotOf(loaded.library.findNeed("wonder").value()), slot);
+		EXPECT_EQ(needs().labelOf(slot), "Wonder");
 
-		needs.at(slot).value = 0.0F;
-		const NeedContributions costs =
-			needMoodContributions(needs, assets::NeedPenaltyCurve{.comfortable = 60.0F, .warning = 30.0F, .penaltyAtWarning = 0.3F});
-		EXPECT_EQ(costs[slot], -12.0F) << "at 0 it takes its whole mood cost";
+		const float gameMinutes = 10.0F * time.effectiveTimeScale();
+		world.update(10.0F);
+		EXPECT_FLOAT_EQ(needs().at(slot).value, 100.0F - (0.02F * gameMinutes)) << "NeedsDecaySystem drains it at its own rate";
+
+		needs().at(slot).value = 0.0F;
+		world.update(0.0F);
+		const Mood& mood = *world.getComponent<Mood>(human);
+		EXPECT_FLOAT_EQ(mood.needContributions[slot], -12.0F) << "MoodSystem takes its whole mood cost at 0";
+		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(slot)}));
 
 		conditions::ConditionVocabulary		  vocabulary;
 		std::vector<assets::ConditionKindDef> kinds;

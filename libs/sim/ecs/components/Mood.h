@@ -31,7 +31,7 @@ namespace ecs {
 	struct MoodCause {
 		MoodCauseKind kind = MoodCauseKind::None;
 		/// Set when kind is Need: its slot in the colonist's need list.
-		uint8_t		  need = 0;
+		uint8_t		  needSlot = 0;
 		/// Set when kind is Thought; the id in the colonist's Thoughts record.
 		ThoughtId	  thought = 0;
 

@@ -297,7 +297,7 @@ namespace ecs::test {
 		EXPECT_EQ(&mood, world.getComponent<Mood>(newcomer));
 		EXPECT_FLOAT_EQ(mood.target, 50.0F);
 		EXPECT_FLOAT_EQ(mood.value, 50.0F);
-		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .need = humanSlot(NeedType::Hunger)}));
+		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot(NeedType::Hunger)}));
 		EXPECT_DOUBLE_EQ(mood.easedAt, time->simulationSeconds());
 	}
 
@@ -402,7 +402,7 @@ namespace ecs::test {
 		setNeed(colonist, NeedType::Hunger, 50.0F);
 		setNeed(colonist, NeedType::Thirst, 40.0F);
 		world.update(0.0F);
-		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .need = humanSlot(NeedType::Thirst)}));
+		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot(NeedType::Thirst)}));
 
 		const ThoughtHandle sleptOnGround = give("slept_badly");
 		world.update(0.0F);
@@ -410,7 +410,7 @@ namespace ecs::test {
 
 		setNeed(colonist, NeedType::Hunger, 0.0F);
 		world.update(0.0F);
-		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .need = humanSlot(NeedType::Hunger)}));
+		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .needSlot = humanSlot(NeedType::Hunger)}));
 	}
 
 	TEST_F(MoodSystemTest, BandBoundaries) {

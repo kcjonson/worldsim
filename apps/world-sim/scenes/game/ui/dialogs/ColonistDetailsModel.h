@@ -21,7 +21,7 @@
 #include <ecs/World.h>
 #include <ecs/components/Task.h>
 
-#include <array>
+#include <vector>
 
 namespace world_sim {
 
