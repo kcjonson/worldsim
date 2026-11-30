@@ -261,7 +261,7 @@ namespace ecs {
 		// or the two oscillate. These mirror WallCollisionSystem's band model exactly (centerline
 		// endpoints in meters, halfThickness + r clearance, pathable door-gap spans exempt).
 
-		constexpr float kClearMarginMeters = 0.02F; // 2 cm past clearance so a re-locate isn't borderline
+		constexpr float kClearMarginMeters = NavigationSystem::kStandMarginMeters; // so a re-locate isn't borderline
 
 		struct WallBandM {
 			glm::vec2							 v0;
@@ -2319,13 +2319,40 @@ namespace ecs {
 		return stands;
 	}
 
-	NavigationSystem::UseGround NavigationSystem::openGround(glm::vec2 lower, glm::vec2 upper, const std::vector<glm::vec2>& seeds) const {
+	NavigationSystem::GroundNear
+	NavigationSystem::groundNear(glm::vec2 lower, glm::vec2 upper, const std::vector<glm::vec2>& seeds, const std::vector<EntityID>& openUnder) const {
 		join();
-		UseGround					 found;
-		const geometry::Vec2i64		 low = nav::toMm(lower);
-		const geometry::Vec2i64		 high = nav::toMm(upper);
-		const auto					 open = [this](std::int32_t triangle) {
-			return gnav::truthTraversable(detailMesh.triangles()[static_cast<std::size_t>(triangle)]);
+		GroundNear				  found;
+		const geometry::Vec2i64	  low = nav::toMm(lower);
+		const geometry::Vec2i64	  high = nav::toMm(upper);
+		std::unordered_set<RingId> under;
+		for (const EntityID entity : openUnder) {
+			const ColliderEntityIndex::Entry* entry = entity != kInvalidEntity ? colliderEntityIndex.find(entity) : nullptr;
+			if (entry == nullptr) {
+				continue;
+			}
+			const ObstacleKey first = colliderEntityKey(*entry, 0);
+			for (auto ringKey = firstColliderEntityKey(*entry); ringKey != obstacleInMesh.end() && ringKey->first.sameObstacle(first); ++ringKey) {
+				if (ringKey->second >= 0) {
+					under.insert(ringKey->second);
+				}
+			}
+		}
+		// Standable in truth; a face only `openUnder`'s rings block is read as the ground beneath them.
+		const auto open = [&](std::int32_t triangle) {
+			const gnav::NavTriangle& face = detailMesh.triangles()[static_cast<std::size_t>(triangle)];
+			if (gnav::truthTraversable(face)) {
+				return true;
+			}
+			if (under.empty() || !isDetailTag(face.faceBlocker)) {
+				return false;
+			}
+			for (const gnav::RingId ring : detailMesh.cover(triangle)) {
+				if (ring != gnav::kGroundToken && isDetailTag(detailMesh.ring(ring).polygon.provenanceId) && !under.contains(ring)) {
+					return false;
+				}
+			}
+			return gnav::truthTraversable(groundBeneath(detailMesh, triangle));
 		};
 		const auto meetsBox = [&](const std::array<geometry::Vec2i64, 3>& corners) {
 			const auto [minX, maxX] = std::minmax({corners[0].x, corners[1].x, corners[2].x});
@@ -2348,16 +2375,17 @@ namespace ecs {
 			const std::array<geometry::Vec2i64, 3> corners = triangleCorners(detailMesh, triangle);
 			const gnav::NavTriangle&			   face = detailMesh.triangles()[static_cast<std::size_t>(triangle)];
 			const bool							   standable = open(triangle);
-			if (standable) {
-				found.ground.faces.push_back({corners[0], corners[1], corners[2]});
-			}
+			(standable ? found.open : found.blocked).push_back({corners[0], corners[1], corners[2]});
 			for (std::size_t edge = 0; edge < 3; ++edge) {
 				const std::int32_t across = face.neighbor[edge];
+				const auto		   side = std::make_pair(corners[edge], corners[(edge + 1) % 3]);
 				if (across < 0) {
-					found.reachesUnmeshed = found.reachesUnmeshed || meetsBox({corners[edge], corners[(edge + 1) % 3], corners[edge]});
-				}
-				if (standable && (across < 0 || !open(across))) {
-					found.ground.edges.emplace_back(corners[edge], corners[(edge + 1) % 3]);
+					found.reachesUnmeshed = found.reachesUnmeshed || meetsBox({side.first, side.second, side.first});
+					if (standable) {
+						found.meshEdges.push_back(side);
+					}
+				} else if (standable && !open(across)) {
+					found.blockedEdges.push_back(side);
 				}
 				if (across >= 0 && !reached.contains(across) && meetsBox(triangleCorners(detailMesh, across))) {
 					reached.insert(across);
@@ -2366,23 +2394,6 @@ namespace ecs {
 			}
 		}
 		return found;
-	}
-
-	std::optional<glm::vec2> NavigationSystem::standPointIn(const assets::StandingRegion& region, glm::vec2 from, gnav::ComponentLabel label) const {
-		std::optional<glm::vec2> best;
-		float					 bestDistance = 0.0F;
-		for (const geometry::RegionPolygon& piece : region.pieces) {
-			if (label != gnav::kNoComponent && componentAt(assets::pointInside(piece)) != label) {
-				continue;
-			}
-			const glm::vec2 point = assets::nearestPointIn(piece, from);
-			const float		distance = dist2(point, from);
-			if (!best.has_value() || distance < bestDistance) {
-				best = point;
-				bestDistance = distance;
-			}
-		}
-		return best;
 	}
 
 	std::vector<std::pair<glm::vec2, glm::vec2>> NavigationSystem::takeLandedPatchBoxes() {

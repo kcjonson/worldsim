@@ -218,6 +218,10 @@ namespace ecs {
 
 	bool PlayerVisibilitySystem::isSeen(glm::vec2 meters) const { return seen.isSeen(nav::toMm(meters)); }
 
+	void PlayerVisibilitySystem::appendSeenEdges(glm::vec2 low, glm::vec2 high, std::vector<std::pair<Vec2i64, Vec2i64>>& out) const {
+		seen.appendEdges(millimetresBelow(low), millimetresAbove(high), out);
+	}
+
 	void PlayerVisibilitySystem::appendSeenBoxes(glm::vec2 low, glm::vec2 high, std::vector<SeenBox>& out) const {
 		std::vector<vision::SeenArea::Box> boxes;
 		seen.appendSeenBoxes(millimetresBelow(low), millimetresAbove(high), boxes);

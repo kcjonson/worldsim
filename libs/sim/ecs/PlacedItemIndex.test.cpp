@@ -1,5 +1,6 @@
 #include "PlacedItemIndex.h"
 
+#include "ColliderEntityIndex.h"
 #include "World.h"
 #include "components/Appearance.h"
 #include "components/Packaged.h"
@@ -57,12 +58,14 @@ namespace {
 			return entity;
 		}
 
-		// What a tick does: the placed item system refreshes the index.
+		// What a tick does: nav's walk refreshes the obstacles and the placed parts items, then the placed item system the index.
 		void refresh() {
-			index.refresh(world, AssetRegistry::Get());
+			static_cast<void>(obstacles.refresh(world, AssetRegistry::Get()));
+			index.refresh(obstacles, world, AssetRegistry::Get());
 		}
 
 		World				world;
+		ColliderEntityIndex obstacles;
 		PlacedItemIndex		index;
 	};
 

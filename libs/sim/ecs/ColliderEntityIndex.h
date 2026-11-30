@@ -59,22 +59,30 @@ namespace ecs {
 		[[nodiscard]] std::uint64_t revision() const { return revisionCount; }
 		/// Every entry, in entity order.
 		[[nodiscard]] const std::map<EntityID, Entry>& all() const { return entries; }
+		/// Every installed parts item the same walk finds, colliding or not (a flat one has no collider), in entity
+		/// order: PlacedItemIndex's installed items, so the ECS is walked once for both.
+		[[nodiscard]] const std::map<EntityID, Entry>& placedParts() const { return partsItems; }
+		/// Moves whenever placedParts() changes.
+		[[nodiscard]] std::uint64_t partsRevision() const { return partsRevisionCount; }
 
 	  private:
-		// Whether the entity's def has a collider at any age class, looked up in the registry only when
-		// the entity is new or its def name changed, so the piles and props with none cost a compare a
-		// refresh. A registry hot reload does not refresh it: a def that gains a collider mid-game leaves its
-		// existing entities non-blocking until they are re-created (a stale true is harmless, since
-		// refresh() re-checks the def's colliders).
-		[[nodiscard]] bool mayCollide(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry);
-
 		struct DefSeen {
 			std::string	  defName;
 			bool		  collides = false;
-			std::uint64_t pass	   = 0; // the refresh that last saw the entity
+			bool		  parts = false;
+			std::uint64_t pass = 0; // the refresh that last saw the entity
 		};
 
+		// Whether the entity's def has a collider at any age class, and whether it is a parts def, looked up in the
+		// registry only when the entity is new or its def name changed, so the piles and props with neither cost a
+		// compare a refresh. A registry hot reload does not refresh it: a def that gains a collider mid-game leaves its
+		// existing entities non-blocking until they are re-created (a stale true is harmless, since refresh() re-checks
+		// the def's colliders).
+		[[nodiscard]] const DefSeen& defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry);
+
 		std::map<EntityID, Entry>			  entries;
+		std::map<EntityID, Entry>			  partsItems;
+		std::uint64_t						  partsRevisionCount = 0;
 		std::unordered_map<EntityID, DefSeen> defsSeen;
 		std::uint64_t						  pass = 0;
 		std::uint64_t						  revisionCount = 0;

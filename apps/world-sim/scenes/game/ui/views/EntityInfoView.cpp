@@ -44,7 +44,7 @@ namespace world_sim {
 					[&](const auto& slot) {
 						using T = std::decay_t<decltype(slot)>;
 						if constexpr (std::is_same_v<T, TextSlot>) {
-							rows.push_back({.key = key + "_text", .kind = SlotRow::Kind::Text, .text = slot.label + ": " + slot.value});
+							rows.push_back({.key = key + "_text", .kind = SlotRow::Kind::Text, .text = slot.label.empty() ? slot.value : slot.label + ": " + slot.value});
 						} else if constexpr (std::is_same_v<T, ProgressBarSlot>) {
 							rows.push_back({.key = key + "_bar", .kind = SlotRow::Kind::Bar, .text = slot.label, .percent = slot.value});
 						} else if constexpr (std::is_same_v<T, TextListSlot>) {

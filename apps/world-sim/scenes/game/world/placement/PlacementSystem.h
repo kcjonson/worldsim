@@ -178,13 +178,24 @@ class PlacementSystem {
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
 	refusalAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
-	/// Rules 6 and 7 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`: NoRoomToUse when
-	/// no use area of its own has room with its collider and the walls counted, UseAreaUnexplored when the only room
-	/// could be on unexplored or unmeshed ground, and BlocksAnotherItem when an item, installed or pending, that has room
-	/// now would have none with `held`'s collider standing here (ecs::judgeUse). `visibility` null takes all ground as
+	/// A refusal, and for BlocksAnotherItem the item it would block.
+	struct Refusal {
+		construction::PlacementRefusal reason = construction::PlacementRefusal::OverlapsItem;
+		ecs::EntityID				   blocks = ecs::kInvalidEntity;
+	};
+
+	/// refusalAt with the item a BlocksAnotherItem refusal names.
+	[[nodiscard]] std::optional<Refusal>
+	refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
+
+	/// Rules 6 and 7 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
+	/// `turnRadians`: NoRoomToUse when no use area of its own has room with its collider and the walls counted,
+	/// UseAreaUnexplored when it would have some were the unseen and unmeshed ground open, and BlocksAnotherItem when an
+	/// item, installed or pending, that has room now would have none with `held`'s collider standing here
+	/// (ecs::judgeUse). The ground under `ignore` (an item being moved) reads open. `visibility` null takes all ground as
 	/// explored, as the dev verbs do.
-	[[nodiscard]] std::optional<construction::PlacementRefusal> useRefusal(
-		const ecs::PlacedItemIndex& items, const ecs::ItemOutlines& held, glm::vec2 position, ecs::EntityID ignore,
+	[[nodiscard]] std::optional<Refusal> useRefusal(
+		const ecs::PlacedItemIndex& items, const ecs::ItemOutlines& held, glm::vec2 position, float turnRadians, ecs::EntityID ignore,
 		const ecs::PlayerVisibilitySystem* visibility
 	) const;
 
@@ -246,8 +257,6 @@ class PlacementSystem {
 	std::optional<construction::PlacementRefusal> refusal;
 	/// The item the ghost would leave with nowhere to stand, when that is its refusal; its use areas are drawn refused.
 	ecs::EntityID blockedItem = ecs::kInvalidEntity;
-	/// The item the last BlocksAnotherItem refusal named (useRefusal).
-	mutable ecs::EntityID lastBlockedItem = ecs::kInvalidEntity;
 
 	/// The pointer state now, with the world's revisions.
 	[[nodiscard]] PointerState pointerState(glm::vec2 pointerMeters, bool freeform) const;

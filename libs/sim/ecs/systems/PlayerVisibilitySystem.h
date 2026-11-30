@@ -89,6 +89,9 @@ namespace ecs {
 		// own: any part of it past them is under the fill. Drawing and the camera's chunk loads are
 		// bounded by them.
 		void appendSeenBoxes(glm::vec2 low, glm::vec2 high, std::vector<SeenBox>& out) const;
+		// Where the committed record ends near the box, seen ground on the left of each edge, in millimetres
+		// (SeenArea::appendEdges): the seen edge a use area's standing region is cut at.
+		void appendSeenEdges(glm::vec2 low, glm::vec2 high, std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>>& out) const;
 		// Whether appendSeenBoxes would give any box, without building them.
 		[[nodiscard]] bool anySeenBox(glm::vec2 low, glm::vec2 high) const;
 

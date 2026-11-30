@@ -1,7 +1,7 @@
 #include "PlacedItemIndex.h"
 
 #include "World.h"
-#include "components/AgentRadius.h"
+#include "ColliderEntityIndex.h"
 #include "components/Appearance.h"
 #include "components/Packaged.h"
 #include "components/Transform.h"
@@ -10,7 +10,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ItemOverlays.h>
 #include <assets/PartsAsset.h>
-#include <assets/placement/InstanceTransform.h>
+
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <glm/common.hpp>
@@ -41,20 +41,12 @@ namespace ecs {
 	}
 
 	ItemOutlines placedOutlines(const ItemOutlines& local, glm::vec2 position, float turnRadians) {
-		const assets::InstanceTransform placed(position, turnRadians, 1.0F);
-		const auto						 moveRing = [&placed](const std::vector<glm::vec2>& ring) {
-			std::vector<glm::vec2> moved;
-			moved.reserve(ring.size());
-			for (const glm::vec2 point : ring) {
-				moved.push_back(placed.toWorld(point));
-			}
-			return moved;
-		};
-		const auto place = [&moveRing](const std::vector<std::vector<glm::vec2>>& rings) {
+		// Every outline through the one turn of a shape (assets::placedRing), which nav carves the collider by as well.
+		const auto place = [&](const std::vector<std::vector<glm::vec2>>& rings) {
 			std::vector<std::vector<glm::vec2>> out;
 			out.reserve(rings.size());
 			for (const std::vector<glm::vec2>& ring : rings) {
-				out.push_back(moveRing(ring));
+				out.push_back(assets::placedRing(ring, position, turnRadians));
 			}
 			return out;
 		};
@@ -120,6 +112,7 @@ namespace ecs {
 		// A moved item keeps its use state until it is worked out again, so leaving one blocked spot for another is no
 		// new blocking.
 		UseState use = UseState::Usable;
+		bool	 judged = false;
 		if (held != entries.end()) {
 			Entry& entry = held->second;
 			entry.pass = pass;
@@ -127,10 +120,20 @@ namespace ecs {
 				return false;
 			}
 			use = entry.use;
+			judged = entry.judged;
 			unlist(key, entry);
 			entries.erase(held);
 		}
-		Entry entry{.entity = key.entity, .defName = defName, .position = position, .turnRadians = turnRadians, .pending = key.pending, .use = use, .pass = pass};
+		Entry entry{
+			.entity = key.entity,
+			.defName = defName,
+			.position = position,
+			.turnRadians = turnRadians,
+			.pending = key.pending,
+			.use = use,
+			.judged = judged,
+			.pass = pass
+		};
 		entry.world = placedOutlines(outlinesOf(defName, registry), position, turnRadians);
 		boxOf(entry);
 		eachBucket(entry.lower, entry.upper, [&](BucketKey bucket) { buckets[bucket].push_back(key); });
@@ -139,7 +142,7 @@ namespace ecs {
 		return true;
 	}
 
-	void PlacedItemIndex::refresh(World& world, const assets::AssetRegistry& registry) {
+	void PlacedItemIndex::refresh(const ColliderEntityIndex& obstacles, World& world, const assets::AssetRegistry& registry) {
 		++pass;
 		changed.clear();
 		bool moved = !heldTargets.empty();
@@ -148,31 +151,37 @@ namespace ecs {
 		}
 		heldTargets.clear();
 		// Its own record of the registry's generation: outlinesOf, read by placement between refreshes, keeps another.
-		if (registry.generation() != registrySeen) {
-			registrySeen = registry.generation();
+		const bool reloaded = registry.generation() != registrySeen;
+		registrySeen = registry.generation();
+		if (reloaded) {
 			for (const auto& [key, entry] : entries) {
 				unlist(key, entry);
 			}
 			entries.clear();
 			moved = true;
 		}
-		for (auto [entity, position, appearance] : world.view<Position, Appearance>()) {
-			// A mover is no item; a crate stands at its target, or nowhere while it waits for the player.
-			if (world.getComponent<AgentRadius>(entity) != nullptr || outlinesOf(appearance.defName, registry).empty()) {
+		// The installed items are the walk ColliderEntityIndex already makes, re-read only when it found a change.
+		const bool rereadInstalled = reloaded || obstacles.partsRevision() != partsSeen;
+		partsSeen = obstacles.partsRevision();
+		if (rereadInstalled) {
+			for (const auto& [entity, item] : obstacles.placedParts()) {
+				if (!outlinesOf(item.placed.defName, registry).empty()) {
+					moved = place({entity, false}, item.placed.defName, item.placed.position, item.placed.rotation, registry) || moved;
+				}
+			}
+		}
+		for (auto [entity, packaged, appearance] : world.view<Packaged, Appearance>()) {
+			// A crate waiting for the player stands nowhere yet; one with a target stands at its target.
+			if (!packaged.targetPosition.has_value() || outlinesOf(appearance.defName, registry).empty()) {
 				continue;
 			}
 			const Rotation* rotation = world.getComponent<Rotation>(entity);
-			const float		turn = rotation != nullptr ? rotation->radians : 0.0F;
-			if (const Packaged* packaged = world.getComponent<Packaged>(entity)) {
-				if (packaged->targetPosition.has_value()) {
-					moved = place({entity, true}, appearance.defName, *packaged->targetPosition, packaged->targetRotation.value_or(turn), registry) || moved;
-				}
-				continue;
-			}
-			moved = place({entity, false}, appearance.defName, position.value, turn, registry) || moved;
+			const float		turn = packaged.targetRotation.value_or(rotation != nullptr ? rotation->radians : 0.0F);
+			moved = place({entity, true}, appearance.defName, *packaged.targetPosition, turn, registry) || moved;
 		}
 		for (auto held = entries.begin(); held != entries.end();) {
-			if (held->second.pass == pass) {
+			// An installed entry is kept until the installed items are read again; a pending one only while its crate is.
+			if (held->second.pass == pass || (!held->first.pending && !rereadInstalled)) {
 				++held;
 				continue;
 			}
@@ -252,16 +261,22 @@ namespace ecs {
 		return nullptr;
 	}
 
-	void PlacedItemIndex::setUse(EntityID entity, bool pending, UseState use, assets::StandingRegion standing) {
+	std::optional<UseState> PlacedItemIndex::setUse(EntityID entity, bool pending, UseState use, assets::StandingRegion standing, bool reachesUnexplored) {
 		const auto found = entries.find({entity, pending});
 		if (found == entries.end()) {
-			return;
+			return std::nullopt;
 		}
-		if (found->second.use != use) {
+		Entry& entry = found->second;
+		// Nothing was known before the first judgement (a load, a reload, a new item), so it changes nothing.
+		const std::optional<UseState> before = entry.judged ? std::optional<UseState>(entry.use) : std::nullopt;
+		if (entry.use != use) {
 			++revisionCount;
 		}
-		found->second.use = use;
-		found->second.standing = std::move(standing);
+		entry.use = use;
+		entry.judged = true;
+		entry.reachesUnexplored = reachesUnexplored;
+		entry.standing = std::move(standing);
+		return before;
 	}
 
 	const PlacedItemIndex::Entry* PlacedItemIndex::find(EntityID entity) const {

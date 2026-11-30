@@ -13,18 +13,31 @@
 
 #include <glm/vec2.hpp>
 
-#include <optional>
 #include <utility>
 #include <vector>
 
 namespace assets {
 
-	/// Ground a colonist may stand on, from the nav mesh, in millimetres: its faces and the edges where it ends (against
-	/// water, walls, placed obstacles, or ground not meshed).
+	using GroundEdge = std::pair<geometry::Vec2i64, geometry::Vec2i64>;
+
+	/// The ground round a use area, in millimetres (the nav mesh's unit), as standingRegion reads it.
 	struct OpenGround {
-		std::vector<geometry::Ring>										faces;
-		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> edges;
+		/// Faces a colonist may stand on.
+		std::vector<geometry::Ring> faces;
+		/// Faces no one may stand on: water, walls, placed obstacles.
+		std::vector<geometry::Ring> blocked;
+		/// Where the open faces end against blocked ones.
+		std::vector<GroundEdge> edges;
+		/// Where the open faces end against ground not meshed.
+		std::vector<GroundEdge> meshEdges;
+		/// Where seen ground ends against unseen ground, seen on the left.
+		std::vector<GroundEdge> seenEdges;
 	};
+
+	/// How standingRegion reads the ground: only the open faces, seen and meshed, as a colonist would stand (Explored);
+	/// or as if every unmeshed and unseen place were open, the blocked faces alone taken out (Whole), which tells "Use
+	/// area unexplored" from blocked.
+	enum class GroundReading : uint8_t { Explored, Whole };
 
 	/// Where a colonist may stand to use an item, in micrometres: disjoint pieces, each with its holes.
 	struct StandingRegion {
@@ -33,14 +46,17 @@ namespace assets {
 		[[nodiscard]] bool empty() const { return pieces.empty(); }
 	};
 
-	/// `area` (metres) less the `obstacles` (rings in metres, either winding) and, with `ground`, less everything off
-	/// it, eroded by `radiusMeters`. Without `ground` all ground is open (validation).
-	[[nodiscard]] StandingRegion
-	standingRegion(const std::vector<AreaPolygon>& area, const std::vector<std::vector<glm::vec2>>& obstacles, const OpenGround* ground, float radiusMeters);
+	/// `area` (metres) less the `obstacles` (rings in metres, either winding) and, with `ground`, less what is off it as
+	/// `reading` says, eroded by `radiusMeters`. The disc that erodes it is a polygon turned with the item (`turnRadians`,
+	/// its turn), so an item's room is the same at every turn. Without `ground` all ground is open (validation).
+	[[nodiscard]] StandingRegion standingRegion(
+		const std::vector<AreaPolygon>& area, const std::vector<std::vector<glm::vec2>>& obstacles, const OpenGround* ground, GroundReading reading,
+		float radiusMeters, float turnRadians
+	);
 
 	/// The point of `piece` nearest `from`, in metres: `from` itself when it lies inside, else the nearest boundary point
-	/// taken 2 cm in where the piece is wide enough.
-	[[nodiscard]] glm::vec2 nearestPointIn(const geometry::RegionPolygon& piece, glm::vec2 from);
+	/// taken `insetMeters` in where the piece is wide enough for that, and left on the boundary where it is not.
+	[[nodiscard]] glm::vec2 nearestPointIn(const geometry::RegionPolygon& piece, glm::vec2 from, float insetMeters);
 
 	/// A point inside `piece`, in metres.
 	[[nodiscard]] glm::vec2 pointInside(const geometry::RegionPolygon& piece);

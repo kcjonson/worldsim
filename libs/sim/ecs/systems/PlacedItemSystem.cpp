@@ -9,6 +9,7 @@
 #include <assets/AssetRegistry.h>
 
 #include <utility>
+#include <algorithm>
 #include <vector>
 
 namespace ecs {
@@ -23,9 +24,9 @@ namespace ecs {
 		if (world == nullptr) {
 			return;
 		}
-		index.refresh(*world, assets::AssetRegistry::Get());
-		// With no nav system there is no ground to stand on to test, and every item stays usable.
+		// With no nav system nothing is walked, so nothing is installed, and there is no ground to stand on to test.
 		NavigationSystem* navigation = world->tryGetSystem<NavigationSystem>();
+		index.refresh(navigation != nullptr ? navigation->colliderEntities() : noObstacles, *world, assets::AssetRegistry::Get());
 		if (navigation == nullptr) {
 			return;
 		}
@@ -40,7 +41,7 @@ namespace ecs {
 		}
 
 		// A box with some margin: a disc reaching into the use area from an obstacle just outside it counts.
-		const glm::vec2 reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
+		const glm::vec2								 reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
 		std::vector<const PlacedItemIndex::Entry*> due;
 		index.forEach([&](const PlacedItemIndex::Entry& entry) {
 			if (entry.world.useAreas.empty()) {
@@ -49,7 +50,7 @@ namespace ecs {
 			const glm::vec2 lower = entry.useLower - reach;
 			const glm::vec2 upper = entry.useUpper + reach;
 			const bool		near = std::ranges::any_of(touched, [&](const auto& box) { return boxesMeet(lower, upper, box); });
-			if (near || (seenMoved && entry.use == UseState::Unexplored)) {
+			if (near || !entry.judged || (seenMoved && entry.reachesUnexplored)) {
 				due.push_back(&entry);
 			}
 		});
@@ -57,12 +58,11 @@ namespace ecs {
 			const EntityID	  entity = entry->entity;
 			const bool		  pending = entry->pending;
 			const std::string defName = entry->defName;
-			const UseState	  before = entry->use;
-			UseVerdict		  verdict = judgeUse(*navigation, index, entry->world, entry->position, {}, visibility, entity, kInvalidEntity);
+			UseVerdict		  verdict = judgeUse({.navigation = *navigation, .items = index, .visibility = visibility, .self = entity}, entry->world, entry->position, entry->turnRadians);
 			++judgementCount;
-			const UseState after = verdict.use;
-			index.setUse(entity, pending, after, std::move(verdict.standing));
-			if (after == UseState::Blocked && before != UseState::Blocked && !pending && onBlocked) {
+			const UseState				  after = verdict.use;
+			const std::optional<UseState> before = index.setUse(entity, pending, after, std::move(verdict.standing), verdict.reachesUnexplored);
+			if (after == UseState::Blocked && before.has_value() && *before != UseState::Blocked && !pending && onBlocked) {
 				onBlocked(entity, defName);
 			}
 		}

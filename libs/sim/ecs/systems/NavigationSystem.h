@@ -77,9 +77,8 @@
 #include "../ISystem.h"
 #include "StandPoints.h"
 
-#include <assets/UseAreaRoom.h>
-
 #include <core/Vec2i64.h>
+#include <polygon/Polygon.h>
 
 #include <nav/NavMesh.h>
 #include <nav/PatchableMesh.h>
@@ -388,23 +387,25 @@ class NavigationSystem : public ISystem {
 	// point inside a placed obstacle or a built wall.
 	[[nodiscard]] StandPoints standPointsBeside(glm::vec2 target, glm::vec2 from, float agentRadiusMeters) const;
 
-	// The meshed ground a mover may stand on (walkable in truth) among the faces that meet the box from `lower` to
-	// `upper`, reached from the mesh faces under `seeds`, and the edges where it ends: against water, walls, placed
-	// obstacles, or the mesh's edge. The ground a use area's room is tested on (rotatable-placed-items 4.2).
-	struct UseGround {
-		assets::OpenGround ground;
+	// The meshed faces that meet the box from `lower` to `upper`, reached from the faces under `seeds`, in millimetres:
+	// those a mover may stand on (walkable in truth), those he may not, and the edges where standable ground ends,
+	// against a face he may not stand on or against the mesh's edge. The faces only the rings of `openUnder` cover read as the
+	// ground beneath them, as if those were gone.
+	struct GroundNear {
+		std::vector<geometry::Ring>										open;
+		std::vector<geometry::Ring>										blocked;
+		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> blockedEdges;
+		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> meshEdges;
 		// Some of the box is not meshed: a seed off the mesh, or the mesh's edge inside the box.
 		bool reachesUnmeshed = false;
 	};
-	[[nodiscard]] UseGround openGround(glm::vec2 lower, glm::vec2 upper, const std::vector<glm::vec2>& seeds) const;
+	[[nodiscard]] GroundNear groundNear(glm::vec2 lower, glm::vec2 upper, const std::vector<glm::vec2>& seeds, const std::vector<EntityID>& openUnder) const;
 
-	// Where a colonist at `from` stands to use an item whose standing region is `region` (rotatable-placed-items
-	// 12): the point of the region nearest `from` by straight line among its pieces on faces labelled `label`, so
-	// connected to him by construction; any piece with kNoComponent. nullopt when no piece has that label.
-	[[nodiscard]] std::optional<glm::vec2> standPointIn(const assets::StandingRegion& region, glm::vec2 from, geometry::nav::ComponentLabel label) const;
+	// How far a standing disc keeps clear of what it stands beside, past its radius.
+	static constexpr float kStandMarginMeters = 0.02F;
 
-	// The boxes of the mesh patches that landed since the last call, emptied by it: where ground, walls, water, or
-	// placed obstacles may have changed what a use area holds. PlacedItemSystem, the one reader, takes them each tick.
+	// The boxes of the mesh patches that landed since the last call, emptied by it: where ground, water, walls, or
+	// placed obstacles changed. Its one reader takes them each tick.
 	[[nodiscard]] std::vector<std::pair<glm::vec2, glm::vec2>> takeLandedPatchBoxes();
 
 	// The nearest point where a mover of radius `agentRadiusMeters` stands: his whole disc on ground a

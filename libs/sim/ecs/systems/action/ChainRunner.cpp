@@ -563,6 +563,9 @@ namespace ecs {
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;
+		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
+			query.placedItems = &items->items();
+		}
 		query.regrowth = chainWiring.regrowth ? &chainWiring.regrowth : nullptr;
 		query.now = clockSeconds();
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;

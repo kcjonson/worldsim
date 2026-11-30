@@ -430,6 +430,12 @@ TEST_F(PartsAssetTest, Rule11AreaShapesAreValidAndEveryUseAreaHasRoom) {
 	EXPECT_TRUE(hasIssue("BadShapes", "circle with no radius"));
 	EXPECT_TRUE(hasIssue("BadShapes", "max isn't above its min"));
 	EXPECT_TRUE(hasIssue("Cramped", "use area 'slot' has no room")) << "0.5 m across fits no 0.3 m disc";
+	writeDef(
+		"Swallowed", "<parts>" + block("slab", -2.0F, -2.0F, 2.0F, 2.0F, 0, 1) + "</parts><placements>" + place("slab") +
+						 "</placements><useAreas><area name=\"middle\">" + rect(-0.4F, -0.4F, 0.4F, 0.4F) + "</area></useAreas>"
+	);
+	load("Swallowed");
+	EXPECT_TRUE(hasIssue("Swallowed", "use area 'middle' has no room")) << "wholly inside the body, far from its edges";
 	EXPECT_TRUE(hasIssue("Outline", "has no filled shape")) << "strokes are guides, not area";
 }
 

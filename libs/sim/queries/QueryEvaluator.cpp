@@ -1,6 +1,5 @@
 #include "QueryEvaluator.h"
 
-#include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
@@ -8,6 +7,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/systems/NavigationSystem.h>
+#include <ecs/systems/UseRoom.h>
 
 #include <assets/AssetRegistry.h>
 
@@ -740,7 +740,7 @@ namespace queries {
 			// An item used from its use areas is reached at its stand point on his own component (rotatable-placed-items 12).
 			if (const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
 				item != nullptr && !item->world.useAreas.empty()) {
-				return hisLabel != geometry::nav::kNoComponent ? world.navigation->standPointIn(item->standing, request.position, hisLabel) : std::nullopt;
+				return hisLabel != geometry::nav::kNoComponent ? ecs::standPointIn(*world.navigation, item->standing, request.position, hisLabel) : std::nullopt;
 			}
 			const geometry::nav::ComponentLabel label = world.navigation->componentAt(target);
 			if (label != geometry::nav::kNoComponent) {
@@ -1471,7 +1471,7 @@ namespace queries {
 						break;
 					case assets::CandidateSource::GoalDestination:
 						// An item with nowhere to stand is no destination (rotatable-placed-items 12).
-						if (!placesBelow && request.goal != nullptr && !ecs::GoalTaskRegistry::Get().nowhereToStand(request.goal->goalId)) {
+						if (!placesBelow && request.goal != nullptr && !request.goal->nowhereToStand) {
 							QueryCandidate candidate =
 								directCandidate(CandidateKind::Destination, source, fallbackPhase, request.goal->destinationPosition);
 							candidate.key = request.goal->destination;

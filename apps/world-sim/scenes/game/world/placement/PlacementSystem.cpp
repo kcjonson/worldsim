@@ -293,17 +293,15 @@ namespace world_sim {
 				position += construction::flushSlide(held.reserved, faces, snapping);
 			}
 		}
-		refusal = refusalAt(defName, {position.x, position.y}, turnQuanta, relocatingEntityId, PlacementRules::Player);
-		blockedItem = refusal == construction::PlacementRefusal::BlocksAnotherItem ? lastBlockedItem : ecs::kInvalidEntity;
+		std::optional<Refusal> refused = refusedAt(defName, {position.x, position.y}, turnQuanta, relocatingEntityId, PlacementRules::Player);
 		// The slide is a help: one that would take the ghost from a spot it can stand on to one it can't is not taken.
-		if (refusal.has_value() && position != rawPosition) {
-			if (const std::optional<construction::PlacementRefusal> unslid = refusalAt(defName, {rawPosition.x, rawPosition.y}, turnQuanta, relocatingEntityId, PlacementRules::Player);
-				!unslid.has_value()) {
-				position = rawPosition;
-				refusal.reset();
-				blockedItem = ecs::kInvalidEntity;
-			}
+		if (refused.has_value() && position != rawPosition &&
+			!refusedAt(defName, {rawPosition.x, rawPosition.y}, turnQuanta, relocatingEntityId, PlacementRules::Player).has_value()) {
+			position = rawPosition;
+			refused.reset();
 		}
+		refusal = refused.has_value() ? std::optional<construction::PlacementRefusal>(refused->reason) : std::nullopt;
+		blockedItem = refused.has_value() ? refused->blocks : ecs::kInvalidEntity;
 		placementMode.updateGhost({position.x, position.y}, turnQuanta, !refusal.has_value());
 	}
 
@@ -359,47 +357,52 @@ namespace world_sim {
 
 	std::optional<construction::PlacementRefusal>
 	PlacementSystem::refusalAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
+		const std::optional<Refusal> refused = refusedAt(defName, worldPos, turnQuanta, ignore, rules);
+		return refused.has_value() ? std::optional<construction::PlacementRefusal>(refused->reason) : std::nullopt;
+	}
+
+	std::optional<PlacementSystem::Refusal>
+	PlacementSystem::refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
 		const ecs::PlacedItemIndex* items = placedItems();
 		const ecs::ItemOutlines		held = outlinesAt(defName, worldPos, turnQuanta);
 		if (items != nullptr) {
 			if (std::optional<construction::PlacementRefusal> body = construction::bodyRefusal(*items, wallRings(), held, ignore)) {
-				return body;
+				return Refusal{.reason = *body};
 			}
 		}
 		if (!footprintBuildableNow(defName, worldPos, turnQuanta)) {
-			return construction::PlacementRefusal::NotBuildableGround;
+			return Refusal{.reason = construction::PlacementRefusal::NotBuildableGround};
 		}
 		const ecs::PlayerVisibilitySystem* visibility =
 			rules == PlacementRules::Player && ecsWorld != nullptr ? ecs::PlayerVisibilitySystem::gate(*ecsWorld) : nullptr;
 		if (visibility != nullptr && !std::ranges::all_of(footprintAt(defName, worldPos, turnQuanta), [visibility](const std::vector<glm::vec2>& ring) {
 				return visibility->covers(ring);
 			})) {
-			return construction::PlacementRefusal::Unexplored;
+			return Refusal{.reason = construction::PlacementRefusal::Unexplored};
 		}
 		if (items == nullptr) {
 			return std::nullopt;
 		}
 		if (std::optional<construction::PlacementRefusal> clearance = construction::clearanceRefusal(*items, wallRings(), held, ignore)) {
-			return clearance;
+			return Refusal{.reason = *clearance};
 		}
-		return useRefusal(*items, held, {worldPos.x, worldPos.y}, ignore, visibility);
+		return useRefusal(*items, held, {worldPos.x, worldPos.y}, assets::turnRadiansFromQuanta(turnQuanta), ignore, visibility);
 	}
 
-	std::optional<construction::PlacementRefusal> PlacementSystem::useRefusal(
-		const ecs::PlacedItemIndex& items, const ecs::ItemOutlines& held, glm::vec2 position, ecs::EntityID ignore,
+	std::optional<PlacementSystem::Refusal> PlacementSystem::useRefusal(
+		const ecs::PlacedItemIndex& items, const ecs::ItemOutlines& held, glm::vec2 position, float turnRadians, ecs::EntityID ignore,
 		const ecs::PlayerVisibilitySystem* visibility
 	) const {
 		if (navigation == nullptr) {
 			return std::nullopt;
 		}
 		// Rule 6: some use area of its own has room, with its collider and the walls, blueprints among them, counted.
-		std::vector<std::vector<glm::vec2>> obstacles = held.collider;
-		obstacles.insert(obstacles.end(), wallRings().begin(), wallRings().end());
-		switch (ecs::judgeUse(*navigation, items, held, position, obstacles, visibility, ignore, ignore).use) {
+		const ecs::UseInputs own{.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = wallRings(), .self = ignore, .ignore = ignore};
+		switch (ecs::judgeUse(own, held, position, turnRadians).use) {
 			case ecs::UseState::Blocked:
-				return construction::PlacementRefusal::NoRoomToUse;
+				return Refusal{.reason = construction::PlacementRefusal::NoRoomToUse};
 			case ecs::UseState::Unexplored:
-				return construction::PlacementRefusal::UseAreaUnexplored;
+				return Refusal{.reason = construction::PlacementRefusal::UseAreaUnexplored};
 			case ecs::UseState::Usable:
 				break;
 		}
@@ -425,9 +428,11 @@ namespace world_sim {
 				!overlapsUse) {
 				continue;
 			}
-			if (ecs::judgeUse(*navigation, items, other->world, other->position, held.collider, visibility, other->entity, ignore).use != ecs::UseState::Usable) {
-				lastBlockedItem = other->entity;
-				return construction::PlacementRefusal::BlocksAnotherItem;
+			const ecs::UseInputs beside{
+				.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = held.collider, .self = other->entity, .ignore = ignore
+			};
+			if (ecs::judgeUse(beside, other->world, other->position, other->turnRadians).use != ecs::UseState::Usable) {
+				return Refusal{.reason = construction::PlacementRefusal::BlocksAnotherItem, .blocks = other->entity};
 			}
 		}
 		return std::nullopt;
@@ -513,9 +518,6 @@ namespace world_sim {
 				placementMode.isValidPlacement(),
 				uiScale
 			);
-			if (refusal.has_value()) {
-				ghostRenderer.renderRefusal(construction::placementRefusalLabel(*refusal), placementMode.ghostPosition(), *camera, viewportW, viewportH, uiScale);
-			}
 			// The item it would block: its use areas, refused (rotatable-placed-items 14.4).
 			const ecs::PlacedItemIndex*		   items = placedItems();
 			const ecs::PlacedItemIndex::Entry* blocked = items != nullptr && blockedItem != ecs::kInvalidEntity ? items->find(blockedItem) : nullptr;
@@ -524,6 +526,28 @@ namespace world_sim {
 					blocked->defName, {blocked->position.x, blocked->position.y}, assets::turnQuantaFromRadians(blocked->turnRadians), *camera, viewportW,
 					viewportH, uiScale
 				);
+			}
+			if (refusal.has_value()) {
+				// East of the ghost's outlines and the blocked item's areas, so the label covers none of what it explains.
+				const Foundation::Vec2	pivot = placementMode.ghostPosition();
+				const ecs::ItemOutlines held = outlinesAt(placementMode.selectedDefName(), pivot, placementMode.ghostTurnQuanta());
+				float					east = pivot.x;
+				const auto				reach = [&east](const std::vector<glm::vec2>& ring) {
+					 for (const glm::vec2 point : ring) {
+						 east = std::max(east, point.x);
+					 }
+				};
+				std::ranges::for_each(held.collider, reach);
+				std::ranges::for_each(held.reserved, reach);
+				for (const std::vector<assets::AreaPolygon>& area : held.useAreas) {
+					for (const assets::AreaPolygon& polygon : area) {
+						reach(polygon.outer);
+					}
+				}
+				if (blocked != nullptr) {
+					east = std::max(east, blocked->useUpper.x);
+				}
+				ghostRenderer.renderRefusal(construction::placementRefusalLabel(*refusal), {east, pivot.y}, *camera, viewportW, viewportH, uiScale);
 			}
 		}
 

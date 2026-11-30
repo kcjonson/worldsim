@@ -1,6 +1,7 @@
 #include "assets/ItemOverlays.h"
 
 #include "assets/PointTurn.h"
+#include "assets/placement/InstanceTransform.h"
 #include "assets/TurnQuanta.h"
 
 #include <utils/Log.h>
@@ -15,15 +16,6 @@
 namespace assets {
 
 	namespace {
-
-		std::vector<glm::vec2> turnedRing(const std::vector<glm::vec2>& ring, float radians) {
-			std::vector<glm::vec2> turned;
-			turned.reserve(ring.size());
-			for (const glm::vec2& point : ring) {
-				turned.push_back(turnedPoint(point, radians));
-			}
-			return turned;
-		}
 
 		double ringArea(const std::vector<glm::vec2>& ring) {
 			double twice = 0.0;
@@ -98,21 +90,24 @@ namespace assets {
 
 	} // namespace
 
+	std::vector<glm::vec2> placedRing(const std::vector<glm::vec2>& ring, glm::vec2 position, float radians) {
+		const InstanceTransform placed(position, radians, 1.0F);
+		std::vector<glm::vec2>	out;
+		out.reserve(ring.size());
+		for (const glm::vec2 point : ring) {
+			out.push_back(placed.toWorld(point));
+		}
+		return out;
+	}
+
 	std::vector<AreaPolygon> placedArea(const std::vector<AreaPolygon>& polygons, glm::vec2 position, float radians) {
-		const auto place = [&](const std::vector<glm::vec2>& ring) {
-			std::vector<glm::vec2> placed = turnedRing(ring, radians);
-			for (glm::vec2& point : placed) {
-				point += position;
-			}
-			return placed;
-		};
 		std::vector<AreaPolygon> out;
 		out.reserve(polygons.size());
 		for (const AreaPolygon& polygon : polygons) {
 			AreaPolygon& placed = out.emplace_back();
-			placed.outer = place(polygon.outer);
+			placed.outer = placedRing(polygon.outer, position, radians);
 			for (const std::vector<glm::vec2>& hole : polygon.holes) {
-				placed.holes.push_back(place(hole));
+				placed.holes.push_back(placedRing(hole, position, radians));
 			}
 		}
 		return out;
@@ -239,7 +234,7 @@ namespace assets {
 			overlays.footprints.push_back(turnedFootprint(parts, placement, radians));
 		}
 		for (const CollisionShape& ring : def.partsColliders) {
-			overlays.collider.push_back(turnedRing(ring.pointsMeters, radians));
+			overlays.collider.push_back(placedRing(ring.pointsMeters, glm::vec2{0.0F}, radians));
 		}
 		return overlays;
 	}

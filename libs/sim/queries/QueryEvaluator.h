@@ -68,6 +68,8 @@ namespace queries {
 		uint32_t				   item = 0;
 		uint8_t					   destinationPriority = 0;
 		std::span<const glm::vec2> builderSpots;
+		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
+		bool nowhereToStand = false;
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this

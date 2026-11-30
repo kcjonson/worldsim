@@ -24,17 +24,15 @@ namespace {
 		}
 		std::vector<InfoSlot> note;
 		if (entry->use == ecs::UseState::Blocked) {
-			note.emplace_back(TextSlot{.label = "Blocked", .value = "Nowhere to stand"});
-			note.emplace_back(TextListSlot{
-				.header = "Something is in the way of where a colonist stands to use this",
-				.items = {"Move what is in the way, or move this somewhere with room to stand. Its orders wait until then."},
+			note.emplace_back(TextSlot{.label = "Blocked", .value = "nowhere to stand"});
+			note.emplace_back(TextSlot{
+				.label = {},
+				.value = "Something is in the way of where a colonist stands to use this. Move it, or move this somewhere with room; its "
+						 "orders wait until then.",
 			});
 		} else {
-			note.emplace_back(TextSlot{.label = "Use area", .value = "Unexplored"});
-			note.emplace_back(TextListSlot{
-				.header = "Nobody has seen where a colonist would stand to use this",
-				.items = {"It can be used once a colonist has been there."},
-			});
+			note.emplace_back(TextSlot{.label = "Use area", .value = "unexplored"});
+			note.emplace_back(TextSlot{.label = {}, .value = "Nobody has seen where a colonist would stand to use this. It can be used once a colonist sees that ground."});
 		}
 		content.slots.insert(content.slots.begin(), note.begin(), note.end());
 	}

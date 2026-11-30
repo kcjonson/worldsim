@@ -1114,7 +1114,12 @@ namespace {
 			m_visionOverlay->render(w, h);
 
 			// Items with nowhere to stand.
-			world_sim::BlockedMarkers::render(*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale());
+			world_sim::BlockedMarkers::render(
+				*ecsWorld, *m_camera, w, h, kPixelsPerMeter, ui().getScale(),
+				{.fill = ui().getTheme().get(world_sim::tokens::color::statusWarn),
+				 .rim = ui().getTheme().get(world_sim::tokens::color::bgVoid),
+				 .mark = ui().getTheme().get(world_sim::tokens::color::textBright)}
+			);
 
 			// Render selection indicator in world-space (after entities, before UI)
 			m_selectionSystem->renderIndicator(w, h);
@@ -1788,7 +1793,7 @@ namespace {
 			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 			const std::string			   label = def != nullptr && !def->label.empty() ? def->label : defName;
 			gameUI->pushNotification(
-				label + " blocked", "Nowhere to stand: something is in the way of where a colonist stands to use it.", ui::ToastSeverity::Warning
+				label + " blocked", "Nowhere to stand.", ui::ToastSeverity::Warning
 			);
 		}
 

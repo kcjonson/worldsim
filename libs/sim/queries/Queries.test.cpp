@@ -378,6 +378,13 @@ namespace queries::test {
 		EXPECT_EQ(destination.kind, CandidateKind::Destination);
 		EXPECT_EQ(destination.entity, 70U);
 
+		// An item with nowhere to stand is no destination (rotatable-placed-items 12).
+		QueryGoal	 blocked = goal;
+		blocked.nowhereToStand = true;
+		QueryRequest toBlocked = request("to_destination");
+		toBlocked.goal = &blocked;
+		EXPECT_EQ(run(toBlocked).target(), nullptr);
+
 		QueryRequest toSpot = request("to_spot");
 		toSpot.goal = &goal;
 		toSpot.claims.kinds = 1U << static_cast<unsigned>(assets::ClaimKind::Slot);

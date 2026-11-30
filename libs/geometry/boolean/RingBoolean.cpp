@@ -267,9 +267,11 @@ namespace geometry {
 
 	namespace {
 
-	// The region where `inside` holds of which groups fill a point (one flag a group, in group order), each group
-	// filled by the nonzero rule; unionOfFills' contract otherwise.
-	template <typename Inside> std::vector<RegionPolygon> regionWhere(const std::vector<std::vector<Ring>>& groups, const Inside& inside) {
+	constexpr std::size_t kUnionOfAll = SIZE_MAX;
+
+	// The region the groups [0, withinCount) all fill and the rest none fill, or with kUnionOfAll the region any group
+	// fills, each group filled by the nonzero rule; unionOfFills' contract otherwise.
+	std::vector<RegionPolygon> regionWhere(const std::vector<std::vector<Ring>>& groups, std::size_t withinCount) {
 		struct InputEdge {
 			std::size_t group = 0;
 			Vec2i64		from;
@@ -332,10 +334,11 @@ namespace geometry {
 
 		// Whether the region left and right of each edge (from -> to) is in the union, tested at the edge's
 		// midpoint: the computed side is the one the ray leaves from, the other differs by the edge's weight.
+		// A side is settled once one group decides it: for a union, a group filling it puts it in; otherwise a `within`
+		// group not filling it, or another group filling it, puts it out. The walk over groups stops once both are.
+		const bool		  unionOf = withinCount == kUnionOfAll;
 		std::vector<bool> leftInside(edgeCount, false);
 		std::vector<bool> rightInside(edgeCount, false);
-		std::vector<char> leftFilled(groupCount);
-		std::vector<char> rightFilled(groupCount);
 		for (std::size_t e = 0; e < edgeCount; ++e) {
 			const ArrangementEdge& edge = arrangement.edges[e];
 			const Vec2i64		   from = arrangement.vertices[edge.from];
@@ -344,21 +347,25 @@ namespace geometry {
 			const Vec2i64		   direction = to - from;
 			const bool			   upward = direction.y == 0;
 			const bool			   computedIsRight = upward ? direction.x < 0 : direction.y > 0;
-			for (std::size_t group = 0; group < groupCount; ++group) {
-				leftFilled[group] = 0;
-				rightFilled[group] = 0;
+			bool				   leftSettled = false;
+			bool				   rightSettled = false;
+			for (std::size_t group = 0; group < groupCount && !(leftSettled && rightSettled); ++group) {
+				bool		leftFilled = false;
+				bool		rightFilled = false;
 				const auto& [low, high] = groupBoxes[group];
-				if (!groupBoxSet[group] || middle.x < low.x || middle.x > high.x || middle.y < low.y || middle.y > high.y) {
-					continue;
+				if (groupBoxSet[group] && middle.x >= low.x && middle.x <= high.x && middle.y >= low.y && middle.y <= high.y) {
+					const int weight = weights[e * groupCount + group];
+					const int computed = windingAt(groupEdges[group], middle, upward);
+					const int right = computedIsRight ? computed : computed - weight;
+					leftFilled = right + weight != 0;
+					rightFilled = right != 0;
 				}
-				const int weight = weights[e * groupCount + group];
-				const int computed = windingAt(groupEdges[group], middle, upward);
-				const int right = computedIsRight ? computed : computed - weight;
-				leftFilled[group] = static_cast<char>(right + weight != 0);
-				rightFilled[group] = static_cast<char>(right != 0);
+				const auto decides = [&](bool filled) { return unionOf ? filled : (group < withinCount) != filled; };
+				leftSettled = leftSettled || decides(leftFilled);
+				rightSettled = rightSettled || decides(rightFilled);
 			}
-			leftInside[e] = inside(leftFilled);
-			rightInside[e] = inside(rightFilled);
+			leftInside[e] = unionOf == leftSettled;
+			rightInside[e] = unionOf == rightSettled;
 		}
 
 		const std::vector<ResultLoop> loops = walkBoundary(mesh, [&](std::size_t halfEdge) {
@@ -414,7 +421,7 @@ namespace geometry {
 	} // namespace
 
 	std::vector<RegionPolygon> unionOfFills(const std::vector<std::vector<Ring>>& groups) {
-		return regionWhere(groups, [](const std::vector<char>& filled) { return std::ranges::any_of(filled, [](char flag) { return flag != 0; }); });
+		return regionWhere(groups, kUnionOfAll);
 	}
 
 	std::vector<RegionPolygon> regionOfFills(const std::vector<std::vector<Ring>>& within, const std::vector<std::vector<Ring>>& without) {
@@ -423,15 +430,7 @@ namespace geometry {
 		}
 		std::vector<std::vector<Ring>> groups = within;
 		groups.insert(groups.end(), without.begin(), without.end());
-		const std::size_t withinCount = within.size();
-		return regionWhere(groups, [withinCount](const std::vector<char>& filled) {
-			for (std::size_t group = 0; group < filled.size(); ++group) {
-				if ((filled[group] != 0) != (group < withinCount)) {
-					return false;
-				}
-			}
-			return true;
-		});
+		return regionWhere(groups, within.size());
 	}
 
 	bool ringsInteriorOverlap(const Ring& a, const Ring& b) {

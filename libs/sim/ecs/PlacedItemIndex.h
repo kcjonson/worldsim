@@ -6,11 +6,12 @@
 // colonist to use an item read it; nav, collision, and sight never do (installed items reach them as obstacles through
 // ColliderEntityIndex), so a pending target is never an obstacle.
 //
-// Derived data, never saved: the installed items are the entities with a position and a parts def, packaged ones
-// aside, flat items with no collider included, and the pending targets the crates the ECS holds with a target, all
-// diffed in place each refresh. A target handed out before its crate exists is held (hold) until the next refresh,
-// which by then sees the crate. revision() moves on any change, so a reader settling on it (the still placement ghost)
-// needs nothing else to notice an item installed, moved, turned, targeted, removed, blocked, or cleared.
+// Derived data, never saved: the installed items are the placed parts items ColliderEntityIndex's walk of the ECS reports
+// (placedParts, flat items with no collider included), re-read when it moves, and the pending targets the crates the
+// ECS holds with a target, diffed in place each refresh. A target handed out before its crate exists is held (hold)
+// until the next refresh, which by then sees the crate. revision() moves on any change, so a reader settling on it (the
+// still placement ghost) needs nothing else to notice an item installed, moved, turned, targeted, removed, blocked, or
+// cleared.
 //
 // Each entry carries whether a colonist can use it (section 12): its standing region and its use state, which
 // PlacedItemSystem works out and sets (setUse); nothing else decides them.
@@ -24,6 +25,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -36,6 +38,7 @@ namespace assets {
 
 namespace ecs {
 
+	class ColliderEntityIndex;
 	class World;
 
 	/// An item's outlines: its collider rings and its reserved region's outer rings, each wound either way (a hole in the
@@ -51,7 +54,7 @@ namespace ecs {
 	/// A parts def's outlines in the item's frame at turn 0; empty for any other def.
 	[[nodiscard]] ItemOutlines itemOutlines(const assets::AssetDefinition& def);
 
-	/// `local` put in the world at `position` turned `turnRadians` (assets::InstanceTransform at scale 1).
+	/// `local` put in the world at `position` turned `turnRadians` (assets::placedRing).
 	[[nodiscard]] ItemOutlines placedOutlines(const ItemOutlines& local, glm::vec2 position, float turnRadians);
 
 	/// Whether a colonist can use an item (section 12): some use area has room; none has and some use area ground is
@@ -72,14 +75,17 @@ namespace ecs {
 			glm::vec2	  useLower{0.0F, 0.0F}; ///< the box of its use areas, or the position when it has none
 			glm::vec2	  useUpper{0.0F, 0.0F};
 			UseState	  use = UseState::Usable;
+			bool		  judged = false; ///< its use has been worked out since it entered the index
+			/// Some use area ground is unseen or not meshed, so seeing more may change its use.
+			bool reachesUnexplored = false;
 			/// Where a colonist may stand to use it, every use area's standing region together, as last worked out.
 			assets::StandingRegion standing;
-			std::uint64_t pass = 0; ///< the refresh that last saw it
+			std::uint64_t		   pass = 0; ///< the refresh that last saw it
 		};
 
-		/// Brings the index to the parts items and the crates with a target `world` holds, dropping the held targets, and
-		/// moves revision() when anything changed.
-		void refresh(World& world, const assets::AssetRegistry& registry);
+		/// Brings the index to the placed parts items `obstacles` reports and the crates with a target `world` holds,
+		/// dropping the held targets, and moves revision() when anything changed.
+		void refresh(const ColliderEntityIndex& obstacles, World& world, const assets::AssetRegistry& registry);
 
 		/// Holds an item given a spot before a refresh can see it (a crafted crate's install target before the crate
 		/// spawns, an item a dev spawn has just put down), as a pending entry, until the next refresh.
@@ -108,8 +114,10 @@ namespace ecs {
 		[[nodiscard]] const std::vector<std::pair<glm::vec2, glm::vec2>>& changedBoxes() const { return changed; }
 
 		/// Sets the use state and standing region of `entity`'s entry, installed or pending, moving revision() when its
-		/// state changes.
-		void setUse(EntityID entity, bool pending, UseState use, assets::StandingRegion standing);
+		/// state changes. The state it had, or nothing on its first judgement (after a load, a reload, or a new item, when
+		/// nothing was known before) or for an entity not held.
+		std::optional<UseState>
+		setUse(EntityID entity, bool pending, UseState use, assets::StandingRegion standing, bool reachesUnexplored);
 
 		/// `defName`'s outlines at turn 0 (itemOutlines), kept until the registry reloads.
 		[[nodiscard]] const ItemOutlines& outlinesOf(const std::string& defName, const assets::AssetRegistry& registry) const;
@@ -135,6 +143,7 @@ namespace ecs {
 		std::uint64_t									   revisionCount = 0;
 		std::uint64_t									   pass = 0;
 		std::uint64_t									   registrySeen = UINT64_MAX;
+		std::uint64_t									   partsSeen = UINT64_MAX;
 
 		mutable std::unordered_map<std::string, ItemOutlines> outlinesByDef;
 		mutable std::uint64_t								  outlinesGeneration = UINT64_MAX;

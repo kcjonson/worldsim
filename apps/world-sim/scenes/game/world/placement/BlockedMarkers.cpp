@@ -1,8 +1,12 @@
 #include "BlockedMarkers.h"
 
+#include <assets/AssetRegistry.h>
+#include <assets/PartsAsset.h>
+#include <assets/ViewConfig.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <primitives/Primitives.h>
 
+#include <algorithm>
 #include <string>
 
 namespace world_sim {
@@ -11,24 +15,36 @@ namespace world_sim {
 		// Over the entities and the visibility cover, under the selection indicator and the ui.
 		constexpr int32_t kMarkerKey = 96;
 		constexpr float	  kRadiusUiPx = 9.0F;
-		// The warning colour the toasts use for the same news.
-		const Foundation::Color kFill(0.93F, 0.55F, 0.13F, 0.95F);
-		const Foundation::Color kRim(0.2F, 0.12F, 0.05F, 0.9F);
+		// Between the item's top and the badge's lower edge, so it never covers the item's art.
+		constexpr float kGapUiPx = 4.0F;
 	} // namespace
 
-	void BlockedMarkers::render(ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale) {
+	void BlockedMarkers::render(
+		ecs::World& world, const world::WorldCamera& camera, int viewportW, int viewportH, float pixelsPerMeter, float uiScale, const Look& look
+	) {
 		const ecs::PlacedItemSystem* items = world.tryGetSystem<ecs::PlacedItemSystem>();
 		if (items == nullptr) {
 			return;
 		}
-		const float radius = kRadiusUiPx * uiScale;
+		const assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+		const float					 heightRatio = assets::GameViewConfig::Get().config().heightRatio;
+		const float					 radius = kRadiusUiPx * uiScale;
 		items->items().forEach([&](const ecs::PlacedItemIndex::Entry& entry) {
 			if (entry.pending || entry.use != ecs::UseState::Blocked) {
 				return;
 			}
-			// Raised over the item's pivot, where its body stands up on the screen.
-			Foundation::Vec2 screen = camera.worldToScreen(entry.position.x, entry.position.y, viewportW, viewportH, pixelsPerMeter);
-			screen.y -= radius * 2.5F;
+			// The top of the item's tallest part drawn above its northmost edge: the highest the item reaches on the screen.
+			const assets::AssetDefinition* def = registry.getDefinition(entry.defName);
+			const float					   top = def != nullptr && def->parts != nullptr ? def->parts->bodyTopMeters : 0.0F;
+			float northmost = entry.position.y;
+			for (const std::vector<glm::vec2>& ring : entry.world.collider) {
+				for (const glm::vec2 point : ring) {
+					northmost = std::min(northmost, point.y);
+				}
+			}
+			const glm::vec2 north{entry.position.x, northmost - top * heightRatio};
+			Foundation::Vec2			   screen = camera.worldToScreen(north.x, north.y, viewportW, viewportH, pixelsPerMeter);
+			screen.y -= radius + kGapUiPx * uiScale;
 			if (screen.x < -radius || screen.y < -radius || screen.x > static_cast<float>(viewportW) + radius ||
 				screen.y > static_cast<float>(viewportH) + radius) {
 				return;
@@ -37,7 +53,7 @@ namespace world_sim {
 			Renderer::Primitives::drawCircle(Renderer::Primitives::CircleArgs{
 				.center = Foundation::Vec2{screen.x, screen.y},
 				.radius = radius,
-				.style = Foundation::CircleStyle{.fill = kFill, .border = Foundation::BorderStyle{.color = kRim, .width = 1.5F * uiScale}},
+				.style = Foundation::CircleStyle{.fill = look.fill, .border = Foundation::BorderStyle{.color = look.rim, .width = 1.5F * uiScale}},
 				.id = id.c_str(),
 				.key = kMarkerKey,
 			});
@@ -45,7 +61,7 @@ namespace world_sim {
 				.text = "!",
 				.position = Foundation::Vec2{screen.x - radius, screen.y - radius},
 				.scale = uiScale,
-				.color = Foundation::Color(1.0F, 1.0F, 1.0F, 1.0F),
+				.color = look.mark,
 				.hAlign = Foundation::HorizontalAlign::Center,
 				.vAlign = Foundation::VerticalAlign::Middle,
 				.boxWidth = radius * 2.0F,

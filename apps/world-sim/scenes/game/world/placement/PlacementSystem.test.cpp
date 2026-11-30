@@ -666,3 +666,35 @@ TEST_F(PlacementVisibilityTest, AUseAreaOnUnseenGroundIsUnexplored) {
 		placement->refusalAt("TestPartsStation", edge, facingEast, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Dev), std::nullopt
 	);
 }
+
+// Installed there, the same station is not blocked but unexplored: no toast, no NowhereToStand, and its state says so
+// (rotatable-placed-items 12).
+TEST_F(PlacementVisibilityTest, AnInstalledStationWithItsStripUnseenIsUnexploredNotBlocked) {
+	loadTestPartsStation();
+	const Foundation::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.45F, 0.0F};
+	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", edge, assets::turnQuantaFromDegrees(270.0));
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	const ecs::PlacedItemIndex::Entry* entry = seen.world.getSystem<ecs::PlacedItemSystem>().items().find(station);
+	ASSERT_NE(entry, nullptr);
+	EXPECT_EQ(entry->use, ecs::UseState::Unexplored);
+	EXPECT_FALSE(ecs::nowhereToStand(seen.world, station));
+}
+
+// An item moved a short way reads the ground under its own old body as open: a station slid back so its strip lies where
+// its body stood has room (rule 6), and the same spot is refused to any other item.
+TEST_F(PlacementFordTest, AStationMovedBackOverItsOwnSpotHasRoom) {
+	loadTestPartsStation();
+	placement->cancel();
+	const Foundation::Vec2 stationAt{10.0F, kCreekY + 5.0F};
+	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", stationAt, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	navigation->finishPendingBuilds();
+	ASSERT_TRUE(navigation->placedObstacleInNavMesh(station));
+	const Foundation::Vec2 back{stationAt.x, stationAt.y - 0.7F};
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", back, 0, station, kPlayer), std::nullopt);
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", back, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::NoRoomToUse);
+}

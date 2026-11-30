@@ -1748,7 +1748,7 @@ namespace assets {
 			ItemArea area{.name = pending.name, .polygons = unionInMeters(pending.groups), .shapes = pending.shapes, .defaulted = pending.defaulted};
 			const std::string where = pending.name.empty() ? std::string("the use area") : "use area " + inQuotes(pending.name);
 			// Rule 11: one colonist fits, on open ground beside nothing but the item itself.
-			if (standingRegion(area.polygons, colliderRings, nullptr, kLargestColonistRadiusMeters).empty()) {
+			if (standingRegion(area.polygons, colliderRings, nullptr, GroundReading::Explored, kLargestColonistRadiusMeters, 0.0F).empty()) {
 				error(
 					"useAreas",
 					where + formatted(" has no room: no disc of %g m radius fits in it clear of the item's collider, so no colonist could ever use the item from it", static_cast<double>(kLargestColonistRadiusMeters))

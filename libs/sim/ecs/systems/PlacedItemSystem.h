@@ -12,10 +12,12 @@
 //
 // Each refresh it works out again whether a colonist can use an item (section 12, judgeUse) for the items whose use
 // areas meet a box something changed in: an entry added, moved, or removed (the index's changed boxes), a nav mesh
-// patch that landed, and, for an item whose use area ground is unexplored, any newly seen ground. Nothing else is
-// tested, so an item nobody builds near costs nothing a tick. An installed item becoming blocked is told once
-// (setBlockedCallback); staying blocked, or blocked again only after it cleared, follows from the state it keeps.
+// patch that landed, an entry not judged yet, and, for an item some of whose use area ground is unseen or unmeshed, any
+// newly seen ground. Nothing else is tested, so an item nobody builds near costs nothing a tick. An installed item
+// becoming blocked is told once (setBlockedCallback); staying blocked, blocked again only after it cleared, or found
+// blocked by the first judgement after a load or a reload (when nothing was known before) tells nothing.
 
+#include "../ColliderEntityIndex.h"
 #include "../ISystem.h"
 #include "../PlacedItemIndex.h"
 
@@ -42,7 +44,8 @@ namespace ecs {
 		[[nodiscard]] std::uint64_t judgements() const { return judgementCount; }
 
 	  private:
-		PlacedItemIndex index;
+		PlacedItemIndex		index;
+		ColliderEntityIndex noObstacles;
 		BlockedCallback onBlocked;
 		std::uint64_t	seenEpoch = UINT64_MAX;
 		std::uint64_t	judgementCount = 0;

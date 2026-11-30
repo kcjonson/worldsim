@@ -33,6 +33,7 @@
 #include "ChainClaims.h"
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
+#include "UseRoom.h"
 #include "TimeSystem.h"
 #include "WorkSources.h"
 
@@ -59,14 +60,20 @@ namespace ecs {
 
 	namespace {
 
-		/// Whether `task` serves a goal that is, or whose root is, NowhereToStand: a haul or a cut toward it, or the
-		/// craft or deposit at its item.
-		[[nodiscard]] bool servesNowhereToStand(const Task& task) {
+		/// Whether `task` serves a goal that is, or whose root is, NowhereToStand, or works at an item with nowhere to
+		/// stand: a haul or a cut toward it, the craft or deposit at its item, or a chain with such a goal or target.
+		[[nodiscard]] bool servesNowhereToStand(World& world, const Task& task) {
 			const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 			const auto				atItem = [&goals](uint64_t entity) {
 				 const GoalTask* goal = entity != 0 ? goals.getGoalByDestination(static_cast<EntityID>(entity)) : nullptr;
 				 return goal != nullptr && goal->status == GoalStatus::NowhereToStand;
 			};
+			if (task.type == TaskType::Chain) {
+				const ChainProgress& chain = task.chain;
+				return goals.nowhereToStand(chain.goal.goalId) || goals.nowhereToStand(chain.goal.rootGoalId) ||
+					   nowhereToStand(world, chain.target.entity) || nowhereToStand(world, chain.source.entity) ||
+					   nowhereToStand(world, chain.destination.entity);
+			}
 			return goals.nowhereToStand(task.haulGoalId) || goals.nowhereToStand(task.harvestGoalId) || atItem(task.targetStationId) ||
 				   atItem(task.haulDestinationId);
 		}
@@ -1827,8 +1834,9 @@ namespace ecs {
 		const assets::ItemCategory cat = itemDef.category;
 		const auto				   begin = static_cast<uint32_t>(pullList.size());
 		for (auto [srcEntity, srcConfig, srcInv, srcPos] : world.view<StorageConfiguration, Inventory, Position>()) {
-			if (srcEntity == goal.destinationEntity || world.hasComponent<Packaged>(srcEntity)) {
-				continue; // never pull from the destination itself, or from a box being moved
+			// Never from the destination itself, a box being moved, or a box with nowhere to stand (rotatable-placed-items 12).
+			if (srcEntity == goal.destinationEntity || world.hasComponent<Packaged>(srcEntity) || nowhereToStand(world, srcEntity)) {
+				continue;
 			}
 			const uint32_t srcHas = srcInv.getQuantity(itemDefName);
 			if (srcHas == 0) {
@@ -2177,7 +2185,7 @@ namespace ecs {
 
 				// A running chain matches no option: it holds against every option not on a strictly higher rung, keeping
 				// its own rung, and one whose route failed is a fresh pick.
-				const bool chainHolds = task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo &&
+				const bool chainHolds = task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 										(selected == nullptr || selected->tier >= currentTier);
 				if (chainHolds) {
 					task.timeSinceEvaluation = 0.0F;
@@ -2277,7 +2285,7 @@ namespace ecs {
 						// Biological necessities (Eat, Drink, Toilet) cannot be interrupted
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > currentTier && !servesNowhereToStand(task)) {
+					} else if (newTier > currentTier && !servesNowhereToStand(*world, task)) {
 						// A lower-tier challenger never preempts in-progress work, unless that work's item has
 						// nowhere to stand. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
@@ -2370,7 +2378,8 @@ namespace ecs {
 		const std::vector<uint32_t>& edibleItems = m_registry.edibleItemIds();
 		for (auto [box, config, store, boxPos] : world->view<StorageConfiguration, Inventory, Position>()) {
 			(void)config;
-			if (world->hasComponent<Packaged>(box) || store.items.empty()) {
+			// A box with nowhere to stand is no source of food (rotatable-placed-items 12).
+			if (world->hasComponent<Packaged>(box) || store.items.empty() || nowhereToStand(*world, box)) {
 				continue;
 			}
 			const size_t first = m_foodBoxes.size();
@@ -2463,7 +2472,7 @@ namespace ecs {
 		}
 
 		// Its item has nowhere to stand: the task is dropped at once (rotatable-placed-items 12).
-		if (servesNowhereToStand(task)) {
+		if (servesNowhereToStand(*world, task)) {
 			return true;
 		}
 
@@ -2554,7 +2563,7 @@ namespace ecs {
 			}
 			// An item used from its use areas is reached at its stand point on his own component, or not at all.
 			if (const PlacedItemIndex::Entry* item = itemUsedAt(*world, target)) {
-				return hisLabel != geometry::nav::kNoComponent ? m_navSystem->standPointIn(item->standing, position.value, hisLabel) : std::nullopt;
+				return hisLabel != geometry::nav::kNoComponent ? standPointIn(*m_navSystem, item->standing, position.value, hisLabel) : std::nullopt;
 			}
 			const geometry::nav::ComponentLabel label = m_navSystem->componentAt(target);
 			if (label != geometry::nav::kNoComponent) {
@@ -3103,6 +3112,13 @@ namespace ecs {
 				craftOption.status = OptionStatus::NoSource;
 				craftOption.reason = "Crafting {} (awaiting materials)";
 			}
+			// No room on seen ground, but maybe on ground nobody has seen: the option says so, and is not taken.
+			if (const PlacedItemSystem* placed = world->tryGetSystem<PlacedItemSystem>()) {
+				if (const PlacedItemIndex::Entry* item = placed->items().find(stationEntity); item != nullptr && item->use == UseState::Unexplored) {
+					craftOption.status = OptionStatus::NoSource;
+					craftOption.reason = "Crafting {} (use area unexplored)";
+				}
+			}
 
 			trace.options.push_back(std::move(craftOption));
 		}
@@ -3571,7 +3587,8 @@ namespace ecs {
 		static_assert(StandPoints::kCapacity <= SourceChoices::kCapacity, "a target's stand points fit the goals");
 		std::array<glm::vec2, SourceChoices::kCapacity> goals{task.targetPosition};
 		std::size_t										   goalCount = 1;
-		const bool standChosen = task.obstructedTarget.has_value() && !m_navSystem->isValidPosition(*task.obstructedTarget);
+		// A stand point in a use area is picked again at every request: the region it was picked from may have shrunk.
+		const bool standChosen = task.obstructedTarget.has_value() && !task.standsInUseArea && !m_navSystem->isValidPosition(*task.obstructedTarget);
 		if (task.sourceChoices.empty() && !standChosen) {
 			const glm::vec2	  target = task.workTarget();
 			const StandPoints stands = standPointFor(target, position.value, radius, false);
@@ -3722,7 +3739,7 @@ namespace ecs {
 		// An item used from its use areas: its stand point on his component (rotatable-placed-items 12).
 		if (m_navSystem != nullptr) {
 			if (const PlacedItemIndex::Entry* item = itemUsedAt(*world, target)) {
-				if (const std::optional<glm::vec2> stand = m_navSystem->standPointIn(item->standing, from, m_navSystem->componentAt(from))) {
+				if (const std::optional<glm::vec2> stand = standPointIn(*m_navSystem, item->standing, from, m_navSystem->componentAt(from))) {
 					stands.push(*stand);
 				}
 				return stands;

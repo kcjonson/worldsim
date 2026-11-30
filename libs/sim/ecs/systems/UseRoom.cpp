@@ -9,18 +9,14 @@
 
 namespace ecs {
 
-	UseVerdict judgeUse(
-		const NavigationSystem& navigation, const PlacedItemIndex& items, const ItemOutlines& outlines, glm::vec2 position,
-		const std::vector<std::vector<glm::vec2>>& extraObstacles, const PlayerVisibilitySystem* visibility, EntityID self, EntityID ignore
-	) {
+	UseVerdict judgeUse(const UseInputs& inputs, const ItemOutlines& outlines, glm::vec2 position, float turnRadians) {
 		UseVerdict verdict;
 		if (outlines.useAreas.empty()) {
 			return verdict;
 		}
-		glm::vec2				lower = position;
-		glm::vec2				upper = position;
-		std::vector<glm::vec2>	seeds{position};
-		bool					unexplored = false;
+		glm::vec2			   lower = position;
+		glm::vec2			   upper = position;
+		std::vector<glm::vec2> seeds{position};
 		for (const std::vector<assets::AreaPolygon>& area : outlines.useAreas) {
 			for (const assets::AreaPolygon& polygon : area) {
 				for (const glm::vec2 point : polygon.outer) {
@@ -28,34 +24,77 @@ namespace ecs {
 					upper = glm::max(upper, point);
 				}
 				seeds.insert(seeds.end(), polygon.outer.begin(), polygon.outer.end());
-				unexplored = unexplored || (visibility != nullptr && !visibility->covers(polygon.outer));
+				verdict.reachesUnexplored = verdict.reachesUnexplored || (inputs.visibility != nullptr && !inputs.visibility->covers(polygon.outer));
 			}
 		}
-		const glm::vec2						  reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
-		const NavigationSystem::UseGround	  ground = navigation.openGround(lower - reach, upper + reach, seeds);
-		std::vector<std::vector<glm::vec2>> obstacles = extraObstacles;
+		const glm::vec2 reach{assets::kLargestColonistRadiusMeters, assets::kLargestColonistRadiusMeters};
+
+		// The item's own body always, whether or not the mesh has it yet; a pending target, or an installed item whose
+		// rings haven't reached the mesh, from the index.
+		std::vector<std::vector<glm::vec2>> obstacles = inputs.extraObstacles;
+		obstacles.insert(obstacles.end(), outlines.collider.begin(), outlines.collider.end());
 		std::vector<const PlacedItemIndex::Entry*> near;
-		items.query(lower - reach, upper + reach, near);
+		inputs.items.query(lower - reach, upper + reach, near);
 		for (const PlacedItemIndex::Entry* other : near) {
-			const bool itself = other->entity != kInvalidEntity && (other->entity == self || other->entity == ignore);
-			if (other->pending && !itself) {
+			const bool itself = other->entity != kInvalidEntity && (other->entity == inputs.self || other->entity == inputs.ignore);
+			const bool unmeshed = other->pending || (other->entity != kInvalidEntity && !inputs.navigation.placedObstacleInNavMesh(other->entity));
+			if (!itself && unmeshed) {
 				obstacles.insert(obstacles.end(), other->world.collider.begin(), other->world.collider.end());
 			}
 		}
 
+		const std::vector<EntityID> openUnder{inputs.self, inputs.ignore};
+		NavigationSystem::GroundNear meshed = inputs.navigation.groundNear(lower - reach, upper + reach, seeds, openUnder);
+		verdict.reachesUnexplored = verdict.reachesUnexplored || meshed.reachesUnmeshed;
+		assets::OpenGround ground{
+			.faces = std::move(meshed.open), .blocked = std::move(meshed.blocked), .edges = std::move(meshed.blockedEdges), .meshEdges = std::move(meshed.meshEdges)
+		};
+		if (inputs.visibility != nullptr) {
+			inputs.visibility->appendSeenEdges(lower - reach, upper + reach, ground.seenEdges);
+		}
+
 		for (const std::vector<assets::AreaPolygon>& area : outlines.useAreas) {
-			assets::StandingRegion region = assets::standingRegion(area, obstacles, &ground.ground, assets::kLargestColonistRadiusMeters);
+			assets::StandingRegion region = assets::standingRegion(
+				area, obstacles, &ground, assets::GroundReading::Explored, assets::kLargestColonistRadiusMeters, turnRadians
+			);
 			for (geometry::RegionPolygon& piece : region.pieces) {
-				// Ground the player hasn't seen is no place to send a colonist.
-				if (visibility == nullptr || visibility->isSeen(assets::pointInside(piece))) {
+				// Cut at the seen edge, a piece lies all on seen ground or all off it.
+				if (inputs.visibility == nullptr || inputs.visibility->isSeen(assets::pointInside(piece))) {
 					verdict.standing.pieces.push_back(std::move(piece));
 				}
 			}
 		}
-		if (verdict.standing.empty()) {
-			verdict.use = unexplored || ground.reachesUnmeshed ? UseState::Unexplored : UseState::Blocked;
+		if (!verdict.standing.empty()) {
+			return verdict;
+		}
+		verdict.use = UseState::Blocked;
+		if (verdict.reachesUnexplored) {
+			const bool roomIfExplored = std::ranges::any_of(outlines.useAreas, [&](const std::vector<assets::AreaPolygon>& area) {
+				return !assets::standingRegion(area, obstacles, &ground, assets::GroundReading::Whole, assets::kLargestColonistRadiusMeters, turnRadians)
+							.empty();
+			});
+			verdict.use = roomIfExplored ? UseState::Unexplored : UseState::Blocked;
 		}
 		return verdict;
+	}
+
+	std::optional<glm::vec2>
+	standPointIn(const NavigationSystem& navigation, const assets::StandingRegion& region, glm::vec2 from, geometry::nav::ComponentLabel label) {
+		std::optional<glm::vec2> best;
+		float					 bestDistance = 0.0F;
+		for (const geometry::RegionPolygon& piece : region.pieces) {
+			if (label != geometry::nav::kNoComponent && navigation.componentAt(assets::pointInside(piece)) != label) {
+				continue;
+			}
+			const glm::vec2 point = assets::nearestPointIn(piece, from, NavigationSystem::kStandMarginMeters);
+			const glm::vec2 offset = point - from;
+			const float		distance = offset.x * offset.x + offset.y * offset.y;
+			if (!best.has_value() || distance < bestDistance) {
+				best = point;
+				bestDistance = distance;
+			}
+		}
+		return best;
 	}
 
 } // namespace ecs

@@ -2,6 +2,7 @@
 
 #include <glm/common.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -10,20 +11,25 @@ namespace assets {
 
 	namespace {
 
-		constexpr double kMicrometresPerMeter = 1.0e6;
+		constexpr double	   kMicrometresPerMeter = 1.0e6;
 		constexpr std::int64_t kMicrometresPerMillimetre = 1000;
 
-		/// The disc that sweeps an edge: a polygon round the colonist's circle (so the erosion never leaves less room than
-		/// a true disc would), with flat sides facing the axes, so an axis-aligned strip exactly two radii wide erodes to
-		/// nothing and one a millimetre wider keeps a millimetre. 32 sides reach under 0.5% of the radius past the circle.
+		/// The disc that sweeps an edge: a polygon round the colonist's circle, so the erosion never leaves more room than
+		/// a true disc would (it takes up to 0.5% of the radius more at its corners), with flat sides facing the item's
+		/// own axes, so a strip along the item exactly two radii wide erodes to nothing and one a millimetre wider keeps a
+		/// millimetre, at any turn.
 		constexpr int kDiscSides = 32;
 
-		/// How far a stand point on a region's edge is taken inside it: a route ending there keeps the 2 cm nav keeps
-		/// between a standing disc and what it stands beside, rather than ending exactly touching it.
-		constexpr double kStandInsetMeters = 0.02;
+		/// Swept edges are subtracted in groups of this many: one group a swept edge makes the boolean allocate edges times
+		/// groups, one group for them all makes it test every edge against all of them; consecutive edges lie together,
+		/// so a group's box stays small.
+		constexpr std::size_t kSweptEdgesPerGroup = 16;
 
-		geometry::Vec2i64 micrometres(glm::vec2 meters) {
-			return {std::llround(static_cast<double>(meters.x) * kMicrometresPerMeter), std::llround(static_cast<double>(meters.y) * kMicrometresPerMeter)};
+		/// How far in pointInside takes a point off a piece's edge.
+		constexpr double kInsideInsetMeters = 0.0005;
+
+		geometry::Vec2i64 micrometres(glm::dvec2 meters) {
+			return {std::llround(meters.x * kMicrometresPerMeter), std::llround(meters.y * kMicrometresPerMeter)};
 		}
 
 		glm::dvec2 metersOf(const geometry::Vec2i64& point) {
@@ -34,7 +40,16 @@ namespace assets {
 			geometry::Ring out;
 			out.reserve(ring.size());
 			for (const glm::vec2 point : ring) {
-				out.push_back(micrometres(point));
+				out.push_back(micrometres(glm::dvec2(point)));
+			}
+			return out;
+		}
+
+		geometry::Ring scaledRing(const geometry::Ring& millimetres) {
+			geometry::Ring out;
+			out.reserve(millimetres.size());
+			for (const geometry::Vec2i64& point : millimetres) {
+				out.push_back(point * kMicrometresPerMillimetre);
 			}
 			return out;
 		}
@@ -47,9 +62,21 @@ namespace assets {
 				low = {std::min(low.x, point.x), std::min(low.y, point.y)};
 				high = {std::max(high.x, point.x), std::max(high.y, point.y)};
 			}
-			[[nodiscard]] bool meetsSegment(const geometry::Vec2i64& from, const geometry::Vec2i64& to, std::int64_t reach) const {
-				return std::max(from.x, to.x) >= low.x - reach && std::min(from.x, to.x) <= high.x + reach && std::max(from.y, to.y) >= low.y - reach &&
-					   std::min(from.y, to.y) <= high.y + reach;
+			[[nodiscard]] bool meets(const Box& other, std::int64_t reach) const {
+				return other.high.x >= low.x - reach && other.low.x <= high.x + reach && other.high.y >= low.y - reach && other.low.y <= high.y + reach;
+			}
+			[[nodiscard]] static Box of(const geometry::Ring& ring) {
+				Box box;
+				for (const geometry::Vec2i64& point : ring) {
+					box.add(point);
+				}
+				return box;
+			}
+			[[nodiscard]] static Box of(const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
+				Box box;
+				box.add(from);
+				box.add(to);
+				return box;
 			}
 		};
 
@@ -61,13 +88,12 @@ namespace assets {
 			for (const geometry::Vec2i64& end : {from, to}) {
 				for (const geometry::Vec2i64& offset : disc) {
 					const geometry::Vec2i64 point = end + offset - from;
-					points.push_back({static_cast<float>(static_cast<double>(point.x) / kMicrometresPerMeter),
-									  static_cast<float>(static_cast<double>(point.y) / kMicrometresPerMeter)});
+					points.push_back(glm::vec2(metersOf(point)));
 				}
 			}
 			geometry::Ring ring;
 			for (const glm::vec2 point : convexHull(std::move(points))) {
-				ring.push_back(from + micrometres(point));
+				ring.push_back(from + micrometres(glm::dvec2(point)));
 			}
 			return ring;
 		}
@@ -109,9 +135,9 @@ namespace assets {
 			}
 		}
 
-		/// The boundary point nearest `from` taken kStandInsetMeters in along its edge's inward normal, or left on the
-		/// edge where the piece is too narrow for that.
-		glm::dvec2 nearestInside(const geometry::RegionPolygon& piece, const glm::dvec2& from) {
+		/// The boundary point nearest `from` taken `inset` in along its edge's inward normal (at a corner, the two edges'
+		/// together), or left on the edge where the piece is too narrow for that.
+		glm::dvec2 nearestInside(const geometry::RegionPolygon& piece, const glm::dvec2& from, double inset) {
 			const auto closestOn = [](const glm::dvec2& point, const glm::dvec2& start, const glm::dvec2& along, double lengthSquared) {
 				return start + along * std::clamp(((point.x - start.x) * along.x + (point.y - start.y) * along.y) / lengthSquared, 0.0, 1.0);
 			};
@@ -130,7 +156,6 @@ namespace assets {
 					nearest = point;
 				}
 			});
-			// In along the inward normals of every edge through the point: one edge's, or at a corner the two's together.
 			glm::dvec2 inward{0.0, 0.0};
 			eachEdge(piece, [&](const glm::dvec2& start, const glm::dvec2& end) {
 				const glm::dvec2 along = end - start;
@@ -146,24 +171,25 @@ namespace assets {
 			if (length <= 0.0) {
 				return nearest;
 			}
-			const glm::dvec2 inset = nearest + inward * (kStandInsetMeters / length);
-			return holds(piece, inset) ? inset : nearest;
+			const glm::dvec2 inside = nearest + inward * (inset / length);
+			return holds(piece, inside) ? inside : nearest;
 		}
 
 	} // namespace
 
 	StandingRegion standingRegion(
-		const std::vector<AreaPolygon>& area, const std::vector<std::vector<glm::vec2>>& obstacles, const OpenGround* ground, float radiusMeters
+		const std::vector<AreaPolygon>& area, const std::vector<std::vector<glm::vec2>>& obstacles, const OpenGround* ground, GroundReading reading,
+		float radiusMeters, float turnRadians
 	) {
 		std::vector<geometry::Ring> areaRings;
 		Box							box;
 		for (const AreaPolygon& polygon : area) {
 			areaRings.push_back(micrometreRing(polygon.outer));
+			for (const geometry::Vec2i64& point : areaRings.back()) {
+				box.add(point);
+			}
 			for (const std::vector<glm::vec2>& hole : polygon.holes) {
 				areaRings.push_back(micrometreRing(hole));
-			}
-			for (const geometry::Vec2i64& point : areaRings[areaRings.size() - 1 - polygon.holes.size()]) {
-				box.add(point);
 			}
 		}
 		if (areaRings.empty()) {
@@ -174,61 +200,85 @@ namespace assets {
 		std::vector<geometry::Vec2i64> disc;
 		disc.reserve(kDiscSides);
 		for (int i = 0; i < kDiscSides; ++i) {
-			const double angle = (static_cast<double>(i) + 0.5) * 2.0 * std::numbers::pi / kDiscSides;
-			disc.push_back({std::llround(circumradius * std::cos(angle) * kMicrometresPerMeter), std::llround(circumradius * std::sin(angle) * kMicrometresPerMeter)});
+			const double angle = (static_cast<double>(i) + 0.5) * 2.0 * std::numbers::pi / kDiscSides + static_cast<double>(turnRadians);
+			disc.push_back(micrometres(glm::dvec2{circumradius * std::cos(angle), circumradius * std::sin(angle)}));
 		}
 		const std::int64_t reach = std::llround(circumradius * kMicrometresPerMeter) + 1;
 
-		// Each swept edge is a group of its own, so the boolean tests a point only against the few whose box holds it.
 		std::vector<std::vector<geometry::Ring>> cut;
-		const auto								 sweep = [&](const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
-			  if (from != to && box.meetsSegment(from, to, reach)) {
-				  cut.push_back({capsule(from, to, disc)});
+		std::vector<geometry::Ring>				 swept;
+		const auto								 flushSwept = [&] {
+			  if (!swept.empty()) {
+				  cut.push_back(std::move(swept));
+				  swept.clear();
 			  }
 		};
-		for (const geometry::Ring& ring : areaRings) {
+		const auto sweep = [&](const geometry::Vec2i64& from, const geometry::Vec2i64& to) {
+			if (from != to && box.meets(Box::of(from, to), reach)) {
+				swept.push_back(capsule(from, to, disc));
+				if (swept.size() == kSweptEdgesPerGroup) {
+					flushSwept();
+				}
+			}
+		};
+		const auto sweepRing = [&](const geometry::Ring& ring) {
 			for (size_t i = 0; i < ring.size(); ++i) {
 				sweep(ring[i], ring[(i + 1) % ring.size()]);
 			}
+			flushSwept();
+		};
+		// An obstacle is near when its box is: one that holds the whole area has no edge near it, and takes it all.
+		const auto subtract = [&](const geometry::Ring& ring) {
+			if (ring.size() >= 3 && box.meets(Box::of(ring), reach)) {
+				cut.push_back({ring});
+				sweepRing(ring);
+			}
+		};
+		const auto sweepEdges = [&](const std::vector<GroundEdge>& edges) {
+			for (const auto& [from, to] : edges) {
+				sweep(from * kMicrometresPerMillimetre, to * kMicrometresPerMillimetre);
+			}
+			flushSwept();
+		};
+
+		for (const geometry::Ring& ring : areaRings) {
+			sweepRing(ring);
 		}
 		for (const std::vector<glm::vec2>& obstacle : obstacles) {
-			const geometry::Ring ring = micrometreRing(obstacle);
-			bool				 near = false;
-			for (size_t i = 0; i < ring.size(); ++i) {
-				near = near || box.meetsSegment(ring[i], ring[(i + 1) % ring.size()], reach);
-				sweep(ring[i], ring[(i + 1) % ring.size()]);
-			}
-			if (near) {
-				cut.push_back({ring});
-			}
+			subtract(micrometreRing(obstacle));
 		}
 
 		std::vector<std::vector<geometry::Ring>> within{areaRings};
 		if (ground != nullptr) {
-			std::vector<geometry::Ring>& faces = within.emplace_back();
-			for (const geometry::Ring& face : ground->faces) {
-				geometry::Ring& scaled = faces.emplace_back();
-				scaled.reserve(face.size());
-				for (const geometry::Vec2i64& point : face) {
-					scaled.push_back(point * kMicrometresPerMillimetre);
+			sweepEdges(ground->edges);
+			if (reading == GroundReading::Explored) {
+				std::vector<geometry::Ring>& faces = within.emplace_back();
+				for (const geometry::Ring& face : ground->faces) {
+					faces.push_back(scaledRing(face));
 				}
-			}
-			for (const auto& [from, to] : ground->edges) {
-				sweep(from * kMicrometresPerMillimetre, to * kMicrometresPerMillimetre);
+				sweepEdges(ground->meshEdges);
+				sweepEdges(ground->seenEdges);
+			} else {
+				for (const geometry::Ring& face : ground->blocked) {
+					const geometry::Ring scaled = scaledRing(face);
+					if (box.meets(Box::of(scaled), reach)) {
+						cut.push_back({scaled});
+					}
+				}
 			}
 		}
 		return {.pieces = geometry::regionOfFills(within, cut)};
 	}
 
-	glm::vec2 nearestPointIn(const geometry::RegionPolygon& piece, glm::vec2 from) {
+	glm::vec2 nearestPointIn(const geometry::RegionPolygon& piece, glm::vec2 from, float insetMeters) {
 		const glm::dvec2 point(from);
-		return glm::vec2(holds(piece, point) ? point : nearestInside(piece, point));
+		return glm::vec2(holds(piece, point) ? point : nearestInside(piece, point, static_cast<double>(insetMeters)));
 	}
 
 	glm::vec2 pointInside(const geometry::RegionPolygon& piece) {
 		const glm::dvec2 first = metersOf(piece.outer[0]);
 		const glm::dvec2 second = metersOf(piece.outer[1 % piece.outer.size()]);
-		return glm::vec2(nearestInside(piece, (first + second) * 0.5));
+		return glm::vec2(nearestInside(piece, (first + second) * 0.5, kInsideInsetMeters));
 	}
 
 	bool pieceHolds(const geometry::RegionPolygon& piece, glm::vec2 meters) {

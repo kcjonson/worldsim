@@ -1,7 +1,7 @@
 # Scenario 25: rotatable items
 
 **Status:** draft  
-**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 72 on 2026-11-21 on the use areas branch (73 not run: the unit tests cover it)
+**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged
 
 A parts item draws at any turn with the faces the turn shows, sorts against a colonist and another item along its whole length, doesn't pop at the edge of the screen, draws its detail levels as the camera zooms, selects by its turned shape, and is turned while placing it with Q/E or a drag, snapped square to a wall and flush against it. Placed, it is an obstacle colonists walk round; a ghost over another item, across a wall, or in a clearance is refused with the reason, and a wall can't be drawn through an item or its clearance. A colonist works an item from its use area; one with nowhere to stand shows a marker, a panel note, and one toast, its orders wait, and a ghost that would leave an item no room, or have none itself, is refused. Spec: [rotatable-placed-items.md](../../technical/rendering/rotatable-placed-items.md), sections 3, 6.8, 8, 9, 10, 11, 12, 13, 14, and 15.
 
@@ -107,13 +107,26 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 62. `package?def=TestPartsAreas&at=<RX>,<RY>&target=<RX+8>,<RY>&turn=120`: a second target shows its box and overlays turned 120, the first unchanged.
 63. Watch Bob: he carries the materials to the bench and crafts standing in front of it, on the arrow's side, never behind it or at its ends (`what=colonists` `x`,`y` within 1.1 m in front of `<UY>` and 0.6 m either side of `<UX>`).
 64. `what=stations`: the bench has `"blocked":false` and `"use":"usable"`.
-65. `walls?pts=<UX-1.5>,<UY+0.7>;<UX+1.5>,<UY+0.7>&host=0&built=1`, a wall across the strip: an orange marker with an exclamation mark shows over the bench, and one toast reads "Test parts station blocked" with "Nowhere to stand". A craft already under way finishes first.
-66. `what=stations`: `"blocked":true`, `"use":"blocked"`, and its job still listed.
-67. Click the bench: its panel opens with "Blocked: Nowhere to stand" first, then what to do about it.
-68. Open Tasks: the bench's rows read "Blocked: nowhere to stand - move what is in the way", and Bob does other work.
-69. Wait: no second toast while it stays blocked.
-70. Click the wall, then Demolish: once Bob has torn it down the marker and the panel note go, no toast shows, and Bob goes back to crafting (`what=stations` `completed` rises).
-71. `spawn?def=TestPartsBox&at=<UX>,<UY+0.75>&n=1&scatter=0`, into the bench's strip: a 400 naming "Blocks another item".
-72. `walls?pts=<UX+4>,<UY+0.7>;<UX+6>,<UY+0.7>&host=0&built=1`, then `spawn?def=TestPartsStation&at=<UX+5>,<UY>&n=1&scatter=0&turn=0`, its strip across that wall: a 400 naming "No room to use it". The same with `turn=180` is placed.
-73. `reveal?on=0`, then `place?def=TestPartsStation`, turn the ghost with E until its arrow points away from explored ground, and move it to the edge of what has been seen, its body on seen ground and its strip on unseen ground: the ghost is red and `what=placement` `reason` is "Use area unexplored". Press Esc.
-74. Exit the game.
+65. `walls?pts=<UX-1.5>,<UY+0.7>;<UX+1.5>,<UY+0.7>&host=0&built=1`, a wall across the strip: an orange badge with an exclamation mark stands above the bench, clear of its top.
+66. Read the toasts: one reads "Test parts station blocked" with "Nowhere to stand." A craft already under way finishes first.
+67. `what=stations`: `"blocked":true`, `"use":"blocked"`, and its job still listed.
+68. Click the bench: its panel opens with "Blocked: nowhere to stand" first, then what to do about it in a plain sentence.
+69. Click Open Crafting Menu: Add to Queue is disabled, with "Blocked: nowhere to stand" beside it.
+70. Press Esc: the dialog closes.
+71. Open Tasks: the bench's craft row reads "Blocked: nowhere to stand - move what is in the way", its feeder rows "Blocked: nowhere to stand - needs 1", and Bob does other work.
+72. Wait half a minute: no second toast.
+73. Click the wall: its panel opens.
+74. Click Demolish: once Bob has torn the wall down, the badge and the panel note go, no toast shows, and Bob goes back to crafting (`what=stations` `completed` rises).
+75. `spawn?def=TestPartsBox&at=<UX>,<UY+0.75>&n=1&scatter=0`, into the bench's strip: a 400 naming "Blocks another item".
+76. `walls?pts=<UX+4>,<UY+0.7>;<UX+6>,<UY+0.7>&host=0&built=1`: a second wall, 4 m east.
+77. `spawn?def=TestPartsStation&at=<UX+5>,<UY>&n=1&scatter=0&turn=0`, its strip across that wall: a 400 naming "No room to use it".
+78. `spawn?def=TestPartsStation&at=<UX+5>,<UY>&n=1&scatter=0&turn=180`, its strip facing away from the wall: placed.
+79. `spawn?def=TestPartsCrate&at=<UX>,<UY+4>&n=1&scatter=0&turn=0` (a crate used from a rectangle off its left side or a circle off its right): placed, `what=storage` `"use":"usable"`.
+80. `walls?pts=<UX-0.65>,<UY+3.4>;<UX-0.65>,<UY+4.6>&host=0&built=1`, splitting the left area: `what=storage` still `"use":"usable"` (the circle is free), no badge.
+81. `walls?pts=<UX+0.75>,<UY+3.4>;<UX+0.75>,<UY+4.6>&host=0&built=1`, splitting the circle: `"use":"blocked"`, the badge over the crate, and a toast.
+82. `reveal?on=0`: the ground nobody has seen goes dark.
+83. `place?def=TestPartsStation`: the ghost follows the pointer.
+84. Press E until the arrow on its top points away from the explored ground.
+85. Move the pointer to the edge of what has been seen, the ghost's body on seen ground and its strip on unseen ground: the ghost is red and `what=placement` `reason` is "Use area unexplored".
+86. Press Esc: placement ends.
+87. Exit the game.
