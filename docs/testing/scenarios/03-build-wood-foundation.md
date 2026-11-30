@@ -178,7 +178,7 @@ Run steps 33 to 61 after the pass / fail check below: they go to the main menu a
 
 35. Pick Settings: the Settings scene shows a Drawing Settings section.
 
-36. Switch on Angle steps, Guides from the shape, Common lengths, and Angle readout: each reads on.
+36. Pick the Basic preset (every helper on by default; it turns them off), then switch on Angle steps, Guides from the shape, Common lengths, and Angle readout: each reads on, and the other four helpers read off.
 
 37. Pick Back, then Quick Start: a new game shows, and `settings` has `angleSteps`, `guidesFromShape`, `commonLengths` and `angleReadout` true.
 

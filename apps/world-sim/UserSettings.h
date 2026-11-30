@@ -10,6 +10,8 @@
 #include <assets/ConstructionRegistry.h>
 #include <construction/DrawingAids.h>
 
+#include <nlohmann/json_fwd.hpp>
+
 namespace app {
 	class Settings;
 } // namespace app
@@ -47,6 +49,14 @@ namespace world_sim {
 	/// `settings` with `preset` applied: the eight helper switches all off or all on, Round
 	/// lengths on, and the foundation tool; Show key guide stays as it is.
 	[[nodiscard]] DrawingSettings withPreset(DrawingSettings settings, DrawingPreset preset);
+
+	/// The settings file's version, the App's settingsVersion. 2: the drawing helpers default on.
+	inline constexpr int kSettingsVersion = 2;
+
+	/// The App's migrateSettings: brings a file's values from `fromVersion` up to kSettingsVersion. A
+	/// file older than 2 saved the eight drawing helpers when they defaulted off, so their keys are dropped
+	/// and they take the defaults; every other key stays.
+	void migrateSettings(nlohmann::json& values, int fromVersion);
 
 	/// "Rectangle" or "Freeform": the settings file's and the state view's word for a tool.
 	[[nodiscard]] const char* foundationToolName(assets::FoundationTool tool);

@@ -467,7 +467,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
     - The view reports text only; the strip's colour for the line is not in it.
   - A scenario that checks a refusal asserts `status.valid` false and `status.message`.
 
-A Freeform shape with two points placed and the pointer on a third:
+A Freeform shape with two points placed and the pointer on a third, after the Freeform preset turned the helpers off:
 
 ```json
 {"tool":"foundationFreeform","followingPointer":true,
@@ -491,19 +491,19 @@ The defaults are `<DrawingSettingsDefaults>` in `assets/config/construction/snap
 
 | Key | Default | Settings label |
 |-----|---------|----------------|
-| `angleSteps` | false | Angle steps |
-| `guidesFromShape` | false | Guides from the shape |
-| `alignToExistingBuildings` | false | Align to existing buildings |
-| `guidesFromWorldAxes` | false | Guides from the world axes |
-| `guideCrossings` | false | Crossings |
-| `commonLengths` | false | Common lengths |
-| `guideDistances` | false | Guide distances |
-| `angleReadout` | false | Angle readout |
+| `angleSteps` | true | Angle steps |
+| `guidesFromShape` | true | Guides from the shape |
+| `alignToExistingBuildings` | true | Align to existing buildings |
+| `guidesFromWorldAxes` | true | Guides from the world axes |
+| `guideCrossings` | true | Crossings |
+| `commonLengths` | true | Common lengths |
+| `guideDistances` | true | Guide distances |
+| `angleReadout` | true | Angle readout |
 | `roundLengths` | true | Round lengths to 0.1 m |
 | `showKeyGuide` | true | Show key guide while drawing |
 | `foundationTool` | Rectangle | No row: the presets and the config strip's tool picker set it |
 
-Every key but the last is true or false, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`.
+Every key but the last is true or false, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`; a file saved before version 2 has its eight helper keys ignored once, so they take these defaults.
 
 ### The camera view
 

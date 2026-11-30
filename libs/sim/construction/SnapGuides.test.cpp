@@ -785,8 +785,8 @@ TEST_F(SnapGuides, WallChainPointWindow) {
 
 // --- The world axes, and what ships ----------------------------------------------------
 // The fourth corner of an axis-aligned rectangle locks to both axes once world-axis guides
-// and crossings are on; the player's starting aids (shippedAids, from DrawingSettingsDefaults)
-// have every helper off and leave that corner to the pointer, the length rounded.
+// and crossings are on; with every helper off (helpersOffAids, the Basic and Freeform presets)
+// that corner is the pointer's, the length rounded.
 
 namespace {
 	DrawingAids worldAxesAndCrossings() {
@@ -854,13 +854,13 @@ TEST_F(SnapGuides, WorldAxesLockEitherAxis) {
 	}
 }
 
-TEST_F(SnapGuides, ShippedAidsOnlyRoundTheLength) {
+TEST_F(SnapGuides, HelpersOffOnlyRoundTheLength) {
 	// No guide, no crossing, no angle step: the point stays on the pointer's direction from
 	// the previous point, its length rounded to 0.1 m. That holds at the fourth corner too.
 	const std::vector<Vec2> points{{0.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 6.0F}};
 	for (const bool wallTool : {false, true}) {
 		for (const Vec2 cursor : {Vec2{4.0F, 3.0F}, Vec2{0.2F, 5.85F}}) {
-			const SnapResult result = snapWith(wallTool, points, cursor, shippedAids());
+			const SnapResult result = snapWith(wallTool, points, cursor, helpersOffAids());
 			EXPECT_EQ(result.kind, SnapKind::None) << wallTool;
 			EXPECT_EQ(result.guideCount, 0U) << wallTool;
 			EXPECT_EQ(result.lengthSnap, LengthSnapKind::Rounded) << wallTool;

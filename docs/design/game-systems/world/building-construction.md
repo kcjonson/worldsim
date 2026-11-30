@@ -56,11 +56,11 @@ V1: **wood** and **stone**. A foundation is one material throughout; no mixed-ma
 
 ### Drawing
 
-Drawing comes in three levels, and a new player meets the first. The point is onboarding: a first colony shouldn't die, and a first-time player shouldn't leave, because the drawing tools asked too much of them at once. So the default draws a good square building in two clicks, freeform drawing is one choice away, and the precision helpers wait in Drawing Settings for whoever wants them.
+Drawing comes in three levels, and a new player meets the first. The point is onboarding: a first colony shouldn't die, and a first-time player shouldn't leave, because the drawing tools asked too much of them at once. So the default draws a good square building in two clicks, and freeform drawing is one choice away with every helper on from the start; Drawing Settings turns them off one by one, or all at once with the Basic and Freeform presets.
 
 1. **Basic: the Rectangle tool.** The default foundation tool. Two clicks, or a drag, make an axis-aligned rectangle. Each corner lands on an existing building's corner or edge when one is near, and otherwise where the pointer is; the sides round to 0.1 m.
-2. **Freeform: the Freeform tool, helpers off.** Any polygon, point by point. It still lands on existing corners and edges, closes on its first point, and rounds segment lengths to 0.1 m; nothing else pulls the cursor.
-3. **Freeform with helpers.** Each helper in [Drawing Settings](#drawing-settings) switches on one kind of snapping together with what it draws. They are independent: a player can take one, several, or all of them.
+2. **Freeform: the Freeform tool, helpers off** (the Freeform preset). Any polygon, point by point. It still lands on existing corners and edges, closes on its first point, and rounds segment lengths to 0.1 m; nothing else pulls the cursor.
+3. **Freeform with helpers**, what the Freeform tool starts with. Each helper in [Drawing Settings](#drawing-settings) switches on one kind of snapping together with what it draws. They are independent: a player can take one, several, or all of them.
 
 The wall tool has no rectangle; it follows the same helper settings (Walls > Drawing).
 
@@ -102,7 +102,7 @@ With every helper off a point goes, first that applies wins: onto the first poin
 
 #### Helpers
 
-Each helper is a switch in Drawing Settings, off until the player turns it on, and turns on both its snapping and its drawing.
+Each helper is a switch in Drawing Settings, on until the player turns it off, and turns on both its snapping and its drawing.
 
 | Helper | What it snaps to | What it draws |
 |--------|------------------|---------------|
@@ -503,20 +503,20 @@ Changing material or thickness mid-session applies to the next shape, not shapes
 
 ### Drawing Settings
 
-A "Drawing Settings" pane in the game's Settings holds the player's choices about the drawing tools. Everything else about snapping (every radius, range, tolerance, count, the priority rule, the length increment's value, and the look) is tuning in the construction config file, not a player setting. Defaults are what a new player meets: the rectangle tool and no helpers.
+A "Drawing Settings" pane in the game's Settings holds the player's choices about the drawing tools. Everything else about snapping (every radius, range, tolerance, count, the priority rule, the length increment's value, and the look) is tuning in the construction config file, not a player setting. Defaults are what a new player meets: the rectangle tool, and every helper on for the Freeform and wall tools.
 
 Three buttons lead the pane, under its heading and above the first switch, for the three levels of drawing: **Basic** (the Rectangle tool, every helper off), **Freeform** (the Freeform tool, every helper off), and **Freeform with helpers** (the Freeform tool, every helper on). Each sets the eight helpers, turns Round lengths on, and makes its tool the one Build > Foundation opens; it leaves Show key guide as it is. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A foundation tool left on in the paused game with nothing placed becomes the preset's tool on returning to it; one with a point or a corner placed keeps its shape and its tool, and the preset's tool opens at the next Build > Foundation.
 
 | Setting | Default | What the player reads |
 |---------|---------|-----------------------|
-| Angle steps | off | Turn segments in 15 degree steps. |
-| Guides from the shape | off | Line up with the shape's own edges, parallel or square. |
-| Align to existing buildings | off | Line up with nearby buildings' edges and corners. |
-| Guides from the world axes | off | Line up north-south and east-west with points and corners. |
-| Crossings | off | Snap to where two guides meet. |
-| Common lengths | off | Match the lengths of edges already built. |
-| Guide distances | off | Show how far the cursor is along each guide. |
-| Angle readout | off | Show the angle of a corner that is not square. |
+| Angle steps | on | Turn segments in 15 degree steps. |
+| Guides from the shape | on | Line up with the shape's own edges, parallel or square. |
+| Align to existing buildings | on | Line up with nearby buildings' edges and corners. |
+| Guides from the world axes | on | Line up north-south and east-west with points and corners. |
+| Crossings | on | Snap to where two guides meet. |
+| Common lengths | on | Match the lengths of edges already built. |
+| Guide distances | on | Show how far the cursor is along each guide. |
+| Angle readout | on | Show the angle of a corner that is not square. |
 | Round lengths to 0.1 m | on | Segment lengths come out round. |
 | Show key guide while drawing | on | A small panel with the keys and what the lines mean. |
 | Foundation tool | Rectangle (or Freeform) | No control of its own: the presets and the config strip's tool picker set it. |
@@ -620,7 +620,7 @@ In the spirit of everything else in the game, no magic numbers in code. Constrai
 | Shape constraints | min corner angle, min point spacing, segment clearance, min/max area, max points |
 | Snap behavior | angle step, snap radii, guide range, catch distance, angle catch window, merge distance, crossing minimum angle and radius, direction tolerance, nearby-direction and corner counts, the priority rule |
 | Common lengths and rounding | sources, range, catch, merge tolerance, count, minimum, whether a length beats a crossing, the length increment (0.1 m) and what rounds on a guide through another point |
-| Drawing Settings defaults | each setting's default (helpers off, Round lengths on, key guide on) |
+| Drawing Settings defaults | each setting's default (helpers on, Round lengths on, key guide on) |
 | Drawing look | guide dot pattern, width, opacity, colour (one, or by source), marker opacity and sizes, label size and decimals |
 | Construction | refund percentage, max concurrent builders per size, work formulas' factors |
 | Opening types | widths (meters), margins, materials allowed |
@@ -706,6 +706,7 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **No grid in the Rectangle tool**, over the prototype's grid (1 m, or 0.5 m in Drawing Settings), from the owner: "when in square mode, it should not snap to a grid on the first point (or any point)", and "we are deliverately non grided, thats the whole point of this engine!" Both corners go where the pointer is unless existing geometry catches them; the grid spacing setting and the cross drawn on a grid point went with the grid.
 - **The Rectangle tool takes the Freeform tool's geometry snaps**, from the owner: "yes, the rectangle snap should snap to the same geometry snaps that freeform does if they exist." Read in the build, not by the owner, as the adjacency snaps to existing corners and edges, with the Freeform tool's radii, on both corners, and not the helper guides: the rectangle still takes no guides, angle steps, or common lengths. An edge catches the corner at the nearest point on the edge, as in the Freeform tool, and the rectangle has no switch of its own for these snaps.
 - **The rectangle's sides round to 0.1 m from the first corner**, chosen in the build, not by the owner, over leaving the second corner where the pointer is: with Round lengths on, the width and depth round as a Freeform segment's length does, and an existing corner or edge wins over the rounding, as adjacency does in the Freeform tool. The first corner has nothing to measure from and is not rounded.
+- **The helpers default on**, from the owner: "note, I didn't change any settings at all. I expected the default settings to have the snap behavior on like the prototype, not opt in". This reverses "Angle steps are a helper, off by default" and the earlier off defaults for every helper: a new player's Freeform and wall tools start as the prototype's Freeform with helpers, and the Basic and Freeform presets turn them off. Defaulting the two readouts, Guide distances and Angle readout, on along with the six snapping helpers was chosen in the build, not by the owner, to match that preset. A settings file saved before the change, whose helper values were the old off defaults, has them ignored once, so the player gets the new defaults without a visit to Settings.
 
 ## Addendum: enclosed look decisions
 

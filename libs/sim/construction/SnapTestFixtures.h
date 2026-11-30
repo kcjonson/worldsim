@@ -53,19 +53,9 @@ namespace construction::snap_test {
 		return DrawingAids{};
 	}
 
-	/// What a player starts with: the engine-facing part of the shipped Drawing Settings'
-	/// in-code defaults, so a test built on it follows the defaults when they change.
-	inline DrawingAids shippedAids() {
-		const assets::DrawingSettingsDefaults defaults;
-		return DrawingAids{
-			.angleSteps = defaults.angleSteps,
-			.guidesFromShape = defaults.guidesFromShape,
-			.alignToExistingBuildings = defaults.alignToExistingBuildings,
-			.guidesFromWorldAxes = defaults.guidesFromWorldAxes,
-			.guideCrossings = defaults.guideCrossings,
-			.commonLengths = defaults.commonLengths,
-			.roundLengths = defaults.roundLengths,
-		};
+	/// The Basic and Freeform presets' aids: every helper off, Round lengths on.
+	inline DrawingAids helpersOffAids() {
+		return DrawingAids{.roundLengths = true};
 	}
 
 	inline SnapInput foundationInput(const DrawingAids& aids = guideAidsOn()) {

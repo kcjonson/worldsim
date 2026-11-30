@@ -332,8 +332,7 @@ TEST_F(ConstructionRegistryTest, Snapping_Parsed) {
 	EXPECT_FLOAT_EQ(s.doubleClickSeconds, 0.4F);
 	EXPECT_FLOAT_EQ(s.doubleClickDistancePx, 4.0F);
 
-	// The shipped XML and the in-code defaults (which the engine tests read through
-	// shippedAids) are two copies of the player's starting settings; they must not drift.
+	// The shipped XML and the in-code defaults are two copies of the player's starting settings; they must not drift.
 	const DrawingSettingsDefaults& d = s.drawingSettingsDefaults;
 	const DrawingSettingsDefaults  inCode;
 	EXPECT_EQ(d.angleSteps, inCode.angleSteps);
@@ -363,19 +362,19 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheClickLimitsInTheFile) {
 	EXPECT_FLOAT_EQ(ConstructionRegistry::Get().snapping().doubleClickDistancePx, distance.text().as_float());
 }
 
-// A new player meets the Rectangle tool and no helpers: every helper off, Round lengths and
-// Show key guide on (building-construction D14).
+// A new player meets the Rectangle tool and every helper on, as the prototype's Freeform with
+// helpers has them, with Round lengths and Show key guide on (building-construction D14).
 TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
 	const DrawingSettingsDefaults& shipped = ConstructionRegistry::Get().snapping().drawingSettingsDefaults;
-	EXPECT_FALSE(shipped.angleSteps);
-	EXPECT_FALSE(shipped.guidesFromShape);
-	EXPECT_FALSE(shipped.alignToExistingBuildings);
-	EXPECT_FALSE(shipped.guidesFromWorldAxes);
-	EXPECT_FALSE(shipped.guideCrossings);
-	EXPECT_FALSE(shipped.commonLengths);
-	EXPECT_FALSE(shipped.guideDistances);
-	EXPECT_FALSE(shipped.angleReadout);
+	EXPECT_TRUE(shipped.angleSteps);
+	EXPECT_TRUE(shipped.guidesFromShape);
+	EXPECT_TRUE(shipped.alignToExistingBuildings);
+	EXPECT_TRUE(shipped.guidesFromWorldAxes);
+	EXPECT_TRUE(shipped.guideCrossings);
+	EXPECT_TRUE(shipped.commonLengths);
+	EXPECT_TRUE(shipped.guideDistances);
+	EXPECT_TRUE(shipped.angleReadout);
 	EXPECT_TRUE(shipped.roundLengths);
 	EXPECT_TRUE(shipped.showKeyGuide);
 	EXPECT_EQ(shipped.foundationTool, FoundationTool::Rectangle);

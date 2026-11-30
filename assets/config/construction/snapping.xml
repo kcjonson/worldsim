@@ -99,19 +99,18 @@
   <doubleClickDistancePx>4.0</doubleClickDistancePx>
 
   <!-- The player's Drawing Settings at first launch, what a new player meets: every
-       helper off (the Rectangle tool covers the square building; a rectangle's fourth
-       corner lands on the crossing of two guides once world-axis guides and crossings are
-       switched on), Round lengths and Show key guide on, and Build > Foundation
-       opening the Rectangle tool (foundationTool: rectangle or freeform). -->
+       helper on, as the prototype's "Freeform with helpers" has them, Round lengths and
+       Show key guide on, and Build > Foundation opening the Rectangle tool (foundationTool:
+       rectangle or freeform). The Basic and Freeform presets turn the helpers off. -->
   <DrawingSettingsDefaults>
-    <angleSteps>false</angleSteps>
-    <guidesFromShape>false</guidesFromShape>
-    <alignToExistingBuildings>false</alignToExistingBuildings>
-    <guidesFromWorldAxes>false</guidesFromWorldAxes>
-    <guideCrossings>false</guideCrossings>
-    <commonLengths>false</commonLengths>
-    <guideDistances>false</guideDistances>
-    <angleReadout>false</angleReadout>
+    <angleSteps>true</angleSteps>
+    <guidesFromShape>true</guidesFromShape>
+    <alignToExistingBuildings>true</alignToExistingBuildings>
+    <guidesFromWorldAxes>true</guidesFromWorldAxes>
+    <guideCrossings>true</guideCrossings>
+    <commonLengths>true</commonLengths>
+    <guideDistances>true</guideDistances>
+    <angleReadout>true</angleReadout>
     <roundLengths>true</roundLengths>
     <showKeyGuide>true</showKeyGuide>
     <foundationTool>rectangle</foundationTool>

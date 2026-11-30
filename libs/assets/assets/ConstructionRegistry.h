@@ -190,17 +190,17 @@ namespace assets {
 	enum class FoundationTool { Rectangle, Freeform };
 
 	/// Starting value of each player-facing Drawing Setting, one field per setting: what a
-	/// new player meets, every helper off, Round lengths and Show key guide on,
+	/// new player meets, every helper on, Round lengths and Show key guide on,
 	/// and the Rectangle tool behind Build > Foundation.
 	struct DrawingSettingsDefaults {
-		bool		   angleSteps = false;
-		bool		   guidesFromShape = false;
-		bool		   alignToExistingBuildings = false;
-		bool		   guidesFromWorldAxes = false;
-		bool		   guideCrossings = false;
-		bool		   commonLengths = false;
-		bool		   guideDistances = false;
-		bool		   angleReadout = false;
+		bool		   angleSteps = true;
+		bool		   guidesFromShape = true;
+		bool		   alignToExistingBuildings = true;
+		bool		   guidesFromWorldAxes = true;
+		bool		   guideCrossings = true;
+		bool		   commonLengths = true;
+		bool		   guideDistances = true;
+		bool		   angleReadout = true;
 		bool		   roundLengths = true;
 		bool		   showKeyGuide = true;
 		FoundationTool foundationTool = FoundationTool::Rectangle;
