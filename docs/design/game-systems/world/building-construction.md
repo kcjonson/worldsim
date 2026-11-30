@@ -119,7 +119,7 @@ Length rounding is not a helper: it is basic behaviour, on by default, with its 
 
 ### Snapping and guides
 
-Every catch distance, the reach within which the pointer takes something (a corner, an edge, a guide, a crossing, the close, a common length), is a distance on the screen, in window pixels, the same at every zoom and every Interface size: 16 px for a corner, 12 px for an edge, a guide, or a common length, 20 px for the close, 40 px for a crossing. At 40 px per metre they are 0.4 m for a corner, 0.3 m for an edge, a guide, or a common length, 0.5 m for the close, and 1 m for a crossing. Everything else here measured in metres (a guide's range, a merge distance, a length) is a world distance.
+Every catch distance, the reach within which the pointer takes something (a corner, an edge, a guide, a crossing, the close, a common length), is a distance on the screen, in window pixels, the same at every zoom and every Interface size: 16 px for a corner, 12 px for an edge, a guide, or a common length, 20 px for the close, 40 px for a crossing. At 40 px per metre they are 0.4 m for a corner, 0.3 m for an edge, a guide, or a common length, 0.5 m for the close, and 1 m for a crossing. Everything else here measured in metres (a guide's range, a length) is a world distance.
 
 Pure freeform produces accidental 87-degree corners and 4.97 m walls that read as mistakes. The basic tools avoid them by construction (the rectangle's square corners, the length rounding); the helpers are the precise version, and each is escapable with Alt. Mechanism, config, and tests: [architecture D12](../../../technical/building-construction-architecture.md#d12-snap-engine-helpers-guides-lengths).
 
@@ -620,7 +620,7 @@ In the spirit of everything else in the game, no magic numbers in code. Constrai
 | Wall thickness presets | per material: thickness values (meters) and their stat multipliers |
 | Pathing clearance | the root constant the distance constraints derive from |
 | Shape constraints | min corner angle, min point spacing, segment clearance, min/max area, max points |
-| Snap behavior | angle step, the catch distances in screen pixels (corner, edge, guide, crossing, close, common length, and the placement tool's flush slide shares the edge catch), guide range, angle catch window, merge distance, crossing minimum angle and radius, direction tolerance, nearby-direction and corner counts, the priority rule |
+| Snap behavior | angle step, the catch distances in screen pixels (corner, edge, guide, crossing, close, common length, and the placement tool's flush slide shares the edge catch), guide range, angle catch window, crossing minimum angle and radius, direction tolerance, nearby-direction and corner counts, the priority rule |
 | Common lengths and rounding | sources, range, catch, merge tolerance, count, minimum, whether a length beats a crossing, the rounding bands (an increment and the screen scale from which it applies) and what rounds on a guide through another point |
 | Drawing Settings defaults | each setting's default (helpers on, Round lengths on, key guide on) |
 | Drawing look | guide dot pattern, width, opacity, colour (one, or by source), marker opacity and sizes, label size and decimals |
