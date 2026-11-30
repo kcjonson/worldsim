@@ -53,7 +53,8 @@ namespace ecs {
 			inputs.visibility->appendSeenEdges(lower - reach, upper + reach, ground.seenEdges);
 		}
 
-		for (const std::vector<assets::AreaPolygon>& area : outlines.useAreas) {
+		// Each area as eroded on its own when its def loaded, put where the item stands: only the world is subtracted here.
+		for (const assets::StandingRegion& area : outlines.erodedAreas) {
 			assets::StandingRegion region = assets::standingRegion(
 				area, obstacles, &ground, assets::GroundReading::Explored, assets::kLargestColonistRadiusMeters, turnRadians
 			);
@@ -69,7 +70,7 @@ namespace ecs {
 		}
 		verdict.use = UseState::Blocked;
 		if (verdict.reachesUnexplored) {
-			const bool roomIfExplored = std::ranges::any_of(outlines.useAreas, [&](const std::vector<assets::AreaPolygon>& area) {
+			const bool roomIfExplored = std::ranges::any_of(outlines.erodedAreas, [&](const assets::StandingRegion& area) {
 				return !assets::standingRegion(area, obstacles, &ground, assets::GroundReading::Whole, assets::kLargestColonistRadiusMeters, turnRadians)
 							.empty();
 			});

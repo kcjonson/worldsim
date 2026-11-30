@@ -54,6 +54,21 @@ namespace assets {
 		float radiusMeters, float turnRadians
 	);
 
+	/// `area` eroded on its own, in its item's frame at turn 0: what does not change as the item is placed, worked out
+	/// once a def and put in the world by placedRegion.
+	[[nodiscard]] StandingRegion erodedArea(const std::vector<AreaPolygon>& area, float radiusMeters);
+
+	/// standingRegion from an area already eroded on its own and put in the world (`eroded`): the same region, with
+	/// only the obstacles and the ground left to subtract.
+	[[nodiscard]] StandingRegion standingRegion(
+		const StandingRegion& eroded, const std::vector<std::vector<glm::vec2>>& obstacles, const OpenGround* ground, GroundReading reading,
+		float radiusMeters, float turnRadians
+	);
+
+	/// `region` (in an item's frame) turned by `turnRadians` and moved to `position`, as InstanceTransform puts the
+	/// item's outlines.
+	[[nodiscard]] StandingRegion placedRegion(const StandingRegion& region, glm::vec2 position, float turnRadians);
+
 	/// The point of `piece` nearest `from`, in metres: `from` itself when it lies inside, else the nearest boundary point
 	/// taken `insetMeters` in where the piece is wide enough for that, and left on the boundary where it is not.
 	[[nodiscard]] glm::vec2 nearestPointIn(const geometry::RegionPolygon& piece, glm::vec2 from, float insetMeters);

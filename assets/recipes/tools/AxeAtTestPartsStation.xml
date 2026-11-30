@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- A primitive axe made at the test parts station (assets/world/misc/TestPartsStation), so that station's crafting
-     dialog has a recipe to order and its use area is exercised by a real craft. Known from the start. -->
+     dialog has a recipe to order and its use area is exercised by a real craft. -->
 <RecipeDef>
     <defName>Recipe_AxeAtTestPartsStation</defName>
-    <label>Primitive Axe (test station)</label>
+    <label>Axe (test)</label>
     <description>The primitive axe, made at the test parts station.</description>
 
     <inputs>
@@ -21,5 +21,5 @@
     <skill>Woodworking</skill>
     <workAmount>500</workAmount>
 
-    <innate>true</innate>
+    <innate>false</innate>
 </RecipeDef>

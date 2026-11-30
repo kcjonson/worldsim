@@ -6,6 +6,8 @@
 // assets::PlacedEntity the placement executor would hold for it (def, position, rotation, scale, age
 // class), so nav, collision, and sight put each of its rings (nav::placedObstacleColliders) in the
 // world through nav::placedObstacleOutline like any placed obstacle (rotatable-placed-items.md 11.2).
+// The same walk lists every installed parts item, colliding or not, for PlacedItemIndex (placedParts),
+// so the ECS is walked once for both.
 //
 // Derived data: refresh() reads the ECS and diffs it against what the index held, so it is never
 // saved and a world whose entities were restored is indexed by its first refresh. Nothing creating,

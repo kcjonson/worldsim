@@ -35,6 +35,7 @@ namespace ecs {
 		for (const assets::ItemArea& area : def.parts->useAreas) {
 			if (!area.polygons.empty()) {
 				outlines.useAreas.push_back(area.polygons);
+				outlines.erodedAreas.push_back(assets::erodedArea(area.polygons, assets::kLargestColonistRadiusMeters));
 			}
 		}
 		return outlines;
@@ -53,6 +54,9 @@ namespace ecs {
 		ItemOutlines out{.collider = place(local.collider), .reserved = place(local.reserved)};
 		for (const std::vector<assets::AreaPolygon>& area : local.useAreas) {
 			out.useAreas.push_back(assets::placedArea(area, position, turnRadians));
+		}
+		for (const assets::StandingRegion& eroded : local.erodedAreas) {
+			out.erodedAreas.push_back(assets::placedRegion(eroded, position, turnRadians));
 		}
 		return out;
 	}
