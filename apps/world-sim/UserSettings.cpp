@@ -3,11 +3,8 @@
 #include <settings/Settings.h>
 #include <utils/Log.h>
 
-#include <nlohmann/json.hpp>
-
 #include <array>
 #include <string>
-#include <string_view>
 #include <utility>
 
 namespace world_sim {
@@ -29,8 +26,7 @@ namespace world_sim {
 			{"drawing.showKeyGuide", &DrawingSettings::showKeyGuide},
 		}};
 
-		// The switches a preset turns all off or all on: every one but Round lengths and Show key guide, the
-		// first eight of kSwitches.
+		// The switches a preset turns all off or all on: every one but Round lengths and Show key guide.
 		const std::array<bool DrawingSettings::*, 8> kHelpers{
 			&DrawingSettings::angleSteps,
 			&DrawingSettings::guidesFromShape,
@@ -58,20 +54,6 @@ namespace world_sim {
 		settings.roundLengths = true;
 		settings.foundationTool = preset == DrawingPreset::Basic ? assets::FoundationTool::Rectangle : assets::FoundationTool::Freeform;
 		return settings;
-	}
-
-	void migrateSettings(nlohmann::json& values, int fromVersion) {
-		if (fromVersion >= 2) {
-			return;
-		}
-		const auto drawing = values.find("drawing");
-		if (drawing == values.end() || !drawing->is_object()) {
-			return;
-		}
-		constexpr std::string_view kSection = "drawing.";
-		for (std::size_t index = 0; index < kHelpers.size(); ++index) {
-			drawing->erase(std::string(std::string_view(kSwitches[index].first).substr(kSection.size())));
-		}
 	}
 
 	const char* foundationToolName(assets::FoundationTool tool) {

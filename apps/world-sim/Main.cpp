@@ -78,8 +78,6 @@ int main(int argc, char* argv[]) {
 		 .defaultFont = theme::fontDefault,
 		 .clearColor = {0.1F, 0.1F, 0.15F, 1.0F},
 		 .settingsFile = noSettings ? std::filesystem::path() : std::filesystem::path(kSettingsFile),
-		 .settingsVersion = world_sim::kSettingsVersion,
-		 .migrateSettings = world_sim::migrateSettings,
 		 // On wherever the server is compiled in, so a Release build, which has none, logs nothing
 		 .devServer =
 			 {.enabled = app::kDevServerCompiledIn || commandLine.httpPort.has_value(),

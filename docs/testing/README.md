@@ -503,7 +503,7 @@ The defaults are `<DrawingSettingsDefaults>` in `assets/config/construction/snap
 | `showKeyGuide` | true | Show key guide while drawing |
 | `foundationTool` | Rectangle | No row: the presets and the config strip's tool picker set it |
 
-Every key but the last is true or false, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`; a file saved before version 2 has its eight helper keys ignored once, so they take these defaults.
+Every key but the last is true or false, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`.
 
 ### The camera view
 
