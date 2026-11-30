@@ -6,7 +6,9 @@ Area clearing empties a drawn region of everything standing or lying on it, so t
 
 Everything in the region that isn't the ground itself is removed by colonists, through ordinary work picked by their [work priorities](../colonists/work-priorities.md): trees felled (Fell Trees), rocks broken out (Mine), wild plants harvested and pulled (Harvest Wild), and produce, items, and loose piles hauled away (Haul to Storage). Before the user commits a region, its config strip lists what will be cleared as counts (`Clears 3 trees, 12 berry bushes, 2 rocks`), and while clearing goes on, the user's object shows the clear work outstanding.
 
-Whatever moves out of the region leaves it for good. Cleared ground stays cleared: the change is kept with the rest of play's changes to wild flora, and wild flora regenerated from the world seed is never placed inside a field or a foundation again ([Wild plant spread](./wild-plant-spread.md)).
+A clear order is a temporary work order. It is issued for a region, is done when nothing is left standing in it, and then it no longer exists as a task. Cleared ground can stop being clear afterwards: wild plants spread in ([Wild plant spread](./wild-plant-spread.md)), a colonist sets an item down, a mover (colonist or animal) wanders in. No system may assume ground it cleared, or ground released to it, is still clear. Each system that needs the ground checks it at the moment it acts, and when something has arrived it issues a new clear order for that ground, or handles the arrival itself where that is its job (the table below). Where a mover stands on ground the work needs, a colonist the player controls holds the work until they move, and any other mover is stepped out, the way colonists step out of a finishing wall. A new order does what the first did: a plant is harvested if ripe and then removed, and items are hauled out under the yield policy.
+
+The changes clearing makes are kept with the rest of play's changes to wild flora. Wild flora regenerated from the world seed is not placed into saved cleared ground when a chunk loads. That is persistence, separate from spread.
 
 Plants fall in two classes. Groundcover is every asset with role Groundcover (grasses and low cover), and the Groundcover parameter keeps or bares it. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield, then removed.
 
@@ -17,7 +19,7 @@ When a region grows (Add), the new ground is cleared by the same parameters. Whe
 | Parameter | What it sets |
 |-----------|--------------|
 | Region | The polygon to clear, with holes where the user allows them. Things in a hole are outside the region and are left alone |
-| Release | When cleared ground is handed to the user's next work: the whole region at once, once every part is clear, or by position, any part of the region with nothing left standing on it as soon as it is clear, so the next work starts on cleared ground while clearing goes on elsewhere. Released ground is ground; the user's own work cuts its jobs over it |
+| Release | When cleared ground is handed to the user's next work: the whole region at once, once every part is clear, or by position, any part of the region with nothing left standing on it as soon as it is clear, so the next work starts on cleared ground while clearing goes on elsewhere. Released ground is ground; the user's own work cuts its jobs over it, and checks it again when that work starts |
 | Groundcover | Bared: groundcover is removed with nothing to show for it when the user's work starts on that ground. Left: groundcover stays for the user's own work to deal with |
 | Yield | What happens to what the clearing produces and finds (below) |
 | Kept | What the clear spares. Every user keeps nothing |
@@ -39,12 +41,23 @@ One policy, used by every user:
 | Dumping zone | Its polygon | By position: dumping starts on cleared ground | Left | Nothing |
 | Path | Its polygon | By position | Bared | Nothing |
 
+What checks the ground afterwards, and when:
+
+| User | What checks | When | What it does with an arrival |
+|------|-------------|------|------------------------------|
+| Foundation | Its build work | Before starting, and before each stretch of work | Plants and items get a new clear order; the player's colonist in the footprint is waited on, any other mover is stepped out. Once built, the floor is the barrier and nothing is checked |
+| Field, before sowing | Tilling and sowing | The ground they are about to work | Plants and items get a new clear order; the player's colonist in the way is waited on, any other mover is stepped out |
+| Field, after sowing | Tending | Its own rounds | A spreading plant is a weed ([Farming](./farming.md#weeds)), handled by tending with no clear order. An item set down gets a new clear order and is hauled out. Movers walk between rows and are not asked to leave |
+| Dumping zone | Dumping | When a colonist is about to set something down | Groundcover is left. A plant that blocks dumping gets a new clear order. Items are the zone's contents. Movers walk through |
+| Path | Its upkeep | Periodically | When something has grown or been left on it, a new clear order is issued. Movers walk through |
+
 [Building and construction](./building-construction.md#obstacles-auto-clear) and [Farming](./farming.md#clearing) give each user's reasons. A player who wants to keep a particular plant or thing subtracts it from the region.
 
 ## Requirements
 
 The region is the user's polygon.
 
+- A clear order ends when its region is clear. Anything arriving later is a new order from the system that needs the ground.
 - A thing is in the region when its position is inside the polygon or on its edge, and outside every hole.
 - "Nearest ground outside" is found against the region's polygon and the other zones', fields', and footprints' polygons, never by sampling the ground.
 - Clearing work is ordinary work through the task system, claimed and worked like any other.
@@ -54,6 +67,6 @@ The region is the user's polygon.
 - [Building and construction](./building-construction.md): foundations, which clear their footprint.
 - [Farming](./farming.md): fields, which release cleared ground by position and keep groundcover for tilling.
 - [Area drawing](./area-drawing.md): the shared tools regions are drawn with.
-- [Wild plant spread](./wild-plant-spread.md): persistence of cleared ground, and what grows back.
+- [Wild plant spread](./wild-plant-spread.md): what grows back into cleared ground, and persistence.
 - [Storage system](../../features/storage-system.md): where cleared produce goes.
 - [Task claims: build-site clear](../../../technical/task-claims.md#build-site-clear): how a foundation's footprint is emptied in code.

@@ -24,7 +24,7 @@ Plants in the world are already abstractions. One berry bush on screen is a patc
 - Produce is a mass noun counted in kg: Potatoes 312 kg, Barley 41 kg, Berries 6 kg. Item names are plural or mass nouns for the same reason.
 - Stand areas are set per crop. Large-plant crops (squash, cabbage) use 1 m2 stands, row crops 1.5 to 2 m2, and broadcast grain 4 m2.
 
-Stands, the weeds among them, and the field's worked ground (tilled, sown) are saved. Wild flora regenerates from the world seed when a chunk loads, but never inside a field or a foundation, and every change play makes to wild flora is kept ([Wild plant spread](./wild-plant-spread.md)).
+Stands, the weeds among them, and the field's worked ground (tilled, sown) are saved. Wild flora regenerates from the world seed when a chunk loads, but not into saved cleared ground such as a field or a foundation, and every change play makes to wild flora is kept ([Wild plant spread](./wild-plant-spread.md)).
 
 ### Simulation and scale
 
@@ -120,6 +120,7 @@ A field clears its ground with [Area clearing](./area-clearing.md), the one clea
 - Groundcover: left. Groundcover (grasses and low cover) stays, and tilling turns it under.
 - Yield: the shared policy. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield (berries, or seed the colony knows how to gather), then removed; a felled tree gives its wood, produce is hauled by storage, and items are hauled to the nearest ground outside the field and outside any other zone.
 - Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant subtracts it from the field.
+- Checks: cleared ground is not assumed to stay clear. Tilling and sowing check the ground they are about to work, and a plant or item that has arrived gets a new clear order; a colonist the player controls in the way is waited on, and any other mover is stepped out. After sowing, a plant spreading into the field is a weed handled by tending, not a clear order, and an item set down gets a new clear order and is hauled out. Movers walk between rows and are not asked to leave.
 
 The config strip lists what a finished field will clear before the player commits it, as counts (`Clears 3 trees, 12 berry bushes, 2 rocks`), so nobody loses a berry thicket by surprise.
 
@@ -958,7 +959,7 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 Calls made in review, 2026-11-30:
 
 - Clearing is one behaviour, [Area clearing](./area-clearing.md), with parameters per user. Fields clear everything, wild plants of their own crop included; adopting wild stands is dropped.
-- Weeds, volunteers, and regrowth on removed fields are [Wild plant spread](./wild-plant-spread.md), with no farming spawner. Play's changes to wild flora persist, fields and foundations exclude regenerated flora, and weeds are capped per m2 by species.
+- Weeds, volunteers, and regrowth on removed fields are [Wild plant spread](./wild-plant-spread.md), with no farming spawner. Play's changes to wild flora persist, regenerated flora is not placed into saved fields or foundations, and weeds are capped per m2 by species.
 - Seed demand is a standing goal per crop, all year. Prepare tills only what the seed will cover. Each sow window ends at a latest-sow date from the normals. The reserve is per crop and colony-wide. A filling field has Grow for (Seed and food by default, half eaten; or Seed first). Grain from grams takes several years to fill a field.
 - Picking a crop with a family rest or a heavy draw fills a suggested rotation; a light crop may repeat. Fallow is tilled.
 - The calendar ratio stays. Weather spells run on the same year clock; heat reads the daily maximum, thermal time the daily mean; sow triggers read a lagged soil temperature. The year length is the planet's.
@@ -971,3 +972,4 @@ Calls made in review, 2026-11-30:
 - A removed field's annuals finish their cycle and die back; its perennials stay as wild plants.
 - 2026-11-30: soil is five physical values (Grain, Organics, Acidity, Fertility, Stoniness), with no named nutrients and no depth. Owner: "I like the idea of sticking to physical properties as a know limit of our game."
 - 2026-11-30: the system is Soil (not "soil fertility"), and its fast value is Fertility (was Richness). Fertility means the one value; the five together are the soil.
+- 2026-11-30: cleared ground may not stay clear: plant spread, an item a colonist drops, and a mover wandering in can all arrive after a clear. Owner: "all systems need to account for the fact". Refined: "note that clear area is a temporary work order that can be completed. once completed it no longer exists as a task. its not a long running thing". So a clear order is issued for a region and ends when it is clear, and no system assumes ground is still clear. Each checks the ground when it acts (build work before and during a stretch, tilling and sowing before working a strip, a path's upkeep, dumping) and issues a new clear order for what arrived, or handles it itself (tending takes a weed in a sown field); a mover in the way is asked to step out then.

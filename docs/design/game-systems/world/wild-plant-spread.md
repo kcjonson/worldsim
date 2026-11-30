@@ -25,7 +25,9 @@ A spread plant is a navigation obstacle only if its def gives it a collision sha
 
 Every change play makes to wild flora is kept: plants felled, cleared, gathered, and spread. A chunk that loads again shows the flora as play left it.
 
-Fields and foundations exclude regenerated wild flora: when a chunk regenerates flora from the world seed, nothing is placed inside a field's or a foundation's polygon. Spread during play keeps out of foundations, built floors, and paths, and reaches a field's sown ground only as the weeds of [Farming](./farming.md#weeds). Paths stay bare because spread excludes them. A dumping zone takes groundcover only.
+Saved cleared ground is not refilled by regeneration: when a chunk regenerates flora from the world seed, nothing is placed inside a field's, a foundation's, a path's, or a zone's polygon. That is persistence, separate from spread.
+
+Spread enters cleared ground freely, including fields, paths, foundation blueprints, and zones. What stops it is physical: a built floor, or standing water beyond the species' tolerance. Cleared ground is not protected from it, and the systems that need the ground check it when they act ([Area clearing](./area-clearing.md#users)). In a field it arrives as the weeds of [Farming](./farming.md#weeds). A path's upkeep issues clear orders for what has grown on it, and a dumping zone takes groundcover and clears only what blocks dumping.
 
 ## Requirements
 
