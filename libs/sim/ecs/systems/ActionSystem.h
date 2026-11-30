@@ -505,9 +505,9 @@ private:
 	/// Where `target` stands now: its entity's position while it exists, else where it was resolved.
 	[[nodiscard]] glm::vec2 standingAt(const ChainTarget& target) const;
 
-	/// The decision system whose claim index the runner reads, found once; none in a world without one.
-	[[nodiscard]] const AIDecisionSystem* decisionSystem();
-	const AIDecisionSystem*				  decision = nullptr;
+	/// The decision system whose claim index and box list the runner reads, found once; none in a world without one.
+	[[nodiscard]] AIDecisionSystem* decisionSystem();
+	AIDecisionSystem*				aiDecisionSystem = nullptr;
 
 	/// The claims a step's query reads (ClaimReading) for the creature's chain: the kinds the `do` acting on the go's
 	/// target names, the needs the chain serves, and its rung.

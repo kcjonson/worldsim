@@ -184,6 +184,10 @@ namespace ecs {
 		/// Remove goal by destination entity (convenience for entity destruction)
 		void removeGoalByDestination(EntityID destinationEntity);
 
+		/// Moves whenever a goal is removed or the registry cleared, so whoever keeps something per goal knows when to
+		/// drop what it kept for goals gone.
+		[[nodiscard]] uint64_t removals() const { return removalCount; }
+
 		// --- Queries ---
 
 		/// Get a goal by ID
@@ -268,6 +272,8 @@ namespace ecs {
 		uint64_t nextGoalId = 1;
 
 		uint64_t nextClaimSeq = 1;
+
+		uint64_t removalCount = 0;
 
 		// Internal helpers
 		void addToIndices(const GoalTask& goal);

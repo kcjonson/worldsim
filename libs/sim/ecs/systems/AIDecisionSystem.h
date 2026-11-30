@@ -317,8 +317,11 @@ struct ChainOffer {
 	ChainTarget source;
 	ChainTarget destination;
 	ChainGoal	goal;
-	/// The first target the chain walks to (or acts at), once resolved: what a start that fails leaves its verdict on.
+	/// The first target the chain walks to (or acts at), once resolved: what a start that fails is refused on.
 	ChainTarget first;
+	/// An idle row's option, whose target is resolved only when the selection reaches it in rank order, so a decision
+	/// that picks anything above it draws nothing from the generator.
+	bool deferred = false;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
 };
@@ -662,10 +665,18 @@ private:
 	};
 
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
-	/// it), for each work entry, goal, and item the colony's goals offer, and, when nothing on a higher rung is on offer,
-	/// for each of its idle rows, each with its first target resolved, its claims read, and its rung set. Costs nothing
+	/// it), for each work entry, goal, and item the colony's goals offer, and for each of its idle rows, each with its
+	/// claims read and its rung set. Need and work options have their first target resolved here; an idle row's is
+	/// resolved when the selection reaches it (resolveDeferredChain). Fills `decision`'s runner and clock. Costs nothing
 	/// when the library offers no chain.
-	void addChainOptions(const ChainDecision& asked, struct DecisionTrace& trace);
+	void addChainOptions(ChainDecision& decision, struct DecisionTrace& trace);
+
+	/// The selection reached `option`, a chain option whose target waits (ChainOffer::deferred): resolve it now. True
+	/// when it was one.
+	bool resolveDeferredChain(const ChainDecision& decision, EvaluatedOption& option);
+
+	/// The creature's start of `offer` on `first` failed within kChainRefusalTicks AI updates (chainRefusals).
+	[[nodiscard]] bool chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const;
 
 	/// The creature's chains, by its appearance's definition; none for a creature the library does not know.
 	[[nodiscard]] const CreatureChains* creatureOf(EntityID entity) const;
@@ -705,7 +716,8 @@ private:
 
 	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
 	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does
-	/// not start, or finished at once, leaves no task, and the next decision waits for the interval.
+	/// not start, or finished at once, leaves no task, and the next decision waits for the interval; one that does not
+	/// start is refused on its first target (chainRefusals).
 	void startChainOption(
 		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, const struct Position& position,
 		const struct Memory& memory
@@ -733,6 +745,21 @@ private:
 	std::vector<ChainOffer> chainOffers;
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
+	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read
+	/// only by chain options: why a start fails (a claim on another step, a step with no target) need not be about that
+	/// target, so it is no route verdict, and the hand-written options and queries never read it.
+	struct ChainRefusal {
+		EntityID		  creature = kInvalidEntity;
+		uint32_t		  chain = 0;
+		uint64_t		  goalId = 0;
+		ChainTarget::Kind kind = ChainTarget::Kind::None;
+		uint64_t		  target = 0;
+		std::uint64_t	  until = 0;
+	};
+	std::vector<ChainRefusal> chainRefusals;
+	static constexpr std::uint64_t kChainRefusalTicks = 300;
+	/// GoalTaskRegistry::removals when the evaluator last dropped what it kept for goals gone.
+	uint64_t goalRemovalsSeen = 0;
 	/// The boxes the colony knows, listed at most once per update.
 	std::vector<queries::KnownBox> knownBoxes;
 	uint64_t					   knownBoxesStamp = 0;

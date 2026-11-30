@@ -68,9 +68,23 @@ namespace ecs {
 			GoalType::Haul, GoalType::Harvest, GoalType::Clear, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged
 		};
 
-		/// Chain options' tie-break ids sit above every id a hand-written option gives (goal ids, entity ids, memory keys
-		/// fit in the low 62 bits), so the two never compare equal.
-		constexpr uint64_t kChainTiebreakSpace = uint64_t{3} << 62;
+		/// A chain target's identity in a refusal (AIDecisionSystem::chainRefusals): a thing's memory key, a box's key
+		/// and item, a creature or an entity, a place's spot.
+		[[nodiscard]] uint64_t refusalKeyOf(const ChainTarget& target) {
+			switch (target.kind) {
+				case ChainTarget::Kind::Thing:
+					return target.key;
+				case ChainTarget::Kind::Box:
+					return target.key ^ (uint64_t{target.item} << 32);
+				case ChainTarget::Kind::Mover:
+				case ChainTarget::Kind::Entity:
+					return static_cast<uint64_t>(target.entity);
+				case ChainTarget::Kind::Place:
+				case ChainTarget::Kind::None:
+					break;
+			}
+			return hashWorldEntity(target.position, 0);
+		}
 
 		/// The claim kinds the step acting on a work entry's source names: the `do` after a `go to="source"` with no `on`,
 		/// or a `do on="source"`, in the chain and the chains it runs.
@@ -339,12 +353,11 @@ namespace ecs {
 		return nullptr;
 	}
 
-	void AIDecisionSystem::addChainOptions(const ChainDecision& asked, DecisionTrace& trace) {
+	void AIDecisionSystem::addChainOptions(ChainDecision& decision, DecisionTrace& trace) {
 		// A library that offers no chain costs the decision nothing.
 		if (!offersChains || library == nullptr || evaluator == nullptr) {
 			return;
 		}
-		ChainDecision decision = asked;
 		decision.actions = world->tryGetSystem<ActionSystem>();
 		if (decision.actions == nullptr) {
 			return;
@@ -356,16 +369,27 @@ namespace ecs {
 			addNeedOptions(decision, *creature, trace);
 		}
 		addWorkOptions(decision, trace);
-		// Idle rows draw from the sim's seeded generator (`place="around"`), so they are given targets only when nothing
-		// on a higher rung is on offer.
-		const bool higherOnOffer = std::ranges::any_of(trace.options, [this](const EvaluatedOption& option) {
-			const bool idleKind = (option.taskType == TaskType::FulfillNeed && option.gathersFood) || option.taskType == TaskType::Wander ||
-								  (option.taskType == TaskType::Chain && option.tier == m_rungs.idle);
-			return option.status == OptionStatus::Available && !idleKind;
-		});
-		if (creature != nullptr && !higherOnOffer) {
+		if (creature != nullptr) {
 			addIdleOptions(decision, *creature, trace);
 		}
+	}
+
+	bool AIDecisionSystem::resolveDeferredChain(const ChainDecision& decision, EvaluatedOption& option) {
+		if (option.taskType != TaskType::Chain || option.chainOffer >= chainOffers.size() || !chainOffers[option.chainOffer].deferred) {
+			return false;
+		}
+		ChainOffer& offer = chainOffers[option.chainOffer];
+		offer.deferred = false;
+		resolveChainTarget(decision, offer, option, 0);
+		return true;
+	}
+
+	bool AIDecisionSystem::chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const {
+		const uint64_t target = refusalKeyOf(first);
+		return std::ranges::any_of(chainRefusals, [&](const ChainRefusal& refusal) {
+			return refusal.creature == entity && refusal.chain == offer.chain.index && refusal.goalId == offer.goal.goalId &&
+				   refusal.kind == first.kind && refusal.target == target && refusal.until > m_tick;
+		});
 	}
 
 	void AIDecisionSystem::offerChain(
@@ -374,9 +398,14 @@ namespace ecs {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
 		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
-		option.tiebreakId = kChainTiebreakSpace | (stableKey << 16) | index;
+		// The offer's index keeps two chain options apart; a hand-written option with the same id ranks first (higherPriority).
+		option.tiebreakId = (stableKey << 16) | index;
 		chainOffers.push_back(std::move(offer));
-		resolveChainTarget(decision, chainOffers.back(), option, round);
+		if (chainOffers.back().deferred) {
+			option.status = OptionStatus::Available;
+		} else {
+			resolveChainTarget(decision, chainOffers.back(), option, round);
+		}
 		trace.options.push_back(option);
 	}
 
@@ -428,14 +457,16 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, DecisionTrace& trace) {
-		// Ranked in the creature's order ahead of any score.
+		// Ranked in the creature's order ahead of any score, so where its target lies never moves it among the options;
+		// the target, which may draw from the sim's seeded generator (`place="around"`), waits for the selection to reach
+		// it (resolveDeferredChain).
 		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
 			const CreatureChains::IdleChain& idle = creature.idleChains[row];
 			EvaluatedOption					 option;
 			option.tier = m_rungs.idle;
 			option.orderRank = static_cast<uint8_t>(std::numeric_limits<uint8_t>::max() - std::min<std::size_t>(row, 254));
 			option.reason = idle.label;
-			offerChain(decision, {.chain = idle.chain, .kind = ChainEntryKind::Idle}, option, idle.chain.index, 0, trace);
+			offerChain(decision, {.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = true}, option, idle.chain.index, 0, trace);
 		}
 	}
 
@@ -552,8 +583,7 @@ namespace ecs {
 	std::optional<glm::vec2> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
 		const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Box;
 		const uint64_t verdict = keyed ? target.key : hashWorldEntity(target.position, 0);
-		// A verdict holds with or without a mesh: a chain that could not start leaves one (startChainOption).
-		if (decision.sourceReach.hasVerdict(verdict)) {
+		if (decision.haveMesh && decision.sourceReach.hasVerdict(verdict)) {
 			return std::nullopt;
 		}
 		const glm::vec2 here = decision.position.value;
@@ -664,6 +694,11 @@ namespace ecs {
 		if (!first.resolved()) {
 			return;
 		}
+		// A start of this option on this target failed a short while ago.
+		if (chainRefused(decision.entity, offer, first)) {
+			option.targetDefNameId = first.defNameId;
+			return;
+		}
 		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands.
 		const std::optional<glm::vec2> end = chainRouteEnd(decision, first);
 		if (!end.has_value()) {
@@ -707,18 +742,22 @@ namespace ecs {
 		if (task.suspended) {
 			m_claims.suspend(entity, task);
 		}
-		if (run == ChainRun::Failed) {
-			// A chain that cannot start leaves a verdict on its first target, keyed as the option reads one, so the next
-			// decision takes the next option; that decision waits for the interval, so a refusal never repeats every frame.
-			if (auto* memo = world->getComponent<SourceReachMemo>(entity)) {
-				const ChainTarget& first = offer.first;
-				const bool		   keyed = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::Box;
-				const SourceReachMemo::Key now{
-					.connectivityEpoch = m_navSystem != nullptr ? m_navSystem->connectivityEpoch() : 0U, .beliefVersion = memory.beliefVersion
-				};
-				memo->recordVerdict(keyed ? first.key : hashWorldEntity(first.position, 0), now, m_tick);
-			}
+		// Neither a failed start nor one that finished at once leaves a task, and the decision it leaves waits for the
+		// interval, so neither repeats every frame.
+		if (run != ChainRun::Running) {
 			task.decideAtInterval = true;
+		}
+		if (run == ChainRun::Failed) {
+			// Refused on its first target for a while, so the next decision takes the next option. Not a route verdict:
+			// the failure may be about another step, and the hand-written options and the queries read verdicts.
+			chainRefusals.push_back({
+				.creature = entity,
+				.chain = offer.chain.index,
+				.goalId = offer.goal.goalId,
+				.kind = offer.first.kind,
+				.target = refusalKeyOf(offer.first),
+				.until = m_tick + kChainRefusalTicks,
+			});
 			return;
 		}
 		if (run == ChainRun::Finished) {

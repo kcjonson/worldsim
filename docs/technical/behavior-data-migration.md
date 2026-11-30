@@ -208,8 +208,8 @@ Scenarios: 01, 02, 03, 04, 12, 13, 15, 18, 19, 21, enjoy nature, sleep, relievin
 
 ## Tickets
 
-46 tickets, numbered 1 to 45 with 15a beside 15. "Suite" means all nine test executables and the assertion-count script pass. A ticket
-marked "behavior change" lands only with the owner's sign-off.
+46 tickets, numbered 1 to 45 with 15a beside 15. "Suite" means all nine test executables and the
+assertion-count script pass. A ticket marked "behavior change" lands only with the owner's sign-off.
 
 ### Phase 0
 

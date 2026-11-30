@@ -16,6 +16,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -297,11 +298,20 @@ namespace queries {
 		/// number of queries and the cache stays sized to the creatures, queries, and goals asked.
 		uint64_t						  evaluations = 0;
 		[[nodiscard]] std::size_t		  recordCount() const { return records.size(); }
+		[[nodiscard]] std::size_t		  recordCount(uint64_t goal) const {
+			return static_cast<std::size_t>(std::ranges::count(records, goal, &Record::goal));
+		}
 #endif
 
 		/// Drop what is kept for `creature` (its definition caches and waits) once it is gone; the owner of the
 		/// evaluator calls it whenever an entity is destroyed, and an entity that kept nothing costs one search.
 		void forget(ecs::EntityID creature);
+
+		/// Drop what is kept for every goal `gone(goalId)` answers true for; the decision calls it once a goal is removed.
+		template <typename Gone>
+		void forgetGoals(const Gone& gone) {
+			std::erase_if(records, [&gone](const Record& record) { return record.goal != 0 && gone(record.goal); });
+		}
 
 	  private:
 		struct SourcePlan {

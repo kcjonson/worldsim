@@ -191,7 +191,8 @@ namespace ecs {
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
 		/// Lower tier wins; within a tier, more needs served first, then the earlier idle row, then the higher gathering
 		/// rank, then higher score; ties break on tiebreakId ascending (a multiplayer-determinism guard, since the goal
-		/// registry iterates hash-bucket order).
+		/// registry iterates hash-bucket order), and a hand-written option and a chain option whose ids are equal (the two
+		/// kinds make their ids apart, so nothing keeps them distinct) break with the hand-written one first.
 		/// This is THE arbitration: tier is inviolable, score can never cross a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
@@ -210,7 +211,10 @@ namespace ecs {
 			if (a.score != b.score) {
 				return a.score > b.score;
 			}
-			return a.tiebreakId < b.tiebreakId;
+			if (a.tiebreakId != b.tiebreakId) {
+				return a.tiebreakId < b.tiebreakId;
+			}
+			return a.taskType != TaskType::Chain && b.taskType == TaskType::Chain;
 		}
 	};
 

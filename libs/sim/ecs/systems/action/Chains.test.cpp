@@ -166,6 +166,16 @@ namespace ecs::test {
   <creature mood="false"><behavior id="test/dooming"/></creature>
 </AssetDef></AssetDefinitions>)";
 
+		/// A need whose one chain is a `go` alone, which finishes as it starts for a creature already at its target.
+		constexpr const char* kArriving = R"(<behavior id="arriving" label="Arriving">
+  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="arrive"/></need>
+  <chain id="arrive"><go query="pond"/></chain>
+</behavior>)";
+
+		constexpr const char* kArriver = R"(<AssetDefinitions><AssetDef><defName>Arriver</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/arriving"/></creature>
+</AssetDef></AssetDefinitions>)";
+
 		/// Work the colony's goals offer as chain options: sticks fetched from a pile to a site that wants them.
 		constexpr const char* kSupplyWork = R"(<colonyWork>
   <category id="hauling" label="Hauling" order="1"/>
@@ -197,7 +207,7 @@ namespace ecs::test {
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.trackedNeeds = trackedNeedIds(),
 						.shippedFolders = {"behaviors", "actions"},
-						.creatures = {"Tester", "Backward", "Doomer"},
+						.creatures = {"Tester", "Backward", "Doomer", "Arriver"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
@@ -207,6 +217,8 @@ namespace ecs::test {
 				entries->write("creatures/Tester/Tester.xml", kTester);
 				entries->write("creatures/Backward/Backward.xml", kBackward);
 				entries->write("creatures/Doomer/Doomer.xml", kDoomer);
+				entries->write("behaviors/test/arriving.xml", kArriving);
+				entries->write("creatures/Arriver/Arriver.xml", kArriver);
 				entries->write("actions/test_groups.xml", kGroups);
 				entries->write("work/test_work.xml", kWork);
 				if (supplyWork) {
@@ -918,7 +930,10 @@ namespace ecs::test {
 		setNeed(colonist, NeedType::Temperature, 30.0F);
 		world->update(kTick);
 		const std::vector<EvaluatedOption> offered = chainOptionsOf(colonist);
-		ASSERT_EQ(offered.size(), 2U) << "unwind and one bask for both needs; the idle stroll waits while they are on offer";
+		ASSERT_EQ(offered.size(), 3U) << "unwind, one bask for both needs, and the idle stroll";
+		const auto stroll = std::ranges::find(offered, assets::PriorityConfig::Get().decisionRungs().idle, &EvaluatedOption::tier);
+		ASSERT_NE(stroll, offered.end());
+		EXPECT_FALSE(stroll->targetPosition.has_value()) << "never reached, so its target drew nothing from the generator";
 		const auto basks = std::ranges::count_if(offered, [](const EvaluatedOption& option) { return option.needsServed == 2; });
 		EXPECT_EQ(basks, 1) << "one option serves both needs that name bask";
 		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it ranks ahead of the nearer unwind";
@@ -970,11 +985,89 @@ namespace ecs::test {
 		world->update(kTick);
 		EXPECT_FALSE(task(colonist).isActive()) << "the doomed chain failed to start";
 		EXPECT_TRUE(task(colonist).decideAtInterval);
-		EXPECT_TRUE(world->getComponent<SourceReachMemo>(colonist)->hasVerdict(pond.key)) << "a verdict on its first target";
+		EXPECT_FALSE(world->getComponent<SourceReachMemo>(colonist)->hasVerdict(pond.key)) << "a refusal, not a route verdict";
 		const float failedAt = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
 		world->update(kTick);
 		EXPECT_FLOAT_EQ(world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime, failedAt) << "no decision the next frame";
 		EXPECT_TRUE(runUntil([&] { return running(colonist, "stroll"); }, 1.0F)) << "the next option, the idle stroll, wins at the interval";
+	}
+
+	TEST_F(ChainsTest, AFailedStartIsRefusedOnItsFirstTargetAloneForAWhileAndLeavesOtherOptionsTheirTarget) {
+		const auto& rungs = assets::PriorityConfig::Get().decisionRungs();
+		// The doomed chain's option, by its rung (the Doomer's one need chain).
+		const auto doomed = [&](EntityID colonist) -> std::optional<EvaluatedOption> {
+			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+				if (option.tier == rungs.ordinaryNeed) {
+					return option;
+				}
+			}
+			return std::nullopt;
+		};
+		const auto near = [](const std::optional<glm::vec2>& at, glm::vec2 expected) { return at.has_value() && glm::distance(*at, expected) < 0.6F; };
+
+		// Refused on the pond it failed on until the refusal's AI updates have run, then offered there again.
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Doomer");
+		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
+		remember(colonist, {3.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		remember(colonist, {20.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		world->update(kTick);
+		ASSERT_FALSE(task(colonist).isActive()) << "the doomed chain failed to start";
+		const float failedAt = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+		ASSERT_TRUE(runUntil([&] { return world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != failedAt; }, 1.0F));
+		ASSERT_TRUE(doomed(colonist).has_value());
+		EXPECT_EQ(doomed(colonist)->status, OptionStatus::NoSource) << "refused on the pond it failed on";
+		int ticks = 0;
+		const bool offeredAgain = runUntil(
+			[&] {
+				++ticks;
+				const std::optional<EvaluatedOption> option = doomed(colonist);
+				return option.has_value() && option->status == OptionStatus::Selected && near(option->targetPosition, {3.0F, 0.0F});
+			},
+			40.0F
+		);
+		EXPECT_TRUE(offeredAgain) << "the refusal expires";
+		EXPECT_GE(ticks, 290) << "after about kChainRefusalTicks AI updates";
+
+		// The hand-written option for the same pond does not pass it over: the refusal is the chain's alone.
+		setNeed(colonist, NeedType::Recreation, 100.0F);
+		setNeed(colonist, NeedType::Thirst, 30.0F);
+		ASSERT_TRUE(runUntil([&] { return task(colonist).type == TaskType::FulfillNeed && task(colonist).needToFulfill == NeedType::Thirst; }, 2.0F));
+		EXPECT_LT(glm::distance(task(colonist).targetPosition, glm::vec2{3.0F, 0.0F}), 0.6F) << "the hand-written drink heads for the near pond";
+
+		// The same chain on another target is still offered.
+		const EntityID other = createTester({0.0F, 40.0F}, "Doomer");
+		world->getComponent<MovementTarget>(other)->speed = 0.0F;
+		remember(other, {3.0F, 40.0F}, "Pond", assets::CapabilityType::Drinkable);
+		remember(other, {9.0F, 40.0F}, "Pond", assets::CapabilityType::Drinkable);
+		setNeed(other, NeedType::Recreation, 25.0F);
+		world->update(kTick);
+		ASSERT_FALSE(task(other).isActive());
+		world->getComponent<Position>(other)->value = {12.0F, 40.0F}; // the far pond is now the nearer
+		EXPECT_TRUE(runUntil(
+			[&] {
+				const std::optional<EvaluatedOption> option = doomed(other);
+				return option.has_value() && option->status == OptionStatus::Selected && near(option->targetPosition, {9.0F, 40.0F});
+			},
+			2.0F
+		)) << "offered on the other pond at the next interval";
+	}
+
+	TEST_F(ChainsTest, AChainThatFinishesAsItStartsIsStartedAtMostOncePerInterval) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Arriver");
+		remember(colonist, {0.2F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		setNeed(colonist, NeedType::Recreation, 25.0F);
+		int		  decisions = 0;
+		float	  last = -1.0F;
+		for (int tick = 0; tick < 20; ++tick) {
+			world->update(kTick);
+			const float at = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+			decisions += at != last ? 1 : 0;
+			last = at;
+		}
+		EXPECT_FALSE(task(colonist).isActive()) << "its go is already met, so it finished as it started";
+		EXPECT_LE(decisions, 5) << "two seconds hold at most one decision per half-second interval, not one a frame";
+		EXPECT_GE(decisions, 3);
 	}
 
 	TEST_F(ChainWorkTest, AWorkOptionStartsItsChainWithTheGoalAndTakesEveryClaimItsStepsNameAtSelection) {
@@ -1048,7 +1141,8 @@ namespace ecs::test {
 		world->update(kTick);
 		EXPECT_TRUE(running(hauler, "haul_from_pile")) << "a verdict on the destination it was given does not end the chain";
 		EXPECT_EQ(ai->claimIndex().inFlight(site.goal, id("Stick"), {}), 2U) << "the carried sticks are still on their way";
-		// Its next decision is a fresh pick, a carry-in of what it holds, routed again with no verdict to stop it.
+		// Its next decision is a fresh pick, which the hand-written carry-in of what it holds wins on the same rung: the
+		// final delivery arrives through that carry-in, not the chain.
 		runUntil([&] { return !world->getComponent<StructureBlueprint>(site.site)->delivered.empty(); });
 		EXPECT_EQ(world->getComponent<StructureBlueprint>(site.site)->delivered.size(), 1U) << "delivered once a route was found again";
 	}
@@ -1075,6 +1169,43 @@ namespace ecs::test {
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "the idle stroll did not take it from its chain";
 	}
+
+	TEST_F(ChainWorkTest, AnIdleRowIsReachedWhenAnOptionAboveItFailsItsSourceTestAfterTheSort) {
+		// Every bush regrows: the hand-written cut is Available when offered and found regrowing only once the selection
+		// tests it, after the sort.
+		ai->setSourceRegrowthCallback([](uint32_t, glm::vec2, double) -> std::optional<double> { return 1.0e9; });
+		const EntityID colonist = createTester();
+		const Root	   site = buildRoot("Stick", 2, {8.0F, 0.0F});
+		GoalTask	   cut;
+		cut.type = GoalType::Harvest;
+		cut.owner = GoalOwner::ConstructionGoalSystem;
+		cut.parentGoalId = site.goal;
+		cut.destinationEntity = site.site;
+		cut.destinationPosition = {8.0F, 0.0F};
+		cut.yieldDefNameId = id("Stick");
+		GoalTaskRegistry::Get().createGoal(cut);
+		remember(colonist, {3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		world->update(kTick);
+		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
+		const auto	harvest = std::ranges::find(options, TaskType::Harvest, &EvaluatedOption::taskType);
+		ASSERT_NE(harvest, options.end()) << "the hand-written cut was offered";
+		EXPECT_EQ(harvest->status, OptionStatus::Regrowing);
+		EXPECT_TRUE(running(colonist, "stroll")) << "the idle row below it was offered, reached, and taken";
+	}
+
+#ifdef DEVELOPMENT_BUILD
+	TEST_F(ChainWorkTest, AGoalRemovedLeavesNoEvaluatorRecordForIt) {
+		const EntityID colonist = createTester();
+		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
+		const Root site = buildRoot("Stick", 2, {8.0F, 0.0F});
+		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
+		world->update(kTick);
+		ASSERT_GT(evaluator->recordCount(site.goal), 0U) << "the work option's source query kept a record for the goal";
+		GoalTaskRegistry::Get().removeGoal(site.goal);
+		world->update(kTick);
+		EXPECT_EQ(evaluator->recordCount(site.goal), 0U);
+	}
+#endif
 
 	TEST_F(ChainsTest, AChainSeveralNeedsNameIsShownByTheNeedThatSetItsRung) {
 		const EntityID colonist = createTester();

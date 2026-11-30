@@ -693,11 +693,11 @@ namespace ecs {
 		return live != nullptr ? live->value : target.position;
 	}
 
-	const AIDecisionSystem* ActionSystem::decisionSystem() {
-		if (decision == nullptr) {
-			decision = world->tryGetSystem<AIDecisionSystem>();
+	AIDecisionSystem* ActionSystem::decisionSystem() {
+		if (aiDecisionSystem == nullptr) {
+			aiDecisionSystem = world->tryGetSystem<AIDecisionSystem>();
 		}
-		return decision;
+		return aiDecisionSystem;
 	}
 
 	bool ActionSystem::goTargetTaken(const ChainActor& actor, const ChainTarget& target) {
@@ -758,7 +758,7 @@ namespace ecs {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
-		if (auto* ai = world->tryGetSystem<AIDecisionSystem>()) {
+		if (auto* ai = decisionSystem()) {
 			query.claims = &ai->claimIndex();
 			if (readsBoxes) {
 				query.boxes = ai->colonyBoxes(query.boxesStamp);
@@ -947,7 +947,7 @@ namespace ecs {
 			return false;
 		}
 		static const ClaimIndex kNoClaims;
-		const auto*				ai = world->tryGetSystem<AIDecisionSystem>();
+		const auto*				ai = decisionSystem();
 		const uint32_t			need = rootAvailable(
 			 goals.remainingNeed(*world, goal.rootGoalId, lifted.item, harvestBasis(*root)),
 			 ai != nullptr ? ai->claimIndex() : kNoClaims,

@@ -1923,6 +1923,13 @@ namespace ecs {
 		knownBoxesListed = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
+		std::erase_if(chainRefusals, [this](const ChainRefusal& refusal) { return refusal.until <= m_tick || !world->isAlive(refusal.creature); });
+		// What the evaluator keeps per goal goes with the goal.
+		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		if (evaluator != nullptr && goals.removals() != goalRemovalsSeen) {
+			goalRemovalsSeen = goals.removals();
+			evaluator->forgetGoals([&goals](uint64_t goal) { return goals.getGoal(goal) == nullptr; });
+		}
 
 		// A suspended record holds goods the colonist may since have eaten, used, or dropped, or toward a
 		// goal that is gone; true it up before this update's index is built from it. Only colonists
@@ -3137,19 +3144,19 @@ namespace ecs {
 		evaluatePlacePackagedOptions(m_sharedWork.packages(*world), supply, position.value, inventory, trace);
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
-		addChainOptions(
-			{.entity = entity,
-			 .position = position,
-			 .needs = needs,
-			 .memory = memory,
-			 .currentTask = currentTask,
-			 .inventory = inventory,
-			 .sourceReach = sourceReach,
-			 .agentRadius = agentRadius,
-			 .haveMesh = haveMesh,
-			 .hisLabel = hisLabel},
-			trace
-		);
+		ChainDecision chainDecision{
+			.entity = entity,
+			.position = position,
+			.needs = needs,
+			.memory = memory,
+			.currentTask = currentTask,
+			.inventory = inventory,
+			.sourceReach = sourceReach,
+			.agentRadius = agentRadius,
+			.haveMesh = haveMesh,
+			.hisLabel = hisLabel,
+		};
+		addChainOptions(chainDecision, trace);
 
 		// Firm "can I actually navigate right now?" gate. An idle wander picks a random point;
 		// with no navmesh yet (the costly startup window) the colonist has no idea what's walkable,
@@ -3322,6 +3329,14 @@ namespace ecs {
 			if (option.status != OptionStatus::Available) {
 				++at;
 				continue;
+			}
+			// An idle row's chain gets its target only once reached here; its row's order, not its score, places it.
+			if (resolveDeferredChain(chainDecision, option)) {
+				priority(option);
+				if (option.status != OptionStatus::Available) {
+					++at;
+					continue;
+				}
 			}
 			WorkGroup* const	 group = workGroupOf(option);
 			const bool			 harvests = group != nullptr && (group->kind == WorkKind::Cut || group->kind == WorkKind::Clear);

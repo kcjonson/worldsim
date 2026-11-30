@@ -68,6 +68,8 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <random>
+#include <string>
 #include <vector>
 
 namespace {
@@ -335,8 +337,11 @@ namespace {
 	constexpr const char* kChainCreature = "BenchChain";
 
 	std::unique_ptr<ChainLibrary> loadChainLibrary() {
-		auto				  loaded = std::make_unique<ChainLibrary>();
-		const auto			  root = std::filesystem::temp_directory_path() / "worldsim-chain-bench";
+		auto loaded = std::make_unique<ChainLibrary>();
+		// A folder of this process's own, so two runs at once never write or remove each other's library.
+		const auto root = std::filesystem::temp_directory_path() /
+						  ("worldsim-chain-bench-" + std::to_string(std::random_device{}()) + "-" +
+						   std::to_string(Clock::now().time_since_epoch().count()));
 		const auto			  shipped = assets::testing::shippedRepoRoot() / "assets" / "config";
 		std::error_code		  ignored;
 		std::filesystem::remove_all(root, ignored);
@@ -519,9 +524,19 @@ namespace {
 			const auto& options	 = world.getComponent<ecs::DecisionTrace>(colonists.front())->options;
 			const auto	harvests = std::count_if(options.begin(), options.end(), [](const ecs::EvaluatedOption& o) { return o.taskType == ecs::TaskType::Harvest; });
 			double		optionsAll = 0.0;
+			double		chainOptions = 0.0;
 			for (const ecs::EntityID e : colonists) {
-				optionsAll += static_cast<double>(world.getComponent<ecs::DecisionTrace>(e)->options.size());
+				const auto& offered = world.getComponent<ecs::DecisionTrace>(e)->options;
+				optionsAll += static_cast<double>(offered.size());
+				chainOptions += static_cast<double>(std::count_if(offered.begin(), offered.end(), [](const ecs::EvaluatedOption& o) {
+					return o.taskType == ecs::TaskType::Chain;
+				}));
 			}
+			if (withChains && chainOptions == 0.0) {
+				state.SkipWithError("the library offered no chain option, so nothing of chains was timed");
+				break;
+			}
+			state.counters["chainOptions"] = chainOptions;
 			state.counters["colonists"]			 = colonistCount;
 			state.counters["trees"]				 = treeCount;
 			state.counters["updateMeanUs"]		 = meanOf(updateUs);
