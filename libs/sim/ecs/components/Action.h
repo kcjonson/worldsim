@@ -47,7 +47,6 @@ namespace ecs {
 		// Need Fulfillment Actions
 		Eat,	// Consuming food item from inventory
 		Drink,	// Drinking from water tile (Pond)
-		Wash,	// Washing at water (shore)
 		Sleep,	// Sleeping on ground or bed
 		Toilet, // Using toilet or ground relief
 
@@ -416,9 +415,6 @@ namespace ecs {
 		/// Factory: Drink action at water, which is inexhaustible.
 		static Action Drink(const ActionEntries& actions) { return fromEntry(ActionType::Drink, actions.drink()); }
 
-		/// Factory: Wash action at water.
-		static Action Wash(const ActionEntries& actions) { return fromEntry(ActionType::Wash, actions.wash()); }
-
 		/// Factory: Sleep action - restores energy by its entry's amount times the sleep quality.
 		/// @param quality The place's sleep quality (the ground's from ActionEntries, 1.0 for a bed)
 		static Action Sleep(const ActionEntries& actions, float quality) {
@@ -668,11 +664,10 @@ namespace ecs {
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 16> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 15> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Eat, "Eat"},
 		{ActionType::Drink, "Drink"},
-		{ActionType::Wash, "Wash"},
 		{ActionType::Sleep, "Sleep"},
 		{ActionType::Toilet, "Toilet"},
 		{ActionType::Pickup, "Pickup"},

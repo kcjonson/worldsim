@@ -12,10 +12,11 @@ old code for a path in the same change that moves it.
 All of it is on `main` and on this branch.
 
 - Needs: `NeedType` (eight values, the old loop's handle), `NeedsComponent` and
-  `kActionableNeeds` (six, Wash included). Since ticket 16 each need is a `<need>` entry of a behavior
-  the human includes, with its levels and its drain; since ticket 17 Recreation's has the one
-  `<satisfiedBy>` (`human/enjoy_nature`), and a need both a `<satisfiedBy>` row and `kActionableNeeds`
-  name is a load error (`resolveChainEntries`); each mood cost is a
+  `kActionableNeeds` (five since ticket 19 took Hygiene out). Since ticket 16 each need is a `<need>` entry of
+  a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's has a
+  `<satisfiedBy>` (`human/enjoy_nature`), and since ticket 19 Hygiene's (`human/wash_at_water`), and a
+  need both a `<satisfiedBy>` row and `kActionableNeeds` name is a load error (`resolveChainEntries`);
+  each mood cost is a
   `<moodCost>` row of the human's `<creature>` block. Since ticket 18 `NeedLevels` reads the human's needs
   into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
   thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
@@ -43,7 +44,11 @@ All of it is on `main` and on this branch.
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
   (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, `makeRoomToEat`, the `apply*Effect`
   functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
-  and `human/enjoy_nature` pays along.
+  and `human/enjoy_nature` pays along. Since ticket 19 `human/wash` runs only as a chain's `do`, with no
+  factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
+  error without one), which the task list's action line shows. The line shows a hand-written action by
+  `actionTypeName` and a chain-run action by its entry's label, so each path's move labels its entries with
+  the type name the line reads today, and the type names retire as the paths move.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -457,8 +462,20 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Built: `human/washing`'s chain and action, its `<satisfiedBy>`.
     - Deleted: the Hygiene cases, `Action::Wash`.
     - A chain's action names its entry id in the log and the dev API (`Started human/wash action`), so
-      scenario 21 steps 6 and 7 change; this ticket edits `docs/testing/scenarios/21-colonists-wash.md` to
+      scenario 21's log steps (12 and 13) change; this ticket edits `docs/testing/scenarios/21-colonists-wash.md` to
       match.
+    - Also: `ActionType::Wash`, `FactoryAction::Wash` with its factory row in `ActionEntries`,
+      `ActionEntries::wash`, and `NeedsComponent::hygiene` go with the factory. The examples that named
+      hygiene as a need the old loop meets move to another it still meets: scenario 19 steps 38 and 39 and
+      the load tests to thirst or digestion, the factory-shape cases and `config-loading.md`'s example to
+      `common/drink`.
+    - Also, for parity with the hand-written path: a need chain's query asks first the source a running need
+      task heads for, and the hand-written needs read a need chain's step target as theirs
+      (`ThirstOnTheWayToWashDrinksAfterAtTheSameShore`); a hand-written option ranks before a tied chain
+      option whatever the ids (`ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary`); a met need a chain
+      meets has a satisfied trace row; a need chain's option reads as a hand-written need's; the details tabs
+      name a need chain's need; and an `<action>` has a `label`, which the task list shows and every action a
+      chain runs has.
     - Must pass: `GrubbyColonistWithNoKnownWaterDoesNothingAboutIt`,
       `GrubbyColonistWalksToKnownWaterAndWashes`, `ThirstyAndGrubbyColonistDrinksThenWashes`,
       `EquallyLowThirstAndHygieneAtOneShoreTieBreakToThirst`,
@@ -469,6 +486,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: the Thirst cases, `Action::Drink`.
     - The log and dev API name the entry id, so scenario 23 step 14 changes; this ticket edits
       `docs/testing/scenarios/23-colonists-relieve-themselves.md` to match.
+    - `common/drink` gets `label="Drink"`, so the task list's action line reads as it does today.
     - Must pass: `ThreeThirstyColonistsAllDrinkAtOneShorePoint`, `StartsDrinkActionOnArrival`,
       `DrinkFillsBladder`, `HungerClaimsTheBushItWalksToAndThirstClaimsNothing`.
     - Depends on: 19.
@@ -486,6 +504,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - The log names the entry id (`Started human/urinate action (2.0s duration)`), so scenario 23 steps 4,
       6, 12, and 17 change; this ticket edits `docs/testing/scenarios/23-colonists-relieve-themselves.md`
       to match.
+    - `human/urinate`, `human/defecate`, and `human/relieve_both` each get `label="Toilet"`, so the task
+      list's action line reads as it does today.
     - Depends on: 2, 15a, 20.
 22. Sleep (pays at its end).
     - Built: `human/sleeping` with the bed-before-ground prefer row, `sleep_quality`, the `asleep`
@@ -500,6 +520,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       Energy check.
     - The log names the entry id, so scenario 22 steps 5, 7, and 13 change; this ticket edits
       `docs/testing/scenarios/22-colonists-sleep.md` to match.
+    - `human/sleep` gets `label="Sleep"`, so the task list's action line reads as it does today.
     - Depends on: 21.
 23. Food services extracted (refactor).
     - Built: the meal amount, the free-before-held line, the nearest-of request among survivors, and
@@ -512,7 +533,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `gather_food` as an idle row), the condition term `carried_food`, the meal resized at each
       decision. The consumed unit and its nutrition come from the `<consume>` row and the effect
       context, as the primitive sets them. The meal travels in `ChainStart` (the target's source-quantity
-      claim), is resized at each decision that keeps the task, and its source claim follows.
+      claim), is resized at each decision that keeps the task, and its source claim follows. `human/eat`
+      gets `label="Eat"`, so the task list's action line reads as it does today.
     - Deleted: the needs loop, `needToCapability`, `firstAction` for needs,
       `startNeedAction`, `kActionableNeeds`, `NeedType`, `Task::need*`, `Action::Eat` and the eat
       factory row, the gather option and its sentinel in `classifyTier`, the both-owners load check in

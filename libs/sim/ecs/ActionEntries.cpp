@@ -58,12 +58,6 @@ namespace ecs {
 			 .action = FactoryAction::Drink,
 			 .restoreForm = RestoreForm::Amount,
 			 .primary = NeedType::Thirst},
-			{.id = "human/wash",
-			 .factory = "Wash",
-			 .file = "behaviors/human/washing.xml",
-			 .action = FactoryAction::Wash,
-			 .restoreForm = RestoreForm::Amount,
-			 .primary = NeedType::Hygiene},
 			{.id = "human/sleep",
 			 .factory = "Sleep",
 			 .file = "behaviors/human/sleeping.xml",
@@ -335,6 +329,7 @@ namespace ecs {
 		/// What every action entry has, read as written: its timing, hands, payout, and effect rows.
 		void readCommon(const assets::ActionEntry& entry, ActionValues& values) {
 			values.id = entry.id;
+			values.label = entry.label;
 			values.duration = entry.duration;
 			values.seconds = entry.seconds;
 			values.interruptable = entry.interruptable;

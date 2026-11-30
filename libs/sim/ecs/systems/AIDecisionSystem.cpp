@@ -118,10 +118,9 @@ namespace ecs {
 					// Both bladder and digestion use Toilet capability
 					return assets::CapabilityType::Toilet;
 				case NeedType::Hygiene:
-					return assets::CapabilityType::Washable;
 				case NeedType::Recreation:
 				case NeedType::Temperature:
-					break; // Non-actionable for now
+					break; // Met by a chain, or by nothing
 				case NeedType::Count:
 					break;
 			}
@@ -159,11 +158,10 @@ namespace ecs {
 						case NeedType::Digestion:
 							return &actions.defecate();
 						case NeedType::Hygiene:
-							return &actions.wash();
 						case NeedType::Recreation:
 						case NeedType::Temperature:
 						case NeedType::Count:
-							return nullptr; // Non-actionable needs
+							return nullptr; // Needs the hand-written code does not meet
 					}
 					return nullptr; // Unreachable but satisfies compiler
 				case TaskType::Wander:
@@ -2650,9 +2648,9 @@ namespace ecs {
 
 		// A need asks one route for the nearest kNearestOfCount sources by straight line he may be sent to,
 		// and the answer picks among them (requestRoute), so a sealed nearer source loses to the next in the
-		// same request. The source he is heading for is kept while he may still be sent to it.
-		const std::optional<std::uint64_t> headingFor =
-			currentTask.needSourceKey != 0 ? std::optional<std::uint64_t>(currentTask.needSourceKey) : std::nullopt;
+		// same request. The source he is heading for, for this need or another (a need chain's included), is kept while he
+		// may still be sent to it.
+		const std::optional<std::uint64_t> headingFor = currentTask.needSourceHeadingFor();
 		for (SourceChoices& choices : m_needChoices) {
 			choices.clear();
 		}
@@ -2909,7 +2907,8 @@ namespace ecs {
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
 			option.critical = need.isCritical();
-			// Needs tied at one source (thirst and hygiene at one shore point) are taken in NeedType order.
+			// Needs tied on rung and score are taken in NeedType order: bladder and digestion tie when both fall back to the
+			// ground where he stands (distance 0). A chain option tied with a need's ranks after it (higherPriority).
 			option.tiebreakId = static_cast<uint64_t>(needType);
 
 			// Special handling for hunger: check inventory first

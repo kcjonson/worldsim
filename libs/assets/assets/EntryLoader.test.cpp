@@ -1313,17 +1313,21 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
 
-	// The human's needs in its order, each from the behavior that brings it; recreation alone is met by a chain,
-	// enjoying nature, and the rest by the hand-written needs code or nothing.
+	// The human's needs in its order, each from the behavior that brings it; hygiene and recreation are met by a chain,
+	// washing at water and enjoying nature, and the rest by the hand-written needs code or nothing.
+	const std::vector<std::pair<std::string, std::string>> chainOf = {
+		{"hygiene", "human/wash_at_water"},
+		{"recreation", "human/enjoy_nature"},
+	};
 	std::vector<std::pair<std::string, std::string>> needs;
 	for (const CreatureNeed& need : creature->needs) {
 		ASSERT_TRUE(need.behavior.valid());
 		needs.emplace_back(loaded.library.needIds[need.id.index], loaded.library.behaviors[need.behavior.index].id);
-		const bool chained = needs.back().first == "recreation";
-		EXPECT_EQ(need.satisfiedBy.size(), chained ? 1U : 0U) << needs.back().first;
+		const auto chained = std::ranges::find(chainOf, needs.back().first, &std::pair<std::string, std::string>::first);
+		EXPECT_EQ(need.satisfiedBy.size(), chained != chainOf.end() ? 1U : 0U) << needs.back().first;
 		EXPECT_TRUE(need.moodCost.has_value()) << needs.back().first;
-		if (chained && need.satisfiedBy.size() == 1U && need.satisfiedBy.front().chain.has_value()) {
-			EXPECT_EQ(loaded.library.chains[need.satisfiedBy.front().chain->handle.index].id, "human/enjoy_nature");
+		if (chained != chainOf.end() && need.satisfiedBy.size() == 1U && need.satisfiedBy.front().chain.has_value()) {
+			EXPECT_EQ(loaded.library.chains[need.satisfiedBy.front().chain->handle.index].id, chained->second);
 		}
 	}
 	EXPECT_EQ(

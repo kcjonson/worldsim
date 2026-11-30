@@ -164,4 +164,44 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, gather), "Gathering food (inventory empty)");
 	}
 
+	// A need met by a chain reads as a hand-written need's option, naming no target; any other chain names its target only
+	// by a definition's label, never its name.
+	TEST_F(DecisionTraceTextTest, AChainOptionReadsAsTheNeedItServesAndNamesNoUnlabelledTarget) {
+		EvaluatedOption wash;
+		wash.taskType = TaskType::Chain;
+		wash.needType = NeedType::Hygiene;
+		wash.reason = "Hygiene";
+		wash.needValue = 19.0F;
+		wash.threshold = 40.0F;
+		wash.needsServed = 1;
+		wash.status = OptionStatus::Available;
+		wash.targetDefNameId = assets::AssetRegistry::Get().getDefNameId("Flora_Bare");
+		wash.targetPosition = glm::vec2{20.0F, 0.0F};
+		wash.distanceToTarget = 20.3F;
+		EXPECT_EQ(describeOption(world, wash), "Hygiene at 19% (20m away)");
+		wash.status = OptionStatus::NoSource;
+		wash.targetPosition.reset();
+		EXPECT_EQ(describeOption(world, wash), "Hygiene at 19% (no known source)");
+		wash.status = OptionStatus::Selected;
+		wash.targetPosition = glm::vec2{0.0F, 0.0F};
+		wash.needValue = 10.0F;
+		wash.critical = true;
+		EXPECT_EQ(describeOption(world, wash), "Hygiene at 10% (critical)");
+		wash.critical = false;
+		wash.needValue = 98.0F;
+		wash.needsServed = 0;
+		wash.status = OptionStatus::Satisfied;
+		EXPECT_EQ(describeOption(world, wash), "Hygiene at 98% (satisfied)");
+
+		EvaluatedOption fetch;
+		fetch.taskType = TaskType::Chain;
+		fetch.reason = "Hauling";
+		fetch.status = OptionStatus::Available;
+		fetch.targetDefNameId = assets::AssetRegistry::Get().getDefNameId("Flora_Bare");
+		fetch.distanceToTarget = 8.2F;
+		EXPECT_EQ(describeOption(world, fetch), "Hauling (8m away)") << "no label: no name";
+		fetch.targetDefNameId = treeId;
+		EXPECT_EQ(describeOption(world, fetch), "Hauling (Oak Tree, 8m away)");
+	}
+
 } // namespace ecs::test

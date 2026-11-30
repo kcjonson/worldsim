@@ -174,17 +174,6 @@ namespace ecs::test {
 			 ActionBound::None,
 			 NeedType::Thirst,
 			 {"restore Thirst 100", "restore Bladder -15"}},
-			{"wash",
-			 FactoryAction::Wash,
-			 Seconds,
-			 3.0F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 NeedType::Hygiene,
-			 {"restore Hygiene 100"}},
 			{"sleep",
 			 FactoryAction::Sleep,
 			 Seconds,
@@ -308,6 +297,21 @@ namespace ecs::test {
 			EXPECT_EQ(primaryNeed(got, load.actions.needIds), want.primary);
 		}
 		EXPECT_FLOAT_EQ(load.actions.groundSleepQuality, 0.5F);
+
+		// human/wash is a chain's action, held by its handle, with the values the Wash factory had.
+		const ActionValues& wash = load.actions.of(loaded().findAction("human/wash"));
+		EXPECT_EQ(wash.duration, Seconds);
+		EXPECT_FLOAT_EQ(wash.seconds, 3.0F);
+		EXPECT_FALSE(wash.interruptable);
+		EXPECT_TRUE(wash.freeHands);
+		EXPECT_EQ(wash.pays, Pays::End);
+		EXPECT_FLOAT_EQ(wash.curve, 1.0F);
+		EXPECT_EQ(wash.skill, "");
+		EXPECT_EQ(wash.bound, ActionBound::None);
+		EXPECT_EQ(wash.effects.size(), 1U);
+		EXPECT_EQ(describe(wash, load.actions.needIds), std::vector<std::string>{"restore Hygiene 100"});
+		EXPECT_EQ(primaryNeed(wash, load.actions.needIds), NeedType::Hygiene);
+		EXPECT_EQ(wash.label, "Wash");
 	}
 
 	TEST_F(ActionEntriesTest, TheNeedAnActionServesIsItsPrimaryRestoreWhereverItIsWritten) {
@@ -342,21 +346,23 @@ namespace ecs::test {
 		const std::string		urinate = "[behaviors] human/relieving.xml: <action id=\"urinate\"> ";
 		const std::string		defecate = "[behaviors] human/relieving.xml: <action id=\"defecate\"> ";
 		const std::string		washRow = R"(<restore need="hygiene" amount="100"/>)";
+		const std::string		drinkRow = R"(<restore need="thirst" amount="100"/>)";
+		const std::string		urinateRow = R"(<restore need="bladder" amount="100"/>)";
 		const std::string		defecateSpawn = R"(<spawn def="Misc_BioPile"/>)";
 		const std::vector<Case> cases = {
 			// Entries.
-			{washing,
-			 R"(id="wash")",
-			 R"(id="scrub")",
-			 "action \"human/wash\" is missing; the sim's Wash action reads it from behaviors/human/washing.xml"},
+			{drinking,
+			 R"(id="drink")",
+			 R"(id="sip")",
+			 "action \"common/drink\" is missing; the sim's Drink action reads it from behaviors/common/drinking_at_water.xml"},
 			{carrying,
 			 R"(<action id="deposit")",
 			 R"(<actionGroup id="deposit">pickup withdraw</actionGroup><action id="old_deposit")",
 			 "[actions] carrying.xml: <actionGroup id=\"deposit\"> is an action group; the sim's Deposit action reads one action"},
 			// Durations.
 			{carrying,
-			 R"(id="pickup" on="loose_item" seconds="0.5")",
-			 R"(id="pickup" on="loose_item" workFrom="durability" skill="Harvesting")",
+			 R"(on="loose_item" seconds="0.5")",
+			 R"(on="loose_item" workFrom="durability" skill="Harvesting")",
 			 "[actions] carrying.xml: <action id=\"pickup\"> takes a fixed duration (seconds) in the sim's Pickup action"},
 			{carrying,
 			 R"(workFrom="durability" skill="Harvesting")",
@@ -369,14 +375,14 @@ namespace ecs::test {
 			 "[actions] making.xml: <action id=\"craft\"> takes a duration from the job's work amount (workFrom=\"job\") in the sim's "
 			 "Craft action"},
 			// Entry attributes.
-			{washing,
+			{drinking,
 			 R"(interruptable="false">)",
 			 R"(interruptable="false" pays="along">)",
-			 wash + "pays must be end; the sim's Wash action pays when it completes"},
-			{washing,
+			 drink + "pays must be end; the sim's Drink action pays when it completes"},
+			{drinking,
 			 R"(interruptable="false">)",
 			 R"(interruptable="false" asleep="true">)",
-			 wash + "asleep must be left out; the sim's Wash action is not sleep"},
+			 drink + "asleep must be left out; the sim's Drink action is not sleep"},
 			{sleeping, R"( asleep="true")", "", sleep + "asleep must be true; the sim's Sleep action is sleep"},
 			{carrying,
 			 R"(on="storage")",
@@ -409,8 +415,8 @@ namespace ecs::test {
 			 "<put/><put/>",
 			 "[actions] carrying.xml: <action id=\"deposit\"> effect 2 <put> is a second <put>; the sim's Deposit action performs one"},
 			{carrying,
-			 R"(id="pickup" on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
-			 R"(id="pickup" on="loose_item" seconds="0.5" hands="free" interruptable="false"><take clears="true"/></action>)"
+			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
+			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false"><take clears="true"/></action>)"
 			 R"(<action id="spare" seconds="1" interruptable="false">)",
 			 "[actions] carrying.xml: <action id=\"pickup\"> effect 1 <take> clears must be left out; the sim's Pickup action takes "
 			 "without clearing"},
@@ -444,15 +450,15 @@ namespace ecs::test {
 			 R"(<restore need="bladder" amount="-15"/>)",
 			 R"(<restore need="bladder" amount="-15"/><restore need="hygiene" amount="5"/>)",
 			 drink + "effect 3 <restore> restores hygiene; the sim's Drink action restores thirst and at most one side effect"},
-			{washing,
+			{drinking,
 			 R"(amount="100")",
 			 R"(amount="-50")",
-			 wash + "effect 1 <restore> restores hygiene, the need the sim's Wash action serves, so its amount must be above 0; only its "
-					"side effect may lower a need"},
-			{washing,
-			 washRow,
-			 washRow + washRow,
-			 wash + "effect 2 <restore> restores hygiene a second time; the sim's Wash action restores it once"},
+			 drink + "effect 1 <restore> restores thirst, the need the sim's Drink action serves, so its amount must be above 0; only its "
+					 "side effect may lower a need"},
+			{drinking,
+			 drinkRow,
+			 drinkRow + drinkRow,
+			 drink + "effect 2 <restore> restores thirst a second time; the sim's Drink action restores it once"},
 			{sleeping,
 			 R"(scaleBy="sleep_quality"/>)",
 			 R"(scaleBy="sleep_quality"/><restore need="hunger" amount="5"/>)",
@@ -462,16 +468,16 @@ namespace ecs::test {
 			 R"(<restore need="hunger" amount="30"/>)",
 			 eat + "effect 2 <restore> must restore from=\"nutrition\" with a scale, the creature's own, with no seconds or upTo; that is "
 				   "what the sim's Eat action applies"},
-			{washing,
+			{drinking,
 			 R"(amount="100")",
 			 R"(amount="100" who="target")",
-			 wash + "effect 1 <restore> must restore a plain amount, the creature's own, with no seconds or upTo; that is what the sim's "
-					"Wash action applies"},
-			{washing,
+			 drink + "effect 1 <restore> must restore a plain amount, the creature's own, with no seconds or upTo; that is what the sim's "
+					 "Drink action applies"},
+			{drinking,
 			 R"(amount="100")",
 			 R"(amount="100" scaleBy="sleep_quality")",
-			 wash + "effect 1 <restore> must restore a plain amount, the creature's own, with no seconds or upTo; that is what the sim's "
-					"Wash action applies"},
+			 drink + "effect 1 <restore> must restore a plain amount, the creature's own, with no seconds or upTo; that is what the sim's "
+					 "Drink action applies"},
 			{sleeping,
 			 R"( scaleBy="sleep_quality")",
 			 "",
@@ -497,7 +503,7 @@ namespace ecs::test {
 			"behaviors/test/mojo.xml",
 			R"(<behavior id="mojo"><need id="mojo" label="Mojo" seek="50" urgent="25" critical="10"><drains perGameMinute="0.1"/></need></behavior>)"
 		);
-		change(washing, washRow, washRow + R"(<restore need="mojo" amount="5"/>)");
+		change(relieving, urinateRow, urinateRow + R"(<restore need="mojo" amount="5"/>)");
 		EXPECT_EQ(resolved().errors, std::vector<std::string>{});
 	}
 
