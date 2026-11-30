@@ -7,6 +7,7 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Packaged.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -238,6 +239,36 @@ TEST_F(ItemStripRecordTest, LayoutsFollowTheItemsAndAReload) {
 	for (const assets::PlacedEntity& record : data) {
 		EXPECT_EQ(record.itemLayout, fresh) << "the next frame's records carry the layouts made after the clear";
 	}
+}
+
+// A pending install keeps the layout at its target's turn, while its crate waits and while a colonist carries it, so its
+// reference view stays resident (rotatable-placed-items 10); the layout goes once the target is cleared.
+TEST_F(ItemStripRecordTest, APendingInstallKeepsTheLayoutAtItsTarget) {
+	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
+	const uint32_t		   bench = registry.templateId("Bench", {});
+	const ecs::EntityID	   crate = add("Bench", {0.0F, 0.0F}, 0.0F);
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{});
+	(void)records();
+	(void)records();
+	EXPECT_FALSE(registry.keepsStripLayout(bench, 4500U)) << "no target yet";
+
+	ecs::Packaged* packaged = world.getComponent<ecs::Packaged>(crate);
+	packaged->targetPosition = glm::vec2{5.0F, 5.0F};
+	packaged->targetRotation = std::numbers::pi_v<float> / 4.0F;
+	for (int frame = 0; frame < 3; ++frame) {
+		(void)records();
+		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "waiting, frame " << frame;
+	}
+	packaged->beingCarried = true;
+	for (int frame = 0; frame < 3; ++frame) {
+		EXPECT_TRUE(records().empty()) << "a carried crate draws nothing";
+		EXPECT_TRUE(registry.keepsStripLayout(bench, 4500U)) << "carried, frame " << frame;
+	}
+	packaged->targetPosition.reset();
+	packaged->targetRotation.reset();
+	(void)records();
+	(void)records();
+	EXPECT_FALSE(registry.keepsStripLayout(bench, 4500U)) << "the target is cleared";
 }
 
 // Everything that isn't a parts def is one record as before: rotation forced to 0, no layout.
