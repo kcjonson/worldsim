@@ -74,7 +74,7 @@ What the shared tools do (snapping, brush shapes and sizes, turning painted stro
 
 - The config strip carries, beside the shared tool picker and brush controls, an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
 - Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field may have holes.
-- A new field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). Where a stroke crosses one, the overlap is left out of the new field and shown so. Growing an existing field is done with Add on that field ([Reshaping a placed field](#reshaping-a-placed-field)).
+- A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that touches a field adds to it ([Reshaping a placed field](#reshaping-a-placed-field)); where it crosses anything else here, the overlap is left out of the field and shown so.
 - Drawing a field with no crop picked is fine. When the field is finished its panel opens with the crop picker.
 
 ### Row direction and layout
@@ -153,7 +153,7 @@ Breaking new ground is slow. The first tilling of sod or forest floor takes seve
 
 ### Reshaping a placed field
 
-A field can be reshaped at any time with the shared tools' Add and Subtract, from its panel. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
+A field can be reshaped at any time with the drawing system's [add and subtract](./drawing-system.md#add-and-subtract): a shape drawn over it with the field tool adds to it, and with Ctrl held subtracts. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
 
 Split cuts a field in two along a line the player draws across it (click, click, or a chain of clicks ending on the far edge). Each part becomes a field with a copy of the schedule, and plantings in the ground split with their stands and keep growing.
 

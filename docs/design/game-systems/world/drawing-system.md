@@ -1,0 +1,363 @@
+# Drawing system
+
+One set of drawing tools for everything the player draws on the ground: foundations, walls, fields, dumping zones, and paths. Each of those is a **use** of the drawing system. The system owns how a shape is drawn (the modes, snapping, guides, rounding, the drawn feedback, the keys, the add and subtract model, and the player's Drawing Settings); each use owns what its shape is, what it refuses, and what happens once it's committed, in its own spec.
+
+## Design pillars
+
+1. **No grid, anywhere.** The world is deliberately not gridded. Nothing snaps to a grid and no tool offers one; a point lands on existing geometry when existing geometry is near, and otherwise where the pointer is.
+2. **Three levels of drawing.** A new player meets the simplest tool first, a two-click rectangle, and freeform drawing with every helper on is one choice away. A first colony shouldn't die, and a first-time player shouldn't leave, because the tools asked too much at once.
+3. **Adjacency always, style escapable.** Landing on an existing corner or edge is adjacency, and it holds under every modifier. Everything else that moves the pointer (guides, angle steps, common lengths, rounding) is style, and holding Alt drops it.
+4. **What the preview shows is what the commit makes.** A part the commit would refuse reads red with its reason as it's drawn, and the click places nothing. Nothing is refused after the fact.
+5. **One model for every use.** The same modes, keys, snaps, and add and subtract work the same way wherever they appear. A use picks which modes it offers; it never redefines one.
+
+## Concepts
+
+| Term | Meaning |
+|------|---------|
+| Use | A thing drawn with the system: foundation, wall, field, dumping zone, path. Declares its modes and rules (below) |
+| Mode | How a shape is drawn: Rectangle, Freeform, Polyline, or Paint |
+| Shape | What a mode produces: a polygon (Rectangle, Freeform, Paint) or a chain of segments (Polyline) |
+| Snap geometry | The existing shapes whose corners and edges a point can land on, which the use names |
+| Catch | The distance within which the pointer takes something (a corner, an edge, a guide, a crossing, the close, a common length), in screen pixels |
+| Guide | A line through a point along a direction, drawn while the pointer is on it |
+| Helper | A Drawing Settings switch that turns on one kind of snapping together with what it draws |
+| Commit | The moment a shape, a segment, or a stroke becomes the use's: a blueprint, a field, a zone |
+| Add, Subtract | What a committed shape does to the use's existing shape it touches: grows it, or cuts it |
+
+## Uses
+
+| Use | Modes | Snap geometry | Subtract | A conflict | Spec |
+|-----|-------|---------------|----------|------------|------|
+| Foundation | Rectangle, Freeform | Foundations, blueprints included | Yes, by the foundation's rules | Refuses | [Building & Construction](./building-construction.md#foundations) |
+| Wall | Polyline | Foundations (at the wall's inset) and walls | No | Refuses | [Building & Construction](./building-construction.md#walls) |
+| Field | Rectangle, Freeform, Paint | Fields, zones, and foundations | Yes | Left out and shown | [Farming](./farming.md#drawing-a-field) |
+| Dumping zone | Rectangle, Freeform, Paint | Zones, fields, and foundations | Yes | Left out and shown | |
+| Path | Rectangle, Freeform, Paint | Paths, zones, fields, and foundations | Yes | Left out and shown | |
+
+Paint is for areas whose edges follow the ground (fields, dumping zones, paths), never for foundations, whose edges are walls.
+
+A use declares:
+
+- Which modes it offers, and which one a new player meets first (Rectangle wherever it is offered).
+- Its snap geometry, and any extra snaps of its own (the wall tool's wall endpoints, points along walls, and foundation corners at the wall's inset).
+- Whether it has Subtract, and what a cut may and may not leave.
+- What it refuses, and for each conflict whether the shape is refused (reads red, and the click places nothing) or the conflicting part is left out (drawn as left out, and the rest commits). A foundation over another foundation refuses; a field over a foundation leaves the foundation out.
+- Its shape rules: the minimum area, whether holes are allowed, and any constraints of its own (a foundation's corner angles and clearances exist for pathing, and a field has none of them).
+- What its config strip adds to the shared one: material, crop, readouts.
+- Its own keys, if any (the wall tool's Ctrl+click edge fill, the field tool's Q and E for row direction).
+
+## Levels of drawing
+
+1. **Basic: Rectangle.** Two clicks, or a drag, make an axis-aligned rectangle. Each corner lands on existing snap geometry when it's near, and otherwise where the pointer is; the sides come out round.
+2. **Freeform, helpers off.** Any polygon, point by point. It still lands on existing corners and edges, closes on its first point, and rounds segment lengths; nothing else pulls the pointer.
+3. **Freeform with helpers**, what Freeform starts with. Each helper in [Drawing Settings](#drawing-settings) switches on one kind of snapping together with what it draws. They are independent: a player can take one, several, or all.
+
+Polyline follows the same helper settings as Freeform, and with every helper off keeps its adjacency snaps and length rounding, which is its basic level. Paint has no helpers.
+
+Each use opens in the mode the player last picked for it, kept between games in Drawing Settings; a new player starts each use in Rectangle. The config strip's mode picker switches modes, and the [presets](#presets) set them.
+
+Every mode pauses while the pointer is outside the game's window or the game is in the background: nothing follows the pointer and nothing reads refused, what is already placed stays, and the mode picks up from the pointer when it comes back.
+
+## Modes
+
+### Rectangle
+
+1. Click one corner, then the opposite corner. Or press on one corner, drag, and release on the other: a release more than 4 screen pixels (logical pixels, before any HiDPI scaling) from the press finishes the rectangle, and a shorter one counts as a click, so the next click finishes it.
+2. Each corner snaps, first that applies wins, with Freeform's adjacency catches:
+   1. A corner of the snap geometry within the corner catch (16 px).
+   2. An edge of the snap geometry within the edge catch (12 px), at the nearest point on the edge.
+   3. Where the pointer is. For the second corner, with Round lengths on, the width and depth measured from the first corner each round to the zoom's step ([Length rounding](#length-rounding)); the first corner has nothing to measure from and is not rounded.
+3. The rectangle spans the two corners, its edges on the world axes. While the second corner is pending it previews as a faint fill and outline, and a label beside the pointer reads its size, `4 m x 3 m` (metres, to the millimetre, trailing zeros dropped).
+4. A second corner level with the first in either axis (under 1 mm of width or depth) makes no rectangle: the click places nothing and the first corner waits.
+5. The second corner commits.
+
+Esc, Backspace, or right-click drops the first corner; Esc with nothing placed leaves the tool. Holding Alt places the raw pointer: no adjacency and no rounding. Rectangle has no guides, angle steps, or common lengths, and none of the helpers' drawings appear. It doesn't rotate; a rotated shape is Freeform work.
+
+### Freeform
+
+Polygon drawing as in design software:
+
+1. The first click places the first point.
+2. A line follows from the last point to the pointer, blueprint blue when the placement is valid and red when not, with a short reason beside the pointer and in the config strip.
+3. Each click places a point.
+4. From three points on, a faint fill previews the closed polygon, and a faint dotted ring the size of the close catch (20 px) circles the first point; inside it the pointer lands on the first point and a solid halo marks it.
+5. Clicking the first point closes the shape and commits it.
+
+Backspace removes the last point. Esc or right-click drops the shape in progress; Esc with nothing placed leaves the tool. A label beside the segment being drawn shows its length to two decimals (`4.00 m`), and the config strip shows the use's running readouts (area, point count, cost).
+
+### Polyline
+
+A chain of segments that need not close. Walls are drawn with it.
+
+1. Each click places a point, and the chain continues from it.
+2. From three points on, the pointer lands on the chain's first point when it's within the close catch, and clicking it closes the loop and ends the chain. Holding Alt skips that snap, so a point near the start is an ordinary one.
+3. Each segment is placed as it's drawn. A segment the use would refuse (it crosses ground the use can't stand on, or crosses or runs along something it may not) reads red with its reason, and the click places nothing. So ending the chain makes every segment the chain shows.
+4. Esc, Enter, or a double-click ends the chain. A double-click's first click places the final point and the second places nothing. Esc with no chain in progress leaves the tool.
+5. Right-click ends the chain and leaves the tool: every segment already placed commits, the segment following the pointer is dropped, and a chain with only its first point is dropped.
+
+Backspace removes the last point. If something else commits across a placed segment before the chain ends, the end makes the rest and a toast says how many segments were not made and why. A change to the ground under the chain refuses all of it.
+
+### Paint
+
+A brush swept over the ground. Paint suits areas that follow the land, like a field along a river bank that leaves out a stony patch.
+
+- **Brush.** A circle or a square, picked in the config strip, the square's sides on the world axes. Its size is its width (the circle's diameter, the square's side) in metres, from 1 m to 20 m, 4 m to start. `[` and `]`, or Shift and the mouse wheel, step it down and up by a tenth, and the strip has a size readout with smaller and larger buttons. Shape and size are kept between games in Drawing Settings, with no control there of their own.
+- **Cursor.** The brush is drawn at the pointer at its true size on the ground, an outline in the add or subtract colour, so the player sees what a stroke will cover at every zoom. Changing the size shows the previous outline briefly, fading.
+- **Stroke.** Press and drag: the ground the brush passes over fills as a preview. A click without a drag paints one dab, the brush's own shape.
+- **Commit on release.** Releasing the button commits the stroke. There is no accept step. A stroke that touches or overlaps the use's existing shape adds to it ([Add and subtract](#add-and-subtract)); one that touches nothing makes a new shape.
+- **Cancel.** Esc or right-click during a stroke drops that stroke; with no stroke in progress, either leaves the tool.
+- **No snapping.** The brush follows the pointer. Snap geometry, guides, and rounding don't apply, and Alt changes nothing.
+- **Clean outline.** A committed stroke becomes a polygon: the swept brush, simplified so no vertex sits closer than 5 cm to the line through its neighbours, joined with or cut from the existing shape, with any piece under the use's minimum area dropped. The shape the player sees after the commit is that polygon, never the dabs.
+
+The config strip shows the area the stroke adds or removes beside the shape's total (`Area 1,180 m2  -46`), and the use's own readout under the brush (a field shows the ground's suitability there).
+
+## Add and subtract
+
+One model in every mode that makes a polygon, replacing separate add and subtract tools.
+
+- **Add.** A shape committed over, or sharing an edge with, an existing shape of the same use grows it; the use may narrow what counts as the same (a foundation adds only to a foundation of its own material). A shape that touches nothing of its use makes a new one. A shape touching two existing shapes adds to the one it touched first (the stroke's start, the first point, the first corner), and its overlap with the other follows the use's conflict rule; joining two shapes is the use's own action (a field's Merge).
+- **Subtract.** Holding **Ctrl** subtracts, the same in Rectangle, Freeform, and Paint. The preview draws in the subtract colour while Ctrl is held, and the shape cuts the use's shapes it overlaps when it commits; Ctrl's state at the commit (the release, the close, the second corner) is what counts. A subtract that overlaps nothing places nothing and says so ("Nothing to subtract").
+- **The strip's toggle.** For a use with Subtract, the config strip has an Add and Subtract toggle; Ctrl held flips it for as long as it's held.
+- **What a cut leaves.** A cut that splits a shape leaves each piece its own shape with the original's settings, unless the use refuses that; pieces under the minimum area go with the cut. The use's rules decide what a cut may do: a foundation is cut only while a blueprint and never holed, and a field may be holed or split.
+- **Ctrl with Alt.** They combine: an Alt-held subtract is drawn from the raw pointer.
+
+Polyline has no subtract. Its Ctrl is the use's own (the wall tool's Ctrl+click edge fill).
+
+## Snapping
+
+Every catch is a distance on the screen, in window pixels, the same at every zoom and every Interface size: 16 px for a corner, 12 px for an edge, a guide, or a common length, 20 px for the close, 40 px for a crossing. At 40 px per metre they're 0.4 m for a corner, 0.3 m for an edge, a guide, or a common length, 0.5 m for the close, and 1 m for a crossing. At far zoom a catch is many metres: at 2 px per metre the 12 px common-length catch is 6 m. Everything else here measured in metres (a guide's range, a length) is a world distance.
+
+Pure freeform drawing makes accidental 87 degree corners and 4.97 m sides that read as mistakes. The basic tools avoid them by construction (Rectangle's square corners, length rounding); the helpers are the precise version, and Alt escapes each of them.
+
+### Priority order
+
+Freeform, first that applies wins (the helper a step needs is in brackets):
+
+1. The close onto the first point (three or more points placed, pointer within the close catch).
+2. A corner of the snap geometry (within 16 px).
+3. An edge of the snap geometry (within 12 px). Where a caught guide of the shape crosses that edge within 12 px of the pointer, the point lands on the crossing [Guides from the shape].
+4. Guides, ranked as below. A guide result within the close catch of the first point closes there, as step 1 [Guides from the shape, Align to existing buildings, or Guides from the world axes; a crossing also needs Crossings].
+5. The angle step off the previous segment [Angle steps].
+6. The raw pointer.
+
+Then the length step, wherever the point can still slide along its direction (a single guide at step 4, step 5, or step 6): the segment's length snaps to a common length within its catch [Common lengths], or else rounds to the zoom's step [Round lengths]. Steps 1 to 3 and a crossing fix the point, so its length is whatever it comes out.
+
+Polyline takes the same order, with the use's extra snaps after the close and before the guides; the wall tool's full order is in [Building & Construction](./building-construction.md#drawing-walls). Rectangle takes steps 2, 3, and 6 with rounding, as above. Paint takes none.
+
+An existing corner beating a guide is intended: landing on it is adjacency. Landing on an edge is adjacency too, and taking the shape's guide where it crosses the edge keeps the corner square; without it, a corner drawn 0.2 m short of a neighbour's edge along its perpendicular would slide to the foot on the edge and come out at 91.69 degrees.
+
+### Angle steps
+
+Segments turn in 15 degree steps (so 90, 45, and 30 degrees are all reachable) off the previous segment, or off east for the first. The step has no catch: when it's on and no guide caught the pointer, it holds the direction and keeps the pointer's distance from the previous point, which the length step then rounds.
+
+### Guides
+
+A guide is a thin line through a point along a direction, and every direction comes with its perpendicular, so a guide means "parallel to" or "perpendicular to" something. The guides are exactly these, each from its helper, in priority order:
+
+1. **The shape being drawn** (Guides from the shape). Its first edge's direction through every point placed so far. When the previous edge runs at another angle (more than 1 degree off, quarter turns equivalent), also the previous edge's direction through the previous point.
+2. **Nearby shapes** (Align to existing buildings). The edge directions of the snap geometry nearest the pointer (within 8 m, at most 4 distinct directions; axis-aligned edges are left to the world guides). Each runs through the previous point, so the new segment can run parallel or perpendicular to that shape, and through the corners of every shape in range with an edge in that direction (within 1 degree, quarter turns equivalent), so a new corner can line up with any of their faces, even when two shapes share an angle and only one supplied it. Corners count only within 8 m of the pointer, the 16 nearest.
+3. **The world** (Guides from the world axes). North-south and east-west, through every point placed so far and, with Align to existing buildings on, through those 16 nearest corners.
+
+When the pointer comes within 12 px of a guide it locks on and the guide draws. Guides of the shape through the previous point or the first point also catch by angle: seen from that point, a pointer within half an angle step (7.5 degrees) of the guide, on either side of the point, locks on at any distance. So a right-angle turn is as easy to hit 10 m out as next to the corner, and so is the closing corner of a rectangle.
+
+**Crossings.** With Crossings on, when the pointer is on two guides that cross at 15 degrees or more, it snaps to the crossing and a dot marks it. This squares the last corner of a rectangle: the guide through the previous point parallel to the first edge crosses the guide through the first point perpendicular to it exactly at the fourth corner. A crossing more than 40 px from the pointer is ignored. So is a crossing on a corner both guides were drawn through (placed or existing), so a corner never pulls the pointer back onto itself. A crossing of guides drawn through different corners can land on a third corner: the last corner of a rectangle may fall on a neighbour's corner and still snaps there.
+
+**Priority among guides.** Source first: the shape beats a nearby shape, which beats the world, however close the lower-ranked guide is. Then a crossing beats a single guide, a guide through one of the shape's own points beats one through an existing corner, and the closest wins. Two near-parallel guides (within 1 degree) less than 0.3 m apart at the pointer count as one, the higher-ranked. So an incidental line-up with the world axes never pulls a rotated shape off its own perpendicular.
+
+**Squaring on existing edges.** With Guides from the shape on, a point that lands on an existing edge (step 3) moves along the edge to where a caught guide of the shape crosses it at 15 degrees or more, when that crossing is within 0.3 m of the pointer; the nearest such crossing wins, and the guide draws with its marker. Case: the shape at 30 degrees, an edge along y = 6, and the pointer 0.2 m short of it on the perpendicular from the second point: the point lands on (3.464, 6.000), square, rather than the foot at (3.580, 6.000), which would leave a 91.69 degree corner.
+
+**Landing on the first point.** With three or more points placed, a guide result (a single guide's point or a crossing) within the close catch of the first point lands on the first point and closes, so the closing guide of a rectangle closes the shape even when the pointer is just outside the catch.
+
+### Common lengths
+
+With Common lengths on, a segment's length snaps to a length the player has already used. The case is a row of shacks: after the first, its two side lengths become lengths the next ones catch.
+
+- *Sources.* The shape's own earlier edges, and every edge of each shape of the snap geometry (blueprints included) that has any edge within 30 m of the pointer. A use may read its snap geometry's lengths its own way (the wall tool reads a foundation's edges at their inset lengths). Edges under 0.5 m don't count.
+- *Grouping.* Lengths within 5 cm of each other are one length, the length of the highest-priority edge among them (the shape's own edges first, then the most recently placed shape, then the nearest), so 4.03 m joins 4.00 m and the length is 4.00 m. A length within 5 cm of two groups joins the one formed first.
+- *Ranking.* Lengths from the shape being drawn rank first, then those of the most recently placed shape, then the length more edges share, then the nearer shape's, then the shorter. The first 6 are kept.
+- *Catch.* The point slides along its locked direction (the guide, the angle step, or the raw direction) to where the segment has a kept length. A length catches when that slide is 12 px or less on screen, and of those the shortest slide wins. On a guide through the previous point the slide is the length difference; on a guide through another point it's measured along that guide.
+- *Where it applies.* Only where the point can still slide: a single guide, the angle step, or the raw pointer, and only once a point is placed. Never on the close, an existing corner or edge, one of the use's extra snaps, or a crossing, and never in Rectangle or Paint. A crossing keeps its point even when a common length would catch along one of its guides; a config switch lets the length win (the crossing then gives way to that guide alone), off by default.
+- *Look.* The segment's length label reads `4.00 m =`, bold in the accent colour. A short tick crosses the segment at the snapped end, and every edge that shares the length gets a faint highlight and the drafting double tick at its middle. A label also reads `=` when another rule (a crossing, say) happens to land on a kept length.
+
+### Length rounding
+
+With Round lengths on (the default), a segment's length rounds to the nearest step wherever the length step applies, unless a common length caught. The step comes from the zoom in discrete bands, never in between: 0.1 m from 48 px per metre on screen (the closest zooms, and the finest the game rounds to), 0.5 m from 16, 1 m from 6, and 5 m below 6. A band changes only as the zoom crosses its start; points already placed stay, and only the next point rounds to the new step.
+
+On a single guide through a point other than the previous one (an existing corner, the first point), the guide's own distance and the segment's length can't both be round, so the distance along the guide from its own point rounds instead, the number its label shows; before any point is placed that's the only one there is. The config can switch this to rounding the segment's length. Rounding never moves a fixed point and never applies under Alt. In Rectangle it rounds the second corner's width and depth from the first corner.
+
+### Alt
+
+Holding Alt is true freeform: no angle steps, no guides, no squaring, no common lengths, no rounding. The adjacency snaps (existing corners, edges, and the use's extra snaps) stay on, and so does Freeform's close onto the first point; Polyline's close is skipped, so a point can be placed near the chain's start. The use's refusals still apply. Rectangle under Alt takes the raw pointer, adjacency included.
+
+### Worked example: a rectangle at 30 degrees
+
+Needs Angle steps, Guides from the shape, Guides from the world axes, and Crossings on (Round lengths is on by default). A 6 m by 4 m rectangle whose long side runs at 30 degrees from east, starting at the origin, with nothing nearby. Corners land at (0, 0), (5.196, 3.000), (3.196, 6.464), and (-2.000, 3.464).
+
+1. **Point 1.** Click anywhere.
+2. **Point 2.** Move toward 30 degrees. The angle step catches the direction (30 degrees is a 15 degree step from east) and the guide draws from point 1. Click near 6 m; the length rounds to 6.0 m: (5.196, 3.000).
+3. **Point 3.** The shape's direction is now 30 degrees, with its perpendicular at 120 degrees. Within 7.5 degrees of 120 degrees as seen from point 2, the pointer locks onto the guide through point 2 perpendicular to the first edge; it draws with a right-angle marker at point 2. A pointer half a metre off the corner in any direction still lands on the guide, and the length rounds along it. Click near 4 m: (3.196, 6.464).
+4. **Point 4.** The guide through point 3 parallel to the first edge and the guide through point 1 perpendicular to it both catch by angle, so from above the corner and to its right, at (-1.6, 3.8) say, the pointer snaps to their crossing at (-2.000, 3.464). Both guides draw, with right-angle markers at point 3 and point 1, and a dot sits on the crossing. Click.
+5. **Close.** Move to point 1; the halo lights and the pointer lands on it. Click to close. The corners are square to within a few hundredths of a degree (committed points are rounded to the millimetre); with the corners exactly as listed they read 90.00.
+
+A Polyline squares a rotated chain the same way, and a closed loop is one chain: points 1 to 4, then point 1 again.
+
+### Worked example: four shacks
+
+Four small shacks, each the size of the first.
+
+*In Rectangle* (basic). The first shack is built from (0, 0) to (4, 3). A click at (6.3, 0.8) puts a corner there, where the pointer is; a click near (10.27, 3.84) puts the opposite corner at (10.3, 3.8), its width and depth rounded from 3.97 m and 3.04 m to 4.0 m and 3.0 m, and the label reads `4 m x 3 m`. Rounding makes the next shack the same size whenever the pointer comes within half the zoom's step of it. A shack meant to sit against the first starts on its corner: a click near (4.2, 0.25) lands on (4, 0), the existing corner, and a click near (8.04, 2.97) puts the opposite corner at (8, 3).
+
+*In Freeform with helpers.* The first shack is 4 m by 3 m turned 20 degrees, corners at (0, 0), (3.759, 1.368), (2.733, 4.187), and (-1.026, 2.819). It offers exactly two common lengths, 4.00 m and 3.00 m, two edges each.
+
+1. Click the second shack's first corner at (7.177, -2.177).
+2. Move out along 20 degrees; the first shack's direction holds the pointer as a guide through point 1. At 3.85 m or 4.2 m out, at 40 px per metre, the length catches 4.00 m (a slide within the 12 px catch) and the label reads `4.00 m =`, with double ticks on the first shack's two 4 m edges. At 4.5 m it doesn't catch and the length rounds to 4.5 m. Click at 4.00 m.
+3. Move up the shape's perpendicular (110 degrees); at 2.85 m it catches 3.00 m. Click.
+4. Move back along 200 degrees; near the fourth corner the shape's two guides cross and the crossing fixes the point, 4.00 m from point 3. Click.
+5. Close on point 1. The edges are 4.000, 3.000, 4.000, and 3.000 m and the corners 90.00 degrees.
+
+A third shack turned to some other angle takes its directions from the angle step, and its lengths still catch 4.00 m and 3.00 m.
+
+### Not in this design
+
+- Guides from arcs or curves, tangent guides, midpoint guides, and equal-spacing guides.
+- Locking a guide with a key (SketchUp's Shift lock).
+- Guides from shape edges other than the first and the previous.
+
+## Look
+
+One rule: solid means geometry, dotted and part transparent means alignment, small solid markers state a fact. The approved snap-guides prototype is the reference for all of it.
+
+- **Geometry, solid.** Placed edges, the segment being drawn, and existing shapes.
+- **Alignment, dotted and part transparent.** Every guide, drawn from its point to the snapped pointer, over the segment being drawn where it runs along it; the pull line from the pointer to the snapped point; the close ring, which gives way to the halo once the click will close.
+- **Facts, small and solid.** The right-angle marker (where a guide is perpendicular to an edge at its point, the shape's edge or that of the existing shape the corner belongs to), the crossing dot, the common-length ticks, and the close halo (a ring round the first point whose radius on screen is half the close catch, never so small that it falls inside the snapped-point marker's ticks, drawn when a click would close and commit; a close the click would refuse draws none, and the shape reads red).
+- **The pointer.** Where the point will go, the snapped-point marker: a white dot with a dark outline and four short ticks. Where the pointer is, a hollow orange ring, and while a snap moves the point off the pointer, a dotted pull line from the ring to the marker. A ring round the marker states what the point landed on, in every mode that snaps: amber on an existing corner or an end, cyan on an existing edge. An edge hit a guide squared also rings, faintly, the spot on the edge it moved from. A use may draw its own marks here (the wall tool's short dash from a foundation corner to the inset point).
+- **Guides** are one muted teal; colour by source (shape, nearby shape, world, common length) is the config alternative. Colours are written with an alpha of FF, and their opacity comes from the guide and marker opacity keys. Sizes are screen pixels and never scale with zoom; label text follows the Interface size.
+- **Guide distances** (helper). Each guide drawn carries its distance from its own point to the snapped pointer, to two decimals, beside the guide's middle on the side away from the segment, nudged along so labels don't overlap. A guide from the previous point is not labelled, since that distance is the segment's own length and its label says it; at a crossing both guides are labelled (unless one runs from the previous point). A label reads `=` when the distance matches a kept common length. A guide under 40 px on screen goes without.
+- **Angle readout** (helper). The corner at the previous point (and, from three points on with the pointer within twice the close catch of the first point, the closing corner there) shows its angle: a polygon reads its interior angle so far, an open chain the angle between its two segments. A corner within 0.05 degrees of square gets the right-angle marker; any other gets an arc and its angle to one decimal (`75.0` and a degree sign). Nothing shows on the first segment, or under Alt.
+- **Add and subtract.** A shape being added previews in blueprint blue, a subtract in the subtract colour, and a part the use leaves out (a field over a foundation) in a hatched, dimmed fill that reads as not included.
+
+### Feedback while drawing
+
+- Validity colours the shape in progress: blueprint blue when valid, red when the commit would refuse it, with the reason beside the pointer and in the config strip.
+- A pointer that hasn't visibly moved since a click proposes nothing about what that click placed: no "points too close", nothing red, and the strip shows the mode's hint. A click there places nothing and says nothing. The first visible move, of the mouse or of the camera under it, brings back every refusal that applies.
+- Freeform's faint fill from the third point, Rectangle's fill and outline while its second corner is pending, and Paint's fill under the stroke.
+- Freeform's close halo when the shape can close.
+- The length label beside the segment being drawn (`4.00 m`, `=` on a common length), Rectangle's size label at the pointer (`4 m x 3 m`), and Paint's brush outline.
+- The use's running readouts in the config strip.
+
+## Config strip
+
+A horizontal strip docked above the gameplay bar while a drawing tool is active. The shared parts, in order:
+
+- **Mode picker**, for a use with more than one mode: Rectangle ("Two corners"), Freeform ("Point by point"), Paint ("Brush"). The pick is the use's mode in Drawing Settings, so the use opens in it next time, in this game and the next.
+- **Add and Subtract toggle**, for a use with Subtract.
+- **Brush**, in Paint: the shape (circle or square) and the size readout with smaller and larger buttons.
+- **The use's own controls and readouts**: material and cost for a foundation, thickness for a wall, crop and predicted harvest for a field. Freeform adds the point count, which Rectangle and Paint leave out.
+- **Message area**: a hint for the next step ("Click or drag from a corner", "Click origin to close", "Right-click / Enter to finish", "Drag to paint, Ctrl to subtract"), or the reason the pointer's position is refused, which also shows beside the pointer.
+
+## Drawing Settings
+
+A Drawing Settings pane in the game's Settings holds the player's choices about drawing. Everything else (every catch, range, tolerance, count, the priority rule, the rounding bands, the brush's size range, and the look) is tuning in the drawing config, not a player setting. The defaults are what a new player meets: Rectangle for each use that offers it, and every helper on for Freeform and Polyline.
+
+### Presets
+
+Three buttons lead the pane, under its heading and above the first switch, for the three levels of drawing:
+
+- **Basic**: Rectangle, every helper off.
+- **Freeform**: Freeform, every helper off.
+- **Freeform with helpers**: Freeform, every helper on.
+
+Each sets the eight helpers, turns Round lengths on, and makes its mode the one each use opens in, for every use that offers it (Paint stays a use's mode if it was, since no preset names it). It leaves Show key guide as it is. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A tool left on in the paused game with nothing placed takes the preset's mode on returning to it; one with a point, a corner, or a chain placed keeps its shape and its mode, and the preset's mode opens next time.
+
+### Settings
+
+| Setting | Default | What the player reads |
+|---------|---------|-----------------------|
+| Angle steps | on | Turn segments in 15 degree steps. |
+| Guides from the shape | on | Line up with the shape's own edges, parallel or square. |
+| Align to existing buildings | on | Line up with nearby buildings' edges and corners. |
+| Guides from the world axes | on | Line up north-south and east-west with points and corners. |
+| Crossings | on | Snap to where two guides meet. |
+| Common lengths | on | Match the lengths of edges already built. |
+| Guide distances | on | Show how far the pointer is along each guide. |
+| Angle readout | on | Show the angle of a corner that is not square. |
+| Round lengths | on | Segment lengths come out round: to 0.1 m up close, in coarser steps as the view zooms out. |
+| Show key guide while drawing | on | A small panel with the keys and what the lines mean. |
+| Each use's mode | Rectangle | No control of its own: the presets and the strip's mode picker set it. |
+| Brush shape and size | Circle, 4 m | No control of its own: the strip sets them. |
+
+The first eight are the helpers; each turns on its snapping and its drawing together, in Freeform and Polyline. "Align to existing buildings" gates everything that comes from existing snap geometry: its directions, the guides through its corners, and the world guides through those corners. With it off, the shape's own guides and the world guides through the shape's own points remain. The "15 degree" and "0.1 m" in the lines come from the config. A settings file saved before a default changed keeps what it stored; there's no migration before release.
+
+## Key guide
+
+While a drawing tool is active, a compact panel directly above the config strip, centred like it and stacked with it so the two never overlap, lists in a player's words the keys for that mode and use, then one legend line for each helper that is on. It's for new players: "Show key guide while drawing" turns it off. **?** or **H** collapses it to a small "Keys ?" chip and reopens it, and clicking the chip reopens it too; a foot line says so ("? or H hides this"). `?` is the typed `?` character, whatever keys make it on the player's keyboard. It starts open each time a game starts; collapsing it holds for the rest of that game, across tools, and is not saved. It takes clicks only inside its own box, never keyboard focus. Other tools that aren't drawing, the placement tool for instance, use the same panel with rows of their own.
+
+Keys per mode:
+
+| Mode | Keys |
+|------|------|
+| Rectangle | Click: place two opposite corners (or drag). Ctrl: hold to subtract. Backspace / Esc / Right-click: drop the first corner. Esc again: leave the tool. Alt: hold to place the raw pointer (no snapping). |
+| Freeform | Click: place a point. Click point 1: close the shape. Ctrl: hold to subtract. Backspace: undo a point. Esc / Right-click: cancel the shape. Esc again: leave the tool. Alt: hold to turn snapping off. |
+| Polyline | Click: place a point. Click point 1: close the loop. Double-click / Enter: end the chain. Right-click: end the chain and leave the tool. Backspace: undo a point. Esc: end the chain. Esc again: leave the tool. Alt: hold to turn snapping off. |
+| Paint | Drag: paint. Click: paint one dab. Ctrl: hold to subtract. [ / ]: smaller or larger brush. Esc / Right-click: cancel the stroke. Esc again: leave the tool. |
+
+A use without Subtract drops the Ctrl line. A use adds its own rows (the wall tool's Ctrl+click edge fill, the field tool's Q / E to turn rows).
+
+The close is taught by the "Click point 1" row, and in Freeform by the strip's "Click origin to close" once three points are placed and the shape is valid; on the ground the close ring and halo are all that mark it.
+
+Legend lines, in Freeform and Polyline only (Rectangle and Paint draw no helpers), each with a small glyph painted the way the ground paints it, so it follows the look config:
+
+| Shown when | Glyph | Line |
+|------------|-------|------|
+| Any of Angle steps, Guides from the shape, Align to existing buildings, Guides from the world axes is on | A dotted guide | Lined up with something |
+| Any of those, or Angle readout, is on | A right-angle marker | A square corner |
+| A guide helper and Crossings are on | Two dotted guides and the crossing dot | Two guides cross |
+| Common lengths is on | An edge with the double tick | = and ticks: same length as an edge already built |
+| Angle readout is on | An arc between two edges | Arc and degrees: the corner's angle |
+
+## Keyboard and mouse reference
+
+| Input | Effect |
+|-------|--------|
+| Click | Place a point; in Rectangle, a corner; in Paint, one dab |
+| Press, drag, release | Rectangle: the rectangle from the press to the release. Paint: a stroke, committed on release |
+| Click the first point | Close a Freeform shape; close a Polyline loop |
+| Double-click, Enter | End a Polyline chain (a double-click's first click places the final point) |
+| Esc | Drop what's in progress (a Freeform shape, Rectangle's first corner, a Paint stroke) or end a Polyline chain; again, with nothing in progress, leave the tool |
+| Right-click | As Esc, except Polyline, where it ends the chain and leaves the tool |
+| Backspace | Undo the last point; drop Rectangle's first corner |
+| Ctrl (hold) | Subtract, in Rectangle, Freeform, and Paint |
+| Alt (hold) | No angle steps, guides, common lengths, or rounding; adjacency stays, except in Rectangle, which takes the raw pointer |
+| [ / ], Shift+wheel | Paint: smaller or larger brush |
+| ? or H | Collapse or reopen the key guide |
+
+## Config
+
+No magic numbers in code. The catches, ranges, tolerances, counts, priority rule, angle step, common-length rules, rounding bands, brush sizes, outline tolerance, and the look are in the drawing config, which also supplies the Drawing Settings defaults. Each use's own constraints are in its own config. Every key, its default, and its meaning: [architecture D12 config](../../../technical/building-construction-architecture.md#config) and [D16](../../../technical/building-construction-architecture.md#d16-guide-rendering-look).
+
+## Observability
+
+The drawing state is a dev-server state view (`/api/state?what=drawing`): the use and mode, the points or corners placed, the snapped point and what it landed on, the guides caught, the length and its rounding, and the refusal reason, so tests read the state instead of a screenshot.
+
+## Related documents
+
+- [Building & Construction](./building-construction.md): foundations and walls, their constraints, the wall's snap order, edge fill.
+- [Farming](./farming.md): fields, row direction, the suitability overlay.
+- [Area clearing](./area-clearing.md): what a committed area clears.
+- [Building construction architecture](../../../technical/building-construction-architecture.md): DrawingSystem, the snap engine, the config.
+
+---
+
+## Addendum: drawing system decisions
+
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. Earlier decisions about the drawing tools, made while they were foundations' and walls' alone, are in [Building & Construction's addenda](./building-construction.md#addendum-drawing-tool-decisions).
+
+- **One drawing system for every use**, from the owner, 2026-11-30: "its not just area drawing. walls are drawing and they're single line segements. I want a generic spec on how the drawing system works." Walls are a use with the Polyline mode.
+- **Paint for fields, dumping zones, and paths; Rectangle and Freeform only for foundations**, from the owner, 2026-11-30: "Foundation should not have 'paint' as a drawing mode. Rectangle and Polygon only." Polygon there is Freeform.
+- **A stroke commits on release, with no accept step**, 2026-11-30, matching how a rectangle commits on its second corner and Freeform on its close.
+- **One add and subtract model, Ctrl held to subtract**, from the owner, 2026-11-30, over the foundation's separate Add and Subtract tools. The wall tool's Ctrl+click edge fill is separate, and walls have no subtract.
+- **No reshaping handles after placement in this spec**, from the owner, 2026-11-30, who removed the handles from the mock: they imply a shape can be reshaped after painting. Point editing for areas and buildings is its own work.
+- **No grid; helpers on by default; catches fixed on screen; rounding in zoom bands no finer than 0.1 m; the prototype is the reference, not redesigned; no settings migration**, all from the owner's playtest of 2026-11-30, recorded in [Building & Construction](./building-construction.md#addendum-playtest-decisions-2026-11-30).
+- **Brush sizes 1 m to 20 m, 4 m to start, in steps of a tenth; the square brush on the world axes; a 5 cm outline tolerance**, chosen in this spec, not by the owner, from the design canvas.
+- **A shape touching two existing shapes adds to the one touched first**, chosen in this spec, not by the owner: joining shapes stays the use's own action (a field's Merge), so a careless stroke never merges two fields with different schedules.
+- **Snap geometry for fields, zones, and paths includes foundations and each other**, chosen in this spec, not by the owner, so a field can be drawn flush against a building or a path.
