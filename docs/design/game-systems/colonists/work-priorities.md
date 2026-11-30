@@ -2,7 +2,6 @@
 
 **Status:** Design (Work in Progress)  
 **Created:** 2024-12-04  
-**MVP Status:** See [MVP Scope](../mvp-scope.md) — One work type (Harvest Wild) in Phase 1
 
 ---
 
@@ -247,4 +246,3 @@ This document was moved from `docs/design/systems/work-priorities.md` during the
 **Phase 3:** Crafting categories. Skill-based unlocking.
 ```
 
-This is now consolidated in [MVP Scope](../mvp-scope.md).

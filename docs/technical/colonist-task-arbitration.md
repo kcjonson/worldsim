@@ -24,9 +24,6 @@ The gameplay intent is already documented in
 [Decision Trace](../design/game-systems/colonists/decision-trace.md); this doc scopes the
 engine changes and records the locked design decisions.
 
-**MVP Status:** See [MVP Scope](../design/mvp-scope.md). This epic is core plumbing;
-it lands no new gameplay features but fixes several colonist reliability bugs.
-
 ---
 
 ## Summary

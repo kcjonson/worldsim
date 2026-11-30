@@ -138,9 +138,6 @@ New systems this spec introduces (not yet built):
 - The pocket (0) hand class actually gating placement.
 - Hand-freeing swap logic when picking up two-hand items.
 
-**MVP Status:** See [MVP Scope](../../mvp-scope.md) — post-MVP; the survival loop
-does not require apparel or a belt yet.
-
 ## Related Documentation
 
 - [Entity Capabilities](../world/entity-capabilities.md) — `handsRequired` / carryable

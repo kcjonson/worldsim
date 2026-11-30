@@ -2,7 +2,6 @@
 
 **Status:** Design  
 **Created:** 2024-12-04  
-**MVP Status:** See [MVP Scope](../../mvp-scope.md): `ordinary_need`, `opportunistic_work`, and `idle` in Phase 1, full hierarchy in Phase 3
 
 ---
 
@@ -43,13 +42,11 @@ Colonist is actively threatened — chased by predator, caught in fire, etc.
 
 **Design Note:** RimWorld's panic is criticized because colonists flee randomly into more danger. Our panic must pathfind to actual safety.
 
-**MVP Status:** Deferred (no threats in Phase 1)
 
 ### `critical_need`
 
 Any physical need falls below its critical threshold (set per need in the needs config, ~10% for most). Colonist immediately addresses it, bypassing all other priorities including active work orders.
 
-**MVP Status:** Included in Phase 1
 
 ### `low_mood`
 
@@ -59,7 +56,6 @@ A colonist in a mood episode acts on one of the low-mood behaviors, which outran
 
 An order the player gave a colonist, such as harvesting a bush they clicked, runs as a chain on this rung and outranks work and needs below a critical one. Direct control is not a rung: it suspends the colonist's AI altogether. See [Player Control](../../features/player-control.md).
 
-**MVP Status:** Mechanism is a separate epic.
 
 ### `urgent_need`
 
@@ -75,7 +71,6 @@ A queued craft or build order and its entire provisioning chain (haul, harvest).
 
 This rung is the mechanism that implements the "finishing is very high priority" invariant from [Multi-colonist Crafting](../../multi-colonist-crafting.md). Chain steps (provisioning hauls and harvests that serve an active work order) are on `committed_work`, not `opportunistic_work`, so they stay bound to the parent order.
 
-**MVP Status:** Implemented in Phase 1 (as part of colonist task arbitration).
 
 ### `ordinary_need`
 
@@ -87,13 +82,11 @@ Physical needs have dropped below comfortable thresholds. Colonist seeks entitie
 
 **Water.** A thirsty colonist drinks, and a grubby one washes, at the nearest shore it remembers. Water never runs out, so any number of colonists drink and wash at one shore point together. Drinking and washing are separate tasks at the same water: a colonist low on both takes a critical need first, else drinks first, then does the other.
 
-**MVP Status:** Included in Phase 1
 
 ### `opportunistic_work`
 
 Needs comfortable; no active work order. Colonist does available work: haul loose items to storage, stock containers, undirected harvest. Work-type preference (1-9, see [Work Priorities](./work-priorities.md)) affects within-rung ordering.
 
-**MVP Status:** Implemented in Phase 1. The "Gather Food" sentinel that keeps colonists fed while idle is on `idle`.
 
 ### `idle`
 
@@ -102,7 +95,6 @@ Nothing else to do. Colonist gathers food into its own pack (only while the pack
 - Discovers new entities
 - Creates social interaction opportunities
 
-**MVP Status:** Included in Phase 1
 
 ---
 
@@ -258,7 +250,6 @@ The original file had:
 **Later:** Panic, Breakdown, Player Control, complex work types.
 ```
 
-This is now consolidated in [MVP Scope](../../mvp-scope.md).
 
 ### Cross-Reference Updates
 

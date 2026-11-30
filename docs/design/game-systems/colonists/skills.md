@@ -3,7 +3,6 @@
 **Status:** Design
 **Created:** 2024-12-04
 **Updated:** 2025-01-02 (Added technical implementation for task priority)
-**MVP Status:** Basic skill component in Phase 2, full learning system Phase 3+
 
 ---
 

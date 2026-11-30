@@ -2,7 +2,6 @@
 
 **Status:** Design
 **Created:** 2025-12-09
-**MVP Status:** See [MVP Scope](../../mvp-scope.md) — Task queue display in Phase 1
 
 ---
 
@@ -389,6 +388,5 @@ source chosen, not each nearer source passed over and why.
 - [AI Behavior](./ai-behavior.md) — Decision hierarchy this trace explains
 - [Memory System](./memory.md) — Constrains what colonists know about
 - [Needs System](./needs.md) — Need thresholds and decay
-- [MVP Scope](../../mvp-scope.md) — Task queue display requirements
 - [Priority Config](./priority-config.md): tiers and the in-tier score terms
 - [Task Registry](./task-registry.md) — Global task list (future: GlobalTaskListView)

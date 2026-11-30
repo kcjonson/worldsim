@@ -1,6 +1,5 @@
 # Building & Construction
 
-**MVP Status:** See [MVP Scope](../../mvp-scope.md) — This feature: Phase 3 (Construction basics)
 
 ---
 
@@ -671,7 +670,6 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - [Entity Capabilities](./entity-capabilities.md) — capability advertising
 - [Task Chains](../colonists/task-chains.md) — hauling and build task flow
 - [Work Priorities](../colonists/work-priorities.md) — Construction work type
-- [MVP Scope](../../mvp-scope.md) — phase placement
 - [Vector Graphics](../../features/vector-graphics/README.md) — procedural vector pipeline
 
 ---

@@ -2,7 +2,6 @@
 
 **Status:** Design  
 **Created:** 2024-12-04  
-**MVP Status:** See [MVP Scope](../mvp-scope.md) — Basic attributes in Phase 1
 
 ---
 

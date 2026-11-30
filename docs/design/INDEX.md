@@ -21,7 +21,6 @@ This directory contains game design documents describing **what** we're building
 
 ## Quick Links
 
-- **[MVP Scope](./mvp-scope.md)** — What's included in each development phase
 - **[Game Overview](./game-overview.md)** — Core concept, world mechanics
 - **[Visual Style](./visual-style.md)** — Art direction, aesthetics
 - **[UI Design](./ui/INDEX.md)** — Interface design system, screen specs, mocks
@@ -123,14 +122,6 @@ Discrete player-facing features.
 ---
 
 ## Document Standards
-
-### MVP References
-
-Do NOT create "MVP Scope" sections in individual docs. Instead reference:
-
-```markdown
-**MVP Status:** See [MVP Scope](./mvp-scope.md) — This feature: Phase X
-```
 
 ### Cross-References
 

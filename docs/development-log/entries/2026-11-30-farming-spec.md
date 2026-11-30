@@ -8,7 +8,7 @@ Design specs for farming (WOR-1216) and the systems it reads, docs only. Farming
 
 New design docs in `docs/design/game-systems/world/`: `farming.md`, `area-clearing.md`, `soil.md`, `weather.md`, `groundwater.md`, `wild-plant-spread.md`, all indexed in `docs/design/INDEX.md`.
 
-A plant entity is a stand of several real plants and produce is counted by mass in kg. The principle went into `game-philosophy.md`, `naming.md`, `asset-definitions.md`, `equipment.md`, `storage-system.md`, `mvp-entities.md`, `tree-variety.md`, and `physical-stack-inventory.md`. Code and assets still count produce by unit (WOR-1223).
+A plant entity is a stand of several real plants and produce is counted by mass in kg. The principle went into `game-philosophy.md`, `naming.md`, `asset-definitions.md`, `equipment.md`, `storage-system.md`, `tree-variety.md`, and `physical-stack-inventory.md`. Code and assets still count produce by unit (WOR-1223).
 
 Other docs touched: `building-construction.md` (Auto-Clear uses the shared clear behavior), `work-priorities.md` (Plant, Tend, Harvest Crops, Harvest Wild, Fell Trees, Mine), `in-game.md` (Zones entry Growing becomes Field, plus a Fields list).
 

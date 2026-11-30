@@ -14,9 +14,6 @@ colonists from choosing the same tree, both fetching the last unit a recipe need
 toward one goal until it is over-harvested. Claims record what a colonist has committed to, on its
 task, visible to every other colonist while it decides.
 
-**MVP Status:** See [MVP Scope](../design/mvp-scope.md). Core plumbing for multi-colonist play;
-no new player-facing feature beyond clearer task status.
-
 ---
 
 ## What is built

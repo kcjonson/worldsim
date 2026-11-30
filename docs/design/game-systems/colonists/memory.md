@@ -2,7 +2,6 @@
 
 **Status:** Design  
 **Created:** 2024-12-04  
-**MVP Status:** See [MVP Scope](../../mvp-scope.md) — Basic memory in Phase 1, social sharing in Phase 2
 
 ---
 
@@ -81,7 +80,6 @@ Colonists share knowledge during casual conversation.
 
 **UI Affordance** - a small UI affordance should be made above both the colonists heads, and an item should appear in the event log
 
-**MVP Status:** Deferred to Phase 2
 
 ---
 
@@ -224,4 +222,3 @@ This document was moved from `docs/design/systems/colonist-memory.md` during the
 ...
 ```
 
-This is now consolidated in [MVP Scope](../../mvp-scope.md).

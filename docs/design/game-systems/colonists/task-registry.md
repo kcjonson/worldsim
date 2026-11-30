@@ -2,7 +2,6 @@
 
 **Status:** Design
 **Created:** 2025-01-02
-**MVP Status:** Phase 2+ (after basic needs/work loop)
 
 ---
 
