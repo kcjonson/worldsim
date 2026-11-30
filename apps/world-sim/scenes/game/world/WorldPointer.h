@@ -69,7 +69,7 @@ namespace world_sim {
 		DeliverPress, // DrawingSystem::handlePress
 		DeliverClick, // DrawingSystem::handleClick
 		CancelPress,  // DrawingSystem::cancelPress
-		CancelTool,	  // DrawingSystem::cancel
+		RightClick,	  // DrawingSystem::rightClick
 		Ignore,		  // nothing takes it
 		PassOn,		  // no drawing tool is on: placement or selection takes the release
 	};
@@ -77,7 +77,7 @@ namespace world_sim {
 	/// The drawing tools' routing. The Rectangle tool alone takes a press, a left one on the
 	/// world; a left release off the world, or a frame with the left button up while a press
 	/// waits, cancels its press. Any drawing tool takes a left release on the world as a click,
-	/// and a right release as Esc. A press or a left release while the pointer is not with the
+	/// and a right release as a right-click. A press or a left release while the pointer is not with the
 	/// tool (pointerWithTool) places nothing. `activeTool` is the drawing tool on, if any.
 	[[nodiscard]] PointerAction drawingPointerAction(
 		PointerInput			input,

@@ -14,15 +14,21 @@
        15 degrees gives 90/45/30/15 increments, which covers the common cases. -->
   <angleIncrementDegrees>15.0</angleIncrementDegrees>
 
-  <!-- Snap radius for vertex-to-vertex snapping (cursor snaps to an existing
-       vertex when within this distance). Generous: snapping is the expected mode. -->
-  <vertexSnapRadiusMeters>0.4</vertexSnapRadiusMeters>
+  <!-- Catch distances ("is the pointer close enough to take this") are window logical
+       pixels on screen, the same at every zoom and every interface size. They were tuned in
+       metres at the prototype's 40 px per metre: each is that metre value times 40, and the
+       game turns it back into metres at the zoom on screen each time it snaps. -->
 
-  <!-- Snap radius for cursor-to-edge snapping (T-junction on an existing segment). -->
-  <edgeSnapRadiusMeters>0.3</edgeSnapRadiusMeters>
+  <!-- The cursor snaps to an existing corner (or wall vertex) within this distance.
+       Generous: snapping is the expected mode. -->
+  <vertexSnapRadiusPx>16</vertexSnapRadiusPx>
+
+  <!-- The cursor snaps to an existing edge (or along a wall) within this distance. -->
+  <edgeSnapRadiusPx>12</edgeSnapRadiusPx>
 
   <!-- Placing an item: the nearest wall face or foundation edge within this distance
-       of the item's pivot turns it square to itself. The item's other snaps share the
+       of the item's pivot turns it square to itself. A world range in metres, the same
+       at every zoom, unlike the catch distances above. The item's other snaps share the
        values above: the angle step, the angle catch window, the edge snap radius (its
        flush slide), guideDirectionToleranceDegrees, and doubleClickDistancePx (a drag
        that turns it). -->
@@ -30,7 +36,7 @@
 
   <!-- Cursor distance from the origin point at which the "click here to close"
        halo appears and snapping locks to the origin. Generous to make closing easy. -->
-  <originCloseRadiusMeters>0.5</originCloseRadiusMeters>
+  <originCloseRadiusPx>20</originCloseRadiusPx>
 
   <!-- Guides. A guide is a line the cursor snaps onto when within the tolerance of it. -->
 
@@ -41,10 +47,10 @@
   <guideRangeMeters>8.0</guideRangeMeters>
 
   <!-- Perpendicular distance within which the cursor snaps onto a guide, drawing it. -->
-  <guideToleranceMeters>0.3</guideToleranceMeters>
+  <guideTolerancePx>12</guideTolerancePx>
 
   <!-- A crossing of two guides is considered when it is within this distance of the cursor. -->
-  <guideCrossingRadiusMeters>1.0</guideCrossingRadiusMeters>
+  <guideCrossingRadiusPx>40</guideCrossingRadiusPx>
 
   <!-- Two guide directions closer than this count as the same direction. -->
   <guideDirectionToleranceDegrees>1.0</guideDirectionToleranceDegrees>
@@ -54,16 +60,14 @@
   <nearbyGuideDirectionLimit>4</nearbyGuideDirectionLimit>
   <guideCornerLimit>16</guideCornerLimit>
 
-  <!-- Three values follow another key while their tie flag is true: the angle
-       catch window is half the angle increment, the crossing minimum angle is the
-       angle increment, and the merge distance is the guide tolerance. With the flag
-       false, the explicit value is read instead. -->
+  <!-- Two values follow another key while their tie flag is true: the angle catch
+       window is half the angle increment, and the crossing minimum angle is the angle
+       increment. With the flag false, the explicit value is read instead. Two
+       near-parallel guides closer than the guide tolerance at the cursor count as one. -->
   <tieAngleWindowToStep>true</tieAngleWindowToStep>
   <guideAngleWindowDegrees>7.5</guideAngleWindowDegrees>
   <tieCrossingAngleToStep>true</tieCrossingAngleToStep>
   <guideCrossingMinAngleDegrees>15.0</guideCrossingMinAngleDegrees>
-  <tieMergeDistanceToTolerance>true</tieMergeDistanceToTolerance>
-  <guideMergeDistanceMeters>0.3</guideMergeDistanceMeters>
 
   <!-- Which guide wins when several catch the cursor: sourceFirst (the shape's own,
        then nearby buildings, then the world axes) or closest. -->
@@ -74,7 +78,7 @@
   <commonLengthSourceShape>true</commonLengthSourceShape>
   <commonLengthRangeMeters>30.0</commonLengthRangeMeters>
   <commonLengthAllBuildings>false</commonLengthAllBuildings>
-  <commonLengthCatchMeters>0.3</commonLengthCatchMeters>
+  <commonLengthCatchPx>12</commonLengthCatchPx>
   <commonLengthMergeMeters>0.05</commonLengthMergeMeters>
   <!-- Lengths kept after ranking; at most 16, the most the snap engine reports. -->
   <commonLengthMaxCount>6</commonLengthMaxCount>
@@ -84,13 +88,17 @@
   <commonLengthWallsReadInsetFoundation>true</commonLengthWallsReadInsetFoundation>
 
   <!-- Length rounding: where no common length catches, a segment's length rounds to
-       this increment. On a guide through some other point than the previous one,
+       the increment of the band the zoom is in, in discrete steps, never in between: each
+       band applies from its pixels per metre on screen up to the next band's, and the
+       closest zooms' band, 0.1 m, is the finest the game rounds to. On a guide through some other point than the previous one,
        lengthRoundingOnGuides picks what rounds: guideDistance or segmentLength. -->
-  <lengthIncrementMeters>0.1</lengthIncrementMeters>
+  <lengthIncrementBands>
+    <band incrementMeters="5" fromPixelsPerMeter="0"/>
+    <band incrementMeters="1" fromPixelsPerMeter="6"/>
+    <band incrementMeters="0.5" fromPixelsPerMeter="16"/>
+    <band incrementMeters="0.1" fromPixelsPerMeter="48"/>
+  </lengthIncrementBands>
   <lengthRoundingOnGuides>guideDistance</lengthRoundingOnGuides>
-
-  <!-- Rectangle tool: land on existing corners and edges before the grid. -->
-  <rectangleAdjacencySnaps>true</rectangleAdjacencySnaps>
 
   <!-- Two left releases on the world this close in time are a double-click: with the wall
        tool, the second ends the chain. -->
@@ -102,22 +110,20 @@
   <doubleClickDistancePx>4.0</doubleClickDistancePx>
 
   <!-- The player's Drawing Settings at first launch, what a new player meets: every
-       helper off (the Rectangle tool covers the square building; a rectangle's fourth
-       corner lands on the crossing of two guides once world-axis guides and crossings are
-       switched on), Round lengths and Show key guide on, a 1 m grid, and Build > Foundation
-       opening the Rectangle tool (foundationTool: rectangle or freeform). -->
+       helper on, as the prototype's "Freeform with helpers" has them, Round lengths and
+       Show key guide on, and Build > Foundation opening the Rectangle tool (foundationTool:
+       rectangle or freeform). The Basic and Freeform presets turn the helpers off. -->
   <DrawingSettingsDefaults>
-    <angleSteps>false</angleSteps>
-    <guidesFromShape>false</guidesFromShape>
-    <alignToExistingBuildings>false</alignToExistingBuildings>
-    <guidesFromWorldAxes>false</guidesFromWorldAxes>
-    <guideCrossings>false</guideCrossings>
-    <commonLengths>false</commonLengths>
-    <guideDistances>false</guideDistances>
-    <angleReadout>false</angleReadout>
+    <angleSteps>true</angleSteps>
+    <guidesFromShape>true</guidesFromShape>
+    <alignToExistingBuildings>true</alignToExistingBuildings>
+    <guidesFromWorldAxes>true</guidesFromWorldAxes>
+    <guideCrossings>true</guideCrossings>
+    <commonLengths>true</commonLengths>
+    <guideDistances>true</guideDistances>
+    <angleReadout>true</angleReadout>
     <roundLengths>true</roundLengths>
     <showKeyGuide>true</showKeyGuide>
-    <rectangleGridSpacingMeters>1.0</rectangleGridSpacingMeters>
     <foundationTool>rectangle</foundationTool>
   </DrawingSettingsDefaults>
 

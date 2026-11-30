@@ -604,7 +604,7 @@ TEST_F(SnapGuides, GuideMergeDistance) {
 	};
 	const std::vector<Vec2> points{{0.0F, 0.0F}};
 	const Vec2				cursor{1.5F, 0.15F};
-	ASSERT_FLOAT_EQ(snapping.effectiveGuideMergeDistanceMeters(), 0.3F);
+	ASSERT_FLOAT_EQ(snapping.guideToleranceMeters, 0.3F); // the merge distance is the guide tolerance
 
 	SnapWorld apart;
 	apart.addFoundation({{3.0, 0.31}, {5.0, 0.31}, {5.0, 2.0}, {3.0, 2.0}});
@@ -620,6 +620,12 @@ TEST_F(SnapGuides, GuideMergeDistance) {
 	});
 	ASSERT_NE(throughCorner, merged.lines.end());
 	EXPECT_EQ(throughCorner->status, GuideLineStatus::Merged);
+
+	// At 24 px per metre the 12 px tolerance is 0.5 m, and so is the merge: guides 0.31 m apart, two at 40 px per
+	// metre, are one.
+	const assets::SnappingConfig zoomedOut = assets::snappingAtScale(snapping, 24.0F);
+	ASSERT_FLOAT_EQ(zoomedOut.guideToleranceMeters, 0.5F);
+	EXPECT_EQ(keptEastWest(studyGuides(zoomedOut, apart.world, points, cursor, guideAidsOn())), 1);
 }
 
 TEST_F(SnapGuides, GuideCrossingOnNodeOfMergedLineIgnored) {
@@ -785,8 +791,8 @@ TEST_F(SnapGuides, WallChainPointWindow) {
 
 // --- The world axes, and what ships ----------------------------------------------------
 // The fourth corner of an axis-aligned rectangle locks to both axes once world-axis guides
-// and crossings are on; the player's starting aids (shippedAids, from DrawingSettingsDefaults)
-// have every helper off and leave that corner to the pointer, the length rounded.
+// and crossings are on; with every helper off (helpersOffAids, the Basic and Freeform presets)
+// that corner is the pointer's, the length rounded.
 
 namespace {
 	DrawingAids worldAxesAndCrossings() {
@@ -854,13 +860,13 @@ TEST_F(SnapGuides, WorldAxesLockEitherAxis) {
 	}
 }
 
-TEST_F(SnapGuides, ShippedAidsOnlyRoundTheLength) {
+TEST_F(SnapGuides, HelpersOffOnlyRoundTheLength) {
 	// No guide, no crossing, no angle step: the point stays on the pointer's direction from
 	// the previous point, its length rounded to 0.1 m. That holds at the fourth corner too.
 	const std::vector<Vec2> points{{0.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 6.0F}};
 	for (const bool wallTool : {false, true}) {
 		for (const Vec2 cursor : {Vec2{4.0F, 3.0F}, Vec2{0.2F, 5.85F}}) {
-			const SnapResult result = snapWith(wallTool, points, cursor, shippedAids());
+			const SnapResult result = snapWith(wallTool, points, cursor, helpersOffAids());
 			EXPECT_EQ(result.kind, SnapKind::None) << wallTool;
 			EXPECT_EQ(result.guideCount, 0U) << wallTool;
 			EXPECT_EQ(result.lengthSnap, LengthSnapKind::Rounded) << wallTool;

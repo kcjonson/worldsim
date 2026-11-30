@@ -72,7 +72,7 @@ namespace world_sim {
 		EXPECT_EQ(
 			rowsRead(ToolKind::FoundationRectangle),
 			"Click: Place two opposite corners (or drag). Backspace / Esc / Right-click: Drop the first corner. Esc again: Leave "
-			"the tool. Alt: Hold to place the raw cursor (no grid, no snapping)."
+			"the tool. Alt: Hold to place the raw cursor (no snapping)."
 		);
 		EXPECT_EQ(
 			rowsRead(ToolKind::Foundation),
@@ -81,9 +81,9 @@ namespace world_sim {
 		);
 		EXPECT_EQ(
 			rowsRead(ToolKind::Wall),
-			"Click: Place a point. Click point 1: Close the loop. Double-click / Enter / Right-click: End the wall. Backspace: "
-			"Undo a point. Esc: End the wall. Esc again: Leave the tool. Ctrl+click a foundation edge: Wall the whole edge. Alt: "
-			"Hold to turn snapping off."
+			"Click: Place a point. Click point 1: Close the loop. Double-click / Enter: End the wall. Right-click: End the wall "
+			"and leave the tool. Backspace: Undo a point. Esc: End the wall. Esc again: Leave the tool. Ctrl+click a foundation "
+			"edge: Wall the whole edge. Alt: Hold to turn snapping off."
 		);
 		EXPECT_EQ(rowsRead(ToolKind::Opening), "Click a wall: Place it. Esc / Right-click: Leave the tool.");
 		EXPECT_EQ(

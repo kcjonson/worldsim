@@ -26,7 +26,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <limits>
 #include <span>
 
@@ -239,6 +238,9 @@ namespace world_sim {
 	}
 
 	std::string DrawingSystem::cursorGroundReason() const {
+		if (activeTool_ == ToolKind::Wall && !wallSegmentRefusal_.empty()) {
+			return wallSegmentRefusal_;
+		}
 		return pointSeen(cursor_) ? std::string("not on buildable ground") : std::string("the area is unexplored");
 	}
 
@@ -409,6 +411,8 @@ namespace world_sim {
 		willClose_ = false;
 		pendingClose_ = {};
 		cursorOffBuildableGround = false;
+		wallSegmentRefusal_.clear();
+		wallCommitRefusal_.clear();
 		rectangleCorners_.clear();
 		rectangleLabel_.clear();
 		rectangleSnapKind_ = construction::RectangleSnapKind::None;
@@ -457,7 +461,8 @@ namespace world_sim {
 		auto&			  registry = ConstructionRegistry::Get();
 		const SnapMemoKey key = snapMemoKey({world.x, world.y}, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
-			const ec::SnapEngine snap(registry.snapping(), constructionWorld_);
+			const assets::SnappingConfig snapping = snappingAtZoom();
+			const ec::SnapEngine		 snap(snapping, constructionWorld_);
 			snapMemoResult_ = snap.snap(
 				points_,
 				key.cursorWorld,
@@ -583,10 +588,9 @@ namespace world_sim {
 		}
 
 		if (activeTool_ == ToolKind::Wall) {
-			// Walls are an open chain: right-click / Esc ENDS the chain, committing
-			// whatever segments are in progress (design: "Right-click or Esc ends the
-			// chain"). With a single point (or none) there is nothing to commit, so it
-			// just clears; an empty chain then exits the tool.
+			// Walls are an open chain: Esc ENDS the chain, committing whatever segments
+			// are in progress. With a single point (or none) there is nothing to commit,
+			// so it just clears; an empty chain then exits the tool.
 			if (points_.size() >= 2) {
 				commitWallChain();
 				return true;
@@ -624,6 +628,18 @@ namespace world_sim {
 		return true;
 	}
 
+	bool DrawingSystem::rightClick() {
+		if (state_ != DrawingState::Drawing) {
+			return false;
+		}
+		if (activeTool_ != ToolKind::Wall) {
+			return cancel();
+		}
+		finishChain();
+		deactivate();
+		return true;
+	}
+
 	bool DrawingSystem::finishChain() {
 		if (state_ != DrawingState::Drawing || activeTool_ != ToolKind::Wall) {
 			return false;
@@ -648,6 +664,8 @@ namespace world_sim {
 		lastValidation_ = {};
 		willClose_ = false;		// recomputed on the next move; don't leave a stale closing halo
 		cursorOffBuildableGround = false; // recomputed on the next move
+		wallSegmentRefusal_.clear();
+		wallCommitRefusal_.clear();
 		editPreviewActive_ = false;
 		pendingClose_ = {};
 		if (points_.empty()) {
@@ -697,8 +715,9 @@ namespace world_sim {
 		auto&			  registry = ConstructionRegistry::Get();
 		const SnapMemoKey key = snapMemoKey(world, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
+			const std::optional<Foundation::Vec2>	firstCorner = points_.empty() ? std::nullopt : std::optional(points_.front());
 			const construction::RectangleCornerSnap corner =
-				construction::snapRectangleCorner(constructionWorld_, registry.snapping(), key.aids, world, freeform);
+				construction::snapRectangleCorner(constructionWorld_, snappingAtZoom(), key.aids, world, firstCorner, freeform);
 			snapMemoResult_ = construction::SnapResult{.point = corner.point};
 			snapMemoRectangleSnapKind_ = corner.kind;
 			snapMemoValidation_ = {};
@@ -728,16 +747,12 @@ namespace world_sim {
 		return kPixelsPerMeter * (zoom > 0.0F ? zoom : 1.0F);
 	}
 
+	assets::SnappingConfig DrawingSystem::snappingAtZoom() const {
+		return assets::snappingAtScale(ConstructionRegistry::Get().snapping(), pixelsPerWorldMeter());
+	}
+
 	float DrawingSystem::effectiveOriginCloseRadiusMeters() const {
-		auto&		registry = ConstructionRegistry::Get();
-		const float configMeters = registry.snapping().originCloseRadiusMeters;
-		// Floor to a screen-px minimum so the catch radius stays reachable at every zoom.
-		// The dotted close ring is drawn at this radius, so it shows the catch exactly;
-		// the closing halo has its own floor (DrawingFeedback).
-		const float floorPx = registry.rendering().preview.originHaloMinRadiusPx;
-		const float scale = pixelsPerWorldMeter();
-		const float floorMeters = (scale > 0.0F) ? floorPx / scale : 0.0F;
-		return std::max(configMeters, floorMeters);
+		return snappingAtZoom().originCloseRadiusMeters;
 	}
 
 	DrawingSystem::SnapMemoKey
@@ -752,7 +767,13 @@ namespace world_sim {
 			.preset = preset,
 			.wallHost = wallHost_,
 			.editTarget = editTarget_,
+			.placedItemsRevision = placedItemsRevision(),
 		};
+	}
+
+	std::uint64_t DrawingSystem::placedItemsRevision() const {
+		const ecs::PlacedItemSystem* items = ecsWorld_ != nullptr ? ecsWorld_->tryGetSystem<ecs::PlacedItemSystem>() : nullptr;
+		return items != nullptr ? items->items().revision() : 0;
 	}
 
 	bool DrawingSystem::reuseSnapMemo(const SnapMemoKey& key) {
@@ -781,6 +802,7 @@ namespace world_sim {
 			.snap = lastSnap_,
 			.points = points_,
 			.cursor = cursor_,
+			.pointer = followingPointer_ ? std::optional<Foundation::Vec2>(pointerWorld_) : std::nullopt,
 			.freeform = snapMemoKey_.freeform,
 			.display = UserSettings::Get().drawing,
 			.style = style,
@@ -790,7 +812,8 @@ namespace world_sim {
 			.uiScale = uiScale,
 			.pixelsPerMeter = kPixelsPerMeter,
 			.closeRadiusMeters = effectiveOriginCloseRadiusMeters(),
-			.canClose = points_.size() >= (activeTool_ == ToolKind::Wall ? construction::kMinClosingWallChainPoints : kMinClosingShapePoints),
+			.canClose =
+				points_.size() >= (activeTool_ == ToolKind::Wall ? construction::kMinClosingWallChainPoints : kMinClosingShapePoints),
 			.willClose = verdict.closeHalo,
 			.clickCloses = willClose_,
 			.snappedPointInvalid = verdict.markerInvalid,
@@ -930,6 +953,9 @@ namespace world_sim {
 		}
 		if (!lastValidation_.ok()) {
 			return {.valid = false, .reason = construction::validationReason(lastValidation_.code)};
+		}
+		if (activeTool_ == ToolKind::Wall && !wallCommitRefusal_.empty()) {
+			return {.valid = false, .reason = wallCommitRefusal_};
 		}
 		if (activeTool_ == ToolKind::FoundationEdit && editPreviewActive_ && !editPreview_.ok()) {
 			return {.valid = false, .reason = construction::validationReason(editPreview_.validation.code)};
@@ -1318,7 +1344,8 @@ namespace world_sim {
 		const auto*		  preset = activePreset();
 		const SnapMemoKey key = snapMemoKey(world, freeform, preset);
 		if (!reuseSnapMemo(key)) {
-			const ec::SnapEngine snap(registry.snapping(), constructionWorld_);
+			const assets::SnappingConfig snapping = snappingAtZoom();
+			const ec::SnapEngine		 snap(snapping, constructionWorld_);
 			snapMemoResult_ = snap.snapWall(
 				points_,
 				world,
@@ -1342,10 +1369,20 @@ namespace world_sim {
 				const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
 				snapMemoValidation_ = validator.validateWallPoint(points_, snapMemoResult_.point, *preset, host);
 			}
+			// The segment to the cursor goes through the end of the chain's own commit, on a copy of the
+			// world, so a segment drawn green is one the end of the chain builds.
+			snapMemoWallCommitRefusal_.clear();
+			if (preset != nullptr && snapMemoValidation_.ok() && !points_.empty()) {
+				std::vector<Foundation::Vec2> chain = points_;
+				chain.push_back(snapMemoResult_.point);
+				ec::ConstructionWorld trial = constructionWorld_;
+				snapMemoWallCommitRefusal_ = commitWallSegments(trial, chain, *preset).lastRefusal;
+			}
 		}
 		lastSnap_ = snapMemoResult_;
 		cursor_ = lastSnap_.point;
 		lastValidation_ = snapMemoValidation_;
+		wallCommitRefusal_ = snapMemoWallCommitRefusal_;
 		// Placed items move without the snap's inputs moving, so this is read on every move, outside the memo.
 		if (preset != nullptr && lastValidation_.ok() && !points_.empty()) {
 			std::vector<Foundation::Vec2> chain = points_;
@@ -1356,8 +1393,15 @@ namespace world_sim {
 		}
 
 		// Live nav feedback for the wall rubber-band: off-mesh cursor reads red (see
-		// renderWallChainPreview). The commit gate re-checks the whole chain regardless.
+		// renderWallChainPreview). The segment to the cursor is checked too, the way the commit
+		// checks the chain, so a placed segment is one the end of the chain builds: a segment over
+		// a tree or water is refused when it is placed, never with the whole chain when it ends.
 		cursorOffBuildableGround = !pointOnBuildableGround(cursor_);
+		wallSegmentRefusal_.clear();
+		if (!cursorOffBuildableGround && !points_.empty()) {
+			wallSegmentRefusal_ = placementRefusal({points_.back(), cursor_});
+			cursorOffBuildableGround = !wallSegmentRefusal_.empty();
+		}
 
 		willClose_ = preset != nullptr && lastSnap_.closesShape() && lastValidation_.ok() && !cursorOffBuildableGround;
 		pendingClose_ = willClose_ ? closeVerdict() : CloseVerdict{};
@@ -1430,6 +1474,12 @@ namespace world_sim {
 			}
 			return true;
 		}
+		if (!wallCommitRefusal_.empty()) {
+			if (callbacks_.onToast) {
+				callbacks_.onToast("Invalid point", wallCommitRefusal_);
+			}
+			return true;
+		}
 
 		const bool closes = ec::closesWallChain(points_, cursor_);
 		points_.push_back(cursor_);
@@ -1468,13 +1518,15 @@ namespace world_sim {
 		// every segment created/split above, and destroys any orphaned by a split.
 		reconcileSegmentEntities();
 
+		// Each segment was checked as it was drawn, but the world can change before the chain ends (another
+		// commit, the dev walls verb), so a segment skipped here is still told, never dropped silently.
 		if (callbacks_.onToast) {
+			const auto segments = [](int count) { return std::to_string(count) + (count == 1 ? " segment" : " segments"); };
 			if (commit.committed > 0) {
-				char buf[48];
-				std::snprintf(buf, sizeof(buf), "%d segment%s", commit.committed, commit.committed == 1 ? "" : "s");
-				callbacks_.onToast("Wall placed", std::string(buf) + " (" + activeMaterial_ + ")");
-			} else if (commit.rejected > 0) {
-				callbacks_.onToast("Wall rejected", "no valid segments");
+				callbacks_.onToast("Wall placed", segments(commit.committed) + " (" + activeMaterial_ + ")");
+			}
+			if (commit.rejected > 0) {
+				callbacks_.onToast("Wall not built", segments(commit.rejected) + ": " + commit.firstRefusal);
 			}
 		}
 
@@ -1494,18 +1546,22 @@ namespace world_sim {
 		// The validator reads `into`, so each pair is checked against the ones committed before it.
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), into);
 		WallChainCommit							  commit;
-		const auto								  skip = [&commit](std::string reason) {
+		std::size_t								  pair = 0;
+		const auto								  skip = [&commit, &pair, &chain](const std::string& reason) {
 			 ++commit.rejected;
 			 if (commit.firstRefusal.empty()) {
-				 commit.firstRefusal = std::move(reason);
+				 commit.firstRefusal = reason;
+			 }
+			 if (pair + 2 == chain.size()) {
+				 commit.lastRefusal = reason;
 			 }
 		};
 		// Read once, from the world committed into: every segment of the chain shares it, so the
 		// chain is one owner (D12). A trial on a copy reads the same value the real commit will.
 		const std::uint64_t placementOrder = into.version();
-		for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
-			const Foundation::Vec2 start = chain[i];
-			const Foundation::Vec2 end = chain[i + 1];
+		for (; pair + 1 < chain.size(); ++pair) {
+			const Foundation::Vec2 start = chain[pair];
+			const Foundation::Vec2 end = chain[pair + 1];
 
 			// Reject-don't-repair: skip the bad segment, keep the rest.
 			if (const construction::ValidationResult check = validator.validateWallSegment(start, end, preset, wallHost_); !check.ok()) {
@@ -1848,15 +1904,15 @@ namespace world_sim {
 			return;
 		}
 
-		auto&		   registry = ConstructionRegistry::Get();
-		ec::SnapEngine snap(registry.snapping(), constructionWorld_);
+		const assets::SnappingConfig snapping = snappingAtZoom();
+		ec::SnapEngine				 snap(snapping, constructionWorld_);
 		openingSnap_ = snap.snapOpening(world, type->widthMeters);
 		cursor_ = openingSnap_.point;
 		openingUnexplored_ = openingSnap_.valid && !openingSeen(type->widthMeters);
 		openingHostDemolishing_ = openingSnap_.valid && openingHostIsDemolishing(openingSnap_.segment);
 
 		if (openingSnap_.valid) {
-			ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
+			ec::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
 			openingValidation_ = validator.validateOpening(openingSnap_.segment, openingSnap_.t, type->name, type->material);
 		} else {
 			openingValidation_ = {};
@@ -2109,6 +2165,7 @@ namespace world_sim {
 	DrawingSnapshot DrawingSystem::snapshot() const {
 		DrawingSnapshot shot;
 		shot.tool = activeTool();
+		shot.lengthIncrementMeters = snappingAtZoom().lengthIncrementMeters;
 		if (!shot.tool) {
 			// The tool kind outlives the tool, so status() would still carry the last tool's extras.
 			shot.verdict = {.valid = true, .proposed = false};
@@ -2320,7 +2377,8 @@ namespace world_sim {
 		const bool				valid = previewVerdict().valid;
 		const Foundation::Color okColor = validColor_;	  // green
 		const Foundation::Color badColor = invalidColor_; // red
-		const Foundation::Color lineColor = valid ? okColor : badColor;
+		const Foundation::Color drawnColor = toColor(previewStyle.drawingColor);
+		const Foundation::Color lineColor = valid ? drawnColor : badColor;
 
 		std::vector<Foundation::Vec2> screen;
 		screen.reserve(points_.size());
@@ -2340,7 +2398,7 @@ namespace world_sim {
 			Renderer::Primitives::drawLine({
 				.start = screen[i],
 				.end = screen[i + 1],
-				.style = {.color = okColor, .width = previewStyle.lineWidth},
+				.style = {.color = drawnColor, .width = previewStyle.lineWidth},
 				.id = "drawing_edge",
 				.key = 901,
 			});
@@ -2396,8 +2454,7 @@ namespace world_sim {
 			 return camera_->worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
 
-		// The prototype's order: the grid cross (the feedback's alignment layer), then the first
-		// corner, the fill, and the outline, then the rings, the size label, and the marker over
+		// The prototype's order: the first corner, the fill, and the outline, then the rings, the size label, and the marker over
 		// them. The rectangle draws at the rings' key before the feedback, so the rings, drawn
 		// later at the same key, go over it.
 		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::FoundationRectangle, FeedbackLayer::Marker);
@@ -2804,6 +2861,7 @@ namespace world_sim {
 		const bool				valid = previewVerdict().valid;
 		const Foundation::Color okColor = validColor_;	  // green
 		const Foundation::Color badColor = invalidColor_; // red
+		const Foundation::Color drawnColor = toColor(previewStyle.drawingColor);
 
 		std::vector<Foundation::Vec2> screen;
 		screen.reserve(points_.size());
@@ -2846,20 +2904,20 @@ namespace world_sim {
 			Renderer::Primitives::drawLine({
 				.start = screen[i],
 				.end = screen[i + 1],
-				.style = {.color = okColor, .width = previewStyle.lineWidth},
+				.style = {.color = drawnColor, .width = previewStyle.lineWidth},
 				.id = "wall_centerline",
 				.key = 907,
 			});
 		}
 
 		// While the tool follows the pointer: the rubber band's centerline from the last point to the
-		// snapped point, then the snap feedback, whose keys (911 up) put it over the bands, the
+		// snapped point, then the snap feedback, whose keys (912 up) put it over the bands, the
 		// centerlines, and the vertex dots.
 		if (pointerPreview().snapFeedback && !points_.empty()) {
 			Renderer::Primitives::drawLine({
 				.start = screen.back(),
 				.end = toScreen(cursor_),
-				.style = {.color = valid ? okColor : badColor, .width = previewStyle.lineWidth},
+				.style = {.color = valid ? drawnColor : badColor, .width = previewStyle.lineWidth},
 				.id = "wall_rubberband",
 				.key = 908,
 			});

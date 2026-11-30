@@ -170,6 +170,12 @@ namespace construction {
 		SegmentId hitSegment = kInvalidSegment;
 		VertexId  hitVertex = kInvalidVertex;
 
+		// What the preview marks beside the snapped point, read by no rule: for an Edge or WallSegment
+		// hit squared by a guide, the plain foot it moved from; for the wall tool's foundation-corner hit,
+		// the raw corner the inset point sits in from.
+		std::optional<::Foundation::Vec2> footPoint;
+		std::optional<::Foundation::Vec2> rawCorner;
+
 		// The length step's report. Nothing on screen reads these fields yet (the look slice does).
 		// lengthMeters is the length it set, measured from lengthFrom:
 		// the previous point, or for RoundedAlongGuide the guide's node (guides[0].from).

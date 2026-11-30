@@ -111,6 +111,7 @@ namespace {
 		construction::SnapResult		snap;
 		std::vector<Foundation::Vec2>	points;
 		Foundation::Vec2				cursor{0.0F, 0.0F};
+		std::optional<Foundation::Vec2> pointer;
 		world_sim::DrawingSettings		display;
 		assets::PreviewStyle			style;
 		world::WorldCamera				camera;
@@ -161,6 +162,7 @@ namespace {
 				.snap = snap,
 				.points = points,
 				.cursor = cursor,
+				.pointer = pointer,
 				.freeform = freeform,
 				.display = display,
 				.style = style,
@@ -770,7 +772,9 @@ TEST_F(DrawingFeedbackTest, LabelsSitOnPlatesAsTallAsTheFontsLineHeight) {
 	EXPECT_FLOAT_EQ(label.plate.bottom, label.position.y + size.y + kPlatePaddingPx);
 }
 
-TEST_F(DrawingFeedbackTest, GuideThroughThePreviousPointDrawsNoStrokeButKeepsItsMarker) {
+// A guide through the previous point draws its dotted stroke over the segment, as the prototype draws
+// it, with its marker; it carries no distance label, since the segment's label says it.
+TEST_F(DrawingFeedbackTest, GuideThroughThePreviousPointDrawsOverTheSegmentWithItsMarkerAndNoLabel) {
 	display.guideDistances = true;
 	points = {{0.0F, 0.0F}, {4.0F, 0.0F}};
 	cursor = {4.0F, 3.0F};
@@ -786,17 +790,22 @@ TEST_F(DrawingFeedbackTest, GuideThroughThePreviousPointDrawsNoStrokeButKeepsIts
 	);
 
 	DrawingFeedbackPlan result = plan();
-	EXPECT_TRUE(strokesIn(result, FeedbackLayer::Alignment).empty());
+	const auto			guides = strokesIn(result, FeedbackLayer::Alignment);
+	ASSERT_EQ(guides.size(), 1U);
+	expectNear(guides[0].points[0], screen(points[1]));
+	expectNear(guides[0].points[1], screen(cursor));
+	EXPECT_TRUE(guides[0].dash.has_value());
 	EXPECT_EQ(strokesIn(result, FeedbackLayer::Marker).size(), 1U);
+	ASSERT_EQ(result.labels.size(), 1U);
+	EXPECT_EQ(result.labels[0].text, "3.00 m");
 
-	snappedPointInvalid = true; // an invalid segment draws no teal beads over its red line either
-	result = plan();
-	EXPECT_TRUE(strokesIn(result, FeedbackLayer::Alignment).empty());
+	snappedPointInvalid = true; // over an invalid segment's red line too
+	EXPECT_EQ(strokesIn(plan(), FeedbackLayer::Alignment).size(), 1U);
 }
 
-// The world-axis guide from an older corner wins the tie and runs on through the previous
-// point to the snapped point: past the previous point it is the segment.
-TEST_F(DrawingFeedbackTest, GuideFromAnOlderNodeAlongTheSegmentDrawsOnlyUpToThePreviousPoint) {
+// The world-axis guide from an older corner runs on through the previous point to the snapped point:
+// it draws all of it, over the segment, and its label reads its whole distance.
+TEST_F(DrawingFeedbackTest, GuideFromAnOlderNodeAlongTheSegmentDrawsWhole) {
 	display.guideDistances = true;
 	points = {{0.0F, -4.0F}, {0.0F, 1.0F}};
 	cursor = {0.0F, 6.0F};
@@ -807,40 +816,34 @@ TEST_F(DrawingFeedbackTest, GuideFromAnOlderNodeAlongTheSegmentDrawsOnlyUpToTheP
 	const auto				  guides = strokesIn(result, FeedbackLayer::Alignment);
 	ASSERT_EQ(guides.size(), 1U);
 	expectNear(guides[0].points[0], screen(points[0]));
-	expectNear(guides[0].points[1], screen(points[1]), kStrokeEndTolerancePx);
+	expectNear(guides[0].points[1], screen(cursor));
 	ASSERT_EQ(result.labels.size(), 2U);
 	EXPECT_EQ(result.labels[0].text, "5.00 m");
 	EXPECT_EQ(result.labels[1].text, "10.00 m");
 	EXPECT_FALSE(overlaps(result.labels[0].plate, result.labels[1].plate));
 
-	points = {{0.0F, -4.0F}, {0.0F, -6.0F}}; // the segment doubles back over the node: all of the guide is under it
-	EXPECT_TRUE(strokesIn(plan(), FeedbackLayer::Alignment).empty());
+	points = {{0.0F, -4.0F}, {0.0F, -6.0F}}; // the segment doubles back over the node: the guide still draws
+	EXPECT_EQ(strokesIn(plan(), FeedbackLayer::Alignment).size(), 1U);
 }
 
-// A guide's distance label draws only when its stroke draws, beside the middle of what is
-// drawn, and reads the guide's whole distance from its node.
-TEST_F(DrawingFeedbackTest, GuideDistanceLabelFollowsTheVisibleStroke) {
+// A guide's distance label sits beside the middle of the whole guide, wherever the segment runs, and
+// reads its whole distance from its node.
+TEST_F(DrawingFeedbackTest, GuideDistanceLabelSitsBesideTheWholeGuide) {
 	display.guideDistances = true;
 	cursor = {0.0F, 6.0F};
 	addGuide({.from = {0.0F, -4.0F}, .to = cursor, .source = GuideSource::WorldAxes});
-
-	points = {{5.0F, -5.0F}, {-3.0F, 6.0F}}; // off the guide: the whole stroke but its last pixel
-	const DrawingFeedbackPlan whole = plan();
-	ASSERT_EQ(whole.labels.size(), 2U);
-	EXPECT_EQ(whole.labels[1].text, "10.00 m");
-	EXPECT_NEAR(centerOf(whole.labels[1].plate).y, screen({0.0F, 1.0F}).y, 0.5F + 1e-3F);
-
-	points = {{0.0F, -4.0F}, {0.0F, -2.0F}}; // along the guide: dotted from -4 m to a pixel short of -2 m
-	const DrawingFeedbackPlan shortened = plan();
-	ASSERT_EQ(shortened.labels.size(), 2U);
-	EXPECT_EQ(shortened.labels[1].text, "10.00 m");
-	EXPECT_NEAR(centerOf(shortened.labels[1].plate).y, screen({0.0F, -3.0F}).y, 0.5F + 1e-3F);
-
-	points = {{0.0F, -4.0F}, {0.0F, -6.0F}}; // the previous point behind the node: no stroke
-	const DrawingFeedbackPlan hidden = plan();
-	EXPECT_TRUE(strokesIn(hidden, FeedbackLayer::Alignment).empty());
-	ASSERT_EQ(hidden.labels.size(), 1U); // the segment label alone
-	EXPECT_EQ(hidden.labels[0].text, "12.00 m");
+	for (const auto& [name, previous] : {
+			 std::pair{"off the guide", Foundation::Vec2{-3.0F, 6.0F}},
+			 std::pair{"along the guide", Foundation::Vec2{0.0F, -2.0F}},
+			 std::pair{"behind the node", Foundation::Vec2{0.0F, -6.0F}},
+		 }) {
+		SCOPED_TRACE(name);
+		points = {{5.0F, -5.0F}, previous};
+		const DrawingFeedbackPlan result = plan();
+		ASSERT_EQ(result.labels.size(), 2U);
+		EXPECT_EQ(result.labels[1].text, "10.00 m");
+		EXPECT_NEAR(centerOf(result.labels[1].plate).y, screen({0.0F, 1.0F}).y, 0.5F + 1e-3F);
+	}
 }
 
 TEST_F(DrawingFeedbackTest, GuideOffTheSegmentKeepsItsStrokeToAPixelShortOfThePoint) {
@@ -858,37 +861,6 @@ TEST_F(DrawingFeedbackTest, GuideOffTheSegmentKeepsItsStrokeToAPixelShortOfThePo
 		expectNear(guides[0].points[0], screen(from));
 		expectNear(guides[0].points[1], screen(cursor), kStrokeEndTolerancePx);
 	}
-}
-
-// One rule: a stroke draws only where it lies more than a pixel from the solid segment. A
-// guide a fraction of a degree off the segment runs within a pixel of it along its last
-// stretch, and stops where it comes that close.
-TEST_F(DrawingFeedbackTest, GuideStrokeStopsWhereItComesWithinAPixelOfTheSolidSegment) {
-	cursor = {0.0F, 6.0F};
-	points = {{5.0F, -5.0F}, {0.05F, 1.0F}}; // the segment starts 2 px off the guide's line and meets it at the snapped point
-	addGuide({.from = {0.0F, -4.0F}, .to = cursor, .source = GuideSource::WorldAxes});
-	const auto guides = strokesIn(plan(), FeedbackLayer::Alignment);
-	ASSERT_EQ(guides.size(), 1U);
-	const Foundation::Vec2 start = screen(points.back());
-	const Foundation::Vec2 tip = screen(cursor);
-	const Foundation::Vec2 from = guides[0].points[0];
-	const Foundation::Vec2 end = guides[0].points[1];
-	EXPECT_NEAR(distanceToSegment(end, start, tip), 1.0F, 1e-2F);
-	EXPECT_NEAR(end.y, screen({0.0F, 3.5F}).y, 0.5F) << "halfway down the segment, where it is a pixel off";
-	for (int step = 0; step <= 100; ++step) {
-		const float fraction = static_cast<float>(step) / 100.0F;
-		const Foundation::Vec2 along{from.x + (end.x - from.x) * fraction, from.y + (end.y - from.y) * fraction};
-		EXPECT_GE(distanceToSegment(along, start, tip), 1.0F - 1e-2F) << "at " << fraction;
-	}
-
-	// The reviewer's frame (800 by 600 at zoom 0.5, here moved into the 1000 by 800 screen):
-	// a guide within a pixel of the segment its whole length, which drew 55 px of dots over it.
-	camera.setZoom(0.5F);
-	cursor = worldAt({242.726F, 102.416F});
-	points = {worldAt({236.251F, -441.807F})};
-	snap.guideCount = 0;
-	addGuide({.from = worldAt({242.726F, 47.751F}), .to = cursor, .source = GuideSource::NearbyStructure});
-	EXPECT_TRUE(strokesIn(plan(), FeedbackLayer::Alignment).empty());
 }
 
 // A short closing segment's label sits at the snapped end, which is the first point: it
@@ -984,16 +956,16 @@ TEST_F(DrawingFeedbackTest, SegmentLabelKeepsOffTheKeepClearBox) {
 	EXPECT_LT(result.labels[0].plate.right, 500.0F) << "the next placement, up left";
 }
 
-// The wall tool's snap-target ring round a short segment's end: the label's end placement
-// moves off it as off the close halo.
-TEST_F(DrawingFeedbackTest, SegmentLabelKeepsOffTheWallSnapTargetRing) {
+// The snap ring round a short segment's end: the label's end placement moves off it as off the
+// close halo.
+TEST_F(DrawingFeedbackTest, SegmentLabelKeepsOffTheSnapRing) {
 	tool = world_sim::ToolKind::Wall;
 	snap.kind = SnapKind::WallEndpoint;
 	points = {worldAt({460.0F, 400.0F})};
 	cursor = worldAt({500.0F, 400.0F}); // 40 px: the label sits at the end
 
 	const DrawingFeedbackPlan result = plan();
-	const auto				  rings = ringsIn(result, FeedbackLayer::Target);
+	const auto				  rings = ringsIn(result, FeedbackLayer::Marker);
 	ASSERT_EQ(rings.size(), 1U);
 	ASSERT_EQ(result.labels.size(), 1U);
 	const FeedbackBox& plate = result.labels[0].plate;
@@ -1003,23 +975,24 @@ TEST_F(DrawingFeedbackTest, SegmentLabelKeepsOffTheWallSnapTargetRing) {
 	EXPECT_LT(distanceToBox(screen(cursor), plate), rings[0].radius + 30.0F) << "still beside the point it reads";
 }
 
-// A guide label whose middle spot covers only the ring's outer two pixels (outside the
-// marker's ticks) moves along its guide off the whole ring.
-TEST_F(DrawingFeedbackTest, GuideLabelKeepsOffTheWholeWallSnapTargetRing) {
+// A guide label keeps off the whole snap ring.
+TEST_F(DrawingFeedbackTest, GuideLabelKeepsOffTheWholeSnapRing) {
 	tool = world_sim::ToolKind::Wall;
 	snap.kind = SnapKind::WallEndpoint;
 	display.guideDistances = true;
 	cursor = worldAt({500.0F, 400.0F});
-	addGuide({.from = worldAt({500.0F, 340.0F}), .to = cursor, .source = GuideSource::WorldAxes}); // its middle label's plate ends at 379.9
+	addGuide({.from = worldAt({500.0F, 340.0F}), .to = cursor, .source = GuideSource::WorldAxes});
 
 	const DrawingFeedbackPlan result = plan();
-	const auto				  rings = ringsIn(result, FeedbackLayer::Target);
+	const auto				  rings = ringsIn(result, FeedbackLayer::Marker);
 	ASSERT_EQ(rings.size(), 1U);
 	ASSERT_EQ(result.labels.size(), 1U);
 	EXPECT_FALSE(overlaps(result.labels[0].plate, boxAround(rings[0].center, rings[0].radius + rings[0].width * 0.5F)));
 }
 
-TEST_F(DrawingFeedbackTest, AngleStepRayDrawsNothingBeyondTheSegment) {
+// The angle step's ray draws its dotted stroke over the segment, as the prototype draws it, with no
+// marker and no distance label: the segment's label says its length.
+TEST_F(DrawingFeedbackTest, AngleStepRayDrawsOverTheSegmentWithoutALabel) {
 	display.guideDistances = true;
 	points = {{0.0F, 0.0F}, {4.0F, 0.0F}};
 	cursor = {4.0F, 3.0F};
@@ -1027,7 +1000,10 @@ TEST_F(DrawingFeedbackTest, AngleStepRayDrawsNothingBeyondTheSegment) {
 	addGuide({.from = points[1], .to = cursor, .source = GuideSource::DrawnShape, .relation = GuideRelation::AngleStep, .throughPreviousPoint = true});
 
 	const DrawingFeedbackPlan result = plan();
-	EXPECT_TRUE(strokesIn(result, FeedbackLayer::Alignment).empty());
+	const auto				  guides = strokesIn(result, FeedbackLayer::Alignment);
+	ASSERT_EQ(guides.size(), 1U);
+	expectNear(guides[0].points[0], screen(points[1]));
+	expectNear(guides[0].points[1], screen(cursor));
 	EXPECT_TRUE(strokesIn(result, FeedbackLayer::Marker).empty());
 	ASSERT_EQ(result.labels.size(), 1U);
 	EXPECT_EQ(result.labels[0].text, "3.00 m");
@@ -1122,34 +1098,122 @@ TEST_F(DrawingFeedbackTest, OffBuildableGroundTheMarkerDotIsTheInvalidColor) {
 	EXPECT_EQ(strokesIn(result, FeedbackLayer::CursorOutline).size(), 4U);
 }
 
-TEST_F(DrawingFeedbackTest, WallSnapTargetRingSitsOverAndOutsideTheMarker) {
-	tool = world_sim::ToolKind::Wall;
+// The prototype's ring on what the point landed on, in every tool, under the marker: amber 8 px on an
+// existing corner or a wall endpoint, cyan 7 px on an existing edge or along a wall, 2 px wide.
+TEST_F(DrawingFeedbackTest, TheSnapRingMarksACornerOrAnEdgeInEveryTool) {
 	cursor = {1.0F, 1.0F};
+	for (const world_sim::ToolKind each :
+		 {world_sim::ToolKind::Foundation, world_sim::ToolKind::FoundationEdit, world_sim::ToolKind::Wall}) {
+		SCOPED_TRACE(static_cast<int>(each));
+		tool = each;
+		for (const SnapKind kind : {SnapKind::Vertex, SnapKind::WallEndpoint}) {
+			snap.kind = kind;
+			const auto rings = ringsIn(plan(), FeedbackLayer::Marker);
+			ASSERT_EQ(rings.size(), 1U);
+			expectNear(rings[0].center, screen(cursor));
+			EXPECT_FLOAT_EQ(rings[0].radius, 8.0F);
+			EXPECT_FLOAT_EQ(rings[0].width, 2.0F);
+			EXPECT_FALSE(rings[0].dash.has_value());
+			expectColor(rings[0].color, style.snapVertexColor, style.snapVertexColor.a);
+		}
+		for (const SnapKind kind : {SnapKind::Edge, SnapKind::WallSegment}) {
+			snap.kind = kind;
+			const auto rings = ringsIn(plan(), FeedbackLayer::Marker);
+			ASSERT_EQ(rings.size(), 1U);
+			EXPECT_FLOAT_EQ(rings[0].radius, 7.0F);
+			expectColor(rings[0].color, style.snapEdgeColor, style.snapEdgeColor.a);
+		}
+		snap.kind = SnapKind::GuideLine;
+		EXPECT_TRUE(ringsIn(plan(), FeedbackLayer::Marker).empty());
+	}
+	EXPECT_TRUE(ringsIn(plan(), FeedbackLayer::Target).empty()) << "nothing rings over the marker";
+}
 
-	snap.kind = SnapKind::WallEndpoint;
-	const auto vertex = ringsIn(plan(), FeedbackLayer::Target);
-	ASSERT_EQ(vertex.size(), 1U);
-	expectNear(vertex[0].center, screen(cursor));
-	EXPECT_GE(vertex[0].radius - vertex[0].width * 0.5F, kTickOuterPx + 2.0F);
-	EXPECT_FLOAT_EQ(vertex[0].width, 2.0F);
-	EXPECT_FALSE(vertex[0].dash.has_value());
-	expectColor(vertex[0].color, style.snapVertexColor, style.snapVertexColor.a);
-
-	snap.kind = SnapKind::Vertex;
-	expectColor(ringsIn(plan(), FeedbackLayer::Target)[0].color, style.snapVertexColor, style.snapVertexColor.a);
-
-	snap.kind = SnapKind::WallSegment;
-	expectColor(ringsIn(plan(), FeedbackLayer::Target)[0].color, style.snapEdgeColor, style.snapEdgeColor.a);
-
+// An edge hit a guide squared: the cyan ring on the snapped point and a faint ring on the foot it
+// moved from, as the prototype draws them.
+TEST_F(DrawingFeedbackTest, ASquaredEdgeHitRingsTheFootItMovedFrom) {
+	points = {{0.0F, 0.0F}, {4.0F, 0.0F}};
+	cursor = {4.0F, 3.0F};
 	snap.kind = SnapKind::Edge;
-	expectColor(ringsIn(plan(), FeedbackLayer::Target)[0].color, style.snapEdgeColor, style.snapEdgeColor.a);
+	snap.footPoint = Foundation::Vec2{4.1F, 3.0F};
+	const auto rings = ringsIn(plan(), FeedbackLayer::Marker);
+	ASSERT_EQ(rings.size(), 2U);
+	expectNear(rings[0].center, screen(cursor));
+	expectNear(rings[1].center, screen(*snap.footPoint));
+	EXPECT_FLOAT_EQ(rings[1].radius, 3.0F);
+	EXPECT_FLOAT_EQ(rings[1].width, 2.0F);
+	expectColor(rings[1].color, style.snapEdgeColor, style.snapEdgeColor.a * 0.6F);
 
-	snap.kind = SnapKind::GuideLine;
-	EXPECT_TRUE(ringsIn(plan(), FeedbackLayer::Target).empty());
+	snap.footPoint.reset();
+	EXPECT_EQ(ringsIn(plan(), FeedbackLayer::Marker).size(), 1U);
+}
+
+// The wall tool's dash from a foundation's raw corner to the inset point it snapped to: the vertex
+// colour, 2 px wide, 2 on 2 off. Only the wall tool draws it.
+TEST_F(DrawingFeedbackTest, TheWallToolDashesFromARawCornerToItsInset) {
+	tool = world_sim::ToolKind::Wall;
+	cursor = {1.1F, 1.1F};
+	snap.kind = SnapKind::Vertex;
+	snap.rawCorner = Foundation::Vec2{1.0F, 1.0F};
+	auto dashes = strokesIn(plan(), FeedbackLayer::Marker);
+	ASSERT_EQ(dashes.size(), 1U);
+	expectNear(dashes[0].points[0], screen(*snap.rawCorner));
+	expectNear(dashes[0].points[1], screen(cursor));
+	EXPECT_FLOAT_EQ(dashes[0].width, 2.0F);
+	ASSERT_TRUE(dashes[0].dash.has_value());
+	EXPECT_FLOAT_EQ(dashes[0].dash->dash, 2.0F);
+	EXPECT_FLOAT_EQ(dashes[0].dash->gap, 2.0F);
+	expectColor(dashes[0].color, style.snapVertexColor, style.snapVertexColor.a);
 
 	tool = world_sim::ToolKind::Foundation;
-	snap.kind = SnapKind::Vertex;
-	EXPECT_TRUE(ringsIn(plan(), FeedbackLayer::Target).empty()) << "the foundation tools draw no snap-target ring";
+	EXPECT_TRUE(strokesIn(plan(), FeedbackLayer::Marker).empty());
+}
+
+// The prototype's raw pointer, in every tool: a dotted pull line from it to the snapped point while
+// the snap moved the point, a dark stroke under one in the raw-pointer colour, then a hollow 9 px
+// ring, dark 5 px under 2.5 px, all under the snapped-point marker and kept off by the labels.
+TEST_F(DrawingFeedbackTest, ThePullLineAndThePointersRingDrawWhereTheSnapMovedThePoint) {
+	for (const world_sim::ToolKind each :
+		 {world_sim::ToolKind::Foundation, world_sim::ToolKind::FoundationRectangle, world_sim::ToolKind::Wall}) {
+		SCOPED_TRACE(static_cast<int>(each));
+		tool = each;
+		points = {{0.0F, 0.0F}};
+		cursor = {4.0F, 0.0F};
+		pointer = Foundation::Vec2{4.0F, 0.5F};
+		const DrawingFeedbackPlan result = plan();
+		const auto				  pull = strokesIn(result, FeedbackLayer::Pointer);
+		ASSERT_EQ(pull.size(), 2U);
+		for (const FeedbackStroke& stroke : pull) {
+			expectNear(stroke.points[0], screen(*pointer));
+			expectNear(stroke.points[1], screen(cursor));
+			EXPECT_TRUE(stroke.dash.has_value());
+		}
+		EXPECT_FLOAT_EQ(pull[0].width, style.guideWidth + 2.0F);
+		EXPECT_FLOAT_EQ(pull[0].color.a, style.guideOpacity);
+		EXPECT_FLOAT_EQ(pull[1].width, style.guideWidth + 0.5F);
+		expectColor(pull[1].color, style.rawPointerColor, std::min(1.0F, style.guideOpacity + 0.2F));
+		const auto rings = ringsIn(result, FeedbackLayer::Pointer);
+		ASSERT_EQ(rings.size(), 2U);
+		for (const FeedbackRing& ring : rings) {
+			expectNear(ring.center, screen(*pointer));
+			EXPECT_FLOAT_EQ(ring.radius, 9.0F);
+			EXPECT_FALSE(ring.dash.has_value());
+		}
+		EXPECT_FLOAT_EQ(rings[0].width, 5.0F);
+		EXPECT_FLOAT_EQ(rings[1].width, 2.5F);
+		expectColor(rings[1].color, style.rawPointerColor, style.rawPointerColor.a);
+		EXPECT_LT(FeedbackLayer::Pointer, FeedbackLayer::CursorOutline);
+		for (const FeedbackLabel& label : result.labels) {
+			EXPECT_FALSE(overlaps(label.plate, boxAround(rings[0].center, rings[0].radius + rings[0].width * 0.5F)));
+		}
+
+		pointer = cursor;
+		const DrawingFeedbackPlan still = plan();
+		EXPECT_TRUE(strokesIn(still, FeedbackLayer::Pointer).empty()) << "no pull without one";
+		EXPECT_EQ(ringsIn(still, FeedbackLayer::Pointer).size(), 2U);
+		pointer.reset();
+		EXPECT_TRUE(ringsIn(plan(), FeedbackLayer::Pointer).empty()) << "paused: no pointer";
+	}
 }
 
 TEST_F(DrawingFeedbackTest, NonFiniteInputDrawsNothingForThatElement) {
@@ -1207,8 +1271,8 @@ TEST_F(DrawingFeedbackTest, ALengthThatRoundsToZeroHasNoSegmentLabel) {
 }
 
 // The reviewer's frame: the wall tool on a foundation edge 3 px below the top of the screen.
-// The label has a clear placement, and it takes one off the snap-target ring.
-TEST_F(DrawingFeedbackTest, SegmentLabelAgainstTheTopEdgeKeepsOffTheWallSnapTargetRing) {
+// The label has a clear placement, and it takes one off the snap ring.
+TEST_F(DrawingFeedbackTest, SegmentLabelAgainstTheTopEdgeKeepsOffTheSnapRing) {
 	viewportWidth = 1366;
 	viewportHeight = 768;
 	camera.setZoom(4.373456F);
@@ -1219,7 +1283,7 @@ TEST_F(DrawingFeedbackTest, SegmentLabelAgainstTheTopEdgeKeepsOffTheWallSnapTarg
 
 	const DrawingFeedbackPlan result = plan();
 	ASSERT_EQ(result.labels.size(), 1U);
-	const auto ring = ringsIn(result, FeedbackLayer::Target);
+	const auto ring = ringsIn(result, FeedbackLayer::Marker);
 	ASSERT_EQ(ring.size(), 1U);
 	const float reach = ring[0].radius + ring[0].width * 0.5F;
 	EXPECT_FALSE(overlaps(result.labels[0].plate, boxAround(ring[0].center, reach)));
@@ -1510,7 +1574,7 @@ TEST_F(DrawingFeedbackTest, OnlyTheLabelsFollowTheUiScale) {
 	std::size_t withTwoGuides = 0;
 	std::size_t withHalo = 0;
 	std::size_t withCloseRing = 0;
-	std::size_t withWallRing = 0;
+	std::size_t withSnapRing = 0;
 	std::size_t withKeepClear = 0;
 	std::size_t withArc = 0;
 	std::size_t withLengthMarks = 0;
@@ -1522,9 +1586,14 @@ TEST_F(DrawingFeedbackTest, OnlyTheLabelsFollowTheUiScale) {
 		const DrawingFeedbackPlan reference = planFor(frame, 1.0F);
 		withOneGuide += frame.snap.guideCount == 1 ? 1 : 0;
 		withTwoGuides += frame.snap.guideCount == 2 ? 1 : 0;
-		withHalo += ringsIn(reference, FeedbackLayer::Marker).empty() ? 0 : 1;
+		const auto markerRings = ringsIn(reference, FeedbackLayer::Marker);
+		const auto isSnapRing = [](const FeedbackRing& ring) {
+			return ring.radius <= 8.0F;
+		}; // the snap ring and the foot, under the halo's floor
+		withHalo +=
+			std::any_of(markerRings.begin(), markerRings.end(), [&](const FeedbackRing& ring) { return !isSnapRing(ring); }) ? 1 : 0;
 		withCloseRing += ringsIn(reference, FeedbackLayer::Alignment).empty() ? 0 : 1;
-		withWallRing += ringsIn(reference, FeedbackLayer::Target).empty() ? 0 : 1;
+		withSnapRing += std::any_of(markerRings.begin(), markerRings.end(), isSnapRing) ? 1 : 0;
 		withKeepClear += frame.keepClear ? 1 : 0;
 		withArc += reference.arcs.empty() ? 0 : 1;
 		withLengthMarks += frame.snap.lengthSnap == construction::LengthSnapKind::CommonLength ? 1 : 0;
@@ -1681,7 +1750,7 @@ TEST_F(DrawingFeedbackTest, OnlyTheLabelsFollowTheUiScale) {
 	EXPECT_GT(withTwoGuides, 100U);
 	EXPECT_GT(withHalo, 50U);
 	EXPECT_GT(withCloseRing, 50U);
-	EXPECT_GT(withWallRing, 50U);
+	EXPECT_GT(withSnapRing, 50U);
 	EXPECT_GT(withKeepClear, 100U);
 	EXPECT_GT(withArc, 50U);
 	EXPECT_GT(withLengthMarks, 50U);
@@ -2845,9 +2914,6 @@ TEST_F(DegreesLabelTest, ACornerWithEdgesWellOnScreenShowsItsDegreesInNearlyEver
 namespace {
 
 	// The Rectangle tool's look, from D13's Preview.
-	constexpr float kGridCrossArmPx = 5.0F;
-	constexpr float kGridCrossWidthPx = 1.25F;
-	constexpr float kGridCrossOpacity = 0.55F;
 	constexpr float kSizeLabelPlateGapPx = 9.0F; // the plate's corner off the snapped corner, diagonally
 
 	// The Rectangle tool with a first corner 4 m left of and 3 m below the snapped corner, which
@@ -2899,40 +2965,9 @@ namespace {
 
 } // namespace
 
-TEST_F(RectangleFeedbackTest, TheGridCrossIsPlannedExactlyWhenTheGridPlacedTheCorner) {
-	const Foundation::Vec2 corner{500.0F, 400.0F};
-	cornerAt(corner);
-	for (const auto kind :
-		 {construction::RectangleSnapKind::None, construction::RectangleSnapKind::Vertex, construction::RectangleSnapKind::Edge}) {
-		rectangleSnap = kind;
-		EXPECT_TRUE(crossAt(plan(), corner).empty()) << static_cast<int>(kind);
-	}
-	rectangleSnap = construction::RectangleSnapKind::Grid;
-	for (const float scale : {0.6F, 1.0F, 2.0F}) {
-		SCOPED_TRACE(::testing::Message() << "scale " << scale);
-		uiScale = scale;
-		const std::vector<FeedbackStroke> cross = crossAt(plan(), corner);
-		ASSERT_EQ(cross.size(), 2U);
-		for (const FeedbackStroke& arm : cross) {
-			const float halfLength = std::hypot(arm.points[1].x - arm.points[0].x, arm.points[1].y - arm.points[0].y) * 0.5F;
-			EXPECT_NEAR(halfLength, kGridCrossArmPx, 1e-3F) << "the arms stay in window pixels";
-			EXPECT_EQ(arm.width, kGridCrossWidthPx);
-			EXPECT_EQ(arm.layer, FeedbackLayer::Alignment) << "under the rectangle, as the prototype draws it";
-			EXPECT_FALSE(arm.dash.has_value());
-			EXPECT_EQ(arm.color.r, style.guideColorWorld.r);
-			EXPECT_EQ(arm.color.g, style.guideColorWorld.g);
-			EXPECT_EQ(arm.color.b, style.guideColorWorld.b);
-			EXPECT_EQ(arm.color.a, kGridCrossOpacity);
-		}
-		EXPECT_NE(cross[0].points[0].x == cross[0].points[1].x, cross[1].points[0].x == cross[1].points[1].x) << "one across, one up";
-	}
-	points.clear();
-	EXPECT_EQ(crossAt(plan(), corner).size(), 2U) << "the first corner's grid point too";
-}
-
 // The snapped-point marker on the snapped corner, whatever placed it, with the first corner placed
-// and before it, over the cross and the rings; its dot red where the press or the rectangle is refused.
-TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheCrossAndTheRings) {
+// and before it, over the rings, and no cross on it; its dot red where the press or the rectangle is refused.
+TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheRings) {
 	const Foundation::Vec2 corner{500.0F, 400.0F};
 	cornerAt(corner);
 	for (const bool firstCornerPlaced : {true, false}) {
@@ -2944,7 +2979,7 @@ TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheCrossAn
 			 {construction::RectangleSnapKind::None,
 			  construction::RectangleSnapKind::Vertex,
 			  construction::RectangleSnapKind::Edge,
-			  construction::RectangleSnapKind::Grid}) {
+			  construction::RectangleSnapKind::Rounded}) {
 			rectangleSnap = kind;
 			for (const bool refused : {false, true}) {
 				SCOPED_TRACE(::testing::Message() << "kind " << static_cast<int>(kind) << ", first corner " << firstCornerPlaced << ", refused " << refused);
@@ -2960,11 +2995,7 @@ TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheCrossAn
 				for (const FeedbackRing& ring : result.rings) {
 					EXPECT_LT(ring.layer, FeedbackLayer::CursorOutline) << "the ring under the marker";
 				}
-				const std::vector<FeedbackStroke> cross = crossAt(result, corner);
-				EXPECT_EQ(cross.size(), kind == construction::RectangleSnapKind::Grid ? 2U : 0U);
-				for (const FeedbackStroke& arm : cross) {
-					EXPECT_LT(arm.layer, FeedbackLayer::CursorOutline) << "the cross under the marker";
-				}
+				EXPECT_TRUE(crossAt(result, corner).empty());
 			}
 		}
 	}
@@ -2992,7 +3023,7 @@ TEST_F(RectangleFeedbackTest, AnExistingCornerOrEdgeIsRingedAndNothingElseIs) {
 	EXPECT_EQ(rings[0].color.r, style.snapEdgeColor.r);
 	EXPECT_EQ(rings[0].color.b, style.snapEdgeColor.b);
 
-	for (const auto kind : {construction::RectangleSnapKind::None, construction::RectangleSnapKind::Grid}) {
+	for (const auto kind : {construction::RectangleSnapKind::None, construction::RectangleSnapKind::Rounded}) {
 		rectangleSnap = kind;
 		EXPECT_TRUE(plan().rings.empty()) << static_cast<int>(kind);
 	}
@@ -3006,7 +3037,7 @@ TEST_F(RectangleFeedbackTest, TheSizeLabelSitsUpRightOfTheCursorWhicheverWayTheR
 	for (const Foundation::Vec2 towardFirstCorner : {Foundation::Vec2{-4.0F, -3.0F}, {4.0F, -3.0F}, {4.0F, 3.0F}, {-4.0F, 3.0F}}) {
 		SCOPED_TRACE(::testing::Message() << towardFirstCorner.x << ", " << towardFirstCorner.y);
 		cornerAt(corner, towardFirstCorner);
-		for (const auto kind : {construction::RectangleSnapKind::Grid, construction::RectangleSnapKind::None}) {
+		for (const auto kind : {construction::RectangleSnapKind::Rounded, construction::RectangleSnapKind::None}) {
 			rectangleSnap = kind;
 			const FeedbackLabel label = plannedSizeLabel();
 			EXPECT_EQ(label.text, "4 m x 3 m");
@@ -3022,7 +3053,7 @@ TEST_F(RectangleFeedbackTest, TheSizeLabelSitsUpRightOfTheCursorWhicheverWayTheR
 // Near each screen edge the label takes the first of up right, up left, and down left whose plate
 // fits, and stays on the screen and off the pointer's lower right.
 TEST_F(RectangleFeedbackTest, TheSizeLabelStaysOnScreenNearEachEdge) {
-	rectangleSnap = construction::RectangleSnapKind::Grid;
+	rectangleSnap = construction::RectangleSnapKind::Rounded;
 	const struct {
 		const char*		 where;
 		Foundation::Vec2 corner;
@@ -3048,12 +3079,12 @@ TEST_F(RectangleFeedbackTest, TheSizeLabelStaysOnScreenNearEachEdge) {
 	}
 }
 
-// The label's text and plate follow the interface size and its 9 px gap does not; the cross and
-// the ring stay in window pixels.
+// The label's text and plate follow the interface size and its 9 px gap does not; the ring stays
+// in window pixels.
 TEST_F(RectangleFeedbackTest, TheSizeLabelFollowsTheInterfaceSizeAndNothingElseDoes) {
 	const Foundation::Vec2 corner{500.0F, 400.0F};
 	cornerAt(corner);
-	rectangleSnap = construction::RectangleSnapKind::Grid;
+	rectangleSnap = construction::RectangleSnapKind::Rounded;
 	const DrawingFeedbackPlan atOne = plan();
 	ASSERT_EQ(atOne.labels.size(), 1U);
 	const float sizeAtOne = atOne.labels[0].sizePx;

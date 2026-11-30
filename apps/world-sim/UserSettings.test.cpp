@@ -44,7 +44,6 @@ TEST_F(UserSettingsFile, SettingsComeBackAsTheyWereStored) {
 		.angleReadout = !start.angleReadout,
 		.roundLengths = !start.roundLengths,
 		.showKeyGuide = !start.showKeyGuide,
-		.rectangleGridSpacingMeters = start.rectangleGridSpacingMeters == 1.0F ? 0.5F : 1.0F,
 		.foundationTool = start.foundationTool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform
 																					: assets::FoundationTool::Rectangle,
 	};
@@ -69,7 +68,6 @@ TEST_F(UserSettingsFile, MalformedOrUnofferedValuesKeepTheDefaults) {
 
 	app::Settings file;
 	file.set("drawing.angleSteps", "yes");
-	file.set("drawing.rectangleGridSpacingMeters", 0.25F);
 	file.set("drawing.foundationTool", "Wall");
 	file.set("landing.showSuggestedSites", "yes");
 	settings.landing.showSuggestedSites = true;
@@ -80,7 +78,7 @@ TEST_F(UserSettingsFile, MalformedOrUnofferedValuesKeepTheDefaults) {
 }
 
 // Basic and Freeform turn every helper off, with helpers turns them on; each turns Round lengths on and
-// names its tool, and none touches Show key guide or the grid spacing.
+// names its tool, and none touches Show key guide.
 TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingElse) {
 	using world_sim::DrawingPreset;
 	using world_sim::DrawingSettings;
@@ -108,7 +106,6 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 				.angleReadout = startHelpers,
 				.roundLengths = false,
 				.showKeyGuide = keyGuide,
-				.rectangleGridSpacingMeters = 0.5F,
 				.foundationTool =
 					test.tool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform : assets::FoundationTool::Rectangle,
 			};
@@ -123,7 +120,6 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 				.angleReadout = test.helpers,
 				.roundLengths = true,
 				.showKeyGuide = keyGuide,
-				.rectangleGridSpacingMeters = 0.5F,
 				.foundationTool = test.tool,
 			};
 			EXPECT_EQ(world_sim::withPreset(start, test.preset), expected) << static_cast<int>(test.preset) << " key guide " << keyGuide;
