@@ -1,6 +1,6 @@
 #pragma once
 
-#include "assets/AssetRegistry.h"
+#include "assets/AssetChecks.h"
 
 #include <utils/ResourcePath.h>
 

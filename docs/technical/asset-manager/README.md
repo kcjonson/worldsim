@@ -96,7 +96,7 @@ The pieces all exist and this is assembly:
 
 The CLI creates a hidden window (`glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE)`) and hands `Primitives::init` a `GLBackend::create()` on its context (the backend initializes GLEW), then initializes only what the render path needs: the renderer's primitive setup, with the base shader `engine` compiles in (`base_shader::source()`), and the asset registry (including `setSharedScriptsPath`, or every `@shared/` Lua def fails to resolve). It does not create scenes, a debug server, or fonts.
 
-The GUI apps get their rendering-primitive init from salal's `App::create`; the asset half is `assets::initializeAssetSystem`, which loads definitions and then recipes. The CLI loads only the definitions (`setSharedScriptsPath`, then `loadDefinitionsFromFolder`) and does the primitive init itself, on its hidden window. This is a refactor of existing code, not new behavior.
+The GUI apps get their rendering-primitive init from salal's `App::create`; the asset half is `assets::initializeAssetSystem`, which loads definitions and then recipes. The CLI loads the definitions and the view config through `assets::loadAssetSystem`, with no recipes, and does the primitive init itself, on its hidden window.
 
 Because the CLI is a short-lived, server-less process with its own context, N invocations run in parallel up to GPU and CPU limits. The one cross-process constraint to respect: do not bind the fixed debug port from the CLI.
 
@@ -112,7 +112,9 @@ Coverage in v1 is the folder-per-def XML assets the registry loads, the ground t
 
 ## Validation
 
-Validation is part of loading. The loader is hardened to record, while it parses, the things it currently swallows, into a structured report that becomes the single source of truth for the game's launch summary, the GUI inspector, and the CLI `validate` command.
+Validation is part of loading. The loader records, while it parses, what it would otherwise swallow, into a structured report that is the single source of truth for the game's launch summary, the GUI inspector, and the CLI `validate` command.
+
+Every load states which checks it runs (`assets::AssetChecks`). The game loads with `Game`. The asset manager (its load and Reload) and the CLI load with `Authoring`, which adds the checks only authoring needs and that cost too much for every game start: a parts def's view size (rotatable-placed-items.md, section 5, rule 12). That is why a view-size error shows in the asset manager and the CLI and not in the game's launch summary; a game reports such a view when it first builds it.
 
 ### Why the loader, not a separate parser
 

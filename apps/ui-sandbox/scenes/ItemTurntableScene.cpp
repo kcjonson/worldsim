@@ -245,8 +245,8 @@ namespace {
 				LOG_ERROR(UI, "Item turntable: %s not found", kItemsFolder);
 				return;
 			}
-			// The game's loader and validation, over the sandbox's items alone.
-			assets::loadAssetSystem({.definitions = folder, .sharedScripts = {}, .recipes = {}}, false, assets::AssetChecks::Game);
+			// The game's loader, over the sandbox's authored items alone, with the authoring checks, so its issues are an author's.
+			assets::loadAssetSystem({.definitions = folder, .sharedScripts = {}, .recipes = {}}, false, assets::AssetChecks::Authoring);
 			const assets::ValidationReport& report = assets::AssetRegistry::Get().getValidationReport();
 			for (const assets::ValidationIssue& issue : report.issues) {
 				LOG_WARNING(UI, "Item turntable: %s: %s (%s)", issue.defName.c_str(), issue.message.c_str(), issue.context.c_str());

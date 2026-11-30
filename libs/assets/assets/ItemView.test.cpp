@@ -1805,69 +1805,96 @@ TEST_F(ItemViewTest, TheTemplateIsTheTurnZeroViewJoined) {
 }
 
 TEST_F(ItemViewTest, Rule12RefusesAViewOverTheVertexLimitAtAStop) {
-	// A top of 14,000 small squares: 56,000 vertices at every turn.
-	std::string squares;
-	for (int column = 0; column < 140; ++column) {
-		for (int row = 0; row < 100; ++row) {
-			squares += "M" + std::to_string(column * 10) + " " + std::to_string(row * 10) + "h5v5h-5z";
-		}
-	}
-	folder.write("Dense/top.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1400 1000\"><path d=\"" + squares + "\" fill=\"#808080\"/></svg>");
-	writeDef(
-		"Dense",
-		"<parts><part name=\"slab\"><footprint>" + rect(-0.7F, -0.5F, 0.7F, 0.5F) +
-			"</footprint><height bottom=\"0\" top=\"0.4\"/><top drawing=\"top.svg\"/><sides color=\"#808080\"/></part></parts><placements>" +
-			place("slab") + "</placements>"
-	);
-	// A box whose right end carries 13,000 squares (52,000 vertices): hidden at 0 degrees, over the limit once it shows.
-	std::string endSquares;
-	for (int column = 0; column < 130; ++column) {
-		for (int row = 0; row < 100; ++row) {
-			endSquares += "M" + std::to_string(column * 46 / 10) + "." + std::to_string(column * 46 % 10) + " " + std::to_string(row * 10) + "h2v2h-2z";
-		}
-	}
-	folder.write("Sideways/end.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 1000\"><path d=\"" + endSquares + "\" fill=\"#808080\"/></svg>");
-	writeDef(
-		"Sideways",
-		"<parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.3F, 0.5F, 0.3F) +
-			"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"right\" drawing=\"end.svg\"/></sides>"
-			"</part></parts><placements>" + place("box") + "</placements>"
-	);
+	writeOverflowingBox("Sideways", true);
 	writeWorkbench();
-	load("Dense");
-	EXPECT_TRUE(hasIssue("Dense", "its view at 0 degrees"));
+	load("Sideways");
 	const AssetDefinition* sideways = AssetRegistry::Get().getDefinition("Sideways");
 	ASSERT_NE(sideways, nullptr);
-	EXPECT_LT(checkedView(*sideways, 0, 0, viewConfig()).vertexCount, kMaxStopViewVertices) << "under the limit at 0 degrees";
-	EXPECT_TRUE(hasIssue("Sideways", "its view at 15 degrees")) << "the first stop that shows the right end";
+	EXPECT_LT(checkedView(*sideways, 0, 2, viewConfig()).vertexCount, kMaxStopViewVertices) << "under the limit at 0 degrees";
+	// The right face shows its art from 15 to 165 degrees: every stop between fails, none past what a view holds.
+	EXPECT_TRUE(hasIssue("Sideways", "(11 of the 24 stops); the most "));
+	EXPECT_TRUE(hasIssue("Sideways", "at its finest level, 80 px/m,"));
 	EXPECT_TRUE(issues("Workbench").empty()) << ::testing::PrintToString(issues("Workbench"));
 }
 
-// Rule 12 runs where assets are authored, not at a game's load: a game loads a def that breaks it, and the view past
-// the index space fails when it is built, with an error naming the def, the turn, and the level, while its other
-// turns build. Every runtime path (the renderer's builds, the ghost, the asset manager's previews) builds through
-// buildItemMesh and draws nothing for a view with an error.
+// Two panels whose drawn fronts face nearly opposite ways, one turned 172.5 degrees: each front draws its art for all
+// but the turns where it is nearly edge-on, so both draw at once only between about 272 and 275 degrees, between the
+// stops at 270 and 285. Every stop sees one front and passes; rule 12 also builds a turn inside each interval where the
+// faces drawing art change, and refuses the one where both draw.
+TEST_F(ItemViewTest, Rule12FindsAViewPastTheLimitBetweenTwoStops) {
+	folder.write("Panels/front.svg", squaresSvg(1000, 1000, 100, 100, 10, 10));
+	writeDef(
+		"Panels",
+		"<parts><part name=\"panel\"><footprint>" + rect(-0.5F, -0.05F, 0.5F, 0.05F) +
+			"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"front\" drawing=\"front.svg\"/>"
+			"</sides></part></parts><placements>" + place("panel", -1.0F, 0.0F) + place("panel", 1.0F, 0.0F, 172.5F) + "</placements>"
+	);
+	const AssetDefinition* def = load("Panels", AssetChecks::Game);
+	ASSERT_NE(def, nullptr);
+	const ItemView between = buildItemMesh(*def, quantaOf(273.75), 0, viewConfig());
+	EXPECT_FALSE(between.error.empty()) << "both fronts draw, past the view limit";
+	const std::vector<uint32_t> turns = rule12Turns(*def->parts, viewConfig());
+	EXPECT_TRUE(std::any_of(turns.begin(), turns.end(), [](uint32_t turn) { return turn > quantaOf(272.3) && turn < quantaOf(275.2); }))
+		<< "a turn inside the window is checked";
+
+	// Every stop passes (0 of them fail); a turn between two fails.
+	ASSERT_NE(load("Panels"), nullptr);
+	EXPECT_TRUE(hasIssue("Panels", "(0 of the 24 stops)")) << ::testing::PrintToString(issues("Panels"));
+}
+
+// A game loads a def that breaks rule 12 (rule 12 is the asset tools'), and the view past the index space fails when it
+// is built, with one line naming the def, the turn, the level, and the limit, while its other turns build. Every runtime
+// path (the renderer's builds, the ghost, the asset manager's previews) builds through buildItemMesh and draws nothing
+// for a view with an error.
 TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
 	writeOverflowingBox("Overflowing");
-	const AssetDefinition* authored = load("Overflowing", AssetChecks::Authoring);
-	ASSERT_NE(authored, nullptr);
-	EXPECT_TRUE(hasIssue("Overflowing", "vertices at its finest level; a view stays under")) << "rule 12, at authoring";
-
 	const AssetDefinition* def = load("Overflowing", AssetChecks::Game);
 	ASSERT_NE(def, nullptr);
 	EXPECT_TRUE(issues("Overflowing").empty()) << ::testing::PrintToString(issues("Overflowing"));
 	EXPECT_NE(AssetRegistry::Get().templateId("Overflowing", {}), 0U) << "its turn-0 template builds";
 	for (const double degrees : {0.0, 90.0}) {
-		const ItemView view = buildItemMesh(*def, quantaOf(degrees), 0, viewConfig());
+		const ItemView view = buildItemMesh(*def, quantaOf(degrees), 2, viewConfig());
 		EXPECT_TRUE(view.error.empty()) << degrees << " degrees: " << view.error;
 		EXPECT_FALSE(view.strips.empty()) << degrees << " degrees";
 	}
-	const ItemView past = buildItemMesh(*def, quantaOf(135.0), 0, viewConfig());
+	const ItemView past = buildItemMesh(*def, quantaOf(135.0), 2, viewConfig());
 	EXPECT_GT(past.vertexCount, kMaxViewVertices);
-	EXPECT_NE(past.error.find("Overflowing's view at 135"), std::string::npos) << past.error;
-	EXPECT_NE(past.error.find("level 0"), std::string::npos) << past.error;
+	for (const char* part : {"Overflowing: view at 135 degrees, 80 px/m, has over 65535 vertices", "nothing draws there", "the asset manager shows failing views"}) {
+		EXPECT_NE(past.error.find(part), std::string::npos) << part << " in: " << past.error;
+	}
 	EXPECT_TRUE(past.strips.empty());
 	EXPECT_TRUE(past.mesh.vertices.empty()) << "nothing is drawn from it";
+
+	// The line fits the logger's 255 characters for a long def name.
+	writeOverflowingBox("AVeryLongDefinitionNameAsAModAuthorMightWriteItForAWorkbench");
+	const AssetDefinition* longNamed = load("AVeryLongDefinitionNameAsAModAuthorMightWriteItForAWorkbench", AssetChecks::Game);
+	ASSERT_NE(longNamed, nullptr);
+	const std::string text = buildItemMesh(*longNamed, quantaOf(135.0), 2, viewConfig()).error;
+	EXPECT_LT(text.size(), 256U);
+	EXPECT_TRUE(text.ends_with("failing views.")) << text;
+}
+
+// A drawing whose one stroked path of 10,000 points would tessellate past the 65,535 vertices one shape's mesh holds:
+// salal would drop it whole with only a warning, so rule 13 refuses it at load, and nothing is silently lost.
+TEST_F(ItemViewTest, AShapeThatWouldTessellatePastAMeshIsRefusedAtLoad) {
+	std::string zigzag = "M0 0";
+	for (int point = 1; point < 10000; ++point) {
+		zigzag += " L" + std::to_string(point / 10) + "." + std::to_string(point % 10) + " " + std::to_string(point % 2 == 0 ? 0 : 100);
+	}
+	folder.write(
+		"Scribble/front.svg",
+		"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"" + zigzag + "\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/></svg>"
+	);
+	writeDef(
+		"Scribble",
+		"<parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.3F, 0.5F, 0.3F) +
+			"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"front\" drawing=\"front.svg\"/>"
+			"</sides></part></parts><placements>" + place("box") + "</placements>"
+	);
+	const AssetDefinition* def = load("Scribble");
+	ASSERT_NE(def, nullptr);
+	EXPECT_TRUE(hasIssue("Scribble", "has a shape that tessellates into up to")) << ::testing::PrintToString(issues("Scribble"));
+	EXPECT_FALSE(def->parts->parts[0].faces[2].drawing.has_value()) << "the face draws without it";
 }
 
 // ─── Kept layouts and the cull reach (sections 8 and 6.9) ────────────────────────────────────────────────

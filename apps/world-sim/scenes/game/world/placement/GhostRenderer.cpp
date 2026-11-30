@@ -106,10 +106,11 @@ void GhostRenderer::render(const std::string& defName,
 		const auto	  key = std::make_tuple(defName, turnQuanta, level);
 		auto		  held = views.find(key);
 		if (held == views.end()) {
+			// A refused view is held too, with no mesh, so it is built and logged once while the ghost stays at that turn,
+			// and the overlays still draw.
 			assets::ItemView view = assets::buildItemMesh(*def, turnQuanta, level, assets::GameViewConfig::Get().config());
 			if (!view.error.empty()) {
-				LOG_ERROR(Game, "No ghost view of %s at %u quanta: %s", defName.c_str(), turnQuanta, view.error.c_str());
-				return;
+				LOG_ERROR(Game, "%s", view.error.c_str());
 			}
 			held = views
 					   .emplace(key, HeldView{.mesh = std::move(view.mesh), .overlays = assets::itemOverlays(*def, turnQuanta, look.hatchSpacingMeters)})

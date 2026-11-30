@@ -179,6 +179,7 @@ if(BUILD_TESTING)
         scenes/game/world/construction/CommittedGeometryCache.test.cpp
         scenes/game/world/construction/DrawingFeedback.test.cpp
         scenes/game/world/construction/DrawingSystem.test.cpp
+        scenes/game/world/placement/GhostRenderer.test.cpp
         scenes/game/world/placement/PlacementSystem.test.cpp
         scenes/game/world/selection/SelectionSystem.test.cpp
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp

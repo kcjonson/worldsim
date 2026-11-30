@@ -92,27 +92,25 @@ namespace assets::parts_fixtures {
 			return ::testing::AssertionFailure() << "no issue containing '" << part << "' for " << defName << "; got:" << all;
 		}
 
-		// A 1 m x 0.6 m box whose right and back faces carry 12,000 small squares each, every drawing within rule 13's
-		// point budget: under the view vertex limit at 0 degrees (neither face shows) and at 90 (the right alone), past
-		// it at 135, where both show. What rule 12 refuses at authoring, and what a game meets at run time.
-		void writeOverflowingBox(const std::string& name) {
-			const auto squares = [](int columns, int rows, int across, int down) {
-				std::string path;
-				for (int column = 0; column < columns; ++column) {
-					for (int row = 0; row < rows; ++row) {
-						path += "M" + std::to_string(column * across) + " " + std::to_string(row * down) + "h2v2h-2z";
-					}
+		// An SVG of `columns` x `rows` 2-unit squares, `across` and `down` units apart, in one filled path: four vertices a
+		// square, so a face's vertex count is set by its square count.
+		static std::string squaresSvg(int width, int height, int columns, int rows, int across, int down) {
+			std::string path;
+			for (int column = 0; column < columns; ++column) {
+				for (int row = 0; row < rows; ++row) {
+					path += "M" + std::to_string(column * across) + " " + std::to_string(row * down) + "h2v2h-2z";
 				}
-				return path;
-			};
-			folder.write(
-				name + "/right.svg",
-				"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 1000\"><path d=\"" + squares(120, 100, 5, 10) + "\" fill=\"#808080\"/></svg>"
-			);
-			folder.write(
-				name + "/back.svg",
-				"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"" + squares(100, 120, 10, 8) + "\" fill=\"#808080\"/></svg>"
-			);
+			}
+			return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + std::to_string(width) + " " + std::to_string(height) +
+				   "\"><path d=\"" + path + "\" fill=\"#808080\"/></svg>";
+		}
+
+		// A 1 m x 0.6 m box whose right face, and back face unless `rightOnly`, carry 13,000 squares each (52,000 vertices),
+		// every drawing within rule 13's budgets. At 0 degrees neither face shows and the view is small; from 15 to 165 the
+		// right one shows, past rule 12's stop limit and under the view limit; at 135 the back shows too, past the view limit.
+		void writeOverflowingBox(const std::string& name, bool rightOnly = false) {
+			folder.write(name + "/right.svg", squaresSvg(600, 1000, 100, 130, 6, 7));
+			folder.write(name + "/back.svg", rightOnly ? squaresSvg(1000, 1000, 1, 1, 10, 7) : squaresSvg(1000, 1000, 100, 130, 10, 7));
 			writeDef(
 				name,
 				"<detailLevels>8, 24, 80</detailLevels><parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.3F, 0.5F, 0.3F) +

@@ -4,6 +4,7 @@
 // Central catalog for asset definitions loaded from XML files.
 // Handles definition loading, generator invocation, and template caching.
 
+#include "assets/AssetChecks.h"
 #include "assets/AssetDefinition.h"
 #include "assets/AssetValidator.h"
 #include "assets/IAssetGenerator.h"
@@ -34,14 +35,6 @@ namespace pugi {
 }
 
 namespace assets {
-
-	/// Which checks a load runs, stated by every load. Each def is checked for what reading it needs either way; the asset
-	/// tools and CI add the checks that only authoring needs, too costly to run at every game start
-	/// (rotatable-placed-items.md, section 5).
-	enum class AssetChecks : uint8_t {
-		Game,	   ///< what a def must pass to load
-		Authoring, ///< those, and rule 12: every parts def's view at each 15 degree stop within the stop vertex limit
-	};
 
 	/// Snapshot of asynchronous asset loading. All fields are atomic so the splash
 	/// (main thread) can poll them while the load worker writes them.

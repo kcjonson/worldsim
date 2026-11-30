@@ -3,6 +3,8 @@
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/ViewConfig.h>
+#include <font/FontRenderer.h>
+#include <primitives/Primitives.h>
 #include <utils/Log.h>
 
 #include <algorithm>
@@ -13,6 +15,9 @@ namespace asset_manager {
 	namespace {
 		// Room round the farthest thing drawn, so nothing touches the box's edge.
 		constexpr float kFitMargin = 1.06F;
+		// A preview at least this wide gives a refused view's note in full; a sheet cell gives a short one, smaller.
+		constexpr float kFullNoteWidth = 240.0F;
+		constexpr float kCellNoteScale = 0.75F;
 
 		const assets::ItemOverlayStyle& look() {
 			return assets::ConstructionRegistry::Get().rendering().itemOverlays;
@@ -78,9 +83,10 @@ namespace asset_manager {
 		if (!fresh || geometry.turnQuanta != turnQuanta) {
 			geometry = assets::itemOverlays(*def, turnQuanta, look().hatchSpacingMeters);
 		}
+		// A refused view is logged once while this turn, level, and load stay, and noted on the preview.
 		built = assets::buildItemMesh(*def, turnQuanta, level, assets::GameViewConfig::Get().config());
 		if (!built.error.empty()) {
-			LOG_ERROR(Engine, "PartsPreview: no view of %s at %u quanta: %s", defName.c_str(), turnQuanta, built.error.c_str());
+			LOG_ERROR(Engine, "%s", built.error.c_str());
 		}
 		builtGeneration = generation;
 		hasView = true;
@@ -106,6 +112,29 @@ namespace asset_manager {
 		if (overlays.strips) {
 			worldview::drawItemStrips(built, frame, fitRadiusMeters, look(), style);
 		}
+		if (!built.error.empty()) {
+			drawRefusedNote(size);
+		}
+	}
+
+	void PartsPreview::drawRefusedNote(Foundation::Vec2 size) {
+		// The full reason is the validation list's and the log's; the preview says only why it is blank, shorter in a sheet cell.
+		const std::string text = size.x >= kFullNoteWidth ? "No view at this turn: over " + std::to_string(assets::kMaxViewVertices) + " vertices" : "No view";
+		const float		  scale = size.x >= kFullNoteWidth ? 1.0F : kCellNoteScale;
+		glm::vec2		  measured{0.0F};
+		if (const Renderer::FontRenderer* fonts = Renderer::Primitives::getFontRenderer()) {
+			measured = fonts->MeasureText(text, scale);
+		}
+		Foundation::Color color = worldview::colorOf(look().refusedTint);
+		color.a = opacity();
+		Renderer::Primitives::drawText({
+			.text = text,
+			.position = {(size.x - measured.x) * 0.5F, (size.y - measured.y) * 0.5F},
+			.scale = scale,
+			.color = color,
+			.id = "parts_preview_refused",
+			.key = drawKey(),
+		});
 	}
 
 } // namespace asset_manager

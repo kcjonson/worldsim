@@ -789,27 +789,54 @@ namespace assets {
 		// A placed item stands at its authored size.
 		def.placement.scale = {.min = 1.0F, .max = 1.0F};
 
-		// Rule 12: the view at every 15 degree stop, at the finest level, stays under three quarters of the
-		// 16-bit index space, leaving room for the extra clipped vertices of turns between stops. Rule 13 keeps every
-		// number a view is built from finite and bounded, so its vertices are too. Its 24 builds are the asset tools' and
-		// CI's to run; a game builds a view when it first draws it, and one past the index space fails there with an error.
+		// Rule 12: the view at every turn rule12Turns names, at the finest level, stays under three quarters of the 16-bit
+		// index space, leaving room for the extra clipped vertices of the turns between. Rule 13 keeps every number a view is
+		// built from finite and bounded, so its vertices are too. Its builds are the asset tools' and CI's to run; a game
+		// builds a view when it first draws it, and one past the index space fails there with an error.
 		if (checks != AssetChecks::Authoring) {
 			return;
 		}
-		constexpr uint32_t kStopQuanta = 1500;
-		const auto		   finest = static_cast<uint8_t>(std::max<size_t>(def.detailLevels.size(), 1) - 1);
-		for (uint32_t turn = 0; turn < kTurnQuantaPerTurn; turn += kStopQuanta) {
+		const auto finest = static_cast<uint8_t>(std::max<size_t>(def.detailLevels.size(), 1) - 1);
+		size_t					failing = 0;
+		size_t					failingStops = 0;
+		size_t					refused = 0;
+		std::optional<uint32_t> firstRefused;
+		uint32_t				most = 0;
+		uint32_t				mostTurn = 0;
+		for (const uint32_t turn : rule12Turns(*def.parts, view.config())) {
 			const ItemView built = buildItemMesh(def, turn, finest, view.config());
-			if (built.vertexCount >= kMaxStopViewVertices) {
-				m_validationReport.add(
-					Severity::Error,
-					def.defName,
-					"parts",
-					"its view at " + std::to_string(turn / 100) + " degrees has " + std::to_string(built.vertexCount) + " vertices at its finest level; a view stays under " +
-						std::to_string(kMaxStopViewVertices) + " at every 15 degree stop"
-				);
-				break;
+			if (built.vertexCount < kMaxStopViewVertices) {
+				continue;
 			}
+			++failing;
+			failingStops += turn % kRule12StopQuanta == 0 ? 1 : 0;
+			// A refused build stops counting once past the view limit, so only the turns under it have a count to compare.
+			if (!built.error.empty()) {
+				++refused;
+				firstRefused = firstRefused.value_or(turn);
+			} else if (built.vertexCount > most) {
+				most = built.vertexCount;
+				mostTurn = turn;
+			}
+		}
+		if (failing > 0) {
+			const auto degrees = [](uint32_t turn) {
+				std::array<char, 32> text{};
+				std::snprintf(text.data(), text.size(), "%g degrees", static_cast<double>(turn) * kTurnQuantumDegrees);
+				return std::string(text.data());
+			};
+			const std::string worst = refused > 0 ? std::to_string(refused) + " of them pass the " + std::to_string(kMaxViewVertices) +
+														" a view holds, which a game draws nothing for, the first at " + degrees(*firstRefused)
+												  : "the most " + std::to_string(most) + " at " + degrees(mostTurn);
+			m_validationReport.add(
+				Severity::Error,
+				def.defName,
+				"parts",
+				"its view at its finest level, " + detailLevelName(def, finest) + ", reaches " + std::to_string(kMaxStopViewVertices) + " vertices at " +
+					std::to_string(failing) + " of the turns checked (" + std::to_string(failingStops) + " of the 24 stops); " + worst +
+					"; a view stays under " + std::to_string(kMaxStopViewVertices) +
+					" at every 15 degree stop and between them, so cut detail from its drawings or lower that level's density"
+			);
 		}
 	}
 

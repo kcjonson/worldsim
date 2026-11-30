@@ -53,6 +53,9 @@ namespace asset_manager {
 		/// to draw.
 		const assets::AssetDefinition* refresh();
 
+		/// A short note over a preview whose view the build refused, so it isn't left blank with no word.
+		void drawRefusedNote(Foundation::Vec2 size);
+
 		std::string					defName;
 		uint32_t					turnQuanta;
 		PartsOverlays				overlays;

@@ -4,13 +4,13 @@
 #include "assets/PointTurn.h"
 
 #include <core/Vec2i64.h>
-#include <utils/Log.h>
 #include <vector/SVGLoader.h>
 
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -257,6 +257,18 @@ namespace assets {
 			}
 		}
 
+		/// A drawing's shapes kept at a level's density, appended to `art` one at a time: each is tessellated into a mesh of its
+		/// own, so salal's 16-bit index space bounds one shape (which rule 13 bounds too), never the drawing they make together.
+		void appendDrawing(const ItemDrawing& drawing, float pixelsPerMeter, const renderer::ShapeMeshArgs& args, WorkMesh& art) {
+			for (const ItemDrawingShape& shape : drawing.shapes) {
+				if (shape.minPixelsPerMeter <= pixelsPerMeter) {
+					renderer::TessellatedMesh one;
+					renderer::appendShapeMesh(shape.shape, one, args);
+					art.append(one);
+				}
+			}
+		}
+
 		/// One placement's visible sides, top, and outline (section 6.6), in that order.
 		WorkMesh placementMesh(
 			const PartsAsset& parts, uint32_t placementIndex, float turnRadians, float pixelsPerMeter, std::span<const VisibleFace> faces,
@@ -267,7 +279,6 @@ namespace assets {
 			const PartDefinition& part = parts.parts[placement.part];
 			const float			  ratio = config.heightRatio;
 			const float			  height = part.topMeters - part.bottomMeters;
-			const auto			  keeps = [&](const ItemDrawingShape& shape) { return shape.minPixelsPerMeter <= pixelsPerMeter; };
 
 			for (const VisibleFace& face : faces) {
 				if (face.placement != placementIndex) {
@@ -287,16 +298,11 @@ namespace assets {
 					appendConvexFill(corners, shaded(plain, face.shade), out);
 					continue;
 				}
-				renderer::TessellatedMesh drawn;
-				for (const ItemDrawingShape& shape : parts.drawings[*partFace.drawing].shapes) {
-					if (keeps(shape)) {
-						renderer::appendShapeMesh(
-							shape.shape, drawn, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke, .brightness = face.shade}
-						);
-					}
-				}
 				WorkMesh art;
-				art.append(drawn);
+				appendDrawing(
+					parts.drawings[*partFace.drawing], pixelsPerMeter,
+					{.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke, .brightness = face.shade}, art
+				);
 				clipInto(art, halfPlanesOf(corners), out);
 			}
 
@@ -315,14 +321,8 @@ namespace assets {
 				const Foundation::AffineTransform2D matrix{
 					.a = std::cos(composed), .b = std::sin(composed), .c = -std::sin(composed), .d = std::cos(composed), .e = origin.x, .f = origin.y
 				};
-				renderer::TessellatedMesh drawn;
-				for (const ItemDrawingShape& shape : parts.drawings[*part.topDrawing].shapes) {
-					if (keeps(shape)) {
-						renderer::appendShapeMesh(shape.shape, drawn, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke});
-					}
-				}
 				WorkMesh art;
-				art.append(drawn);
+				appendDrawing(parts.drawings[*part.topDrawing], pixelsPerMeter, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke}, art);
 				clipInto(art, halfPlanesOf(top), out);
 			} else {
 				appendConvexFill(top, part.topColor, out);
@@ -894,7 +894,33 @@ namespace assets {
 			return lines;
 		}
 
+		/// A refused view's one log line, for whoever made the def. Under the logger's 255 characters for a def name up to
+		/// about 70.
+		std::string refusalText(const AssetDefinition& def, uint32_t turnQuanta, uint8_t level) {
+			std::array<char, 256> text{};
+			std::snprintf(
+				text.data(),
+				text.size(),
+				"%s: view at %g degrees, %s, has over %u vertices, the most a view holds; nothing draws there. Cut drawing detail or lower the "
+				"finest level's density; the asset manager shows failing views.",
+				def.defName.c_str(),
+				static_cast<double>(turnQuanta) * kTurnQuantumDegrees,
+				detailLevelName(def, level).c_str(),
+				kMaxViewVertices
+			);
+			return text.data();
+		}
+
 	} // namespace
+
+	std::string detailLevelName(const AssetDefinition& def, uint8_t level) {
+		if (def.detailLevels.empty() || level >= def.detailLevels.size()) {
+			return "its one level";
+		}
+		std::array<char, 32> text{};
+		std::snprintf(text.data(), text.size(), "%g px/m", static_cast<double>(def.detailLevels[level]));
+		return text.data();
+	}
 
 	std::vector<std::vector<std::vector<glm::vec2>>> stripRegions(const PartsAsset& parts, const StripLayout& layout, float turnRadians, const ViewConfig& config) {
 		std::vector<std::vector<std::vector<glm::vec2>>> regions(layout.strips.size());
@@ -965,6 +991,46 @@ namespace assets {
 			}
 		}
 		return faces;
+	}
+
+	std::vector<uint32_t> rule12Turns(const PartsAsset& parts, const ViewConfig& config) {
+		std::vector<uint32_t> turns;
+		for (uint32_t turn = 0; turn < kTurnQuantaPerTurn; turn += kRule12StopQuanta) {
+			turns.push_back(turn);
+		}
+		// A face draws its art while its edge, turned, runs leftward at least the width: along.x(t) = length cos(t + angle) at
+		// most -width (visibleFaces). It starts and stops where that is equal.
+		constexpr double   kFullTurn = 2.0 * std::numbers::pi;
+		const double	   width = config.faceDetailMinWidthMeters;
+		std::vector<double> changes;
+		for (size_t placement = 0; placement < parts.placements.size(); ++placement) {
+			const PartDefinition&		  part = parts.parts[parts.placements[placement].part];
+			const std::vector<glm::vec2>& footprint = parts.placedFootprints[placement];
+			if (part.flat() || footprint.empty()) {
+				continue;
+			}
+			for (size_t face = 0; face < part.faces.size() && face < footprint.size(); ++face) {
+				const glm::dvec2 along(footprint[(face + 1) % footprint.size()] - footprint[face]);
+				const double	 length = std::hypot(along.x, along.y);
+				if (!part.faces[face].drawing.has_value() || length <= width) {
+					continue;
+				}
+				const double angle = std::atan2(along.y, along.x);
+				const double edge = std::acos(-width / length);
+				for (const double turn : {edge - angle, -edge - angle}) {
+					changes.push_back(std::fmod(std::fmod(turn, kFullTurn) + kFullTurn, kFullTurn));
+				}
+			}
+		}
+		std::sort(changes.begin(), changes.end());
+		for (size_t index = 0; index < changes.size(); ++index) {
+			const double from = changes[index];
+			const double to = index + 1 < changes.size() ? changes[index + 1] : changes.front() + kFullTurn;
+			turns.push_back(turnQuantaFromRadians(static_cast<float>(std::fmod((from + to) * 0.5, kFullTurn))));
+		}
+		std::sort(turns.begin(), turns.end());
+		turns.erase(std::unique(turns.begin(), turns.end()), turns.end());
+		return turns;
 	}
 
 	float itemReachMeters(const PartsAsset& parts, const ViewConfig& config) {
@@ -1050,10 +1116,25 @@ namespace assets {
 		const std::vector<uint32_t>	   order = partsDrawOrder(parts, turnRadians);
 		const std::vector<VisibleFace> faces = visibleFaces(parts, turnRadians, config);
 
+		view.reachMeters = itemReachMeters(parts, config);
+		// The build stops as soon as it passes the limit, so a def past it pays for no full build or mesh. The assembled
+		// view holds at least every placement mesh's vertices (each triangle lands in a strip, cut ones split), so their
+		// running sum is a bound from below.
+		const auto refused = [&](size_t vertices) {
+			view.vertexCount = static_cast<uint32_t>(std::min<size_t>(vertices, std::numeric_limits<uint32_t>::max()));
+			view.strips.clear();
+			view.error = refusalText(def, turnQuanta, level);
+			return view;
+		};
 		std::vector<WorkMesh> placementMeshes(parts.placements.size());
+		size_t				  placedVertices = 0;
 		for (const uint32_t placement : order) {
 			if (!parts.placedFootprints[placement].empty()) {
 				placementMeshes[placement] = placementMesh(parts, placement, turnRadians, pixelsPerMeter, faces, config);
+				placedVertices += placementMeshes[placement].positions.size();
+				if (placedVertices > kMaxViewVertices) {
+					return refused(placedVertices);
+				}
 			}
 		}
 
@@ -1066,6 +1147,9 @@ namespace assets {
 				for (const StripPiece& piece : strip.pieces) {
 					if (piece.placement == placement) {
 						clipInto(placementMeshes[placement], bandPlanes(piece.minX, piece.maxX), assembled);
+						if (assembled.positions.size() > kMaxViewVertices) {
+							return refused(assembled.positions.size());
+						}
 					}
 				}
 			}
@@ -1079,15 +1163,6 @@ namespace assets {
 		}
 
 		view.vertexCount = static_cast<uint32_t>(assembled.positions.size());
-		view.reachMeters = itemReachMeters(parts, config);
-		if (view.vertexCount > kMaxViewVertices) {
-			view.error = def.defName + "'s view at " + std::to_string(static_cast<double>(turnQuanta) * kTurnQuantumDegrees) + " degrees, level " +
-						 std::to_string(level) + ", has " + std::to_string(view.vertexCount) + " vertices, past the " + std::to_string(kMaxViewVertices) +
-						 " a mesh can index";
-			view.strips.clear();
-			LOG_ERROR(Engine, "%s", view.error.c_str());
-			return view;
-		}
 		renderer::TessellatedMesh& mesh = view.mesh;
 		mesh.vertices = std::move(assembled.positions);
 		mesh.colors = std::move(assembled.colors);

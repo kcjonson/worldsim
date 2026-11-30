@@ -14,13 +14,17 @@
 #include <assets/placement/PlacementExecutor.h>
 #include <assets/placement/RenderContext.h>
 #include <assets/placement/WorldDepthSort.h>
+#include <utils/Log.h>
 #include <world/camera/WorldCamera.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_set>
 #include <vector>
@@ -134,31 +138,62 @@ TEST_F(ItemFirstFrameTest, TheFirstFrameDrawsEveryItemAtItsLevelWithNothingPendi
 	}
 }
 
-// A def that breaks rule 12, loaded as the game loads (no rule 12): at a turn past the view vertex limit its view
-// fails on every build path, the first frame's, a later item's reference view on this thread, and a finer level from
-// the builder, and the item draws nothing there, while the same def at 0 degrees draws.
-TEST_F(ItemFirstFrameTest, AViewPastTheLimitFailsOnEveryBuildPathAndOtherTurnsDraw) {
+// A def that breaks rule 12, loaded as the game loads (no rule 12): at a turn past the view vertex limit its view fails
+// on every build path (the first frame's on the task pool, a later item's reference view on this thread, a finer level
+// from the builder), is built and logged once however many frames follow, and the item draws nothing there, while the
+// same def at 0 degrees draws every frame.
+TEST_F(ItemFirstFrameTest, AViewPastTheLimitFailsOnceOnEveryBuildPathAndOtherTurnsDraw) {
 	writeOverflowingBox("Overflowing");
 	ASSERT_NE(load("Overflowing", assets::AssetChecks::Game), nullptr);
 	box = assets::AssetRegistry::Get().templateId("Overflowing", {});
 	ASSERT_NE(box, 0U);
-	const auto drawnBoxes = [&] { return renderer->levelStats().viewUses.empty() ? 0U : renderer->levelStats().viewUses.front().instances; };
+	const auto drawnBoxes = [&] {
+		uint32_t drawn = 0;
+		for (const auto& use : renderer->levelStats().viewUses) {
+			drawn += use.instances;
+		}
+		return drawn;
+	};
+	struct Lines {
+		std::atomic<int> count{0};
+		std::string		 containing;
+	};
+	Lines lines;
+	foundation::Logger::setSink(
+		[](void* context, const foundation::LogRecord& record) {
+			auto* counted = static_cast<Lines*>(context);
+			if (std::string_view(record.message).find(counted->containing) != std::string_view::npos) {
+				++counted->count;
+			}
+		},
+		&lines
+	);
+	const auto framesOf = [&](int frames, float zoom) {
+		for (int index = 0; index < frames; ++index) {
+			frame(zoom);
+			EXPECT_EQ(drawnBoxes(), 1U) << "the box at 0 degrees, not the one at 135, frame " << index;
+		}
+	};
 
-	// The first frame builds both views on the task pool: the one at 135 degrees fails, the one at 0 draws.
+	// The first frame builds both reference views on the task pool.
+	lines.containing = "Overflowing: view at 135 degrees, 24 px/m";
 	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
 	placeBoxes({0.0, 135.0});
-	frame(3.0F);
-	EXPECT_EQ(drawnBoxes(), 1U) << "the box at 0 degrees, not the one at 135";
+	framesOf(30, 3.0F);
+	EXPECT_EQ(lines.count.load(), 1);
 
 	// An item that appears later builds its reference view on this thread, as it first wants it.
+	lines.count = 0;
 	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
 	placeBoxes({0.0});
 	frame(3.0F);
 	placeBoxes({0.0, 135.0});
-	frame(3.0F);
-	EXPECT_EQ(drawnBoxes(), 1U);
+	framesOf(30, 3.0F);
+	EXPECT_EQ(lines.count.load(), 1);
 
-	// A finer level comes from the builder pool; its result for 135 degrees fails too, and the frames go on.
+	// A finer level comes from the builder pool, once the camera wants it.
+	lines.count = 0;
+	lines.containing = "Overflowing: view at 135 degrees, 80 px/m";
 	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
 	placeBoxes({0.0, 135.0});
 	frame(3.0F);
@@ -167,7 +202,9 @@ TEST_F(ItemFirstFrameTest, AViewPastTheLimitFailsOnEveryBuildPathAndOtherTurnsDr
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 	EXPECT_EQ(renderer->levelStats().pendingRequests, 0U);
-	EXPECT_EQ(drawnBoxes(), 1U);
+	framesOf(30, 10.0F);
+	EXPECT_EQ(lines.count.load(), 1);
+	foundation::Logger::setSink(nullptr, nullptr);
 }
 
 // A record made before a registry clear points at a layout the clear freed: the renderer skips it, and the next

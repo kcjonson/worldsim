@@ -16,10 +16,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <string>
@@ -982,33 +982,42 @@ TEST_F(PartsAssetTest, APartsScriptsRandomNumbersAreTheSameEveryLoad) {
 	}
 }
 
-// Rule 12 over every shipped parts def, as the asset tools run it: the ui-sandbox's demo items (assets/sandbox/items)
-// and the game's library (assets/world), loaded with the shipped view config and the authoring checks. The demo items
-// load with no issue at all; no parts def anywhere has a view past the stop limit.
+// Rule 12 over every shipped parts def, as the asset tools run it: every definition file under assets/ that holds a
+// parts def, wherever it is, loaded alone with the shipped view config and the authoring checks, so a new folder is
+// never missed. The ui-sandbox's demo items (assets/sandbox/items) load with no issue at all.
 TEST_F(PartsAssetTest, EveryShippedPartsDefPassesRule12) {
 	ASSERT_TRUE(loadShippedViewConfig());
 	const std::filesystem::path assetsRoot = shippedConfigFolder().parent_path();
 	AssetRegistry&				registry = AssetRegistry::Get();
+	registry.setSharedScriptsPath(assetsRoot / "shared" / "scripts");
+	size_t partsDefs = 0;
+	for (const auto& entry : std::filesystem::recursive_directory_iterator(assetsRoot)) {
+		if (!entry.is_regular_file() || entry.path().extension() != ".xml") {
+			continue;
+		}
+		std::ifstream	  in(entry.path(), std::ios::binary);
+		const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+		if (text.find("<assetType>parts</assetType>") == std::string::npos) {
+			continue;
+		}
+		registry.clearDefinitions();
+		ASSERT_TRUE(registry.loadDefinitions(entry.path().string(), AssetChecks::Authoring)) << entry.path();
+		for (const std::string& name : registry.getDefinitionNames()) {
+			const AssetDefinition* def = registry.getDefinition(name);
+			if (def != nullptr && def->assetType == AssetType::Parts) {
+				++partsDefs;
+				EXPECT_FALSE(hasIssue(name, "vertices at")) << entry.path();
+			}
+		}
+	}
+	EXPECT_GT(partsDefs, 3U) << "the demo workbench and the library's parts items, at least";
+
 	registry.clearDefinitions();
 	EXPECT_GT(registry.loadDefinitionsFromFolder((assetsRoot / "sandbox" / "items").string(), AssetChecks::Authoring), 0U);
 	const ValidationReport& report = registry.getValidationReport();
 	EXPECT_EQ(report.errorCount(), 0) << ::testing::PrintToString(issues("Workbench"));
 	EXPECT_EQ(report.warningCount(), 0) << ::testing::PrintToString(issues("Workbench", Severity::Warning));
 	EXPECT_NE(registry.getDefinition("Workbench"), nullptr);
-
-	registry.clearDefinitions();
-	registry.setSharedScriptsPath(assetsRoot / "shared" / "scripts");
-	EXPECT_GT(registry.loadDefinitionsFromFolder((assetsRoot / "world").string(), AssetChecks::Authoring), 0U);
-	size_t partsDefs = 0;
-	for (const std::string& name : registry.getDefinitionNames()) {
-		const AssetDefinition* def = registry.getDefinition(name);
-		if (def == nullptr || def->assetType != AssetType::Parts) {
-			continue;
-		}
-		++partsDefs;
-		EXPECT_FALSE(hasIssue(name, "its view at")) << name;
-	}
-	EXPECT_GT(partsDefs, 0U) << "the library has parts defs to check";
 }
 
 // ─── Malformed numbers (rule 13) ────────────────────────────────────────────────────────────────────────
@@ -1154,29 +1163,4 @@ TEST_F(PartsAssetTest, Rule13ALegalPartsOwnDrawingIsNeverOutOfScale) {
 	ASSERT_NE(def, nullptr);
 	EXPECT_FALSE(hasIssue("Vast", "drawing 'top.svg'")) << "its view may pass rule 12 at a turn; its drawing is in scale";
 	ASSERT_TRUE(def->parts->parts[0].topDrawing.has_value());
-}
-
-// Not a check: asset load times for a PR's numbers, run by hand with --gtest_also_run_disabled_tests. The game loads
-// with AssetChecks::Game and the asset tools with AssetChecks::Authoring.
-TEST_F(PartsAssetTest, DISABLED_TimesAssetLoads) {
-	ASSERT_TRUE(loadShippedViewConfig());
-	const std::filesystem::path assetsRoot = shippedConfigFolder().parent_path();
-	AssetRegistry&				registry = AssetRegistry::Get();
-	registry.setSharedScriptsPath(assetsRoot / "shared" / "scripts");
-	const auto milliseconds = [&](const std::filesystem::path& folder, AssetChecks checks, int repeats) {
-		std::vector<double> times;
-		for (int run = 0; run < repeats; ++run) {
-			registry.clearDefinitions();
-			const auto start = std::chrono::steady_clock::now();
-			registry.loadDefinitionsFromFolder(folder.string(), checks);
-			times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-		}
-		std::sort(times.begin(), times.end());
-		return times[times.size() / 2];
-	};
-	for (const auto& [checks, what] : {std::pair{AssetChecks::Game, "game"}, std::pair{AssetChecks::Authoring, "asset tools"}}) {
-		const double items = milliseconds(assetsRoot / "sandbox" / "items", checks, 7);
-		const double world = milliseconds(assetsRoot / "world", checks, 5);
-		std::printf("TIMINGS ms (median), %s: load sandbox/items %.1f; load world %.1f\n", what, items, world);
-	}
 }

@@ -43,12 +43,14 @@ namespace assets {
 
 	/// What a drawing may hold once NanoSVG has parsed it (every transform, unit, and nested viewport applied), checked
 	/// before any curve is flattened: a point outside the box or a non-finite one, a stroke wider than widestStroke, or
-	/// flattening into more than mostPoints points refuses the drawing, and nothing is flattened.
+	/// flattening into more than mostPoints points, or a shape whose fill and stroke would tessellate into more than
+	/// mostShapeVertices (salal drops such a shape whole, with only a warning), refuses the drawing, and nothing is flattened.
 	struct LodSvgLimits {
 		std::array<float, 2> low{};	 ///< in viewBox units, from its top left corner
 		std::array<float, 2> high{};
 		float				 widestStroke = 0.0F;
 		std::size_t			 mostPoints = 0;
+		std::size_t			 mostShapeVertices = 0;
 	};
 
 	struct LodSvg {
