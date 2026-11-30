@@ -27,7 +27,7 @@ Every change play makes to wild flora is kept: plants felled, cleared, gathered,
 
 Saved cleared ground is not refilled by regeneration: when a chunk regenerates flora from the world seed, nothing is placed inside a field's, a foundation's, a path's, or a zone's polygon. That is persistence, separate from spread.
 
-Spread enters cleared ground freely, including fields, paths, foundation blueprints, and zones. What stops it is physical: a built floor, or standing water beyond the species' tolerance. Cleared ground is not protected from it, and the systems that need the ground check it when they act ([Area clearing](./area-clearing.md#users)). In a field it arrives as the weeds of [Farming](./farming.md#weeds). A path's upkeep issues clear orders for what has grown on it, and a dumping zone takes groundcover and clears only what blocks dumping.
+Spread enters cleared ground freely, including fields, paths, foundation blueprints, and zones. What stops it is physical: a built floor, or standing water beyond the species' tolerance. Cleared ground is not protected from it, and the work that needs the ground checks it when it acts. A plant spreading into a keep-clear area is handled by that area's rules ([Area clearing](./area-clearing.md#keep-clear-areas)): in a field it is a weed of [Farming](./farming.md#weeds), on a path it gets a clear order for that plant, and a dumping zone takes groundcover and clears only what blocks dumping.
 
 ## Requirements
 

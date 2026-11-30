@@ -6,7 +6,9 @@ Area clearing empties a drawn region of everything standing or lying on it, so t
 
 Everything in the region that isn't the ground itself is removed by colonists, through ordinary work picked by their [work priorities](../colonists/work-priorities.md): trees felled (Fell Trees), rocks broken out (Mine), wild plants harvested and pulled (Harvest Wild), and produce, items, and loose piles hauled away (Haul to Storage). Before the user commits a region, its config strip lists what will be cleared as counts (`Clears 3 trees, 12 berry bushes, 2 rocks`), and while clearing goes on, the user's object shows the clear work outstanding.
 
-A clear order is a temporary work order. It is issued for a region, is done when nothing is left standing in it, and then it no longer exists as a task. Cleared ground can stop being clear afterwards: wild plants spread in ([Wild plant spread](./wild-plant-spread.md)), a colonist sets an item down, a mover (colonist or animal) wanders in. No system may assume ground it cleared, or ground released to it, is still clear. Each system that needs the ground checks it at the moment it acts, and when something has arrived it issues a new clear order for that ground, or handles the arrival itself where that is its job (the table below). Where a mover stands on ground the work needs, a colonist the player controls holds the work until they move, and any other mover is stepped out, the way colonists step out of a finishing wall. A new order does what the first did: a plant is harvested if ripe and then removed, and items are hauled out under the yield policy.
+A clear order is a temporary work order. It is issued for a region, is done when nothing is left standing in it, and then it no longer exists as a task. Cleared ground can stop being clear afterwards: wild plants spread in ([Wild plant spread](./wild-plant-spread.md)), a colonist sets an item down, a mover (colonist or animal) wanders in. No system may assume ground it cleared, or ground released to it, is still clear. Two things keep it so, and they are separate concepts: a keep-clear area, which notices arrivals and orders the one thing cleared, and the work that needs the ground, which checks it at the moment it acts (below). A new order does what the first did: a plant is harvested if ripe and then removed, and items are hauled out under the yield policy.
+
+Where a mover stands on ground the work needs, a colonist the player controls holds the work until they move, and any other mover is stepped out, the way colonists step out of a finishing wall. Movers are never arrivals to clear in a field, zone, or path; they walk through.
 
 The changes clearing makes are kept with the rest of play's changes to wild flora. Wild flora regenerated from the world seed is not placed into saved cleared ground when a chunk loads. That is persistence, separate from spread.
 
@@ -41,15 +43,23 @@ One policy, used by every user:
 | Dumping zone | Its polygon | By position: dumping starts on cleared ground | Left | Nothing |
 | Path | Its polygon | By position | Bared | Nothing |
 
-What checks the ground afterwards, and when:
+## Keep-clear areas
 
-| User | What checks | When | What it does with an arrival |
-|------|-------------|------|------------------------------|
-| Foundation | Its build work | Before starting, and before each stretch of work | Plants and items get a new clear order; the player's colonist in the footprint is waited on, any other mover is stepped out. Once built, the floor is the barrier and nothing is checked |
-| Field, before sowing | Tilling and sowing | The ground they are about to work | Plants and items get a new clear order; the player's colonist in the way is waited on, any other mover is stepped out |
-| Field, after sowing | Tending | Its own rounds | A spreading plant is a weed ([Farming](./farming.md#weeds)), handled by tending with no clear order. An item set down gets a new clear order and is hauled out. Movers walk between rows and are not asked to leave |
-| Dumping zone | Dumping | When a colonist is about to set something down | Groundcover is left. A plant that blocks dumping gets a new clear order. Items are the zone's contents. Movers walk through |
-| Path | Its upkeep | Periodically | When something has grown or been left on it, a new clear order is issued. Movers walk through |
+A keep-clear area is a persistent area, unlike a clear order, which is a temporary work order over a region. While it exists, anything that arrives in it (an item set down, a plant spreading in, per the area's own rules) gets a clear order for that one thing, not for the whole area. Zones inherit this behaviour: a field, a dumping zone, and a path are keep-clear areas, each with its own rules for what counts as an arrival. A player may also draw a standalone keep-clear area with the [shared area tools](./area-drawing.md), a zone type that keeps its ground free of items and plants.
+
+| Keep-clear area | What counts as an arrival, and what happens |
+|-----------------|---------------------------------------------|
+| Foundation blueprint, until built | An item set down or a plant spreading into the footprint gets a clear order for that thing. A colonist the player controls in the footprint is waited on, any other mover is stepped out, the way colonists step out of a finishing wall. Once built, the floor is the barrier and the keep-clear behavior ends |
+| Field, after sowing | A spreading plant is a weed ([Farming](./farming.md#weeds)), handled by tending with no clear order. An item set down gets a clear order for that item. Movers walk between rows |
+| Dumping zone | Dumped items are its contents. A plant that blocks dumping gets a clear order for that plant. Groundcover is left. Movers walk through |
+| Path | A plant or item on it gets a clear order for that thing. Movers walk through |
+| Standalone keep-clear area | Any item or plant gets a clear order for that thing |
+
+Tilling and sowing are not a keep-clear area. They check the ground at the moment they act, and issue a clear order for what they find:
+
+| Work | When it checks | What it does with what it finds |
+|------|----------------|---------------------------------|
+| Tilling and sowing | The ground they are about to work | Plants and items get a clear order; the player's colonist in the way is waited on, any other mover is stepped out |
 
 [Building and construction](./building-construction.md#obstacles-auto-clear) and [Farming](./farming.md#clearing) give each user's reasons. A player who wants to keep a particular plant or thing subtracts it from the region.
 
@@ -57,7 +67,7 @@ What checks the ground afterwards, and when:
 
 The region is the user's polygon.
 
-- A clear order ends when its region is clear. Anything arriving later is a new order from the system that needs the ground.
+- A clear order ends when its region is clear. Anything arriving later gets a new order, from the keep-clear area it arrived in or from the work that needs the ground.
 - A thing is in the region when its position is inside the polygon or on its edge, and outside every hole.
 - "Nearest ground outside" is found against the region's polygon and the other zones', fields', and footprints' polygons, never by sampling the ground.
 - Clearing work is ordinary work through the task system, claimed and worked like any other.
