@@ -58,6 +58,9 @@ namespace queries {
 		uint8_t priority = 0;
 		/// A packaged box is no source.
 		bool packaged = false;
+		/// A box with nowhere to stand (rotatable-placed-items 12) is no source either, but what it holds still counts as
+		/// the colony's stock (`colony_stock`).
+		bool nowhereToStand = false;
 	};
 
 	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, and

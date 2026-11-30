@@ -1450,6 +1450,9 @@ namespace queries {
 		}
 
 		[[nodiscard]] bool boxWanted(const SourcePlan& source, const KnownBox& box) const {
+			if (box.nowhereToStand) {
+				return false;
+			}
 			return source.itemIsGoal ? request.goal != nullptr && box.item == request.goal->item
 									 : std::ranges::binary_search(source.items, box.item);
 		}

@@ -65,13 +65,21 @@ TEST(UseAreaRoomTest, AnObstacleHoldingTheWholeAreaTakesIt) {
 	EXPECT_TRUE(room(area(-0.4F, -0.4F, 0.4F, 0.4F), {rect(-1.5F, -1.5F, 1.5F, 1.5F)}, nullptr).empty()) << "inside its own body";
 }
 
-// Room is the same at every turn: the disc turns with the item, so a strip a millimetre wider than the disc fits and one
-// a millimetre narrower doesn't, at any turn, for the ghost, the installed item, and validation alike.
+// Room is the same at every turn: the disc turns with the item, so a strip along the item a millimetre wider than the disc
+// fits and one a millimetre narrower doesn't, at any turn, for validation and for the path the ghost and the installed
+// item take (the area eroded once, placed, then judged). The erosion is conservative, not exact: elsewhere it can leave up
+// to 6 mm less room than a true disc, or 11 mm on chorded runs, never more.
 TEST(UseAreaRoomTest, RoomIsTheSameAtEveryTurn) {
 	for (const float degrees : {0.0F, 5.625F, 17.0F, 45.0F, 90.0F, 211.3F}) {
 		const float radians = degrees * std::numbers::pi_v<float> / 180.0F;
 		EXPECT_FALSE(room(turned(area(-1.5F, 0.0F, 1.5F, 0.601F), radians), {}, nullptr, radians).empty()) << degrees;
 		EXPECT_TRUE(room(turned(area(-1.5F, 0.0F, 1.5F, 0.599F), radians), {}, nullptr, radians).empty()) << degrees;
+		const auto placed = [&](float depth) {
+			const StandingRegion eroded = placedRegion(erodedArea(area(-1.5F, 0.0F, 1.5F, depth), kRadius), {12.0F, -7.0F}, radians);
+			return standingRegion(eroded, {}, nullptr, GroundReading::Explored, kRadius, radians);
+		};
+		EXPECT_FALSE(placed(0.601F).empty()) << "eroded once and placed, " << degrees;
+		EXPECT_TRUE(placed(0.599F).empty()) << "eroded once and placed, " << degrees;
 	}
 }
 

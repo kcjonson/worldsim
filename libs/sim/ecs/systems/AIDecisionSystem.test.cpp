@@ -8876,6 +8876,17 @@ namespace ecs::test {
 		ASSERT_NE(umbrella, nullptr);
 		EXPECT_EQ(umbrella->status, GoalStatus::NowhereToStand);
 
+		// No source while blocked, but its berries are still the colony's stock: the box list chain queries read keeps it.
+		world->getComponent<Inventory>(storage)->addItem("Berry", 3);
+		const EntityID knower = createColonist({12.0F, 18.0F});
+		addKnownEntity(knower, kStationAt, assets::AssetRegistry::Get().getDefNameId("Test_UseAreaBox"), assets::CapabilityType::Storage);
+		ColonyStorageKnowledge knowledge;
+		std::vector<queries::KnownBox> listed;
+		listColonyBoxes(*world, assets::AssetRegistry::Get(), knowledge, listed);
+		ASSERT_EQ(listed.size(), 1U) << "a blocked box's stock is left out of colony_stock";
+		EXPECT_EQ(listed[0].quantity, 3U);
+		EXPECT_TRUE(listed[0].nowhereToStand);
+
 		world->destroyEntity(crate);
 		for (int i = 0; i < 70; ++i) {
 			world->update(kTick);

@@ -1361,6 +1361,21 @@ namespace queries::test {
 		EXPECT_FLOAT_EQ(stocked.score, -3.0F);
 	}
 
+	// A box with nowhere to stand (rotatable-placed-items 12) is no source, but what it holds is still the colony's stock.
+	TEST_F(QueriesTest, ABoxWithNowhereToStandIsNoSourceButItsStockCounts) {
+		load(R"(<query id="berry_box"><from box="Berry"/><weigh fact="distance" by="-1"/></query>
+			<query id="stocked"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="-1"/></query>)");
+		const std::vector<KnownBox> boxes = {{.box = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5, .nowhereToStand = true}};
+		world.boxes = boxes;
+		world.boxesStamp = 1;
+		EXPECT_EQ(run("berry_box").target(), nullptr) << "nobody is sent to it";
+		remember({1.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		remember({3.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
+		const QueryCandidate& stocked = pickOf(run("stocked"));
+		EXPECT_EQ(stocked.item, stew) << "its five berries still count against the nearer berry pile";
+		EXPECT_FLOAT_EQ(stocked.score, -3.0F);
+	}
+
 	TEST_F(QueriesTest, BelowDestinationReadsTheBoxsPriorityAgainstTheGoals) {
 		behaviorQuery = false;
 		load(

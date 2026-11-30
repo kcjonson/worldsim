@@ -16,8 +16,9 @@ namespace assets {
 		constexpr double	   kMicrometresPerMeter = 1.0e6;
 		constexpr std::int64_t kMicrometresPerMillimetre = 1000;
 
-		/// The disc that sweeps an edge: a polygon round the colonist's circle, so the erosion never leaves more room than
-		/// a true disc would (it takes up to 2% of the radius more at its corners, 6 mm at 0.3 m), with flat sides facing
+		/// The disc that sweeps an edge: a polygon round the colonist's circle, so the erosion is conservative, not exact:
+		/// never more room than a true disc, up to 6 mm less (2% of the radius, at its corners), or 11 mm on chorded runs
+		/// (kChordToleranceMeters), with flat sides facing
 		/// the item's own axes and its diagonals, so a strip along the item exactly two radii wide erodes to nothing and
 		/// one a millimetre wider keeps a millimetre, at any turn. Each side more makes every swept edge's capsule two
 		/// vertices longer, and the boolean's work grows with how those capsules cross.
@@ -225,118 +226,118 @@ namespace assets {
 
 	namespace {
 
-	/// The region `areaRings` fill (outers and holes, micrometres) less what no one may stand on, eroded: with
-	/// `sweepArea` its own edges are swept as well, and without, the rings are an area already eroded on its own.
-	StandingRegion regionOf(
-		const std::vector<geometry::Ring>& areaRings, bool sweepArea, const std::vector<std::vector<glm::vec2>>& obstacles, const OpenGround* ground,
-		GroundReading reading, float radiusMeters, float turnRadians
-	) {
-		if (areaRings.empty()) {
-			return {};
-		}
-		Box box;
-		for (const geometry::Ring& ring : areaRings) {
-			for (const geometry::Vec2i64& point : ring) {
-				box.add(point);
+		/// The region `areaRings` fill (outers and holes, micrometres) less what no one may stand on, eroded: with
+		/// `sweepArea` its own edges are swept as well, and without, the rings are an area already eroded on its own.
+		StandingRegion regionOf(
+			const std::vector<geometry::Ring>& areaRings, bool sweepArea, const std::vector<std::vector<glm::vec2>>& obstacles, const OpenGround* ground,
+			GroundReading reading, float radiusMeters, float turnRadians
+		) {
+			if (areaRings.empty()) {
+				return {};
 			}
-		}
-
-		const auto discOf = [&](double radius) {
-			const double				   circumradius = radius / std::cos(std::numbers::pi / kDiscSides);
-			std::vector<geometry::Vec2i64> disc;
-			disc.reserve(kDiscSides);
-			for (int i = 0; i < kDiscSides; ++i) {
-				const double angle = (static_cast<double>(i) + 0.5) * 2.0 * std::numbers::pi / kDiscSides + static_cast<double>(turnRadians);
-				disc.push_back(micrometres(glm::dvec2{circumradius * std::cos(angle), circumradius * std::sin(angle)}));
-			}
-			return disc;
-		};
-		const std::vector<geometry::Vec2i64> disc = discOf(static_cast<double>(radiusMeters));
-		// A chord standing for a run of short edges (a rounded corner) is swept by a disc grown by how far the run strays
-		// from it, so the erosion never leaves more room than the run's own edges would.
-		const std::vector<geometry::Vec2i64> grownDisc = discOf(static_cast<double>(radiusMeters) + kChordToleranceMeters);
-		const std::int64_t reach = std::llround((static_cast<double>(radiusMeters) + kChordToleranceMeters) / std::cos(std::numbers::pi / kDiscSides) * kMicrometresPerMeter) + 1;
-
-		std::vector<std::vector<geometry::Ring>> cut;
-		std::vector<geometry::Ring>				 swept;
-		const auto								 flushSwept = [&] {
-			  if (!swept.empty()) {
-				  cut.push_back(std::move(swept));
-				  swept.clear();
-			  }
-		};
-		const auto sweep = [&](const geometry::Vec2i64& from, const geometry::Vec2i64& to, const std::vector<geometry::Vec2i64>& by) {
-			if (from != to && box.meets(Box::of(from, to), reach)) {
-				swept.push_back(capsule(from, to, by));
-				if (swept.size() == kSweptEdgesPerGroup) {
-					flushSwept();
-				}
-			}
-		};
-		const auto sweepRing = [&](const geometry::Ring& ring) {
-			for (const Chord& chord : chordsOf(ring)) {
-				sweep(ring[chord.from], ring[chord.to], chord.spansRun ? grownDisc : disc);
-			}
-			flushSwept();
-		};
-		// An obstacle is near when its box is: one that holds the whole area has no edge near it, and takes it all.
-		const auto subtract = [&](const geometry::Ring& ring) {
-			if (ring.size() >= 3 && box.meets(Box::of(ring), reach)) {
-				cut.push_back({ring});
-				sweepRing(ring);
-			}
-		};
-		const auto sweepEdges = [&](const std::vector<GroundEdge>& edges) {
-			for (const auto& [from, to] : edges) {
-				sweep(from * kMicrometresPerMillimetre, to * kMicrometresPerMillimetre, disc);
-			}
-			flushSwept();
-		};
-
-		if (sweepArea) {
+			Box box;
 			for (const geometry::Ring& ring : areaRings) {
-				sweepRing(ring);
-			}
-		}
-		for (const std::vector<glm::vec2>& obstacle : obstacles) {
-			subtract(micrometreRing(obstacle));
-		}
-		if (ground == nullptr) {
-			return {.pieces = geometry::regionOfFills({areaRings}, cut)};
-		}
-		sweepEdges(ground->edges);
-		if (reading == GroundReading::Whole) {
-			for (const geometry::Ring& face : ground->blocked) {
-				const geometry::Ring scaled = scaledRing(face);
-				if (box.meets(Box::of(scaled), reach)) {
-					cut.push_back({scaled});
+				for (const geometry::Vec2i64& point : ring) {
+					box.add(point);
 				}
 			}
-			return {.pieces = geometry::regionOfFills({areaRings}, cut)};
-		}
-		// Every edge between open ground and anything else is swept, so each piece left lies wholly on one side of each:
-		// a piece is kept when a point inside it is on an open face.
-		sweepEdges(ground->meshEdges);
-		sweepEdges(ground->seenEdges);
-		std::vector<geometry::RegionPolygon> pieces = geometry::regionOfFills({areaRings}, cut);
-		std::erase_if(pieces, [&](const geometry::RegionPolygon& piece) {
-			const glm::dvec2		inside(pointInside(piece));
-			const geometry::Vec2i64 millimetres{std::llround(inside.x * 1000.0), std::llround(inside.y * 1000.0)};
-			return std::ranges::none_of(ground->faces, [&](const geometry::Ring& face) {
-				return geometry::pointInPolygon(millimetres, face) != geometry::PointInPolygon::Outside;
-			});
-		});
-		return {.pieces = std::move(pieces)};
-	}
 
-	std::vector<geometry::Ring> ringsOf(const std::vector<geometry::RegionPolygon>& pieces) {
-		std::vector<geometry::Ring> rings;
-		for (const geometry::RegionPolygon& piece : pieces) {
-			rings.push_back(piece.outer);
-			rings.insert(rings.end(), piece.holes.begin(), piece.holes.end());
+			const auto discOf = [&](double radius) {
+				const double				   circumradius = radius / std::cos(std::numbers::pi / kDiscSides);
+				std::vector<geometry::Vec2i64> disc;
+				disc.reserve(kDiscSides);
+				for (int i = 0; i < kDiscSides; ++i) {
+					const double angle = (static_cast<double>(i) + 0.5) * 2.0 * std::numbers::pi / kDiscSides + static_cast<double>(turnRadians);
+					disc.push_back(micrometres(glm::dvec2{circumradius * std::cos(angle), circumradius * std::sin(angle)}));
+				}
+				return disc;
+			};
+			const std::vector<geometry::Vec2i64> disc = discOf(static_cast<double>(radiusMeters));
+			// A chord standing for a run of short edges (a rounded corner) is swept by a disc grown by how far the run strays
+			// from it, so the erosion never leaves more room than the run's own edges would.
+			const std::vector<geometry::Vec2i64> grownDisc = discOf(static_cast<double>(radiusMeters) + kChordToleranceMeters);
+			const std::int64_t reach = std::llround((static_cast<double>(radiusMeters) + kChordToleranceMeters) / std::cos(std::numbers::pi / kDiscSides) * kMicrometresPerMeter) + 1;
+
+			std::vector<std::vector<geometry::Ring>> cut;
+			std::vector<geometry::Ring>				 swept;
+			const auto								 flushSwept = [&] {
+				  if (!swept.empty()) {
+					  cut.push_back(std::move(swept));
+					  swept.clear();
+				  }
+			};
+			const auto sweep = [&](const geometry::Vec2i64& from, const geometry::Vec2i64& to, const std::vector<geometry::Vec2i64>& by) {
+				if (from != to && box.meets(Box::of(from, to), reach)) {
+					swept.push_back(capsule(from, to, by));
+					if (swept.size() == kSweptEdgesPerGroup) {
+						flushSwept();
+					}
+				}
+			};
+			const auto sweepRing = [&](const geometry::Ring& ring) {
+				for (const Chord& chord : chordsOf(ring)) {
+					sweep(ring[chord.from], ring[chord.to], chord.spansRun ? grownDisc : disc);
+				}
+				flushSwept();
+			};
+			// An obstacle is near when its box is: one that holds the whole area has no edge near it, and takes it all.
+			const auto subtract = [&](const geometry::Ring& ring) {
+				if (ring.size() >= 3 && box.meets(Box::of(ring), reach)) {
+					cut.push_back({ring});
+					sweepRing(ring);
+				}
+			};
+			const auto sweepEdges = [&](const std::vector<GroundEdge>& edges) {
+				for (const auto& [from, to] : edges) {
+					sweep(from * kMicrometresPerMillimetre, to * kMicrometresPerMillimetre, disc);
+				}
+				flushSwept();
+			};
+
+			if (sweepArea) {
+				for (const geometry::Ring& ring : areaRings) {
+					sweepRing(ring);
+				}
+			}
+			for (const std::vector<glm::vec2>& obstacle : obstacles) {
+				subtract(micrometreRing(obstacle));
+			}
+			if (ground == nullptr) {
+				return {.pieces = geometry::regionOfFills({areaRings}, cut)};
+			}
+			sweepEdges(ground->edges);
+			if (reading == GroundReading::Whole) {
+				for (const geometry::Ring& face : ground->blocked) {
+					const geometry::Ring scaled = scaledRing(face);
+					if (box.meets(Box::of(scaled), reach)) {
+						cut.push_back({scaled});
+					}
+				}
+				return {.pieces = geometry::regionOfFills({areaRings}, cut)};
+			}
+			// Every edge between open ground and anything else is swept, so each piece left lies wholly on one side of each:
+			// a piece is kept when a point inside it is on an open face.
+			sweepEdges(ground->meshEdges);
+			sweepEdges(ground->seenEdges);
+			std::vector<geometry::RegionPolygon> pieces = geometry::regionOfFills({areaRings}, cut);
+			std::erase_if(pieces, [&](const geometry::RegionPolygon& piece) {
+				const glm::dvec2		inside(pointInside(piece));
+				const geometry::Vec2i64 millimetres{std::llround(inside.x * 1000.0), std::llround(inside.y * 1000.0)};
+				return std::ranges::none_of(ground->faces, [&](const geometry::Ring& face) {
+					return geometry::pointInPolygon(millimetres, face) != geometry::PointInPolygon::Outside;
+				});
+			});
+			return {.pieces = std::move(pieces)};
 		}
-		return rings;
-	}
+
+		std::vector<geometry::Ring> ringsOf(const std::vector<geometry::RegionPolygon>& pieces) {
+			std::vector<geometry::Ring> rings;
+			for (const geometry::RegionPolygon& piece : pieces) {
+				rings.push_back(piece.outer);
+				rings.insert(rings.end(), piece.holes.begin(), piece.holes.end());
+			}
+			return rings;
+		}
 
 	} // namespace
 

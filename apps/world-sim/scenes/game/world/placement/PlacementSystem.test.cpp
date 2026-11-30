@@ -10,6 +10,7 @@
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
 #include <assets/TurnQuanta.h>
+#include <assets/UseAreaRoom.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
@@ -19,6 +20,7 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
+#include <ecs/systems/UseRoom.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 
@@ -681,6 +683,48 @@ TEST_F(PlacementVisibilityTest, AnInstalledStationWithItsStripUnseenIsUnexplored
 	ASSERT_NE(entry, nullptr);
 	EXPECT_EQ(entry->use, ecs::UseState::Unexplored);
 	EXPECT_FALSE(ecs::nowhereToStand(seen.world, station));
+}
+
+// The seen edge runs across a use area with room on both sides of it: every standing piece lies on seen ground, and a
+// stand point asked for from the unseen side is on seen ground (rotatable-placed-items 4.2).
+TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround) {
+	assets::AssetDefinition bench;
+	bench.defName = "Test_WideUseAreaBench";
+	bench.assetType = assets::AssetType::Parts;
+	assets::PartsAsset parts{.bodyTopMeters = 0.9F};
+	// A strip 4 m by 2 m in front of the body (+y at turn 0), reaching 3.5 m to its right.
+	parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.5F, 0.4F}, {3.5F, 0.4F}, {3.5F, 2.4F}, {-0.5F, 2.4F}}}}});
+	bench.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+	bench.partsColliders.push_back(
+		{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.5F, -0.3F}, {0.5F, -0.3F}, {0.5F, 0.3F}, {-0.5F, 0.3F}}}
+	);
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(bench));
+	// The strip spans x from 2 m inside the seen disc to 2 m outside it, y from -1 to 1.
+	constexpr float		 kRadius = world_sim::testing::kSeenRadiusMeters;
+	const glm::vec2		 at{kRadius - 1.5F, -1.4F};
+	const ecs::EntityID item = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(item, ecs::Position{at});
+	seen.world.addComponent<ecs::Rotation>(item, ecs::Rotation{0.0F});
+	seen.world.addComponent<ecs::Appearance>(item, ecs::Appearance{"Test_WideUseAreaBench"});
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	ASSERT_TRUE(navigation->isValidPosition({kRadius + 1.0F, 0.0F})) << "the unseen half is meshed";
+	const ecs::PlacedItemIndex::Entry* entry = seen.world.getSystem<ecs::PlacedItemSystem>().items().find(item);
+	ASSERT_NE(entry, nullptr);
+	EXPECT_EQ(entry->use, ecs::UseState::Usable);
+	ASSERT_FALSE(entry->standing.empty());
+	for (const geometry::RegionPolygon& piece : entry->standing.pieces) {
+		EXPECT_TRUE(seen.visibility.isSeen(assets::pointInside(piece)));
+		for (const geometry::Vec2i64& micrometres : piece.outer) {
+			const glm::vec2 corner{static_cast<float>(micrometres.x) * 1.0e-6F, static_cast<float>(micrometres.y) * 1.0e-6F};
+			EXPECT_LE(glm::length(corner), kRadius + 0.05F) << "standing reaches unseen ground at (" << corner.x << ", " << corner.y << ")";
+		}
+	}
+	const std::optional<glm::vec2> stand = ecs::standPointIn(*navigation, entry->standing, {kRadius + 3.0F, 0.0F}, geometry::nav::kNoComponent);
+	ASSERT_TRUE(stand.has_value());
+	EXPECT_TRUE(seen.visibility.isSeen(*stand)) << "stand point (" << stand->x << ", " << stand->y << ") is unseen";
 }
 
 // An item moved a short way reads the ground under its own old body as open: a station slid back so its strip lies where

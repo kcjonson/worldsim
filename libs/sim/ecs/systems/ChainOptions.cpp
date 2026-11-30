@@ -242,13 +242,13 @@ namespace ecs {
 		uint64_t   stamp = 0xCBF29CE484222325ULL;
 		const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
 		for (auto [box, config, store, at, appearance] : world.view<StorageConfiguration, Inventory, Position, Appearance>()) {
-			// A box with nowhere to stand is no source (rotatable-placed-items 12).
-			if (store.items.empty() || !knowledge.knows(world, registry, box) || nowhereToStand(world, box)) {
+			if (store.items.empty() || !knowledge.knows(world, registry, box)) {
 				continue;
 			}
 			// One name lookup for the box, one for each kind of item it holds.
 			const uint64_t key = hashWorldEntity(at.value, registry.getDefNameId(appearance.defName));
 			const bool	   packaged = world.hasComponent<Packaged>(box);
+			const bool	   noRoom = nowhereToStand(world, box);
 			const size_t   first = boxes.size();
 			for (const ItemStack& stack : store.items) {
 				const auto same = std::find_if(boxes.begin() + static_cast<std::ptrdiff_t>(first), boxes.end(), [&](const queries::KnownBox& known) {
@@ -268,13 +268,14 @@ namespace ecs {
 					.quantity = stack.quantity,
 					.priority = itemDef != nullptr ? static_cast<uint8_t>(config.getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0},
 					.packaged = packaged,
+					.nowhereToStand = noRoom,
 				});
 			}
 		}
 		for (const queries::KnownBox& known : boxes) {
 			mix(static_cast<uint64_t>(known.box));
 			mix((uint64_t{known.item} << 32) | known.quantity);
-			mix((uint64_t{known.priority} << 1) | (known.packaged ? 1U : 0U));
+			mix((uint64_t{known.priority} << 2) | (known.packaged ? 1U : 0U) | (known.nowhereToStand ? 2U : 0U));
 		}
 		return stamp;
 	}
