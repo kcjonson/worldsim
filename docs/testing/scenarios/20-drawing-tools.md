@@ -92,7 +92,7 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 ```
 GET /api/state?what=drawing
   -> tool == "none"
-  -> every helper true (step 49's Freeform with helpers), settings.roundLengths == true
+  -> every helper true (step 50's Freeform with helpers), settings.roundLengths == true
   -> settings.rectangleGridSpacingMeters == 0.5 && settings.showKeyGuide == true
   -> settings.foundationTool == "Freeform" (step 50's preset)
 ```
