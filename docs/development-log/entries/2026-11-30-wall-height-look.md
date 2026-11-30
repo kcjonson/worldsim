@@ -91,6 +91,8 @@ Kevin's corrections once the figures were in front of him, in order:
 - Windows in the short-wall view: "I expect in the top low wall version, the window does not go to the ground, there is some wall below it and the window just barely starts at where the wall cuts." Asked whether that made the short wall a cut wall and not a compressed one: "this is purely visual. this window goes all the way to the ground and it should not." The compressed wall stands; the opening rule for the short-wall view was rewritten.
 - Opening thickness: "doors and windows should not inherit the wall thickness. they should be inset a bit." Then "they should have their own thickness as part of their asset def.", then "or maybe not asset def, but perhaps a couple options like walls themselves. so you could put a thin window in a thick wall". An opening has its own thickness, picked from a few presets as wall thickness is. He gave no preset values. Centring the opening in the wall, and never letting it be thicker than its wall, are the orchestrating session's additions.
 - The notch: with openings drawn as thin bands on a full-width wall, "these still visually read as the window and door being the same thickness as the wall. I expected a notch inwards". The wall's outline now steps in to the opening's thickness on both sides, with jamb faces. Shown that, he confirmed it: "Yes, that's it".
+- The same inset on the other two views: "same inset needs to be visualized here too on full walls", "(and roofs)". There the wall runs on above the head, so the notch is the recess from sill to head: a door's leaf set back with a threshold in front of it, a window's glass set back with its sill in front.
+- Detail level: "that inset should be LOD aware, so we don't draw it when far away." The notch draws only in close views; farther out the opening spans the wall's whole thickness.
 
 ### Rules written as design that await Kevin
 
@@ -101,6 +103,8 @@ These are the orchestrating session's calls, written into the spec and tracked o
 - The 0.66 m of shadow per metre of height, stated in the wall look for walls; placed-item shadows belong to the shadows work.
 - The base's mitre limit of 4 times the taper, and the bevel past it.
 - The roofs paragraph of the Views section.
+- Opening thickness: the preset values and how many there are (he gave none; the figures draw about 0.08 m for a door and 0.09 m for a window in a 0.22 m wall), centring an opening in its wall, and not offering a preset thicker than the wall.
+- The notch's detail threshold: drawn while its depth is at least two screen pixels.
 
 ### Docs that now disagree, left alone
 

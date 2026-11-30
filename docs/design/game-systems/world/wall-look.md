@@ -30,13 +30,13 @@ A wall's drawn `height` is `wallHeight`, or less while it is being built or take
 
 ## The prism
 
-A wall is drawn from its **footprint**: the union of a connected run of walls' bands and junction polygons, the shapes the plan draws, with no gaps cut at openings. It is one shape with one outline. Openings are drawn onto it, never cut from it, and shadows are cast from the same uncut shape.
+A wall is drawn from its **footprint**: the union of a connected run of walls' bands and junction polygons, the shapes the plan draws, with no gaps cut at openings. It is one shape with one outline. Openings never cut the footprint: shadows, sorting, selection, and sight use it uncut.
 
-From the footprint come three things.
+The **drawn outline** is the footprint's outline with the notches that openings add (see Doors and windows). From the drawn outline come three things.
 
-- The **cap**, the wall's top: the footprint lifted up the screen by `lift`.
-- The **base**, where the wall meets the ground: the footprint's outline offset outward by `taper`, 0.08 m, on every side (see Joins for its corners). A Standard wall, 0.20 m thick, is 0.36 m wide at the ground.
-- A **face** on each edge of the footprint's outline: the quad, or at a bevel or a dropped edge the triangle, between that edge on the cap and what it maps to on the base.
+- The **cap**, the wall's top: the drawn outline's shape lifted up the screen by `lift`.
+- The **base**, where the wall meets the ground: the drawn outline offset outward by `taper`, 0.08 m, on every side (see Joins for its corners). A Standard wall, 0.20 m thick, is 0.36 m wide at the ground.
+- A **face** on each edge of the drawn outline: the quad, or at a bevel or a dropped edge the triangle, between that edge on the cap and what it maps to on the base.
 
 `lift = height * wallLift`, and `wallLift` is the one number the view changes (see Views).
 
@@ -87,7 +87,7 @@ A face is the material's colour times a tone set by the plan bearing of its outw
 | South-east | 135 | 0.44 |
 | East | 90 | 0.44 |
 
-Between neighbouring anchors the tone is linear in bearing. A face looking anywhere north of west takes 0.88 and one looking anywhere north of east takes 0.44. Tone changes only where the face direction changes: collinear outline edges (a face broken by a junction's vertex, or under an opening) are one face and one tone. The four anchors are for the light at 315 degrees and turn with it.
+Between neighbouring anchors the tone is linear in bearing. A face looking anywhere north of west takes 0.88 and one looking anywhere north of east takes 0.44. Tone changes only where the face direction changes: collinear outline edges (a face broken by a junction's vertex) are one face and one tone. The four anchors are for the light at 315 degrees and turn with it.
 
 ## Outline and highlight
 
@@ -101,13 +101,15 @@ No line is drawn across the footprint where a band meets a junction, and none al
 
 No stroke draws thinner than one screen pixel. A face narrower than one screen pixel is not drawn, so at a far zoom a wall is its cap and its outline.
 
+The notch at an opening is detail for close views. It draws only while its depth is at least two screen pixels. Farther out the drawn outline is the footprint's outline, straight across the opening, and the opening draws across the wall's whole thickness.
+
 ## Doors and windows
 
-A door or window has its own thickness, independent of the wall it sits in. The player picks it from a few thickness presets, as a wall's thickness is picked, so a thin window can sit in a thick wall. An opening is centred in the wall's thickness and is never thicker than its wall. Where it is thinner, the wall is notched: across the opening the wall's outline steps in to the opening's own thickness on both sides, with a jamb face at each end of the notch. In a notch the view passes down to whatever stands lower: beside a door, the leaf's own face and the ground; beside a window, the glass's own face and the top of the wall below the sill.
+A door or window has its own thickness, independent of the wall it sits in. The player picks it from a few thickness presets, as a wall's thickness is picked, so a thin window can sit in a thick wall. An opening is centred in the wall's thickness and is never thicker than its wall: a preset thicker than the wall is not offered for it. Where it is thinner, the wall is notched: across the opening the wall's outline steps in to the opening's own thickness on both sides, with a jamb face at each end of the notch. In a notch the view passes down to whatever stands lower: beside a door, the leaf's own face and the ground; beside a window, the glass's own face and the top of the wall below the sill. The leaf or glass at the back of a notch stands straight and takes no taper; the jamb faces are wall faces and take it. In the full-height views the notch runs from the sill to the head and the cap stays whole. In the short-wall view it runs from the cap down to the sill.
 
 In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain. The notch shows as a recess in the face, with the leaf or glass set back in it.
 
-The short-wall view shows the notch on the cap: the cap steps in to the leaf or glass, which draws there as its plan drawing. In the notch on the side toward the viewer, a door shows its leaf running down to the ground between its jambs, and a window shows its glass down to the sill, then the sill's top, then the wall below it running to the ground.
+The short-wall view shows the notch on the cap: the cap steps in to the leaf or glass, which draws there as its plan drawing. In the notch on the side toward the viewer, a door shows its leaf running down to the ground between its jambs, and a window shows its glass down to the sill, then the sill's top, then the wall below it running to the ground. The head is not drawn in this view: the glass runs from the cap to the sill, which sits 0.36 of the way up the face.
 
 | Opening | Sill | Head |
 |---|---|---|
@@ -120,7 +122,7 @@ A closed door's leaf fills its opening on the face. An open door leaves its open
 
 A wall casts a shadow along the one light and away from it (toward the lower right). The shadow is 0.66 m long per metre of height, 1.65 m for a wall. Placed-item shadows are the shadow system's, by the same rule, so heights read by comparing shadows. The 0.66 is a look value, not derived from the light's elevation.
 
-A wall's shadow is its footprint swept along the shadow direction, `-toLight`, from 0 to `height * 0.66`. A window lets light through only where both faces of the opening are cleared: the patch is the intersection of the opening's two face lines (the light side and the far side), each swept from `sill * 0.66` to `head * 0.66` along the shadow direction, and it is taken out of the wall's shadow. A closed door casts as wall; an open door lets light through by the window rule with a sill of 0.
+A wall's shadow is its footprint swept along the shadow direction, `-toLight`, from 0 to `height * 0.66`. A window lets light through only where both faces of the opening are cleared: the patch is the intersection of the two lines where the opening meets the wall's two faces (the light side and the far side, the footprint's, not the notch's), each swept from `sill * 0.66` to `head * 0.66` along the shadow direction, and it is taken out of the wall's shadow. A closed door casts as wall; an open door lets light through by the window rule with a sill of 0.
 
 Shadows are the same in all three views. A wall contributes its swept shape and its openings' patches; how shadows are drawn (soft vector-feathered edges, and how they stack with the player visibility cover and the enclosed look) is the shadow system's, shared with placed items and sight edges.
 
@@ -138,7 +140,7 @@ A storage box against the inside of a south wall is partly covered by that wall'
 
 Walls meet at any angle: corners, T-junctions, a thin wall meeting a thick one, acute and obtuse corners. At every join:
 
-- The caps form one continuous shape with one outline and no seam line across the joint. The cap is the footprint, and the footprint tiles each band and junction polygon with no gap or overlap, so a joint clean in plan is clean on the cap.
+- The caps form one continuous shape with one outline and no seam line across the joint. The cap is the drawn outline's shape, which is the footprint everywhere but at a notch, and the footprint tiles each band and junction polygon with no gap or overlap, so a joint clean in plan is clean on the cap.
 - The base is the footprint's outline offset outward by the taper with mitre joins, the mitre limited to 4 times the taper (0.32 m). Past the limit the corner is bevelled: two base vertices and a short face between them, toned by its own direction. Where an outline edge is too short to survive the offset it drops from the base, and its face becomes a triangle from its cap edge to the shared base vertex. The base never crosses itself; where the offset of a ring would, the overlapping parts merge into one ring.
 - Neighbouring faces meet edge to edge, along the line from a cap vertex to the base vertex or vertices it maps to, with no gap, overlap, or sliver between them.
 
