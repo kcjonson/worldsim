@@ -52,7 +52,7 @@ Edit only the staged copies beside the exe, the human's folder `build/apps/world
 39. Launch as in step 16: exactly one message, `[creatures] Human: has no need "hygiene", which the sim tracks for every colonist`.
 40. `/api/control?action=exit`, then copy the source `Human.xml` over the staged `Human.xml`.
 41. In the staged `config/thoughts/needs.xml`, change the first `need="hunger"` to `need="Hunger"`.
-42. Launch as in step 16: exactly one message, `[thoughts] needs.xml: thought 'getting_peckish' source 1: no need is called 'Hunger'; a need is named by its id (hunger)`.
+42. Launch as in step 16: exactly one message, `[thoughts] needs.xml: thought 'getting_peckish' source 1: no need is called 'Hunger'; a need is named by its id (for example hunger)`.
 43. `/api/control?action=exit`, then copy the source `config/thoughts/needs.xml` over the staged one.
 44. Write a staged `config/arbitration/rungs.xml` holding `<arbitration/>`.
 45. Launch as in step 16: exactly one message, `[arbitration] arbitration: 2 files; one file declares the ladder and the bonuses (priority-tuning.xml, rungs.xml)`.

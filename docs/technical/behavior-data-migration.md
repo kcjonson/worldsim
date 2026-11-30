@@ -384,8 +384,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Also: `human/enjoying_nature` and `human/temperature` ship holding only their need (Recreation's
       drain, Temperature's `<setBy>`), since every need comes from a behavior; `NeedLevels` moves from
       the colonist rules to the config load beside the action entries, resolved from the library.
-    - Deleted: `needs.xml`, `NeedLevels`' match of config names against `kNeedLabels`, the decay literals, `EntrySources::trackedNeeds`,
-      `ecs::trackedNeedIds`, `assets::NeedsConfig` and the `<Needs>` root of a creature folder.
+    - Deleted: `needs.xml`, `NeedLevels`' match of config names against `kNeedLabels`, the decay
+      literals, `EntrySources::trackedNeeds`, `ecs::trackedNeedIds`, `assets::NeedsConfig` and the
+      `<Needs>` root of a creature folder.
     - Must pass: suite unchanged, scenario 19 rewritten.
     - Depends on: 9.
 17. Enjoy nature (WOR-1054, owner-requested new behavior).

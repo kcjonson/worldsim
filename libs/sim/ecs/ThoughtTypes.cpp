@@ -77,7 +77,7 @@ namespace ecs {
 			if (def.trigger == ThoughtTrigger::NeedFalls || def.trigger == ThoughtTrigger::NeedRises) {
 				const std::optional<NeedType> need = trackedNeed(def.need);
 				if (!need.has_value()) {
-					errors.push_back(where + ": no need is called '" + def.need + "'; a need is named by its id (hunger)");
+					errors.push_back(where + ": no need is called '" + def.need + "'; a need is named by its id (for example hunger)");
 					return std::nullopt;
 				}
 				source.need = *need;
