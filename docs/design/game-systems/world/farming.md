@@ -52,7 +52,7 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 | Latest-sow date | The end of a sow window: the last date from the normals at which the crop still ripens before the usual killing frost |
 | Seed | Whatever a crop is planted from: true seed, seed tubers, or cuttings. An item by mass |
 | Seed reserve | The seed the colony holds back, per crop, for the next season's sowing of every field growing that crop |
-| Weed | A wild plant that has spread into a field ([Wild plant spread](./wild-plant-spread.md)) |
+| Weed | Any wild plant growing on a field's Tilled or Sown ground ([Weeds](#weeds), [Wild plant spread](./wild-plant-spread.md)) |
 | Ground state | What stage of the field's work a spot of ground has reached: Uncleared, Cleared, Tilled, Sown, or Unworkable. Kept in the terrain tile data like the soil values |
 | Strip | A band of a field along its rows, about one reach wide, that one colonist takes and walks end to end. Worked out from the field and its ground states each time work is offered |
 | Ground history | The five soil values, disease, and crop history, kept in the terrain tile data under the ground ([Soil](./soil.md)) |
@@ -75,7 +75,7 @@ What the shared tools do (snapping, brush shapes and sizes, turning painted stro
 
 - The config strip carries, beside the shared tool picker and brush controls, an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
 - Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field may have holes.
-- A new field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). Where a stroke crosses one, the overlap is left out of the new field and shown so. Growing an existing field is done with Add on that field.
+- A new field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). Where a stroke crosses one, the overlap is left out of the new field and shown so. Growing an existing field is done with Add on that field ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Drawing a field with no crop picked is fine. When the field is finished its panel opens with the crop picker.
 
 ### Row direction and layout
@@ -115,7 +115,7 @@ A readout at the pointer gives the numbers in a line: `Fertility 72%  Loam  Damp
 ### What a field can't hold
 
 - Open water deeper than the field's crops tolerate. Water is what the terrain polygons say it is. A field may run into the wet margin of a river or lake (ground that is saturated, or under standing water no deeper than a wading depth); only a crop that tolerates standing water is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`). Deeper water is left out of the field when it is drawn.
-- Foundations, built or blueprint. Drawing over one leaves it out. A foundation drawn later over part of a field takes that ground from the field: its config strip says so while drawing (`Takes 40 m2 from Field 2`), and the stands there are cleared with the rest of the footprint.
+- Foundations, built or blueprint. Drawing over one leaves it out. A foundation drawn later over part of a field takes that ground from the field: its config strip says so while drawing (`Takes 40 m2 from Field 2`), and the stands there are cleared with the rest of the footprint ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Other zones (above).
 - Ground that can't be worked. Water beyond the crop's tolerance and foundations are cut from the field when it is drawn. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
 
@@ -127,10 +127,10 @@ A field clears its ground with [Area clearing](./area-clearing.md), the one clea
 
 - Region: the field's polygon, holes included.
 - Release: by position. Any spot of the field with nothing left standing on it takes the Cleared state as soon as it is clear, and tilling strips are cut over Cleared ground, so tilling starts at one end while felling goes on at the other.
-- Groundcover: left. Groundcover (grasses and low cover) stays, and tilling turns it under.
+- Groundcover: left. Groundcover (grasses and low cover) stays, and tilling turns it under. Groundcover spreading in later is a weed on Tilled or Sown ground ([Weeds](#weeds)).
 - Yield: the shared policy. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield (berries, or seed the colony knows how to gather), then removed; a felled tree gives its wood, produce is hauled by storage, and items are hauled to the nearest ground outside the field and outside any other zone.
 - Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant subtracts it from the field.
-- Checks: cleared ground is not assumed to stay clear. The field is a [keep-clear area](./area-clearing.md#keep-clear-areas) for its whole life, with rules by the state of its ground. On unsown ground (Cleared or Tilled), a plant spreading in or an item set down gets a clear order for that one thing, and work that needs the ground waits on a colonist the player controls and steps any other mover out. On Sown ground, a spreading plant is a weed handled by tending, an item set down gets a clear order for that item alone, and movers walk between rows.
+- Checks: cleared ground is not assumed to stay clear. The field is a [keep-clear area](./area-clearing.md#keep-clear-areas) for its whole life, with rules by the state of its ground. On Cleared ground, groundcover spreading in stays (it was left), while any other plant spreading in or an item set down gets a clear order for that one thing. On Tilled ground before sowing, any wild plant on it, groundcover included, is a weed; sowing prepares the seedbed and turns those weeds under as part of the sowing pass, so no clear order is issued for them, and an item set down gets a clear order. On Sown ground, a spreading plant is a weed handled by tending, and an item set down gets a clear order for that item alone. On every state, work that needs the ground waits on a colonist the player controls and steps any other mover out, and movers walk between rows on Sown ground.
 
 ### Ground states
 
@@ -152,7 +152,7 @@ The config strip lists what a finished field will clear before the player commit
 
 Breaking new ground is slow. The first tilling of sod or forest floor takes several times the work of tilling a worked field (roots, turf), and stony ground needs its stones picked before root crops do well. Opening a large field on hard ground can take more than one season, and that is intended.
 
-### Editing, splitting, and merging
+### Reshaping a placed field
 
 A field can be reshaped at any time with the shared tools' Add and Subtract, from its panel. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
 
@@ -361,6 +361,8 @@ The Quick Start landing biome, temperate deciduous forest, holds a wild grain an
 
 ### Weeds
 
+A weed is any wild plant growing on a field's Tilled or Sown ground; the term names a place and a state, and any species can be one. Groundcover is the most common weed. On Cleared ground the grass is left standing as groundcover, tilling turns it under, and the same grass creeping back over Tilled or Sown ground is then a weed, turned under by the sowing pass on Tilled ground and pulled by the Weed step once sown. Outside fields, and on a field's Cleared ground before tilling, groundcover is only groundcover.
+
 Weeds are wild plants, and their arrival in a field is [Wild plant spread](./wild-plant-spread.md): seed rain from nearby wild plants by species, the ground's seed bank, the ground's Fertility, groundwater, and season, colonizing bare and tilled ground as it colonizes any open ground. A field in temperate grassland fills with grasses and wildflowers; a field cut from forest fills with bramble and herbs. Each weed is an ordinary wild flora entity, seen and harvestable like any other, and capped in density by species, so fallow ground never fills with unbounded entities. A weed left to set seed raises the seed bank, so a weedy year makes a weedier next year; tilling turns weeds under before they seed.
 
 A weed takes water, nutrients, and light from the stands near it, in proportion to its size and the crop's weed sensitivity. That competition counts most in the crop's critical period, the first part of its development (about the first 4 to 6 weeks of a real season). Crops that close a canopy (potatoes, maize, squash) shade out new weeds once established; low crops like carrots and flax never do.
@@ -519,7 +521,7 @@ Each crop entry is a sequence of steps, each with a trigger:
 |------|-----------------|----------|
 | Prepare (till) | Before the sow window opens, early enough to finish it, over the ground the seed will cover | No |
 | Fertilize | Just before sowing | Yes, off by default |
-| Sow | The crop's sow conditions (soil temperature, frost risk, cooling, soil moisture), until the latest-sow date | No |
+| Sow | The crop's sow conditions (soil temperature, frost risk, cooling, soil moisture), until the latest-sow date. Sowing prepares the seedbed and turns under any weeds on the Tilled ground | No |
 | Thin, Earth up, other tending | At the stage the care profile names | Per the profile |
 | Weed | Whenever weeds compete with the crop, through its critical period and after | Yes, on by default |
 | Water | Whenever the ground is drier than the crop wants | Yes, on by default |
@@ -699,7 +701,7 @@ Selecting a field opens its panel:
 - Next step and progress, by area: `Weed: 120 of 400 m2`.
 - Seed: needed, in the reserve, this field's share, and Grow for while the field is filling.
 - Warnings, as in the scheduler.
-- Actions: Schedule, Pick crop, Add, Subtract, Split, Merge (with another field selected), Row direction, Priority, Pause, Remove field.
+- Actions: Schedule, Pick crop, Add, Subtract, Split, Merge (with another field selected; [Reshaping a placed field](#reshaping-a-placed-field)), Row direction, Priority, Pause, Remove field.
 
 In the world, tilled ground is drawn as darker turned soil with furrows along the field's row direction, and sown ground shows seedling rows along the rows. The panel's percentages repeat what the ground already shows. Unworkable ground is marked in the overlay.
 
@@ -1023,3 +1025,5 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: a crop's visual stages and conditions are declared in its asset (XML `<states>`, drawn by its Lua generator or SVG variants) and previewed in the Asset Manager as a stage by condition grid. Owner: "we'll need to manage these states in the asset manager", "and by that I mean in LUA/XML".
 - 2026-11-30: whether a stand or weed blocks movement, and how wide rows are, come from the asset. Owner: "depends on the asset. a 'stand' is a single asset (like a berry bush) and assets can have their own collision mesh. the crop field rows must know how wide the asset is and adjust, the rows are not a fixed size."
 - 2026-11-30: a new field also never overlaps a foundation, and placed items in a cleared region are uninstalled and moved out like any other item. Owner: "or foundation. placed items such as workbenches. would get cleared in the clear area behavior like any other (uninstalled and moved)".
+- 2026-11-30: reshaping a placed field (Add, Subtract, Split, Merge from its panel) stays in the spec as behavior, and its build order is tracked on the board. Owner: "later. thats a followup", then "can still be in the spec, just noted as a followup", then "the spec should be the behavior needed, we just want to make sure when we make tickets its noted as a followup".
+- 2026-11-30: groundcover and weeds are one set of plants in two places. A field's Cleared ground keeps its groundcover, tilling turns it under, and groundcover growing back on Tilled or Sown ground is a weed. Owner: "yes. note the relation between 'groundcover' and 'weeds' here".

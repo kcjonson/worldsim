@@ -14,7 +14,7 @@ The changes clearing makes are kept with the rest of play's changes to wild flor
 
 Plants fall in two classes. Groundcover is every asset with role Groundcover (grasses and low cover), and the Groundcover parameter keeps or bares it. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield, then removed.
 
-When a region grows (Add), the new ground is cleared by the same parameters. When it shrinks, ground taken out of it drops out of the clear, and anything not yet removed there stays where it is.
+When a region grows (Add, for a field see [Reshaping a placed field](./farming.md#reshaping-a-placed-field)), the new ground is cleared by the same parameters. When it shrinks, ground taken out of it drops out of the clear, and anything not yet removed there stays where it is.
 
 ## Parameters
 
@@ -51,7 +51,7 @@ A keep-clear area is a persistent area, unlike a clear order, which is a tempora
 | Keep-clear area | What counts as an arrival, and what happens |
 |-----------------|---------------------------------------------|
 | Foundation blueprint, until built | An item set down or a plant spreading into the footprint gets a clear order for that thing. A colonist the player controls in the footprint is waited on, any other mover is stepped out, the way colonists step out of a finishing wall. Once built, the floor is the barrier and the keep-clear behavior ends |
-| Field | By the field's state. Unsown ground (Cleared or Tilled): a plant spreading in or an item set down gets a clear order for that thing, and work that needs the ground waits on a colonist the player controls and steps any other mover out. Sown ground: a spreading plant is a weed ([Farming](./farming.md#weeds)), handled by tending with no clear order; an item set down gets a clear order for that item; movers walk between rows |
+| Field | By the field's state. Cleared ground: groundcover spreading in stays (it was left), while any other plant spreading in or an item set down gets a clear order for that one thing. Tilled ground before sowing: any wild plant on it, groundcover included, is a weed ([Farming](./farming.md#weeds)); sowing prepares the seedbed and turns those weeds under as part of the sowing pass, so no clear order is issued for them, and an item set down gets a clear order. Sown ground: a spreading plant is a weed handled by tending, and an item set down gets a clear order for that item. Work that needs the ground waits on a colonist the player controls and steps any other mover out; movers walk between rows on Sown ground |
 | Dumping zone | Dumped items are its contents. A plant that blocks dumping gets a clear order for that plant. Groundcover is left. Movers walk through |
 | Path | A plant or item on it gets a clear order for that thing. Movers walk through |
 | Standalone keep-clear area | Any item or plant gets a clear order for that thing |
