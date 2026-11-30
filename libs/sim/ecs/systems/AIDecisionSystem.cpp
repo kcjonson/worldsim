@@ -117,10 +117,9 @@ namespace ecs {
 					// Both bladder and digestion use Toilet capability
 					return assets::CapabilityType::Toilet;
 				case NeedType::Hygiene:
-					return assets::CapabilityType::Washable;
 				case NeedType::Recreation:
 				case NeedType::Temperature:
-					break; // Non-actionable for now
+					break; // Met by a chain, or by nothing
 				case NeedType::Count:
 					break;
 			}
@@ -158,11 +157,10 @@ namespace ecs {
 						case NeedType::Digestion:
 							return &actions.defecate();
 						case NeedType::Hygiene:
-							return &actions.wash();
 						case NeedType::Recreation:
 						case NeedType::Temperature:
 						case NeedType::Count:
-							return nullptr; // Non-actionable needs
+							return nullptr; // Needs the hand-written code does not meet
 					}
 					return nullptr; // Unreachable but satisfies compiler
 				case TaskType::Wander:
@@ -2908,7 +2906,7 @@ namespace ecs {
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
 			option.critical = need.isCritical();
-			// Needs tied at one source (thirst and hygiene at one shore point) are taken in NeedType order.
+			// Needs tied at one source (bladder and digestion at one spot) are taken in NeedType order.
 			option.tiebreakId = static_cast<uint64_t>(needType);
 
 			// Special handling for hunger: check inventory first

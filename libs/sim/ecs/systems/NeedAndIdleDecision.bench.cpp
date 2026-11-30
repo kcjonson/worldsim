@@ -28,8 +28,8 @@
 //
 // BM_IdleDecision: range(0) colonists with every need met and nothing to do, each remembering range(1)
 // world entities: trees no goal wants and a tenth as many water points. The needs read their sources by
-// capability or by def and none is a tree, so only the waters, a tenth of memory, are scanned, twice: the
-// water is drinkable and washable, so Thirst and Hygiene each scan it. After a first decision every
+// capability or by def and none is a tree, so only the waters, a tenth of memory, are scanned, once, by
+// Thirst; Hygiene is met by a chain, which asks nothing for a met need. After a first decision every
 // colonist wanders, and a wander that is walking decides every frame (shouldReEvaluate), so no decision
 // is asked for: the run fails if a timed update left one undecided or one stopped wandering. Nothing moves
 // him, so each decision keeps the wander's point and probes none. The wander is offered headless only

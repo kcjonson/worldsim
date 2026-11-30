@@ -12,10 +12,11 @@ old code for a path in the same change that moves it.
 All of it is on `main` and on this branch.
 
 - Needs: `NeedType` (eight values, the old loop's handle), `NeedsComponent` and
-  `kActionableNeeds` (six, Wash included). Since ticket 16 each need is a `<need>` entry of a behavior
-  the human includes, with its levels and its drain; since ticket 17 Recreation's has the one
-  `<satisfiedBy>` (`human/enjoy_nature`), and a need both a `<satisfiedBy>` row and `kActionableNeeds`
-  name is a load error (`resolveChainEntries`); each mood cost is a
+  `kActionableNeeds` (five since ticket 19 took Wash out). Since ticket 16 each need is a `<need>` entry of
+  a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's has a
+  `<satisfiedBy>` (`human/enjoy_nature`), and since ticket 19 Hygiene's (`human/wash_at_water`), and a
+  need both a `<satisfiedBy>` row and `kActionableNeeds` name is a load error (`resolveChainEntries`);
+  each mood cost is a
   `<moodCost>` row of the human's `<creature>` block. Since ticket 18 `NeedLevels` reads the human's needs
   into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
   thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
@@ -43,7 +44,8 @@ All of it is on `main` and on this branch.
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
   (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, `makeRoomToEat`, the `apply*Effect`
   functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
-  and `human/enjoy_nature` pays along.
+  and `human/enjoy_nature` pays along. Since ticket 19 `human/wash` runs only as a chain's `do`, with no
+  factory, `ActionType`, or factory row of its own.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -459,6 +461,12 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - A chain's action names its entry id in the log and the dev API (`Started human/wash action`), so
       scenario 21 steps 6 and 7 change; this ticket edits `docs/testing/scenarios/21-colonists-wash.md` to
       match.
+    - Also: `ActionType::Wash`, `FactoryAction::Wash` with its factory row in `ActionEntries`,
+      `ActionEntries::wash`, and `NeedsComponent::hygiene` go with the factory. The examples that named
+      hygiene as a need the old loop meets move to another it still meets: scenario 19 steps 38 and 39 and
+      the load tests to thirst or digestion, the factory-shape cases and `config-loading.md`'s example to
+      `common/drink`. A met Hygiene has no row in the decision trace, as a met need a chain meets has none
+      (`TraceContainsAllNeedsPlusWander` and `TraceClearedOnReEvaluation` count six options).
     - Must pass: `GrubbyColonistWithNoKnownWaterDoesNothingAboutIt`,
       `GrubbyColonistWalksToKnownWaterAndWashes`, `ThirstyAndGrubbyColonistDrinksThenWashes`,
       `EquallyLowThirstAndHygieneAtOneShoreTieBreakToThirst`,

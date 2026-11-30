@@ -2453,6 +2453,10 @@ Rules from the first build of the creature's need list:
 - 2026-11-30: An action's `<restore>` and `<consume>` take any need a behavior or creature brings; a creature without it is not restored.
 - 2026-11-30: The dev tools name a creature's needs by their ids; the dev `need` verb takes an id, else a label, in any case.
 
+Rules from the first build of washing:
+
+- 2026-11-30: A met need a chain meets has no row in the decision trace, where a met need the hand-written needs code meets has a satisfied one.
+
 Choices made in writing this document, not put to the owner:
 
 - Creature loading: the asset registry reads only the primary file's asset definitions; a creature

@@ -1753,11 +1753,11 @@ namespace ecs::test {
 	// A need the hand-written needs code meets, named by a <satisfiedBy> row too, would have two owners: an option from
 	// each, or one beside a trace row saying no row applies. The load refuses it; recreation, outside that code, loads.
 	TEST_F(ChainsTest, TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets) {
-		entries->write("behaviors/test/washing_too.xml", R"(<behavior id="washing_too" label="Washing too">
-  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/><satisfiedBy chain="unwind"/></need>
+		entries->write("behaviors/test/drinking_too.xml", R"(<behavior id="drinking_too" label="Drinking too">
+  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/><satisfiedBy chain="unwind"/></need>
 </behavior>)");
 		entries->write("creatures/Tester/Tester.xml", R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/tending"/><behavior id="test/washing_too"/></creature>
+  <creature mood="false"><behavior id="test/tending"/><behavior id="test/drinking_too"/></creature>
 </AssetDef></AssetDefinitions>)");
 		const assets::EntryLoad loaded = entries->load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -1765,7 +1765,7 @@ namespace ecs::test {
 		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
 		EXPECT_EQ(
 			chains.errors,
-			(std::vector<std::string>{"[creatures] Tester: need \"hygiene\" names a chain in <satisfiedBy>, and the hand-written needs "
+			(std::vector<std::string>{"[creatures] Tester: need \"thirst\" names a chain in <satisfiedBy>, and the hand-written needs "
 									  "code meets it too; a need has one owner"})
 		);
 	}

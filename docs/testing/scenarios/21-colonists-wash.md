@@ -1,7 +1,7 @@
 # Scenario 21: Colonists wash
 
 **Status:** ready  
-**Last verified:** 2026-11-29
+**Last verified:** 2026-11-30
 
 A colonist low on Hygiene walks to water it knows and washes there, the way it drinks. Spec:
 [needs.md](../../design/game-systems/colonists/needs.md#hygiene).
@@ -28,8 +28,8 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 3. Set Bob's Hygiene to 20 (`/api/dev/need?colonist=<id>&need=Hygiene&value=20`): ok.
 4. Read the log (`curl.exe -m 3 http://127.0.0.1:8081/stream/logs`): an `[AI]` line for Bob starts "Hygiene at" and ends `-> (x, y)`; note that point.
 5. Read `/api/dev/ground?pts=<x>,<y>` with step 4's point: `inWater` is true, or `toWaterM` is near 0, so the target is at the river.
-6. Read the log again: an `[Action]` line for Bob reads "Started Wash action", so he walked there and began washing.
-7. Read the log again: an `[Action]` line for Bob reads "Completed Wash action", about 3 s after the start.
+6. Read the log again: an `[Action]` line for Bob reads "Started human/wash action (3.0s duration)", so he walked there and began washing.
+7. Read the log again: an `[Action]` line for Bob reads "Completed human/wash action", about 3 s after the start.
 8. Read Bob in `what=colonists`: `needs.hygiene` is above 99.
 9. Read Bob's `thoughts.recent` entries newer than step 2's id: a hygiene-falls thought such as `filthy` (expected, since Hygiene was set to 20), then exactly one `freshly_washed`.
 10. Pause the game (`/api/control?action=pause`): ok.
@@ -37,7 +37,7 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 12. Set Bob's Hygiene to 30 (`/api/dev/need?colonist=<id>&need=Hygiene&value=30`): ok.
 13. Resume the game (`/api/control?action=resume`): ok.
 14. Read Bob over the next game minutes: his `action` is `Drink` first.
-15. Keep reading: his `action` turns `Wash` after the drink.
+15. Keep reading: his `action` turns `human/wash` after the drink, and `task.chain` is `human/wash_at_water`.
 16. Read Bob after both: `needs.thirst` and `needs.hygiene` are both above 90.
 17. Read Bob's card in `/api/ui/tree` (the colonist list, top-left) and `layoutScale` in `/api/state?what=uiscale`: its ui px position times `layoutScale` is the point for `/api/input`.
 18. Click Bob's card: the info panel opens at the bottom-left with tabs NEEDS, BIO, GEAR, LOG.
@@ -54,5 +54,5 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 Thirst and Hygiene low he does both.
 
 **Fail:** Bob stands still or wanders with low Hygiene while he knows water; the action at the water is
-`Drink` when he went to wash; Hygiene stays low after the wash; a second `freshly_washed` arrives for one
+`Drink` when he went to wash (`task.chain` is `human/wash_at_water`); Hygiene stays low after the wash; a second `freshly_washed` arrives for one
 wash.
