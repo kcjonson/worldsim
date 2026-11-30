@@ -77,6 +77,12 @@ Kevin answered the open proposals on 2026-11-30. Free-text answers are quoted; t
 - Tools act on the plan footprint, and the player visibility cover draws over lifted walls: Kevin chose what was written.
 - The enclosed-room shade, told that how it meets a lifted cap was not designed: "I think the room shade is just a slight darker tint in inclosed areas." It stays the one plan layer `building-construction.md` describes. A cap or face is tinted where it draws over the enclosed area and clear where it does not, and no rule for lifted walls is added. Two earlier drafts of a special rule (never shade walls; shade the cap's inner half) were dropped.
 
+### Figures in the spec
+
+The standing rule is no mock renders or screenshots in `docs/`. Kevin made an exception here: "there is a look that we're working towards here. this might be a small exception. I approved a particular visual." The spec opens with three figures of the approved look, one per view, under `docs/design/game-systems/world/mocks/`.
+
+The figures are not the boards he approved pixel for pixel. Before they went in, the three views were redrawn with 2.5 m walls (the approved boards had 2.4 m), with the cap of each connected run drawn as one shape with one outline and mitred faces where the angled yard wall meets the house and turns its corner (the approved boards drew those as overlapping pieces, the joins he called awful), and with the two angled faces toned by the bearing rule. Trees, placed items, and colonists in them are hand copies, not game art.
+
 ### Rules written as design that await Kevin
 
 These are the orchestrating session's calls, written into the spec and tracked on the epic:

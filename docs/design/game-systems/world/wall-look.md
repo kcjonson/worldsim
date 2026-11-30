@@ -6,6 +6,22 @@ A built wall shows its height. It is drawn in the planometric oblique view place
 
 Screen directions below are the plan's: x right, y down the screen, so south is down the screen. `toLight` is the plan vector toward the one light, `(sin a, -cos a)` for the light's azimuth `a`; at 315 degrees it is `(-0.7071, -0.7071)`, the upper left.
 
+## The look
+
+The three views of one building, in the order the Views section gives them. The figures show the look these rules produce; where a figure and a rule differ, the rule is right. The trees, placed items, and colonists in them are stand-ins for the game's own art.
+
+![Short walls: caps with a sliver of south face and a strip on each side of walls running north to south](./mocks/wall-look-short-walls.png)
+
+*Short walls.*
+
+![Full-height walls: the same walls at the placed items' height scale, with tall south faces](./mocks/wall-look-full-height.png)
+
+*Full-height walls.*
+
+![Full-height walls with roofs: a thatched gable roof over the house, west slope lit and east slope shaded](./mocks/wall-look-roofs.png)
+
+*Full-height walls with roofs.*
+
 ## Wall height
 
 One height constant in config, `wallHeight`, is 2.5 m. It is the height of every wall and the most anything placed indoors may stand; an item may be exactly as tall as the wall. An item taller than `wallHeight` can stand only outdoors; that follows from its height, and nothing in its definition says it.
