@@ -62,6 +62,8 @@ The core view. A selected asset rendered through the game's pipeline at a chosen
 
 No seed field, no biome selector, no distance slider. The asset is shown as itself.
 
+An asset that declares states shows them all at once as a grid, one axis per kind of state. A crop shows its growth stages against its conditions (thirsty, waterlogged, heat-scorched, frost-bitten, diseased), so every combination the game can draw is visible in one view ([Farming](../../game-systems/world/farming.md#growth-stages-in-the-world)).
+
 ### Inspect
 
 The definition behind the asset, shown as the loader understood it: the parsed fields, the resolved resource paths, the resources the def points at (the SVG, or the Lua script and its component SVGs), the groups it belongs to, and its placement rules. Shown beside the raw file so a designer can see the gap between what they wrote and what the loader took. Documented-but-ignored fields are called out here, not silently dropped.

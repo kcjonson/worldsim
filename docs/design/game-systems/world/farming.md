@@ -190,6 +190,8 @@ Perennials and winter crops add Dormant. Biennials kept for seed add Bolting and
 
 On top of the stage, a stand shows its condition: pale and drooping when thirsty, yellowing when waterlogged, scorched tips after a heat wave, blackened leaves after a frost, spotted leaves when the crop's family has built up disease on that ground. Weeds are their own entities and are seen as themselves.
 
+A crop's stages and conditions are data in its asset, never engine code: the XML def lists the states it draws (a `<states>` block, below), and its Lua generator draws each one from the stage and condition it is handed, or a simple asset names an SVG variant per state. The [Asset Manager](../../features/asset-manager/README.md) previews every one: a grid of the crop's stages against its conditions, so an artist sees a thirsty flowering potato and a frost-bitten ripe one without growing either in the game.
+
 ### The environment drives growth
 
 A crop responds to signals from the weather at its own field, the way the real plant does, and the weather comes from the planet's climate plus the year's variation ([Weather](./weather.md)). A warm spring sows early; a cold one waits.
@@ -741,7 +743,7 @@ How the designer's six steps map to the systems above:
 
 Every crop, family, care profile, and tending task is XML that works on its own, with an optional named Lua script for logic the XML can't express. The examples are illustrative.
 
-The `<cultivation>` block, `kgMin` and `kgMax` on `<harvestable>`, the CropFamilyDef, CareProfileDef, and TendingTaskDef defs, and on items `countedBy`, `nutritionPerKg`, `<keeps>`, and `<fertilizer>` are schema this spec adds. `<generator>`, `<placement>`, and `<capabilities>` are the existing schema of [Asset definitions](../../../technical/asset-system/asset-definitions.md).
+The `<cultivation>` and `<states>` blocks, `kgMin` and `kgMax` on `<harvestable>`, the CropFamilyDef, CareProfileDef, and TendingTaskDef defs, and on items `countedBy`, `nutritionPerKg`, `<keeps>`, and `<fertilizer>` are schema this spec adds. `<generator>`, `<placement>`, and `<capabilities>` are the existing schema of [Asset definitions](../../../technical/asset-system/asset-definitions.md).
 
 ### Crop
 
@@ -759,6 +761,12 @@ A crop is a plant def with a cultivation block. The same def places the plant wi
         <leafColor>#3E7A35</leafColor>
       </params>
     </generator>
+
+    <!-- every state the game can draw; the generator receives stage and condition as params -->
+    <states>
+      <stages>Sown Sprouted Growing Flowering Ripening Ripe PastRipe Dead</stages>
+      <conditions>Thirsty Waterlogged HeatScorched FrostBitten Diseased</conditions>
+    </states>
 
     <capabilities>
       <harvestable yield="Potatoes" kgMin="0.2" kgMax="0.5" durability="20" destructive="true"/>
@@ -1000,3 +1008,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: a foundation blueprint is a keep-clear area until it is built. Owner: "I guess a foundation blueprint would also inherit the keep clear area behavior." An item set down or a plant spreading into the footprint gets a clear order for that one thing; movers follow the wall rule, so a player's colonist is waited on and any other mover is stepped out. Once built, the floor is the barrier and the keep-clear behavior ends.
 - 2026-11-30: a field is one keep-clear area for its whole life; tilled and sown are states of its ground, and its arrival rules follow the state. Owner: "tilling and sowing aren't AREAS at all. they're states of a farm plot".
 - 2026-11-30: tilled and sown ground is shown in the world, not as a percentage alone: darker turned soil with furrows along the rows, then seedling rows; the panel repeats the percentage. Work runs in strips about a reach wide (about 1 m) along the row direction. A colonist takes a strip and the job carries the distance walked, so the drawn tilled shape is finished strips plus the current one up to their feet, as an exact vector shape; a finished strip is written to the tile data as Tilled (Sown with the planting for sowing), after which the shape is the tiles clipped to the field outline with furrows over the tile steps. A stopped colonist leaves a clean mid-strip edge and the next picks up at the saved distance.
+- 2026-11-30: a crop's visual stages and conditions are declared in its asset (XML `<states>`, drawn by its Lua generator or SVG variants) and previewed in the Asset Manager as a stage by condition grid. Owner: "we'll need to manage these states in the asset manager", "and by that I mean in LUA/XML".
