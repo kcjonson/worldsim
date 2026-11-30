@@ -282,37 +282,45 @@ namespace {
 	// outline over a part is 1e-4 m2 and up. A square millimetre sits between, well clear of both.
 	constexpr float kOverlapAreaSquareMeters = 1.0e-6F;
 
-	// The middle of what `polygon` and the convex `clip` (either winding) share, when they share more than
-	// kOverlapAreaSquareMeters.
-	std::optional<glm::vec2> overlapCentre(std::vector<glm::vec2> polygon, const std::vector<glm::vec2>& clip) {
+	// The middle of what `triangle` and the convex `clip` (either winding) share, when they share more than
+	// kOverlapAreaSquareMeters. No heap: the overlap test runs millions of times per suite.
+	template <size_t ClipCorners>
+	std::optional<glm::vec2> overlapCentre(const std::array<glm::vec2, 3>& triangle, const std::array<glm::vec2, ClipCorners>& clip) {
 		float clipArea = 0.0F;
-		for (size_t i = 0; i < clip.size(); ++i) {
-			clipArea += crossOf({0.0F, 0.0F}, clip[i], clip[(i + 1) % clip.size()]);
+		for (size_t i = 0; i < ClipCorners; ++i) {
+			clipArea += crossOf({0.0F, 0.0F}, clip[i], clip[(i + 1) % ClipCorners]);
 		}
 		const float sign = clipArea >= 0.0F ? 1.0F : -1.0F;
-		for (size_t edge = 0; edge < clip.size() && !polygon.empty(); ++edge) {
-			const glm::vec2		   from = clip[edge];
-			const glm::vec2		   to = clip[(edge + 1) % clip.size()];
-			std::vector<glm::vec2> kept;
-			for (size_t i = 0; i < polygon.size(); ++i) {
+		// A clip edge adds one corner to a convex polygon, but rounding can bend a clipped polygon enough for an edge
+		// to cross it more than twice, so the bound is each edge doubling it.
+		std::array<glm::vec2, (size_t{3} << ClipCorners)> polygon{};
+		std::array<glm::vec2, (size_t{3} << ClipCorners)> kept{};
+		std::copy(triangle.begin(), triangle.end(), polygon.begin());
+		size_t polygonSize = triangle.size();
+		for (size_t edge = 0; edge < ClipCorners && polygonSize > 0; ++edge) {
+			const glm::vec2 from = clip[edge];
+			const glm::vec2 to = clip[(edge + 1) % ClipCorners];
+			size_t			keptSize = 0;
+			for (size_t i = 0; i < polygonSize; ++i) {
 				const glm::vec2 current = polygon[i];
-				const glm::vec2 following = polygon[(i + 1) % polygon.size()];
+				const glm::vec2 following = polygon[(i + 1) % polygonSize];
 				const float		currentSide = sign * crossOf(from, to, current);
 				const float		followingSide = sign * crossOf(from, to, following);
 				if (currentSide >= 0.0F) {
-					kept.push_back(current);
+					kept[keptSize++] = current;
 				}
 				if ((currentSide >= 0.0F) != (followingSide >= 0.0F)) {
-					kept.push_back(current + (following - current) * (currentSide / (currentSide - followingSide)));
+					kept[keptSize++] = current + (following - current) * (currentSide / (currentSide - followingSide));
 				}
 			}
-			polygon = std::move(kept);
+			std::copy_n(kept.begin(), keptSize, polygon.begin());
+			polygonSize = keptSize;
 		}
 		float	  doubledArea = 0.0F;
 		glm::vec2 centre{0.0F};
-		for (size_t i = 0; i < polygon.size(); ++i) {
-			doubledArea += crossOf({0.0F, 0.0F}, polygon[i], polygon[(i + 1) % polygon.size()]);
-			centre += polygon[i] / static_cast<float>(polygon.size());
+		for (size_t i = 0; i < polygonSize; ++i) {
+			doubledArea += crossOf({0.0F, 0.0F}, polygon[i], polygon[(i + 1) % polygonSize]);
+			centre += polygon[i] / static_cast<float>(polygonSize);
 		}
 		if (std::abs(doubledArea) * 0.5F < kOverlapAreaSquareMeters) {
 			return std::nullopt;
@@ -1397,13 +1405,14 @@ TEST_F(ItemViewTest, NothingOfALowerPartShowsThroughThePartAboveIt) {
 		const ItemView view = checkedView(*def, quantaOf(degrees), 0, config);
 		ASSERT_TRUE(view.error.empty()) << view.error;
 		++views;
-		std::vector<glm::vec2> inner;
-		for (const glm::vec2 corner :
-			 {glm::vec2{-1.5F + inset, -0.5F + inset},
-			  glm::vec2{1.5F - inset, -0.5F + inset},
-			  glm::vec2{1.5F - inset, 0.5F - inset},
-			  glm::vec2{-1.5F + inset, 0.5F - inset}}) {
-			inner.push_back(turnedPoint(corner, turn) + glm::vec2{0.0F, -0.8F * config.heightRatio});
+		std::array<glm::vec2, 4> inner = {
+			glm::vec2{-1.5F + inset, -0.5F + inset},
+			glm::vec2{1.5F - inset, -0.5F + inset},
+			glm::vec2{1.5F - inset, 0.5F - inset},
+			glm::vec2{-1.5F + inset, 0.5F - inset}
+		};
+		for (glm::vec2& corner : inner) {
+			corner = turnedPoint(corner, turn) + glm::vec2{0.0F, -0.8F * config.heightRatio};
 		}
 		for (size_t index = 0; index + 2 < view.mesh.indices.size(); index += 3) {
 			if (sameColor(view.mesh.colors[view.mesh.indices[index]], slabTop)) {
@@ -1411,7 +1420,7 @@ TEST_F(ItemViewTest, NothingOfALowerPartShowsThroughThePartAboveIt) {
 			}
 			// The part of this triangle over the slab's inner top, and a point inside that part.
 			const std::array<glm::vec2, 3> corners = triangleOf(view, index);
-			const std::optional<glm::vec2> centre = overlapCentre(std::vector<glm::vec2>(corners.begin(), corners.end()), inner);
+			const std::optional<glm::vec2> centre = overlapCentre(corners, inner);
 			if (!centre.has_value()) {
 				continue;
 			}
@@ -1509,11 +1518,14 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 				}
 				return found;
 			};
+			// Per triangle, by draw order: its corners, its part (none for the outline), and its screen box.
 			struct Box {
 				float  minX, maxX, minY, maxY;
-				size_t index;
+				size_t triangle;
 			};
-			std::vector<Box> boxes;
+			std::vector<std::array<glm::vec2, 3>> triangleCorners;
+			std::vector<std::optional<size_t>>	  triangleParts;
+			std::vector<Box>					  boxes;
 			for (size_t index = 0; index + 2 < view.mesh.indices.size(); index += 3) {
 				const std::array<glm::vec2, 3> corners = triangleOf(view, index);
 				boxes.push_back(
@@ -1521,8 +1533,10 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 					 std::max({corners[0].x, corners[1].x, corners[2].x}),
 					 std::min({corners[0].y, corners[1].y, corners[2].y}),
 					 std::max({corners[0].y, corners[1].y, corners[2].y}),
-					 index}
+					 triangleCorners.size()}
 				);
+				triangleCorners.push_back(corners);
+				triangleParts.push_back(partOf(view.mesh.colors[view.mesh.indices[index]]));
 			}
 			std::sort(boxes.begin(), boxes.end(), [](const Box& left, const Box& right) { return left.minX < right.minX; });
 			for (size_t a = 0; a < boxes.size(); ++a) {
@@ -1530,20 +1544,20 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 					if (boxes[b].minY >= boxes[a].maxY || boxes[a].minY >= boxes[b].maxY) {
 						continue;
 					}
-					const size_t				   earlier = std::min(boxes[a].index, boxes[b].index);
-					const size_t				   later = std::max(boxes[a].index, boxes[b].index);
-					const std::array<glm::vec2, 3> earlierCorners = triangleOf(view, earlier);
-					const std::array<glm::vec2, 3> laterCorners = triangleOf(view, later);
-					const std::optional<glm::vec2> centre = overlapCentre(
-						std::vector<glm::vec2>(laterCorners.begin(), laterCorners.end()),
-						std::vector<glm::vec2>(earlierCorners.begin(), earlierCorners.end())
-					);
+					const size_t				   earlier = std::min(boxes[a].triangle, boxes[b].triangle);
+					const size_t				   later = std::max(boxes[a].triangle, boxes[b].triangle);
+					const std::optional<glm::vec2> centre = overlapCentre(triangleCorners[later], triangleCorners[earlier]);
 					if (!centre.has_value()) {
 						continue;
 					}
 					++pairs;
-					const auto partsOf = [&](size_t index) {
-						const std::optional<size_t> part = partOf(view.mesh.colors[view.mesh.indices[index]]);
+					// Two triangles of one part, or two outline triangles (whose parts both come from the same
+					// centre), always share a reading with the same part on both sides, so they are never wrong.
+					if (triangleParts[earlier] == triangleParts[later]) {
+						continue;
+					}
+					const auto partsOf = [&](size_t triangle) {
+						const std::optional<size_t> part = triangleParts[triangle];
 						return part.has_value() ? std::vector<size_t>{*part} : outlinesAt(*centre);
 					};
 					const std::vector<size_t> earlierParts = partsOf(earlier);
@@ -1555,8 +1569,8 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 						}
 					}
 					if (wrong) {
-						ADD_FAILURE() << name << " at " << degrees << " degrees: triangle " << later / 3 << " of part "
-									  << laterParts.front() << " draws over triangle " << earlier / 3 << " of part " << earlierParts.front()
+						ADD_FAILURE() << name << " at " << degrees << " degrees: triangle " << later << " of part "
+									  << laterParts.front() << " draws over triangle " << earlier << " of part " << earlierParts.front()
 									  << ", which is in front of it, at (" << centre->x << ", " << centre->y << ")";
 						return;
 					}
