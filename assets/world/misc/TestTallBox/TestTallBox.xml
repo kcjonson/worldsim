@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Test Tall Box - a do-nothing box 1 m square and 2 m tall to drop with the dev tools
+<!-- Test Tall Box - a do-nothing box 1.2 m square and 2 m tall to drop with the dev tools
      (/api/dev/spawn?def=TestTallBox&turn=<degrees>) when working on shadows and sight. It stands
-     taller than a colonist's eye and is 1.41 m across its diagonal, so its body blocks walking,
-     collision and sight as an opaque body. Its square footprint is centred on the spawn point.
-     It has no capabilities, no item, no recipe and no placement, so nothing spawns it but a dev
-     command. -->
+     taller than a colonist's eye and is 1.70 m across its diagonal, well past the size an opaque
+     sight body starts at, so its body blocks walking, collision and sight as an opaque body. Its
+     square footprint is centred on the spawn point. It has no capabilities, no item, no recipe and no
+     placement, so nothing spawns it but a dev command. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>TestTallBox</defName>
@@ -13,7 +13,7 @@
 
     <parts>
       <part name="box">
-        <footprint><rect minX="-0.5" minY="-0.5" maxX="0.5" maxY="0.5"/></footprint>
+        <footprint><rect minX="-0.6" minY="-0.6" maxX="0.6" maxY="0.6"/></footprint>
         <height bottom="0" top="2.0"/>
         <top drawing="top.svg"/>
         <sides color="#8A6A45" drawing="side.svg"/>

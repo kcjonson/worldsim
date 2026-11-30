@@ -68,7 +68,7 @@
       <rect minX="-1.2" minY="0.5" maxX="1.2" maxY="1.2"/>
     </useAreas>
     <clearance>
-      <rect minX="-1.5" minY="0.5" maxX="1.5" maxY="1.1"/>
+      <rect minX="-1.5" minY="0.5" maxX="1.5" maxY="1.2"/>
     </clearance>
   </AssetDef>
 </AssetDefinitions>

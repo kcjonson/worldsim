@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Shelf - an open wooden shelf for tools that stands against a wall: 1.0 m wide, 0.4 m deep (a
-     tool shelf's depth, room for an axe laid flat) and 1.5 m tall, with boards at about 0.5 m and
-     1.0 m above its bottom board, so the top one is at chest height. It stands under a colonist's eye,
-     so he sees over it. Colonists use it from its front, where its clearance keeps other items' bodies
-     and walls out; its back and ends have none, so it backs flush onto a wall and stands end to end
-     with another shelf. Crafted, it comes out packaged and is set up where the player places it. -->
+     tool shelf's depth, room for an axe laid flat) and 1.5 m tall. Its bottom board is 0.11 m above
+     the ground and two more boards stand at about 0.53 m and 1.0 m. It stands under a colonist's eye,
+     so he sees over it. Colonists use it from its front; its clearance is as deep as that strip, so a
+     wall drawn flush against the clearance still leaves room to stand. Its back and ends have none,
+     so it backs flush onto a wall and stands end to end with another shelf. Crafted, it comes out
+     packaged and is set up where the player places it. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>Shelf</defName>
@@ -43,7 +44,7 @@
       <rect minX="-0.6" minY="0.2" maxX="0.6" maxY="0.95"/>
     </useAreas>
     <clearance>
-      <rect minX="-0.5" minY="0.2" maxX="0.5" maxY="0.8"/>
+      <rect minX="-0.5" minY="0.2" maxX="0.5" maxY="0.95"/>
     </clearance>
   </AssetDef>
 </AssetDefinitions>
