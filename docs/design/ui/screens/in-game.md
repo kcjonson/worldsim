@@ -284,7 +284,7 @@ Backstory paragraph (`--fs-md`, `--lh-loose`). `Divider` "Traits." Trait `Badge`
 
 ![Needs tab](../mocks/in-game-dossier-health.png)
 
-The colonist's Needs + Mood system. A full-width `Meter` for Mood (tone `auto`) at the top, captioned that mood eases toward a target made of the needs and the thoughts the colonist holds. Then the eight needs in a 2-column grid; each row is an icon (14px, `--text-dim`) + `Meter` (size `sm`) colored against that need's *own* thresholds: `crit` below its critical threshold, `warn` below its seek threshold, else `ok`.
+The colonist's Needs + Mood system. A full-width `Meter` for Mood (tone `auto`) at the top, captioned that mood eases toward a target made of the needs and the thoughts the colonist holds. Then the colonist's needs, every need of its creature's list (a mod's included), in a 2-column grid; each row is an icon (14px, `--text-dim`) + `Meter` (size `sm`) colored against that need's *own* thresholds: `crit` below its critical threshold, `warn` below its seek threshold, else `ok`.
 
 Two groups: **Needs**, every need the colonist acts on (Hunger, Thirst, Energy, Bladder, Digestion, Hygiene, Recreation), and **Comfort**, the needs it only tracks (Temperature), rendered slightly dimmed, with a note that colonists don't act on them. Which group a need is in comes from the colonist's behaviors: a need some behavior meets is acted on.
 

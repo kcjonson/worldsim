@@ -90,11 +90,17 @@ namespace ecs::test {
 			std::vector<std::string> rows;
 		};
 
+		/// The label the shipped human gives the need its row names, by the need ids of the entries' library.
+		[[nodiscard]] std::string labelOf(const std::vector<std::string>& needIds, assets::NeedId need) {
+			const std::vector<NeedLevel>& human = testing::shippedNeedLevels().shared()->needs;
+			return std::ranges::find(human, needIds[need.index], &NeedLevel::name)->label;
+		}
+
 		/// A row in words: its element, then what it carries.
-		[[nodiscard]] std::string describe(const EffectRow& row) {
+		[[nodiscard]] std::string describe(const EffectRow& row, const std::vector<std::string>& needIds) {
 			std::ostringstream text;
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
-				text << "restore " << needLabel(restore->need) << " " << restore->amount << (restore->fromNutrition ? " nutrition" : "")
+				text << "restore " << labelOf(needIds, restore->need) << " " << restore->amount << (restore->fromNutrition ? " nutrition" : "")
 					 << (restore->bySleepQuality ? " sleep_quality" : "");
 			} else if (const auto* consume = std::get_if<ConsumeRow>(&row)) {
 				text << "consume " << assets::capabilityName(consume->capability) << " " << consume->count;
@@ -114,17 +120,19 @@ namespace ecs::test {
 			return text.str();
 		}
 
-		[[nodiscard]] std::vector<std::string> describe(const ActionValues& values) {
+		[[nodiscard]] std::vector<std::string> describe(const ActionValues& values, const std::vector<std::string>& needIds) {
 			std::vector<std::string> rows;
 			for (const EffectRow& row : values.effects) {
-				rows.push_back(describe(row));
+				rows.push_back(describe(row, needIds));
 			}
 			return rows;
 		}
 
-		/// The need the action serves: its primary row's.
-		[[nodiscard]] NeedType primaryNeed(const ActionValues& values) {
-			return values.primaryRow == kNoRow ? NeedType::Count : std::get<RestoreRow>(values.effects[values.primaryRow]).need;
+		/// The need the action serves: its primary row's, as the hand-written code names it.
+		[[nodiscard]] NeedType primaryNeed(const ActionValues& values, const std::vector<std::string>& needIds) {
+			return values.primaryRow == kNoRow
+					   ? NeedType::Count
+					   : trackedNeed(needIds[std::get<RestoreRow>(values.effects[values.primaryRow]).need.index]).value_or(NeedType::Count);
 		}
 
 		/// One change to a shipped file and the one error it gives.
@@ -296,8 +304,8 @@ namespace ecs::test {
 			EXPECT_EQ(got.skill, want.skill);
 			EXPECT_EQ(got.bound, want.bound);
 			EXPECT_EQ(got.effects.size(), want.rows.size());
-			EXPECT_EQ(describe(got), want.rows);
-			EXPECT_EQ(primaryNeed(got), want.primary);
+			EXPECT_EQ(describe(got, load.actions.needIds), want.rows);
+			EXPECT_EQ(primaryNeed(got, load.actions.needIds), want.primary);
 		}
 		EXPECT_FLOAT_EQ(load.actions.groundSleepQuality, 0.5F);
 	}
@@ -312,9 +320,9 @@ namespace ecs::test {
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
 		const ActionValues& drink = load.actions.drink();
-		EXPECT_EQ(primaryNeed(drink), NeedType::Thirst);
+		EXPECT_EQ(primaryNeed(drink, load.actions.needIds), NeedType::Thirst);
 		EXPECT_FLOAT_EQ(std::get<RestoreRow>(drink.effects[drink.primaryRow]).amount, 100.0F);
-		EXPECT_EQ(std::get<RestoreRow>(drink.effects[0]).need, NeedType::Bladder);
+		EXPECT_EQ(load.actions.needIds[std::get<RestoreRow>(drink.effects[0]).need.index], "bladder");
 		EXPECT_FLOAT_EQ(std::get<RestoreRow>(drink.effects[0]).amount, -15.0F);
 		EXPECT_EQ(drink.effects.size(), 2U);
 	}
@@ -437,10 +445,6 @@ namespace ecs::test {
 			 R"(<restore need="bladder" amount="-15"/><restore need="hygiene" amount="5"/>)",
 			 drink + "effect 3 <restore> restores hygiene; the sim's Drink action restores thirst and at most one side effect"},
 			{washing,
-			 washRow,
-			 washRow + R"(<restore need="mojo" amount="5"/>)",
-			 wash + "effect 2 <restore> need \"mojo\" is no need the sim tracks"},
-			{washing,
 			 R"(amount="100")",
 			 R"(amount="-50")",
 			 wash + "effect 1 <restore> restores hygiene, the need the sim's Wash action serves, so its amount must be above 0; only its "
@@ -485,6 +489,16 @@ namespace ecs::test {
 			change(tried.file, tried.from, tried.to);
 			EXPECT_EQ(resolved().errors, std::vector<std::string>{tried.error});
 		}
+
+		// A side effect may restore any need a behavior brings, one the hand-written code does not name included.
+		TearDown();
+		SetUp();
+		write(
+			"behaviors/test/mojo.xml",
+			R"(<behavior id="mojo"><need id="mojo" label="Mojo" seek="50" urgent="25" critical="10"><drains perGameMinute="0.1"/></need></behavior>)"
+		);
+		change(washing, washRow, washRow + R"(<restore need="mojo" amount="5"/>)");
+		EXPECT_EQ(resolved().errors, std::vector<std::string>{});
 	}
 
 	TEST_F(ActionEntriesTest, ARelieveSpawnsTheDefinitionItsRowNames) {
@@ -518,7 +532,7 @@ namespace ecs::test {
 		EXPECT_EQ(clean.actions.entries.size(), loaded().actions.size());
 		const assets::EntryHandle<assets::ActionEntry> soak = loaded().findAction("soak");
 		ASSERT_TRUE(soak.valid());
-		EXPECT_EQ(describe(clean.actions.of(soak)), std::vector<std::string>{"restore Hygiene 40"});
+		EXPECT_EQ(describe(clean.actions.of(soak), clean.actions.needIds), std::vector<std::string>{"restore Hygiene 40"});
 	}
 
 	TEST_F(ActionEntriesTest, AConsumeThatRunsUntilABoundIsRefusedBesideTheDurationItTakesAway) {
@@ -549,7 +563,7 @@ namespace ecs::test {
     <source trigger="actionFinishes" action="human/eat"/><source trigger="actionFinishes" action="take"/><feeling is="content"/>
   </thought>)");
 		EXPECT_EQ(
-			rules.types.resolveActions(loaded.library),
+			rules.types.resolveEntries(loaded.library),
 			std::vector<std::string>{"thoughts.xml: thought 'took' source 2: 'take' is an action group; a source names one action"}
 		);
 	}

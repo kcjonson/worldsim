@@ -121,33 +121,38 @@ namespace world_sim {
 		return thought.importance == ecs::ThoughtImportance::Major || thought.moodEffect.has_value();
 	}
 
-	MoodBreakdown
-	moodBreakdown(const ecs::ThoughtTypes& types, const ecs::Thoughts* thoughts, const ecs::Mood& mood, double simulationSeconds) {
-		const float				   needs = ecs::needsScore(mood.needContributions);
-		float					   parts = needs;
-		std::vector<ecs::NeedType> costing;
-		for (size_t i = 0; i < ecs::kNeedCount; ++i) {
-			if (moodAmountText(mood.needContributions[i]) != "0") {
-				costing.push_back(static_cast<ecs::NeedType>(i));
+	MoodBreakdown moodBreakdown(
+		const ecs::ThoughtTypes&	types,
+		const ecs::Thoughts*		thoughts,
+		const ecs::NeedsComponent& needs,
+		const ecs::Mood&			mood,
+		double						simulationSeconds
+	) {
+		const float			 needsScore = ecs::needsScore(mood.needContributions);
+		float				 parts = needsScore;
+		std::vector<uint8_t> costing;
+		for (size_t slot = 0; slot < needs.all().size(); ++slot) {
+			if (moodAmountText(mood.needContributions[slot]) != "0") {
+				costing.push_back(static_cast<uint8_t>(slot));
 			}
 		}
 		for (const ecs::MoodThoughtContribution& contribution : mood.thoughtContributions) {
 			parts += contribution.amount;
 		}
-		std::ranges::stable_sort(costing, [&mood](ecs::NeedType left, ecs::NeedType right) {
-			return mood.needContributions[static_cast<size_t>(left)] < mood.needContributions[static_cast<size_t>(right)];
+		std::ranges::stable_sort(costing, [&mood](uint8_t left, uint8_t right) {
+			return mood.needContributions[left] < mood.needContributions[right];
 		});
 		MoodBreakdown breakdown{
-			.needsAtFloor = needs == 0.0F,
+			.needsAtFloor = needsScore == 0.0F,
 			.target = percentText(mood.target),
 			.clampedFrom = std::abs(parts - mood.target) > kClampTolerance ? percentText(parts) : std::string(),
 		};
 		breakdown.needs.reserve(costing.size());
-		for (const ecs::NeedType need : costing) {
+		for (const uint8_t slot : costing) {
 			breakdown.needs.push_back({
-				.need = need,
-				.label = ecs::needLabel(need),
-				.amount = moodAmountText(mood.needContributions[static_cast<size_t>(need)]),
+				.needSlot = slot,
+				.label = needs.labelOf(slot),
+				.amount = moodAmountText(mood.needContributions[slot]),
 			});
 		}
 		if (thoughts == nullptr) {

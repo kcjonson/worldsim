@@ -32,7 +32,7 @@ Recreation drains 0.01 a second.
 2. Set Bob's Recreation to 20 (`/api/dev/need?colonist=<id>&need=Recreation&value=20`): ok.
 3. Read Bob in `what=colonists` within 5 s: `task.chain` is `human/enjoy_nature`, `task.reason` starts "Recreation at", and `task.workTarget` is within 30 m of Bob's `x`, `y`.
 4. Read the log: an `[Action]` line for Bob reads "Started human/enjoy_nature action (120.0s duration)".
-5. Read Bob twice, 10 s apart: `action` is `human/enjoy_nature` both times, his `x`, `y` do not move, and `needs.Recreation` has risen by about 0.7 (5 a game hour less its drain).
+5. Read Bob twice, 10 s apart: `action` is `human/enjoy_nature` both times, his `x`, `y` do not move, and `needs.recreation` has risen by about 0.7 (5 a game hour less its drain).
 6. Read Bob's card in `/api/ui/tree` (the colonist list, top-left) and `layoutScale` in `/api/state?what=uiscale`, click the card, then press T (`/api/input?ev=keydown,t&ev=keyup,t`): the decision inspector opens bottom-left, and its "Selected:" line reads "Recreation at ...". The inspector is drawn from the live decision.
 7. Read the "Selected:" line in `/api/ui/tree` three times, 2 s apart, while he acts: it reads "(0m away)" each time, and Bob stays on his spot.
 8. Press T again: the inspector closes.
@@ -40,10 +40,10 @@ Recreation drains 0.01 a second.
 10. Set Bob's Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): ok.
 11. Read Bob every 2 s for 10 s: `action` stays `human/enjoy_nature`, and he does not move (Recreation is below 30, and his spot is nearer than the food).
 12. Set Bob's Recreation to 35: ok. Read Bob within 5 s: `action` is no longer `human/enjoy_nature`, his `task.reason` starts "Hunger at", and he eats food he carries (Quick Start crews often gather some early) or walks to the berries.
-13. Set Bob's Recreation to 20 and read Bob within 10 s: `task.chain` is `human/enjoy_nature` again; read him every 5 s until he arrives (at most 30 s): `action` is `human/enjoy_nature`. Note his `needs.Recreation`.
+13. Set Bob's Recreation to 20 and read Bob within 10 s: `task.chain` is `human/enjoy_nature` again; read him every 5 s until he arrives (at most 30 s): `action` is `human/enjoy_nature`. Note his `needs.recreation`.
 14. Give Bob food in his pack (`/api/dev/give?material=Berry&n=3&where=colonist&at=<Bob x>,<Bob y>`), then set his Hunger to 5: ok.
-15. Read Bob within 2 s: `action` is `Eat`, not `human/enjoy_nature`, and `needs.Recreation` is no lower than step 13's value, less 0.01 a second since.
-16. Read Bob every 5 s until `action` is no longer `Eat`: `needs.Hunger` is above 5; within 10 s more `task.chain` is `human/enjoy_nature` (Recreation is still below 30).
+15. Read Bob within 2 s: `action` is `Eat`, not `human/enjoy_nature`, and `needs.recreation` is no lower than step 13's value, less 0.01 a second since.
+16. Read Bob every 5 s until `action` is no longer `Eat`: `needs.hunger` is above 5; within 10 s more `task.chain` is `human/enjoy_nature` (Recreation is still below 30).
 17. Set Bob's Hunger, Thirst, Energy, Bladder, Digestion, and Hygiene to 100, so no ordinary need on his rung takes him, and his Recreation to 40. Read Bob every 10 s until `action` is no longer `human/enjoy_nature` (at most two minutes: a run under way runs to its end against lower rungs).
 18. Set Bob's Recreation to 25 and wait 3 minutes, reading Bob every 30 s: he walks out and enjoys nature for two minutes (`action` is `human/enjoy_nature`), Recreation passes 30 partway and he keeps at it, and the log has "Completed human/enjoy_nature action (restored 10.0%)".
 19. Read Bob after that: `task.chain` is no longer `human/enjoy_nature`, and Recreation is about 33.8 (25, plus 10, less 1.2 of drain), less a little for his walk out.

@@ -552,7 +552,7 @@ namespace queries {
 			// when nothing is left once the takers' claims are counted, which reads quantities, never the units.
 			const ClaimReading& reading = request.claims;
 			uint64_t			stamp = combined(traits, reading.kinds);
-			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 8));
+			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 16));
 			stamp = combined(stamp, reading.self.current);
 			stamp = combined(stamp, reading.self.suspended);
 			stamp = combined(stamp, request.keepKey.has_value() ? *request.keepKey + 1 : 0);

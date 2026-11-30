@@ -64,12 +64,17 @@ namespace ecs::testing {
 		return traits;
 	}
 
-	/// The shipped condition vocabulary with no chain ids, built once for the binary.
+	inline const assets::EntryLibrary& shippedEntries();
+
+	/// The shipped condition vocabulary with no chain ids and the shipped library's need ids, built once for the binary.
 	inline const conditions::ConditionVocabulary& shippedVocabulary() {
 		static const std::unique_ptr<conditions::ConditionVocabulary> vocabulary = [] {
 			auto								  built = std::make_unique<conditions::ConditionVocabulary>();
 			std::vector<assets::ConditionKindDef> kinds;
-			stopOnErrors("condition vocabulary", loadConditionVocabulary(*built, kinds, repoConfig() / "conditions", shippedTraits(), {}));
+			stopOnErrors(
+				"condition vocabulary",
+				loadConditionVocabulary(*built, kinds, repoConfig() / "conditions", shippedTraits(), {}, shippedEntries().needIds)
+			);
 			return built;
 		}();
 		return *vocabulary;

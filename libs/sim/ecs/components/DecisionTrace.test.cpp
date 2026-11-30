@@ -116,6 +116,7 @@ namespace ecs::test {
 		EvaluatedOption hunger;
 		hunger.taskType = TaskType::FulfillNeed;
 		hunger.needType = NeedType::Hunger;
+		hunger.needLabel = "Hunger";
 		hunger.needValue = 40.0F;
 		hunger.threshold = 50.0F;
 		hunger.status = OptionStatus::Reserved;
@@ -138,6 +139,7 @@ namespace ecs::test {
 		EvaluatedOption hunger;
 		hunger.taskType = TaskType::FulfillNeed;
 		hunger.needType = NeedType::Hunger;
+		hunger.needLabel = "Hunger";
 		hunger.needValue = 40.0F;
 		hunger.threshold = 50.0F;
 		hunger.status = OptionStatus::Available;

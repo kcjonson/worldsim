@@ -917,11 +917,11 @@ namespace ecs::test {
 	}
 
 	TEST(ThoughtTypeDefinitions, TheShippedRulesLoadClean) {
-		ColonistRulesLoad load = loadColonistRules(testing::repoConfig(), testing::shippedHumanConfig(), {});
+		ColonistRulesLoad load = loadColonistRules(testing::repoConfig(), testing::shippedHumanConfig(), {}, testing::shippedEntries().needIds);
 		for (const std::string& error : load.errors) {
 			ADD_FAILURE() << error;
 		}
-		for (const std::string& error : load.rules.thoughtTypes->resolveActions(testing::shippedEntries())) {
+		for (const std::string& error : load.rules.thoughtTypes->resolveEntries(testing::shippedEntries())) {
 			ADD_FAILURE() << error;
 		}
 		const ThoughtTypes& types = *load.rules.thoughtTypes;

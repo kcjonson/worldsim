@@ -25,13 +25,13 @@ namespace ecs {
 			return task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle);
 		}
 
-		/// The needs a task ranked on `tier` serves: a chain's option's, or a need task's one need. Gathering food is a need
-		/// task on the idle rung and serves none.
-		uint8_t needsOf(const Task& task, uint8_t tier, uint8_t idle) {
+		/// The needs a task ranked on `tier` serves: a chain's option's, or a need task's one need, its bit in the holder's
+		/// need list (none for a holder with no needs). Gathering food is a need task on the idle rung and serves none.
+		NeedMask needsOf(const Task& task, uint8_t tier, uint8_t idle, const NeedsComponent* needs) {
 			if (task.type == TaskType::Chain) {
 				return task.chain.needs;
 			}
-			return task.type == TaskType::FulfillNeed && tier != idle ? needBit(task.needToFulfill) : uint8_t{0};
+			return task.type == TaskType::FulfillNeed && tier != idle && needs != nullptr ? needs->bitOf(task.needToFulfill) : NeedMask{0};
 		}
 	} // namespace
 
@@ -76,6 +76,7 @@ namespace ecs {
 
 	void ClaimIndex::rebuild(World& world) {
 		clearAll();
+		holdersWorld = &world;
 		for (auto [colonist, task] : world.view<Task>()) {
 			addCurrent(colonist, task);
 			addSuspended(colonist, task);
@@ -116,7 +117,7 @@ namespace ecs {
 			.claimSeq = task.claimSeq,
 			.tier = tier,
 			.taskType = task.type,
-			.needs = needsOf(task, tier, idle),
+			.needs = needsOf(task, tier, idle, holdersWorld != nullptr ? holdersWorld->getComponent<NeedsComponent>(colonist) : nullptr),
 		};
 		// A colonist whose route to its target failed may re-select the same stranded work at each decision,
 		// so while it stays failed it holds only the goods it carries (Inbound and InFlight up to its

@@ -25,7 +25,7 @@ namespace ecs {
 		}
 
 		std::string describeNeed(const World& world, const EvaluatedOption& option) {
-			std::string text = std::format("{} at {}%", needLabel(option.needType), static_cast<int>(option.needValue));
+			std::string text = std::format("{} at {}%", option.needLabel, static_cast<int>(option.needValue));
 			if (option.status == OptionStatus::NoSource && !option.targetPosition.has_value()) {
 				text += " (no known source)";
 			} else if (option.status == OptionStatus::Regrowing) {

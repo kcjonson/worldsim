@@ -86,19 +86,18 @@ namespace ecs {
 			return item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
 		}
 
-		/// The actionable needs, and the needs `chained` names (those a creature's chains meet), that are critical now, one
-		/// bit per NeedType (Task::criticalNeedsAtDecision).
-		[[nodiscard]] uint8_t criticalNeedMask(const NeedsComponent& needs, uint8_t chained) {
-			uint8_t mask = 0;
+		/// The actionable needs, and the needs `chained` names (those the creature's chains meet), that are critical now, a
+		/// bit per slot (Task::criticalNeedsAtDecision).
+		[[nodiscard]] NeedMask criticalNeedMask(const NeedsComponent& needs, NeedMask chained) {
+			NeedMask mask = 0;
 			for (const NeedType needType : NeedsComponent::kActionableNeeds) {
 				if (needs.get(needType).isCritical()) {
-					mask = static_cast<uint8_t>(mask | needBit(needType));
+					mask = static_cast<NeedMask>(mask | needs.bitOf(needType));
 				}
 			}
-			for (std::size_t index = 0; chained != 0 && index < static_cast<std::size_t>(NeedType::Count); ++index) {
-				const auto needType = static_cast<NeedType>(index);
-				if ((chained & needBit(needType)) != 0 && needs.get(needType).isCritical()) {
-					mask = static_cast<uint8_t>(mask | needBit(needType));
+			for (std::size_t slot = 0; chained != 0 && slot < needs.all().size(); ++slot) {
+				if ((chained & slotBit(slot)) != 0 && needs.at(slot).isCritical()) {
+					mask = static_cast<NeedMask>(mask | slotBit(slot));
 				}
 			}
 			return mask;
@@ -2150,7 +2149,7 @@ namespace ecs {
 			} else {
 				task.snapWaitDecisions = 0;
 			}
-			task.criticalNeedsAtDecision = criticalNeedMask(needs, chainedNeeds);
+			task.criticalNeedsAtDecision = criticalNeedMask(needs, chainedNeedsOf(needs));
 			task.decideAtInterval = false;
 			const bool decidingOnFailedRoute = task.navState == NavState::CantFindWayTo;
 
@@ -2541,12 +2540,16 @@ namespace ecs {
 		// A need crossing into critical decides at once (critical_need interrupts every lower rung); one that
 		// stays critical waits for the interval, so a colonist with nothing reachable doesn't decide
 		// every frame. Already serving a critical need, he isn't interrupted for another.
-		const uint8_t newlyCritical = static_cast<uint8_t>(criticalNeedMask(needs, chainedNeeds) & ~task.criticalNeedsAtDecision);
-		if (newlyCritical != 0) {
-			const bool servingCriticalNeed = (task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical()) ||
-											 (task.type == TaskType::Chain && (task.chain.needs & criticalNeedMask(needs, chainedNeeds)) != 0);
-			if (!servingCriticalNeed) {
-				return true;
+		// The masks are worked out only while some need is critical; most ticks none is.
+		if (std::ranges::any_of(needs.all(), &Need::isCritical)) {
+			const NeedMask critical = criticalNeedMask(needs, chainedNeedsOf(needs));
+			const auto	   newlyCritical = static_cast<NeedMask>(critical & ~task.criticalNeedsAtDecision);
+			if (newlyCritical != 0) {
+				const bool servingCriticalNeed = (task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical()) ||
+												 (task.type == TaskType::Chain && (task.chain.needs & critical) != 0);
+				if (!servingCriticalNeed) {
+					return true;
+				}
 			}
 		}
 
@@ -2684,8 +2687,9 @@ namespace ecs {
 		const ClaimExclusion self = ClaimExclusion::of(currentTask);
 		const Need&			 hunger = needs.get(NeedType::Hunger);
 		const uint8_t		 hungerTier = needTier(hunger, m_rungs);
-		const auto			 eats = [hungerTier](const ClaimHolder& holder) {
-			return (holder.needs & needBit(NeedType::Hunger)) != 0 && holder.tier <= hungerTier;
+		const NeedMask		 hungerBit = needs.bitOf(NeedType::Hunger);
+		const auto			 eats = [hungerTier, hungerBit](const ClaimHolder& holder) {
+			return (holder.needs & hungerBit) != 0 && holder.tier <= hungerTier;
 		};
 		const bool packHasFood = hasEdibleFood(m_registry, inventory);
 		const bool seeksFood = !packHasFood && hunger.needsAttention();
@@ -2900,6 +2904,7 @@ namespace ecs {
 			EvaluatedOption option;
 			option.taskType = TaskType::FulfillNeed;
 			option.needType = needType;
+			option.needLabel = needs.labelOf(*needs.slotOf(needType));
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
 			option.critical = need.isCritical();
@@ -3772,8 +3777,10 @@ namespace ecs {
 				movementTarget.active	 = true;
 				task.snapWaitDecisions	 = 0;
 				task.routeFailureDecided = false;
-				if (auto* memo = world->getComponent<SourceReachMemo>(entity); memo != nullptr && widenedSlotOf(task).has_value()) {
-					memo->roundWidening[*widenedSlotOf(task)] = 0;
+				if (auto* memo = world->getComponent<SourceReachMemo>(entity); memo != nullptr) {
+					if (std::uint8_t* widening = roundWideningOf(*memo, task)) {
+						*widening = 0;
+					}
 				}
 				setNavState(entity, task, NavState::Traveling);
 				return;
@@ -3871,7 +3878,7 @@ namespace ecs {
 		ensureClaimIndex();
 		const ClaimExclusion self	= ClaimExclusion::of(task);
 		const uint8_t		 tier	= chain ? task.rankedTier(m_rungs.idle) : needTier(needs->get(NeedType::Hunger), m_rungs);
-		const uint8_t		 served = chain ? task.chain.needs : needBit(NeedType::Hunger);
+		const NeedMask		 served = chain ? task.chain.needs : needs->bitOf(NeedType::Hunger);
 		// Only food is read by holder: anything else any other holder takes.
 		const auto*			 memory = world->getComponent<Memory>(entity);
 		const auto*			 known = memory != nullptr ? memory->getWorldEntity(choice.sourceKey) : nullptr;
@@ -3937,9 +3944,8 @@ namespace ecs {
 				memo->recordVerdict(verdictKey(choice.sourceKey, choice.target), now, m_tick);
 			}
 		}
-		if (memo != nullptr && why == RouteFailure::NoKnownWay && widenedSlotOf(task).has_value()) {
-			std::uint8_t& widening = memo->roundWidening[*widenedSlotOf(task)];
-			widening			   = std::min<std::uint8_t>(static_cast<std::uint8_t>(widening + 1), kMaxRoundWidening);
+		if (std::uint8_t* widening = memo != nullptr && why == RouteFailure::NoKnownWay ? roundWideningOf(*memo, task) : nullptr) {
+			*widening = std::min<std::uint8_t>(static_cast<std::uint8_t>(*widening + 1), kMaxRoundWidening);
 		}
 		task.sourceChoices.clear();
 		setNavState(entity, task, NavState::CantFindWayTo);

@@ -4,7 +4,8 @@
 // applies, so nothing reads the library or resolves an id when an action runs. See
 // /docs/technical/queries-and-chains.md (Actions) and behavior-data-migration.md (Seams).
 //
-// resolveAction holds the engine's rules, the ones every action is checked against: a need the sim tracks, scaleBy only
+// A row's need is any need the library loaded (the loader refuses a name no behavior or creature brings), and a creature
+// without it is not restored. resolveAction holds the engine's rules, the ones every action is checked against: scaleBy only
 // sleep_quality, no `<damage>`, a `<consume>` of edible units, one unit when a restore credits its nutrition, the rows
 // that can take nothing (consume, take, put, craft, install) written before every restore and spawn, none of them in a
 // fixed-duration action paying along, one bound for an open-ended action, an open-ended restore that moves its need,
@@ -53,7 +54,8 @@ namespace ecs {
 
 	/// A `<restore>` row.
 	struct RestoreRow {
-		NeedType need = NeedType::Count;
+		/// The need, by its id interned in the library the entries were resolved from (ActionEntries::needIds).
+		assets::NeedId need;
 		/// The step's target creature's need (`who="target"`), not the creature's own.
 		bool onTarget = false;
 		/// The amount, signed; for a row restoring from what the action consumes, the scale of its nutrition.
@@ -73,7 +75,7 @@ namespace ecs {
 		uint32_t			   count = 1;
 		float				   seconds = 0.0F;
 		float				   upTo = 0.0F;
-		NeedType			   need = NeedType::Count;
+		assets::NeedId		   need;
 	};
 
 	/// A `<take>` row; `clears` removes the source whatever it is.
@@ -166,6 +168,8 @@ namespace ecs {
 		std::array<assets::EntryHandle<assets::ActionEntry>, static_cast<std::size_t>(FactoryAction::Count)> factories{};
 		/// The bare ground's sleep quality (the sleep_quality fact's `ground` tuning), which scales a sleep's restore.
 		float groundSleepQuality = 0.0F;
+		/// The library's need ids by NeedId index, which the rows' needs are matched to a creature's need list by.
+		std::vector<std::string> needIds;
 
 		[[nodiscard]] const ActionValues& of(assets::EntryHandle<assets::ActionEntry> action) const {
 			assert(action.valid() && action.index < entries.size() && "an action entry of a table that resolved without errors");
@@ -196,7 +200,8 @@ namespace ecs {
 		std::vector<std::string> errors;
 	};
 
-	/// The sim's need for a need id of `library`; none for a need it does not track. Resolved at load, never per tick.
+	/// The hand-written code's handle for a need id of `library`; none for a need it does not name. Resolved at load,
+	/// never per tick.
 	[[nodiscard]] std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id);
 
 	/// The action `action` of `library` as the engine runs it, with one error for each thing in it the engine's rules

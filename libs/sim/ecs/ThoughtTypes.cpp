@@ -62,10 +62,9 @@ namespace ecs {
 			std::vector<std::string>&			   errors;
 		};
 
-		/// The loader checked the trigger's own attributes; the names that belong to the sim are checked here.
-		std::optional<ThoughtSource> buildSource(
-			const assets::ThoughtSourceDef& def, ThoughtEventTypeId thought, const std::string& where, std::vector<std::string>& errors
-		) {
+		/// The loader checked the trigger's own attributes; the need and action a source names are entries of the behavior
+		/// library, resolved later (ThoughtTypes::resolveEntries).
+		ThoughtSource buildSource(const assets::ThoughtSourceDef& def, ThoughtEventTypeId thought) {
 			ThoughtSource source{
 				.thought = thought,
 				.trigger = def.trigger,
@@ -74,14 +73,6 @@ namespace ecs {
 				.rollEverySimulationSeconds = static_cast<double>(def.everyMinutes) * kSimulationSecondsPerGameHour / kGameMinutesPerHour,
 				.chance = def.chance,
 			};
-			if (def.trigger == ThoughtTrigger::NeedFalls || def.trigger == ThoughtTrigger::NeedRises) {
-				const std::optional<NeedType> need = trackedNeed(def.need);
-				if (!need.has_value()) {
-					errors.push_back(where + ": no need is called '" + def.need + "'; a need is named by its id (for example hunger)");
-					return std::nullopt;
-				}
-				source.need = *need;
-			}
 			if (def.thing == assets::kGroundName) {
 				source.thing = ThingFilter::Ground;
 			} else if (const std::optional<assets::CapabilityType> capability = assets::capabilityFromName(def.thing)) {
@@ -127,7 +118,8 @@ namespace ecs {
 
 		std::vector<ThoughtType>   newTypes;
 		std::vector<ThoughtSource> newSources;
-		std::vector<ActionName>	   newActionNames;
+		std::vector<EntryName>	   newNeedNames;
+		std::vector<EntryName>	   newActionNames;
 		for (const assets::ThoughtTypeDef& def : config.types) {
 			const std::string what = def.source + ": thought '" + def.id + "'";
 			ThoughtType		  type{.name = def.id, .label = def.label, .importance = def.importance, .stacks = def.stacks};
@@ -192,12 +184,12 @@ namespace ecs {
 			for (std::size_t index = 0; index < def.sources.size(); ++index) {
 				const assets::ThoughtSourceDef& sourceDef = def.sources[index];
 				const std::string				where = what + " source " + std::to_string(index + 1);
-				if (std::optional<ThoughtSource> source = buildSource(sourceDef, newTypesByName.at(def.id), where, errors)) {
-					if (sourceDef.trigger == ThoughtTrigger::ActionStarts || sourceDef.trigger == ThoughtTrigger::ActionFinishes) {
-						newActionNames.push_back({.source = newSources.size(), .written = sourceDef.action, .place = where});
-					}
-					newSources.push_back(*source);
+				if (sourceDef.trigger == ThoughtTrigger::ActionStarts || sourceDef.trigger == ThoughtTrigger::ActionFinishes) {
+					newActionNames.push_back({.source = newSources.size(), .written = sourceDef.action, .place = where});
+				} else if (sourceDef.trigger == ThoughtTrigger::NeedFalls || sourceDef.trigger == ThoughtTrigger::NeedRises) {
+					newNeedNames.push_back({.source = newSources.size(), .written = sourceDef.need, .place = where});
 				}
+				newSources.push_back(buildSource(sourceDef, newTypesByName.at(def.id)));
 			}
 
 			if (!def.ends.empty()) {
@@ -254,6 +246,7 @@ namespace ecs {
 		feelingsByName = std::move(newFeelingsByName);
 		types = std::move(newTypes);
 		thoughtSources = std::move(newSources);
+		needNames = std::move(newNeedNames);
 		actionNames = std::move(newActionNames);
 		typesByName = std::move(newTypesByName);
 		whileCheckSeconds = static_cast<double>(tuning.whileCheckMinutes) * kSimulationSecondsPerGameHour / kGameMinutesPerHour;
@@ -262,9 +255,18 @@ namespace ecs {
 		return errors;
 	}
 
-	std::vector<std::string> ThoughtTypes::resolveActions(const assets::EntryLibrary& entries) {
+	std::vector<std::string> ThoughtTypes::resolveEntries(const assets::EntryLibrary& entries) {
 		std::vector<std::string> errors;
-		for (const ActionName& name : actionNames) {
+		sourceNeedSlots.wire(entries.needIds);
+		for (const EntryName& name : needNames) {
+			const std::optional<assets::NeedId> need = entries.findNeed(name.written);
+			if (!need) {
+				errors.push_back(name.place + ": no need is called '" + name.written + "'; a need is named by its id (for example hunger)");
+			} else {
+				thoughtSources[name.source].need = *need;
+			}
+		}
+		for (const EntryName& name : actionNames) {
 			const assets::EntryHandle<assets::ActionEntry> action = entries.findAction(name.written);
 			if (!action.valid()) {
 				errors.push_back(name.place + ": no action is called '" + name.written + "'");

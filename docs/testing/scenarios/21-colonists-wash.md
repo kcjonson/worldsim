@@ -30,7 +30,7 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 5. Read `/api/dev/ground?pts=<x>,<y>` with step 4's point: `inWater` is true, or `toWaterM` is near 0, so the target is at the river.
 6. Read the log again: an `[Action]` line for Bob reads "Started Wash action", so he walked there and began washing.
 7. Read the log again: an `[Action]` line for Bob reads "Completed Wash action", about 3 s after the start.
-8. Read Bob in `what=colonists`: `needs.Hygiene` is above 99.
+8. Read Bob in `what=colonists`: `needs.hygiene` is above 99.
 9. Read Bob's `thoughts.recent` entries newer than step 2's id: a hygiene-falls thought such as `filthy` (expected, since Hygiene was set to 20), then exactly one `freshly_washed`.
 10. Pause the game (`/api/control?action=pause`): ok.
 11. Set Bob's Thirst to 30 (`/api/dev/need?colonist=<id>&need=Thirst&value=30`): ok.
@@ -38,7 +38,7 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 13. Resume the game (`/api/control?action=resume`): ok.
 14. Read Bob over the next game minutes: his `action` is `Drink` first.
 15. Keep reading: his `action` turns `Wash` after the drink.
-16. Read Bob after both: `needs.Thirst` and `needs.Hygiene` are both above 90.
+16. Read Bob after both: `needs.thirst` and `needs.hygiene` are both above 90.
 17. Read Bob's card in `/api/ui/tree` (the colonist list, top-left) and `layoutScale` in `/api/state?what=uiscale`: its ui px position times `layoutScale` is the point for `/api/input`.
 18. Click Bob's card: the info panel opens at the bottom-left with tabs NEEDS, BIO, GEAR, LOG.
 19. Press the panel's eye button: the colonist details dialog opens.
