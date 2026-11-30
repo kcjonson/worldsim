@@ -317,13 +317,11 @@ namespace world_sim {
 
 	void DrawingSystem::activateFoundationTool() {
 		startTool(ToolKind::Foundation);
-		UserSettings::Get().drawing.foundationTool = assets::FoundationTool::Freeform;
 		LOG_INFO(Game, "Freeform foundation tool activated (material=%s)", activeMaterial_.c_str());
 	}
 
 	void DrawingSystem::activateRectangleTool() {
 		startTool(ToolKind::FoundationRectangle);
-		UserSettings::Get().drawing.foundationTool = assets::FoundationTool::Rectangle;
 		LOG_INFO(Game, "Rectangle foundation tool activated (material=%s)", activeMaterial_.c_str());
 	}
 

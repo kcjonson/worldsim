@@ -22,18 +22,18 @@ namespace world_sim {
 	/// foundation tool is what Build > Foundation opens, set by the presets and the
 	/// config strip's tool cards.
 	struct DrawingSettings {
-		bool					   angleSteps = false;
-		bool					   guidesFromShape = false;
-		bool					   alignToExistingBuildings = false;
-		bool					   guidesFromWorldAxes = false;
-		bool					   guideCrossings = false;
-		bool					   commonLengths = false;
-		bool					   guideDistances = false;
-		bool					   angleReadout = false;
-		bool					   roundLengths = false;
-		bool					   showKeyGuide = false;
-		float					   rectangleGridSpacingMeters = 1.0F;
-		assets::FoundationTool	   foundationTool = assets::FoundationTool::Rectangle;
+		bool				   angleSteps = false;
+		bool				   guidesFromShape = false;
+		bool				   alignToExistingBuildings = false;
+		bool				   guidesFromWorldAxes = false;
+		bool				   guideCrossings = false;
+		bool				   commonLengths = false;
+		bool				   guideDistances = false;
+		bool				   angleReadout = false;
+		bool				   roundLengths = false;
+		bool				   showKeyGuide = false;
+		float				   rectangleGridSpacingMeters = 1.0F;
+		assets::FoundationTool foundationTool = assets::FoundationTool::Rectangle;
 
 		bool operator==(const DrawingSettings&) const = default;
 	};

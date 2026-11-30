@@ -32,7 +32,6 @@ TEST(DrawingStateJson, NoToolIsNoneWithNothingProposed) {
 	shot.verdict = {.valid = true, .proposed = false};
 	const std::string json = render(shot);
 	EXPECT_TRUE(contains(json, "\"tool\":\"none\"")) << json;
-	EXPECT_TRUE(contains(json, "\"foundationTool\":\"Rectangle\"")) << json;
 	EXPECT_TRUE(contains(json, "\"points\":[]")) << json;
 	EXPECT_TRUE(contains(json, "\"pointer\":null")) << json;
 	EXPECT_TRUE(contains(json, "\"snap\":null")) << json;
@@ -211,10 +210,14 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		StatusHintTone tone;
 	};
 	const auto rectangle = [](int points, bool valid, const char* message) {
-		return DrawingStatus{.active = true, .foundationTool = assets::FoundationTool::Rectangle, .pointCount = points, .valid = valid, .message = message};
+		return DrawingStatus{
+			.active = true, .foundationTool = assets::FoundationTool::Rectangle, .pointCount = points, .valid = valid, .message = message
+		};
 	};
 	const auto freeform = [](int points, bool valid, const char* message) {
-		return DrawingStatus{.active = true, .foundationTool = assets::FoundationTool::Freeform, .pointCount = points, .valid = valid, .message = message};
+		return DrawingStatus{
+			.active = true, .foundationTool = assets::FoundationTool::Freeform, .pointCount = points, .valid = valid, .message = message
+		};
 	};
 	const auto wall = [](int points, bool valid, const char* message) {
 		return DrawingStatus{.active = true, .wall = true, .pointCount = points, .valid = valid, .message = message};

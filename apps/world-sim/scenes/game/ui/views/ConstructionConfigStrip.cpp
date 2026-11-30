@@ -38,8 +38,8 @@ namespace world_sim {
 		// The tool picker's cards, in the order they show.
 		struct FoundationToolCard {
 			assets::FoundationTool tool;
-			const char*	   name;
-			const char*	   detail;
+			const char*			   name;
+			const char*			   detail;
 		};
 		constexpr std::array<FoundationToolCard, 2> kFoundationToolCards{{
 			{assets::FoundationTool::Rectangle, "Rectangle", "Two corners"},

@@ -193,15 +193,15 @@ namespace assets {
 	/// new player meets, every helper off, Round lengths and Show key guide on, a 1 m grid,
 	/// and the Rectangle tool behind Build > Foundation.
 	struct DrawingSettingsDefaults {
-		bool  angleSteps = false;
-		bool  guidesFromShape = false;
-		bool  alignToExistingBuildings = false;
-		bool  guidesFromWorldAxes = false;
-		bool  guideCrossings = false;
-		bool  commonLengths = false;
-		bool  guideDistances = false;
-		bool  angleReadout = false;
-		bool  roundLengths = true;
+		bool		   angleSteps = false;
+		bool		   guidesFromShape = false;
+		bool		   alignToExistingBuildings = false;
+		bool		   guidesFromWorldAxes = false;
+		bool		   guideCrossings = false;
+		bool		   commonLengths = false;
+		bool		   guideDistances = false;
+		bool		   angleReadout = false;
+		bool		   roundLengths = true;
 		bool		   showKeyGuide = true;
 		float		   rectangleGridSpacingMeters = 1.0F;
 		FoundationTool foundationTool = FoundationTool::Rectangle;

@@ -505,7 +505,7 @@ Changing material or thickness mid-session applies to the next shape, not shapes
 
 A "Drawing Settings" pane in the game's Settings holds the player's choices about the drawing tools. Everything else about snapping (every radius, range, tolerance, count, the priority rule, the length increment's value, and the look) is tuning in the construction config file, not a player setting. Defaults are what a new player meets: the rectangle tool and no helpers.
 
-Three buttons lead the pane, under its heading and above the first switch, for the three levels of drawing: **Basic** (the Rectangle tool, every helper off), **Freeform** (the Freeform tool, every helper off), and **Freeform with helpers** (the Freeform tool, every helper on). Each sets the eight helpers, turns Round lengths on, and makes its tool the one Build > Foundation opens; it leaves Show key guide and the grid spacing as they are. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A foundation tool left on in the paused game with nothing placed becomes the preset's tool on returning to it; one with a point or a corner placed keeps its shape, and the preset's tool opens next time.
+Three buttons lead the pane, under its heading and above the first switch, for the three levels of drawing: **Basic** (the Rectangle tool, every helper off), **Freeform** (the Freeform tool, every helper off), and **Freeform with helpers** (the Freeform tool, every helper on). Each sets the eight helpers, turns Round lengths on, and makes its tool the one Build > Foundation opens; it leaves Show key guide and the grid spacing as they are. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A foundation tool left on in the paused game with nothing placed becomes the preset's tool on returning to it; one with a point or a corner placed keeps its shape and its tool, and the preset's tool opens at the next Build > Foundation.
 
 | Setting | Default | What the player reads |
 |---------|---------|-----------------------|
@@ -695,7 +695,8 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 
 - **The prototype's three presets, as they behave there**, from the owner: "whatever we had in the html/js demo I approved. we want the same behavior." and "Add the presets". Of snapping he also said "no key to toggle, just hold to disable", so the presets add no key.
 - **One-shot, with no highlight**, chosen in the build, not by the owner, as in the prototype: a preset is a shortcut to a set of switches, not a mode, so nothing remembers which was pressed.
-- **The tool a preset sets is a saved setting**, chosen in the build, not by the owner, over a tool remembered within one game: the preset changes the tool from Settings, where no game may be running, so the tool lives with the other Drawing Settings, and the tool last picked now persists between games and launches.
+- **The tool a preset sets is a saved setting**, chosen in the build, not by the owner, over a tool remembered within one game: the preset changes the tool from Settings, where no game may be running, so the tool lives with the other Drawing Settings, and the tool last picked persists between games and launches.
+- **A shape in progress survives a preset**, chosen in the build, not by the owner, over the prototype, where a preset press drops it: here Settings is a separate scene over the paused game, so the shape is kept with its tool, and the preset's tool opens at the next Build > Foundation.
 
 ## Addendum: enclosed look decisions
 

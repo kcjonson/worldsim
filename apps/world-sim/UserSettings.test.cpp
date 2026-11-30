@@ -45,7 +45,8 @@ TEST_F(UserSettingsFile, SettingsComeBackAsTheyWereStored) {
 		.roundLengths = !start.roundLengths,
 		.showKeyGuide = !start.showKeyGuide,
 		.rectangleGridSpacingMeters = start.rectangleGridSpacingMeters == 1.0F ? 0.5F : 1.0F,
-		.foundationTool = start.foundationTool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform : assets::FoundationTool::Rectangle,
+		.foundationTool = start.foundationTool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform
+																					: assets::FoundationTool::Rectangle,
 	};
 	const world_sim::LandingSettings storedLanding{.showSuggestedSites = true};
 	settings.drawing = stored;
@@ -76,10 +77,6 @@ TEST_F(UserSettingsFile, MalformedOrUnofferedValuesKeepTheDefaults) {
 	settings.load(file);
 	EXPECT_EQ(settings.drawing, expected);
 	EXPECT_FALSE(settings.landing.showSuggestedSites);
-
-	file.set("drawing.foundationTool", "Freeform");
-	settings.load(file);
-	EXPECT_EQ(settings.drawing.foundationTool, assets::FoundationTool::Freeform) << "the file's word for a tool is read";
 }
 
 // Basic and Freeform turn every helper off, with helpers turns them on; each turns Round lengths on and
@@ -112,7 +109,8 @@ TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingEls
 				.roundLengths = false,
 				.showKeyGuide = keyGuide,
 				.rectangleGridSpacingMeters = 0.5F,
-				.foundationTool = test.tool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform : assets::FoundationTool::Rectangle,
+				.foundationTool =
+					test.tool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform : assets::FoundationTool::Rectangle,
 			};
 			const DrawingSettings expected{
 				.angleSteps = test.helpers,

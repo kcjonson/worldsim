@@ -1686,40 +1686,32 @@ namespace {
 
 } // namespace
 
-TEST_F(DrawingFoundationPickTest, TheFirstFoundationPickThisSessionOpensRectangle) {
-	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Rectangle);
+TEST_F(DrawingFoundationPickTest, TheFoundationEntryOpensTheToolTheSettingNames) {
 	pickFoundationEntry();
-	EXPECT_TRUE(drawing->isRectangleTool());
-	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Rectangle);
+	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Rectangle) << "the default";
 	drawing->deactivate();
 	foundationToolSetting() = assets::FoundationTool::Freeform;
 	pickFoundationEntry();
 	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform) << "as a preset or the file left it";
 }
 
+// The strip's card writes the setting, even for the tool already on (a preset may have named the other
+// since); activating a tool directly does not.
 TEST_F(DrawingFoundationPickTest, AfterPickingFreeformTheFoundationEntryOpensFreeform) {
 	pickFoundationEntry();
 	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
 	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
+	foundationToolSetting() = assets::FoundationTool::Rectangle;
+	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
+	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Freeform) << "the card for the tool already on";
 	drawing->deactivate();
 	drawing->activateWallTool();
 	drawing->deactivate();
-	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Freeform) << "the strip's card writes the setting";
 	pickFoundationEntry();
 	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
-	EXPECT_FALSE(drawing->isRectangleTool());
 	drawing->activateRectangleTool();
 	drawing->deactivate();
-	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Rectangle) << "activating it records the pick too";
-}
-
-// A preset can name the other tool while one is on; the card for the tool already on still records it.
-TEST_F(DrawingFoundationPickTest, PickingTheToolAlreadyOnRecordsItInTheSetting) {
-	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
-	foundationToolSetting() = assets::FoundationTool::Freeform;
-	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
-	EXPECT_TRUE(drawing->isRectangleTool());
-	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Rectangle);
+	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Freeform) << "activating a tool leaves the setting alone";
 }
 
 // Back from Settings, a foundation tool with nothing placed becomes the one a preset named; one with a
@@ -1736,6 +1728,16 @@ TEST_F(DrawingFoundationPickTest, AToolWithNothingPlacedFollowsTheSettingAndOneW
 	drawing->followFoundationToolSetting();
 	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
 	EXPECT_EQ(drawing->status().pointCount, 2);
+
+	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
+	const glm::vec2 corner = seen.screenOf({2.0F, 1.0F});
+	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
+	drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
+	ASSERT_EQ(drawing->status().pointCount, 1);
+	foundationToolSetting() = assets::FoundationTool::Freeform;
+	drawing->followFoundationToolSetting();
+	EXPECT_TRUE(drawing->isRectangleTool()) << "the first corner keeps its tool";
+	EXPECT_EQ(drawing->status().pointCount, 1);
 
 	drawing->deactivate();
 	drawing->activateWallTool();
@@ -2626,11 +2628,10 @@ namespace {
 
 } // namespace
 
-TEST_F(DrawingSnapshotTest, NoToolHoldsNothingButTheLastFoundationPick) {
+TEST_F(DrawingSnapshotTest, NoToolHoldsNothing) {
 	drawing->deactivate();
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	EXPECT_FALSE(shot.tool.has_value());
-	EXPECT_EQ(world_sim::UserSettings::Get().drawing.foundationTool, assets::FoundationTool::Rectangle);
 	EXPECT_FALSE(shot.followingPointer);
 	EXPECT_TRUE(shot.points.empty());
 	EXPECT_FALSE(shot.snap.has_value());
@@ -2644,7 +2645,6 @@ TEST_F(DrawingSnapshotTest, FreeformWithTwoPointsAndThePointerOnAThirdReportsThe
 	hoverFreeform({4.0F, -4.0F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	EXPECT_EQ(shot.tool, world_sim::ToolKind::Foundation);
-	EXPECT_EQ(world_sim::UserSettings::Get().drawing.foundationTool, assets::FoundationTool::Freeform);
 	EXPECT_TRUE(shot.followingPointer);
 	ASSERT_EQ(shot.points.size(), 2U);
 	expectPoint(shot.points[0], {0.0F, 0.0F});

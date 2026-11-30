@@ -266,7 +266,7 @@ namespace world_sim::testing {
 			std::unique_ptr<GameUI>			 gameUI;
 			std::unique_ptr<DrawingSystem>	 drawingSystem;
 			std::unique_ptr<PlacementSystem> placement;
-			std::vector<assets::FoundationTool>		 pickedFoundationTools;
+			std::vector<assets::FoundationTool> pickedFoundationTools;
 		};
 
 		constexpr const char* kFailureScene = "load_failure";
@@ -320,7 +320,7 @@ namespace world_sim::testing {
 			void TearDown() override {
 				SceneTest::TearDown();
 				ecs::GoalTaskRegistry::Get().clear();
-				// A foundation tool turned on writes the Drawing Settings' foundation tool.
+				// A preset or a pick in the strip writes the Drawing Settings' foundation tool.
 				UserSettings::Get().drawing = playerDrawing;
 			}
 

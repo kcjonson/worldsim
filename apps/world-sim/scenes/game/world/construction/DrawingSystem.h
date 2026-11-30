@@ -93,7 +93,7 @@ namespace world_sim {
 		bool						  wall = false;			  // true while the wall tool is active (config strip shows presets)
 		bool						  opening = false;		  // true while the opening tool is active (config strip shows the opening type)
 		bool						  foundationEdit = false; // true while Add / Subtract is active (material locked to the target's)
-		std::optional<assets::FoundationTool> foundationTool;		  // the Rectangle or Freeform tool, while one is active (the strip's tool picker)
+		std::optional<assets::FoundationTool> foundationTool;		  // the Rectangle or Freeform tool while one is on (the strip's picker)
 		std::string					  editLabel;			  // "Add to foundation" / "Subtract from foundation" (foundationEdit only)
 		int							  pointCount = 0;
 		float		areaSquareMeters = 0.0F;	  // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, an edit's outline
@@ -194,16 +194,15 @@ namespace world_sim {
 
 		// --- Tool lifecycle ---
 
-		/// Activate the Freeform foundation tool, the polygon point by point. Enters Drawing
-		/// and makes it the Drawing Settings' foundation tool, what Build > Foundation opens.
+		/// Activate the Freeform foundation tool, the polygon point by point. Enters Drawing.
 		void activateFoundationTool();
 
-		/// Activate the Rectangle foundation tool. Enters Drawing and makes it the Drawing
-		/// Settings' foundation tool, what Build > Foundation opens.
+		/// Activate the Rectangle foundation tool. Enters Drawing.
 		void activateRectangleTool();
 
 		/// The Build menu's Foundation entry and the config strip's tool picker: activate
-		/// `tool`, dropping any other tool's shape in progress. With `tool` already on, nothing
+		/// `tool`, dropping any other tool's shape in progress, and make it the Drawing Settings'
+		/// foundation tool, what Build > Foundation opens. With `tool` already on, nothing
 		/// changes and its shape in progress stays.
 		void pickFoundationTool(assets::FoundationTool tool);
 

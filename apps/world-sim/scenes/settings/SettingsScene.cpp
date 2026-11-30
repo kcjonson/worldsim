@@ -120,7 +120,9 @@ namespace {
 					shown->setOn(*field);
 				}
 			}
-			LOG_INFO(Game, "Setting: drawing preset -> %s (foundation tool %s)", label, world_sim::foundationToolName(drawing.foundationTool));
+			LOG_INFO(
+				Game, "Setting: drawing preset -> %s (foundation tool %s)", label, world_sim::foundationToolName(drawing.foundationTool)
+			);
 			saveSettings();
 		}
 
@@ -222,17 +224,17 @@ namespace {
 					.id = id,
 					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2},
 				});
-				ui::Ref<ui::Toggle> toggle = row.addChild<ui::Toggle>({
-					.id = std::string(id) + "_toggle",
-					.size = {kRowWidth, ui::kAuto},
-					.label = label,
-					.on = field,
-					.onChange = [this, &field, label](bool on) {
-						field = on;
-						LOG_INFO(Game, "Setting: %s -> %s", label.c_str(), on ? "on" : "off");
-						saveSettings();
-					},
-				});
+				ui::Ref<ui::Toggle>	   toggle = row.addChild<ui::Toggle>({
+					   .id = std::string(id) + "_toggle",
+					   .size = {kRowWidth, ui::kAuto},
+					   .label = label,
+					   .on = field,
+					   .onChange = [this, &field, label](bool on) {
+						   field = on;
+						   LOG_INFO(Game, "Setting: %s -> %s", label.c_str(), on ? "on" : "off");
+						   saveSettings();
+					   },
+				   });
 				row.addChild<ui::Text>({
 					.id = std::string(id) + "_line",
 					.style = description,
@@ -275,7 +277,8 @@ namespace {
 			presets.addChild<ui::Text>({
 				.id = "drawing_presets_line",
 				.style = description,
-				.text = "Basic: the rectangle tool, no helpers. Freeform: point by point, no helpers. With helpers: every helper on.",
+				.text = "Basic: the rectangle tool, no helpers. Freeform: point by point, no helpers. Freeform with helpers: every helper "
+						"on. Each turns Round lengths on.",
 				.wrap = true,
 			});
 
@@ -308,9 +311,15 @@ namespace {
 				drawing.guidesFromWorldAxes
 			);
 			addDrawingSwitch("drawing_crossings", "Crossings", "Snap to where two guides meet.", drawing.guideCrossings);
-			addDrawingSwitch("drawing_common_lengths", "Common lengths", "Match the lengths of edges already built.", drawing.commonLengths);
-			addDrawingSwitch("drawing_guide_distances", "Guide distances", "Show how far the cursor is along each guide.", drawing.guideDistances);
-			addDrawingSwitch("drawing_angle_readout", "Angle readout", "Show the angle of a corner that is not square.", drawing.angleReadout);
+			addDrawingSwitch(
+				"drawing_common_lengths", "Common lengths", "Match the lengths of edges already built.", drawing.commonLengths
+			);
+			addDrawingSwitch(
+				"drawing_guide_distances", "Guide distances", "Show how far the cursor is along each guide.", drawing.guideDistances
+			);
+			addDrawingSwitch(
+				"drawing_angle_readout", "Angle readout", "Show the angle of a corner that is not square.", drawing.angleReadout
+			);
 			addDrawingSwitch(
 				"drawing_round_lengths",
 				"Round lengths to " + formatNumber(snapping.lengthIncrementMeters) + " m",
@@ -378,10 +387,10 @@ namespace {
 			}
 		}
 
-		bool						  overAnotherScene;
-		app::App*					  owner = nullptr;
-		ui::Ref<ui::SegmentedControl> sizeChoice;
-		ui::Ref<ui::Button>			  sizeReset;
+		bool											   overAnotherScene;
+		app::App*										   owner = nullptr;
+		ui::Ref<ui::SegmentedControl>					   sizeChoice;
+		ui::Ref<ui::Button>								   sizeReset;
 		std::vector<std::pair<bool*, ui::Ref<ui::Toggle>>> drawingToggles;
 	};
 

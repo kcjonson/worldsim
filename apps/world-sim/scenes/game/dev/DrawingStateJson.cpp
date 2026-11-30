@@ -157,7 +157,8 @@ namespace world_sim {
 		const bool rectangleTool = snapshot.tool == ToolKind::FoundationRectangle;
 		std::ostringstream out;
 		out << "{\"tool\":\"" << toolName(snapshot.tool) << "\",\"followingPointer\":" << (snapshot.followingPointer ? "true" : "false")
-			<< ",\"pointer\":" << (snapshot.pointer ? pointJson(*snapshot.pointer) : "null") << ",\"points\":" << pointListJson(snapshot.points);
+			<< ",\"pointer\":" << (snapshot.pointer ? pointJson(*snapshot.pointer) : "null")
+			<< ",\"points\":" << pointListJson(snapshot.points);
 
 		if (rectangleTool) {
 			out << ",\"rectangle\":{\"pressPending\":" << (snapshot.pressPending ? "true" : "false") << ",\"firstCorner\":"
