@@ -988,6 +988,34 @@ TEST_F(CrateInARoomTest, ReachableClearGroundIsTakenOverNearerClearGroundBeyondA
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls)));
 }
 
+// A planned wall blocks nobody's reach: with a crate already at the search's first spot, the next is beyond a planned wall
+// just east of it, and the crate goes there, clear of the wall's band.
+TEST_F(CrateInARoomTest, APlannedWallDoesNotKeepACrateFromTheGroundBeyondIt) {
+	ASSERT_NO_FATAL_FAILURE(loadConstructionConfig());
+	navigation->setConstructionWorld(&walls);
+	placement->setConstructionWorld(&walls);
+	const glm::vec2 center{10.0F, kCreekY + 8.0F};
+	const float		wallX = center.x + 0.55F;
+	ASSERT_TRUE(walls
+					.commitSegment(
+						geometry::quantize({wallX, center.y - 2.0F}),
+						geometry::quantize({wallX, center.y + 2.0F}),
+						"Wood",
+						"Standard",
+						construction::kInvalidFoundation,
+						0
+					)
+					.ok());
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+
+	const glm::vec2						   at{center.x, center.y + worldview::kCrateHeight * 0.5F};
+	const std::vector<ecs::GroundOccupant> first{{center, worldview::kPackagedFootprintRadius, 0, false}};
+	const glm::vec2						   spot = worldview::packagedFootprintCenter(placement->crateSetDownSpot(at, first));
+	EXPECT_GT(spot.x, wallX) << "crate at (" << spot.x << ", " << spot.y << ") on this side of the planned wall";
+	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls)));
+}
+
 // A colonist standing in a doorway sets a crate down: the wall he stands in reads open to him, so the crate goes to
 // buildable ground on one side rather than to the last resort, which here is the ford.
 TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround) {
