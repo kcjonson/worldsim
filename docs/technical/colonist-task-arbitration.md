@@ -116,7 +116,7 @@ behavior and nothing ranks on them:
 | Rung | Trigger | Status |
 |------|---------|--------|
 | `survival` | Active threat, flee | Reserved, not this epic |
-| `critical_need` | Any need past its own critical threshold (the human's `needs.xml`) | Implemented |
+| `critical_need` | Any need past its own critical threshold (its `<need>` entry under `assets/config/behaviors/`) | Implemented |
 | `player_order` | Player queues a direct command | Reserved, separate epic |
 | `committed_work` | A queued craft/build and its provisioning chain | Implemented, sticky |
 | `ordinary_need` | A need past the comfort threshold | Implemented |

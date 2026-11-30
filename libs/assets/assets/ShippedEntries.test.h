@@ -39,18 +39,17 @@ namespace assets::testing {
 		return names;
 	}
 
-	/// The shipped config's sources, with the ladder's `rungs` and the sim's `trackedNeeds`; every creature folder's
-	/// structural errors are in `errors`.
+	/// The shipped config's sources, with the ladder's `rungs`; every creature folder's structural errors are in
+	/// `errors`.
 	struct ShippedEntrySources {
 		EntrySources			 sources;
 		std::vector<std::string> errors;
 	};
 
-	inline ShippedEntrySources shippedEntrySources(std::vector<std::string> rungs, std::vector<std::string> trackedNeeds) {
+	inline ShippedEntrySources shippedEntrySources(std::vector<std::string> rungs) {
 		ShippedEntrySources shipped;
 		shipped.sources.configRoot = shippedRepoRoot() / "assets" / "config";
 		shipped.sources.rungs = std::move(rungs);
-		shipped.sources.trackedNeeds = std::move(trackedNeeds);
 		shipped.sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 			const auto found = shippedDefinitionNames().find(name);
 			return found == shippedDefinitionNames().end() ? std::nullopt : std::optional<uint32_t>(found->second);

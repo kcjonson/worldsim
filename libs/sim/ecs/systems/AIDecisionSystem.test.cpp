@@ -7873,7 +7873,6 @@ namespace ecs::test {
 				"chain-mesh",
 				ecs::testing::SyntheticEntryOptions{
 					.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
-					.trackedNeeds = trackedNeedIds(),
 					.shippedFolders = {"behaviors", "actions"},
 					.creatures = {"Tester"},
 				}

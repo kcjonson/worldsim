@@ -172,6 +172,7 @@ namespace {
 			entries = std::move(loadedState->entries);
 			chainEntries = std::move(loadedState->chainEntries);
 			rowConditions = std::move(loadedState->rowConditions);
+			needLevels = loadedState->needLevels;
 			LOG_INFO(Game, "Loaded world: %zu chunks, %zu processed", m_chunkManager->loadedChunkCount(), m_processedChunks.size());
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			// The camera loads only chunks that can show; the rest would be drawn under the cover's opaque fill.
@@ -1225,6 +1226,7 @@ namespace {
 			colonistRules = {};
 			actionEntries = {};
 			chainEntries = {};
+			needLevels = {};
 			entries = {};
 			m_placementExecutor.reset();
 			m_chunkManager.reset();
@@ -1706,7 +1708,7 @@ namespace {
 			ecsWorld->addComponent<ecs::AnimationState>(entity, ecs::AnimationState{});	  // Walk-cycle phase
 			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{"Human", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			ecsWorld->addComponent<ecs::Colonist>(entity, ecs::Colonist{newName});
-			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(*colonistRules.needLevels));
+			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(needLevels));
 			ecsWorld->getSystem<ecs::MoodSystem>().startMood(entity);
 
 			// Roll attributes and traits from one generator seeded per entity, so colonists vary
@@ -2363,6 +2365,8 @@ namespace {
 		assets::EntryLibrary								entries;
 		ecs::ChainEntries									chainEntries;
 		conditions::RowConditions							rowConditions;
+		// The human's need levels, drains, and mood costs, which each spawned colonist's needs are built from.
+		ecs::NeedLevels										needLevels;
 		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
 		std::unique_ptr<worldview::ChunkRenderer>		   m_renderer;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;

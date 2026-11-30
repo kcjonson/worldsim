@@ -30,7 +30,6 @@ namespace {
 			write("memory.xml", "<Memory/>");
 			write("traits.xml", "<Traits/>");
 			write("attributes.xml", "<Attributes/>");
-			write("needs.xml", "<Needs/>");
 		}
 
 		void TearDown() override { std::filesystem::remove_all(root); }
@@ -56,7 +55,7 @@ namespace {
 		std::filesystem::path folder;
 	};
 
-	constexpr const char* kRoots = "(<Mood>, <Memory>, <Traits>, <Attributes>, <Needs>, <creature>, <behavior>)";
+	constexpr const char* kRoots = "(<Mood>, <Memory>, <Traits>, <Attributes>, <creature>, <behavior>)";
 
 } // namespace
 
@@ -75,7 +74,6 @@ TEST_F(CreatureConfigFilesTest, EachFileGoesToItsRootsListInFileNameOrder) {
 	EXPECT_EQ(names(found.mood), (std::vector<std::string>{"mood.xml"}));
 	EXPECT_EQ(names(found.memory), (std::vector<std::string>{"memory.xml"}));
 	EXPECT_EQ(names(found.attributes), (std::vector<std::string>{"attributes.xml"}));
-	EXPECT_EQ(names(found.needs), (std::vector<std::string>{"needs.xml"}));
 	EXPECT_EQ(found.folder, folder);
 }
 
@@ -103,7 +101,7 @@ TEST_F(CreatureConfigFilesTest, ABrokenOrMisRootedMoodFileIsOneErrorNamingIt) {
 }
 
 TEST_F(CreatureConfigFilesTest, AKindWithNoFileIsNoFaultOfTheFoldersButMissingKindsNamesIt) {
-	std::filesystem::remove(folder / "needs.xml");
+	std::filesystem::remove(folder / "attributes.xml");
 	std::filesystem::remove(folder / "traits.xml");
 	const CreatureConfigFiles found = creatureConfigFiles(folder);
 	EXPECT_TRUE(found.errors.empty()) << ::testing::PrintToString(found.errors);
@@ -111,19 +109,19 @@ TEST_F(CreatureConfigFilesTest, AKindWithNoFileIsNoFaultOfTheFoldersButMissingKi
 		missingKinds(found),
 		(std::vector<std::string>{
 			"[creatures] creatures/Cow: no file has a <Traits> root",
-			"[creatures] creatures/Cow: no file has a <Needs> root",
+			"[creatures] creatures/Cow: no file has a <Attributes> root",
 		})
 	);
 }
 
 TEST_F(CreatureConfigFilesTest, AFolderWithOnlyItsDefinitionIsClean) {
-	for (const char* name : {"mood.xml", "memory.xml", "traits.xml", "attributes.xml", "needs.xml"}) {
+	for (const char* name : {"mood.xml", "memory.xml", "traits.xml", "attributes.xml"}) {
 		std::filesystem::remove(folder / name);
 	}
 	write("cow.svg", "<svg/>");
 	const CreatureConfigFiles found = creatureConfigFiles(folder);
 	EXPECT_TRUE(found.errors.empty()) << ::testing::PrintToString(found.errors);
-	EXPECT_EQ(missingKinds(found).size(), 5U);
+	EXPECT_EQ(missingKinds(found).size(), 4U);
 }
 
 TEST_F(CreatureConfigFilesTest, ASecondMoodFileIsOneError) {

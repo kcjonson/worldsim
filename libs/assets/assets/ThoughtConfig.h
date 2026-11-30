@@ -5,7 +5,7 @@
 // type by adding a file. Conditions are kept as text here; the sim parses them against its vocabulary.
 // See /docs/design/game-systems/colonists/thoughts.md (Data).
 
-#include "assets/NeedsConfig.h"
+#include "assets/NeedLevelNames.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -67,7 +67,7 @@ namespace assets {
 	/// sim's needs and actions when it builds the types.
 	struct ThoughtSourceDef {
 		ThoughtTrigger trigger = ThoughtTrigger::Idle;
-		std::string	   need;			 // NeedFalls, NeedRises: the need's label
+		std::string	   need;			 // NeedFalls, NeedRises: the need's id
 		std::size_t	   threshold = 0;	 // NeedFalls, NeedRises: an index into kNeedThresholdNames
 		std::string	   action;			 // ActionStarts, ActionFinishes: an action entry's id
 		/// ActionStarts, ActionFinishes (`on`): kGroundName when the action is about no thing, or a capability

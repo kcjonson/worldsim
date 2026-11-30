@@ -95,12 +95,25 @@ namespace ecs::testing {
 		return attributes;
 	}
 
-	/// The shipped need levels, loaded once, so a test's colonists seek at the thresholds the game's do.
+	/// The shipped behavior library, loaded once. It is given no ladder: the shipped entries hold no work entry, the
+	/// one reader of the rungs.
+	inline const assets::EntryLibrary& shippedEntries() {
+		static const assets::EntryLibrary library = [] {
+			const assets::testing::ShippedEntrySources shipped = assets::testing::shippedEntrySources({});
+			stopOnErrors("creature folders", shipped.errors);
+			assets::EntryLoad load = assets::loadEntries(shipped.sources);
+			stopOnErrors("entries", load.errors);
+			return std::move(load.library);
+		}();
+		return library;
+	}
+
+	/// The shipped human's need levels, drains, and mood costs, loaded once, so a test's colonists drain and seek as
+	/// the game's do.
 	inline const NeedLevels& shippedNeedLevels() {
 		static const NeedLevels levels = [] {
 			NeedLevels loaded;
-			const assets::CreatureConfigFiles human = shippedHumanConfig();
-			stopOnErrors("need levels", loadNeedLevels(loaded, human.needs, human.folder));
+			stopOnErrors("need levels", loaded.load(shippedEntries(), "Human"));
 			return loaded;
 		}();
 		return levels;
@@ -109,19 +122,6 @@ namespace ecs::testing {
 	/// A colonist's needs as the game spawns them.
 	inline NeedsComponent shippedNeeds() {
 		return NeedsComponent(shippedNeedLevels());
-	}
-
-	/// The shipped behavior library, loaded once. It is given no ladder: the shipped entries hold no work entry, the
-	/// one reader of the rungs.
-	inline const assets::EntryLibrary& shippedEntries() {
-		static const assets::EntryLibrary library = [] {
-			const assets::testing::ShippedEntrySources shipped = assets::testing::shippedEntrySources({}, trackedNeedIds());
-			stopOnErrors("creature folders", shipped.errors);
-			assets::EntryLoad load = assets::loadEntries(shipped.sources);
-			stopOnErrors("entries", load.errors);
-			return std::move(load.library);
-		}();
-		return library;
 	}
 
 	/// The shipped action entries the factories and the hands rule read, resolved once.

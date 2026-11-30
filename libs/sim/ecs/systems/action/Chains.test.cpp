@@ -230,7 +230,6 @@ namespace ecs::test {
 					"chains",
 					ecs::testing::SyntheticEntryOptions{
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
-						.trackedNeeds = trackedNeedIds(),
 						.shippedFolders = {"behaviors", "actions"},
 						.creatures = {"Tester", "Backward", "Doomer", "Arriver", "Idler", "Chooser"},
 					}
@@ -1079,8 +1078,7 @@ namespace ecs::test {
 			"row-conditions",
 			ecs::testing::SyntheticEntryOptions{
 				.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
-				.trackedNeeds = trackedNeedIds(),
-				.shippedFolders = {"actions"},
+				.shippedFolders = {"behaviors", "actions"},
 				.creatures = {"First", "Second"},
 			}
 		);

@@ -34,15 +34,15 @@ namespace ecs::test {
 
 		constexpr std::string_view kNeedTypes = R"(
   <thought id="peckish" label="Peckish" importance="trivial">
-    <source trigger="needFalls" need="Hunger" threshold="seek"/>
+    <source trigger="needFalls" need="hunger" threshold="seek"/>
     <feeling is="annoyed"/>
   </thought>
   <thought id="starving" label="Starving" importance="normal">
-    <source trigger="needFalls" need="Hunger" threshold="critical"/>
+    <source trigger="needFalls" need="hunger" threshold="critical"/>
     <feeling is="miserable"/>
   </thought>
   <thought id="fed" label="Fed" importance="trivial">
-    <source trigger="needRises" need="Hunger" threshold="seek"/>
+    <source trigger="needRises" need="hunger" threshold="seek"/>
     <feeling is="relieved"/>
   </thought>
 )";

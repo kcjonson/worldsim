@@ -68,7 +68,7 @@ TEST_F(GameConfigTest, ABrokenHumanFolderIsTheLoadsOnlyErrorsAndNeitherLoaderRun
 		result.errors,
 		std::vector<std::string>{
 			"[creatures] herd.xml: the root element <Herd> is not one a creature folder holds (<Mood>, <Memory>, <Traits>, <Attributes>, "
-			"<Needs>, <creature>, <behavior>)"
+			"<creature>, <behavior>)"
 		}
 	);
 	EXPECT_TRUE(assets::MoodConfig::Get().loaded()) << "loadWorkConfig never ran";
@@ -76,7 +76,7 @@ TEST_F(GameConfigTest, ABrokenHumanFolderIsTheLoadsOnlyErrorsAndNeitherLoaderRun
 }
 
 TEST_F(GameConfigTest, EachKindTheHumanLacksIsOneErrorAndNeitherLoaderRuns) {
-	std::filesystem::remove(human / "needs.xml");
+	std::filesystem::remove(human / "attributes.xml");
 	std::filesystem::remove(human / "memory.xml");
 
 	const world_sim::GameConfigLoad result = load();
@@ -84,7 +84,7 @@ TEST_F(GameConfigTest, EachKindTheHumanLacksIsOneErrorAndNeitherLoaderRuns) {
 		result.errors,
 		(std::vector<std::string>{
 			"[creatures] creatures/Human: no file has a <Memory> root",
-			"[creatures] creatures/Human: no file has a <Needs> root",
+			"[creatures] creatures/Human: no file has a <Attributes> root",
 		})
 	);
 	EXPECT_TRUE(assets::MoodConfig::Get().loaded()) << "loadWorkConfig never ran";
@@ -170,6 +170,36 @@ TEST_F(GameConfigNamesTest, ARowConditionTheVocabularyCannotParseFailsTheLoad) {
 	EXPECT_EQ(unknown.errors[0].rfind("[behaviors] test/rows.xml: <behavior id=\"rows\"> row 1 <idle>: ", 0), 0U) << unknown.errors[0];
 	EXPECT_FALSE(unknown.entries.findBehavior("test/rows").valid()) << "a failed load leaves the library empty";
 	EXPECT_TRUE(unknown.rowConditions.compiledFrom(unknown.entries)) << "and its row conditions with it";
+}
+
+TEST_F(GameConfigNamesTest, AHumanWithoutANeedTheSimTracksFailsTheLoad) {
+	EXPECT_TRUE(loadAll().needLevels.loaded()) << "the human's need levels resolve with the load";
+
+	// A human that neither includes the behavior bringing hygiene nor gives its cost.
+	std::ofstream(human / "Human.xml") << R"(<AssetDefinitions><AssetDef>
+  <defName>Human</defName><assetType>simple</assetType><svgPath>human.svg</svgPath><motion>biped.motion.xml</motion>
+  <creature mood="true">
+    <behavior id="human/eating"/>
+    <behavior id="common/drinking_at_water"/>
+    <behavior id="human/sleeping"/>
+    <behavior id="human/relieving"/>
+    <behavior id="human/enjoying_nature"/>
+    <behavior id="human/temperature"/>
+    <moodCost need="hunger" cost="25"/>
+    <moodCost need="thirst" cost="25"/>
+    <moodCost need="energy" cost="20"/>
+    <moodCost need="bladder" cost="10"/>
+    <moodCost need="digestion" cost="10"/>
+    <moodCost need="recreation" cost="15"/>
+    <moodCost need="temperature" cost="60"/>
+  </creature>
+</AssetDef></AssetDefinitions>)";
+	const world_sim::GameConfigLoad lacking = loadAll();
+	EXPECT_EQ(
+		lacking.errors,
+		std::vector<std::string>{"[creatures] Human: has no need \"hygiene\", which the sim tracks for every colonist"}
+	);
+	EXPECT_FALSE(lacking.needLevels.loaded()) << "a failed load keeps no need levels";
 }
 
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {

@@ -8,13 +8,25 @@
     <svgPath>human.svg</svgPath>
     <motion>biped.motion.xml</motion>
     <worldHeight>1.0</worldHeight>
-    <!-- The creature: its behaviors and mood costs, read by the creature loader, not the asset registry. -->
+    <!-- The creature: its behaviors and mood costs, read by the creature loader, not the asset registry. A
+         behavior brings its needs (assets/config/behaviors). A <moodCost> is the most mood a need takes off, at
+         its worst (a penalty of 1 on the curve in mood.xml beside this file); 0 leaves it out of mood. -->
     <creature mood="true">
       <behavior id="human/eating"/>
       <behavior id="common/drinking_at_water"/>
       <behavior id="human/sleeping"/>
       <behavior id="human/relieving"/>
       <behavior id="human/washing"/>
+      <behavior id="human/enjoying_nature"/>
+      <behavior id="human/temperature"/>
+      <moodCost need="hunger" cost="25"/>
+      <moodCost need="thirst" cost="25"/>
+      <moodCost need="energy" cost="20"/>
+      <moodCost need="bladder" cost="10"/>
+      <moodCost need="digestion" cost="10"/>
+      <moodCost need="hygiene" cost="15"/>
+      <moodCost need="recreation" cost="15"/>
+      <moodCost need="temperature" cost="60"/>
     </creature>
   </AssetDef>
 
