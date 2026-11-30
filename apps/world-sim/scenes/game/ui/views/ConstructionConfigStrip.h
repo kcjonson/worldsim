@@ -31,9 +31,9 @@ namespace world_sim {
 
 		struct Args {
 			UI_COMMON_ARGS
-			std::function<void(FoundationTool)>		onFoundationToolSelected; // a tool picker card
-			std::function<void(const std::string&)> onMaterialSelected;
-			std::function<void(const std::string&)> onThicknessSelected; // wall mode
+			std::function<void(assets::FoundationTool)> onFoundationToolSelected; // a tool picker card
+			std::function<void(const std::string&)>		onMaterialSelected;
+			std::function<void(const std::string&)>		onThicknessSelected; // wall mode
 		};
 
 		explicit ConstructionConfigStrip(const Args& args);
@@ -55,21 +55,21 @@ namespace world_sim {
 		void showCards();
 		void showReadouts();
 
-		std::function<void(FoundationTool)>		   onFoundationToolSelected;
-		std::function<void(const std::string&)>	   onMaterialSelected;
-		std::function<void(const std::string&)>	   onThicknessSelected;
-		std::vector<std::pair<std::string, float>> materials;
-		std::vector<ThicknessPresetInfo>		   presets;
-		DrawingStatus							   status;
-		ui::ColorToken							   messageColor{};
-		ui::Ref<ui::Component>					   toolPicker;
-		std::vector<ui::Ref<ui::Component>>		   toolCards;
-		ui::Ref<ui::Component>					   materialCards;
-		ui::Ref<ui::Component>					   presetCards;
-		ui::Ref<ui::Component>					   readouts;
-		ui::Ref<ui::Text>						   readoutTop;
-		ui::Ref<ui::Text>						   readoutBottom;
-		ui::Ref<ui::Text>						   message;
+		std::function<void(assets::FoundationTool)> onFoundationToolSelected;
+		std::function<void(const std::string&)>		onMaterialSelected;
+		std::function<void(const std::string&)>		onThicknessSelected;
+		std::vector<std::pair<std::string, float>>	materials;
+		std::vector<ThicknessPresetInfo>			presets;
+		DrawingStatus								status;
+		ui::ColorToken								messageColor{};
+		ui::Ref<ui::Component>						toolPicker;
+		std::vector<ui::Ref<ui::Component>>			toolCards;
+		ui::Ref<ui::Component>						materialCards;
+		ui::Ref<ui::Component>						presetCards;
+		ui::Ref<ui::Component>						readouts;
+		ui::Ref<ui::Text>							readoutTop;
+		ui::Ref<ui::Text>							readoutBottom;
+		ui::Ref<ui::Text>							message;
 	};
 
 } // namespace world_sim

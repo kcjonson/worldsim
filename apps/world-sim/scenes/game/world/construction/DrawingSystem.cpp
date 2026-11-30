@@ -317,36 +317,44 @@ namespace world_sim {
 
 	void DrawingSystem::activateFoundationTool() {
 		startTool(ToolKind::Foundation);
-		lastFoundationTool_ = FoundationTool::Freeform;
 		LOG_INFO(Game, "Freeform foundation tool activated (material=%s)", activeMaterial_.c_str());
 	}
 
 	void DrawingSystem::activateRectangleTool() {
 		startTool(ToolKind::FoundationRectangle);
-		lastFoundationTool_ = FoundationTool::Rectangle;
 		LOG_INFO(Game, "Rectangle foundation tool activated (material=%s)", activeMaterial_.c_str());
 	}
 
-	void DrawingSystem::pickFoundationTool(FoundationTool tool) {
+	void DrawingSystem::pickFoundationTool(assets::FoundationTool tool) {
+		// Recorded even with `tool` already on: a preset may have named the other one since.
+		UserSettings::Get().drawing.foundationTool = tool;
 		if (activeFoundationTool() == tool) {
 			return;
 		}
-		if (tool == FoundationTool::Rectangle) {
+		if (tool == assets::FoundationTool::Rectangle) {
 			activateRectangleTool();
 		} else {
 			activateFoundationTool();
 		}
 	}
 
-	std::optional<FoundationTool> DrawingSystem::activeFoundationTool() const {
+	void DrawingSystem::followFoundationToolSetting() {
+		const std::optional<assets::FoundationTool> active = activeFoundationTool();
+		if (!active || !points_.empty() || rectanglePress_) {
+			return;
+		}
+		pickFoundationTool(UserSettings::Get().drawing.foundationTool);
+	}
+
+	std::optional<assets::FoundationTool> DrawingSystem::activeFoundationTool() const {
 		if (!isActive()) {
 			return std::nullopt;
 		}
 		switch (activeTool_) {
 			case ToolKind::FoundationRectangle:
-				return FoundationTool::Rectangle;
+				return assets::FoundationTool::Rectangle;
 			case ToolKind::Foundation:
-				return FoundationTool::Freeform;
+				return assets::FoundationTool::Freeform;
 			case ToolKind::FoundationEdit:
 			case ToolKind::Wall:
 			case ToolKind::Opening:
@@ -2100,7 +2108,6 @@ namespace world_sim {
 
 	DrawingSnapshot DrawingSystem::snapshot() const {
 		DrawingSnapshot shot;
-		shot.lastFoundationTool = lastFoundationTool_;
 		shot.tool = activeTool();
 		if (!shot.tool) {
 			// The tool kind outlives the tool, so status() would still carry the last tool's extras.

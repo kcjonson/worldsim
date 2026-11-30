@@ -37,13 +37,13 @@ namespace world_sim {
 
 		// The tool picker's cards, in the order they show.
 		struct FoundationToolCard {
-			FoundationTool tool;
-			const char*	   name;
-			const char*	   detail;
+			assets::FoundationTool tool;
+			const char*			   name;
+			const char*			   detail;
 		};
 		constexpr std::array<FoundationToolCard, 2> kFoundationToolCards{{
-			{FoundationTool::Rectangle, "Rectangle", "Two corners"},
-			{FoundationTool::Freeform, "Freeform", "Point by point"},
+			{assets::FoundationTool::Rectangle, "Rectangle", "Two corners"},
+			{assets::FoundationTool::Freeform, "Freeform", "Point by point"},
 		}};
 
 		// A tool, material, or thickness card: its name over a detail line. Picked, it takes the active wash and
@@ -285,7 +285,7 @@ namespace world_sim {
 			top->setStyle(topStyle);
 		}
 
-		const bool rectangle = status.foundationTool == FoundationTool::Rectangle;
+		const bool rectangle = status.foundationTool == assets::FoundationTool::Rectangle;
 		// A rectangle has no points to count, and its size reads at the cursor.
 		bottom->setVisible(!rectangle);
 		if (status.foundationEdit) {

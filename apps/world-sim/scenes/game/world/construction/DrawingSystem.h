@@ -87,20 +87,13 @@ namespace world_sim {
 		Opening,
 	};
 
-	/// The two foundation tools, between which the Build menu's Foundation entry and the
-	/// config strip's tool picker choose.
-	enum class FoundationTool {
-		Rectangle,
-		Freeform,
-	};
-
 	/// Live status of the in-progress shape, surfaced to the config strip.
 	struct DrawingStatus {
 		bool						  active = false;		  // tool is on (config strip visible)
 		bool						  wall = false;			  // true while the wall tool is active (config strip shows presets)
 		bool						  opening = false;		  // true while the opening tool is active (config strip shows the opening type)
 		bool						  foundationEdit = false; // true while Add / Subtract is active (material locked to the target's)
-		std::optional<FoundationTool> foundationTool;		  // the Rectangle or Freeform tool, while one is active (the strip's tool picker)
+		std::optional<assets::FoundationTool> foundationTool;		  // the Rectangle or Freeform tool while one is on (the strip's picker)
 		std::string					  editLabel;			  // "Add to foundation" / "Subtract from foundation" (foundationEdit only)
 		int							  pointCount = 0;
 		float		areaSquareMeters = 0.0F;	  // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, an edit's outline
@@ -146,7 +139,6 @@ namespace world_sim {
 		};
 
 		std::optional<ToolKind>							tool;
-		FoundationTool									lastFoundationTool = FoundationTool::Rectangle;
 		construction::FoundationId						editTarget = construction::kInvalidFoundation; // the Add / Subtract tool only
 		std::optional<construction::FoundationEditMode> editMode;									   // the Add / Subtract tool only
 		std::string										openingType;								   // the opening tool only
@@ -202,22 +194,22 @@ namespace world_sim {
 
 		// --- Tool lifecycle ---
 
-		/// Activate the Freeform foundation tool, the polygon point by point. Enters Drawing
-		/// and makes it the session's foundation pick.
+		/// Activate the Freeform foundation tool, the polygon point by point. Enters Drawing.
 		void activateFoundationTool();
 
-		/// Activate the Rectangle foundation tool. Enters Drawing and makes it the session's
-		/// foundation pick.
+		/// Activate the Rectangle foundation tool. Enters Drawing.
 		void activateRectangleTool();
 
-		/// The foundation tool last activated this session, Rectangle before either was:
-		/// what the Build menu's Foundation entry opens.
-		[[nodiscard]] FoundationTool lastFoundationTool() const { return lastFoundationTool_; }
-
 		/// The Build menu's Foundation entry and the config strip's tool picker: activate
-		/// `tool`, dropping any other tool's shape in progress. With `tool` already on, nothing
+		/// `tool`, dropping any other tool's shape in progress, and make it the Drawing Settings'
+		/// foundation tool, what Build > Foundation opens. With `tool` already on, nothing
 		/// changes and its shape in progress stays.
-		void pickFoundationTool(FoundationTool tool);
+		void pickFoundationTool(assets::FoundationTool tool);
+
+		/// A foundation tool left on with nothing placed switches to the one the Drawing Settings
+		/// now hold (a preset pressed over the paused game); one with a point or a pressed
+		/// corner keeps its shape and its tool.
+		void followFoundationToolSetting();
 
 		/// Activate the wall tool (from the Build menu). Enters Drawing in wall mode.
 		void activateWallTool();
@@ -524,7 +516,7 @@ namespace world_sim {
 		void startTool(ToolKind tool);
 
 		/// The Rectangle or Freeform tool while one is on.
-		[[nodiscard]] std::optional<FoundationTool> activeFoundationTool() const;
+		[[nodiscard]] std::optional<assets::FoundationTool> activeFoundationTool() const;
 
 		// --- Rectangle tool ---
 
@@ -828,9 +820,6 @@ namespace world_sim {
 			construction::OpeningId opening = construction::kInvalidOpening;
 		};
 		std::optional<Placement> lastPlacement_;
-
-		// The foundation tool the Build menu's Foundation entry opens: the last one activated.
-		FoundationTool lastFoundationTool_ = FoundationTool::Rectangle;
 
 		bool keyGuideCollapsed_ = false;
 

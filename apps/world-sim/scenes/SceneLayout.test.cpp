@@ -38,6 +38,7 @@
 #include <ui/components/DropdownButton.h>
 #include <ui/components/TabBar.h>
 #include <ui/components/Toast.h>
+#include <ui/components/Toggle.h>
 #include <ui/shapes/Text.h>
 #include <utils/ResourcePath.h>
 #include <world/camera/WorldCamera.h>
@@ -111,7 +112,7 @@ namespace world_sim::testing {
 			[[nodiscard]] ecs::ThoughtEventTypeId thoughtType(std::string_view name) const { return thoughtTypes.type(name); }
 			[[nodiscard]] DrawingSystem&		  drawing() { return *drawingSystem; }
 			// What the strip's tool picker asked for, in order.
-			[[nodiscard]] const std::vector<FoundationTool>& foundationToolPicks() const { return pickedFoundationTools; }
+			[[nodiscard]] const std::vector<assets::FoundationTool>& foundationToolPicks() const { return pickedFoundationTools; }
 
 			void onEnter(app::App& /*app*/) override {
 				theme::apply(ui());
@@ -119,7 +120,7 @@ namespace world_sim::testing {
 					.root = root(),
 					.traits = traits,
 					.onFoundationToolSelected =
-						[this](FoundationTool tool) {
+						[this](assets::FoundationTool tool) {
 							pickedFoundationTools.push_back(tool);
 							drawingSystem->pickFoundationTool(tool);
 						},
@@ -265,7 +266,7 @@ namespace world_sim::testing {
 			std::unique_ptr<GameUI>			 gameUI;
 			std::unique_ptr<DrawingSystem>	 drawingSystem;
 			std::unique_ptr<PlacementSystem> placement;
-			std::vector<FoundationTool>		 pickedFoundationTools;
+			std::vector<assets::FoundationTool> pickedFoundationTools;
 		};
 
 		constexpr const char* kFailureScene = "load_failure";
@@ -313,12 +314,17 @@ namespace world_sim::testing {
 				// The menu's backdrop and Quick Start read the shipped planet; here, as on CI, there is none.
 				ASSERT_FALSE(Foundation::findResource(kQuickstartPlanetResource).has_value());
 				NewGameSetup::Reset();
+				playerDrawing = UserSettings::Get().drawing;
 			}
 
 			void TearDown() override {
 				SceneTest::TearDown();
 				ecs::GoalTaskRegistry::Get().clear();
+				// A preset or a pick in the strip writes the Drawing Settings' foundation tool.
+				UserSettings::Get().drawing = playerDrawing;
 			}
+
+			DrawingSettings playerDrawing;
 
 			// The HUD over its world, the station and the box spawned, run long enough for its 5 Hz models to fill.
 			HudScene& openHud(HudScene::Open open = {}, bool wireBarCallbacks = false) {
@@ -449,7 +455,7 @@ namespace world_sim::testing {
 
 		// The Settings list's content is taller than the reference canvas, so it scrolls there; it fits without
 		// scrolling from this canvas height at the default interface size.
-		constexpr float kSettingsListFitsFromCanvasHeight = 1100.0F;
+		constexpr float kSettingsListFitsFromCanvasHeight = 1180.0F;
 
 		// The prototype modal's cap, which the dossier's panel keeps to.
 		constexpr float kDossierMaxWidthShare = 0.92F;
@@ -470,6 +476,22 @@ namespace world_sim::testing {
 		ASSERT_NE(shown("interface_size_choice"), nullptr);
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({{.id = "settings_list", .belowCanvasHeight = kSettingsListFitsFromCanvasHeight}}), "");
+
+		// A preset shows on the switches at once, and names the foundation tool.
+		const auto switchedOn = [this](std::string_view id) {
+			const auto* toggle = static_cast<const ui::Toggle*>(shown(id));
+			return toggle != nullptr && toggle->isOn();
+		};
+		press("drawing_preset_helpers");
+		EXPECT_TRUE(switchedOn("drawing_angle_steps_toggle"));
+		EXPECT_TRUE(switchedOn("drawing_angle_readout_toggle"));
+		EXPECT_TRUE(switchedOn("drawing_round_lengths_toggle"));
+		EXPECT_EQ(UserSettings::Get().drawing.foundationTool, assets::FoundationTool::Freeform);
+		press("drawing_preset_basic");
+		EXPECT_FALSE(switchedOn("drawing_angle_steps_toggle"));
+		EXPECT_FALSE(switchedOn("drawing_angle_readout_toggle"));
+		EXPECT_TRUE(switchedOn("drawing_round_lengths_toggle"));
+		EXPECT_EQ(UserSettings::Get().drawing.foundationTool, assets::FoundationTool::Rectangle);
 	}
 
 	TEST_F(SceneLayout, ScenarioSelectHoldsTogether) {
@@ -611,12 +633,12 @@ namespace world_sim::testing {
 		frame();
 		EXPECT_GT(borderOf("config_strip_tool_Rectangle"), borderOf("config_strip_tool_Freeform"));
 		press("config_strip_tool_Freeform");
-		EXPECT_EQ(scene.foundationToolPicks(), std::vector<FoundationTool>{FoundationTool::Freeform});
-		EXPECT_EQ(scene.drawing().status().foundationTool, FoundationTool::Freeform);
+		EXPECT_EQ(scene.foundationToolPicks(), std::vector<assets::FoundationTool>{assets::FoundationTool::Freeform});
+		EXPECT_EQ(scene.drawing().status().foundationTool, assets::FoundationTool::Freeform);
 		frame();
 		EXPECT_GT(borderOf("config_strip_tool_Freeform"), borderOf("config_strip_tool_Rectangle"));
 		press("config_strip_tool_Rectangle");
-		EXPECT_EQ(scene.foundationToolPicks().back(), FoundationTool::Rectangle);
+		EXPECT_EQ(scene.foundationToolPicks().back(), assets::FoundationTool::Rectangle);
 		EXPECT_TRUE(scene.drawing().isRectangleTool());
 	}
 
