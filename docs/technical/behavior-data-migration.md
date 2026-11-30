@@ -64,9 +64,11 @@ All of it is on `main` and on this branch.
   `actionTypeFromName`, and `ThoughtSourceSystem` holds an `ActionType`. The thought data names
   actions by entry id since ticket 11 and needs by need id (`need="hunger"`) since ticket 16.
 - Colony membership does not exist: `kinds.xml` maps `colonist` to every mover of the definition.
-- Config: `assets/config/legacy/work-types.xml` (`WorkTypeRegistry`, read by nothing but `ConfigValidator`), and
+- Config: `assets/config/work/categories.xml`, the seven work categories as `<category>` entries (ids,
+  labels, order, `canDisable`; ticket 37 deleted `legacy/work-types.xml`, `WorkTypeRegistry`, and
+  `<WorkCategoryOrder>`, with the work types, which nothing read, and `Skills::canPerformWorkType`), and
   `assets/config/arbitration/priority-tuning.xml` (the `<ladder>`, read by `PriorityConfig::decisionRungs`
-  and the work entries' `rung`; `<WorkCategoryOrder>` parsed and unused; `<TaskTiers>` deleted by ticket 10). Ticket 9 deleted `task-chains.xml` and `TaskChainRegistry`.
+  and the work entries' `rung`; `<TaskTiers>` deleted by ticket 10). Ticket 9 deleted `task-chains.xml` and `TaskChainRegistry`.
 - `TaskType` is used in 22 non-test files (`AIDecisionSystem.cpp` 117 references, `GlobalTaskAdapter`
   40, `ColonyGoalWork` 26, `ChainClaims` 18, `ColonistDetailsModel` 15, the conditions 12,
   `DecisionTrace` 11), and the condition vocabulary's `<TaskGroup name="work">` lists task type names.
@@ -665,7 +667,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: the inline copies of those services in the builders.
     - Must pass: suite unchanged, the bench.
     - Depends on: 30. Parallel with 33 to 35, in different regions of one file.
-37. Work categories.
+37. Work categories (WOR-1095, PR 573).
     - Built: `<category>` entries.
     - Deleted: `legacy/work-types.xml`, `WorkTypeRegistry`, `<WorkCategoryOrder>`.
     - Must pass: assets-tests.

@@ -8,7 +8,6 @@
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 #include <assets/PriorityConfig.h>
-#include <assets/WorkTypeRegistry.h>
 
 #include <gtest/gtest.h>
 
@@ -108,7 +107,6 @@ namespace {
 		void TearDown() override {
 			GameConfigTest::TearDown();
 			assets::AssetRegistry::Get().clearDefinitions();
-			assets::WorkTypeRegistry::Get().clear();
 			assets::PriorityConfig::Get().clear();
 			assets::ConstructionRegistry::Get().clear();
 			assets::MemoryConfig::Get().clear();

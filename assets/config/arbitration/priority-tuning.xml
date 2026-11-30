@@ -31,17 +31,6 @@
     <rung name="idle"/>
   </ladder>
 
-  <!-- Work category tier ordering (for simple mode) -->
-  <WorkCategoryOrder>
-    <Category name="Emergency" tier="1"/>
-    <Category name="Medical" tier="2"/>
-    <Category name="Farming" tier="3"/>
-    <Category name="Crafting" tier="4"/>
-    <Category name="Construction" tier="5"/>
-    <Category name="Hauling" tier="6"/>
-    <Category name="Cleaning" tier="7"/>
-  </WorkCategoryOrder>
-
   <!-- Bonus calculations -->
   <Bonuses>
     <!-- Within-tier distance factor (AI arbitration): the dominant within-tier score term.

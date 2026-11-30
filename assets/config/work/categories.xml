@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The work categories colony work is listed and prioritised under, in their default order (lowest
+  first). Emergency is the one a colonist cannot turn off.
+  See /docs/technical/queries-and-chains.md (Work).
+-->
+<colonyWork>
+  <category id="emergency" label="Emergency" order="1" canDisable="false"/>
+  <category id="medical" label="Medical" order="2"/>
+  <category id="farming" label="Farming" order="3"/>
+  <category id="crafting" label="Crafting" order="4"/>
+  <category id="construction" label="Construction" order="5"/>
+  <category id="hauling" label="Hauling" order="6"/>
+  <category id="cleaning" label="Cleaning" order="7"/>
+</colonyWork>
