@@ -34,7 +34,7 @@ A wall is drawn from its **footprint**: the union of a connected run of walls' b
 
 The **drawn outline** is the footprint's outline with the notches that openings add (see Doors and windows). From the drawn outline come three things.
 
-- The **cap**, the wall's top: the drawn outline's shape lifted up the screen by `lift`.
+- The **cap**, the wall's top: the drawn outline's shape lifted up the screen by `lift`. In the full-height views the cap keeps the footprint's shape, and a notch is cut only into the faces and base between sill and head (see Doors and windows).
 - The **base**, where the wall meets the ground: the drawn outline offset outward by `taper`, 0.08 m, on every side (see Joins for its corners). A Standard wall, 0.20 m thick, is 0.36 m wide at the ground.
 - A **face** on each edge of the drawn outline: the quad, or at a bevel or a dropped edge the triangle, between that edge on the cap and what it maps to on the base.
 
@@ -140,8 +140,8 @@ A storage box against the inside of a south wall is partly covered by that wall'
 
 Walls meet at any angle: corners, T-junctions, a thin wall meeting a thick one, acute and obtuse corners. At every join:
 
-- The caps form one continuous shape with one outline and no seam line across the joint. The cap is the drawn outline's shape, which is the footprint everywhere but at a notch, and the footprint tiles each band and junction polygon with no gap or overlap, so a joint clean in plan is clean on the cap.
-- The base is the footprint's outline offset outward by the taper with mitre joins, the mitre limited to 4 times the taper (0.32 m). Past the limit the corner is bevelled: two base vertices and a short face between them, toned by its own direction. Where an outline edge is too short to survive the offset it drops from the base, and its face becomes a triangle from its cap edge to the shared base vertex. The base never crosses itself; where the offset of a ring would, the overlapping parts merge into one ring.
+- The caps form one continuous shape with one outline and no seam line across the joint. The cap is the drawn outline's shape, which is the footprint everywhere but at a notch in the short-wall view, and the footprint tiles each band and junction polygon with no gap or overlap, so a joint clean in plan is clean on the cap.
+- The base is the drawn outline offset outward by the taper with mitre joins, the mitre limited to 4 times the taper (0.32 m). Past the limit the corner is bevelled: two base vertices and a short face between them, toned by its own direction. Where an outline edge is too short to survive the offset it drops from the base, and its face becomes a triangle from its cap edge to the shared base vertex. The base never crosses itself; where the offset of a ring would, the overlapping parts merge into one ring.
 - Neighbouring faces meet edge to edge, along the line from a cap vertex to the base vertex or vertices it maps to, with no gap, overlap, or sliver between them.
 
 The cases a build shows clean, square to the screen and turned:
