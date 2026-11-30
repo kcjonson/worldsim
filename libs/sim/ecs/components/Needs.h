@@ -105,9 +105,8 @@ namespace ecs {
 
 		/// The needs the hand-written needs code meets, which every colonist's creature has (NeedLevels refuses one
 		/// without them); a `<satisfiedBy>` row names the rest (AIDecisionSystem::actsOn).
-		static constexpr std::array<NeedType, 5> kActionableNeeds = {
+		static constexpr std::array<NeedType, 4> kActionableNeeds = {
 			NeedType::Hunger,
-			NeedType::Thirst,
 			NeedType::Energy,
 			NeedType::Bladder,
 			NeedType::Digestion,
@@ -148,13 +147,11 @@ namespace ecs {
 
 		/// Convenience accessors for the hand-written needs code
 		[[nodiscard]] Need& hunger() { return get(NeedType::Hunger); }
-		[[nodiscard]] Need& thirst() { return get(NeedType::Thirst); }
 		[[nodiscard]] Need& energy() { return get(NeedType::Energy); }
 		[[nodiscard]] Need& bladder() { return get(NeedType::Bladder); }
 		[[nodiscard]] Need& digestion() { return get(NeedType::Digestion); }
 
 		[[nodiscard]] const Need& hunger() const { return get(NeedType::Hunger); }
-		[[nodiscard]] const Need& thirst() const { return get(NeedType::Thirst); }
 		[[nodiscard]] const Need& energy() const { return get(NeedType::Energy); }
 		[[nodiscard]] const Need& bladder() const { return get(NeedType::Bladder); }
 		[[nodiscard]] const Need& digestion() const { return get(NeedType::Digestion); }

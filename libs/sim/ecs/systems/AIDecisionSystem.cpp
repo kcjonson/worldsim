@@ -109,14 +109,13 @@ namespace ecs {
 			switch (need) {
 				case NeedType::Hunger:
 					return assets::CapabilityType::Edible;
-				case NeedType::Thirst:
-					return assets::CapabilityType::Drinkable;
 				case NeedType::Energy:
 					return assets::CapabilityType::Sleepable;
 				case NeedType::Bladder:
 				case NeedType::Digestion:
 					// Both bladder and digestion use Toilet capability
 					return assets::CapabilityType::Toilet;
+				case NeedType::Thirst:
 				case NeedType::Hygiene:
 				case NeedType::Recreation:
 				case NeedType::Temperature:
@@ -149,14 +148,13 @@ namespace ecs {
 					switch (needType) {
 						case NeedType::Hunger:
 							return &actions.eat();
-						case NeedType::Thirst:
-							return &actions.drink();
 						case NeedType::Energy:
 							return &actions.sleep();
 						case NeedType::Bladder:
 							return &actions.urinate();
 						case NeedType::Digestion:
 							return &actions.defecate();
+						case NeedType::Thirst:
 						case NeedType::Hygiene:
 						case NeedType::Recreation:
 						case NeedType::Temperature:
@@ -2907,8 +2905,8 @@ namespace ecs {
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
 			option.critical = need.isCritical();
-			// Needs tied on rung and score are taken in NeedType order: bladder and digestion tie when both fall back to the
-			// ground where he stands (distance 0). A chain option tied with a need's ranks after it (higherPriority).
+			// Needs tied on rung and score are taken in NeedType order, a chain's need among them (higherPriority): bladder and
+			// digestion tie when both fall back to the ground where he stands (distance 0).
 			option.tiebreakId = static_cast<uint64_t>(needType);
 
 			// Special handling for hunger: check inventory first

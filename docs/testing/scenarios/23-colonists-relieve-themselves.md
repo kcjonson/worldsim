@@ -43,10 +43,10 @@ counts `sweet_relief` reads it straight after that relief, by `id` above the hig
 11. Resume: the `[AI]` line's spot is `PX+1, PY`. If it reads as his own position instead, a known Berry is near: rerun from a fresh launch.
 12. Read the log: "Started Toilet action (5.0s duration)", then one "Spawned Bio Pile" within 2 m of `PX, PY`.
 13. Read Bob: `needs.bladder` and `needs.digestion` both 100, and `thoughts.recent` has exactly two new `sweet_relief`.
-14. Set Bob's Thirst to 40 and read the log until it shows "Started Drink action", then pause: he stays at the shore.
+14. Set Bob's Thirst to 40 and read the log until it shows "Started common/drink action", then pause: he stays at the shore.
 15. Read Bob's `x, y` and `/api/dev/ground` there: `toWaterM` below 1.5.
 16. Set his Bladder to 25 and resume.
-17. Read the log after "Completed Drink action": the `[AI]` "Bladder at" line's spot is not his `x, y`, and `/api/dev/ground` at it reads `toWaterM` above 1.5.
+17. Read the log after "Completed common/drink action": the `[AI]` "Bladder at" line's spot is not his `x, y`, and `/api/dev/ground` at it reads `toWaterM` above 1.5.
 18. Exit the game (`/api/control?action=exit`).
 
 ---

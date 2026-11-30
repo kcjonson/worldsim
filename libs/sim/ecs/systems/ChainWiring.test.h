@@ -58,19 +58,29 @@ namespace ecs::testing {
 		}
 	};
 
-	/// `wired` into the world's AIDecisionSystem, and its ActionSystem when one is registered.
+	/// `wired` into the world's AIDecisionSystem and its ActionSystem, each when one is registered.
 	inline void wireChains(World& world, const assets::EntryLibrary& library, WiredChains& wired, queries::RegrowthQuery regrowth = {}) {
-		auto& ai = world.getSystem<AIDecisionSystem>();
+		auto* ai = world.tryGetSystem<AIDecisionSystem>();
 		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
-			actions->setChains(
-				{.library = &library,
-				 .chains = &wired.chains,
-				 .evaluator = wired.evaluator.get(),
-				 .regrowth = std::move(regrowth),
-				 .appendClaims = [&ai](EntityID creature, const Task& task) { ai.appendClaims(creature, task); }}
-			);
+			ChainWiring wiring{.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get(), .regrowth = std::move(regrowth)};
+			if (ai != nullptr) {
+				wiring.appendClaims = [ai](EntityID creature, const Task& task) { ai->appendClaims(creature, task); };
+			}
+			actions->setChains(std::move(wiring));
 		}
-		ai.setChains(library, *wired.evaluator, *wired.rowConditions);
+		if (ai != nullptr) {
+			ai->setChains(library, *wired.evaluator, *wired.rowConditions);
+		}
+	}
+
+	/// The one way a test starts a chain (behavior-data-migration.md, Porting tests): the chain `chain` (its id in
+	/// `library`) on `creature` at `step`, through the world's ActionSystem, with the rest of the option as `option` gives
+	/// it. A chain the library lacks fails to start.
+	inline ChainRun
+	startChainAt(World& world, const assets::EntryLibrary& library, EntityID creature, std::string_view chain, uint8_t step, ChainStart option = {}) {
+		option.chain = library.findChain(std::string(chain));
+		option.step = step;
+		return world.getSystem<ActionSystem>().startChain(creature, option);
 	}
 
 	/// The task runs the chain `chain` (its id in `library`) as its outermost chain.

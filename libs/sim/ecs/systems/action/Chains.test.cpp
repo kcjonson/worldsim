@@ -164,7 +164,7 @@ namespace ecs::test {
 </behavior>)";
 
 		constexpr const char* kDoomer = R"(<AssetDefinitions><AssetDef><defName>Doomer</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/dooming"/></creature>
+  <creature mood="false"><behavior id="test/dooming"/><behavior id="common/drinking_at_water"/></creature>
 </AssetDef></AssetDefinitions>)";
 
 		/// A need whose one chain is a `go` alone, which finishes as it starts for a creature already at its target.
@@ -533,13 +533,14 @@ namespace ecs::test {
 				const ChainTarget& target,
 				const ChainOption& option = {}
 			) {
-				const auto handle = library.findChain(chainId(chain));
-				EXPECT_TRUE(handle.valid()) << chain;
-				return actionSystem->startChain(
+				EXPECT_TRUE(library.findChain(chainId(chain)).valid()) << chain;
+				return ecs::testing::startChainAt(
+					*world,
+					library,
 					colonist,
-					{.chain = handle,
-					 .step = step,
-					 .target = target,
+					chainId(chain),
+					step,
+					{.target = target,
 					 .source = option.source,
 					 .destination = option.destination,
 					 .goal = option.goal,
@@ -691,10 +692,10 @@ namespace ecs::test {
 	TEST_F(ChainsTest, R04_ANonInterruptableDoBlocksEverySwitchAndAnInterruptableOneYieldsToAHigherRung) {
 		const EntityID colonist = createColonist();
 		const uint8_t  ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
-		remember(colonist, {0.5F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		ASSERT_TRUE(startChainAt(colonist, "linger", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
 		run(0.3F);
-		setNeed(colonist, NeedType::Thirst, 5.0F);
+		// A hand-written need met where he stands (the ground), so nothing but the action in progress holds it off.
+		setNeed(colonist, NeedType::Bladder, 5.0F);
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
 
@@ -739,14 +740,14 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, R08_AChainWhoseRouteFailedIsLeftForWhatTheCreatureCanReach) {
 		const EntityID colonist = createColonist();
-		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		setNeed(colonist, NeedType::Thirst, 40.0F);
+		// A hand-written need met where he stands (the ground): a fix he can reach.
+		setNeed(colonist, NeedType::Bladder, 25.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
 		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});
 		task(colonist).navState = NavState::CantFindWayTo;
 		world->update(kTick);
-		EXPECT_EQ(task(colonist).type, TaskType::FulfillNeed) << "not frozen on the chain: the water it can reach is taken";
+		EXPECT_EQ(task(colonist).type, TaskType::FulfillNeed) << "not frozen on the chain: the need it can meet is taken";
 	}
 
 	TEST_F(ChainsTest, R09_ATakeActsOnItsTargetByMemoryKeyFromAStandPointBesideIt) {
@@ -1229,11 +1230,11 @@ namespace ecs::test {
 		EXPECT_TRUE(offeredAgain) << "the refusal expires";
 		EXPECT_GE(ticks, 290) << "after about kChainRefusalTicks AI updates";
 
-		// The hand-written option for the same pond does not pass it over: the refusal is the chain's alone.
+		// Another chain's option for the same pond does not pass it over: the refusal is the doomed chain's alone.
 		setNeed(colonist, NeedType::Recreation, 100.0F);
 		setNeed(colonist, NeedType::Thirst, 30.0F);
-		ASSERT_TRUE(runUntil([&] { return task(colonist).type == TaskType::FulfillNeed && task(colonist).needToFulfill == NeedType::Thirst; }, 2.0F));
-		EXPECT_LT(glm::distance(task(colonist).targetPosition, glm::vec2{3.0F, 0.0F}), 0.6F) << "the hand-written drink heads for the near pond";
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "common/drink_at_water"); }, 2.0F));
+		EXPECT_LT(glm::distance(task(colonist).targetPosition, glm::vec2{3.0F, 0.0F}), 0.6F) << "the drink heads for the near pond";
 
 		// The same chain is offered on the next pond its query ranked, the creature standing where it was.
 		const EntityID other = createTester({0.0F, 40.0F}, "Doomer");
@@ -1755,11 +1756,11 @@ namespace ecs::test {
 	// A need the hand-written needs code meets, named by a <satisfiedBy> row too, would have two owners: an option from
 	// each, or one beside a trace row saying no row applies. The load refuses it; recreation, outside that code, loads.
 	TEST_F(ChainsTest, TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets) {
-		entries->write("behaviors/test/drinking_too.xml", R"(<behavior id="drinking_too" label="Drinking too">
-  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/><satisfiedBy chain="unwind"/></need>
+		entries->write("behaviors/test/sleeping_too.xml", R"(<behavior id="sleeping_too" label="Sleeping too">
+  <need id="energy" label="Energy" seek="30" urgent="20" critical="10"><drains perGameMinute="0.05"/><satisfiedBy chain="unwind"/></need>
 </behavior>)");
 		entries->write("creatures/Tester/Tester.xml", R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/tending"/><behavior id="test/drinking_too"/></creature>
+  <creature mood="false"><behavior id="test/tending"/><behavior id="test/sleeping_too"/></creature>
 </AssetDef></AssetDefinitions>)");
 		const assets::EntryLoad loaded = entries->load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -1767,7 +1768,7 @@ namespace ecs::test {
 		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
 		EXPECT_EQ(
 			chains.errors,
-			(std::vector<std::string>{"[creatures] Tester: need \"thirst\" names a chain in <satisfiedBy>, and the hand-written needs "
+			(std::vector<std::string>{"[creatures] Tester: need \"energy\" names a chain in <satisfiedBy>, and the hand-written needs "
 									  "code meets it too; a need has one owner"})
 		);
 	}

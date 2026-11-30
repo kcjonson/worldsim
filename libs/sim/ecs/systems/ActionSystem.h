@@ -303,9 +303,9 @@ private:
 		struct Inventory& inventory
 	);
 
-	/// Start a need-fulfillment action (Hunger/Thirst/Energy/Bladder/Digestion).
+	/// Start a need-fulfillment action (Hunger/Energy/Bladder/Digestion).
 	/// Extracted from startAction's FulfillNeed switch; handles the inventory-food, harvestable-food,
-	/// drink, sleep, and toilet cases.
+	/// sleep, and toilet cases.
 	void startNeedAction(
 		struct Task& task,
 		struct Action& action,
