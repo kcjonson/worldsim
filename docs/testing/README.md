@@ -195,9 +195,9 @@ and game processes. Past a threshold it marks itself void, and `compare` then an
 timings out of the files by eye. With one capture a side it has no noise to measure against and
 flags only a step the size of a major regression; two a side measures the noise.
 
-Chunk and planet generation, and the sim's decision, vision and navigation work, have microbenchmarks
-(`*.bench.cpp`, built as `world-benchmarks`, `assets-benchmarks`, `worldgen-benchmarks` and
-`sim-benchmarks`), which time them directly and launch no game. For a
+Chunk and planet generation, and the sim's decision, vision and navigation work, have
+microbenchmarks (`*.bench.cpp`, built as `world-benchmarks`, `assets-benchmarks`,
+`worldgen-benchmarks` and `sim-benchmarks`), which time them directly and launch no game. For a
 change to that code, build the target in RelWithDebInfo on `main` and on the branch and run it
 through the same watch:
 
@@ -208,6 +208,13 @@ node scripts/perf.mjs compare --base <main>.json --tip <branch>.json
 
 The same rules apply, with thresholds as shares of the base time: past the noise and 5% is
 regressed, past 25% is major.
+
+No benchmark number is stored anywhere. A sim benchmark is compared against `main` built and run in
+the same session with `perf.mjs bench` and `compare`, and that comparison is what "within noise of
+the baseline" means for a migration ticket. The runner gives every target the shared planet
+(`WORLDSIM_PLANET`), and `sim-benchmarks` runs five times and takes each benchmark's median, since
+its benchmarks are one cold iteration each. A benchmark that skips itself is named in the report and
+not judged.
 
 Reading the result:
 

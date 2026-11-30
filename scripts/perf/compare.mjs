@@ -141,7 +141,9 @@ export function compareBenchRuns(baseRuns, tipRuns) {
 	});
 
 	const found = cells.some((cell) => cell.major) ? 'major' : cells.some((cell) => cell.regressed) ? 'regressed' : 'clean';
-	return { ...settle(found, baseRuns, tipRuns), cells };
+	// A benchmark that skipped itself in any run is judged in none, and the report names it
+	const skipped = [...new Set([...baseRuns, ...tipRuns].flatMap((run) => (run.skipped ?? []).map((entry) => entry.name)))];
+	return { ...settle(found, baseRuns, tipRuns), cells, skipped };
 }
 
 // A cover capture of a base with no cover against a tip with one (or the reverse) differs in what
@@ -180,6 +182,7 @@ export function benchToMarkdown(target, result) {
 		const flag = cell.major ? ' `!!`' : cell.regressed ? ' `!`' : cell.improved ? ' `+`' : '';
 		lines.push(`| ${cell.benchmark} | ${time(cell.base)} | ${time(cell.tip)} | ${(100 * cell.share).toFixed(1)}%${flag} | ${time(cell.noise)} |`);
 	}
+	if (result.skipped.length > 0) lines.push('', `Skipped, so not judged: ${result.skipped.join(', ')}.`);
 	return lines.join('\n');
 }
 

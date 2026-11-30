@@ -97,6 +97,14 @@ test('benchmarks are judged by share of base, whatever their scale', () => {
 	assert.equal(compareBenchRuns([bench(10.0), bench(10.1)], [bench(13.0, true), bench(13.1)]).verdict, 'inconclusive');
 });
 
+test('a benchmark skipped in any run is named and not judged', () => {
+	const skipping = (ms) => ({ ...bench(ms), skipped: [{ name: 'BM_Real', message: 'no planet' }] });
+	const result = compareBenchRuns([skipping(10.0), skipping(10.1)], [bench(10.0), bench(10.1)]);
+	assert.deepEqual(result.skipped, ['BM_Real']);
+	assert.equal(result.verdict, 'clean');
+	assert.equal(compareBenchRuns([bench(10.0), bench(10.1)], [bench(10.0), bench(10.1)]).skipped.length, 0);
+});
+
 test("a night's files for a view are picked by the whole view name, not a prefix of another's", () => {
 	const sha = '30320bc1b3fd0123456789';
 	const names = ['river', 'river-cover'].flatMap((view) => [1, 2].map((run) => nightFileName(sha, view, run)));

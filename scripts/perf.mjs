@@ -6,7 +6,7 @@
 //             in the game scene, with player visibility revealed unless --no-reveal (which times the cover);
 //             river-cover is the river with the cover drawn, at zooms 3, 1.5 and 0.75, no scroll
 //   compare   --base a.json[,b.json] --tip c.json[,d.json] [--md file]
-//             --night <dir> --base <sha> --tip <sha> [--views river,coast|none] [--bench world,assets]
+//             --night <dir> --base <sha> --tip <sha> [--views river,coast|none] [--bench world,assets,worldgen,sim]
 //             [--runs 2]   (a night's views, targets and runs are what measure and bench were given;
 //             fewer captures or runs than that is inconclusive; river-cover is "unjudged" when only
 //             one of base and tip has the cover, and an unjudged cell never fails or reverts a night)
@@ -14,8 +14,9 @@
 //   range                                       the perf-relevant merges since the last tested SHA
 //   measure   --refs <base>,<tip> [--views river,river-cover,coast,desert] [--runs 2] [--stop-at 07:00] [--night <dir>]
 //             --plan [--views ...] [--runs 2]     print the captures and launches a night would take, run nothing
-//   bench     --refs <base>,<tip> --targets world,assets,worldgen [--runs 2] [--stop-at 07:00] [--night <dir>]
-//             --exe <a *-benchmarks executable> [--out file]      one run of one you built
+//   bench     --refs <base>,<tip> --targets world,assets,worldgen,sim [--runs 2] [--stop-at 07:00] [--night <dir>]
+//             --exe <a *-benchmarks executable> [--out file]      one run of one you built (a target's
+//             repetitions, from kBenchTargets, apply; every run gets the shared planet in WORLDSIM_PLANET)
 //   state     [--set-tested <sha>] [--open-regression '<json>'] [--close-regression <pr>]
 //   setup                                       the batch's worktree and its first state
 //
@@ -46,13 +47,16 @@ const viewCapture = (view) => {
 };
 const kPerfPaths = [/^libs\/(world-view|world|sim|assets)\//, /^apps\/world-sim\//, /^assets\//];
 const kNeverPerf = [/\.test\.cpp$/, /\.bench\.cpp$/, /\.md$/];
-// Each library's Google Benchmark executable (<name>-benchmarks) and the source it times. `world`
-// samples chunks through worldgen's data, so a worldgen change reaches it too.
+// Each library's Google Benchmark executable (<name>-benchmarks): the source it times (paths) and how
+// many times the runner repeats it (repetitions; the median is the time). `world` samples chunks
+// through worldgen's data, so a worldgen change reaches it too. `sim` links geometry, world and
+// assets and loads the planet for its landing benches; its benchmarks are one cold iteration each,
+// so it repeats where the others, which average many iterations themselves, run once.
 const kBenchTargets = {
-	world: [/^libs\/(world|worldgen)\//],
-	assets: [/^libs\/assets\//],
-	worldgen: [/^libs\/worldgen\//],
-	sim: [/^libs\/(sim|world|worldgen|assets)\//],
+	world: { paths: [/^libs\/(world|worldgen)\//], repetitions: 1 },
+	assets: { paths: [/^libs\/assets\//], repetitions: 1 },
+	worldgen: { paths: [/^libs\/worldgen\//], repetitions: 1 },
+	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//], repetitions: 5 },
 };
 const kIdleChecksNeeded = 2;
 const kBatchPort = 8097;
@@ -168,7 +172,7 @@ function mergeInfo(sha) {
 	const perfFiles = files.filter((file) => kPerfPaths.some((pattern) => pattern.test(file)) && !kNeverPerf.some((pattern) => pattern.test(file)));
 	const salalBump = /^[+-]\s*GIT_TAG/m.test(git(buildTree, 'diff', `${sha}^1`, sha, '--', 'CMakeLists.txt'));
 	const timed = files.filter((file) => !kNeverPerf.some((pattern) => pattern.test(file)));
-	const bench = Object.keys(kBenchTargets).filter((target) => salalBump || timed.some((file) => kBenchTargets[target].some((pattern) => pattern.test(file))));
+	const bench = Object.keys(kBenchTargets).filter((target) => salalBump || timed.some((file) => kBenchTargets[target].paths.some((pattern) => pattern.test(file))));
 	// A benchmark that itself changed measures something else on each side
 	const benchRewritten = Object.keys(kBenchTargets).filter((target) => files.some((file) => file.startsWith(`libs/${target}/`) && file.endsWith('.bench.cpp')));
 
@@ -459,10 +463,13 @@ function benchTargets(text) {
 	return targets;
 }
 
+// A session's own --exe run repeats as the nightly does, by the target its file name carries
+const benchRepetitions = (exe) => kBenchTargets[path.basename(exe).replace(/-benchmarks(\.exe)?$/i, '')]?.repetitions ?? 1;
+
 async function bench(options) {
 	// A session's own run: one executable it built, timed where it stands
 	if (typeof options.exe === 'string') {
-		const result = await runBenchmarks({ exe: path.resolve(options.exe), log: progress });
+		const result = await runBenchmarks({ exe: path.resolve(options.exe), planet: kSharedPlanet, repetitions: benchRepetitions(options.exe), log: progress });
 		const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 		const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `bench-${stamp}.json`));
 		fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -480,7 +487,7 @@ async function bench(options) {
 	if (result.stopped) return result;
 	await takeInterleaved(run, result, {
 		built, items: targets, key: 'target', folder: 'bench',
-		take: (exes, target) => runBenchmarks({ exe: exes[target], log: progress }),
+		take: (exes, target) => runBenchmarks({ exe: exes[target], planet: kSharedPlanet, repetitions: kBenchTargets[target].repetitions, log: progress }),
 	});
 	return result;
 }
@@ -567,6 +574,7 @@ function compare(options) {
 			markdown.push(benchToMarkdown(name, result));
 			into[name] = {
 				...summary,
+				skipped: result.skipped,
 				moved: result.cells
 					.filter((cell) => cell.regressed || cell.improved)
 					.map((cell) => ({ benchmark: cell.benchmark, baseMs: cell.base, tipMs: cell.tip, share: cell.share, noiseMs: cell.noise, major: cell.major, improved: cell.improved })),

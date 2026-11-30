@@ -50,7 +50,13 @@ State lives in `perf-results/nightly/state.json`: the last `main` SHA the batch 
 
 1. The range is the first-parent merges in `lastTested..origin/main`. `main` takes merge commits, so each one is a PR.
 2. A merge is perf-relevant if its PR's `Perf:` line says so, or its diff touches `libs/world-view`, `libs/world`, `libs/sim`, `libs/assets`, `apps/world-sim`, shaders, Lua generators or asset definitions, or the salal `GIT_TAG`. A `Perf: none` on a diff that touches those paths is overruled by the paths.
-3. A merge reaches a library's microbenchmarks (`world-benchmarks`, `assets-benchmarks`, `worldgen-benchmarks`, `sim-benchmarks`) when its diff touches that library, or `libs/worldgen` for `world`, whose chunk sampling reads worldgen's data, or any of `libs/world`, `libs/worldgen` and `libs/assets` for `sim`, which builds on all three, or the salal `GIT_TAG`. A target whose own `.bench.cpp` changed in the range is left out that night: base and tip would time different work.
+3. A merge reaches a library's microbenchmarks (`world-benchmarks`, `assets-benchmarks`, `worldgen-benchmarks`, `sim-benchmarks`) when its diff touches one of these, or the salal `GIT_TAG`:
+   - `world`: `libs/world`, and `libs/worldgen`, whose data its chunk sampling reads
+   - `assets`: `libs/assets`
+   - `worldgen`: `libs/worldgen`
+   - `sim`: `libs/sim` and the libraries it links, `libs/geometry`, `libs/world` and `libs/assets`, and `libs/worldgen`, whose planet its landing benchmarks load
+
+   A target whose own `.bench.cpp` changed in the range is left out that night: base and tip would time different work.
 4. No relevant merge and no benchmark target in the range: advance `lastTested`, write a one-line report, done. No build, no launch.
 
 Everything relevant is already together on the tip, so the first run covers the whole day at once.
@@ -68,7 +74,7 @@ The batch never bakes a planet. Each build copy gets a hard link to the main che
 
 The frame capture sees chunk generation only as scroll spikes, so the libraries' microbenchmarks run beside it (`perf.mjs bench`) on nights when a merge reached them (R3): the same two SHAs, two runs each, interleaved, under the same idle gate and machine watch. They are CPU-only, launch no game, and other processes' GPU use doesn't void them. Their executables are copied to `perf-results/nightly/bench-builds/<sha>/<target>/`. A night can run either measurement without the other.
 
-`sim-benchmarks` (the decision, vision and navigation benches) is timed the same way as the other three, with no special case. The batch keeps no stored baseline for any target: each night times the base SHA and the tip SHA side by side, so the base is the baseline, and a target needs no earlier recording to be judged. A benchmark that exists on only one side is left out of the comparison.
+`sim-benchmarks` (the decision, vision and navigation benches) is timed the same way as the other three, with two differences that are data on its target in `kBenchTargets`, not branches in the verdict. Its benchmarks are one cold iteration each, so the runner repeats it five times and takes each benchmark's median (the others run once, each averaging many iterations itself). And its landing benchmarks read the quick-start planet, which the runner hands every target through `WORLDSIM_PLANET` (the shared `planets/quickstart.wsplanet`; the batch worktree has none of its own). A benchmark that skips itself is listed in the report as skipped and is not judged. The batch keeps no stored baseline for any target: each night times the base SHA and the tip SHA side by side, so the base is the baseline, and a target needs no earlier recording to be judged. A benchmark that exists on only one side is left out of the comparison.
 
 Each SHA is built once in the worktree and its exe directory copied to `perf-results/nightly/builds/<sha>/`, without the debug files. Captures launch from the copies, a fresh game for each one, so interleaving costs no rebuilds and a bisect step reuses a SHA already built. The capture is `scripts/perf/capture.mjs`, the same code a session runs as `node scripts/perf.mjs capture`.
 

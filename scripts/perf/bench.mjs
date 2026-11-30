@@ -11,11 +11,36 @@ import { startLoadSampler, startProcessWatch, voidReasons } from './capture.mjs'
 const kToMs = { ns: 1e-6, us: 1e-3, ms: 1, s: 1e3 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Answers { executable, when, void, voidReasons, benchmarks: [{ name, realTimeMs, cpuTimeMs, iterations }], samples }.
+// The timed benchmarks and the skipped ones of a Google Benchmark JSON report. With repetitions
+// above 1 the time is the median aggregate; with 1 it is the run itself. A benchmark that skipped
+// itself (no planet to read) or failed is listed in skipped, with its message, and never enters
+// benchmarks as a time.
+export function readReport(json, repetitions) {
+	const aggregated = repetitions > 1;
+	const nameOf = (entry) => entry.run_name ?? entry.name;
+	const skipped = [...new Map(json.benchmarks.filter((entry) => entry.skipped || entry.error_occurred)
+		.map((entry) => [nameOf(entry), { name: nameOf(entry), message: entry.skip_message ?? entry.error_message ?? '' }])).values()];
+	const benchmarks = json.benchmarks
+		.filter((entry) => !entry.skipped && !entry.error_occurred
+			&& (aggregated ? entry.run_type === 'aggregate' && entry.aggregate_name === 'median' : entry.run_type !== 'aggregate'))
+		.map((entry) => ({
+			name: nameOf(entry),
+			realTimeMs: entry.real_time * kToMs[entry.time_unit],
+			cpuTimeMs: entry.cpu_time * kToMs[entry.time_unit],
+			iterations: entry.iterations,
+		}));
+	return { benchmarks, skipped };
+}
+
+// Answers { executable, when, void, voidReasons, benchmarks: [{ name, realTimeMs, cpuTimeMs, iterations }], skipped, samples }.
 // realTimeMs is the one compared: the planet pipeline benchmark works on another thread.
-export async function runBenchmarks({ exe, log = console.log }) {
+// planet is the .wsplanet the planet-reading benchmarks load (WORLDSIM_PLANET), set for every target.
+// repetitions: a target whose benchmarks are one cold iteration each needs several, or a run has no noise to judge by.
+export async function runBenchmarks({ exe, planet, repetitions = 1, log = console.log }) {
 	const report = path.join(os.tmpdir(), `bench-${process.pid}-${Date.now()}.json`);
-	const child = spawn(exe, [`--benchmark_out=${report}`, '--benchmark_out_format=json'], { cwd: path.dirname(exe), stdio: 'ignore' });
+	const args = [`--benchmark_out=${report}`, '--benchmark_out_format=json'];
+	if (repetitions > 1) args.push(`--benchmark_repetitions=${repetitions}`);
+	const child = spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore', env: { ...process.env, WORLDSIM_PLANET: planet } });
 	const exited = new Promise((resolve, reject) => {
 		child.on('error', reject);
 		child.on('exit', resolve);
@@ -42,16 +67,10 @@ export async function runBenchmarks({ exe, log = console.log }) {
 
 	const json = JSON.parse(fs.readFileSync(report, 'utf8'));
 	fs.rmSync(report, { force: true });
-	const benchmarks = json.benchmarks
-		.filter((entry) => entry.run_type !== 'aggregate' && !entry.error_occurred)
-		.map((entry) => ({
-			name: entry.name,
-			realTimeMs: entry.real_time * kToMs[entry.time_unit],
-			cpuTimeMs: entry.cpu_time * kToMs[entry.time_unit],
-			iterations: entry.iterations,
-		}));
+	const { benchmarks, skipped } = readReport(json, repetitions);
+	for (const entry of skipped) log(`${entry.name.padEnd(48)} skipped: ${entry.message}`);
 	for (const entry of benchmarks) log(`${entry.name.padEnd(48)} ${entry.realTimeMs.toPrecision(4)} ms`);
 
 	const reasons = voidReasons([{ samples, ...processWatch.take() }], { gpu: false });
-	return { executable: image, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, benchmarks, samples };
+	return { executable: image, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, benchmarks, skipped, samples };
 }
