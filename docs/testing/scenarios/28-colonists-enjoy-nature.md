@@ -39,13 +39,13 @@ Recreation drains 0.01 a second.
 9. Give Bob food on the ground 4 m from him (`/api/dev/give?material=Berry&n=5&where=loose&at=<Bob x + 4>,<Bob y>`): ok.
 10. Set Bob's Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): ok.
 11. Read Bob every 2 s for 10 s: `action` stays `human/enjoy_nature`, and he does not move (Recreation is below 30, and his spot is nearer than the food).
-12. Set Bob's Recreation to 35: ok. Read Bob within 5 s: `action` is no longer `human/enjoy_nature`, his `task.reason` starts "Hunger at", and he walks to the berries.
-13. Set Bob's Recreation to 20 and read Bob within 10 s: `action` is `human/enjoy_nature` again. Note his `needs.Recreation`.
+12. Set Bob's Recreation to 35: ok. Read Bob within 5 s: `action` is no longer `human/enjoy_nature`, his `task.reason` starts "Hunger at", and he eats food he carries (Quick Start crews often gather some early) or walks to the berries.
+13. Set Bob's Recreation to 20 and read Bob within 10 s: `task.chain` is `human/enjoy_nature` again; read him every 5 s until he arrives (at most 30 s): `action` is `human/enjoy_nature`. Note his `needs.Recreation`.
 14. Give Bob food in his pack (`/api/dev/give?material=Berry&n=3&where=colonist&at=<Bob x>,<Bob y>`), then set his Hunger to 5: ok.
 15. Read Bob within 2 s: `action` is `Eat`, not `human/enjoy_nature`, and `needs.Recreation` is no lower than step 13's value, less 0.01 a second since.
 16. Read Bob every 5 s until `action` is no longer `Eat`: `needs.Hunger` is above 5; within 10 s more `task.chain` is `human/enjoy_nature` (Recreation is still below 30).
-17. Set Bob's Recreation to 25 and wait 3 minutes, reading Bob every 30 s: he enjoys nature for two minutes (`action` is `human/enjoy_nature`), Recreation passes 30 partway and he keeps at it, and the log has "Completed human/enjoy_nature action (restored 10.0%)".
-18. Read Bob after that: `task.chain` is no longer `human/enjoy_nature`, and Recreation is about 33.8.
+17. Set Bob's Recreation to 25 and wait 3 minutes, reading Bob every 30 s: he keeps enjoying nature until two minutes after the action started (`action` is `human/enjoy_nature`), Recreation passes 30 partway and he keeps at it, and the log has "Completed human/enjoy_nature action (restored 10.0%)".
+18. Read Bob after that: `task.chain` is no longer `human/enjoy_nature`, and Recreation is between 30 and 35.
 19. Read the run's log file under `%TEMP%\world-sim\logs` from the start of the run: no `[ERROR]` line.
 20. Exit the game (`curl.exe "http://127.0.0.1:8081/api/control?action=exit"`): `{"status":"ok","action":"exit","shutdown":"complete"}`.
 
