@@ -229,7 +229,7 @@ class ActionSystemTest : public ::testing::Test {
 		berryDef.label = "Berry";
 		berryDef.itemProperties = assets::ItemProperties{};
 		berryDef.itemProperties->stackSize = 20;
-		berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+		berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(berryDef));
 
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
@@ -3124,7 +3124,7 @@ class ActionSystemTimeTest : public ::testing::Test {
 		berryDef.label = "Berry";
 		berryDef.itemProperties = assets::ItemProperties{};
 		berryDef.itemProperties->stackSize = 20;
-		berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+		berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(berryDef));
 
 		timeSystem = &world->registerSystem<TimeSystem>();

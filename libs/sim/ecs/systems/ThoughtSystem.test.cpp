@@ -932,6 +932,10 @@ namespace ecs::test {
 		EXPECT_TRUE(types.type(*types.findType("bottled_up")).stacks);
 		EXPECT_TRUE(std::ranges::any_of(types.sources(), [](const ThoughtSource& source) { return source.trigger == ThoughtTrigger::Idle; }));
 		EXPECT_EQ(types.type(*types.findType("accident_in_public")).importance, ThoughtImportance::Major);
+		const auto goodMeal = std::ranges::find(types.sources(), *types.findType("ate_good_meal"), &ThoughtSource::thought);
+		ASSERT_NE(goodMeal, types.sources().end());
+		EXPECT_EQ(goodMeal->capability, assets::CapabilityType::Edible);
+		EXPECT_EQ(goodMeal->qualityAtLeast, assets::QualityTier::Good) << "a good meal needs good food, not just a full belly";
 		for (const std::string_view name : {"content", "resigned", "furious", "amused"}) {
 			EXPECT_TRUE(types.findFeeling(name).has_value()) << name;
 		}

@@ -125,7 +125,7 @@ namespace ecs::test {
 			def.itemProperties->stackSize = 40;
 			def.itemProperties->massKg = massKg;
 			if (edible) {
-				def.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+				def.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 			}
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
 		}

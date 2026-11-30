@@ -3,8 +3,9 @@
 **Status:** ready  
 **Last verified:** 2026-11-17
 
-Two hungry colonists never cut one bush at once, and a hungry colonist eats one meal from a storage
-box or a loose pile. Spec: [task-claims.md](../../technical/task-claims.md#need-tasks).
+Two hungry colonists never cut one bush at once, a hungry colonist eats one meal from a storage
+box or a loose pile, and only a Good meal gives "Ate a good meal". Spec: [task-claims.md](../../technical/task-claims.md#need-tasks),
+[mood.md](../../design/game-systems/colonists/mood.md).
 
 ---
 
@@ -37,7 +38,7 @@ a colonist can always go to another bush: a second colonist waiting on a reserve
 ## Setup
 
 Pick a spot on open ground, one the `ground` state view (`/api/dev/ground?pts=<x>,<y>`) reads `valid` at, with room for the 20 m to the box. Note it as `FX, FY`. Keep time at
-normal speed, and don't skip time (`ate_good_meal` is held for 6 game hours, which steps 4 to 7
+normal speed, and don't skip time (`ate_good_meal` is held for 6 game hours, which steps 8 and 9
 rely on).
 
 ---
@@ -52,11 +53,15 @@ rely on).
 
 4. Resume and set her Hunger straight after, as one command line with no wait: `curl.exe "http://127.0.0.1:<PORT>/api/control?action=resume" && curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<Eve id>&need=Hunger&value=40"`. She is on her first walk (a wander or the gather walk) and about 1 m from the box when Hunger is set, and eats from the box, the nearer food: `what=storage` shows its `Berry` drop by 1 (10 to 9). Pause as soon as her Hunger passes 50; she goes straight back to gathering, so a pause made by hand often lands after she has harvested.
 
-5. Check Eve's `inventory` has no `Berry` (if it has, spawn only another Eve beside the box and repeat steps 3 and 4; steps 5 to 7 only mean something for an Eve who ate the step 4 box meal, so `ate_good_meal` is held and `thoughts.recent` has entries to take an id from). Read her position, then drop 10 berries 1 m from her on the side away from the box (`/api/dev/give?material=Berry&n=10&where=loose&at=<her x+1>,<her y>` if her x is above the box's `FX+20`, else `<her x-1>,<her y>`), note the highest `id` in her `thoughts.recent` (`what=colonists`), set her Hunger to 5, then resume: she takes 2 berries from the heap or the box, whichever is nearer, never more, and her Hunger rises past 50.
+5. Check Eve's `inventory` has no `Berry` (if it has, spawn only another Eve beside the box and repeat steps 3 and 4; steps 5 to 7 only mean something for an Eve who ate the step 4 box meal, so `thoughts.recent` has entries to take an id from). Berries are Normal food: no `ate_good_meal` is held. Read her position, then drop 10 berries 1 m from her on the side away from the box (`/api/dev/give?material=Berry&n=10&where=loose&at=<her x+1>,<her y>` if her x is above the box's `FX+20`, else `<her x-1>,<her y>`), note the highest `id` in her `thoughts.recent` (`what=colonists`), set her Hunger to 5, then resume: she takes 2 berries from the heap or the box, whichever is nearer, never more, and her Hunger rises past 50.
 
-6. Read Eve in `what=colonists`, looking only at the `thoughts.recent` entries with an `id` above the one noted in step 5: among them is exactly one `starving`, and no `getting_peckish`, `very_hungry` or `ate_good_meal` (it is non-stacking and already held from step 4, so this meal folds into the held one and records nothing new); `thoughts.held` still holds `ate_good_meal`. Thoughts about other needs may be there too (eating fills the gut, so a Digestion one can land) and don't count.
+6. Read Eve in `what=colonists`, looking only at the `thoughts.recent` entries with an `id` above the one noted in step 5: among them is exactly one `starving`, and no `getting_peckish`, `very_hungry` or `ate_good_meal` (a berry meal is no good meal); `thoughts.held` holds no `ate_good_meal`. Thoughts about other needs may be there too (eating fills the gut, so a Digestion one can land) and don't count.
 
-7. Read Eve again a few seconds later, with the same id cut-off: no new `starving`, `getting_peckish`, `very_hungry` or `ate_good_meal` has arrived, and `ate_good_meal` is still held. Her Hunger drifts down on its own and may be anywhere above 5 and below its post-meal value; only those thought kinds count.
+7. Read Eve again a few seconds later, with the same id cut-off: no new `starving`, `getting_peckish`, `very_hungry` or `ate_good_meal` has arrived. Her Hunger drifts down on its own and may be anywhere above 5 and below its post-meal value; only those thought kinds count.
+
+8. Pause, note the highest `id` in Eve's `thoughts.recent` and her `mood.target` (`what=colonists`), give her two servings of Mushroom Stew, a Good meal no recipe makes (`/api/dev/give?material=MushroomStew&n=2&where=colonist&at=<her x>,<her y>`), set her Hunger to 20, then resume: she eats one stew from her pack (her `inventory` shows `MushroomStew` drop to 1) and her Hunger rises past 50. Among her `thoughts.recent` entries above the noted id is exactly one `ate_good_meal`, `thoughts.held` holds it, and her `mood.target` is higher than the noted one.
+
+9. Set her Hunger to 20 again: she eats the second stew, and no second `ate_good_meal` arrives in `thoughts.recent` (it is non-stacking and already held, so this meal folds into the held one).
 
 ---
 
@@ -69,8 +74,8 @@ GET /api/state?what=storage
 GET /api/state?what=colonists
   -> each colonist that ate has needs.hunger > 50 afterwards
   -> Eve's thoughts.recent entries newer than step 5's noted id: exactly one starving; no
-     getting_peckish, very_hungry or ate_good_meal; thoughts.held still holds ate_good_meal; other
-     needs' thoughts may sit among them
+     getting_peckish, very_hungry or ate_good_meal; other needs' thoughts may sit among them
+  -> after the stew (step 8): exactly one ate_good_meal, held, and a higher mood.target
 ```
 
 ---
@@ -78,8 +83,8 @@ GET /api/state?what=colonists
 ## Pass / fail
 
 **Pass:** two colonists never cut one bush at once and each eats; each meal from a box or heap takes
-1 or 2 berries, never a pack-full.
+1 or 2 berries, never a pack-full; the stew gives `ate_good_meal` and berries never do.
 
 **Fail:** both colonists cut the same bush in one go; a hungry colonist with food in reach stands
-frozen; a colonist empties the box or heap into its pack; a repeat meal records a second
-`ate_good_meal`.
+frozen; a colonist empties the box or heap into its pack; a berry meal gives `ate_good_meal`; the
+stew gives none; a repeat meal records a second `ate_good_meal`.

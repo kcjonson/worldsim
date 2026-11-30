@@ -335,6 +335,9 @@ namespace world_sim {
 			std::ostringstream oss;
 			oss << std::fixed << std::setprecision(1) << def->itemProperties->massKg * static_cast<float>(quantity) << " kg";
 			content.slots.push_back(TextSlot{"Mass", oss.str()});
+			if (def->itemProperties->edible.has_value()) {
+				content.slots.push_back(TextSlot{"Quality", std::string(assets::qualityTierLabel(def->itemProperties->edible->quality))});
+			}
 		}
 		return content;
 	}

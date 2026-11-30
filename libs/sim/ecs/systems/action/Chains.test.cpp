@@ -299,7 +299,7 @@ namespace ecs::test {
 				berry.label = "Berry";
 				berry.itemProperties = assets::ItemProperties{};
 				berry.itemProperties->stackSize = 20;
-				berry.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+				berry.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 				berry.capabilities.carryable = assets::CarryableCapability{.quantity = 5};
 				registry.registerTestDefinition(std::move(berry));
 				assets::AssetDefinition bush;

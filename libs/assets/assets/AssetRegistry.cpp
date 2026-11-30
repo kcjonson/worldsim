@@ -2,6 +2,7 @@
 // Handles XML parsing with pugixml and asset generation.
 
 #include "assets/AssetRegistry.h"
+#include "assets/ConfigNumber.h"
 #include "assets/DetailLevels.h"
 #include "assets/GroundSvg.h"
 #include "assets/ItemView.h"
@@ -271,27 +272,6 @@ namespace assets {
 				return RelationshipKind::Avoids;
 			}
 			return RelationshipKind::Affinity;
-		}
-
-		CapabilityQuality parseCapabilityQuality(const char* str) {
-			if (str == nullptr) {
-				return CapabilityQuality::Normal;
-			}
-			std::string s(str);
-			if (s == "terrible" || s == "Terrible") {
-				return CapabilityQuality::Terrible;
-			}
-			if (s == "poor" || s == "Poor") {
-				return CapabilityQuality::Poor;
-			}
-			if (s == "good" || s == "Good") {
-				return CapabilityQuality::Good;
-			}
-			if (s == "excellent" || s == "Excellent") {
-				return CapabilityQuality::Excellent;
-			}
-			// "normal", "Normal", "clean", "Clean" all map to Normal
-			return CapabilityQuality::Normal;
 		}
 
 		/// Parse "min,max" format into two integers
@@ -1104,6 +1084,24 @@ namespace assets {
 			// Tool type this item provides (e.g. "Axe" enables chopping); empty = not a tool
 			def.toolType = defNode.child_value("toolType");
 
+			// A capability's quality: a number from 0 to 100, kQualityDefault when left out. Anything else is a
+			// load error and the capability is dropped, so a bad value never stands in as some other quality.
+			const auto readQuality = [&](pugi::xml_node node) -> std::optional<float> {
+				const pugi::xml_attribute attribute = node.attribute("quality");
+				if (!attribute) {
+					return kQualityDefault;
+				}
+				const std::optional<float> quality = parseConfigNumber(attribute.as_string());
+				if (quality.has_value() && *quality >= kQualityLowest && *quality <= kQualityHighest) {
+					return quality;
+				}
+				const std::string message = std::string("<") + node.name() + "> quality must be a number from 0 to 100, got \"" +
+											attribute.as_string() + "\"; the capability is dropped";
+				LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
+				m_validationReport.add(Severity::Error, def.defName, "quality", message, attribute.as_string());
+				return std::nullopt;
+			};
+
 			// Item properties (for entities that can be carried/stored)
 			pugi::xml_node itemNode = defNode.child("item");
 			if (itemNode) {
@@ -1114,11 +1112,13 @@ namespace assets {
 				// Parse edible capability within item
 				pugi::xml_node edibleNode = itemNode.child("edible");
 				if (edibleNode) {
-					EdibleCapability edible;
-					edible.nutrition = edibleNode.attribute("nutrition").as_float(0.3F);
-					edible.quality = parseCapabilityQuality(edibleNode.attribute("quality").as_string());
-					edible.spoilable = edibleNode.attribute("spoilable").as_bool(false);
-					itemProps.edible = edible;
+					if (const std::optional<float> quality = readQuality(edibleNode)) {
+						EdibleCapability edible;
+						edible.nutrition = edibleNode.attribute("nutrition").as_float(0.3F);
+						edible.quality = *quality;
+						edible.spoilable = edibleNode.attribute("spoilable").as_bool(false);
+						itemProps.edible = edible;
+					}
 				}
 
 				def.itemProperties = itemProps;
@@ -1130,28 +1130,32 @@ namespace assets {
 				// Edible capability
 				pugi::xml_node edibleNode = capabilitiesNode.child(capabilityName(CapabilityType::Edible));
 				if (edibleNode) {
-					EdibleCapability edible;
-					edible.nutrition = edibleNode.attribute("nutrition").as_float(0.3F);
-					edible.quality = parseCapabilityQuality(edibleNode.attribute("quality").as_string());
-					edible.spoilable = edibleNode.attribute("spoilable").as_bool(false);
-					def.capabilities.edible = edible;
+					if (const std::optional<float> quality = readQuality(edibleNode)) {
+						EdibleCapability edible;
+						edible.nutrition = edibleNode.attribute("nutrition").as_float(0.3F);
+						edible.quality = *quality;
+						edible.spoilable = edibleNode.attribute("spoilable").as_bool(false);
+						def.capabilities.edible = edible;
+					}
 				}
 
 				// Drinkable capability
 				pugi::xml_node drinkableNode = capabilitiesNode.child(capabilityName(CapabilityType::Drinkable));
 				if (drinkableNode) {
-					DrinkableCapability drinkable;
-					drinkable.quality = parseCapabilityQuality(drinkableNode.attribute("quality").as_string());
-					def.capabilities.drinkable = drinkable;
+					if (const std::optional<float> quality = readQuality(drinkableNode)) {
+						def.capabilities.drinkable = DrinkableCapability{.quality = *quality};
+					}
 				}
 
 				// Sleepable capability
 				pugi::xml_node sleepableNode = capabilitiesNode.child(capabilityName(CapabilityType::Sleepable));
 				if (sleepableNode) {
-					SleepableCapability sleepable;
-					sleepable.quality = parseCapabilityQuality(sleepableNode.attribute("quality").as_string());
-					sleepable.recoveryMultiplier = sleepableNode.attribute("recoveryMultiplier").as_float(1.0F);
-					def.capabilities.sleepable = sleepable;
+					if (const std::optional<float> quality = readQuality(sleepableNode)) {
+						SleepableCapability sleepable;
+						sleepable.quality = *quality;
+						sleepable.recoveryMultiplier = sleepableNode.attribute("recoveryMultiplier").as_float(1.0F);
+						def.capabilities.sleepable = sleepable;
+					}
 				}
 
 				// Toilet capability

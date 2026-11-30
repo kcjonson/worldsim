@@ -593,7 +593,8 @@ namespace queries {
 				if (def == nullptr || !def->itemProperties.has_value() || !def->itemProperties->edible.has_value()) {
 					return 0.0F;
 				}
-				return static_cast<float>(static_cast<int>(def->itemProperties->edible->quality)) * 0.25F;
+				// Facts weigh on 0 to 1; the asset's quality is on the 0 to 100 scale designers write.
+				return def->itemProperties->edible->quality / assets::kQualityHighest;
 			}
 			if (factIndex == fact::kColonyStock) {
 				float stock = 0.0F;

@@ -200,8 +200,17 @@ namespace ecs {
 				return true;
 			case ThingFilter::Ground:
 				return definition == 0;
-			case ThingFilter::Capability:
-				return definition != 0 && assets::AssetRegistry::Get().hasCapability(definition, source.capability);
+			case ThingFilter::Capability: {
+				if (definition == 0 || !assets::AssetRegistry::Get().hasCapability(definition, source.capability)) {
+					return false;
+				}
+				if (!source.qualityAtLeast.has_value()) {
+					return true;
+				}
+				const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinitionById(definition);
+				const std::optional<float>	   quality = def != nullptr ? def->capabilities.qualityOf(source.capability) : std::nullopt;
+				return quality.has_value() && assets::qualityTier(*quality) >= *source.qualityAtLeast;
+			}
 		}
 		return false;
 	}

@@ -139,7 +139,7 @@ namespace ecs::test {
 				food.label = name;
 				food.itemProperties = assets::ItemProperties{};
 				food.itemProperties->stackSize = 20;
-				food.itemProperties->edible = assets::EdibleCapability{nutrition, assets::CapabilityQuality::Normal, true};
+				food.itemProperties->edible = assets::EdibleCapability{nutrition, 50.0F, true};
 				assets::AssetRegistry::Get().registerTestDefinition(std::move(food));
 			}
 
