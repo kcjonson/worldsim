@@ -1,4 +1,4 @@
-// The key guide's content against the design spec's tables (UI & Selection > Key guide), the keys that collapse it,
+// The key guide's content against the drawing-system spec's Key guide tables, the keys that collapse it,
 // and its legend glyphs against the preview's look.
 
 #include "DrawingKeyGuide.h"

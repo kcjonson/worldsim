@@ -59,7 +59,7 @@ Foundations are drawn with the [Drawing system](./drawing-system.md) in Rectangl
 
 Select Foundation in the Build menu: it opens in the foundation's mode from Drawing Settings, Rectangle until the player picks another. The config strip adds material choices and a live cost readout ([Config strip](#config-strip)). Material is picked before drawing, and the ghost renders in that material's blueprint style.
 
-Committing the shape (Rectangle's second corner, Freeform's close) creates the foundation blueprint, or, over a foundation of the same material, adds to it ([Editing: add and subtract](#editing-add-and-subtract)). The shape constraints apply to every drawn shape: an invalid one previews red with its reason and the commit is refused.
+Committing the shape (Rectangle's second corner, Freeform's close) creates the foundation blueprint, or, overlapping an existing foundation, adds to it ([Editing: add and subtract](#editing-add-and-subtract)). The shape constraints apply to every drawn shape: an invalid one previews red with its reason and the commit is refused.
 
 ### Shape Constraints
 
@@ -107,11 +107,11 @@ Drawn → Blueprint (editable) → Materials delivered → Under construction �
 
 ### Editing: add and subtract
 
-Foundations are reshaped in the foundation tool itself, with the drawing system's one [add and subtract model](./drawing-system.md#add-and-subtract): a shape drawn over a foundation adds to it, and the same shape with Ctrl held subtracts.
+Foundations are reshaped in the foundation tool itself, with the drawing system's one [add and subtract model](./drawing-system.md#add-and-subtract): a shape that overlaps a foundation adds to it, and the same shape with Ctrl held subtracts.
 
-- **Add:** a shape overlapping or sharing an edge with a foundation of the strip's material. The new region becomes a blueprint attached to the foundation; when built, the two merge into one foundation. The merged outline must satisfy all shape constraints. A shape over a foundation of another material is refused as an overlap.
-- **Different material?** Draw a separate foundation snapped exactly edge-to-edge (the zero-gap case the clearance rule permits). It remains a distinct foundation: its own entity, own info panel, own demolition. A stone wing on a wood house is two snapped foundations, not one mixed one. Each foundation renders its own floor pattern up to the shared edge; the hairline material seam is the honest visual. A wall along the shared edge belongs to one side (see Host Foundation under Walls).
-- **Subtract:** blueprint-only. Carve a region off an unbuilt foundation blueprint. The subtraction must cross the boundary (carving an interior hole is invalid) and the remainder must still satisfy constraints.
+- **Add:** a shape overlapping a foundation. It takes that foundation's material, whatever the strip shows, and the strip says so while it overlaps. The new region becomes a blueprint attached to the foundation; when built, the two merge into one foundation. The merged outline must satisfy all shape constraints. A shape that only shares an edge with a foundation is a new foundation beside it.
+- **Different material, or a separate building?** Draw a separate foundation snapped exactly edge-to-edge (the zero-gap case the clearance rule permits). It remains a distinct foundation: its own entity, own info panel, own demolition. A stone wing on a wood house is two snapped foundations, not one mixed one. Each foundation renders its own floor pattern up to the shared edge; the hairline material seam is the honest visual. A wall along the shared edge belongs to one side (see Host Foundation under Walls).
+- **Subtract:** only while the foundation's shape is still editable: a blueprint with nothing delivered, no build work, and not being demolished. The subtraction must cross the boundary (carving an interior hole is invalid). It is refused if it would split the foundation, remove it whole, cut under a wall the foundation hosts, or leave an outline that fails a shape constraint.
 - **Built foundations never shrink.** A subtract over a built foundation reads red with its reason. Removal is whole-foundation demolition only.
 
 When an Add extends past an exterior wall, that wall simply becomes an interior wall. Nothing moves.
@@ -407,6 +407,7 @@ The drawing keys are in the [Drawing system](./drawing-system.md#keyboard-and-mo
 
 | Input | Effect |
 |-------|--------|
+| Click (no tool active) | Select; click again in the same spot to cycle down the stack |
 | Double-click a wall | Expand the selection to its connected run |
 | Backspace | Delete the selected vertex (shape editing) |
 | Ctrl+click foundation edge | Fill edge with wall |
@@ -459,6 +460,7 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 
 ## Related Documents
 
+- [Drawing system](./drawing-system.md) — the shared drawing tools, snapping, Drawing Settings, and the key guide
 - [Rooms](./rooms.md) — room types, ownership, bonuses (future activation)
 - [Crafting](./crafting.md) — material production chains
 - [Entity Capabilities](./entity-capabilities.md) — capability advertising

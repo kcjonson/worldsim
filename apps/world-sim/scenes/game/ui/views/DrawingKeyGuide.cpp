@@ -33,7 +33,7 @@ namespace world_sim {
 			return {key("?"), words("or"), key("H"), words("hides this")};
 		}
 
-		// The design spec's key rows (UI & Selection > Key guide), each tool's in its order.
+		// The key rows in the drawing-system spec's Key guide and building-construction's, each tool's in its order.
 		std::vector<KeyGuideKeyRow> keyRowsOf(ToolKind tool) {
 			const KeyGuidePart either = words("/");
 			switch (tool) {

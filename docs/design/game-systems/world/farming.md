@@ -72,9 +72,9 @@ Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rec
 
 What the shared tools do (snapping, brush shapes and sizes, turning painted strokes into a clean polygon, the shape rules) is that spec's. What's particular to a field:
 
-- The config strip carries, beside the shared tool picker and brush controls, an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
+- The config strip carries, beside the shared mode picker, Add and Subtract toggle, and brush controls, an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
 - Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field may have holes.
-- A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that touches a field adds to it ([Reshaping a placed field](#reshaping-a-placed-field)); where it crosses anything else here, the overlap is left out of the field and shown so.
+- A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that overlaps a field adds to it ([Reshaping a placed field](#reshaping-a-placed-field)); where it crosses anything else here, the overlap is left out of the field and shown so.
 - Drawing a field with no crop picked is fine. When the field is finished its panel opens with the crop picker.
 
 ### Row direction and layout
@@ -718,7 +718,7 @@ Selecting a field opens its panel:
 - Next step and progress, by area: `Weed: 120 of 400 m2`.
 - Seed: what the next sowing needs, and what storage holds.
 - Warnings, as in the scheduler.
-- Actions: Schedule, Pick crop, Add, Subtract, Split, Merge (with another field selected; [Reshaping a placed field](#reshaping-a-placed-field)), Row direction, Priority, Pause, Remove field.
+- Actions: Schedule, Pick crop, Split, Merge (with another field selected; [Reshaping a placed field](#reshaping-a-placed-field)), Row direction, Priority, Pause, Remove field.
 
 In the world, tilled ground is drawn as darker turned soil with furrows along the field's row direction, and sown ground shows seedling rows along the rows. The panel's percentages repeat what the ground already shows. Unworkable ground is marked in the overlay.
 

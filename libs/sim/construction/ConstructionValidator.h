@@ -194,7 +194,7 @@ namespace construction {
 		// Validate editing foundation `target` with the closed drawn polygon `drawn`
 		// (world meters). `targetBlueprint` is the target's ECS mirror (null when it
 		// has none): topology alone can't see deliveries, work, or a demolish order.
-		// Rules (design "Editing After Build: Add / Subtract"):
+		// Rules (design "Editing: add and subtract"):
 		//   - Marked for demolition (either state): both rejected. An extension made
 		//     now would hold the teardown open without being part of it.
 		//   - Blueprint + editable (StructureBlueprint::shapeEditable): Add unions in
