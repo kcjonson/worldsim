@@ -9,7 +9,7 @@
 2. **Real-world construction order.** Foundation first, then walls, then openings. Each step is a blueprint that colonists supply with materials and then build with work.
 3. **Materials matter.** Every structure is made *of* something, and the material drives appearance, insulation, flammability, beauty, hit points, movement speed (floors), cost, and work. All material data is config-driven.
 4. **Work builds things, not materials.** Materials are a prerequisite. Construction progress comes from colonist work at the site, and the visuals literally render work invested.
-5. **Procedural vector visuals.** Foundations and walls are procedurally drawn from material definitions. Doors and windows are parameterized vector assets that adapt to wall thickness and material.
+5. **Procedural vector visuals.** Foundations and walls are procedurally drawn from material definitions. Doors and windows are parameterized vector assets that take their own thickness and adapt to the wall's material.
 6. **Pathfinding-sound geometry.** The shape constraints exist for pathfinding. World entities must never get stuck in odd little pockets (the classic bait-an-enemy-into-a-gap exploit). Every gap the construction tools can produce is either fully sealed or wide enough to path through. Nothing in between.
 
 ## Units
@@ -433,7 +433,7 @@ Doors are pathable in v1 (no open/close simulation yet; open/close states, speed
 
 ### Visuals
 
-Doors and windows are vector assets in the asset management system, but **parameterized**: one asset per type adapts to the wall it sits in. The asset stretches along the wall-thickness axis and recolors/retextures from the material definition. There are explicitly not separate assets per thickness and material combination. (The asset system needs parameter slots for this: a thickness dimension and a material palette. Design requirement here; mechanics in the technical docs.)
+Doors and windows are vector assets in the asset management system, but **parameterized**: one asset per type adapts to where it sits. The asset takes the opening's own thickness, from its thickness presets, and recolors/retextures from the material definition. There are explicitly not separate assets per thickness and material combination. (The asset system needs parameter slots for this: a thickness dimension and a material palette. Design requirement here; mechanics in the technical docs.)
 
 ---
 
@@ -460,9 +460,9 @@ Blueprint placed
 
 ## Visuals
 
-### Top-Down Representation
+### View
 
-This is a top-down game. For the first prototype, walls render as **wall tops** only (the plan-view slab of the wall, in material pattern, at true thickness). A short south-face hint, RimWorld-style, may be added later; the design should not preclude it.
+The world is seen from above in a planometric oblique view: the ground plan undistorted, things with height rising straight up the screen. How built walls show their height: [Wall look](./wall-look.md).
 
 ### Procedural Construction
 
@@ -502,7 +502,7 @@ A horizontal strip docked above the gameplay bar while a structure tool is activ
 - **Tool picker** (Foundation): switches between Rectangle ("Two corners") and Freeform ("Point by point"). The pick is the foundation tool Drawing Settings holds, so the Build menu's Foundation entry opens it next time, in this game and the next.
 - **Material cards:** icon, name, per-unit cost (per m² or per m). One selected at a time; each tool keeps its own selection for the session. Add / Subtract shows none, since it keeps the edited foundation's material.
 - **Thickness presets** (Wall tool): the selected material's presets, each its name over its thickness in meters, with their stat summary (HP, insulation, cost) on hover.
-- **Type picker** (Door/Window tool): the opening types.
+- **Type picker** (Door/Window tool): the opening types and their thickness presets.
 - **Live readouts:** running area or length, total material cost, work estimate. Updates as the cursor moves. The Freeform tool also shows its point count (`Points`), which the Rectangle tool leaves out. Add / Subtract leads with the mode and the foundation's material ("Add to foundation (wood)") and reads the area of the outline the edit would leave and how much it changes by. The wall tool's length is the chain's with the segment being drawn, beside that segment's own length (`Len: 7.5 m  (seg 2.5 m)`). The door and window tools show the type and its width.
 - **Validity message area:** a hint for the next step ("Click or drag from a corner", "Click origin to close", "Right-click / Enter to finish"), or, when the cursor position is invalid, the reason, which also shows beside the cursor.
 
@@ -631,7 +631,7 @@ In the spirit of everything else in the game, no magic numbers in code. Constrai
 | Drawing Settings defaults | each setting's default (helpers off, Round lengths on, key guide on, 1 m grid) |
 | Drawing look | guide dot pattern, width, opacity, colour (one, or by source), marker opacity and sizes, label size and decimals |
 | Construction | refund percentage, max concurrent builders per size, work formulas' factors |
-| Opening types | widths (meters), margins, materials allowed |
+| Opening types | widths (meters), thickness presets, margins, materials allowed |
 
 Every key, its default, and its meaning: [architecture D12 config](../../../technical/building-construction-architecture.md#config) and [D16](../../../technical/building-construction-architecture.md#d16-guide-rendering-look).
 
@@ -644,7 +644,6 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - Flooring overlays distinct from foundation material
 - [Roofs](./roofs.md), and with them open-air enclosures and temperature/insulation actually mattering per room
 - Lighting
-- Wall south-face rendering (2.5D hint)
 - Door open/close simulation, locks, ownership
 - Build quality tiers from skill
 - Multi-story
