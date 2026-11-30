@@ -57,7 +57,8 @@ namespace world_sim {
 					return {
 						{{key("Click")}, "Place a point"},
 						{{key("Click"), words("point 1")}, "Close the loop"},
-						{{key("Double-click"), either, key("Enter"), either, key("Right-click")}, "End the wall"},
+						{{key("Double-click"), either, key("Enter")}, "End the wall"},
+						{{key("Right-click")}, "End the wall and leave the tool"},
 						{{key("Backspace")}, "Undo a point"},
 						{{key("Esc")}, "End the wall"},
 						{{key("Esc"), words("again")}, "Leave the tool"},

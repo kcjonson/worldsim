@@ -2361,6 +2361,50 @@ TEST_F(DrawingPauseTest, ADoubleClickEndsTheChainAsEnterDoes) {
 	EXPECT_TRUE(drawing->isWallTool() && drawing->isActive()) << "the tool stays on for the next chain";
 }
 
+// A right-click keeps every placed segment as a blueprint, drops the segment to the pointer, and leaves
+// the wall tool, whatever was placed; Esc ends the chain and stays on.
+TEST_F(DrawingPauseTest, ARightClickKeepsThePlacedSegmentsAndLeavesTheWallTool) {
+	hostWalls();
+	{
+		SCOPED_TRACE("two segments");
+		drawing->activateWallTool();
+		releaseWithTool({-8.0F, -8.0F}, 1.0);
+		releaseWithTool({8.0F, -8.0F}, 2.0);
+		releaseWithTool({8.0F, 8.0F}, 3.0);
+		hover({0.0F, 8.0F});
+		ASSERT_TRUE(drawing->rightClick());
+		EXPECT_EQ(drawing->world().segments().size(), 2U) << lastToast();
+		EXPECT_EQ(toasts.back().first, "Wall placed");
+		EXPECT_FALSE(drawing->isActive());
+		doubleClick.forget();
+	}
+	const std::size_t walls = drawing->world().segments().size();
+	{
+		SCOPED_TRACE("the first point only");
+		drawing->activateWallTool();
+		releaseWithTool({-8.0F, 4.0F}, 5.0);
+		ASSERT_TRUE(drawing->rightClick());
+		EXPECT_EQ(drawing->world().segments().size(), walls);
+		EXPECT_FALSE(drawing->isActive());
+		doubleClick.forget();
+	}
+	{
+		SCOPED_TRACE("nothing placed");
+		drawing->activateWallTool();
+		ASSERT_TRUE(drawing->rightClick());
+		EXPECT_FALSE(drawing->isActive());
+	}
+	{
+		SCOPED_TRACE("Esc stays on");
+		drawing->activateWallTool();
+		releaseWithTool({-8.0F, 4.0F}, 7.0);
+		releaseWithTool({0.0F, 4.0F}, 8.0);
+		ASSERT_TRUE(drawing->cancel());
+		EXPECT_EQ(drawing->world().segments().size(), walls + 1U) << lastToast();
+		EXPECT_TRUE(drawing->isWallTool() && drawing->isActive());
+	}
+}
+
 // After each chain point, the first included, the pointer still on it proposes nothing: the band
 // is not red, the strip shows the chain's hint, and a slow second click there places nothing and
 // says nothing. A move a few centimeters off (under the shortest wall) brings "wall too short"

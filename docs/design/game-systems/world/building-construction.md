@@ -306,7 +306,7 @@ On a shared edge between two snapped foundations there is no co-ownership. The w
 
 ### Drawing
 
-Walls draw as a polyline chain: click to commit each point, the chain continues from the last point. The chain does not need to close, but it may: clicking the chain's first point closes the loop and ends the chain. Once the chain has three points, the cursor snaps onto the first point when near it, as it does when closing a foundation; holding Alt skips that snap, so a point near the start is placed as an ordinary one. **Right-click, Esc, Enter, or a double-click** ends the chain: a double-click's first click places the final point, the second places nothing and ends the chain. A second Esc, with no chain in progress, exits the tool.
+Walls draw as a polyline chain: click to commit each point, the chain continues from the last point. The chain does not need to close, but it may: clicking the chain's first point closes the loop and ends the chain. Once the chain has three points, the cursor snaps onto the first point when near it, as it does when closing a foundation; holding Alt skips that snap, so a point near the start is placed as an ordinary one. **Esc, Enter, or a double-click** ends the chain: a double-click's first click places the final point, the second places nothing and ends the chain. A second Esc, with no chain in progress, exits the tool. **Right-click** ends the chain the same way and leaves the tool: every segment already placed becomes a wall blueprint, the segment still following the pointer is dropped, and a chain with only its first point placed is dropped.
 
 The wall tool has no rectangle and no grid. It follows the same Drawing Settings as the Freeform tool (Foundations > Snapping and guides): with every helper off it keeps its adjacency snaps (steps 1 to 5 below) and length rounding, which is the basic level for walls, since walls mostly go onto foundations whose corners and edges are already snaps and a grid would fight a rotated building. With helpers on, the same angle steps and guides apply for every chain, along the foundation edge or standing mid-floor; the wall tool also reads walls' corners and directions, and takes foundation corners at their outer-face-flush inset. Whole priority order, first that applies wins (the helper a step needs is in brackets):
 
@@ -534,7 +534,7 @@ Keys per tool:
 |------|------|
 | Rectangle | Click: place two opposite corners (or drag). Backspace / Esc / Right-click: drop the first corner. Esc again: leave the tool. Alt: hold to place the raw cursor (no grid, no snapping). |
 | Freeform | Click: place a point. Click point 1: close the shape. Backspace: undo a point. Esc / Right-click: cancel the shape. Esc again: leave the tool. Alt: hold to turn snapping off. |
-| Wall | Click: place a point. Click point 1: close the loop. Double-click / Enter / Right-click: end the wall. Backspace: undo a point. Esc: end the wall. Esc again: leave the tool. Ctrl+click a foundation edge: wall the whole edge. Alt: hold to turn snapping off. |
+| Wall | Click: place a point. Click point 1: close the loop. Double-click / Enter: end the wall. Right-click: end the wall and leave the tool. Backspace: undo a point. Esc: end the wall. Esc again: leave the tool. Ctrl+click a foundation edge: wall the whole edge. Alt: hold to turn snapping off. |
 | Door or window | Click a wall: place it. Esc / Right-click: leave the tool. |
 | Add to or subtract from a foundation | Click: place a point. Click point 1: close the shape and apply it (the tool stays on for the next). Backspace: undo a point. Esc / Right-click: cancel the shape. Esc again: leave the tool. Alt: hold to turn snapping off. |
 
@@ -600,7 +600,7 @@ Wall blueprints have no vertex editing; segments are cheap, cancel and redraw.
 | Click origin point | Close foundation polygon; close a wall loop |
 | Double-click | End wall chain (the first click places the final point, the second places nothing); expand wall selection to connected run |
 | Enter | End wall chain |
-| Right-click / Esc | End wall chain; cancel in-progress shape or the rectangle's first corner; second Esc exits tool |
+| Right-click / Esc | End wall chain (right-click also leaves the wall tool); cancel in-progress shape or the rectangle's first corner; second Esc exits tool |
 | Backspace | Undo last point (drawing); drop the rectangle's first corner; delete vertex (shape editing) |
 | Alt (hold) | Freeform: no grid, angle steps, guides, or length snapping (snaps to existing corners, edges, and walls stay on, except in the rectangle tool, which takes the raw cursor) |
 | Ctrl+click foundation edge | Fill edge with wall |
@@ -697,6 +697,13 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **One-shot, with no highlight**, chosen in the build, not by the owner, as in the prototype: a preset is a shortcut to a set of switches, not a mode, so nothing remembers which was pressed.
 - **The tool a preset sets is a saved setting**, chosen in the build, not by the owner, over a tool remembered within one game: the preset changes the tool from Settings, where no game may be running, so the tool lives with the other Drawing Settings, and the tool last picked persists between games and launches.
 - **A shape in progress survives a preset**, chosen in the build, not by the owner, over the prototype, where a preset press drops it: here Settings is a separate scene over the paused game, so the shape is kept with its tool, and the preset's tool opens at the next Build > Foundation.
+
+## Addendum: playtest decisions, 2026-11-30
+
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. What the owner's playtest of the drawing tools on 2026-11-30 settled, over what, and why, where the sources give a reason.
+
+- **Right-click keeps the wall chain's placed segments**, from the owner: "when building wall segments, after the first segement is placed, right click should exit and leave the previously placed segements, not remove them". In the game as it stood, right-click already kept them (it ended the chain as Esc does), so what changed is the exit.
+- **Right-click leaves the wall tool at every stage**, chosen in the build, not by the owner, over leaving only once a segment is placed: with only the first point placed it drops the point and leaves, and with nothing placed it leaves, as it did. Esc keeps its two steps, ending the chain and then leaving, so a player who wants another chain has Esc or Enter.
 
 ## Addendum: enclosed look decisions
 

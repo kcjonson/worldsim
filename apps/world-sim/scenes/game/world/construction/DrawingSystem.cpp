@@ -583,10 +583,9 @@ namespace world_sim {
 		}
 
 		if (activeTool_ == ToolKind::Wall) {
-			// Walls are an open chain: right-click / Esc ENDS the chain, committing
-			// whatever segments are in progress (design: "Right-click or Esc ends the
-			// chain"). With a single point (or none) there is nothing to commit, so it
-			// just clears; an empty chain then exits the tool.
+			// Walls are an open chain: Esc ENDS the chain, committing whatever segments
+			// are in progress. With a single point (or none) there is nothing to commit,
+			// so it just clears; an empty chain then exits the tool.
 			if (points_.size() >= 2) {
 				commitWallChain();
 				return true;
@@ -620,6 +619,18 @@ namespace world_sim {
 			return true;
 		}
 		// Nothing in progress: exit the tool.
+		deactivate();
+		return true;
+	}
+
+	bool DrawingSystem::rightClick() {
+		if (state_ != DrawingState::Drawing) {
+			return false;
+		}
+		if (activeTool_ != ToolKind::Wall) {
+			return cancel();
+		}
+		finishChain();
 		deactivate();
 		return true;
 	}

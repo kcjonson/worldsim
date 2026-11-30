@@ -286,10 +286,15 @@ namespace world_sim {
 		void cancelPress();
 		[[nodiscard]] bool hasPendingPress() const { return rectanglePress_.has_value(); }
 
-		/// Esc / right-click: cancel the in-progress shape (foundation) or finish the
-		/// chain (wall, committing the segments). When nothing is in progress, exits
-		/// the tool. @return true if it consumed the action.
+		/// Esc: cancel the in-progress shape (foundation) or finish the chain (wall,
+		/// committing the segments). When nothing is in progress, exits the tool.
+		/// @return true if it consumed the action.
 		bool cancel();
+
+		/// Right-click: as cancel(), except in the wall tool, where it ends the chain as
+		/// finishChain() does (the placed segments become blueprints, a lone first point is
+		/// dropped) and then leaves the tool. @return true if it consumed the action.
+		bool rightClick();
 
 		/// Enter / double-click: finish a wall chain (commit its segments); with one point or
 		/// none, the chain is dropped and nothing is committed or toasted. No-op for the

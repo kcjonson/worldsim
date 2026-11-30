@@ -84,6 +84,9 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 48. With that tool on and nothing placed, open the Menu, then Settings, pick Basic, then Back: `tool` is `foundationRectangle` and `settings.foundationTool` is `Rectangle`. Pick Resume, press Esc, then pick Build, Foundation: `tool` is `foundationRectangle`. Pick Freeform in the strip's picker: `settings.foundationTool` is `Freeform`.
 49. Click (40, 10) and (46, 10): `status.pointCount` is 2. Open the Menu, then Settings, pick Basic, Back, then Resume: `tool` is still `foundationFreeform` with `status.pointCount` 2, and `settings.foundationTool` is `Rectangle`. Press Esc: `status.pointCount` is 0 and `tool` is still `foundationFreeform`. Press Esc again, then pick Build, Foundation: `tool` is `foundationRectangle`. Press Esc until `tool` is `none`.
 50. Open the Menu, then Settings, pick Freeform with helpers, Back, then Resume. Pick Build, Foundation (Freeform opens, the preset's tool), click (40, 10) and (46, 10), then move to (49.1, 6.9): `snap.kind` is `Angle`, with an `AngleStep` guide from (46, 10), and `snap.segmentLengthMeters` is 4.400. Press Esc until `tool` is `none`.
+51. Pick Build, then Wall, and click (20, 14), (26, 14) and (26, 16) on step 36's foundation, then move the pointer to (22, 16) and right-click there: `tool` is `none`, and `?what=construction` lists two new wall blueprints, (20, 14) to (26, 14) and (26, 14) to (26, 16), and none to (22, 16).
+52. Pick Build, then Wall, click (20, 16), move to (24, 16) and right-click: `tool` is `none` and no wall is added.
+53. Pick Build, then Wall, and right-click open ground: `tool` is `none`.
 
 ---
 
