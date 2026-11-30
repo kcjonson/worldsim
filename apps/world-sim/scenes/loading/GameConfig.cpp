@@ -8,6 +8,7 @@
 #include <assets/WorkConfig.h>
 #include <conditions/ConditionVocabulary.h>
 #include <ecs/ChainEntries.h>
+#include <ecs/NeedLevels.h>
 #include <ecs/ThoughtTypes.h>
 #include <queries/Facts.h>
 #include <utils/Log.h>
@@ -17,6 +18,11 @@
 #include <utility>
 
 namespace world_sim {
+
+	namespace {
+		/// The creature every colonist is: its folder's name, and its definition's.
+		constexpr const char* kHuman = "Human";
+	} // namespace
 
 	GameConfigLoad loadGameConfig(const std::filesystem::path& configRoot, const std::filesystem::path& creaturesRoot) {
 		GameConfigLoad load;
@@ -45,12 +51,12 @@ namespace world_sim {
 			return load;
 		}
 		const auto human =
-			std::ranges::find_if(creatures, [](const assets::CreatureConfigFiles& files) { return files.folder.filename() == "Human"; });
+			std::ranges::find_if(creatures, [](const assets::CreatureConfigFiles& files) { return files.folder.filename() == kHuman; });
 		if (human == creatures.end()) {
 			load.errors.push_back("[creatures] creatures/Human: missing; the human's folder holds its definition and config");
 			return load;
 		}
-		// The human reads all five kinds; a creature folder in general need not have them.
+		// The human reads all four kinds; a creature folder in general need not have them.
 		load.errors = assets::missingKinds(*human);
 		if (!load.errors.empty()) {
 			return load;
@@ -70,7 +76,6 @@ namespace world_sim {
 				.configRoot = configRoot,
 				.creatures = creatures,
 				.rungs = assets::PriorityConfig::Get().rungs(),
-				.trackedNeeds = ecs::trackedNeedIds(),
 			};
 			sources.definitionId = definitionId;
 			assets::EntryLoad entries = assets::loadEntries(sources);
@@ -81,6 +86,9 @@ namespace world_sim {
 				ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(load.entries);
 				load.errors = std::move(actions.errors);
 				load.actions = std::move(actions.actions);
+				// Every colonist's needs are built from the human's.
+				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);
+				load.errors.insert(load.errors.end(), needErrors.begin(), needErrors.end());
 			}
 		}
 		const bool entriesLoaded = workConfigLoaded && load.errors.empty();
@@ -128,6 +136,7 @@ namespace world_sim {
 			load.entries = assets::EntryLibrary{};
 			load.actions = ecs::ActionEntries{};
 			load.chains = ecs::ChainEntries{};
+			load.needLevels = ecs::NeedLevels{};
 			return load;
 		}
 		// A warning is worth reading only about a config that loaded; a failed load's errors say what to fix first.
@@ -135,6 +144,9 @@ namespace world_sim {
 			LOG_WARNING(Game, "%s", warning.c_str());
 		}
 		for (const std::string& unanswered : queries::unansweredFactUses(load.entries)) {
+			LOG_INFO(Game, "%s", unanswered.c_str());
+		}
+		for (const std::string& unanswered : ecs::unansweredNeedProviders(load.entries, kHuman)) {
 			LOG_INFO(Game, "%s", unanswered.c_str());
 		}
 		return load;

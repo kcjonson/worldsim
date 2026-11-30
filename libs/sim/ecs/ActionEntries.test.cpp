@@ -59,7 +59,7 @@ namespace ecs::test {
 
 			/// The library in the temp root; fails the test when it does not load.
 			[[nodiscard]] assets::EntryLibrary loaded() const {
-				assets::EntrySources sources{.configRoot = root, .trackedNeeds = trackedNeedIds()};
+				assets::EntrySources sources{.configRoot = root};
 				sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 					const auto found = assets::testing::shippedDefinitionNames().find(name);
 					return found == assets::testing::shippedDefinitionNames().end() ? std::nullopt : std::optional<uint32_t>(found->second);
@@ -537,7 +537,7 @@ namespace ecs::test {
 
 	TEST_F(ActionEntriesTest, AThoughtSourceNamingAnActionGroupIsAnError) {
 		write("actions/groups.xml", R"(<actions><actionGroup id="take">harvest pickup withdraw</actionGroup></actions>)");
-		assets::EntrySources sources{.configRoot = root, .trackedNeeds = trackedNeedIds()};
+		assets::EntrySources sources{.configRoot = root};
 		sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 			const auto found = assets::testing::shippedDefinitionNames().find(name);
 			return found == assets::testing::shippedDefinitionNames().end() ? std::nullopt : std::optional<uint32_t>(found->second);

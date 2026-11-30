@@ -4,6 +4,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace ecs {
 
@@ -30,9 +33,15 @@ namespace ecs {
 		return (index < kNeedLabels.size()) ? kNeedLabels[index] : "Unknown";
 	}
 
+	/// A need's id, its label as the behaviors' <need> entries and the conditions write it (hunger).
+	[[nodiscard]] std::string needIdOf(NeedType need);
+
+	/// The sim's need for a need id; none for a need it does not track.
+	[[nodiscard]] std::optional<NeedType> trackedNeed(std::string_view needId);
+
 	class NeedLevels;
 
-	/// One need: its value and decay, and its thresholds and mood cost from data (NeedLevels). See
+	/// One need: its value, and its decay, thresholds, and mood cost from data (NeedLevels). See
 	/// /docs/technical/interruptable-crafts.md (Needs in three levels).
 	struct Need {
 		float value;			 // Current value 0-100%
@@ -75,7 +84,7 @@ namespace ecs {
 
 	/// Component containing all needs for an entity
 	struct NeedsComponent {
-		/// Every need full, at its decay rate, with its thresholds and mood cost from `levels`.
+		/// Every need full, with its decay rate, thresholds, and mood cost from `levels`.
 		explicit NeedsComponent(const NeedLevels& levels);
 
 		std::array<Need, static_cast<size_t>(NeedType::Count)> needs{};

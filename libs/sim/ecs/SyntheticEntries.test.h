@@ -37,8 +37,6 @@ namespace ecs::testing {
 	/// enclosing class may not use a nested type's default member initializers while that class is incomplete.
 	struct SyntheticEntryOptions {
 		SyntheticDefinitions definitions = SyntheticDefinitions::Registry;
-		/// The sim's fixed list of needs as need ids (EntrySources::trackedNeeds).
-		std::vector<std::string> trackedNeeds;
 		/// Shipped config folders (`behaviors`, `actions`) copied in beside what the test writes.
 		std::vector<std::string> shippedFolders;
 		/// Creature folders the test writes under `creatures/<Name>/`, loaded as creatures.
@@ -92,9 +90,7 @@ namespace ecs::testing {
 		/// Everything under the root, read by loadEntries.
 		[[nodiscard]] assets::EntryLoad load() const {
 			// A work entry's rung names a rung of the loaded ladder, if one is loaded.
-			assets::EntrySources sources{
-				.configRoot = rootPath, .rungs = assets::PriorityConfig::Get().rungs(), .trackedNeeds = settings.trackedNeeds
-			};
+			assets::EntrySources sources{.configRoot = rootPath, .rungs = assets::PriorityConfig::Get().rungs()};
 			for (const std::string& creature : settings.creatures) {
 				sources.creatures.push_back(assets::creatureConfigFiles(rootPath / "creatures" / creature));
 			}

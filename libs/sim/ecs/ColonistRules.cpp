@@ -4,7 +4,6 @@
 
 #include <assets/AttributeConfig.h>
 #include <assets/ConditionConfig.h>
-#include <assets/NeedsConfig.h>
 #include <assets/ThoughtConfig.h>
 
 #include <utils/Log.h>
@@ -76,29 +75,15 @@ namespace ecs {
 		return errors;
 	}
 
-	std::vector<std::string>
-	loadNeedLevels(NeedLevels& levels, const std::vector<std::filesystem::path>& files, const std::filesystem::path& folder) {
-		const assets::NeedsConfigLoad config = assets::loadNeedsConfig(files, folder);
-		if (!config.errors.empty()) {
-			return config.errors;
-		}
-		std::vector<std::string> errors = levels.load(config.config, folder);
-		if (errors.empty()) {
-			LOG_INFO(Engine, "Loaded need levels from %s: %zu needs", folder.generic_string().c_str(), config.config.needs.size());
-		}
-		return errors;
-	}
-
 	ColonistRulesLoad
 	loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, std::span<const std::string> chainIds) {
 		assert(human.errors.empty() && "loadColonistRules takes a human folder with no errors; its errors are the load's");
-		assert(!human.traits.empty() && !human.attributes.empty() && !human.needs.empty() && "loadColonistRules reads every kind it loads");
+		assert(!human.traits.empty() && !human.attributes.empty() && "loadColonistRules reads every kind it loads");
 		ColonistRulesLoad load;
 		load.rules.traits = std::make_unique<assets::TraitRegistry>();
 		load.rules.attributes = std::make_unique<AttributeRolls>();
 		load.rules.vocabulary = std::make_unique<conditions::ConditionVocabulary>();
 		load.rules.thoughtTypes = std::make_unique<ThoughtTypes>(*load.rules.vocabulary);
-		load.rules.needLevels = std::make_unique<NeedLevels>();
 
 		addErrors(load.errors, "traits", load.rules.traits->loadFromFiles(human.traits, human.folder));
 		if (!load.errors.empty()) {
@@ -107,10 +92,6 @@ namespace ecs {
 		const assets::TraitRegistry& traits = *load.rules.traits;
 		LOG_INFO(Engine, "Loaded %zu traits from %s", traits.traits().size(), human.folder.generic_string().c_str());
 		addErrors(load.errors, "attributes", loadAttributeRolls(*load.rules.attributes, human.attributes, human.folder));
-		if (!load.errors.empty()) {
-			return load;
-		}
-		addErrors(load.errors, "needs", loadNeedLevels(*load.rules.needLevels, human.needs, human.folder));
 		if (!load.errors.empty()) {
 			return load;
 		}

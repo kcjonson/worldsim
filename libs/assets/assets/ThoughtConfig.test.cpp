@@ -373,8 +373,8 @@ TEST_F(ThoughtConfigTest, ReadsEachSourceTrigger) {
   <feeling id="content" label="Content"/>
   <thought id="sources" label="Sources" importance="normal">
     <feeling is="content"/>
-    <source trigger="needFalls" need="Hunger" threshold="urgent"/>
-    <source trigger="needRises" need="Thirst" threshold="seek"/>
+    <source trigger="needFalls" need="hunger" threshold="urgent"/>
+    <source trigger="needRises" need="thirst" threshold="seek"/>
     <source trigger="actionStarts" action="Craft"/>
     <source trigger="actionFinishes" action="Sleep" on="ground"/>
     <source trigger="actionFinishes" action="Craft" on="sleepable" first="true"/>
@@ -388,7 +388,7 @@ TEST_F(ThoughtConfigTest, ReadsEachSourceTrigger) {
 	const std::vector<ThoughtSourceDef>& sources = load.config.types.front().sources;
 	ASSERT_EQ(sources.size(), 8U);
 	EXPECT_EQ(sources[0].trigger, ThoughtTrigger::NeedFalls);
-	EXPECT_EQ(sources[0].need, "Hunger");
+	EXPECT_EQ(sources[0].need, "hunger");
 	EXPECT_EQ(sources[0].threshold, 1U);
 	EXPECT_EQ(sources[1].trigger, ThoughtTrigger::NeedRises);
 	EXPECT_EQ(sources[1].threshold, 0U);
@@ -413,7 +413,7 @@ TEST_F(ThoughtConfigTest, SourceMistakesNameTheirAttribute) {
 	};
 	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="sneezes"/>)"), "source 1: trigger=\"sneezes\""));
 	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="needFalls" threshold="seek"/>)"), "has no need="));
-	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="needFalls" need="Hunger" threshold="peckish"/>)"), "threshold=\"peckish\""));
+	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="needFalls" need="hunger" threshold="peckish"/>)"), "threshold=\"peckish\""));
 	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="actionFinishes"/>)"), "has no action="));
 	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="actionFinishes" action="Sleep" on="sofa"/>)"), "on=\"sofa\""));
 	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="actionFinishes" action="Craft" first="yes"/>)"), "first=\"yes\""));
@@ -425,5 +425,5 @@ TEST_F(ThoughtConfigTest, SourceMistakesNameTheirAttribute) {
 		errorsForSource(R"(<source trigger="idle" everyMinutes="60" chance="1.5"/>)"),
 		"base.xml: thought 'a' source 1 chance must be above 0 and at most 1, got \"1.5\""
 	));
-	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="recipeLearned" need="Hunger"/>)"), "unknown attribute 'need'"));
+	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="recipeLearned" need="hunger"/>)"), "unknown attribute 'need'"));
 }

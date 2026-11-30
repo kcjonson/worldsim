@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- human/eating. See /docs/technical/queries-and-chains.md (The human behaviors). -->
 <behavior id="eating" label="Eating">
+  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
+    <drains perGameMinute="0.08"/>
+  </need>
+
   <action id="eat" seconds="2" hands="free" interruptable="false">
     <consume capability="edible" count="1"/>
     <restore need="hunger" from="nutrition" scale="100"/>
