@@ -13,8 +13,8 @@ namespace world_sim {
 /// Used by build menu UI to display options and by PlacementSystem
 /// to track what's being placed.
 struct BuildMenuItem {
-	std::string defName; ///< Definition name (e.g., "CraftingSpot")
-	std::string label;	 ///< Display name (e.g., "Crafting Spot")
+	std::string defName; ///< Definition name (e.g., "CraftingArea")
+	std::string label;	 ///< Display name (e.g., "Crafting Area")
 };
 
 } // namespace world_sim

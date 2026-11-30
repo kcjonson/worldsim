@@ -70,7 +70,7 @@ Note: Quality (how well it's made) is separate from grade (what type of item). A
 ### Innate Recipes
 
 Some recipes are known by all colonists from game start:
-- **Crafting spot** - No materials, builds instantly
+- **Crafting area** - No materials, builds instantly
 - **Improvised clothing** - Very low quality, any materials
 - **Campfire** - Basic fire for warmth/cooking
 
@@ -84,7 +84,7 @@ A recipe consists of:
 Recipe:
   id: axe_primitive
   materials: [stone, stick, plant_fiber]
-  station: crafting_spot
+  station: CraftingArea
   output: axe_primitive
   skill: woodworking
 ```
@@ -108,7 +108,7 @@ This is the core rule. Unknown inputs → recipe not visible to that colonist.
 Knowing a recipe ≠ being able to make it. Execution requires:
 
 1. **All inputs available** - In stockpile or world
-2. **Required station exists** - Crafting spot, smelter, forge, etc.
+2. **Required station exists** - Crafting area, smelter, forge, etc.
 
 Output quality is determined by the colonist's skill level at craft time. A colonist can *conceive* of a recipe before they can *execute* it.
 
@@ -131,13 +131,13 @@ Stations themselves are craftable items with their own recipes:
 ```
 Smelter:
   inputs: [Rock, Clay]
-  station: CraftingSpot
+  station: CraftingArea
   output: Smelter
 ```
 
 This creates natural progression:
 1. Bob knows Rock + Clay → Smelter recipe unlocks
-2. Colony builds Smelter at crafting spot
+2. Colony builds Smelter at crafting area
 3. Bob knows CopperOre → CopperIngot recipe unlocks
 4. Bob can now smelt (has recipe + has station)
 
@@ -184,8 +184,8 @@ assets/
 │   │       └── ...
 │   │
 │   └── stations/
-│       ├── CraftingSpot/
-│       │   └── CraftingSpot.xml
+│       ├── CraftingArea/
+│       │   └── CraftingArea.xml
 │       ├── Smelter/
 │       │   └── Smelter.xml
 │       └── Forge/
@@ -281,7 +281,7 @@ Note: Each thing is self-contained. The input variant used (e.g., Granite vs Fli
   </inputs>
 
   <!-- Station required to craft -->
-  <station>CraftingSpot</station>
+  <station>CraftingArea</station>
 
   <!-- Output thing -->
   <outputs>
@@ -378,7 +378,7 @@ And a recipe to build it:
     <input thing="Clay" count="5"/>
   </inputs>
 
-  <station>CraftingSpot</station>
+  <station>CraftingArea</station>
 
   <outputs>
     <output thing="Smelter" count="1"/>
@@ -392,10 +392,10 @@ And a recipe to build it:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- assets/recipes/basics/CraftingSpot.xml -->
+<!-- assets/recipes/basics/CraftingArea.xml -->
 <RecipeDef>
-  <defName>Recipe_CraftingSpot</defName>
-  <label>Crafting Spot</label>
+  <defName>CraftingArea</defName>
+  <label>Crafting Area</label>
 
   <!-- Empty inputs = nothing needed -->
   <inputs />
@@ -404,7 +404,7 @@ And a recipe to build it:
   <station>none</station>
 
   <outputs>
-    <output thing="CraftingSpot" count="1"/>
+    <output thing="CraftingArea" count="1"/>
   </outputs>
 
   <!-- Innate = all colonists know this from start -->
@@ -496,17 +496,17 @@ Player might know bronze axes exist, but if no colonist has seen all the inputs 
 Complete walkthrough of early game progression:
 
 ### Setup
-- Colonists spawn knowing one innate recipe: "CraftingSpot" (no inputs required)
-- Player places crafting spot via build UI → builds instantly
+- Colonists spawn knowing one innate recipe: "CraftingArea" (no inputs required)
+- Player places crafting area via build UI → builds instantly
 
 ### Progression
 1. Bob wanders, sees a rock → learns "Rock" (adds to knownDefs)
 2. Bob wanders, sees a bush → learns "Bush" (can harvest for Stick)
 3. Bob wanders, sees grass → learns "Grass" (can harvest for PlantFiber)
 4. **Recipe unlock:** Bob now knows Rock + Bush + Grass → "Primitive Axe" recipe unlocks
-5. Player creates work order: 1x Primitive Axe at crafting spot
+5. Player creates work order: 1x Primitive Axe at crafting area
 6. Bob gathers rock, harvests stick from bush, harvests plant fiber from grass
-7. Bob brings inputs to crafting spot
+7. Bob brings inputs to crafting area
 8. Bob crafts primitive axe
 9. Player assigns Bob to chop tree
 10. Bob chops tree → yields "Wood"

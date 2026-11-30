@@ -27,8 +27,9 @@ namespace world_sim {
 	/// (NavigationSystem::isLineBuildableNow), the same gate as the wall tool, hosted or freestanding.
 	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<Foundation::Vec2>& pts);
 
-	/// The spawn verb's, for `def` at `at` turned `turnQuanta`. Furniture (PlacementSystem::isFurniture) and parts items
-	/// go where the placement tool would set them up (PlacementSystem::refusalAt: never a ford or an unbuilt
+	/// The spawn verb's, for `def` at `at` turned `turnQuanta`. A station, storage, or furniture def with no <parts>
+	/// (rule 14) is refused by name. A placed item (a parts def: a station, storage, or any
+	/// other furniture) goes where the placement tool would set it up (PlacementSystem::refusalAt: never a ford or an unbuilt
 	/// foundation, nor into another item's body or clearance or a wall's band);
 	/// anything else, a tree, a reed, or a loose item, goes on clear ground (isValidPosition), a ford
 	/// included, since putting it there builds nothing. With no nav system nothing is taken.

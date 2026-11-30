@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Storage Box - a wooden chest for raw materials, the size of a blanket chest: a body 0.8 m wide,
+     0.5 m deep and 0.47 m tall under a lid 3 cm thick that overhangs it by 2 cm, 0.5 m tall in all, so
+     two hands carry it packaged and a colonist reaches the bottom from standing. Colonists use it from
+     anywhere round it (the default use area) and it keeps no clearance, so boxes stand side by side and
+     back onto walls. Crafted, it comes out packaged and is set up where the player places it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>StorageBox</defName>
+    <label>Storage Box</label>
+    <assetType>parts</assetType>
+    <category>Furniture</category>
+    <handsRequired>2</handsRequired>
+
+    <capabilities>
+      <storage>
+        <acceptedCategories>
+          <category>RawMaterial</category>
+        </acceptedCategories>
+        <capacity>50</capacity>
+      </storage>
+    </capabilities>
+
+    <parts>
+      <part name="body">
+        <footprint><rect minX="-0.4" minY="-0.25" maxX="0.4" maxY="0.25"/></footprint>
+        <height bottom="0" top="0.47"/>
+        <top color="#8B5A2B"/>
+        <sides color="#8B5A2B">
+          <face side="front" drawing="body-front.svg"/>
+          <face side="back" drawing="body-back.svg"/>
+          <face side="left right" drawing="body-end.svg"/>
+        </sides>
+      </part>
+      <part name="lid">
+        <footprint><rect minX="-0.42" minY="-0.27" maxX="0.42" maxY="0.27"/></footprint>
+        <height bottom="0.47" top="0.5"/>
+        <top drawing="lid-top.svg"/>
+        <sides color="#A0703C"/>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="body"/>
+      <place part="lid"/>
+    </placements>
+  </AssetDef>
+</AssetDefinitions>

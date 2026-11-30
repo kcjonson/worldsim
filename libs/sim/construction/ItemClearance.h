@@ -24,8 +24,19 @@
 
 namespace construction {
 
-	/// Why an item can't go where the ghost stands (rotatable-placed-items 14.2), in the order the checks run.
-	enum class PlacementRefusal : std::uint8_t { OverlapsItem, WallInTheWay, NotBuildableGround, Unexplored, TooClose, NoRoomToUse, UseAreaUnexplored, BlocksAnotherItem };
+	/// Why an item can't go where the ghost stands (rotatable-placed-items 14.2), in the order the checks run; NotPlaceable,
+	/// before them all, for a def that is not a parts def (validation rule 14).
+	enum class PlacementRefusal : std::uint8_t {
+		OverlapsItem,
+		WallInTheWay,
+		NotBuildableGround,
+		Unexplored,
+		TooClose,
+		NoRoomToUse,
+		UseAreaUnexplored,
+		BlocksAnotherItem,
+		NotPlaceable
+	};
 
 	/// The short label the ghost shows (14.4).
 	[[nodiscard]] std::string_view placementRefusalLabel(PlacementRefusal refusal);
@@ -59,7 +70,8 @@ namespace construction {
 
 	/// Rules 1 and 2 of 14.2 for an item whose outlines in the world are `held`, against every other item `items`
 	/// holds (installed and pending, `ignore` aside: the crate being moved) and the walls `wallRings`
-	/// (wallOutlines): OverlapsItem when its collider meets another's collider, WallInTheWay when it meets a wall.
+	/// (wallOutlines): OverlapsItem when its collider or a flat footprint of its meets another item's collider or flat footprint,
+	/// WallInTheWay when its collider or a flat footprint meets a wall.
 	[[nodiscard]] std::optional<PlacementRefusal> bodyRefusal(
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore
 	);
@@ -70,8 +82,8 @@ namespace construction {
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore
 	);
 
-	/// Whether the wall outline `wall` (rings in metres, drawnWallOutline's) meets the reserved region of any item
-	/// `items` holds.
+	/// Whether the wall outline `wall` (rings in metres, drawnWallOutline's) meets the reserved region or a flat footprint of any
+	/// item `items` holds.
 	[[nodiscard]] bool wallMeetsItems(const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wall);
 
 } // namespace construction

@@ -12,7 +12,9 @@ Asset definitions are XML files that describe what assets exist in the game. The
 
 This approach is inspired by RimWorld's Def system, which has proven highly moddable and extensible.
 
-Player-placed items (furniture, stations, storage) are a third type, `parts`, defined in [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema).
+Player-placed items (furniture, stations, storage) are a third type, `parts`, defined in [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema). Every item the player builds and places is a parts def, from a crafting area's flat patch to a box or a shelf (`assets/world/stations/` and `assets/world/storage/`); `simple` and `procedural` defs are the world's own things (flora, rocks, ground, resources lying on the ground, colonists), drawn from one picture that never turns.
+
+How display names, `defName`s, and files are named is [Naming](./naming.md).
 
 **Key change**: Each asset lives in its own folder with all resources co-located. Paths in definitions are **relative to the asset folder**.
 
@@ -280,7 +282,7 @@ To inherit from an asset in a different folder, use `@defName`:
 
 ### Parts Asset Elements
 
-The schema is [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema) section 4 and the checks its section 5. Loading produces `assets::PartsAsset` (`assets/PartsAsset.h`) on `AssetDefinition::parts`, and the derived collider's rings on `AssetDefinition::partsColliders`; its section 5 errors go into the registry's validation report.
+The schema is [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema) section 4 and the checks its section 5; `assets/world/storage/StorageBox` (a body under a lid, used from all round), `assets/world/storage/Shelf` (used from its front) and `assets/world/stations/CraftingArea` (one flat part with no outline, no body) are shipped examples. Loading produces `assets::PartsAsset` (`assets/PartsAsset.h`) on `AssetDefinition::parts`, and the derived collider's rings on `AssetDefinition::partsColliders`; its section 5 errors go into the registry's validation report.
 
 ### Age classes
 

@@ -122,6 +122,7 @@ Applications:
 |----------|-------------|
 | [Overview](./asset-system/README.md) | Simple vs procedural assets |
 | [Asset Definitions](./asset-system/asset-definitions.md) | XML format, inheritance |
+| [Naming](./asset-system/naming.md) | Display names, defNames, and file names |
 | [Entity Placement](./entity-placement-system.md) | Biome rules, distribution |
 | [Lua Scripting API](./asset-system/lua-scripting-api.md) | Procedural generation |
 | [Tree Variety and World Fit](./asset-system/tree-variety.md) | Spec, partly built: continuous plant age (trees first) as a fraction of a species lifespan, from world position plus game years, with plants growing on a slow tick; a skeleton-first deciduous generator driven by age; growth steps and individuals as shared meshes; collision and yield per growth step; oak/maple/birch by growth habit, open-woodland scale and density, see-through trees, a flora measurement view, ground contact; includes a survey of the existing code it builds on |

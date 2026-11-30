@@ -1,7 +1,7 @@
 # Scenario 14: player visibility
 
 **Status:** draft  
-**Last verified:** 2026-11-20, all 57 steps at these places west of the river. Every step passed except two that could not be judged by eye: step 9, where no trunk triangle was visible in a zoom 12 screenshot (the `cover` view drew them, 0.24 m behind a 520 mm maple and 2.55 m behind a 1362 mm oak), and step 28, where no triangle showed behind the 0.5 m wall at zoom 12 or 24 (`sightBodies` lists it as a `soft` wall body 538 mm across). Step 40's 10x was the top speed button.
+**Last verified:** 2026-11-20, all 57 steps at these places west of the river. Every step passed except two that could not be judged by eye: step 9, where no trunk triangle was visible in a zoom 12 screenshot (the `cover` view drew them, 0.24 m behind a 520 mm maple and 2.55 m behind a 1362 mm oak), and step 28, where no triangle showed behind the 0.5 m wall at zoom 12 or 24 (`sightBodies` lists it as a `soft` wall body 538 mm across). Step 40's 10x was the top speed button. Steps 16 to 24 again on 2026-11-29 with the 1.2 m TestTallBox centred on its spawn point.
 
 Colonists reveal the ground: bright in sight, tinted once seen, black never seen, with soft edges, faint triangles behind trunks, and soft-sided shadows behind walls and tall bodies; colonists see over anything lower than their eyes, a BigRock included. Specs: [player-visibility.md](../../technical/player-visibility.md), [sight-softening.md](../../technical/sight-softening.md).
 
@@ -9,7 +9,7 @@ Colonists reveal the ground: bright in sight, tinted once seen, black never seen
 
 ## Setup
 
-Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, so the landing is the same each run: forest west of a river, the drop at (-29, -17) (`/api/state?what=landing`). The river runs through the origin, east of the crew, and blocks them; every place Bob walks to below is on the crew's side. The sight steps spawn a `BigRock` (1.5 m tall, so too low to block sight) and a `TestTallBox` (2 m tall, 1 m square, the tall opaque body). The verbs used are `/api/dev/` `spawn`, `ground`, `select`, `walls`, `opening`, `colonist`, `kill`, `teleport`, `reveal`, `time`, and `visibility?x=&y=` (seen, visible). To order drafted Bob to a point, jump the camera there and right-click the window's centre. Once he is drafted, never left-click empty ground with no tool active: that deselects him, which releases him. +y is south.
+Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, so the landing is the same each run: forest west of a river, the drop at (-29, -17) (`/api/state?what=landing`). The river runs through the origin, east of the crew, and blocks them; every place Bob walks to below is on the crew's side. The sight steps spawn a `BigRock` (1.5 m tall, so too low to block sight) and a `TestTallBox` (2 m tall, 1.2 m square and centred on the spawn point, the tall opaque body; the spawn goes by the placement rules, so its whole square must be clear buildable ground). The verbs used are `/api/dev/` `spawn`, `ground`, `select`, `walls`, `opening`, `colonist`, `kill`, `teleport`, `reveal`, `time`, and `visibility?x=&y=` (seen, visible). To order drafted Bob to a point, jump the camera there and right-click the window's centre. Once he is drafted, never left-click empty ground with no tool active: that deselects him, which releases him. +y is south.
 
 ---
 
@@ -31,14 +31,14 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 14. Order him to (-44.6, -46.2), past the rock: he walks round it.
 15. Order him back to (-44.6, -52.9): he walks round it again.
 16. Spawn a `TestTallBox` at (-48.6, -52.9), 4 m west of him: the answer's `entities` holds one id; note it.
-17. Read `sightBodies`: the box is `opaque`, about 1555 mm across, and a full shadow runs from it to his rim, soft-sided.
-18. Read `visibility?x=-52&y=-52.4`, behind the box: `visible` is false.
-19. Read `ground` at (-48.6, -52.4), the footprint's middle: `valid` is false.
+17. Read `sightBodies`: the box is `opaque`, about 1700 mm across, and a full shadow runs from it to his rim, soft-sided.
+18. Read `visibility?x=-52&y=-52.9`, behind the box: `visible` is false.
+19. Read `ground` at (-48.6, -52.9), the footprint's middle and the spawn point: `valid` is false.
 20. Order him to (-47, -58.2), then to (-39, -58.2): the box's shadow turns, its soft side sliding with no jump.
 21. Watch behind him on that walk: the tinted area never shrinks.
-22. Order him to (-52, -50.4), past the box on a straight line through it: he walks round its north face.
-23. `kill` the box's id: its shadow and its body are gone.
-24. Read `ground` at (-48.6, -52.4): `valid` is true.
+22. Order him to (-52, -50.4), past the box on a straight line through it: he walks round its south face.
+23. `kill?colonist=<the box's id>`: its shadow and its body are gone.
+24. Read `ground` at (-48.6, -52.9): `valid` is true.
 25. Order him to (-35, -49.7): he walks there.
 26. Spawn a colonist at (-35.5, -48.2), among the trees beside Bob: no trunk's triangle darkens ground the other colonist sees.
 27. Remove her: her bright area goes, and his stays.
@@ -55,9 +55,9 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 38. Order Bob to (-37, -47.2), out the door and past the room's south-west corner: the room's shadow swings round the corner with no jump.
 39. Order him to (-330, -47) and twice more west into the black: the tint's edge sits just outside his bright rim, no dark band between.
 40. Set 10x, order him west into the black twice more, set 1x: the tint's edge sits within a few metres of his rim.
-41. Teleport him to (-35, -17), press B, click Crafting Spot, and hover tinted ground at zoom 6: the ghost reads valid.
-42. Click: a crafting spot is placed, and the tool closes.
-43. Jump 250 m north into the black, press B, click Crafting Spot again, and hover: the ghost is faint dark red; a click places nothing. Press Escape.
+41. Teleport him to (-35, -17), press B, click Crafting Area, and hover tinted ground at zoom 6: the ghost reads valid.
+42. Click: a crafting area is placed, and the tool closes.
+43. Jump 250 m north into the black, press B, click Crafting Area again, and hover: the ghost is faint dark red; a click places nothing. Press Escape.
 44. Right-click the black 100 m north of the edge: a marker at the edge, and Bob walks there and stops.
 45. As he arrives: a bright disc opens past the old edge.
 46. Right-click the black again: he walks on to the new edge.

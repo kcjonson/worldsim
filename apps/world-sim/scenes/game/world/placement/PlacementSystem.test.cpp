@@ -41,6 +41,19 @@ namespace {
 	constexpr const char* kCrate = "Test_PlacementCrate";
 	constexpr float		  kCrateHalfExtent = 3.0F;
 
+	// A parts def whose body is a square `halfExtent` either side of its pivot, 0.8 m tall, with no use area.
+	assets::AssetDefinition partsSquare(const char* defName, float halfExtent) {
+		assets::AssetDefinition square;
+		square.defName = defName;
+		square.assetType = assets::AssetType::Parts;
+		square.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+		square.partsColliders.push_back(
+			{.type = assets::CollisionShapeType::Polygon,
+			 .pointsMeters = {{-halfExtent, -halfExtent}, {halfExtent, -halfExtent}, {halfExtent, halfExtent}, {-halfExtent, halfExtent}}}
+		);
+		return square;
+	}
+
 	// All land, the chunks round the origin generated once and shared by every test here.
 	world::ChunkManager* landChunks() {
 		static const std::unique_ptr<world::ChunkManager> chunks = [] {
@@ -57,10 +70,7 @@ namespace {
 	class PlacementVisibilityTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			assets::AssetDefinition crate;
-			crate.defName = kCrate;
-			crate.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {kCrateHalfExtent, kCrateHalfExtent}});
-			assets::AssetRegistry::Get().registerTestDefinition(crate);
+			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kCrate, kCrateHalfExtent));
 
 			navigation = &seen.world.registerSystem<ecs::NavigationSystem>();
 			seen.world.registerSystem<ecs::PlacedItemSystem>();
@@ -120,12 +130,9 @@ TEST_F(PlacementVisibilityTest, ClickRefusesOnUnseenGroundAndPlacesOnSeenGround)
 
 // The dev verbs skip the explored rule: furniture is spawned on meshed, unseen, buildable ground the ghost refuses.
 TEST_F(PlacementVisibilityTest, ADevSpawnOnUnseenMeshedGroundIsTaken) {
-	assets::AssetDefinition shelf;
-	shelf.defName = "Test_PlacementUnseenShelf";
+	assets::AssetDefinition shelf = partsSquare("Test_PlacementUnseenShelf", 0.4F);
 	shelf.capabilities.storage = assets::StorageCapability{};
-	shelf.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.4F, 0.4F}});
 	assets::AssetRegistry::Get().registerTestDefinition(shelf);
-	ASSERT_TRUE(world_sim::PlacementSystem::isFurniture(shelf.defName));
 	ASSERT_FALSE(seen.visibility.isSeen(kUnseenPoint));
 	const std::string refusal = world_sim::spawnGroundRefusal(*placement, navigation, shelf.defName, {kUnseenPoint.x, kUnseenPoint.y}, 0);
 	EXPECT_TRUE(refusal.empty()) << refusal;
@@ -148,7 +155,6 @@ namespace {
 	using world_sim::testing::kCreekY;
 
 	constexpr const char* kBox = "Test_PlacementBox";
-	constexpr const char* kBareBox = "Test_PlacementBareBox";
 	constexpr const char* kWideBox = "Test_PlacementWideBox";
 	constexpr float		  kBoxHalfExtent = 0.4F;
 
@@ -157,10 +163,7 @@ namespace {
 	class PlacementFordTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			assets::AssetDefinition box;
-			box.defName = kBox;
-			box.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {kBoxHalfExtent, kBoxHalfExtent}});
-			assets::AssetRegistry::Get().registerTestDefinition(box);
+			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
 			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
 			placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
@@ -227,30 +230,23 @@ TEST_F(PlacementFordTest, MovingAnInstalledItemIntoTheCreekIsRefused) {
 	EXPECT_LT(glm::distance(*target, onTheBank), 0.01F);
 }
 
-// A def with no declared outline is tested at its centre alone.
-TEST_F(PlacementFordTest, DefWithNoOutlineIsTestedAtItsCentre) {
-	assets::AssetDefinition bare;
-	bare.defName = kBareBox;
-	assets::AssetRegistry::Get().registerTestDefinition(bare);
-	EXPECT_FALSE(placement->footprintBuildableNow(kBareBox, {10.0F, kCreekY}, 0));
-	EXPECT_TRUE(placement->footprintBuildableNow(kBareBox, {10.0F, kCreekY + kCreekHalfWidthMeters + 0.1F}, 0));
-}
-
-// A shipped box declares no outline, so it is tested at its centre: refused in the ford, accepted on the bank.
-TEST_F(PlacementFordTest, ShippedBoxCentredInTheFordIsRefusedAndOnTheBankIsAccepted) {
+// The shipped box is set up by its body: refused where its front reaches the ford, accepted wholly on the bank.
+TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAccepted) {
 	// <root>/apps/world-sim/scenes/game/world/placement/PlacementSystem.test.cpp -> <root>.
 	std::filesystem::path root = std::filesystem::path(__FILE__);
 	for (int up = 0; up < 7; ++up) {
 		root = root.parent_path();
 	}
-	const std::filesystem::path boxXml = root / "assets" / "world" / "storage" / "BasicBox" / "BasicBox.xml";
-	ASSERT_TRUE(std::filesystem::exists(boxXml)) << "the shipped BasicBox is not at " << boxXml.string();
-	auto& registry = assets::AssetRegistry::Get();
-	ASSERT_TRUE(registry.loadDefinitions(boxXml.string(), assets::AssetChecks::Game));
-	ASSERT_FALSE(registry.getDefinition("BasicBox")->collisionFor(0).blocks()) << "the box declares an outline now; this test is moot";
+	const std::filesystem::path boxXml = root / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
+	ASSERT_TRUE(std::filesystem::exists(boxXml)) << "the shipped StorageBox is not at " << boxXml.string();
+	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(boxXml.string(), assets::AssetChecks::Game));
+	ASSERT_TRUE(world_sim::PlacementSystem::isPartsDef("StorageBox"));
 
-	EXPECT_FALSE(placement->footprintBuildableNow("BasicBox", {10.0F, kCreekY}, 0));
-	EXPECT_TRUE(placement->footprintBuildableNow("BasicBox", {10.0F, kCreekY + kCreekHalfWidthMeters + 0.5F}, 0));
+	// Its lid reaches 0.27 m north and south of its pivot.
+	const float bank = kCreekY + kCreekHalfWidthMeters;
+	EXPECT_FALSE(placement->footprintBuildableNow("StorageBox", {10.0F, bank + 0.15F}, 0));
+	EXPECT_TRUE(placement->footprintBuildableNow("StorageBox", {10.0F, bank + 0.5F}, 0));
 }
 
 namespace {
@@ -265,7 +261,7 @@ namespace {
 		const std::filesystem::path xml = root / "assets" / "world" / "misc" / "TestPartsBox" / "TestPartsBox.xml";
 		ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string(), assets::AssetChecks::Game));
-		ASSERT_TRUE(world_sim::PlacementSystem::turns("TestPartsBox"));
+		ASSERT_TRUE(world_sim::PlacementSystem::isPartsDef("TestPartsBox"));
 	}
 
 	const ecs::Rotation* placedRotation(ecs::World& world, const char* defName) {
@@ -301,9 +297,6 @@ TEST_F(PlacementFordTest, TurnKeysTurnTheItemAndItIsPlacedAtThatTurn) {
 
 	placement->selectBuildItem("TestPartsBox");
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(29.0)) << "the last turn used for it";
-	placement->cancel();
-	placement->selectBuildItem(kBox);
-	EXPECT_FALSE(placement->handleTurnKey(1, false)) << "a def that isn't parts doesn't turn";
 }
 
 // A wall built beside a still ghost reaches it on the next update: the construction world's revision is part of what
@@ -531,11 +524,153 @@ TEST_F(PlacementFordTest, InstallTargetBesideAStationOnTheBankIsOffTheCreek) {
 
 // With no spot near the station that the footprint takes, the target is unset and the player places it.
 TEST_F(PlacementFordTest, InstallTargetIsUnsetWhenNoSpotTakesTheFootprint) {
-	assets::AssetDefinition wide;
-	wide.defName = kWideBox;
-	wide.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {3.0F, 3.0F}});
-	assets::AssetRegistry::Get().registerTestDefinition(wide);
+	assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kWideBox, 3.0F));
 	EXPECT_FALSE(placement->installTargetNear(kWideBox, {10.0F, kCreekY - 1.0F}, {0.0F, 1.0F}).has_value());
+}
+
+namespace {
+
+	// A flat-only parts def: one flat square part `halfExtent` either side of its pivot, no body, no use area.
+	assets::AssetDefinition flatSquare(const char* defName, float halfExtent) {
+		assets::PartsAsset		 parts;
+		assets::PartDefinition& part = parts.parts.emplace_back();
+		part.name = "patch";
+		part.footprint = {{-halfExtent, -halfExtent}, {halfExtent, -halfExtent}, {halfExtent, halfExtent}, {-halfExtent, halfExtent}};
+		part.boundsMin = {-halfExtent, -halfExtent};
+		part.boundsMax = {halfExtent, halfExtent};
+		parts.placements.push_back({.part = 0});
+		assets::AssetDefinition flat;
+		flat.defName = defName;
+		flat.assetType = assets::AssetType::Parts;
+		flat.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		return flat;
+	}
+
+	constexpr const char* kPatch = "Test_PlacementPatch";
+	constexpr const char* kTrunk = "Test_PlacementTrunk";
+
+} // namespace
+
+// A flat item's ground is its flat footprint (rotatable-placed-items 14.2 rule 3): half in the creek it is refused,
+// beside it taken; over a world obstacle's collider (a trunk) it is refused as not buildable ground.
+TEST_F(PlacementFordTest, AFlatFootprintIsTestedForGroundLikeABody) {
+	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
+	const float bank = kCreekY + kCreekHalfWidthMeters;
+	EXPECT_EQ(
+		placement->refusalAt(kPatch, {10.0F, bank + 0.3F}, 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
+		construction::PlacementRefusal::NotBuildableGround
+	) << "half in the creek";
+	EXPECT_EQ(placement->refusalAt(kPatch, {10.0F, bank + 1.5F}, 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player), std::nullopt);
+
+	assets::AssetDefinition trunk;
+	trunk.defName = kTrunk;
+	trunk.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+	assets::AssetRegistry::Get().registerTestDefinition(trunk);
+	const Foundation::Vec2 trunkAt{14.0F, kCreekY + 4.0F};
+	placement->spawnEntity(kTrunk, trunkAt, 0);
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	ASSERT_FALSE(navigation->isValidPosition({trunkAt.x, trunkAt.y})) << "the trunk is in the mesh";
+	EXPECT_EQ(
+		placement->refusalAt(kPatch, {trunkAt.x + 0.5F, trunkAt.y}, 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player),
+		construction::PlacementRefusal::NotBuildableGround
+	) << "over the trunk";
+}
+
+// Two flat items never overlap (14.2 rule 1): stacked or half over each other is refused, flush beside is taken.
+TEST_F(PlacementFordTest, FlatFootprintsDoNotOverlapButMayTouch) {
+	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
+	placement->cancel();
+	const Foundation::Vec2 at{10.0F, kCreekY + 5.0F};
+	placement->spawnEntity(kPatch, at, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	constexpr auto kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
+	EXPECT_EQ(placement->refusalAt(kPatch, at, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem) << "stacked";
+	EXPECT_EQ(placement->refusalAt(kPatch, {at.x + 0.75F, at.y}, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem)
+		<< "half over it";
+	EXPECT_EQ(placement->refusalAt(kPatch, {at.x + 1.5F, at.y}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt) << "touching";
+	EXPECT_EQ(placement->refusalAt(kPatch, {at.x + 1.0F, at.y + 1.0F}, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem)
+		<< "over its corner, diagonally";
+}
+
+// A flat footprint is held to the body rules (14.2 rules 1 and 2): over a box, pending or installed, it overlaps an item;
+// a box set down on a flat item overlaps it; across a wall's band a wall is in the way. Flush against each is placeable.
+TEST_F(PlacementFordTest, AFlatFootprintIsHeldToTheBodyRules) {
+	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
+	placement->cancel();
+	constexpr auto kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
+	const auto	   refusal = [&](const char* def, Foundation::Vec2 at) { return placement->refusalAt(def, at, 0, ecs::kInvalidEntity, kPlayer); };
+
+	const Foundation::Vec2 boxAt{10.0F, kCreekY + 4.0F};
+	placement->spawnEntity(kBox, boxAt, 0);
+	const ecs::EntityID crate = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{boxAt.x + 6.0F, boxAt.y + 4.0F}});
+	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{boxAt.x + 4.0F, boxAt.y}});
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	EXPECT_EQ(refusal(kPatch, {boxAt.x + 0.5F, boxAt.y}), construction::PlacementRefusal::OverlapsItem) << "over the installed box";
+	EXPECT_EQ(refusal(kPatch, {boxAt.x + 4.5F, boxAt.y}), construction::PlacementRefusal::OverlapsItem) << "over the pending box";
+	EXPECT_EQ(refusal(kPatch, {boxAt.x + kBoxHalfExtent + 0.75F, boxAt.y}), std::nullopt) << "flush beside the installed box";
+
+	const Foundation::Vec2 patchAt{boxAt.x, boxAt.y + 5.0F};
+	placement->spawnEntity(kPatch, patchAt, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	EXPECT_EQ(refusal(kBox, patchAt), construction::PlacementRefusal::OverlapsItem) << "a box on the patch";
+	EXPECT_EQ(refusal(kBox, {patchAt.x + 0.75F + kBoxHalfExtent, patchAt.y}), std::nullopt) << "a box flush beside the patch";
+
+	std::filesystem::path root = std::filesystem::path(__FILE__);
+	for (int up = 0; up < 7; ++up) {
+		root = root.parent_path();
+	}
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
+	construction::ConstructionWorld walls;
+	placement->setConstructionWorld(&walls);
+	const float centreline = boxAt.y + 9.0F;
+	ASSERT_TRUE(walls
+					.commitSegment(
+						geometry::quantize({boxAt.x - 3.0F, centreline}), geometry::quantize({boxAt.x + 3.0F, centreline}), "Wood", "Standard",
+						construction::kInvalidFoundation, 0
+					)
+					.ok());
+	EXPECT_EQ(refusal(kPatch, {boxAt.x, centreline + 0.5F}), construction::PlacementRefusal::WallInTheWay) << "across the wall's band";
+	EXPECT_EQ(refusal(kPatch, {boxAt.x, centreline + 0.1F + 0.75F}), std::nullopt) << "flush against the wall's face";
+	placement->setConstructionWorld(nullptr);
+	assets::ConstructionRegistry::Get().clear();
+}
+
+// A storage def with no <parts> is a load error (rotatable-placed-items 5, rule 14) and is never placed.
+TEST_F(PlacementFordTest, AStorageDefWithNoPartsIsALoadErrorAndIsNotPlaceable) {
+	const assets::TempAssetFolder folder;
+	folder.write(
+		"OldBox/OldBox.xml",
+		"<AssetDefinitions><AssetDef><defName>OldBox</defName><assetType>simple</assetType><svgPath>box.svg</svgPath>"
+		"<capabilities><storage><capacity>5</capacity></storage></capabilities></AssetDef></AssetDefinitions>"
+	);
+	folder.write("OldBox/box.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"#808080\"/></svg>");
+	auto& registry = assets::AssetRegistry::Get();
+	ASSERT_TRUE(registry.loadDefinitions((folder.root / "OldBox" / "OldBox.xml").string(), assets::AssetChecks::Game));
+	const auto& issues = registry.getValidationReport().issues;
+	EXPECT_TRUE(std::ranges::any_of(issues, [](const assets::ValidationIssue& issue) {
+		return issue.defName == "OldBox" && issue.severity == assets::Severity::Error && issue.field == "assetType";
+	}));
+
+	EXPECT_FALSE(world_sim::PlacementSystem::isPartsDef("OldBox"));
+	placement->cancel();
+	placement->selectBuildItem("OldBox");
+	EXPECT_NE(placement->state(), world_sim::PlacementState::Placing);
+	EXPECT_TRUE(
+		placement->refusalAt("OldBox", {10.0F, kCreekY + 3.0F}, 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player).has_value()
+	);
+	EXPECT_FALSE(placement->installTargetNear("OldBox", {10.0F, kCreekY + 3.0F}, {1.0F, 0.0F}).has_value());
+	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, "OldBox", {10.0F, kCreekY + 3.0F}, 0);
+	EXPECT_NE(spawn.find("no <parts>"), std::string::npos) << spawn;
 }
 
 namespace {
@@ -545,10 +680,7 @@ namespace {
 	class PlacementUnbuiltSiteTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			assets::AssetDefinition box;
-			box.defName = kBox;
-			box.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {kBoxHalfExtent, kBoxHalfExtent}});
-			assets::AssetRegistry::Get().registerTestDefinition(box);
+			assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kBox, kBoxHalfExtent));
 
 			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
 			placement = std::make_unique<world_sim::PlacementSystem>(world_sim::PlacementSystem::Args{
@@ -654,6 +786,13 @@ TEST_F(PlacementFordTest, NoRoomToUseItAndBlocksAnotherItem) {
 	) << "its strip is under the box";
 	EXPECT_EQ(placement->refusalAt("TestPartsStation", {boxAt.x, boxAt.y + 1.5F}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
 		<< "its strip faces away from the box";
+}
+
+// A flat item half on unseen ground reads "Unexplored" (14.2 rule 4), not "Use area unexplored".
+TEST_F(PlacementVisibilityTest, AFlatFootprintHalfOnUnseenGroundIsUnexplored) {
+	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
+	const Foundation::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.2F, 0.0F};
+	EXPECT_EQ(placement->refusalAt(kPatch, edge, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::Unexplored);
 }
 
 // Rule 6 on the edge of what is seen: a station on seen ground whose strip lies on unseen ground reads "Use area

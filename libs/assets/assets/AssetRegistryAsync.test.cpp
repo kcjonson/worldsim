@@ -50,7 +50,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 
 	EXPECT_TRUE(recipes.problems().empty());
 	const std::map<std::string, float> workAmounts = {
-		{"Recipe_CraftingSpot", 0.0F}, {"Recipe_BasicBox", 90.0F}, {"Recipe_BasicShelf", 120.0F}, {"Recipe_AxePrimitive", 500.0F},
+		{"CraftingArea", 0.0F}, {"StorageBox", 90.0F}, {"Shelf", 120.0F}, {"Recipe_AxePrimitive", 500.0F},
 		{"Recipe_AxeAtTestPartsStation", 500.0F}
 	};
 	ASSERT_EQ(recipes.size(), workAmounts.size());
@@ -62,7 +62,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->inputs.size(), 3U);
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->inputs[0].count, 2U);
 	EXPECT_EQ(recipes.getRecipe("Recipe_AxePrimitive")->skillDefName, "Woodworking");
-	EXPECT_TRUE(recipes.getRecipe("Recipe_BasicBox")->innate);
+	EXPECT_TRUE(recipes.getRecipe("StorageBox")->innate);
 	EXPECT_FALSE(recipes.getRecipe("Recipe_AxePrimitive")->innate);
 	for (const auto& [name, recipe] : recipes.allRecipes()) {
 		ASSERT_FALSE(recipe.inputs.empty() && recipe.outputs.empty()) << name;

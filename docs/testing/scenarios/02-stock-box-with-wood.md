@@ -3,7 +3,7 @@
 **Status:** ready  
 **Last verified:** 2026-11-02
 
-Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `BasicBox` to a
+Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `StorageBox` to a
 target quantity via a storage rule.
 
 ---
@@ -32,10 +32,10 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
 # -> colonists[0].x, colonists[0].y  (note as BX, BY)
 ```
 
-Spawn a `BasicBox` on valid land:
+Spawn a `StorageBox` on valid land:
 
 ```
-curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=BasicBox&at=<BX+8>,<BY>&n=1&scatter=0"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=StorageBox&at=<BX+8>,<BY>&n=1&scatter=0"
 ```
 
 Note the box's position, then add a storage rule targeting 200 Wood:
@@ -98,7 +98,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
 
 9. Drop a different item on a wood heap, `/api/dev/give?material=SmallStone&n=5&where=loose&at=<heap x>,<heap y>`: the stones land beside the heap, clear of it, not on top.
 
-10. Spawn a second box 1 m from the stocked one (`/api/dev/spawn?def=BasicBox&at=<BX+9>,<BY>&n=1&scatter=0`), give Bob wood in hand (`/api/dev/give?material=Wood&n=10&where=colonist&slot=hands`), then click the new box, press its **Move** button, and click a spot a few meters away. When Bob lifts the crated box he puts the wood in the stocked box (`what=storage` Wood rises by 10) and no heap appears where he picked it up.
+10. Spawn a second box 1 m from the stocked one (`/api/dev/spawn?def=StorageBox&at=<BX+9>,<BY>&n=1&scatter=0`), give Bob wood in hand (`/api/dev/give?material=Wood&n=10&where=colonist&slot=hands`), then click the new box, press its **Move** button, and click a spot a few meters away. When Bob lifts the crated box he puts the wood in the stocked box (`what=storage` Wood rises by 10) and no heap appears where he picked it up.
 
 11. Poll the box inventory as Bob hauls armfuls:
 

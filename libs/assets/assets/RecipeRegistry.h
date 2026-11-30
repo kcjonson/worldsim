@@ -45,8 +45,12 @@ namespace assets {
 		/// @return Pointer to recipe, or nullptr if not found
 		[[nodiscard]] const RecipeDef* getRecipe(const std::string& defName) const;
 
+		/// The name the player reads for the recipe `defName`: its <label>, or `defName` when no recipe has that name or it
+		/// writes no label.
+		[[nodiscard]] std::string labelOf(const std::string& defName) const;
+
 		/// Get all recipes that can be crafted at a specific station
-		/// @param stationDefName The station definition name (e.g., "CraftingSpot")
+		/// @param stationDefName The station definition name (e.g., "CraftingArea")
 		/// @return Vector of recipes (pointers to internal storage)
 		[[nodiscard]] std::vector<const RecipeDef*> getRecipesForStation(const std::string& stationDefName) const;
 

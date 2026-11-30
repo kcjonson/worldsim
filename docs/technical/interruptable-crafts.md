@@ -427,13 +427,13 @@ the queue and need nothing else: there is no separate binding store to disagree 
 has `workDone > 0`:
 
 ```xml
-<workInProgressOverlay>CraftingSpot_WorkInProgress</workInProgressOverlay>
+<workInProgressOverlay>CraftingArea_WorkInProgress</workInProgressOverlay>
 ```
 
 The overlay is an ordinary simple asset (one SVG), drawn at the station's position and sorted just
 in front of it, the way the packaging crate's front layer is drawn over a packaged item
 (`PackagedLayout`). It is on or off: it does not change with the recipe or the amount of work done,
-and it shows whether or not the crafter is there. `CraftingSpot` gets one in this epic. A station
+and it shows whether or not the crafter is there. `CraftingArea` gets one in this epic. A station
 def without the element shows nothing.
 
 ---
@@ -549,7 +549,7 @@ crafts the game does not have yet.
 - The validator's three new assertions, each with a test that breaks it.
 
 In-game pass: a new scenario under `docs/testing/scenarios/`, "Crafter leaves and returns". Two
-colonists, one crafting spot, one axe queued. Once `what=stations` shows `workDone > 0`, pause, set
+colonists, one crafting area, one axe queued. Once `what=stations` shows `workDone > 0`, pause, set
 the crafter's hunger to 20, resume. Expect: the crafter walks off and eats; the station keeps its
 `workDone` and `crafter` and shows the overlay; the second colonist does not craft there; the
 crafter returns and the axe appears. Then repeat with a cancel while the crafter is away and expect
@@ -573,7 +573,7 @@ Sized for one agent each; the Specboard items under WOR-822 carry the detail.
 5. Cancelling returns the materials (rule 13). Needs 1.
 6. Sleep's curve (rule 14). Independent.
 7. Panels, trace, and the dev view. Needs 1 and 4.
-8. The work-in-progress overlay and the Crafting Spot's art. Needs 1.
+8. The work-in-progress overlay and the Crafting Area's art. Needs 1.
 9. The in-game scenario, the doc updates listed under Migration, and the development log entry.
 
 ---

@@ -1,6 +1,6 @@
 #pragma once
 
-// BuildMenu - the popup of items the player can place (a crafting spot, say), titled "Build": a raised
+// BuildMenu - the popup of items the player can place (a crafting area, say), titled "Build": a raised
 // column of one button per item, kWidth wide, hugging its items. Choosing one calls onSelect with its
 // defName; the player's cancel (Escape) while it holds focus calls onClose.
 

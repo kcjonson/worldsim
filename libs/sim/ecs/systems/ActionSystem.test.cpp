@@ -1547,13 +1547,13 @@ TEST_F(ActionSystemGoalTest, PlacePackagedFromCraftInstallsAtTargetAndUnpackages
 	auto& registry = GoalTaskRegistry::Get();
 	world->registerSystem<BuildGoalSystem>(); // raises the PlacePackaged goal from the Packaged entity
 
-	// A crafted BasicBox sits packaged at the station spot, with its install target a short walk
+	// A crafted StorageBox sits packaged at the station spot, with its install target a short walk
 	// away (what setSpawnPackagedAtCallback wires: spawn AT target, targetPosition set).
 	const glm::vec2 sourcePos{2.0F, 2.0F};
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		box = world->createEntity();
 	world->addComponent<Position>(box, Position{sourcePos});
-	world->addComponent<Appearance>(box, Appearance{"BasicBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world->addComponent<Appearance>(box, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	world->addComponent<Rotation>(box, Rotation{0.0F});
 	// The turn the player gave it at its target (rotatable-placed-items 14.1) is the turn it is installed at.
 	constexpr float kTargetTurn = 1.25F;
@@ -1625,7 +1625,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		box = world->createEntity();
 	world->addComponent<Position>(box, Position{targetPos});
-	world->addComponent<Appearance>(box, Appearance{"BasicBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world->addComponent<Appearance>(box, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	ecs::Packaged packaged;
 	packaged.targetPosition = targetPos;
 	world->addComponent<ecs::Packaged>(box, packaged);
@@ -1663,13 +1663,13 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedBoxLeavesItAndRelease
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		box = world->createEntity();
 	world->addComponent<Position>(box, Position{boxPos});
-	world->addComponent<Appearance>(box, Appearance{"BasicBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world->addComponent<Appearance>(box, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
 	auto  colonist = createColonist(targetPos);
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->carryingPackagedEntity = static_cast<uint64_t>(box);
-	inventory->leftHand = ItemStack{"BasicBox", 1};
-	inventory->rightHand = ItemStack{"BasicBox", 1};
+	inventory->leftHand = ItemStack{"StorageBox", 1};
+	inventory->rightHand = ItemStack{"StorageBox", 1};
 
 	auto* task = world->getComponent<Task>(colonist);
 	task->type = TaskType::PlacePackaged;
@@ -1701,7 +1701,7 @@ TEST_F(ActionSystemGoalTest, PickupPackagedOfABoxAlreadyCarriedTakesNothing) {
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		box = world->createEntity();
 	world->addComponent<Position>(box, Position{sourcePos});
-	world->addComponent<Appearance>(box, Appearance{"BasicBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world->addComponent<Appearance>(box, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	ecs::Packaged packaged;
 	packaged.targetPosition = targetPos;
 	world->addComponent<ecs::Packaged>(box, packaged);
@@ -1826,7 +1826,7 @@ class FellingTest : public ::testing::Test {
 
 		auto packaged = world->createEntity();
 		world->addComponent<Position>(packaged, Position{{1.0F, 1.0F}});
-		world->addComponent<Appearance>(packaged, Appearance{"BasicShelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Appearance>(packaged, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world->addComponent<Packaged>(packaged, Packaged{glm::vec2{5.0F, 5.0F}, false});
 
 		auto* task = world->getComponent<Task>(colonist);
@@ -2784,7 +2784,7 @@ TEST_F(HandMaterialActionTest, CraftConsumesWoodFromStationStoreAndProducesOutpu
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_Plank";
 	recipe.label = "Plank";
-	recipe.stationDefName = "CraftingSpot";
+	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F; // -> 0.5s craft
 	recipe.inputs.push_back({"Wood", 0, 4});
 	recipe.outputs.push_back({"Plank", 0, 1});
@@ -2848,7 +2848,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_Plank";
 	recipe.label = "Plank";
-	recipe.stationDefName = "CraftingSpot";
+	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F;
 	recipe.inputs.push_back({"Wood", 0, 2});
 	recipe.inputs.push_back({"Wood", 0, 2});
@@ -2896,7 +2896,7 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_Plank";
 	recipe.label = "Plank";
-	recipe.stationDefName = "CraftingSpot";
+	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F;
 	recipe.inputs.push_back({"Wood", 0, 4});
 	recipe.outputs.push_back({"Plank", 0, 1});
@@ -2938,26 +2938,26 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 }
 
-// A crafted FURNITURE output (BasicBox) does NOT seat in the colonist's hands: it routes to the
+// A crafted FURNITURE output (StorageBox) does NOT seat in the colonist's hands: it routes to the
 // new spawn-packaged callback with the station position, leaving both hands empty. This is what
 // keeps a crafted box from overlapping the station -- it comes out packaged and is installed a
 // short distance away via the existing PlacePackaged flow.
 TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged) {
-	// BasicBox: a furniture output (two-hand, like the real packaged items).
+	// StorageBox: a furniture output (two-hand, like the real packaged items).
 	assets::AssetDefinition boxDef;
-	boxDef.defName = "BasicBox";
-	boxDef.label = "Basic Box";
+	boxDef.defName = "StorageBox";
+	boxDef.label = "Storage Box";
 	boxDef.handsRequired = 2;
 	boxDef.category = assets::ItemCategory::Furniture;
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(boxDef));
 
 	assets::RecipeDef recipe;
-	recipe.defName = "Recipe_BasicBox";
-	recipe.label = "Basic Box";
-	recipe.stationDefName = "CraftingSpot";
+	recipe.defName = "StorageBox";
+	recipe.label = "Storage Box";
+	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F; // -> 0.5s craft
 	recipe.inputs.push_back({"Wood", 0, 4});
-	recipe.outputs.push_back({"BasicBox", 0, 1});
+	recipe.outputs.push_back({"StorageBox", 0, 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
 	// Capture the spawn-packaged callback (the app would resolve a spot and enqueue a spawn).
@@ -2985,7 +2985,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	auto* task = world->getComponent<Task>(colonist);
 	task->type = TaskType::Craft;
 	task->state = TaskState::Arrived;
-	task->craftRecipeDefName = "Recipe_BasicBox";
+	task->craftRecipeDefName = "StorageBox";
 	task->targetStationId = static_cast<uint64_t>(station);
 	task->targetPosition = stationPos;
 
@@ -2995,11 +2995,11 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	// The box is NOT in the colonist's inventory -- it went out packaged via the callback.
 	EXPECT_FALSE(inventory->leftHand.has_value()) << "left hand must stay empty (box is not carried)";
 	EXPECT_FALSE(inventory->rightHand.has_value()) << "right hand must stay empty (box is not carried)";
-	EXPECT_EQ(ecs::availableQuantity(*inventory, "BasicBox"), 0U) << "furniture output must not enter inventory";
+	EXPECT_EQ(ecs::availableQuantity(*inventory, "StorageBox"), 0U) << "furniture output must not enter inventory";
 
 	// And the spawn-packaged callback fired once, with the station's position.
 	EXPECT_EQ(spawnFires, 1) << "the furniture output must fire the spawn-packaged callback exactly once";
-	EXPECT_EQ(spawnedDef, "BasicBox");
+	EXPECT_EQ(spawnedDef, "StorageBox");
 	EXPECT_FLOAT_EQ(spawnedStationPos.x, stationPos.x);
 	EXPECT_FLOAT_EQ(spawnedStationPos.y, stationPos.y);
 
@@ -3026,7 +3026,7 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_AxePrimitive";
 	recipe.label = "Primitive Axe";
-	recipe.stationDefName = "CraftingSpot";
+	recipe.stationDefName = "CraftingArea";
 	recipe.workAmount = 50.0F;
 	recipe.inputs.push_back({"Wood", 0, 4});
 	recipe.outputs.push_back({"AxePrimitive", 0, 1});

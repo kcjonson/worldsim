@@ -103,7 +103,7 @@ TEST_F(PartsAssetTest, TheWorkbenchLoadsIntoPartsDrawingsAreasAndACollider) {
 	EXPECT_NEAR(area(def->partsColliders[0].pointsMeters), 3.0 + 0.32 * 0.04, 1e-4);
 	ASSERT_EQ(parts.useAreas.size(), 1U);
 	EXPECT_NEAR(area(parts.useAreas[0]), 2.4 * 0.7, 1e-4);
-	EXPECT_NEAR(area(parts.clearance), 3.0 * 0.6, 1e-4);
+	EXPECT_NEAR(area(parts.clearance), 3.0 * 0.7, 1e-4);
 }
 
 TEST_F(PartsAssetTest, AStoolPlacesOneLegFourTimesAndTakesTheDefaultUseArea) {
@@ -196,7 +196,7 @@ TEST_F(PartsAssetTest, AFlatOnlyItemHasNoColliderAndItsUseAreaGrowsItsFootprint)
 
 TEST_F(PartsAssetTest, APartsScriptAddsPartsAndPlacements) {
 	folder.write(
-		"Shelf/parts.lua",
+		"ScriptShelf/parts.lua",
 		"for i = 0, 2 do\n"
 		"  asset:place{ part = 'board', y = 0, x = 0 }\n"
 		"end\n"
@@ -204,10 +204,10 @@ TEST_F(PartsAssetTest, APartsScriptAddsPartsAndPlacements) {
 		" height = { bottom = 0, top = 1.2 }, top = { color = '#9A6A3F' }, sides = { color = '#9A6A3F' } }\n"
 		"asset:setHeight('board', { bottom = 0, top = 1.5 })\n"
 	);
-	writeDef("Shelf", "<partsScript>parts.lua</partsScript>");
-	const AssetDefinition* def = load("Shelf");
+	writeDef("ScriptShelf", "<partsScript>parts.lua</partsScript>");
+	const AssetDefinition* def = load("ScriptShelf");
 	ASSERT_NE(def, nullptr);
-	EXPECT_TRUE(hasIssue("Shelf", "overlap in plan and in height")) << "three boards in one place";
+	EXPECT_TRUE(hasIssue("ScriptShelf", "overlap in plan and in height")) << "three boards in one place";
 	EXPECT_EQ(def->parts->placements.size(), 3U);
 	EXPECT_FLOAT_EQ(def->parts->bodyTopMeters, 1.5F);
 }
@@ -545,7 +545,7 @@ TEST_F(PartsAssetTest, OverlaysTurnTheAreasFootprintsAndColliderWithTheItem) {
 		EXPECT_NEAR(line.to.x - line.from.x, line.to.y - line.from.y, 1e-4F) << "parallel to the screen's diagonal";
 		EXPECT_TRUE(insideArea(overlays.clearance.polygons, (line.from + line.to) * 0.5F));
 	}
-	EXPECT_NEAR(hatchedArea(overlays.clearanceHatch, kSpacing), 3.0F * 0.6F, 0.05F * 3.0F * 0.6F);
+	EXPECT_NEAR(hatchedArea(overlays.clearanceHatch, kSpacing), 3.0F * 0.7F, 0.05F * 3.0F * 0.7F);
 }
 
 TEST_F(PartsAssetTest, OverlaysOfAnAreaInTwoPiecesAndAClearanceApartFromItsMargin) {

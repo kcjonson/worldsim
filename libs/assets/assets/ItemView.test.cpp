@@ -831,7 +831,7 @@ TEST_F(ItemViewTest, FaceArtNeverLeavesItsParallelogram) {
 TEST_F(ItemViewTest, TheOrderFollowsTheProjectionNotHeightsOrCentroids) {
 	// A low shelf behind two front posts draws before them, though it starts higher.
 	writeDef(
-		"Shelf",
+		"PostShelf",
 		"<parts>" + block("post", -0.025F, -0.025F, 0.025F, 0.025F, 0.0F, 0.9F) + block("shelf", -0.45F, -0.3F, 0.45F, 0.25F, 0.15F, 0.17F) +
 			"</parts><placements>" + place("post", -0.4F, 0.3F) + place("post", 0.4F, 0.3F) + place("shelf") + "</placements>"
 	);
@@ -859,12 +859,12 @@ TEST_F(ItemViewTest, TheOrderFollowsTheProjectionNotHeightsOrCentroids) {
 	);
 	writeWorkbench();
 	load("Workbench");
-	for (const char* name : {"Shelf", "Board", "BoardTurned", "Table", "Workbench"}) {
+	for (const char* name : {"PostShelf", "Board", "BoardTurned", "Table", "Workbench"}) {
 		EXPECT_TRUE(issues(name).empty()) << name << ::testing::PrintToString(issues(name));
 	}
 	AssetRegistry& registry = AssetRegistry::Get();
 	const auto	   orderOf = [&](const char* name, double degrees) { return partsDrawOrder(*registry.getDefinition(name)->parts, radiansOf(degrees)); };
-	EXPECT_EQ(orderOf("Shelf", 0.0), (std::vector<uint32_t>{2, 0, 1}));
+	EXPECT_EQ(orderOf("PostShelf", 0.0), (std::vector<uint32_t>{2, 0, 1}));
 	EXPECT_EQ(orderOf("Board", 0.0), (std::vector<uint32_t>{1, 0})) << "the box is south of the board where they share verticals";
 	EXPECT_EQ(orderOf("BoardTurned", 45.0), (std::vector<uint32_t>{1, 0})) << "the same pair, turned with the item";
 	EXPECT_EQ(orderOf("BoardTurned", 225.0), (std::vector<uint32_t>{0, 1})) << "half a turn on, the box is north of the board";
@@ -1269,6 +1269,35 @@ TEST_F(ItemViewTest, AnOutlineIsNeverCutWhereAFootprintEndsOnABandEdge) {
 	const ItemView table = checkedView(*AssetRegistry::Get().getDefinition("Table"), 0, 0, config);
 	ASSERT_TRUE(table.error.empty()) << table.error;
 	EXPECT_NEAR(bandThickness(table.mesh, config.outlineColor, {0.0F, 0.12F}, {0.0F, 0.33F}, 0.05F), config.outlineWidthMeters, config.outlineWidthMeters * 0.01F);
+}
+
+// A part with outline="none" draws neither outline stroke; the part sharing an edge with it keeps both of its own.
+TEST_F(ItemViewTest, APartWithNoOutlineDrawsNoOutlineAndItsNeighbourKeepsItsOwn) {
+	const ViewConfig& config = viewConfig();
+	std::string		  bare = block("bare", 1.0F, 0.0F, 2.0F, 1.0F, 0.0F, 0.5F);
+	bare.replace(bare.find("<part name=\"bare\">"), std::string("<part name=\"bare\">").size(), "<part name=\"bare\" outline=\"none\">");
+	writeDef(
+		"OneOutlined",
+		"<parts>" + block("plain", 0.0F, 0.0F, 1.0F, 1.0F, 0.0F, 0.5F) + bare + "</parts><placements>" + place("plain") + place("bare") + "</placements>"
+	);
+	const AssetDefinition* def = load("OneOutlined");
+	ASSERT_NE(def, nullptr);
+	const ItemView view = checkedView(*def, 0, 0, config);
+	ASSERT_TRUE(view.error.empty()) << view.error;
+	size_t outlineBeside = 0;
+	for (size_t i = 0; i < view.mesh.vertices.size(); ++i) {
+		const bool outlineColor = sameColor(view.mesh.colors[i], config.outlineColor) || sameColor(view.mesh.colors[i], config.outlineTopColor);
+		outlineBeside += outlineColor && view.mesh.vertices[i].x > 1.1F ? 1 : 0;
+	}
+	EXPECT_EQ(outlineBeside, 0U) << "the bare part has no outline";
+	const float ratio = config.heightRatio;
+	EXPECT_NEAR(bandThickness(view.mesh, config.outlineColor, {0.1F, 1.0F}, {0.9F, 1.0F}, 0.05F), config.outlineWidthMeters, config.outlineWidthMeters * 0.01F);
+	EXPECT_NEAR(bandThickness(view.mesh, config.outlineColor, {1.0F, 0.2F}, {1.0F, 0.8F}, 0.05F), config.outlineWidthMeters, config.outlineWidthMeters * 0.01F)
+		<< "along the shared edge";
+	EXPECT_NEAR(
+		bandThickness(view.mesh, config.outlineTopColor, {0.1F, 1.0F - 0.5F * ratio}, {0.9F, 1.0F - 0.5F * ratio}, 0.05F), config.outlineTopWidthMeters,
+		config.outlineTopWidthMeters * 0.01F
+	);
 }
 
 TEST_F(ItemViewTest, StripsEitherSideOfABandEdgeShareBitIdenticalCutVertices) {

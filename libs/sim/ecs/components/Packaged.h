@@ -3,7 +3,7 @@
 // Packaged Component
 //
 // Marks entities in a "packaged" state - meaning they haven't been placed yet.
-// When an item is crafted (e.g., BasicShelf, BasicBox), it spawns with this
+// When an item is crafted (e.g., Shelf, StorageBox), it spawns with this
 // component. The player uses ghost preview placement to choose a location.
 //
 // State progression:

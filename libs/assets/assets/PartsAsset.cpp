@@ -1145,6 +1145,7 @@ namespace assets {
 			}
 			AuthoredPart part;
 			part.name = partNode.attribute("name").as_string();
+			part.outline = partNode.attribute("outline").as_string();
 			const std::string where = "part " + inQuotes(part.name);
 			for (const pugi::xml_node child : partNode.children()) {
 				if (child.type() != pugi::node_element) {
@@ -1315,6 +1316,11 @@ namespace assets {
 			const bool flat = part.flat();
 			if (flat && written.hasSides && !heightFailed) {
 				partError("parts", where + " is flat (top equals bottom), so it has no sides; drop its <sides>", where);
+			}
+			if (written.outline == "none") {
+				part.outlined = false;
+			} else if (!written.outline.empty()) {
+				partError("parts", where + "'s outline " + inQuotes(written.outline) + " is not none; leave it out for the part outline", where);
 			}
 
 			if (!part.footprint.empty()) {

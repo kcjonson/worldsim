@@ -191,6 +191,11 @@ namespace assets {
 		m_problems.clear();
 	}
 
+	std::string RecipeRegistry::labelOf(const std::string& defName) const {
+		const RecipeDef* recipe = getRecipe(defName);
+		return recipe != nullptr && !recipe->label.empty() ? recipe->label : defName;
+	}
+
 	const RecipeDef* RecipeRegistry::getRecipe(const std::string& defName) const {
 		auto it = m_recipes.find(defName);
 		if (it != m_recipes.end()) {

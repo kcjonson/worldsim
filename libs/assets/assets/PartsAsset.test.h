@@ -152,7 +152,7 @@ namespace assets::parts_fixtures {
 				"<face side=\"back\" drawing=\"toolbox-back.svg\"/><face side=\"left right\" drawing=\"toolbox-end.svg\"/></sides></part>" +
 					extraParts + "</parts><placements>" + place("carcass") + place("worktop") + place("vise", 1.18F, 0.39F) +
 					place("toolbox", -1.09F, -0.28F) + extraPlacements + "</placements>"
-				"<useAreas>" + rect(-1.2F, 0.5F, 1.2F, 1.2F) + "</useAreas><clearance>" + rect(-1.5F, 0.5F, 1.5F, 1.1F) + "</clearance>"
+				"<useAreas>" + rect(-1.2F, 0.5F, 1.2F, 1.2F) + "</useAreas><clearance>" + rect(-1.5F, 0.5F, 1.5F, 1.2F) + "</clearance>"
 			);
 		}
 

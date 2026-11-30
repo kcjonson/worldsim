@@ -2,10 +2,10 @@
 
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
+#include <assets/AssetRegistry.h>
 #include <ecs/components/WorkQueue.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 
 namespace world_sim {
@@ -14,19 +14,8 @@ void CraftingDialogModel::setStation(ecs::EntityID stationId, const std::string&
 	currentStationId = stationId;
 	currentStationDefName = stationDefName;
 
-	// Create human-readable label from defName
-	// e.g., "CraftingSpot" -> "Crafting Spot"
-	// Simple conversion: insert space before capitals (except first)
-	std::string result;
-	result.reserve(stationDefName.size() + 4); // Room for a few spaces
-	for (size_t i = 0; i < stationDefName.size(); ++i) {
-		char c = stationDefName[i];
-		if (i > 0 && std::isupper(c) != 0) {
-			result += ' ';
-		}
-		result += c;
-	}
-	stationLabel = std::move(result);
+	// The station's display name, its def's <label>.
+	stationLabel = assets::AssetRegistry::Get().labelOf(stationDefName);
 
 	// Reset selection
 	selectedRecipe.clear();
@@ -182,7 +171,7 @@ void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32
 	for (const auto& input : recipe->inputs) {
 		MaterialRequirement mat;
 		mat.defName = input.defName;
-		mat.label = input.defName;  // Could look up display name from asset registry
+		mat.label = assets::AssetRegistry::Get().labelOf(input.defName);
 		mat.required = input.count;
 		mat.available = 0;  // Not a counted stockpile yet; availability is presence-based.
 		mat.hasEnough = isMaterialObtainable(obtainable, input.defName);
@@ -193,7 +182,7 @@ void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32
 	details.outputs.reserve(recipe->outputs.size());
 	for (const auto& output : recipe->outputs) {
 		RecipeOutputItem out;
-		out.label = output.defName;  // Could look up display name from asset registry
+		out.label = assets::AssetRegistry::Get().labelOf(output.defName);
 		out.count = output.count;
 		details.outputs.push_back(out);
 	}
@@ -217,9 +206,7 @@ void CraftingDialogModel::extractQueue(const ecs::World& world, const assets::Re
 		QueuedJobItem item;
 		item.recipeDefName = job.recipeDefName;
 
-		// Get display name from registry
-		const auto* recipe = registry.getRecipe(job.recipeDefName);
-		item.label = (recipe != nullptr) ? recipe->label : job.recipeDefName;
+		item.label = registry.labelOf(job.recipeDefName);
 
 		item.quantity = job.quantity;
 		item.completed = job.completed;

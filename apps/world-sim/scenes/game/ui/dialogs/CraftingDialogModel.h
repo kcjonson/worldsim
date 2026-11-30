@@ -76,7 +76,7 @@ class CraftingDialogModel {
 
 	/// Set the station to display recipes for
 	/// @param stationId ECS entity ID of the crafting station
-	/// @param stationDefName Asset defName (e.g., "CraftingSpot")
+	/// @param stationDefName Asset defName (e.g., "CraftingArea")
 	void setStation(ecs::EntityID stationId, const std::string& stationDefName);
 
 	/// Clear selection (when dialog closes)

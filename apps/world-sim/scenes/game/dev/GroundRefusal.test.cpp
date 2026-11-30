@@ -22,11 +22,22 @@ namespace {
 	constexpr const char* kStorageBox = "Test_GroundRefusalStorageBox";
 	constexpr const char* kLooseStone = "Test_GroundRefusalLooseStone";
 
+	// A parts box 0.6 m square and 0.8 m tall.
+	assets::AssetDefinition partsBox(const char* defName) {
+		assets::AssetDefinition box;
+		box.defName = defName;
+		box.assetType = assets::AssetType::Parts;
+		box.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+		box.partsColliders.push_back(
+			{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.3F, -0.3F}, {0.3F, -0.3F}, {0.3F, 0.3F}, {-0.3F, 0.3F}}}
+		);
+		return box;
+	}
+
 	class GroundRefusalTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			assets::AssetDefinition box;
-			box.defName = kStorageBox;
+			assets::AssetDefinition box = partsBox(kStorageBox);
 			box.capabilities.storage = assets::StorageCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(box);
 			assets::AssetDefinition stone;
@@ -64,7 +75,6 @@ TEST_F(GroundRefusalTest, FoundationAcrossTheCreekIsRefusedAndBesideItIsTaken) {
 
 // The spawn verb sets furniture up where the placement tool would, never in the creek.
 TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInTheCreekAndTakesItOnTheBank) {
-	ASSERT_TRUE(world_sim::PlacementSystem::isFurniture(kStorageBox));
 	EXPECT_FALSE(world_sim::spawnGroundRefusal(placement, &navigation, kStorageBox, {10.0F, kCreekY}, 0).empty());
 	EXPECT_TRUE(world_sim::spawnGroundRefusal(placement, &navigation, kStorageBox, {10.0F, kCreekY - 2.0F}, 0).empty());
 }
@@ -90,14 +100,7 @@ TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInsideAnUnbuiltFoundation) {
 // A parts item is spawned by the placement tool's rules: not into another item's body, and flush beside it.
 TEST_F(GroundRefusalTest, SpawnRefusesAPartsItemIntoAnotherItem) {
 	constexpr const char* kPartsBox = "Test_GroundRefusalPartsBox";
-	assets::AssetDefinition partsBox;
-	partsBox.defName = kPartsBox;
-	partsBox.assetType = assets::AssetType::Parts;
-	partsBox.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
-	partsBox.partsColliders.push_back(
-		{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.3F, -0.3F}, {0.3F, -0.3F}, {0.3F, 0.3F}, {-0.3F, 0.3F}}}
-	);
-	assets::AssetRegistry::Get().registerTestDefinition(partsBox);
+	assets::AssetRegistry::Get().registerTestDefinition(partsBox(kPartsBox));
 	const Foundation::Vec2 at{10.0F, kCreekY - 4.0F};
 	placement.spawnEntity(kPartsBox, at, 0);
 	world.update(0.016F);
@@ -118,7 +121,7 @@ TEST_F(GroundRefusalTest, SpawnRefusesAPartsItemIntoAnotherItem) {
 
 // Anything else is put down, not built: a loose item goes in the creek, as a dropped one does.
 TEST_F(GroundRefusalTest, SpawnPutsANonFurnitureDefInTheCreek) {
-	ASSERT_FALSE(world_sim::PlacementSystem::isFurniture(kLooseStone));
+	ASSERT_FALSE(world_sim::PlacementSystem::isPartsDef(kLooseStone));
 	EXPECT_TRUE(world_sim::spawnGroundRefusal(placement, &navigation, kLooseStone, {10.0F, kCreekY}, 0).empty());
 	EXPECT_FALSE(world_sim::spawnGroundRefusal(placement, &navigation, kLooseStone, {500.0F, 500.0F}, 0).empty()) << "ground no mover has meshed";
 }

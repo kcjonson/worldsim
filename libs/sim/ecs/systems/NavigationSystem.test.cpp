@@ -996,7 +996,7 @@ namespace {
 	constexpr const char* kSightTallBody = "Test_SightTallBody";
 	constexpr const char* kSightTrunk	 = "Test_SightTrunk";
 	// Simple defs with a worldHeight: a low rock the size of a BigRock (padded, 1.40 by 1.07 m) and
-	// 1.5 m tall, and a box like TestTallBox (padded, 1.1 m square) and 2.0 m tall.
+	// 1.5 m tall, and a padded box 1.1 m square and 2.0 m tall.
 	constexpr const char* kSightLowRock = "Test_SightLowRock";
 	constexpr const char* kSightTallBox = "Test_SightTallBox";
 
@@ -1203,7 +1203,7 @@ TEST_F(NavigationSystemTest, ATreeOnARingIdFreedInTheSameJobIsOneEntry) {
 // --- ECS entities with a collider (ColliderEntityIndex) ------------------------------------------------
 
 namespace {
-	// A 1 m square collider like TestTallBox's: padded, 1.1 m square, 1.556 m across, opaque.
+	// A 1 m square collider, padded to 1.1 m square, 1.556 m across: opaque.
 	constexpr const char* kSpawnedBox = "Test_SpawnedBox";
 	// No collider: changes nothing.
 	constexpr const char* kSpawnedRug = "Test_SpawnedRug";

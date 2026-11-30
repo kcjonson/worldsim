@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shelf - an open wooden shelf for tools that stands against a wall: 1.0 m wide, 0.4 m deep (a
+     tool shelf's depth, room for an axe laid flat) and 1.5 m tall. Its bottom board is 0.11 m above
+     the ground and two more boards stand at about 0.53 m and 1.0 m. It stands under a colonist's eye,
+     so he sees over it. Colonists use it from its front; its clearance is as deep as that strip, so a
+     wall drawn flush against the clearance still leaves room to stand. Its back and ends have none,
+     so it backs flush onto a wall and stands end to end with another shelf. Crafted, it comes out
+     packaged and is set up where the player places it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>Shelf</defName>
+    <label>Shelf</label>
+    <assetType>parts</assetType>
+    <category>Furniture</category>
+    <handsRequired>2</handsRequired>
+
+    <capabilities>
+      <storage>
+        <acceptedCategories>
+          <category>Tool</category>
+        </acceptedCategories>
+        <capacity>20</capacity>
+      </storage>
+    </capabilities>
+
+    <parts>
+      <part name="frame">
+        <footprint><rect minX="-0.5" minY="-0.2" maxX="0.5" maxY="0.2"/></footprint>
+        <height bottom="0" top="1.5"/>
+        <top drawing="frame-top.svg"/>
+        <sides color="#6B4423">
+          <face side="front" drawing="frame-front.svg"/>
+          <face side="back" drawing="frame-back.svg"/>
+          <face side="left right" drawing="frame-end.svg"/>
+        </sides>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="frame"/>
+    </placements>
+
+    <useAreas>
+      <rect minX="-0.6" minY="0.2" maxX="0.6" maxY="0.95"/>
+    </useAreas>
+    <clearance>
+      <rect minX="-0.5" minY="0.2" maxX="0.5" maxY="0.95"/>
+    </clearance>
+  </AssetDef>
+</AssetDefinitions>

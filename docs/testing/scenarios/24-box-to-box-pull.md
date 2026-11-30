@@ -27,8 +27,8 @@ else pick another open spot near him. A `spawn` that refuses its spot answers HT
 pick another spot. Then:
 
 ```
-curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=BasicBox&at=<BX+4>,<BY>&n=1&scatter=0"
-curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=BasicBox&at=<BX+8>,<BY>&n=1&scatter=0"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=StorageBox&at=<BX+4>,<BY>&n=1&scatter=0"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=StorageBox&at=<BX+8>,<BY>&n=1&scatter=0"
 curl.exe "http://127.0.0.1:<PORT>/api/dev/storage?at=<BX+4>,<BY>&item=Wood&priority=Low&min=0&max=0"
 curl.exe "http://127.0.0.1:<PORT>/api/dev/storage?at=<BX+8>,<BY>&item=Wood&priority=Low&min=0&max=10"
 curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=Wood&n=20&where=storage&at=<BX+4>,<BY>"

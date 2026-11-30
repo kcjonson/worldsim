@@ -737,7 +737,7 @@ namespace {
 			using Type = foundation::InputEvent::Type;
 			windowPresence.observe(event.type);
 			const world_sim::KeyGuideToggle::State keyGuideState{
-				.toolActive = m_drawingSystem->isActive() || placingATurnableItem(),
+				.toolActive = m_drawingSystem->isActive() || m_placementSystem->state() == world_sim::PlacementState::Placing,
 				.modalDialogOpen = modalDialogOpen(),
 				.showKeyGuide = world_sim::UserSettings::Get().drawing.showKeyGuide,
 			};
@@ -1050,7 +1050,10 @@ namespace {
 			// visibility), and the tool on to the key guide over it.
 			gameUI->setConstructionStatus(m_drawingSystem->status());
 			gameUI->setKeyGuide(
-				m_drawingSystem->activeTool(), placingATurnableItem(), world_sim::UserSettings::Get().drawing, m_drawingSystem->keyGuideCollapsed()
+				m_drawingSystem->activeTool(),
+				m_placementSystem->state() == world_sim::PlacementState::Placing,
+				world_sim::UserSettings::Get().drawing,
+				m_drawingSystem->keyGuideCollapsed()
 			);
 
 			m_lastUpdateMs = elapsedMs(updateStart, Clock::now());
@@ -1245,12 +1248,6 @@ namespace {
 		const char* name() const override { return kSceneName; }
 
 	  private:
-		// Placing an item the key guide has turning keys for.
-		bool placingATurnableItem() const {
-			return m_placementSystem->state() == world_sim::PlacementState::Placing &&
-				   world_sim::PlacementSystem::turns(m_placementSystem->selectedDefName());
-		}
-
 		// The world's one-press keys; false for a key that isn't one, or does nothing now. `freeform` is Alt held,
 		// which turns a placed item by a degree instead of to the next stop.
 		bool handleHotkey(foundation::Key key, bool freeform) {
@@ -1464,8 +1461,7 @@ namespace {
 					m_pendingSpawns.push_back({defName, target->x, target->y, 0, /*packaged=*/true, target});
 				} else {
 					m_pendingSpawns.push_back({defName, stationPos.x, stationPos.y, 0, /*packaged=*/true, std::nullopt});
-					const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
-					const std::string label = (def != nullptr && !def->label.empty()) ? def->label : defName;
+					const std::string label = assets::AssetRegistry::Get().labelOf(defName);
 					gameUI->pushNotification("Couldn't set up " + label, "Needs placing", ui::ToastSeverity::Warning);
 				}
 			});
@@ -1834,8 +1830,7 @@ namespace {
 
 		/// Tells the player an item has nowhere to stand: once as it becomes blocked, and at an order it refuses.
 		void toastNowhereToStand(const std::string& defName) {
-			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
-			const std::string			   label = def != nullptr && !def->label.empty() ? def->label : defName;
+			const std::string label = assets::AssetRegistry::Get().labelOf(defName);
 			gameUI->pushNotification(
 				label + " blocked", "Nowhere to stand.", ui::ToastSeverity::Warning
 			);

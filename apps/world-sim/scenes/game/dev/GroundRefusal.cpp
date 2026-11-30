@@ -2,6 +2,7 @@
 
 #include "scenes/game/world/placement/PlacementSystem.h"
 
+#include <assets/AssetRegistry.h>
 #include <ecs/systems/NavigationSystem.h>
 
 namespace world_sim {
@@ -27,16 +28,17 @@ namespace world_sim {
 		if (navigation == nullptr) {
 			return where() + "has no nav mesh to stand on";
 		}
-		if (PlacementSystem::isFurniture(def) || PlacementSystem::turns(def)) {
+		if (const assets::AssetDefinition* asset = assets::AssetRegistry::Get().getDefinition(def);
+			asset != nullptr && asset->isPlacedItem() && asset->parts == nullptr) {
+			return where() + "is a station, storage, or furniture with no <parts>, so it can't be placed (rule 14)";
+		}
+		if (PlacementSystem::isPartsDef(def)) {
 			if (placement.insideUnbuiltSite(at)) {
 				return where() + "is inside a foundation that is not built yet";
 			}
 			const std::optional<construction::PlacementRefusal> refusal = placement.refusalAt(def, at, turnQuanta, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);
 			if (!refusal.has_value()) {
 				return {};
-			}
-			if (*refusal == construction::PlacementRefusal::NotBuildableGround) {
-				return where() + "is not on clear buildable ground (water, a fordable stream, a placed obstacle, or ground no mover has meshed)";
 			}
 			return where() + "is refused: " + std::string(construction::placementRefusalLabel(*refusal));
 		}

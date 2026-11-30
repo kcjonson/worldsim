@@ -161,7 +161,9 @@ namespace construction {
 		std::vector<const ecs::PlacedItemIndex::Entry*>
 		othersNear(const ecs::PlacedItemIndex& items, const ecs::ItemOutlines& held, ecs::EntityID ignore) {
 			std::vector<const ecs::PlacedItemIndex::Entry*> near;
-			const std::optional<Box>						 box = boxOfAll(held.reserved.empty() ? held.collider : held.reserved);
+			std::vector<std::vector<glm::vec2>> rings = held.reserved.empty() ? held.collider : held.reserved;
+			rings.insert(rings.end(), held.flat.begin(), held.flat.end());
+			const std::optional<Box> box = boxOfAll(rings);
 			if (!box.has_value()) {
 				return near;
 			}
@@ -199,6 +201,8 @@ namespace construction {
 				return "Use area unexplored";
 			case PlacementRefusal::BlocksAnotherItem:
 				return "Blocks another item";
+			case PlacementRefusal::NotPlaceable:
+				return "Not a placeable item";
 		}
 		return {};
 	}
@@ -290,11 +294,12 @@ namespace construction {
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore
 	) {
 		for (const ecs::PlacedItemIndex::Entry* other : othersNear(items, held, ignore)) {
-			if (anyMeet(held.collider, other->world.collider)) {
+			if (anyMeet(held.collider, other->world.collider) || anyMeet(held.flat, other->world.flat) || anyMeet(held.flat, other->world.collider) ||
+				anyMeet(held.collider, other->world.flat)) {
 				return PlacementRefusal::OverlapsItem;
 			}
 		}
-		if (wallsMeet(wallRings, held.collider)) {
+		if (wallsMeet(wallRings, held.collider) || wallsMeet(wallRings, held.flat)) {
 			return PlacementRefusal::WallInTheWay;
 		}
 		return std::nullopt;
@@ -321,6 +326,6 @@ namespace construction {
 		}
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
 		items.query(box->lower, box->upper, near);
-		return std::ranges::any_of(near, [&wall](const ecs::PlacedItemIndex::Entry* entry) { return anyMeet(wall, entry->world.reserved); });
+		return std::ranges::any_of(near, [&wall](const ecs::PlacedItemIndex::Entry* entry) { return anyMeet(wall, entry->world.reserved) || anyMeet(wall, entry->world.flat); });
 	}
 } // namespace construction

@@ -161,8 +161,8 @@ class PlacementSystem {
 	/// Whether `defName` may be set up at `worldPos` turned `turnQuanta`: not on an unbuilt foundation
 	/// (insideUnbuiltSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
 	/// flush against an obstacle or a wall, is clear ground out of any ford (NavigationSystem::isAreaBuildableNow).
-	/// The footprint is a parts def's collider rings, another def's collision outline, or just `worldPos` when it
-	/// has neither. False with no nav system. The ground rule of refusalAt.
+	/// The footprint is every footprint the item covers: its collider rings and its flat parts'. False with no nav system.
+	/// The ground rule of refusalAt.
 	[[nodiscard]] bool footprintBuildableNow(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
 
 	/// Which of the placement rules a check applies: all of them, as the player's ghost and a crafted crate's install
@@ -205,12 +205,10 @@ class PlacementSystem {
 	/// when none does, so the crate waits for the player to place it.
 	[[nodiscard]] std::optional<glm::vec2> installTargetNear(const std::string& defName, glm::vec2 stationPos, glm::vec2 aim);
 
-	/// Whether `defName` is furniture that is built or installed where it stands: a crafting station
-	/// or a storage container, the two kinds spawnEntity sets up and the build menu places.
-	[[nodiscard]] static bool isFurniture(const std::string& defName);
-
-	/// Whether `defName` turns when placed: a parts item. Every other def is placed at turn 0.
-	[[nodiscard]] static bool turns(const std::string& defName);
+	/// Whether `defName` is a parts def: the only kind the player places, turns, and moves, and that the dev verbs spawn by
+	/// the placement rules. Every other def (a tree, a rock, a loose item) is put down at turn 0, and a station, storage,
+	/// or furniture def that isn't one (a rule 14 error) is never placed.
+	[[nodiscard]] static bool isPartsDef(const std::string& defName);
 
   private:
 	ecs::World*						   ecsWorld = nullptr;
@@ -270,12 +268,11 @@ class PlacementSystem {
 	/// Sets the ghost at `rawPosition` turned `turnQuanta`: slid flush when a parts item, its validity read there.
 	void settleGhost(uint32_t turnQuanta);
 
-	/// `defName`'s outlines at `worldPos` turned `turnQuanta`: a parts def's collider and reserved region, any other
-	/// def's collision outline as both (it never turns); empty for a def with neither.
+	/// `defName`'s outlines at `worldPos` turned `turnQuanta`: its collider, reserved region, and use areas; empty for a
+	/// def that is not a parts def.
 	[[nodiscard]] ecs::ItemOutlines outlinesAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
 
-	/// `defName`'s footprint at `worldPos` turned `turnQuanta`: outlinesAt's collider rings, or just `worldPos` when it
-	/// has none.
+	/// `defName`'s footprints at `worldPos` turned `turnQuanta`: outlinesAt's collider rings and flat footprints.
 	[[nodiscard]] std::vector<std::vector<glm::vec2>> footprintAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
 
 	/// The placed item index, from the world's PlacedItemSystem; null when it has none.

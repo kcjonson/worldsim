@@ -48,7 +48,7 @@ rely on).
 
 2. Read `what=colonists` a little later: both Hungry colonists have eaten, each with `needs.Hunger` above 50.
 
-3. Pause, spawn a `BasicBox` 20 m from the bush (`/api/dev/spawn?def=BasicBox&at=<FX+20>,<FY>&n=1&scatter=0`), put 10 berries in it (`/api/dev/give?material=Berry&n=10&where=storage&at=<FX+20>,<FY>`), spawn Eve 1 m from it (`/api/dev/colonist?at=<FX+21>,<FY>&name=Eve`), and read her `id` from `what=colonists`. Note it. On a retry, spawn only a new Eve (see Preconditions).
+3. Pause, spawn a `StorageBox` 20 m from the bush (`/api/dev/spawn?def=StorageBox&at=<FX+20>,<FY>&n=1&scatter=0`), put 10 berries in it (`/api/dev/give?material=Berry&n=10&where=storage&at=<FX+20>,<FY>`), spawn Eve 1 m from it (`/api/dev/colonist?at=<FX+21>,<FY>&name=Eve`), and read her `id` from `what=colonists`. Note it. On a retry, spawn only a new Eve (see Preconditions).
 
 4. Resume and set her Hunger straight after, as one command line with no wait: `curl.exe "http://127.0.0.1:<PORT>/api/control?action=resume" && curl.exe "http://127.0.0.1:<PORT>/api/dev/need?colonist=<Eve id>&need=Hunger&value=40"`. She is on her first walk (a wander or the gather walk) and about 1 m from the box when Hunger is set, and eats from the box, the nearer food: `what=storage` shows its `Berry` drop by 1 (10 to 9). Pause as soon as her Hunger passes 50; she goes straight back to gathering, so a pause made by hand often lands after she has harvested.
 

@@ -105,7 +105,7 @@ namespace world_sim {
 					}
 					// For now, show basic station info - will be expanded with CraftingAdapter
 					PanelContent content;
-					content.title = sel.defName;
+					content.title = registry.labelOf(sel.defName);
 					content.slots.push_back(TextSlot{"Type", "Crafting Station"});
 					content.slots.push_back(TextSlot{"Status", "Ready"});
 					return content;
@@ -183,26 +183,26 @@ namespace world_sim {
 			if (hasLeft && hasRight && inventory->leftHand->defName == inventory->rightHand->defName &&
 				ecs::itemIsTwoHand(assets::AssetRegistry::Get(), inventory->leftHand->defName)) {
 				// Same item in both hands: a two-hand armful (counted once)
-				data.hands = inventory->leftHand->defName;
+				data.hands = assets::AssetRegistry::Get().labelOf(inventory->leftHand->defName);
 				if (inventory->leftHand->quantity > 1) {
 					data.hands += " x" + std::to_string(inventory->leftHand->quantity);
 				}
 				data.hands += " (both hands)";
 			} else if (hasLeft || hasRight) {
-				data.hands = "L: " + (hasLeft ? inventory->leftHand->defName : std::string{"--"}) +
-							 "  R: " + (hasRight ? inventory->rightHand->defName : std::string{"--"});
+				data.hands = "L: " + (hasLeft ? assets::AssetRegistry::Get().labelOf(inventory->leftHand->defName) : std::string{"--"}) +
+							 "  R: " + (hasRight ? assets::AssetRegistry::Get().labelOf(inventory->rightHand->defName) : std::string{"--"});
 			} else {
 				data.hands = "(empty)";
 			}
 
 			for (const auto& slot : inventory->belt) {
 				if (slot.has_value()) {
-					data.belt.push_back(slot->defName);
+					data.belt.push_back(assets::AssetRegistry::Get().labelOf(slot->defName));
 				}
 			}
 
 			for (const auto& item : inventory->getAllItems()) {
-				std::string line = item.defName;
+				std::string line = assets::AssetRegistry::Get().labelOf(item.defName);
 				if (item.quantity > 1) {
 					line += " x" + std::to_string(item.quantity);
 				}
@@ -225,7 +225,7 @@ namespace world_sim {
 		const ResourceQueryCallback&		 queryResources
 	) {
 		PanelContent content;
-		content.title = selection.defName;
+		content.title = registry.labelOf(selection.defName);
 
 		const auto* def = registry.getDefinition(selection.defName);
 		if (def == nullptr) {
@@ -242,7 +242,7 @@ namespace world_sim {
 			if (resourceCount.has_value()) {
 				// "X remaining (ItemName)" avoids naive pluralization issues
 				content.subtitle =
-					std::to_string(resourceCount.value()) + " remaining (" + harvestable.yieldDefName + ")";
+					std::to_string(resourceCount.value()) + " remaining (" + registry.labelOf(harvestable.yieldDefName) + ")";
 				if (harvestable.totalResourceMax > 0) {
 					content.slots.push_back(
 						ProgressBarSlot{
@@ -273,7 +273,7 @@ namespace world_sim {
 		const std::function<void()>&		 onConfigure
 	) {
 		PanelContent content;
-		content.title = selection.defName;
+		content.title = registry.labelOf(selection.defName);
 
 		// Look up asset definition for properties
 		const auto* def = registry.getDefinition(selection.defName);
@@ -334,7 +334,7 @@ namespace world_sim {
 	) {
 		PanelContent content;
 		const auto*	 def = registry.getDefinition(selection.defName);
-		content.title = (def != nullptr && !def->label.empty()) ? def->label : selection.defName;
+		content.title = registry.labelOf(selection.defName);
 
 		const auto*	   stack = world.getComponent<ecs::ResourceStack>(selection.entityId);
 		const uint32_t quantity = (stack != nullptr) ? stack->quantity : 0U;
@@ -380,7 +380,7 @@ namespace world_sim {
 				if (!first) {
 					oss << ", ";
 				}
-				oss << have << "/" << need << " " << defName;
+				oss << have << "/" << need << " " << assets::AssetRegistry::Get().labelOf(defName);
 				first = false;
 			}
 			return oss.str();

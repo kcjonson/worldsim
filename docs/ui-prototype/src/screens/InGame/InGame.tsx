@@ -35,7 +35,7 @@ const COMMANDS: CommandCat[] = [
 	{ id: "build", label: "Build", icon: "hammer", items: [
 		{ label: "Foundation", icon: "home" }, { label: "Wall", icon: "minus" }, { label: "Door", icon: "arrowRight" }, { label: "Floor", icon: "layers" } ] },
 	{ id: "make", label: "Production", icon: "box", items: [
-		{ label: "Campfire", icon: "energy" }, { label: "Crafting Spot", icon: "hammer" }, { label: "Shelf", icon: "box" } ] },
+		{ label: "Campfire", icon: "energy" }, { label: "Crafting Area", icon: "hammer" }, { label: "Shelf", icon: "box" } ] },
 ];
 
 const INFO_TABS: TabItem<string>[] = [

@@ -34,7 +34,7 @@ namespace assets {
 
 		// --- Requirements ---
 		std::vector<RecipeInput> inputs;			   ///< Required input things
-		std::string				 stationDefName;	   ///< Required station (e.g., "CraftingSpot", "none")
+		std::string				 stationDefName;	   ///< Required station (e.g., "CraftingArea", "none")
 		uint32_t				 stationDefNameId = 0; ///< Interned station ID
 		std::string				 skillDefName;		   ///< Skill used (affects quality), optional
 

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Crafting Area - a patch of ground 1.5 m across marked out for one person working by hand: a circle
+     scratched into the dirt, broken in two places, over a scuffed patch of bare earth that lets the
+     ground show through, with a knapped stone chopper about 15 cm long and a stick about half a metre
+     long near its rim. It needs no materials. The whole item is one flat part drawn with no part
+     outline, so it has no body: colonists walk over it and see over it. The crafter works standing in
+     the circle (its use area), and the circle is its clearance, so no other item's body or a wall is
+     set down on it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>CraftingArea</defName>
+    <label>Crafting Area</label>
+    <assetType>parts</assetType>
+
+    <capabilities>
+      <craftable/>
+    </capabilities>
+
+    <parts>
+      <part name="patch" outline="none">
+        <footprint><round radius="0.75" sides="24"/></footprint>
+        <height bottom="0" top="0"/>
+        <top drawing="patch-top.svg"/>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="patch"/>
+    </placements>
+
+    <useAreas>
+      <circle x="0" y="0" radius="0.75"/>
+    </useAreas>
+    <clearance>
+      <circle x="0" y="0" radius="0.75"/>
+    </clearance>
+  </AssetDef>
+</AssetDefinitions>

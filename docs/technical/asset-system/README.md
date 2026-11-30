@@ -289,6 +289,7 @@ If any input changes, cache is regenerated during the loading screen.
 
 - [Folder-Based Assets](./folder-based-assets.md) - Self-contained folder structure, path resolution
 - [Asset Definition Schema](./asset-definitions.md) - XML schema for asset definitions
+- [Naming](./naming.md) - Display names, defNames, and file names
 - [Scripting API](./lua-scripting-api.md) - API available to generator scripts
 - [Patching System](./patching-system.md) - XPath-based modification of existing assets
 - [Mod Metadata](./mod-metadata.md) - Mod.xml specification and load order

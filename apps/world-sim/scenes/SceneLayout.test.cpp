@@ -152,8 +152,8 @@ namespace world_sim::testing {
 						.onHideBuildMenu = [this] { gameUI->hideBuildMenu(); }
 					},
 				});
-				spawned.station = placement->spawnEntity("CraftingSpot", {4.0F, 0.0F}, 0);
-				spawned.box = placement->spawnEntity("BasicBox", {-4.0F, 0.0F}, 0);
+				spawned.station = placement->spawnEntity("CraftingArea", {4.0F, 0.0F}, 0);
+				spawned.box = placement->spawnEntity("StorageBox", {-4.0F, 0.0F}, 0);
 
 				if (open) {
 					open(*this);
@@ -849,7 +849,7 @@ namespace world_sim::testing {
 	}
 
 	TEST_F(SceneLayout, TheCraftingDialogHoldsTogether) {
-		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showCraftingDialog(opened.entities().station, "CraftingSpot"); });
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showCraftingDialog(opened.entities().station, "CraftingArea"); });
 		ASSERT_TRUE(scene.hud().isCraftingDialogVisible());
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");
@@ -857,7 +857,7 @@ namespace world_sim::testing {
 	}
 
 	TEST_F(SceneLayout, TheStorageDialogHoldsTogether) {
-		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().box, "BasicBox"); });
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().box, "StorageBox"); });
 		ASSERT_TRUE(scene.hud().isStorageConfigVisible());
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");

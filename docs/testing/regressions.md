@@ -26,11 +26,11 @@ See [README.md](./README.md) for the environment setup and dev API reference.
   crafting station held over the creek shows the invalid (red) ghost and a click places nothing.
   Two metres onto the bank each is accepted. `spawn?def=Flora_Reed&at=7.9,8` and
   `spawn?def=SmallStone&at=7.9,8` still succeed: putting those down builds nothing.
-- [ ] A crafting station on the bank within a metre of that creek installs every Basic Box crafted
-  at it off the creek: a crate spawns at its target, so each `BasicBox` in `?what=storage` reads
+- [ ] A crafting station on the bank within a metre of that creek installs every Storage Box crafted
+  at it off the creek: a crate spawns at its target, so each `StorageBox` in `?what=storage` reads
   `buildableNow` true at its `x,y` on `/api/dev/ground`, or the crate has no target, is set down
   by the station as a colonist would set one down, a "Couldn't set up" toast says it needs placing,
-  and it waits for a [Place] click; none is installed in the creek. (`spawn?def=CraftingSpot&at=7.2,8.6` is a station 0.8 m
+  and it waits for a [Place] click; none is installed in the creek. (`spawn?def=CraftingArea&at=7.2,8.6` is a station 0.8 m
   from the ford.)
 
 **Why this matters:** a silently accepted placement over water produces a construction site that

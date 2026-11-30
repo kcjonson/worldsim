@@ -32,6 +32,13 @@ namespace ecs {
 		for (const assets::AreaPolygon& polygon : assets::reservedRegion(def)) {
 			outlines.reserved.push_back(polygon.outer);
 		}
+		for (const assets::PartPlacement& placement : def.parts->placements) {
+			const assets::PartDefinition& part = def.parts->parts[placement.part];
+			if (!part.flat() || part.footprint.empty()) {
+				continue;
+			}
+			outlines.flat.push_back(assets::placedRing(part.footprint, placement.offsetMeters, placement.turnRadians));
+		}
 		for (const assets::ItemArea& area : def.parts->useAreas) {
 			if (!area.polygons.empty()) {
 				outlines.useAreas.push_back(area.polygons);
@@ -51,7 +58,7 @@ namespace ecs {
 			}
 			return out;
 		};
-		ItemOutlines out{.collider = place(local.collider), .reserved = place(local.reserved)};
+		ItemOutlines out{.collider = place(local.collider), .reserved = place(local.reserved), .flat = place(local.flat)};
 		for (const std::vector<assets::AreaPolygon>& area : local.useAreas) {
 			out.useAreas.push_back(assets::placedArea(area, position, turnRadians));
 		}
@@ -82,7 +89,7 @@ namespace ecs {
 			entry.lower = glm::min(entry.useLower, entry.position);
 			entry.upper = glm::max(entry.useUpper, entry.position);
 			bool first = false;
-			for (const std::vector<std::vector<glm::vec2>>* rings : {&entry.world.collider, &entry.world.reserved}) {
+			for (const std::vector<std::vector<glm::vec2>>* rings : {&entry.world.collider, &entry.world.reserved, &entry.world.flat}) {
 				for (const std::vector<glm::vec2>& ring : *rings) {
 					grow(entry.lower, entry.upper, first, ring);
 				}
