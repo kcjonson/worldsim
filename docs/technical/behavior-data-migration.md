@@ -208,8 +208,8 @@ Scenarios: 01, 02, 03, 04, 12, 13, 15, 18, 19, 21, enjoy nature, sleep, relievin
 
 ## Tickets
 
-45 tickets. "Suite" means all nine test executables and the assertion-count script pass. A ticket
-marked "behavior change" lands only with the owner's sign-off.
+46 tickets, numbered 1 to 45 with 15a beside 15. "Suite" means all nine test executables and the
+assertion-count script pass. A ticket marked "behavior change" lands only with the owner's sign-off.
 
 ### Phase 0
 
@@ -304,8 +304,8 @@ marked "behavior change" lands only with the owner's sign-off.
       per-definition spatial index in `Memory`; the nearest-first walk with horizons; rows including
       `prefer`; `fallback` rows; `pick`; `place="around"` and `place="grid"`; the claims pass-over;
       Reserved rows; the wait when everything is passed over.
-    - Left out: a `when` on a query row, which the conditions pass evaluates with the rest of the entries'
-      conditions; before it, a query with one answers that its condition is not evaluated.
+    - Left out: a `when` on a query row, which ticket 15a evaluates; before it, a query with one answers that its
+      condition is not evaluated.
     - Deleted: none.
     - Must pass: new `Queries.test.cpp` (10,000 memories, no allocation warm, determinism), the vision
       bench within noise.
@@ -355,10 +355,22 @@ marked "behavior change" lands only with the owner's sign-off.
     - Owns the named tests of requirement 3 (hysteresis on a chain), requirement 8 (`verdictKeyOf`'s chain
       branch, which needs a mesh), requirement 14 (total order), requirement 15 (bounded lookups), and
       requirement 18.
+    - Left out: a `when` on a `<satisfiedBy>` or `<idle>` row, which ticket 15a evaluates; before it, such a row
+      offers no option and the load logs it. Ticket 39's: `ChainGoal::cargo` stays 0 (no cargo is handed to a
+      chain), and `nextGatheringLeg`, `rootStillWants`, and the suspended record's adoption read no chain option.
     - Deleted: none.
     - Must pass: `Chains.test.cpp` decision cases, the validator on, `BM_WorkDecision` and
-      `BM_ClaimIndexRebuild` within noise.
+      `BM_ClaimIndexRebuild` within noise; `BM_ChainWorkDecision` added beside them.
     - Depends on: 10, 14.
+15a. Conditions on rows.
+    - Built: the `when` on `<satisfiedBy>`, `<idle>`, and query rows compiled at load against the condition
+      vocabulary and evaluated for the deciding creature, so a row whose condition is false or Unknown offers no
+      option and a query row whose condition is false or Unknown does not apply.
+    - Deleted: the load warning for a row with a condition, and the query's answer that its condition is not
+      evaluated.
+    - Must pass: new tests (a `<satisfiedBy>` row offered only while its condition holds, an `<idle>` row likewise,
+      a query row applied only while its condition holds), suite unchanged.
+    - Depends on: 15.
 
 ### Phase 2
 
@@ -371,8 +383,8 @@ marked "behavior change" lands only with the owner's sign-off.
     - Must pass: suite unchanged, scenario 19 rewritten.
     - Depends on: 9.
 17. Enjoy nature (WOR-1054, owner-requested new behavior).
-    - Built: `human/enjoying_nature`; need options from `<satisfiedBy>` for needs outside
-      `kActionableNeeds`; the both-owners load check; the needs tab grouping by `<satisfiedBy>`.
+    - Built: `human/enjoying_nature`, whose need option the decision offers through ticket 15's chain options;
+      the both-owners load check; the needs tab grouping by `<satisfiedBy>`.
     - Deleted: none.
     - Must pass: new tests (a bored colonist goes and gains; hunger pulls it away and it keeps the
       gain), scenario 21 updated, the new enjoy-nature scenario.
@@ -420,7 +432,7 @@ marked "behavior change" lands only with the owner's sign-off.
     - The log names the entry id (`Started human/urinate action (2.0s duration)`), so scenario 23 steps 4,
       6, 12, and 17 change; this ticket edits `docs/testing/scenarios/23-colonists-relieve-themselves.md`
       to match.
-    - Depends on: 2, 20.
+    - Depends on: 2, 15a, 20.
 22. Sleep (pays at its end).
     - Built: `human/sleeping` with the bed-before-ground prefer row, `sleep_quality`, the `asleep`
       property, `ClaimIndex` reading it.
@@ -457,7 +469,7 @@ marked "behavior change" lands only with the owner's sign-off.
       `FindsANeedSourceInALargeMemory`, `GatheringFoodNeedsRoomForTheYield`,
       `AColonistGatheringKeepsItsBushWithAStoredBoxNearer`, `TurningHungryOnTheWayToGatherEatsTheNearerFood`,
       `GatherFoodRanksAboveWanderInIdleTier`; scenario 12; the need bench.
-    - Depends on: 22, 23.
+    - Depends on: 15a, 22, 23.
 25. Urgent-need rung (behavior change).
     - Built: the `urgent_need` rung and the decision at once on urgent.
     - Deleted: none.
@@ -646,6 +658,7 @@ marked "behavior change" lands only with the owner's sign-off.
 - Before the main line, in parallel: 1, 2, 3, 4, 5, 6, 7 (8 waits on 5 and 7).
 - Beside the main line:
   - 10 after 6 and 9, before 15; 12 after 9, beside 10 and 11.
+  - 15a after 15, before 21 and 24, beside 16 to 20.
   - 23 beside 19 to 22; 36 beside 33 to 35; 37 any time after 9.
   - 31 after 21; 32 after 15, before 43; 43 after 32, beside phase 5.
 - Behavior changes, each after its path and the owner's sign-off: 25, 27, and 28 after 24; 26 after

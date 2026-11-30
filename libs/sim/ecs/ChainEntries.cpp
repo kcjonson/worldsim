@@ -265,6 +265,18 @@ namespace ecs {
 			checkNesting(library, {static_cast<uint32_t>(&chain - library.chains.data())}, running, load.errors, chain);
 			running.clear();
 		}
+		// A chain a creature's need names is offered for that need, whose level the sim must track.
+		for (const assets::CreatureEntry& creature : library.creatures) {
+			for (const assets::CreatureNeed& need : creature.needs) {
+				const bool chained = std::ranges::any_of(need.satisfiedBy, [](const assets::SatisfiedBy& row) { return row.chain.has_value(); });
+				if (chained && !trackedNeed(library, need.id)) {
+					load.errors.push_back(
+						"[creatures] " + creature.name + ": need \"" + library.needIds[need.id.index] +
+						"\" names a chain in <satisfiedBy>, and is no need the sim tracks"
+					);
+				}
+			}
+		}
 		return load;
 	}
 

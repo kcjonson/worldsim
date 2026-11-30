@@ -5,6 +5,7 @@
 // interrupted chain never resumes from its step. See /docs/technical/queries-and-chains.md (Chains, The runner).
 
 #include "../EntityID.h"
+#include "Needs.h"
 
 #include <assets/Entries.h>
 
@@ -63,8 +64,17 @@ namespace ecs {
 		uint32_t expectedYield = 0;
 	};
 
-	/// What the player sees a running chain as, wherever the task is named.
+	/// What the player sees a running chain as until whoever started it names it.
 	inline constexpr const char* kRunningChainLabel = "Busy";
+
+	/// The kind of entry a chain's option came from, which the decision's identity rule compares. None for a chain the
+	/// decision does not offer (an order).
+	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle };
+
+	/// One bit per NeedType, the sim's handle for a need id.
+	[[nodiscard]] constexpr uint8_t needBit(NeedType need) {
+		return need < NeedType::Count ? static_cast<uint8_t>(1U << static_cast<unsigned>(need)) : uint8_t{0};
+	}
 
 	struct ChainProgress {
 		/// How deep `run` and unmet `have` steps may nest; deeper is a load error (resolveChainEntries).
@@ -73,6 +83,11 @@ namespace ecs {
 		std::array<ChainFrame, kMaxDepth> frames{};
 		/// Frames in use; 0 while no chain runs.
 		uint8_t depth = 0;
+		/// The entry the chain's option came from: its kind, and for work the work entry.
+		ChainEntryKind						   entryKind = ChainEntryKind::None;
+		assets::EntryHandle<assets::WorkEntry> work;
+		/// The needs the option serves, as needBit bits; none for work, idle, and orders.
+		uint8_t needs = 0;
 		/// The option's targets, which `<go to>` and `<do on>` name.
 		ChainTarget target;
 		ChainTarget source;

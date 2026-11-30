@@ -15,7 +15,8 @@
 // - a `<do>` whose action acts on a target has `on` or a `<go>` before it, and an action naming what it acts on is not
 //   used on what its `<go>`'s query never returns (a harvest after a query of piles);
 // - a `<drop>` has a take before it, and `held_gone` ends only a `<do>`;
-// - `<leave_colony/>` is refused: it ends colony membership, which the sim does not have.
+// - `<leave_colony/>` is refused: it ends colony membership, which the sim does not have;
+// - a creature's need whose `<satisfiedBy>` names a chain is a need the sim tracks, so the decision can read its level.
 //
 // See /docs/technical/queries-and-chains.md (Chains, The runner).
 

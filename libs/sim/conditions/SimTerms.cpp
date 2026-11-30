@@ -8,9 +8,14 @@
 namespace conditions {
 
 	std::vector<std::string>
-	buildSimVocabulary(ConditionVocabulary& vocabulary, const assets::ConditionConfig& config, const assets::TraitRegistry& traits) {
+	buildSimVocabulary(
+		ConditionVocabulary&		   vocabulary,
+		const assets::ConditionConfig& config,
+		const assets::TraitRegistry&   traits,
+		std::span<const std::string>   chainIds
+	) {
 		std::vector<std::string> errors = vocabulary.declare(config);
-		provideColonistTerms(vocabulary, config, traits, errors);
+		provideColonistTerms(vocabulary, config, traits, chainIds, errors);
 		provideNearbyTerms(vocabulary, config, errors);
 		provideTimeTerms(vocabulary, config, errors);
 		vocabulary.freeze();

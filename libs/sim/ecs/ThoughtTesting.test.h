@@ -41,7 +41,8 @@ namespace ecs::testing {
 		/// may replace what the base declares. Load and build errors are kept in `errors`, not failed on.
 		explicit TestThoughtTypes(std::string_view body, std::string_view laterBody = {})
 			: types(vocabulary) {
-			for (const std::string& error : loadConditionVocabulary(vocabulary, repoConfig() / "conditions", shippedTraits())) {
+			std::vector<assets::ConditionKindDef> kinds;
+			for (const std::string& error : loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), {})) {
 				ADD_FAILURE() << error;
 			}
 

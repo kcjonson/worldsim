@@ -35,6 +35,7 @@ namespace world {
 }
 namespace assets {
 	class PlacementExecutor;
+	struct EntryLibrary;
 }
 namespace construction {
 	using FoundationId = std::uint64_t;
@@ -70,6 +71,7 @@ namespace world_sim {
 		float							 pixelsPerMeter = 0.0F;	   // world-to-screen at zoom 1
 		std::function<bool()>			 dialogOpen;			   // a dialog is open over the game (the drawing view's dialogOpen)
 		const worldview::VisibilityCoverRenderer* cover = nullptr; // the player visibility cover, for its state view
+		const assets::EntryLibrary*				  entries = nullptr; // the behavior library, naming a running chain
 
 		// Planet used for the current session; populated from GameStartConfig. Used by
 		// serializeLanding (/api/state?what=landing) for biome + water readback. May be
