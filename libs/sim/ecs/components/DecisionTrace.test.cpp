@@ -53,10 +53,10 @@ namespace ecs::test {
 		haul.taskType = TaskType::Haul;
 		haul.haulItemDefNameId = woodId;
 		haul.reason = "Hauling {} to storage";
-		EXPECT_EQ(describeOption(world, haul), "Hauling Wood to storage");
+		EXPECT_EQ(describeOption(world, haul), "Hauling Wood log to storage") << "the item by its label";
 		haul.status = OptionStatus::NoRoom;
 		haul.reason = "Fetching for crafting ({}: no room to carry it)";
-		EXPECT_EQ(describeOption(world, haul), "Fetching for crafting (Wood: no room to carry it)");
+		EXPECT_EQ(describeOption(world, haul), "Fetching for crafting (Wood log: no room to carry it)");
 
 		EvaluatedOption cut;
 		cut.taskType = TaskType::Harvest;

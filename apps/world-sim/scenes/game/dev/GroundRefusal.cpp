@@ -40,9 +40,6 @@ namespace world_sim {
 			if (!refusal.has_value()) {
 				return {};
 			}
-			if (*refusal == construction::PlacementRefusal::NotBuildableGround) {
-				return where() + "is not on clear buildable ground (water, a fordable stream, a placed obstacle, or ground no mover has meshed)";
-			}
 			return where() + "is refused: " + std::string(construction::placementRefusalLabel(*refusal));
 		}
 		const std::string refusal = putDownRefusal(navigation, at);

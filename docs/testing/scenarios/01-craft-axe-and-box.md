@@ -105,7 +105,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 # -> at least one entry with defName=StorageBox
 ```
 
-8. Before Bob installs the new box, look at it beside the station: the box sits inside a side-view open wooden crate, its top showing above the low front slats.
+8. Before Bob installs the new box, look at the crate beside the station (time paused, or `/api/dev/package?def=StorageBox&at=<x>,<y>&target=<x+4>,<y>` for a crate that waits): an open wooden crate seen from the front, the Storage Box's lid showing inside it behind two pale slats across the crate's front, and at its target a see-through Storage Box where it will be installed. Once Bob has installed it, the box stands on its own: a wooden chest under a lid with a clasp, no crate.
 9. Click the crated box: one gold outline traces the crate, not separate outlines for crate and box.
 
 ---

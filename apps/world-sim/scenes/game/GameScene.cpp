@@ -1461,8 +1461,7 @@ namespace {
 					m_pendingSpawns.push_back({defName, target->x, target->y, 0, /*packaged=*/true, target});
 				} else {
 					m_pendingSpawns.push_back({defName, stationPos.x, stationPos.y, 0, /*packaged=*/true, std::nullopt});
-					const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
-					const std::string label = (def != nullptr && !def->label.empty()) ? def->label : defName;
+					const std::string label = assets::AssetRegistry::Get().labelOf(defName);
 					gameUI->pushNotification("Couldn't set up " + label, "Needs placing", ui::ToastSeverity::Warning);
 				}
 			});
@@ -1831,8 +1830,7 @@ namespace {
 
 		/// Tells the player an item has nowhere to stand: once as it becomes blocked, and at an order it refuses.
 		void toastNowhereToStand(const std::string& defName) {
-			const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
-			const std::string			   label = def != nullptr && !def->label.empty() ? def->label : defName;
+			const std::string label = assets::AssetRegistry::Get().labelOf(defName);
 			gameUI->pushNotification(
 				label + " blocked", "Nowhere to stand.", ui::ToastSeverity::Warning
 			);

@@ -12,17 +12,6 @@
 
 namespace world_sim {
 
-namespace {
-	// Display label for a material defName (asset label, else the raw defName).
-	std::string materialLabel(const std::string& defName) {
-		const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
-		if (def != nullptr && !def->label.empty()) {
-			return def->label;
-		}
-		return defName;
-	}
-} // namespace
-
 std::unordered_set<uint32_t> collectMemorySources(ecs::World& world) {
 	auto&						 registry = assets::AssetRegistry::Get();
 	std::unordered_set<uint32_t> obtainable;
@@ -181,7 +170,7 @@ std::vector<std::string> unobtainableInputs(
 
 PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, const std::string& stationDefName) {
 	PanelContent content;
-	content.title = stationDefName;
+	content.title = assets::AssetRegistry::Get().labelOf(stationDefName);
 
 	// Get work queue
 	const auto* workQueue = world.getComponent<ecs::WorkQueue>(entityId);
@@ -209,7 +198,7 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 		if (currentJob != nullptr) {
 			// Show what's being crafted
 			std::ostringstream jobStream;
-			jobStream << currentJob->recipeDefName;
+			jobStream << assets::RecipeRegistry::Get().labelOf(currentJob->recipeDefName);
 			jobStream << " (" << currentJob->completed << "/" << currentJob->quantity << ")";
 			content.slots.push_back(
 				TextSlot{
@@ -252,7 +241,7 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 				std::vector<std::string> labels;
 				labels.reserve(missing.size());
 				for (const auto& defName : missing) {
-					labels.push_back(materialLabel(defName));
+					labels.push_back(assets::AssetRegistry::Get().labelOf(defName));
 				}
 				content.slots.push_back(
 					TextSlot{
@@ -276,7 +265,7 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 		jobStrings.reserve(workQueue->jobs.size());
 		for (const auto& job : workQueue->jobs) {
 			std::ostringstream itemStream;
-			itemStream << job.recipeDefName << " x" << job.remaining();
+			itemStream << assets::RecipeRegistry::Get().labelOf(job.recipeDefName) << " x" << job.remaining();
 			if (job.completed > 0) {
 				itemStream << " (" << job.completed << " done)";
 			}

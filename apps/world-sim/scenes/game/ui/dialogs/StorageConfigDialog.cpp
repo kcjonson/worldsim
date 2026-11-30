@@ -310,8 +310,7 @@ namespace world_sim {
 		// model de-dupes.
 		if (onNotify) {
 			for (const std::string& defName : model.newlyUnknownSourceItems()) {
-				const auto*		  def = registry.getDefinition(defName);
-				const std::string label = (def != nullptr && !def->label.empty()) ? def->label : defName;
+				const std::string label = registry.labelOf(defName);
 				onNotify("No known source", label + " - no colonist has seen a source. Take direct control to fetch it.");
 			}
 		}

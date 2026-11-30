@@ -4,7 +4,9 @@
 #include "scenes/game/ui/adapters/GlobalTaskAdapter.h"
 #include "scenes/game/ui/models/GlobalTaskListModel.h"
 
+#include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
+#include <assets/RecipeRegistry.h>
 #include <cassert>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
@@ -230,10 +232,10 @@ namespace world_sim {
 												  : "Fulfilling need";
 						break;
 					case ecs::TaskType::Craft:
-						bioData.currentTask = "Crafting " + task->craftRecipeDefName;
+						bioData.currentTask = "Crafting " + assets::RecipeRegistry::Get().labelOf(task->craftRecipeDefName);
 						break;
 					case ecs::TaskType::Haul:
-						bioData.currentTask = "Hauling " + (task->haulItemDefNameId == 0 ? std::string("item") : assets::AssetRegistry::Get().getDefName(task->haulItemDefNameId));
+						bioData.currentTask = "Hauling " + (task->haulItemDefNameId == 0 ? std::string("item") : assets::AssetRegistry::Get().labelOf(assets::AssetRegistry::Get().getDefName(task->haulItemDefNameId)));
 						break;
 					case ecs::TaskType::Build:
 						bioData.currentTask = "Building";
@@ -305,8 +307,7 @@ namespace world_sim {
 
 		const auto& registry = assets::AssetRegistry::Get();
 		auto		toItem = [&](const ecs::ItemStack& stack) {
-			   const auto* def = registry.getDefinition(stack.defName);
-			   std::string name = (def != nullptr && !def->label.empty()) ? def->label : stack.defName;
+			   std::string name = registry.labelOf(stack.defName);
 			   const float kg = registry.getItemMassKg(stack.defName) * static_cast<float>(stack.quantity);
 			   return GearItem{std::move(name), stack.quantity, kg};
 		};

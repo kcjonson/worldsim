@@ -18,8 +18,7 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 	currentContainerDefName = containerDefName;
 
 	// The container's display name, its def's <label>.
-	const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(containerDefName);
-	containerLabel = def != nullptr ? def->label : containerDefName;
+	containerLabel = assets::AssetRegistry::Get().labelOf(containerDefName);
 
 	// Reset selection and pending form state
 	selectedItem.clear();
@@ -482,7 +481,7 @@ void StorageConfigDialogModel::updateSelectedItemRules(const ecs::World& world) 
 				}
 			}
 			if (display.label.empty()) {
-				display.label = rule.defName;
+				display.label = assets::AssetRegistry::Get().labelOf(rule.defName);
 			}
 		}
 

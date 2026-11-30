@@ -305,8 +305,7 @@ namespace ecs {
 		if (appearance == nullptr || appearance->defName.empty()) {
 			return std::nullopt;
 		}
-		const assets::AssetDefinition* definition = assets::AssetRegistry::Get().getDefinition(appearance->defName);
-		return definition != nullptr && !definition->label.empty() ? definition->label : appearance->defName;
+		return assets::AssetRegistry::Get().labelOf(appearance->defName);
 	}
 
 	std::string shortenSubjectName(std::string_view name, std::size_t maxCharacters) {

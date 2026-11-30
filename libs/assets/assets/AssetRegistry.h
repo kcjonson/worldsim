@@ -73,6 +73,10 @@ namespace assets {
 		/// @return Pointer to definition, or nullptr if not found
 		const AssetDefinition* getDefinition(const std::string& defName) const;
 
+		/// The name the player reads for `defName`: its def's <label> (which is the defName when the def writes none), or
+		/// `defName` itself when no def has that name.
+		[[nodiscard]] std::string labelOf(const std::string& defName) const;
+
 		/// The definition an interned id names, or nullptr (an invalid id, or a synthetic definition).
 		/// One vector read, for loops that hold ids.
 		[[nodiscard]] const AssetDefinition* getDefinitionById(uint32_t id) const;

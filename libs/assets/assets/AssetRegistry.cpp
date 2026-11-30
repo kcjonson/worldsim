@@ -1537,6 +1537,11 @@ namespace assets {
 		stopSilhouettePrewarm();
 	}
 
+	std::string AssetRegistry::labelOf(const std::string& defName) const {
+		const AssetDefinition* def = getDefinition(defName);
+		return def != nullptr && !def->label.empty() ? def->label : defName;
+	}
+
 	const AssetDefinition* AssetRegistry::getDefinition(const std::string& defName) const {
 #ifdef DEVELOPMENT_BUILD
 		if (m_countingNameLookups.load(std::memory_order_relaxed)) {

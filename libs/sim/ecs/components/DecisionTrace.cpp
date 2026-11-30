@@ -13,10 +13,9 @@ namespace ecs {
 
 	namespace {
 
-		/// A definition's label, or its name when it has none.
-		const std::string& labelOf(const assets::AssetRegistry& registry, uint32_t defNameId) {
-			const auto* def = registry.getDefinitionById(defNameId);
-			return def != nullptr && !def->label.empty() ? def->label : registry.getDefName(defNameId);
+		/// A definition's label by its id (AssetRegistry::labelOf).
+		std::string labelOf(const assets::AssetRegistry& registry, uint32_t defNameId) {
+			return registry.labelOf(registry.getDefName(defNameId));
 		}
 
 		/// Who holds a Reserved option's target, by name.
@@ -93,8 +92,10 @@ namespace ecs {
 			switch (option.taskType) {
 				case TaskType::FulfillNeed:
 					return option.gathersFood ? std::string(option.reason) : describeNeed(world, option);
-				case TaskType::Haul:
-					return std::vformat(option.reason, std::make_format_args(registry.getDefName(option.haulItemDefNameId)));
+				case TaskType::Haul: {
+					const std::string item = labelOf(registry, option.haulItemDefNameId);
+					return std::vformat(option.reason, std::make_format_args(item));
+				}
 				case TaskType::Harvest: {
 					const std::string& source = labelOf(registry, option.targetDefNameId.value_or(0));
 					const std::string& yield = labelOf(registry, option.harvestYieldDefNameId);
@@ -105,14 +106,12 @@ namespace ecs {
 					return text;
 				}
 				case TaskType::Craft: {
-					const auto*		   recipe = assets::RecipeRegistry::Get().getRecipe(option.craftRecipeDefName);
-					const std::string& label = recipe != nullptr ? recipe->label : option.craftRecipeDefName;
+					const std::string label = assets::RecipeRegistry::Get().labelOf(option.craftRecipeDefName);
 					return std::vformat(option.reason, std::make_format_args(label));
 				}
 				case TaskType::PlacePackaged: {
 					const auto*		   appearance = world.getComponent<Appearance>(static_cast<EntityID>(option.placePackagedEntityId));
-					static const std::string kUnknown = "item";
-					const std::string& name = appearance != nullptr ? appearance->defName : kUnknown;
+					const std::string name = appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item");
 					return std::vformat(option.reason, std::make_format_args(name));
 				}
 				case TaskType::Build:

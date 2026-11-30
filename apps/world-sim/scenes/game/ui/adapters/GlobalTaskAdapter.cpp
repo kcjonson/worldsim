@@ -84,17 +84,7 @@ namespace world_sim::adapters {
 				return "Unknown";
 			}
 
-			const auto* def = registry.getDefinition(defName);
-			if (def && !def->label.empty()) {
-				return def->label;
-			}
-
-			// Fallback: use defName (strip prefix like "Flora_")
-			size_t underscore = defName.find('_');
-			if (underscore != std::string::npos && underscore + 1 < defName.size()) {
-				return defName.substr(underscore + 1);
-			}
-			return defName;
+			return registry.labelOf(defName);
 		}
 
 		/// Build description for a goal based on type and accepted items

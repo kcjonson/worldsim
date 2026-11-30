@@ -15,8 +15,7 @@ void CraftingDialogModel::setStation(ecs::EntityID stationId, const std::string&
 	currentStationDefName = stationDefName;
 
 	// The station's display name, its def's <label>.
-	const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(stationDefName);
-	stationLabel = def != nullptr ? def->label : stationDefName;
+	stationLabel = assets::AssetRegistry::Get().labelOf(stationDefName);
 
 	// Reset selection
 	selectedRecipe.clear();
@@ -172,7 +171,7 @@ void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32
 	for (const auto& input : recipe->inputs) {
 		MaterialRequirement mat;
 		mat.defName = input.defName;
-		mat.label = input.defName;  // Could look up display name from asset registry
+		mat.label = assets::AssetRegistry::Get().labelOf(input.defName);
 		mat.required = input.count;
 		mat.available = 0;  // Not a counted stockpile yet; availability is presence-based.
 		mat.hasEnough = isMaterialObtainable(obtainable, input.defName);
@@ -183,7 +182,7 @@ void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32
 	details.outputs.reserve(recipe->outputs.size());
 	for (const auto& output : recipe->outputs) {
 		RecipeOutputItem out;
-		out.label = output.defName;  // Could look up display name from asset registry
+		out.label = assets::AssetRegistry::Get().labelOf(output.defName);
 		out.count = output.count;
 		details.outputs.push_back(out);
 	}
@@ -207,9 +206,7 @@ void CraftingDialogModel::extractQueue(const ecs::World& world, const assets::Re
 		QueuedJobItem item;
 		item.recipeDefName = job.recipeDefName;
 
-		// Get display name from registry
-		const auto* recipe = registry.getRecipe(job.recipeDefName);
-		item.label = (recipe != nullptr) ? recipe->label : job.recipeDefName;
+		item.label = registry.labelOf(job.recipeDefName);
 
 		item.quantity = job.quantity;
 		item.completed = job.completed;
