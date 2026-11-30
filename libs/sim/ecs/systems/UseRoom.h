@@ -1,0 +1,57 @@
+#pragma once
+
+// Whether a colonist can use an item from its use areas, and where he stands to (rotatable-placed-items 4.2, 12): the
+// room test with its placement and afterwards inputs. The ground is the nav mesh's (walkable ground, water, built
+// walls, installed obstacles); the item's own collider, the pending install targets, and installed items whose rings
+// are not in the mesh yet come from PlacedItemIndex, which nav never reads; placement adds the ghost's collider and the
+// blueprint walls. Ground the player has not seen, or not meshed, is never stood on.
+
+#include "../EntityID.h"
+#include "../PlacedItemIndex.h"
+
+#include <nav/MeshComponents.h>
+
+#include <glm/vec2.hpp>
+
+#include <optional>
+#include <vector>
+
+namespace ecs {
+
+	class NavigationSystem;
+	class PlayerVisibilitySystem;
+
+	struct UseVerdict {
+		UseState			   use = UseState::Usable;
+		assets::StandingRegion standing;
+		/// Some use area ground is unseen or not meshed: the verdict may change as the player sees more.
+		bool reachesUnexplored = false;
+	};
+
+	/// What judgeUse reads beyond the item.
+	struct UseInputs {
+		const NavigationSystem&			   navigation;
+		const PlacedItemIndex&			   items;
+		/// Null takes all ground as seen (the dev verbs, a revealed map).
+		const PlayerVisibilitySystem*	   visibility = nullptr;
+		/// Obstacles the index and the mesh don't hold: a ghost's collider, the walls at placement (rings in metres).
+		std::vector<std::vector<glm::vec2>> extraObstacles;
+		/// Left out of the obstacles, and the ground under its rings read as open: the item itself, an item being moved.
+		EntityID self = kInvalidEntity;
+		EntityID ignore = kInvalidEntity;
+	};
+
+	/// The use state and standing region of the item whose outlines in the world are `outlines`, at `position` and
+	/// `turnRadians`: its use areas less what no one may stand on, its own collider included, eroded by
+	/// kLargestColonistRadiusMeters. Usable for an item with no use area. Unexplored when there is no room on seen,
+	/// meshed ground but would be with every unseen and unmeshed place taken as open; Blocked otherwise.
+	[[nodiscard]] UseVerdict judgeUse(const UseInputs& inputs, const ItemOutlines& outlines, glm::vec2 position, float turnRadians);
+
+	/// Where a colonist at `from` stands to use an item whose standing region is `region`: the point of the region
+	/// nearest `from` by straight line among its pieces on mesh faces labelled `label` (each piece is one stretch of
+	/// open ground, so in one component), taken NavigationSystem::kStandMarginMeters in from its edge; kNoComponent takes
+	/// any piece. nullopt when no piece has that label.
+	[[nodiscard]] std::optional<glm::vec2>
+	standPointIn(const NavigationSystem& navigation, const assets::StandingRegion& region, glm::vec2 from, geometry::nav::ComponentLabel label);
+
+} // namespace ecs

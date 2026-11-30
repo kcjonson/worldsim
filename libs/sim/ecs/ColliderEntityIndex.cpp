@@ -11,6 +11,7 @@
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 
+#include <algorithm>
 #include <utility>
 
 namespace ecs {
@@ -38,26 +39,39 @@ namespace ecs {
 		}
 	} // namespace
 
-	bool ColliderEntityIndex::mayCollide(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry) {
+	const ColliderEntityIndex::DefSeen& ColliderEntityIndex::defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry) {
 		auto [known, inserted] = defsSeen.try_emplace(entity);
 		if (inserted || known->second.defName != defName) {
-			known->second.defName  = defName;
-			known->second.collides = collidesAtAnyAge(registry.getDefinition(defName));
+			const assets::AssetDefinition* def = registry.getDefinition(defName);
+			known->second.defName = defName;
+			known->second.collides = collidesAtAnyAge(def);
+			known->second.parts = def != nullptr && def->parts != nullptr;
 		}
 		known->second.pass = pass;
-		return known->second.collides;
+		return known->second;
 	}
 
 	ColliderEntityIndex::Changes ColliderEntityIndex::refresh(World& world, const assets::AssetRegistry& registry) {
 		++pass;
 		std::map<EntityID, Entry> current;
+		std::map<EntityID, Entry> currentParts;
 		for (auto [entity, position, appearance] : world.view<Position, Appearance>()) {
 			// A mover is never an obstacle, and a packaged thing is not installed: it is carried or waits
 			// to be placed, and leaves the mesh until it is.
 			if (world.getComponent<AgentRadius>(entity) != nullptr || world.getComponent<Packaged>(entity) != nullptr) {
 				continue;
 			}
-			if (!mayCollide(entity, appearance.defName, registry)) {
+			const DefSeen& seen = defOf(entity, appearance.defName, registry);
+			if (seen.parts) {
+				Entry item{.entity = entity};
+				item.placed.defName = appearance.defName;
+				item.placed.position = position.value;
+				if (const Rotation* rotation = world.getComponent<Rotation>(entity); rotation != nullptr) {
+					item.placed.rotation = rotation->radians;
+				}
+				currentParts.emplace(entity, std::move(item));
+			}
+			if (!seen.collides) {
 				continue;
 			}
 			const assets::AssetDefinition* def = registry.getDefinition(appearance.defName);
@@ -97,6 +111,15 @@ namespace ecs {
 		entries = std::move(current);
 		if (!changes.removed.empty() || !changes.added.empty()) {
 			++revisionCount;
+		}
+		const bool partsChanged =
+			currentParts.size() != partsItems.size() ||
+			!std::equal(currentParts.begin(), currentParts.end(), partsItems.begin(), [](const auto& now, const auto& before) {
+				return now.first == before.first && sameObstacle(now.second.placed, before.second.placed);
+			});
+		if (partsChanged) {
+			partsItems = std::move(currentParts);
+			++partsRevisionCount;
 		}
 		std::erase_if(defsSeen, [this](const auto& known) { return known.second.pass != pass; });
 		return changes;

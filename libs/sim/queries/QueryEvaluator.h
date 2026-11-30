@@ -40,6 +40,7 @@ namespace world {
 namespace ecs {
 	class LoosePileIndex;
 	class NavigationSystem;
+	class PlacedItemIndex;
 	class World;
 	struct Memory;
 	struct SourceReachMemo;
@@ -58,6 +59,9 @@ namespace queries {
 		uint8_t priority = 0;
 		/// A packaged box is no source.
 		bool packaged = false;
+		/// A box with nowhere to stand (rotatable-placed-items 12) is no source either, but what it holds still counts as
+		/// the colony's stock (`colony_stock`).
+		bool nowhereToStand = false;
 	};
 
 	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, and
@@ -69,6 +73,8 @@ namespace queries {
 		uint32_t				   item = 0;
 		uint8_t					   destinationPriority = 0;
 		std::span<const glm::vec2> builderSpots;
+		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
+		bool nowhereToStand = false;
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
@@ -171,6 +177,8 @@ namespace queries {
 		/// and with `piles`, a remembered pile's live count.
 		const ecs::World*		   world = nullptr;
 		const ecs::LoosePileIndex* piles = nullptr;
+		/// The placed items: a target that is one is reached at its stand point in its use areas.
+		const ecs::PlacedItemIndex* placedItems = nullptr;
 		std::span<const KnownBox>  boxes;
 		/// Moves whenever `boxes` or what they hold changes; a recorded wait and colony_stock read it.
 		uint64_t			 boxesStamp = 0;

@@ -435,6 +435,8 @@ private:
 
 	/// Point the current `go` at `target`: the task's target, the stand point beside an obstacle, a fresh route.
 	void headToTarget(EntityID entity, struct Task& task, const ChainTarget& target);
+	/// Whether `target` is an item used from its use areas, whose stand point a creature must reach, not just come near.
+	[[nodiscard]] bool usedFromUseArea(const ChainTarget& target) const;
 
 	/// The `do` step after the current `go`, which acts on what it walks to; null when the next step is anything else.
 	[[nodiscard]] const assets::DoStep* doStepAfterGo(const struct Task& task) const;

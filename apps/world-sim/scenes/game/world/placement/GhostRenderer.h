@@ -53,6 +53,13 @@ class GhostRenderer {
 	/// invalid tint, sized by the interface scale.
 	void renderRefusal(std::string_view label, Foundation::Vec2 worldPos, const world::WorldCamera& camera, int viewportWidth, int viewportHeight, float uiScale);
 
+	/// The use areas of the item a ghost would leave with nowhere to stand, at its own spot and turn, in the refused tint
+	/// (rotatable-placed-items 14.4, "Blocks another item").
+	void renderBlockedUseAreas(
+		const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth,
+		int viewportHeight, float uiScale
+	);
+
 	/// Drops the views no ghost drew this frame, so a drag through many turns keeps only the one it shows.
 	void endFrame();
 

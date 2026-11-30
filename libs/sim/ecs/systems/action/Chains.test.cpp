@@ -1380,6 +1380,25 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "the idle stroll did not take it from its chain";
 	}
 
+	// A work chain whose goal becomes NowhereToStand (its item has no room in its use areas, rotatable-placed-items 12) is
+	// offered no more, is dropped though only lower rungs are left, and its claims go with it.
+	TEST_F(ChainWorkTest, AWorkChainWhoseGoalHasNowhereToStandIsDroppedAndItsClaimsGo) {
+		const EntityID colonist = createTester();
+		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
+		const Root site = buildRoot("Stick", 2, {8.0F, 0.0F});
+		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		const uint64_t instance = task(colonist).instanceId;
+		ASSERT_FALSE(indexedClaims(instance).empty());
+		GoalTaskRegistry::Get().updateGoal(site.goal, [](GoalTask& goal) { goal.status = GoalStatus::NowhereToStand; });
+		run(1.0F);
+		EXPECT_FALSE(running(colonist, "haul_from_pile")) << "kept a chain for an item with nowhere to stand";
+		EXPECT_TRUE(indexedClaims(instance).empty()) << "its claims stayed after the drop";
+		EXPECT_FALSE(std::ranges::any_of(chainOptionsOf(colonist), [&](const EvaluatedOption& option) { return option.chainGoalId == site.goal; }))
+			<< "offered again";
+	}
+
 	TEST_F(ChainWorkTest, AnIdleRowIsReachedWhenAnOptionAboveItFailsItsSourceTestAfterTheSort) {
 		// Every bush regrows: the hand-written cut is Available when offered and found regrowing only once the selection
 		// tests it, after the sort.

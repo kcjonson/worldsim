@@ -67,6 +67,7 @@ namespace world_sim {
 		CraftingDialogModel model;
 		bool				fresh = false;			// opened or moved, so everything shows after the next refresh
 		bool				detailsChanged = false; // a selection, shown after the next refresh
+		bool				stationBlocked = false; // its station has nowhere to stand: no new order
 
 		ui::Ref<ui::Dialog>	   dialog;
 		ui::Ref<ui::Component> recipeList;
@@ -82,6 +83,8 @@ namespace world_sim {
 		ui::Ref<ui::Text>	   quantity;
 		ui::Ref<ui::Button>	   minusTen;
 		ui::Ref<ui::Button>	   minusOne;
+		ui::Ref<ui::Button>	   addButton;
+		ui::Ref<ui::Text>	   blockedNote;
 		ui::Ref<ui::Text>	   emptyQueue;
 		ui::Ref<ui::Component> queueList;
 	};

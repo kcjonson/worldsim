@@ -1,9 +1,9 @@
 # Scenario 25: rotatable items
 
 **Status:** draft  
-**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged
+**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged
 
-A parts item draws at any turn with the faces the turn shows, sorts against a colonist and another item along its whole length, doesn't pop at the edge of the screen, draws its detail levels as the camera zooms, selects by its turned shape, and is turned while placing it with Q/E or a drag, snapped square to a wall and flush against it. Placed, it is an obstacle colonists walk round; a ghost over another item, across a wall, or in a clearance is refused with the reason, and a wall can't be drawn through an item or its clearance. Spec: [rotatable-placed-items.md](../../technical/rendering/rotatable-placed-items.md), sections 3, 6.8, 8, 9, 10, 11, 13, 14, and 15.
+A parts item draws at any turn with the faces the turn shows, sorts against a colonist and another item along its whole length, doesn't pop at the edge of the screen, draws its detail levels as the camera zooms, selects by its turned shape, and is turned while placing it with Q/E or a drag, snapped square to a wall and flush against it. Placed, it is an obstacle colonists walk round; a ghost over another item, across a wall, or in a clearance is refused with the reason, and a wall can't be drawn through an item or its clearance. A colonist works an item from its use area; one with nowhere to stand shows a marker, a panel note, and one toast, its orders wait, and a ghost that would leave an item no room, or have none itself, is refused. Spec: [rotatable-placed-items.md](../../technical/rendering/rotatable-placed-items.md), sections 3, 6.8, 8, 9, 10, 11, 12, 13, 14, and 15.
 
 ---
 
@@ -16,6 +16,8 @@ The test item is `TestPartsBox`: a box 1.2 m wide (local x), 0.6 m deep and 0.8 
 Read Bob's `id`, `x` and `y` from `/api/state?what=colonists` (BID, BX, BY) and pick a row of open ground near him; call its west end RX,RY.
 
 Obstacles and refusals (steps 34 on), at the Quick Start landing on open ground clear of trees: kill every box; spawn a `TestPartsBox` at `30,27` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `30,31` turned 0; `package?def=TestPartsBox&at=24,31&target=37,31.5` (a crate waiting to be installed at 37,31.5); `walls?pts=38.5,25;38.5,29&host=0&built=1`; `foundation?pts=26,30;40,30;40,33;26,33&material=Wood&built=1`. Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=27,27`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate.
+
+Use areas (steps 63 on), on open ground clear of trees near Bob, its centre UX,UY: `time?speed=1`, click Draft again in Bob's panel so he works on his own, then `spawn?def=TestPartsStation&at=<UX>,<UY>&n=1&scatter=0&turn=0` (a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it, +y at turn 0, with an arrow on its top pointing to the front), `give?material=SmallStone&n=4&where=colonist&at=<BX>,<BY>` and the same for `Stick` and `PlantFiber` with `n=2`, and `craft?recipe=Recipe_AxePrimitive&n=3&at=<UX>,<UY>`. `what=placement` lists each parts item's `useAreas` and `standing` (where a colonist may stand in them) and `use`; `what=colonists` gives Bob's `task.standPoint`.
 
 Placing (steps 19 on): `curl.exe "http://127.0.0.1:<PORT>/api/dev/place?def=TestPartsBox"` starts placing it; pointer moves, keys, presses and releases go in through `/api/input` (`ev=move,<x>,<y>`, `ev=keydown,e`, one key a request, `ev=down,<x>,<y>`, `ev=up,<x>,<y>`, `ev=click,<x>,<y>,right`). `/api/state?what=placement` reads the ghost's `turnDegrees` and position and lists placed parts items with their turns. The wall of steps 26 to 31 is `/api/dev/walls?pts=<WX>,<WY>;<WX+5.64>,<WY+2.05>&host=0&built=1`, 6 m at 20 degrees on open ground. Injected input can't hold Alt: steps 22, 30 and 31 are done on the keyboard. Exit is `curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`.
 
@@ -103,4 +105,28 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 60. Press Esc: placement ends.
 61. `package?def=TestPartsAreas&at=<RX>,<RY>&target=<RX+4>,<RY>&turn=30`: the target shows a see-through box with the same overlays, turned 30.
 62. `package?def=TestPartsAreas&at=<RX>,<RY>&target=<RX+8>,<RY>&turn=120`: a second target shows its box and overlays turned 120, the first unchanged.
-63. Exit the game.
+63. Watch Bob: he carries the materials to the bench and crafts standing in front of it, on the arrow's side, never behind it or at its ends (`what=colonists` `x`,`y` within 1.1 m in front of `<UY>` and 0.6 m either side of `<UX>`).
+64. `what=stations`: the bench has `"blocked":false` and `"use":"usable"`.
+65. `walls?pts=<UX-1.5>,<UY+0.7>;<UX+1.5>,<UY+0.7>&host=0&built=1`, a wall across the strip: an orange badge with an exclamation mark stands above the bench, clear of its top.
+66. Read the toasts: one reads "Test parts station blocked" with "Nowhere to stand." A craft already under way finishes first.
+67. `what=stations`: `"blocked":true`, `"use":"blocked"`, and its job still listed.
+68. Click the bench: its panel opens with "Blocked: nowhere to stand" first, then what to do about it in a plain sentence.
+69. Click Open Crafting Menu: Add to Queue is disabled, with "Blocked: nowhere to stand" by it.
+70. Press Esc: the dialog closes.
+71. Open Tasks: the bench's craft row reads "Blocked: nowhere to stand - move what is in the way", its feeder rows "Blocked: nowhere to stand - needs 1", and Bob does other work.
+72. Wait half a minute: no second toast.
+73. Click the wall: its panel opens.
+74. Click Demolish: once Bob has torn the wall down, the badge and the panel note go, no toast shows, and Bob goes back to crafting (`what=stations` `completed` rises).
+75. `spawn?def=TestPartsBox&at=<UX>,<UY+0.75>&n=1&scatter=0`, into the bench's strip: a 400 naming "Blocks another item".
+76. `walls?pts=<UX+4>,<UY+0.7>;<UX+6>,<UY+0.7>&host=0&built=1`: a second wall, 4 m east.
+77. `spawn?def=TestPartsStation&at=<UX+5>,<UY>&n=1&scatter=0&turn=0`, its strip across that wall: a 400 naming "No room to use it".
+78. `spawn?def=TestPartsStation&at=<UX+5>,<UY>&n=1&scatter=0&turn=180`, its strip facing away from the wall: placed.
+79. `spawn?def=TestPartsCrate&at=<UX>,<UY+4>&n=1&scatter=0&turn=0` (a crate used from a rectangle off its left side or a circle off its right): placed, `what=storage` `"use":"usable"`.
+80. `walls?pts=<UX-0.65>,<UY+3.4>;<UX-0.65>,<UY+4.6>&host=0&built=1`, splitting the left area: `what=storage` still `"use":"usable"` (the circle is free), no badge.
+81. `walls?pts=<UX+0.75>,<UY+3.4>;<UX+0.75>,<UY+4.6>&host=0&built=1`, splitting the circle: `"use":"blocked"`, the badge over the crate, and a toast.
+82. `reveal?on=0`: the ground nobody has seen goes dark.
+83. `place?def=TestPartsStation`: the ghost follows the pointer.
+84. Press E until the arrow on its top points away from the explored ground.
+85. Move the pointer to the edge of what has been seen, the ghost's body on seen ground and its strip on unseen ground: the ghost is red and `what=placement` `reason` is "Use area unexplored".
+86. Press Esc: placement ends.
+87. Exit the game.
