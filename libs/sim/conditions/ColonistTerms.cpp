@@ -91,8 +91,9 @@ namespace conditions {
 			}
 		}
 
-		/// need(id) takes every need id of the behavior library, bound to its interned id, which a colonist's need list
-		/// resolves to its slot (ecs::NeedSlots); a colonist without that need reads unknown.
+		/// need(id) and seeking(id) take every need id of the behavior library, bound to its interned id, which a colonist's
+		/// need list resolves to its slot (ecs::NeedSlots); a colonist without that need reads unknown. need is the level,
+		/// seeking whether it is below the need's seek level.
 		void provideNeed(ConditionVocabulary& vocabulary, std::span<const std::string> needIds, std::vector<std::string>& errors) {
 			std::vector<std::pair<std::string, assets::NeedId>> names;
 			for (std::size_t index = 0; index < needIds.size(); ++index) {
@@ -101,11 +102,19 @@ namespace conditions {
 			auto needs = bindEngineNames(vocabulary, assets::kNeedSymbols, names, errors);
 			auto slots = std::make_shared<ecs::NeedSlots>();
 			slots->wire(std::vector<std::string>(needIds.begin(), needIds.end()));
-			record(errors, vocabulary.provide("need", ValueType::Number, {ValueType::Symbol}, [needs, slots](const TermCall& call) {
+			const auto needOf = [needs, slots](const TermCall& call) -> const ecs::Need* {
 				const assets::NeedId*	   needId = needs->find(call.arguments[0].symbol());
 				const ecs::NeedsComponent* component = call.context.world.getComponent<ecs::NeedsComponent>(call.context.colonist);
 				const uint8_t			   slot = needId != nullptr && component != nullptr ? slots->slotOf(*component, *needId) : ecs::kNoNeedSlot;
-				return slot != ecs::kNoNeedSlot ? TermValue::fromNumber(component->at(slot).value) : TermValue::unknown();
+				return slot != ecs::kNoNeedSlot ? &component->at(slot) : nullptr;
+			};
+			record(errors, vocabulary.provide("need", ValueType::Number, {ValueType::Symbol}, [needOf](const TermCall& call) {
+				const ecs::Need* need = needOf(call);
+				return need != nullptr ? TermValue::fromNumber(need->value) : TermValue::unknown();
+			}));
+			record(errors, vocabulary.provide("seeking", ValueType::Truth, {ValueType::Symbol}, [needOf](const TermCall& call) {
+				const ecs::Need* need = needOf(call);
+				return need != nullptr ? TermValue::fromTruth(need->needsAttention()) : TermValue::unknown();
 			}));
 		}
 

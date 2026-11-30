@@ -4015,6 +4015,10 @@ namespace ecs {
 		return onSourceRegrowth ? onSourceRegrowth(defNameId, position, m_simulationNow) : std::nullopt;
 	}
 
+	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
+		populatePriorityBonuses(*world, m_boxRooms, m_registry, option, currentTask, 0U, m_elapsedTime, m_rungs, chainOffers);
+	}
+
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {
 		if (option.chainOffer == EvaluatedOption::kNoChainOffer) {
 			return taskFirstActionNeedsHands(actionEntries, option.taskType, option.needType);
