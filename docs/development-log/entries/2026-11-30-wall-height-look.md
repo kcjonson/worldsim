@@ -81,21 +81,21 @@ Kevin answered the open proposals on 2026-11-30. Free-text answers are quoted; t
 
 The standing rule is no mock renders or screenshots in `docs/`. Kevin made an exception here: "there is a look that we're working towards here. this might be a small exception. I approved a particular visual." The spec opens with three figures of the approved look, one per view, under `docs/design/game-systems/world/mocks/`.
 
-The figures are not the boards he approved pixel for pixel. Before they went in, the three views were redrawn with 2.5 m walls (the approved boards had 2.4 m), with the cap of each connected run drawn as one shape with one outline and mitred faces where the angled yard wall meets the house and turns its corner (the approved boards drew those as overlapping pieces, the joins he called awful), and with the two angled faces toned by the bearing rule. Trees, placed items, and colonists in them are hand copies, not game art.
+The figures are not the boards Kevin approved pixel for pixel. Before they went in, the three views were redrawn with 2.5 m walls (the approved boards had 2.4 m), with the cap of each connected run drawn as one shape with one outline and mitred faces where the angled yard wall meets the house and turns its corner (the approved boards drew those as overlapping pieces, the joins Kevin called awful), and with the two angled faces toned by the bearing rule. Trees, placed items, and colonists in them are hand copies, not game art.
 
 The figures were redrawn again for the inward taper: the cap 0.6 of the wall's width, the base at the blueprint's width.
 
 ### Decided from the figures
 
-Kevin's corrections once the figures were in front of him, in order:
+Kevin's corrections once the figures were on screen, in order:
 
 - "weird triangle there", at the yard wall's corner in the full-height figure. A draw-order mistake in the figure (the long wall's face drawn over the wall standing in front of it); no rule changed.
 - Windows in the short-wall view: "I expect in the top low wall version, the window does not go to the ground, there is some wall below it and the window just barely starts at where the wall cuts." Asked whether that made the short wall a cut wall and not a compressed one: "this is purely visual. this window goes all the way to the ground and it should not." The compressed wall stands; the opening rule for the short-wall view was rewritten.
-- Opening thickness: "doors and windows should not inherit the wall thickness. they should be inset a bit." Then "they should have their own thickness as part of their asset def.", then "or maybe not asset def, but perhaps a couple options like walls themselves. so you could put a thin window in a thick wall". An opening has its own thickness, picked from a few presets as wall thickness is. He gave no preset values. Centring the opening in the wall, and never letting it be thicker than its wall, were added while the spec was written and are not his.
-- The notch: with openings drawn as thin bands on a full-width wall, "these still visually read as the window and door being the same thickness as the wall. I expected a notch inwards". The wall's outline now steps in to the opening's thickness on both sides, with jamb faces. Shown that, he confirmed it: "Yes, that's it".
+- Opening thickness: "doors and windows should not inherit the wall thickness. they should be inset a bit." Then "they should have their own thickness as part of their asset def.", then "or maybe not asset def, but perhaps a couple options like walls themselves. so you could put a thin window in a thick wall". An opening has its own thickness, picked from a few presets as wall thickness is. Kevin gave no preset values at that point. Centring the opening in the wall, and never letting it be thicker than its wall, were added while the spec was written and are not Kevin's.
+- The notch: with openings drawn as thin bands on a full-width wall, "these still visually read as the window and door being the same thickness as the wall. I expected a notch inwards". The wall's outline now steps in to the opening's thickness on both sides, with jamb faces. Shown that, Kevin confirmed it: "Yes, that's it".
 - The same inset on the other two views: "same inset needs to be visualized here too on full walls", "(and roofs)". There the wall runs on above the head, so the notch is the recess from sill to head: a door's leaf set back with a threshold in front of it, a window's glass set back with its sill in front.
 - Detail level: "that inset should be LOD aware, so we don't draw it when far away." The notch draws only in close views; farther out the opening spans the wall's whole thickness.
-- Side strips at the default zoom: with the inward taper a Standard wall's side strip is 0.96 px at 24 px a metre, under the one-pixel face rule. Shown the default zoom rendered both ways, strips held at one pixel and strips dropped, he picked "A, keep strips": a face narrower than a pixel draws a pixel wide while the cap beside it keeps at least two pixels, and otherwise the wall is its cap at full width and its outline.
+- Side strips at the default zoom: with the inward taper a Standard wall's side strip is 0.96 px at 24 px a metre, under the one-pixel face rule. Shown the default zoom rendered both ways, strips held at one pixel and strips dropped, Kevin picked "A, keep strips": a face narrower than a pixel draws a pixel wide while the cap beside it keeps at least two pixels, and otherwise the wall is its cap at full width and its outline.
 
 ### Decided after the figures
 
@@ -160,4 +160,4 @@ The chosen look sits between the second and third families: a cap and a cast sha
 
 - A follow-up spec for showing colonists hidden behind tall things (the reveal options above).
 - Doors that open and close, as their own work.
-- Kevin to confirm the rules still awaiting him above.
+- Kevin to confirm the rules still awaiting an answer above.
