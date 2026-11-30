@@ -446,9 +446,23 @@ Discovery gates seed as it gates everything: colonists never go looking for plan
 
 - Wild plants. Gather seed is its own action, separate from harvesting a plant's food, and its own piece of knowledge (below). A wild plant gives seed only when its own phenology has it in seed, which is its season: wild barley in late summer, a wild turnip early in the summer of its second year. Wild plants give little seed each.
 - The colony's own plantings. A crop whose seed is its food saves seed by keeping part of the harvest, a potato field keeps part of its tubers, and a biennial leaves part of its planting in the ground to flower the next year.
+- The crashed ship. Colonists may land with seed carried from home, of crops that don't exist on this world ([Ship's seed](#ships-seed)).
 - Other sources: wreckage and salvage, trade and other survivors, and discoveries. Seed turns up as an item like any other, and for a crop with no wild form these are the only way to start it. Seeing the seed teaches the colony the plant, as any found item does ([Technology discovery](../colonists/technology-discovery.md)).
 
 Farming needs three facts per plant from the colony's knowledge, which research basics owns: how to harvest its food, how to gather its seed, and how to cultivate it. A colonist learns them by investigating a plant they have seen. The colony knows a fact once any colonist has learned it (the union of what its colonists remember), and any colonist with the work type does the work. Until the colony knows how to cultivate a plant, it isn't offered as a crop; until it knows how to gather its seed, the plant's wild stands aren't a seed source.
+
+### Ship's seed
+
+Seed from the ship is the colony's most precious stock. It is a few kg of a crop the planet doesn't grow, with no wild stand to fall back on and no second shipment, so a sowing that fails can lose the crop for good. Keeping it alive is part of the game: the colony multiplies it carefully, and losing it is a real blow the player feels.
+
+- The colonists know these crops from home, so cultivating them and saving their seed need no investigating.
+- Ship's seed is marked as irreplaceable everywhere it shows: in storage, on the field panel, and in the crop picker.
+- For a ship's crop, a season's sowing uses at most half of the seed the colony holds by default, so one bad season never takes the last of it. Colonists eat ship's seed only after every other seed is gone. Sowing past the reserve asks the player first, in plain words: `This is the last of the Spring Wheat from the ship.`
+- Before sowing ship's seed, the crop picker shows the field's suitability and the season's risk (late frost, heat, a dry spell from the normals) for that crop on that ground, so the player places it where it has the best chance.
+- Losses are visible and named. Seed eaten in a famine, burned in a store fire ([Fire](./fire.md)), or sown into a crop that then fails gets a one-line notification naming the crop ([Failure and feedback](#failure-and-feedback)), and when the last of it is gone the crop leaves the picker.
+- Each ship's crop that takes is its own small success: the first harvest that returns more seed than was sown gives the sowers a good thought and gets a one-line notification.
+
+The ship's manifest decides which crops and how much. It belongs to the scenario and the landing party ([Scenario select](../../ui/screens/scenario-select.md), [Party selection](../../ui/screens/party-selection.md)) and differs between starts.
 
 ### Seed demand
 
@@ -1035,3 +1049,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: groundcover and weeds are one set of plants in two places. A field's Cleared ground keeps its groundcover, tilling turns it under, and groundcover growing back on Tilled or Sown ground is a weed. Owner: "yes. note the relation between 'groundcover' and 'weeds' here".
 - 2026-11-30: the named crops are examples. Owner: "note that the exact crops may differ. I may add in a whole bunch of alien totally made up crops that loosely resemble real world things. I'll need to think of the gameplay narrative here. treat all actual crops/assets as examples for now. we'll build as is, but I don't want the spec reading like this is our final list." The design rests on the categories (life cycle, care profile, family, soil needs, climate and water needs, layout, seed habit); the wild-form requirement is a grain-like and a root or legume-like plantable crop per landing biome.
 - 2026-11-30: a crop need not grow wild; some seed comes only from salvage, trade, other survivors, or discovery. Owner: "this is not true. certain seeds may only be available from other means."
+- 2026-11-30: seed carried from the crashed ship, of crops the world doesn't grow, is irreplaceable and precious, and keeping it alive is gameplay. Owner: "colonists may have come with some seeds that did not exist on the world. these would obviously be extremely precious and it would be a huge loss to the colony if they were lost or planted then the crop failed. this is a gameplay element".
