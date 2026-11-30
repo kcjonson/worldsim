@@ -8,7 +8,7 @@ Screen directions below are the plan's: x right, y down the screen, so south is 
 
 ## Wall height
 
-Every wall is 2.4 m tall.
+One height constant in config, `wallHeight`, is 2.5 m. It is the height of every wall and the most anything placed indoors may stand; an item may be exactly as tall as the wall. An item taller than `wallHeight` is an outdoor item and says so in its definition, and asset validation reports a placed item over it that does not.
 
 ## The prism
 
@@ -20,7 +20,7 @@ From the footprint come three things.
 - The **base**, where the wall meets the ground: the footprint's outline offset outward by `taper`, 0.08 m, on every side (see Joins for its corners). A Standard wall, 0.20 m thick, is 0.36 m wide at the ground.
 - A **face** on each edge of the footprint's outline: the quad, or at a bevel or a dropped edge the triangle, between that edge on the cap and what it maps to on the base.
 
-`lift = 2.4 m * wallLift`, and `wallLift` is the one number the view changes (see Views).
+`lift = wallHeight * wallLift`, and `wallLift` is the one number the view changes (see Views).
 
 With `n` an outline edge's outward unit normal in the plan, its face shows on the screen with a width of
 
@@ -28,9 +28,9 @@ With `n` an outline edge's outward unit normal in the plan, its face shows on th
 faceWidth = taper + lift * n.y
 ```
 
-measured across the edge. A face with `faceWidth <= 0` is hidden. A face looking south shows `taper + lift`, and one looking due east or west shows `taper`. A side strip narrows as its wall turns: a face whose normal tilts north of east or west by an angle `t` shows `taper - lift * sin t`, and is gone at `sin t = taper / lift`, 24.6 degrees in the short-wall view and 5.5 degrees in the full-height views. A face whose normal tilts south of east or west widens. The inner ring of a closed room is outline like any other, so the inside of a north wall shows its south-looking face into the room.
+measured across the edge. A face with `faceWidth <= 0` is hidden. A face looking south shows `taper + lift`, and one looking due east or west shows `taper`. A side strip narrows as its wall turns: a face whose normal tilts north of east or west by an angle `t` shows `taper - lift * sin t`, and is gone at `sin t = taper / lift`, 23.6 degrees in the short-wall view and 5.2 degrees in the full-height views. A face whose normal tilts south of east or west widens. The inner ring of a closed room is outline like any other, so the inside of a north wall shows its south-looking face into the room.
 
-A point at height `z` on a face sits `z / 2.4 m` of the way from the base to the cap. A face is the wall's elevation squashed to its width, and anything on the wall at a height (an opening's sill and head) lands on the face at that fraction.
+A point at height `z` on a face sits `z / wallHeight` of the way from the base to the cap. A face is the wall's elevation squashed to its width, and anything on the wall at a height (an opening's sill and head) lands on the face at that fraction.
 
 Visible faces draw first, then the cap over them, then the outline.
 
@@ -40,9 +40,9 @@ The view is one setting with three states, chosen by the player as a view settin
 
 | View | `wallLift` | `lift` | South face shows | Floor behind a south wall under its cap |
 |---|---|---|---|---|
-| Short walls | 0.08 | 0.19 m | 0.27 m | 0.19 m |
-| Full-height walls | 0.35, the placed-item `heightRatio` | 0.84 m | 0.92 m | 0.84 m |
-| Full-height walls with roofs | 0.35 | 0.84 m | 0.92 m | the whole room, under its roof |
+| Short walls | 0.08 | 0.20 m | 0.28 m | 0.20 m |
+| Full-height walls | 0.35, the placed-item `heightRatio` | 0.88 m | 0.96 m | 0.88 m |
+| Full-height walls with roofs | 0.35 | 0.88 m | 0.96 m | the whole room, under its roof |
 
 In the short-wall view almost nothing of the floor plan is hidden. In the full-height views a wall stands at the placed items' scale. In the roofs view, roofs draw on the full-height walls and cover the rooms; what a roof is, how it is drawn over a freeform plan, and its materials belong to [Roofs](./roofs.md). Roof slopes take the same light as wall faces. With roofs shown, what is under a roof is placed, selected, and seen through the reveal rule (see Seeing what tall things hide).
 
@@ -50,9 +50,9 @@ The view changes how walls and roofs are drawn and nothing else. Shadows, sortin
 
 ## Items and wall height
 
-The short-wall view draws walls compressed, at a `wallLift` of 0.08, while placed items keep their lift of 0.35, so most items stand taller on the screen than the short wall behind them. That is the look of the view; it says nothing about real heights. A workbench's 0.8 m worktop lifts 0.28 m, against the 2.4 m wall's 0.19 m.
+The short-wall view draws walls compressed, at a `wallLift` of 0.08, while placed items keep their lift of 0.35, so most items stand taller on the screen than the short wall behind them. That is the look of the view; it says nothing about real heights. A workbench's 0.8 m worktop lifts 0.28 m, against the wall's 0.20 m.
 
-A placed item meant to stand inside a building is at most the **maximum indoor item height**, 2.0 m (the door head height), one value in config. Furniture and almost everything else stays under it. It is below the wall height, so in the full-height views nothing indoors rises past the walls around it and everything indoors fits under a roof. An item taller than the maximum is an outdoor item and says so in its definition, and asset validation reports a placed item over the maximum that does not.
+A placed item meant to stand inside a building is at most `wallHeight` tall (see Wall height), and furniture and almost everything else stays under it. So in the full-height views nothing indoors rises past the walls around it, and everything indoors fits under a roof.
 
 ## Light and tone
 
@@ -96,9 +96,9 @@ A door's leaf fills its opening on the face.
 
 ## Shadows
 
-A wall casts a shadow along the one light and away from it (toward the lower right). The shadow is 0.66 m long per metre of height, 1.6 m for a wall. Placed-item shadows are the shadow system's, by the same rule, so heights read by comparing shadows. The 0.66 is a look value, not derived from the light's elevation.
+A wall casts a shadow along the one light and away from it (toward the lower right). The shadow is 0.66 m long per metre of height, 1.65 m for a wall. Placed-item shadows are the shadow system's, by the same rule, so heights read by comparing shadows. The 0.66 is a look value, not derived from the light's elevation.
 
-A wall's shadow is its footprint swept along the shadow direction, `-toLight`, from 0 to `2.4 m * 0.66`. A window lets light through only where both faces of the opening are cleared: the patch is the intersection of the opening's two face lines (the light side and the far side), each swept from `sill * 0.66` to `head * 0.66` along the shadow direction, and it is taken out of the wall's shadow. A door casts as wall.
+A wall's shadow is its footprint swept along the shadow direction, `-toLight`, from 0 to `wallHeight * 0.66`. A window lets light through only where both faces of the opening are cleared: the patch is the intersection of the opening's two face lines (the light side and the far side), each swept from `sill * 0.66` to `head * 0.66` along the shadow direction, and it is taken out of the wall's shadow. A door casts as wall.
 
 Shadows are the same in all three views. A wall contributes its swept shape and its openings' patches; how shadows are drawn (soft vector-feathered edges, and how they stack with the player visibility cover and the enclosed look) is the shadow system's, shared with placed items and sight edges.
 

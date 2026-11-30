@@ -58,21 +58,21 @@ The mock drew a 0.22 m wood wall, 2.4 m tall, lifting 0.19 m (`wallLift` 0.08), 
 - "note in your mock that the storage box is overlapping the wall, which is incorrect." The spec's draw order puts walls in the depth-strip sort placed items use, so a box against the inside of a south wall is covered by that wall's cap and a shelf against a north wall draws over it.
 - "note that in your mocks the angle joins look awful. we'll need to do those better." The mock drew each wall as separate overlapping pieces. The spec builds cap and base from the joined footprint the plan already uses, so a joint clean in plan is clean with height, and lists the join cases a build must show.
 - "yes, walls need to be in the draw order." Walls sort with colonists, items, and trees by depth strips, as placed items do.
-- "its by design that most items are taller than the short wall view." The short-wall view lifts walls 0.08 per metre and items keep 0.35, so an item flush inside a north wall overlaps that wall's cap once its top is above 0.55 m, and rises past the whole wall above about 0.98 / 1.12 / 1.41 m for Light / Standard / Heavy walls (0.15 / 0.20 / 0.30 m). A workbench (0.8 m worktop, 1.0 m at its toolbox) overlaps the cap; a 1.5 m shelf clears the wall. This is the look of that view. It supersedes, for the short-wall view, the line quoted in the rotatable placed items design, "it can't look like the station is taller than the walls".
-- "and we should have a max item height constant for putting things inside. all our furnature and almost everything for now should be under that hight." The spec defines the maximum indoor item height as one config value. Shipped placed items: Storage Box 0.5 m, Workbench 1.0 m, Shelf 1.5 m, Crafting Area flat; TestTallBox, a test asset, is exactly 2.0 m. None exceeds 2.0 m.
+- "its by design that most items are taller than the short wall view." The short-wall view lifts walls 0.08 per metre and items keep 0.35, so an item flush inside a north wall overlaps that wall's cap once its top is above 0.20 / 0.35 = 0.57 m, and rises past the whole wall above (0.20 + thickness) / 0.35 = 1.00 / 1.14 / 1.43 m for Light / Standard / Heavy walls (0.15 / 0.20 / 0.30 m). A workbench (0.8 m worktop, 1.0 m at its toolbox) overlaps the cap; a 1.5 m shelf clears the wall. This is the look of that view. It supersedes, for the short-wall view, the line quoted in the rotatable placed items design, "it can't look like the station is taller than the walls".
+- "and we should have a max item height constant for putting things inside. all our furnature and almost everything for now should be under that hight." Shipped placed items: Storage Box 0.5 m, Workbench 1.0 m, Shelf 1.5 m, Crafting Area flat; TestTallBox, a test asset, is 2.0 m.
+- "the max item height and the wall height are the same constant and it should be 2.5m". One config constant, `wallHeight`, 2.5 m, is every wall's height and the most anything placed indoors may stand; an item may be exactly as tall as the wall. No shipped item exceeds it. The mocks were drawn with 2.4 m walls, and every figure in the spec is recomputed for 2.5 m.
 
 ### Rules written as design that await Kevin
 
 These are the orchestrating session's calls, written into the spec and tracked on the epic:
 
-- One height for every wall, 2.4 m.
 - The outline and highlight values: the placed-item part outline reused, and a highlight 0.04 m wide, the cap colour lightened about 18%, inset 0.03 m, on cap edges facing the light (measured from the approved mock).
 - Small sizes: no stroke under one screen pixel, and faces under one pixel not drawn.
 - Openings: on the face in every view, on the cap only in the short-wall view; door sill 0 and head 2.0 m, window sill 0.9 m and head 2.0 m (mock values); a door's leaf fills its opening on the face, and a colonist standing in a door's opening draws in front of the leaf and the face there, up to the head, and behind the wall above the head.
 - The taper band draws with the ground, and the rest of the wall sorts as its depth strips.
 - Unbuilt walls draw flat; tools act on the plan footprint; the player visibility cover draws over walls.
 - The 0.66 m of shadow per metre of height is stated in the wall look for walls; placed-item shadows belong to the shadows work.
-- The maximum indoor item height's value, 2.0 m, and that a taller item is an outdoor item which says so in its definition, with asset validation reporting one that does not.
+- An item taller than the wall height is an outdoor item which says so in its definition, and asset validation reports one that does not.
 
 ### Docs that now disagree, left alone
 
