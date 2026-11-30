@@ -236,7 +236,14 @@ Concave shapes are fine. L-shapes, U-shapes, long halls: all valid as long as th
 
 ### Obstacles: Auto-Clear
 
-Drawing over trees, rocks, or loose items is allowed. The blueprint spawns prerequisite tasks: chop, mine, and haul-away, using the existing task system. Foundation hauling and building begin only after the footprint is clear. The blueprint shows badges for outstanding clear work.
+Drawing over trees, rocks, or loose items is allowed. A foundation clears its footprint with [Area clearing](./area-clearing.md), the clear-area behaviour fields, dumping zones, and paths share, through the ordinary task system (chop, mine, haul away). A foundation sets it this way:
+
+- Region: the footprint.
+- Release: the whole region. Foundation hauling and building begin only after the footprint is clear.
+- Groundcover: bared. As construction starts, groundcover still on the footprint is removed with nothing to show for it.
+- Yield and kept: the shared policy ([Area clearing](./area-clearing.md#yield)), keeping nothing.
+
+The blueprint shows badges for outstanding clear work.
 
 ### Lifecycle
 

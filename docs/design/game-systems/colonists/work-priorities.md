@@ -45,7 +45,7 @@ Each work type has a numerical priority (1-9, or disabled):
 
 **Example:**
 - Harvest Crops: 2 (high priority)
-- Plant Crops: 5 (normal)
+- Plant: 5 (normal)
 - Haul to Storage: 7 (low priority)
 
 All enabled work types are sorted by priority. Within same priority, distance determines selection.
@@ -83,10 +83,18 @@ Player can switch modes anytime. This is a UI preference, not a fundamental data
 
 | Work Type | Description | Skill Required |
 |-----------|-------------|----------------|
-| Plant | Sow seeds, tend crops | Farming |
-| Harvest Crops | Gather mature crops | Farming |
-| Harvest Wild | Forage wild plants | None |
+| Plant | Till, sow, and fertilize fields | Farming |
+| Tend | Weed, water, thin, earth up, and the other tending a crop's care profile names | Farming |
+| Harvest Crops | Harvest ripe crops, and gather seed from plantings in seed | Farming |
+| Harvest Wild | Forage wild plants and gather their seed | None |
 | Animal Care | Feed, train animals | Ranching |
+
+### Gathering
+
+| Work Type | Description | Skill Required |
+|-----------|-------------|----------------|
+| Fell Trees | Fell trees for wood | None |
+| Mine | Break out rocks for stone | Mining |
 
 ### Crafting (Tier 4)
 

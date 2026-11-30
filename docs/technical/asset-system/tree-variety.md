@@ -8,6 +8,8 @@ The aim is trees and forests more realistic than RimWorld's, held to what stays 
 
 A plant's age is one number. A species lives a set number of years, a plant is some number of years old, and everything about how it looks and what it yields follows from the fraction of its life it has lived. There are no named age classes. Aging is a plant mechanism, not a tree one: any flora def that declares an age block gets it, and trees are the first users and the only ones this document tunes. Plants age in real game time with real lifespans, so most of a forest does not change within a colony, and young trees grow a bit in a very long one; the mechanism's larger visible effect belongs to short-lived plants, later (R12).
 
+A tree is a game stand of a few real trees, and its yield is the mass that stand would give. See [Plants and produce are stands](../../design/game-philosophy.md#plants-and-produce-are-stands-not-individuals).
+
 ## Where it stands today
 
 Surveyed 2026-11-10, before the first tasks of this spec landed. "Built so far" below lists what has changed since.

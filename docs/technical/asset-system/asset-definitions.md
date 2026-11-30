@@ -308,6 +308,13 @@ A def with both `<ageClasses>` and `<variantCount>` is a validation error, as is
 
 Collision is per age class. A generator's `asset:setCollisionRect` is captured from each class's variant 0 while the variants are prewarmed at load, and `AssetDefinition::collisionFor(ageClass)` answers with it (a def without `<ageClasses>` answers for class 0). An XML `<collision>` or SVG metadata collider applies to every class and wins over the generator. The rect may not depend on the variant: `asset-cli validate --render-smoke` generates variants 0 and 1 of each class with two or more and fails the def, naming the class, if they differ.
 
+### Yield and abstraction
+
+A flora def is a stand of several real plants ([Plants and produce are stands](../../design/game-philosophy.md#plants-and-produce-are-stands-not-individuals)). [Farming](../../design/game-systems/world/farming.md#definitions) adds the schema that yields by mass:
+
+- `kgMin` and `kgMax` on `<harvestable>`: the kg a wild stand yields, true to the plants it stands for.
+- `countedBy="mass"` on the yielded item: it is counted in kg and named in the plural or as a mass noun (Berries, Potatoes).
+
 ### Detail levels
 
 A procedural plant can be cut for several screen densities, in pixels a meter (the camera's 8 px/m times its zoom, 2 to 160):

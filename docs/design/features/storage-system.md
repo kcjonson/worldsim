@@ -19,6 +19,8 @@ Each container maintains a list of allowed items with individual settings:
 | Wool | Medium | Unlimited |
 | Leather | Low | 20 |
 
+Produce in a container is measured by mass in kilograms, and an entry of Berries stands for however many berries make that mass. See [Plants and produce are stands](../game-philosophy.md#plants-and-produce-are-stands-not-individuals).
+
 **Default Behavior:** When a container is placed, it allows everything it CAN hold, at Medium priority, with unlimited amounts. Player then customizes.
 
 ## Priority Levels

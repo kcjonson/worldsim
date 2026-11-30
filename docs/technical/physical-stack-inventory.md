@@ -7,6 +7,8 @@
 
 A **stack** is a first-class physical unit: one material, quantity in `[1, material.stackSize]`. The constraint is universal — hands, backpacks, shelves, boxes, build sites, ground piles. There is never more than one stack's worth of a material in a single stack *anywhere*; more than that is more stacks, each taking a slot. What a colonist can carry of one material is the smaller of carry-weight and what fits in their hands/slots — weight or count, whichever comes first.
 
+Produce and seed are counted by mass ([Plants and produce are stands](../design/game-philosophy.md#plants-and-produce-are-stands-not-individuals)). A mass-counted stack stores its mass in kg, held to 1 g, and for a mass-counted item `stackSize` is a mass cap in kg: the most one stack of it holds. Count-based items keep integer quantities.
+
 ## Why it's structural
 
 Today `Inventory.items` is `unordered_map<defName, quantity>` — exactly one total per material — and a single per-container `maxStackSize` clamps that total. The item's own stackSize is parsed but unenforced. That model literally cannot represent "5 stacks of 40 wood in a box," and the naive enforcement (clamp the total at 40) breaks build sites, which hold a whole manifest in one oversized slot (`maxStackSize = 100000`). The map has to become slot-based.

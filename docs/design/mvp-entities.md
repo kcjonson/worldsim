@@ -13,9 +13,11 @@ Minimum entities needed for the first playable prototype. Goal: watch a colonist
 
 **Purpose:** Food source
 
+One bush entity stands for a patch of bushes, and its yield is a mass of Berries in kg true to that patch. See [game philosophy](./game-philosophy.md#plants-and-produce-are-stands-not-individuals).
+
 **Capabilities:**
-- Edible (nutrition: 0.3)
-- Harvestable (yield: berries)
+- Edible (nutrition: 0.5 per kg)
+- Harvestable (yield: Berries, in kg)
 
 **Behavior:**
 - Stationary flora

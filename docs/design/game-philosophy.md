@@ -95,6 +95,12 @@ Technology isn't gated by arbitrary research points. It's gated by manufacturing
 
 The central mystery - why does technology fail in this sector? - drives long-term progression. Countermeasures must be discovered and developed, not simply researched.
 
+## Plants and produce are stands, not individuals
+
+A plant in the world stands for several real ones. One berry bush is a patch of bushes, one tree is a few trees, one potato plant is a few potato plants. The entity is a performance and compute abstraction, and its yield is the real mass that stand would produce, so a bush's berries are true to what its patch would give.
+
+The same holds in inventory and storage. A "berry" is never one berry; it is an unknown count of them, so produce is named in the plural or as a mass noun (Berries, Potatoes, Wood) and measured by mass in kilograms, never counted. Mass is stored in SI and converted only for display.
+
 ## Endings
 
 ### Escape to the Galaxy
