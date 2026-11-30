@@ -29,11 +29,13 @@ namespace assets {
 				return;
 			}
 			try {
-				AssetSilhouette silhouette = build(job);
+				std::optional<AssetSilhouette> silhouette = build(job);
 				if (stop.stop_requested()) {
 					return;
 				}
-				file(job, std::move(silhouette));
+				if (silhouette.has_value()) {
+					file(job, std::move(*silhouette));
+				}
 			} catch (const std::exception& failure) {
 				LOG_ERROR(Engine, "A background silhouette build threw: %s", failure.what());
 			}

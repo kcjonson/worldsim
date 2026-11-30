@@ -2043,64 +2043,83 @@ namespace assets {
 		);
 	}
 
-	void AssetRegistry::prewarmSilhouettes() {
+	void AssetRegistry::prewarmSilhouettes(const std::vector<uint32_t>& firstTemplateIds) {
+		const uint64_t generation = cacheGeneration.load(std::memory_order_acquire);
+		{
+			std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+			if (m_silhouettePrewarm != nullptr && m_silhouettePrewarmGeneration == generation) {
+				return; // started already for these templates
+			}
+		}
 		stopSilhouettePrewarm();
-		struct Key {
+
+		// A job is a template id known now (the placed world's, first) or a def and traits whose template the job
+		// resolves itself, so asking builds no template on this thread.
+		struct Job {
+			uint32_t	templateId = 0;
 			std::string defName;
 			TreeTraits	traits;
 		};
-		std::vector<Key> keys;
+		std::vector<Job> jobs;
+		for (const uint32_t id : firstTemplateIds) {
+			if (id != 0) {
+				jobs.push_back({.templateId = id, .defName = {}, .traits = {}});
+			}
+		}
+		std::vector<Job> rest;
 		for (const auto& [name, def] : definitions) {
 			if (def.assetType != AssetType::Procedural || def.role == AssetRole::Groundcover || !def.capabilities.hasAny()) {
 				continue;
 			}
 			if (def.ageClasses.empty()) {
 				for (uint16_t variant = 0; variant < std::max<uint32_t>(def.variantCount, 1U); ++variant) {
-					keys.push_back({name, {.ageClass = 0, .variant = variant}});
+					rest.push_back({.templateId = 0, .defName = name, .traits = {.ageClass = 0, .variant = variant}});
 				}
 				continue;
 			}
 			for (size_t ageClass = 0; ageClass < def.ageClasses.size(); ++ageClass) {
 				for (uint16_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
-					keys.push_back({name, {.ageClass = static_cast<uint8_t>(ageClass), .variant = variant}});
+					rest.push_back({.templateId = 0, .defName = name, .traits = {.ageClass = static_cast<uint8_t>(ageClass), .variant = variant}});
 				}
 			}
 		}
-		// The mature class first (the most common tree), then by name, so a def without age classes gets the same
-		// template ids every load.
-		std::sort(keys.begin(), keys.end(), [](const Key& left, const Key& right) {
+		// By name, so a def without age classes gets the same template ids every time.
+		std::sort(rest.begin(), rest.end(), [](const Job& left, const Job& right) {
 			if (left.defName != right.defName) {
 				return left.defName < right.defName;
 			}
 			return left.traits.ageClass != right.traits.ageClass ? left.traits.ageClass < right.traits.ageClass : left.traits.variant < right.traits.variant;
 		});
-		if (keys.empty()) {
+		jobs.insert(jobs.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end()));
+		if (jobs.empty()) {
 			return;
 		}
 
-		// Lifetime: a job reads the definitions and the template meshes through the registry (templateId and
-		// getTemplate, each under its own lock), and holds no pointer past its build. Nothing frees or changes either while the
-		// work runs: every path that does (clear, clearDefinitions, clearCaches, overrideGeneratorParams, a reload, which goes through clear,
-		// and the destructor) calls stopSilhouettePrewarm first, which stops the work and joins it.
-		const uint64_t		  generation = cacheGeneration.load(std::memory_order_acquire);
-		auto				  ids = std::make_shared<std::vector<uint32_t>>(keys.size(), 0U);
+		// Lifetime: a job reads the definitions, the view config and the template meshes through the registry
+		// (templateId, templateRecord, each under its own lock), and holds no pointer past its build. Nothing frees or
+		// changes them while the work runs: every path that does (clear, clearDefinitions, clearCaches,
+		// overrideGeneratorParams, a reload, which goes through clear, and the destructor) calls stopSilhouettePrewarm
+		// first, which stops the work and joins it.
+		auto ids = std::make_shared<std::vector<uint32_t>>(jobs.size(), 0U);
 		std::function<void(const std::stop_token&)> hold;
 		{
 			std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
 			hold = m_silhouettePrewarmHold;
 		}
 		auto prewarm = std::make_unique<SilhouettePrewarm>(
-			keys.size(),
-			[this, keys, ids](size_t job) {
-				const uint32_t id = templateId(keys[job].defName, keys[job].traits);
+			jobs.size(),
+			[this, jobs, ids](size_t job) -> std::optional<AssetSilhouette> {
+				const uint32_t id = jobs[job].templateId != 0 ? jobs[job].templateId : templateId(jobs[job].defName, jobs[job].traits);
 				(*ids)[job] = id;
-				const renderer::TessellatedMesh* mesh = id != 0 ? getTemplate(id) : nullptr;
-				return mesh != nullptr ? silhouetteOfMesh(*mesh) : AssetSilhouette{};
+				if (id == 0 || hasSilhouette(id)) {
+					return std::nullopt; // built already, by an earlier job or a click
+				}
+				return buildSilhouette(id);
 			},
 			[this, ids, generation](size_t job, AssetSilhouette&& silhouette) {
 				std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
 				// One built on the calling thread by getSilhouette meanwhile wins; it is the same silhouette.
-				if ((*ids)[job] != 0 && cacheGeneration.load(std::memory_order_acquire) == generation) {
+				if (cacheGeneration.load(std::memory_order_acquire) == generation) {
 					m_silhouetteCache.try_emplace((*ids)[job], std::move(silhouette));
 				}
 			},
@@ -2108,8 +2127,8 @@ namespace assets {
 		);
 		std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
 		m_silhouettePrewarm = std::move(prewarm);
+		m_silhouettePrewarmGeneration = generation;
 	}
-
 	bool AssetRegistry::silhouettePrewarmDone() const {
 		std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
 		return m_silhouettePrewarm == nullptr || m_silhouettePrewarm->done();
@@ -2362,6 +2381,15 @@ namespace assets {
 		return getSilhouette(templateId(defName, traits));
 	}
 
+	AssetSilhouette AssetRegistry::buildSilhouette(uint32_t templateId) {
+		// templateRecord guards itself with its own mutex. A parts template's silhouette is its item silhouette at
+		// turn 0, so a packaged item and a placed one at turn 0 select alike.
+		const TemplateRecord record = templateRecord(templateId);
+		if (record.def != nullptr && record.def->parts != nullptr) {
+			return buildItemSilhouette(*record.def, 0, GameViewConfig::Get().config()).silhouette;
+		}
+		return record.mesh != nullptr ? silhouetteOfMesh(*record.mesh) : AssetSilhouette{};
+	}
 	const AssetSilhouette* AssetRegistry::getSilhouette(uint32_t templateId) {
 		{
 			std::lock_guard<std::mutex> lk(m_silhouetteCacheMutex);
@@ -2371,22 +2399,15 @@ namespace assets {
 			}
 		}
 
-		// Compute outside the silhouette lock (the union can be heavy), mirroring
-		// getMotion. templateRecord guards itself with a separate mutex. A parts template's is its item
-		// silhouette at turn 0, so a packaged item and a placed one at turn 0 select alike.
-		const TemplateRecord record = templateRecord(templateId);
-		const auto			 start = std::chrono::steady_clock::now();
-		AssetSilhouette		 sil;
-		if (record.def != nullptr && record.def->parts != nullptr) {
-			sil = buildItemSilhouette(*record.def, 0, GameViewConfig::Get().config()).silhouette;
-		} else if (record.mesh != nullptr) {
-			sil = silhouetteOfMesh(*record.mesh);
-		}
+		// Compute outside the silhouette lock (the union can be heavy), mirroring getMotion.
+		const auto		start = std::chrono::steady_clock::now();
+		AssetSilhouette sil = buildSilhouette(templateId);
+		const AssetDefinition* def = templateRecord(templateId).def;
 		LOG_DEBUG(
 			Engine,
 			"Built the silhouette of template %u (%s) on demand in %.1f ms, the silhouette alone",
 			templateId,
-			record.def != nullptr ? record.def->defName.c_str() : "none",
+			def != nullptr ? def->defName.c_str() : "none",
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
 		);
 

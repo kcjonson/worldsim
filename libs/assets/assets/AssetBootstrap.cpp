@@ -24,28 +24,24 @@ namespace assets {
 		}
 
 		// Recipes resolve their def-name ids against the definition index, so they load after the
-		// definitions in both paths: on the worker before it reports done, or after the blocking load. The
-		// silhouettes' background build, when asked for, starts the same way.
-		auto afterDefinitions = [recipesPath = sources.recipes, prewarmSilhouettes = sources.prewarmSilhouettes]() {
+		// definitions in both paths: on the worker before it reports done, or after the blocking load.
+		auto loadRecipes = [recipesPath = sources.recipes]() {
 			if (!recipesPath.empty()) {
 				RecipeRegistry::Get().loadRecipesFromFolder(recipesPath);
-			}
-			if (prewarmSilhouettes) {
-				AssetRegistry::Get().prewarmSilhouettes();
 			}
 		};
 
 		if (async) {
-			definitions.beginLoadAsync(sources.definitions, afterDefinitions);
+			definitions.beginLoadAsync(sources.definitions, loadRecipes);
 			LOG_INFO(Engine, "Asset loading started asynchronously from %s", sources.definitions.c_str());
 		} else {
 			const size_t loaded = definitions.loadDefinitionsFromFolder(sources.definitions);
 			LOG_INFO(Engine, "Loaded %zu asset definitions from %s", loaded, sources.definitions.c_str());
-			afterDefinitions();
+			loadRecipes();
 		}
 	}
 
-	void initializeAssetSystem(bool async, bool prewarmSilhouettes, const std::string& assetsRootPath) {
+	void initializeAssetSystem(bool async, const std::string& assetsRootPath) {
 		LOG_INFO(Engine, "Initializing asset system from %s", assetsRootPath.c_str());
 
 		const std::string definitionsPath = Foundation::findResourceString(assetsRootPath);
@@ -57,8 +53,7 @@ namespace assets {
 		loadAssetSystem(
 			{.definitions = definitionsPath,
 			 .sharedScripts = Foundation::findResourceString("assets/shared/scripts"),
-			 .recipes = Foundation::findResourceString("assets/recipes"),
-			 .prewarmSilhouettes = prewarmSilhouettes},
+			 .recipes = Foundation::findResourceString("assets/recipes")},
 			async
 		);
 	}

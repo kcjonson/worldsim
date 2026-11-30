@@ -35,7 +35,7 @@ From the product owner, not the literature:
 
 ```
 AssetRegistry::getSilhouette(templateId) ──► AssetSilhouette { rings (local mm),
-   (background after load, or on first ask)    hitRegion (closed, for whole-clump),
+   (background from the first frame, or asked) hitRegion (closed, for whole-clump),
         │                                       valid }
         │  the union of the template mesh's triangles
         ▼
@@ -63,7 +63,7 @@ On a 6 m tree L / 512 is about 12 mm: wiggles below that smooth out and the outl
 
 **Degenerate assets.** Only a mesh with no opaque triangle yields no silhouette (`valid=false`); stroke-only assets produce real geometry, so no AABB fallback is needed.
 
-**Cost and when it is paid.** The union costs a few times the tessellation: 47 to 157 ms for a tree, 20 to 60 ms for a palm, pine, or the most detailed bushes, under 20 ms for the rest (rocks, colonist facings, simple items), 1 to 3 ms for a box. So the game's asset load starts building the silhouette of every template of a selectable procedural def in the background (`AssetRegistry::prewarmSilhouettes`, asked for by `AssetSources::prewarmSilhouettes`; every age class and variant of a tree, every variant of a palm, pine or procedural bush), on one `std::jthread`, one silhouette at a time, and files each in the cache as it lands. The load does not wait for them, and `getSilhouette` never waits either: a template whose silhouette has not landed is built on the calling thread, as any other is, and filed; the background one for it, the same silhouette, then loses the `try_emplace`. A clear, a reload or the registry's destruction stops the work and joins it before freeing anything it reads. Every other loader of the registry (tests, `asset-cli`, the asset manager and its Reload, ui-sandbox) builds a silhouette on first ask, as do simple (SVG) assets, colonist facings and boxes in the game, each under 20 ms.
+**Cost and when it is paid.** The union costs a few times the tessellation: 47 to 157 ms for a tree, 20 to 60 ms for a palm, pine, or the most detailed bushes, under 20 ms for the rest (rocks, colonist facings, simple items), 1 to 3 ms for a box. So the game scene's first frame, once the world is loaded and drawing, starts building silhouettes in the background (`AssetRegistry::prewarmSilhouettes`): those of the templates placed in the loaded world first, then every template of a selectable procedural def (every age class and variant of a tree, every variant of a palm, pine or procedural bush), on one `std::jthread`, one silhouette at a time, skipping any already built, and files each in the cache as it lands. The scene does not wait for them, and `getSilhouette` never waits either: a template whose silhouette has not landed is built on the calling thread, as any other is, and filed; the background one for it, the same silhouette, then loses the `try_emplace`. A clear, a reload or the registry's destruction stops the work and joins it before freeing anything it reads. Every other loader of the registry (tests, `asset-cli`, the asset manager and its Reload, ui-sandbox) builds a silhouette on first ask, as do simple (SVG) assets, colonist facings and boxes in the game, each under 20 ms.
 
 ## 5. Per-template cache
 
@@ -75,7 +75,7 @@ struct AssetSilhouette {
 };
 ```
 
-Stored in `AssetRegistry` in an `unordered_map<uint32_t, AssetSilhouette>` keyed by template id, guarded by its own mutex, mirroring the `getMotion` cache (own mutex, heavy work off-lock, short lock to check/insert). `getSilhouette(templateId)` returns the prewarmed one, or ensures `getTemplate` (so the mesh is materialized), builds `rings` and `hitRegion` from its triangles, and caches. Directional colonist variants (`_down/_up/_left/_right`) are separate defs, so each gets its own rest-pose silhouette. Safe to call from the chunk-bake worker (like `getTemplate`). Cleared with the templates on `clear()` / `clearDefinitions()`, which advance `generation()`; the game's next load starts them again. One template serves every instance regardless of position/rotation/scale/tint.
+Stored in `AssetRegistry` in an `unordered_map<uint32_t, AssetSilhouette>` keyed by template id, guarded by its own mutex, mirroring the `getMotion` cache (own mutex, heavy work off-lock, short lock to check/insert). `getSilhouette(templateId)` returns the prewarmed one, or ensures `getTemplate` (so the mesh is materialized), builds `rings` and `hitRegion` from its triangles, and caches. Directional colonist variants (`_down/_up/_left/_right`) are separate defs, so each gets its own rest-pose silhouette. Safe to call from the chunk-bake worker (like `getTemplate`). Cleared with the templates on `clear()` / `clearDefinitions()`, which advance `generation()`; the game scene's next first frame starts them again; within one generation, asking again starts nothing. One template serves every instance regardless of position/rotation/scale/tint.
 
 For a single connected asset, `hitRegion` is `rings` closed a little wider. They diverge for multi-blob assets, where the close bridges the gaps (§7).
 
@@ -169,7 +169,7 @@ The world-entity broad phase queries out to `AssetRegistry::maxReachMeters` (the
 | Fork | Decision | Rationale |
 |------|----------|-----------|
 | Silhouette computation | **Vector union of the tessellated mesh triangles** (`unionOfFills`, in halves), simplified and closed by vector operations | All game data is vector, never a grid or mask, even a transient one. `unionOfFills` classifies faces by winding, which is sound on nested and disjoint input. Sourcing the *mesh triangles* (not fill contours) captures the actual rendered footprint incl. stroke bands, so strokes (a reed's stem) are in the silhouette and stroke-only assets need no AABB fallback |
-| When it is built | In the background after the game's asset load for selectable procedural templates, or on first ask if a click comes first; on first ask for the rest, and everywhere outside the game | A tree's union costs 47 to 157 ms, too long for a click on the main thread; a box or colonist facing costs a few ms. Tests and tools pay for none they do not use |
+| When it is built | In the background from the game scene's first frame, placed templates first, for selectable procedural templates, or on first ask if a click comes first; on first ask for the rest, and everywhere outside the game | A tree's union costs 47 to 157 ms, too long for a click on the main thread; a box or colonist facing costs a few ms. Tests and tools pay for none they do not use |
 | Multi-blob gaps | Select whole clump (PO) | Closed `hitRegion` via an octagon close; outline still strokes exact per-blob rings |
 | Overlapping entities | Cycle through all under the cursor (PO) | Whole-canopy hit areas make overlap common; single-best would hide occluded entities |
 | Walk pose | Rest-pose v1 (PO) | Thick stroke hides sway; live-pose per-part is Tier-2 (rebuild-from-posed, not deform-union) |

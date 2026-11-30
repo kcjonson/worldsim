@@ -15,10 +15,6 @@ namespace assets {
 		// names another; empty when it can't be found, which leaves the view config unloaded and its parts defs
 		// unread.
 		std::string config = Foundation::findResourceString("assets/config");
-		// Start building every selectable procedural template's selection silhouette in the background once the
-		// definitions are in (AssetRegistry::prewarmSilhouettes), without waiting for them: the game's load, which
-		// selects among them. Other loaders build one on first ask.
-		bool prewarmSilhouettes = false;
 	};
 
 	/// Replace what AssetRegistry and RecipeRegistry hold with `sources`: read the view config, clear both, load the
@@ -29,7 +25,7 @@ namespace assets {
 	/// When `async`, both registries are readable once AssetRegistry::isLoadComplete() is true.
 	void loadAssetSystem(const AssetSources& sources, bool async);
 
-	/// Find the shipped assets root, shared Lua scripts and recipes, and load them; prewarmSilhouettes as in AssetSources.
-	void initializeAssetSystem(bool async, bool prewarmSilhouettes = false, const std::string& assetsRootPath = "assets/world");
+	/// Find the shipped assets root, shared Lua scripts and recipes, and load them.
+	void initializeAssetSystem(bool async, const std::string& assetsRootPath = "assets/world");
 
 } // namespace assets

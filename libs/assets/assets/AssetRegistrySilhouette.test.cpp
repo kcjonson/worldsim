@@ -255,9 +255,7 @@ asset:addPath(p)
 </AssetDef></AssetDefinitions>)");
 			folder.write("Scenery/gen.lua", script);
 		}
-		void load(bool prewarm) const {
-			loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}, .prewarmSilhouettes = prewarm}, false);
-		}
+		void load() const { loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}}, false); }
 	};
 
 	bool waitFor(const std::function<bool()>& condition) {
@@ -289,32 +287,64 @@ asset:addPath(p)
 
 } // namespace
 
-// A plain load (a tool's, a test's) starts nothing; the game's load returns before its silhouettes exist, and they
-// land later, the selectable def's only.
-TEST(AssetRegistrySilhouette, OnlyTheGamesLoadBuildsSilhouettesAndItDoesNotWaitForThem) {
+// A load starts nothing; asking (the game's first frame) returns before the silhouettes exist and they land later,
+// the selectable def's only; asking again for the same generation starts nothing; after a clear and a load, asking
+// starts it again.
+TEST(AssetRegistrySilhouette, PrewarmReturnsAtOnceAndRunsOncePerGeneration) {
 	const PrewarmLibrary library;
 	auto&				 reg = AssetRegistry::Get();
-	library.load(false);
+	library.load();
 	EXPECT_TRUE(reg.silhouettePrewarmDone());
 	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {})));
 
 	Hold hold;
 	reg.setSilhouettePrewarmHold(hold.function());
-	library.load(true);
-	EXPECT_FALSE(reg.silhouettePrewarmDone()) << "the load returned with the builds still held";
+	reg.prewarmSilhouettes();
+	EXPECT_FALSE(reg.silhouettePrewarmDone()) << "it returned with the builds still held";
 	for (uint16_t variant = 0; variant < 3; ++variant) {
 		EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = variant})));
 	}
+	reg.prewarmSilhouettes();
 	hold.released = true;
 	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
+	EXPECT_EQ(hold.reached.load(), 3) << "one build a variant: the second ask started nothing";
 	for (uint16_t variant = 0; variant < 3; ++variant) {
 		EXPECT_TRUE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = variant})));
 	}
 	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestScenery", {}))) << "nothing selects scenery";
+	reg.prewarmSilhouettes();
+	EXPECT_EQ(hold.reached.load(), 3) << "finished for this generation, asking again starts nothing";
+
+	reg.clear();
+	library.load();
+	reg.prewarmSilhouettes();
+	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
+	EXPECT_EQ(hold.reached.load(), 6) << "a new generation starts it again";
+	EXPECT_TRUE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {})));
 	reg.setSilhouettePrewarmHold({});
 	reg.clear();
 }
 
+// Templates asked for first (the placed world's) are built first.
+TEST(AssetRegistrySilhouette, PrewarmBuildsTheTemplatesAskedForFirst) {
+	const PrewarmLibrary library;
+	auto&				 reg = AssetRegistry::Get();
+	library.load();
+	const uint32_t	  last = reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = 2});
+	std::atomic<int>  builds{0};
+	std::atomic<bool> firstLandedFirst{false};
+	reg.setSilhouettePrewarmHold([&](const std::stop_token&) {
+		// The second build starts once the first is filed.
+		if (++builds == 2) {
+			firstLandedFirst = reg.hasSilhouette(last);
+		}
+	});
+	reg.prewarmSilhouettes({last});
+	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
+	EXPECT_TRUE(firstLandedFirst.load());
+	reg.setSilhouettePrewarmHold({});
+	reg.clear();
+}
 // A click while the background build is held builds the silhouette itself, without waiting; the background one,
 // landing later, loses to it and is the same.
 TEST(AssetRegistrySilhouette, AClickDuringTheBackgroundBuildBuildsTheSameSilhouette) {
@@ -322,7 +352,8 @@ TEST(AssetRegistrySilhouette, AClickDuringTheBackgroundBuildBuildsTheSameSilhoue
 	auto&				 reg = AssetRegistry::Get();
 	Hold				 hold;
 	reg.setSilhouettePrewarmHold(hold.function());
-	library.load(true);
+	library.load();
+	reg.prewarmSilhouettes();
 	const uint32_t		   id = reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = 1});
 	const AssetSilhouette* clicked = reg.getSilhouette(id);
 	ASSERT_NE(clicked, nullptr);
@@ -343,13 +374,14 @@ TEST(AssetRegistrySilhouette, AClearDuringTheBackgroundBuildStopsItFirst) {
 	auto&				 reg = AssetRegistry::Get();
 	Hold				 hold;
 	reg.setSilhouettePrewarmHold(hold.function());
-	library.load(true);
+	library.load();
+	reg.prewarmSilhouettes();
 	ASSERT_TRUE(waitFor([&] { return hold.reached.load() > 0; }));
 	reg.clear();
 	EXPECT_TRUE(hold.sawStop.load()) << "the held build was stopped, and the clear returned after it let go";
 	EXPECT_TRUE(reg.silhouettePrewarmDone());
 	reg.setSilhouettePrewarmHold({});
-	library.load(false);
+	library.load();
 	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "nothing from before the clear";
 	reg.clear();
 }
@@ -360,7 +392,7 @@ TEST(AssetRegistrySilhouette, ABackgroundBuilderDestroyedMidBuildJoins) {
 	std::atomic<int> filed{0};
 	{
 		const SilhouettePrewarm prewarm(
-			8, [](size_t) { return AssetSilhouette{}; }, [&](size_t, AssetSilhouette&&) { ++filed; }, hold.function()
+			8, [](size_t) { return std::optional<AssetSilhouette>(AssetSilhouette{}); }, [&](size_t, AssetSilhouette&&) { ++filed; }, hold.function()
 		);
 		ASSERT_TRUE(waitFor([&] { return hold.reached.load() > 0; }));
 	}

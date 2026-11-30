@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <stop_token>
 #include <thread>
 #include <vector>
@@ -20,8 +21,8 @@ namespace assets {
 
 	class SilhouettePrewarm {
 	  public:
-		/// Builds the silhouette of one job (by its index), on the worker.
-		using BuildFn = std::function<AssetSilhouette(size_t job)>;
+		/// Builds the silhouette of one job (by its index), on the worker; nullopt when there is nothing to file.
+		using BuildFn = std::function<std::optional<AssetSilhouette>(size_t job)>;
 		/// Takes one finished silhouette, on the worker, never after a stop was requested.
 		using FileFn = std::function<void(size_t job, AssetSilhouette&& silhouette)>;
 		/// Called on the worker before each build, with the stop token; tests hold a build in it.
