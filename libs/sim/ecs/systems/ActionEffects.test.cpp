@@ -102,14 +102,15 @@ namespace ecs::test {
   <action id="drop_stone" seconds="1" interruptable="false"><spawn def="SmallStone"/></action>
 </actions>)";
 
-		/// Synthetic action entries loaded through the real loader from a fresh temp root, run by an ActionSystem.
+		/// Synthetic action entries loaded through the real loader from a fresh temp root, run by an ActionSystem. The
+		/// shipped behaviors come with them for the needs the actions restore.
 		class ActionEffectsTest : public ::testing::Test {
 		  protected:
 			void SetUp() override {
 				entries.emplace(
 					"action-effects",
 					ecs::testing::SyntheticEntryOptions{
-						.definitions = ecs::testing::SyntheticDefinitions::Shipped, .trackedNeeds = trackedNeedIds()
+						.definitions = ecs::testing::SyntheticDefinitions::Shipped, .shippedFolders = {"behaviors"}
 					}
 				);
 				write("actions/synthetic.xml", kSyntheticActions);

@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- human/relieving. See /docs/technical/queries-and-chains.md (The human behaviors). -->
 <behavior id="relieving" label="Relieving self">
+  <need id="bladder" label="Bladder" seek="30" urgent="20" critical="10">
+    <drains perGameMinute="0.03"/>
+  </need>
+  <need id="digestion" label="Digestion" seek="30" urgent="20" critical="10">
+    <drains perGameMinute="0.02"/>
+  </need>
+
   <action id="urinate" seconds="2" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
   </action>

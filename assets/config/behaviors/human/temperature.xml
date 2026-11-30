@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- human/temperature. See /docs/technical/queries-and-chains.md (The human behaviors). -->
+<behavior id="temperature" label="Temperature">
+  <need id="temperature" label="Temperature" seek="40" urgent="25" critical="15">
+    <setBy provider="thermal_comfort"/>
+  </need>
+</behavior>

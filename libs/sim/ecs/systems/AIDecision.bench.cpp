@@ -374,7 +374,6 @@ namespace {
 			.configRoot = root,
 			.creatures = {assets::creatureConfigFiles(root / "creatures" / "BenchChain")},
 			.rungs = assets::PriorityConfig::Get().rungs(),
-			.trackedNeeds = ecs::trackedNeedIds(),
 		};
 		sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 			const auto& registry = assets::AssetRegistry::Get();

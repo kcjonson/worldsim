@@ -147,7 +147,7 @@ TEST(AssetValidatorTest, ACreatureFoldersConfigIsCheckedByItsOwnFinder) {
 	TempAssets t;
 	t.writeXml("creatures/Cow", oneDef("<defName>Cow</defName><assetType>simple</assetType><svgPath>cow.svg</svgPath>"), "Cow");
 	t.writeFile("creatures/Cow/cow.svg", "<svg/>");
-	for (const char* root : {"Mood", "Memory", "Traits", "Attributes", "Needs"}) {
+	for (const char* root : {"Mood", "Memory", "Traits", "Attributes"}) {
 		t.writeFile(std::string("creatures/Cow/") + root + ".config.xml", std::string("<") + root + "/>");
 	}
 	t.writeFile("Stone/mood.xml", "<Mood/>");

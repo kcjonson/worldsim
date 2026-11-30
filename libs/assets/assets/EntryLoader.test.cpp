@@ -3,7 +3,6 @@
 
 #include "assets/EntryLoader.h"
 
-#include "assets/NeedsConfig.h"
 #include "assets/PriorityConfig.h"
 #include "assets/ShippedEntries.test.h"
 
@@ -95,7 +94,6 @@ namespace {
 			EntrySources sources{
 				.configRoot = root / "config",
 				.rungs = kRungs,
-				.trackedNeeds = trackedNeeds,
 				.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 					static const std::map<std::string, uint32_t, std::less<>> kDefinitions = {
 						{"Berry", 11}, {"Misc_BioPile", 12}, {"Milk", 13}
@@ -136,8 +134,6 @@ namespace {
 		}
 
 		std::filesystem::path root;
-		/// The sim's tracked needs the load is given; none unless a test sets them.
-		std::vector<std::string> trackedNeeds;
 	};
 
 	class BehaviorLoaderTest : public EntryLoaderTest {};
@@ -713,7 +709,7 @@ TEST_F(ActionLoaderTest, ACraftTakesTheJobsWorkAmountAtTheFixedRate) {
 	EXPECT_EQ(onlyError(), "[actions] craft.xml: <action id=\"craft\"> workFrom must be one of durability, job, got \"jobs\"");
 }
 
-TEST_F(ActionLoaderTest, AnEffectMayNameANeedTheSimTracksBeforeAnyBehaviorBringsIt) {
+TEST_F(ActionLoaderTest, AnEffectNamesANeedOnlyOnceABehaviorBringsIt) {
 	write("config/actions/drink.xml", R"(<actions>
   <action id="drink" seconds="1.5" hands="free" interruptable="false"><restore need="thirst" amount="100"/></action>
 </actions>)");
@@ -721,7 +717,7 @@ TEST_F(ActionLoaderTest, AnEffectMayNameANeedTheSimTracksBeforeAnyBehaviorBrings
 		onlyError(),
 		"[actions] drink.xml: <action id=\"drink\"> effect 1 <restore> need \"thirst\" names no need of any behavior or creature"
 	);
-	trackedNeeds = {"thirst"};
+	sample(R"(<need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/></need>)");
 	const EntryLoad loaded = clean();
 	ASSERT_TRUE(loaded.library.findNeed("thirst").has_value());
 	ASSERT_TRUE(loaded.library.findAction("drink").valid());
@@ -1170,6 +1166,28 @@ TEST_F(CreatureLoaderTest, EachCreatureMistakeIsOneError) {
 	);
 }
 
+TEST_F(CreatureLoaderTest, AMoodCostIsRequiredANumberAndZeroOrMore) {
+	const auto withCost = [this](const std::string& cost) {
+		cow(R"(<creature mood="true"><behavior id="herbivore/eating"/><moodCost need="hunger")" + cost +
+			R"(/><moodCost need="milking" cost="5"/></creature>)");
+	};
+	const std::string where = "[creatures] Cow/Cow.xml: <creature> row 2 <moodCost> cost ";
+	withCost("");
+	EXPECT_EQ(cowError(), where + "is missing");
+	withCost(R"( cost="-5")");
+	EXPECT_EQ(cowError(), where + "must be a number, 0 or more, got \"-5\"");
+	withCost(R"( cost="6abc")");
+	EXPECT_EQ(cowError(), where + "must be a number, got \"6abc\"");
+
+	withCost(R"( cost="0")");
+	const EntryLoad		 loaded = clean({"Cow"});
+	const CreatureEntry* creature = loaded.library.findCreature("Cow");
+	ASSERT_NE(creature, nullptr);
+	ASSERT_EQ(creature->needs.size(), 2U);
+	EXPECT_EQ(creature->needs[0].moodCost, 0.0F) << "a cost of zero leaves the need out of mood";
+	EXPECT_EQ(creature->needs[1].moodCost, 5.0F);
+}
+
 TEST_F(CreatureLoaderTest, ACreaturesFolderAndOwnFileNamesAreIdParts) {
 	std::filesystem::rename(root / "creatures/Cow/being_milked.xml", root / "creatures/Cow/being milked.xml");
 	cow(R"(<creature mood="false"/>)");
@@ -1266,22 +1284,6 @@ namespace {
 		void TearDown() override { PriorityConfig::Get().clear(); }
 	};
 
-	/// The needs the human's needs config gives, as need ids: the sim's tracked needs (its labels in lower case).
-	std::vector<std::string> humanNeedIds() {
-		const CreatureConfigFiles human = creatureConfigFiles(repoRoot() / "assets" / "world" / "creatures" / "Human");
-		const NeedsConfigLoad	  needs = loadNeedsConfig(human.needs, human.folder);
-		EXPECT_TRUE(needs.errors.empty()) << ::testing::PrintToString(needs.errors);
-		std::vector<std::string> ids;
-		for (const NeedDef& need : needs.config.needs) {
-			std::string id = need.need;
-			std::ranges::transform(id, id.begin(), [](char letter) {
-				return static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
-			});
-			ids.push_back(std::move(id));
-		}
-		return ids;
-	}
-
 } // namespace
 
 TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
@@ -1290,8 +1292,7 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 		<< ::testing::PrintToString(PriorityConfig::Get().problems());
 	const auto& definitions = assets::testing::shippedDefinitionNames();
 	ASSERT_TRUE(definitions.contains("Human") && definitions.contains("Misc_BioPile")) << "the shipped definitions were read";
-	const assets::testing::ShippedEntrySources shipped =
-		assets::testing::shippedEntrySources(PriorityConfig::Get().rungs(), humanNeedIds());
+	const assets::testing::ShippedEntrySources shipped = assets::testing::shippedEntrySources(PriorityConfig::Get().rungs());
 	ASSERT_TRUE(shipped.errors.empty()) << ::testing::PrintToString(shipped.errors);
 	const EntryLoad loaded = loadEntries(shipped.sources);
 	EXPECT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -1311,4 +1312,26 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("waste_nearby"), 8.0F);
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
+
+	// The human's needs in its order, each from the behavior that brings it, none acted on by a chain or work entry.
+	std::vector<std::pair<std::string, std::string>> needs;
+	for (const CreatureNeed& need : creature->needs) {
+		ASSERT_TRUE(need.behavior.valid());
+		needs.emplace_back(loaded.library.needIds[need.id.index], loaded.library.behaviors[need.behavior.index].id);
+		EXPECT_TRUE(need.satisfiedBy.empty()) << needs.back().first;
+		EXPECT_TRUE(need.moodCost.has_value()) << needs.back().first;
+	}
+	EXPECT_EQ(
+		needs,
+		(std::vector<std::pair<std::string, std::string>>{
+			{"hunger", "human/eating"},
+			{"thirst", "common/drinking_at_water"},
+			{"energy", "human/sleeping"},
+			{"bladder", "human/relieving"},
+			{"digestion", "human/relieving"},
+			{"hygiene", "human/washing"},
+			{"recreation", "human/enjoying_nature"},
+			{"temperature", "human/temperature"},
+		})
+	);
 }

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- common/drinking_at_water. See /docs/technical/queries-and-chains.md (Behaviors). -->
 <behavior id="drinking_at_water" label="Drinking at water">
+  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10">
+    <drains perGameMinute="0.12"/>
+  </need>
+
   <action id="drink" seconds="1.5" hands="free" interruptable="false">
     <restore need="thirst" amount="100"/>
     <restore need="bladder" amount="-15"/>

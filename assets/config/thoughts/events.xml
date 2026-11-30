@@ -12,10 +12,10 @@
     <ends thought/>                                 created when a held thought of this type ends
     <source trigger .../>                           what in the sim creates it; a type may have several or
                                                     none, and every trigger is a change:
-      trigger="needFalls" need threshold            a need falls below a threshold (seek, urgent, critical in
-      trigger="needRises" need threshold            assets/world/creatures/Human/needs.xml) or rises back to it;
-                                                    a change across several is told once, by the level it
-                                                    lands in
+      trigger="needFalls" need threshold            a need, by its id (hunger), falls below a threshold (seek,
+      trigger="needRises" need threshold            urgent, critical on its <need> entry in
+                                                    assets/config/behaviors) or rises back to it; a change
+                                                    across several is told once, by the level it lands in
       trigger="actionStarts|actionFinishes" action [on] [first]
                                                     a colonist starts or finishes an action, named by its
                                                     action entry id (human/eat, human/sleep, craft, build,

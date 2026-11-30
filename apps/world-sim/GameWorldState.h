@@ -11,6 +11,7 @@
 #include <ecs/ActionEntries.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
+#include <ecs/NeedLevels.h>
 #include <ecs/components/Colony.h>
 #include <world/camera/WorldCamera.h>
 #include <world/chunk/ChunkCoordinate.h>
@@ -69,6 +70,9 @@ namespace world_sim {
 
 		/// The chains of `entries` resolved for the chain runner.
 		ecs::ChainEntries chainEntries;
+
+		/// The human's need levels, drains, and mood costs, resolved from `entries`.
+		ecs::NeedLevels needLevels;
 
 		/// Store pending state (call from GameLoadingScene when done)
 		static void SetPending(std::unique_ptr<GameWorldState> state);

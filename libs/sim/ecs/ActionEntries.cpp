@@ -1,7 +1,6 @@
 #include "ActionEntries.h"
 
 #include <assets/AssetRegistry.h>
-#include <conditions/ColonistTerms.h>
 
 #include <algorithm>
 #include <optional>
@@ -252,10 +251,6 @@ namespace ecs {
 		[[nodiscard]] bool canFail(const assets::EffectRow& row) {
 			const Performs performs = performedBy(row);
 			return performs != Performs::Nothing && performs != Performs::WorkUp && performs != Performs::WorkDown;
-		}
-
-		[[nodiscard]] std::string needIdOf(NeedType need) {
-			return conditions::conditionName(needLabel(need));
 		}
 
 		[[nodiscard]] std::string whereOf(const assets::ActionEntry& entry) {
@@ -629,22 +624,8 @@ namespace ecs {
 
 	} // namespace
 
-	std::vector<std::string> trackedNeedIds() {
-		std::vector<std::string> ids;
-		for (const char* label : kNeedLabels) {
-			ids.push_back(conditions::conditionName(label));
-		}
-		return ids;
-	}
-
 	std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id) {
-		const std::string& needId = library.needIds[id.index];
-		const auto		   tracked =
-			std::ranges::find_if(kNeedLabels, [&needId](const char* label) { return conditions::conditionName(label) == needId; });
-		if (tracked == kNeedLabels.end()) {
-			return std::nullopt;
-		}
-		return static_cast<NeedType>(tracked - kNeedLabels.begin());
+		return trackedNeed(library.needIds[id.index]);
 	}
 
 	ActionValuesLoad resolveAction(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {
