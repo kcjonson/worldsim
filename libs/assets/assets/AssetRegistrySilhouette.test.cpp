@@ -17,9 +17,13 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <functional>
-#include <thread>
 #include <cmath>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <stop_token>
+#include <vector>
 
 using namespace assets;
 
@@ -228,7 +232,32 @@ TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutl
 	EXPECT_FALSE(insideAny(sil->hitRegion, {hitRightmost.x + 20, hitRightmost.y}));
 	reg.clear();
 }
+namespace assets {
+
+	// The registry's test seam for the background silhouette builds (AssetRegistry declares it a friend).
+	struct SilhouettePrewarmTestAccess {
+		static void hold(AssetRegistry& registry, std::function<void(const std::stop_token&)> hold) {
+			registry.setSilhouettePrewarmHold(std::move(hold));
+		}
+		static uint32_t filed(const AssetRegistry& registry) { return registry.m_silhouettesFiledInBackground.load(); }
+		// Blocks until the running builder has filed every job. Only for a builder nothing will stop.
+		static void waitDone(AssetRegistry& registry) {
+			SilhouettePrewarm* running = nullptr;
+			{
+				std::lock_guard<std::mutex> lock(registry.m_silhouettePrewarmMutex);
+				running = registry.m_silhouettePrewarm.get();
+			}
+			if (running != nullptr) {
+				running->waitUntilDone();
+			}
+		}
+	};
+
+} // namespace assets
+
 namespace {
+
+	using Access = SilhouettePrewarmTestAccess;
 
 	// A small library: a selectable procedural def with three variants and a procedural def nothing selects.
 	struct PrewarmLibrary {
@@ -258,144 +287,185 @@ asset:addPath(p)
 		void load() const { loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}}, false); }
 	};
 
-	bool waitFor(const std::function<bool()>& condition) {
-		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
-		while (!condition()) {
-			if (std::chrono::steady_clock::now() > deadline) {
-				return false;
-			}
-			std::this_thread::sleep_for(std::chrono::milliseconds(5));
-		}
-		return true;
-	}
+	// Holds each background build (after its template is built, before its silhouette) until released or stopped,
+	// and says how many builds reached it and left it.
+	struct Gate {
+		std::mutex					mutex;
+		std::condition_variable_any changed;
+		int							reached = 0;
+		int							left = 0;
+		bool						released = false;
+		bool						sawStop = false;
 
-	// Holds every background build until released or stopped, counting the builds that reached it.
-	struct Hold {
-		std::atomic<bool> released{false};
-		std::atomic<int>  reached{0};
-		std::atomic<bool> sawStop{false};
-		std::function<void(const std::stop_token&)> function() {
+		std::function<void(const std::stop_token&)> hold() {
 			return [this](const std::stop_token& stop) {
+				std::unique_lock<std::mutex> lock(mutex);
 				++reached;
-				while (!released.load() && !stop.stop_requested()) {
-					std::this_thread::sleep_for(std::chrono::milliseconds(1));
-				}
-				sawStop = sawStop.load() || stop.stop_requested();
+				changed.notify_all();
+				changed.wait(lock, stop, [this] { return released; });
+				sawStop = sawStop || stop.stop_requested();
+				++left;
+				changed.notify_all();
 			};
 		}
+		void release() {
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				released = true;
+			}
+			changed.notify_all();
+		}
+		bool waitReached(int count) {
+			std::unique_lock<std::mutex> lock(mutex);
+			return changed.wait_for(lock, std::chrono::seconds(120), [&] { return reached >= count; });
+		}
+		int reachedCount() {
+			std::lock_guard<std::mutex> lock(mutex);
+			return reached;
+		}
+	};
+
+	uint32_t pickedVariant(AssetRegistry& registry, uint16_t variant) {
+		return registry.templateId("Flora_TestPicked", {.ageClass = 0, .variant = variant});
+	}
+
+	class AssetRegistryPrewarm : public testing::Test {
+	  protected:
+		void TearDown() override {
+			// Stops a builder a failed assertion left running before its hold, which may point at a gone stack object, goes.
+			AssetRegistry::Get().clear();
+			Access::hold(AssetRegistry::Get(), {});
+		}
+		AssetRegistry& registry = AssetRegistry::Get();
+		PrewarmLibrary library;
+		Gate		   gate; // outlives TearDown, so a builder still holding on it is stopped first
 	};
 
 } // namespace
 
-// A load starts nothing; asking (the game's first frame) returns before the silhouettes exist and they land later,
-// the selectable def's only; asking again for the same generation starts nothing; after a clear and a load, asking
-// starts it again.
-TEST(AssetRegistrySilhouette, PrewarmReturnsAtOnceAndRunsOncePerGeneration) {
-	const PrewarmLibrary library;
-	auto&				 reg = AssetRegistry::Get();
+// A load starts nothing. Asking returns before the silhouettes exist and they land later, the selectable def's only;
+// asking again while it runs leaves it running, and with nothing missing starts nothing; after a clear and a load,
+// asking starts it again.
+TEST_F(AssetRegistryPrewarm, ReturnsAtOnceAndRunsOnlyForWhatIsMissing) {
 	library.load();
-	EXPECT_TRUE(reg.silhouettePrewarmDone());
-	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {})));
+	EXPECT_TRUE(registry.silhouettePrewarmDone());
+	EXPECT_FALSE(registry.hasSilhouette(pickedVariant(registry, 0)));
 
-	Hold hold;
-	reg.setSilhouettePrewarmHold(hold.function());
-	reg.prewarmSilhouettes();
-	EXPECT_FALSE(reg.silhouettePrewarmDone()) << "it returned with the builds still held";
-	for (uint16_t variant = 0; variant < 3; ++variant) {
-		EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = variant})));
-	}
-	reg.prewarmSilhouettes();
-	hold.released = true;
-	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
-	EXPECT_EQ(hold.reached.load(), 3) << "one build a variant: the second ask started nothing";
-	for (uint16_t variant = 0; variant < 3; ++variant) {
-		EXPECT_TRUE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = variant})));
-	}
-	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestScenery", {}))) << "nothing selects scenery";
-	reg.prewarmSilhouettes();
-	EXPECT_EQ(hold.reached.load(), 3) << "finished for this generation, asking again starts nothing";
+	Access::hold(registry, gate.hold());
+	const uint32_t filedBefore = Access::filed(registry);
+	registry.prewarmSilhouettes();
+	ASSERT_TRUE(gate.waitReached(1));
+	EXPECT_FALSE(registry.silhouettePrewarmDone()) << "it returned with the first build held";
+	EXPECT_EQ(Access::filed(registry), filedBefore);
+	registry.prewarmSilhouettes(); // returns, though a build is held: the running builder is left to run
+	EXPECT_EQ(gate.reachedCount(), 1);
 
-	reg.clear();
+	gate.release();
+	Access::waitDone(registry);
+	EXPECT_EQ(Access::filed(registry), filedBefore + 3) << "one a variant, the second ask built nothing more";
+	for (uint16_t variant = 0; variant < 3; ++variant) {
+		EXPECT_TRUE(registry.hasSilhouette(pickedVariant(registry, variant)));
+	}
+	EXPECT_FALSE(registry.hasSilhouette(registry.templateId("Flora_TestScenery", {}))) << "nothing selects scenery";
+
+	registry.prewarmSilhouettes();
+	EXPECT_EQ(gate.reachedCount(), 3) << "nothing missing, so nothing started";
+
+	registry.clear();
 	library.load();
-	reg.prewarmSilhouettes();
-	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
-	EXPECT_EQ(hold.reached.load(), 6) << "a new generation starts it again";
-	EXPECT_TRUE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {})));
-	reg.setSilhouettePrewarmHold({});
-	reg.clear();
+	registry.prewarmSilhouettes();
+	Access::waitDone(registry);
+	EXPECT_EQ(Access::filed(registry), filedBefore + 6) << "a new generation builds them again";
+}
+
+// A click while a background build is held builds the silhouette on the calling thread without waiting; the
+// background skips it, so the silhouette first filed is never replaced.
+TEST_F(AssetRegistryPrewarm, AClickDuringTheBuildIsNeverReplaced) {
+	library.load();
+	Access::hold(registry, gate.hold());
+	const uint32_t filedBefore = Access::filed(registry);
+	registry.prewarmSilhouettes();
+	ASSERT_TRUE(gate.waitReached(1)); // variant 0 held
+	const uint32_t		   clicked = pickedVariant(registry, 1);
+	const AssetSilhouette* first = registry.getSilhouette(clicked);
+	ASSERT_NE(first, nullptr);
+	const std::vector<geometry::Ring> rings = first->rings;
+	gate.release();
+	Access::waitDone(registry);
+	EXPECT_EQ(Access::filed(registry), filedBefore + 2) << "the background filed variants 0 and 2, not the clicked one";
+	EXPECT_EQ(registry.getSilhouette(clicked), first);
+	EXPECT_EQ(registry.getSilhouette(clicked)->rings, rings);
+	EXPECT_EQ(silhouetteOfMesh(*registry.getTemplate(clicked)).rings, rings) << "a background build makes the same rings";
+}
+
+// A clear while a build is in flight (its template built, its silhouette not) stops it and waits for it to finish
+// before freeing what it reads; it files nothing.
+TEST_F(AssetRegistryPrewarm, AClearWaitsForTheBuildInFlight) {
+	library.load();
+	Access::hold(registry, gate.hold());
+	const uint32_t filedBefore = Access::filed(registry);
+	registry.prewarmSilhouettes();
+	ASSERT_TRUE(gate.waitReached(1));
+	registry.clear();
+	std::lock_guard<std::mutex> lock(gate.mutex);
+	EXPECT_TRUE(gate.sawStop) << "the build in flight saw the stop";
+	EXPECT_EQ(gate.left, 1) << "and was let go before the clear returned";
+	EXPECT_EQ(Access::filed(registry), filedBefore) << "it filed nothing";
+}
+
+// A writer that only adds definitions stops the builder first.
+TEST_F(AssetRegistryPrewarm, AnAddingWriterStopsTheBuilderFirst) {
+	library.folder.write("Extra/Extra.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>
+  <defName>Flora_TestExtra</defName>
+  <assetType>procedural</assetType>
+  <generator><scriptPath>../Picked/gen.lua</scriptPath></generator>
+</AssetDef></AssetDefinitions>)");
+	library.load();
+	Access::hold(registry, gate.hold());
+	registry.prewarmSilhouettes();
+	ASSERT_TRUE(gate.waitReached(1));
+	registry.loadDefinitions((library.folder.root / "Extra" / "Extra.xml").string());
+	EXPECT_TRUE(registry.silhouettePrewarmDone());
+	std::lock_guard<std::mutex> lock(gate.mutex);
+	EXPECT_TRUE(gate.sawStop);
+	EXPECT_EQ(gate.left, 1);
 }
 
 // Templates asked for first (the placed world's) are built first.
-TEST(AssetRegistrySilhouette, PrewarmBuildsTheTemplatesAskedForFirst) {
-	const PrewarmLibrary library;
-	auto&				 reg = AssetRegistry::Get();
+TEST_F(AssetRegistryPrewarm, BuildsTheTemplatesAskedForFirst) {
 	library.load();
-	const uint32_t	  last = reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = 2});
+	const uint32_t	  last = pickedVariant(registry, 2);
 	std::atomic<int>  builds{0};
-	std::atomic<bool> firstLandedFirst{false};
-	reg.setSilhouettePrewarmHold([&](const std::stop_token&) {
+	std::atomic<bool> askedForLandedFirst{false};
+	Access::hold(registry, [&](const std::stop_token&) {
 		// The second build starts once the first is filed.
 		if (++builds == 2) {
-			firstLandedFirst = reg.hasSilhouette(last);
+			askedForLandedFirst = registry.hasSilhouette(last);
 		}
 	});
-	reg.prewarmSilhouettes({last});
-	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
-	EXPECT_TRUE(firstLandedFirst.load());
-	reg.setSilhouettePrewarmHold({});
-	reg.clear();
-}
-// A click while the background build is held builds the silhouette itself, without waiting; the background one,
-// landing later, loses to it and is the same.
-TEST(AssetRegistrySilhouette, AClickDuringTheBackgroundBuildBuildsTheSameSilhouette) {
-	const PrewarmLibrary library;
-	auto&				 reg = AssetRegistry::Get();
-	Hold				 hold;
-	reg.setSilhouettePrewarmHold(hold.function());
-	library.load();
-	reg.prewarmSilhouettes();
-	const uint32_t		   id = reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = 1});
-	const AssetSilhouette* clicked = reg.getSilhouette(id);
-	ASSERT_NE(clicked, nullptr);
-	const std::vector<geometry::Ring> rings = clicked->rings;
-	hold.released = true;
-	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
-	EXPECT_EQ(reg.getSilhouette(id), clicked) << "the first one filed stays";
-	EXPECT_EQ(reg.getSilhouette(id)->rings, rings);
-	EXPECT_EQ(silhouetteOfMesh(*reg.getTemplate(id)).rings, rings) << "a background build makes the same rings";
-	reg.setSilhouettePrewarmHold({});
-	reg.clear();
-}
-
-// A clear during the background build stops it and waits for the builds in progress before freeing anything they
-// read; nothing they made survives it.
-TEST(AssetRegistrySilhouette, AClearDuringTheBackgroundBuildStopsItFirst) {
-	const PrewarmLibrary library;
-	auto&				 reg = AssetRegistry::Get();
-	Hold				 hold;
-	reg.setSilhouettePrewarmHold(hold.function());
-	library.load();
-	reg.prewarmSilhouettes();
-	ASSERT_TRUE(waitFor([&] { return hold.reached.load() > 0; }));
-	reg.clear();
-	EXPECT_TRUE(hold.sawStop.load()) << "the held build was stopped, and the clear returned after it let go";
-	EXPECT_TRUE(reg.silhouettePrewarmDone());
-	reg.setSilhouettePrewarmHold({});
-	library.load();
-	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "nothing from before the clear";
-	reg.clear();
+	registry.prewarmSilhouettes({last});
+	Access::waitDone(registry);
+	EXPECT_TRUE(askedForLandedFirst.load());
 }
 
 // Destroying the builder mid-build stops and joins it: the held build sees the stop and nothing is filed after.
 TEST(AssetRegistrySilhouette, ABackgroundBuilderDestroyedMidBuildJoins) {
-	Hold			 hold;
+	Gate			 gate;
 	std::atomic<int> filed{0};
+	const auto		 hold = gate.hold();
 	{
 		const SilhouettePrewarm prewarm(
-			8, [](size_t) { return std::optional<AssetSilhouette>(AssetSilhouette{}); }, [&](size_t, AssetSilhouette&&) { ++filed; }, hold.function()
+			8,
+			[&](size_t, const std::stop_token& stop) {
+				hold(stop);
+				return std::optional<AssetSilhouette>(AssetSilhouette{});
+			},
+			[&](size_t, AssetSilhouette&&) { ++filed; }
 		);
-		ASSERT_TRUE(waitFor([&] { return hold.reached.load() > 0; }));
+		ASSERT_TRUE(gate.waitReached(1));
 	}
-	EXPECT_TRUE(hold.sawStop.load());
+	std::lock_guard<std::mutex> lock(gate.mutex);
+	EXPECT_TRUE(gate.sawStop);
+	EXPECT_EQ(gate.left, 1);
 	EXPECT_EQ(filed.load(), 0);
 }

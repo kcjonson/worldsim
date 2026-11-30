@@ -1180,6 +1180,9 @@ namespace {
 		void onExit() override {
 			LOG_INFO(Game, "GameScene - Exiting");
 
+			// The silhouette builds this scene started; at most the build in progress is waited for.
+			assets::AssetRegistry::Get().stopSilhouettePrewarm();
+
 			// The dev routes and the camera control point into the systems below
 			m_devRegistrations.clear();
 			m_pendingCamera.reset();

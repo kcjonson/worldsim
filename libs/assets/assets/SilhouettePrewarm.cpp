@@ -8,11 +8,10 @@
 
 namespace assets {
 
-	SilhouettePrewarm::SilhouettePrewarm(size_t jobCount, BuildFn build, FileFn file, HoldFn hold)
+	SilhouettePrewarm::SilhouettePrewarm(size_t jobCount, BuildFn build, FileFn file)
 		: jobCount(jobCount),
 		  build(std::move(build)),
 		  file(std::move(file)),
-		  hold(std::move(hold)),
 		  worker([this](const std::stop_token& stop) { run(stop); }) {}
 
 	SilhouettePrewarm::~SilhouettePrewarm() {
@@ -22,14 +21,11 @@ namespace assets {
 	void SilhouettePrewarm::run(const std::stop_token& stop) {
 		const auto start = std::chrono::steady_clock::now();
 		for (size_t job = 0; job < jobCount; ++job) {
-			if (hold) {
-				hold(stop);
-			}
 			if (stop.stop_requested()) {
 				return;
 			}
 			try {
-				std::optional<AssetSilhouette> silhouette = build(job);
+				std::optional<AssetSilhouette> silhouette = build(job, stop);
 				if (stop.stop_requested()) {
 					return;
 				}
@@ -41,6 +37,7 @@ namespace assets {
 			}
 		}
 		finished.store(true, std::memory_order_release);
+		finished.notify_all();
 		LOG_INFO(
 			Engine,
 			"Built %zu selection silhouettes in the background in %.1f ms",

@@ -190,23 +190,24 @@ namespace assets {
 		/// mutex, heavy compute off-lock), safe to call from chunk workers like getTemplate.
 		const AssetSilhouette* getSilhouette(uint32_t templateId);
 
-		/// Starts building, in the background, the selection silhouette of each template in `firstTemplateIds` (the
-		/// placed world's), then of every template of a selectable procedural def that isn't groundcover (every tree age
-		/// class and variant, every variant of a palm, pine or procedural bush), and returns at once: a tree's
-		/// silhouette costs 47 to 157 ms (seconds in Debug), too long for the click that would first ask for it. Each
-		/// one is filed in the cache as it lands, and one already built is skipped; getSilhouette never waits on the
-		/// work, and builds one not yet landed itself. One thread (SilhouettePrewarm says why). Started already for
-		/// this registry generation, it does nothing; a clear, a reload, overrideGeneratorParams or the registry's
-		/// destruction stops it and joins it first, so the worst wait is the build in progress. Only the game asks for
-		/// this, at its scene's first frame, once the world is loaded; everything else builds a silhouette on first ask.
+		/// Starts building, in the background, the selection silhouettes still missing: those of the templates in
+		/// `firstTemplateIds` (the placed world's) first, then those of every selectable procedural def that isn't
+		/// groundcover, its mature class first and then the older classes before the younger (every tree age class and
+		/// variant, every variant of a palm, pine or procedural bush). Returns at once: a tree's silhouette costs 47 to
+		/// 157 ms (seconds in Debug), too long for the click that would first ask for it. Each one is filed in the cache
+		/// as it lands; getSilhouette never waits on the work, and builds one not yet landed itself. One thread
+		/// (SilhouettePrewarm says why). With nothing missing it starts no thread; with a builder for this registry
+		/// generation still running it leaves that one running. Only the game asks for this, at its scene's first frame,
+		/// once the world is loaded; everything else builds a silhouette on first ask.
 		void prewarmSilhouettes(const std::vector<uint32_t>& firstTemplateIds = {});
 
 		/// Whether the background silhouette builds prewarmSilhouettes started have all landed (true when none ran).
 		[[nodiscard]] bool silhouettePrewarmDone() const;
 
-		/// For tests: called on a background thread before each build prewarmSilhouettes makes, with its stop token,
-		/// so a test can hold a build. Empty for none.
-		void setSilhouettePrewarmHold(std::function<void(const std::stop_token&)> hold);
+		/// Stops the background silhouette builds and joins them, waiting for at most the one build in progress. Every
+		/// function here that frees, changes, or adds to what a build reads calls it first; a host tearing the game down
+		/// calls it before its own teardown, so no build outlives what it reads (world-sim's shutdown, the game scene's exit).
+		void stopSilhouettePrewarm();
 
 		/// Whether a template's selection silhouette is already built (by prewarmSilhouettes or an earlier getSilhouette).
 		[[nodiscard]] bool hasSilhouette(uint32_t templateId) const;
@@ -488,12 +489,10 @@ namespace assets {
 		/// `def`, with what fails in the validation report. The derived collider is admitted with the rest.
 		void loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def);
 
-		/// Builds every variant of each named def with age classes, and of each selectable procedural def without them,
-		/// at its reference detail level (the
+		/// Builds every variant of each named def with age classes at its reference detail level (the
 		/// default view's; the renderer requests the others as the camera needs them), in parallel,
 		/// before the first chunk asks for one. A variant over kMaxMeshVertices is an error in the validation report.
-		/// Each class's collision rect is taken from its variant 0 (unless the def authors one), and each
-		/// variant's selection silhouette is built with it, so getSilhouette never builds one of these on a click.
+		/// Each class's collision rect is taken from its variant 0 (unless the def authors one).
 		/// Both load entry points end here, so a def is complete however it was loaded.
 		void prewarmTreeVariants(const std::vector<std::string>& defNames);
 
@@ -594,15 +593,17 @@ namespace assets {
 		mutable std::atomic<uint64_t> m_nameLookups{0};
 #endif
 
-		// Stops and joins the background silhouette builds, if any. Before anything they read is freed.
-		void stopSilhouettePrewarm();
-
 		// A template's silhouette (silhouetteOfMesh, or a parts template's item silhouette at turn 0); touches no cache.
 		[[nodiscard]] AssetSilhouette buildSilhouette(uint32_t templateId);
 
 		std::function<void(const std::stop_token&)> m_silhouettePrewarmHold;
 		mutable std::mutex							m_silhouettePrewarmMutex; // guards the two below
 		uint64_t									m_silhouettePrewarmGeneration = 0; // the generation it was started for
+		std::atomic<uint32_t>						m_silhouettesFiledInBackground{0}; // read by tests
+
+		// Tests hold a background build and count what it filed.
+		friend struct SilhouettePrewarmTestAccess;
+		void setSilhouettePrewarmHold(std::function<void(const std::stop_token&)> hold);
 		// Last, so it is stopped and joined before every member it reads is destroyed.
 		std::unique_ptr<SilhouettePrewarm> m_silhouettePrewarm;
 	};
