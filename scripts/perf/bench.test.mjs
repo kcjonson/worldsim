@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { benchArguments, readReport, stageBenchAssets } from './bench.mjs';
+import { assetsBesideExe, benchArguments, readReport, stageBenchAssets } from './bench.mjs';
 
 const run = (name, ms, extra = {}) => ({ name, run_name: name, run_type: 'iteration', real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 1, ...extra });
 const aggregate = (name, kind, ms) => ({ name: `${name}_${kind}`, run_name: name, run_type: 'aggregate', aggregate_name: kind, real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 5 });
@@ -31,6 +31,12 @@ test('the arguments carry repetitions and filter only when a target has them', (
 	assert.deepEqual(benchArguments({ report: 'r.json', repetitions: 1 }), ['--benchmark_out=r.json', '--benchmark_out_format=json']);
 	assert.deepEqual(benchArguments({ report: 'r.json', repetitions: 3, filter: '-BM_SightForest' }),
 		['--benchmark_out=r.json', '--benchmark_out_format=json', '--benchmark_repetitions=3', '--benchmark_filter=-BM_SightForest']);
+});
+
+test("an exe's assets are the folder its ..\\assets names, in a snapshot and in a build tree alike", () => {
+	const at = (...parts) => path.resolve(path.sep, ...parts);
+	assert.equal(assetsBesideExe(at('nightly', 'sha', 'sim', 'sim-benchmarks.exe')), at('nightly', 'sha', 'assets'));
+	assert.equal(assetsBesideExe(at('repo', 'build', 'libs', 'sim', 'RelWithDebInfo', 'sim-benchmarks.exe')), at('repo', 'build', 'libs', 'sim', 'assets'));
 });
 
 test("a snapshot gets the SHA's assets as copies, without planets", () => {

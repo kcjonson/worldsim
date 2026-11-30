@@ -19,10 +19,13 @@ export function benchArguments({ report, repetitions, filter }) {
 	return args;
 }
 
-// A benchmark's definitions are read from ..\assets, relative to the directory it runs in. A bench
-// snapshot keeps the exe in <sha>/<target>/, so the SHA's assets/ goes in <sha>/assets/: files
-// copied (never linked into a build directory the batch may delete), planets left out, since the
-// planet comes from WORLDSIM_PLANET.
+// A benchmark's definitions are read from ..\assets, relative to the directory it runs in (the
+// exe's). A bench snapshot keeps the exe in <sha>/<target>/, so its assets are <sha>/assets/; an
+// exe in a build tree has build/libs/<target>/assets.
+export const assetsBesideExe = (exe) => path.join(path.dirname(path.resolve(exe)), '..', 'assets');
+
+// Copy the checkout's assets/ to where the exe's ..\assets resolves: files copied (never linked into
+// a build directory the batch may delete), planets left out, since the planet comes from WORLDSIM_PLANET.
 export function stageBenchAssets(from, to) {
 	fs.rmSync(to, { recursive: true, force: true });
 	fs.cpSync(from, to, { recursive: true, filter: (source) => path.relative(from, source).split(path.sep)[0] !== 'planets' });

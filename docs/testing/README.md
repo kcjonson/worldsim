@@ -211,9 +211,11 @@ regressed, past 25% is major.
 
 No benchmark number is stored anywhere. A sim benchmark is compared against `main` built and run in
 the same session with `perf.mjs bench` and `compare`, and that comparison is what "within noise of
-the baseline" means for a migration ticket. The runner gives every target the shared planet
-(`WORLDSIM_PLANET`), and `sim-benchmarks` runs three times and takes each benchmark's median, since
-its benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
+the baseline" means for a migration ticket. The runner supplies what the benchmarks read, so a
+session stages nothing by hand: the shared planet (`WORLDSIM_PLANET`) for every target, and a copy of
+`assets/` (without `planets/`), taken from the checkout the exe was built in, where the exe's
+`..\assets` resolves. `sim-benchmarks` runs three times and takes each benchmark's median, since its
+benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
 report and not judged.
 
 The nightly leaves out the sim sight-forest benches (`BM_SightForest*`), because one pass of them
