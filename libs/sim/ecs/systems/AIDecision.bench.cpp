@@ -522,14 +522,14 @@ namespace {
 			}
 
 			const auto& options	 = world.getComponent<ecs::DecisionTrace>(colonists.front())->options;
-			const auto	harvests = std::count_if(options.begin(), options.end(), [](const ecs::EvaluatedOption& o) { return o.taskType == ecs::TaskType::Harvest; });
+			const auto	harvests = std::count_if(options.begin(), options.end(), [](const ecs::EvaluatedOption& option) { return option.taskType == ecs::TaskType::Harvest; });
 			double		optionsAll = 0.0;
 			double		chainOptions = 0.0;
 			for (const ecs::EntityID e : colonists) {
 				const auto& offered = world.getComponent<ecs::DecisionTrace>(e)->options;
 				optionsAll += static_cast<double>(offered.size());
-				chainOptions += static_cast<double>(std::count_if(offered.begin(), offered.end(), [](const ecs::EvaluatedOption& o) {
-					return o.taskType == ecs::TaskType::Chain;
+				chainOptions += static_cast<double>(std::count_if(offered.begin(), offered.end(), [](const ecs::EvaluatedOption& option) {
+					return option.taskType == ecs::TaskType::Chain;
 				}));
 			}
 			if (withChains && chainOptions == 0.0) {

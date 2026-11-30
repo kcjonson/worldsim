@@ -1270,8 +1270,11 @@ The loader refuses, besides the rules above:
 - A chain that finishes as it starts is done, and the creature's next decision waits for the interval, so a
   chain whose steps are already met is not started every frame. A chain that does not start leaves a refusal
   on its chain, goal, and first target for 300 AI updates, which only chain options read: meanwhile that option
-  is not offered on that target, so the decision takes the next option, and the decision after the failure
-  waits for the interval. The refusal is no route verdict, since why a start fails (a claim on another step,
+  is not offered on that target. A query's refused pick gives way to the next candidate the query already
+  ranked that is not refused, with no new query; with every ranked candidate refused, the option has none and
+  the decision takes the next option. A place is refused whatever the place, since a drawn place
+  (`place="around"`) is another point at every decision. The decision after the failure waits for the
+  interval. The refusal is no route verdict, since why a start fails (a claim on another step,
   a step with no target) need not be about that target, and the hand-written options and the queries read
   verdicts.
 - A hand-written option and a chain option tied on every term of the ranking and on their tie-break id rank
@@ -2327,6 +2330,9 @@ Rules from the first build of chains in the decision:
 - 2026-11-29: Idle rows are always offered, ranked by their order, and get their targets only when the selection reaches them.
 - 2026-11-29: A chain that finishes as it starts is done, and the next decision waits for the interval.
 - 2026-11-29: A chain that does not start is refused on its chain, goal, and first target for 300 AI updates, read only by chain options.
+- 2026-11-29: A refused query pick gives way to the next candidate the query already ranked that is not refused; with all refused the option has none.
+- 2026-11-29: A refused place target is refused whatever the place.
+- 2026-11-29: A need's chain that finishes as it starts with its need unmet is warned of once per creature and chain.
 - 2026-11-29: The decision after a chain that does not start waits for the interval.
 - 2026-11-29: A need a creature's chains meet crossing into critical decides at once.
 - 2026-11-29: An option target under a route verdict keeps its task.

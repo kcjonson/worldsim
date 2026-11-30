@@ -176,6 +176,16 @@ namespace ecs::test {
   <creature mood="false"><behavior id="test/arriving"/></creature>
 </AssetDef></AssetDefinitions>)";
 
+		/// An idle row whose chain walks to a drawn point and cannot start (its relax names goods' claims with no goal).
+		constexpr const char* kIdling = R"(<behavior id="idling" label="Idling">
+  <idle chain="doomed_stroll"/>
+  <chain id="doomed_stroll"><go query="ring"/><do action="relax" claims="inbound in_flight"/></chain>
+</behavior>)";
+
+		constexpr const char* kIdler = R"(<AssetDefinitions><AssetDef><defName>Idler</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/idling"/></creature>
+</AssetDef></AssetDefinitions>)";
+
 		/// Work the colony's goals offer as chain options: sticks fetched from a pile to a site that wants them.
 		constexpr const char* kSupplyWork = R"(<colonyWork>
   <category id="hauling" label="Hauling" order="1"/>
@@ -207,7 +217,7 @@ namespace ecs::test {
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.trackedNeeds = trackedNeedIds(),
 						.shippedFolders = {"behaviors", "actions"},
-						.creatures = {"Tester", "Backward", "Doomer", "Arriver"},
+						.creatures = {"Tester", "Backward", "Doomer", "Arriver", "Idler"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
@@ -219,6 +229,8 @@ namespace ecs::test {
 				entries->write("creatures/Doomer/Doomer.xml", kDoomer);
 				entries->write("behaviors/test/arriving.xml", kArriving);
 				entries->write("creatures/Arriver/Arriver.xml", kArriver);
+				entries->write("behaviors/test/idling.xml", kIdling);
+				entries->write("creatures/Idler/Idler.xml", kIdler);
 				entries->write("actions/test_groups.xml", kGroups);
 				entries->write("work/test_work.xml", kWork);
 				if (supplyWork) {
@@ -1009,7 +1021,6 @@ namespace ecs::test {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Doomer");
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
 		remember(colonist, {3.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		remember(colonist, {20.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		world->update(kTick);
 		ASSERT_FALSE(task(colonist).isActive()) << "the doomed chain failed to start";
@@ -1035,7 +1046,7 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return task(colonist).type == TaskType::FulfillNeed && task(colonist).needToFulfill == NeedType::Thirst; }, 2.0F));
 		EXPECT_LT(glm::distance(task(colonist).targetPosition, glm::vec2{3.0F, 0.0F}), 0.6F) << "the hand-written drink heads for the near pond";
 
-		// The same chain on another target is still offered.
+		// The same chain is offered on the next pond its query ranked, the creature standing where it was.
 		const EntityID other = createTester({0.0F, 40.0F}, "Doomer");
 		world->getComponent<MovementTarget>(other)->speed = 0.0F;
 		remember(other, {3.0F, 40.0F}, "Pond", assets::CapabilityType::Drinkable);
@@ -1043,14 +1054,21 @@ namespace ecs::test {
 		setNeed(other, NeedType::Recreation, 25.0F);
 		world->update(kTick);
 		ASSERT_FALSE(task(other).isActive());
-		world->getComponent<Position>(other)->value = {12.0F, 40.0F}; // the far pond is now the nearer
+		ASSERT_TRUE(near(doomed(other)->targetPosition, {3.0F, 40.0F})) << "it failed on the nearer pond";
 		EXPECT_TRUE(runUntil(
 			[&] {
 				const std::optional<EvaluatedOption> option = doomed(other);
 				return option.has_value() && option->status == OptionStatus::Selected && near(option->targetPosition, {9.0F, 40.0F});
 			},
-			2.0F
-		)) << "offered on the other pond at the next interval";
+			1.0F
+		)) << "offered on the farther pond at the next interval";
+	}
+
+	TEST_F(ChainsTest, AnIdleRowRefusedOnADrawnPlaceStaysRefusedWhereverTheNextPointFallsAndWanderWins) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Idler");
+		world->update(kTick);
+		ASSERT_FALSE(task(colonist).isActive()) << "the idle row above wander failed to start";
+		EXPECT_TRUE(runUntil([&] { return task(colonist).type == TaskType::Wander; }, 1.0F)) << "wander wins at the next decision";
 	}
 
 	TEST_F(ChainsTest, AChainThatFinishesAsItStartsIsStartedAtMostOncePerInterval) {

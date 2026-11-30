@@ -1926,7 +1926,12 @@ namespace ecs {
 		std::erase_if(chainRefusals, [this](const ChainRefusal& refusal) { return refusal.until <= m_tick || !world->isAlive(refusal.creature); });
 		// What the evaluator keeps per goal goes with the goal.
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
-		if (evaluator != nullptr && goals.removals() != goalRemovalsSeen) {
+		if (evaluator != nullptr && goals.clears() != goalClearsSeen) {
+			// Ids restart after a clear, so a record kept for an old goal could read as one made since: all go.
+			goalClearsSeen = goals.clears();
+			goalRemovalsSeen = goals.removals();
+			evaluator->forgetGoals([](uint64_t) { return true; });
+		} else if (evaluator != nullptr && goals.removals() != goalRemovalsSeen) {
 			goalRemovalsSeen = goals.removals();
 			evaluator->forgetGoals([&goals](uint64_t goal) { return goals.getGoal(goal) == nullptr; });
 		}

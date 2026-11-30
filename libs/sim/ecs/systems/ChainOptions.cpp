@@ -176,14 +176,16 @@ namespace ecs {
 			return false;
 		}
 
-		/// A need's nearest-of round: every ranked survivor that is a thing or a box, which a route request may pick among.
-		void keepNearestOf(const queries::QueryResult& result, ChainOffer& offer) {
+		/// A need's nearest-of round: every ranked survivor from `first` on that is a thing or a box and not `refused`,
+		/// which a route request may pick among.
+		template <typename Refused>
+		void keepNearestOf(const queries::QueryResult& result, std::size_t first, ChainOffer& offer, const Refused& refused) {
 			offer.choices.clear();
-			if (result.ranked.size() < 2 || (offer.target.kind != ChainTarget::Kind::Thing && offer.target.kind != ChainTarget::Kind::Box)) {
+			if (result.ranked.size() < first + 2 || (offer.target.kind != ChainTarget::Kind::Thing && offer.target.kind != ChainTarget::Kind::Box)) {
 				return;
 			}
-			for (const queries::QueryCandidate& candidate : result.ranked) {
-				if (candidate.kind != queries::CandidateKind::Thing && candidate.kind != queries::CandidateKind::Box) {
+			for (const queries::QueryCandidate& candidate : result.ranked.subspan(first)) {
+				if ((candidate.kind != queries::CandidateKind::Thing && candidate.kind != queries::CandidateKind::Box) || refused(candidate)) {
 					continue;
 				}
 				const bool fromSource = candidate.claimKind == assets::ClaimKind::SourceQuantity;
@@ -288,6 +290,9 @@ namespace ecs {
 		evaluator = &queries;
 		chainedNeeds = 0;
 		creatureChains.clear();
+		// Refusals and warnings name chains by their index in the library being replaced.
+		chainRefusals.clear();
+		warnedFinishedUnmet.clear();
 		std::size_t mostNeedChains = 0;
 		for (const assets::CreatureEntry& creature : entries.creatures) {
 			CreatureChains chains;
@@ -385,10 +390,11 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::chainRefused(EntityID entity, const ChainOffer& offer, const ChainTarget& first) const {
+		// Refusals past their time went at the start of this update, so every one left still holds.
 		const uint64_t target = refusalKeyOf(first);
 		return std::ranges::any_of(chainRefusals, [&](const ChainRefusal& refusal) {
 			return refusal.creature == entity && refusal.chain == offer.chain.index && refusal.goalId == offer.goal.goalId &&
-				   refusal.kind == first.kind && refusal.target == target && refusal.until > m_tick;
+				   refusal.kind == first.kind && (first.kind == ChainTarget::Kind::Place || refusal.target == target);
 		});
 	}
 
@@ -688,8 +694,22 @@ namespace ecs {
 			if (!takeQueryPick(picked, first, option)) {
 				return;
 			}
+			// A refused pick gives way to the next candidate the query already ranked that is not refused; no query is
+			// asked again, so with every ranked candidate refused the option has none.
+			const auto refused = [&](const queries::QueryCandidate& candidate) {
+				return chainRefused(decision.entity, offer, chainTargetOf(candidate));
+			};
+			std::size_t chosen = 0;
+			while (chosen < picked.ranked.size() && refused(picked.ranked[chosen])) {
+				++chosen;
+			}
+			if (chosen == picked.ranked.size()) {
+				option.targetDefNameId = first.defNameId;
+				return;
+			}
+			first = chainTargetOf(picked.ranked[chosen]);
 			offer.target = first;
-			keepNearestOf(picked, offer);
+			keepNearestOf(picked, chosen, offer, refused);
 		}
 		if (!first.resolved()) {
 			return;
@@ -761,6 +781,7 @@ namespace ecs {
 			return;
 		}
 		if (run == ChainRun::Finished) {
+			warnIfFinishedUnmet(entity, offer);
 			return;
 		}
 		task.priority = selected.score;
@@ -772,6 +793,28 @@ namespace ecs {
 		if (task.state == TaskState::Moving) {
 			requestRoute(entity, task, position, memory, movementTarget, false);
 		}
+	}
+
+	void AIDecisionSystem::warnIfFinishedUnmet(EntityID entity, const ChainOffer& offer) {
+		const auto*			  needs = world->getComponent<NeedsComponent>(entity);
+		const CreatureChains* creature = creatureOf(entity);
+		if (offer.needs == 0 || needs == nullptr || creature == nullptr) {
+			return;
+		}
+		bool unmet = false;
+		for (std::size_t need = 0; need < static_cast<std::size_t>(NeedType::Count); ++need) {
+			unmet = unmet || ((offer.needs & needBit(static_cast<NeedType>(need))) != 0 && needs->get(static_cast<NeedType>(need)).needsAttention());
+		}
+		const std::pair<std::string_view, uint32_t> key{creature->name, offer.chain.index};
+		if (!unmet || std::ranges::find(warnedFinishedUnmet, key) != warnedFinishedUnmet.end()) {
+			return;
+		}
+		warnedFinishedUnmet.push_back(key);
+		// An authoring error: nothing in the chain meets the need, so it is chosen and finished at every interval.
+		LOG_WARNING(
+			Engine, "[AI] %.*s: chain %s finished as it started with the need it serves still unmet", static_cast<int>(creature->name.size()),
+			creature->name.data(), library->chains[offer.chain.index].id.c_str()
+		);
 	}
 
 	bool AIDecisionSystem::moveChainTarget(EntityID entity, Task& task, std::uint8_t index) {

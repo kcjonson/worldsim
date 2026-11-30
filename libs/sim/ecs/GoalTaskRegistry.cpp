@@ -183,6 +183,7 @@ namespace ecs {
 		nextGoalId = 1;
 		nextClaimSeq = 1;
 		++removalCount;
+		++clearCount;
 	}
 
 	uint64_t GoalTaskRegistry::createGoal(GoalTask goal) {

@@ -723,6 +723,9 @@ private:
 		const struct Memory& memory
 	);
 
+	/// A need's chain that finished as it started leaves a need it serves unmet: warn once per creature and chain.
+	void warnIfFinishedUnmet(EntityID entity, const ChainOffer& offer);
+
 	/// The first action `option` performs needs free hands: a chain option's hands key (for `entity`), else its task
 	/// type's first action.
 	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
@@ -747,19 +750,24 @@ private:
 	std::vector<uint64_t> goalOrder;
 	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read
 	/// only by chain options: why a start fails (a claim on another step, a step with no target) need not be about that
-	/// target, so it is no route verdict, and the hand-written options and queries never read it.
+	/// target, so it is no route verdict, and the hand-written options and queries never read it. A place target is
+	/// refused whatever the place, since a drawn place (`place="around"`) is another point at every decision.
 	struct ChainRefusal {
 		EntityID		  creature = kInvalidEntity;
 		uint32_t		  chain = 0;
 		uint64_t		  goalId = 0;
 		ChainTarget::Kind kind = ChainTarget::Kind::None;
 		uint64_t		  target = 0;
-		std::uint64_t	  until = 0;
+		uint64_t		  until = 0;
 	};
 	std::vector<ChainRefusal> chainRefusals;
-	static constexpr std::uint64_t kChainRefusalTicks = 300;
-	/// GoalTaskRegistry::removals when the evaluator last dropped what it kept for goals gone.
+	/// How long a refusal lasts, in AI updates (m_tick), not seconds.
+	static constexpr uint64_t kChainRefusalTicks = 300;
+	/// GoalTaskRegistry::removals and clears when the evaluator last dropped what it kept for goals gone.
 	uint64_t goalRemovalsSeen = 0;
+	uint64_t goalClearsSeen = 0;
+	/// The (creature, chain) pairs already warned of a chain that finished as it started with its need unmet.
+	std::vector<std::pair<std::string_view, uint32_t>> warnedFinishedUnmet;
 	/// The boxes the colony knows, listed at most once per update.
 	std::vector<queries::KnownBox> knownBoxes;
 	uint64_t					   knownBoxesStamp = 0;
