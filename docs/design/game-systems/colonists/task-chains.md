@@ -2,7 +2,6 @@
 
 **Status:** Design
 **Created:** 2025-01-02
-**MVP Status:** Phase 2+ (after basic hauling works)
 
 Every multi-step thing a creature does (eating, hauling, a cut and its carry-in, a placement, a craft) is a chain of steps defined in data, and the mechanism and the chain format that replaces `task-chains.xml` are specified in [Queries and chains](../../../technical/queries-and-chains.md). This document covers the hands rules and how a chain keeps together across its legs. The original chain structure is in the [Historical Addendum](#historical-addendum).
 

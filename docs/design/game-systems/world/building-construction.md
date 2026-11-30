@@ -1,6 +1,5 @@
 # Building & Construction
 
-**MVP Status:** See [MVP Scope](../../mvp-scope.md) — This feature: Phase 3 (Construction basics)
 
 ---
 
@@ -236,7 +235,15 @@ Concave shapes are fine. L-shapes, U-shapes, long halls: all valid as long as th
 
 ### Obstacles: Auto-Clear
 
-Drawing over trees, rocks, or loose items is allowed. The blueprint spawns prerequisite tasks: chop, mine, and haul-away, using the existing task system. Foundation hauling and building begin only after the footprint is clear. The blueprint shows badges for outstanding clear work.
+Drawing over trees, rocks, or loose items is allowed. A foundation clears its footprint with [Area clearing](./area-clearing.md), the clear-area behaviour fields, dumping zones, and paths share, through the ordinary task system (chop, mine, haul away). A foundation sets it this way:
+
+- Region: the footprint.
+- Release: the whole region. Foundation hauling and building begin only after the footprint is clear.
+- Groundcover: bared. As construction starts, groundcover still on the footprint is removed with nothing to show for it.
+- Yield and kept: the shared policy ([Area clearing](./area-clearing.md#yield)), keeping nothing.
+- Checks: the footprint is not assumed to stay clear. Until it is built, the blueprint is a [keep-clear area](./area-clearing.md#keep-clear-areas): a plant or item that arrives gets a clear order for that one thing. Build work also checks the footprint before starting and before each stretch of work, and does not start or continue while a colonist the player controls stands in it; any other mover in it is stepped out to the nearest ground outside, the way colonists step out of a finishing wall. Once built, the floor is the barrier and the keep-clear behavior ends.
+
+The blueprint shows badges for outstanding clear work.
 
 ### Lifecycle
 
@@ -663,7 +670,6 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - [Entity Capabilities](./entity-capabilities.md) — capability advertising
 - [Task Chains](../colonists/task-chains.md) — hauling and build task flow
 - [Work Priorities](../colonists/work-priorities.md) — Construction work type
-- [MVP Scope](../../mvp-scope.md) — phase placement
 - [Vector Graphics](../../features/vector-graphics/README.md) — procedural vector pipeline
 
 ---

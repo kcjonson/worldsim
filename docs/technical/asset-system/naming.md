@@ -9,6 +9,7 @@ The display name is what the player reads: in the build menu, the info panel, th
 - The name a person would call the thing.
 - Every word capitalised, short ones too (Charcoal From Bone), and the words separated by spaces.
 - Singular.
+  Produce is the exception: a thing that stands for an unknown count of the real item takes the plural or mass noun (Berries, Potatoes), since it is measured by mass.
 - A specific noun. A qualifier only where it tells two real things apart: Storage Box, Big Rock.
 - No placeholder qualifiers: no Basic, Simple, Generic, numbers, or version suffixes.
 - Read as English does, qualifier first and head noun last. The kind of thing is in the name only where a person would say it (Storage Box, Berry Bush).
