@@ -1,7 +1,5 @@
 #pragma once
 
-#include <assets/Entries.h>
-
 #include <algorithm>
 #include <array>
 #include <cassert>

@@ -297,7 +297,19 @@ namespace ecs::test {
 		ASSERT_EQ(levels.load(beastLoad.library, "Beast"), std::vector<std::string>{});
 		const EntityID bob = createColonist();
 		*world->getComponent<NeedsComponent>(bob) = NeedsComponent(levels);
-		ASSERT_FALSE(world->getComponent<NeedsComponent>(bob)->slotOf(NeedType::Temperature).has_value());
+		NeedsComponent& needs = *world->getComponent<NeedsComponent>(bob);
+		ASSERT_FALSE(needs.slotOf(NeedType::Temperature).has_value());
+		// Every need below the consume's upTo and below full, so a row read against the wrong need would show.
+		for (Need& each : needs.all()) {
+			each.value = 50.0F;
+		}
+		const auto othersUnmoved = [&](std::optional<std::size_t> moved) {
+			for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+				if (slot != moved) {
+					EXPECT_FLOAT_EQ(needs.at(slot).value, 50.0F) << needs.nameOf(slot);
+				}
+			}
+		};
 
 		inventory(bob).addItem("Berry", 3);
 		start(bob, Action::fromEntry(ActionType::Eat, values("savor")));
@@ -305,12 +317,13 @@ namespace ecs::test {
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 3U) << "nothing to consume toward, so no round";
 		EXPECT_FALSE(action(bob).isActive()) << "it ends at once";
 		EXPECT_EQ(finished[bob], 0) << "having eaten nothing, as one already at its bound";
+		othersUnmoved(std::nullopt);
 
-		setNeed(bob, NeedType::Hygiene, 50.0F);
 		start(bob, Action::fromEntry(ActionType::Wash, values("warm")));
 		world->update(2.0F);
 		EXPECT_EQ(finished[bob], 1) << "the restore of a need it lacks ends the action like any other";
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 60.0F) << "the need it has, by its id, moves";
+		othersUnmoved(needs.slotOf(NeedType::Hygiene));
 	}
 
 	TEST_F(ActionEffectsTest, RestoreMovesItsNeedByEachFormOfItsRow) {
