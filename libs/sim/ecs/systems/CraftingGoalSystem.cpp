@@ -5,6 +5,7 @@
 
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
+#include "../WorkingStation.h"
 #include "../components/Memory.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
@@ -87,6 +88,9 @@ namespace ecs {
 		activeGoalCount = 0;
 
 		for (auto [entity, workQueue, position] : world->view<WorkQueue, Position>()) {
+			if (!isWorkingStation(*world, entity)) {
+				continue;
+			}
 			const CraftingJob* nextJob = workQueue.getNextJob();
 			const auto*		   recipe = nextJob != nullptr ? recipeRegistry.getRecipe(nextJob->recipeDefName) : nullptr;
 			if (recipe == nullptr) {
@@ -173,7 +177,7 @@ namespace ecs {
 			activeGoalCount++;
 		}
 
-		// Remove goals for stations that no longer exist or have no WorkQueue
+		// Remove goals for stations that no longer exist, have no WorkQueue, or are in a crate
 		for (EntityID oldStation : stationsWithGoals) {
 			if (const auto* existingGoal = goalRegistry.getGoalByDestination(oldStation)) {
 				goalRegistry.removeGoalWithChildren(existingGoal->id);

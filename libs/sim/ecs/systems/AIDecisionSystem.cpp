@@ -8,6 +8,7 @@
 #include "../LoosePileIndex.h"
 #include "../StoreOrDrop.h"
 #include "../World.h"
+#include "../WorkingStation.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
@@ -1714,7 +1715,7 @@ namespace ecs {
 		stationsBuilt = true;
 		stationList.clear();
 		for (auto [stationEntity, stationPos, workQueue] : world.view<Position, WorkQueue>()) {
-			if (!workQueue.hasPendingWork()) {
+			if (!workQueue.hasPendingWork() || !isWorkingStation(world, stationEntity)) {
 				continue;
 			}
 			const CraftingJob* nextJob = workQueue.getNextJob();

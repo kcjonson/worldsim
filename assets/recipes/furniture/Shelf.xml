@@ -12,8 +12,8 @@
         <input thing="PlantFiber" count="5"/>
     </inputs>
 
-    <!-- Requires a crafting station -->
-    <station>CraftingArea</station>
+    <!-- Made at a workbench -->
+    <station>Workbench</station>
 
     <outputs>
         <output thing="Shelf" count="1"/>

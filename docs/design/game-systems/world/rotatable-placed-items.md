@@ -56,7 +56,7 @@ A placed item keeps its turn. Moving an item (relocating it) starts the ghost at
 
 ## The art contract
 
-This section is for whoever draws an item. The worked numbers are for the workbench.
+This section is for whoever draws an item. The worked numbers are for the demo workbench of the technical spec's worked example (a carcass, a worktop, a vise, and a toolbox), not the game's Workbench.
 
 ### What an item is made of
 
@@ -77,7 +77,7 @@ One SVG file per drawing, in the item's folder. A drawing used on several faces 
 Drawings are fully vector and have no fixed resolution. Draw at whatever scale is comfortable; what matters is the proportions.
 
 - A **top drawing** covers its part's footprint: its viewBox maps onto the footprint's bounding box, top-left to the back-left corner. A 3.0 m by 1.0 m slab's top is a drawing three times as wide as it is tall (`0 0 300 100`, or `0 0 3 1`, both work). For a round part the viewBox covers the bounding box of its corners, which is square only when the side count is a multiple of 4.
-- A **side drawing** is the face seen straight on, flat: its viewBox maps onto a rectangle as wide as the face is long and as tall as the part is high. The workbench carcass front, 2.84 m long and 0.72 m high, is a drawing 3.94 times as wide as it is tall. The drawing's left edge is the face's left end as seen standing in front of that face; its top edge is the part's top.
+- A **side drawing** is the face seen straight on, flat: its viewBox maps onto a rectangle as wide as the face is long and as tall as the part is high. The demo workbench's carcass front, 2.84 m long and 0.72 m high, is a drawing 3.94 times as wide as it is tall. The drawing's left edge is the face's left end as seen standing in front of that face; its top edge is the part's top.
 - A round part's sides are one drawing, a strip as wide as one facet, repeated on every facet. A 12-sided round of radius 0.4 m has facets 0.207 m wide and 0.5 m high (if the part is): a drawing 0.414 times as wide as it is tall.
 
 A drawing's proportions must match its face to within 1%, or the item fails to load. Two faces share a drawing only when they have the same proportions; the drawing stretches to each.
@@ -115,11 +115,12 @@ Clearance has a shorthand, one number for a margin all round the body; zero, the
 
 | Item | Parts (unique, placed) | Drawings | Notes |
 |---|---|---|---|
-| Workbench | 4 unique, 4 placed (carcass, worktop, vise, toolbox) | 12: 3 tops, 9 sides | The carcass is 3 sides (front, back, both ends as one); the worktop has a top and one drawing for both ends, its long edges plain; the vise and toolbox carry the rest |
-| Workbench body alone | 2 (carcass, worktop) | 5 | RimWorld draws a bench as 3 textures (south, north, east, with west mirrored) |
+| Demo workbench | 4 unique, 4 placed (carcass, worktop, vise, toolbox) | 12: 3 tops, 9 sides | The carcass is 3 sides (front, back, both ends as one); the worktop has a top and one drawing for both ends, its long edges plain; the vise and toolbox carry the rest |
+| Demo workbench body alone | 2 (carcass, worktop) | 5 | RimWorld draws a bench as 3 textures (south, north, east, with west mirrored) |
 | Stool | 2 unique (leg, seat), 5 placed | 1 (the seat top) | Legs and seat sides are plain wood |
+| The game's Workbench | 3 unique (leg, rail, worktop), 7 placed | 2: 1 top, 1 side | One leg drawing on all four faces of every leg; the tools on the worktop are in its top drawing; the worktop's edges and the rails, a few centimetres tall, are plain wood |
 
-Most furniture lands between the stool and the workbench: a body part with a front drawing and a top, plus a part or two for what sits on it. Use areas and clearance are usually a line of XML each, or nothing.
+Most furniture lands between the stool and the demo workbench: a body part with a front drawing and a top, plus a part or two for what sits on it. Use areas and clearance are usually a line of XML each, or nothing.
 
 ## Out of scope
 

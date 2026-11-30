@@ -96,6 +96,7 @@
 #include <ecs/components/Traits.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/WorkingStation.h>
 #include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/BuildGoalSystem.h>
@@ -1848,12 +1849,11 @@ namespace {
 				return;
 			}
 
-			// Get the station's WorkQueue
-			auto* workQueue = ecsWorld->getComponent<ecs::WorkQueue>(stationSel->entityId);
-			if (workQueue == nullptr) {
-				LOG_WARNING(Game, "Cannot queue recipe: station has no WorkQueue");
+			if (!ecs::isWorkingStation(*ecsWorld, stationSel->entityId)) {
+				LOG_WARNING(Game, "Cannot queue recipe: '%s' is not an installed station", stationSel->defName.c_str());
 				return;
 			}
+			auto* workQueue = ecsWorld->getComponent<ecs::WorkQueue>(stationSel->entityId);
 
 			// A station with nowhere to stand takes no new order; the ones it has wait (rotatable-placed-items 12).
 			if (ecs::nowhereToStand(*ecsWorld, stationSel->entityId)) {

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Workbench Recipe - Craft a timber bench to shape wood at -->
+<!-- workAmount is required. Left out: an input or output count is 1 (a whole number, 1 or more, when given), innate is false (true or false when given). Each thing, and a station other than none, names a definition. -->
+<RecipeDef>
+    <defName>Workbench</defName>
+    <label>Workbench</label>
+    <description>A timber bench on log legs, lashed with plant fiber. Shelves are made at it, worked standing at its front.</description>
+
+    <!-- Required materials -->
+    <inputs>
+        <input thing="Wood" count="6"/>
+        <input thing="Stick" count="4"/>
+        <input thing="PlantFiber" count="4"/>
+    </inputs>
+
+    <!-- Requires a crafting station -->
+    <station>CraftingArea</station>
+
+    <outputs>
+        <output thing="Workbench" count="1"/>
+    </outputs>
+
+    <!-- Takes some time to build -->
+    <workAmount>180</workAmount>
+
+    <!-- All colonists know this from start -->
+    <innate>true</innate>
+</RecipeDef>
