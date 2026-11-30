@@ -453,9 +453,9 @@ Blueprint placed
 
 ## Visuals
 
-### Top-Down Representation
+### View
 
-This is a top-down game. For the first prototype, walls render as **wall tops** only (the plan-view slab of the wall, in material pattern, at true thickness). A short south-face hint, RimWorld-style, may be added later; the design should not preclude it.
+The world is seen from above in a planometric oblique view: the ground plan undistorted, things with height rising straight up the screen. How built walls show their height: [Wall look](./wall-look.md).
 
 ### Procedural Construction
 
@@ -637,7 +637,6 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 - Flooring overlays distinct from foundation material
 - [Roofs](./roofs.md), and with them open-air enclosures and temperature/insulation actually mattering per room
 - Lighting
-- Wall south-face rendering (2.5D hint)
 - Door open/close simulation, locks, ownership
 - Build quality tiers from skill
 - Multi-story

@@ -89,6 +89,7 @@ World mechanics, rooms, resources, and entity interactions.
 | [Wetness](./game-systems/world/wetness.md) | Rain, wet clothes, drying |
 | [Roofs](./game-systems/world/roofs.md) | Which spaces are indoors, open-air enclosures |
 | [Rotatable Placed Items](./game-systems/world/rotatable-placed-items.md) | Furniture and stations that turn to any angle and show their height: parts, the art contract, use areas and clearance, placing with turn snapping |
+| [Wall Look](./game-systems/world/wall-look.md) | How built walls show their height: the cap, base, and faces, the three views, light and shadows, draw order, joins, and seeing through tall things |
 
 ### Features
 
