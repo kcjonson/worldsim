@@ -2,7 +2,7 @@
 
 // Construction Registry
 // Loads and exposes construction configuration: materials, shape constraints,
-// and snapping parameters. Follows the WorkTypeRegistry singleton pattern.
+// and snapping parameters. A singleton, as PriorityConfig is.
 //
 // See /docs/technical/building-construction-architecture.md section D10 for design.
 // See /docs/design/game-systems/world/building-construction.md for the Config Surface.

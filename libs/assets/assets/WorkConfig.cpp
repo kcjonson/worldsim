@@ -6,7 +6,6 @@
 #include "assets/MemoryConfig.h"
 #include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
-#include "assets/WorkTypeRegistry.h"
 
 #include <cassert>
 
@@ -15,7 +14,6 @@ namespace assets {
 	std::vector<std::string> loadWorkConfig(const std::filesystem::path& configRoot, const CreatureConfigFiles& human) {
 		assert(human.errors.empty() && "loadWorkConfig takes a human folder with no errors; its errors are the load's");
 		assert(human.mood.size() == 1 && human.memory.size() == 1 && "loadWorkConfig reads the human's one <Mood> and one <Memory> file");
-		WorkTypeRegistry::Get().clear();
 		PriorityConfig::Get().clear();
 		ConstructionRegistry::Get().clear();
 		MoodConfig::Get().clear();
@@ -28,11 +26,6 @@ namespace assets {
 			}
 			return std::vector<std::string>{"Failed to load " + file.generic_string()};
 		};
-
-		const std::filesystem::path workTypes = "legacy/work-types.xml";
-		if (!WorkTypeRegistry::Get().loadFromFile(configRoot, workTypes)) {
-			return loadFailure(workTypes, WorkTypeRegistry::Get().problems());
-		}
 
 		// The arbitration folder holds the one file that declares the ladder and the bonuses, root <arbitration>.
 		const std::filesystem::path arbitrationFolder = configRoot / "arbitration";

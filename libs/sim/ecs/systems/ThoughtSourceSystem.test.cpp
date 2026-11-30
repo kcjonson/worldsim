@@ -133,6 +133,19 @@ namespace ecs::test {
 				world.update(100.0F);
 			}
 
+			/// Eats one unit of the food he holds where he stands, start to finish.
+			void eat() {
+				Task& task = *world.getComponent<Task>(colonist);
+				task.type = TaskType::FulfillNeed;
+				task.state = TaskState::Arrived;
+				task.needToFulfill = NeedType::Hunger;
+				task.targetPosition = world.getComponent<Position>(colonist)->value;
+				setHunger(20.0F);
+				world.update(0.1F);
+				world.update(2.0F);
+				world.update(0.0F);
+			}
+
 			[[nodiscard]] long count(std::string_view type, ThoughtArrival arrival = ThoughtArrival::New) const {
 				return std::ranges::count(arrivals, std::pair<std::string, ThoughtArrival>(type, arrival));
 			}
@@ -210,6 +223,49 @@ namespace ecs::test {
 		EXPECT_EQ(harness.count("slept_well"), 1);
 		EXPECT_EQ(harness.count("first_night_there"), 2) << "the first night in a bed is a first of its own";
 		EXPECT_EQ(harness.count("slept_rough"), 1);
+
+		registry.clearDefinitions();
+	}
+
+	// The shipped "ate a good meal" source: the food eaten must be Good or better.
+	TEST(ThoughtSources, AGoodMealNeedsGoodFoodAndCountsOncePerFinishedEat) {
+		auto& registry = assets::AssetRegistry::Get();
+		registry.clearDefinitions();
+		const auto registerFood = [&registry](const char* name, float quality) {
+			assets::AssetDefinition food;
+			food.defName = name;
+			food.label = name;
+			food.itemProperties = assets::ItemProperties{};
+			food.itemProperties->stackSize = 20;
+			food.itemProperties->edible = assets::EdibleCapability{.nutrition = 0.1F, .quality = quality};
+			food.capabilities.edible = food.itemProperties->edible;
+			registry.registerTestDefinition(std::move(food));
+		};
+		registerFood("Berry", 50.0F);
+		registerFood("Stew", 75.0F);
+
+		Harness	   harness(R"(
+  <thought id="ate_good_meal" label="Ate a good meal" importance="normal">
+    <source trigger="actionFinishes" action="human/eat" on="edible" qualityAtLeast="good"/>
+    <feeling is="content" mood="+5" hours="6"/>
+  </thought>
+)");
+		Inventory& inventory = *harness.world.getComponent<Inventory>(harness.colonist);
+
+		inventory.addItem("Berry", 1);
+		harness.eat();
+		ASSERT_EQ(inventory.getQuantity("Berry"), 0U) << "the berry was eaten";
+		EXPECT_EQ(harness.count("ate_good_meal"), 0) << "a Normal meal is no good meal";
+
+		inventory.addItem("Stew", 2);
+		harness.eat();
+		ASSERT_EQ(inventory.getQuantity("Stew"), 1U) << "one eat is one unit";
+		EXPECT_EQ(harness.count("ate_good_meal"), 1);
+		EXPECT_EQ(harness.count("ate_good_meal", ThoughtArrival::Repeat), 0);
+
+		harness.eat();
+		EXPECT_EQ(harness.count("ate_good_meal"), 1);
+		EXPECT_EQ(harness.count("ate_good_meal", ThoughtArrival::Repeat), 1) << "the second unit's eat is a second finish";
 
 		registry.clearDefinitions();
 	}

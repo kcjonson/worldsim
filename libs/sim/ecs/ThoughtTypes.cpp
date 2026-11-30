@@ -70,6 +70,7 @@ namespace ecs {
 				.trigger = def.trigger,
 				.threshold = def.threshold,
 				.first = def.first,
+				.qualityAtLeast = def.qualityAtLeast,
 				.rollEverySimulationSeconds = static_cast<double>(def.everyMinutes) * kSimulationSecondsPerGameHour / kGameMinutesPerHour,
 				.chance = def.chance,
 			};

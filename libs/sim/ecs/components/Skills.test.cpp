@@ -1,7 +1,5 @@
 #include "Skills.h"
 
-#include "assets/WorkTypeDef.h"
-
 #include <gtest/gtest.h>
 
 using namespace ecs;
@@ -82,55 +80,6 @@ TEST(SkillsTests, MeetsRequirementForUntrainedSkill) {
 
 	// Untrained skill fails any positive requirement
 	EXPECT_FALSE(skills.meetsRequirement("Unknown", 1.0F));
-}
-
-// ============================================================================
-// WorkType Filtering Tests
-// ============================================================================
-
-TEST(SkillsTests, CanPerformWorkTypeWithNoRequirement) {
-	Skills skills; // No skills at all
-
-	assets::WorkTypeDef workType;
-	workType.defName = "Work_HarvestWild";
-	workType.skillRequired = std::nullopt; // No skill required
-
-	EXPECT_TRUE(skills.canPerformWorkType(workType));
-}
-
-TEST(SkillsTests, CanPerformWorkTypeWithMetRequirement) {
-	Skills skills;
-	skills.setLevel("Farming", 5.0F);
-
-	assets::WorkTypeDef workType;
-	workType.defName = "Work_HarvestCrops";
-	workType.skillRequired = "Farming";
-	workType.minSkillLevel = 3.0F;
-
-	EXPECT_TRUE(skills.canPerformWorkType(workType));
-}
-
-TEST(SkillsTests, CannotPerformWorkTypeWithUnmetRequirement) {
-	Skills skills;
-	skills.setLevel("Farming", 2.0F);
-
-	assets::WorkTypeDef workType;
-	workType.defName = "Work_HarvestCrops";
-	workType.skillRequired = "Farming";
-	workType.minSkillLevel = 5.0F;
-
-	EXPECT_FALSE(skills.canPerformWorkType(workType));
-}
-
-TEST(SkillsTests, CannotPerformWorkTypeWithUntrainedSkill) {
-	Skills skills; // No skills
-
-	assets::WorkTypeDef workType;
-	workType.defName = "Work_Doctoring";
-	workType.skillRequired = "Medicine";
-	workType.minSkillLevel = 1.0F;
-
-	EXPECT_FALSE(skills.canPerformWorkType(workType));
 }
 
 // ============================================================================

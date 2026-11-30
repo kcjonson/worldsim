@@ -1,6 +1,5 @@
 // Unit tests for Work Configuration System
-// Tests WorkTypeRegistry, PriorityConfig (the arbitration file), ConfigValidator, and
-// loadWorkConfig.
+// Tests PriorityConfig (the arbitration file), ConfigValidator, and loadWorkConfig.
 
 #include "assets/WorkConfig.h"
 #include "assets/ConfigValidator.h"
@@ -8,7 +7,6 @@
 #include "assets/MemoryConfig.h"
 #include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
-#include "assets/WorkTypeRegistry.h"
 
 #include <gtest/gtest.h>
 
@@ -18,7 +16,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <map>
 #include <random>
 #include <string>
 #include <vector>
@@ -33,7 +30,6 @@ class WorkConfigTest : public ::testing::Test {
   protected:
 	void SetUp() override {
 		// Clear all registries before each test
-		WorkTypeRegistry::Get().clear();
 		PriorityConfig::Get().clear();
 		ConstructionRegistry::Get().clear();
 		ConfigValidator::clearErrors();
@@ -80,95 +76,6 @@ class WorkConfigTest : public ::testing::Test {
 };
 
 // ============================================================================
-// WorkTypeRegistry Tests
-// ============================================================================
-
-TEST_F(WorkConfigTest, WorkTypeRegistry_LoadValidXML) {
-	std::string xml = R"(<?xml version="1.0"?>
-<WorkTypes>
-  <Category defName="Farming" tier="3">
-    <label>Farming</label>
-    <WorkType defName="Work_Harvest">
-      <label>Harvest</label>
-      <triggerCapability>Harvestable</triggerCapability>
-    </WorkType>
-  </Category>
-</WorkTypes>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	bool		loaded = loadTemp(WorkTypeRegistry::Get(), path);
-
-	EXPECT_TRUE(loaded);
-	EXPECT_EQ(WorkTypeRegistry::Get().categoryCount(), 1);
-	EXPECT_EQ(WorkTypeRegistry::Get().workTypeCount(), 1);
-}
-
-TEST_F(WorkConfigTest, WorkTypeRegistry_GetCategory) {
-	std::string xml = R"(<?xml version="1.0"?>
-<WorkTypes>
-  <Category defName="Hauling" tier="6" canDisable="true">
-    <label>Hauling</label>
-    <WorkType defName="Work_Haul">
-      <triggerCapability>Carryable</triggerCapability>
-    </WorkType>
-  </Category>
-</WorkTypes>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	loadTemp(WorkTypeRegistry::Get(), path);
-
-	const auto* cat = WorkTypeRegistry::Get().getCategory("Hauling");
-	ASSERT_NE(cat, nullptr);
-	EXPECT_EQ(cat->tier, 6.0F);
-	EXPECT_TRUE(cat->canDisable);
-	EXPECT_EQ(cat->workTypeDefNames.size(), 1);
-}
-
-TEST_F(WorkConfigTest, WorkTypeRegistry_GetWorkTypesForCapability) {
-	std::string xml = R"(<?xml version="1.0"?>
-<WorkTypes>
-  <Category defName="Farming" tier="3">
-    <WorkType defName="Work_HarvestCrops">
-      <triggerCapability>Harvestable</triggerCapability>
-    </WorkType>
-    <WorkType defName="Work_HarvestWild">
-      <triggerCapability>Harvestable</triggerCapability>
-    </WorkType>
-  </Category>
-</WorkTypes>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	loadTemp(WorkTypeRegistry::Get(), path);
-
-	auto workTypes = WorkTypeRegistry::Get().getWorkTypesForCapability("Harvestable");
-	EXPECT_EQ(workTypes.size(), 2);
-}
-
-TEST_F(WorkConfigTest, WorkTypeRegistry_CategoriesSortedByTier) {
-	std::string xml = R"(<?xml version="1.0"?>
-<WorkTypes>
-  <Category defName="Cleaning" tier="7">
-    <WorkType defName="Work_Clean"><triggerCapability>Cleanable</triggerCapability></WorkType>
-  </Category>
-  <Category defName="Emergency" tier="1">
-    <WorkType defName="Work_Rescue"><triggerCapability>Incapacitated</triggerCapability></WorkType>
-  </Category>
-  <Category defName="Hauling" tier="6">
-    <WorkType defName="Work_Haul"><triggerCapability>Carryable</triggerCapability></WorkType>
-  </Category>
-</WorkTypes>)";
-
-	std::string path = writeTempFile(xml, ".xml");
-	loadTemp(WorkTypeRegistry::Get(), path);
-
-	auto categories = WorkTypeRegistry::Get().getAllCategories();
-	ASSERT_EQ(categories.size(), 3);
-	EXPECT_EQ(categories[0]->defName, "Emergency");
-	EXPECT_EQ(categories[1]->defName, "Hauling");
-	EXPECT_EQ(categories[2]->defName, "Cleaning");
-}
-
-// ============================================================================
 // PriorityConfig Tests
 // ============================================================================
 
@@ -192,76 +99,6 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
 	EXPECT_TRUE(loaded);
 	EXPECT_EQ(PriorityConfig::Get().getInProgressBonus(), 40);
 	EXPECT_EQ(PriorityConfig::Get().rungs(), (std::vector<std::string>{"survival", "critical_need", "idle"}));
-}
-
-// ============================================================================
-// ConfigValidator Tests
-// ============================================================================
-
-TEST_F(WorkConfigTest, ConfigValidator_ValidConfig) {
-	std::string workXml = R"(<?xml version="1.0"?>
-<WorkTypes>
-  <Category defName="Hauling" tier="6">
-    <WorkType defName="Work_Haul">
-      <triggerCapability>Carryable</triggerCapability>
-    </WorkType>
-  </Category>
-</WorkTypes>)";
-	std::string workPath = writeTempFile(workXml, "_work.xml");
-	loadTemp(WorkTypeRegistry::Get(), workPath);
-
-	// Validate
-	EXPECT_TRUE(ConfigValidator::validateWorkTypes());
-	EXPECT_EQ(ConfigValidator::getErrorCount(), 0);
-}
-
-// ============================================================================
-// Integration Tests
-// ============================================================================
-
-TEST_F(WorkConfigTest, Integration_FullConfigLoad) {
-	// This tests loading all configs in dependency order
-
-	// 1. Work types
-	std::string workXml = R"(<?xml version="1.0"?>
-<WorkTypes>
-  <Category defName="Farming" tier="3">
-    <WorkType defName="Work_Harvest">
-      <triggerCapability>Harvestable</triggerCapability>
-    </WorkType>
-  </Category>
-  <Category defName="Hauling" tier="6">
-    <WorkType defName="Work_Haul">
-      <triggerCapability>Carryable</triggerCapability>
-    </WorkType>
-  </Category>
-</WorkTypes>)";
-	std::string workPath = writeTempFile(workXml, "_work.xml");
-	ASSERT_TRUE(loadTemp(WorkTypeRegistry::Get(), workPath));
-	ASSERT_TRUE(ConfigValidator::validateWorkTypes());
-
-	// 2. The arbitration file (deps: work types for category order)
-	std::string priorityXml = R"(<?xml version="1.0"?>
-<arbitration>
-  <ladder><rung name="survival"/><rung name="idle"/></ladder>
-  <WorkCategoryOrder>
-    <Category name="Farming" tier="3"/>
-    <Category name="Hauling" tier="6"/>
-  </WorkCategoryOrder>
-  <Bonuses>
-    <DistanceFactor><maxDistance>60</maxDistance><maxFactor>300</maxFactor></DistanceFactor>
-    <InProgress><bonus>50</bonus></InProgress>
-    <TaskAge><bonusPerMinute>1</bonusPerMinute><maxBonus>100</maxBonus></TaskAge>
-    <StoragePriority><weight>300</weight></StoragePriority>
-  </Bonuses>
-</arbitration>)";
-	std::string priorityPath = writeTempFile(priorityXml, "_priority.xml");
-	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), priorityPath));
-	ASSERT_TRUE(ConfigValidator::validatePriorityConfig());
-
-	// Verify everything loaded correctly
-	EXPECT_EQ(WorkTypeRegistry::Get().categoryCount(), 2);
-	EXPECT_EQ(WorkTypeRegistry::Get().workTypeCount(), 2);
 }
 
 // ============================================================================
@@ -298,7 +135,7 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ShippedConfigLoadsClean) {
 	for (const auto& error : loadWorkConfig(shippedConfigRoot(), shippedHuman())) {
 		ADD_FAILURE() << error;
 	}
-	EXPECT_GT(WorkTypeRegistry::Get().workTypeCount(), 0);
+	EXPECT_FALSE(PriorityConfig::Get().rungs().empty());
 	EXPECT_TRUE(ConstructionRegistry::Get().materialsLoaded());
 }
 
@@ -358,8 +195,6 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.rungs()[config.decisionRungs().opportunisticWork], "opportunistic_work");
 	EXPECT_EQ(config.rungs()[config.decisionRungs().idle], "idle");
 	EXPECT_EQ(config.rungs()[config.decisionRungs().criticalNeed], "critical_need");
-	EXPECT_EQ(config.getCategoryOrder().size(), 7U);
-	EXPECT_EQ(config.getCategoryOrder().front(), "Emergency");
 }
 
 TEST_F(WorkConfigTest, MoodConfig_ShippedValuesArePinned) {
@@ -505,29 +340,6 @@ TEST_F(WorkConfigTest, ConfigValidator_MemoryWindowMustBeAPositiveNumber) {
 TEST_F(WorkConfigTest, LoadWorkConfig_ShippedValuesArePinned) {
 	ASSERT_TRUE(loadWorkConfig(shippedConfigRoot(), shippedHuman()).empty());
 
-	EXPECT_TRUE(WorkTypeRegistry::Get().getWorkType("Work_HaulToStorage")->filter.looseItem.value_or(false));
-	EXPECT_FALSE(WorkTypeRegistry::Get().getWorkType("Work_HaulToStorage")->filter.indoor.has_value())
-		<< "a filter element left out is no condition";
-
-	const std::map<std::string, float> tiers = {
-		{"Emergency", 1.0F},
-		{"Medical", 2.0F},
-		{"Farming", 3.0F},
-		{"Crafting", 4.0F},
-		{"Construction", 5.0F},
-		{"Hauling", 6.0F},
-		{"Cleaning", 7.0F}
-	};
-	ASSERT_EQ(WorkTypeRegistry::Get().categoryCount(), tiers.size());
-	for (const auto& [name, tier] : tiers) {
-		const WorkCategoryDef* category = WorkTypeRegistry::Get().getCategory(name);
-		ASSERT_NE(category, nullptr) << name;
-		EXPECT_EQ(category->tier, tier) << name;
-	}
-	EXPECT_FALSE(WorkTypeRegistry::Get().getCategory("Emergency")->canDisable);
-	EXPECT_TRUE(WorkTypeRegistry::Get().getCategory("Hauling")->canDisable) << "canDisable left out means it can be disabled";
-	EXPECT_EQ(WorkTypeRegistry::Get().getWorkType("Work_Doctoring")->minSkillLevel, 1.0F);
-	EXPECT_EQ(WorkTypeRegistry::Get().getWorkType("Work_HarvestCrops")->minSkillLevel, 0.0F) << "minSkillLevel left out means no minimum";
 	EXPECT_EQ(MemoryConfig::Get().recentSightingGameMinutes(), 30.0F);
 }
 
@@ -631,68 +443,6 @@ TEST_F(WorkConfigTest, PriorityConfig_TheDecisionsRungsKeepTheirOrder) {
 	) << "one error, naming the first two out of order";
 }
 
-TEST_F(WorkConfigTest, WorkTypeRegistry_MistakesNameTheInstanceAndLoadNothing) {
-	const auto problemsFor = [this](const std::string& categoryAttributes, const std::string& workTypeBody) {
-		const std::string path = writeTempFile(
-			"<WorkTypes><Category defName=\"Emergency\" tier=\"1\"><WorkType "
-			"defName=\"Work_Rescue\"><triggerCapability>Incapacitated</triggerCapability></WorkType></Category>"
-			"<Category defName=\"Medical\"" +
-				categoryAttributes + "><WorkType defName=\"Work_Doctoring\">" + workTypeBody + "</WorkType></Category></WorkTypes>",
-			".xml"
-		);
-		EXPECT_FALSE(loadTemp(WorkTypeRegistry::Get(), path));
-		EXPECT_EQ(WorkTypeRegistry::Get().categoryCount(), 0U) << "a file with any mistake loads no category";
-		EXPECT_EQ(WorkTypeRegistry::Get().workTypeCount(), 0U);
-		std::vector<std::string> problems = WorkTypeRegistry::Get().problems();
-		for (std::string& problem : problems) {
-			EXPECT_EQ(problem.rfind(fileNameOf(path) + ": ", 0), 0U) << problem;
-			problem.erase(0, fileNameOf(path).size() + 2);
-		}
-		return problems;
-	};
-
-	EXPECT_EQ(problemsFor("", ""), std::vector<std::string>{"<Category defName=\"Medical\"> tier is missing"});
-	EXPECT_EQ(
-		problemsFor(" tier=\"second\"", ""),
-		std::vector<std::string>{"<Category defName=\"Medical\"> tier must be a number, got \"second\""}
-	);
-	EXPECT_EQ(
-		problemsFor(" tier=\"2\"", "<skillRequired>Medicine</skillRequired><minSkillLevel>high</minSkillLevel>"),
-		std::vector<std::string>{"<WorkType defName=\"Work_Doctoring\"> minSkillLevel must be a number, got \"high\""}
-	);
-	EXPECT_EQ(
-		problemsFor(" tier=\"2\" order=\"1\"", ""), std::vector<std::string>{"<Category defName=\"Medical\">: unknown attribute 'order'"}
-	);
-	EXPECT_EQ(
-		problemsFor(" tier=\"2\"", "<skill>Medicine</skill>"),
-		std::vector<std::string>{"<WorkType defName=\"Work_Doctoring\">: unknown element <skill>"}
-	);
-	EXPECT_EQ(
-		problemsFor(" tier=\"2\"", "<taskChain>Chain_Rescue</taskChain>"),
-		std::vector<std::string>{"<WorkType defName=\"Work_Doctoring\">: unknown element <taskChain>"}
-	) << "task-chains.xml is gone, so a leftover chain name is no longer read";
-	EXPECT_EQ(
-		problemsFor(" tier=\"-1\"", ""),
-		std::vector<std::string>{"<Category defName=\"Medical\"> tier must be a number, 0 or more, got \"-1\""}
-	);
-	EXPECT_EQ(
-		problemsFor(" tier=\"2\"", "<skillRequired>Medicine</skillRequired><minSkillLevel>-2</minSkillLevel>"),
-		std::vector<std::string>{"<WorkType defName=\"Work_Doctoring\"> minSkillLevel must be a number, 0 or more, got \"-2\""}
-	);
-	EXPECT_EQ(
-		problemsFor(" tier=\"2\" canDisable=\"no\"", ""),
-		std::vector<std::string>{"<Category defName=\"Medical\"> canDisable must be true or false, got \"no\""}
-	);
-	EXPECT_EQ(
-		problemsFor(" tier=\"2\"", "<filter><looseItem>ture</looseItem></filter>"),
-		std::vector<std::string>{"<WorkType defName=\"Work_Doctoring\"> filter looseItem must be true or false, got \"ture\""}
-	);
-	EXPECT_EQ(
-		problemsFor(" tier=\"2\"", "<filter><indoor>1</indoor></filter>"),
-		std::vector<std::string>{"<WorkType defName=\"Work_Doctoring\"> filter indoor must be true or false, got \"1\""}
-	);
-}
-
 TEST_F(WorkConfigTest, PriorityConfig_TaskAgeBonusIsCappedAtAnyAge) {
 	ASSERT_TRUE(loadTemp(PriorityConfig::Get(), writeTempFile(priorityTuningWith("<maxDistance>60</maxDistance>"), ".xml")));
 	const PriorityConfig& config = PriorityConfig::Get();
@@ -740,16 +490,5 @@ TEST_F(WorkConfigTest, LoadWorkConfig_ErrorsNameFilesRelativeToTheConfigRoot) {
 			"[arbitration] arbitration: 2 files; one file declares the ladder and the bonuses (more-rungs.xml, priority-tuning.xml)"
 		}
 	);
-
-	replaceIn(
-		"legacy/work-types.xml",
-		"<Category defName=\"Emergency\" tier=\"1\" canDisable=\"false\">",
-		"<Category defName=\"Emergency\" tier=\"1\" canDisable=\"ture\">"
-	);
-	EXPECT_EQ(
-		loadWorkConfig(root, shippedHuman()),
-		std::vector<std::string>{"legacy/work-types.xml: <Category defName=\"Emergency\"> canDisable must be true or false, got \"ture\""}
-	);
-	EXPECT_EQ(WorkTypeRegistry::Get().categoryCount(), 0U);
 	std::filesystem::remove_all(root);
 }

@@ -112,7 +112,7 @@ namespace ecs::test {
 				berry.itemProperties = assets::ItemProperties{};
 				berry.itemProperties->stackSize = 200;
 				berry.itemProperties->massKg = 0.15F;
-				berry.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+				berry.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 				registry.registerTestDefinition(std::move(berry));
 
 				assets::AssetDefinition bush;

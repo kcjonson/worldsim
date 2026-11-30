@@ -902,6 +902,51 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 	}
 }
 
+TEST_F(WorkLoaderTest, ACategoryHoldsItsLabelOrderAndCanDisableAndTheWorkNamingIt) {
+	write("config/actions/shared.xml", kSharedActions);
+	write("config/work/hauling.xml", R"(<colonyWork>
+  <category id="hauling" label="Hauling" order="6" canDisable="true"/>
+  <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work"><chain id="carry_in"/></work>
+  <chain id="carry_in"><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+</colonyWork>)");
+
+	const EntryLibrary library = clean().library;
+	EXPECT_EQ(library.categories.size(), 1U);
+	EXPECT_EQ(library.work.size(), 1U);
+	const EntryHandle<CategoryEntry> hauling = library.findCategory("hauling");
+	ASSERT_TRUE(hauling.valid());
+	const CategoryEntry& category = library.categories[hauling.index];
+	EXPECT_EQ(category.label, "Hauling");
+	EXPECT_EQ(category.order, 6);
+	EXPECT_TRUE(category.canDisable);
+	EXPECT_EQ(std::ranges::count_if(library.work, [&](const WorkEntry& work) { return work.category.handle == hauling; }), 1);
+}
+
+TEST_F(WorkLoaderTest, CategoryMistakesNameTheCategoryAndTheAttribute) {
+	const std::vector<Case> cases = {
+		{R"(<category id="medical" label="Medical"/>)", "<category id=\"medical\"> order is missing"},
+		{R"(<category id="medical" label="Medical" order="second"/>)",
+		 "<category id=\"medical\"> order must be a whole number from 0 to 2147483647, got \"second\""},
+		{R"(<category id="medical" label="Medical" order="-1"/>)",
+		 "<category id=\"medical\"> order must be a whole number from 0 to 2147483647, got \"-1\""},
+		{R"(<category id="medical" order="2"/>)", "<category id=\"medical\"> label is missing"},
+		{R"(<category label="Medical" order="2"/>)", "<category> id is missing"},
+		{R"(<category id="medical" label="Medical" order="2" tier="2"/>)", "<category id=\"medical\">: unknown attribute 'tier'"},
+		{R"(<category id="medical" label="Medical" order="2" canDisable="no"/>)",
+		 "<category id=\"medical\"> canDisable must be true or false, got \"no\""},
+		{R"(<category id="medical" label="Medical" order="2" canDisable="ture"/>)",
+		 "<category id=\"medical\"> canDisable must be true or false, got \"ture\""},
+		{R"(<category id="medical" label="Medical" order="2"><work/></category>)", "<category id=\"medical\">: unknown element <work>"},
+		{R"(<category id="farming" label="Farming again" order="4"/>)",
+		 "<category id=\"farming\"> category \"farming\" is defined twice, first in [work] w.xml"},
+	};
+	for (const Case& entry : cases) {
+		SCOPED_TRACE(entry.written);
+		write("config/work/w.xml", "<colonyWork><category id=\"farming\" label=\"Farming\" order=\"3\"/>" + entry.written + "</colonyWork>");
+		EXPECT_EQ(onlyError(), "[work] w.xml: " + entry.expected);
+	}
+}
+
 // --- Orders ----------------------------------------------------------------------------------------------
 
 TEST_F(OrderLoaderTest, TheSpecsOrdersLoadAndReachIntoABehaviorsFolderByFullId) {
@@ -1344,4 +1389,42 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 			{"temperature", "human/temperature"},
 		})
 	);
+}
+
+TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichCanBeTurnedOff) {
+	const std::filesystem::path config = repoRoot() / "assets" / "config";
+	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
+	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
+	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+
+	struct Shipped {
+		std::string id;
+		std::string label;
+		int			order;
+	};
+	const std::vector<Shipped> shipped = {
+		{"emergency", "Emergency", 1},
+		{"medical", "Medical", 2},
+		{"farming", "Farming", 3},
+		{"crafting", "Crafting", 4},
+		{"construction", "Construction", 5},
+		{"hauling", "Hauling", 6},
+		{"cleaning", "Cleaning", 7},
+	};
+	ASSERT_EQ(loaded.library.categories.size(), shipped.size());
+	for (const Shipped& expected : shipped) {
+		const EntryHandle<CategoryEntry> found = loaded.library.findCategory(expected.id);
+		ASSERT_TRUE(found.valid()) << expected.id;
+		EXPECT_EQ(loaded.library.categories[found.index].label, expected.label) << expected.id;
+		EXPECT_EQ(loaded.library.categories[found.index].order, expected.order) << expected.id;
+	}
+	EXPECT_FALSE(loaded.library.categories[loaded.library.findCategory("emergency").index].canDisable);
+	EXPECT_TRUE(loaded.library.categories[loaded.library.findCategory("hauling").index].canDisable)
+		<< "canDisable left out means it can be turned off";
+
+	std::vector<CategoryEntry> byOrder = loaded.library.categories;
+	std::ranges::sort(byOrder, {}, &CategoryEntry::order);
+	EXPECT_EQ(byOrder.front().id, "emergency");
+	EXPECT_EQ(byOrder[5].id, "hauling");
+	EXPECT_EQ(byOrder.back().id, "cleaning");
 }

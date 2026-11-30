@@ -37,11 +37,7 @@ class ConfigValidator {
     /// @return true if valid
     static bool validateConstruction();
 
-    /// Validate WorkTypes - warns about a work type with no trigger capability
-    /// @return true if valid
-    static bool validateWorkTypes();
-
-    /// Validate PriorityConfig - check category references
+    /// Validate PriorityConfig - its load problems and a positive distance bound
     /// @return true if valid
     static bool validatePriorityConfig();
 

@@ -381,12 +381,15 @@ TEST_F(ThoughtConfigTest, ReadsEachSourceTrigger) {
     <source trigger="firstSight" of="harvestable"/>
     <source trigger="recipeLearned"/>
     <source trigger="idle" everyMinutes="90" chance="0.5"/>
+    <source trigger="actionFinishes" action="Eat" on="edible" qualityAtLeast="good"/>
   </thought>
 )");
 	const ThoughtConfigLoad load = loadThoughtConfig(folder);
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	const std::vector<ThoughtSourceDef>& sources = load.config.types.front().sources;
-	ASSERT_EQ(sources.size(), 8U);
+	ASSERT_EQ(sources.size(), 9U);
+	EXPECT_FALSE(sources[4].qualityAtLeast.has_value()) << "no floor: any quality";
+	EXPECT_EQ(sources[8].qualityAtLeast, QualityTier::Good);
 	EXPECT_EQ(sources[0].trigger, ThoughtTrigger::NeedFalls);
 	EXPECT_EQ(sources[0].need, "hunger");
 	EXPECT_EQ(sources[0].threshold, 1U);
@@ -418,6 +421,12 @@ TEST_F(ThoughtConfigTest, SourceMistakesNameTheirAttribute) {
 	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="actionFinishes" action="Sleep" on="sofa"/>)"), "on=\"sofa\""));
 	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="actionFinishes" action="Craft" first="yes"/>)"), "first=\"yes\""));
 	EXPECT_TRUE(mentions(errorsForSource(R"(<source trigger="firstSight" of="ground"/>)"), "of=\"ground\""));
+	EXPECT_TRUE(mentions(
+		errorsForSource(R"(<source trigger="actionFinishes" action="Eat" on="edible" qualityAtLeast="tasty"/>)"), "qualityAtLeast=\"tasty\""
+	));
+	EXPECT_TRUE(mentions(
+		errorsForSource(R"(<source trigger="actionFinishes" action="Eat" qualityAtLeast="good"/>)"), "on is edible, drinkable, or sleepable"
+	));
 	EXPECT_TRUE(
 		mentions(errorsForSource(R"(<source trigger="idle" chance="0.5"/>)"), "base.xml: thought 'a' source 1 everyMinutes is missing")
 	);

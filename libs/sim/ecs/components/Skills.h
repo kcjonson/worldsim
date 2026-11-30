@@ -4,13 +4,12 @@
 // Tracks skill levels (0.0 to 20.0) for each colonist.
 // Used for:
 // - Task priority bonuses (skilled workers prefer their specialty)
-// - Work type access (some work requires minimum skill level)
+// - Minimum skill requirements
 // - Efficiency scaling (future: faster work, better quality)
 //
 // See /docs/design/game-systems/colonists/skills.md for design details.
 
-#include "assets/WorkTypeDef.h"
-
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 
@@ -45,16 +44,6 @@ struct Skills {
 	/// @return true if colonist has at least minLevel in this skill
 	[[nodiscard]] bool meetsRequirement(const std::string& skillDefName, float minLevel) const {
 		return getLevel(skillDefName) >= minLevel;
-	}
-
-	/// Check if colonist can perform a specific work type
-	/// @param workType The work type definition
-	/// @return true if colonist meets skill requirements (or work has no requirements)
-	[[nodiscard]] bool canPerformWorkType(const assets::WorkTypeDef& workType) const {
-		if (!workType.skillRequired.has_value()) {
-			return true; // No skill required - anyone can do it
-		}
-		return meetsRequirement(*workType.skillRequired, workType.minSkillLevel);
 	}
 
 	/// Get total skill points across all skills (for display/comparison)
