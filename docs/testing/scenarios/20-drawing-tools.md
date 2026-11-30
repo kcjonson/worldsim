@@ -1,7 +1,7 @@
 # Scenario 20: Drawing tools
 
 **Status:** ready  
-**Last verified:** 2026-11-29, on one launch by injected input: steps 1 to 14 and 19 to 32 (step 32 checked that the five helper lines are gone, not the four Rectangle rows); then, after the presets were reordered, steps 45 to 50 alone in a fresh Quick Start game, so with the 1 m grid where step 20 leaves 0.5 m. Steps 15 to 18 and 36 to 44 were last run 2026-11-20, when Settings opened from the main menu only: 15 to 18 with steps 1 to 32 and the crew landing west of the river, 36 to 44 in a game from `--scene=game` with reveal on. Steps 33 to 35 are person-only and were not run
+**Last verified:** 2026-11-30, a Debug build by injected input, in one fresh Quick Start game from step 1: steps 1 to 32 and 36 to 56 and the expected state, every helper on by default before the setup's Basic. Steps 12 and 13's strip and key guide were read from the screen, since the ui tree also lists the hidden picker. Steps 51 to 53 were rerun in a fresh game after step 51 moved to x = 28. Steps 33 to 35 are person-only and were not run.
 
 Verifies what scenarios 03 and 04 leave out of the drawing tools: the Rectangle tool's quieter edge cases, Freeform with every helper off, each Drawing Setting no other scenario turns on, the three Drawing Settings presets, and the key guide's rows for the opening and Add tools and for the helper legend.
 
@@ -55,7 +55,7 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 17. Click (44, 9) and leave the pointer on it: no red reason beside the cursor, `status.hint` is "Keep placing points" and `verdict.proposed` is false. Press Backspace.
 18. Press `?` (inject `char,63`): `keyGuide.collapsed` is true and the guide is a "Keys ?" chip. Press Esc once: `tool` is `none`.
 19. Open the top bar's Menu, then pick Settings: the Drawing Settings section shows over the paused game.
-20. Switch Align to existing buildings on and Round lengths to 0.1 m off: the two switches read on and off.
+20. Switch Align to existing buildings on and Round lengths off: the two switches read on and off.
 21. Pick Back, then the pause menu's Main Menu, then Quick Start: a new game shows without step 11's foundation, and `settings.roundLengths` is false and `settings.foundationTool` is `Freeform`.
 22. Centre the camera again, then make a triangle with a slanting edge as a built foundation (`curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=30,10;36,10;33,14&material=Wood&built=1"`, quoted so the shell leaves the `;` alone): `?what=construction` lists it `Built`.
 23. Pick Build, then Foundation (Freeform opens, the tool picked in step 7), then Rectangle in the strip's picker, and move to (46.37, 8.21): `snap.kind` is `None` and `snap.point` is (46.37, 8.21), where the pointer is. Click, then move to (50.81, 12.43): `snap.kind` is `None` (Round lengths is off) and `rectangle.sizeLabel` reads 4.44 m by 4.22 m, give or take a millimetre. Press Esc.
@@ -69,7 +69,7 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 31. Look at the key guide: under the six Freeform rows it lists "Lined up with something", "A square corner", "Two guides cross", "= and ticks: same length as an edge already built" and "Arc and degrees: the corner's angle", each with its mark, then the "? or H hides this" line.
 32. Press Esc twice, then pick Build, Foundation, and Rectangle in the picker: the key guide lists the four Rectangle rows and none of those five lines. Press Esc: `tool` is `none`.
 33. Person only: pick Build, Foundation, then Freeform, click a point, hold Alt and move the pointer: the point goes where the pointer is, with no guide and no rounding.
-34. Person only: pick Rectangle in the picker, hold Alt and move the pointer within 0.3 m of the triangle's corner: the corner lands on the raw pointer, not the triangle's corner, and no ring shows.
+34. Person only: make a built foundation (`/api/dev/foundation?pts=52,6;56,6;56,9;52,9&material=Wood&built=1`), pick Rectangle in the picker, hold Alt and move the pointer within 0.3 m of its corner (52, 6): the corner lands on the raw pointer, not the foundation's corner, and no ring shows.
 35. Person only: pick Wall, hold Ctrl and click the near edge of a foundation: a wall is queued along the whole edge. Then press Esc until the tool closes.
 36. Press Esc until `tool` is `none`. Turn reveal on (`/api/dev/reveal?on=1`), make a built foundation on clear ground (`/api/dev/foundation?pts=18,8;32,8;32,18;18,18&material=Wood&built=1`) and read its id from `?what=construction` (`foundations[0].id`, FOUND_ID), then a wall blueprint on it (`/api/dev/walls?pts=20,10;30,10&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0`): `?what=construction` lists the wall `Blueprint`. Note its `id` (WALL_ID) and `entity` (WALL_ENTITY).
 37. Pick Build, then Door, and move the pointer onto the wall at (24, 10) (send two moves, the first only wakes the pointer): `status.hint` is "Click a wall to place", `opening.snap.wall` is WALL_ID, and the door ghost shows on the blueprint wall.
@@ -86,8 +86,8 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 48. With that tool on and nothing placed, open the Menu, then Settings, pick Basic, then Back: `tool` is `foundationRectangle` and `settings.foundationTool` is `Rectangle`. Pick Resume, press Esc, then pick Build, Foundation: `tool` is `foundationRectangle`. Pick Freeform in the strip's picker: `settings.foundationTool` is `Freeform`.
 49. Click (40, 10) and (46, 10): `status.pointCount` is 2. Open the Menu, then Settings, pick Basic, Back, then Resume: `tool` is still `foundationFreeform` with `status.pointCount` 2, and `settings.foundationTool` is `Rectangle`. Press Esc: `status.pointCount` is 0 and `tool` is still `foundationFreeform`. Press Esc again, then pick Build, Foundation: `tool` is `foundationRectangle`. Press Esc until `tool` is `none`.
 50. Open the Menu, then Settings, pick Freeform with helpers, Back, then Resume. Pick Build, Foundation (Freeform opens, the preset's tool), click (40, 10) and (46, 10), then move to (49.1, 6.9): `snap.kind` is `Angle`, with an `AngleStep` guide from (46, 10), and `snap.segmentLengthMeters` is 4.500 (the 0.5 m step at the default zoom). Press Esc until `tool` is `none`.
-51. Pick Build, then Wall, and click (20, 14), (26, 14) and (26, 16) on step 36's foundation, then move the pointer to (22, 16) and right-click there: `tool` is `none`, and `?what=construction` lists two new wall blueprints, (20, 14) to (26, 14) and (26, 14) to (26, 16), and none to (22, 16).
-52. Pick Build, then Wall, click (20, 16), move to (24, 16) and right-click: `tool` is `none` and no wall is added.
+51. Pick Build, then Wall, and click (20, 15.5), (28, 15.5) and (28, 17) on step 36's foundation, north of step 43's walls and clear of the guide through its end at x = MID, then move the pointer to (22, 17) and right-click there: `tool` is `none`, and `?what=construction` lists two new wall blueprints, (20, 15.5) to (28, 15.5) and (28, 15.5) to (28, 17), and none to (22, 17).
+52. Pick Build, then Wall, click (20, 17), move to (24, 17) and right-click: `tool` is `none` and no wall is added.
 53. Pick Build, then Wall, and right-click open ground: `tool` is `none`.
 54. Pick Build, then Foundation (Freeform opens), then Rectangle in the strip's picker, and move to (36.37, 22.21): `snap.kind` is `None` and `snap.point` is (36.37, 22.21), where the pointer is, with no grid. Click, then move to (40.41, 25.24): `snap.kind` is `Rounded`, `snap.point` is (40.37, 25.21), and `rectangle.sizeLabel` is "4 m x 3 m". Press Esc: `rectangle.firstCorner` is null.
 55. Move to (32.2, 18.25), 0.3 m from the corner (32, 18) of step 36's foundation: `snap.kind` is `Vertex` and `snap.point` is (32, 18), and an amber ring marks it. Move to (32.15, 14.43), beside its east edge: `snap.kind` is `Edge` and `snap.point` is (32, 14.43), and a cyan ring marks it.
@@ -102,7 +102,7 @@ GET /api/state?what=drawing
   -> tool == "none"
   -> every helper true (step 50's Freeform with helpers), settings.roundLengths == true
   -> settings.showKeyGuide == true
-  -> settings.foundationTool == "Freeform" (step 50's preset)
+  -> settings.foundationTool == "Rectangle" (step 54's pick)
 ```
 
 ---
