@@ -1461,7 +1461,7 @@ TEST_F(DrawingCloseTest, TheFeedbackInputCarriesTheAccentTheMergeDistanceAltAndT
 namespace {
 
 	// The Rectangle tool through its input: presses and releases at screen points, as GameScene
-	// hands them over. The player's drawing settings are the designed defaults; the grid is 1 m.
+	// hands them over. The player's drawing settings are the designed defaults: Round lengths on.
 	class DrawingRectangleTest : public DrawingCloseTest {
 	  protected:
 		void SetUp() override {
@@ -1498,12 +1498,13 @@ namespace {
 
 } // namespace
 
-TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleOnTheGrid) {
-	clickCorner({2.3F, 0.8F});
+// No grid: the first corner is the pointer's, and the second's sides round to 0.1 m from it.
+TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleWithItsSidesRoundedFromTheFirstCorner) {
+	clickCorner({2.37F, 0.83F});
 	EXPECT_EQ(drawing->status().pointCount, 1);
 	EXPECT_TRUE(drawing->world().foundations().empty());
-	clickCorner({6.4F, 4.2F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}})) << lastToast();
+	clickCorner({6.41F, 4.22F});
+	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.37F, 0.83F}, {6.37F, 0.83F}, {6.37F, 4.23F}, {2.37F, 4.23F}})) << lastToast();
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_TRUE(drawing->isRectangleTool()) << "the tool stays on for the next one";
 }
@@ -1561,7 +1562,7 @@ TEST_F(DrawingRectangleTest, AReleaseOffTheWorldKeepsTheFirstCorner) {
 
 // Right after the first click the pointer is on the first corner, and a second corner level with
 // it in one axis spans nothing: there is no rectangle, so nothing reads refused, and a release
-// there places nothing and says nothing, by click or by a short drag back onto the same grid point.
+// there places nothing and says nothing, by click or by a short drag that rounds back onto it.
 TEST_F(DrawingRectangleTest, LevelCornersMakeNoRectangleSilently) {
 	clickCorner({2.0F, 1.0F});
 	for (const glm::vec2 level : {glm::vec2{2.0F, 1.0F}, glm::vec2{6.0F, 1.0F}, glm::vec2{2.0F, 4.0F}}) {
@@ -1574,8 +1575,7 @@ TEST_F(DrawingRectangleTest, LevelCornersMakeNoRectangleSilently) {
 		EXPECT_EQ(drawing->status().pointCount, 1);
 	}
 	drawing->activateRectangleTool();
-	// Pressed 0.4 m short of the grid point, released 0.625 m on, past the click distance: the
-	// same grid point.
+	// Released 0.625 m on, past the click distance: a side that rounds to 0.6 m, and no depth.
 	const glm::vec2 corner = seen.screenOf({1.6F, 1.0F});
 	pressAt(corner);
 	ASSERT_EQ(drawing->status().pointCount, 1);
@@ -1599,7 +1599,7 @@ TEST_F(DrawingRectangleTest, AReleaseFourToEightPixelsFromThePressIsADrag) {
 	EXPECT_EQ(toasts.back().first, "Cannot place");
 }
 
-// Alt places the first corner at the pointer, off the grid.
+/// Alt places the first corner at the pointer; the second's sides round from it.
 TEST_F(DrawingRectangleTest, AltOnTheFirstPressPlacesTheRawPointer) {
 	const glm::vec2 raw{2.3F, 0.8F};
 	const glm::vec2 corner = seen.screenOf(raw);
@@ -1656,7 +1656,8 @@ TEST_F(DrawingRectangleTest, BackspaceDropsTheFirstCorner) {
 	EXPECT_TRUE(drawing->world().foundations().empty());
 }
 
-// What placed the corner reaches the preview's plan, which draws the cross only for the grid.
+// What placed either corner reaches the preview's plan, which rings an existing corner or edge: the
+// freeform tool's adjacency snaps catch both corners before the rounding.
 TEST_F(DrawingRectangleTest, TheFeedbackKnowsWhatPlacedTheCorner) {
 	builtFloor({{20.0F, 0.0F}, {24.0F, 0.0F}, {24.0F, 4.0F}, {20.0F, 4.0F}});
 	const assets::PreviewStyle style;
@@ -1665,11 +1666,16 @@ TEST_F(DrawingRectangleTest, TheFeedbackKnowsWhatPlacedTheCorner) {
 		  drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, freeform);
 		  return drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText).rectangleSnap;
 	};
-	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::Grid);
+	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::None) << "the first corner: the pointer";
 	EXPECT_EQ(kindAt({20.1F, 0.1F}, false), construction::RectangleSnapKind::Vertex);
 	EXPECT_EQ(kindAt({22.3F, -0.1F}, false), construction::RectangleSnapKind::Edge);
+	clickCorner({12.0F, 9.0F});
+	ASSERT_EQ(drawing->status().pointCount, 1);
+	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::Rounded);
+	EXPECT_EQ(kindAt({20.1F, 0.1F}, false), construction::RectangleSnapKind::Vertex) << "the second corner too";
+	EXPECT_EQ(kindAt({22.3F, -0.1F}, false), construction::RectangleSnapKind::Edge);
 	EXPECT_EQ(kindAt({6.3F, 0.8F}, true), construction::RectangleSnapKind::None);
-	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::Grid) << "from the snap memo";
+	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::Rounded) << "from the snap memo";
 }
 
 namespace {
@@ -2668,6 +2674,10 @@ namespace {
 			EXPECT_FLOAT_EQ(actual.x, expected.x);
 			EXPECT_FLOAT_EQ(actual.y, expected.y);
 		}
+		static void expectNearPoint(Foundation::Vec2 actual, Foundation::Vec2 expected) {
+			EXPECT_NEAR(actual.x, expected.x, 1e-4F);
+			EXPECT_NEAR(actual.y, expected.y, 1e-4F);
+		}
 	};
 
 } // namespace
@@ -2730,24 +2740,24 @@ TEST_F(DrawingSnapshotTest, TheRectangleToolReportsItsCornerAndThePendingRectang
 		const world_sim::DrawingSnapshot shot = drawing->snapshot();
 		EXPECT_TRUE(shot.pressPending);
 		ASSERT_EQ(shot.points.size(), 1U);
-		expectPoint(shot.points.front(), {2.0F, 1.0F});
+		expectNearPoint(shot.points.front(), {2.0F, 1.0F}); // the pointer, through the camera
 	}
-	hover({6.3F, 4.2F});
+	hover({6.27F, 4.18F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	ASSERT_TRUE(shot.snap.has_value());
-	expectPoint(shot.snap->point, {6.0F, 4.0F}); // the grid's, not the pointer's
-	EXPECT_EQ(shot.snap->rectangleKind, construction::RectangleSnapKind::Grid);
+	expectNearPoint(shot.snap->point, {6.3F, 4.2F}); // the sides rounded to 0.1 m from the first corner, not the pointer
+	EXPECT_EQ(shot.snap->rectangleKind, construction::RectangleSnapKind::Rounded);
 	EXPECT_TRUE(shot.snap->closesShape) << "the next release commits the rectangle";
 	ASSERT_EQ(shot.rectangleCorners.size(), 4U);
 	expectPoint(shot.rectangleCorners[0], {2.0F, 1.0F});
-	expectPoint(shot.rectangleCorners[1], {6.0F, 1.0F});
-	expectPoint(shot.rectangleCorners[2], {6.0F, 4.0F});
-	expectPoint(shot.rectangleCorners[3], {2.0F, 4.0F});
+	expectPoint(shot.rectangleCorners[1], {6.3F, 1.0F});
+	expectPoint(shot.rectangleCorners[2], {6.3F, 4.2F});
+	expectPoint(shot.rectangleCorners[3], {2.0F, 4.2F});
 	EXPECT_FALSE(shot.rectangleLabel.empty());
 	const world_sim::DrawingFeedbackInput feedback =
 		drawing->feedbackInput(assets::PreviewStyle{}, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText);
 	EXPECT_EQ(shot.rectangleLabel, feedback.sizeLabel);
-	EXPECT_FLOAT_EQ(shot.status.areaSquareMeters, 12.0F);
+	EXPECT_NEAR(shot.status.areaSquareMeters, 13.76F, 1e-4F);
 }
 
 TEST_F(DrawingSnapshotTest, AWallChainReportsItsHostAndPoints) {

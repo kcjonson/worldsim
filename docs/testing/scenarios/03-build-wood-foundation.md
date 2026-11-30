@@ -130,11 +130,11 @@ Steps 12 to 61 read `/api/state?what=drawing`; keys are named as the README's dr
 
 12. Open the Build menu: it has one Foundation entry. Pick it: the Rectangle tool opens, the first pick this session (`tool` `foundationRectangle`, `settings.foundationTool` `Rectangle`). The config strip shows the tool picker with Rectangle picked, the Wood material card, and "Click or drag from a corner" (`status.hint`).
 
-13. Move the pointer to (40.4, 10.3): the white snapped-point marker (a dot with four ticks) sits on the whole-metre grid point nearest the pointer (`snap.kind` `Grid`, `snap.point` (40, 10)).
+13. Move the pointer to (40.4, 10.3): the white snapped-point marker (a dot with four ticks) sits where the pointer is (`snap.kind` `None`, `snap.point` (40.4, 10.3)). Move it to (40, 10).
 
 14. Click: a dot marks the first corner (`rectangle.firstCorner` (40, 10)), and the strip reads "Click the opposite corner" in its usual colour, not red (`status.valid` true).
 
-15. Move the pointer to (44, 7), 4 m right and 3 m up: a faint fill and outline follow it, labelled `4 m x 3 m` up and to the right of the marker (`rectangle.sizeLabel`, four `rectangle.corners`).
+15. Move the pointer to (44.04, 6.97), about 4 m right and 3 m up: a faint fill and outline follow it, its sides rounded to 0.1 m, labelled `4 m x 3 m` up and to the right of the marker (`snap.kind` `Rounded`, `snap.point` (44, 7), `rectangle.sizeLabel`, four `rectangle.corners`).
 
 16. Click: `?what=construction` lists another foundation with `"area":12`.
 

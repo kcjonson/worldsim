@@ -388,7 +388,6 @@ namespace assets {
 			parseEnum(root, "lengthRoundingOnGuides", cfg.lengthRoundingOnGuides, snappingErrors,
 					  {{"guideDistance", GuideRounding::GuideDistance}, {"segmentLength", GuideRounding::SegmentLength}});
 
-		cfg.rectangleAdjacencySnaps = flag("rectangleAdjacencySnaps", cfg.rectangleAdjacencySnaps);
 		cfg.doubleClickSeconds = number("doubleClickSeconds", cfg.doubleClickSeconds);
 		cfg.doubleClickDistancePx = number("doubleClickDistancePx", cfg.doubleClickDistancePx);
 
@@ -405,8 +404,6 @@ namespace assets {
 			defaults.angleReadout = settingFlag("angleReadout", defaults.angleReadout);
 			defaults.roundLengths = settingFlag("roundLengths", defaults.roundLengths);
 			defaults.showKeyGuide = settingFlag("showKeyGuide", defaults.showKeyGuide);
-			defaults.rectangleGridSpacingMeters =
-				d.child("rectangleGridSpacingMeters").text().as_float(defaults.rectangleGridSpacingMeters);
 			defaults.foundationTool = parseEnum(
 				d,
 				"foundationTool",

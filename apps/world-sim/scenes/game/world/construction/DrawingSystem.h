@@ -81,8 +81,8 @@ namespace world_sim {
 	/// Which structure tool is active while Drawing.
 	enum class ToolKind {
 		Foundation,			 // the Freeform tool: a polygon, point by point
-		FoundationRectangle, // the Rectangle tool: two opposite corners on the grid (D13)
-		FoundationEdit, // Add / Subtract on an existing foundation (Epic G3)
+		FoundationRectangle, // the Rectangle tool: two opposite corners (D13)
+		FoundationEdit,		 // Add / Subtract on an existing foundation (Epic G3)
 		Wall,
 		Opening,
 	};
@@ -530,8 +530,8 @@ namespace world_sim {
 		void handleRectangleMove(Foundation::Vec2 world, bool freeform);
 
 		/// The pending rectangle's fill and outline, the first corner, and planSnapFeedback's plan
-		/// (the size label, the grid cross, the existing corner's or edge's ring, and the
-		/// snapped-point marker). INTERIM.
+		/// (the size label, the existing corner's or edge's ring, and the snapped-point
+		/// marker). INTERIM.
 		void renderRectanglePreview(int viewportWidth, int viewportHeight, float uiScale);
 
 		/// Forget the pending rectangle and any press (the first corner is points_, cleared by the caller).

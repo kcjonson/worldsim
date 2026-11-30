@@ -442,7 +442,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
   - A refusal for the ground outranks both: over ground that cannot be built on, `verdict.valid` is false, `proposed` is true and `reason` says why.
 - `opening`: `type`, and `snap` or null when no wall is in range. The snap is `wall` (the segment id), `fractionAlongWall` (how far along that wall the opening sits: 0 at the wall's first vertex, 1 at its second) and `point`, which is on the wall's line.
 - `snap`: the snapped point, `kind`, `guides`, the length step, and `closesShape` (the next click closes the shape; in the Rectangle tool, commits it). Null while paused, and for the opening tool, whose snap is under `opening`.
-  - `kind` is a `SnapKind`: `None`, `Angle`, `Vertex`, `Edge`, `Origin`, `WallEndpoint`, `WallSegment`, `GuideLine` or `GuideCrossing`. In the Rectangle tool it is a `RectangleSnapKind`: `None`, `Vertex`, `Edge` or `Grid`. A close the rescue makes, with the pointer near the first point but not on it, has `kind` `None` and `closesShape` true.
+  - `kind` is a `SnapKind`: `None`, `Angle`, `Vertex`, `Edge`, `Origin`, `WallEndpoint`, `WallSegment`, `GuideLine` or `GuideCrossing`. In the Rectangle tool it is a `RectangleSnapKind`: `None` (the pointer as it is), `Vertex`, `Edge` or `Rounded` (the second corner, its sides from the first corner rounded to 0.1 m). A close the rescue makes, with the pointer near the first point but not on it, has `kind` `None` and `closesShape` true.
   - Each guide has `source` (`DrawnShape`, `NearbyStructure` or `WorldAxes`), `relation` (`Parallel`, `Perpendicular` or `AngleStep`), `from` (the node it runs from) and `distanceFromNodeMeters`.
   - `lengthSnap` is `None`, `Rounded`, `RoundedAlongGuide` or `CommonLength`; `lengthMeters` is the length the step set, and 0 when it set nothing. `segmentLengthMeters` is the distance from the last placed point to the snapped point whatever set it, or null with no placed point, so at a guide crossing `lengthMeters` can be 0 while the segment is 4.000. `matchedEdgeCount` and `commonLengthsMeters` are the common-length matches.
 - `verdict`: what the next click would get, read from the same check the strip and the preview read, for every tool the opening tool included: `valid`, `proposed` (false when the click would place nothing), and `reason` when refused. While paused, `verdict.valid` is true and, for the opening tool only, `status.valid` false.
@@ -478,7 +478,7 @@ A Freeform shape with two points placed and the pointer on a third:
  "verdict":{"valid":true,"proposed":true,"reason":""},
  "status":{"active":true,"material":"Wood","pointCount":2,"areaSquareMeters":0.000,"valid":true,"message":"","hint":"Keep placing points"},
  "settings":{"angleSteps":false,"guidesFromShape":false,"alignToExistingBuildings":false,"guidesFromWorldAxes":false,"guideCrossings":false,
-             "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,"rectangleGridSpacingMeters":1.000,
+             "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,
              "foundationTool":"Freeform"},
  "keyGuide":{"shown":true,"collapsed":false},"dialogOpen":false}
 ```
@@ -501,10 +501,9 @@ The defaults are `<DrawingSettingsDefaults>` in `assets/config/construction/snap
 | `angleReadout` | false | Angle readout |
 | `roundLengths` | true | Round lengths to 0.1 m |
 | `showKeyGuide` | true | Show key guide while drawing |
-| `rectangleGridSpacingMeters` | 1.000 | Grid spacing (rectangle tool): 1 meter or 0.5 meters |
 | `foundationTool` | Rectangle | No row: the presets and the config strip's tool picker set it |
 
-Every key but the last two is true or false. `rectangleGridSpacingMeters` is 1.000 or 0.500, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`.
+Every key but the last is true or false, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`.
 
 ### The camera view
 
@@ -540,7 +539,7 @@ For a scenario author. Everything goes through `/api/input`, the way a player's 
    - Subtract is offered only for an editable blueprint. It starts the Subtract tool.
    - Demolish starts the demolition; the wall and opening panels' only button is "Demolish".
    - A foundation that hosts walls offers "Demolish building" instead of "Demolish".
-4. The menus' and Settings' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash; `menu_quick_start` and `menu_settings` on the main menu; `top_bar_menu` and, in the pause menu, `pause_menu_settings`, `pause_menu_resume` and `pause_menu_main_menu`; in Settings `settings_back`, one `drawing_<name>_toggle` per switch (`drawing_align_existing_toggle`, `drawing_key_guide_toggle`) and `drawing_grid_spacing` (its segments are found by their text), and the three Drawing Settings presets, `drawing_preset_basic`, `drawing_preset_freeform` and `drawing_preset_helpers`. A click on a Settings switch at the row's left switches it. A click or a menu pick can take a frame to show in a state view, so a read sent right after it can still show the state from before; read again after a moment.
+4. The menus' and Settings' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash; `menu_quick_start` and `menu_settings` on the main menu; `top_bar_menu` and, in the pause menu, `pause_menu_settings`, `pause_menu_resume` and `pause_menu_main_menu`; in Settings `settings_back`, one `drawing_<name>_toggle` per switch (`drawing_align_existing_toggle`, `drawing_key_guide_toggle`), and the three Drawing Settings presets, `drawing_preset_basic`, `drawing_preset_freeform` and `drawing_preset_helpers`. A click on a Settings switch at the row's left switches it. A click or a menu pick can take a frame to show in a state view, so a read sent right after it can still show the state from before; read again after a moment.
 5. Place points with `ev=click,x,y`, the pixel from the camera formulas above. A point that is buildable at the Quick Start landing is (30, 10); the Rectangle from (30, 10) to (34, 13) places there, while (10, 10) is water.
 6. Read `what=construction` to see what was committed. The drawing view does not say that a shape was committed; it shows the tool's state, not the shapes it built.
 

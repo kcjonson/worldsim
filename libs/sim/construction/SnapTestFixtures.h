@@ -65,7 +65,6 @@ namespace construction::snap_test {
 			.guideCrossings = defaults.guideCrossings,
 			.commonLengths = defaults.commonLengths,
 			.roundLengths = defaults.roundLengths,
-			.rectangleGridSpacingMeters = defaults.rectangleGridSpacingMeters,
 		};
 	}
 

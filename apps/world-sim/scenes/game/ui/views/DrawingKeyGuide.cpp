@@ -42,7 +42,7 @@ namespace world_sim {
 						{{key("Click")}, "Place two opposite corners (or drag)"},
 						{{key("Backspace"), either, key("Esc"), either, key("Right-click")}, "Drop the first corner"},
 						{{key("Esc"), words("again")}, "Leave the tool"},
-						{{key("Alt")}, "Hold to place the raw cursor (no grid, no snapping)"},
+						{{key("Alt")}, "Hold to place the raw cursor (no snapping)"},
 					};
 				case ToolKind::Foundation:
 					return {

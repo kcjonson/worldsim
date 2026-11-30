@@ -2845,9 +2845,6 @@ TEST_F(DegreesLabelTest, ACornerWithEdgesWellOnScreenShowsItsDegreesInNearlyEver
 namespace {
 
 	// The Rectangle tool's look, from D13's Preview.
-	constexpr float kGridCrossArmPx = 5.0F;
-	constexpr float kGridCrossWidthPx = 1.25F;
-	constexpr float kGridCrossOpacity = 0.55F;
 	constexpr float kSizeLabelPlateGapPx = 9.0F; // the plate's corner off the snapped corner, diagonally
 
 	// The Rectangle tool with a first corner 4 m left of and 3 m below the snapped corner, which
@@ -2899,40 +2896,9 @@ namespace {
 
 } // namespace
 
-TEST_F(RectangleFeedbackTest, TheGridCrossIsPlannedExactlyWhenTheGridPlacedTheCorner) {
-	const Foundation::Vec2 corner{500.0F, 400.0F};
-	cornerAt(corner);
-	for (const auto kind :
-		 {construction::RectangleSnapKind::None, construction::RectangleSnapKind::Vertex, construction::RectangleSnapKind::Edge}) {
-		rectangleSnap = kind;
-		EXPECT_TRUE(crossAt(plan(), corner).empty()) << static_cast<int>(kind);
-	}
-	rectangleSnap = construction::RectangleSnapKind::Grid;
-	for (const float scale : {0.6F, 1.0F, 2.0F}) {
-		SCOPED_TRACE(::testing::Message() << "scale " << scale);
-		uiScale = scale;
-		const std::vector<FeedbackStroke> cross = crossAt(plan(), corner);
-		ASSERT_EQ(cross.size(), 2U);
-		for (const FeedbackStroke& arm : cross) {
-			const float halfLength = std::hypot(arm.points[1].x - arm.points[0].x, arm.points[1].y - arm.points[0].y) * 0.5F;
-			EXPECT_NEAR(halfLength, kGridCrossArmPx, 1e-3F) << "the arms stay in window pixels";
-			EXPECT_EQ(arm.width, kGridCrossWidthPx);
-			EXPECT_EQ(arm.layer, FeedbackLayer::Alignment) << "under the rectangle, as the prototype draws it";
-			EXPECT_FALSE(arm.dash.has_value());
-			EXPECT_EQ(arm.color.r, style.guideColorWorld.r);
-			EXPECT_EQ(arm.color.g, style.guideColorWorld.g);
-			EXPECT_EQ(arm.color.b, style.guideColorWorld.b);
-			EXPECT_EQ(arm.color.a, kGridCrossOpacity);
-		}
-		EXPECT_NE(cross[0].points[0].x == cross[0].points[1].x, cross[1].points[0].x == cross[1].points[1].x) << "one across, one up";
-	}
-	points.clear();
-	EXPECT_EQ(crossAt(plan(), corner).size(), 2U) << "the first corner's grid point too";
-}
-
 // The snapped-point marker on the snapped corner, whatever placed it, with the first corner placed
-// and before it, over the cross and the rings; its dot red where the press or the rectangle is refused.
-TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheCrossAndTheRings) {
+// and before it, over the rings, and no cross on it; its dot red where the press or the rectangle is refused.
+TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheRings) {
 	const Foundation::Vec2 corner{500.0F, 400.0F};
 	cornerAt(corner);
 	for (const bool firstCornerPlaced : {true, false}) {
@@ -2944,7 +2910,7 @@ TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheCrossAn
 			 {construction::RectangleSnapKind::None,
 			  construction::RectangleSnapKind::Vertex,
 			  construction::RectangleSnapKind::Edge,
-			  construction::RectangleSnapKind::Grid}) {
+			  construction::RectangleSnapKind::Rounded}) {
 			rectangleSnap = kind;
 			for (const bool refused : {false, true}) {
 				SCOPED_TRACE(::testing::Message() << "kind " << static_cast<int>(kind) << ", first corner " << firstCornerPlaced << ", refused " << refused);
@@ -2960,11 +2926,7 @@ TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheCrossAn
 				for (const FeedbackRing& ring : result.rings) {
 					EXPECT_LT(ring.layer, FeedbackLayer::CursorOutline) << "the ring under the marker";
 				}
-				const std::vector<FeedbackStroke> cross = crossAt(result, corner);
-				EXPECT_EQ(cross.size(), kind == construction::RectangleSnapKind::Grid ? 2U : 0U);
-				for (const FeedbackStroke& arm : cross) {
-					EXPECT_LT(arm.layer, FeedbackLayer::CursorOutline) << "the cross under the marker";
-				}
+				EXPECT_TRUE(crossAt(result, corner).empty()) << "no grid, no cross";
 			}
 		}
 	}
@@ -2992,7 +2954,7 @@ TEST_F(RectangleFeedbackTest, AnExistingCornerOrEdgeIsRingedAndNothingElseIs) {
 	EXPECT_EQ(rings[0].color.r, style.snapEdgeColor.r);
 	EXPECT_EQ(rings[0].color.b, style.snapEdgeColor.b);
 
-	for (const auto kind : {construction::RectangleSnapKind::None, construction::RectangleSnapKind::Grid}) {
+	for (const auto kind : {construction::RectangleSnapKind::None, construction::RectangleSnapKind::Rounded}) {
 		rectangleSnap = kind;
 		EXPECT_TRUE(plan().rings.empty()) << static_cast<int>(kind);
 	}
@@ -3006,7 +2968,7 @@ TEST_F(RectangleFeedbackTest, TheSizeLabelSitsUpRightOfTheCursorWhicheverWayTheR
 	for (const Foundation::Vec2 towardFirstCorner : {Foundation::Vec2{-4.0F, -3.0F}, {4.0F, -3.0F}, {4.0F, 3.0F}, {-4.0F, 3.0F}}) {
 		SCOPED_TRACE(::testing::Message() << towardFirstCorner.x << ", " << towardFirstCorner.y);
 		cornerAt(corner, towardFirstCorner);
-		for (const auto kind : {construction::RectangleSnapKind::Grid, construction::RectangleSnapKind::None}) {
+		for (const auto kind : {construction::RectangleSnapKind::Rounded, construction::RectangleSnapKind::None}) {
 			rectangleSnap = kind;
 			const FeedbackLabel label = plannedSizeLabel();
 			EXPECT_EQ(label.text, "4 m x 3 m");
@@ -3022,7 +2984,7 @@ TEST_F(RectangleFeedbackTest, TheSizeLabelSitsUpRightOfTheCursorWhicheverWayTheR
 // Near each screen edge the label takes the first of up right, up left, and down left whose plate
 // fits, and stays on the screen and off the pointer's lower right.
 TEST_F(RectangleFeedbackTest, TheSizeLabelStaysOnScreenNearEachEdge) {
-	rectangleSnap = construction::RectangleSnapKind::Grid;
+	rectangleSnap = construction::RectangleSnapKind::Rounded;
 	const struct {
 		const char*		 where;
 		Foundation::Vec2 corner;
@@ -3048,12 +3010,12 @@ TEST_F(RectangleFeedbackTest, TheSizeLabelStaysOnScreenNearEachEdge) {
 	}
 }
 
-// The label's text and plate follow the interface size and its 9 px gap does not; the cross and
-// the ring stay in window pixels.
+// The label's text and plate follow the interface size and its 9 px gap does not; the ring stays
+// in window pixels.
 TEST_F(RectangleFeedbackTest, TheSizeLabelFollowsTheInterfaceSizeAndNothingElseDoes) {
 	const Foundation::Vec2 corner{500.0F, 400.0F};
 	cornerAt(corner);
-	rectangleSnap = construction::RectangleSnapKind::Grid;
+	rectangleSnap = construction::RectangleSnapKind::Rounded;
 	const DrawingFeedbackPlan atOne = plan();
 	ASSERT_EQ(atOne.labels.size(), 1U);
 	const float sizeAtOne = atOne.labels[0].sizePx;

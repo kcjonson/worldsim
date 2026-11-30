@@ -329,7 +329,6 @@ TEST_F(ConstructionRegistryTest, Snapping_Parsed) {
 
 	EXPECT_FLOAT_EQ(s.lengthIncrementMeters, 0.1F);
 	EXPECT_EQ(s.lengthRoundingOnGuides, GuideRounding::GuideDistance);
-	EXPECT_TRUE(s.rectangleAdjacencySnaps);
 	EXPECT_FLOAT_EQ(s.doubleClickSeconds, 0.4F);
 	EXPECT_FLOAT_EQ(s.doubleClickDistancePx, 4.0F);
 
@@ -347,7 +346,6 @@ TEST_F(ConstructionRegistryTest, Snapping_Parsed) {
 	EXPECT_EQ(d.angleReadout, inCode.angleReadout);
 	EXPECT_EQ(d.roundLengths, inCode.roundLengths);
 	EXPECT_EQ(d.showKeyGuide, inCode.showKeyGuide);
-	EXPECT_FLOAT_EQ(d.rectangleGridSpacingMeters, inCode.rectangleGridSpacingMeters);
 	EXPECT_EQ(d.foundationTool, inCode.foundationTool);
 }
 
@@ -366,7 +364,7 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheClickLimitsInTheFile) {
 }
 
 // A new player meets the Rectangle tool and no helpers: every helper off, Round lengths and
-// Show key guide on, a 1 m grid (building-construction D14).
+// Show key guide on (building-construction D14).
 TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	ASSERT_TRUE(ConstructionRegistry::Get().load(constructionConfigFolder().string()));
 	const DrawingSettingsDefaults& shipped = ConstructionRegistry::Get().snapping().drawingSettingsDefaults;
@@ -380,7 +378,6 @@ TEST_F(ConstructionRegistryTest, Snapping_ShipsTheDesignedPlayerDefaults) {
 	EXPECT_FALSE(shipped.angleReadout);
 	EXPECT_TRUE(shipped.roundLengths);
 	EXPECT_TRUE(shipped.showKeyGuide);
-	EXPECT_FLOAT_EQ(shipped.rectangleGridSpacingMeters, 1.0F);
 	EXPECT_EQ(shipped.foundationTool, FoundationTool::Rectangle);
 }
 
@@ -417,7 +414,6 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
   <commonLengthWallsReadInsetFoundation>false</commonLengthWallsReadInsetFoundation>
   <lengthIncrementMeters>0.25</lengthIncrementMeters>
   <lengthRoundingOnGuides>segmentLength</lengthRoundingOnGuides>
-  <rectangleAdjacencySnaps>false</rectangleAdjacencySnaps>
   <doubleClickSeconds>0.25</doubleClickSeconds>
   <doubleClickDistancePx>6.0</doubleClickDistancePx>
   <DrawingSettingsDefaults>
@@ -431,7 +427,6 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
     <angleReadout>true</angleReadout>
     <roundLengths>false</roundLengths>
     <showKeyGuide>false</showKeyGuide>
-    <rectangleGridSpacingMeters>0.5</rectangleGridSpacingMeters>
     <foundationTool>freeform</foundationTool>
   </DrawingSettingsDefaults>
 </ConstructionSnapping>)";
@@ -473,7 +468,6 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 
 	EXPECT_FLOAT_EQ(s.lengthIncrementMeters, 0.25F);
 	EXPECT_EQ(s.lengthRoundingOnGuides, GuideRounding::SegmentLength);
-	EXPECT_FALSE(s.rectangleAdjacencySnaps);
 	EXPECT_FLOAT_EQ(s.doubleClickSeconds, 0.25F);
 	EXPECT_FLOAT_EQ(s.doubleClickDistancePx, 6.0F);
 
@@ -488,7 +482,6 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_TRUE(d.angleReadout);
 	EXPECT_FALSE(d.roundLengths);
 	EXPECT_FALSE(d.showKeyGuide);
-	EXPECT_FLOAT_EQ(d.rectangleGridSpacingMeters, 0.5F);
 	EXPECT_EQ(d.foundationTool, FoundationTool::Freeform);
 }
 
@@ -784,10 +777,6 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeGuideAndLengthKeys)
 		"<?xml version=\"1.0\"?>\n<ConstructionSnapping><commonLengthMaxCount>16</commonLengthMaxCount></ConstructionSnapping>"
 	));
 	ConfigValidator::clearErrors();
-	expectSnappingRejected(
-		"<DrawingSettingsDefaults><rectangleGridSpacingMeters>0.75</rectangleGridSpacingMeters></DrawingSettingsDefaults>",
-		"rectangleGridSpacingMeters"
-	);
 	// With the angle window tied to the 15 degree step it is 7.5, so 8 is not below it.
 	expectSnappingRejected("<guideDirectionToleranceDegrees>8</guideDirectionToleranceDegrees>", "guideDirectionToleranceDegrees");
 	expectSnappingRejected("<angleIncrementDegrees>100</angleIncrementDegrees>", "angleIncrementDegrees");

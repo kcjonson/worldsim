@@ -460,7 +460,7 @@ namespace world_sim::testing {
 
 		// The Settings list's content is taller than the reference canvas, so it scrolls there; it fits without
 		// scrolling from this canvas height at the default interface size.
-		constexpr float kSettingsListFitsFromCanvasHeight = 1180.0F;
+		constexpr float kSettingsListFitsFromCanvasHeight = 1080.0F;
 
 		// The prototype modal's cap, which the dossier's panel keeps to.
 		constexpr float kDossierMaxWidthShare = 0.92F;

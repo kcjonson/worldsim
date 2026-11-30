@@ -89,9 +89,6 @@
   <lengthIncrementMeters>0.1</lengthIncrementMeters>
   <lengthRoundingOnGuides>guideDistance</lengthRoundingOnGuides>
 
-  <!-- Rectangle tool: land on existing corners and edges before the grid. -->
-  <rectangleAdjacencySnaps>true</rectangleAdjacencySnaps>
-
   <!-- Two left releases on the world this close in time are a double-click: with the wall
        tool, the second ends the chain. -->
   <doubleClickSeconds>0.4</doubleClickSeconds>
@@ -104,7 +101,7 @@
   <!-- The player's Drawing Settings at first launch, what a new player meets: every
        helper off (the Rectangle tool covers the square building; a rectangle's fourth
        corner lands on the crossing of two guides once world-axis guides and crossings are
-       switched on), Round lengths and Show key guide on, a 1 m grid, and Build > Foundation
+       switched on), Round lengths and Show key guide on, and Build > Foundation
        opening the Rectangle tool (foundationTool: rectangle or freeform). -->
   <DrawingSettingsDefaults>
     <angleSteps>false</angleSteps>
@@ -117,7 +114,6 @@
     <angleReadout>false</angleReadout>
     <roundLengths>true</roundLengths>
     <showKeyGuide>true</showKeyGuide>
-    <rectangleGridSpacingMeters>1.0</rectangleGridSpacingMeters>
     <foundationTool>rectangle</foundationTool>
   </DrawingSettingsDefaults>
 

@@ -75,7 +75,7 @@ The colonist dossier is 760 ui px wide and as tall as its tallest tab needs, mea
 - The colonist dossier, on each of its eight tabs: its panel is the same size on all eight at each window and interface size, inside the cap, and shorter than the cap on the reference canvas, where its tallest tab fills the tab area to within a pixel. A second test fills the open colonist's pack and checks the panel keeps its size, then opens it again while it's open, for the same colonist and then for another: the panel keeps its size while the content follows, and closed and opened again for the other colonist it takes that colonist's own, shorter, size.
 - The crafting, storage and pause dialogs over the HUD.
 
-Scrollbars: `tasks_scroll` may scroll at every size, and the dossier's tab area only on canvases too short for its held height under the 86% cap. The settings list is taller than the reference canvas (1000 ui px) at the default size, so it scrolls there; it fits without scrolling from a canvas 1180 ui px tall, and its bar is allowed only on shorter canvases, where its rows keep clear of the bar.
+Scrollbars: `tasks_scroll` may scroll at every size, and the dossier's tab area only on canvases too short for its held height under the 86% cap. The settings list is taller than the reference canvas (1000 ui px) at the default size, so it scrolls there; it fits without scrolling from a canvas 1080 ui px tall, and its bar is allowed only on shorter canvases, where its rows keep clear of the bar.
 
 Scenario `docs/testing/scenarios/17-interface-size.md` is the by-hand pass: the setting applies at once, is saved, and the HUD holds at 60 and 120%.
 

@@ -708,8 +708,9 @@ namespace world_sim {
 		auto&			  registry = ConstructionRegistry::Get();
 		const SnapMemoKey key = snapMemoKey(world, freeform, nullptr);
 		if (!reuseSnapMemo(key)) {
+			const std::optional<Foundation::Vec2>	firstCorner = points_.empty() ? std::nullopt : std::optional(points_.front());
 			const construction::RectangleCornerSnap corner =
-				construction::snapRectangleCorner(constructionWorld_, registry.snapping(), key.aids, world, freeform);
+				construction::snapRectangleCorner(constructionWorld_, registry.snapping(), key.aids, world, firstCorner, freeform);
 			snapMemoResult_ = construction::SnapResult{.point = corner.point};
 			snapMemoRectangleSnapKind_ = corner.kind;
 			snapMemoValidation_ = {};
@@ -2407,8 +2408,7 @@ namespace world_sim {
 			 return camera_->worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
 
-		// The prototype's order: the grid cross (the feedback's alignment layer), then the first
-		// corner, the fill, and the outline, then the rings, the size label, and the marker over
+		// The prototype's order: the first corner, the fill, and the outline, then the rings, the size label, and the marker over
 		// them. The rectangle draws at the rings' key before the feedback, so the rings, drawn
 		// later at the same key, go over it.
 		const std::int32_t rectangleKey = feedbackLayerKey(ToolKind::FoundationRectangle, FeedbackLayer::Marker);

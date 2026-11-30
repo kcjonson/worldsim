@@ -4,8 +4,8 @@
 // guides behind the snapped point, their markers and distance labels, the segment's
 // length label, the common-length marks, the angle readout, the first point's close ring
 // and halo, the snapped-point marker, and the wall tool's snap-target ring. The Rectangle
-// tool draws the snapped-point marker and its own: the size label, a cross on the grid
-// point, and a ring on an existing corner or edge.
+// tool draws the snapped-point marker and its own: the size label and a ring on an
+// existing corner or edge.
 // One rule: solid is geometry, dotted and part transparent is alignment, small solid
 // markers state a fact. Sizes are window pixels and never scale with zoom; only the
 // label text and its plate are in ui px, following the interface size.
@@ -78,7 +78,7 @@ namespace world_sim {
 
 	/// The order things draw in, each above the one before.
 	enum class FeedbackLayer {
-		Alignment,	   // guides, the close ring, the matched edges' faint bands, and the Rectangle tool's grid cross
+		Alignment,	   // guides, the close ring, the matched edges' faint bands
 		Marker,		   // right-angle markers, the close halo, the common-length ticks, the angle readout's arcs, and the Rectangle tool's rings
 		LabelPlate,	   // the dark plate behind each label
 		Label,		   // the segment label, the size label, guide distance labels, and the angle readout's degrees

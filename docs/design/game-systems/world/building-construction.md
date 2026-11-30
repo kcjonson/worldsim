@@ -58,7 +58,7 @@ V1: **wood** and **stone**. A foundation is one material throughout; no mixed-ma
 
 Drawing comes in three levels, and a new player meets the first. The point is onboarding: a first colony shouldn't die, and a first-time player shouldn't leave, because the drawing tools asked too much of them at once. So the default draws a good square building in two clicks, freeform drawing is one choice away, and the precision helpers wait in Drawing Settings for whoever wants them.
 
-1. **Basic: the Rectangle tool.** The default foundation tool. Two clicks, or a drag, make an axis-aligned rectangle with its corners on a 1 m grid.
+1. **Basic: the Rectangle tool.** The default foundation tool. Two clicks, or a drag, make an axis-aligned rectangle. Each corner lands on an existing building's corner or edge when one is near, and otherwise where the pointer is; the sides round to 0.1 m.
 2. **Freeform: the Freeform tool, helpers off.** Any polygon, point by point. It still lands on existing corners and edges, closes on its first point, and rounds segment lengths to 0.1 m; nothing else pulls the cursor.
 3. **Freeform with helpers.** Each helper in [Drawing Settings](#drawing-settings) switches on one kind of snapping together with what it draws. They are independent: a player can take one, several, or all of them.
 
@@ -71,15 +71,15 @@ Every drawing tool pauses while the pointer is outside the game's window or the 
 #### Rectangle tool
 
 1. Click one corner, then the opposite corner. Or press on one corner, drag, and release on the other: a release more than 4 screen pixels (logical pixels, before any HiDPI scaling) from the press finishes the rectangle, and a shorter one counts as a click, so the next click finishes it.
-2. Each corner snaps, first that applies wins:
+2. Each corner snaps, first that applies wins, with the Freeform tool's own adjacency snaps and radii:
    1. A corner of an existing foundation within 0.4 m (the vertex snap radius).
-   2. An edge of an existing foundation within 0.3 m (the edge snap radius), at the nearest point on the edge. When that edge runs along a world axis, the point also rounds to the grid along it, as long as the rounded point stays on the edge.
-   3. The nearest grid point. The grid is square, aligned to the world axes, anchored at the world origin, and spaced 1 m (0.5 m is the other choice in Drawing Settings).
-3. The rectangle spans the two corners, its edges on the world axes. While the second corner is pending it previews as a faint fill and outline, and a label beside the cursor reads its size, `4 m x 3 m` (meters, to the millimetre, trailing zeros dropped). When the grid places the cursor a small cross marks the grid point.
+   2. An edge of an existing foundation within 0.3 m (the edge snap radius), at the nearest point on the edge.
+   3. Where the pointer is. For the second corner, with "Round lengths to 0.1 m" on, the rectangle's width and depth, measured from the first corner, each round to the nearest 0.1 m; the first corner has nothing to measure from and is not rounded.
+3. The rectangle spans the two corners, its edges on the world axes. While the second corner is pending it previews as a faint fill and outline, and a label beside the cursor reads its size, `4 m x 3 m` (meters, to the millimetre, trailing zeros dropped).
 4. A second corner level with the first in either axis (no width or no depth, under 1 mm) makes no rectangle: the click places nothing, and the first corner waits for another click.
 5. Finishing creates the foundation blueprint. The shape constraints apply as to any drawn shape: an invalid rectangle previews red with its reason and the click is refused.
 
-**Esc**, **Backspace**, or right-click drops the first corner; a second Esc exits the tool. Holding **Alt** places the raw cursor: no grid and no adjacency. The rectangle tool has no guides, angle steps, common lengths, or length rounding (the grid does that job), and none of the helpers' drawings appear. It cannot be rotated; a rotated building is drawn with the Freeform tool.
+**Esc**, **Backspace**, or right-click drops the first corner; a second Esc exits the tool. Holding **Alt** places the raw cursor: no adjacency and no rounding. The rectangle tool has no guides, angle steps, or common lengths, and none of the helpers' drawings appear. It cannot be rotated; a rotated building is drawn with the Freeform tool.
 
 #### Freeform tool
 
@@ -119,7 +119,7 @@ Length rounding is not a helper: it is basic behaviour, on by default, with its 
 
 ### Snapping and guides
 
-Pure freeform produces accidental 87-degree corners and 4.97 m walls that read as mistakes. The basic tools avoid them by construction (the grid, the length rounding); the helpers are the precise version, and each is escapable with Alt. Mechanism, config, and tests: [architecture D12](../../../technical/building-construction-architecture.md#d12-snap-engine-helpers-guides-lengths).
+Pure freeform produces accidental 87-degree corners and 4.97 m walls that read as mistakes. The basic tools avoid them by construction (the rectangle's square corners, the length rounding); the helpers are the precise version, and each is escapable with Alt. Mechanism, config, and tests: [architecture D12](../../../technical/building-construction-architecture.md#d12-snap-engine-helpers-guides-lengths).
 
 **Whole priority order, Freeform tool** (first that applies wins; the helper a step needs is in brackets):
 
@@ -163,7 +163,7 @@ When the cursor comes within 0.3 m of a guide it locks on and the guide draws. G
 - *Where it applies.* Only where the point can still slide: a single guide, the angle step, or the raw cursor, and only once a point is placed. Never on the close, an existing corner or edge, a wall endpoint or junction, or a crossing, and never in the rectangle tool. A crossing keeps its point even when a common length would catch along one of its guides; a config switch lets the length win (the crossing then gives way to that guide alone), off by default.
 - *Look.* The segment's length label reads `4.00 m =`, bold in the accent colour. A short tick crosses the segment at the snapped end, and every edge that shares the length gets a faint highlight and the drafting double tick at its middle. A label also reads `=` when another rule (a crossing, say) happens to land on a kept length.
 
-**Length rounding.** With "Round lengths to 0.1 m" on (the default), a segment's length rounds to the nearest 0.1 m wherever the length step applies, unless a common length caught. On a single guide through a point other than the previous one (a building corner, an inset corner, the first point), the guide's own distance and the segment's length can't both be round, and the distance along the guide from its own point rounds instead, the number its label shows; before any point is placed that is the only one there is. The config can switch this to rounding the segment's length. The increment is in meters and the same at every zoom. Rounding never moves a fixed point, never applies under Alt, and never in the rectangle tool, whose grid does the job.
+**Length rounding.** With "Round lengths to 0.1 m" on (the default), a segment's length rounds to the nearest 0.1 m wherever the length step applies, unless a common length caught. On a single guide through a point other than the previous one (a building corner, an inset corner, the first point), the guide's own distance and the segment's length can't both be round, and the distance along the guide from its own point rounds instead, the number its label shows; before any point is placed that is the only one there is. The config can switch this to rounding the segment's length. The increment is in meters and the same at every zoom. Rounding never moves a fixed point and never applies under Alt. In the rectangle tool it rounds the second corner's width and depth from the first corner instead (Rectangle tool, above).
 
 **Look.** One rule: solid means geometry, dotted and part transparent means alignment, small solid markers state a fact.
 
@@ -195,7 +195,7 @@ Walls square a rotated chain the same way, and a closed loop of walls is one cha
 
 The designer's case: four small shacks for the colonists, each the size of the first.
 
-*With the Rectangle tool* (basic). The first shack is built from (0, 0) to (4, 3). A click near (6.3, 0.8) puts a corner on the grid at (6, 1); a click near (9.6, 3.7) puts the opposite corner at (10, 4), and the label reads `4 m x 3 m`. The grid makes every shack the same size by itself. A shack meant to sit against the first starts on its corner: a click near (4.2, 0.25) lands on (4, 0), the existing corner, not the grid.
+*With the Rectangle tool* (basic). The first shack is built from (0, 0) to (4, 3). A click at (6.3, 0.8) puts a corner there, where the pointer is; a click near (10.27, 3.84) puts the opposite corner at (10.3, 3.8), its width and depth rounded from 3.97 m and 3.04 m to 4.0 m and 3.0 m, and the label reads `4 m x 3 m`. Rounding makes the next shack the same size whenever the pointer comes within 5 cm of it. A shack meant to sit against the first starts on its corner: a click near (4.2, 0.25) lands on (4, 0), the existing corner, and a click near (8.04, 2.97) puts the opposite corner at (8, 3).
 
 *With the Freeform tool and helpers* (Common lengths, Align to existing buildings, Guides from the shape, Guides from the world axes, Crossings, and Angle steps on). The first shack is 4 m by 3 m turned 20 degrees, corners at (0, 0), (3.759, 1.368), (2.733, 4.187), and (-1.026, 2.819). It offers exactly two common lengths, 4.00 m and 3.00 m, two edges each.
 
@@ -505,7 +505,7 @@ Changing material or thickness mid-session applies to the next shape, not shapes
 
 A "Drawing Settings" pane in the game's Settings holds the player's choices about the drawing tools. Everything else about snapping (every radius, range, tolerance, count, the priority rule, the length increment's value, and the look) is tuning in the construction config file, not a player setting. Defaults are what a new player meets: the rectangle tool and no helpers.
 
-Three buttons lead the pane, under its heading and above the first switch, for the three levels of drawing: **Basic** (the Rectangle tool, every helper off), **Freeform** (the Freeform tool, every helper off), and **Freeform with helpers** (the Freeform tool, every helper on). Each sets the eight helpers, turns Round lengths on, and makes its tool the one Build > Foundation opens; it leaves Show key guide and the grid spacing as they are. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A foundation tool left on in the paused game with nothing placed becomes the preset's tool on returning to it; one with a point or a corner placed keeps its shape and its tool, and the preset's tool opens at the next Build > Foundation.
+Three buttons lead the pane, under its heading and above the first switch, for the three levels of drawing: **Basic** (the Rectangle tool, every helper off), **Freeform** (the Freeform tool, every helper off), and **Freeform with helpers** (the Freeform tool, every helper on). Each sets the eight helpers, turns Round lengths on, and makes its tool the one Build > Foundation opens; it leaves Show key guide as it is. They are one-shot: no preset is stored, none stays highlighted, and changing a switch afterwards is ordinary. A line under them says what each does. A foundation tool left on in the paused game with nothing placed becomes the preset's tool on returning to it; one with a point or a corner placed keeps its shape and its tool, and the preset's tool opens at the next Build > Foundation.
 
 | Setting | Default | What the player reads |
 |---------|---------|-----------------------|
@@ -519,7 +519,6 @@ Three buttons lead the pane, under its heading and above the first switch, for t
 | Angle readout | off | Show the angle of a corner that is not square. |
 | Round lengths to 0.1 m | on | Segment lengths come out round. |
 | Show key guide while drawing | on | A small panel with the keys and what the lines mean. |
-| Grid spacing (rectangle tool) | 1 m (or 0.5 m) | Rectangle corners snap to this grid. |
 | Foundation tool | Rectangle (or Freeform) | No control of its own: the presets and the config strip's tool picker set it. |
 
 The first eight are the helpers (Foundations > Drawing > Helpers); each turns on its snapping and its drawing together, in the Freeform and wall tools. The "15 degree" and "0.1 m" in the labels come from the config values.
@@ -532,7 +531,7 @@ Keys per tool:
 
 | Tool | Keys |
 |------|------|
-| Rectangle | Click: place two opposite corners (or drag). Backspace / Esc / Right-click: drop the first corner. Esc again: leave the tool. Alt: hold to place the raw cursor (no grid, no snapping). |
+| Rectangle | Click: place two opposite corners (or drag). Backspace / Esc / Right-click: drop the first corner. Esc again: leave the tool. Alt: hold to place the raw cursor (no snapping). |
 | Freeform | Click: place a point. Click point 1: close the shape. Backspace: undo a point. Esc / Right-click: cancel the shape. Esc again: leave the tool. Alt: hold to turn snapping off. |
 | Wall | Click: place a point. Click point 1: close the loop. Double-click / Enter: end the wall. Right-click: end the wall and leave the tool. Backspace: undo a point. Esc: end the wall. Esc again: leave the tool. Ctrl+click a foundation edge: wall the whole edge. Alt: hold to turn snapping off. |
 | Door or window | Click a wall: place it. Esc / Right-click: leave the tool. |
@@ -602,7 +601,7 @@ Wall blueprints have no vertex editing; segments are cheap, cancel and redraw.
 | Enter | End wall chain |
 | Right-click / Esc | End wall chain (right-click also leaves the wall tool); cancel in-progress shape or the rectangle's first corner; second Esc exits tool |
 | Backspace | Undo last point (drawing); drop the rectangle's first corner; delete vertex (shape editing) |
-| Alt (hold) | Freeform: no grid, angle steps, guides, or length snapping (snaps to existing corners, edges, and walls stay on, except in the rectangle tool, which takes the raw cursor) |
+| Alt (hold) | Freeform: no angle steps, guides, or length snapping (snaps to existing corners, edges, and walls stay on, except in the rectangle tool, which takes the raw cursor) |
 | Ctrl+click foundation edge | Fill edge with wall |
 | Shift+click | Add to selection |
 | ? or H | Collapse or reopen the key guide (while a drawing tool is active) |
@@ -619,9 +618,9 @@ In the spirit of everything else in the game, no magic numbers in code. Constrai
 | Wall thickness presets | per material: thickness values (meters) and their stat multipliers |
 | Pathing clearance | the root constant the distance constraints derive from |
 | Shape constraints | min corner angle, min point spacing, segment clearance, min/max area, max points |
-| Snap behavior | angle step, snap radii, guide range, catch distance, angle catch window, merge distance, crossing minimum angle and radius, direction tolerance, nearby-direction and corner counts, the priority rule, the rectangle tool's adjacency switch |
+| Snap behavior | angle step, snap radii, guide range, catch distance, angle catch window, merge distance, crossing minimum angle and radius, direction tolerance, nearby-direction and corner counts, the priority rule |
 | Common lengths and rounding | sources, range, catch, merge tolerance, count, minimum, whether a length beats a crossing, the length increment (0.1 m) and what rounds on a guide through another point |
-| Drawing Settings defaults | each setting's default (helpers off, Round lengths on, key guide on, 1 m grid) |
+| Drawing Settings defaults | each setting's default (helpers off, Round lengths on, key guide on) |
 | Drawing look | guide dot pattern, width, opacity, colour (one, or by source), marker opacity and sizes, label size and decimals |
 | Construction | refund percentage, max concurrent builders per size, work formulas' factors |
 | Opening types | widths (meters), margins, materials allowed |
@@ -704,6 +703,9 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 
 - **Right-click keeps the wall chain's placed segments**, from the owner: "when building wall segments, after the first segement is placed, right click should exit and leave the previously placed segements, not remove them". In the game as it stood, right-click already kept them (it ended the chain as Esc does), so what changed is the exit.
 - **Right-click leaves the wall tool at every stage**, chosen in the build, not by the owner, over leaving only once a segment is placed: with only the first point placed it drops the point and leaves, and with nothing placed it leaves, as it did. Esc keeps its two steps, ending the chain and then leaving, so a player who wants another chain has Esc or Enter.
+- **No grid in the Rectangle tool**, over the prototype's grid (1 m, or 0.5 m in Drawing Settings), from the owner: "when in square mode, it should not snap to a grid on the first point (or any point)", and "we are deliverately non grided, thats the whole point of this engine!" Both corners go where the pointer is unless existing geometry catches them; the grid spacing setting and the cross drawn on a grid point went with the grid.
+- **The Rectangle tool takes the Freeform tool's geometry snaps**, from the owner: "yes, the rectangle snap should snap to the same geometry snaps that freeform does if they exist." Read in the build, not by the owner, as the adjacency snaps to existing corners and edges, with the Freeform tool's radii, on both corners, and not the helper guides: the rectangle still takes no guides, angle steps, or common lengths. An edge catches the corner at the nearest point on the edge, as in the Freeform tool, and the rectangle has no switch of its own for these snaps.
+- **The rectangle's sides round to 0.1 m from the first corner**, chosen in the build, not by the owner, over leaving the second corner where the pointer is: with Round lengths on, the width and depth round as a Freeform segment's length does, and an existing corner or edge wins over the rounding, as adjacency does in the Freeform tool. The first corner has nothing to measure from and is not rounded.
 
 ## Addendum: enclosed look decisions
 

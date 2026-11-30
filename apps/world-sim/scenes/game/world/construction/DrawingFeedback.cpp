@@ -44,11 +44,7 @@ namespace world_sim {
 		constexpr float kCursorTickLengthPx = 5.0F; // to 16 px at the default radius
 		constexpr float kCursorTickWidthPx = 2.0F;
 		constexpr float kCursorTickOutlineWidthPx = 6.0F;
-		// The Rectangle tool's cross on the grid point that placed its corner, and its ring on an
-		// existing corner or edge, from the prototype.
-		constexpr float kGridCrossArmPx = 5.0F;
-		constexpr float kGridCrossWidthPx = 1.25F;
-		constexpr float kGridCrossOpacity = 0.55F;
+		// The Rectangle tool's ring on an existing corner or edge, from the prototype.
 		constexpr float kRectangleCornerRingRadiusPx = 8.0F;
 		constexpr float kRectangleEdgeRingRadiusPx = 7.0F;
 		// Common lengths: a tick across the segment at the snapped end, and on each edge of the
@@ -193,8 +189,6 @@ namespace world_sim {
 			float cursorTickLengthPx;
 			float cursorTickWidthPx;
 			float cursorTickOutlineWidthPx;
-			float gridCrossArmPx;
-			float gridCrossWidthPx;
 			float rectangleCornerRingRadiusPx;
 			float rectangleEdgeRingRadiusPx;
 			float segmentLabelPx;
@@ -241,8 +235,6 @@ namespace world_sim {
 				.cursorTickLengthPx = kCursorTickLengthPx,
 				.cursorTickWidthPx = kCursorTickWidthPx,
 				.cursorTickOutlineWidthPx = kCursorTickOutlineWidthPx,
-				.gridCrossArmPx = kGridCrossArmPx,
-				.gridCrossWidthPx = kGridCrossWidthPx,
 				.rectangleCornerRingRadiusPx = kRectangleCornerRingRadiusPx,
 				.rectangleEdgeRingRadiusPx = kRectangleEdgeRingRadiusPx,
 				.segmentLabelPx = kSegmentLabelPx * uiScale,
@@ -671,7 +663,6 @@ namespace world_sim {
 					}
 				}
 				planCloseHalo();
-				planGridCross();
 				planCommonLengthTicks();
 				std::array<std::optional<CornerOnScreen>, kMaxReadCorners> labeledCorners = planCornerMarks(corners);
 				seedLabelObstacles();
@@ -958,22 +949,6 @@ namespace world_sim {
 						obstacles.push_back(*box);
 					}
 				}
-			}
-
-			// The Rectangle tool's cross on the grid point that placed its corner, in the world
-			// guide color: an alignment, under the rectangle, as the prototype draws it.
-			void planGridCross() {
-				if (!rectangleTool() || input.rectangleSnap != construction::RectangleSnapKind::Grid || !isFinite(snappedPoint)) {
-					return;
-				}
-				const Foundation::Color color = withOpacity(guideColor(style, GuideSource::WorldAxes), kGridCrossOpacity);
-				const float				arm = look.gridCrossArmPx;
-				result.strokes.push_back(segmentStroke(
-					{snappedPoint.x - arm, snappedPoint.y}, {snappedPoint.x + arm, snappedPoint.y}, color, look.gridCrossWidthPx, FeedbackLayer::Alignment
-				));
-				result.strokes.push_back(segmentStroke(
-					{snappedPoint.x, snappedPoint.y - arm}, {snappedPoint.x, snappedPoint.y + arm}, color, look.gridCrossWidthPx, FeedbackLayer::Alignment
-				));
 			}
 
 			std::size_t commonLengthMarkStrokes() const {

@@ -72,7 +72,7 @@ namespace world_sim {
 		EXPECT_EQ(
 			rowsRead(ToolKind::FoundationRectangle),
 			"Click: Place two opposite corners (or drag). Backspace / Esc / Right-click: Drop the first corner. Esc again: Leave "
-			"the tool. Alt: Hold to place the raw cursor (no grid, no snapping)."
+			"the tool. Alt: Hold to place the raw cursor (no snapping)."
 		);
 		EXPECT_EQ(
 			rowsRead(ToolKind::Foundation),
