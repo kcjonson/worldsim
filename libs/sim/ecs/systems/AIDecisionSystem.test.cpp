@@ -5,6 +5,7 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "../ColonyMembership.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
@@ -176,6 +177,7 @@ namespace ecs::test {
 			world->addComponent<Task>(entity, Task{});
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			joinColony(*world, entity);
 			return entity;
 		}
 
@@ -3217,6 +3219,7 @@ namespace ecs::test {
 			world->addComponent<Action>(entity, Action{});				 // Required for ActionSystem
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{}); // Required for priority-based switching
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			joinColony(*world, entity);
 			return entity;
 		}
 
@@ -3796,6 +3799,62 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_EQ(task->type, TaskType::Deconstruct);
 		EXPECT_EQ(task->buildBlueprintEntityId, static_cast<uint64_t>(blueprint));
+	}
+
+	// Colony work is offered to colony members: a human who left the colony is offered none of it, the craft, the
+	// builders, and the goal-driven work alike.
+	TEST_F(AIDecisionSystemTest, AHumanWhoIsNotAMemberIsOfferedNoColonyWork) {
+		auto colonist = createColonist({0.0F, 0.0F});
+		leaveColony(*world, colonist);
+		setNeedValue(colonist, NeedType::Hunger, 100.0F);
+		setNeedValue(colonist, NeedType::Thirst, 100.0F);
+		setNeedValue(colonist, NeedType::Energy, 100.0F);
+		setNeedValue(colonist, NeedType::Bladder, 100.0F);
+		Skills skills;
+		skills.setLevel("Construction", 5.0F);
+		world->addComponent<Skills>(colonist, std::move(skills));
+
+		auto blueprint = world->createEntity();
+		world->addComponent<Position>(blueprint, Position{{3.0F, 0.0F}});
+		world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
+		StructureBlueprint bp;
+		bp.phase = StructureBlueprint::BuildPhase::Complete;
+		bp.workTotal = 50.0F;
+		bp.workDone = 50.0F;
+		bp.demolishing = true;
+		world->addComponent<StructureBlueprint>(blueprint, bp);
+		GoalTask goal;
+		goal.type = GoalType::Deconstruct;
+		goal.owner = GoalOwner::ConstructionGoalSystem;
+		goal.destinationEntity = blueprint;
+		goal.destinationPosition = {3.0F, 0.0F};
+		goal.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(goal));
+
+		world->update(0.016F);
+
+		EXPECT_NE(getTask(colonist)->type, TaskType::Deconstruct);
+		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		for (const EvaluatedOption& option : getTrace(colonist)->options) {
+			EXPECT_NE(option.taskType, TaskType::Deconstruct);
+			EXPECT_NE(option.tier, rungs.committedWork);
+			EXPECT_NE(option.tier, rungs.opportunisticWork);
+		}
+	}
+
+	// He keeps his needs and meets them: leaving the colony takes nothing from the person.
+	TEST_F(AIDecisionSystemTest, AHumanWhoLeftTheColonyStillMeetsHisNeeds) {
+		auto colonist = createHuman({0.0F, 0.0F});
+		leaveColony(*world, colonist);
+		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
+		setNeedValue(colonist, NeedType::Hunger, 100.0F);
+		setNeedValue(colonist, NeedType::Thirst, 40.0F);
+		setNeedValue(colonist, NeedType::Energy, 100.0F);
+		setNeedValue(colonist, NeedType::Bladder, 100.0F);
+
+		world->update(0.016F);
+
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
 	}
 
 	// =============================================================================

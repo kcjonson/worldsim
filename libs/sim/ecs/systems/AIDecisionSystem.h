@@ -669,10 +669,10 @@ private:
 	};
 
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
-	/// it), for each work entry, goal, and item the colony's goals offer, and for each of its idle rows, each with its
-	/// claims read and its rung set. Need and work options have their first target resolved here; an idle row's is
-	/// resolved when the selection reaches it (resolveDeferredChain). Fills `decision`'s runner and clock. Costs nothing
-	/// when the library offers no chain.
+	/// it), for each work entry, goal, and item the colony's goals offer a colony member, and for each of its idle rows,
+	/// each with its claims read and its rung set. Need and work options have their first target resolved here; an idle
+	/// row's is resolved when the selection reaches it (resolveDeferredChain). Fills `decision`'s runner and clock. Costs
+	/// nothing when the library offers no chain.
 	void addChainOptions(ChainDecision& decision, struct DecisionTrace& trace);
 
 	/// The selection reached `option`, a chain option whose target waits (ChainOffer::deferred): resolve it now. True

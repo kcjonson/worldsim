@@ -2,6 +2,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
+#include <ecs/ColonyMembership.h>
 #include <primitives/Primitives.h>
 #include <ui/Context.h>
 
@@ -260,6 +261,10 @@ namespace world_sim {
 		}
 		bottomLeft.get()->setVisible(taskListPanel.get()->isVisible() || infoPanel.get()->isVisible());
 
+		// A colonist who leaves the colony takes his dossier with him.
+		if (colonistDetailsDialog->isOpen() && !ecs::isColonyMember(ecsWorld, colonistDetailsDialog->getColonistId())) {
+			hideColonistDetails();
+		}
 		if (colonistDetailsDialog->isOpen()) {
 			colonistDetailsDialog->update(ecsWorld, deltaTime);
 		}

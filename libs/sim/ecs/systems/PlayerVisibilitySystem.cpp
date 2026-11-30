@@ -3,8 +3,8 @@
 #include "TimeSystem.h"
 #include "VisionSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../World.h"
-#include "../components/Colonist.h"
 #include "../components/Memory.h"
 #include "../components/Transform.h"
 
@@ -165,7 +165,7 @@ namespace ecs {
 			const double	   timeScale = time != nullptr ? static_cast<double>(time->effectiveTimeScale()) : 1.0;
 			const std::int64_t tolerance = vision::SightFeed::legToleranceMm(vision->sightTunables().softLegToleranceMm, timeScale);
 			const std::int64_t rimEaseMm = vision->sightTunables().rimEaseMm;
-			for (auto [entity, position, colonist, memory] : world->view<Position, Colonist, Memory>()) {
+			for (auto [entity, position, member, memory] : world->view<Position, ColonyMember, Memory>()) {
 				Observer& observer = observers[entity];
 				observer.present   = true;
 				const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
@@ -239,7 +239,7 @@ namespace ecs {
 		if (vision == nullptr) {
 			return false;
 		}
-		for (auto [entity, position, colonist, memory] : world->view<Position, Colonist, Memory>()) {
+		for (auto [entity, position, member, memory] : world->view<Position, ColonyMember, Memory>()) {
 			const std::optional<VisionSystem::SightShape> shape = vision->sightShape(entity);
 			if (shape.has_value() && shape->holds(position.value, meters)) {
 				return true;

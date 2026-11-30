@@ -1,7 +1,7 @@
 // Chain options in the decision: an option for each chain a creature's needs name, for each of its idle rows, and for
-// each work entry, goal, and item the colony's goals offer, ranked with the hand-written options and started through
-// ActionSystem::startChain. See /docs/technical/queries-and-chains.md (Chains, How the decision offers a chain, Work,
-// Rungs, Idle and player orders).
+// each work entry, goal, and item the colony's goals offer a colony member, ranked with the hand-written options and
+// started through ActionSystem::startChain. See /docs/technical/queries-and-chains.md (Chains, How the decision offers
+// a chain, Work, Rungs, Idle and player orders).
 
 #include "AIDecisionSystem.h"
 
@@ -12,6 +12,7 @@
 #include "TimeSystem.h"
 
 #include "../ActionEntries.h"
+#include "../ColonyMembership.h"
 #include "../InventoryMass.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
@@ -460,7 +461,9 @@ namespace ecs {
 		if (creature != nullptr) {
 			addNeedOptions(decision, *creature, trace);
 		}
-		addWorkOptions(decision, trace);
+		if (isColonyMember(*world, decision.entity)) {
+			addWorkOptions(decision, trace);
+		}
 		if (creature != nullptr) {
 			addIdleOptions(decision, *creature, trace);
 		}

@@ -36,6 +36,7 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -171,6 +172,7 @@ namespace world_sim {
 		verb("package", &DevCommandHandler::devPackage);
 		verb("view-config", &DevCommandHandler::devViewConfig);
 		verb("kill", &DevCommandHandler::devKill);
+		verb("leave-colony", &DevCommandHandler::devLeaveColony);
 		verb("complete", &DevCommandHandler::devComplete);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
 		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
@@ -531,7 +533,7 @@ namespace world_sim {
 	ecs::EntityID DevCommandHandler::nearestColonist(Foundation::Vec2 at) {
 		ecs::EntityID best = ecs::kInvalidEntity;
 		float		  bestDistSq = 0.0F;
-		for (auto [entity, colonist, pos] : m_ctx.world->view<ecs::Colonist, ecs::Position>()) {
+		for (auto [entity, member, pos] : m_ctx.world->view<ecs::ColonyMember, ecs::Position>()) {
 			const float dx = pos.value.x - at.x;
 			const float dy = pos.value.y - at.y;
 			const float distSq = dx * dx + dy * dy;
@@ -887,6 +889,17 @@ namespace world_sim {
 		ecs::destroyWorldEntity(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] kill: removed #%llu", static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", "Colonist removed", ui::ToastSeverity::Info);
+	}
+
+	DevRefusal DevCommandHandler::devLeaveColony(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		if (!m_ctx.world->isAlive(id) || !ecs::isColonyMember(*m_ctx.world, id)) {
+			return refuse("leave-colony: #" + param(cmd, "colonist") + " is no colony member");
+		}
+		ecs::leaveColony(*m_ctx.world, id);
+		LOG_INFO(Game, "[DevAPI] leave-colony: #%llu", static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", "Left the colony", ui::ToastSeverity::Info);
+		return {};
 	}
 
 	void DevCommandHandler::devComplete(const app::DevRequest& cmd) {
@@ -1551,7 +1564,7 @@ namespace world_sim {
 			out << (first ? "" : ",");
 			first = false;
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"name\":\"" << jsonEscape(colonist.name) << "\""
-				<< ",\"x\":" << pos.value.x << ",\"y\":" << pos.value.y << ",\"traits\":[";
+				<< ",\"member\":" << (ecs::isColonyMember(*m_ctx.world, entity) ? "true" : "false") << ",\"x\":" << pos.value.x << ",\"y\":" << pos.value.y << ",\"traits\":[";
 			if (const auto* traits = m_ctx.world->getComponent<ecs::Traits>(entity)) {
 				for (size_t i = 0; i < traits->ids.size(); ++i) {
 					out << (i > 0 ? "," : "") << "\"" << jsonEscape(traits->ids[i]) << "\"";
@@ -1932,7 +1945,7 @@ namespace world_sim {
 
 	void DevCommandHandler::serializeSummary(std::ostringstream& out) {
 		size_t colonists = 0;
-		for (auto colonistRow : m_ctx.world->view<ecs::Colonist>()) {
+		for (auto colonistRow : m_ctx.world->view<ecs::ColonyMember>()) {
 			(void)colonistRow;
 			++colonists;
 		}

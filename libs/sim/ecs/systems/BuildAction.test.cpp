@@ -4,6 +4,7 @@
 
 #include "ActionSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../components/Action.h"
@@ -114,6 +115,7 @@ namespace ecs::test {
 			Skills skills;
 			skills.setLevel("Construction", constructionSkill);
 			world->addComponent<Skills>(entity, skills);
+			joinColony(*world, entity);
 			return entity;
 		}
 

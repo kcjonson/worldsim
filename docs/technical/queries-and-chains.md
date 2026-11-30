@@ -2479,6 +2479,14 @@ Rules from the first build of drinking:
 
 - 2026-11-30: Tied need options rank in the hand-written code's need order, whichever path meets each need.
 
+Rules from the first build of colony membership:
+
+- 2026-11-30: A human who is not a member is a mover like any other to the player: drawn only while a member
+  sees him, and not selectable; a selected colonist who leaves is deselected, his details dialog closes, and
+  direct control of him ends.
+- 2026-11-30: The kind `colonist` counts a remembered sighting of a human by whether he is a member when the
+  condition is evaluated, not when he was seen.
+
 Choices made in writing this document, not put to the owner:
 
 - Creature loading: the asset registry reads only the primary file's asset definitions; a creature

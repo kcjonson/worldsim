@@ -4,7 +4,7 @@
 #include "assets/placement/RenderContext.h"
 
 #include <ecs/World.h>
-#include <ecs/components/Colonist.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
@@ -221,7 +221,7 @@ namespace worldview {
 		const double				 featherMm	 = static_cast<double>(tunables.sightFeatherMm);
 		const double				 pixelsPerMm = static_cast<double>(pixelsPerMeter) * static_cast<double>(camera.zoom()) / 1000.0;
 
-		for (auto [entity, position, colonist, memory] : world.view<ecs::Position, ecs::Colonist, ecs::Memory>()) {
+		for (auto [entity, position, member, memory] : world.view<ecs::Position, ecs::ColonyMember, ecs::Memory>()) {
 			// A colonist whose sight misses the view draws nothing in it.
 			const Foundation::Vec2 corner =
 				camera.worldToScreen(position.value.x - memory.sightRadius, position.value.y - memory.sightRadius, viewportWidth, viewportHeight, pixelsPerMeter);
@@ -386,10 +386,10 @@ namespace worldview {
 			}
 		}
 
-		// A colonist's pieces are kept while he lives, in view or out of it, so coming back into view
-		// builds nothing and no ease starts again.
+		// A colonist's pieces are kept while he is a colony member, in view or out of it, so coming back into
+		// view builds nothing and no ease starts again.
 		for (auto it = states.begin(); it != states.end();) {
-			if (world.getComponent<ecs::Colonist>(it->first) == nullptr) {
+			if (!ecs::isColonyMember(world, it->first)) {
 				retire(it->second.followMeshes);
 				for (std::vector<Renderer::InstancedMeshHandle>& ring : it->second.softMeshes) {
 					retire(ring);

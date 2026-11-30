@@ -12,6 +12,7 @@
 #include "PlacedObstacleCollisionSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
+#include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
@@ -337,6 +338,7 @@ namespace {
 		const EntityID e = world.createEntity();
 		world.addComponent<Position>(e, Position{at});
 		world.addComponent<Colonist>(e, Colonist{name});
+		joinColony(world, e);
 		world.addComponent<Task>(e, Task{});
 		world.addComponent<AgentRadius>(e, AgentRadius{});
 		return e;
@@ -1945,6 +1947,7 @@ TEST_F(NavigationSystemTest, BrightRimInForestIsTheSameOnEveryPath) {
 		meshingMover(world, {0.0F, 0.0F});
 		const EntityID observer = sightObserver(world, standing);
 		world.addComponent<Colonist>(observer, Colonist{});
+		joinColony(world, observer);
 		settle(sys);
 		time.skipTime(10.0F);
 		world.update(0.016F);

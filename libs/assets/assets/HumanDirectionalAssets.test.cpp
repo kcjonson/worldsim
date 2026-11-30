@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 
 using namespace assets;
@@ -53,12 +54,12 @@ TEST_F(HumanDirectionalAssets, AllDirectionTemplatesAndMotionsResolve) {
 		std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "conditions";
 	const ConditionConfigLoad load = loadConditionConfig(conditions);
 	ASSERT_TRUE(load.errors.empty()) << (load.errors.empty() ? "" : load.errors.front());
-	int moversChecked = 0;
 	for (const ConditionKindDef& kind : load.config.kinds) {
 		if (!kind.mover.empty()) {
-			++moversChecked;
 			EXPECT_NE(reg.getDefinition(kind.mover), nullptr) << "kind " << kind.name << " names mover " << kind.mover;
 		}
 	}
-	EXPECT_GE(moversChecked, 1) << "the shipped kinds name no mover, so nothing was checked";
+	const auto colonist = std::ranges::find(load.config.kinds, "colonist", &ConditionKindDef::name);
+	EXPECT_TRUE(colonist != load.config.kinds.end() && colonist->mover.empty())
+		<< "colonist names no mover: the engine answers it with the humans who are colony members";
 }

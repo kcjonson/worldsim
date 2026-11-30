@@ -253,8 +253,6 @@ namespace ecs {
 					if (!takesIn(library, actions, chain, index)) {
 						load.errors.push_back(where + " sets down what the chain took, and no step before it takes");
 					}
-				} else if (std::holds_alternative<assets::LeaveColonyStep>(step.step)) {
-					load.errors.push_back(where + " ends colony membership, which the sim does not have");
 				}
 				chains.steps.push_back(values);
 			}

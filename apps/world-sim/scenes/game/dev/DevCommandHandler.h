@@ -146,6 +146,9 @@ namespace world_sim {
 		// value, or changes a key a running game takes only at an asset load is a 400 naming why, the running config kept.
 		DevRefusal devViewConfig(const app::DevRequest& cmd);
 		void devKill(const app::DevRequest& cmd);
+		// leave-colony?colonist=<id>: ends his colony membership through the path a <leave_colony/> step runs. Refused
+		// for an entity that is no colony member.
+		DevRefusal devLeaveColony(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
 		DevRefusal devFoundation(const app::DevRequest& cmd);
 		// foundation-edit?id=<foundationId>&mode=add|subtract&pts=x0,y0;x1,y1;... runs the

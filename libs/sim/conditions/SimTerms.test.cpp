@@ -4,6 +4,7 @@
 #include "SimTerms.h"
 #include "ConditionVocabulary.h"
 
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
@@ -127,6 +128,7 @@ namespace {
 			const ecs::EntityID entity = world.createEntity();
 			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{.name = "Test"});
 			world.addComponent<ecs::Position>(entity, ecs::Position{position});
+			ecs::joinColony(world, entity);
 			return entity;
 		}
 
@@ -349,6 +351,18 @@ TEST_F(SimTermsTest, NearAColonistIsARecentSightingWithinTheRadius) {
 
 	memory().rememberDynamicEntity(other, defId("Deer"), {1.0F, 0.0F}, now);
 	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::False) << "a mover of another definition is not a colonist";
+}
+
+// The kind `colonist` is a human who is a colony member: one who left the colony, seen as recently, is no colonist.
+TEST_F(SimTermsTest, TheColonistKindIsAHumanWhoIsAMember) {
+	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
+	const ecs::EntityID	   other = spawnColonist({4.0F, 0.0F});
+	memory().rememberDynamicEntity(other, defId("Human"), {4.0F, 0.0F}, time.simulationSeconds());
+	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::True);
+
+	ecs::leaveColony(world, other);
+	EXPECT_EQ(evaluate("near(colonist, 5)"), Truth::False) << "a human who left the colony";
+	EXPECT_EQ(evaluate("count_near(colonist, 5) == 0"), Truth::True);
 }
 
 TEST_F(SimTermsTest, NearAMoverIsUnknownWithoutAClock) {
