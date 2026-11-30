@@ -45,6 +45,8 @@ TEST_F(UserSettingsFile, SettingsComeBackAsTheyWereStored) {
 		.roundLengths = !start.roundLengths,
 		.showKeyGuide = !start.showKeyGuide,
 		.rectangleGridSpacingMeters = start.rectangleGridSpacingMeters == 1.0F ? 0.5F : 1.0F,
+		.foundationTool = start.foundationTool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform
+																					: assets::FoundationTool::Rectangle,
 	};
 	const world_sim::LandingSettings storedLanding{.showSuggestedSites = true};
 	settings.drawing = stored;
@@ -68,10 +70,63 @@ TEST_F(UserSettingsFile, MalformedOrUnofferedValuesKeepTheDefaults) {
 	app::Settings file;
 	file.set("drawing.angleSteps", "yes");
 	file.set("drawing.rectangleGridSpacingMeters", 0.25F);
+	file.set("drawing.foundationTool", "Wall");
 	file.set("landing.showSuggestedSites", "yes");
 	settings.landing.showSuggestedSites = true;
 
 	settings.load(file);
 	EXPECT_EQ(settings.drawing, expected);
 	EXPECT_FALSE(settings.landing.showSuggestedSites);
+}
+
+// Basic and Freeform turn every helper off, with helpers turns them on; each turns Round lengths on and
+// names its tool, and none touches Show key guide or the grid spacing.
+TEST(DrawingPresets, EachPresetSetsTheHelpersRoundLengthsAndTheToolAndNothingElse) {
+	using world_sim::DrawingPreset;
+	using world_sim::DrawingSettings;
+	struct Case {
+		DrawingPreset		   preset;
+		bool				   helpers;
+		assets::FoundationTool tool;
+	};
+	const Case cases[] = {
+		{DrawingPreset::Basic, false, assets::FoundationTool::Rectangle},
+		{DrawingPreset::Freeform, false, assets::FoundationTool::Freeform},
+		{DrawingPreset::FreeformWithHelpers, true, assets::FoundationTool::Freeform},
+	};
+	for (const Case& test : cases) {
+		for (const bool keyGuide : {false, true}) {
+			const bool			  startHelpers = !test.helpers;
+			const DrawingSettings start{
+				.angleSteps = startHelpers,
+				.guidesFromShape = startHelpers,
+				.alignToExistingBuildings = startHelpers,
+				.guidesFromWorldAxes = startHelpers,
+				.guideCrossings = startHelpers,
+				.commonLengths = startHelpers,
+				.guideDistances = startHelpers,
+				.angleReadout = startHelpers,
+				.roundLengths = false,
+				.showKeyGuide = keyGuide,
+				.rectangleGridSpacingMeters = 0.5F,
+				.foundationTool =
+					test.tool == assets::FoundationTool::Rectangle ? assets::FoundationTool::Freeform : assets::FoundationTool::Rectangle,
+			};
+			const DrawingSettings expected{
+				.angleSteps = test.helpers,
+				.guidesFromShape = test.helpers,
+				.alignToExistingBuildings = test.helpers,
+				.guidesFromWorldAxes = test.helpers,
+				.guideCrossings = test.helpers,
+				.commonLengths = test.helpers,
+				.guideDistances = test.helpers,
+				.angleReadout = test.helpers,
+				.roundLengths = true,
+				.showKeyGuide = keyGuide,
+				.rectangleGridSpacingMeters = 0.5F,
+				.foundationTool = test.tool,
+			};
+			EXPECT_EQ(world_sim::withPreset(start, test.preset), expected) << static_cast<int>(test.preset) << " key guide " << keyGuide;
+		}
+	}
 }

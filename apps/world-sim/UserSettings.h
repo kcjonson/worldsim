@@ -18,22 +18,39 @@ namespace world_sim {
 
 	/// The player's Drawing Settings (building-construction D14). The helper switches
 	/// and the grid spacing reach the snap engine through drawingAids(); guide
-	/// distances, the angle readout, and the key guide are display only.
+	/// distances, the angle readout, and the key guide are display only. The
+	/// foundation tool is what Build > Foundation opens, set by the presets and the
+	/// config strip's tool cards.
 	struct DrawingSettings {
-		bool  angleSteps = false;
-		bool  guidesFromShape = false;
-		bool  alignToExistingBuildings = false;
-		bool  guidesFromWorldAxes = false;
-		bool  guideCrossings = false;
-		bool  commonLengths = false;
-		bool  guideDistances = false;
-		bool  angleReadout = false;
-		bool  roundLengths = false;
-		bool  showKeyGuide = false;
-		float rectangleGridSpacingMeters = 1.0F;
+		bool				   angleSteps = false;
+		bool				   guidesFromShape = false;
+		bool				   alignToExistingBuildings = false;
+		bool				   guidesFromWorldAxes = false;
+		bool				   guideCrossings = false;
+		bool				   commonLengths = false;
+		bool				   guideDistances = false;
+		bool				   angleReadout = false;
+		bool				   roundLengths = false;
+		bool				   showKeyGuide = false;
+		float				   rectangleGridSpacingMeters = 1.0F;
+		assets::FoundationTool foundationTool = assets::FoundationTool::Rectangle;
 
 		bool operator==(const DrawingSettings&) const = default;
 	};
+
+	/// The Drawing Settings pane's three one-shot level buttons.
+	enum class DrawingPreset {
+		Basic,				 // the Rectangle tool, every helper off
+		Freeform,			 // the Freeform tool, every helper off
+		FreeformWithHelpers, // the Freeform tool, every helper on
+	};
+
+	/// `settings` with `preset` applied: the eight helper switches all off or all on, Round
+	/// lengths on, and the foundation tool; Show key guide and the grid spacing stay as they are.
+	[[nodiscard]] DrawingSettings withPreset(DrawingSettings settings, DrawingPreset preset);
+
+	/// "Rectangle" or "Freeform": the settings file's and the state view's word for a tool.
+	[[nodiscard]] const char* foundationToolName(assets::FoundationTool tool);
 
 	/// The world creator's options (landing-sites.md section 6).
 	struct LandingSettings {
@@ -60,6 +77,8 @@ namespace world_sim {
 		void load(const app::Settings& file);
 		/// Writes every value into the file's in-memory settings; the caller saves the file.
 		void store(app::Settings& file) const;
+		/// store(), then the file saved to disk, logging an error when it can't be.
+		void save(app::Settings& file) const;
 
 		/// The engine-facing part of `drawing`.
 		[[nodiscard]] construction::DrawingAids drawingAids() const {
@@ -93,6 +112,7 @@ namespace world_sim {
 				.roundLengths = defaults.roundLengths,
 				.showKeyGuide = defaults.showKeyGuide,
 				.rectangleGridSpacingMeters = defaults.rectangleGridSpacingMeters,
+				.foundationTool = defaults.foundationTool,
 			};
 		}
 	};
