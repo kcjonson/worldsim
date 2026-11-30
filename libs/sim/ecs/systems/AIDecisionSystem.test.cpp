@@ -28,6 +28,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
+#include "../StorageChanges.h"
 #include "../SyntheticEntries.test.h"
 #include "../World.h"
 #include "../WorldSource.h"
@@ -228,6 +229,9 @@ namespace ecs::test {
 
 		/// Remaining needs the AI has worked out so far.
 		uint64_t needsWorkedOut() { return world->getSystem<AIDecisionSystem>().m_needs.computed; }
+
+		/// Times the colony's box list has been built so far.
+		uint64_t boxListBuilds() { return world->getSystem<AIDecisionSystem>().knownBoxesBuilds; }
 #endif
 
 		/// Drive the private chain-interruption handler directly. This fixture is a friend of
@@ -9591,6 +9595,178 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(useOf(storage), UseState::Usable);
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(storage)->status, GoalStatus::Available);
+	}
+
+	// The colony's box list chain queries read (colonyBoxes) is built again only when something it lists has changed, and
+	// every kind of change is seen by the next read.
+	class ColonyBoxListTest : public AIDecisionSystemTest {
+	  protected:
+		void SetUp() override {
+			AIDecisionSystemTest::SetUp();
+			auto& registry = assets::AssetRegistry::Get();
+			ASSERT_NE(registerPullItem(registry, kStone), 0U);
+			assets::AssetDefinition log;
+			log.defName = kLog;
+			log.label = kLog;
+			log.handsRequired = 2;
+			log.category = assets::ItemCategory::RawMaterial;
+			log.capabilities.carryable = assets::CarryableCapability{1};
+			log.itemProperties = assets::ItemProperties{};
+			log.itemProperties->stackSize = 40;
+			log.itemProperties->massKg = 2.5F;
+			registry.registerTestDefinition(std::move(log));
+			registerStorageDef(registry, kBox);
+			boxDefId = registry.getDefNameId(kBox);
+			knower = createColonist({0.0F, 0.0F});
+		}
+
+		/// A box holding `quantity` of `item` at `at`, which the colony knows.
+		EntityID knownBox(glm::vec2 at, uint32_t quantity, const std::string& item = kStone) {
+			const EntityID box = makeStorageBox(at, kBox, item, StoragePriority::Medium, quantity);
+			addKnownEntity(knower, at, boxDefId, assets::CapabilityType::Storage);
+			return box;
+		}
+
+		/// The list's entry for `box`, read as a chain query reads it; nullopt when it lists none.
+		std::optional<queries::KnownBox> listed(EntityID box) {
+			uint64_t stamp = 0;
+			for (const queries::KnownBox& known : world->getSystem<AIDecisionSystem>().colonyBoxes(stamp)) {
+				if (known.box == box) {
+					return known;
+				}
+			}
+			return std::nullopt;
+		}
+
+		static constexpr const char* kStone = "Test_ListStone";
+		static constexpr const char* kLog = "Test_ListLog";
+		static constexpr const char* kBox = "Test_ListBox";
+		uint32_t					 boxDefId = 0;
+		EntityID					 knower = kInvalidEntity;
+	};
+
+	TEST_F(ColonyBoxListTest, IsNotBuiltAgainAcrossUpdatesWhileNothingItListsChanges) {
+		const EntityID box = knownBox({4.0F, 0.0F}, 5);
+		ASSERT_EQ(listed(box)->quantity, 5U);
+#ifdef DEVELOPMENT_BUILD
+		const uint64_t built = boxListBuilds();
+#endif
+		for (int update = 0; update < 5; ++update) {
+			world->update(0.016F);
+			EXPECT_EQ(listed(box)->quantity, 5U);
+		}
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(boxListBuilds(), built) << "five updates and six reads with nothing changed build it once";
+#endif
+	}
+
+	TEST_F(ColonyBoxListTest, SeesTheBoxRulesChange) {
+		const EntityID box = knownBox({4.0F, 0.0F}, 5);
+		ASSERT_EQ(listed(box)->priority, static_cast<uint8_t>(StoragePriority::Medium));
+
+		world->getComponent<StorageConfiguration>(box)->rules[0].priority = StoragePriority::High;
+		storageChanged(*world);
+		EXPECT_EQ(listed(box)->priority, static_cast<uint8_t>(StoragePriority::High));
+	}
+
+	// The list holds the boxes some colony member remembers: it follows what they see, forget, and who they are.
+	TEST_F(ColonyBoxListTest, FollowsWhichBoxesTheColonyMembersRemember) {
+		const glm::vec2 at{-4.0F, 0.0F};
+		const EntityID	box = makeStorageBox(at, kBox, kStone, StoragePriority::Medium, 3);
+		const EntityID	other = createColonist({8.0F, 0.0F});
+		EXPECT_FALSE(listed(box).has_value()) << "no member has seen it";
+#ifdef DEVELOPMENT_BUILD
+		const uint64_t built = boxListBuilds();
+#endif
+		addKnownEntity(other, {20.0F, 0.0F}, kBerryBushDefId, assets::CapabilityType::Harvestable);
+		EXPECT_FALSE(listed(box).has_value());
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(boxListBuilds(), built) << "remembering a bush is no reason to list the boxes again";
+#endif
+
+		addKnownEntity(other, at, boxDefId, assets::CapabilityType::Storage);
+		ASSERT_TRUE(listed(box).has_value()) << "the first member to see it makes it the colony's";
+		EXPECT_EQ(listed(box)->quantity, 3U);
+
+		world->getComponent<Memory>(other)->forgetWorldEntity(at, boxDefId);
+		EXPECT_FALSE(listed(box).has_value()) << "forgotten by the only member who knew it";
+
+		addKnownEntity(other, at, boxDefId, assets::CapabilityType::Storage);
+		ASSERT_TRUE(listed(box).has_value());
+		leaveColony(*world, other);
+		EXPECT_FALSE(listed(box).has_value()) << "the only member who remembers it left the colony";
+
+		joinColony(*world, other);
+		EXPECT_TRUE(listed(box).has_value()) << "and is back";
+	}
+
+	TEST_F(ColonyBoxListTest, SeesADepositAndAWithdrawal) {
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto&		   actions = world->getSystem<ActionSystem>();
+		const glm::vec2 at{0.0F, 0.0F};
+		const EntityID box = knownBox(at, 5);
+		ASSERT_EQ(listed(box)->quantity, 5U);
+
+		world->addComponent<Action>(knower, Action{});
+		world->getComponent<Inventory>(knower)->addItem(kStone, 3);
+		Task& task = *getTask(knower);
+		task.type = TaskType::Haul;
+		task.state = TaskState::Arrived;
+		task.targetPosition = at;
+		*world->getComponent<Action>(knower) = Action::Deposit(ecs::testing::shippedActions(), kStone, 3, static_cast<uint64_t>(box), at);
+		actions.update(0.1F);
+		actions.update(2.0F);
+		ASSERT_EQ(world->getComponent<Inventory>(box)->getQuantity(kStone), 8U);
+		EXPECT_EQ(listed(box)->quantity, 8U) << "the deposit";
+
+		task.type = TaskType::Harvest;
+		task.state = TaskState::Arrived;
+		task.targetPosition = at;
+		*world->getComponent<Action>(knower) = Action::Withdraw(ecs::testing::shippedActions(), kStone, 2, static_cast<uint64_t>(box), at);
+		actions.update(0.1F);
+		actions.update(2.0F);
+		ASSERT_EQ(world->getComponent<Inventory>(box)->getQuantity(kStone), 6U);
+		EXPECT_EQ(listed(box)->quantity, 6U) << "the withdrawal";
+	}
+
+	TEST_F(ColonyBoxListTest, SeesABoxPackagedPlacedElsewhereAndDestroyed) {
+		const glm::vec2 from{4.0F, 0.0F};
+		const glm::vec2 to{-4.0F, 0.0F};
+		const EntityID box = knownBox(from, 5);
+		addKnownEntity(knower, to, boxDefId, assets::CapabilityType::Storage);
+		ASSERT_FALSE(listed(box)->packaged);
+
+		world->addComponent<Packaged>(box, Packaged{});
+		EXPECT_TRUE(listed(box)->packaged);
+
+		// As an install does: moved to its target, then no longer packaged.
+		world->getComponent<Position>(box)->value = to;
+		world->removeComponent<Packaged>(box);
+		const auto placed = listed(box);
+		ASSERT_TRUE(placed.has_value());
+		EXPECT_FALSE(placed->packaged);
+		EXPECT_EQ(placed->position, to);
+
+		world->destroyEntity(box);
+		EXPECT_FALSE(listed(box).has_value());
+	}
+
+	// One colonist puts goods away in a box partway through an update; a colonist deciding after him in it reads them.
+	TEST_F(ColonyBoxListTest, AColonistLaterInTheUpdateSeesGoodsAnotherPutAway) {
+		const EntityID box = knownBox({0.5F, 0.0F}, 5, kLog);
+		ASSERT_EQ(listed(box)->quantity, 5U);
+
+		Inventory& inventory = *world->getComponent<Inventory>(knower);
+		ASSERT_EQ(addArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
+		Task& task = *getTask(knower);
+		task.type = TaskType::Haul;
+		task.chainStep = 1;
+		task.haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId(kLog);
+		task.state = TaskState::Moving;
+		callHandleChainInterruption(knower, task, inventory, *world->getComponent<Position>(knower), TaskType::Harvest, NeedType::Count);
+		ASSERT_EQ(world->getComponent<Inventory>(box)->getQuantity(kLog), 9U) << "the armful went into the box within reach";
+
+		EXPECT_EQ(listed(box)->quantity, 9U);
 	}
 
 	// A running chain whose goal's root becomes NowhereToStand is dropped, though it holds against every lower option while

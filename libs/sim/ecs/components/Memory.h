@@ -124,6 +124,7 @@ namespace ecs {
 		static constexpr size_t kCapabilityTypeCount = 10;
 		static_assert(kCapabilityTypeCount == assets::kCapabilityNames.size(), "a capability index for every capability");
 		static_assert(kCapabilityTypeCount <= 16, "a capability mask holds every capability in 16 bits");
+		static constexpr uint16_t kStorageBit = 1U << static_cast<unsigned>(assets::CapabilityType::Storage);
 
 		// --- Owner ---
 
@@ -139,6 +140,11 @@ namespace ecs {
 		/// Bumped whenever a world entity is remembered for the first time or forgotten, so a decision can
 		/// tell by one compare that the set of remembered sources hasn't changed since it last looked.
 		std::uint64_t worldEntityVersion = 0;
+
+		/// Bumped whenever a storage box (a world entity remembered with the Storage capability) is remembered for the
+		/// first time or forgotten, or the memory is cleared: the colony's box list reads it to tell the boxes its members
+		/// know have not changed.
+		std::uint64_t storageVersion = 0;
 
 		/// Movers seen (colonists; animals later), keyed by EntityID
 		std::unordered_map<EntityID, KnownDynamicEntity> knownDynamicEntities;
@@ -307,6 +313,9 @@ namespace ecs {
 				}
 			}
 			++worldEntityVersion;
+			if ((capabilityMask & kStorageBit) != 0) {
+				++storageVersion;
+			}
 
 			// Add to capability indices
 			for (size_t cap = 0; cap < kCapabilityTypeCount; ++cap) {
@@ -365,6 +374,7 @@ namespace ecs {
 		void clear() {
 			knownWorldEntities.clear();
 			++worldEntityVersion;
+			++storageVersion;
 			knownDynamicEntities.clear();
 			for (auto& index : capabilityIndex) {
 				index.clear();
@@ -621,6 +631,9 @@ namespace ecs {
 					if (movedDefinition != known.defNameId) {
 						worldEntitiesByDef.find(movedDefinition)->second.capabilitySlots[cap] = capabilitySlot;
 					}
+				}
+				if ((found->second.capabilityMask & kStorageBit) != 0) {
+					++storageVersion;
 				}
 				knownWorldEntities.erase(found);
 				++worldEntityVersion;

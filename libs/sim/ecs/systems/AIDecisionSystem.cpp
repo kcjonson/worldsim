@@ -1972,7 +1972,6 @@ namespace ecs {
 		m_sharedWork.invalidate();
 		m_claimsBuilt = false;
 		m_foodBoxesBuilt = false;
-		knownBoxesListed = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
 		std::erase_if(chainRefusals, [this](const ChainRefusal& refusal) { return refusal.until <= m_tick || !world->isAlive(refusal.creature); });
@@ -4143,6 +4142,7 @@ namespace ecs {
 		const glm::vec2 setDownAt = onSetDownSpot ? onSetDownSpot(position.value) : position.value;
 		if (auto* packagedPos = world->getComponent<Position>(packaged)) {
 			packagedPos->value = setDownAt;
+			storageChanged();
 		}
 		if (auto* state = world->getComponent<Packaged>(packaged)) {
 			state->beingCarried = false;
@@ -4188,7 +4188,6 @@ namespace ecs {
 			m_needs.refresh(*world, root->id);
 		}
 		m_foodBoxesBuilt = false;
-		knownBoxesListed = false;
 	}
 
 	void AIDecisionSystem::enterControl(EntityID entity) {

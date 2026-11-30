@@ -447,9 +447,12 @@ public:
 	/// a `<satisfiedBy>` row of its creature names a chain for it. A need neither meets is tracked and never acted on.
 	[[nodiscard]] bool actsOn(EntityID entity, std::size_t slot) const;
 
-	/// The storage boxes the colony knows, each with one item it holds, listed at most once per update, and the stamp
-	/// that moves whenever what they list does (QueryWorld::boxes, boxesStamp).
+	/// The storage boxes the colony knows, each with one item it holds, and the stamp that moves whenever what they list
+	/// does (QueryWorld::boxes, boxesStamp). Listed again only when something it is listed from has changed.
 	[[nodiscard]] std::span<const queries::KnownBox> colonyBoxes(uint64_t& stamp);
+
+	/// A storage box changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
+	void storageChanged() { ++storageRevision; }
 
 	[[nodiscard]] int priority() const override { return 60; }
 
@@ -802,10 +805,32 @@ private:
 	uint64_t goalClearsSeen = 0;
 	/// The (creature, chain) pairs already warned of a chain that finished as it started with its need unmet.
 	std::vector<std::pair<std::string_view, uint32_t>> warnedFinishedUnmet;
-	/// The boxes the colony knows, listed at most once per update.
+	/// The boxes the colony knows, and what they were listed from: listed again only when one of these has moved. A box
+	/// written in place (storageChanged), a box's components added or removed, a box's room to stand worked out again,
+	/// an asset reload, or a colony member's memory of boxes (Memory::storageVersion; who the members are included).
+	struct BoxListInputs {
+		uint64_t								 storage = 0;
+		uint64_t								 configurations = 0;
+		uint64_t								 inventories = 0;
+		uint64_t								 packaged = 0;
+		uint64_t								 placedItems = 0;
+		uint64_t								 registry = 0;
+		std::vector<std::pair<EntityID, uint64_t>> memories;
+	};
+	/// Records the inputs as they stand now in knownBoxesFrom; true when the list was built from these same ones.
+	[[nodiscard]] bool knownBoxesCurrent();
 	std::vector<queries::KnownBox> knownBoxes;
 	uint64_t					   knownBoxesStamp = 0;
-	bool						   knownBoxesListed = false;
+	bool						   knownBoxesBuilt = false;
+	BoxListInputs				   knownBoxesFrom;
+	uint64_t					   storageRevision = 0;
+	/// Its own memo of which boxes the colony knows, worked out afresh for each listing, so a listing made after a member
+	/// remembered more since the update began reads what he remembers now.
+	ColonyStorageKnowledge boxKnowledge;
+#ifdef DEVELOPMENT_BUILD
+	/// Times the box list was built since construction; tests read it to show it is built only after a change.
+	uint64_t knownBoxesBuilds = 0;
+#endif
 
 	const assets::AssetRegistry& m_registry;
 	const assets::RecipeRegistry& m_recipeRegistry;

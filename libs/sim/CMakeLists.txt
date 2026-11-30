@@ -44,6 +44,7 @@ add_library(sim
     ecs/GoalTaskRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp
+    ecs/StorageChanges.cpp
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp

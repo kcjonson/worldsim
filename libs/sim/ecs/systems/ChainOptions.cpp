@@ -321,10 +321,45 @@ namespace ecs {
 		return stamp;
 	}
 
+	bool AIDecisionSystem::knownBoxesCurrent() {
+		bool	   current = knownBoxesBuilt;
+		const auto keep = [&current](uint64_t& kept, uint64_t now) {
+			current = current && kept == now;
+			kept = now;
+		};
+		const auto* placedItems = world->tryGetSystem<PlacedItemSystem>();
+		keep(knownBoxesFrom.storage, storageRevision);
+		keep(knownBoxesFrom.configurations, world->revisionOf<StorageConfiguration>());
+		keep(knownBoxesFrom.inventories, world->revisionOf<Inventory>());
+		keep(knownBoxesFrom.packaged, world->revisionOf<Packaged>());
+		keep(knownBoxesFrom.placedItems, placedItems != nullptr ? placedItems->items().revision() : 0);
+		keep(knownBoxesFrom.registry, m_registry.generation());
+		std::vector<std::pair<EntityID, uint64_t>>& memories = knownBoxesFrom.memories;
+		std::size_t									members = 0;
+		for (auto [member, memory, membership] : colonyMemories(*world)) {
+			const std::pair<EntityID, uint64_t> now{member, memory.storageVersion};
+			if (members == memories.size()) {
+				memories.push_back(now);
+				current = false;
+			} else {
+				current = current && memories[members] == now;
+				memories[members] = now;
+			}
+			++members;
+		}
+		current = current && members == memories.size();
+		memories.resize(members);
+		return current;
+	}
+
 	std::span<const queries::KnownBox> AIDecisionSystem::colonyBoxes(uint64_t& stamp) {
-		if (!knownBoxesListed) {
-			knownBoxesStamp = listColonyBoxes(*world, m_registry, m_colonyStorage, knownBoxes);
-			knownBoxesListed = true;
+		if (!knownBoxesCurrent()) {
+			boxKnowledge.invalidate();
+			knownBoxesStamp = listColonyBoxes(*world, m_registry, boxKnowledge, knownBoxes);
+			knownBoxesBuilt = true;
+#ifdef DEVELOPMENT_BUILD
+			++knownBoxesBuilds;
+#endif
 		}
 		stamp = knownBoxesStamp;
 		return knownBoxes;
