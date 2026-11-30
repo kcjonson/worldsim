@@ -275,6 +275,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 25 | Rotatable items | [scenarios/25-rotatable-items.md](./scenarios/25-rotatable-items.md) |
 | 26 | Colonists build openings | [scenarios/26-colonists-build-openings.md](./scenarios/26-colonists-build-openings.md) |
 | 27 | Landing sites | [scenarios/27-landing-sites.md](./scenarios/27-landing-sites.md) |
+| 28 | Colonists enjoy nature | [scenarios/28-colonists-enjoy-nature.md](./scenarios/28-colonists-enjoy-nature.md) |
 
 **Scenarios that look away from the colonists turn reveal on** (`/api/dev/reveal?on=1`), since ground no colonist has seen is black (player visibility); a launch starts with it off. Scenario 14 is the one that tests the cover itself.
 

@@ -89,7 +89,7 @@ namespace ecs {
 
 		std::array<Need, static_cast<size_t>(NeedType::Count)> needs{};
 
-		/// Actionable needs the AI can currently fulfill (others are tracked but not acted on yet)
+		/// The needs the hand-written needs code meets; a `<satisfiedBy>` row names the rest (AIDecisionSystem::actsOn).
 		static constexpr std::array<NeedType, 6> kActionableNeeds = {
 			NeedType::Hunger,
 			NeedType::Thirst,

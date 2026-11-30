@@ -33,7 +33,8 @@
 // - build, deconstruct (Build, Deconstruct): open-ended; one `<work rate direction>`, up and down, the rate the skill
 //   whose level sets the work rate.
 //
-// Every other entry pays at its end, is not asleep, and has no `on`. Any other effect, attribute, or value is refused.
+// Every other entry, the ones chains run, is checked by the engine's rules only and read as written. Any other effect,
+// attribute, or value is refused.
 
 #include "components/Needs.h"
 

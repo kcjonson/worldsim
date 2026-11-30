@@ -1749,6 +1749,26 @@ namespace ecs::test {
 		EXPECT_NE(all.find("<chain id=\\\"held_walk\\\"> step 1 <go> ends on held_gone"), std::string::npos) << all;
 	}
 
+	// A need the hand-written needs code meets, named by a <satisfiedBy> row too, would have two owners: an option from
+	// each, or one beside a trace row saying no row applies. The load refuses it; recreation, outside that code, loads.
+	TEST_F(ChainsTest, TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets) {
+		entries->write("behaviors/test/washing_too.xml", R"(<behavior id="washing_too" label="Washing too">
+  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/><satisfiedBy chain="unwind"/></need>
+</behavior>)");
+		entries->write("creatures/Tester/Tester.xml", R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/tending"/><behavior id="test/washing_too"/></creature>
+</AssetDef></AssetDefinitions>)");
+		const assets::EntryLoad loaded = entries->load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
+		EXPECT_EQ(
+			chains.errors,
+			(std::vector<std::string>{"[creatures] Tester: need \"hygiene\" names a chain in <satisfiedBy>, and the hand-written needs "
+									  "code meets it too; a need has one owner"})
+		);
+	}
+
 	// --- Ways a step ends ---
 
 	TEST_F(ChainsTest, ADoEndsOnItsTargetGoneAndTheChainGoesOn) {

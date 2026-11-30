@@ -3,5 +3,23 @@
 <behavior id="enjoying_nature" label="Enjoying nature">
   <need id="recreation" label="Recreation" seek="30" urgent="20" critical="10">
     <drains perGameMinute="0.01"/>
+    <satisfiedBy chain="enjoy_nature"/>
   </need>
+
+  <chain id="enjoy_nature">
+    <go query="pleasant_spot"/>
+    <do action="enjoy_nature"/>
+  </chain>
+
+  <!-- A weighted pick must exclude distance above a bound, so the exclude row repeats the draw's radius. -->
+  <query id="pleasant_spot" pick="weighted">
+    <from place="around" radius="30" count="8"/>
+    <exclude fact="distance" above="30"/>
+    <weigh fact="distance" by="-0.1"/>
+  </query>
+
+  <!-- 5 Recreation a game hour, for at most two game hours at a time. -->
+  <action id="enjoy_nature" seconds="120" hands="any" interruptable="true" pays="along">
+    <restore need="recreation" amount="10"/>
+  </action>
 </behavior>

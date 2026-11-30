@@ -1313,13 +1313,18 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
 
-	// The human's needs in its order, each from the behavior that brings it, none acted on by a chain or work entry.
+	// The human's needs in its order, each from the behavior that brings it; recreation alone is met by a chain,
+	// enjoying nature, and the rest by the hand-written needs code or nothing.
 	std::vector<std::pair<std::string, std::string>> needs;
 	for (const CreatureNeed& need : creature->needs) {
 		ASSERT_TRUE(need.behavior.valid());
 		needs.emplace_back(loaded.library.needIds[need.id.index], loaded.library.behaviors[need.behavior.index].id);
-		EXPECT_TRUE(need.satisfiedBy.empty()) << needs.back().first;
+		const bool chained = needs.back().first == "recreation";
+		EXPECT_EQ(need.satisfiedBy.size(), chained ? 1U : 0U) << needs.back().first;
 		EXPECT_TRUE(need.moodCost.has_value()) << needs.back().first;
+		if (chained && need.satisfiedBy.size() == 1U && need.satisfiedBy.front().chain.has_value()) {
+			EXPECT_EQ(loaded.library.chains[need.satisfiedBy.front().chain->handle.index].id, "human/enjoy_nature");
+		}
 	}
 	EXPECT_EQ(
 		needs,

@@ -485,9 +485,9 @@ export const OFFMAP_COLONISTS: OffmapColonist[] = [
  * dialog (see docs/design/game-systems digests):
  *  - Health is the Needs + Mood system. Eight needs (0..1), each with a "seek"
  *    threshold (below it the colonist goes to fulfill it) and a "critical"
- *    threshold (emergency). Mood is COMPUTED from the needs, not stored. Five
- *    needs are AI-actionable today; Hygiene, Recreation and Temperature are
- *    tracked but not yet pursued. Injuries and ailments are not simulated yet.
+ *    threshold (emergency). Mood is COMPUTED from the needs, not stored. Seven
+ *    needs are acted on; Temperature is tracked only. Injuries and ailments are
+ *    not simulated yet.
  *  - Memory is per-colonist, line-of-sight knowledge grouped by capability
  *    (Food / Water / Resources / Colonists / Threats); each entry is a last-seen
  *    location that goes stale until the colonist revisits it.
@@ -502,7 +502,7 @@ export interface ColonistNeed {
 	value: number; // 0..1
 	seekAt: number; // below this, the colonist seeks to fulfill it
 	critAt: number; // below this, it is an emergency
-	tier: NeedTier; // vital = AI acts on it today; comfort = tracked only
+	tier: NeedTier; // vital = colonists act on it; comfort = tracked only
 }
 export const DOSSIER_NEEDS: ColonistNeed[] = [
 	{ name: "Hunger", icon: "food", value: 0.62, seekAt: 0.5, critAt: 0.1, tier: "vital" },
@@ -510,8 +510,8 @@ export const DOSSIER_NEEDS: ColonistNeed[] = [
 	{ name: "Energy", icon: "energy", value: 0.24, seekAt: 0.3, critAt: 0.1, tier: "vital" },
 	{ name: "Bladder", icon: "rain", value: 0.55, seekAt: 0.3, critAt: 0.1, tier: "vital" },
 	{ name: "Digestion", icon: "leaf", value: 0.71, seekAt: 0.3, critAt: 0.1, tier: "vital" },
-	{ name: "Hygiene", icon: "sprout", value: 0.48, seekAt: 0.4, critAt: 0.15, tier: "comfort" },
-	{ name: "Recreation", icon: "heart", value: 0.4, seekAt: 0.3, critAt: 0.1, tier: "comfort" },
+	{ name: "Hygiene", icon: "sprout", value: 0.48, seekAt: 0.4, critAt: 0.15, tier: "vital" },
+	{ name: "Recreation", icon: "heart", value: 0.4, seekAt: 0.3, critAt: 0.1, tier: "vital" },
 	{ name: "Temperature", icon: "temp", value: 0.66, seekAt: 0.4, critAt: 0.15, tier: "comfort" },
 ];
 

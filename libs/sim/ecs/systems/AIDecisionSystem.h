@@ -425,6 +425,10 @@ public:
 	/// reloads the library rewires it.
 	void setChains(const assets::EntryLibrary& library, queries::QueryEvaluator& evaluator, const conditions::RowConditions& rowConditions);
 
+	/// Whether the creature acts on `need` at all: the hand-written needs code meets it, or a `<satisfiedBy>` row of its
+	/// creature names a chain for it. A need neither meets is tracked and never acted on.
+	[[nodiscard]] bool actsOn(EntityID entity, NeedType need) const;
+
 	/// The storage boxes the colony knows, each with one item it holds, listed at most once per update, and the stamp
 	/// that moves whenever what they list does (QueryWorld::boxes, boxesStamp).
 	[[nodiscard]] std::span<const queries::KnownBox> colonyBoxes(uint64_t& stamp);

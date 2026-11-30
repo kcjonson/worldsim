@@ -30,7 +30,7 @@ export function HealthTab() {
 
 			<div className={styles.cols}>
 				<div className={styles.col}>
-					<Divider label="Vital Needs" />
+					<Divider label="Needs" />
 					<div className={styles.needs}>
 						{vital.map((n) => (
 							<NeedRow key={n.name} n={n} />
@@ -42,7 +42,7 @@ export function HealthTab() {
 							<NeedRow key={n.name} n={n} />
 						))}
 					</div>
-					<p className={styles.muted}>Comfort needs are tracked, but colonists don't act on them yet.</p>
+					<p className={styles.muted}>Comfort needs are tracked, but colonists don't act on them.</p>
 				</div>
 
 				<div className={styles.col}>

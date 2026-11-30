@@ -11,18 +11,11 @@ namespace world_sim {
 
 	namespace {
 
-		// Meters are kept by NeedType; the needs colonists act on are listed first, the comfort needs after.
-		constexpr std::size_t kNeedCount = static_cast<std::size_t>(ecs::NeedType::Count);
-
 		constexpr float kColumnGap = 24.0F;
 		constexpr float kRowGap = 14.0F;
 		constexpr float kSectionGap = 12.0F;
-		constexpr float kComfortOpacity = 0.7F; // colonists don't act on comfort needs yet
+		constexpr float kComfortOpacity = 0.7F;
 		constexpr float kAilmentsHeight = 58.0F;
-
-		bool actedOn(ecs::NeedType need) {
-			return std::ranges::find(ecs::NeedsComponent::kActionableNeeds, need) != ecs::NeedsComponent::kActionableNeeds.end();
-		}
 
 		ui::Style amountText(const ui::Theme& theme) {
 			return world_sim::text(theme, {.family = ui::tokens::font::family::mono, .size = tokens::fontSize::fsSm, .color = tokens::color::text});
@@ -119,29 +112,8 @@ namespace world_sim {
 
 		ui::Ref<ui::Component> columns =
 			addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = kColumnGap, .alignItems = ui::AlignItems::Start}});
-		ui::Ref<ui::Component> left = column(*columns.get(), kRowGap);
-		const auto addMeter = [&](ecs::NeedType need) {
-			needMeters[static_cast<std::size_t>(need)] = left.addChild<ui::ProgressBar>({
-				.style = {.opacity = actedOn(need) ? 1.0F : kComfortOpacity},
-				.label = ecs::needLabel(need),
-				.controlSize = ui::ControlSize::Sm,
-			});
-		};
-		left.addChild<tabs::KickerDivider>({.label = "Vital needs"});
-		for (const ecs::NeedType need : ecs::NeedsComponent::kActionableNeeds) {
-			addMeter(need);
-		}
-		left.addChild<tabs::KickerDivider>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .label = "Comfort"});
-		for (std::size_t i = 0; i < kNeedCount; ++i) {
-			if (!actedOn(static_cast<ecs::NeedType>(i))) {
-				addMeter(static_cast<ecs::NeedType>(i));
-			}
-		}
-		left.addChild<ui::Text>({
-			.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}),
-			.text = "Comfort needs are tracked, but colonists don't act on them yet.",
-			.wrap = true,
-		});
+		// Its groups are built at the first update, which says which needs the colonist acts on.
+		needColumn = column(*columns.get(), kRowGap);
 
 		ui::Ref<ui::Component> right = column(*columns.get(), theme.get(tokens::spacing::space2));
 		right.addChild<tabs::KickerDivider>({.label = "Mood breakdown"});
@@ -182,7 +154,6 @@ namespace world_sim {
 			.title = "No injuries or ailments",
 			.subtitle = "Wounds, illness, and treatment arrive with the medical update.",
 		});
-		update({});
 	}
 
 	void NeedsTabView::update(const NeedsData& data) {
@@ -196,7 +167,10 @@ namespace world_sim {
 		// An ASCII separator: the font atlas has no middot.
 		mood->setValueText(std::to_string(static_cast<int>(data.mood)) + "% - " + (data.moodLabel.empty() ? "Mood" : data.moodLabel));
 
-		for (std::size_t i = 0; i < kNeedCount; ++i) {
+		if (shownActedOn != data.actedOn) {
+			showNeedGroups(data.actedOn);
+		}
+		for (std::size_t i = 0; i < ecs::kNeedCount; ++i) {
 			ui::ProgressBar* meter = needMeters[i].get();
 			const ui::Tone tone = data.isCritical[i] ? ui::Tone::Danger : (data.needsAttention[i] ? ui::Tone::Warning : ui::Tone::Positive);
 			meter->setValue(data.needValues[i] / 100.0F);
@@ -206,6 +180,45 @@ namespace world_sim {
 		if (!breakdownShown || data.moodBreakdown != shownBreakdown) {
 			showBreakdown(data.moodBreakdown);
 		}
+	}
+
+	void NeedsTabView::showNeedGroups(const std::array<bool, ecs::kNeedCount>& actedOn) {
+		shownActedOn = actedOn;
+		const ui::Theme& theme = getContext()->getTheme();
+		ui::Component&	 parent = *needColumn.get();
+		if (needList.get() != nullptr) {
+			parent.removeChild(needList);
+		}
+		needList = parent.addChild<ui::Component>(
+			{.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kRowGap, .flexGrow = 1.0F}}
+		);
+		const auto addMeter = [&](std::size_t need) {
+			needMeters[need] = needList.addChild<ui::ProgressBar>({
+				.style = {.opacity = actedOn[need] ? 1.0F : kComfortOpacity},
+				.label = ecs::needLabel(static_cast<ecs::NeedType>(need)),
+				.controlSize = ui::ControlSize::Sm,
+			});
+		};
+		needList.addChild<tabs::KickerDivider>({.label = "Needs"});
+		for (std::size_t need = 0; need < ecs::kNeedCount; ++need) {
+			if (actedOn[need]) {
+				addMeter(need);
+			}
+		}
+		if (std::ranges::all_of(actedOn, [](bool acted) { return acted; })) {
+			return;
+		}
+		needList.addChild<tabs::KickerDivider>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .label = "Comfort"});
+		for (std::size_t need = 0; need < ecs::kNeedCount; ++need) {
+			if (!actedOn[need]) {
+				addMeter(need);
+			}
+		}
+		needList.addChild<ui::Text>({
+			.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}),
+			.text = "Comfort needs are tracked, but colonists don't act on them.",
+			.wrap = true,
+		});
 	}
 
 	void NeedsTabView::showBreakdown(const MoodBreakdown& breakdown) {

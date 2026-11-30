@@ -160,6 +160,26 @@ namespace ecs {
 			return true;
 		}
 
+		/// The running chain is at the option's first `go`, a step of its own chain, or at the acting `do` right after it.
+		[[nodiscard]] bool atFirstGo(
+			const assets::EntryLibrary&				library,
+			const ChainProgress&					running,
+			assets::EntryHandle<assets::ChainEntry> chain,
+			const ActionSystem::ReachedStep&		reached
+		) {
+			if (running.depth != 1) {
+				return false;
+			}
+			const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
+			for (std::size_t index = 0; index < steps.size(); ++index) {
+				if (std::get_if<assets::GoStep>(&steps[index].step) == reached.go) {
+					const std::size_t step = running.frames[0].step;
+					return step == index || (step == index + 1 && reached.acting != nullptr);
+				}
+			}
+			return false;
+		}
+
 		/// A query's pick into `into`; with none, `option`'s status says why (Reserved, Regrowing, else NoSource).
 		bool takeQueryPick(const queries::QueryResult& result, ChainTarget& into, EvaluatedOption& option) {
 			if (const queries::QueryCandidate* pick = result.target()) {
@@ -375,6 +395,15 @@ namespace ecs {
 			}
 		}
 		return nullptr;
+	}
+
+	bool AIDecisionSystem::actsOn(EntityID entity, NeedType need) const {
+		if (std::ranges::find(NeedsComponent::kActionableNeeds, need) != NeedsComponent::kActionableNeeds.end()) {
+			return true;
+		}
+		const CreatureChains* creature = creatureOf(entity);
+		return creature != nullptr &&
+			   std::ranges::any_of(creature->needChains, [need](const CreatureChains::NeedChain& row) { return row.need == need; });
 	}
 
 	void AIDecisionSystem::addChainOptions(ChainDecision& decision, DecisionTrace& trace) {
@@ -741,8 +770,15 @@ namespace ecs {
 		if (reached.go != nullptr && reached.go->to == assets::StepTarget::Source) {
 			first = offer.source;
 		}
-		// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round.
-		if (reached.go != nullptr && reached.go->query.has_value()) {
+		// The place the running chain walks to at its first `go`, or acts at in the `do` after it, is kept as it is: asking
+		// the query again would draw a new one. A later leg's place is not the option's first target.
+		const bool keepsPlace = sameEntry && reached.go != nullptr && reached.go->query.has_value() &&
+								running.stepTarget.kind == ChainTarget::Kind::Place && atFirstGo(*library, running, offer.chain, reached);
+		if (keepsPlace) {
+			first = running.stepTarget;
+			offer.target = first;
+		} else if (reached.go != nullptr && reached.go->query.has_value()) {
+			// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round.
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, reached.go->query->handle, reached.acting != nullptr ? reached.acting->claims : uint8_t{0},
 				round > 0 ? round - 1 : 0, keptKey(running.stepTarget)
@@ -770,8 +806,8 @@ namespace ecs {
 		if (!first.resolved()) {
 			return;
 		}
-		// A start of this option on this target failed a short while ago.
-		if (chainRefused(decision.entity, offer, first)) {
+		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
+		if (!keepsPlace && chainRefused(decision.entity, offer, first)) {
 			option.targetDefNameId = first.defNameId;
 			return;
 		}

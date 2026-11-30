@@ -102,9 +102,7 @@ A colonist washes at water the way it drinks: below the seek threshold it walks 
 | Failure Effect | Work efficiency drops, mood penalty |
 | Fulfilled By | Enjoying nature, which takes a long time for a little gain and keeps what it gained when cut short |
 
-Drains at a steady rate, whatever the colonist is doing, and only enjoying nature restores it.
-
-**MVP Status:** Deferred to Phase 2
+Drains at a steady rate, whatever the colonist is doing, and only enjoying nature restores it. Below the seek threshold a colonist walks to a spot within 30 m and enjoys nature there for up to two game hours, gaining 5% an hour as it goes, ahead of opportunistic work.
 
 ### Temperature
 
@@ -180,7 +178,7 @@ See [Colonist Mood](./mood.md): the roll curve, the behavior list, refusing work
 | Energy | Sleepable | Ground, Bedroll, Bed |
 | Bladder | Toilet | Latrine, Toilet, Ground (fallback) |
 | Hygiene | Washable | Pond, Bath, Shower |
-| Recreation | None | Enjoying nature, anywhere outdoors |
+| Recreation | None | Enjoying nature, at a spot nearby |
 
 See [Entity Capabilities](../world/entity-capabilities.md) for full capability definitions.
 

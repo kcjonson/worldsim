@@ -30,6 +30,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -143,6 +144,10 @@ namespace world_sim::testing {
 					ADD_FAILURE() << error;
 				}
 				world.registerSystem<ecs::ThoughtSystem>(thoughtTypes.types, 7U);
+				// The dossier's needs tab asks the decision which needs the colonist acts on.
+				world.registerSystem<ecs::AIDecisionSystem>(
+					assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 7U
+				);
 				spawnColonist();
 				placement = std::make_unique<PlacementSystem>(PlacementSystem::Args{
 					.world = &world,
