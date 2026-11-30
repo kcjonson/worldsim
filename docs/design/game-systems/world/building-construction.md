@@ -109,7 +109,8 @@ Drawn → Blueprint (editable) → Materials delivered → Under construction �
 
 Foundations are reshaped in the foundation tool itself, with the drawing system's one [add and subtract model](./drawing-system.md#add-and-subtract): a shape that overlaps a foundation adds to it, and the same shape with Ctrl held subtracts.
 
-- **Add:** a shape overlapping a foundation. It takes that foundation's material, whatever the strip shows, and the strip says so while it overlaps. The new region becomes a blueprint attached to the foundation; when built, the two merge into one foundation. The merged outline must satisfy all shape constraints. A shape that only shares an edge with a foundation is a new foundation beside it.
+- **Add:** a shape overlapping a foundation. It takes that foundation's material, whatever the strip shows, and the strip says so while it overlaps. On a blueprint whose shape is still editable (nothing delivered, no build work), the shape joins the blueprint's outline in place. On a built foundation, the new region becomes a blueprint extension attached to it; when built, the two merge into one foundation. The merged outline must satisfy all shape constraints. A shape that only shares an edge with a foundation is a new foundation beside it.
+- **What an add refuses**, red with its reason: a blueprint with materials delivered or build work done ("materials already delivered"); a built foundation that already has a pending extension (one at a time); a pending extension itself; a foundation being demolished; a shape that adds nothing ("nothing to add"); an outline that pinches, comes out in more than one piece ("addition must be one piece"), or wraps around to close on itself ("can't wrap around").
 - **Different material, or a separate building?** Draw a separate foundation snapped exactly edge-to-edge (the zero-gap case the clearance rule permits). It remains a distinct foundation: its own entity, own info panel, own demolition. A stone wing on a wood house is two snapped foundations, not one mixed one. Each foundation renders its own floor pattern up to the shared edge; the hairline material seam is the honest visual. A wall along the shared edge belongs to one side (see Host Foundation under Walls).
 - **Subtract:** only while the foundation's shape is still editable: a blueprint with nothing delivered, no build work, and not being demolished. The subtraction must cross the boundary (carving an interior hole is invalid). It is refused if it would split the foundation, remove it whole, cut under a wall the foundation hosts, or leave an outline that fails a shape constraint.
 - **Built foundations never shrink.** A subtract over a built foundation reads red with its reason. Removal is whole-foundation demolition only.
@@ -460,7 +461,7 @@ Every key, its default, and its meaning: [architecture D12 config](../../../tech
 
 ## Related Documents
 
-- [Drawing system](./drawing-system.md) — the shared drawing tools, snapping, Drawing Settings, and the key guide
+- [Drawing system](./drawing-system.md): the shared drawing tools, snapping, Drawing Settings, and the key guide
 - [Rooms](./rooms.md) — room types, ownership, bonuses (future activation)
 - [Crafting](./crafting.md) — material production chains
 - [Entity Capabilities](./entity-capabilities.md) — capability advertising
