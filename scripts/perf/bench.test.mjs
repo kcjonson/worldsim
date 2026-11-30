@@ -66,7 +66,7 @@ test('one errored repetition names the benchmark and keeps its median row for co
 	assert.deepEqual(benchmarks.map((entry) => entry.name), ['BM_A']);
 });
 
-test("staging never touches a target's snapshot folder, the assets target's included", () => {
+test("staging into <sha>/assets leaves the <target>-benchmarks folders beside it alone, the assets target's included", () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-snap-'));
 	try {
 		for (const target of ['assets', 'sim']) {

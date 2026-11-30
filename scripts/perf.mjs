@@ -59,7 +59,7 @@ const kNeverPerf = [/\.test\.cpp$/, /\.bench\.cpp$/, /\.md$/];
 // times them by hand with `bench --exe ... --filter`.
 const kBenchTargets = {
 	world: { paths: [/^libs\/(world|worldgen)\//], repetitions: 1 },
-	assets: { paths: [/^libs\/assets\//], repetitions: 1 },
+	assets: { paths: [/^libs\/assets\//, /^assets\//], repetitions: 1 },
 	worldgen: { paths: [/^libs\/worldgen\//], repetitions: 1 },
 	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//, /^assets\//], repetitions: 3, filter: '-BM_SightForest' },
 };

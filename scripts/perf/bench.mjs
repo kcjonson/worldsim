@@ -20,7 +20,7 @@ export function benchArguments({ report, repetitions, filter }) {
 }
 
 // A benchmark's definitions are read from ..\assets, relative to the directory it runs in (the
-// exe's). A bench snapshot keeps the exe in <sha>/<target>/, so its assets are <sha>/assets/; an
+// exe's). A bench snapshot keeps the exe in <sha>/<target>-benchmarks/, so its assets are <sha>/assets/; an
 // exe in a build tree has build/libs/<target>/assets.
 export const assetsBesideExe = (exe) => path.join(path.dirname(path.resolve(exe)), '..', 'assets');
 
@@ -66,7 +66,7 @@ export async function runBenchmarks({ exe, planet, repetitions = 1, filter, stop
 		child.on('exit', resolve);
 	});
 	let expired = false;
-	const deadlineTimer = stopAt ? setTimeout(() => { expired = true; child.kill(); }, Math.max(0, stopAt.getTime() - Date.now())) : null;
+	let deadlineTimer = null;
 	// After the spawn: typeperf resolves its process counters once, when it starts
 	const image = path.basename(exe).replace(/\.exe$/i, '');
 	const sampler = startLoadSampler(child.pid, image);
@@ -75,6 +75,7 @@ export async function runBenchmarks({ exe, planet, repetitions = 1, filter, stop
 	let running = true;
 	exited.then(() => { running = false; }, () => { running = false; });
 	try {
+		if (stopAt) deadlineTimer = setTimeout(() => { expired = true; child.kill(); }, Math.max(0, stopAt.getTime() - Date.now()));
 		while (running) {
 			await sleep(2000);
 			samples.push({ pstate: null, ...sampler.read() });

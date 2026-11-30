@@ -214,10 +214,11 @@ the same session with `perf.mjs bench` and `compare`, and that comparison is wha
 the baseline" means for a migration ticket. The runner supplies what the benchmarks read, so a
 session stages nothing by hand: the shared planet (`WORLDSIM_PLANET`) for every target, and a copy of
 `assets/` (without `planets/`), taken from the checkout the exe was built in, where the exe's
-`..\assets` resolves. (The benchmarks find `..\assets` and the default planet path from `__FILE__`,
-which is relative to the working directory only while ccache's `base_dir` rewrites it; a build
-without ccache reads the checkout's own files.) `--exe` refuses a bare `--filter`, and `compare` refuses
-two files that ran different filters or repetitions. `sim-benchmarks` runs three times and takes each benchmark's median, since its
+`..\assets` resolves; the `assets` and `sim` benchmarks both read it. (The benchmarks find `..\assets`
+and the default planet path from `__FILE__`, which is relative to the working directory only while
+ccache's `base_dir` rewrites it; a build without ccache reads the checkout's own files.) `--exe`
+refuses a bare `--filter`, and `compare` refuses two files that ran different filters or
+repetitions. `sim-benchmarks` runs three times and takes each benchmark's median, since its
 benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
 report and not judged.
 
