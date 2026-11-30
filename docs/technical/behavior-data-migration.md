@@ -67,8 +67,9 @@ All of it is on `main` and on this branch.
   colony spawns a human (`joinColony`) and removed by a `<leave_colony/>` step or the dev `leave-colony` verb
   (`leaveColony`). Colony work (the hand-written builders, the craft options, and the `<work>` entries), player
   sight, the colonist list, selection, the details dialog, and drawing unseen movers read it; needs, mood, thoughts,
-  traits, claims, and the human's own memory and vision do not. The condition kind `colonist` is answered by the
-  engine: a recently seen human who is a member.
+  traits, claims, and the human's own memory and vision do not. The kind `colonist` (`ecs::kColonistKind`), in a
+  condition or a query's `<from kind>`, is answered by the engine: a recently seen human who is a member. A human
+  who leaves drops the colony work he is doing at his next decision, and the goals count members' memories only.
 - Config: `assets/config/work/categories.xml`, the seven work categories as `<category>` entries (ids,
   labels, order, `canDisable`; ticket 37 deleted `legacy/work-types.xml`, `WorkTypeRegistry`, and
   `<WorkCategoryOrder>`, with the work types, which nothing read, and `Skills::canPerformWorkType`), and
