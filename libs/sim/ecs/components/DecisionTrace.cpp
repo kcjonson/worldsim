@@ -41,7 +41,7 @@ namespace ecs {
 				text += " (satisfied)";
 			} else if (option.distanceToTarget > 0.0F) {
 				text += std::format(" ({}m away)", static_cast<int>(option.distanceToTarget));
-			} else if (option.targetPosition.has_value() && option.taskType == TaskType::FulfillNeed) {
+			} else if (option.targetPosition.has_value() && (option.taskType == TaskType::FulfillNeed || option.targetIsPlace)) {
 				text += " (using ground)";
 			}
 			// A hand-written need's qualifier (where its food comes from); a chain's reason is the need's label.

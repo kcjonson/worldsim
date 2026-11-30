@@ -132,15 +132,19 @@ TEST(ActionFactoryTest, SleepActionCreation) {
 	EXPECT_FLOAT_EQ(restoredAmount(restoreRowOf(action, 0), action.context), 30.0F); // 60% * 0.5 quality
 }
 
-TEST(ActionFactoryTest, ToiletActionCreation_PeeOnly) {
-	glm::vec2 spawnPos{5.0F, 10.0F};
-	auto	  action = Action::Toilet(ecs::testing::shippedActions(), spawnPos, true, false); // Pee only
+/// A chain's relief action, with no factory: built from the shipped entry `id` as the chain's `do` builds it.
+static Action reliefAction(const char* id) {
+	return Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
+}
 
-	EXPECT_EQ(action.type, ActionType::Toilet);
+TEST(ActionFactoryTest, ToiletActionCreation_PeeOnly) {
+	auto action = reliefAction("human/urinate"); // Pee only
+
+	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/urinate"));
 	EXPECT_EQ(action.state, ActionState::Starting);
 	EXPECT_FLOAT_EQ(action.duration, 2.0F); // Pee only is quick
-	EXPECT_FLOAT_EQ(action.targetPosition.x, 5.0F);
-	EXPECT_FLOAT_EQ(action.targetPosition.y, 10.0F);
+	EXPECT_EQ(action.values->label, "Toilet");
+	EXPECT_FALSE(action.interruptable);
 	EXPECT_FALSE(std::holds_alternative<SpawnRow>(action.values->effects.back())); // Pee doesn't create bio pile
 	EXPECT_TRUE(std::ranges::none_of(action.values->effects, [](const EffectRow& row) { return std::holds_alternative<SpawnRow>(row); }));
 
@@ -150,10 +154,9 @@ TEST(ActionFactoryTest, ToiletActionCreation_PeeOnly) {
 }
 
 TEST(ActionFactoryTest, ToiletActionCreation_PoopOnly) {
-	glm::vec2 spawnPos{5.0F, 10.0F};
-	auto	  action = Action::Toilet(ecs::testing::shippedActions(), spawnPos, false, true); // Poop only
+	auto action = reliefAction("human/defecate"); // Poop only
 
-	EXPECT_EQ(action.type, ActionType::Toilet);
+	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/defecate"));
 	EXPECT_FLOAT_EQ(action.duration, 4.0F); // Poop takes longer
 	ASSERT_TRUE(std::holds_alternative<SpawnRow>(action.values->effects.back())); // Poop creates bio pile
 	EXPECT_EQ(std::get<SpawnRow>(action.values->effects.back()).def, "Misc_BioPile");
@@ -164,10 +167,9 @@ TEST(ActionFactoryTest, ToiletActionCreation_PoopOnly) {
 }
 
 TEST(ActionFactoryTest, ToiletActionCreation_Both) {
-	glm::vec2 spawnPos{5.0F, 10.0F};
-	auto	  action = Action::Toilet(ecs::testing::shippedActions(), spawnPos, true, true); // Both
+	auto action = reliefAction("human/relieve_both"); // Both
 
-	EXPECT_EQ(action.type, ActionType::Toilet);
+	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/relieve_both"));
 	EXPECT_FLOAT_EQ(action.duration, 5.0F); // Both takes longest
 	ASSERT_TRUE(std::holds_alternative<SpawnRow>(action.values->effects.back())); // Poop creates bio pile
 	EXPECT_EQ(std::get<SpawnRow>(action.values->effects.back()).def, "Misc_BioPile");
@@ -294,6 +296,22 @@ class ActionSystemTest : public ::testing::Test {
 		);
 	}
 
+	/// A colonist on the shipped relief chain `chain` for `need`, on the ground where he stands: its walk ends at once.
+	void setupArrivedToRelieve(EntityID entity, const char* chain, NeedType need) {
+		const glm::vec2 at = world->getComponent<Position>(entity)->value;
+		ChainTarget		ground;
+		ground.kind = ChainTarget::Kind::Place;
+		ground.position = at;
+		ground.goal = at;
+		const NeedMask needs = world->getComponent<NeedsComponent>(entity)->bitOf(need);
+		ASSERT_EQ(
+			ecs::testing::startChainAt(
+				*world, ecs::testing::shippedEntries(), entity, chain, 0, {.target = ground, .entryKind = ChainEntryKind::Need, .needs = needs}
+			),
+			ChainRun::Running
+		);
+	}
+
 	/// Set a specific need value (0-100)
 	void setNeedValue(EntityID entity, NeedType need, float value) {
 		auto* needs = world->getComponent<NeedsComponent>(entity);
@@ -381,7 +399,7 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 
 	const auto* needs = world->getComponent<NeedsComponent>(colonist);
 	EXPECT_LE(needs->hunger().value, 20.0F) << "no hunger restored";
-	EXPECT_FLOAT_EQ(needs->digestion().value, 80.0F) << "nothing reached the gut";
+	EXPECT_FLOAT_EQ(needs->get(NeedType::Digestion).value, 80.0F) << "nothing reached the gut";
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	ASSERT_EQ(heard.size(), 1U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
@@ -439,13 +457,13 @@ TEST_F(ActionSystemTest, StartsSleepActionOnArrival) {
 
 TEST_F(ActionSystemTest, StartsToiletActionOnArrival) {
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Bladder);
+	setupArrivedToRelieve(colonist, "human/relieve_bladder", NeedType::Bladder);
 
 	world->update(0.1F);
 
 	auto* action = world->getComponent<Action>(colonist);
 	EXPECT_TRUE(action->isActive());
-	EXPECT_EQ(action->type, ActionType::Toilet);
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/urinate"));
 }
 
 TEST_F(ActionSystemTest, ActionProgressesOverTime) {
@@ -509,8 +527,8 @@ TEST_F(ActionSystemTest, DrinkFillsBladder) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Bladder should decrease by 15% (side effect)
-	EXPECT_LT(needs->bladder().value, 80.0F);
-	EXPECT_FLOAT_EQ(needs->bladder().value, 65.0F); // 80 - 15
+	EXPECT_LT(needs->get(NeedType::Bladder).value, 80.0F);
+	EXPECT_FLOAT_EQ(needs->get(NeedType::Bladder).value, 65.0F); // 80 - 15
 }
 
 TEST_F(ActionSystemTest, BladderDoesNotGoBelowZero) {
@@ -524,12 +542,12 @@ TEST_F(ActionSystemTest, BladderDoesNotGoBelowZero) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Bladder should clamp to 0, not go negative
-	EXPECT_GE(needs->bladder().value, 0.0F);
+	EXPECT_GE(needs->get(NeedType::Bladder).value, 0.0F);
 }
 
 TEST_F(ActionSystemTest, ToiletFullyRelievesBladder) {
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Bladder);
+	setupArrivedToRelieve(colonist, "human/relieve_bladder", NeedType::Bladder);
 	setNeedValue(colonist, NeedType::Bladder, 20.0F); // Low bladder
 
 	// Complete the toilet action (3s)
@@ -538,7 +556,7 @@ TEST_F(ActionSystemTest, ToiletFullyRelievesBladder) {
 
 	auto* needs = world->getComponent<NeedsComponent>(colonist);
 	// Bladder should be fully restored
-	EXPECT_FLOAT_EQ(needs->bladder().value, 100.0F);
+	EXPECT_FLOAT_EQ(needs->get(NeedType::Bladder).value, 100.0F);
 }
 
 TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
@@ -568,42 +586,42 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 	EXPECT_FLOAT_EQ(needs->energy().value, 80.0F); // 20 + 60
 }
 
-// On arrival the relief does what it came for, and the other need too when that is below seek (30).
-// Came for Bladder at 20 with Digestion at 25: both, 5 s, a pile where he stands. Came for Digestion,
-// risen since to 60, with Bladder at 35: the poop alone, 4 s, Bladder untouched.
-TEST_F(ActionSystemTest, ToiletAlwaysDoesWhatItCameFor) {
+// The relief for both, Bladder at 20 and Digestion at 25: both relieved, 5 s, a pile where he stands. The bowels alone,
+// Digestion at 60 and Bladder at 35: 4 s, Bladder untouched. Which relief he takes where his walk ends is the decision's
+// (AIDecisionSystemTest's relief on arrival tests).
+TEST_F(ActionSystemTest, EachReliefRelievesItsNeedsAndTakesItsTime) {
 	const glm::vec2 bothAt{0.0F, 0.0F};
 	auto			both = createColonist(bothAt);
-	setupArrivedForNeed(both, NeedType::Bladder, bothAt);
 	setNeedValue(both, NeedType::Bladder, 20.0F);
 	setNeedValue(both, NeedType::Digestion, 25.0F);
+	setupArrivedToRelieve(both, "human/relieve_both", NeedType::Bladder);
 	auto poopOnly = createColonist({10.0F, 0.0F});
-	setupArrivedForNeed(poopOnly, NeedType::Digestion, {10.0F, 0.0F});
 	setNeedValue(poopOnly, NeedType::Digestion, 60.0F);
 	setNeedValue(poopOnly, NeedType::Bladder, 35.0F);
+	setupArrivedToRelieve(poopOnly, "human/relieve_bowels", NeedType::Digestion);
 
 	world->update(0.1F);
-	ASSERT_EQ(world->getComponent<Action>(both)->type, ActionType::Toilet);
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(both), "human/relieve_both"));
 	EXPECT_FLOAT_EQ(world->getComponent<Action>(both)->duration, 5.0F);
 	EXPECT_FLOAT_EQ(world->getComponent<Action>(poopOnly)->duration, 4.0F);
 	world->update(5.0F);
 
 	const auto* bothNeeds = world->getComponent<NeedsComponent>(both);
-	EXPECT_FLOAT_EQ(bothNeeds->bladder().value, 100.0F);
-	EXPECT_FLOAT_EQ(bothNeeds->digestion().value, 100.0F);
+	EXPECT_FLOAT_EQ(bothNeeds->get(NeedType::Bladder).value, 100.0F);
+	EXPECT_FLOAT_EQ(bothNeeds->get(NeedType::Digestion).value, 100.0F);
 	bool pileWhereBothStood = false;
 	for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
 		pileWhereBothStood = pileWhereBothStood || (appearance.defName == "Misc_BioPile" && position.value == bothAt);
 	}
 	EXPECT_TRUE(pileWhereBothStood);
 	const auto* poopNeeds = world->getComponent<NeedsComponent>(poopOnly);
-	EXPECT_FLOAT_EQ(poopNeeds->digestion().value, 100.0F);
-	EXPECT_FLOAT_EQ(poopNeeds->bladder().value, 35.0F) << "the bladder was relieved though it was above seek";
+	EXPECT_FLOAT_EQ(poopNeeds->get(NeedType::Digestion).value, 100.0F);
+	EXPECT_FLOAT_EQ(poopNeeds->get(NeedType::Bladder).value, 35.0F) << "the bowels' relief leaves the bladder";
 }
 
 TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 	auto colonist = createColonist({0.0F, 0.0F});
-	setupArrivedForNeed(colonist, NeedType::Digestion);
+	setupArrivedToRelieve(colonist, "human/relieve_bowels", NeedType::Digestion);
 	setNeedValue(colonist, NeedType::Digestion, 20.0F); // Low digestion
 
 	// Count entities before (just the colonist)
@@ -644,7 +662,7 @@ TEST_F(ActionSystemTest, PoopingSpawnsBioPile) {
 
 TEST_F(ActionSystemTest, PeeingDoesNotSpawnBioPile) {
 	auto colonist = createColonist({0.0F, 0.0F});
-	setupArrivedForNeed(colonist, NeedType::Bladder);
+	setupArrivedToRelieve(colonist, "human/relieve_bladder", NeedType::Bladder);
 	setNeedValue(colonist, NeedType::Bladder, 20.0F);	// Low bladder
 	setNeedValue(colonist, NeedType::Digestion, 100.0F); // Full digestion (no poop needed)
 

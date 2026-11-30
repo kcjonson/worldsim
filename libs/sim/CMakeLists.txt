@@ -50,13 +50,11 @@ add_library(sim
     ecs/ThoughtTypes.cpp
     ecs/WorldSource.cpp
     ecs/components/DecisionTrace.cpp
-    ecs/components/MemoryQueries.cpp
     ecs/components/Mood.cpp
     ecs/components/Needs.cpp
     ecs/components/Thoughts.cpp
     ecs/components/Attributes.cpp
     ecs/components/Traits.cpp
-    ecs/components/ToiletLocationFinder.cpp
     conditions/ColonistTerms.cpp
     conditions/ConditionParser.cpp
     conditions/ConditionVocabulary.cpp

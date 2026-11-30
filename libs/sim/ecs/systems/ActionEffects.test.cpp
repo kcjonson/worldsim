@@ -555,7 +555,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, SpawnMakesItsDefinitionWhereTheCreatureStandsOrInItsHands) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
-		start(bob, Action::fromEntry(ActionType::Toilet, values("leave_mark")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("leave_mark")));
 		world->update(1.0F);
 		int piles = 0;
 		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
@@ -567,7 +567,7 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(piles, 1);
 
-		start(bob, Action::fromEntry(ActionType::Toilet, values("pick_berry")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("pick_berry")));
 		world->update(1.0F);
 		ASSERT_TRUE(inventory(bob).rightHand.has_value());
 		EXPECT_EQ(inventory(bob).rightHand->defName, "Berry");
@@ -575,7 +575,7 @@ namespace ecs::test {
 		// With both hands full it goes where a crafted output does: belt, pack, then stored or dropped.
 		inventory(bob).leftHand = ItemStack{"Stick", 1};
 		inventory(bob).rightHand = ItemStack{"Stick", 1};
-		start(bob, Action::fromEntry(ActionType::Toilet, values("pick_berry")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("pick_berry")));
 		world->update(1.0F);
 		ASSERT_TRUE(inventory(bob).rightHand.has_value());
 		EXPECT_EQ(inventory(bob).rightHand->defName, "Stick");
@@ -586,7 +586,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, ASpawnLandsWhereTheCreatureStoodWhenTheActionStarted) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
-		start(bob, Action::Toilet(ecs::testing::shippedActions(), {3.0F, 4.0F}, false, true));
+		start(bob, Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("human/defecate"))));
 		world->update(1.0F);
 		// Something moves him mid-action without clearing it (a wall finishing over him steps him out).
 		world->getComponent<Position>(bob)->value = {6.0F, 4.0F};

@@ -299,19 +299,17 @@ private:
 		struct Action& action,
 		const struct Position& position,
 		struct Memory& memory,
-		const struct NeedsComponent& needs,
 		struct Inventory& inventory
 	);
 
-	/// Start a need-fulfillment action (Hunger/Energy/Bladder/Digestion).
+	/// Start a need-fulfillment action (Hunger/Energy).
 	/// Extracted from startAction's FulfillNeed switch; handles the inventory-food, harvestable-food,
-	/// sleep, and toilet cases.
+	/// and sleep cases.
 	void startNeedAction(
 		struct Task& task,
 		struct Action& action,
 		const struct Position& position,
 		struct Memory& memory,
-		const struct NeedsComponent& needs,
 		struct Inventory& inventory
 	);
 

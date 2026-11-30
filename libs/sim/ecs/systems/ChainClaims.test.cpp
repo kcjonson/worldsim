@@ -1250,9 +1250,10 @@ namespace ecs::test {
 		ASSERT_EQ(task.type, TaskType::Haul);
 		const uint64_t delivery = task.instanceId;
 
+		makeHuman(colonist);
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 5.0F;
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
 		ASSERT_TRUE(task.suspended.has_value());
 		EXPECT_EQ(ai->claimIndex().inFlight(stock.umbrella, berryId, {}), 3U) << "the berries stay the box's while it sees to the need (sleep would release them)";
 

@@ -22,12 +22,6 @@
 
 namespace ecs {
 
-/// Find all known world entities with a specific capability type
-/// @param memory The colonist's memory to search
-/// @param capability The capability type to search for
-/// @returns Vector of known entities with the capability
-[[nodiscard]] std::vector<KnownWorldEntity> findKnownWithCapability(const Memory& memory, assets::CapabilityType capability);
-
 /// How many sources one need decision asks a route for at once: its nearest-of request names this many
 /// goals, the nearest by straight line that pass its filter, and the task holds them (SourceChoices).
 /// A round that finds no known way widens the next (SourceReachMemo::roundWidening) up to kWidestRound.
