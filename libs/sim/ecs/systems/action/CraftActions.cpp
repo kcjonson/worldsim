@@ -80,27 +80,28 @@ namespace ecs {
 		}
 
 		// Route each output by category. FURNITURE (shelves, boxes, stations) is never seated in
-		// the colonist's hands: it comes out PACKAGED and is installed a short distance off the
-		// station via the existing PlacePackaged flow, so it can't overlap the station. Everything
+		// the colonist's hands: it comes out PACKAGED, a crate set down beside the station that
+		// waits for the player to place it. Everything
 		// else (tools, raw materials) goes through the canonical "give to colonist" cascade: an
 		// empty hand, then a belt slot, then the backpack, then a loose ground drop -- weight-
 		// respecting at every step. Keying on category (not handsRequired) is deliberate: Wood is
 		// also two-hand but must stay a carryable resource, not become a packaged install.
 		const glm::vec2 dropPos = action.targetPosition; // colonist crafts standing at the station
+		bool			crated = false;
 		for (const auto& [itemName, count] : craftEff.outputs) {
 			const auto* outputDef = assetRegistry.getDefinition(itemName);
 			const bool	isFurniture =
 				outputDef != nullptr && outputDef->category == assets::ItemCategory::Furniture;
 
 			if (isFurniture) {
-				// Spawn one packaged entity per unit at the station; the app resolves a valid spot
-				// nearby and wires its targetPosition so the place pipeline installs it. Deferred
-				// (ENQUEUE) -- the callback never spawns synchronously inside this view loop.
+				// One crate per unit, set down by the app beside the station. Deferred (ENQUEUE) --
+				// the callback never spawns synchronously inside this view loop.
 				if (m_onSpawnPackagedAt) {
 					for (uint32_t i = 0; i < count; ++i) {
 						m_onSpawnPackagedAt(itemName, dropPos);
 					}
-					LOG_INFO(Engine, "[Action] Crafted %u x %s (packaged for placement near station)", count, itemName.c_str());
+					crated = true;
+					LOG_INFO(Engine, "[Action] Crafted %u x %s (crated beside the station, awaiting placement)", count, itemName.c_str());
 				} else {
 					LOG_WARNING(Engine, "[Action] Crafted furniture %s but no spawn-packaged callback set (lost)", itemName.c_str());
 				}
@@ -128,7 +129,7 @@ namespace ecs {
 			auto&		recipeRegistry = assets::RecipeRegistry::Get();
 			const auto* recipe = recipeRegistry.getRecipe(craftEff.recipeDefName);
 			if (recipe != nullptr) {
-				m_onItemCrafted(recipe->label);
+				m_onItemCrafted(recipe->label, crated);
 			} else {
 				LOG_WARNING(
 					Engine,

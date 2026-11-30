@@ -189,7 +189,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 136. `ui/lint` reads `"count":0`.
 137. Exit the game.
 138. Launch again and set up as in the Workbench preconditions.
-139. `ground?pts=<CX>,<CY>;<CX+4>,<CY+2>;<CX+6>,<CY>;<CX+10>,<CY+4>;<CX+8>,<CY-2>;<CX+8>,<CY-3.5>;<CX+2>,<CY+4>`: every point reads `valid` and `buildableNow` true; if one doesn't, move CX,CY and read again.
+139. `ground?pts=<CX>,<CY>;<CX+4>,<CY+2>;<CX+6>,<CY>;<CX+10>,<CY+4>;<CX+8>,<CY-2>;<CX+8>,<CY-3.5>;<CX+2>,<CY+4>;<CX+5>,<CY+6>;<CX-4>,<CY+3>`: every point reads `valid` and `buildableNow` true; if one doesn't, move CX,CY and read again.
 140. `spawn?def=CraftingArea&at=<CX>,<CY>&n=1&scatter=0`: placed (a 400 naming "Not buildable ground" means its 1.5 m circle reaches something step 139 missed: move CX,CY a metre and go back to 139).
 141. Click the Crafting Area, then Open Crafting Menu: Primitive Axe, Storage Box and Workbench are listed, Workbench needing 6 Wood, 4 Stick and 4 Plant Fiber, and no Shelf.
 142. Press Esc: the dialog closes.
@@ -206,14 +206,14 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 153. `give?material=PlantFiber&n=5&where=loose&at=<WX-1>,<WY+2>`: a second pile.
 154. `craft?recipe=Shelf&n=1&at=<WX>,<WY>`: queued.
 155. Poll `what=colonists` about once a second while he works (the craft lasts a few seconds): he carries the materials to the bench, and while `task.reason` reads "Crafting Shelf" he stands in front of it (`x` within 1 m of WX, `y` between WY+0.35 and WY+1.1).
-156. Wait: a Shelf crate comes out and Bob sets the Shelf up; `what=placement` lists it.
+156. Wait: a Shelf crate comes out beside the bench, clear of its strip, and stays a crate; the bench still reads `"use":"usable"`. Click the crate, Place, and click at `<CX+5>,<CY+6>`: Bob carries it there and sets the Shelf up; `what=placement` lists it with its `useAreas`.
 157. Click the bench, then Open Crafting Menu: Shelf is the one recipe, 10 Stick and 5 Plant Fiber.
 158. Press Esc: the dialog closes.
 159. `give?material=Wood&n=6&where=loose&at=<CX-1>,<CY-2>`: a pile beside the Crafting Area.
 160. `give?material=Stick&n=4&where=loose&at=<CX-1>,<CY-2>`: a second pile.
 161. `give?material=PlantFiber&n=4&where=loose&at=<CX-1>,<CY-2>`: a third pile.
 162. `craft?recipe=Workbench&n=1&at=<CX>,<CY>`: Bob hauls the piles to the patch and crafts.
-163. Wait: a Workbench crate comes out and Bob sets it up a short way off the patch; `what=placement` lists a second Workbench, `"use":"usable"`.
+163. Wait: a Workbench crate comes out a short way off the patch, not on it, and stays a crate (in `what=placement` an item with no `useAreas`). Click it, Place, and click at `<CX-4>,<CY+3>`: Bob sets it up there; `what=placement` lists a second Workbench, `"use":"usable"`.
 164. `place?def=Workbench`, hold the pointer over open ground and press E twice: the see-through bench turns to 30, its use area and clearance turning with it.
 165. Press Esc: placement ends.
 166. `spawn?def=Workbench&at=<CX+10>,<CY+4>&n=1&scatter=0&turn=90` (VX,VY): placed, `what=placement` lists its use area west of it, x from VX-1.1 to VX-0.35.

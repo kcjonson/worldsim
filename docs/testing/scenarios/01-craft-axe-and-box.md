@@ -98,15 +98,16 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
 # -> colonists[0].inventory.AxePrimitive >= 1
 ```
 
-7. Poll storage until a `StorageBox` appears (the crafted box is a container entity):
+7. Poll placement until a `StorageBox` appears with no `useAreas`: the crafted box, in its crate beside the Crafting Area and off its patch. A "Crafted" toast says it is crated and needs placing.
 
 ```
-curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
-# -> at least one entry with defName=StorageBox
+curl.exe "http://127.0.0.1:<PORT>/api/state?what=placement"
+# -> items[] has an entry with def=StorageBox and no useAreas
 ```
 
-8. Before Bob installs the new box, look at the crate beside the station (time paused, or `/api/dev/package?def=StorageBox&at=<x>,<y>&target=<x+4>,<y>` for a crate that waits): an open wooden crate seen from the front, the Storage Box's lid showing inside it behind two pale slats across the crate's front, and at its target a see-through Storage Box where it will be installed. Once Bob has installed it, the box stands on its own: a wooden chest under a lid with a clasp, no crate.
-9. Click the crated box: one gold outline traces the crate, not separate outlines for crate and box.
+8. Keep time running for a few in-game minutes: the crate stays where it is and Bob never sets it up. Look at it: an open wooden crate seen from the front, the Storage Box's lid showing inside it behind two pale slats across the crate's front.
+9. Click the crated box: one gold outline traces the crate, not separate outlines for crate and box, and the panel reads Storage Box, "Packaged (ready to place)", with a Place button.
+10. Click Place and click on open ground at `<BX+5>,<BY+4>`: a see-through Storage Box waits there, and Bob carries the crate over and sets it up. It stands on its own: a wooden chest under a lid with a clasp, no crate.
 
 ---
 
@@ -121,7 +122,7 @@ GET /api/state?what=stations
 GET /api/state?what=colonists
   -> colonists[0].inventory.AxePrimitive >= 1
 
-# Box exists as a storage entity
+# Box exists as a storage entity, set up where the player placed it
 GET /api/state?what=storage
   -> storages[].some(s => s.defName == "StorageBox")
 ```
@@ -130,8 +131,9 @@ GET /api/state?what=storage
 
 ## Pass / fail
 
-**Pass:** axe appears in Bob's inventory; a `StorageBox` entry appears in `?what=storage`. Both
-produced by gathering — no materials were given via `give`.
+**Pass:** axe appears in Bob's inventory; the box comes out crated, stays crated until placed, and
+then a `StorageBox` entry appears in `?what=storage`. Both produced by gathering: no materials were
+given via `give`.
 
 **Fail:** if Bob freezes without harvesting (check `/api/state?what=colonists` for `action`
 field); or if after ~5 real minutes at speed 3 neither recipe completes.
@@ -143,6 +145,3 @@ field); or if after ~5 real minutes at speed 3 neither recipe completes.
 The station store fills to BOM-exact quantities for the job at the head of its queue, and never past
 them: deposits are metered to what that job still needs, and the colonist keeps any surplus. A store
 holding more than the current job's BOM is a failure.
-
-Crafted `StorageBox` currently lands on the crafting station (cosmetic). The box is still
-functional. See [../README.md#known-open-caveats](../README.md#known-open-caveats).

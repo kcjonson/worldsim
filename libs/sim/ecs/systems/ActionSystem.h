@@ -133,18 +133,16 @@ public:
 	[[nodiscard]] const char* name() const override { return "Action"; }
 
 	/// Set callback for item crafted notifications
-	/// Called with item label when colonist finishes crafting something
-	using ItemCraftedCallback = std::function<void(const std::string& itemLabel)>;
+	/// Called with the recipe's label when a colonist finishes crafting something, and whether it
+	/// came out crated (furniture, which waits for the player to place it)
+	using ItemCraftedCallback = std::function<void(const std::string& itemLabel, bool crated)>;
 	void setItemCraftedCallback(ItemCraftedCallback callback) { m_onItemCrafted = std::move(callback); }
 
 	/// Set callback for spawning a crafted FURNITURE output as a PACKAGED entity at the station.
 	/// Furniture (ItemCategory::Furniture) is never seated in the colonist's hands like a tool or
-	/// resource: it comes out packaged and is installed a short distance off the station via the
-	/// existing PlacePackaged carry+install flow. The app resolves a valid spot near `stationPos`
-	/// (NavigationSystem::findValidPositionNear) and spawns the packaged entity there with its
-	/// targetPosition set, so BuildGoalSystem auto-creates the place goal. Fires from inside the
-	/// ActionSystem view loop, so the app must ENQUEUE the spawn (deferred-spawn rule), never
-	/// spawn synchronously here.
+	/// resource: it comes out as a crate the app sets down beside `stationPos` with no target, and
+	/// it stays a crate until the player places it. Fires from inside the ActionSystem view loop,
+	/// so the app must ENQUEUE the spawn (deferred-spawn rule), never spawn synchronously here.
 	using SpawnPackagedAtCallback = std::function<void(const std::string& defName, glm::vec2 stationPos)>;
 	void setSpawnPackagedAtCallback(SpawnPackagedAtCallback callback) { m_onSpawnPackagedAt = std::move(callback); }
 

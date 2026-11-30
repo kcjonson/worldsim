@@ -17,12 +17,15 @@
 #include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/Transform.h>
+#include <ecs/components/ResourceStack.h>
+#include <ecs/systems/BuildGoalSystem.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
 #include <ecs/systems/UseRoom.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
+#include <world/rendering/PackagedLayout.h>
 
 #include <gtest/gtest.h>
 
@@ -155,7 +158,6 @@ namespace {
 	using world_sim::testing::kCreekY;
 
 	constexpr const char* kBox = "Test_PlacementBox";
-	constexpr const char* kWideBox = "Test_PlacementWideBox";
 	constexpr float		  kBoxHalfExtent = 0.4F;
 
 	// Nothing is set up in a stream a colonist could wade: the placement tool refuses a target whose
@@ -448,21 +450,6 @@ TEST_F(PlacementFordTest, AFlushSlideOntoRefusedGroundIsNotTaken) {
 	assets::ConstructionRegistry::Get().clear();
 }
 
-// Two crates crafted in one tick are given targets that keep off each other: a target handed out is held in the placed
-// item index before its crate is spawned.
-TEST_F(PlacementFordTest, TwoInstallTargetsInOneTickKeepApart) {
-	loadTestPartsBox();
-	const glm::vec2				   station{10.0F, kCreekY + 6.0F};
-	const std::optional<glm::vec2> first = placement->installTargetNear("TestPartsBox", station, {1.0F, 0.0F});
-	const std::optional<glm::vec2> second = placement->installTargetNear("TestPartsBox", station, {1.0F, 0.0F});
-	ASSERT_TRUE(first.has_value());
-	ASSERT_TRUE(second.has_value());
-	const glm::vec2 apart = glm::abs(*second - *first);
-	EXPECT_TRUE(apart.x >= 1.2F - 0.002F || apart.y >= 0.6F - 0.002F)
-		<< "overlapping targets (" << first->x << ", " << first->y << ") and (" << second->x << ", " << second->y << ")";
-}
-
-
 // Press fixes the position; past the click distance the front follows the pointer, snapped to the step; release places.
 TEST_F(PlacementFordTest, PressAndDragTurnsTheFrontToThePointer) {
 	loadTestPartsBox();
@@ -505,27 +492,6 @@ TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 	ASSERT_TRUE(packaged->targetPosition.has_value());
 	ASSERT_TRUE(packaged->targetRotation.has_value()) << "set with the position";
 	EXPECT_EQ(assets::turnQuantaFromRadians(*packaged->targetRotation), assets::turnQuantaFromDegrees(60.0));
-}
-
-// A crafted crate is installed off the creek: beside a station on the bank, aimed into the creek, the
-// target is a spot its footprint takes.
-TEST_F(PlacementFordTest, InstallTargetBesideAStationOnTheBankIsOffTheCreek) {
-	const glm::vec2				   station{10.0F, kCreekY - kCreekHalfWidthMeters - 0.5F};
-	const glm::vec2				   intoTheCreek{0.0F, 1.0F};
-	const std::optional<glm::vec2> anyGround = navigation->findValidPositionNear(station, 1.0F, intoTheCreek);
-	ASSERT_TRUE(anyGround.has_value());
-	ASSERT_FALSE(navigation->isPointBuildableNow(*anyGround)) << "clear ground alone puts it in the creek";
-
-	const std::optional<glm::vec2> target = placement->installTargetNear(kBox, station, intoTheCreek);
-	ASSERT_TRUE(target.has_value());
-	EXPECT_TRUE(placement->footprintBuildableNow(kBox, {target->x, target->y}, 0));
-	EXPECT_GE(glm::distance(*target, station), 0.99F);
-}
-
-// With no spot near the station that the footprint takes, the target is unset and the player places it.
-TEST_F(PlacementFordTest, InstallTargetIsUnsetWhenNoSpotTakesTheFootprint) {
-	assets::AssetRegistry::Get().registerTestDefinition(partsSquare(kWideBox, 3.0F));
-	EXPECT_FALSE(placement->installTargetNear(kWideBox, {10.0F, kCreekY - 1.0F}, {0.0F, 1.0F}).has_value());
 }
 
 namespace {
@@ -668,7 +634,6 @@ TEST_F(PlacementFordTest, AStorageDefWithNoPartsIsALoadErrorAndIsNotPlaceable) {
 	EXPECT_TRUE(
 		placement->refusalAt("OldBox", {10.0F, kCreekY + 3.0F}, 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player).has_value()
 	);
-	EXPECT_FALSE(placement->installTargetNear("OldBox", {10.0F, kCreekY + 3.0F}, {1.0F, 0.0F}).has_value());
 	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, "OldBox", {10.0F, kCreekY + 3.0F}, 0);
 	EXPECT_NE(spawn.find("no <parts>"), std::string::npos) << spawn;
 }
@@ -735,14 +700,13 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 	EXPECT_TRUE(placement->ghostValid());
 }
 
-// A crafted crate's install target keeps off the site, and the footprint gate refuses inside it.
-TEST_F(PlacementUnbuiltSiteTest, InstallTargetSearchKeepsOffTheSite) {
-	const glm::vec2				   station{1.0F, 8.0F};
-	const std::optional<glm::vec2> target = placement->installTargetNear(kBox, station, {1.0F, 0.0F});
-	ASSERT_TRUE(target.has_value());
-	EXPECT_FALSE(unbuiltSites.front().contains(*target));
-	EXPECT_GE(glm::distance(*target, station), 0.99F);
-	EXPECT_FALSE(placement->footprintBuildableNow(kBox, {4.0F, 8.0F}, 0));
+// A crate set down inside the site lands off it, and the footprint gate refuses inside it.
+TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
+	const glm::vec2 inside{4.0F, 8.0F};
+	const glm::vec2 spot = placement->crateSetDownSpot(inside, {});
+	EXPECT_FALSE(unbuiltSites.front().contains(worldview::packagedFootprintCenter(spot)));
+	EXPECT_TRUE(navigation->isValidPosition(worldview::packagedFootprintCenter(spot)));
+	EXPECT_FALSE(placement->footprintBuildableNow(kBox, {inside.x, inside.y}, 0));
 }
 
 namespace {
@@ -786,6 +750,65 @@ TEST_F(PlacementFordTest, NoRoomToUseItAndBlocksAnotherItem) {
 	) << "its strip is under the box";
 	EXPECT_EQ(placement->refusalAt("TestPartsStation", {boxAt.x, boxAt.y + 1.5F}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
 		<< "its strip faces away from the box";
+}
+
+// A run of three crafts at a station worked from a strip: each crate is set down from where the crafter stood, side by
+// side, none of them in the strip or on the station, each with no target, so no colonist is sent to install it and the
+// station keeps its room.
+TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBePlaced) {
+	loadTestPartsStation();
+	placement->cancel();
+	seen.world.registerSystem<ecs::BuildGoalSystem>();
+	ecs::GoalTaskRegistry::Get().clear();
+	const Foundation::Vec2 stationAt{10.0F, kCreekY + 5.0F};
+	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", stationAt, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	const ecs::PlacedItemIndex& items = seen.world.getSystem<ecs::PlacedItemSystem>().items();
+	const ecs::ItemOutlines		stationOutlines = items.find(station)->world;
+
+	const glm::vec2					 crafterAt{stationAt.x, stationAt.y + 0.75F};
+	std::vector<ecs::GroundOccupant> occupants;
+	std::vector<ecs::EntityID>		 crates;
+	for (int i = 0; i < 3; ++i) {
+		const ecs::EntityID crate = placement->spawnCrate(kBox, crafterAt, occupants);
+		crates.push_back(crate);
+		occupants.push_back(
+			{worldview::packagedFootprintCenter(seen.world.getComponent<ecs::Position>(crate)->value), worldview::kPackagedFootprintRadius, 0, false}
+		);
+	}
+
+	const glm::vec2 halfCrate{worldview::kCrateWidth * 0.5F, worldview::kCrateHeight * 0.5F};
+	for (std::size_t i = 0; i < crates.size(); ++i) {
+		const ecs::Packaged* packaged = seen.world.getComponent<ecs::Packaged>(crates[i]);
+		ASSERT_NE(packaged, nullptr);
+		EXPECT_FALSE(packaged->targetPosition.has_value()) << "crate " << i << " has an install target";
+		const glm::vec2				 center = occupants[i].position;
+		const std::vector<glm::vec2> box{center - halfCrate, {center.x + halfCrate.x, center.y - halfCrate.y}, center + halfCrate, {center.x - halfCrate.x, center.y + halfCrate.y}};
+		for (const std::vector<assets::AreaPolygon>& area : stationOutlines.useAreas) {
+			for (const assets::AreaPolygon& polygon : area) {
+				EXPECT_FALSE(construction::ringsMeet(box, polygon.outer)) << "crate " << i << " in the station's strip";
+			}
+		}
+		for (const std::vector<glm::vec2>& ring : stationOutlines.reserved) {
+			EXPECT_FALSE(construction::ringsMeet(box, ring)) << "crate " << i << " on the station or its clearance";
+		}
+		for (std::size_t j = 0; j < i; ++j) {
+			EXPECT_GE(glm::distance(center, occupants[j].position), 2.0F * worldview::kPackagedFootprintRadius + ecs::kGroundClearanceGap - 0.001F)
+				<< "crates " << j << " and " << i << " overlap";
+		}
+	}
+
+	for (int i = 0; i < 35; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	for (const ecs::EntityID crate : crates) {
+		EXPECT_EQ(ecs::GoalTaskRegistry::Get().getGoalByDestination(crate), nullptr) << "a crafted crate waits for the player";
+		EXPECT_NE(seen.world.getComponent<ecs::Packaged>(crate), nullptr);
+	}
+	EXPECT_EQ(items.find(station)->use, ecs::UseState::Usable);
+	ecs::GoalTaskRegistry::Get().clear();
 }
 
 // A flat item half on unseen ground reads "Unexplored" (14.2 rule 4), not "Use area unexplored".

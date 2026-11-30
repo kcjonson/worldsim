@@ -494,7 +494,7 @@ namespace {
 						for (const auto& [defName, qty] : blueprint->delivered) {
 							const auto salvageQty = static_cast<uint32_t>(std::floor(static_cast<float>(qty) * refundPercent / 100.0F));
 							if (salvageQty > 0) {
-								m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, std::nullopt, dropPos});
+								m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, dropPos});
 							}
 						}
 					}
@@ -1441,31 +1441,15 @@ namespace {
 
 			// Wire up ActionSystem for "item crafted" notifications
 			auto& actionSystem = ecsWorld->getSystem<ecs::ActionSystem>();
-			actionSystem.setItemCraftedCallback([this](const std::string& itemLabel) {
-				gameUI->pushNotification("Crafted", itemLabel, ui::ToastSeverity::Info);
+			actionSystem.setItemCraftedCallback([this](const std::string& itemLabel, bool crated) {
+				gameUI->pushNotification("Crafted", crated ? itemLabel + " (crated, needs placing)" : itemLabel, ui::ToastSeverity::Info);
 				LOG_INFO(Game, "Item crafted notification: %s", itemLabel.c_str());
 			});
 
-			// Crafted FURNITURE comes out PACKAGED and auto-installs a short distance off the
-			// station via the existing PlacePackaged flow (it must not seat in the colonist's
-			// hands or stack on the station). Resolve a spot >= 1 m away that its footprint can be
-			// set up on (PlacementSystem::installTargetNear, never a ford); the aim rotates by the
-			// golden angle each spawn so a queued run of boxes FANS OUT instead of stacking on one
-			// target. With no such spot, the crate is set down from the station as a colonist sets
-			// one down (packageSetDownSpot, at the drain) and the player is told to place it, so
-			// crafting never hard-fails. ENQUEUE only -- fires from inside the ActionSystem view loop.
+			// Crafted furniture comes out in a crate set down by the station, with no target: it stays a crate until
+			// the player places it. ENQUEUE only, since this fires from inside the ActionSystem view loop.
 			actionSystem.setSpawnPackagedAtCallback([this](const std::string& defName, glm::vec2 stationPos) {
-				constexpr float				   kGoldenAngle = 2.39996323F; // ~137.5 deg, spreads successive aims evenly
-				const float					   angle = static_cast<float>(m_packagedSpawnSeq++) * kGoldenAngle;
-				const glm::vec2				   aim{std::cos(angle), std::sin(angle)};
-				const std::optional<glm::vec2> target = m_placementSystem->installTargetNear(defName, stationPos, aim);
-				if (target.has_value()) {
-					m_pendingSpawns.push_back({defName, target->x, target->y, 0, /*packaged=*/true, target});
-				} else {
-					m_pendingSpawns.push_back({defName, stationPos.x, stationPos.y, 0, /*packaged=*/true, std::nullopt});
-					const std::string label = assets::AssetRegistry::Get().labelOf(defName);
-					gameUI->pushNotification("Couldn't set up " + label, "Needs placing", ui::ToastSeverity::Warning);
-				}
+				m_pendingSpawns.push_back({defName, stationPos.x, stationPos.y, 0, /*packaged=*/true});
 			});
 
 			// Every loose drop (felling remainder, hand overflow, a stowed tool, a chain-interrupted
@@ -1473,7 +1457,7 @@ namespace {
 			// Packaged. The callbacks fire from inside their system's view loop, so they ENQUEUE; the
 			// drain runs dropResourcePiles (the single loose-drop path) in drainDeferredEdits.
 			auto enqueueResourceDrop = [this](const std::string& defName, float x, float y, uint32_t quantity, glm::vec2 fallback) {
-				m_pendingSpawns.push_back({defName, x, y, quantity, /*packaged=*/false, std::nullopt, fallback});
+				m_pendingSpawns.push_back({defName, x, y, quantity, /*packaged=*/false, fallback});
 			};
 			actionSystem.setDropResourceCallback(enqueueResourceDrop);
 			constructionSystem.setDropResourceCallback(enqueueResourceDrop);
@@ -1974,32 +1958,13 @@ namespace {
 				m_pendingEntityRemoval.clear();
 			}
 
-			// Crafted furniture spawns one entity with a Packaged tag; a loose drop routes through
-			// dropResourcePiles (merge, then stack-capped split).
+			// Crafted furniture lands as a crate set down by the station; a loose drop routes through
+			// dropResourcePiles (merge, then stack-capped split). Each crate is surveyed after the one
+			// before it is down, so a run of them sits side by side.
 			if (!m_pendingSpawns.empty()) {
 				for (const PendingSpawn& spawn : m_pendingSpawns) {
 					if (spawn.packaged) {
-						// Spawn AT the resolved target (when one is set) so the box never overlaps
-						// the station: the colonist walks over and installs it via PlacePackaged.
-						// targetPosition wired here -> BuildGoalSystem raises the place goal at its
-						// next poll (every 30 frames). nullopt -> set it down from the station where a colonist
-						// would, await the player's [Place] click.
-						const glm::vec2 spawnAt =
-							spawn.targetPosition.has_value() ? *spawn.targetPosition : packageSetDownSpot({spawn.x, spawn.y});
-						auto			entity = m_placementSystem->spawnEntity(spawn.defName, spawnAt, 0);
-						ecs::Packaged	packaged;
-						packaged.targetPosition = spawn.targetPosition;
-						if (spawn.targetPosition.has_value()) {
-							packaged.targetRotation = 0.0F; // the turn installTargetNear tested the target at
-						}
-						ecsWorld->addComponent<ecs::Packaged>(entity, packaged);
-						if (spawn.targetPosition.has_value()) {
-							LOG_INFO(
-								Game, "Spawned packaged '%s' at (%.1f, %.1f) - auto-placing", spawn.defName.c_str(), spawnAt.x, spawnAt.y
-							);
-						} else {
-							LOG_INFO(Game, "Spawned packaged '%s' - awaiting placement", spawn.defName.c_str());
-						}
+						m_placementSystem->spawnCrate(spawn.defName, {spawn.x, spawn.y}, surveyGround({}).occupants);
 					} else {
 						dropResourcePiles(spawn.defName, {spawn.x, spawn.y}, spawn.fallback, spawn.quantity);
 					}
@@ -2044,17 +2009,8 @@ namespace {
 			);
 		}
 
-		/// Where a packaged item a colonist sets down at his feet (`at`) goes: by the loose-drop rule,
-		/// its crate's footprint on walkable ground off every unbuilt footprint, clear of what lies around.
-		glm::vec2 packageSetDownSpot(glm::vec2 at) {
-			const GroundSurvey survey = surveyGround({});
-			const auto		   onSite = [&survey](glm::vec2 p) { return survey.onSite(p); };
-			const auto&		   nav = ecsWorld->getSystem<ecs::NavigationSystem>();
-			const auto		   isGround = [&nav](glm::vec2 p) { return nav.isValidPosition(p); };
-			const glm::vec2	   center = worldview::packagedFootprintCenter(at);
-			const auto		   plan = ecs::resourcePileDrops(1, 1, center, worldview::kPackagedFootprintRadius, survey.occupants, isGround, onSite);
-			return at + (plan.spawns.front().first - center);
-		}
+		/// Where a packaged item a colonist sets down at his feet (`at`) goes (PlacementSystem::crateSetDownSpot).
+		glm::vec2 packageSetDownSpot(glm::vec2 at) { return m_placementSystem->crateSetDownSpot(at, surveyGround({}).occupants); }
 
 		/// Mark a structure's ECS blueprint for deconstruction. ConstructionSystem then emits a
 		/// Deconstruct goal a colonist works down (or, for a not-yet-built site, removes it
@@ -2464,26 +2420,17 @@ namespace {
 		// spawnEntity grows the component pools, which would reallocate and dangle the live view's
 		// bound refs -- so the callbacks ENQUEUE here and the real spawn happens at the drain,
 		// in drainDeferredEdits, after the removal drain. `packaged` is crafted furniture
-		// only (one entity with a Packaged tag); loose drops route through dropResourcePiles.
+		// only (a crate set down from x, y); loose drops route through dropResourcePiles.
 		struct PendingSpawn {
 			std::string defName;
 			float		x = 0.0F;
 			float		y = 0.0F;
 			uint32_t	quantity = 0; // resource-pile count; unused for packaged items
 			bool		packaged = false;
-			// Auto-place target for a packaged spawn (a crafted furniture box). When set, the
-			// entity spawns AT this point with Packaged.targetPosition wired, so BuildGoalSystem
-			// raises the place goal immediately (no manual [Place]). nullopt -> the player-driven
-			// path (set down from x, y, await a [Place] click) when nothing near the station takes it.
-			std::optional<glm::vec2> targetPosition;
 			// A loose drop's fallback: where the goods came from (DropResourceCallback).
 			glm::vec2 fallback{0.0F, 0.0F};
 		};
 		std::vector<PendingSpawn> m_pendingSpawns;
-
-		// Monotonic counter rotating the placement aim for crafted furniture so a run of boxes
-		// from one station fans out (golden-angle stepped) instead of stacking on a single spot.
-		std::uint32_t m_packagedSpawnSeq = 0;
 	};
 
 } // namespace

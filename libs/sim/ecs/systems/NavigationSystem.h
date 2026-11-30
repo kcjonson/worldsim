@@ -420,14 +420,10 @@ class NavigationSystem : public ISystem {
 	// distance OFF the spot that produced it. Deterministic: a single candidate at
 	// origin + minDist*dir, then a ring of fixed angles at that radius, then the nearest walkable
 	// point pushed out to minDist when that stays on mesh. `preferredDir` biases the first
-	// candidate; a zero vector falls back to {1,0}. `accept`, when given, must also pass every
-	// candidate, the last one included (a crafted crate's install target is one its footprint can be
-	// set up on); the nearest-point fallback then never answers a point closer than minDist, which
-	// would be `origin`'s own spot. nullopt when `origin` is off meshed ground, no face is walkable,
-	// or `accept` takes no candidate.
-	[[nodiscard]] std::optional<glm::vec2> findValidPositionNear(
-		glm::vec2 origin, float minDistMeters = 1.0F, glm::vec2 preferredDir = {0.0F, 0.0F}, const std::function<bool(glm::vec2)>& accept = {}
-	) const;
+	// candidate; a zero vector falls back to {1,0}. nullopt when `origin` is off meshed ground or no
+	// face is walkable.
+	[[nodiscard]] std::optional<glm::vec2>
+	findValidPositionNear(glm::vec2 origin, float minDistMeters = 1.0F, glm::vec2 preferredDir = {0.0F, 0.0F}) const;
 
 	// True when `entity`, placed in `chunk`, is a detail ring in the nav mesh queries see. Collision
 	// pushes out of a placed obstacle only then, so the forward snap has had its turn first and the

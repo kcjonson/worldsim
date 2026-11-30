@@ -19,6 +19,7 @@
 #include <ecs/systems/UseRoom.h>
 #include <primitives/Primitives.h>
 #include <utils/Log.h>
+#include <world/rendering/PackagedLayout.h>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -308,20 +309,42 @@ namespace world_sim {
 		});
 	}
 
-	std::optional<glm::vec2> PlacementSystem::installTargetNear(const std::string& defName, glm::vec2 stationPos, glm::vec2 aim) {
-		if (navigation == nullptr) {
-			return std::nullopt;
-		}
-		const std::optional<glm::vec2> target = navigation->findValidPositionNear(stationPos, 1.0F, aim, [&](glm::vec2 candidate) {
-			return !refusalAt(defName, {candidate.x, candidate.y}, 0, ecs::kInvalidEntity, PlacementRules::Player).has_value();
-		});
-		// Its crate is spawned later in the tick: held until then, so the next craft finishing this tick keeps off it.
-		if (target.has_value()) {
-			if (ecs::PlacedItemSystem* system = ecsWorld != nullptr ? ecsWorld->tryGetSystem<ecs::PlacedItemSystem>() : nullptr) {
-				system->items().hold(defName, *target, 0.0F, assets::AssetRegistry::Get());
+	glm::vec2 PlacementSystem::crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const {
+		const ecs::PlacedItemIndex* items = placedItems();
+		const glm::vec2				halfCrate{worldview::kCrateWidth * 0.5F, worldview::kCrateHeight * 0.5F};
+		// The crate's drawn box around a footprint center meets an item's body, clearance, flat footprint, or use area.
+		const auto onAnItem = [&](glm::vec2 center) {
+			if (items == nullptr) {
+				return false;
 			}
-		}
-		return target;
+			const glm::vec2								lower = center - halfCrate;
+			const glm::vec2								upper = center + halfCrate;
+			const std::vector<glm::vec2>				crate{lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
+			std::vector<const ecs::PlacedItemIndex::Entry*> near;
+			items->query(lower, upper, near);
+			const auto meetsCrate = [&crate](const std::vector<glm::vec2>& ring) { return construction::ringsMeet(crate, ring); };
+			return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
+				return std::ranges::any_of(entry->world.collider, meetsCrate) || std::ranges::any_of(entry->world.reserved, meetsCrate) ||
+					   std::ranges::any_of(entry->world.flat, meetsCrate) ||
+					   std::ranges::any_of(entry->world.useAreas, [&](const std::vector<assets::AreaPolygon>& area) {
+						   return std::ranges::any_of(area, [&](const assets::AreaPolygon& polygon) { return meetsCrate(polygon.outer); });
+					   });
+			});
+		};
+		const auto isGround = [this](glm::vec2 point) { return navigation != nullptr && navigation->isValidPosition(point); };
+		const auto kept = [&](glm::vec2 center) { return insideUnbuiltSite({center.x, center.y}) || onAnItem(center); };
+		const glm::vec2 center = worldview::packagedFootprintCenter(at);
+		const auto		plan = ecs::resourcePileDrops(1, 1, center, worldview::kPackagedFootprintRadius, occupants, isGround, kept);
+		return at + (plan.spawns.front().first - center);
+	}
+
+	ecs::EntityID
+	PlacementSystem::spawnCrate(const std::string& defName, glm::vec2 stationPos, const std::vector<ecs::GroundOccupant>& occupants) {
+		const glm::vec2		spot = crateSetDownSpot(stationPos, occupants);
+		const ecs::EntityID entity = spawnEntity(defName, {spot.x, spot.y}, 0);
+		ecsWorld->addComponent<ecs::Packaged>(entity, ecs::Packaged{});
+		LOG_INFO(Game, "Crated '%s' at (%.1f, %.1f), awaiting placement", defName.c_str(), spot.x, spot.y);
+		return entity;
 	}
 
 	ecs::ItemOutlines PlacementSystem::outlinesAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {

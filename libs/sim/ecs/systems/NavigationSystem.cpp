@@ -2467,14 +2467,12 @@ namespace ecs {
 		return nearestStandable(detailMesh, meters, agentRadiusMeters, bands);
 	}
 
-	std::optional<glm::vec2> NavigationSystem::findValidPositionNear(
-		glm::vec2 origin, float minDistMeters, glm::vec2 preferredDir, const std::function<bool(glm::vec2)>& accept
-	) const {
+	std::optional<glm::vec2> NavigationSystem::findValidPositionNear(glm::vec2 origin, float minDistMeters, glm::vec2 preferredDir) const {
 		if (!inSimArea(origin)) {
 			return std::nullopt;
 		}
 		const float minDist = std::max(minDistMeters, 0.0F);
-		const auto	takes = [&](glm::vec2 p) { return isValidPosition(p) && (!accept || accept(p)); };
+		const auto	takes = [this](glm::vec2 p) { return isValidPosition(p); };
 
 		// Canonical direction: the preferred bias if non-zero, else +X.
 		glm::vec2	dir{1.0F, 0.0F};
@@ -2514,12 +2512,7 @@ namespace ecs {
 				return pushed;
 			}
 		}
-		if (!accept) {
-			return nearest;
-		}
-		// Closer than minDist it is the origin's own spot (a station is no nav obstacle), which the
-		// caller asked to stay off.
-		return (awayLen >= minDist && accept(*nearest)) ? nearest : std::nullopt;
+		return nearest;
 	}
 
 } // namespace ecs

@@ -103,7 +103,6 @@ trips the one-session assert.
 | `construction::ConstructionWorld` (ownership only in phase 1) | `DrawingSystem` (`DrawingSystem::world()`) |
 | Pending entity removals and pending spawns, and their drains | `GameScene::update`, after the ECS update (`m_pendingEntityRemoval`, `m_pendingSpawns`) |
 | Colony origin and the landing clearing | `GameScene::initializeECS` (the origin), `prepareLandingClearing`, `clearLandingArea` |
-| The packaged-spawn fan-out counter | `GameScene::m_packagedSpawnSeq`, read in the craft-completion callback |
 | `EntityFactory` | `GameScene::spawnColonist`, `PlacementSystem::spawnEntity`, `GameScene::dropResourcePiles` |
 | The session seed and the per-system seeds derived from it | `GameScene::initializeECS` (`ecs::deriveSystemSeeds` in SystemSeeds.h) |
 | An event ring (see [Views](#views)) and per-system timing accumulators | none |

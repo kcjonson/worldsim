@@ -2,8 +2,8 @@
 
 // The placed item index (rotatable-placed-items.md 11.3): the installed parts items and the pending install targets,
 // each with its collider, reserved region (collider unioned with clearance, section 4.2), and use areas in the world.
-// Placement, the snap engine, the wall tool, the dev spawn, a crafted crate's install target, and whatever sends a
-// colonist to use an item read it; nav, collision, and sight never do (installed items reach them as obstacles through
+// Placement, the snap engine, the wall tool, the dev spawn, a crate's set-down, and whatever sends a colonist to use an
+// item read it; nav, collision, and sight never do (installed items reach them as obstacles through
 // ColliderEntityIndex), so a pending target is never an obstacle.
 //
 // Derived data, never saved: the installed items are the placed parts items ColliderEntityIndex's walk of the ECS reports
@@ -91,8 +91,8 @@ namespace ecs {
 		/// dropping the held targets, and moves revision() when anything changed.
 		void refresh(const ColliderEntityIndex& obstacles, World& world, const assets::AssetRegistry& registry);
 
-		/// Holds an item given a spot before a refresh can see it (a crafted crate's install target before the crate
-		/// spawns, an item a dev spawn has just put down), as a pending entry, until the next refresh.
+		/// Holds an item given a spot before a refresh can see it (an item a dev spawn has just put down), as a pending
+		/// entry, until the next refresh.
 		void hold(const std::string& defName, glm::vec2 position, float turnRadians, const assets::AssetRegistry& registry);
 
 		/// The entries whose box (outlines and use areas) meets the box from `lower` to `upper`, appended to `out`:

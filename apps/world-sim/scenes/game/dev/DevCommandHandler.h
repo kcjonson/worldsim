@@ -137,8 +137,8 @@ namespace world_sim {
 		// An unknown def is a 400.
 		DevRefusal devPlace(const app::DevRequest& cmd);
 		// package?def=<parts def>&at=<x>,<y>&target=<x>,<y>&turn=<degrees>: a crated item at `at` waiting to be installed
-		// at the target, as a crafted crate or a moved item is; the target held to the placement rules. Without a target
-		// it waits for the player to place it, as a crafted crate with no spot found does, and takes no turn.
+		// at the target, as a crate the player has placed is; the target held to the placement rules. Without a target
+		// it waits for the player to place it, as a crafted crate does, and takes no turn.
 		DevRefusal devPackage(const app::DevRequest& cmd);
 		// view-config: reads the view config (rendering/view.xml, the copy the game loaded beside the exe) again and runs
 		// it (assets::reloadViewConfig): placed items, their ghosts, and crated items follow, each view drawing until its
