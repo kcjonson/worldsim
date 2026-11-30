@@ -70,7 +70,7 @@ int main(int argc, char* argv[]) {
 	}
 
 	// BrowserScene reads the registry on entry, so load synchronously.
-	assets::initializeAssetSystem(false);
+	assets::initializeAssetSystem(false, assets::AssetChecks::Authoring);
 
 	asset_manager::addScenes(app->scenes());
 	if (!commandLine.scene || !app->scenes().switchTo(*commandLine.scene)) {

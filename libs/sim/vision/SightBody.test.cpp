@@ -271,7 +271,7 @@ TEST(SightHeight, ShippedBodies) {
 	registry.clearDefinitions();
 	registry.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
 	for (const char* xml : {"misc/BigRock/BigRock.xml", "misc/TestTallBox/TestTallBox.xml", "flora/OakTree/OakTree.xml"}) {
-		ASSERT_TRUE(registry.loadDefinitions((repo / "assets" / "world" / xml).string())) << xml;
+		ASSERT_TRUE(registry.loadDefinitions((repo / "assets" / "world" / xml).string(), assets::AssetChecks::Game)) << xml;
 	}
 	EXPECT_FALSE(vision::reachesEyeHeight(*registry.getDefinition("BigRock")));
 	EXPECT_TRUE(vision::reachesEyeHeight(*registry.getDefinition("TestTallBox")));

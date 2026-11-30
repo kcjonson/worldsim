@@ -1843,6 +1843,33 @@ TEST_F(ItemViewTest, Rule12RefusesAViewOverTheVertexLimitAtAStop) {
 	EXPECT_TRUE(issues("Workbench").empty()) << ::testing::PrintToString(issues("Workbench"));
 }
 
+// Rule 12 runs where assets are authored, not at a game's load: a game loads a def that breaks it, and the view past
+// the index space fails when it is built, with an error naming the def, the turn, and the level, while its other
+// turns build. Every runtime path (the renderer's builds, the ghost, the asset manager's previews) builds through
+// buildItemMesh and draws nothing for a view with an error.
+TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
+	writeOverflowingBox("Overflowing");
+	const AssetDefinition* authored = load("Overflowing", AssetChecks::Authoring);
+	ASSERT_NE(authored, nullptr);
+	EXPECT_TRUE(hasIssue("Overflowing", "vertices at its finest level; a view stays under")) << "rule 12, at authoring";
+
+	const AssetDefinition* def = load("Overflowing", AssetChecks::Game);
+	ASSERT_NE(def, nullptr);
+	EXPECT_TRUE(issues("Overflowing").empty()) << ::testing::PrintToString(issues("Overflowing"));
+	EXPECT_NE(AssetRegistry::Get().templateId("Overflowing", {}), 0U) << "its turn-0 template builds";
+	for (const double degrees : {0.0, 90.0}) {
+		const ItemView view = buildItemMesh(*def, quantaOf(degrees), 0, viewConfig());
+		EXPECT_TRUE(view.error.empty()) << degrees << " degrees: " << view.error;
+		EXPECT_FALSE(view.strips.empty()) << degrees << " degrees";
+	}
+	const ItemView past = buildItemMesh(*def, quantaOf(135.0), 0, viewConfig());
+	EXPECT_GT(past.vertexCount, kMaxViewVertices);
+	EXPECT_NE(past.error.find("Overflowing's view at 135"), std::string::npos) << past.error;
+	EXPECT_NE(past.error.find("level 0"), std::string::npos) << past.error;
+	EXPECT_TRUE(past.strips.empty());
+	EXPECT_TRUE(past.mesh.vertices.empty()) << "nothing is drawn from it";
+}
+
 // ─── Kept layouts and the cull reach (sections 8 and 6.9) ────────────────────────────────────────────────
 
 TEST_F(ItemViewTest, TheRegistryKeepsALayoutWhileItIsAskedForAndUntilAClear) {

@@ -121,7 +121,7 @@ namespace assets {
 		}
 		reg.setSharedScriptsPath(root / "assets" / "shared" / "scripts");
 		loadShippedViewConfig();
-		reg.beginLoadAsync(world.string());
+		reg.beginLoadAsync(world.string(), assets::AssetChecks::Game);
 		waitForAsyncLoad(reg);
 		return true;
 	}

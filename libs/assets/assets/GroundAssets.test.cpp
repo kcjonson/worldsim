@@ -62,7 +62,7 @@ namespace {
 		t.write("Tile/gen.lua", script);
 		auto& reg = AssetRegistry::Get();
 		reg.clearDefinitions();
-		reg.loadDefinitionsFromFolder(t.root.string());
+		reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 		return reg.getDefinition("Ground_Tile");
 	}
 

@@ -60,10 +60,11 @@ namespace assets::parts_fixtures {
 		void SetUp() override { ASSERT_TRUE(loadTestViewConfig()); }
 		void TearDown() override { AssetRegistry::Get().clearDefinitions(); }
 
-		const AssetDefinition* load(const std::string& name) {
+		// Loads the folder with `checks`: the asset tools' by default, so a fixture is validated as an author sees it.
+		const AssetDefinition* load(const std::string& name, AssetChecks checks = AssetChecks::Authoring) {
 			AssetRegistry& registry = AssetRegistry::Get();
 			registry.clearDefinitions();
-			registry.loadDefinitionsFromFolder(folder.root.string());
+			registry.loadDefinitionsFromFolder(folder.root.string(), checks);
 			return registry.getDefinition(name);
 		}
 
@@ -89,6 +90,35 @@ namespace assets::parts_fixtures {
 				all += "\n  " + message;
 			}
 			return ::testing::AssertionFailure() << "no issue containing '" << part << "' for " << defName << "; got:" << all;
+		}
+
+		// A 1 m x 0.6 m box whose right and back faces carry 12,000 small squares each, every drawing within rule 13's
+		// point budget: under the view vertex limit at 0 degrees (neither face shows) and at 90 (the right alone), past
+		// it at 135, where both show. What rule 12 refuses at authoring, and what a game meets at run time.
+		void writeOverflowingBox(const std::string& name) {
+			const auto squares = [](int columns, int rows, int across, int down) {
+				std::string path;
+				for (int column = 0; column < columns; ++column) {
+					for (int row = 0; row < rows; ++row) {
+						path += "M" + std::to_string(column * across) + " " + std::to_string(row * down) + "h2v2h-2z";
+					}
+				}
+				return path;
+			};
+			folder.write(
+				name + "/right.svg",
+				"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 1000\"><path d=\"" + squares(120, 100, 5, 10) + "\" fill=\"#808080\"/></svg>"
+			);
+			folder.write(
+				name + "/back.svg",
+				"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"" + squares(100, 120, 10, 8) + "\" fill=\"#808080\"/></svg>"
+			);
+			writeDef(
+				name,
+				"<detailLevels>8, 24, 80</detailLevels><parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.3F, 0.5F, 0.3F) +
+					"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"right\" drawing=\"right.svg\"/>"
+					"<face side=\"back\" drawing=\"back.svg\"/></sides></part></parts><placements>" + place("box") + "</placements>"
+			);
 		}
 
 		// The workbench of section 4.4, every drawing at its face's proportions.

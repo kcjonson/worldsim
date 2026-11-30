@@ -132,7 +132,7 @@ asset:addPath(fine)
 		t.write("Tile/gen.lua", kScript);
 		auto& registry = assets::AssetRegistry::Get();
 		registry.clearDefinitions();
-		registry.loadDefinitionsFromFolder(t.root.string());
+		registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	}
 
 	// One channel of a texel of a mip, decoded to linear light.
@@ -228,7 +228,7 @@ TEST(GroundTileBakerTest, HeightsRankByPaintOrderUnlessSet) {
 	);
 	auto& registry = assets::AssetRegistry::Get();
 	registry.clearDefinitions();
-	registry.loadDefinitionsFromFolder(t.root.string());
+	registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 
 	const std::optional<GroundTileBake> bake = GroundTileBaker({}).bakeDef("Ground_BakeTest");
 	ASSERT_TRUE(bake.has_value());
@@ -281,7 +281,7 @@ TEST(GroundTileBakerTest, AnSvgDefBakesEachSvgAsAVariant) {
 	);
 	auto& registry = assets::AssetRegistry::Get();
 	registry.clearDefinitions();
-	registry.loadDefinitionsFromFolder(t.root.string());
+	registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	for (const assets::ValidationIssue& issue : registry.getValidationReport().issues) {
 		EXPECT_NE(issue.defName, "Ground_BakeTest") << issue.field << ": " << issue.message;
 	}
@@ -357,7 +357,7 @@ TEST(GroundTileBakerTest, ParallelBakeMatchesSerialAndTheCacheGivesItBack) {
 	t.write("Tile/gen.lua", script);
 	auto& registry = assets::AssetRegistry::Get();
 	registry.clearDefinitions();
-	registry.loadDefinitionsFromFolder(t.root.string());
+	registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 
 	const std::optional<GroundTileBake> serial = GroundTileBaker({}).bakeDef("Ground_BakeTest");
 	foundation::TaskPool				pool(4);
@@ -414,7 +414,7 @@ namespace {
 		t.write("Big/gen.lua", "");
 		auto& registry = assets::AssetRegistry::Get();
 		registry.clearDefinitions();
-		registry.loadDefinitionsFromFolder(t.root.string());
+		registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	}
 
 } // namespace
@@ -466,7 +466,7 @@ TEST(GroundTileBakerTest, AVariantCountPastTheValidatorsIsRefusedBeforeAnythingI
 		t.write("Tile/gen.lua", "error('the generator must not run')\n");
 		auto& registry = assets::AssetRegistry::Get();
 		registry.clearDefinitions();
-		registry.loadDefinitionsFromFolder(t.root.string());
+		registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 		EXPECT_FALSE(GroundTileBaker({}).begin("Ground_Many").has_value()) << count;
 		registry.clearDefinitions();
 	}
@@ -504,7 +504,7 @@ TEST(GroundTileBankTest, AThrowingStepFailsItsDefWithTheMessageAndTheBakeMovesOn
 	);
 	auto& registry = assets::AssetRegistry::Get();
 	registry.clearDefinitions();
-	registry.loadDefinitionsFromFolder(t.root.string());
+	registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 
 	GroundTileBank bank({});
 	int			   steps = 0;

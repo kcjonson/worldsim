@@ -19,7 +19,7 @@ namespace {
 	// report's view problems joined.
 	std::string viewProblems(const std::filesystem::path& config) {
 		const TempAssetFolder definitions;
-		loadAssetSystem({.definitions = definitions.root.string(), .sharedScripts = "", .recipes = "", .config = config.string()}, false);
+		loadAssetSystem({.definitions = definitions.root.string(), .sharedScripts = "", .recipes = "", .config = config.string()}, false, assets::AssetChecks::Game);
 		std::string joined;
 		for (const ValidationIssue& issue : AssetRegistry::Get().getValidationReport().issues) {
 			if (issue.field == "view" && issue.severity == Severity::Error) {

@@ -151,7 +151,7 @@ square(0, 1.0)
 )");
 	auto& reg = AssetRegistry::Get();
 	reg.clear();
-	reg.loadDefinitionsFromFolder(folder.root.string());
+	reg.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Game);
 
 	const AssetSilhouette* sil = reg.getSilhouette("Flora_TestShaded", TreeTraits{});
 	ASSERT_NE(sil, nullptr);

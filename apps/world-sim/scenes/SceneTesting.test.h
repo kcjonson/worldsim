@@ -77,7 +77,7 @@ namespace world_sim::testing {
 	  protected:
 		static void SetUpTestSuite() {
 			Foundation::setResourceRoots({projectRoot()});
-			assets::initializeAssetSystem(false);
+			assets::initializeAssetSystem(false, assets::AssetChecks::Game);
 			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("CraftingSpot"), nullptr);
 			ASSERT_GT(assets::RecipeRegistry::Get().size(), 0U);
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));

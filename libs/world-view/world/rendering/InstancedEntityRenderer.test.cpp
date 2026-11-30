@@ -19,7 +19,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -130,6 +132,42 @@ TEST_F(ItemFirstFrameTest, TheFirstFrameDrawsEveryItemAtItsLevelWithNothingPendi
 		EXPECT_GE(stats.itemDrawCalls, 1U);
 		EXPECT_EQ(levels.residentViews, density == 24.0F ? 4U : 8U) << "each turn's reference view, and its finer one when zoomed in";
 	}
+}
+
+// A def that breaks rule 12, loaded as the game loads (no rule 12): at a turn past the view vertex limit its view
+// fails on every build path, the first frame's, a later item's reference view on this thread, and a finer level from
+// the builder, and the item draws nothing there, while the same def at 0 degrees draws.
+TEST_F(ItemFirstFrameTest, AViewPastTheLimitFailsOnEveryBuildPathAndOtherTurnsDraw) {
+	writeOverflowingBox("Overflowing");
+	ASSERT_NE(load("Overflowing", assets::AssetChecks::Game), nullptr);
+	box = assets::AssetRegistry::Get().templateId("Overflowing", {});
+	ASSERT_NE(box, 0U);
+	const auto drawnBoxes = [&] { return renderer->levelStats().viewUses.empty() ? 0U : renderer->levelStats().viewUses.front().instances; };
+
+	// The first frame builds both views on the task pool: the one at 135 degrees fails, the one at 0 draws.
+	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
+	placeBoxes({0.0, 135.0});
+	frame(3.0F);
+	EXPECT_EQ(drawnBoxes(), 1U) << "the box at 0 degrees, not the one at 135";
+
+	// An item that appears later builds its reference view on this thread, as it first wants it.
+	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
+	placeBoxes({0.0});
+	frame(3.0F);
+	placeBoxes({0.0, 135.0});
+	frame(3.0F);
+	EXPECT_EQ(drawnBoxes(), 1U);
+
+	// A finer level comes from the builder pool; its result for 135 degrees fails too, and the frames go on.
+	renderer = std::make_unique<worldview::InstancedEntityRenderer>();
+	placeBoxes({0.0, 135.0});
+	frame(3.0F);
+	for (int frames = 0; frames < 10000 && (frames == 0 || renderer->levelStats().pendingRequests > 0); ++frames) {
+		frame(10.0F);
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	EXPECT_EQ(renderer->levelStats().pendingRequests, 0U);
+	EXPECT_EQ(drawnBoxes(), 1U);
 }
 
 // A record made before a registry clear points at a layout the clear freed: the renderer skips it, and the next

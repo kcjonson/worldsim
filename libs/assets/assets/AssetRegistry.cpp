@@ -753,7 +753,7 @@ namespace assets {
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
 	}
 
-	void AssetRegistry::loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def) {
+	void AssetRegistry::loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def, AssetChecks checks) {
 		for (const char* refused : kElementsPartsRefuses) {
 			if (defNode.child(refused)) {
 				m_validationReport.add(
@@ -791,7 +791,11 @@ namespace assets {
 
 		// Rule 12: the view at every 15 degree stop, at the finest level, stays under three quarters of the
 		// 16-bit index space, leaving room for the extra clipped vertices of turns between stops. Rule 13 keeps every
-		// number a view is built from finite and bounded, so its vertices are too.
+		// number a view is built from finite and bounded, so its vertices are too. Its 24 builds are the asset tools' and
+		// CI's to run; a game builds a view when it first draws it, and one past the index space fails there with an error.
+		if (checks != AssetChecks::Authoring) {
+			return;
+		}
 		constexpr uint32_t kStopQuanta = 1500;
 		const auto		   finest = static_cast<uint8_t>(std::max<size_t>(def.detailLevels.size(), 1) - 1);
 		for (uint32_t turn = 0; turn < kTurnQuantaPerTurn; turn += kStopQuanta) {
@@ -809,14 +813,14 @@ namespace assets {
 		}
 	}
 
-	bool AssetRegistry::loadDefinitions(const std::string& xmlPath) {
+	bool AssetRegistry::loadDefinitions(const std::string& xmlPath, AssetChecks checks) {
 		std::vector<std::string> loadedNames;
-		const bool				 loaded = parseDefinitions(xmlPath, loadedNames);
+		const bool				 loaded = parseDefinitions(xmlPath, checks, loadedNames);
 		prewarmTreeVariants(loadedNames);
 		return loaded;
 	}
 
-	bool AssetRegistry::parseDefinitions(const std::string& xmlPath, std::vector<std::string>& loadedNames) {
+	bool AssetRegistry::parseDefinitions(const std::string& xmlPath, AssetChecks checks, std::vector<std::string>& loadedNames) {
 		namespace fs = std::filesystem;
 
 		pugi::xml_document	   doc;
@@ -1288,7 +1292,7 @@ namespace assets {
 			}
 
 			if (def.assetType == AssetType::Parts) {
-				loadParts(defNode, baseFolder, def);
+				loadParts(defNode, baseFolder, def, checks);
 			}
 
 			// Store base folder for relative path resolution
@@ -1368,7 +1372,7 @@ namespace assets {
 		return loadedCount > 0;
 	}
 
-	size_t AssetRegistry::loadDefinitionsFromFolder(const std::string& folderPath, const std::function<void(int)>& onProgress) {
+	size_t AssetRegistry::loadDefinitionsFromFolder(const std::string& folderPath, AssetChecks checks, const std::function<void(int)>& onProgress) {
 		namespace fs = std::filesystem;
 
 		// Record load-blocking failures in the report too: in async mode the splash
@@ -1427,7 +1431,7 @@ namespace assets {
 				filesProcessed++;
 				size_t beforeCount = definitions.size();
 
-				if (parseDefinitions(entry.path().string(), loadedNames)) {
+				if (parseDefinitions(entry.path().string(), checks, loadedNames)) {
 					size_t loaded = definitions.size() - beforeCount;
 					totalLoaded += loaded;
 					LOG_DEBUG(Engine, "Loaded %zu definitions from %s", loaded, entry.path().string().c_str());
@@ -1466,7 +1470,7 @@ namespace assets {
 		return totalLoaded;
 	}
 
-	void AssetRegistry::beginLoadAsync(const std::string& folderPath, std::function<void()> afterDefinitions) {
+	void AssetRegistry::beginLoadAsync(const std::string& folderPath, AssetChecks checks, std::function<void()> afterDefinitions) {
 		if (m_loadThread.joinable()) {
 			m_loadThread.join();
 		}
@@ -1474,8 +1478,8 @@ namespace assets {
 		m_loadProgress.done.store(false);
 		m_loadProgress.started.store(true, std::memory_order_release);
 
-		m_loadThread = std::thread([this, folderPath, afterDefinitions = std::move(afterDefinitions)]() {
-			loadDefinitionsFromFolder(folderPath, [this](int loaded) { m_loadProgress.defsLoaded.store(loaded); });
+		m_loadThread = std::thread([this, folderPath, checks, afterDefinitions = std::move(afterDefinitions)]() {
+			loadDefinitionsFromFolder(folderPath, checks, [this](int loaded) { m_loadProgress.defsLoaded.store(loaded); });
 			if (afterDefinitions) {
 				afterDefinitions();
 			}

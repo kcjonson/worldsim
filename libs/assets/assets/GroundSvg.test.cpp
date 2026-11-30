@@ -175,7 +175,7 @@ TEST(GroundSvgTest, AMipKeepsTheShapesAtOrBelowItsDensityInDocumentOrder) {
 	);
 	auto& registry = AssetRegistry::Get();
 	registry.clearDefinitions();
-	registry.loadDefinitionsFromFolder(t.root.string());
+	registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	ASSERT_NE(registry.getDefinition("Ground_Tile"), nullptr);
 	EXPECT_EQ(registry.getDefinition("Ground_Tile")->variantCount, 1U) << "one variant an <svgPath>";
 

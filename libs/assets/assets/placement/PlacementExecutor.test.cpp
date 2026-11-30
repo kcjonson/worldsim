@@ -496,8 +496,8 @@ TEST(PlacementExecutorTests, CrownSpacedTreesKeepTheirCrownsApart) {
 	auto& registry = AssetRegistry::Get();
 	registry.clear();
 	registry.setSharedScriptsPath(root / "assets" / "shared" / "scripts");
-	registry.loadDefinitions((flora / "OakTree" / "OakTree.xml").string());
-	registry.loadDefinitions((flora / "MapleTree" / "MapleTree.xml").string());
+	registry.loadDefinitions((flora / "OakTree" / "OakTree.xml").string(), assets::AssetChecks::Game);
+	registry.loadDefinitions((flora / "MapleTree" / "MapleTree.xml").string(), assets::AssetChecks::Game);
 	PlacementExecutor executor(registry);
 	executor.initialize();
 	const auto result = executor.processChunk(createTestContext({0, 0}, 424242, world::Biome::TemperateDeciduousForest));

@@ -35,6 +35,14 @@ namespace pugi {
 
 namespace assets {
 
+	/// Which checks a load runs, stated by every load. Each def is checked for what reading it needs either way; the asset
+	/// tools and CI add the checks that only authoring needs, too costly to run at every game start
+	/// (rotatable-placed-items.md, section 5).
+	enum class AssetChecks : uint8_t {
+		Game,	   ///< what a def must pass to load
+		Authoring, ///< those, and rule 12: every parts def's view at each 15 degree stop within the stop vertex limit
+	};
+
 	/// Snapshot of asynchronous asset loading. All fields are atomic so the splash
 	/// (main thread) can poll them while the load worker writes them.
 	struct LoadProgress {
@@ -52,16 +60,18 @@ namespace assets {
 
 		/// Load asset definitions from an XML file
 		/// @param xmlPath Path to the XML definitions file
+		/// @param checks Which checks the load runs
 		/// @return true if loading succeeded
-		bool loadDefinitions(const std::string& xmlPath);
+		bool loadDefinitions(const std::string& xmlPath, AssetChecks checks);
 
 		/// Load all asset definitions from a folder recursively
 		/// Scans for all *.xml files in the folder and subfolders.
 		/// @param folderPath Path to the definitions folder
+		/// @param checks Which checks the load runs
 		/// @param onProgress Optional callback invoked with the running definition
 		///        count as files load (used by the async loader to drive the splash)
 		/// @return Number of definitions loaded (0 if folder not found)
-		size_t loadDefinitionsFromFolder(const std::string& folderPath, const std::function<void(int)>& onProgress = {});
+		size_t loadDefinitionsFromFolder(const std::string& folderPath, AssetChecks checks, const std::function<void(int)>& onProgress = {});
 
 		/// Get an asset definition by name
 		/// @param defName The definition name (e.g., "Groundcover_Grass")
@@ -311,7 +321,7 @@ namespace assets {
 		/// run at a time; a prior one is joined first. `afterDefinitions` runs on the worker once the
 		/// definitions and their id index are in, before isLoadComplete() turns true, so whatever it
 		/// loads is read under the same completion guarantee.
-		void beginLoadAsync(const std::string& folderPath, std::function<void()> afterDefinitions = {});
+		void beginLoadAsync(const std::string& folderPath, AssetChecks checks, std::function<void()> afterDefinitions = {});
 
 		/// Progress of the most recent beginLoadAsync (atomics; safe to poll).
 		[[nodiscard]] const LoadProgress& loadProgress() const { return m_loadProgress; }
@@ -457,11 +467,11 @@ namespace assets {
 		/// Parses one XML file into `definitions`, appending the names it defined to `loadedNames`.
 		/// Runs the per-def collision passes that need no age classes; leaves each aged def's
 		/// templates and rects to prewarmTreeVariants.
-		bool parseDefinitions(const std::string& xmlPath, std::vector<std::string>& loadedNames);
+		bool parseDefinitions(const std::string& xmlPath, AssetChecks checks, std::vector<std::string>& loadedNames);
 
 		/// Reads a parts def's parts (PartsAsset.h), runs its parts script, and resolves and checks them into
 		/// `def`, with what fails in the validation report. The derived collider is admitted with the rest.
-		void loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def);
+		void loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def, AssetChecks checks);
 
 		/// Builds every variant of each named def with age classes at its reference detail level (the
 		/// default view's; the renderer requests the others as the camera needs them), in parallel,

@@ -166,7 +166,7 @@ namespace {
 			sheet = {};
 			definition = nullptr;
 			// The registry is one for the app: give the other scenes back the game's assets this scene replaced.
-			assets::initializeAssetSystem(false);
+			assets::initializeAssetSystem(false, assets::AssetChecks::Game);
 		}
 
 		void update(const app::FrameContext& frame) override {
@@ -246,7 +246,7 @@ namespace {
 				return;
 			}
 			// The game's loader and validation, over the sandbox's items alone.
-			assets::loadAssetSystem({.definitions = folder, .sharedScripts = {}, .recipes = {}}, false);
+			assets::loadAssetSystem({.definitions = folder, .sharedScripts = {}, .recipes = {}}, false, assets::AssetChecks::Game);
 			const assets::ValidationReport& report = assets::AssetRegistry::Get().getValidationReport();
 			for (const assets::ValidationIssue& issue : report.issues) {
 				LOG_WARNING(UI, "Item turntable: %s: %s (%s)", issue.defName.c_str(), issue.message.c_str(), issue.context.c_str());

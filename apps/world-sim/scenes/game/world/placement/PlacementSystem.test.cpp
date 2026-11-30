@@ -244,7 +244,7 @@ TEST_F(PlacementFordTest, ShippedBoxCentredInTheFordIsRefusedAndOnTheBankIsAccep
 	const std::filesystem::path boxXml = root / "assets" / "world" / "storage" / "BasicBox" / "BasicBox.xml";
 	ASSERT_TRUE(std::filesystem::exists(boxXml)) << "the shipped BasicBox is not at " << boxXml.string();
 	auto& registry = assets::AssetRegistry::Get();
-	ASSERT_TRUE(registry.loadDefinitions(boxXml.string()));
+	ASSERT_TRUE(registry.loadDefinitions(boxXml.string(), assets::AssetChecks::Game));
 	ASSERT_FALSE(registry.getDefinition("BasicBox")->collisionFor(0).blocks()) << "the box declares an outline now; this test is moot";
 
 	EXPECT_FALSE(placement->footprintBuildableNow("BasicBox", {10.0F, kCreekY}, 0));
@@ -262,7 +262,7 @@ namespace {
 		}
 		const std::filesystem::path xml = root / "assets" / "world" / "misc" / "TestPartsBox" / "TestPartsBox.xml";
 		ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
-		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string()));
+		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string(), assets::AssetChecks::Game));
 		ASSERT_TRUE(world_sim::PlacementSystem::turns("TestPartsBox"));
 	}
 

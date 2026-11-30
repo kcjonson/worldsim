@@ -26,7 +26,7 @@ namespace world_sim {
 	void initializeResources(app::App& app, bool hasSceneArg) {
 		// Async only on the normal splash path; a --scene override loads synchronously so
 		// the jumped-to scene has assets ready before its onEnter.
-		assets::initializeAssetSystem(!hasSceneArg);
+		assets::initializeAssetSystem(!hasSceneArg, assets::AssetChecks::Game);
 		g_groundCache = worldview::GroundTileCache::inUserData(app::userDataDir(worldview::kOrganization, worldview::kGameName));
 		g_groundTiles = std::make_unique<worldview::GroundTileBank>(worldview::GroundTileBank::Args{
 			.restoreCoordinateSystem = &app.coordinateSystem(), .cache = g_groundCache.has_value() ? &*g_groundCache : nullptr

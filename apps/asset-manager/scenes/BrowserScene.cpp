@@ -248,7 +248,8 @@ namespace {
 			assets::ConstructionRegistry::Get().loadRendering(renderingFile);
 			assets::loadAssetSystem(
 				{.definitions = sandbox ? sandboxRoot : worldRoot, .sharedScripts = sharedScripts, .recipes = sandbox ? std::string() : worldRecipes},
-				false
+				false,
+				assets::AssetChecks::Authoring
 			);
 			refreshNames();
 			updateSummary();
