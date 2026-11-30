@@ -380,7 +380,7 @@ Watering is a tending task. A colonist fills a vessel at open water, carries it 
 
 ### Fertilizing
 
-Fertilizing is an optional step in a crop's schedule, off unless the player turns it on. It spreads fertilizer over the field before sowing (or, for a perennial, at the start of its year) at a rate in kg/m2. A fertilizer is any organic matter or mineral worth putting on soil: animal manure, human waste (night soil), compost, crop residue and other plant waste, bone meal, wood ash, lime. Each is an item whose def gives the soil values it moves, per kg/m2, and what else it carries: a germ load ([Germs](./germs.md)) and a smell ([Smell](./smell.md)).
+Fertilizing is an optional step in a crop's schedule, off unless the player turns it on. It spreads fertilizer over the field before sowing (or, for a perennial, at the start of its year) at a rate in kg/m2. A fertilizer is any organic matter or mineral worth putting on soil: animal manure, human waste (Bio Pile), compost, crop residue and other plant waste, bone meal, wood ash, lime. Each is an item whose def gives the soil values it moves, per kg/m2, and what else it carries: a germ load ([Germs](./germs.md)) and a smell ([Smell](./smell.md)).
 
 | Fertilizer | Fertility | Organics | Acidity | Germs | Smell |
 |------------|-----------|----------|---------|-------|-------|
@@ -388,17 +388,17 @@ Fertilizing is an optional step in a crop's schedule, off unless the player turn
 | Lime | None | None | Raises | None | None |
 | Bone meal | Raises | None | None | None | Faint |
 | Animal manure, raw | Raises | Raises | None | Some | Strong, fades in days |
-| Night soil, raw | Raises | Raises | None | Heavy | Strong, fades in days |
+| Bio Pile (raw) | Raises | Raises | None | Heavy | Strong, fades in days |
 | Compost | Raises | Raises | None | Almost none | Earthy |
 | Plant waste (straw, stalks, leaves, spent crop) | Raises a little | Raises | None | None | Faint |
 
-Raw manure and night soil are fast and rich. Spread raw, they put their germs on the ground and onto the crop, which matters most for crops eaten raw and for the colonists who spread and harvest them, and they smell while fresh. Composting takes both down over time, as hot composting does in reality: a pile of manure, night soil, or plant waste turns into compost at a bin, and its germ load and smell fall as it ages, so spreading older compost is safe and spreading fresh waste is not. Raw animal manure is the milder case of the same thing.
+Bio Pile is the colonists' own waste, left wherever they relieve themselves ([Needs](../colonists/needs.md)), and it is a fertilizer as it lies. Raw manure and Bio Pile are fast and rich. Spread raw, they put their germs on the ground and onto the crop, which matters most for crops eaten raw and for the colonists who spread and harvest them, and they smell while fresh. Composting takes both down over time, as hot composting does in reality: a pile of manure, Bio Pile, or plant waste turns into compost at a bin, and its germ load and smell fall as it ages, so spreading older compost is safe and spreading fresh waste is not. Raw animal manure is the milder case of the same thing.
 
-Each field's Fertilize step has an allowed list, the fertilizers it may take from storage. The default list is everything except raw night soil; the player adds it by hand. A field's schedule picks from its list by what the colony has, and the scheduler shows the predicted gain in kg beside the material it will take and a germ and smell tag where one applies.
+Each field's Fertilize step has an allowed list, the fertilizers it may take from storage. The default list is everything except raw Bio Pile; the player adds it by hand. A field's schedule picks from its list by what the colony has, and the scheduler shows the predicted gain in kg beside the material it will take and a germ and smell tag where one applies.
 
 The soil's response is [Soil](./soil.md)'s, and each crop's care profile gives how much yield it gains from added Fertility, so heavy feeders (potatoes, cabbage, maize) repay fertilizer and hardy grain barely notices. Where each fertilizer comes from is [Crafting](./crafting.md)'s, kept animals', and the colony's own waste.
 
-`Sickness traced to Field 2: raw night soil on the lettuce` is the shape of the notification when it goes wrong, once, per [Failure and feedback](#failure-and-feedback).
+`Sickness traced to Field 2: raw Bio Pile on the lettuce` is the shape of the notification when it goes wrong, once, per [Failure and feedback](#failure-and-feedback).
 
 ### Other tending
 
@@ -988,8 +988,8 @@ Produce and seed are items counted by mass. Food value is per kg, and `quality` 
 </AssetDef>
 
 <AssetDef>
-  <defName>NightSoil</defName>
-  <label>Night Soil</label>
+  <defName>Misc_BioPile</defName>
+  <label>Bio Pile</label>
   <item countedBy="mass">
     <fertilizer fertilityPerKgPerM2="0.5" organicsPerKgPerM2="0.2" germs="0.8" smell="0.7"
                 allowedByDefault="false"/>
@@ -1010,7 +1010,7 @@ Produce and seed are items counted by mass. Food value is per kg, and `quality` 
 
 Technology adds to farming at set points. Each is designed here as far as where it attaches.
 
-- Fertilizers: manure, night soil, compost, plant waste, bone meal, ash, and lime are fertilizer items, made by crafting, kept animals, and the colony's own waste. The Fertilize step takes any on the field's allowed list, and each gives its effect on the soil values it moves (Fertility, Organics, Acidity) and the germs and smell it carries.
+- Fertilizers: manure, Bio Pile, compost, plant waste, bone meal, ash, and lime are fertilizer items, made by crafting, kept animals, and the colony's own waste. The Fertilize step takes any on the field's allowed list, and each gives its effect on the soil values it moves (Fertility, Organics, Acidity) and the germs and smell it carries.
 - Irrigation: channels from a river and wells raise the wetness of the ground they serve, as rain does ([Groundwater](./groundwater.md)), and pumped water carries it further. A field they serve needs no Water step.
 - Tools and traction: the plough, draft animals, and a seed drill are faster Prepare and Sow rates and deeper tillage than digging, chosen by the best-tool rule.
 - Trellises and espalier: layouts. Grapes and climbing beans grow on trellises, and fruit trees are trained flat against a wall or wire. Orchards of free-standing fruit trees are perennial fields of trees.
@@ -1098,3 +1098,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: how much an eater wants seed is the eater's own taste, a colonist or an animal; keeping seed safe is where it is stored. Owner: "who knows, maybe some colonist will LOVE eating seeds. Or maybe a chicken. Better keep the seeds stored in a place where a chicken can't get to them".
 - 2026-11-30: the scheduler is a follow-up ticket (WOR-1234), outside the first implementation; the spec says so at the top of the scheduler section. Owner: "note in the spec that the crop scheduler is a followup ticket. not part of the initial implementation."
 - 2026-11-30: a crop gives one or more products, each its own item def, each saying when it is taken and whether taking it ends the stand. Owner, asked about a plant that produces "a Flower and a Fruit? Or a tuber and a stalk?": "add".
+- 2026-11-30: the colonists' own waste is the existing Bio Pile item, used as a fertilizer; no separate night soil item. Owner: "what is NightSoil? you mean bio mass? don't colonists poop already?"

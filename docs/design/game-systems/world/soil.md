@@ -11,7 +11,7 @@ The soil is five numbers, all physical properties of the ground. The game models
 | Name | Unit and range | What it does | What changes it |
 |------|----------------|--------------|-----------------|
 | Grain | Median grain size in mm, log scale, 0.001 (heavy clay) to 2 (coarse sand). Shown by band: Clay (under 0.004), Silty (0.004 to 0.03), Loam (0.03 to 0.1), Sandy (0.1 to 1), Gravelly (over 1) | Sets drainage ([Groundwater](./groundwater.md)), spring warming, water holding, tilling effort, and each crop's preference | Nothing; the land fixes it |
-| Organics | Organic matter, % by mass, 0 (bare sand or rock) to 20 and beyond (peat) | Holds water, feeds fertility back, loosens the ground | Slow: organic fertilizers (manure, night soil, compost, plant waste), fallow, leaf litter, and green manure raise it over years; years of tilling burn it off |
+| Organics | Organic matter, % by mass, 0 (bare sand or rock) to 20 and beyond (peat) | Holds water, feeds fertility back, loosens the ground | Slow: organic fertilizers (manure, Bio Pile, compost, plant waste), fallow, leaf litter, and green manure raise it over years; years of tilling burn it off |
 | Acidity | pH, about 4 to 9 | Each crop has a preferred range, and ground outside it costs yield | Lime and ash raise it; conifer forest and peat ground start acidic |
 | Fertility | Plant-available nutrients, a relative scale from 0 to 1, shown as a percentage | Every plant's growth and yield | Fast: each harvest draws it down by how heavily the crop feeds; crops that enrich the ground, organic fertilizers, ash, and fallow restore it; organics slowly replenish it |
 | Stoniness | Stones, % by volume, 0 to 60 | Adds tilling labour and misshapes root crops | Picking stones lowers it slowly |
@@ -33,7 +33,7 @@ Play moves Organics, Acidity, Fertility, and Stoniness away from their starting 
 
 - Crops draw Fertility down by type, each harvest. A light draw is within the yearly drift back, so ground cropped with a light crop year after year settles a little below its starting value; a heavy draw keeps it falling.
 - Crops that enrich the ground restore Fertility, and fallow ground restores it slowly.
-- Wood ash raises Fertility and Acidity. Organic fertilizers (manure, night soil, compost, plant waste) raise Fertility and Organics. Lime raises Acidity.
+- Wood ash raises Fertility and Acidity. Organic fertilizers (manure, Bio Pile, compost, plant waste) raise Fertility and Organics. Lime raises Acidity.
 - A crop turned under as green manure, and grass turned in by tilling, add Organics. Years of tilling burn Organics off slowly.
 - Picking stones lowers Stoniness slowly.
 - Planting a crop family again before its rest years are up builds that family's disease in the ground, which fades with each year the family is away.
