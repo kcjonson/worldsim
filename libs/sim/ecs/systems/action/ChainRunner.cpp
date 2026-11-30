@@ -27,6 +27,7 @@
 #include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
 #include "../NavigationSystem.h"
+#include "../PlacedItemSystem.h"
 #include "../ThoughtSystem.h"
 #include "../TimeSystem.h"
 #include "../VisionSystem.h"
@@ -372,6 +373,13 @@ namespace ecs {
 		if (target.goal != target.position) {
 			task.obstructedTarget = target.position;
 		}
+		task.standsInUseArea = usedFromUseArea(target);
+	}
+
+	bool ActionSystem::usedFromUseArea(const ChainTarget& target) const {
+		const PlacedItemSystem*		  items = world->tryGetSystem<PlacedItemSystem>();
+		const PlacedItemIndex::Entry* item = items != nullptr ? items->items().installedAt(target.position) : nullptr;
+		return item != nullptr && !item->world.useAreas.empty();
 	}
 
 	bool ActionSystem::claimForGo(const ChainActor& actor, const ChainTarget& target) {
@@ -419,7 +427,8 @@ namespace ecs {
 					endChain(actor, "a claim its steps name cannot be taken");
 					return ChainRun::Failed;
 				}
-				if (glm::distance(actor.position.value, target.goal) <= kActionReachMeters) {
+				// At a stand point in an item's use area only standing on it counts, not coming within reach of it.
+				if (glm::distance(actor.position.value, target.goal) <= (usedFromUseArea(target) ? 0.0F : kActionReachMeters)) {
 					nextStep(task);
 					continue;
 				}
@@ -569,7 +578,7 @@ namespace ecs {
 						headToTarget(actor.entity, task, target);
 					}
 				}
-				if (glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters) {
+				if (!task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters) {
 					task.state = TaskState::Arrived;
 				}
 			}
@@ -766,6 +775,9 @@ namespace ecs {
 		}
 		query.world = world;
 		query.piles = &m_loosePiles;
+		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
+			query.placedItems = &items->items();
+		}
 		query.regrowth = chainWiring.regrowth ? &chainWiring.regrowth : nullptr;
 		query.now = clockSeconds();
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;

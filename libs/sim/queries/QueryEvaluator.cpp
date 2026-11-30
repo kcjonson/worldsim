@@ -1,11 +1,13 @@
 #include "QueryEvaluator.h"
 
 #include <ecs/LoosePileIndex.h>
+#include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/systems/NavigationSystem.h>
+#include <ecs/systems/UseRoom.h>
 
 #include <assets/AssetRegistry.h>
 
@@ -770,6 +772,11 @@ namespace queries {
 		}
 
 		[[nodiscard]] std::optional<glm::vec2> askRouteEnd(glm::vec2 target) const {
+			// An item used from its use areas is reached at its stand point on his own component (rotatable-placed-items 12).
+			if (const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
+				item != nullptr && !item->world.useAreas.empty()) {
+				return hisLabel != geometry::nav::kNoComponent ? ecs::standPointIn(*world.navigation, item->standing, request.position, hisLabel) : std::nullopt;
+			}
 			const geometry::nav::ComponentLabel label = world.navigation->componentAt(target);
 			if (label != geometry::nav::kNoComponent) {
 				return label == hisLabel ? std::optional<glm::vec2>(target) : std::nullopt;
@@ -1443,6 +1450,9 @@ namespace queries {
 		}
 
 		[[nodiscard]] bool boxWanted(const SourcePlan& source, const KnownBox& box) const {
+			if (box.nowhereToStand) {
+				return false;
+			}
 			return source.itemIsGoal ? request.goal != nullptr && box.item == request.goal->item
 									 : std::ranges::binary_search(source.items, box.item);
 		}
@@ -1491,7 +1501,8 @@ namespace queries {
 						);
 						break;
 					case assets::CandidateSource::GoalDestination:
-						if (!placesBelow && request.goal != nullptr) {
+						// An item with nowhere to stand is no destination (rotatable-placed-items 12).
+						if (!placesBelow && request.goal != nullptr && !request.goal->nowhereToStand) {
 							QueryCandidate candidate =
 								directCandidate(CandidateKind::Destination, source, fallbackPhase, request.goal->destinationPosition);
 							candidate.key = request.goal->destination;
