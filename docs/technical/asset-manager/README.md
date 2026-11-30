@@ -114,7 +114,7 @@ Coverage in v1 is the folder-per-def XML assets the registry loads, the ground t
 
 Validation is part of loading. The loader records, while it parses, what it would otherwise swallow, into a structured report that is the single source of truth for the game's launch summary, the GUI inspector, and the CLI `validate` command.
 
-Every load states which checks it runs (`assets::AssetChecks`). The game loads with `Game`. The asset manager (its load and Reload) and the CLI load with `Authoring`, which adds the checks only authoring needs and that cost too much for every game start: a parts def's view size (rotatable-placed-items.md, section 5, rule 12). That is why a view-size error shows in the asset manager and the CLI and not in the game's launch summary; a game reports such a view when it first builds it.
+Every load states which checks it runs (`assets::AssetChecks`). The game loads with `Game`. The asset manager (its load and Reload) and the CLI load with `Authoring`, which adds the checks only authoring needs and that cost too much for every game start: a parts def's view size (rotatable-placed-items.md, section 5, rule 12). That is why a view-size error shows in the asset manager and the CLI and not in the game's launch summary: a game's load builds no parts view, not even the turn-0 template, which is built when first asked for, and a game logs a refused view when it first builds it.
 
 ### Why the loader, not a separate parser
 

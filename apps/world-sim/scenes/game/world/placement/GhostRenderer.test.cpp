@@ -1,6 +1,6 @@
 // The placement ghost of a parts item on the null backend (rotatable-placed-items 14.4): a view the build refuses is
-// held like any other, so a ghost that stays at that turn (a crate waiting for delivery draws one every frame) builds
-// and logs it once, not every frame.
+// held like any other and remembered once dropped, so a ghost that stays at that turn (a crate waiting for delivery
+// draws one every frame) or is dragged through refused turns builds and logs each once, not every frame.
 
 #include "GhostRenderer.h"
 
@@ -66,12 +66,20 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 	}
 	EXPECT_EQ(lines.count.load(), 1) << "built and logged once while the ghost stays at 135 degrees";
 
-	// A turn whose view builds draws as before; back at the refused turn after it was let go, it is built again.
-	ghost.beginFrame();
-	ghost.render("Overflowing", {0.0F, 0.0F}, 0, camera, 800, 600, false, true, 1.0F);
-	ghost.endFrame();
-	ghost.beginFrame();
-	ghost.render("Overflowing", {0.0F, 0.0F}, assets::turnQuantaFromDegrees(135.0), camera, 800, 600, false, true, 1.0F);
-	ghost.endFrame();
-	EXPECT_EQ(lines.count.load(), 2);
+	// Dragged back and forth through refused turns, letting each view go a frame later: each turn logs once.
+	lines.count = 0;
+	const auto counting = [](void* context, const foundation::LogRecord& record) {
+		if (std::string_view(record.message).find("Overflowing: view at") != std::string_view::npos) {
+			++static_cast<Lines*>(context)->count;
+		}
+	};
+	foundation::Logger::setSink(counting, &lines);
+	for (int sweep = 0; sweep < 2; ++sweep) {
+		for (const double degrees : {120.0, 125.0, 130.0, 135.0}) {
+			ghost.beginFrame();
+			ghost.render("Overflowing", {0.0F, 0.0F}, assets::turnQuantaFromDegrees(degrees), camera, 800, 600, false, true, 1.0F);
+			ghost.endFrame();
+		}
+	}
+	EXPECT_EQ(lines.count.load(), 3) << "120, 125, and 130 once each; 135 was logged before";
 }

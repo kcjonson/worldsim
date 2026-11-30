@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -65,6 +66,10 @@ class GhostRenderer {
 	};
 	// By (def, turn, level), under the registry generation they were built in.
 	std::map<std::tuple<std::string, uint32_t, uint8_t>, HeldView> views;
+	// The views the build refused under this generation, kept after their views drop. Bounded: a drag at 0.01 degree
+	// steps through a refused range adds one a step, so past the bound it starts over, and those log again.
+	static constexpr size_t										   kMostRefusedViews = 4096;
+	std::set<std::tuple<std::string, uint32_t, uint8_t>>		   refusedViews;
 	uint64_t													   viewsGeneration = 0;
 };
 

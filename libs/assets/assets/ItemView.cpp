@@ -32,6 +32,8 @@ namespace assets {
 			std::vector<glm::vec2>		   positions;
 			std::vector<Foundation::Color> colors;
 			std::vector<uint32_t>		   indices;
+			/// A shape of a drawing that came back from tessellation without its fill or stroke, as the refusal names it.
+			std::optional<std::string> lostShape;
 
 			uint32_t add(glm::vec2 position, Foundation::Color color) {
 				positions.push_back(position);
@@ -257,15 +259,77 @@ namespace assets {
 			}
 		}
 
+		/// Whether a shape's fill has area to draw: a subpath of three or more points enclosing some. A fill along a line
+		/// (an open polyline filled by default) draws nothing, and that is no loss.
+		bool fillHasArea(const renderer::LoadedSVGShape& shape) {
+			constexpr double kLeastArea = 1.0e-10; // square metres
+			return shape.hasFill && std::any_of(shape.paths.begin(), shape.paths.end(), [](const renderer::VectorPath& path) {
+					   double doubled = 0.0;
+					   for (size_t i = 0; i < path.vertices.size(); ++i) {
+						   const Foundation::Vec2& from = path.vertices[i];
+						   const Foundation::Vec2& to = path.vertices[(i + 1) % path.vertices.size()];
+						   doubled += static_cast<double>(from.x) * to.y - static_cast<double>(to.x) * from.y;
+					   }
+					   return path.vertices.size() >= 3 && std::abs(doubled) * 0.5 > kLeastArea;
+				   });
+		}
+
+		/// Whether a shape's stroke has a segment to draw.
+		bool strokeHasLength(const renderer::LoadedSVGShape& shape) {
+			constexpr float kLeastLength = 1.0e-5F; // metres, well over salal's cutoff for a degenerate segment
+			return shape.hasStroke && shape.strokeWidth > 0.0F && std::any_of(shape.paths.begin(), shape.paths.end(), [](const renderer::VectorPath& path) {
+					   for (size_t i = 0; i + 1 < path.vertices.size(); ++i) {
+						   if (std::hypot(path.vertices[i + 1].x - path.vertices[i].x, path.vertices[i + 1].y - path.vertices[i].y) >= kLeastLength) {
+							   return true;
+						   }
+					   }
+					   return false;
+				   });
+		}
+
 		/// A drawing's shapes kept at a level's density, appended to `art` one at a time: each is tessellated into a mesh of its
 		/// own, so salal's 16-bit index space bounds one shape (which rule 13 bounds too), never the drawing they make together.
+		/// A shape whose fill or stroke comes back empty (salal drops one it can't tessellate, or one past its index space,
+		/// with only a warning) is named in `art.lostShape`, and the view is refused rather than drawn without it. A shape
+		/// with both is tessellated as two, so each part's loss shows.
 		void appendDrawing(const ItemDrawing& drawing, float pixelsPerMeter, const renderer::ShapeMeshArgs& args, WorkMesh& art) {
-			for (const ItemDrawingShape& shape : drawing.shapes) {
-				if (shape.minPixelsPerMeter <= pixelsPerMeter) {
-					renderer::TessellatedMesh one;
-					renderer::appendShapeMesh(shape.shape, one, args);
-					art.append(one);
+			for (size_t index = 0; index < drawing.shapes.size(); ++index) {
+				const renderer::LoadedSVGShape& shape = drawing.shapes[index].shape;
+				if (drawing.shapes[index].minPixelsPerMeter > pixelsPerMeter) {
+					continue;
 				}
+				const bool fills = fillHasArea(shape);
+				const bool strokes = strokeHasLength(shape);
+				const auto lose = [&](const char* what) {
+					if (!art.lostShape.has_value()) {
+						art.lostShape = "shape " + std::to_string(index + 1) + " of drawing '" + drawing.file + "' tessellates to no " + what;
+					}
+				};
+				if (fills && strokes) {
+					renderer::LoadedSVGShape fillOnly = shape;
+					fillOnly.hasStroke = false;
+					renderer::LoadedSVGShape strokeOnly = shape;
+					strokeOnly.hasFill = false;
+					renderer::TessellatedMesh fill;
+					renderer::TessellatedMesh stroke;
+					renderer::appendShapeMesh(fillOnly, fill, args);
+					renderer::appendShapeMesh(strokeOnly, stroke, args);
+					if (fill.vertices.empty()) {
+						lose("fill");
+					}
+					if (stroke.vertices.empty()) {
+						lose("stroke");
+					}
+					art.append(fill);
+					art.append(stroke);
+					continue;
+				}
+				renderer::TessellatedMesh one;
+				renderer::appendShapeMesh(shape, one, args);
+				if (one.vertices.empty() && (fills || strokes)) {
+					lose(fills ? "fill" : "stroke");
+				}
+				art.append(one);
 			}
 		}
 
@@ -303,6 +367,9 @@ namespace assets {
 					parts.drawings[*partFace.drawing], pixelsPerMeter,
 					{.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke, .brightness = face.shade}, art
 				);
+				if (art.lostShape.has_value() && !out.lostShape.has_value()) {
+					out.lostShape = art.lostShape;
+				}
 				clipInto(art, halfPlanesOf(corners), out);
 			}
 
@@ -323,6 +390,9 @@ namespace assets {
 				};
 				WorkMesh art;
 				appendDrawing(parts.drawings[*part.topDrawing], pixelsPerMeter, {.transform = matrix, .vectorEffect = renderer::VectorEffect::NonScalingStroke}, art);
+				if (art.lostShape.has_value() && !out.lostShape.has_value()) {
+					out.lostShape = art.lostShape;
+				}
 				clipInto(art, halfPlanesOf(top), out);
 			} else {
 				appendConvexFill(top, part.topColor, out);
@@ -911,6 +981,21 @@ namespace assets {
 			return text.data();
 		}
 
+		/// A view refused for a shape that tessellated to nothing, as its one log line.
+		std::string lostShapeText(const AssetDefinition& def, uint32_t turnQuanta, uint8_t level, const std::string& shape) {
+			std::array<char, 256> text{};
+			std::snprintf(
+				text.data(),
+				text.size(),
+				"%s: view at %g degrees, %s: %s, so nothing draws there. Simplify it: an outline crossing itself may not tessellate.",
+				def.defName.c_str(),
+				static_cast<double>(turnQuanta) * kTurnQuantumDegrees,
+				detailLevelName(def, level).c_str(),
+				shape.c_str()
+			);
+			return text.data();
+		}
+
 	} // namespace
 
 	std::string detailLevelName(const AssetDefinition& def, uint8_t level) {
@@ -1103,10 +1188,12 @@ namespace assets {
 		view.level = level;
 		if (def.parts == nullptr) {
 			view.error = def.defName + " is not a parts def";
+			view.refusal = ViewRefusal::Unbuildable;
 			return view;
 		}
 		if (level >= std::max<size_t>(def.detailLevels.size(), 1)) {
 			view.error = def.defName + " has no detail level " + std::to_string(level);
+			view.refusal = ViewRefusal::Unbuildable;
 			return view;
 		}
 		const PartsAsset& parts = *def.parts;
@@ -1119,11 +1206,21 @@ namespace assets {
 		view.reachMeters = itemReachMeters(parts, config);
 		// The build stops as soon as it passes the limit, so a def past it pays for no full build or mesh. The assembled
 		// view holds at least every placement mesh's vertices (each triangle lands in a strip, cut ones split), so their
-		// running sum is a bound from below.
+		// running sum is a bound from below. It is not quite one in two cases, each a few vertices at most: an outline
+		// triangle past the far edge of a gap narrower than the outline, which the strip there clips away, and a
+		// zero-area triangle lying exactly on a band line, which no strip keeps; a view that close under the limit is
+		// refused as past it.
 		const auto refused = [&](size_t vertices) {
 			view.vertexCount = static_cast<uint32_t>(std::min<size_t>(vertices, std::numeric_limits<uint32_t>::max()));
 			view.strips.clear();
+			view.refusal = ViewRefusal::PastLimit;
 			view.error = refusalText(def, turnQuanta, level);
+			return view;
+		};
+		const auto lost = [&](const std::string& shape) {
+			view.strips.clear();
+			view.refusal = ViewRefusal::LostShape;
+			view.error = lostShapeText(def, turnQuanta, level, shape);
 			return view;
 		};
 		std::vector<WorkMesh> placementMeshes(parts.placements.size());
@@ -1131,6 +1228,9 @@ namespace assets {
 		for (const uint32_t placement : order) {
 			if (!parts.placedFootprints[placement].empty()) {
 				placementMeshes[placement] = placementMesh(parts, placement, turnRadians, pixelsPerMeter, faces, config);
+				if (placementMeshes[placement].lostShape.has_value()) {
+					return lost(*placementMeshes[placement].lostShape);
+				}
 				placedVertices += placementMeshes[placement].positions.size();
 				if (placedVertices > kMaxViewVertices) {
 					return refused(placedVertices);

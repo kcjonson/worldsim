@@ -143,6 +143,14 @@ namespace assets {
 		std::vector<std::vector<std::vector<glm::vec2>>> stripLines;
 	};
 
+	/// Why a build refused a view.
+	enum class ViewRefusal : uint8_t {
+		None,
+		PastLimit,	 ///< past kMaxViewVertices; the build stopped once it passed
+		LostShape,	 ///< a shape of a drawing tessellated to no fill or no stroke, which would draw the view without it
+		Unbuildable, ///< not a parts def, or no such level
+	};
+
 	struct ItemView {
 		uint32_t turnQuanta = 0;
 		uint8_t	 level = 0;
@@ -157,6 +165,7 @@ namespace assets {
 		/// Why there is no view (past kMaxViewVertices, an unknown level, not a parts def), as the one line a path that draws
 		/// views logs for it, naming the def, the turn, the level, and what to do; empty when built.
 		std::string error;
+		ViewRefusal refusal = ViewRefusal::None;
 		/// How many vertices it has; when it is refused for being past kMaxViewVertices, the count past it at which the
 		/// build stopped.
 		uint32_t vertexCount = 0;

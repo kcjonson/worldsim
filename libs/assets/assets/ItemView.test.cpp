@@ -8,10 +8,12 @@
 #include "assets/PointTurn.h"
 
 #include <core/Vec2i64.h>
+#include <utils/Log.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <numbers>
@@ -20,6 +22,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace assets;
@@ -1805,24 +1808,35 @@ TEST_F(ItemViewTest, TheTemplateIsTheTurnZeroViewJoined) {
 }
 
 TEST_F(ItemViewTest, Rule12RefusesAViewOverTheVertexLimitAtAStop) {
-	writeOverflowingBox("Sideways", true);
-	writeWorkbench();
-	load("Sideways");
-	const AssetDefinition* sideways = AssetRegistry::Get().getDefinition("Sideways");
+	// A thin box whose 5 cm right end carries 13,000 small squares (52,000 vertices): the end is wide enough on the
+	// screen to draw its art only from about 53 to 127 degrees, so five stops fail and the rest of the turn is cheap.
+	std::string squares;
+	for (int column = 0; column < 10; ++column) {
+		for (int row = 0; row < 1300; ++row) {
+			squares += "M" + std::to_string(column * 5) + " " + std::to_string(row * 3 / 4) + "." + std::to_string(row * 3 % 4 * 25) + "h0.4v0.4h-0.4z";
+		}
+	}
+	folder.write("Sideways/end.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 50 1000\"><path d=\"" + squares + "\" fill=\"#808080\"/></svg>");
+	writeDef(
+		"Sideways",
+		"<detailLevels>8, 24, 80</detailLevels><parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.025F, 0.5F, 0.025F) +
+			"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"right\" drawing=\"end.svg\"/>"
+			"</sides></part></parts><placements>" + place("box") + "</placements>"
+	);
+	const AssetDefinition* sideways = load("Sideways");
 	ASSERT_NE(sideways, nullptr);
 	EXPECT_LT(checkedView(*sideways, 0, 2, viewConfig()).vertexCount, kMaxStopViewVertices) << "under the limit at 0 degrees";
-	// The right face shows its art from 15 to 165 degrees: every stop between fails, none past what a view holds.
-	EXPECT_TRUE(hasIssue("Sideways", "(11 of the 24 stops); the most "));
+	// Every stop from 60 to 120 fails; none passes what a view holds.
+	EXPECT_TRUE(hasIssue("Sideways", "(5 of the 24 stops); the most ")) << ::testing::PrintToString(issues("Sideways"));
 	EXPECT_TRUE(hasIssue("Sideways", "at its finest level, 80 px/m,"));
-	EXPECT_TRUE(issues("Workbench").empty()) << ::testing::PrintToString(issues("Workbench"));
 }
 
 // Two panels whose drawn fronts face nearly opposite ways, one turned 172.5 degrees: each front draws its art for all
 // but the turns where it is nearly edge-on, so both draw at once only between about 272 and 275 degrees, between the
-// stops at 270 and 285. Every stop sees one front and passes; rule 12 also builds a turn inside each interval where the
-// faces drawing art change, and refuses the one where both draw.
-TEST_F(ItemViewTest, Rule12FindsAViewPastTheLimitBetweenTwoStops) {
-	folder.write("Panels/front.svg", squaresSvg(1000, 1000, 100, 100, 10, 10));
+// stops at 270 and 285. Rule 12 builds a turn inside every interval where the faces drawing art change, so it builds
+// one there. Which faces draw art doesn't depend on the drawing's size, so a one-square drawing shows it.
+TEST_F(ItemViewTest, Rule12ChecksATurnWhereTwoArtFacesShowBetweenStops) {
+	folder.write("Panels/front.svg", squaresSvg(1000, 1000, 1, 1, 10, 10));
 	writeDef(
 		"Panels",
 		"<parts><part name=\"panel\"><footprint>" + rect(-0.5F, -0.05F, 0.5F, 0.05F) +
@@ -1831,47 +1845,61 @@ TEST_F(ItemViewTest, Rule12FindsAViewPastTheLimitBetweenTwoStops) {
 	);
 	const AssetDefinition* def = load("Panels", AssetChecks::Game);
 	ASSERT_NE(def, nullptr);
-	const ItemView between = buildItemMesh(*def, quantaOf(273.75), 0, viewConfig());
-	EXPECT_FALSE(between.error.empty()) << "both fronts draw, past the view limit";
+	const auto drawingArt = [&](double degrees) {
+		const std::vector<VisibleFace> faces = visibleFaces(*def->parts, radiansOf(degrees), viewConfig());
+		return std::count_if(faces.begin(), faces.end(), [](const VisibleFace& face) { return face.drawsArt; });
+	};
+	EXPECT_EQ(drawingArt(270.0), 1) << "the stop before the window";
+	EXPECT_EQ(drawingArt(273.75), 2) << "inside the window";
+	EXPECT_EQ(drawingArt(285.0), 1) << "the stop after it";
 	const std::vector<uint32_t> turns = rule12Turns(*def->parts, viewConfig());
 	EXPECT_TRUE(std::any_of(turns.begin(), turns.end(), [](uint32_t turn) { return turn > quantaOf(272.3) && turn < quantaOf(275.2); }))
 		<< "a turn inside the window is checked";
-
-	// Every stop passes (0 of them fail); a turn between two fails.
-	ASSERT_NE(load("Panels"), nullptr);
-	EXPECT_TRUE(hasIssue("Panels", "(0 of the 24 stops)")) << ::testing::PrintToString(issues("Panels"));
+	EXPECT_EQ(std::count_if(turns.begin(), turns.end(), [](uint32_t turn) { return turn % kRule12StopQuanta == 0; }), 24) << "and every stop";
 }
 
-// A game loads a def that breaks rule 12 (rule 12 is the asset tools'), and the view past the index space fails when it
-// is built, with one line naming the def, the turn, the level, and the limit, while its other turns build. Every runtime
-// path (the renderer's builds, the ghost, the asset manager's previews) builds through buildItemMesh and draws nothing
-// for a view with an error.
+// A game loads a def that breaks rule 12 (rule 12 is the asset tools'), and a view past the index space fails when it
+// is built, as one line naming the def, the turn, the level, and the limit, under the logger's 255 characters for a
+// long def name, while its other turns build. Every runtime path (the renderer's builds, the ghost, the asset manager's
+// previews) builds through buildItemMesh and draws nothing for a view with an error; a parts def's template, its turn-0
+// view, is built when first asked for (a thumbnail, the build menu, a packaged crate) and refused the same way, filed
+// with no mesh and logged once. The box is placed turned 135 degrees, so both its drawn faces show at the item's turn 0.
 TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
-	writeOverflowingBox("Overflowing");
-	const AssetDefinition* def = load("Overflowing", AssetChecks::Game);
+	const std::string name = "AVeryLongDefinitionNameAsAModAuthorMightWriteItForAWorkbench";
+	writeOverflowingBox(name, false, 135.0F);
+	const AssetDefinition* def = load(name, AssetChecks::Game);
 	ASSERT_NE(def, nullptr);
-	EXPECT_TRUE(issues("Overflowing").empty()) << ::testing::PrintToString(issues("Overflowing"));
-	EXPECT_NE(AssetRegistry::Get().templateId("Overflowing", {}), 0U) << "its turn-0 template builds";
-	for (const double degrees : {0.0, 90.0}) {
-		const ItemView view = buildItemMesh(*def, quantaOf(degrees), 2, viewConfig());
-		EXPECT_TRUE(view.error.empty()) << degrees << " degrees: " << view.error;
-		EXPECT_FALSE(view.strips.empty()) << degrees << " degrees";
-	}
-	const ItemView past = buildItemMesh(*def, quantaOf(135.0), 2, viewConfig());
-	EXPECT_GT(past.vertexCount, kMaxViewVertices);
-	for (const char* part : {"Overflowing: view at 135 degrees, 80 px/m, has over 65535 vertices", "nothing draws there", "the asset manager shows failing views"}) {
-		EXPECT_NE(past.error.find(part), std::string::npos) << part << " in: " << past.error;
-	}
-	EXPECT_TRUE(past.strips.empty());
-	EXPECT_TRUE(past.mesh.vertices.empty()) << "nothing is drawn from it";
+	EXPECT_TRUE(issues(name).empty()) << "a game's load builds none of its views: " << ::testing::PrintToString(issues(name));
+	const ItemView drawn = buildItemMesh(*def, quantaOf(225.0), 1, viewConfig());
+	EXPECT_TRUE(drawn.error.empty()) << drawn.error;
+	EXPECT_FALSE(drawn.strips.empty()) << "a turn where neither drawn face shows builds";
 
-	// The line fits the logger's 255 characters for a long def name.
-	writeOverflowingBox("AVeryLongDefinitionNameAsAModAuthorMightWriteItForAWorkbench");
-	const AssetDefinition* longNamed = load("AVeryLongDefinitionNameAsAModAuthorMightWriteItForAWorkbench", AssetChecks::Game);
-	ASSERT_NE(longNamed, nullptr);
-	const std::string text = buildItemMesh(*longNamed, quantaOf(135.0), 2, viewConfig()).error;
-	EXPECT_LT(text.size(), 256U);
-	EXPECT_TRUE(text.ends_with("failing views.")) << text;
+	struct Lines {
+		std::atomic<int> count{0};
+		std::string		 last;
+	};
+	Lines lines;
+	foundation::Logger::setSink(
+		[](void* context, const foundation::LogRecord& record) {
+			if (std::string_view(record.message).find("view at 0 degrees") != std::string_view::npos) {
+				auto* counted = static_cast<Lines*>(context);
+				++counted->count;
+				counted->last = record.message;
+			}
+		},
+		&lines
+	);
+	const uint32_t id = AssetRegistry::Get().templateId(name, {});
+	EXPECT_EQ(AssetRegistry::Get().templateId(name, {}), id);
+	foundation::Logger::setSink(nullptr, nullptr);
+	ASSERT_NE(id, 0U);
+	EXPECT_EQ(AssetRegistry::Get().getTemplate(id), nullptr) << "filed with no mesh";
+	EXPECT_EQ(lines.count.load(), 1) << "built and logged once";
+	for (const std::string part : {name + ": view at 0 degrees, 24 px/m, has over 65535 vertices", std::string("nothing draws there"),
+								   std::string("the asset manager shows failing views.")}) {
+		EXPECT_NE(lines.last.find(part), std::string::npos) << part << " in: " << lines.last;
+	}
+	EXPECT_LT(lines.last.size(), 256U);
 }
 
 // A drawing whose one stroked path of 10,000 points would tessellate past the 65,535 vertices one shape's mesh holds:

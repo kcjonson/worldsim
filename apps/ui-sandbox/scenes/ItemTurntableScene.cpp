@@ -365,7 +365,7 @@ namespace {
 			}
 			drawn.view = assets::buildItemMesh(*definition, quanta, level, viewConfig);
 			if (!drawn.view.error.empty()) {
-				LOG_ERROR(UI, "Item turntable: no view at %s degrees: %s", degreesText(quanta).c_str(), drawn.view.error.c_str());
+				LOG_ERROR(UI, "%s", drawn.view.error.c_str());
 			}
 			drawn.built = true;
 		}

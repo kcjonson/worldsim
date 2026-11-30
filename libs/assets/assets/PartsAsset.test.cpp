@@ -12,14 +12,14 @@
 #include "assets/ViewConfig.h"
 
 #include <glm/geometric.hpp>
+#include <pugixml.hpp>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <limits>
 #include <numbers>
 #include <string>
@@ -995,9 +995,16 @@ TEST_F(PartsAssetTest, EveryShippedPartsDefPassesRule12) {
 		if (!entry.is_regular_file() || entry.path().extension() != ".xml") {
 			continue;
 		}
-		std::ifstream	  in(entry.path(), std::ios::binary);
-		const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-		if (text.find("<assetType>parts</assetType>") == std::string::npos) {
+		pugi::xml_document document;
+		if (!document.load_file(entry.path().c_str())) {
+			continue;
+		}
+		const pugi::xml_object_range defs = document.child("AssetDefinitions").children("AssetDef");
+		if (std::none_of(defs.begin(), defs.end(), [](const pugi::xml_node& def) {
+				std::string type = def.child_value("assetType");
+				std::erase_if(type, [](char character) { return std::isspace(static_cast<unsigned char>(character)) != 0; });
+				return type == "parts";
+			})) {
 			continue;
 		}
 		registry.clearDefinitions();

@@ -98,10 +98,12 @@ namespace assets {
 			std::size_t points = 0;
 			for (const NSVGshape* shape = parsed.image->shapes; shape != nullptr; shape = shape->next) {
 				const bool stroked = shape->stroke.type != NSVG_PAINT_NONE && shape->strokeWidth > 0.0F;
-				// What appendShapeMesh puts in the one mesh it builds of the shape: the fill's vertices (its flattened points; a
-				// self-intersecting outline adds a vertex where it crosses itself), then each subpath's stroke band at its own
-				// bound, 4 vertices a segment and 3 a join.
-				std::size_t shapeVertices = 0;
+				// What appendShapeMesh puts in the one mesh it builds of the shape, as far as it can be counted before: the fill's
+				// flattened points, and a centroid for a gradient fill of one subpath, which fans from it; then each subpath's
+				// stroke band at its own bound, 4 vertices a segment and 3 a join. An outline crossing itself adds a vertex at each
+				// crossing, which this doesn't count; a view that meets such a shape tessellated to nothing refuses itself.
+				const bool	 gradientFill = shape->fill.type == NSVG_PAINT_LINEAR_GRADIENT || shape->fill.type == NSVG_PAINT_RADIAL_GRADIENT;
+				std::size_t shapeVertices = gradientFill && shape->paths != nullptr && shape->paths->next == nullptr ? 1 : 0;
 				if (shape->stroke.type != NSVG_PAINT_NONE && !(std::abs(shape->strokeWidth) <= limits.widestStroke)) {
 					return "a stroke " + number(shape->strokeWidth) + " viewBox units wide, past the widest it may be, " + number(limits.widestStroke);
 				}

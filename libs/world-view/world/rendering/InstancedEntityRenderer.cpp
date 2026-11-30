@@ -115,7 +115,8 @@ namespace worldview {
 				continue; // released, or from before a clear
 			}
 			if (!done.result.has_value() || !done.result->error.empty() || done.result->mesh.vertices.empty()) {
-				// Logged once: the slot is Failed and never built again.
+				// Logged once a build: the slot stays Failed while wanted; a level other than the reference is released after
+				// evictAfter frames unwanted and built, and logged, again on a later want.
 				if (done.result.has_value() && !done.result->error.empty()) {
 					LOG_ERROR(Engine, "%s", done.result->error.c_str());
 				} else {
@@ -231,7 +232,8 @@ namespace worldview {
 	void InstancedEntityRenderer::installView(uint32_t slot, assets::ItemView view) {
 		const ViewRecord& record = itemViews.view(slot);
 		if (!view.error.empty() || view.mesh.vertices.empty()) {
-			// Logged once: the slot is Failed and never built again.
+			// Logged once a build: the slot stays Failed while wanted; a level other than the reference is released after
+			// evictAfter frames unwanted and built, and logged, again on a later want.
 			if (!view.error.empty()) {
 				LOG_ERROR(Engine, "%s", view.error.c_str());
 			} else {

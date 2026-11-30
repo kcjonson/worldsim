@@ -108,14 +108,15 @@ namespace assets::parts_fixtures {
 		// A 1 m x 0.6 m box whose right face, and back face unless `rightOnly`, carry 13,000 squares each (52,000 vertices),
 		// every drawing within rule 13's budgets. At 0 degrees neither face shows and the view is small; from 15 to 165 the
 		// right one shows, past rule 12's stop limit and under the view limit; at 135 the back shows too, past the view limit.
-		void writeOverflowingBox(const std::string& name, bool rightOnly = false) {
+		// Placed turned `turnDegrees`, which moves all of that round by as much.
+		void writeOverflowingBox(const std::string& name, bool rightOnly = false, float turnDegrees = 0.0F) {
 			folder.write(name + "/right.svg", squaresSvg(600, 1000, 100, 130, 6, 7));
 			folder.write(name + "/back.svg", rightOnly ? squaresSvg(1000, 1000, 1, 1, 10, 7) : squaresSvg(1000, 1000, 100, 130, 10, 7));
 			writeDef(
 				name,
 				"<detailLevels>8, 24, 80</detailLevels><parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.3F, 0.5F, 0.3F) +
 					"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"right\" drawing=\"right.svg\"/>"
-					"<face side=\"back\" drawing=\"back.svg\"/></sides></part></parts><placements>" + place("box") + "</placements>"
+					"<face side=\"back\" drawing=\"back.svg\"/></sides></part></parts><placements>" + place("box", 0.0F, 0.0F, turnDegrees) + "</placements>"
 			);
 		}
 

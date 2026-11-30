@@ -1,7 +1,7 @@
 // Asset load time on each program's path: the game loads with AssetChecks::Game, the asset tools with
 // AssetChecks::Authoring, which adds rule 12's view builds (rotatable-placed-items 5). Over the ui-sandbox's demo items
 // (assets/sandbox/items, the demo workbench) and the game's library (assets/world), with the shipped view config.
-// Run from the build folder, as ctest runs it.
+// Its paths come from __FILE__, which ccache leaves relative to the build folder, so it runs from there, as ctest runs it.
 
 #include "assets/AssetRegistry.h"
 #include "assets/ViewConfig.h"

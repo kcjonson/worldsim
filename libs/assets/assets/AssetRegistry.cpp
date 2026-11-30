@@ -803,8 +803,12 @@ namespace assets {
 		std::optional<uint32_t> firstRefused;
 		uint32_t				most = 0;
 		uint32_t				mostTurn = 0;
+		std::optional<std::string> lostShape; // a view refused for a shape that tessellated to nothing, the first
 		for (const uint32_t turn : rule12Turns(*def.parts, view.config())) {
 			const ItemView built = buildItemMesh(def, turn, finest, view.config());
+			if (built.refusal == ViewRefusal::LostShape && !lostShape.has_value()) {
+				lostShape = built.error;
+			}
 			if (built.vertexCount < kMaxStopViewVertices) {
 				continue;
 			}
@@ -818,6 +822,9 @@ namespace assets {
 				most = built.vertexCount;
 				mostTurn = turn;
 			}
+		}
+		if (lostShape.has_value()) {
+			m_validationReport.add(Severity::Error, def.defName, "parts", "a view of it doesn't build: " + *lostShape);
 		}
 		if (failing > 0) {
 			const auto degrees = [](uint32_t turn) {
@@ -1832,7 +1839,13 @@ namespace assets {
 				return it->second;
 			}
 		}
-		return insertTemplate(*def, *key, buildTemplate(*def, *key, referenceDetailLevel(def->detailLevels)));
+		BuiltTemplate built = buildTemplate(*def, *key, referenceDetailLevel(def->detailLevels));
+		// A template the build refused (a parts item's turn-0 view past the limit) is filed with no mesh, so it is built,
+		// and this logged, once a load; what draws it draws nothing.
+		if (!built.mesh.has_value() && !built.error.empty()) {
+			LOG_ERROR(Engine, "%s", built.error.c_str());
+		}
+		return insertTemplate(*def, *key, std::move(built));
 	}
 
 	std::span<const float> AssetRegistry::detailLevels(uint32_t templateId) const {
