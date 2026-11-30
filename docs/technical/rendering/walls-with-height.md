@@ -1,0 +1,533 @@
+# Walls with height: technical design
+
+**Epic:** WOR-1226 (Walls with height: the short-wall look, plus full-height and roofed view toggles)
+**Design spec:** [Wall look](../../design/game-systems/world/wall-look.md)
+
+How a built wall is drawn as a prism in the planometric oblique view: where its values live, how its outline, cap, faces, notches, and openings are computed from the wall geometry construction already has, how the result is kept so nothing is rebuilt at rest, how it is drawn through the placed-item draw path, how it enters the Y-sorted stream as depth strips, the view setting, the indoor height rule, what later work adds, the order to build it in, and its tests. What a wall looks like is the design spec's; where the two differ, the design spec is right. The design states these slices do not deliver (the roofs view, the cap's wall-top pattern, the construction visuals, shadows, the enclosed tint, door state, the hidden-colonist reveal) are listed in section 13, so a builder does not read the two-state view or the flat-coloured cap as a mismatch to fix.
+
+## 1. What exists
+
+The code a builder changes, as it stands.
+
+| Area | What there is |
+|---|---|
+| Wall topology | `construction::ConstructionWorld` (`libs/sim/construction/ConstructionWorld.h`): vertices, `WallSegment` (`material`, `thicknessPreset` by name, `state` Blueprint or Built, `entity`), `Opening` (`segment`, `t`, `type`, `material`, `state`, `entity`; no thickness). Integer millimetres. `version()` moves on every change, state and entity wiring included. `splitSegmentAt` re-attaches a split segment's openings by changing their `segment` and `t` in place (`ConstructionWorld.cpp:385-391`). No save format exists; records are POD by design (building-construction D4) |
+| Band and junction geometry | `libs/geometry/offset/WallOffset.h`: `resolveWallBands(segments, kDefaultMiterLimit)` (trimmed bands and junction polygons; `kDefaultMiterLimit` is 4.0 times the larger half thickness, and squares off a junction whose mitre would pass it), `connectedWallGraphs`, `wallSpans`, and `wallPiecesAndOutline(segments, gaps, bands)`: per segment its pieces cut at `gaps`, and the joined outline as closed loops of `OutlineEdge {from, to, index}` with the wall on each edge's left (outer loops counter-clockwise, a closed room's inside clockwise), no seam where a piece meets a junction, two rings' corners up to 3 mm apart joined at the lower point. With no gaps the outline is the uncut footprint's |
+| Openings in the geometry | `libs/sim/construction/OpeningGeometry.h`: `halfThicknessMm(wall)`, `openingRange`, `openingFootprint` (the wall-thickness rectangle over the opening's clear width), `openingGaps`, `openingGapsBySegment` |
+| Construction config | `assets::ConstructionRegistry` and `assets::ConfigValidator::validateConstruction` (`libs/assets/assets/`). `assets/config/construction/materials.xml`: wall presets per material (`ThicknessPreset`: Light 0.15, Standard 0.20, Heavy 0.30 m, with `thicknessMm` and `halfThicknessMm`); `<Opening><Type>` Door 0.9 m and Window 0.6 m wide (`OpeningTypeDef`: `widthMeters`, `pathable`, `transparentToSight`, `costItems`, `workUnits`; no sill, head, or thickness). `constraints.xml` (`ConstraintConfig`), `rendering.xml` (`RenderingConfig`: `WallStyle`, `OpeningStyle`, `FoundationStyle`, `PreviewStyle`, `ItemOverlayStyle`) |
+| Wall drawing | `CommittedGeometryCache` (`apps/world-sim/scenes/game/world/construction/`) resolves every connected wall graph at each `version()` change into `WallBandGeom` per segment (its pieces cut at every opening, the junctions it owns, its share of the outline, in world metres) and `OpeningGeom` per opening. A junction goes to its first incident segment that is not built, else its first (`CommittedGeometryCache.cpp:253-259`). `DrawingSystem::renderCommittedWalls` fills each ring with `fillPolygon` twice a frame, and `fillPolygon` tessellates the ring on each call (`DrawingSystem.cpp:127-145`, `2518-2519`), then strokes the outline with `drawLine`. Built and blueprint walls take one path, alpha-ramped by `blueprintProgress` (1 for Built, else `StructureBlueprint::progress()`); a built wall's edge is its material darkened by `builtEdgeDarken`. `renderCommittedOpenings` draws each opening with the file-local `drawOpeningFill` in screen pixels over `openingFootprint`, and `renderOpeningGhost` (`:2693-2730`) draws the tool's ghost with it. A graph `resolveWallBands` rejects draws as centrelines (the rejected-graph drawing, `fallbackCenterlines`, reading `WallStyle::outlineWidthBuilt`). Comments at `DrawingSystem.cpp:2169-2170`, `GameScene.cpp:1086-1091`, and in `CommittedGeometryCache.h` name this path interim, to be replaced by C6 |
+| Pass order | `GameScene::render`: terrain; `DrawingSystem::renderCommitted` and `Primitives::flush()` (foundations, walls, openings); `EntityRenderer::render`, which draws baked short flora and groundcover first and then the Y-sorted uprights; the player visibility cover; `renderPreview` (returns at once with no drawing tool active) and the overlays. Walls are under every upright, and under short flora and groundcover, because they draw in that first pass. [World depth sorting](./world-depth-sorting.md) records the choice |
+| The projection, outline, strips | [Rotatable placed items](./rotatable-placed-items.md): `assets/config/rendering/view.xml` into `assets::ViewConfig` through `GameViewConfig`, changed live by `/api/dev/view-config` (`assets::reloadViewConfig`, `AssetBootstrap.h`). `heightRatio` 0.35, `light` 315 and 40 degrees, `sideShading` 0.66, 0.6, 0, `partOutline` #33241A 0.03 m, top 0.025 m at 0.8. `assets::sideShade` (read only by `visibleFaces`, whose `face.shade` also sets a drawn face's art brightness, `ItemView.cpp:369`). The strip cutter is file-local in `ItemView.cpp` and reads items: `colliderEdges` takes an `AssetDefinition` (`:501`); `cellsOf`, `runsOf`, `stripsOf` (`:659-814`) make strips only for intervals holding part cells and size them from part footprints and `topMeters * heightRatio` |
+| The stream | `assets::Upright`, `WorldDepthGather` (`libs/assets/assets/placement/WorldDepthSort.h`); `InstancedEntityRenderer::emitSorted`, `RunPlanner`, `ItemViewIndex`, `LevelBuilder` (`libs/world-view/world/rendering/`). A parts item's strip is an upright with an `itemLayout` pointer and a `strip` index, drawn with `Primitives::drawInstanced(handle, instances, count, camera, {first, count})` over a GPU-resident view. `kUploadVertexBudget` and `kEvictAfterFrames` are private statics of `InstancedEntityRenderer` (`.h:122,125`); a view holds at most `kMaxViewVertices` (65,535, `ItemView.h:111`). `LevelBuilder` hands its build function the key alone (`LevelBuilder.h:36`) |
+| Detail levels | `assets/DetailLevels.h`: `detailLevelFor` picks the highest level at or below the density; `kReferencePixelsPerMeter` 24; `kMaxDetailLevels` 8. The camera is 8 px a metre times zoom (`world::kZoomLevels`, 0.25 to 20, default zoom 3, 24 px a metre) |
+| Rooms | `construction::detectRooms` (built walls only) and `ecs::RoomDetectionSystem::rooms()` (ring and holes); openings never break a room. The enclosed tint the building-construction architecture describes (`RoomFillCache`, `RoomShadeRenderer`) is not in the code |
+| Placement | `PlacementSystem::refusalAt`; `construction::bodyRefusal`, `clearanceRefusal`, and `PlacementRefusal` (`libs/sim/construction/ItemClearance.h`). No height rule |
+| Tools and HUD | Build menu entries Foundation, Wall, Door, Window (`GameplayBar.cpp:59-66`) call `activateWallTool` and `activateOpeningTool("Door")` or `("Window")` (`GameScene.cpp:283-291`): the menu entry picks the opening type. `ConstructionConfigStrip` shows material cards and, in wall mode, thickness cards (`setThicknessPresets`, `onThicknessSelected`, filled by `GameUI::showWallThicknesses`); `DrawingSystem` holds `activeThicknessPreset_` ("Standard") and `activeOpeningType_`. The GameplayBar's `rooms_toggle` button calls `GameScene::setRoomOverlayActive` through `onRoomsToggle`. Overlay toggles are per session; `UserSettings` saves only Drawing and Landing settings |
+| Opening calls | `ConstructionWorld::addOpening` is called by `DrawingSystem.cpp:1907`, `DrawingSystem::devCommitOpening` (`:1926-1932`), and about 60 tests. `ConstructionValidator::validateOpening` is called by the opening tool, `devOpening`, and `ConstructionValidator.cpp:993,997` |
+| Not touched | Everything that reads the plan footprint stays on the uncut footprint: `WallCollisionSystem` and `construction::wallBand` (`WallSides.cpp`), nav (`NavInputBuilder.cpp`), sight (`libs/sim/vision/GeometryIndex.cpp`), the item clearance and wall rules (`ItemClearance.cpp:238,279`), flush-to-wall snapping (`ItemSnap.cpp`), the wall builders' stand points (`BuildActions.cpp:264`), selection, hit-testing, and the drawing tools |
+
+## 2. Units and frames
+
+Plan geometry is integer millimetres (`geometry::Vec2i64`), as `WallOffset` produces it. Meshes are float metres from a wall graph's origin (its footprint's lexicographically smallest vertex), so float error stays small in a large base. Screen positions here are plan metres with `y` down the screen: a point at plan `(x, y)` and height `z` draws at `(x, y - z * wallLift)`.
+
+For a wall region (section 5.6): `height` is its drawn height, `wallLift` the view's (section 3.2), `lift = height * wallLift`. Each outline edge has a taper, `taper = taperFraction * thickness` of the wall its edge belongs to (0.2 of 0.15, 0.20, 0.30 m: 0.03, 0.04, 0.06 m), and a drawn inset, `inset = taper * height / wallHeight`, so a face keeps one slope as the wall rises. The base is the drawn outline (the footprint with any notches), and the cap is the drawn outline inset by `inset` and lifted by `lift`. A Standard wall's cap is 0.12 m wide and its side strips 0.04 m; its south face 0.24 m (5.8 px at 24 px a metre) in the short-wall view and 0.915 m in the full-height views. At the default zoom, 24 px a metre, the side strips would be 0.96 px, so they are held at one pixel and the cap is 2.8 px (section 7.5).
+
+## 3. Data and config
+
+### 3.1 Wall height
+
+`assets/config/construction/constraints.xml` gains `<wallHeightMeters>2.5</wallHeightMeters>`, read by `ConstructionRegistry::loadConstraints` into `ConstraintConfig::wallHeightMeters` and `wallHeightMm`. `ConfigValidator::validateConstruction` refuses a value at or under 0 or over 10 m, and one under any opening type's head (section 3.3). The wall views and the indoor height rule (section 12) read this one value.
+
+### 3.2 The view config
+
+`assets/config/rendering/view.xml`:
+
+```xml
+<light azimuthDegrees="315"/>
+<!-- Tone of a side face by the plan bearing of its outward normal, for the light at 315 degrees,
+     turned with the light. Wall faces and placed-item sides alike. -->
+<faceTone west="0.88" south="0.56" southEast="0.44" east="0.44"/>
+<!-- Walls. shortLift is the short-wall view's wallLift; the full-height view uses heightRatio.
+     taperFraction is per side, of the wall's thickness.
+     The pixel values are screen pixels; detailLevels are screen densities in px a metre. -->
+<walls shortLift="0.08" taperFraction="0.2" notchMinimumPixels="2" faceMinimumPixels="1"
+       capMinimumPixels="2" strokeMinimumPixels="1" detailLevels="2, 4, 8, 16, 24, 48, 96, 160"/>
+<!-- Fractions of the cap's width: the line's width, and how far its centre is in from the edge. -->
+<wallHighlight widthFraction="0.25" insetFraction="0.3" lighten="0.18"/>
+```
+
+`<sideShading>` and `light elevationDegrees` go, with `ViewConfig::ambient`, `diffuse`, `wrap`, and `lightElevationDegrees`. `ViewConfig` gains `toneWest`, `toneSouth`, `toneSouthEast`, `toneEast`, `wallShortLift`, `wallTaperFraction`, `wallNotchMinimumPixels`, `wallFaceMinimumPixels`, `wallCapMinimumPixels`, `wallStrokeMinimumPixels`, `wallDetailLevels`, `wallHighlightWidthFraction`, `wallHighlightInsetFraction`, `wallHighlightLighten`. `readViewConfig` takes them in `onlyChildren` and `onlyAttributes` (`ViewConfig.cpp:89-103`) with ranges: tones 0 to 2; `shortLift` above 0 and at most `heightRatio`; `taperFraction` 0 to 0.45 (so two insets never meet across a band, 2 x 0.45 < 1); pixel values above 0, at most 16; detail levels above 0, strictly ascending, one to eight; highlight fractions above 0, with `insetFraction + widthFraction / 2` at most 0.5, so the line stays on its half of the cap; lighten 0 to 1. `differences()` names each new key as taken live (`kTakenLive`), so `/api/dev/view-config` rebuilds the wall and item views. Each key arrives in the slice of its first reader (section 14). The full-height view's `wallLift` is `heightRatio`, never a second number that has to agree with it.
+
+### 3.3 Openings
+
+`<Opening>` in `materials.xml` gains thickness presets, and each `<Type>` its sill and head:
+
+```xml
+<Opening>
+  <!-- Door and window thicknesses, thinnest first; Regular is the tools' default. An opening is
+       centred in its wall and never thicker than it. -->
+  <Thickness name="Thin"><thicknessMeters>0.05</thicknessMeters></Thickness>
+  <Thickness name="Regular"><thicknessMeters>0.08</thicknessMeters></Thickness>
+  <Thickness name="Thick"><thicknessMeters>0.12</thicknessMeters></Thickness>
+  <Type name="Door"> ... <sillMeters>0</sillMeters> <headMeters>2.0</headMeters> </Type>
+  <Type name="Window"> ... <sillMeters>0.9</sillMeters> <headMeters>2.0</headMeters> </Type>
+</Opening>
+```
+
+`ConstructionRegistry::loadMaterials` reads `std::vector<OpeningThickness> openingThicknesses` (`name`, `thicknessMeters`, `thicknessMm`, `halfThicknessMm`, file order) with `getOpeningThickness(name)`, and `OpeningTypeDef::sillMeters`, `headMeters` with millimetre mirrors. `validateConstruction` refuses no preset, a duplicate name, a name shared with a wall preset, a thickness at or under 0 or over the thickest wall preset; a sill under 0, a head at or under its sill, a head over `wallHeightMeters`.
+
+### 3.4 The thickness a placed opening stores
+
+`construction::Opening` gains `std::string thicknessPreset`, resolved against the registry as `WallSegment::thicknessPreset` is. `ConstructionWorld::addOpening(segment, t, type, material, thicknessPreset)` stores it, with no default argument: every call site passes one (the tool, `devCommitOpening`, which gains the parameter, and the tests). A segment split leaves it on the opening, whose record is edited in place. `construction::openingHalfThicknessMm(opening)` resolves it, 0 when unknown. Nav, sight, collision, and selection never read it; they keep `openingFootprint`.
+
+`/api/dev/opening` takes `thickness=<preset>` (default `Regular`) and refuses an unknown preset or one thicker than the wall, with the validator's reason. `/api/state?what=construction` reports each opening's `thicknessPreset` and `thicknessMeters`. A save format, when one is written, carries the field with the rest of the record.
+
+## 4. The wall shape (sim)
+
+`libs/sim/construction/WallShape.{h,cpp}`, plan geometry in millimetres with no renderer and no ECS read:
+
+```cpp
+namespace construction {
+	struct WallNotchSpec {           // one opening that notches its wall when drawn
+		OpeningId opening; SegmentId segment;
+		geometry::Vec2i64 from, to;           // the clear width's ends on the centreline
+		std::int64_t wallHalfMm, openingHalfMm, sillMm, headMm;
+		bool door, built;
+	};
+	struct WallGraphShape {
+		std::vector<SegmentId> segments;                  // ascending
+		std::vector<WallSegment> geometrySegments;        // as resolveWallBands took them
+		geometry::WallBands bands;
+		std::vector<geometry::OutlineEdge> footprint;     // uncut outline loops
+		std::vector<std::int64_t> taperMm;                // per segment, taperFraction * thickness
+		std::vector<WallNotchSpec> notches;               // openings on built segments
+		geometry::Vec2i64 origin;
+		std::uint64_t footprintHash;                      // the strip cut's key
+		std::uint64_t shapeHash;                          // footprint, tapers, notches, states
+	};
+	std::vector<WallGraphShape> wallGraphShapes(const ConstructionWorld& world, double taperFraction);
+
+	struct WallRegion {               // segments of one graph at one drawn height
+		std::vector<std::size_t> members;     // indices into the shape's segments
+		std::uint16_t heightSteps;            // 0 to kWallHeightSteps
+	};
+	std::vector<WallRegion> wallRegions(const WallGraphShape& shape, std::span<const std::uint16_t> heightSteps);
+}
+```
+
+The footprint is `wallPiecesAndOutline(segments, {}, bands).outline`: calling it with no gaps is what closes the opening gaps. A graph `resolveWallBands` rejects gives no shape and keeps the rejected-graph drawing.
+
+## 5. Prism geometry
+
+New code in `libs/geometry/offset/WallPrism.{h,cpp}` and one function beside `wallPiecesAndOutline` in `WallOffset`, pure integer-millimetre geometry depending on nothing outside `libs/geometry`.
+
+### 5.1 Regions and their outlines
+
+`geometry::wallRegionOutlines(segments, bands, regionOf) -> std::vector<RegionOutline>` walks the same rings `wallPiecesAndOutline` walks and cancels an edge only between two rings of one region, so each region's outline is closed and the edges between regions remain as seams on both sides. It uses `wallPiecesAndOutline`'s corner rule (two rings' corners up to 3 mm apart are one point, the lower), so regions meet with no sliver; a boolean union of the rings would not. Each edge carries its segment and a kind: `Wall` (on the footprint) or `Seam`. A graph whose walls stand at one height is one region and has no seams.
+
+A junction goes to the incident segment with the greatest progress, ties to the lowest segment index, so a built wall's cap reaches its corner; a flat blueprint beside it draws its own pieces under it.
+
+### 5.2 Notches
+
+`geometry::notchOutline(loops, notches)` inserts each notch into the `Wall` edges on both faces of the opening's segment, found by the edge's segment and its collinearity with the band face. The span's ends are interpolated along the edge's own endpoints and rounded, so they lie on it within a millimetre; the inner points are those moved inward along the band normal by `wallHalfMm - openingHalfMm`, rounded. The edge `A -> B` becomes `A -> s0`, `s0 -> i0` (`Jamb`), `i0 -> i1` (`Leaf`), `i1 -> s1` (`Jamb`), `s1 -> B`. A notch 0 deep inserts nothing. Openings sit at least `openingMarginMeters` (0.3 m) from a trimmed band end and never overlap (`validateOpening`), so a notch meets no junction and no other notch, though it can lie on a segment beside a seam; each result is checked simple, and a notch that fails is dropped with one `LOG_WARNING` while its wall draws.
+
+Where the cap is notched (5.5), an opening at least as thick as the cap beside it, `openingHalfMm >= wallHalfMm - inset` (a Thick opening, 0.12 m, in a Light wall, whose cap is 0.09 m), leaves the cap no notch to step into: over the opening's span the cap is cut away at the jambs' inset lines, so the cap loop ends at the two jambs, and the leaf or glass is its own straight prism over `openingLeafFootprint`, its top standing a little proud of the cap on each side. The test uses the drawn inset, so a wall still rising can notch where the finished wall does not.
+
+### 5.3 The cap: an inward offset
+
+`geometry::insetOutline(loops, insetsMm) -> InsetOutline` gives, for each loop vertex, its cap point, and for each edge whether it dropped. `insetsMm` is per edge: 0 for `Leaf` and `Seam` edges (a leaf stands straight; a seam is inside the footprint), and for `Wall` and `Jamb` edges the drawn inset of the band whose face or end the edge lies on. An edge of a junction polygon takes the inset of the band whose face it continues (collinear within 1 mm), not its owner's: where a Light wall meets a Heavy one at a corner and the Heavy wall owns the junction, the junction edge in line with the Light wall's outer face insets 0.03 m, so the Light cap runs straight into the corner. A junction edge on no band's face (a squared tip) takes the larger inset of the junction's bands. In a straight Light-to-Heavy run the step edge is the Heavy band's exposed end and takes its 0.06 m, so the cap steps 0.045 m (from 0.045 m to 0.09 m off the centreline) 0.06 m into the Heavy band.
+
+1. Each edge's line moves inward (to its left, toward the wall) by its inset.
+2. Every vertex takes the intersection of its two moved lines, the mitre point, with no limit. Two parallel neighbours (a straight run, or a step between insets on one line) take the vertex moved along the shared normal by each side's inset, with a short edge between the two. A sharp inner (reflex) corner stays sharp, as the footprint's is: at a 20 degree corner between equal Standard walls the inner cap point is `0.04 / sin 10 = 0.23 m` from the vertex, which is where the two inset faces meet. A convex tip recedes along its bisector, and where it recedes past an edge the next step drops that edge.
+3. An edge whose moved segment runs against itself (dot product at or under 0) drops: its neighbours' moved lines are intersected for one shared point, and the check repeats. A receding tip between two convex corners (a short squared tip edge) is the usual case; its face becomes the triangle from its base edge to the shared cap point.
+4. Inset never crosses itself on legal topology: an inset is at most 0.45 of its wall's thickness, two insets facing across one band sum to under its thickness, and a notch's leaf edges take none and lie inside the inset face lines (an opening too thick for that cuts the cap instead, 5.2). Each cap ring is checked simple; one that is not is a defect reported with one `LOG_WARNING`, and that graph draws its rejected-graph drawing, as a graph whose bands fail does.
+
+Points are integer millimetres, rounded from double intersections.
+
+### 5.4 Faces
+
+The base is the drawn outline, on the ground. For each drawn outline edge `P[a] -> P[b]` with outward unit normal `n` and its cap points `Q[a]`, `Q[b]` (5.3), the face is the quad `P[a], P[b], C[b], C[a]` with `C = (Q.x, Q.y - lift)`, or a triangle where the edge dropped. Every face lies over its own edge's inset strip, inside the footprint. Its width across the edge on the screen is `inset + lift * n.y`, so a south face shows `inset + lift`, an east or west face `inset`, and a side strip goes at `asin(inset / lift)`: 11.5 degrees for a Standard wall in the short-wall view and 2.6 degrees in the full-height view. A point at height `z` on a face is `P + (C - P) * z / height`, so a sill or head lands at that fraction.
+
+Two faces of one wall cannot overlap on the ground: each lies between its edge and that edge's moved line, and those strips meet only along the mitre lines between neighbours. The leaf at the back of a notch is the exception the design asks for: it stands straight, so its face is the rectangle over the opening's own clear width at the ground and at the top, and the jamb faces, drawn after it, cover the rest of the notch's back, where the cap's leaf edge runs past the clear width under the leaning jambs; the leaf and the jambs are exempt from the shared-edge rule. Every other pair of neighbouring faces shares its `P -> C` edge exactly.
+
+### 5.5 Slabs: where the notch runs in each view
+
+Openings break `[0, height]` into slabs at their sills and heads. In each slab the drawn outline is the footprint with the notches active there:
+
+| View | Door notch | Window notch |
+|---|---|---|
+| Short walls | `[0, height]` | `[sill, height]` |
+| Full height | `[0, min(head, height)]` | `[sill, min(head, height)]` |
+
+An edge's face is drawn over the slabs where the edge exists, as the band of its quad between fractions `z0 / height` and `z1 / height`, contiguous slabs merged. The cap is the top slab's outline: notched in the short-wall view, whole in the full-height view (unless a partly built wall stands under a head). Where a notch starts above uncut wall (a sill), the uncut slab's top inside the notch shows: the polygon between the two outlines' sections at that fraction, each loop's vertices at `P + (C - P) * f`. A head's underside faces the ground; a door's threshold is the ground.
+
+### 5.6 Partial height
+
+`WallViews` (section 9) reads each unfinished segment's drawn progress from its entity's `StructureBlueprint`: Blueprint, `workDone / workTotal`, 0 until work starts; Built and being torn down (`demolishing` and `teardownBegun`), `workDone / workTotal`, running down; Built otherwise, 1. It is quantised to `kWallHeightSteps` (50, a constant in `WallShape.h`, 0.05 m of a 2.5 m wall).
+
+Segments of one graph at one step, connected through shared vertices, form a region (`wallRegions`); junctions go as 5.1 says. A region at step 0 is flat (section 7.6). A region above 0 has its full footprint as its base from the first step and its cap at its own height, inset by `taper * height / wallHeight`. Where two regions meet, the lower region's seam edge draws nothing and the higher region's draws a step face: a vertical quad from the lower region's lift to its own along the seam, shown when its `n.y > 0`. Within a strip, regions draw in ascending lift, each complete with its faces, cap, and strokes, so a higher region's step face lies over a lower cap.
+
+## 6. Tone
+
+`libs/assets/assets/FaceTone.{h,cpp}`, replacing `assets::sideShade`:
+
+```cpp
+// The tone a side face's colours are multiplied by: the view config's four anchors, for the light at
+// 315 degrees, turned with the light; linear in bearing between them.
+[[nodiscard]] float faceTone(glm::vec2 outwardNormal, const ViewConfig& config) {
+	const double bearing = std::fmod(degreesOf(std::atan2(outwardNormal.x, -outwardNormal.y)) + 360.0, 360.0);
+	const double turned = std::fmod(bearing - (config.lightAzimuthDegrees - 315.0) + 720.0, 360.0);
+	if (turned <= 90.0) { return config.toneEast; }    // north of east, due north included
+	if (turned <= 135.0) { return between(config.toneEast, config.toneSouthEast, (turned - 90.0) / 45.0); }
+	if (turned <= 180.0) { return between(config.toneSouthEast, config.toneSouth, (turned - 135.0) / 45.0); }
+	if (turned <= 270.0) { return between(config.toneSouth, config.toneWest, (turned - 180.0) / 90.0); }
+	return config.toneWest;                             // north of west
+}
+```
+
+Bearing is degrees clockwise from north, up the screen. A face looking due north takes the east tone; no face looking more than 17.5 degrees north of east or west shows in any view (the widest, a Heavy wall in the short-wall view, `asin(0.06 / 0.20)`), and none looking due north. Every colour on a face (fills, strokes, opening elevations, a placed item's face art) is multiplied in RGB by the tone, clamped to 1, alpha untouched.
+
+Placed items: `visibleFaces` sets `face.shade = faceTone(normal, config)`, so plain sides and drawn face art both change. A workbench front at turn 0 (bearing 180) goes from 0.66 to 0.56; at turn 325 its left end (bearing 235) from 0.740 to 0.756.
+
+## 7. Building a wall view
+
+`libs/world-view/world/rendering/WallView.{h,cpp}`: `worldview::buildWallView(const WallBuild&) -> WallView`, a pure function, safe on any thread. `WallBuild` owns everything the build reads, as a snapshot: the shape, its regions, the drawn notches, the view config, `wallLift`, the level's density, `wallHeightMeters`, each segment's material colour (its palette's front entry), each opening's type, state, colours, and `OpeningStyle`. It calls `WallPrism` for outlines, caps, and faces, tessellates each cap, and returns per chunk (7.7) a `renderer::TessellatedMesh` in metres from the graph's origin with per-vertex colours and its strips as `assets::ViewStrip` index ranges in ascending anchor (section 8).
+
+### 7.1 Order within a strip
+
+For each region in ascending lift:
+
+1. Leaf and glass faces at the back of notches, with their elevations (7.4).
+2. Sill tops (5.5).
+3. Jamb faces.
+4. Wall faces and step faces, toned.
+5. The cap, tessellated with the salal tessellator's multi-contour `Tessellate` (outer and room loops together, nonzero), in the material's flat colour, unshaded; in the short-wall view, each notch's leaf or glass top (7.4).
+6. The highlight (7.3).
+7. The top stroke round every cap ring.
+8. The silhouette stroke.
+
+That is the design's faces, then cap, then outline, with the recess under the faces round it: a lintel's face is south of the leaf's head on the screen and covers it there.
+
+### 7.2 Outline
+
+Both strokes use the rotatable items design's `partOutline` keys and are closed bands built in screen-plane metres, never skewed, by one stroke helper (`appendClosedStroke` moved from `ItemView.cpp` to `libs/assets/assets/StrokeBands.{h,cpp}`, read by items and walls). The top stroke is `outlineTopColor` at `topWidthMeters` round each cap ring, notch edges included; the outline loops have no seam between pieces and junctions, so none is stroked. The silhouette stroke is `outlineColor` at `widthMeters` round the union of the region's cap and its visible faces on the screen: `geometry::unionOfFills` over those polygons in screen-plane millimetres, each its own group, stroking every `RegionPolygon`'s outer ring and its holes, so a room's inner silhouette is stroked.
+
+### 7.3 Highlight
+
+For each cap edge with `dot(n, toLight) > 0`, with `w` the cap's width there (its wall's thickness less twice its drawn inset), the band between the edge's lines inset by `(insetFraction - widthFraction / 2) * w` and `(insetFraction + widthFraction / 2) * w` (0.021 and 0.051 m on a Standard wall's 0.12 m cap), ended where those lines meet the neighbouring cap edges' inner lines, clipped to the cap, in the cap colour lightened (`c + (1 - c) * lighten` per channel). Being a fraction of the cap, it fits every cap, a partly built wall's included.
+
+### 7.4 Openings and the one opening drawer
+
+`libs/world-view/world/rendering/OpeningDrawing.{h,cpp}` is the one opening drawer: `appendOpeningPlan(footprint, OpeningLook, pixelsPerMeter, mesh)` builds the plan drawing (a door's leaf, jambs, and seam; a window's frame, glass, and mullions, the same shapes `drawOpeningFill` draws, from `OpeningStyle`) as triangles in metres over a footprint ring in metres, with line widths in screen pixels turned to metres by `pixelsPerMeter`, and `appendOpeningElevation(faceQuad, sill, head, OpeningLook, pixelsPerMeter, mesh)` builds the elevation on a face. `OpeningLook` holds the type, the colour, and an alpha. Every opening drawing uses it:
+
+- The tool's placement ghost: `renderOpeningGhost` builds the plan drawing over the snapped footprint in world metres at the camera's density, projects the vertices to the screen as foundations' are, and draws them with one `drawTriangles` with per-vertex colours, tinted green or red at `ghostAlpha`.
+- Openings on blueprint walls: flat in the committed pass, the same way, at their progress alpha.
+- A built opening on a built wall, in its wall's view. Short-wall view with the notch drawn: the plan drawing over `openingLeafFootprint` (the opening's own thickness) at the cap's lift; the leaf face down to the ground (a door) or the glass face down to the sill, the sill top, and the wall below (a window), from the slabs. Full-height view with the notch drawn: the elevation set back on the leaf face between sill and head, toned with the face, under the whole cap. With the notch not drawn: the plan drawing across the wall's whole thickness (`openingFootprint`) on the cap, and the elevation flush on each visible face between sill and head.
+- An unbuilt opening on a built wall, in its wall's view: a ghost of the opening where it will be, at `OpeningStyle::ghostAlpha`, the plan drawing across the whole thickness on the cap and the elevation flush on each visible face. Its wall draws whole.
+
+### 7.5 Small sizes and detail levels
+
+A wall view is built per level of `walls detailLevels`. The camera's density picks one with `detailLevelFor`; the reference level is the one 24 px a metre picks. At a level of density `d`:
+
+- A visible face narrower than `faceMinimumPixels / d` is held at that width: its edge's inset is raised until the face's width (5.4) reaches it, so the cap beside it narrows by the difference. This holds while the cap keeps `capMinimumPixels / d`, which is decided per wall thickness `t` from the worst case, both sides held: faces are drawn when `t * d >= 2 * faceMinimumPixels + capMinimumPixels` (4 px). Under that, the wall's faces are not built, its inset is 0, and the wall is its cap at the footprint's full width and its outline. Junction edges follow the band whose face they continue (5.3), so in a graph where one thickness keeps its faces and another does not, the cap steps where the bands meet, as the footprint does.
+- Every stroke and the highlight are at least `strokeMinimumPixels / d` wide.
+- A notch is drawn when its depth at the base, `(wallHalfMm - openingHalfMm) / 1000` m (the wall's half width less the opening's; the larger of its base and cap depths, and the one seen), is at least `notchMinimumPixels / d`: the `data-lod` rule, a shape kept when its effective density (`notchMinimumPixels / depth`) is at or below the level's. A Regular opening in a Standard wall is 0.06 m deep, 33.3 px a metre, drawn from the 48 level (zoom 6); a Thin one in a Heavy wall, 0.125 m deep, from the 16 level.
+
+Each check is made at the level's own density, the least it is drawn at, so nothing drawn falls under its minimum on the screen.
+
+A wall running north to south at full height, per level: the wall's width on the screen, then its side strips and cap as drawn (strips held at one pixel where their own width is under it; "none" where the wall is its cap alone).
+
+| Level (px a metre) | Light, 0.15 m | Standard, 0.20 m | Heavy, 0.30 m |
+|---|---|---|---|
+| 2 | 0.3 px: none | 0.4 px: none | 0.6 px: none |
+| 4 | 0.6 px: none | 0.8 px: none | 1.2 px: none |
+| 8 | 1.2 px: none | 1.6 px: none | 2.4 px: none |
+| 16 | 2.4 px: none | 3.2 px: none | 4.8 px: strips 1 px (0.96 held), cap 2.8 px |
+| 24 | 3.6 px: none | 4.8 px: strips 1 px (0.96 held), cap 2.8 px | 7.2 px: strips 1.44 px, cap 4.32 px |
+| 48 | 7.2 px: strips 1.44 px, cap 4.32 px | 9.6 px: strips 1.92 px, cap 5.76 px | 14.4 px: strips 2.88 px, cap 8.64 px |
+| 96, 160 | strips 2.88 px and up | strips 3.84 px and up | strips 5.76 px and up |
+
+So at the default zoom a Standard wall shows one-pixel side strips and a 2.8 px cap, a Heavy wall its full taper, and a Light wall its cap alone.
+
+### 7.6 Flat regions
+
+A region at step 0 draws the flat plan drawing the design requires of a blueprint: `CommittedGeometryCache` keeps its rings and the openings on it, tessellated once per `version()` change into `fillVertices` and `fillIndices` as `FoundationGeom` is, and `DrawingSystem::renderCommittedWalls` draws them with `drawTriangles` in the committed pass, in `blueprintFill` with the material over it and the outline in `outlineColor`. Until the slice that makes walls rise (14.7), the material and the outline keep the existing progress alpha ramp (`progressAlphaMin` to `progressAlphaMax`, `outlineAlphaMin` to `outlineAlphaMax`); from that slice a flat region's progress is always 0, and they draw at the single `blueprintAlpha` and `outlineAlpha` it renames them to. The rejected-graph drawing stays in that pass.
+
+### 7.7 Chunks under the index limit
+
+A view's mesh holds at most `kMaxViewVertices` (65,535, 16-bit indices); one graph of about 44 angled 10 m walls passes it. So a graph's view is built in chunks, each a run of the graph's x range cut at footprint vertex x values: the builder takes the spans between neighbouring vertex x values left to right and starts a new chunk before a span would take the chunk past 49,152 vertices (three quarters of the limit, as item rule 12 keeps). The short-walls slice (14.4) cuts chunks this way with no strips; footprint vertex x values remain band edges once the strip cutter arrives (14.6), so every strip lies in one chunk. Each chunk is its own mesh slot, its strips its own index ranges; an upright names (graph, chunk, strip), and ranged merging stays within a chunk. A band that alone passes the limit (a 10 m stretch of strip triangles is far under it) is refused with one line in the log naming the graph, as an item view past the limit is.
+
+## 8. Draw order: depth strips
+
+### 8.1 Cutting
+
+The cutter moves from `ItemView.cpp` to `libs/assets/assets/DepthStrips.{h,cpp}` and takes what it reads from items as an occupancy input:
+
+```cpp
+struct StripOccupant {
+	std::vector<std::vector<glm::vec2>> rings;  // convex pieces of its plan shape, metres from the pivot
+	float liftMeters = 0.0F;                    // how far it reaches up the screen
+	std::uint32_t id = 0;
+};
+[[nodiscard]] StripCut cutDepthStrips(std::span<const std::vector<glm::vec2>> colliderRings,
+                                      std::span<const StripOccupant> occupants, const ViewConfig& config);
+```
+
+The cutter finds an occupant's extent in a band with `ySpanAt` (`ItemView.cpp:482`), one top and one bottom, which is right only for convex rings, so an occupant's rings are convex pieces: a part's footprint for an item, and for a wall each band ring and each junction ring of the region separately (each convex, as `resolveWallBands` makes them), several occupants sharing the region's lift. An interval of a band holds a strip when an occupant overlaps it there, and the strip records which occupants have pieces in it, with x ranges, and its screen box from their shapes raised by their lifts. `assets::stripLayout` passes the turned collider rings and one occupant per placed part (its footprint and `topMeters * heightRatio`), and its layouts are unchanged by the move; a wall passes its footprint loops and its regions' convex rings as occupants, every interval of a wall holding one. The rules are the rotatable design's sections 6.7 and 8 unchanged: bands at every collider vertex x and wherever two intervals' gap reaches the outline's whole width, split to at most `depthStripWidthMeters` and a southern-edge rise of `depthStripRiseMeters`; a strip per occupied interval per band, joined across gaps narrower than the outline; anchored at the interval's southern edge's largest y in the band; merged within `depthStripMergeMeters`. The layout depends on the footprint and the config, keyed by `footprintHash` and the config revision, never on the view, level, notches, or heights; only the strips' boxes follow the lifts. A band across a room has two strips, the north wall and the south wall.
+
+### 8.2 What goes in each strip
+
+Nothing of a wall lies outside its footprint but the outer half of its strokes, so every triangle of a wall view goes to a strip. Each goes to the interval its unlifted source geometry lies in, never to the one nearest on the screen: a face by the plan strip between its edge and the edge's moved line, the cap by its plan shape, a highlight, a sill top, or an opening drawing by its plan position, each clipped to the band (screen x is plan x, and each face's map from plan to screen keeps x) and assigned to the interval holding it. A stroke edge goes to the interval of the source edge it runs along: a top stroke's cap edge, unlifted; a silhouette edge, the cap edge, face edge, or base edge of the source polygon it lies on (collinear within 1 mm). In the full-height view the lifted cap of the southern of two east to west walls 0.5 m apart reaches over the northern one on the screen, and this rule still puts each wall's drawing in its own strip.
+
+Strips are stored in ascending anchor, ties left to right, each one contiguous index range. A strip's box is its bands' x range widened by the stroke half width, and in y from its highest drawn point (its interval's northern edge raised by the region's lift and the stroke half width) to its southern edge plus the stroke half width.
+
+### 8.3 Into the stream
+
+`assets::Upright` gains `std::uint32_t wallGraph = kNotAWall` and `std::uint16_t wallChunk`; with them set, `strip` names the strip in the chunk, `position` is the graph's origin, and `anchorY = origin.y + anchorLocalY`. `WallViews` keeps each graph's uprights in world coordinates, sorted by anchor (walls do not move). `WorldDepthGather::gather(ctx, std::span<const std::span<const Upright>> wallStretches, out)` takes one pre-sorted span per visible graph and merges them with `std::inplace_merge` as it merges chunks' statics; `stripUprightCount` counts wall strips with item strips, and both take planner mesh ids after the template slots.
+
+`InstancedEntityRenderer::emitSorted` takes a `WallViews&` and handles an upright with `wallGraph` set before the template check, as it handles an item strip: it settles the graph's level at its first strip in the frame (the nearest ready level meanwhile), places the strip in `RunPlanner` with its box, and adds one `InstanceData` (origin, rotation 0, scale 1); at `close`, consecutive strips of one chunk in a layer are one ranged `drawInstanced`. Colonists and the selection outline close runs where they fall. A wall view is a GPU-resident mesh drawn by index ranges through `Primitives::drawInstanced` and the base shader, as an item view is: no new draw call, shader, or pass.
+
+### 8.4 Against colonists, items, trees, and doorways
+
+A wall strip is an upright like an item strip, and the rotatable design's section 8 holds for it: on any vertical line, of two things whose footprints are disjoint, the one further south draws later. A colonist north of a wall is covered by its cap and face; south of it, the colonist draws over the wall. Inside a room the colonist sorts after the north wall's strip and before the south wall's. Since a wall's drawing stays within its footprint and above it, an item or colonist flush against a wall's side or foot overlaps no part of it out of order. A placed item's strips and a tree sort against wall strips by anchor, so a storage box flush inside a south wall is partly covered by that wall's cap, and a shelf inside a north wall draws over it. In the stream walls draw after short flora and groundcover, which draw before every upright. The anchor errs one way, by at most the rise, as for items.
+
+The footprint is uncut at openings, so a doorway is inside the wall's interval: a colonist walking through a door sorts behind the wall's strip until the colonist's feet pass its southern edge and in front after it, covered by the leaf and the lintel while in the opening.
+
+### 8.5 Prior art
+
+The mainstream engines sort each renderer by one point on one axis: Godot's `y_sort_enabled` draws nodes with a higher Y position in front ([CanvasItem](https://docs.godotengine.org/en/stable/classes/class_canvasitem.html)), Unity's custom transparency sort axis orders 2D renderers by their distance along it ([2D renderer sorting](https://docs.unity.com/en-us/engine/current/manual/unity2d/sprite/sort-sprites/2d-renderer-sorting)), and Unreal's `SortAlongAxis` translucent sort policy projects each primitive onto a fixed axis ([ETranslucentSortPolicy](https://docs.unrealengine.com/4.26/en-US/API/Runtime/Engine/Engine/ETranslucentSortPolicy__Type/index.html)). With one point per renderer, a long or angled object sorts right along its length only when it is split into several renderers, each with its own point; none of those pages does that split for the author. Depth strips are that split, made from the footprint by the rule placed items use, so walls keep the norm's one-key painter sort with no per-pixel depth.
+
+## 9. Caching and cost
+
+`worldview::WallViews` (`libs/world-view/world/rendering/WallViews.{h,cpp}`), owned by `EntityRenderer` beside its `InstancedEntityRenderer`, holds everything walls draw. `kUploadVertexBudget` and `kEvictAfterFrames` move to `libs/world-view/world/rendering/RenderBudgets.h` as `inline constexpr`, and one `UploadBudget` a frame, made by `EntityRenderer`, is spent by both renderers' uploads in queue order.
+
+| When | Work |
+|---|---|
+| Each `ConstructionWorld::version()` change | `wallGraphShapes` over the world (as the existing cache resolves every graph); each graph matched to its record by `shapeHash`. An unchanged graph keeps everything below |
+| Each graph shape's `footprintHash` and config revision | The strip cut (8.1) and the graph's plan box |
+| Per frame, per graph with an unfinished segment | Progress read and quantised; when a step changes, `wallRegions` for that graph alone and its views rebuilt. Graphs with every wall built read nothing |
+| Per (graph, regions, `wallLift`, level, config revision), at its first want | `buildWallView`, then `uploadInstancedMesh` per chunk at one instance. The reference level builds on the main thread and uploads outside the budget, so a wall never pops in; other levels go to a `LevelBuilder<WallViewKey, WallView>`, whose key owns its `WallBuild` snapshot (shared, immutable) and hashes by graph, region steps, lift, level, and revision. The nearest ready level draws meanwhile |
+| Release | A level not drawn for `kEvictAfterFrames` is released; a graph's reference view at the current `wallLift` stays while the graph exists. After a view config change each graph draws its old view until the new one is uploaded |
+| Per frame at rest | Cull each graph's box; append each visible graph's uprights span; per visible strip a box test in the planner; one ranged draw per run. No geometry, tessellation, or upload |
+
+A graph's cull box is its footprint's box grown by the stroke half width and up the screen by its greatest lift. Switching views changes `wallLift`, so each visible graph builds its reference view for the new lift on the main thread that frame.
+
+Rough counts, for one Standard wall alone in the short-wall view:
+
+- A face per drawn outline edge, 2 triangles (one where an edge dropped); about half of a loop's faces show. A notch adds three edges on each side.
+- Strips: a wall square to the screen east to west is one strip (its bands merge); north to south, one; at 45 degrees the rise rule makes bands at most 0.1 m wide, about 7 strips a metre of wall, none merging.
+- A 10 m wall at 45 degrees: two faces show (the south-east long face, `0.04 + 0.2 * 0.707 = 0.181 m` wide, and the south-west end); clipped at the band edges the cap, faces, highlight, and two strokes come to about 1,000 triangles and 1,500 vertices, about 40 KB on the GPU at 26 bytes a vertex and the same on the CPU. Square to the screen the same wall is under 50 triangles.
+
+At far zooms the strips per metre stay, so a base of angled walls seen at 2 px a metre is thousands of uprights a frame. The detail levels bound it: at the 2, 4, and 8 levels no wall keeps its faces (7.5) and strokes are at least 1/8 m, so the view is caps and outlines and its triangles few, and the cost left is the uprights, which the perf plan (9.1, step 3) measures at zoom 0.25.
+
+Free at rest needs the shapes cached against `version()`, the strip cut per footprint hash, views per (graph, regions, lift, level, revision) resident on the GPU, and each graph's uprights kept sorted between frames.
+
+### 9.1 Perf plan
+
+Each slice's timing follows the machine-load rules in `CLAUDE.md`; nothing here is measured.
+
+1. First, a scripted base, its own slice (14.1) and on `main` before any branch is compared: a `town` view in `scripts/perf.mjs` (`kViews`) that, after launch, calls a new `/api/dev/test-base?at=<x>,<y>&buildings=<n>`, which commits `n` built foundations and closed rooms of walls (half square to the screen, half at free angles, one door each) on open ground at the Quick Start landing and spawns colonists walking in and out. `perf.mjs capture` has no view with walls without it.
+2. What can move: the committed pass (wall tessellation leaves it), the upright stream's length and draw count (wall strips join it), `RunPlanner`'s work, view builds and uploads on a construction change, a progress step, and a view switch, and memory.
+3. Where it shows: the `town` view with 60 buildings at zooms 0.25, 1, 3, and 8 (`--zooms 0.25,1,3,8`), and a view switch over it.
+4. How: `node scripts/machine-load.mjs` before and after, timing only on `idle` or `mostly-idle`; `node scripts/perf.mjs capture --view town --zooms ...` on the branch and on `main`, the verdict from `node scripts/perf.mjs compare`, and `uprightDrawCalls` from `what=uprights` and the wall counts from `what=walls`. Even with `main` or faster is recorded and done; worse with both checks `idle` is acted on; worse under any load is written "worse under load, unconfirmed" and left to the nightly batch. If the uprights at zoom 0.25 measure too high, a wall at a level under 16 px a metre can be cut with `depthStripRiseMeters` scaled by `16 / d`, which keeps the overdraw under a pixel.
+5. View builds are timed in `libs/world-view/world/rendering/WallView.bench.cpp`, in a new `world-view-benchmarks` target (14.4), made as `assets-benchmarks` is: one 10 m wall at 45 degrees, a 60-building base's reference views (a view switch), and one region's rebuild on a progress step.
+6. The PR body's `Perf:` line names what could move, the views and zooms, and what was measured under which verdict.
+
+## 10. The views
+
+### 10.1 State
+
+`worldview::WallLook` has two values, `ShortWalls` and `FullHeight`; the roofs work adds the third when roofs draw. It is a member of the game scene, `ShortWalls` when a game starts, never saved, as the overlay toggles are. `wallLiftFor(look, config)` is `wallShortLift` or `heightRatio`. It changes how walls are drawn and nothing else: shapes, strip layouts, anchors, collision, nav, sight, selection, and tools read nothing of it.
+
+### 10.2 The button
+
+A `wall_view_toggle` button in `GameplayBar` beside `rooms_toggle`, built as that one is (`ui::Button`, Secondary variant), with `onWallViewStep` in its `Args` and `setWallLook(look)` naming the state on its label ("Short walls", "Full walls"). `GameUI` passes it through like `onRoomsToggle`; `GameScene` binds it to `stepWallLook()`, which moves to the next state that exists, tells `WallViews`, and updates the label. There is no key for it.
+
+### 10.3 Dev and state
+
+`/api/dev/wall-view?view=short|full` sets the state. `/api/state?what=walls` reports `{view, lift, graphs:[{segments, chunks, strips, regions, level, viewsResident}], stripsDrawn, viewBuilds}`; `viewBuilds` is how a test sees that an unchanged base rebuilds nothing.
+
+## 11. Doors and windows
+
+### 11.1 The thickness picker
+
+`ConstructionConfigStrip` shows thickness cards in opening mode as it does in wall mode: `setOpeningThicknesses(std::vector<ThicknessPresetInfo>)` from `GameUI::showOpeningThicknesses(registry)`, an `onOpeningThicknessSelected` callback in its `Args`, and the picked card from `DrawingStatus::openingThickness`. `DrawingSystem` holds `activeOpeningThickness` ("Regular"), set by `setActiveOpeningThickness`, kept for the game whichever type the Build menu picks. A card for a preset thicker than the wall under the pointer (the snap's segment) is disabled while the pointer is on that wall.
+
+### 11.2 Refusing a preset thicker than the wall
+
+`ConstructionValidator::validateOpening` takes the thickness preset (every caller passes it, the revalidation at `ConstructionValidator.cpp:993,997` that of the opening it revalidates) and refuses one whose `thicknessMm` is over the segment's preset `thicknessMm` with `ValidationCode::OpeningThickerThanWall` ("thicker than the wall"). The tool's preview goes red with the reason, its click is refused with its invalid-opening toast, and `/api/dev/opening` refuses with the reason. The validator is the rule; the disabled cards spare the player the refusal.
+
+### 11.3 What each view draws
+
+As section 7.4: in the short-wall view the notch runs from the cap to the sill, the cap steps in to the leaf or glass drawn as its plan drawing, and the head is not drawn; in the full-height view the notch runs from sill to head and shows as a recess in the face with the elevation set back, under a whole cap. Below the notch's level the opening draws across the whole thickness.
+
+## 12. The indoor height rule
+
+An item's height is the greatest `top` of its parts (`assets::partsHeightMeters(const PartsAsset&)`, `PartsAsset.h`); nothing in its definition marks it.
+
+Indoors is inside a room enclosed by built walls: `ecs::RoomDetectionSystem::rooms()`, doors and windows included. `construction::indoorHeightRefusal(const ecs::ItemOutlines& held, std::int64_t itemHeightMm, std::span<const RoomShape> rooms, std::int64_t wallHeightMm)`, beside `bodyRefusal` in `ItemClearance.{h,cpp}`, returns `PlacementRefusal::TooTallIndoors` ("Too tall for indoors") when the item is over `wallHeightMm` and a ring of its collider, taken in by `kFlushToleranceMm`, shares area with a room (`geometry::regionOfFills({colliderRings, {room ring and holes}}, {})` not empty). `RoomShape` is a room's ring and holes. `PlacementSystem::refusalAt` calls it after the wall rule, so the build menu, relocation, a crafted crate's install target, and the dev spawn under `PlacementRules::Dev` all hold to it. An item exactly `wallHeightMeters` tall stands indoors. A wall built round an item already standing is not refused.
+
+## 13. What later work adds
+
+Each is the data the later system reads and where it adds it; nothing here is built in these slices.
+
+- Shadows (WOR-1135, one soft-edge system for placed-item shadows, wall shadows, and sight edges) reads each graph's uncut footprint and each region's height from `wallGraphShapes` and `wallRegions`, and adds, in `WallShape`, the window patches: per window, and per door when door state says it is open, the two segments where the opening meets the footprint's two faces, with sill and head. It owns the 0.66 m a metre of height.
+- Roofs add the third `WallLook` value and its label, and read the rooms, each region's cap loops at a lift (from `WallPrism::insetOutline`), `wallHeightMeters`, `faceTone` for their slopes, and `wallLiftFor`.
+- The hidden-colonist reveal adds a query on `WallViews` for the wall strips drawn after a colonist's anchor whose boxes meet the colonist's, with each strip's plan pieces as polygons, as `assets::stripRegions` gives an item's.
+- Door state adds an open flag per door to `WallBuild` and to the graph's shape hash: an open door's notch runs clear from the ground to its head and its leaf is not drawn.
+- Work-driven procedural construction visuals (WOR-507) draw the material's wall-top pattern and the work invested on the cap loops, faces, and progress that `WallBuild` holds, replacing the cap's flat colour.
+- The enclosed-room tint is not built; drawn in a pass after the upright stream, as the player visibility cover is, it tints caps and faces over a room as it tints the floor, and the colonists and items in the room too, which is the enclosed look's decision.
+
+## 14. Build order
+
+Each slice is one piece of work, in this order, with its tests and its doc changes (section 16). Each key and function arrives in the slice of its first reader, and each deletion in the slice that removes its last reader.
+
+### 14.1 A scripted test base and its perf view
+
+Delivers `/api/dev/test-base?at=<x>,<y>&buildings=<n>` (built foundations and closed rooms of walls, half square to the screen and half at free angles, one door each, with colonists walking in and out) and the `town` view in `scripts/perf.mjs` that calls it after launch (9.1). It lands on `main` first, so every later slice can be compared against `main` with the same base. Touches `DevCommandHandler`, `scripts/perf.mjs`, `docs/technical/observability/developer-server.md`. Tests: the verb's answer lists the walls it built and `what=construction` agrees. Depends on nothing.
+
+### 14.2 Face tone, shared by placed-item sides and walls
+
+Delivers placed-item sides toned by bearing: a workbench front 0.56. Touches `FaceTone.{h,cpp}`, `ItemView.cpp`, `ViewConfig.{h,cpp}` (`onlyChildren`, `onlyAttributes`, `differences()`), `view.xml`, the test view XML in `AssetRegistry.test.h`. Deletes `sideShade`, `<sideShading>`, `light elevationDegrees`, and `ViewConfig::ambient`, `diffuse`, `wrap`, `lightElevationDegrees`. Tests: `FaceTone.*`; `ItemView.test.cpp`'s shading tests rewritten to the workbench values; `ViewConfig.test.cpp:106-138` and `InstancedEntityRenderer.test.cpp:351-353,389` follow the keys. Every placed item's sides change: scenario 25's face steps and the asset manager's thumbnails show the new tones. Depends on nothing.
+
+### 14.3 One opening drawer
+
+Delivers `OpeningDrawing` (7.4) with the tool's placement ghost and every committed opening drawn through it: projected to the screen and drawn with `drawTriangles` in the committed pass and the preview pass, where they draw already. Nothing changes on the screen; a door and a window placed and built look as before. Touches `OpeningDrawing.{h,cpp}`, `DrawingSystem.cpp`. Deletes `drawOpeningFill`. Tests: `OpeningDrawing.DoorAndWindowShapes` (the leaf, jambs, and seam; the frame, glass, and mullion count by width), `OpeningDrawing.LineWidthsFollowTheDensity`. Depends on nothing.
+
+### 14.4 Short walls at the reference detail level
+
+Delivers every built wall as a short-wall prism (cap inset, faces toned, mitres, receding tips and dropped edges, outline, highlight, every join case of the design), built and flat regions in one graph with their seams, built openings and unbuilt openings on built walls drawn across the whole thickness on the cap (the unbuilt ones as ghosts), all from GPU-resident views, one view a chunk (7.7), at one level built for 24 px a metre. This slice feeds `wallRegions` a step of 50 for a Built segment and 0 for any other, so a wall under construction still draws flat until 14.7, and flat regions keep the existing progress alpha ramp until 14.7 replaces it (7.6).
+
+The views draw after the committed pass's flush: `GameScene::render` calls `renderCommitted`, `Primitives::flush()`, then `EntityRenderer::drawWallsFlat(camera, width, height)`, which syncs `WallViews` and draws each visible chunk with one `drawInstanced`. `drawInstanced` draws at once while the committed pass's primitives wait for the flush, so drawing the walls inside `renderCommitted` would put them under the foundations; after the flush, flat blueprints, their openings, and the foundations lie under built walls. In that position short flora and groundcover draw after walls, so a cap lifted over grass north of its foundation draws under the grass until 14.6, and strokes keep their metre widths, thinning to nothing at far zoom until 14.5.
+
+This slice builds its one level with the face and cap rule of 7.5 at 24 px a metre (`faceMinimumPixels`, `capMinimumPixels`), so the owner judges here the look the game keeps at the default zoom, the same before and after 14.5: a Standard wall's side strips held at 1 px (0.96 px by their taper), its cap 2.8 px, its south face 5.8 px, no notch; a Heavy wall with its full taper; a Light wall as its cap alone. Touches `constraints.xml` (`wallHeightMeters`), `view.xml` (`walls shortLift`, `taperFraction`, `faceMinimumPixels`, `capMinimumPixels`; `wallHighlight`), `ConstructionRegistry`, `ConfigValidator`, `WallOffset` (`wallRegionOutlines`), `WallPrism`, `WallShape`, `WallView`, `WallViews`, `StrokeBands`, `CommittedGeometryCache`, `DrawingSystem.cpp`, `EntityRenderer`, `GameScene.cpp`, `/api/state?what=walls`, `libs/world-view/CMakeLists.txt` (`world-view-benchmarks`, with `WallView.bench.cpp`). Deletes the built-wall and built-opening drawing in `DrawingSystem` and `CommittedGeometryCache` (built `WallBandGeom` entries and `outline`), the per-frame tessellation of wall rings, `WallStyle::builtEdgeDarken` (and `ConstructionRegistry.test.cpp:150`), the first-unbuilt junction rule (`CommittedGeometryCache.cpp:253-259`), and the interim comments at `DrawingSystem.cpp:2169-2170`, `GameScene.cpp:1086-1091`, and in `CommittedGeometryCache.h`. Tests: `InsetOutline.*`, `WallRegions.SeamsWithoutSlivers`, `WallRegions.JunctionGoesToTheGreatestProgress`, `WallShape.*` (built and flat), `WallView.FaceWidths`, `StandardStripsHeldAtOnePixel`, `HighlightOnLitEdgesOnly`, `InnerRingShowsItsSouthFace`, `UnbuiltOpeningOnBuiltWall`, `WallViews.Unchanged*`, the chunk test. Depends on 14.2 and 14.3.
+
+### 14.5 Detail levels and small sizes
+
+Delivers a view per wall detail level, chosen by the camera, with the face and cap rule at each level and the stroke minimum: far out a wall is its cap and outline, and no stroke vanishes. The default zoom looks as it did after 14.4. Touches `view.xml` (`walls detailLevels`, `strokeMinimumPixels`), `ViewConfig`, `WallView`, `WallViews` (the `LevelBuilder`, `RenderBudgets.h`, the shared upload budget). Tests: `WallView.SmallSizes`, `WallViews.FinerLevelBuildsOffThread`. Depends on 14.4.
+
+### 14.6 Walls in the draw order
+
+Delivers colonists, items, and trees sorted with walls by depth strips; walls draw after short flora and groundcover. Touches `DepthStrips`, `ItemView.cpp`, `WorldDepthSort.{h,cpp}`, `InstancedEntityRenderer`, `EntityRenderer`, `WallView`, `WallViews`, `GameScene.cpp`. Deletes `EntityRenderer::drawWallsFlat` and its call after the committed pass, and `ItemView.cpp`'s copy of the cutter. Tests: `WallView.StripsFollowTheirSource`, the sorting tests, `CullBoxReachesUpByTheLift`; `ItemView.test.cpp`'s strip tests stay green. Depends on 14.5.
+
+### 14.7 Walls rise and fall with work
+
+Delivers walls rising from their full footprint as they are built and running down as they are torn down, with step faces where heights differ. Touches `WallShape` (progress steps), `WallViews` (the per-graph progress read), `rendering.xml`, `ConstructionRegistry`, `DrawingSystem.cpp`. Deletes the wall alpha ramp: `WallStyle::progressAlphaMax` and `outlineAlphaMax` (and `ConstructionRegistry.test.cpp:149,217`), `progressAlphaMin` and `outlineAlphaMin` renamed `blueprintAlpha` and `outlineAlpha`, and `blueprintProgress`'s use for walls. Tests: `WallRegions.WallUnderWorkIsItsOwnRegion`, `ProgressQuantisesToFiftySteps`, `WallView.PartialHeight`, `WallViews.ProgressStepRebuildsOneGraph`, `TeardownRunsDown`. Depends on 14.6.
+
+### 14.8 Full-height view and its button
+
+Delivers the button stepping between short and full-height walls, and `/api/dev/wall-view`. Touches `GameplayBar`, `GameUI`, `GameScene`, `WallViews`, `DevCommandHandler`. Tests: `WallViews.ViewSwitchBuildsTheOtherLift`, the full-height face widths. Depends on 14.6.
+
+### 14.9 Opening thickness
+
+Delivers thickness presets, the picker in the door and window tools, the refusal, and the dev and state fields. Touches `materials.xml` (`<Thickness>`), `ConstructionRegistry`, `ConfigValidator`, `ConstructionWorld` (`addOpening` and its callers), `ConstructionValidator`, `DrawingSystem`, `ConstructionConfigStrip`, `GameUI`, `GameScene`, `DevCommandHandler`, the construction state JSON. Tests: `OpeningThickerThanWallIsRefused`, `SplitKeepsOpeningThickness`, the registry tests. It shares `ConstructionRegistry`, `DrawingSystem`, `GameScene`, `GameUI`, and `DevCommandHandler` with 14.7 and 14.8, so it runs after them.
+
+### 14.10 Notches, slabs, and elevations
+
+Delivers the notch with its detail threshold, slabs, sill tops, the short-wall view's leaf and glass at their own thickness, the full-height recess and elevations, and the ghost's elevation on the faces of a finished wall. Touches `materials.xml` (`sillMeters`, `headMeters`), `view.xml` (`notchMinimumPixels`), `OpeningGeometry` (`openingLeafFootprint`, `openingHalfThicknessMm`), `WallPrism` (`notchOutline`, slabs), `WallShape` (notch specs), `WallView`, `OpeningDrawing` (elevations). Deletes the whole-thickness opening drawing at the levels that draw the notch. Tests: `WallNotch.*`, `WallView.NotchByLevel`, `InsetOutline.DoorBesideACorner`, `NotchBesideASeam`, `LeafFootprintTakesItsOwnThickness`, `WallHeightUnderAHeadIsRefused`, and `UnbuiltOpeningOnBuiltWall` extended to the ghost on the faces. Depends on 14.9.
+
+### 14.11 The indoor height rule
+
+Delivers "Too tall for indoors". Touches `PartsAsset.h`, `ItemClearance.{h,cpp}`, `PlacementSystem.cpp`, and a test definition `assets/world/misc/TestOverWallBox/TestOverWallBox.xml` (TestTallBox's shape, 3.0 m tall, plain colours, spawned only by the dev tools). Tests in `ItemClearance.test.cpp`. Depends on 14.4 (`wallHeightMeters`); the one slice that may run beside others, 14.5 to 14.10.
+
+Shadows, roofs, the hidden-colonist reveal, door state, construction visuals, and the room tint are other work (section 13); no slice waits on them.
+
+## 15. Testing
+
+Unit tests, merged into the suites that cover the same paths. `WallOffset.test.cpp` (bands, junctions, outlines, gaps) stays as it is; `CommittedGeometryCache.test.cpp` keeps `RejectedGraphFallsBackAloneAndOthersKeepTheirBands` and loses its built-wall cases to `WallShape.test.cpp`; `ItemView.test.cpp`'s strip tests pin the shared cutter after it moves and are not repeated for walls.
+
+`libs/geometry/offset/WallPrism.test.cpp`, each case square to the screen and turned 37 degrees, checking that every cap ring is simple, every face simple and convex, neighbouring faces share their `P -> C` edge exactly (leaf and jamb excepted), the faces at lift 0 and the cap tile the footprint (areas sum within 1 square mm a metre of edge), and the case's own value:
+
+- `InsetOutline.LCorner`: the outer cap vertex 0.057 m in from its corner along the bisector, the inner one where the moved lines meet.
+- `InsetOutline.TJunction`: the stem's faces meet the run's at the two inner corners.
+- `InsetOutline.ThirtyDegreeCorner`: the outer cap vertex 0.155 m in (`0.04 / sin 15`).
+- `InsetOutline.TwentyDegreeCornerAtAVertex`: two equal walls; the footprint's own squared join gives the outer side two corners, each inset as an ordinary mitre, and the inner (reflex) cap point lies at the unlimited intersection, 0.23 m from the vertex.
+- `InsetOutline.RecedingTipDrops`: a Light wall started at a Heavy wall's vertex at 20 degrees; the short tip edge between two convex corners drops, and its face is a triangle to the shared cap point.
+- `InsetOutline.ObtuseCorner`: 135 degrees.
+- `InsetOutline.LightMeetsHeavy`: straight, the cap stepping 0.045 m 0.06 m into the Heavy band; at a corner with the Heavy wall owning the junction, the junction edge in line with the Light wall's outer face inset 0.03 m, the Light cap running straight.
+- `InsetOutline.DoorBesideACorner`: a door 0.3 m from a corner's trimmed end, notched; the cap stays simple.
+- `InsetOutline.FreeEndIsAFace`: the end edge's face shows `inset + lift * n.y`.
+- `InsetOutline.ShortEdgeDrops`: an edge shorter than the two insets beside it between two convex corners drops; its face is a triangle.
+- `WallNotch.StepsInOnBothFaces`; `WallNotch.LeafIsARectangle` (the leaf face's base and top span the opening's clear width; the jamb faces cover the rest of the notch's back); `WallNotch.FlushOpeningAddsNothing`; `WallNotch.NotchBesideASeam`; `WallNotch.OpeningWiderThanTheCapCutsIt` (a Thick opening in a Light wall: the cap ends at the jambs, the leaf's top 0.015 m proud on each side).
+- `WallRegions.SeamsWithoutSlivers` (rings whose corners differ by 3 mm), `WallRegions.WallUnderWorkIsItsOwnRegion` (a step face on the taller side), `WallRegions.JunctionGoesToTheGreatestProgress`.
+
+`libs/sim/construction/WallShape.test.cpp`: `FootprintIgnoresOpenings`, `BuiltGraphIsOneRegion`, `ProgressQuantisesToFiftySteps`, `HashIgnoresUnrelatedGraphs`. `OpeningGeometry.test.cpp`: `LeafFootprintTakesItsOwnThickness`. `ConstructionValidator.test.cpp`: `OpeningThickerThanWallIsRefused` (a 0.18 m preset in a 0.15 m wall refused, a 0.15 m one taken, from a test registry). `ConstructionWorld.test.cpp`: `SplitKeepsOpeningThickness`. `ConstructionRegistry.test.cpp`: the new keys load; `WallHeightUnderAHeadIsRefused`, a duplicate thickness name, and a thickness named like a wall preset are refused.
+
+`libs/assets`: `FaceTone.Anchors` (270, 180, 135, 90), `FaceTone.LinearBetween` (157.5 gives 0.50, 225 gives 0.72), `FaceTone.NorthOfWestAndEast` (300 gives 0.88, 45 gives 0.44), `FaceTone.TurnsWithTheLight` (at azimuth 270 the west anchor is at bearing 225); the rewritten item shading test (workbench front 0.56 at turn 0, left end 0.756 at 325); `ViewConfig` tests for the new keys and ranges.
+
+`libs/world-view/world/rendering/WallView.test.cpp`:
+
+- `FaceWidths`: a Standard south face 0.24 m short and 0.915 m full; an east face 0.04 m; a side strip turned 11 degrees north of east shows and 12 does not (short); 2 and 3 degrees (full).
+- `InnerRingShowsItsSouthFace`, `HighlightOnLitEdgesOnly`, `UnbuiltOpeningOnBuiltWall` (a ghost on the cap, the wall whole (14.4); the ghost on the faces (14.10)).
+- `StandardStripsHeldAtOnePixel`: at the 24 level a Standard wall running north to south has side strips 1/24 m wide (0.96 px by its taper, held at one pixel) and a cap 0.1167 m (2.8 px).
+- `SmallSizes`: the faces drop where the cap would fall under two pixels: at the 16 level a Standard wall (3.2 px) has no faces and its cap is the footprint's full width, while a Heavy wall (4.8 px) keeps one-pixel strips and a 2.8 px cap; at the 24 level a Light wall (3.6 px) is its cap alone; at the 2 level strokes are at least 0.5 m wide.
+- `NotchByLevel`: a 0.06 m notch absent at 24 and present at 48; a short-wall window notch from cap to sill with a sill top; a full-height door recess under a whole cap.
+- `StripsFollowTheirSource`: two east to west walls 0.5 m apart in the full-height view, each wall's triangles in its own strips; an east to west wall is one strip.
+- `PartialHeight`: a wall at half progress lifts half as far, its base the full footprint and its inset half.
+- The chunk test: a graph built past 49,152 vertices splits at a footprint vertex x into two chunks that cover every triangle once (14.4); from 14.6, the chunks' strips cover every triangle once too.
+- Sorting, with the planner as the item tests use it: a colonist 0.3 m north of an angled wall is covered by no strip south of it; one inside a room sorts after the north wall's strip and before the south wall's; a box flush inside a south wall draws before that wall's strip.
+- `WallViews.UnchangedBaseRebuildsNothing`, `OnlyTheChangedGraphRebuilds`, `ProgressStepRebuildsOneGraph`, `TeardownRunsDown`, `CullBoxReachesUpByTheLift`, `ViewSwitchBuildsTheOtherLift`, `FinerLevelBuildsOffThread`.
+
+`libs/sim/construction/ItemClearance.test.cpp`: `TallItemRefusedIndoors` (3.0 m inside a built room), `ItemAsTallAsTheWallStandsIndoors` (2.5 m), `TallItemStandsOutdoors`, `RoomWithADoorIsIndoors`, `WallRoundATallItemIsNotRefused`.
+
+No test compares images; whether a wall reads well is the scenario's, by eye.
+
+The happy-path scenario is `docs/testing/scenarios/29-wall-look.md`, written in the scenarios' format; each slice adds its steps:
+
+```
+# Scenario 29: wall look
+
+**Status:** draft
+
+## Preconditions
+
+Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings --http-port <PORT>`, then
+`reveal?on=1`. Bob teleported to the east bank and given an axe, as scenario 04's Preconditions and Setup:
+`teleport?colonist=<BOB_ID>&to=12,8`, `give?material=AxePrimitive&n=1&where=colonist&slot=hands`.
+`foundation?pts=14,0;22,0;22,6;14,6&material=Wood&built=1` (FOUND_ID from `what=construction`).
+`control?action=camera&x=18&y=3&zoom=3`.
+
+## Steps
+
+1. `walls?pts=15,1;21,1;21,5;15,5&material=Wood&thickness=Standard&host=<FOUND_ID>&built=1&close=1`:
+   four caps show, each with a sliver of south face; `what=walls` reads `view` "short" and one graph.
+2. `walls?pts=15,5;17,3.5&material=Wood&thickness=Light&host=<FOUND_ID>&built=1&close=0` (a Light wall
+   at 37 degrees from the room's south-west corner): one cap, one outline, no seam at the joins.
+3. `teleport?colonist=<BOB_ID>&to=18,1.4`: Bob draws over the north wall.
+4. Click the "Short walls" button in the gameplay bar (it then reads "Full walls") and
+   `teleport?colonist=<BOB_ID>&to=18,4.6`: the south wall's cap and face cover Bob's feet (0.835 m of floor
+   is hidden behind it). Click the "Full walls" button: it reads "Short walls".
+5. `teleport?colonist=<BOB_ID>&to=18,5.4`: Bob draws over the south wall.
+6. `spawn?def=StorageBox&at=19.5,4.63&n=1&scatter=0&turn=0` (its 0.54 m deep body flush with the south
+   wall's inner face at 4.9): the lower front of the box is hidden behind the south wall's cap and face.
+7. `opening?seg=<id of the wall from (15,5) to (21,5)>&type=Door&t=0.5&built=1`: the door draws across
+   the wall's whole thickness at zoom 3.
+8. `control?action=camera&x=18&y=5&zoom=8`: the door is notched in, its leaf between two jambs.
+9. Click the "Short walls" button: it reads "Full walls", and the south wall's door is a recess under a
+   whole cap. Click the "Full walls" button: it reads "Short walls".
+10. `walls?pts=20,1;20,3&material=Wood&thickness=Standard&host=<FOUND_ID>&built=0&close=0` and
+    `time?speed=3`: the new wall draws flat until Bob starts on it, then rises with the work.
+11. `spawn?def=TestOverWallBox&at=18,3&n=1&scatter=0&turn=0`: HTTP 400, "Too tall for indoors".
+12. `spawn?def=TestOverWallBox&at=25,3&n=1&scatter=0&turn=0`: placed.
+13. `control?action=camera&x=18&y=3&zoom=0.25`: the walls are caps and outlines, none missing.
+14. `control?action=exit`.
+```
+
+## 16. Docs that change when it is built
+
+- [World depth sorting](./world-depth-sorting.md): the status line's walls cut, the layer model (built walls join the Y-sorted uprights; foundations, flat blueprints, and the rejected-graph drawing stay in the ground sub-layer), "Walls & foundations as ECS entities" with its Story B decision and city-scale note, and the walk-past-a-wall test (14.6).
+- [Building and construction architecture](../building-construction-architecture.md): D8's draw-order requirement and wall bands paragraph (14.4, 14.6), D9's opening generator plan replaced by section 7.4 and the presets (14.3, 14.9), D10's `materials.xml` and `constraints.xml` lists (14.4, 14.9), D6's enclosed shade section, which describes code not in the repo, and D11's config strip (14.9).
+- [Rotatable placed items, technical](./rotatable-placed-items.md): section 2's last paragraph (14.4), section 7 replaced by the tone (14.2), section 8's walls sentence (14.6), section 18's `sideShading` and `light` rows replaced by `faceTone`, `walls`, and `wallHighlight` (14.2, 14.4, 14.5), section 17's light reference (14.2).
+- [Rotatable placed items, design](../../design/game-systems/world/rotatable-placed-items.md): the bullet saying a 0.8 m workbench never looks taller than a 2.4 m wall, and "How walls are drawn" in its out-of-scope list (14.4).
+- [Building and construction, design](../../design/game-systems/world/building-construction.md): openings have a thickness picked from presets (14.9).
+- [Developer server](../observability/developer-server.md): `test-base` (14.1), `wall-view` and `what=walls` (14.4, 14.8), `opening`'s `thickness` (14.9).
+- Scenarios: `29-wall-look.md` new (14.4 on); `04-build-walls.md` and `26-colonists-build-openings.md` take `thickness=` on their `opening` calls (14.9); `25-rotatable-items.md`'s face expectations (14.2).
+
+## 17. Related documents
+
+- [Wall look](../../design/game-systems/world/wall-look.md): the design spec
+- [Rotatable placed items](./rotatable-placed-items.md): the projection, the outline, depth strips, and the item view path walls share
+- [World depth sorting](./world-depth-sorting.md): the stream
+- [Building and construction architecture](../building-construction-architecture.md): the topology, bands, junctions, and config
+- [Sight softening](../sight-softening.md): vector feathers, which the shadow work uses
+- [Monorepo structure](../monorepo-structure.md): the dependency order this follows (`geometry` under `world` under `assets` under `sim` under `world-view`)

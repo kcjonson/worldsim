@@ -1,8 +1,8 @@
 # Wall look
 
-**Related:** [Building & Construction](./building-construction.md) (walls, their materials, thicknesses, and openings), [Rotatable placed items](./rotatable-placed-items.md) and its [technical design](../../../technical/rendering/rotatable-placed-items.md) (the projection, the light, outlines, and depth strips walls share), [Roofs](./roofs.md), [Sight softening](../../../technical/sight-softening.md) (vector feathers)
+**Related:** [Building & Construction](./building-construction.md) (walls, their materials, thicknesses, and openings), [Rotatable placed items](./rotatable-placed-items.md) and its [technical design](../../../technical/rendering/rotatable-placed-items.md) (the projection, the light, outlines, and depth strips walls share), [Roofs](./roofs.md), [Walls with height](../../../technical/rendering/walls-with-height.md) (the technical design), [Sight softening](../../../technical/sight-softening.md) (vector feathers)
 
-A built wall shows its height. It is drawn in the planometric oblique view placed items use: the plan stays undistorted, and a point at height `z` draws `z * wallLift` up the screen. The wall's faces slope from a base a little wider than the wall up to its cap, the light comes from the upper left, and the wall sorts back to front with colonists, items, and trees by where it stands on the ground. Walls are freeform polygons at any angle, and every rule here holds at every angle.
+A built wall shows its height. It is drawn in the planometric oblique view placed items use: the plan stays undistorted, and a point at height `z` draws `z * wallLift` up the screen. The wall's faces slope from a base at the wall's full width up to a narrower cap, the light comes from the upper left, and the wall sorts back to front with colonists, items, and trees by where it stands on the ground. Walls are freeform polygons at any angle, and every rule here holds at every angle.
 
 Screen directions below are the plan's: x right, y down the screen, so south is down the screen. `toLight` is the plan vector toward the one light, `(sin a, -cos a)` for the light's azimuth `a`; at 315 degrees it is `(-0.7071, -0.7071)`, the upper left.
 
@@ -10,15 +10,15 @@ Screen directions below are the plan's: x right, y down the screen, so south is 
 
 The three views of one building, in the order the Views section gives them. The figures show the look these rules produce; where a figure and a rule differ, the rule is right. The trees, placed items, and colonists in them are stand-ins for the game's own art.
 
-![Short walls: caps with a sliver of south face and a strip on each side of walls running north to south](./mocks/wall-look-short-walls.png)
+![Short walls: a house with a door and a window and an angled yard wall, drawn with short walls: caps with a sliver of south face and a thin strip on each side of walls running north to south](./mocks/wall-look-short-walls.png)
 
 *Short walls.*
 
-![Full-height walls: the same walls at the placed items' height scale, with tall south faces](./mocks/wall-look-full-height.png)
+![Full-height walls: the same house and yard wall with walls at the placed items' height scale: tall south faces with the door and window set back in them](./mocks/wall-look-full-height.png)
 
 *Full-height walls.*
 
-![Full-height walls with roofs: a thatched gable roof over the house, west slope lit and east slope shaded](./mocks/wall-look-roofs.png)
+![Full-height walls with roofs: the same house and angled yard wall at full height, with a thatched gable roof over the house, west slope lit and east slope shaded](./mocks/wall-look-roofs.png)
 
 *Full-height walls with roofs.*
 
@@ -34,9 +34,11 @@ A wall is drawn from its **footprint**: the union of a connected run of walls' b
 
 The **drawn outline** is the footprint's outline with the notches that openings add (see Doors and windows). From the drawn outline come three things.
 
-- The **cap**, the wall's top: the drawn outline's shape lifted up the screen by `lift`. In the full-height views the cap keeps the footprint's shape, and a notch is cut only into the faces and base between sill and head (see Doors and windows).
-- The **base**, where the wall meets the ground: the drawn outline offset outward by `taper`, 0.08 m, on every side (see Joins for its corners). A Standard wall, 0.20 m thick, is 0.36 m wide at the ground.
-- A **face** on each edge of the drawn outline: the quad, or at a bevel or a dropped edge the triangle, between that edge on the cap and what it maps to on the base.
+- The **base**, where the wall meets the ground: the drawn outline itself. It is the blueprint's width, the widest the wall ever is.
+- The **cap**, the wall's top: the drawn outline inset by `taper` on every side (see Joins for its corners), then lifted up the screen by `lift`. In the full-height views the cap keeps the footprint's unnotched shape, inset, and a notch is cut only into the faces and base between sill and head (see Doors and windows).
+- A **face** on each edge of the drawn outline: the quad, or at a dropped edge the triangle, between that edge on the base and what it maps to on the cap.
+
+`taper` is a fraction of the wall's own thickness, one config value: 0.2 per side, so the cap is 0.6 of the wall's thickness. A Standard wall is 0.20 m wide at the ground and 0.12 m across its cap. Light, Standard, and Heavy walls (0.15, 0.20, and 0.30 m) have tapers of 0.03, 0.04, and 0.06 m and caps of 0.09, 0.12, and 0.18 m.
 
 `lift = height * wallLift`, and `wallLift` is the one number the view changes (see Views).
 
@@ -46,7 +48,7 @@ With `n` an outline edge's outward unit normal in the plan, its face shows on th
 faceWidth = taper + lift * n.y
 ```
 
-measured across the edge. A face with `faceWidth <= 0` is hidden. A face looking south shows `taper + lift`, and one looking due east or west shows `taper`. A side strip narrows as its wall turns: a face whose normal tilts north of east or west by an angle `t` shows `taper - lift * sin t`, and is gone at `sin t = taper / lift`, 23.6 degrees in the short-wall view and 5.2 degrees in the full-height views. A face whose normal tilts south of east or west widens. The inner ring of a closed room is outline like any other, so the inside of a north wall shows its south-looking face into the room.
+measured across the edge. A face with `faceWidth <= 0` is hidden. A face looking south shows `taper + lift`, and one looking due east or west shows `taper`: on a Standard wall a side strip of a wall running north to south is 0.04 m. A side strip narrows as its wall turns: a face whose normal tilts north of east or west by an angle `t` shows `taper - lift * sin t`, and is gone at `sin t = taper / lift`. On a Standard wall that is 11.5 degrees off north to south in the short-wall view (asin(0.04 / 0.20)) and 2.6 degrees in the full-height views (asin(0.04 / 0.875)). A face whose normal tilts south of east or west widens. The inner ring of a closed room is outline like any other, so the inside of a north wall shows its south-looking face into the room.
 
 A point at height `z` on a face sits `z / height` of the way from the base to the cap. A face is the wall's elevation squashed to its width, and anything on the wall at a height (an opening's sill and head) lands on the face at that fraction. The face reaches only to `height`, so the part of an opening above it is not drawn.
 
@@ -54,13 +56,15 @@ Visible faces draw first, then the cap over them, then the outline.
 
 ## Views
 
-The view is one setting with three states. The player changes it with a control in the game HUD that steps through the three, and with a hotkey. A new game opens in the short-wall view.
+The view is one setting with three states. The player changes it with a button in the game HUD that steps through the views. Until roofs draw, the button steps between the first two. A new game opens in the short-wall view.
 
-| View | `wallLift` | `lift` | South face shows | Floor behind a south wall under its cap |
+The widths are for a Standard wall (taper 0.04 m). The floor hidden behind a south wall is `lift - taper`, from the footprint's north edge to the lifted cap's.
+
+| View | `wallLift` | `lift` | South face shows | Floor behind a south wall hidden by its cap |
 |---|---|---|---|---|
-| Short walls | 0.08 | 0.20 m | 0.28 m | 0.20 m |
-| Full-height walls | 0.35, the placed-item `heightRatio` | 0.88 m | 0.96 m | 0.88 m |
-| Full-height walls with roofs | 0.35 | 0.88 m | 0.96 m | the whole room, under its roof |
+| Short walls | 0.08 | 0.20 m | 0.24 m | 0.16 m |
+| Full-height walls | 0.35, the placed-item `heightRatio` | 0.875 m | 0.915 m | 0.835 m |
+| Full-height walls with roofs | 0.35 | 0.875 m | 0.915 m | the whole room, under its roof |
 
 In the short-wall view almost nothing of the floor plan is hidden. In the full-height views a wall stands at the placed items' scale. In the roofs view, roofs draw on the full-height walls and cover the rooms; what a roof is, how it is drawn over a freeform plan, and its materials belong to [Roofs](./roofs.md). Roof slopes take the same light as wall faces.
 
@@ -74,7 +78,7 @@ A placed item meant to stand inside a building is at most `wallHeight` tall (see
 
 ## Light and tone
 
-There is one light, the one placed items are shaded by: azimuth 315 degrees, elevation 40 degrees, in the rendering view config.
+There is one light, the one placed items are shaded by: azimuth 315 degrees, in the rendering view config.
 
 The cap carries the wall material's wall-top look, the procedural pattern a built wall shows in plan (plank runs, stone courses), continuous across junctions, unshaded.
 
@@ -91,21 +95,21 @@ Between neighbouring anchors the tone is linear in bearing. A face looking anywh
 
 ## Outline and highlight
 
-Walls take the placed-item part outline from the rendering view config: the silhouette stroke `partOutline color` #33241A at `widthMeters` 0.03 m round the cap and the visible faces together, and the top stroke `topColor` #33241A at `topWidthMeters` 0.025 m and `topOpacity` 0.8 round every edge of every cap ring. The outline's run along the base draws with the taper band, with the ground; the rest draws with the depth strips (see Draw order).
+Walls take the placed-item part outline from the rendering view config: the silhouette stroke `partOutline color` #33241A at `widthMeters` 0.03 m round the cap and the visible faces together, and the top stroke `topColor` #33241A at `topWidthMeters` 0.025 m and `topOpacity` 0.8 round every edge of every cap ring. The whole outline draws with the wall's depth strips (see Draw order).
 
-A highlight line 0.04 m wide, the cap colour lightened by about 18%, runs inset 0.03 m from each cap edge whose outward normal looks toward the light (`n . toLight > 0`, the north and west edges of a wall square to the screen).
+A highlight line a quarter of the cap's width, the cap colour lightened by about 18%, runs with its centre 0.3 of the cap's width in from each cap edge whose outward normal looks toward the light (`n . toLight > 0`, the north and west edges of a wall square to the screen).
 
 No line is drawn across the footprint where a band meets a junction, and none along the mitre between two faces; the change of tone marks it.
 
 ## Small sizes
 
-No stroke draws thinner than one screen pixel. A face narrower than one screen pixel is not drawn, so at a far zoom a wall is its cap and its outline.
+No stroke draws thinner than one screen pixel. A wall face narrower than one screen pixel draws one screen pixel wide, as long as the cap beside it keeps at least two screen pixels of width. Where holding the faces at a pixel would leave the cap under two pixels, the faces are not drawn, and the wall is its cap, at the footprint's full width, and its outline; so at a far zoom a wall is its cap and its outline.
 
 The notch at an opening is detail for close views. It draws only while its depth is at least two screen pixels. Farther out the drawn outline is the footprint's outline, straight across the opening, and the opening draws across the wall's whole thickness.
 
 ## Doors and windows
 
-A door or window has its own thickness, independent of the wall it sits in. The player picks it from a few thickness presets, as a wall's thickness is picked, so a thin window can sit in a thick wall. An opening is centred in the wall's thickness and is never thicker than its wall: a preset thicker than the wall is not offered for it. Where it is thinner, the wall is notched: across the opening the wall's outline steps in to the opening's own thickness on both sides, with a jamb face at each end of the notch. In a notch the view passes down to whatever stands lower: beside a door, the leaf's own face and the ground; beside a window, the glass's own face and the top of the wall below the sill. The leaf or glass at the back of a notch stands straight and takes no taper; the jamb faces are wall faces and take it. In the full-height views the notch runs from the sill to the head and the cap stays whole. In the short-wall view it runs from the cap down to the sill.
+A door or window has its own thickness, independent of the wall it sits in. The player picks it from a few thickness presets, as a wall's thickness is picked, so a thin window can sit in a thick wall. An opening is centred in the wall's thickness and is never thicker than its wall: a preset thicker than the wall is not offered for it. Where it is thinner, the wall is notched: across the opening the wall's outline steps in to the opening's own thickness on both sides, with a jamb face at each end of the notch. In a notch the view passes down to whatever stands lower: beside a door, the leaf's own face and the ground; beside a window, the glass's own face and the top of the wall below the sill. The leaf or glass at the back of a notch stands straight and takes no taper; the jamb faces are wall faces and take the wall's taper. Because the cap is narrower than the wall, an opening can be thinner than its wall and still wider than the cap beside it (a Thick opening in a Light wall): the cap then has no notch, it ends at the jambs, and the leaf or glass stands a little proud of it on each side. In the full-height views the notch runs from the sill to the head and the cap stays whole. In the short-wall view it runs from the cap down to the sill.
 
 In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain. The notch shows as a recess in the face, with the leaf or glass set back in it.
 
@@ -115,6 +119,14 @@ The short-wall view shows the notch on the cap: the cap steps in to the leaf or 
 |---|---|---|
 | Door | 0 (the ground) | 2.0 m |
 | Window | 0.9 m | 2.0 m |
+
+Doors and windows share one set of thickness presets, Regular the default:
+
+| Preset | Thickness |
+|---|---|
+| Thin | 0.05 m |
+| Regular | 0.08 m |
+| Thick | 0.12 m |
 
 A closed door's leaf fills its opening on the face. An open door leaves its opening clear from the ground to its head, so what stands in it or behind it shows through. When a door is open or closed is the door's own design.
 
@@ -132,7 +144,7 @@ Walls sort back to front with colonists, placed items, and trees by ground posit
 
 To hold that along an angled or bent wall, a wall enters the order the way a placed item does: its footprint is cut into depth strips by the rule an item's collider is cut by (the [technical design](../../../technical/rendering/rotatable-placed-items.md), sections 6.7 and 8). Each strip is one interval of the footprint within one vertical screen band, anchored at its southern edge. A band across a room holds two intervals, the north wall and the south wall, each its own strip, so a colonist inside the room sorts after the one and before the other.
 
-The **taper band**, the part of every face that lies outside the footprint's outline, draws with the ground, before every upright. Everything of the wall that lies over its footprint or up the screen from it (the cap, and the rest of each visible face) sorts as the wall's depth strips. So a thing touching a wall's side or its south foot draws over the base strip there.
+Nothing of a wall lies outside its footprint on the ground, so the whole wall (its faces, its cap, and its outline) sorts as its depth strips.
 
 A storage box against the inside of a south wall is partly covered by that wall's cap, and a shelf against the inside of a north wall draws over that wall.
 
@@ -140,9 +152,10 @@ A storage box against the inside of a south wall is partly covered by that wall'
 
 Walls meet at any angle: corners, T-junctions, a thin wall meeting a thick one, acute and obtuse corners. At every join:
 
-- The caps form one continuous shape with one outline and no seam line across the joint. The cap is the drawn outline's shape, which is the footprint everywhere but at a notch in the short-wall view, and the footprint tiles each band and junction polygon with no gap or overlap, so a joint clean in plan is clean on the cap.
-- The base is the drawn outline offset outward by the taper with mitre joins, the mitre limited to 4 times the taper (0.32 m). Past the limit the corner is bevelled: two base vertices and a short face between them, toned by its own direction. Where an outline edge is too short to survive the offset it drops from the base, and its face becomes a triangle from its cap edge to the shared base vertex. The base never crosses itself; where the offset of a ring would, the overlapping parts merge into one ring.
-- Neighbouring faces meet edge to edge, along the line from a cap vertex to the base vertex or vertices it maps to, with no gap, overlap, or sliver between them.
+- The base is the drawn outline, which is the footprint everywhere but at a notch, and the footprint tiles each band and junction polygon with no gap or overlap, so a joint clean in plan is clean at the base. It needs no offset rule.
+- The cap is the drawn outline inset by the taper with mitre joins: every cap corner takes the mitre point, where its two inset edges meet, so a sharp inner corner stays as sharp as the footprint's. Where an outline edge is too short to survive the inset it drops from the cap, and its face is the triangle from its base edge to the shared cap vertex. The cap never crosses itself, and since both sides of a band inset by 0.2 of its thickness, a band's cap cannot collapse. Where walls of different thicknesses meet, each insets by its own taper, and the cap steps at the junction as the footprint does.
+- The caps form one continuous shape with one outline and no seam line across the joint.
+- Neighbouring faces meet edge to edge, along the line from a base vertex to the cap vertex or vertices it maps to, with no gap, overlap, or sliver between them.
 
 The cases a build shows clean, square to the screen and turned:
 
@@ -157,7 +170,9 @@ The cases a build shows clean, square to the screen and turned:
 
 ## Unbuilt walls
 
-A blueprint draws flat in plan as [Building & Construction](./building-construction.md) describes. As a wall is built its drawn height is `wallHeight` times its build progress, so its lift, its faces, and its shadow grow with the work and reach full at completion; the construction visuals that show the work invested draw on that rising cap and its faces. Deconstruction runs the same way down.
+A blueprint draws flat in plan as [Building & Construction](./building-construction.md) describes. As a wall is built its drawn height is `wallHeight` times its build progress, so its lift, its faces, and its shadow grow with the work and reach full at completion; the construction visuals that show the work invested draw on that rising cap and its faces. The base is full width, the blueprint's width, from the first moment of work. As the wall rises its cap is inset in proportion to its current height (`taper * height / wallHeight`), so the faces keep one slope all the way up. Deconstruction runs the same way down.
+
+A door or window not yet built on a finished wall draws as a ghost of the opening on the wall's cap and on its visible faces, where the built opening will be, and sorts with the wall.
 
 ## The enclosed look
 
