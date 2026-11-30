@@ -41,7 +41,7 @@ A use declares:
 - Which modes it offers, and which one a new player meets first (Rectangle wherever it is offered; the wall's only mode is Polyline).
 - Its snap geometry, and any extra snaps of its own, in its own order (the wall tool's wall endpoints, points along walls, and foundation corners and edges at the wall's inset).
 - Whether it has Subtract, and what a cut may and may not leave.
-- What it refuses, and for each conflict whether the shape is refused (reads red, and the click places nothing) or the conflicting part is left out (drawn as left out, and the rest commits). A foundation overlapping a foundation that can no longer change refuses; a field over a foundation leaves the foundation out.
+- What it refuses, and for each conflict whether the shape is refused (reads red, and the click places nothing) or the conflicting part is left out (drawn as left out, and the rest commits). A foundation overlapping one that refuses the add refuses ([what an add refuses](./building-construction.md#editing-add-and-subtract)); a field over a foundation leaves the foundation out.
 - Its shape rules: the minimum area, whether holes are allowed, and any constraints of its own (a foundation's corner angles and clearances exist for pathing, and a field has none of them).
 - What its config strip adds to the shared one: material, crop, readouts.
 - Its own keys, if any (the wall tool's Ctrl+click edge fill, the field tool's Q and E for row direction).
