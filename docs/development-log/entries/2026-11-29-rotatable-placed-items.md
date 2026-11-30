@@ -4,7 +4,7 @@
 
 Placed, player-built items (Storage Box, Shelf, Crafting Area, Workbench) used to be one SVG each, drawn upright and forced to a turn of zero. They are now parts assets: a set of footprints with heights in metres, one SVG per drawn face, drawn in a planometric oblique view (the ground plan stays undistorted and turns freely, height moves a point straight up the screen), so an item turns to any angle and still shows its top and its sides. Kevin's brief on 2026-11-20 was "we want the same view style as rimworld, but infinitely rotatable."
 
-The epic covered the salal engine support, the parts asset type and its validation, the item views and depth strips, the draw path, turning while placing, placed items as obstacles with clearance, sight by height, use areas and blocked items, the asset manager's parts views, a hardened loader, vector selection silhouettes, and the conversion of the shipped placed items with the old upright-only code deleted. Epic WOR-1131 (Freely rotatable placed assets: showing height at any angle). Its last slice merged on 2026-11-29. Two follow-ups, WOR-1168 (One item view cache: the placement ghost and pending installs draw from the renderer's views) and WOR-1169 (Item views follow a light or shading config change: rebuild, then swap each slot when its replacement is uploaded), are being built as this entry is written.
+The epic covered the salal engine support, the parts asset type and its validation, the item views and depth strips, the draw path, turning while placing, placed items as obstacles with clearance, sight by height, use areas and blocked items, the asset manager's parts views, a hardened loader, vector selection silhouettes, and the conversion of the shipped placed items with the old upright-only code deleted. Epic WOR-1131 (Freely rotatable placed assets: showing height at any angle). Its last slice merged on 2026-11-29. Two follow-ups merged in PR 560 the same day. WOR-1168 (One item view cache: the placement ghost and pending installs draw from the renderer's views) made the renderer's cache the one store of item views, so a pending install's ghost and the item a colonist then installs draw from it with no build at install. WOR-1169 (Item views follow a light or shading config change: rebuild, then swap each slot when its replacement is uploaded) lets a running game take a changed `view.xml` through a dev verb, each item drawing its old view until its replacement is uploaded.
 
 ## Details
 
@@ -133,6 +133,20 @@ Three independent reviews found no must-fix in the C++, and a fix batch followed
 
 The on-screen pass found three things. Raw names showed in the info panel title and the crafting dialog's produces line, fixed in the same PR by the label lookup. Fill-tessellation warnings appeared whenever the items were ghosted or placed, caused by 20 `<line>` elements with no fill attribute in the new drawings, which NanoSVG gives the default fill; fixed with `fill="none"`, and the sandbox Workbench has the same pattern (WOR-1202, Sandbox Workbench drawings: 24 unfilled line elements warn at tessellation). A hauling loop on a failed deposit of an axe showed up in code this PR does not touch (WOR-1197, Hauling a loose axe to a Shelf loops on "Deposit failed: AxePrimitive not in inventory").
 
+### One item view cache, and views that follow a config change (PR 560, WOR-1168 One item view cache: the placement ghost and pending installs draw from the renderer's views, and WOR-1169 Item views follow a light or shading config change: rebuild, then swap each slot when its replacement is uploaded)
+
+Both tickets were built in one PR, merged on 2026-11-29, because both change the same item view cache.
+
+The renderer's cache is now the game's one store of built item views. The placement ghost asks it (`InstancedEntityRenderer::ghostView`), and `GhostRenderer`'s own view map and refusal memory are deleted; it keeps only an overlays map (use areas, clearance, collider), which are not item views. The ghost builds the reference level on the main thread at its first want and asks for the camera's level only once it has stood a frame at a turn, so a drag through many turns builds one reference view each and not a finer one it will never stop on. A view only the ghost wants stays on the CPU (`ViewState::Built`) and is uploaded when a placed item first wants it. A pending install asks for its target turn's layout every frame, waiting or carried, so its reference view stays resident until a colonist installs the item and the install frame builds nothing. In game the build count did not rise at install for a Storage Box, a Shelf, and a Crafting Area.
+
+A view only the ghost wants is released once neither the frame nor the one before wanted it, unless a layout is kept at its (def, turn), which bounds memory in a long drag. The cost is that turning back through turns already visited rebuilds each one (nine rebuilds for nine turns in the spot check). A refused view is remembered for the cache's release window (about 30 s unwanted), the one refusal store, not until the next load.
+
+Views are keyed by a config revision, and a dev verb, `/api/dev/view-config`, re-reads the `view.xml` staged beside the exe and applies it to a running game. A stale slot keeps drawing its old view while its replacement is built off-thread, then swaps in the upload before the frame's walk, at the old view's instance capacity, so no item goes missing for a frame. Kept layouts, parts templates, and silhouettes follow (the silhouette prewarm is stopped first). Editing the source `view.xml` needs a build of the app target to restage it before the verb sees it. The game takes height ratio, light, ambient, diffuse, wrap, colours, top opacity, and `faceDetailMinWidthMeters` live. It refuses outline widths and the depth strip keys, because they move where strips are cut, and `aspectTolerance`, `curveToleranceMeters`, and `overflowMeters`, because they act as definitions load; each refusal carries a reason and "restart the game to take it". A file with any refused, unknown, or out-of-range key changes nothing, and unknown elements and attributes are refused. `GameViewConfig` keeps every config it has run behind an atomic pointer and a `revision()`, and a load of a bad file keeps the running config. The asset manager's Reload takes every key and shows a refused file's reason under LIBRARY at the head of its asset list. Seen in game with ambient 0.1 and height ratio 0.6: sides darker and taller, every item drawn in each sampled frame, refusals answered 400 with nothing changed, and scenario 25 steps 107 to 131 run on screen.
+
+Review found one must-fix: a ghost held still at a zoom other than the reference rebuilt its view every second frame, because the release rule aged the view by when it was last drawn and a ghost-only view is never drawn from the stream. The test had only run at the reference zoom. The ghost-only state and the two-frame window were pinned together in a test (`AGhostHeldStillBuildsTwoViewsAndASweepOneATurn`: a held ghost builds two views and a sweep one a turn; before the fix a held ghost built 30). Review also found that a template mesh pointer could dangle across a config change, so a reload now builds parts templates as new meshes and holds the replaced ones until the next asset load, and that the reach bound only ever rose, so it is now recomputed from nothing apart from every other template's.
+
+A reported failure that was not one: a Crafting Area placed at (-34.92, -23.58) and reported never drawn is drawn (one item draw in `what=uprights`); an oak 1.6 m away covers it with its canopy, as flora covers any flat ground item.
+
 ## Decisions made while the owner was away
 
 These were decided in Kevin's absence, for him to confirm or reverse. Each is recorded on its ticket.
@@ -152,6 +166,9 @@ These were decided in Kevin's absence, for him to confirm or reverse. Each is re
 - WOR-1164 (S3b Sandbox turntable: a demo workbench as a parts asset, shown at any turn): added to the plan between S3 and S4 so an in-engine picture existed early. Not Kevin's request in so many words.
 - WOR-1148 (S5 Turning when placing: rotation convention, Q/E and drag, snapping, ghost): the 15 degree step, 2 m snap range, 7.5 degree catch window, Alt step of 1 degree, and drag threshold are the spec writer's values, built as written and not confirmed. The 0.7 m default use area and the shading wrap default of 0 are in the same position.
 
+- WOR-1168 (One item view cache: the placement ghost and pending installs draw from the renderer's views): the ghost builds the reference level on the main thread and asks for the camera's level only once it has stood a frame at a turn (the spec had the camera's level first); a ghost-only view is released two frames after it is last wanted, so turning back through turns already visited rebuilds each one; a refused view is remembered for the cache's release window (about 30 s unwanted), not until the next load.
+- WOR-1169 (Item views follow a light or shading config change: rebuild, then swap each slot when its replacement is uploaded): which keys a running game takes live and which wait for a restart (listed in the section on PR 560), and new upper bounds in the parser: height ratio at most 2, ambient and diffuse 0 to 2, wrap 0 to 1, outline widths at most 0.5 m, depth strip width and rise at most 10 m, and the rest as the spec's table lists.
+
 What Kevin himself decided before leaving, for the overnight build, on 2026-11-21: convert all four placed items, build the vector silhouettes ("It goes, tonight"), build all of use areas ("Build all of it", against the query and chain structure on main, merging main often), and then file the follow-ups WOR-1165, WOR-1166, WOR-1168, WOR-1169 and stop.
 
 ## Closed without merging
@@ -160,10 +177,13 @@ PR 552 (Parts items: tessellate each drawing once, WOR-1165) was closed unmerged
 
 ## Follow-up tickets
 
-In progress as this entry is written:
+Merged in PR 560 (see the section above):
 
-- WOR-1168 (One item view cache: the placement ghost and pending installs draw from the renderer's views): the ghost keeps its own (def, turn, level) map where the spec says one cache.
+- WOR-1168 (One item view cache: the placement ghost and pending installs draw from the renderer's views): the ghost kept its own (def, turn, level) map where the spec says one cache.
 - WOR-1169 (Item views follow a light or shading config change: rebuild, then swap each slot when its replacement is uploaded): needed to tune the side shading look without a restart.
+
+In progress:
+
 - WOR-1135 (Shadows: one soft-edge system for placed-item shadows, wall shadows, and sight edges): the shadows split out of this epic.
 
 Filed and ready:
@@ -201,10 +221,11 @@ Also filed against the engine: SAL-186 (appendShapeMesh access-violates on a non
 
 ## Next steps
 
-- Kevin to confirm or reverse the decisions listed above, and to judge the side shading look (ambient, diffuse, elevation, height ratio), which WOR-1169 exists to tune without a restart.
+- Kevin to confirm or reverse the decisions listed above, and to judge the side shading look (ambient, diffuse, elevation, height ratio), which can now be done with the `view-config` verb and no restart (editing the source `view.xml` needs a build of the app target to restage it).
 - WOR-1131's height ratio of 0.35 is tuned with wall styling under WOR-740, and the Shelf's height waits on the same ticket.
 - Not done in PR 551: distinct stand points for two colonists at one use area; choosing the side of a wall; re-judging runs on every sight change for items whose room reaches unseen ground (about 0.56 ms each, unmeasured in play); "Use area unexplored" can show at a blocked face on the mesh edge where exploring cannot help; float against double rounding about 4 km from the origin.
 - Not covered on screen in PR 557: scenario 02 steps 3 to 10, scenario 14 step 21, and storing into a box boxed in on three sides.
 - Not done in PR 546: overlay colours and widths as config keys (spec 14.4), "Blocks another item" drawing the other item's use areas, and the per-part list (WOR-1173).
-- Perf was recorded as counts only in PRs 541 and 543 because the machine read busy; the nightly batch times main.
+- Not done in PR 560: a running game refuses outline widths, depth strip keys, and the three drawing tolerances (they apply at a restart or the asset manager's Reload); a parts template's finer levels are released and rebuilt on a config change rather than swapped, drawing the reference level meanwhile; during a height ratio change a selected item's outline is rebuilt from the new config at once and can sit a frame or two beside the old view; `GhostRenderer::render` resolves the template id by name, which logs an error every frame for a def name the registry doesn't know (placement only passes known parts defs); a built view the stream wants at a non-reference level is uploaded outside the upload budget, at once; one name lookup a frame for the ghost and for each carried pending install, which removing would need a new field on `PlacementMode` or `ecs::Packaged`.
+- Perf was recorded as counts only in PRs 541, 543, and 560 (nothing timed in 560) because the machine read busy; the nightly batch times main.
 - A possible follow-up for whoever owns colonist rendering, recorded on the epic and not part of it: routing animated colonists through `RunPlanner`, which the spec writer said would also help flora.
