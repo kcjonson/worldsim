@@ -798,6 +798,7 @@ namespace world_sim {
 			.snap = lastSnap_,
 			.points = points_,
 			.cursor = cursor_,
+			.pointer = followingPointer_ ? std::optional<Foundation::Vec2>(pointerWorld_) : std::nullopt,
 			.freeform = snapMemoKey_.freeform,
 			.display = UserSettings::Get().drawing,
 			.style = style,
@@ -807,7 +808,8 @@ namespace world_sim {
 			.uiScale = uiScale,
 			.pixelsPerMeter = kPixelsPerMeter,
 			.closeRadiusMeters = effectiveOriginCloseRadiusMeters(),
-			.canClose = points_.size() >= (activeTool_ == ToolKind::Wall ? construction::kMinClosingWallChainPoints : kMinClosingShapePoints),
+			.canClose =
+				points_.size() >= (activeTool_ == ToolKind::Wall ? construction::kMinClosingWallChainPoints : kMinClosingShapePoints),
 			.willClose = verdict.closeHalo,
 			.clickCloses = willClose_,
 			.snappedPointInvalid = verdict.markerInvalid,

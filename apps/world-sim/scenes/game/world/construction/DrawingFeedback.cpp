@@ -36,17 +36,30 @@ namespace world_sim {
 		constexpr float kCloseRingWidthPx = 1.5F;
 		constexpr float kCloseHaloWidthPx = 3.0F;
 		constexpr float kCloseHaloTickClearancePx = 6.0F; // the halo's floor: this far outside the marker's ticks
-		constexpr float kSnapTargetTickClearancePx = 4.0F; // the wall snap-target ring: this far outside the ticks
-		constexpr float kSnapTargetRingWidthPx = 2.0F;
+		constexpr float kSnapRingWidthPx = 2.0F;
 		constexpr float kCursorMinimumRadiusPx = 4.0F;
 		constexpr float kCursorOutlineWidthPx = 2.5F;
 		constexpr float kCursorTickGapPx = 5.0F;	// from the dot's edge to its tick: 11 px at the default radius
 		constexpr float kCursorTickLengthPx = 5.0F; // to 16 px at the default radius
 		constexpr float kCursorTickWidthPx = 2.0F;
 		constexpr float kCursorTickOutlineWidthPx = 6.0F;
-		// The Rectangle tool's ring on an existing corner or edge, from the prototype.
-		constexpr float kRectangleCornerRingRadiusPx = 8.0F;
-		constexpr float kRectangleEdgeRingRadiusPx = 7.0F;
+		// The prototype's ring on an existing corner or edge, in every tool, and the faint ring on the foot
+		// an edge hit squared by a guide moved from.
+		constexpr float kSnapCornerRingRadiusPx = 8.0F;
+		constexpr float kSnapEdgeRingRadiusPx = 7.0F;
+		constexpr float kFootRingRadiusPx = 3.0F;
+		constexpr float kFootRingOpacity = 0.6F;
+		// The wall tool's dash from a foundation's raw corner to the inset point it snapped to.
+		constexpr float kRawCornerDashPx = 2.0F;
+		// The prototype's raw pointer: a hollow ring round it, and a dotted pull line from it to the
+		// snapped point, each a colored stroke over a dark one. The pull line is the guides' dots, wider.
+		constexpr float kRawPointerRingRadiusPx = 9.0F;
+		constexpr float kRawPointerRingWidthPx = 2.5F;
+		constexpr float kRawPointerRingOutlineWidthPx = 5.0F;
+		constexpr float kPullLineExtraWidthPx = 0.5F;
+		constexpr float kPullLineOutlineExtraWidthPx = 2.0F;
+		constexpr float kPullLineOpacityLift = 0.2F;
+		constexpr float kMinimumPullMeters = 1e-4F;
 		// Common lengths: a tick across the segment at the snapped end, and on each edge of the
 		// matched group a faint band and the drafting double tick at its middle.
 		constexpr float kLengthEndTickHalfPx = 8.0F;
@@ -132,9 +145,6 @@ namespace world_sim {
 		constexpr float kDuplicateGuidePx = 1.0F;
 		constexpr float kSameEdgeDirection = 1e-3F; // between unit vectors
 
-		// A guide's stroke stops where it comes within this of the solid segment being drawn.
-		constexpr float kSolidSegmentClearancePx = 1.0F;
-
 		// A right-angle marker needs its edge and guide at least this far from parallel
 		// (the sine of the angle between them).
 		constexpr float kRightAngleMinimumSine = 0.05F;
@@ -153,15 +163,15 @@ namespace world_sim {
 		// corner's label. The common-length marks add theirs, and the read corners their arcs.
 		constexpr std::size_t kMaxReadCorners = std::tuple_size_v<decltype(construction::CornerAngles::corners)>;
 		constexpr std::size_t kMaxStrokes = kMaxSnapGuides * 2 + 8 + kMaxReadCorners;
-		constexpr std::size_t kMaxRings = 3;
+		constexpr std::size_t kMaxRings = 6; // the close ring, the halo, the snap ring, the foot, and the raw pointer's two
 		constexpr std::size_t kMaxDots = 2;
 		constexpr std::size_t kMaxLabels = 1 + kMaxSnapGuides + kMaxReadCorners;
 		// The end tick, and each matched edge's band and two ticks.
 		constexpr std::size_t kEndTickStrokes = 1;
 		constexpr std::size_t kStrokesPerMatchedEdge = 3;
 		// What the guide labels keep off besides each other: the marker, the close halo, the
-		// snap-target ring, and the keep-clear box.
-		constexpr std::size_t kMaxLabelObstacles = 4;
+		// snap ring, the raw pointer's ring, and the keep-clear box.
+		constexpr std::size_t kMaxLabelObstacles = 5;
 
 		// The segment label's end placements: three quarters round the snapped point.
 		constexpr std::size_t kEndPlacementCount = 3;
@@ -181,16 +191,20 @@ namespace world_sim {
 			float closeRingWidthPx;
 			float closeHaloWidthPx;
 			float closeHaloTickClearancePx;
-			float snapTargetTickClearancePx;
-			float snapTargetRingWidthPx;
+			float snapRingWidthPx;
 			float cursorRadiusPx;
 			float cursorOutlineWidthPx;
 			float cursorTickGapPx;
 			float cursorTickLengthPx;
 			float cursorTickWidthPx;
 			float cursorTickOutlineWidthPx;
-			float rectangleCornerRingRadiusPx;
-			float rectangleEdgeRingRadiusPx;
+			float snapCornerRingRadiusPx;
+			float snapEdgeRingRadiusPx;
+			float footRingRadiusPx;
+			float rawCornerDashPx;
+			float rawPointerRingRadiusPx;
+			float rawPointerRingWidthPx;
+			float rawPointerRingOutlineWidthPx;
 			float segmentLabelPx;
 			float segmentLabelOffsetPx;
 			float segmentLabelCursorClearancePx;
@@ -202,7 +216,6 @@ namespace world_sim {
 			float labelPlateCornerPx;
 			float sideMinimumPx;
 			float duplicateGuidePx;
-			float solidSegmentClearancePx;
 			float minimumStrokePx;
 			float guideWidthPx;
 			float guideDashPx;
@@ -227,16 +240,20 @@ namespace world_sim {
 				.closeRingWidthPx = kCloseRingWidthPx,
 				.closeHaloWidthPx = kCloseHaloWidthPx,
 				.closeHaloTickClearancePx = kCloseHaloTickClearancePx,
-				.snapTargetTickClearancePx = kSnapTargetTickClearancePx,
-				.snapTargetRingWidthPx = kSnapTargetRingWidthPx,
+				.snapRingWidthPx = kSnapRingWidthPx,
 				.cursorRadiusPx = std::max(kCursorMinimumRadiusPx, style.cursorRadiusPx),
 				.cursorOutlineWidthPx = kCursorOutlineWidthPx,
 				.cursorTickGapPx = kCursorTickGapPx,
 				.cursorTickLengthPx = kCursorTickLengthPx,
 				.cursorTickWidthPx = kCursorTickWidthPx,
 				.cursorTickOutlineWidthPx = kCursorTickOutlineWidthPx,
-				.rectangleCornerRingRadiusPx = kRectangleCornerRingRadiusPx,
-				.rectangleEdgeRingRadiusPx = kRectangleEdgeRingRadiusPx,
+				.snapCornerRingRadiusPx = kSnapCornerRingRadiusPx,
+				.snapEdgeRingRadiusPx = kSnapEdgeRingRadiusPx,
+				.footRingRadiusPx = kFootRingRadiusPx,
+				.rawCornerDashPx = kRawCornerDashPx,
+				.rawPointerRingRadiusPx = kRawPointerRingRadiusPx,
+				.rawPointerRingWidthPx = kRawPointerRingWidthPx,
+				.rawPointerRingOutlineWidthPx = kRawPointerRingOutlineWidthPx,
 				.segmentLabelPx = kSegmentLabelPx * uiScale,
 				.segmentLabelOffsetPx = kSegmentPlateOffsetPx + kLabelPlatePaddingPx * uiScale,
 				.segmentLabelCursorClearancePx = kSegmentLabelCursorClearancePx,
@@ -248,7 +265,6 @@ namespace world_sim {
 				.labelPlateCornerPx = kLabelPlateCornerPx * uiScale,
 				.sideMinimumPx = kSideMinimumPx,
 				.duplicateGuidePx = kDuplicateGuidePx,
-				.solidSegmentClearancePx = kSolidSegmentClearancePx,
 				.minimumStrokePx = kMinimumStrokePx,
 				.guideWidthPx = style.guideWidth,
 				.guideDashPx = style.guideDashPx,
@@ -392,63 +408,6 @@ namespace world_sim {
 				return normal.y < 0.0F ? normal : reversed;
 			}
 			return normal.x <= 0.0F ? normal : reversed;
-		}
-
-		// The stretch of the line `origin + unit * t` within `reach` of the segment from
-		// `start` to `end`, as the interval of t, if any. The points within reach of a
-		// segment are a capsule, two discs joined by a band, so the stretch is one interval:
-		// the span of its parts in each.
-		std::optional<std::pair<float, float>>
-		stretchWithinReach(Foundation::Vec2 origin, Foundation::Vec2 unit, Foundation::Vec2 start, Foundation::Vec2 end, float reach) {
-			constexpr float kUnbounded = std::numeric_limits<float>::max();
-			float			low = kUnbounded;
-			float			high = -kUnbounded;
-			const auto		include = [&](float first, float second) {
-				 low = std::min(low, first);
-				 high = std::max(high, second);
-			};
-			for (const Foundation::Vec2 center : {start, end}) {
-				const Foundation::Vec2 toCenter{center.x - origin.x, center.y - origin.y};
-				const float			   alongLine = dot(unit, toCenter);
-				const float			   offLine = unit.x * toCenter.y - unit.y * toCenter.x;
-				const float			   halfChordSquared = reach * reach - offLine * offLine;
-				if (halfChordSquared >= 0.0F) {
-					const float halfChord = std::sqrt(halfChordSquared);
-					include(alongLine - halfChord, alongLine + halfChord);
-				}
-			}
-			const Foundation::Vec2 segment{end.x - start.x, end.y - start.y};
-			const float			   segmentLength = length(segment);
-			if (segmentLength > 0.0F) {
-				const Foundation::Vec2 axis{segment.x / segmentLength, segment.y / segmentLength};
-				const Foundation::Vec2 normal{-axis.y, axis.x};
-				const Foundation::Vec2 offset{origin.x - start.x, origin.y - start.y};
-				float				   bandLow = -kUnbounded;
-				float				   bandHigh = kUnbounded;
-				// Keeps the t where `base + rate * t` lies in [minimum, maximum].
-				const auto clip = [&](float base, float rate, float minimum, float maximum) {
-					if (rate == 0.0F) {
-						if (base < minimum || base > maximum) {
-							bandLow = kUnbounded;
-							bandHigh = -kUnbounded;
-						}
-						return;
-					}
-					const float first = (minimum - base) / rate;
-					const float second = (maximum - base) / rate;
-					bandLow = std::max(bandLow, std::min(first, second));
-					bandHigh = std::min(bandHigh, std::max(first, second));
-				};
-				clip(dot(offset, axis), dot(unit, axis), 0.0F, segmentLength);
-				clip(dot(offset, normal), dot(unit, normal), -reach, reach);
-				if (bandLow <= bandHigh) {
-					include(bandLow, bandHigh);
-				}
-			}
-			if (low > high) {
-				return std::nullopt;
-			}
-			return std::pair{low, high};
 		}
 
 		std::int64_t millimetersOf(double meters) {
@@ -639,7 +598,8 @@ namespace world_sim {
 				  tickOuterRadius(markerRadius + look.cursorTickGapPx + look.cursorTickLengthPx),
 				  snappedPoint(toScreen(input.cursor)),
 				  halo(closeHalo()),
-				  snapTarget(snapTargetRing()) {}
+				  snapTarget(snapTargetRing()),
+				  rawPointer(rawPointerOnScreen()) {}
 
 			DrawingFeedbackPlan plan() {
 				const construction::CornerAngles corners = readCorners();
@@ -679,9 +639,12 @@ namespace world_sim {
 					}
 				}
 				planCornerReadouts(labeledCorners);
+				planSnapTarget();
+				planFoot();
+				planRawCornerDash();
+				planPointer();
 				planCursor();
 				planCrossingDot();
-				planSnapTarget();
 				return std::move(result);
 			}
 
@@ -713,6 +676,7 @@ namespace world_sim {
 			Foundation::Vec2							 snappedPoint; // screen pixels
 			std::optional<Circle>						 halo;
 			std::optional<SnapTarget>					 snapTarget;
+			std::optional<Foundation::Vec2>				 rawPointer; // screen pixels, while it is off the snapped point
 			std::array<GuideOnScreen, kMaxSnapGuides>	 guides{};
 			std::array<Foundation::Vec2, kMaxSnapGuides> rightAngleMarkerCorners{}; // where the guides' right-angle markers drew
 			std::size_t									 rightAngleMarkerCount = 0;
@@ -751,39 +715,42 @@ namespace world_sim {
 
 			bool rectangleTool() const { return input.tool == ToolKind::FoundationRectangle; }
 
-			// The snap-target ring: amber on a vertex (a wall endpoint or a foundation corner),
-			// cyan on a segment or edge. The wall tool's sits over the marker, outside its ticks;
-			// the Rectangle tool's, the prototype's, sits closer in and under the marker.
+			// The prototype's ring on what the point landed on, in every tool, under the marker: amber on an
+			// existing corner or a wall endpoint, cyan on an existing edge or along a wall.
 			std::optional<SnapTarget> snapTargetRing() const {
 				if (!isFinite(snappedPoint)) {
 					return std::nullopt;
 				}
+				bool onCorner = false;
+				bool onEdge = false;
 				if (rectangleTool()) {
-					const construction::RectangleSnapKind kind = input.rectangleSnap;
-					if (kind != construction::RectangleSnapKind::Vertex && kind != construction::RectangleSnapKind::Edge) {
-						return std::nullopt;
-					}
-					const bool onCorner = kind == construction::RectangleSnapKind::Vertex;
-					return SnapTarget{
-						.circle = {snappedPoint, onCorner ? look.rectangleCornerRingRadiusPx : look.rectangleEdgeRingRadiusPx},
-						.color = colorOf(onCorner ? style.snapVertexColor : style.snapEdgeColor),
-						.layer = FeedbackLayer::Marker,
-					};
+					onCorner = input.rectangleSnap == construction::RectangleSnapKind::Vertex;
+					onEdge = input.rectangleSnap == construction::RectangleSnapKind::Edge;
+				} else {
+					const SnapKind kind = input.snap.kind;
+					onCorner = kind == SnapKind::WallEndpoint || kind == SnapKind::Vertex;
+					onEdge = kind == SnapKind::WallSegment || kind == SnapKind::Edge;
 				}
-				if (input.tool != ToolKind::Wall) {
-					return std::nullopt;
-				}
-				const SnapKind kind = input.snap.kind;
-				const bool	   onVertex = kind == SnapKind::WallEndpoint || kind == SnapKind::Vertex;
-				const bool	   onSegment = kind == SnapKind::WallSegment || kind == SnapKind::Edge;
-				if (!onVertex && !onSegment) {
+				if (!onCorner && !onEdge) {
 					return std::nullopt;
 				}
 				return SnapTarget{
-					.circle = {snappedPoint, tickOuterRadius + look.snapTargetTickClearancePx},
-					.color = colorOf(onVertex ? style.snapVertexColor : style.snapEdgeColor),
-					.layer = FeedbackLayer::Target,
+					.circle = {snappedPoint, onCorner ? look.snapCornerRingRadiusPx : look.snapEdgeRingRadiusPx},
+					.color = colorOf(onCorner ? style.snapVertexColor : style.snapEdgeColor),
+					.layer = FeedbackLayer::Marker,
 				};
+			}
+
+			// The raw pointer on screen, while the snap moved the point off it.
+			std::optional<Foundation::Vec2> rawPointerOnScreen() const {
+				if (!input.pointer || !isFinite(snappedPoint)) {
+					return std::nullopt;
+				}
+				const Foundation::Vec2 raw = toScreen(*input.pointer);
+				if (!isFinite(raw)) {
+					return std::nullopt;
+				}
+				return raw;
 			}
 
 			bool sameEnds(std::size_t first, std::size_t second) const {
@@ -791,8 +758,8 @@ namespace world_sim {
 					   closeTo(guides[first].to, guides[second].to, look.duplicateGuidePx);
 			}
 
-			// A guide's stroke and label draw when both its ends are finite, it is not the same
-			// as one before it, and some of it lies off the solid segment.
+			// A guide's stroke and label draw when both its ends are finite and it is not the same
+			// as one before it.
 			void chooseGuides() {
 				for (std::size_t index = 0; index < input.snap.guideCount; ++index) {
 					GuideOnScreen& guide = guides[index];
@@ -848,33 +815,14 @@ namespace world_sim {
 				});
 			}
 
-			// Where the stroke of a guide from `from` to `to` ends, if it draws one: it runs from
-			// its node to where it first comes within a pixel of the solid segment being drawn
-			// (the previous point to the snapped point). Since the guide ends at the snapped
-			// point, the rest of it is all that close, and dots there would bead the solid line
-			// (teal beads on red when it is invalid). Nothing draws when that is shorter than
-			// half a pixel.
+			// Where the stroke of a guide from `from` to `to` ends, if it draws one: the whole guide, from its
+			// node to the snapped point, over the segment being drawn where it runs along it, as the
+			// prototype draws it. Nothing draws when it is shorter than half a pixel.
 			std::optional<Foundation::Vec2> visibleStrokeEnd(Foundation::Vec2 from, Foundation::Vec2 to) const {
-				const Foundation::Vec2 along{to.x - from.x, to.y - from.y};
-				const float			   alongLength = length(along);
-				if (alongLength < look.minimumStrokePx) {
+				if (length({to.x - from.x, to.y - from.y}) < look.minimumStrokePx) {
 					return std::nullopt;
 				}
-				const Foundation::Vec2 unit{along.x / alongLength, along.y / alongLength};
-				float				   visibleLength = alongLength;
-				if (!input.points.empty() && isFinite(snappedPoint)) {
-					const Foundation::Vec2 previous = toScreen(input.points.back());
-					if (isFinite(previous)) {
-						const auto closeStretch = stretchWithinReach(from, unit, previous, snappedPoint, look.solidSegmentClearancePx);
-						if (closeStretch && closeStretch->second >= 0.0F && closeStretch->first <= alongLength) {
-							visibleLength = std::clamp(closeStretch->first, 0.0F, alongLength);
-						}
-					}
-				}
-				if (visibleLength < look.minimumStrokePx) {
-					return std::nullopt;
-				}
-				return Foundation::Vec2{from.x + unit.x * visibleLength, from.y + unit.y * visibleLength};
+				return to;
 			}
 
 			void planGuideStroke(const SnapGuide& guide, Foundation::Vec2 from, Foundation::Vec2 strokeEnd) {
@@ -938,13 +886,20 @@ namespace world_sim {
 				if (!snapTarget) {
 					return std::nullopt;
 				}
-				return ringBox(snapTarget->circle, look.snapTargetRingWidthPx);
+				return ringBox(snapTarget->circle, look.snapRingWidthPx);
 			}
 
-			// What every label keeps off besides the marker: the close halo, the wall tool's
-			// snap-target ring, and the input's keep-clear box.
+			std::optional<FeedbackBox> rawPointerBox() const {
+				if (!rawPointer) {
+					return std::nullopt;
+				}
+				return ringBox({*rawPointer, look.rawPointerRingRadiusPx}, look.rawPointerRingOutlineWidthPx);
+			}
+
+			// What every label keeps off besides the marker: the close halo, the snap ring, the raw
+			// pointer's ring, and the input's keep-clear box.
 			void addCommonObstacles(std::vector<FeedbackBox>& obstacles) const {
-				for (const std::optional<FeedbackBox>& box : {haloBox(), snapTargetBox(), input.keepClear}) {
+				for (const std::optional<FeedbackBox>& box : {haloBox(), snapTargetBox(), rawPointerBox(), input.keepClear}) {
 					if (box) {
 						obstacles.push_back(*box);
 					}
@@ -1569,7 +1524,8 @@ namespace world_sim {
 			// never past the part's ends. It draws only with the stroke, and is dropped when no
 			// spot along the part is clear.
 			void planGuideLabel(const SnapGuide& guide, Foundation::Vec2 from, Foundation::Vec2 strokeEnd) {
-				if (guide.relation == GuideRelation::AngleStep || !std::isfinite(guide.distanceFromNodeMeters)) {
+				if (guide.relation == GuideRelation::AngleStep || guide.throughPreviousPoint ||
+					!std::isfinite(guide.distanceFromNodeMeters)) {
 					return;
 				}
 				const auto onScreen = onScreenPart(from, strokeEnd);
@@ -1707,8 +1663,83 @@ namespace world_sim {
 					.center = snapTarget->circle.center,
 					.radius = snapTarget->circle.radius,
 					.color = snapTarget->color,
-					.width = look.snapTargetRingWidthPx,
+					.width = look.snapRingWidthPx,
 					.layer = snapTarget->layer,
+				});
+			}
+
+			// The prototype's faint ring on the foot an edge hit squared by a guide moved from.
+			void planFoot() {
+				if (!input.snap.footPoint) {
+					return;
+				}
+				const Foundation::Vec2 foot = toScreen(*input.snap.footPoint);
+				if (!isFinite(foot)) {
+					return;
+				}
+				result.rings.push_back({
+					.center = foot,
+					.radius = look.footRingRadiusPx,
+					.color = withOpacity(style.snapEdgeColor, style.snapEdgeColor.a * kFootRingOpacity),
+					.width = look.snapRingWidthPx,
+					.layer = FeedbackLayer::Marker,
+				});
+			}
+
+			// The wall tool's short dash from a foundation's raw corner to the inset point it snapped to.
+			void planRawCornerDash() {
+				if (input.tool != ToolKind::Wall || !input.snap.rawCorner || !isFinite(snappedPoint)) {
+					return;
+				}
+				const Foundation::Vec2 corner = toScreen(*input.snap.rawCorner);
+				if (!isFinite(corner) || length({snappedPoint.x - corner.x, snappedPoint.y - corner.y}) < look.minimumStrokePx) {
+					return;
+				}
+				FeedbackStroke dash =
+					segmentStroke(corner, snappedPoint, colorOf(style.snapVertexColor), look.snapRingWidthPx, FeedbackLayer::Marker);
+				dash.dash = Foundation::DashPattern{
+					.dash = look.rawCornerDashPx, .gap = look.rawCornerDashPx, .phase = 0.0F, .cap = Foundation::DashCap::Butt
+				};
+				result.strokes.push_back(dash);
+			}
+
+			// The prototype's raw pointer, under the snapped-point marker: while the snap moved the point,
+			// a dotted pull line from the pointer to it, then a hollow ring round the pointer; each a
+			// colored stroke over a dark one.
+			void planPointer() {
+				if (!rawPointer) {
+					return;
+				}
+				const float pullMeters = length({input.cursor.x - input.pointer->x, input.cursor.y - input.pointer->y});
+				if (pullMeters > kMinimumPullMeters) {
+					for (const auto& [color, width] : {
+							 std::pair{
+								 Foundation::Color{kCursorOutlineColor.r, kCursorOutlineColor.g, kCursorOutlineColor.b, style.guideOpacity},
+								 look.guideWidthPx + kPullLineOutlineExtraWidthPx
+							 },
+							 std::pair{
+								 withOpacity(style.rawPointerColor, std::min(1.0F, style.guideOpacity + kPullLineOpacityLift)),
+								 look.guideWidthPx + kPullLineExtraWidthPx
+							 },
+						 }) {
+						FeedbackStroke pull = segmentStroke(*rawPointer, snappedPoint, color, width, FeedbackLayer::Pointer);
+						pull.dash = alignmentDash(style, look);
+						result.strokes.push_back(pull);
+					}
+				}
+				result.rings.push_back({
+					.center = *rawPointer,
+					.radius = look.rawPointerRingRadiusPx,
+					.color = kCursorOutlineColor,
+					.width = look.rawPointerRingOutlineWidthPx,
+					.layer = FeedbackLayer::Pointer,
+				});
+				result.rings.push_back({
+					.center = *rawPointer,
+					.radius = look.rawPointerRingRadiusPx,
+					.color = colorOf(style.rawPointerColor),
+					.width = look.rawPointerRingWidthPx,
+					.layer = FeedbackLayer::Pointer,
 				});
 			}
 		};
@@ -1726,7 +1757,7 @@ namespace world_sim {
 
 		ToolLayers toolLayers(ToolKind tool) {
 			if (tool == ToolKind::Wall) {
-				return {911, "wall_guide", "wall_guide_marker", "wall_guide_label", "wall_snap_cursor"};
+				return {912, "wall_guide", "wall_guide_marker", "wall_guide_label", "wall_snap_cursor"};
 			}
 			return {904, "drawing_guide", "drawing_guide_marker", "drawing_guide_label", "drawing_snap_cursor"};
 		}
@@ -1745,6 +1776,7 @@ namespace world_sim {
 				case FeedbackLayer::LabelPlate:
 				case FeedbackLayer::Label:
 					return layers.labelId;
+				case FeedbackLayer::Pointer:
 				case FeedbackLayer::CursorOutline:
 				case FeedbackLayer::Cursor:
 					return layers.cursorId;

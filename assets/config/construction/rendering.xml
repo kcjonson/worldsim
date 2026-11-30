@@ -72,6 +72,7 @@
     <originHaloColor>#B3D9FF99</originHaloColor>      <!-- the dotted close-radius ring round the first point; it gives way to the halo once the click will close -->
     <snapVertexColor>#FFD94DE6</snapVertexColor>     <!-- vertex/endpoint snap ring (amber) -->
     <snapEdgeColor>#66D9FFE6</snapEdgeColor>         <!-- edge/T-junction snap ring (cyan) -->
+    <rawPointerColor>#FF9A4DFF</rawPointerColor>     <!-- raw-pointer ring and the pull line to the snapped point -->
     <fillPreviewAlpha>0.15</fillPreviewAlpha>        <!-- in-progress polygon fill tint -->
     <bandPreviewAlpha>0.2</bandPreviewAlpha>         <!-- wall-band preview tint -->
     <lineWidth>2.0</lineWidth>                        <!-- committed edges / rubber-band / centerline -->

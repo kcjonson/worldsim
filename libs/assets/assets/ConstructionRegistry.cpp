@@ -521,6 +521,7 @@ namespace assets {
 			cfg.preview.originHaloColor = color(p, "originHaloColor", cfg.preview.originHaloColor);
 			cfg.preview.snapVertexColor = color(p, "snapVertexColor", cfg.preview.snapVertexColor);
 			cfg.preview.snapEdgeColor = color(p, "snapEdgeColor", cfg.preview.snapEdgeColor);
+			cfg.preview.rawPointerColor = color(p, "rawPointerColor", cfg.preview.rawPointerColor);
 			cfg.preview.fillPreviewAlpha = number(p, "fillPreviewAlpha", cfg.preview.fillPreviewAlpha);
 			cfg.preview.bandPreviewAlpha = number(p, "bandPreviewAlpha", cfg.preview.bandPreviewAlpha);
 			cfg.preview.lineWidth = number(p, "lineWidth", cfg.preview.lineWidth);
