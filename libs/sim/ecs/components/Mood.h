@@ -18,7 +18,8 @@ namespace ecs {
 	/// The top of the mood scale. A target before clamping is this plus every contribution.
 	inline constexpr float kFullMood = 100.0F;
 
-	inline constexpr size_t kNeedCount = static_cast<size_t>(NeedType::Count);
+	/// A signed mood amount for each slot of a creature's need list.
+	using NeedContributions = std::array<float, kNeedCapacity>;
 
 	enum class MoodCauseKind : uint8_t {
 		None,
@@ -29,8 +30,8 @@ namespace ecs {
 	/// The single largest negative contributor to a colonist's target mood.
 	struct MoodCause {
 		MoodCauseKind kind = MoodCauseKind::None;
-		/// Set when kind is Need.
-		NeedType	  need = NeedType::Count;
+		/// Set when kind is Need: its slot in the colonist's need list.
+		uint8_t		  need = 0;
 		/// Set when kind is Thought; the id in the colonist's Thoughts record.
 		ThoughtId	  thought = 0;
 
@@ -46,8 +47,9 @@ namespace ecs {
 		float	  value = 0.0F;
 		float	  target = 0.0F;
 		MoodCause cause{};
-		/// Each need's signed mood points, -cost x penalty: zero for a met need, negative below.
-		std::array<float, kNeedCount>		 needContributions{};
+		/// Each need's signed mood points by slot, -cost x penalty: zero for a met need, negative below, and zero past
+		/// the colonist's last need.
+		NeedContributions					 needContributions{};
 		/// Each held thought's signed mood effect, in arrival order.
 		std::vector<MoodThoughtContribution> thoughtContributions{};
 		/// The game time (TimeSystem::simulationSeconds) mood last eased to.
@@ -58,10 +60,10 @@ namespace ecs {
 	[[nodiscard]] float needPenalty(float value, const assets::NeedPenaltyCurve& curve);
 
 	/// Each need's signed mood contribution: -moodCost x penalty.
-	[[nodiscard]] std::array<float, kNeedCount> needMoodContributions(const NeedsComponent& needs, const assets::NeedPenaltyCurve& curve);
+	[[nodiscard]] NeedContributions needMoodContributions(const NeedsComponent& needs, const assets::NeedPenaltyCurve& curve);
 
 	/// kFullMood plus every need's contribution, never below 0.
-	[[nodiscard]] float needsScore(const std::array<float, kNeedCount>& needContributions);
+	[[nodiscard]] float needsScore(const NeedContributions& needContributions);
 
 	/// The largest negative contribution among the needs and the held thoughts; needs before thoughts,
 	/// then in order, on a tie. None when nothing is negative.

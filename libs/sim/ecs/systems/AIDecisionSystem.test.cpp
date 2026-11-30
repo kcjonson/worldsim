@@ -5867,6 +5867,7 @@ namespace ecs::test {
 		Task&	   eater = claimWorld.addComponent<Task>(claimWorld.createEntity());
 		eater.type = TaskType::FulfillNeed;
 		eater.needToFulfill = NeedType::Thirst;
+		eater.needToFulfillBit = testing::shippedNeeds().bitOf(NeedType::Thirst);
 		eater.instanceId = 1;
 		eater.priorityTier = rungNamed("critical_need");
 		ASSERT_TRUE(eater.claims.push(Claim::use(TargetKind::WorldKey, hashWorldEntity(kReachable, kWaterDefId))));
@@ -5884,7 +5885,7 @@ namespace ecs::test {
 				.memory = &taken,
 				.claims = {
 					.kinds = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Use)),
-					.needs = needBit(NeedType::Thirst),
+					.needs = testing::shippedNeeds().bitOf(NeedType::Thirst),
 					.tier = rungNamed("ordinary_need")
 			}
 		};
@@ -8290,10 +8291,11 @@ namespace ecs::test {
 		const EntityID stranger = createColonist({5.0F, 0.0F});
 		world->addComponent<Appearance>(stranger, Appearance{"Stranger"});
 
-		EXPECT_TRUE(ai.actsOn(human, NeedType::Recreation));
-		EXPECT_TRUE(ai.actsOn(human, NeedType::Hunger));
-		EXPECT_FALSE(ai.actsOn(human, NeedType::Temperature));
-		EXPECT_FALSE(ai.actsOn(stranger, NeedType::Recreation));
+		const NeedsComponent& needs = *getNeeds(human);
+		EXPECT_TRUE(ai.actsOn(human, *needs.slotOf(NeedType::Recreation)));
+		EXPECT_TRUE(ai.actsOn(human, *needs.slotOf(NeedType::Hunger)));
+		EXPECT_FALSE(ai.actsOn(human, *needs.slotOf(NeedType::Temperature)));
+		EXPECT_FALSE(ai.actsOn(stranger, *needs.slotOf(NeedType::Recreation)));
 		// The decision holds the evaluator, which goes with this test.
 		world.reset();
 	}

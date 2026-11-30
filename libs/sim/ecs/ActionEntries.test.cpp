@@ -94,7 +94,8 @@ namespace ecs::test {
 		[[nodiscard]] std::string describe(const EffectRow& row) {
 			std::ostringstream text;
 			if (const auto* restore = std::get_if<RestoreRow>(&row)) {
-				text << "restore " << needLabel(restore->need) << " " << restore->amount << (restore->fromNutrition ? " nutrition" : "")
+				const NeedsComponent human = testing::shippedNeeds();
+				text << "restore " << human.labelOf(*human.slotOf(restore->need)) << " " << restore->amount << (restore->fromNutrition ? " nutrition" : "")
 					 << (restore->bySleepQuality ? " sleep_quality" : "");
 			} else if (const auto* consume = std::get_if<ConsumeRow>(&row)) {
 				text << "consume " << assets::capabilityName(consume->capability) << " " << consume->count;
@@ -549,7 +550,7 @@ namespace ecs::test {
     <source trigger="actionFinishes" action="human/eat"/><source trigger="actionFinishes" action="take"/><feeling is="content"/>
   </thought>)");
 		EXPECT_EQ(
-			rules.types.resolveActions(loaded.library),
+			rules.types.resolveEntries(loaded.library),
 			std::vector<std::string>{"thoughts.xml: thought 'took' source 2: 'take' is an action group; a source names one action"}
 		);
 	}

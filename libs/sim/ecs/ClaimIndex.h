@@ -49,9 +49,9 @@ namespace ecs {
 		uint64_t claimSeq = 0;
 		uint8_t	 tier = kUnrankedTier;		// the holding task's rankedTier at index time, a ladder position; lower is higher rank
 		TaskType taskType = TaskType::None; // what the holding task is doing (a record is a Haul)
-		/// The needs the holding task serves, as needBit bits: what the eater rule reads. None for work, idle (gathering
-		/// food included), and a record.
-		uint8_t needs = 0;
+		/// The needs the holding task serves, a bit per slot of the holder's need list: what the eater rule reads. None for
+		/// work, idle (gathering food included), and a record.
+		NeedMask needs = 0;
 		bool	suspended = false;
 	};
 

@@ -16,15 +16,16 @@ namespace ecs {
 		return curve.penaltyAtWarning + intoSteep * (1.0F - curve.penaltyAtWarning);
 	}
 
-	std::array<float, kNeedCount> needMoodContributions(const NeedsComponent& needs, const assets::NeedPenaltyCurve& curve) {
-		std::array<float, kNeedCount> contributions{};
-		for (size_t i = 0; i < kNeedCount; ++i) {
-			contributions[i] = -needs.needs[i].moodCost * needPenalty(needs.needs[i].value, curve);
+	NeedContributions needMoodContributions(const NeedsComponent& needs, const assets::NeedPenaltyCurve& curve) {
+		NeedContributions			 contributions{};
+		const std::span<const Need> all = needs.all();
+		for (size_t slot = 0; slot < all.size(); ++slot) {
+			contributions[slot] = -all[slot].moodCost * needPenalty(all[slot].value, curve);
 		}
 		return contributions;
 	}
 
-	float needsScore(const std::array<float, kNeedCount>& needContributions) {
+	float needsScore(const NeedContributions& needContributions) {
 		float score = kFullMood;
 		for (const float contribution : needContributions) {
 			score += contribution;
@@ -35,10 +36,10 @@ namespace ecs {
 	MoodCause largestNegativeContributor(const Mood& mood) {
 		MoodCause cause{};
 		float	  largest = 0.0F;
-		for (size_t i = 0; i < kNeedCount; ++i) {
-			if (mood.needContributions[i] < largest) {
-				largest = mood.needContributions[i];
-				cause = {.kind = MoodCauseKind::Need, .need = static_cast<NeedType>(i)};
+		for (size_t slot = 0; slot < mood.needContributions.size(); ++slot) {
+			if (mood.needContributions[slot] < largest) {
+				largest = mood.needContributions[slot];
+				cause = {.kind = MoodCauseKind::Need, .need = static_cast<uint8_t>(slot)};
 			}
 		}
 		for (const MoodThoughtContribution& contribution : mood.thoughtContributions) {

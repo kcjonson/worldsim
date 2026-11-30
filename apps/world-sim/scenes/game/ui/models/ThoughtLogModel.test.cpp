@@ -136,7 +136,15 @@ namespace world_sim {
 			return *world.getComponent<ecs::Mood>(colonist);
 		}
 
-		[[nodiscard]] MoodBreakdown breakdownNow() { return moodBreakdown(rules.types, &record(), summedMood(), time->simulationSeconds()); }
+		[[nodiscard]] MoodBreakdown breakdownNow() {
+			const ecs::Mood& mood = summedMood();
+			return moodBreakdown(rules.types, &record(), *world.getComponent<ecs::NeedsComponent>(colonist), mood, time->simulationSeconds());
+		}
+
+		/// The need type's slot in the colonist's need list, which a breakdown row names.
+		[[nodiscard]] uint8_t slotOf(ecs::NeedType need) const {
+			return static_cast<uint8_t>(*world.getComponent<ecs::NeedsComponent>(colonist)->slotOf(need));
+		}
 
 		ecs::testing::TestThoughtTypes rules{kTypes};
 		assets::MoodConfig			   moodConfig;
@@ -310,8 +318,8 @@ namespace world_sim {
 		EXPECT_EQ(
 			breakdown.needs,
 			(std::vector<MoodNeedRow>{
-				{.need = ecs::NeedType::Hunger, .label = "Hunger", .amount = "-7.5"},
-				{.need = ecs::NeedType::Thirst, .label = "Thirst", .amount = "-4.5"},
+				{.need = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-7.5"},
+				{.need = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-4.5"},
 			})
 		) << "the largest cost first, and a need whose cost rounds to nothing is not listed";
 		EXPECT_FALSE(breakdown.needsAtFloor);
@@ -358,7 +366,7 @@ namespace world_sim {
 	}
 
 	TEST_F(ThoughtLogModelTest, EveryNeedEmptyShowsTheFloorAndTheThoughtGivesTheTarget) {
-		for (size_t i = 0; i < ecs::kNeedCount; ++i) {
+		for (size_t i = 0; i < ecs::kNeedTypeCount; ++i) {
 			setNeed(static_cast<ecs::NeedType>(i), 0.0F);
 		}
 		give("vented");
@@ -366,14 +374,14 @@ namespace world_sim {
 		EXPECT_EQ(
 			breakdown.needs,
 			(std::vector<MoodNeedRow>{
-				{.need = ecs::NeedType::Temperature, .label = "Temperature", .amount = "-60"},
-				{.need = ecs::NeedType::Hunger, .label = "Hunger", .amount = "-25"},
-				{.need = ecs::NeedType::Thirst, .label = "Thirst", .amount = "-25"},
-				{.need = ecs::NeedType::Energy, .label = "Energy", .amount = "-20"},
-				{.need = ecs::NeedType::Hygiene, .label = "Hygiene", .amount = "-15"},
-				{.need = ecs::NeedType::Recreation, .label = "Recreation", .amount = "-15"},
-				{.need = ecs::NeedType::Bladder, .label = "Bladder", .amount = "-10"},
-				{.need = ecs::NeedType::Digestion, .label = "Digestion", .amount = "-10"},
+				{.need = slotOf(ecs::NeedType::Temperature), .label = "Temperature", .amount = "-60"},
+				{.need = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-25"},
+				{.need = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-25"},
+				{.need = slotOf(ecs::NeedType::Energy), .label = "Energy", .amount = "-20"},
+				{.need = slotOf(ecs::NeedType::Hygiene), .label = "Hygiene", .amount = "-15"},
+				{.need = slotOf(ecs::NeedType::Recreation), .label = "Recreation", .amount = "-15"},
+				{.need = slotOf(ecs::NeedType::Bladder), .label = "Bladder", .amount = "-10"},
+				{.need = slotOf(ecs::NeedType::Digestion), .label = "Digestion", .amount = "-10"},
 			})
 		);
 		EXPECT_TRUE(breakdown.needsAtFloor) << "the costs come to 180, and the needs take mood to 0 at most";
@@ -394,10 +402,10 @@ namespace world_sim {
 		EXPECT_EQ(
 			breakdown.needs,
 			(std::vector<MoodNeedRow>{
-				{.need = ecs::NeedType::Temperature, .label = "Temperature", .amount = "-60"},
-				{.need = ecs::NeedType::Hunger, .label = "Hunger", .amount = "-25"},
-				{.need = ecs::NeedType::Thirst, .label = "Thirst", .amount = "-25"},
-				{.need = ecs::NeedType::Energy, .label = "Energy", .amount = "-20"},
+				{.need = slotOf(ecs::NeedType::Temperature), .label = "Temperature", .amount = "-60"},
+				{.need = slotOf(ecs::NeedType::Hunger), .label = "Hunger", .amount = "-25"},
+				{.need = slotOf(ecs::NeedType::Thirst), .label = "Thirst", .amount = "-25"},
+				{.need = slotOf(ecs::NeedType::Energy), .label = "Energy", .amount = "-20"},
 			})
 		);
 		EXPECT_TRUE(breakdown.needsAtFloor) << "the costs come to 130";
@@ -467,7 +475,7 @@ namespace world_sim {
 			mood.thoughtContributions.push_back({.thought = thought.id, .amount = ecs::heldMoodAmount(thought)});
 		});
 		mood.target = ecs::kFullMood - 6.0F;
-		const MoodBreakdown breakdown = moodBreakdown(rules.types, &record, mood, time.simulationSeconds());
+		const MoodBreakdown breakdown = moodBreakdown(rules.types, &record, ecs::testing::shippedNeeds(), mood, time.simulationSeconds());
 		ASSERT_EQ(breakdown.thoughts.size(), 1U);
 		EXPECT_EQ(breakdown.thoughts[0].label, "Soaked");
 		EXPECT_EQ(breakdown.target, "94%");

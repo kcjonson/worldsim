@@ -358,11 +358,12 @@ namespace ecs {
 	}
 
 	Need* ActionSystem::restoredNeed(const RestoreRow& row, const EffectContext& context, NeedsComponent& needs) {
+		// A creature without the need is not restored.
 		if (!row.onTarget) {
-			return &needs.get(row.need);
+			return needs.find(row.need);
 		}
 		auto* target = world->getComponent<NeedsComponent>(context.targetCreature);
-		return target != nullptr ? &target->get(row.need) : nullptr;
+		return target != nullptr ? target->find(row.need) : nullptr;
 	}
 
 	bool ActionSystem::finishAction(

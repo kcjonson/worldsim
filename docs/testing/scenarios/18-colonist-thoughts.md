@@ -44,7 +44,25 @@ Launch `world-sim --scene=game --background --no-settings` (RelWithDebInfo); the
 30. Pick `strength` in the attribute list and set the value to 20: both show as picked.
 31. Press Set attribute: the feedback line reads ok.
 32. Read `/api/state?what=colonists`: Bob's `attributes.strength` is 20.
-33. `/api/ui/lint` on each tab: `"count":0`.
+33. Open the need list: it lists Bob's needs as the state view's `needs` names them, Hunger first and Temperature last.
+34. Pick Thirst, set the value to 30, and press Set need: the feedback line reads ok, and Bob's `needs.Thirst` is 30.
+35. `/api/ui/lint` on each tab: `"count":0`.
+
+### A mod's need
+
+A separate run: a mod's behavior folder brings a need, and a creature file adds it to humans. Write only the staged copies beside the exe, as scenario 19 says.
+
+1. Exit the game: `curl "http://127.0.0.1:8081/api/control?action=exit"` answers `"shutdown":"complete"`.
+2. Write a staged `config/behaviors/stargazers/stargazing.xml` holding `<behavior id="stargazing" label="Stargazing"><need id="wonder" label="Wonder" seek="40" urgent="20" critical="5"><drains perGameMinute="0.02"/></need></behavior>`.
+3. Write a staged `stargazers.xml` in the human's folder (`assets/world/creatures/Human/`) holding `<creature><behavior id="stargazers/stargazing"/><moodCost need="wonder" cost="12"/></creature>`.
+4. Launch `world-sim --scene=game --background --no-settings`: the game scene loads, and `/api/state?what=scene` names `game`.
+5. Pause (`/api/dev/time?speed=0`), then read Bob in `/api/state?what=colonists`: `needs` lists the shipped eight and then `"Wonder":100`.
+6. Set Bob's Wonder to 0 (`/api/dev/need?colonist=<id>&need=Wonder&value=0`): ok, and a "Wonder set" toast.
+7. Click Bob's card: the info panel's needs list ends with a Wonder bar, empty.
+8. Open the dossier's NEEDS tab: Wonder is under "Comfort" with Temperature, dimmed, since nothing meets it; the breakdown shows a "Wonder" row of -12.
+9. In the developer client's Dev Tools tab press Refresh and pick Bob: the need list ends with Wonder.
+10. `/api/ui/lint` on the dossier: `"count":0`.
+11. Exit the game and delete the two staged files: the staged config and human's folder match the source again.
 
 ### Entering by a dev switch
 

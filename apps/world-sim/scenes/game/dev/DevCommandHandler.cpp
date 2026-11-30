@@ -571,14 +571,13 @@ namespace world_sim {
 		return static_cast<ecs::EntityID>(std::strtoull(spec.c_str(), nullptr, 10));
 	}
 
-	bool DevCommandHandler::parseNeedType(const std::string& name, ecs::NeedType& out) {
-		for (size_t i = 0; i < ecs::kNeedLabels.size(); ++i) {
-			if (equalsIgnoreCase(name, ecs::kNeedLabels[i])) {
-				out = static_cast<ecs::NeedType>(i);
-				return true;
+	std::optional<std::size_t> DevCommandHandler::parseNeed(const ecs::NeedsComponent& needs, const std::string& name) {
+		for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+			if (equalsIgnoreCase(name, needs.labelOf(slot).c_str()) || equalsIgnoreCase(name, needs.nameOf(slot).c_str())) {
+				return slot;
 			}
 		}
-		return false;
+		return std::nullopt;
 	}
 
 	bool DevCommandHandler::equalsIgnoreCase(const std::string& a, const char* b) {
@@ -618,17 +617,18 @@ namespace world_sim {
 			m_ctx.ui->pushNotification("Dev", "No such colonist", ui::ToastSeverity::Warning);
 			return;
 		}
-		ecs::NeedType type{};
-		if (!parseNeedType(param(cmd, "need"), type)) {
+		const std::optional<std::size_t> slot = parseNeed(*needs, param(cmd, "need"));
+		if (!slot) {
 			LOG_WARNING(Game, "[DevAPI] need: unknown need '%s'", param(cmd, "need").c_str());
 			m_ctx.ui->pushNotification("Dev", "Unknown need", ui::ToastSeverity::Warning);
 			return;
 		}
 		float value = std::strtof(param(cmd, "value", "100").c_str(), nullptr);
 		value = value < 0.0F ? 0.0F : (value > 100.0F ? 100.0F : value);
-		needs->get(type).value = value;
-		LOG_INFO(Game, "[DevAPI] need: %s=%.1f on #%llu", ecs::needLabel(type), static_cast<double>(value), static_cast<unsigned long long>(id));
-		m_ctx.ui->pushNotification("Dev", std::string(ecs::needLabel(type)) + " set", ui::ToastSeverity::Info);
+		needs->at(*slot).value = value;
+		const std::string& label = needs->labelOf(*slot);
+		LOG_INFO(Game, "[DevAPI] need: %s=%.1f on #%llu", label.c_str(), static_cast<double>(value), static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", label + " set", ui::ToastSeverity::Info);
 	}
 
 	DevRefusal DevCommandHandler::devAttribute(const app::DevRequest& cmd) {
@@ -1539,8 +1539,8 @@ namespace world_sim {
 				}
 			}
 			out << "],\"needs\":{";
-			for (size_t i = 0; i < ecs::kNeedLabels.size(); ++i) {
-				out << (i > 0 ? "," : "") << "\"" << ecs::kNeedLabels[i] << "\":" << needs.get(static_cast<ecs::NeedType>(i)).value;
+			for (size_t slot = 0; slot < needs.all().size(); ++slot) {
+				out << (slot > 0 ? "," : "") << "\"" << jsonEscape(needs.labelOf(slot)) << "\":" << needs.at(slot).value;
 			}
 			out << "},\"mood\":{\"value\":" << mood.value << ",\"target\":" << mood.target << ",\"band\":\""
 				<< jsonEscape(assets::MoodConfig::Get().bandFor(mood.value).name) << "\",\"cause\":";
@@ -1549,7 +1549,7 @@ namespace world_sim {
 					out << "null";
 					break;
 				case ecs::MoodCauseKind::Need:
-					out << "{\"need\":\"" << ecs::needLabel(mood.cause.need) << "\"}";
+					out << "{\"need\":\"" << jsonEscape(needs.labelOf(mood.cause.need)) << "\"}";
 					break;
 				case ecs::MoodCauseKind::Thought:
 					out << "{\"thought\":" << mood.cause.thought << "}";

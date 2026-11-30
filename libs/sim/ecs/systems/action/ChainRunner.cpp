@@ -487,7 +487,10 @@ namespace ecs {
 				continue;
 			}
 			if (const auto* need = std::get_if<assets::NeedStep>(&step.step)) {
-				actor.needs.get(stepValues.need).move(need->change);
+				// A creature without the need is not moved by the step.
+				if (Need* moved = actor.needs.find(std::string_view(chainWiring.library->needIds[need->need.index]))) {
+					moved->move(need->change);
+				}
 				nextStep(task);
 				continue;
 			}

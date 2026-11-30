@@ -167,23 +167,29 @@ namespace world_sim {
 		// An ASCII separator: the font atlas has no middot.
 		mood->setValueText(std::to_string(static_cast<int>(data.mood)) + "% - " + (data.moodLabel.empty() ? "Mood" : data.moodLabel));
 
-		if (shownActedOn != data.actedOn) {
-			showNeedGroups(data.actedOn);
-		}
-		for (std::size_t i = 0; i < ecs::kNeedCount; ++i) {
-			ui::ProgressBar* meter = needMeters[i].get();
-			const ui::Tone tone = data.isCritical[i] ? ui::Tone::Danger : (data.needsAttention[i] ? ui::Tone::Warning : ui::Tone::Positive);
-			meter->setValue(data.needValues[i] / 100.0F);
+		showNeedGroups(data.needs);
+		for (std::size_t slot = 0; slot < data.needs.size(); ++slot) {
+			const NeedRow&	 need = data.needs[slot];
+			ui::ProgressBar* meter = needMeters[slot].get();
+			const ui::Tone	 tone = need.isCritical ? ui::Tone::Danger : (need.needsAttention ? ui::Tone::Warning : ui::Tone::Positive);
+			meter->setValue(need.value / 100.0F);
 			meter->setTone(tone);
-			meter->setValueText(std::to_string(static_cast<int>(data.needValues[i])) + "%");
+			meter->setValueText(std::to_string(static_cast<int>(need.value)) + "%");
 		}
 		if (!breakdownShown || data.moodBreakdown != shownBreakdown) {
 			showBreakdown(data.moodBreakdown);
 		}
 	}
 
-	void NeedsTabView::showNeedGroups(const std::array<bool, ecs::kNeedCount>& actedOn) {
-		shownActedOn = actedOn;
+	void NeedsTabView::showNeedGroups(const std::vector<NeedRow>& needs) {
+		NeedGroups groups;
+		for (const NeedRow& need : needs) {
+			groups.emplace_back(need.label, need.actedOn);
+		}
+		if (shownGroups == groups) {
+			return;
+		}
+		shownGroups = std::move(groups);
 		const ui::Theme& theme = getContext()->getTheme();
 		ui::Component&	 parent = *needColumn.get();
 		if (needList.get() != nullptr) {
@@ -192,26 +198,27 @@ namespace world_sim {
 		needList = parent.addChild<ui::Component>(
 			{.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kRowGap, .flexGrow = 1.0F}}
 		);
-		const auto addMeter = [&](std::size_t need) {
-			needMeters[need] = needList.addChild<ui::ProgressBar>({
-				.style = {.opacity = actedOn[need] ? 1.0F : kComfortOpacity},
-				.label = ecs::needLabel(static_cast<ecs::NeedType>(need)),
+		needMeters.assign(needs.size(), {});
+		const auto addMeter = [&](std::size_t slot) {
+			needMeters[slot] = needList.addChild<ui::ProgressBar>({
+				.style = {.opacity = needs[slot].actedOn ? 1.0F : kComfortOpacity},
+				.label = needs[slot].label,
 				.controlSize = ui::ControlSize::Sm,
 			});
 		};
 		needList.addChild<tabs::KickerDivider>({.label = "Needs"});
-		for (std::size_t need = 0; need < ecs::kNeedCount; ++need) {
-			if (actedOn[need]) {
-				addMeter(need);
+		for (std::size_t slot = 0; slot < needs.size(); ++slot) {
+			if (needs[slot].actedOn) {
+				addMeter(slot);
 			}
 		}
-		if (std::ranges::all_of(actedOn, [](bool acted) { return acted; })) {
+		if (std::ranges::all_of(needs, &NeedRow::actedOn)) {
 			return;
 		}
 		needList.addChild<tabs::KickerDivider>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .label = "Comfort"});
-		for (std::size_t need = 0; need < ecs::kNeedCount; ++need) {
-			if (!actedOn[need]) {
-				addMeter(need);
+		for (std::size_t slot = 0; slot < needs.size(); ++slot) {
+			if (!needs[slot].actedOn) {
+				addMeter(slot);
 			}
 		}
 		needList.addChild<ui::Text>({

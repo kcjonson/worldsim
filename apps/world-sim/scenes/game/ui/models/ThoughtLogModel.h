@@ -45,9 +45,9 @@ namespace world_sim {
 	};
 
 	struct MoodNeedRow {
-		ecs::NeedType need = ecs::NeedType::Count;
-		std::string	  label;  // "Hunger"
-		std::string	  amount; // "-12.5"
+		uint8_t		need = 0; // its slot in the colonist's need list
+		std::string label;	  // "Hunger"
+		std::string amount;	  // "-12.5"
 
 		bool operator==(const MoodNeedRow& other) const = default;
 	};
@@ -99,9 +99,15 @@ namespace world_sim {
 	/// Major, or with a mood effect: what the log shows by default.
 	[[nodiscard]] bool isNotable(const ecs::Thought& thought);
 
-	/// The mood's parts as MoodSystem last summed them; `thoughts` is null for a colonist who has none yet.
-	[[nodiscard]] MoodBreakdown
-	moodBreakdown(const ecs::ThoughtTypes& types, const ecs::Thoughts* thoughts, const ecs::Mood& mood, double simulationSeconds);
+	/// The mood's parts as MoodSystem last summed them, each need named from the colonist's `needs`; `thoughts` is null
+	/// for a colonist who has none yet.
+	[[nodiscard]] MoodBreakdown moodBreakdown(
+		const ecs::ThoughtTypes&	types,
+		const ecs::Thoughts*		thoughts,
+		const ecs::NeedsComponent& needs,
+		const ecs::Mood&			mood,
+		double						simulationSeconds
+	);
 
 	/// One colonist's log under a filter, the newest `shown` matching thoughts, latest arrival first (a repeat
 	/// folded into a held thought counts as one), then the higher id. Built again only when the colonist, his

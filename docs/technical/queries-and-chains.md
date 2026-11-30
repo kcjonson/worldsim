@@ -2437,6 +2437,14 @@ Rules from the first build of enjoying nature:
 - 2026-11-29: A place a `go` asks its query for again is a new target when it is more than 0.5 m from the old one.
 - 2026-11-29: A creature's needs tab lists the needs it acts on (the hand-written ones and those a `<satisfiedBy>` row names) under Needs, and the rest dimmed under Comfort.
 
+Rules from the first build of the creature's need list:
+
+- 2026-11-30: A creature's need list is its needs in the creature's order, a mod's included; more than 16 is a load error naming the creature.
+- 2026-11-30: A creature without a need the hand-written needs code meets for every colonist is a load error naming the creature and the need; a need that code does not meet may be there or not.
+- 2026-11-30: The need term, a need's chain rows, and a `<need>` step find a creature's need by its id; a creature without it reads unknown, offers nothing, and is not moved.
+- 2026-11-30: The info panel, the needs tab, the mood breakdown, the dev `need` verb, and the developer client list a creature's own needs by their labels; the dev verb takes a need's label or id in any case.
+- 2026-11-30: A need chain's nearest-of round widens by the query its first `go` asks.
+
 Choices made in writing this document, not put to the owner:
 
 - Creature loading: the asset registry reads only the primary file's asset definitions; a creature

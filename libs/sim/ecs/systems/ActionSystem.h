@@ -95,7 +95,7 @@ struct ChainStart {
 	/// The entry its option came from, and the needs it serves (ChainProgress's fields of the same names).
 	ChainEntryKind						   entryKind = ChainEntryKind::None;
 	assets::EntryHandle<assets::WorkEntry> work;
-	uint8_t								   needs = 0;
+	NeedMask							   needs = 0;
 };
 
 /// How running a chain's steps left it.

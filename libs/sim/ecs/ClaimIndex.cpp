@@ -27,11 +27,11 @@ namespace ecs {
 
 		/// The needs a task ranked on `tier` serves: a chain's option's, or a need task's one need. Gathering food is a need
 		/// task on the idle rung and serves none.
-		uint8_t needsOf(const Task& task, uint8_t tier, uint8_t idle) {
+		NeedMask needsOf(const Task& task, uint8_t tier, uint8_t idle) {
 			if (task.type == TaskType::Chain) {
 				return task.chain.needs;
 			}
-			return task.type == TaskType::FulfillNeed && tier != idle ? needBit(task.needToFulfill) : uint8_t{0};
+			return task.type == TaskType::FulfillNeed && tier != idle ? task.needToFulfillBit : NeedMask{0};
 		}
 	} // namespace
 

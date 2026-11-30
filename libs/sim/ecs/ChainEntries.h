@@ -1,11 +1,10 @@
 #pragma once
 
 // Every chain of the behavior library resolved once at load to what the chain runner reads beside the library's own
-// handles: the sim's need for a `<need>` step and the thought type of a `<think>` step, so no step reads an id string
-// when it runs. resolveChainEntries holds the runner's rules, each a load error naming the file, the chain, and the
-// step:
+// handles: the thought type of a `<think>` step, so no step reads an id string when it runs. resolveChainEntries holds
+// the runner's rules, each a load error naming the file, the chain, and the step:
 //
-// - a `<need>` step names a need the sim tracks, and a `<think>` step a thought type;
+// - a `<think>` step names a thought type;
 // - `<run>` and unmet `<have>` steps nest at most ChainProgress::kMaxDepth chains deep (the loader already refuses a
 //   chain that runs itself);
 // - a step names `inbound` only with `in_flight`, which the claim index pairs, and never on a take (the loader already
@@ -16,8 +15,8 @@
 //   used on what its `<go>`'s query never returns (a harvest after a query of piles);
 // - a `<drop>` has a take before it, and `held_gone` ends only a `<do>`;
 // - `<leave_colony/>` is refused: it ends colony membership, which the sim does not have;
-// - a creature's need whose `<satisfiedBy>` names a chain is a need the sim tracks, so the decision can read its level,
-//   and none of NeedsComponent::kActionableNeeds, which the hand-written needs code meets (one owner a need).
+// - a creature's need whose `<satisfiedBy>` names a chain is none of NeedsComponent::kActionableNeeds, which the
+//   hand-written needs code meets (one owner a need).
 //
 // See /docs/technical/queries-and-chains.md (Chains, The runner).
 
@@ -39,8 +38,6 @@ namespace ecs {
 
 	/// What one step reads beyond its library entry.
 	struct ChainStepValues {
-		/// A `<need>` step's need.
-		NeedType need = NeedType::Count;
 		/// A `<think>` step's thought type.
 		ThoughtEventTypeId thought = 0;
 	};

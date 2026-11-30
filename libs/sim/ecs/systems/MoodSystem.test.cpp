@@ -35,7 +35,8 @@ namespace ecs::test {
   <thought id="reeks_30" label="Reeks 30" importance="normal"><feeling is="annoyed" mood="-30" while="wetness > 0" cause="the cause"/></thought>
 )";
 
-		using CostByNeed = std::array<float, kNeedCount>;
+		/// A cost for each of the shipped human's needs, by need type.
+		using CostByNeed = std::array<float, kNeedTypeCount>;
 
 		/// The listed needs at their costs and every other need at 0.
 		CostByNeed costsOf(std::initializer_list<std::pair<NeedType, float>> costs) {
@@ -49,10 +50,15 @@ namespace ecs::test {
 		CostByNeed shippedCosts() {
 			const NeedsComponent needs = ecs::testing::shippedNeeds();
 			CostByNeed			 costs{};
-			for (size_t i = 0; i < kNeedCount; ++i) {
-				costs[i] = needs.needs[i].moodCost;
+			for (size_t i = 0; i < kNeedTypeCount; ++i) {
+				costs[i] = needs.get(static_cast<NeedType>(i)).moodCost;
 			}
 			return costs;
+		}
+
+		/// The need type's slot in the shipped human's need list, which a mood cause names.
+		uint8_t humanSlot(NeedType need) {
+			return static_cast<uint8_t>(*ecs::testing::shippedNeeds().slotOf(need));
 		}
 
 		constexpr const char* kTestConfig = R"(<?xml version="1.0"?>
@@ -128,8 +134,8 @@ namespace ecs::test {
 
 		void setCosts(EntityID who, const CostByNeed& costs) {
 			NeedsComponent& needs = *world.getComponent<NeedsComponent>(who);
-			for (size_t i = 0; i < kNeedCount; ++i) {
-				needs.needs[i].moodCost = costs[i];
+			for (size_t i = 0; i < kNeedTypeCount; ++i) {
+				needs.get(static_cast<NeedType>(i)).moodCost = costs[i];
 			}
 		}
 
@@ -200,8 +206,8 @@ namespace ecs::test {
 		assets::ConfigValidator::clearErrors();
 		EXPECT_TRUE(assets::ConfigValidator::validateMood(shipped));
 		const CostByNeed costs = shippedCosts();
-		for (size_t i = 0; i < kNeedCount; ++i) {
-			EXPECT_GT(costs[i], 0.0F) << needLabel(static_cast<NeedType>(i));
+		for (size_t i = 0; i < kNeedTypeCount; ++i) {
+			EXPECT_GT(costs[i], 0.0F) << needIdOf(static_cast<NeedType>(i));
 		}
 	}
 
@@ -252,7 +258,7 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(moodOf(colonist).target - moodOf(parched).target, -moodOf(parched).needContributions[thirst]);
 
 		for (const EntityID who : {colonist, parched}) {
-			world.getComponent<NeedsComponent>(who)->temperature().moodCost = 0.0F;
+			world.getComponent<NeedsComponent>(who)->get(NeedType::Temperature).moodCost = 0.0F;
 		}
 		world.update(0.0F);
 		EXPECT_FLOAT_EQ(moodOf(colonist).needContributions[hunger], hungerAt20) << "a need costed out moves no other need's cost";
@@ -271,7 +277,7 @@ namespace ecs::test {
 
 	TEST_F(MoodSystemTest, NeedsScoreNeverGoesBelowZero) {
 		useShippedTuning();
-		for (size_t i = 0; i < kNeedCount; ++i) {
+		for (size_t i = 0; i < kNeedTypeCount; ++i) {
 			setNeed(colonist, static_cast<NeedType>(i), 0.0F);
 		}
 		world.update(0.0F);
@@ -291,7 +297,7 @@ namespace ecs::test {
 		EXPECT_EQ(&mood, world.getComponent<Mood>(newcomer));
 		EXPECT_FLOAT_EQ(mood.target, 50.0F);
 		EXPECT_FLOAT_EQ(mood.value, 50.0F);
-		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .need = NeedType::Hunger}));
+		EXPECT_EQ(mood.cause, (MoodCause{.kind = MoodCauseKind::Need, .need = humanSlot(NeedType::Hunger)}));
 		EXPECT_DOUBLE_EQ(mood.easedAt, time->simulationSeconds());
 	}
 
@@ -396,7 +402,7 @@ namespace ecs::test {
 		setNeed(colonist, NeedType::Hunger, 50.0F);
 		setNeed(colonist, NeedType::Thirst, 40.0F);
 		world.update(0.0F);
-		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .need = NeedType::Thirst}));
+		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .need = humanSlot(NeedType::Thirst)}));
 
 		const ThoughtHandle sleptOnGround = give("slept_badly");
 		world.update(0.0F);
@@ -404,7 +410,7 @@ namespace ecs::test {
 
 		setNeed(colonist, NeedType::Hunger, 0.0F);
 		world.update(0.0F);
-		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .need = NeedType::Hunger}));
+		EXPECT_EQ(moodOf(colonist).cause, (MoodCause{.kind = MoodCauseKind::Need, .need = humanSlot(NeedType::Hunger)}));
 	}
 
 	TEST_F(MoodSystemTest, BandBoundaries) {

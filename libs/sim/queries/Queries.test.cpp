@@ -147,7 +147,7 @@ namespace queries::test {
 		ecs::EntityID askForACreatureWithNeeds() {
 			const ecs::EntityID creature = conditionWorld.createEntity();
 			ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
-			for (ecs::Need& need : needs.needs) {
+			for (ecs::Need& need : needs.all()) {
 				need.value = 100.0F;
 			}
 			conditionWorld.addComponent<ecs::NeedsComponent>(creature, needs);
@@ -178,7 +178,7 @@ namespace queries::test {
 
 		/// Claims of `kinds` read for a creature whose option serves hunger on the rung `rung`.
 		[[nodiscard]] static ClaimReading readingAt(uint8_t kinds, std::string_view rung) {
-			return ClaimReading{.kinds = kinds, .needs = ecs::needBit(ecs::NeedType::Hunger), .tier = ecs::rungNamed(rung)};
+			return ClaimReading{.kinds = kinds, .needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger), .tier = ecs::rungNamed(rung)};
 		}
 
 		/// A task in `claimWorld` holding `claim`, on the ladder's rung `rung`, doing `type` (a need task serves hunger);
@@ -188,6 +188,7 @@ namespace queries::test {
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
 			task.type = type;
 			task.needToFulfill = type == ecs::TaskType::FulfillNeed ? ecs::NeedType::Hunger : ecs::NeedType::Count;
+			task.needToFulfillBit = type == ecs::TaskType::FulfillNeed ? ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger) : ecs::NeedMask{0};
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
 			task.priorityTier = ecs::rungNamed(rung);
@@ -713,6 +714,7 @@ namespace queries::test {
 		ecs::Task&			drinking = claimWorld.addComponent<ecs::Task>(thirsty);
 		drinking.type = ecs::TaskType::FulfillNeed;
 		drinking.needToFulfill = ecs::NeedType::Thirst;
+		drinking.needToFulfillBit = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Thirst);
 		drinking.instanceId = 500;
 		drinking.claimSeq = 500;
 		drinking.priorityTier = ecs::rungNamed("ordinary_need");
@@ -735,7 +737,7 @@ namespace queries::test {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
 			task.type = ecs::TaskType::Chain;
-			task.chain.needs = ecs::needBit(need);
+			task.chain.needs = ecs::testing::shippedNeeds().bitOf(need);
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
 			task.priorityTier = ecs::rungNamed("ordinary_need");

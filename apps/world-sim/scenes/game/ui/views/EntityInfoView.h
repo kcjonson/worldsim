@@ -117,7 +117,7 @@ namespace world_sim {
 		ui::Ref<ui::Component>			actionRow;
 		ui::Ref<ui::Button>				draftButton;
 		ui::Ref<ui::Component>			slotsBody;
-		std::vector<ui::Ref<NeedBar>>	needBars; // one per ecs::NeedType
+		std::vector<ui::Ref<NeedBar>>	needBars; // one per slot of a creature's need list (ecs::kNeedCapacity)
 		ui::Ref<ui::Text>				bioAge;
 		ui::Ref<ui::Text>				bioMood;
 		ui::Ref<ui::Text>				gearHands;

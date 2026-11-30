@@ -24,9 +24,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace world_sim {
+
+	namespace {
+		/// The label of the need a need task serves, from the colonist's need list; none when it names none.
+		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
+			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
+			if (needs == nullptr || task.needToFulfill == ecs::NeedType::Count) {
+				return std::nullopt;
+			}
+			const std::optional<std::size_t> slot = needs->slotOf(task.needToFulfill);
+			return slot ? std::optional<std::string>(needs->labelOf(*slot)) : std::nullopt;
+		}
+	} // namespace
 
 	ColonistDetailsModel::UpdateType ColonistDetailsModel::refresh(ecs::World& world, ecs::EntityID colonistId, float deltaTime) {
 		// Check if colonist changed
@@ -68,7 +82,7 @@ namespace world_sim {
 		// Detect what changed
 		if (colonistChanged) {
 			// Save current values for next comparison
-			prevNeedValues = needsData.needValues;
+			prevNeeds = needsData.needs;
 			prevMood = needsData.mood;
 			prevMoodBreakdown = needsData.moodBreakdown;
 			prevGearSig = std::move(gearSig);
@@ -79,14 +93,11 @@ namespace world_sim {
 		}
 
 		// Check for value changes
-		bool valuesChanged = false;
+		bool valuesChanged = needsData.needs.size() != prevNeeds.size();
 
 		// Check needs
-		for (size_t i = 0; i < 8; ++i) {
-			if (std::abs(needsData.needValues[i] - prevNeedValues[i]) > 0.1F) {
-				valuesChanged = true;
-				break;
-			}
+		for (size_t slot = 0; !valuesChanged && slot < needsData.needs.size(); ++slot) {
+			valuesChanged = std::abs(needsData.needs[slot].value - prevNeeds[slot].value) > 0.1F;
 		}
 
 		// Check mood
@@ -125,7 +136,7 @@ namespace world_sim {
 		}
 
 		// Update previous values
-		prevNeedValues = needsData.needValues;
+		prevNeeds = needsData.needs;
 		prevMood = needsData.mood;
 		prevMoodBreakdown = needsData.moodBreakdown;
 		prevGearSig = std::move(gearSig);
@@ -193,7 +204,7 @@ namespace world_sim {
 						std::string dest;
 						switch (task->type) {
 							case ecs::TaskType::FulfillNeed:
-								dest = (task->needToFulfill != ecs::NeedType::Count) ? ecs::needLabel(task->needToFulfill) : "need";
+								dest = servedNeedLabel(world, colonistId, *task).value_or("need");
 								break;
 							case ecs::TaskType::Craft:
 								dest = "crafting station";
@@ -228,9 +239,7 @@ namespace world_sim {
 				// Not moving (Pending/Arrived or non-nav tasks)
 				switch (task->type) {
 					case ecs::TaskType::FulfillNeed:
-						bioData.currentTask = (task->needToFulfill != ecs::NeedType::Count)
-												  ? std::string("Fulfilling ") + ecs::needLabel(task->needToFulfill)
-												  : "Fulfilling need";
+						bioData.currentTask = "Fulfilling " + servedNeedLabel(world, colonistId, *task).value_or("need");
 						break;
 					case ecs::TaskType::Craft:
 						bioData.currentTask = "Crafting " + assets::RecipeRegistry::Get().labelOf(task->craftRecipeDefName);
@@ -270,28 +279,26 @@ namespace world_sim {
 	void ColonistDetailsModel::extractNeedsData(const ecs::World& world, ecs::EntityID colonistId) {
 		const auto* needs = world.getComponent<ecs::NeedsComponent>(colonistId);
 		const auto& decision = world.getSystem<ecs::AIDecisionSystem>();
-		for (size_t need = 0; need < ecs::kNeedCount; ++need) {
-			needsData.actedOn[need] = decision.actsOn(colonistId, static_cast<ecs::NeedType>(need));
-		}
-		if (needs != nullptr) {
-			for (size_t i = 0; i < ecs::kNeedCount; ++i) {
-				const auto& need = needs->needs[i];
-				needsData.needValues[i] = need.value;
-				needsData.needsAttention[i] = need.needsAttention();
-				needsData.isCritical[i] = need.isCritical();
-			}
-		} else {
-			needsData.needValues.fill(100.0F);
-			needsData.needsAttention.fill(false);
-			needsData.isCritical.fill(false);
+		needsData.needs.clear();
+		for (size_t slot = 0; needs != nullptr && slot < needs->all().size(); ++slot) {
+			const ecs::Need& need = needs->at(slot);
+			needsData.needs.push_back({
+				.label = needs->labelOf(slot),
+				.value = need.value,
+				.needsAttention = need.needsAttention(),
+				.isCritical = need.isCritical(),
+				.actedOn = decision.actsOn(colonistId, slot),
+			});
 		}
 		const auto* mood = world.getComponent<ecs::Mood>(colonistId);
 		assert(mood != nullptr && "Every colonist is given a Mood at spawn");
 		needsData.mood = mood->value;
 		needsData.moodLabel = assets::MoodConfig::Get().bandFor(needsData.mood).name;
+		assert(needs != nullptr && "a colonist with a Mood has needs");
 		needsData.moodBreakdown = moodBreakdown(
 			world.getSystem<ecs::ThoughtSystem>().types(),
 			world.getComponent<ecs::Thoughts>(colonistId),
+			*needs,
 			*mood,
 			world.getSystem<ecs::TimeSystem>().simulationSeconds()
 		);

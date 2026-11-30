@@ -42,14 +42,15 @@ namespace ecs {
 		std::vector<assets::ConditionKindDef>& kinds,
 		const std::filesystem::path&			folder,
 		const assets::TraitRegistry&			traits,
-		std::span<const std::string>			chainIds
+		std::span<const std::string>			chainIds,
+		std::span<const std::string>			needIds
 	) {
 		const assets::ConditionConfigLoad config = assets::loadConditionConfig(folder);
 		if (!config.errors.empty()) {
 			return config.errors;
 		}
 		kinds = config.config.kinds;
-		std::vector<std::string> errors = conditions::buildSimVocabulary(vocabulary, config.config, traits, chainIds);
+		std::vector<std::string> errors = conditions::buildSimVocabulary(vocabulary, config.config, traits, chainIds, needIds);
 		if (errors.empty()) {
 			LOG_INFO(Engine, "Loaded condition vocabulary from %s: %zu terms", folder.generic_string().c_str(), vocabulary.termCount());
 		}
@@ -75,8 +76,12 @@ namespace ecs {
 		return errors;
 	}
 
-	ColonistRulesLoad
-	loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, std::span<const std::string> chainIds) {
+	ColonistRulesLoad loadColonistRules(
+		const std::filesystem::path&	   configRoot,
+		const assets::CreatureConfigFiles& human,
+		std::span<const std::string>	   chainIds,
+		std::span<const std::string>	   needIds
+	) {
 		assert(human.errors.empty() && "loadColonistRules takes a human folder with no errors; its errors are the load's");
 		assert(!human.traits.empty() && !human.attributes.empty() && "loadColonistRules reads every kind it loads");
 		ColonistRulesLoad load;
@@ -96,7 +101,7 @@ namespace ecs {
 			return load;
 		}
 		addErrors(
-			load.errors, "conditions", loadConditionVocabulary(*load.rules.vocabulary, load.rules.kinds, configRoot / "conditions", traits, chainIds)
+			load.errors, "conditions", loadConditionVocabulary(*load.rules.vocabulary, load.rules.kinds, configRoot / "conditions", traits, chainIds, needIds)
 		);
 		if (!load.errors.empty()) {
 			return load;

@@ -97,7 +97,7 @@ namespace world_sim {
 		TasksTabData tasksData;
 
 		// Previous values for change detection
-		std::array<float, 8> prevNeedValues{};
+		std::vector<NeedRow> prevNeeds;
 		float				 prevMood = 0.0F;
 		MoodBreakdown		 prevMoodBreakdown;
 		std::string			 prevGearSig;

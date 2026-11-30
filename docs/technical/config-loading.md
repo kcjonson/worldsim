@@ -189,16 +189,17 @@ A need is a `<need>` entry of a behavior, with its three levels and how its leve
 `<setBy>`), and a creature has the needs of the behaviors it includes, each with the `<moodCost>` its
 `<creature>` block gives. An action's `<restore>` names a need some behavior or creature brings; any other
 name is an error. Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the
-human's needs into the levels, drains, and mood costs of the sim's fixed list of needs, and
-`loadGameConfig` returns it beside the library. The fixed list holds exactly the human's eight needs, so a
-need of the human's it does not hold, a need it holds that the human lacks, and a `<drains>` with `<rate>`
-rows are errors naming the creature and the need
-(`[creatures] Human: has no need "hygiene", which the sim tracks for every colonist`). A need set by a
-provider the sim does not answer does not drain and holds at full; the load logs that once at info level.
-There is no C++ default for a level, a drain, or a cost: every colonist's
-`NeedsComponent` is constructed from the loaded `NeedLevels`, each `Need` carrying its thresholds, its
-`decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought sources, and `MoodSystem` read the
-same numbers.
+human's needs, in the creature's order, into its need list: each need's id, label, levels, drain, and mood
+cost, and the slot of each need the hand-written needs code names (`NeedType`). `loadGameConfig` returns it
+beside the library. The list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's
+included, up to 16 (`ecs::kNeedCapacity`). More than 16, a `<drains>` with `<rate>` rows, and a human without
+a need the hand-written needs code meets (hunger, thirst, energy, bladder, digestion, hygiene) are errors
+naming the creature (`[creatures] Human: has no need "hygiene", which the hand-written needs code meets for
+every colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load
+logs that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
+`NeedsComponent` is constructed from the loaded `NeedLevels`, one slot per need of the list with its id and a
+`Need` carrying its thresholds, its `decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought
+sources, `MoodSystem`, the needs tab, and the dev tools read the same needs and the same numbers.
 
 Once the library loads clean, `ecs::resolveActionEntries` (libs/sim/ecs/ActionEntries.h) resolves every action entry, once, to its handle and
 plain values in a table by handle, so nothing reads the library when an action runs. That pass refuses what the
@@ -248,9 +249,10 @@ load logs its counts at info level.
 The names an entry borrows from config that loads after it, a `<scale trait>`, a `<from kind>`, and a
 `<think thought>`, are checked by `assets::checkEntryNames` once `loadColonistRules` has loaded the traits,
 the condition vocabulary, and the thought types, and each one that names nothing is an error in the same
-shape. A thought source's `action` names an action entry by its id (`human/eat`, `craft`); once both have
-loaded, `ThoughtTypes::resolveActions` resolves each, and one that names no action, or names an action group,
-is an error (`[thoughts] events.xml: thought 'ate_good_meal' source 1: no action is called 'human/eats'`).
+shape. A thought source's `action` names an action entry by its id (`human/eat`, `craft`), and its `need` a need
+by its id (`hunger`); once both have loaded, `ThoughtTypes::resolveEntries` resolves each, and one that names no
+action, names an action group, or names no need a behavior or creature brings is an error (`[thoughts]
+events.xml: thought 'ate_good_meal' source 1: no action is called 'human/eats'`).
 Conditions (`when`, `per`) and skill names (`skill`, `<work rate>`) are kept as written and checked by
 nothing at load: the conditions wait on the vocabulary owning the loaded need ids, and no loaded config
 declares the skills.
@@ -304,7 +306,7 @@ Bio tab) takes it from the rules the world was built with. The conditions take t
 Its errors are prefixed `[traits]` and reach the loading scene the same way as theirs.
 
 Five condition symbol sets are owned, listed in `assets::kOwnedSymbolSets` (libs/assets/assets/ConditionConfig.h)
-with their owners: `kind` (the `<Kind>` declarations), `trait` (the trait registry), `need` (`ecs::kNeedLabels`),
+with their owners: `kind` (the `<Kind>` declarations), `trait` (the trait registry), `need` (every need id the behavior library loaded),
 `attribute` (`ecs::kAttributeFields`), and `task` (the sim's task types, `assets::kTaskTypeNames`, and the `<TaskGroup>`
 declarations). The condition loader declares each one closed and empty before filling `kind` and `task` from their
 declarations, and a conditions file declaring any of them with `<Symbols>`, to add names or to open it, is an error

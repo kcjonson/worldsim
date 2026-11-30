@@ -16,8 +16,8 @@
 namespace ecs {
 
 	struct ThoughtSourceState {
-		/// Each need's level when last looked at (Need::level), by NeedType; none before the first look.
-		std::optional<std::array<std::size_t, static_cast<std::size_t>(NeedType::Count)>> needLevels;
+		/// Each need's level when last looked at (Need::level), by slot; none before the first look.
+		std::optional<std::array<uint8_t, kNeedCapacity>> needLevels;
 		/// When each idle source next rolls, on TimeSystem::simulationSeconds(), in the order of the idle
 		/// sources among ThoughtTypes::sources().
 		std::vector<double> idleRollsAt;

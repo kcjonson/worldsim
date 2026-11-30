@@ -232,14 +232,7 @@ namespace ecs {
 				const assets::ChainStep& step = chain.steps[index];
 				const std::string		 where = whereOf(chain, index);
 				ChainStepValues			 values;
-				if (const auto* need = std::get_if<assets::NeedStep>(&step.step)) {
-					const std::optional<NeedType> tracked = trackedNeed(library, need->need);
-					if (tracked) {
-						values.need = *tracked;
-					} else {
-						load.errors.push_back(where + " need \"" + library.needIds[need->need.index] + "\" is no need the sim tracks");
-					}
-				} else if (const auto* think = std::get_if<assets::ThinkStep>(&step.step)) {
+				if (const auto* think = std::get_if<assets::ThinkStep>(&step.step)) {
 					const std::optional<ThoughtEventTypeId> thought =
 						thoughts != nullptr ? thoughts->findType(think->thought) : std::nullopt;
 					if (thought) {
@@ -265,21 +258,15 @@ namespace ecs {
 			checkNesting(library, {static_cast<uint32_t>(&chain - library.chains.data())}, running, load.errors, chain);
 			running.clear();
 		}
-		// A chain a creature's need names is offered for that need, whose level the sim must track, and which the
-		// hand-written needs code does not also meet.
+		// A chain a creature's need names is offered for that need, which the hand-written needs code does not also meet.
 		for (const assets::CreatureEntry& creature : library.creatures) {
 			for (const assets::CreatureNeed& need : creature.needs) {
 				const bool chained = std::ranges::any_of(need.satisfiedBy, [](const assets::SatisfiedBy& row) { return row.chain.has_value(); });
-				if (!chained) {
-					continue;
-				}
-				const std::optional<NeedType> tracked = trackedNeed(library, need.id);
-				const std::string			  named = "[creatures] " + creature.name + ": need \"" + library.needIds[need.id.index] + "\"";
-				if (!tracked) {
-					load.errors.push_back(named + " names a chain in <satisfiedBy>, and is no need the sim tracks");
-				} else if (std::ranges::find(NeedsComponent::kActionableNeeds, *tracked) != NeedsComponent::kActionableNeeds.end()) {
+				const std::optional<NeedType> type = trackedNeed(library, need.id);
+				if (chained && type && std::ranges::find(NeedsComponent::kActionableNeeds, *type) != NeedsComponent::kActionableNeeds.end()) {
 					load.errors.push_back(
-						named + " names a chain in <satisfiedBy>, and the hand-written needs code meets it too; a need has one owner"
+						"[creatures] " + creature.name + ": need \"" + library.needIds[need.id.index] +
+						"\" names a chain in <satisfiedBy>, and the hand-written needs code meets it too; a need has one owner"
 					);
 				}
 			}

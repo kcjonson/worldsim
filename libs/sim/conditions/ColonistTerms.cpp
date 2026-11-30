@@ -64,14 +64,6 @@ namespace conditions {
 			return bindings;
 		}
 
-		std::vector<std::pair<std::string, ecs::NeedType>> engineNeeds() {
-			std::vector<std::pair<std::string, ecs::NeedType>> needs;
-			for (std::size_t index = 0; index < ecs::kNeedLabels.size(); ++index) {
-				needs.emplace_back(conditionName(ecs::kNeedLabels[index]), static_cast<ecs::NeedType>(index));
-			}
-			return needs;
-		}
-
 		std::vector<std::pair<std::string, AttributeMember>> engineAttributes() {
 			std::vector<std::pair<std::string, AttributeMember>> attributes;
 			for (const ecs::AttributeField& field : ecs::kAttributeFields) {
@@ -98,15 +90,18 @@ namespace conditions {
 			}
 		}
 
-		void provideNeed(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
-			auto needs = bindEngineNames(vocabulary, assets::kNeedSymbols, engineNeeds(), errors);
+		/// need(id) takes every need id a behavior or creature brings; a colonist without that need reads unknown.
+		void provideNeed(ConditionVocabulary& vocabulary, std::span<const std::string> needIds, std::vector<std::string>& errors) {
+			std::vector<std::pair<std::string, std::string>> names;
+			for (const std::string& needId : needIds) {
+				names.emplace_back(needId, needId);
+			}
+			auto needs = bindEngineNames(vocabulary, assets::kNeedSymbols, names, errors);
 			record(errors, vocabulary.provide("need", ValueType::Number, {ValueType::Symbol}, [needs](const TermCall& call) {
-				const ecs::NeedType*	   need = needs->find(call.arguments[0].symbol());
+				const std::string*		   needId = needs->find(call.arguments[0].symbol());
 				const ecs::NeedsComponent* component = call.context.world.getComponent<ecs::NeedsComponent>(call.context.colonist);
-				if (need == nullptr || component == nullptr) {
-					return TermValue::unknown();
-				}
-				return TermValue::fromNumber(component->get(*need).value);
+				const ecs::Need*		   need = needId != nullptr && component != nullptr ? component->find(*needId) : nullptr;
+				return need != nullptr ? TermValue::fromNumber(need->value) : TermValue::unknown();
 			}));
 		}
 
@@ -257,9 +252,10 @@ namespace conditions {
 		const assets::ConditionConfig& config,
 		const assets::TraitRegistry&   traits,
 		std::span<const std::string>   chainIds,
+		std::span<const std::string>   needIds,
 		std::vector<std::string>&	   errors
 	) {
-		provideNeed(vocabulary, errors);
+		provideNeed(vocabulary, needIds, errors);
 		provideAttribute(vocabulary, errors);
 		provideTrait(vocabulary, traits, errors);
 		provideCurrentTask(vocabulary, config, chainIds, errors);

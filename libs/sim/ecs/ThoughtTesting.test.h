@@ -42,7 +42,8 @@ namespace ecs::testing {
 		explicit TestThoughtTypes(std::string_view body, std::string_view laterBody = {})
 			: types(vocabulary) {
 			std::vector<assets::ConditionKindDef> kinds;
-			for (const std::string& error : loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), {})) {
+			for (const std::string& error :
+				 loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), {}, shippedEntries().needIds)) {
 				ADD_FAILURE() << error;
 			}
 
@@ -63,7 +64,7 @@ namespace ecs::testing {
 			}
 			errors = loadThoughtTypes(types, folder);
 			if (errors.empty()) {
-				errors = types.resolveActions(shippedEntries());
+				errors = types.resolveEntries(shippedEntries());
 			}
 			std::filesystem::remove_all(folder);
 		}
