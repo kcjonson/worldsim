@@ -8020,6 +8020,52 @@ namespace ecs::test {
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Recreation).value, 50.0F) << "never relaxed at the next one";
 	}
 
+	// A chain's query target that is a parts item used from a use area (rotatable-placed-items 12): the query's route end
+	// is the stand point in the area (QueryWorld::placedItems), and he acts standing in it, never behind the item, where he
+	// starts.
+	TEST_F(ChainMeshTest, AChainsQueryTargetInAPartsItemEndsOnItsStandPointInTheUseArea) {
+		world->registerSystem<PlacedItemSystem>();
+		assets::AssetDefinition well;
+		well.defName = "Test_UseAreaWell";
+		well.assetType = assets::AssetType::Parts;
+		assets::PartsAsset parts{.bodyTopMeters = 0.9F};
+		parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.3F}, {0.6F, 0.3F}, {0.6F, 1.1F}, {-0.6F, 1.1F}}}}});
+		well.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		well.partsColliders.push_back(
+			{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
+		);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(well));
+		constexpr glm::vec2 kWellAt{20.0F, 20.0F};
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		const EntityID item = world->createEntity();
+		world->addComponent<Position>(item, Position{kWellAt});
+		world->addComponent<Rotation>(item, Rotation{0.0F});
+		world->addComponent<Appearance>(item, Appearance{"Test_UseAreaWell"});
+		const EntityID colonist = createTester(kWellAt + glm::vec2{0.0F, -3.0F});
+		addKnownEntity(colonist, kWellAt, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+		std::optional<glm::vec2> routeEnd;
+		std::optional<glm::vec2> actedFrom;
+		for (int i = 0; i < 1500 && !actedFrom.has_value(); ++i) {
+			world->update(kTick);
+			if (!routeEnd.has_value() && unwinding(colonist)) {
+				routeEnd = getTask(colonist)->chain.stepTarget.goal;
+			}
+			if (unwinding(colonist) && world->getComponent<Action>(colonist)->isActive()) {
+				actedFrom = world->getComponent<Position>(colonist)->value;
+			}
+		}
+		ASSERT_TRUE(routeEnd.has_value()) << "the chain never started";
+		const glm::vec2 end = *routeEnd - kWellAt;
+		EXPECT_TRUE(end.y >= 0.3F && end.y <= 1.1F && std::abs(end.x) <= 0.6F)
+			<< "the query's route end is not in the use area: (" << end.x << ", " << end.y << ")";
+		ASSERT_TRUE(actedFrom.has_value()) << "never relaxed at the item";
+		const glm::vec2 local = *actedFrom - kWellAt;
+		EXPECT_GE(local.y, 0.3F + 0.25F) << "not standing in the use area: (" << local.x << ", " << local.y << ")";
+		EXPECT_LE(local.y, 1.1F);
+		EXPECT_LE(std::abs(local.x), 0.6F);
+	}
+
 	// Every water he knows sealed for his width, obstacles felled far off every few ticks: over 10 s at 60
 	// ticks a second, the route requests he makes (his needs' and his wanders') stay few. Rounds of a
 	// sealed need are asked again only as verdicts reach kVerdictMinTicks.
@@ -8744,6 +8790,15 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		ASSERT_EQ(getTask(colonist)->type, TaskType::Craft) << "never set off to craft";
+		const uint64_t craftInstance = getTask(colonist)->instanceId;
+		const auto	   claimsOfCraft = [&] {
+			std::size_t count = 0;
+			world->getSystem<AIDecisionSystem>().claimIndex().forEachClaim([&](const Claim&, const ClaimHolder& holder) {
+				count += holder.instanceId == craftInstance ? 1U : 0U;
+			});
+			return count;
+		};
+		ASSERT_GT(claimsOfCraft(), 0U) << "the craft claims its station";
 
 		const EntityID box = addBlocker();
 		bool		   dropped = false;
@@ -8752,6 +8807,8 @@ namespace ecs::test {
 			EXPECT_NE(craftStatus(station), GoalStatus::Blocked);
 			dropped = dropped || getTask(colonist)->type != TaskType::Craft;
 		}
+		// Only lower rungs are left to him (idle), and his claims still go.
+		EXPECT_EQ(claimsOfCraft(), 0U) << "the dropped craft's claims stayed";
 		EXPECT_EQ(useOf(station), UseState::Blocked);
 		EXPECT_EQ(blockedToasts, 1) << "told once, not every tick";
 		EXPECT_EQ(craftStatus(station), GoalStatus::NowhereToStand);
