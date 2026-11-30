@@ -8,7 +8,7 @@
 // the snap engine's own queries and radii (nearestFoundationCorner, nearestFoundationEdge), so
 // this tool and the freeform tool land on existing geometry alike; then the pointer, with the
 // second corner's two sides rounded to the length increment from the first corner while Round
-// lengths is on. There is no grid.
+// lengths is on.
 
 #include "ConstructionWorld.h"
 #include "DrawingAids.h"

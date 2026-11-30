@@ -49,7 +49,7 @@ namespace {
 		return (root / "assets" / "config" / "construction").string();
 	}
 
-	// The zoom these cases draw at, 48 px per metre (kPixelsPerMeter 8 times 6): the closest band\x27s, where Round
+	// The zoom these cases draw at, 48 px per metre (kPixelsPerMeter 8 times 6): the closest band's, where Round
 	// lengths rounds to 0.1 m. The catch distances are their screen pixels there.
 	constexpr float kDrawingZoom = 6.0F;
 
@@ -598,9 +598,9 @@ namespace {
 
 } // namespace
 
-// The closing segment crosses the wall. The two placed segments would build and the closing
-// one would not, so there is no halo and the band reads invalid; the click still builds the two.
-TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickBuildsTheRest) {
+// The closing segment crosses the wall: no halo, the band reads invalid, and the click places nothing.
+// Ending the chain builds the two placed segments.
+TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickPlacesNothing) {
 	placeFreeform({{1.6F, 1.2F}, {1.6F, -0.8F}, {-0.6F, -1.1F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
 	hover({1.6F, 1.2F});
@@ -609,35 +609,62 @@ TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickBuil
 	EXPECT_FALSE(verdict.valid);
 	EXPECT_TRUE(verdict.markerInvalid);
 	EXPECT_FALSE(drawing->status().valid);
-	EXPECT_EQ(drawing->status().message, "wall: " + construction::validationReason(construction::ValidationCode::XCrossing));
+	const std::string crossing = construction::validationReason(construction::ValidationCode::XCrossing);
+	EXPECT_EQ(drawing->status().message, "wall: " + crossing);
 	clickWith(*drawing, {1.6F, 1.2F});
-	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(drawing->status().pointCount, 3);
+	EXPECT_EQ(segmentCount(), 1U);
+	EXPECT_EQ(lastToast(), "Invalid point: " + crossing);
+	ASSERT_TRUE(drawing->finishChain());
 	EXPECT_EQ(segmentCount(), 1U + 2U) << lastToast();
-	EXPECT_EQ(toasts.back().second, "2 segments (Wood)");
+	EXPECT_EQ(lastToast(), "Wall placed: 2 segments (Wood)");
 }
 
-// The close that built part of the chain cleared the tool: before any move, the strip and
-// the marker read as an empty tool's, not as the refused close.
-TEST_F(DrawingWallCloseTest, RightAfterAPartialCloseThePictureReadsValid) {
-	placeFreeform({{1.6F, 1.2F}, {1.6F, -0.8F}, {-0.6F, -1.1F}});
-	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	clickWith(*drawing, {1.6F, 1.2F});
-	ASSERT_EQ(drawing->status().pointCount, 0);
-	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
-	EXPECT_FALSE(drawing->previewVerdict().markerInvalid);
+// A segment drawn across a wall, or along one, reads red with the reason the end of the chain would
+// skip it for, and its click places nothing.
+TEST_F(DrawingWallCloseTest, ASegmentAcrossOrAlongAWallIsRefusedAsDrawn) {
+	struct Case {
+		const char*					   name;
+		glm::vec2					   start;
+		glm::vec2					   end;
+		construction::ValidationCode code;
+	};
+	for (const Case& round : {Case{"across", {0.0F, 1.5F}, {0.0F, -1.5F}, construction::ValidationCode::XCrossing},
+							  Case{"along", {-2.0F, 0.1F}, {2.0F, 0.1F}, construction::ValidationCode::WallsOverlap}}) {
+		SCOPED_TRACE(round.name);
+		const std::string reason = construction::validationReason(round.code);
+		placeFreeform({round.start});
+		ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+		hoverFreeform(round.end);
+		EXPECT_FALSE(drawing->previewVerdict().valid);
+		EXPECT_FALSE(drawing->status().valid);
+		EXPECT_EQ(drawing->status().message, reason);
+		clickFreeform(round.end);
+		EXPECT_EQ(drawing->status().pointCount, 1);
+		EXPECT_EQ(lastToast(), "Invalid point: " + reason);
+		ASSERT_TRUE(drawing->finishChain());
+		EXPECT_EQ(segmentCount(), 1U);
+	}
 }
 
-// An earlier segment crosses the wall and the closing one does not: the same.
-TEST_F(DrawingWallCloseTest, EarlierSegmentAcrossAWallDrawsNoHaloAndTheClickBuildsTheRest) {
-	placeFreeform({{0.0F, 1.5F}, {0.0F, -1.5F}, {3.0F, -1.0F}});
+// A wall committed across a placed segment before the chain ends, with no move since: the end of the
+// chain builds what still passes and tells how many it did not build, and why.
+TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) {
+	placeFreeform({{3.0F, 1.0F}, {3.0F, -2.0F}, {6.0F, -1.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	hover({0.0F, 1.5F});
-	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	EXPECT_FALSE(drawing->previewVerdict().valid);
-	EXPECT_FALSE(drawing->status().valid);
-	clickWith(*drawing, {0.0F, 1.5F});
-	EXPECT_EQ(drawing->status().pointCount, 0);
-	EXPECT_EQ(segmentCount(), 1U + 2U) << lastToast();
+	const construction::FoundationId host = drawing->world().foundations().front().id;
+	ASSERT_TRUE(drawing->world()
+					.commitSegment(
+						geometry::quantize(Foundation::Vec2{2.0F, -0.5F}), geometry::quantize(Foundation::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						drawing->world().version()
+					)
+					.ok());
+	toasts.clear();
+	ASSERT_TRUE(drawing->finishChain());
+	EXPECT_EQ(segmentCount(), 2U + 1U);
+	ASSERT_EQ(toasts.size(), 2U);
+	EXPECT_EQ(toasts[0].first + ": " + toasts[0].second, "Wall placed: 1 segment (Wood)");
+	EXPECT_EQ(lastToast(), "Wall not built: 1 segment: " + construction::validationReason(construction::ValidationCode::XCrossing));
 }
 
 // Clear of the wall, the whole chain builds: the halo, and three new segments.
@@ -1507,7 +1534,7 @@ namespace {
 
 } // namespace
 
-// No grid: the first corner is the pointer's, and the second's sides round to 0.1 m from it.
+// The first corner is the pointer's, and the second's sides round to 0.1 m from it.
 TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleWithItsSidesRoundedFromTheFirstCorner) {
 	clickCorner({2.37F, 0.83F});
 	EXPECT_EQ(drawing->status().pointCount, 1);
@@ -1608,7 +1635,7 @@ TEST_F(DrawingRectangleTest, AReleaseFourToEightPixelsFromThePressIsADrag) {
 	EXPECT_EQ(toasts.back().first, "Cannot place");
 }
 
-/// Alt places the first corner at the pointer; the second's sides round from it.
+// Alt places the first corner at the pointer; the second's sides round from it.
 TEST_F(DrawingRectangleTest, AltOnTheFirstPressPlacesTheRawPointer) {
 	const glm::vec2 raw{2.3F, 0.8F};
 	const glm::vec2 corner = seen.screenOf(raw);

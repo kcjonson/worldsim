@@ -607,8 +607,9 @@ namespace world_sim {
 		/// commits (commitShape, commitFoundationEdit), refused here exactly when the click
 		/// refuses. Wall: the chain with the closing point added, accepted only when its ground
 		/// passes and every segment passes the check commitWallChain gives it, so a refusal
-		/// means not all of the chain would be built; the wall click does not run this, and
-		/// still builds the segments that pass. The preview, the marker, the status strip, and
+		/// means not all of the chain would be built. The wall click does not run this: it
+		/// refuses a closing segment the commit would skip (wallCommitRefusal_), and builds the
+		/// earlier segments that still pass. The preview, the marker, the status strip, and
 		/// the edit's outline and reason read it while the next click closes. Reads the move
 		/// that just ran (its snap, and for an edit editPreview_), so call it after one.
 		struct CloseVerdict {
@@ -628,11 +629,13 @@ namespace world_sim {
 		/// The wall chain's segments, committed into `into` the way commitWallChain commits
 		/// them: each consecutive pair through validateWallSegment, then commitSegment,
 		/// skipping a pair that fails either. commitWallChain runs it on the construction
-		/// world; the close verdict runs it on a copy, to learn whether all of it would build.
+		/// world; the close verdict and each move run it on a copy, to learn whether all of it,
+		/// or the segment to the cursor, would build.
 		struct WallChainCommit {
 			int			committed = 0;	 // segments created, a split counting each part
 			int			rejected = 0;	 // pairs skipped
 			std::string firstRefusal; // why the first skipped pair was, empty when none was
+			std::string lastRefusal;  // why the chain's last pair was skipped, empty when it was committed
 		};
 		[[nodiscard]] WallChainCommit
 		commitWallSegments(construction::ConstructionWorld& into, const std::vector<Foundation::Vec2>& chain, const assets::ThicknessPreset& preset) const;
@@ -782,6 +785,7 @@ namespace world_sim {
 		construction::SnapResult		snapMemoResult_;
 		construction::ValidationResult	snapMemoValidation_;
 		std::optional<CloseVerdict>		snapMemoClosedShape_; // closedShapeCheck(), filled when first needed
+		std::string						snapMemoWallCommitRefusal_; // wallCommitRefusal_ as the memo's snap found it
 		std::uint64_t					snapEvaluationCount_ = 0;
 
 		// Foundation tool: true when the next click will CLOSE the shape rather than
@@ -805,6 +809,10 @@ namespace world_sim {
 		// The wall tool: why the segment from the last placed point to the snapped cursor may not be built
 		// (placementRefusal), empty when it may or with no point placed. Sets cursorOffBuildableGround.
 		std::string wallSegmentRefusal_;
+		// The wall tool: why the end of the chain would skip the segment to the snapped cursor, found by
+		// committing the chain with the cursor added into a copy of the world (commitWallSegments): a
+		// crossing, an overlap, a placed item. Empty when it would build, or with no point placed.
+		std::string wallCommitRefusal_;
 
 		// Rectangle tool: the corners and the size label of the rectangle the first corner
 		// (points_) and the snapped cursor span, refreshed every move; empty when they make

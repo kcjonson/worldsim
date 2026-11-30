@@ -1703,9 +1703,9 @@ namespace world_sim {
 				result.strokes.push_back(dash);
 			}
 
-			// The prototype's raw pointer, under the snapped-point marker: while the snap moved the point,
-			// a dotted pull line from the pointer to it, then a hollow ring round the pointer; each a
-			// colored stroke over a dark one.
+			// The prototype's raw pointer, under the snapped-point marker: a hollow ring round the pointer,
+			// drawn whenever a pointer is followed, and under it, while the snap moved the point, a dotted
+			// pull line from the pointer to it; each a colored stroke over a dark one.
 			void planPointer() {
 				if (!rawPointer) {
 					return;

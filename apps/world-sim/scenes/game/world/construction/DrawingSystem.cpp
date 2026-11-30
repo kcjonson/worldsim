@@ -413,6 +413,7 @@ namespace world_sim {
 		pendingClose_ = {};
 		cursorOffBuildableGround = false;
 		wallSegmentRefusal_.clear();
+		wallCommitRefusal_.clear();
 		rectangleCorners_.clear();
 		rectangleLabel_.clear();
 		rectangleSnapKind_ = construction::RectangleSnapKind::None;
@@ -665,6 +666,7 @@ namespace world_sim {
 		willClose_ = false;		// recomputed on the next move; don't leave a stale closing halo
 		cursorOffBuildableGround = false; // recomputed on the next move
 		wallSegmentRefusal_.clear();
+		wallCommitRefusal_.clear();
 		editPreviewActive_ = false;
 		pendingClose_ = {};
 		if (points_.empty()) {
@@ -946,6 +948,9 @@ namespace world_sim {
 		}
 		if (!lastValidation_.ok()) {
 			return {.valid = false, .reason = construction::validationReason(lastValidation_.code)};
+		}
+		if (activeTool_ == ToolKind::Wall && !wallCommitRefusal_.empty()) {
+			return {.valid = false, .reason = wallCommitRefusal_};
 		}
 		if (activeTool_ == ToolKind::FoundationEdit && editPreviewActive_ && !editPreview_.ok()) {
 			return {.valid = false, .reason = construction::validationReason(editPreview_.validation.code)};
@@ -1359,10 +1364,20 @@ namespace world_sim {
 				const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
 				snapMemoValidation_ = validator.validateWallPoint(points_, snapMemoResult_.point, *preset, host);
 			}
+			// The segment to the cursor goes through the end of the chain's own commit, on a copy of the
+			// world, so a segment drawn green is one the end of the chain builds.
+			snapMemoWallCommitRefusal_.clear();
+			if (preset != nullptr && snapMemoValidation_.ok() && !points_.empty()) {
+				std::vector<Foundation::Vec2> chain = points_;
+				chain.push_back(snapMemoResult_.point);
+				ec::ConstructionWorld trial = constructionWorld_;
+				snapMemoWallCommitRefusal_ = commitWallSegments(trial, chain, *preset).lastRefusal;
+			}
 		}
 		lastSnap_ = snapMemoResult_;
 		cursor_ = lastSnap_.point;
 		lastValidation_ = snapMemoValidation_;
+		wallCommitRefusal_ = snapMemoWallCommitRefusal_;
 		// Placed items move without the snap's inputs moving, so this is read on every move, outside the memo.
 		if (preset != nullptr && lastValidation_.ok() && !points_.empty()) {
 			std::vector<Foundation::Vec2> chain = points_;
@@ -1454,6 +1469,12 @@ namespace world_sim {
 			}
 			return true;
 		}
+		if (!wallCommitRefusal_.empty()) {
+			if (callbacks_.onToast) {
+				callbacks_.onToast("Invalid point", wallCommitRefusal_);
+			}
+			return true;
+		}
 
 		const bool closes = ec::closesWallChain(points_, cursor_);
 		points_.push_back(cursor_);
@@ -1492,13 +1513,15 @@ namespace world_sim {
 		// every segment created/split above, and destroys any orphaned by a split.
 		reconcileSegmentEntities();
 
+		// Each segment was checked as it was drawn, but the world can change before the chain ends (another
+		// commit, the dev walls verb), so a segment skipped here is still told, never dropped silently.
 		if (callbacks_.onToast) {
+			const auto segments = [](int count) { return std::to_string(count) + (count == 1 ? " segment" : " segments"); };
 			if (commit.committed > 0) {
-				char buf[48];
-				std::snprintf(buf, sizeof(buf), "%d segment%s", commit.committed, commit.committed == 1 ? "" : "s");
-				callbacks_.onToast("Wall placed", std::string(buf) + " (" + activeMaterial_ + ")");
-			} else if (commit.rejected > 0) {
-				callbacks_.onToast("Wall rejected", "no valid segments");
+				callbacks_.onToast("Wall placed", segments(commit.committed) + " (" + activeMaterial_ + ")");
+			}
+			if (commit.rejected > 0) {
+				callbacks_.onToast("Wall not built", segments(commit.rejected) + ": " + commit.firstRefusal);
 			}
 		}
 
@@ -1518,18 +1541,22 @@ namespace world_sim {
 		// The validator reads `into`, so each pair is checked against the ones committed before it.
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), into);
 		WallChainCommit							  commit;
-		const auto								  skip = [&commit](std::string reason) {
+		std::size_t								  pair = 0;
+		const auto								  skip = [&commit, &pair, &chain](const std::string& reason) {
 			 ++commit.rejected;
 			 if (commit.firstRefusal.empty()) {
-				 commit.firstRefusal = std::move(reason);
+				 commit.firstRefusal = reason;
+			 }
+			 if (pair + 2 == chain.size()) {
+				 commit.lastRefusal = reason;
 			 }
 		};
 		// Read once, from the world committed into: every segment of the chain shares it, so the
 		// chain is one owner (D12). A trial on a copy reads the same value the real commit will.
 		const std::uint64_t placementOrder = into.version();
-		for (std::size_t i = 0; i + 1 < chain.size(); ++i) {
-			const Foundation::Vec2 start = chain[i];
-			const Foundation::Vec2 end = chain[i + 1];
+		for (; pair + 1 < chain.size(); ++pair) {
+			const Foundation::Vec2 start = chain[pair];
+			const Foundation::Vec2 end = chain[pair + 1];
 
 			// Reject-don't-repair: skip the bad segment, keep the rest.
 			if (const construction::ValidationResult check = validator.validateWallSegment(start, end, preset, wallHost_); !check.ok()) {
@@ -2345,7 +2372,8 @@ namespace world_sim {
 		const bool				valid = previewVerdict().valid;
 		const Foundation::Color okColor = validColor_;	  // green
 		const Foundation::Color badColor = invalidColor_; // red
-		const Foundation::Color lineColor = valid ? okColor : badColor;
+		const Foundation::Color drawnColor = toColor(previewStyle.drawingColor);
+		const Foundation::Color lineColor = valid ? drawnColor : badColor;
 
 		std::vector<Foundation::Vec2> screen;
 		screen.reserve(points_.size());
@@ -2365,7 +2393,7 @@ namespace world_sim {
 			Renderer::Primitives::drawLine({
 				.start = screen[i],
 				.end = screen[i + 1],
-				.style = {.color = okColor, .width = previewStyle.lineWidth},
+				.style = {.color = drawnColor, .width = previewStyle.lineWidth},
 				.id = "drawing_edge",
 				.key = 901,
 			});
@@ -2828,6 +2856,7 @@ namespace world_sim {
 		const bool				valid = previewVerdict().valid;
 		const Foundation::Color okColor = validColor_;	  // green
 		const Foundation::Color badColor = invalidColor_; // red
+		const Foundation::Color drawnColor = toColor(previewStyle.drawingColor);
 
 		std::vector<Foundation::Vec2> screen;
 		screen.reserve(points_.size());
@@ -2870,20 +2899,20 @@ namespace world_sim {
 			Renderer::Primitives::drawLine({
 				.start = screen[i],
 				.end = screen[i + 1],
-				.style = {.color = okColor, .width = previewStyle.lineWidth},
+				.style = {.color = drawnColor, .width = previewStyle.lineWidth},
 				.id = "wall_centerline",
 				.key = 907,
 			});
 		}
 
 		// While the tool follows the pointer: the rubber band's centerline from the last point to the
-		// snapped point, then the snap feedback, whose keys (911 up) put it over the bands, the
+		// snapped point, then the snap feedback, whose keys (912 up) put it over the bands, the
 		// centerlines, and the vertex dots.
 		if (pointerPreview().snapFeedback && !points_.empty()) {
 			Renderer::Primitives::drawLine({
 				.start = screen.back(),
 				.end = toScreen(cursor_),
-				.style = {.color = valid ? okColor : badColor, .width = previewStyle.lineWidth},
+				.style = {.color = valid ? drawnColor : badColor, .width = previewStyle.lineWidth},
 				.id = "wall_rubberband",
 				.key = 908,
 			});

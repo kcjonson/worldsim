@@ -43,7 +43,7 @@ namespace {
 
 } // namespace
 
-// No grid: the first corner goes where the pointer is, and with Round lengths on the second
+// The first corner goes where the pointer is, and with Round lengths on the second
 // corner's sides round to 0.1 m from the first corner, either way from it.
 TEST(RectangleSnap, TheCornersGoWhereThePointerIsWithTheSidesRoundedFromTheFirst) {
 	const ConstructionWorld	  world = shackWorld();

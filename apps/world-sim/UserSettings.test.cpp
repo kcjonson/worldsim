@@ -59,7 +59,7 @@ TEST_F(UserSettingsFile, SettingsComeBackAsTheyWereStored) {
 }
 
 // A load resets every value before reading it, so whatever was on before, a value the file gets wrong or
-/// leaves out reads as its default: the suggested-site markers off. A --no-settings launch loads an empty file.
+// leaves out reads as its default: the suggested-site markers off. A --no-settings launch loads an empty file.
 TEST_F(UserSettingsFile, MalformedOrUnofferedValuesKeepTheDefaults) {
 	world_sim::UserSettings& settings = world_sim::UserSettings::Get();
 	settings.landing.showSuggestedSites = true;

@@ -2995,7 +2995,7 @@ TEST_F(RectangleFeedbackTest, TheSnappedPointMarkerSitsOnTheCornerOverTheRings) 
 				for (const FeedbackRing& ring : result.rings) {
 					EXPECT_LT(ring.layer, FeedbackLayer::CursorOutline) << "the ring under the marker";
 				}
-				EXPECT_TRUE(crossAt(result, corner).empty()) << "no grid, no cross";
+				EXPECT_TRUE(crossAt(result, corner).empty());
 			}
 		}
 	}
