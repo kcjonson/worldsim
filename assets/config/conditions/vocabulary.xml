@@ -79,6 +79,10 @@
   <Term name="need" result="Number">
     <Parameter type="Symbol" symbols="need"/>
   </Term>
+  <!-- True while the need is below its seek level. -->
+  <Term name="seeking" result="Truth">
+    <Parameter type="Symbol" symbols="need"/>
+  </Term>
   <Term name="attribute" result="Number">
     <Parameter type="Symbol" symbols="attribute"/>
   </Term>

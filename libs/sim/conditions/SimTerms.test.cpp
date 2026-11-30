@@ -154,7 +154,7 @@ namespace {
 TEST_F(SimTermsTest, TheShippedVocabularyDeclaresEveryTermTheSpecsName) {
 	for (const char* name : {"near",		   "count_near",   "in_room",		"room_occupants", "unexplored_in_sight",
 							 "observed",	   "owner",		   "owner_present", "opinion",		  "likes",
-							 "dislikes",	   "recent_event", "mood",			"mood_cause",	  "need",
+							 "dislikes",	   "recent_event", "mood",			"mood_cause",	  "need",		   "seeking",
 							 "attribute",	   "trait",		   "current_task",	"mid_craft",	  "hours_worked",
 							 "holds_in_a_row", "affinity",	   "time_below",	"scarcity",		  "colony_mood",
 							 "hour",		   "is_night",	   "wetness",		"feels_hot",	  "feels_cold"}) {
@@ -196,6 +196,16 @@ TEST_F(SimTermsTest, NeedReadsTheNeedsValue) {
 	EXPECT_EQ(evaluate("need(hunger) < 20"), Truth::True);
 	EXPECT_EQ(evaluate("need(thirst) < 20"), Truth::False);
 	EXPECT_FALSE(vocabulary.parse("need(hungr) < 20").ok());
+}
+
+TEST_F(SimTermsTest, SeekingIsTrueWhileTheNeedIsBelowItsSeekLevel) {
+	EXPECT_EQ(evaluate("seeking(hunger)"), Truth::True);
+	EXPECT_EQ(evaluate("seeking(thirst)"), Truth::False);
+	ecs::Need& hunger = world.getComponent<ecs::NeedsComponent>(colonist)->hunger();
+	hunger.value = hunger.seekThreshold;
+	EXPECT_EQ(evaluate("seeking(hunger)"), Truth::False) << "at the seek level is not below it";
+	EXPECT_EQ(evaluate("seeking(hunger)", world.createEntity()), Truth::Unknown) << "a creature without needs";
+	EXPECT_FALSE(vocabulary.parse("seeking(hungr)").ok());
 }
 
 TEST_F(SimTermsTest, AttributeReadsTheAttributes) {
