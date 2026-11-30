@@ -452,7 +452,7 @@ Farming needs three facts per plant from the colony's knowledge, which research 
 
 ### Seed demand
 
-Each crop the colony cultivates has a standing seed goal, all year. While the colony holds less of that crop's seed than its reserve (below), colonists gather it from every remembered wild source that is in seed (Harvest Wild) and from every planting in seed (Harvest Crops), and the seed goes to storage. The goal doesn't wait for a sowing window. Wild sources seed in their own season, and seed gathered out of season waits in storage: wild barley gathered in late summer is sown the next spring, or that autumn for an autumn-sown crop like winter wheat.
+Each crop the colony cultivates has a standing seed goal, all year. While the colony holds less of that crop's seed than its reserve (below), colonists gather it from every remembered wild source that is in seed (Harvest Wild) and from every planting in seed (Harvest Crops), and the seed goes to storage. A crop with no wild form has nothing to gather until seed arrives from salvage, trade, other survivors, or discovery; its goal stays open and the panel reads `No known source`. The goal doesn't wait for a sowing window. Wild sources seed in their own season, and seed gathered out of season waits in storage: wild barley gathered in late summer is sown the next spring, or that autumn for an autumn-sown crop like winter wheat.
 
 ### The seed reserve
 
@@ -689,7 +689,7 @@ Where a field is matters more here than in other colony games, and the game show
 | Wetness and water table | [Groundwater](./groundwater.md) | Whether a crop needs watering, waterlogging, where water-loving crops can grow |
 | Distance to water | Terrain polygons | Whether hand watering can reach |
 | Stoniness | [Soil](./soil.md) | Tilling work, root crop yield, the stones picked |
-| Biome | Worldgen | Which wild plants become weeds, which crops grow wild nearby as seed sources |
+| Biome | Worldgen | Which wild plants become weeds, which crops, if any, grow wild nearby as seed sources |
 | Existing cover | The world | How much clearing and breaking ground the field needs |
 
 The player sees it in four places: the suitability overlay and pointer readout while drawing, the crop picker's per-field fit, the field panel's soil summary, and inspection of any stand.
