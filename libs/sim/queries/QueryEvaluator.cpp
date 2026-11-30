@@ -1673,7 +1673,8 @@ namespace queries {
 		uint64_t conditionStamp = 0;
 		/// The smallest `<exclude fact="distance" above>` among the rows that apply.
 		float distanceAbove = kInfinity;
-		/// Every prefer row that applies ranks a place below what it keeps, whatever the place.
+		/// The prefer rows rank every place below what they keep, wherever the place is, so place rows are walked
+		/// only while nothing of the upper class survives.
 		bool						  placesRankBelow = false;
 		Record*						  record = nullptr;
 		uint64_t					  definitionStamp = 0;
