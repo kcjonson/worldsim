@@ -1091,6 +1091,10 @@ namespace {
 			m_entityRenderer->setSelectionOutline(m_selectionSystem->buildEntityOutline());
 			m_entityRenderer->render(*m_placementExecutor, m_processedChunks, dynamicEntities, drawBound, *m_camera, w, h);
 			float entityMs = elapsedMs(entityStart, Clock::now());
+			if (!m_silhouettesRequested) {
+				m_silhouettesRequested = true;
+				requestSilhouettes();
+			}
 
 			// Player visibility: unseen ground black, seen ground out of sight tinted. Over everything the
 			// world draws, under every overlay, preview, marker and ghost drawn after it.
@@ -1175,6 +1179,9 @@ namespace {
 
 		void onExit() override {
 			LOG_INFO(Game, "GameScene - Exiting");
+
+			// The silhouette builds this scene started; at most the build in progress is waited for.
+			assets::AssetRegistry::Get().stopSilhouettePrewarm();
 
 			// The dev routes and the camera control point into the systems below
 			m_devRegistrations.clear();
@@ -2327,8 +2334,31 @@ namespace {
 		// Async chunk processor (shared implementation with GameLoadingScene)
 		std::unique_ptr<assets::AsyncChunkProcessor> m_asyncProcessor;
 
+		// Starts the background build of the selection silhouettes, the loaded world's placed templates first, once the
+		// world is loaded and drawing, so the builds never compete with the load (AssetRegistry::prewarmSilhouettes).
+		void requestSilhouettes() {
+			const auto			  start = Clock::now();
+			std::vector<uint32_t> placed;
+			for (const world::ChunkCoordinate& coord : m_processedChunks) {
+				if (const assets::SpatialIndex* index = m_placementExecutor->getChunkIndex(coord); index != nullptr) {
+					for (const assets::PlacedEntity& entity : index->allEntities()) {
+						placed.push_back(entity.templateId);
+					}
+				}
+			}
+			std::sort(placed.begin(), placed.end());
+			placed.erase(std::unique(placed.begin(), placed.end()), placed.end());
+			assets::AssetRegistry::Get().prewarmSilhouettes(placed);
+			LOG_DEBUG(
+				Engine, "Asked for the selection silhouettes, %zu placed templates first, in %.1f ms", placed.size(), elapsedMs(start, Clock::now())
+			);
+		}
+
 		// Track processed chunk coordinates for cleanup detection
 		std::unordered_set<world::ChunkCoordinate> m_processedChunks;
+
+		// Whether the first frame has asked for the selection silhouettes (requestSilhouettes).
+		bool m_silhouettesRequested = false;
 
 		// Timing for metrics (persistent vectors to avoid per-frame heap allocation)
 		float									 m_lastUpdateMs = 0.0F;
