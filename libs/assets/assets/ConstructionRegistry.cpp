@@ -342,20 +342,18 @@ namespace assets {
 
 		cfg.angleIncrementDegrees = root.child("angleIncrementDegrees").text().as_float(15.0F);
 
-		cfg.vertexSnapRadiusMeters = root.child("vertexSnapRadiusMeters").text().as_float(0.4F);
-		cfg.vertexSnapRadiusMm = toMm(cfg.vertexSnapRadiusMeters);
-
-		cfg.edgeSnapRadiusMeters = root.child("edgeSnapRadiusMeters").text().as_float(0.3F);
-		cfg.edgeSnapRadiusMm = toMm(cfg.edgeSnapRadiusMeters);
-
 		const auto number = [&root](const char* tag, float fallback) { return root.child(tag).text().as_float(fallback); };
 		const auto count = [&root](const char* tag, int fallback) { return root.child(tag).text().as_int(fallback); };
 		const auto flag = [&root](const char* tag, bool fallback) { return root.child(tag).text().as_bool(fallback); };
 
+		cfg.vertexSnapRadiusPx = number("vertexSnapRadiusPx", cfg.vertexSnapRadiusPx);
+		cfg.edgeSnapRadiusPx = number("edgeSnapRadiusPx", cfg.edgeSnapRadiusPx);
 		cfg.itemAlignRangeMeters = number("itemAlignRangeMeters", cfg.itemAlignRangeMeters);
+		cfg.originCloseRadiusPx = number("originCloseRadiusPx", cfg.originCloseRadiusPx);
+		cfg.guideTolerancePx = number("guideTolerancePx", cfg.guideTolerancePx);
+		cfg.guideCrossingRadiusPx = number("guideCrossingRadiusPx", cfg.guideCrossingRadiusPx);
+		cfg.commonLengthCatchPx = number("commonLengthCatchPx", cfg.commonLengthCatchPx);
 		cfg.guideRangeMeters = number("guideRangeMeters", cfg.guideRangeMeters);
-		cfg.guideToleranceMeters = number("guideToleranceMeters", cfg.guideToleranceMeters);
-		cfg.guideCrossingRadiusMeters = number("guideCrossingRadiusMeters", cfg.guideCrossingRadiusMeters);
 		cfg.guideDirectionToleranceDegrees = number("guideDirectionToleranceDegrees", cfg.guideDirectionToleranceDegrees);
 		cfg.nearbyGuideDirectionLimit = count("nearbyGuideDirectionLimit", cfg.nearbyGuideDirectionLimit);
 		cfg.guideCornerLimit = count("guideCornerLimit", cfg.guideCornerLimit);
@@ -364,8 +362,6 @@ namespace assets {
 		cfg.guideAngleWindowDegrees = number("guideAngleWindowDegrees", cfg.guideAngleWindowDegrees);
 		cfg.tieCrossingAngleToStep = flag("tieCrossingAngleToStep", cfg.tieCrossingAngleToStep);
 		cfg.guideCrossingMinAngleDegrees = number("guideCrossingMinAngleDegrees", cfg.guideCrossingMinAngleDegrees);
-		cfg.tieMergeDistanceToTolerance = flag("tieMergeDistanceToTolerance", cfg.tieMergeDistanceToTolerance);
-		cfg.guideMergeDistanceMeters = number("guideMergeDistanceMeters", cfg.guideMergeDistanceMeters);
 
 		cfg.priorityRule = parseEnum(root, "priorityRule", cfg.priorityRule, snappingErrors,
 									 {{"sourceFirst", GuidePriorityRule::SourceFirst}, {"closest", GuidePriorityRule::Closest}});
@@ -374,7 +370,6 @@ namespace assets {
 		cfg.commonLengthSourceShape = flag("commonLengthSourceShape", cfg.commonLengthSourceShape);
 		cfg.commonLengthRangeMeters = number("commonLengthRangeMeters", cfg.commonLengthRangeMeters);
 		cfg.commonLengthAllBuildings = flag("commonLengthAllBuildings", cfg.commonLengthAllBuildings);
-		cfg.commonLengthCatchMeters = number("commonLengthCatchMeters", cfg.commonLengthCatchMeters);
 		cfg.commonLengthMergeMeters = number("commonLengthMergeMeters", cfg.commonLengthMergeMeters);
 		cfg.commonLengthMaxCount = count("commonLengthMaxCount", cfg.commonLengthMaxCount);
 		cfg.commonLengthMinimumMeters = number("commonLengthMinimumMeters", cfg.commonLengthMinimumMeters);
@@ -383,12 +378,27 @@ namespace assets {
 		cfg.commonLengthWallsReadInsetFoundation =
 			flag("commonLengthWallsReadInsetFoundation", cfg.commonLengthWallsReadInsetFoundation);
 
-		cfg.lengthIncrementMeters = number("lengthIncrementMeters", cfg.lengthIncrementMeters);
+		// A list with no band keeps the defaults.
+		if (pugi::xml_node bands = root.child("lengthIncrementBands"); bands && bands.child("band")) {
+			cfg.lengthIncrementBandCount = 0;
+			for (pugi::xml_node band = bands.child("band"); band; band = band.next_sibling("band")) {
+				if (cfg.lengthIncrementBandCount == kMaxLengthIncrementBands) {
+					snappingErrors.push_back(
+						{.message = "lengthIncrementBands lists more than " + std::to_string(kMaxLengthIncrementBands) + " bands",
+						 .context = ""}
+					);
+					break;
+				}
+				cfg.lengthIncrementBands[cfg.lengthIncrementBandCount++] = {
+					.incrementMeters = band.attribute("incrementMeters").as_float(0.0F),
+					.fromPixelsPerMeter = band.attribute("fromPixelsPerMeter").as_float(0.0F),
+				};
+			}
+		}
 		cfg.lengthRoundingOnGuides =
 			parseEnum(root, "lengthRoundingOnGuides", cfg.lengthRoundingOnGuides, snappingErrors,
 					  {{"guideDistance", GuideRounding::GuideDistance}, {"segmentLength", GuideRounding::SegmentLength}});
 
-		cfg.rectangleAdjacencySnaps = flag("rectangleAdjacencySnaps", cfg.rectangleAdjacencySnaps);
 		cfg.doubleClickSeconds = number("doubleClickSeconds", cfg.doubleClickSeconds);
 		cfg.doubleClickDistancePx = number("doubleClickDistancePx", cfg.doubleClickDistancePx);
 
@@ -405,8 +415,6 @@ namespace assets {
 			defaults.angleReadout = settingFlag("angleReadout", defaults.angleReadout);
 			defaults.roundLengths = settingFlag("roundLengths", defaults.roundLengths);
 			defaults.showKeyGuide = settingFlag("showKeyGuide", defaults.showKeyGuide);
-			defaults.rectangleGridSpacingMeters =
-				d.child("rectangleGridSpacingMeters").text().as_float(defaults.rectangleGridSpacingMeters);
 			defaults.foundationTool = parseEnum(
 				d,
 				"foundationTool",
@@ -415,9 +423,6 @@ namespace assets {
 				{{"rectangle", FoundationTool::Rectangle}, {"freeform", FoundationTool::Freeform}}
 			);
 		}
-
-		cfg.originCloseRadiusMeters = root.child("originCloseRadiusMeters").text().as_float(0.5F);
-		cfg.originCloseRadiusMm = toMm(cfg.originCloseRadiusMeters);
 
 		snappingConfig = cfg;
 		hasSnapping = true;
@@ -524,13 +529,14 @@ namespace assets {
 			cfg.preview.originHaloColor = color(p, "originHaloColor", cfg.preview.originHaloColor);
 			cfg.preview.snapVertexColor = color(p, "snapVertexColor", cfg.preview.snapVertexColor);
 			cfg.preview.snapEdgeColor = color(p, "snapEdgeColor", cfg.preview.snapEdgeColor);
+			cfg.preview.rawPointerColor = color(p, "rawPointerColor", cfg.preview.rawPointerColor);
+			cfg.preview.drawingColor = color(p, "drawingColor", cfg.preview.drawingColor);
 			cfg.preview.fillPreviewAlpha = number(p, "fillPreviewAlpha", cfg.preview.fillPreviewAlpha);
 			cfg.preview.bandPreviewAlpha = number(p, "bandPreviewAlpha", cfg.preview.bandPreviewAlpha);
 			cfg.preview.lineWidth = number(p, "lineWidth", cfg.preview.lineWidth);
 			cfg.preview.guideWidth = number(p, "guideWidth", cfg.preview.guideWidth);
 			cfg.preview.vertexRadiusPx = number(p, "vertexRadiusPx", cfg.preview.vertexRadiusPx);
 			cfg.preview.invalidVertexRadiusPx = number(p, "invalidVertexRadiusPx", cfg.preview.invalidVertexRadiusPx);
-			cfg.preview.originHaloMinRadiusPx = number(p, "originHaloMinRadiusPx", cfg.preview.originHaloMinRadiusPx);
 
 			cfg.preview.guideLineStyle = parseEnum(
 				p, "guideLineStyle", cfg.preview.guideLineStyle, renderingErrors,
@@ -693,6 +699,31 @@ namespace assets {
 	}
 	bool ConstructionRegistry::renderingLoaded() const {
 		return hasRendering;
+	}
+
+	float lengthIncrementAt(const SnappingConfig& snapping, float pixelsPerMeter) {
+		float increment = snapping.lengthIncrementBandCount > 0 ? snapping.lengthIncrementBands[0].incrementMeters : 0.0F;
+		for (std::size_t index = 0; index < snapping.lengthIncrementBandCount; ++index) {
+			if (pixelsPerMeter >= snapping.lengthIncrementBands[index].fromPixelsPerMeter) {
+				increment = snapping.lengthIncrementBands[index].incrementMeters;
+			}
+		}
+		return increment;
+	}
+
+	SnappingConfig snappingAtScale(const SnappingConfig& snapping, float pixelsPerMeter) {
+		SnappingConfig scaled = snapping;
+		// A zero, negative, or NaN scale reads as the tuning scale, for the catches and the rounding alike.
+		const float scale = pixelsPerMeter > 0.0F ? pixelsPerMeter : kSnapTuningPixelsPerMeter;
+		const float metersPerPixel = 1.0F / scale;
+		scaled.vertexSnapRadiusMeters = snapping.vertexSnapRadiusPx * metersPerPixel;
+		scaled.edgeSnapRadiusMeters = snapping.edgeSnapRadiusPx * metersPerPixel;
+		scaled.originCloseRadiusMeters = snapping.originCloseRadiusPx * metersPerPixel;
+		scaled.guideToleranceMeters = snapping.guideTolerancePx * metersPerPixel;
+		scaled.guideCrossingRadiusMeters = snapping.guideCrossingRadiusPx * metersPerPixel;
+		scaled.commonLengthCatchMeters = snapping.commonLengthCatchPx * metersPerPixel;
+		scaled.lengthIncrementMeters = lengthIncrementAt(snapping, scale);
+		return scaled;
 	}
 
 } // namespace assets

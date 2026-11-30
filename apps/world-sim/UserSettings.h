@@ -17,7 +17,7 @@ namespace app {
 namespace world_sim {
 
 	/// The player's Drawing Settings (building-construction D14). The helper switches
-	/// and the grid spacing reach the snap engine through drawingAids(); guide
+	/// and Round lengths reach the snap engine through drawingAids(); guide
 	/// distances, the angle readout, and the key guide are display only. The
 	/// foundation tool is what Build > Foundation opens, set by the presets and the
 	/// config strip's tool cards.
@@ -32,7 +32,6 @@ namespace world_sim {
 		bool				   angleReadout = false;
 		bool				   roundLengths = false;
 		bool				   showKeyGuide = false;
-		float				   rectangleGridSpacingMeters = 1.0F;
 		assets::FoundationTool foundationTool = assets::FoundationTool::Rectangle;
 
 		bool operator==(const DrawingSettings&) const = default;
@@ -46,7 +45,7 @@ namespace world_sim {
 	};
 
 	/// `settings` with `preset` applied: the eight helper switches all off or all on, Round
-	/// lengths on, and the foundation tool; Show key guide and the grid spacing stay as they are.
+	/// lengths on, and the foundation tool; Show key guide stays as it is.
 	[[nodiscard]] DrawingSettings withPreset(DrawingSettings settings, DrawingPreset preset);
 
 	/// "Rectangle" or "Freeform": the settings file's and the state view's word for a tool.
@@ -90,7 +89,6 @@ namespace world_sim {
 				.guideCrossings = drawing.guideCrossings,
 				.commonLengths = drawing.commonLengths,
 				.roundLengths = drawing.roundLengths,
-				.rectangleGridSpacingMeters = drawing.rectangleGridSpacingMeters,
 			};
 		}
 
@@ -111,7 +109,6 @@ namespace world_sim {
 				.angleReadout = defaults.angleReadout,
 				.roundLengths = defaults.roundLengths,
 				.showKeyGuide = defaults.showKeyGuide,
-				.rectangleGridSpacingMeters = defaults.rectangleGridSpacingMeters,
 				.foundationTool = defaults.foundationTool,
 			};
 		}

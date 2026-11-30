@@ -49,6 +49,10 @@ namespace {
 		return (root / "assets" / "config" / "construction").string();
 	}
 
+	// The zoom these cases draw at, 48 px per metre (kPixelsPerMeter 8 times 6): the closest band's, where Round
+	// lengths rounds to 0.1 m. The catch distances are their screen pixels there.
+	constexpr float kDrawingZoom = 6.0F;
+
 	// The drawing settings these cases are written against, set explicitly so they don't follow
 	// the player's defaults: angle steps, align to existing buildings, world-axis guides, and
 	// crossings on, lengths unrounded.
@@ -68,6 +72,7 @@ namespace {
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(constructionConfigFolder()));
 			playerSettings = world_sim::UserSettings::Get().drawing;
 			world_sim::UserSettings::Get().drawing = testedSettings();
+			seen.camera.setZoom(kDrawingZoom);
 			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
 				.world = &seen.world,
 				.camera = &seen.camera,
@@ -593,9 +598,9 @@ namespace {
 
 } // namespace
 
-// The closing segment crosses the wall. The two placed segments would build and the closing
-// one would not, so there is no halo and the band reads invalid; the click still builds the two.
-TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickBuildsTheRest) {
+// The closing segment crosses the wall: no halo, the band reads invalid, and the click places nothing.
+// Ending the chain builds the two placed segments.
+TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickPlacesNothing) {
 	placeFreeform({{1.6F, 1.2F}, {1.6F, -0.8F}, {-0.6F, -1.1F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
 	hover({1.6F, 1.2F});
@@ -604,35 +609,86 @@ TEST_F(DrawingWallCloseTest, ClosingSegmentAcrossAWallDrawsNoHaloAndTheClickBuil
 	EXPECT_FALSE(verdict.valid);
 	EXPECT_TRUE(verdict.markerInvalid);
 	EXPECT_FALSE(drawing->status().valid);
-	EXPECT_EQ(drawing->status().message, "wall: " + construction::validationReason(construction::ValidationCode::XCrossing));
+	const std::string crossing = construction::validationReason(construction::ValidationCode::XCrossing);
+	EXPECT_EQ(drawing->status().message, "wall: " + crossing);
 	clickWith(*drawing, {1.6F, 1.2F});
-	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(drawing->status().pointCount, 3);
+	EXPECT_EQ(segmentCount(), 1U);
+	EXPECT_EQ(lastToast(), "Invalid point: " + crossing);
+	ASSERT_TRUE(drawing->finishChain());
 	EXPECT_EQ(segmentCount(), 1U + 2U) << lastToast();
-	EXPECT_EQ(toasts.back().second, "2 segments (Wood)");
+	EXPECT_EQ(lastToast(), "Wall placed: 2 segments (Wood)");
 }
 
-// The close that built part of the chain cleared the tool: before any move, the strip and
-// the marker read as an empty tool's, not as the refused close.
-TEST_F(DrawingWallCloseTest, RightAfterAPartialCloseThePictureReadsValid) {
-	placeFreeform({{1.6F, 1.2F}, {1.6F, -0.8F}, {-0.6F, -1.1F}});
-	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	clickWith(*drawing, {1.6F, 1.2F});
-	ASSERT_EQ(drawing->status().pointCount, 0);
-	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
-	EXPECT_FALSE(drawing->previewVerdict().markerInvalid);
+// A segment drawn across a wall, or along one, reads red with the reason the end of the chain would
+// skip it for, and its click places nothing.
+TEST_F(DrawingWallCloseTest, ASegmentAcrossOrAlongAWallIsRefusedAsDrawn) {
+	struct Case {
+		const char*					   name;
+		glm::vec2					   start;
+		glm::vec2					   end;
+		construction::ValidationCode code;
+	};
+	for (const Case& round : {Case{"across", {0.0F, 1.5F}, {0.0F, -1.5F}, construction::ValidationCode::XCrossing},
+							  Case{"along", {-2.0F, 0.1F}, {2.0F, 0.1F}, construction::ValidationCode::WallsOverlap}}) {
+		SCOPED_TRACE(round.name);
+		const std::string reason = construction::validationReason(round.code);
+		placeFreeform({round.start});
+		ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+		hoverFreeform(round.end);
+		EXPECT_FALSE(drawing->previewVerdict().valid);
+		EXPECT_FALSE(drawing->status().valid);
+		EXPECT_EQ(drawing->status().message, reason);
+		clickFreeform(round.end);
+		EXPECT_EQ(drawing->status().pointCount, 1);
+		EXPECT_EQ(lastToast(), "Invalid point: " + reason);
+		ASSERT_TRUE(drawing->finishChain());
+		EXPECT_EQ(segmentCount(), 1U);
+	}
 }
 
-// An earlier segment crosses the wall and the closing one does not: the same.
-TEST_F(DrawingWallCloseTest, EarlierSegmentAcrossAWallDrawsNoHaloAndTheClickBuildsTheRest) {
-	placeFreeform({{0.0F, 1.5F}, {0.0F, -1.5F}, {3.0F, -1.0F}});
+// A wall committed across a placed segment before the chain ends, with no move since: the end of the
+// chain builds what still passes and tells how many it did not build, and why.
+TEST_F(DrawingWallCloseTest, ASegmentRefusedAtTheEndOfTheChainIsToldNotDropped) {
+	placeFreeform({{3.0F, 1.0F}, {3.0F, -2.0F}, {6.0F, -1.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	hover({0.0F, 1.5F});
+	const construction::FoundationId host = drawing->world().foundations().front().id;
+	ASSERT_TRUE(drawing->world()
+					.commitSegment(
+						geometry::quantize(Foundation::Vec2{2.0F, -0.5F}), geometry::quantize(Foundation::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						drawing->world().version()
+					)
+					.ok());
+	toasts.clear();
+	ASSERT_TRUE(drawing->finishChain());
+	EXPECT_EQ(segmentCount(), 2U + 1U);
+	ASSERT_EQ(toasts.size(), 2U);
+	EXPECT_EQ(toasts[0].first + ": " + toasts[0].second, "Wall placed: 1 segment (Wood)");
+	EXPECT_EQ(lastToast(), "Wall not built: 1 segment: " + construction::validationReason(construction::ValidationCode::XCrossing));
+}
+
+// The same mid-chain commit, then the chain closed on its first point: the close verdict reads red, the closing pair
+// itself passes, so the click closes, builds the rest, and tells what it did not build.
+TEST_F(DrawingWallCloseTest, AClosedChainTellsTheSegmentAWallWasCommittedAcross) {
+	placeFreeform({{3.0F, 1.0F}, {3.0F, -2.0F}, {6.0F, -1.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	const construction::FoundationId host = drawing->world().foundations().front().id;
+	ASSERT_TRUE(drawing->world()
+					.commitSegment(
+						geometry::quantize(Foundation::Vec2{2.0F, -0.5F}), geometry::quantize(Foundation::Vec2{4.0F, -0.5F}), "Wood", "Standard", host,
+						drawing->world().version()
+					)
+					.ok());
+	hover({3.0F, 1.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	EXPECT_FALSE(drawing->previewVerdict().valid);
-	EXPECT_FALSE(drawing->status().valid);
-	clickWith(*drawing, {0.0F, 1.5F});
+	toasts.clear();
+	clickWith(*drawing, {3.0F, 1.0F});
 	EXPECT_EQ(drawing->status().pointCount, 0);
-	EXPECT_EQ(segmentCount(), 1U + 2U) << lastToast();
+	EXPECT_EQ(segmentCount(), 2U + 2U);
+	ASSERT_EQ(toasts.size(), 2U) << lastToast();
+	EXPECT_EQ(toasts[0].first + ": " + toasts[0].second, "Wall placed: 2 segments (Wood)");
+	EXPECT_EQ(lastToast(), "Wall not built: 1 segment: " + construction::validationReason(construction::ValidationCode::XCrossing));
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
 }
 
 // Clear of the wall, the whole chain builds: the halo, and three new segments.
@@ -760,11 +816,10 @@ namespace {
 			return 20.0F - tool.status().totalLengthMeters;
 		}
 
-		// The close radius the tool uses at the fixture's zoom of 1.
+		// The close radius the tool uses at the fixture's zoom: its screen pixels in meters there.
 		static float originCloseRadiusMeters() {
 			const auto& registry = assets::ConstructionRegistry::Get();
-			return std::max(registry.snapping().originCloseRadiusMeters,
-							registry.rendering().preview.originHaloMinRadiusPx / world_sim::testing::kPixelsPerMeter);
+			return assets::snappingAtScale(registry.snapping(), world_sim::testing::kPixelsPerMeter * kDrawingZoom).originCloseRadiusMeters;
 		}
 	};
 
@@ -775,7 +830,7 @@ TEST_F(DrawingWallEdgeChainTest, ClickNearTheFirstPointClosesTheLoop) {
 	drawing->activateWallTool();
 	const float firstY = clickEdgeStartedRoom(*drawing);
 	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
-	const glm::vec2 nearFirst{0.4F, -14.5F};
+	const glm::vec2 nearFirst{0.2F, -14.6F};
 	ASSERT_LT(glm::length(nearFirst - glm::vec2{0.0F, firstY}), originCloseRadiusMeters());
 	hover(nearFirst);
 	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
@@ -861,6 +916,7 @@ namespace {
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(constructionConfigFolder()));
 			playerSettings = world_sim::UserSettings::Get().drawing;
 			world_sim::UserSettings::Get().drawing = testedSettings();
+			seen.camera.setZoom(kDrawingZoom);
 			navigation = &world_sim::testing::meshCreekWorld(seen.world, emptyPlacement);
 			drawing = std::make_unique<world_sim::DrawingSystem>(world_sim::DrawingSystem::Args{
 				.world = &seen.world,
@@ -927,15 +983,22 @@ TEST_F(DrawingFordTest, WallVertexInTheCreekIsRefused) {
 	EXPECT_TRUE(lastToastSaysNotBuildable());
 }
 
-TEST_F(DrawingFordTest, WallChainAcrossTheCreekIsRefusedAtCommit) {
+// A segment across the creek is refused as it is placed, both its ends on the bank, so the segments
+// placed before it are never lost with the chain when it ends (WOR-1205).
+TEST_F(DrawingFordTest, AWallSegmentAcrossTheCreekIsRefusedWhenPlacedAndTheChainKeepsTheRest) {
 	hostFoundation(kCreekY - 6.0F, kCreekY + 6.0F);
 	drawing->activateWallTool();
 	click({10.0F, kCreekY - 3.0F});
-	click({10.0F, kCreekY + 3.0F});
-	ASSERT_EQ(drawing->status().pointCount, 2) << "both ends are on the bank" << (toasts.empty() ? "" : ": " + toasts.back().second);
-	ASSERT_TRUE(drawing->finishChain());
-	EXPECT_TRUE(drawing->world().segments().empty());
+	click({14.0F, kCreekY - 3.0F});
+	ASSERT_EQ(drawing->status().pointCount, 2) << (toasts.empty() ? "" : toasts.back().second);
+	hover({14.0F, kCreekY + 3.0F});
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_EQ(drawing->status().message, "not on buildable ground");
+	click({14.0F, kCreekY + 3.0F});
+	EXPECT_EQ(drawing->status().pointCount, 2) << "the far bank is buildable, the segment to it is not";
 	EXPECT_TRUE(lastToastSaysNotBuildable()) << (toasts.empty() ? "no toast" : toasts.back().second);
+	ASSERT_TRUE(drawing->rightClick());
+	EXPECT_EQ(drawing->world().segments().size(), 1U) << (toasts.empty() ? "no toast" : toasts.back().second);
 }
 
 TEST_F(DrawingFordTest, WallChainOnTheBankIsCommitted) {
@@ -948,20 +1011,17 @@ TEST_F(DrawingFordTest, WallChainOnTheBankIsCommitted) {
 	EXPECT_FALSE(drawing->world().segments().empty()) << (toasts.empty() ? "no toast" : toasts.back().second);
 }
 
-TEST_F(DrawingFordTest, WallCloseAcrossTheCreekIsRefused) {
+// A loop that would close over the creek never gets its far point: the segment to it is refused as it
+// is placed, and the two placed points stay.
+TEST_F(DrawingFordTest, AWallLoopCannotReachOverTheCreek) {
 	hostFoundation(kCreekY - 6.0F, kCreekY + 6.0F);
 	drawing->activateWallTool();
 	for (const glm::vec2 point : {glm::vec2{6.0F, kCreekY - 3.0F}, glm::vec2{14.0F, kCreekY - 3.0F}, glm::vec2{10.0F, kCreekY + 3.0F}}) {
 		click(point);
 	}
-	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	hoverToClose({6.0F, kCreekY - 3.0F});
-	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	EXPECT_FALSE(drawing->previewVerdict().valid);
-	clickToClose({6.0F, kCreekY - 3.0F});
-	EXPECT_TRUE(drawing->world().segments().empty());
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
 	EXPECT_EQ(lastToast(), "Can't build here: wall: not on buildable ground");
-	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_TRUE(drawing->world().segments().empty());
 }
 
 TEST_F(DrawingFordTest, WallCloseOnTheBankIsAccepted) {
@@ -1020,6 +1080,40 @@ TEST_F(DrawingFordTest, AWallThroughAPlacedItemIsRefused) {
 	};
 	EXPECT_FALSE(across(0.85F)) << "the centreline clear of the clearance, the band in it";
 	EXPECT_TRUE(across(0.95F)) << drawing->status().message;
+	assets::AssetRegistry::Get().clearDefinitions();
+}
+
+// The item a segment met is hauled away while the pointer stays still: the next move at the same spot reads the
+// placed items again, and the click places the point.
+TEST_F(DrawingFordTest, AnItemRemovedUnderAStillPointerNoLongerRefusesTheSegment) {
+	constexpr const char* kCrateItem = "Test_DrawingWallRemovedCrate";
+	assets::AssetDefinition item;
+	item.defName = kCrateItem;
+	item.assetType = assets::AssetType::Parts;
+	item.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+	item.partsColliders.push_back(
+		{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.3F, -0.3F}, {0.3F, -0.3F}, {0.3F, 0.3F}, {-0.3F, 0.3F}}}
+	);
+	assets::AssetRegistry::Get().registerTestDefinition(item);
+	const ecs::EntityID crate = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{5.0F, kCreekY - 13.0F}});
+	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kCrateItem});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{10.0F, kCreekY - 8.0F}});
+	seen.world.update(0.016F);
+
+	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
+	drawing->activateWallTool();
+	click({10.0F, kCreekY - 11.0F});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	hover({10.0F, kCreekY - 5.0F});
+	ASSERT_EQ(drawing->status().message, "an item or its clearance is in the way");
+
+	seen.world.destroyEntity(crate);
+	seen.world.update(0.016F);
+	hover({10.0F, kCreekY - 5.0F});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	click({10.0F, kCreekY - 5.0F});
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
 	assets::AssetRegistry::Get().clearDefinitions();
 }
 
@@ -1373,11 +1467,11 @@ TEST_F(DrawingCloseTest, AFoundationAddedBetweenHoversDropsTheHalo) {
 	EXPECT_EQ(lastToast(), "Cannot close: " + construction::validationReason(construction::ValidationCode::OverlapsExisting));
 }
 
-// Zoomed in, the close catch (0.5 m) is smaller than the rescue's reach (1 m), so a pointer
-// 0.8 m from the first corner, just outside the shape, is past the catch, refused as a point
-// (its edge crosses the first edge), and inside the rescue's reach.
+// Zoomed in, the close catch (20 px, 0.42 m at 48 px per metre) is smaller than the rescue's reach (1 m), so
+// a pointer 0.8 m from the first corner, just outside the shape, is past the catch, refused as a point (its
+// edge crosses the first edge), and inside the rescue's reach.
 namespace {
-	constexpr float		kRescueZoom = 2.0F;
+	constexpr float		kRescueZoom = 6.0F;
 	constexpr glm::vec2 kPastTheCatch{0.7F, -0.4F};
 } // namespace
 
@@ -1461,7 +1555,7 @@ TEST_F(DrawingCloseTest, TheFeedbackInputCarriesTheAccentTheMergeDistanceAltAndT
 namespace {
 
 	// The Rectangle tool through its input: presses and releases at screen points, as GameScene
-	// hands them over. The player's drawing settings are the designed defaults; the grid is 1 m.
+	// hands them over. The player's drawing settings are the designed defaults: Round lengths on.
 	class DrawingRectangleTest : public DrawingCloseTest {
 	  protected:
 		void SetUp() override {
@@ -1498,12 +1592,13 @@ namespace {
 
 } // namespace
 
-TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleOnTheGrid) {
-	clickCorner({2.3F, 0.8F});
+// The first corner is the pointer's, and the second's sides round to 0.1 m from it.
+TEST_F(DrawingRectangleTest, TwoClicksCommitTheRectangleWithItsSidesRoundedFromTheFirstCorner) {
+	clickCorner({2.37F, 0.83F});
 	EXPECT_EQ(drawing->status().pointCount, 1);
 	EXPECT_TRUE(drawing->world().foundations().empty());
-	clickCorner({6.4F, 4.2F});
-	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}})) << lastToast();
+	clickCorner({6.41F, 4.22F});
+	EXPECT_EQ(onlyFoundationRing(), ringOf({{2.37F, 0.83F}, {6.37F, 0.83F}, {6.37F, 4.23F}, {2.37F, 4.23F}})) << lastToast();
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_TRUE(drawing->isRectangleTool()) << "the tool stays on for the next one";
 }
@@ -1561,7 +1656,7 @@ TEST_F(DrawingRectangleTest, AReleaseOffTheWorldKeepsTheFirstCorner) {
 
 // Right after the first click the pointer is on the first corner, and a second corner level with
 // it in one axis spans nothing: there is no rectangle, so nothing reads refused, and a release
-// there places nothing and says nothing, by click or by a short drag back onto the same grid point.
+// there places nothing and says nothing, by click or by a short drag that rounds back onto it.
 TEST_F(DrawingRectangleTest, LevelCornersMakeNoRectangleSilently) {
 	clickCorner({2.0F, 1.0F});
 	for (const glm::vec2 level : {glm::vec2{2.0F, 1.0F}, glm::vec2{6.0F, 1.0F}, glm::vec2{2.0F, 4.0F}}) {
@@ -1574,8 +1669,7 @@ TEST_F(DrawingRectangleTest, LevelCornersMakeNoRectangleSilently) {
 		EXPECT_EQ(drawing->status().pointCount, 1);
 	}
 	drawing->activateRectangleTool();
-	// Pressed 0.4 m short of the grid point, released 0.625 m on, past the click distance: the
-	// same grid point.
+	// Released 0.625 m on, past the click distance: a side that rounds to 0.6 m, and no depth.
 	const glm::vec2 corner = seen.screenOf({1.6F, 1.0F});
 	pressAt(corner);
 	ASSERT_EQ(drawing->status().pointCount, 1);
@@ -1599,7 +1693,7 @@ TEST_F(DrawingRectangleTest, AReleaseFourToEightPixelsFromThePressIsADrag) {
 	EXPECT_EQ(toasts.back().first, "Cannot place");
 }
 
-// Alt places the first corner at the pointer, off the grid.
+// Alt places the first corner at the pointer; the second's sides round from it.
 TEST_F(DrawingRectangleTest, AltOnTheFirstPressPlacesTheRawPointer) {
 	const glm::vec2 raw{2.3F, 0.8F};
 	const glm::vec2 corner = seen.screenOf(raw);
@@ -1656,7 +1750,8 @@ TEST_F(DrawingRectangleTest, BackspaceDropsTheFirstCorner) {
 	EXPECT_TRUE(drawing->world().foundations().empty());
 }
 
-// What placed the corner reaches the preview's plan, which draws the cross only for the grid.
+// What placed either corner reaches the preview's plan, which rings an existing corner or edge: the
+// freeform tool's adjacency snaps catch both corners before the rounding.
 TEST_F(DrawingRectangleTest, TheFeedbackKnowsWhatPlacedTheCorner) {
 	builtFloor({{20.0F, 0.0F}, {24.0F, 0.0F}, {24.0F, 4.0F}, {20.0F, 4.0F}});
 	const assets::PreviewStyle style;
@@ -1665,11 +1760,16 @@ TEST_F(DrawingRectangleTest, TheFeedbackKnowsWhatPlacedTheCorner) {
 		  drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, freeform);
 		  return drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText).rectangleSnap;
 	};
-	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::Grid);
+	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::None) << "the first corner: the pointer";
 	EXPECT_EQ(kindAt({20.1F, 0.1F}, false), construction::RectangleSnapKind::Vertex);
 	EXPECT_EQ(kindAt({22.3F, -0.1F}, false), construction::RectangleSnapKind::Edge);
+	clickCorner({12.0F, 9.0F});
+	ASSERT_EQ(drawing->status().pointCount, 1);
+	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::Rounded);
+	EXPECT_EQ(kindAt({20.1F, 0.1F}, false), construction::RectangleSnapKind::Vertex) << "the second corner too";
+	EXPECT_EQ(kindAt({22.3F, -0.1F}, false), construction::RectangleSnapKind::Edge);
 	EXPECT_EQ(kindAt({6.3F, 0.8F}, true), construction::RectangleSnapKind::None);
-	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::Grid) << "from the snap memo";
+	EXPECT_EQ(kindAt({6.3F, 0.8F}, false), construction::RectangleSnapKind::Rounded) << "from the snap memo";
 }
 
 namespace {
@@ -1899,10 +1999,10 @@ TEST_F(DrawingStripVerdictTest, AfterBackspaceTheRestNoLongerHidesATooCloseRefus
 	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true, .showKeyGuide = true};
 	drawing->activateFoundationTool();
 	ASSERT_TRUE(click({0.0F, 0.0F}));
-	ASSERT_TRUE(click({0.45F, 0.0F}));
+	ASSERT_TRUE(click({0.46F, 0.0F})); // rounds to 0.5 m, the closest a point may be
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
 	ASSERT_TRUE(drawing->removeLastPoint());
-	hoverFreeform({0.45F, 0.0F});
+	hoverFreeform({0.46F, 0.0F});
 	EXPECT_FALSE(drawing->status().valid);
 	EXPECT_FALSE(drawing->status().message.empty());
 }
@@ -2361,6 +2461,50 @@ TEST_F(DrawingPauseTest, ADoubleClickEndsTheChainAsEnterDoes) {
 	EXPECT_TRUE(drawing->isWallTool() && drawing->isActive()) << "the tool stays on for the next chain";
 }
 
+// A right-click keeps every placed segment as a blueprint, drops the segment to the pointer, and leaves
+// the wall tool, whatever was placed; Esc ends the chain and stays on.
+TEST_F(DrawingPauseTest, ARightClickKeepsThePlacedSegmentsAndLeavesTheWallTool) {
+	hostWalls();
+	{
+		SCOPED_TRACE("two segments");
+		drawing->activateWallTool();
+		releaseWithTool({-8.0F, -8.0F}, 1.0);
+		releaseWithTool({8.0F, -8.0F}, 2.0);
+		releaseWithTool({8.0F, 8.0F}, 3.0);
+		hover({0.0F, 8.0F});
+		ASSERT_TRUE(drawing->rightClick());
+		EXPECT_EQ(drawing->world().segments().size(), 2U) << lastToast();
+		EXPECT_EQ(toasts.back().first, "Wall placed");
+		EXPECT_FALSE(drawing->isActive());
+		doubleClick.forget();
+	}
+	const std::size_t walls = drawing->world().segments().size();
+	{
+		SCOPED_TRACE("the first point only");
+		drawing->activateWallTool();
+		releaseWithTool({-8.0F, 4.0F}, 5.0);
+		ASSERT_TRUE(drawing->rightClick());
+		EXPECT_EQ(drawing->world().segments().size(), walls);
+		EXPECT_FALSE(drawing->isActive());
+		doubleClick.forget();
+	}
+	{
+		SCOPED_TRACE("nothing placed");
+		drawing->activateWallTool();
+		ASSERT_TRUE(drawing->rightClick());
+		EXPECT_FALSE(drawing->isActive());
+	}
+	{
+		SCOPED_TRACE("Esc stays on");
+		drawing->activateWallTool();
+		releaseWithTool({-8.0F, 4.0F}, 7.0);
+		releaseWithTool({0.0F, 4.0F}, 8.0);
+		ASSERT_TRUE(drawing->cancel());
+		EXPECT_EQ(drawing->world().segments().size(), walls + 1U) << lastToast();
+		EXPECT_TRUE(drawing->isWallTool() && drawing->isActive());
+	}
+}
+
 // After each chain point, the first included, the pointer still on it proposes nothing: the band
 // is not red, the strip shows the chain's hint, and a slow second click there places nothing and
 // says nothing. A move a few centimeters off (under the shortest wall) brings "wall too short"
@@ -2624,6 +2768,10 @@ namespace {
 			EXPECT_FLOAT_EQ(actual.x, expected.x);
 			EXPECT_FLOAT_EQ(actual.y, expected.y);
 		}
+		static void expectNearPoint(Foundation::Vec2 actual, Foundation::Vec2 expected) {
+			EXPECT_NEAR(actual.x, expected.x, 1e-4F);
+			EXPECT_NEAR(actual.y, expected.y, 1e-4F);
+		}
 	};
 
 } // namespace
@@ -2686,24 +2834,24 @@ TEST_F(DrawingSnapshotTest, TheRectangleToolReportsItsCornerAndThePendingRectang
 		const world_sim::DrawingSnapshot shot = drawing->snapshot();
 		EXPECT_TRUE(shot.pressPending);
 		ASSERT_EQ(shot.points.size(), 1U);
-		expectPoint(shot.points.front(), {2.0F, 1.0F});
+		expectNearPoint(shot.points.front(), {2.0F, 1.0F}); // the pointer, through the camera
 	}
-	hover({6.3F, 4.2F});
+	hover({6.27F, 4.18F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	ASSERT_TRUE(shot.snap.has_value());
-	expectPoint(shot.snap->point, {6.0F, 4.0F}); // the grid's, not the pointer's
-	EXPECT_EQ(shot.snap->rectangleKind, construction::RectangleSnapKind::Grid);
+	expectNearPoint(shot.snap->point, {6.3F, 4.2F}); // the sides rounded to 0.1 m from the first corner, not the pointer
+	EXPECT_EQ(shot.snap->rectangleKind, construction::RectangleSnapKind::Rounded);
 	EXPECT_TRUE(shot.snap->closesShape) << "the next release commits the rectangle";
 	ASSERT_EQ(shot.rectangleCorners.size(), 4U);
 	expectPoint(shot.rectangleCorners[0], {2.0F, 1.0F});
-	expectPoint(shot.rectangleCorners[1], {6.0F, 1.0F});
-	expectPoint(shot.rectangleCorners[2], {6.0F, 4.0F});
-	expectPoint(shot.rectangleCorners[3], {2.0F, 4.0F});
+	expectPoint(shot.rectangleCorners[1], {6.3F, 1.0F});
+	expectPoint(shot.rectangleCorners[2], {6.3F, 4.2F});
+	expectPoint(shot.rectangleCorners[3], {2.0F, 4.2F});
 	EXPECT_FALSE(shot.rectangleLabel.empty());
 	const world_sim::DrawingFeedbackInput feedback =
 		drawing->feedbackInput(assets::PreviewStyle{}, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText);
 	EXPECT_EQ(shot.rectangleLabel, feedback.sizeLabel);
-	EXPECT_FLOAT_EQ(shot.status.areaSquareMeters, 12.0F);
+	EXPECT_NEAR(shot.status.areaSquareMeters, 13.76F, 1e-4F);
 }
 
 TEST_F(DrawingSnapshotTest, AWallChainReportsItsHostAndPoints) {
@@ -3114,4 +3262,67 @@ TEST_F(DrawingSnapshotTest, ThePointerIsTheRawOneAndGoneWhileTheToolIsPaused) {
 		SCOPED_TRACE("paused");
 		EXPECT_FALSE(drawing->snapshot().pointer.has_value());
 	}
+}
+
+// The catch distances are screen pixels: a pointer 14 px from an existing corner lands on it at every
+// zoom, one 18 px away does not (the corner catch is 16 px).
+TEST_F(DrawingSnapshotTest, ACornerCatchesAtTheSameScreenDistanceAtEveryZoom) {
+	builtFloor({{1.0F, 0.0F}, {3.0F, 0.0F}, {3.0F, 2.0F}, {1.0F, 2.0F}});
+	drawing->activateFoundationTool();
+	const glm::vec2 corner{1.0F, 0.0F};
+	const glm::vec2 outward = glm::normalize(glm::vec2{-1.0F, -1.0F});
+	for (const float zoom : {1.0F, 3.0F, 8.0F}) {
+		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);
+		seen.camera.setZoom(zoom);
+		const float pixelsPerMeter = world_sim::testing::kPixelsPerMeter * zoom;
+		hover(corner + outward * (14.0F / pixelsPerMeter));
+		auto shot = drawing->snapshot();
+		ASSERT_TRUE(shot.snap.has_value());
+		EXPECT_EQ(shot.snap->kind, construction::SnapKind::Vertex);
+		hover(corner + outward * (18.0F / pixelsPerMeter));
+		shot = drawing->snapshot();
+		ASSERT_TRUE(shot.snap.has_value());
+		EXPECT_NE(shot.snap->kind, construction::SnapKind::Vertex);
+	}
+}
+
+// The close catch is 20 px at every zoom, far out included: no floor of its own.
+TEST_F(DrawingSnapshotTest, TheCloseRadiusIsTwentyPixelsAtEveryZoom) {
+	drawing->activateFoundationTool();
+	place({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}});
+	const assets::PreviewStyle& style = assets::ConstructionRegistry::Get().rendering().preview;
+	for (const float zoom : {0.25F, 3.0F, 20.0F}) {
+		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);
+		seen.camera.setZoom(zoom);
+		hover({4.0F, 4.0F});
+		const world_sim::DrawingFeedbackInput input =
+			drawing->feedbackInput(style, kViewportWidth, kViewportHeight, 1.0F, world_sim::measureFeedbackText);
+		EXPECT_FLOAT_EQ(input.closeRadiusMeters * world_sim::testing::kPixelsPerMeter * zoom, 20.0F);
+	}
+}
+
+// Round lengths rounds to the zoom's band: 0.5 m at the default zoom, 0.1 m at the closest. The state
+// view reads the increment in use.
+TEST_F(DrawingSnapshotTest, ALengthRoundsToTheIncrementOfTheZoomsBand) {
+	world_sim::UserSettings::Get().drawing = world_sim::DrawingSettings{.roundLengths = true};
+	drawing->activateFoundationTool();
+	place({{0.0F, 0.0F}});
+	for (const auto& [zoom, increment, length] : {std::tuple{3.0F, 0.5F, 1.5F}, std::tuple{20.0F, 0.1F, 1.4F}}) {
+		SCOPED_TRACE(::testing::Message() << "zoom " << zoom);
+		seen.camera.setZoom(zoom);
+		hover({1.37F, 0.3F}); // 1.40 m out
+		const world_sim::DrawingSnapshot shot = drawing->snapshot();
+		EXPECT_FLOAT_EQ(shot.lengthIncrementMeters, increment);
+		ASSERT_TRUE(shot.snap.has_value() && shot.snap->segmentLengthMeters.has_value());
+		EXPECT_NEAR(*shot.snap->segmentLengthMeters, length, 1e-3F);
+	}
+}
+
+// The rectangle's sides round by the same function: 0.5 m at the default zoom.
+TEST_F(DrawingSnapshotTest, TheRectanglesSidesRoundToTheZoomsBand) {
+	seen.camera.setZoom(3.0F);
+	clickCorner({0.0F, 0.0F});
+	hover({4.37F, 3.12F});
+	const world_sim::DrawingSnapshot shot = drawing->snapshot();
+	EXPECT_EQ(shot.rectangleLabel, "4.5 m x 3 m");
 }

@@ -81,8 +81,8 @@ namespace world_sim {
 	/// Which structure tool is active while Drawing.
 	enum class ToolKind {
 		Foundation,			 // the Freeform tool: a polygon, point by point
-		FoundationRectangle, // the Rectangle tool: two opposite corners on the grid (D13)
-		FoundationEdit, // Add / Subtract on an existing foundation (Epic G3)
+		FoundationRectangle, // the Rectangle tool: two opposite corners (D13)
+		FoundationEdit,		 // Add / Subtract on an existing foundation (Epic G3)
 		Wall,
 		Opening,
 	};
@@ -139,6 +139,7 @@ namespace world_sim {
 		};
 
 		std::optional<ToolKind>							tool;
+		float											lengthIncrementMeters = 0.0F; // what Round lengths rounds to at the current zoom
 		construction::FoundationId						editTarget = construction::kInvalidFoundation; // the Add / Subtract tool only
 		std::optional<construction::FoundationEditMode> editMode;									   // the Add / Subtract tool only
 		std::string										openingType;								   // the opening tool only
@@ -286,10 +287,15 @@ namespace world_sim {
 		void cancelPress();
 		[[nodiscard]] bool hasPendingPress() const { return rectanglePress_.has_value(); }
 
-		/// Esc / right-click: cancel the in-progress shape (foundation) or finish the
-		/// chain (wall, committing the segments). When nothing is in progress, exits
-		/// the tool. @return true if it consumed the action.
+		/// Esc: cancel the in-progress shape (foundation) or finish the chain (wall,
+		/// committing the segments). When nothing is in progress, exits the tool.
+		/// @return true if it consumed the action.
 		bool cancel();
+
+		/// Right-click: as cancel(), except in the wall tool, where it ends the chain as
+		/// finishChain() does (the placed segments become blueprints, a lone first point is
+		/// dropped) and then leaves the tool. @return true if it consumed the action.
+		bool rightClick();
 
 		/// Enter / double-click: finish a wall chain (commit its segments); with one point or
 		/// none, the chain is dropped and nothing is committed or toasted. No-op for the
@@ -525,8 +531,8 @@ namespace world_sim {
 		void handleRectangleMove(Foundation::Vec2 world, bool freeform);
 
 		/// The pending rectangle's fill and outline, the first corner, and planSnapFeedback's plan
-		/// (the size label, the grid cross, the existing corner's or edge's ring, and the
-		/// snapped-point marker). INTERIM.
+		/// (the size label, the existing corner's or edge's ring, and the snapped-point
+		/// marker). INTERIM.
 		void renderRectanglePreview(int viewportWidth, int viewportHeight, float uiScale);
 
 		/// Forget the pending rectangle and any press (the first corner is points_, cleared by the caller).
@@ -577,9 +583,13 @@ namespace world_sim {
 			const assets::ThicknessPreset*		 preset = nullptr; // the wall's thickness, from the material and preset name
 			construction::FoundationId			 wallHost = construction::kInvalidFoundation;
 			construction::FoundationId			 editTarget = construction::kInvalidFoundation;
+			std::uint64_t						 placedItemsRevision = 0; // the wall trial's item check reads the placed items
 
 			bool operator==(const SnapMemoKey&) const = default;
 		};
+
+		/// The placed items' revision (PlacedItemIndex::revision), 0 with no placed item system.
+		[[nodiscard]] std::uint64_t placedItemsRevision() const;
 
 		[[nodiscard]] SnapMemoKey snapMemoKey(Foundation::Vec2 cursorWorld, bool freeform, const assets::ThicknessPreset* preset) const;
 
@@ -588,10 +598,12 @@ namespace world_sim {
 		/// to be evaluated and returns false.
 		bool reuseSnapMemo(const SnapMemoKey& key);
 
-		/// Origin-close catch radius in world meters, floored to `originHaloMinRadiusPx` on
-		/// screen so it stays reachable at every zoom. Drives the snap() override and the
-		/// dotted close ring, drawn at this radius so it shows the catch exactly; the close
-		/// halo (DrawingFeedback) has its own floor.
+		/// The snapping config at the current zoom (assets::snappingAtScale): its catch distances in meters
+		/// from their screen pixels, and the length increment from the rounding bands. Every snap reads it.
+		[[nodiscard]] assets::SnappingConfig snappingAtZoom() const;
+
+		/// Origin-close catch radius in world meters at the current zoom, the same on screen at every zoom.
+		/// Drives the snap and the dotted close ring, drawn at this radius so it shows the catch exactly.
 		[[nodiscard]] float effectiveOriginCloseRadiusMeters() const;
 
 		/// Whether a close of the placed points passes, or why not: a toast's title and its
@@ -599,8 +611,9 @@ namespace world_sim {
 		/// commits (commitShape, commitFoundationEdit), refused here exactly when the click
 		/// refuses. Wall: the chain with the closing point added, accepted only when its ground
 		/// passes and every segment passes the check commitWallChain gives it, so a refusal
-		/// means not all of the chain would be built; the wall click does not run this, and
-		/// still builds the segments that pass. The preview, the marker, the status strip, and
+		/// means not all of the chain would be built. The wall click does not run this: it
+		/// refuses a closing segment the commit would skip (wallCommitRefusal_), and builds the
+		/// earlier segments that still pass. The preview, the marker, the status strip, and
 		/// the edit's outline and reason read it while the next click closes. Reads the move
 		/// that just ran (its snap, and for an edit editPreview_), so call it after one.
 		struct CloseVerdict {
@@ -620,11 +633,13 @@ namespace world_sim {
 		/// The wall chain's segments, committed into `into` the way commitWallChain commits
 		/// them: each consecutive pair through validateWallSegment, then commitSegment,
 		/// skipping a pair that fails either. commitWallChain runs it on the construction
-		/// world; the close verdict runs it on a copy, to learn whether all of it would build.
+		/// world; the close verdict and each move run it on a copy, to learn whether all of it,
+		/// or the segment to the cursor, would build.
 		struct WallChainCommit {
 			int			committed = 0;	 // segments created, a split counting each part
 			int			rejected = 0;	 // pairs skipped
 			std::string firstRefusal; // why the first skipped pair was, empty when none was
+			std::string lastRefusal;  // why the chain's last pair was skipped, empty when it was committed
 		};
 		[[nodiscard]] WallChainCommit
 		commitWallSegments(construction::ConstructionWorld& into, const std::vector<Foundation::Vec2>& chain, const assets::ThicknessPreset& preset) const;
@@ -774,6 +789,7 @@ namespace world_sim {
 		construction::SnapResult		snapMemoResult_;
 		construction::ValidationResult	snapMemoValidation_;
 		std::optional<CloseVerdict>		snapMemoClosedShape_; // closedShapeCheck(), filled when first needed
+		std::string						snapMemoWallCommitRefusal_; // wallCommitRefusal_ as the memo's snap found it
 		std::uint64_t					snapEvaluationCount_ = 0;
 
 		// Foundation tool: true when the next click will CLOSE the shape rather than
@@ -794,6 +810,13 @@ namespace world_sim {
 		// they can't place there BEFORE committing. The commit gate re-checks every vertex regardless, so
 		// this is feedback only.
 		bool cursorOffBuildableGround = false;
+		// The wall tool: why the segment from the last placed point to the snapped cursor may not be built
+		// (placementRefusal), empty when it may or with no point placed. Sets cursorOffBuildableGround.
+		std::string wallSegmentRefusal_;
+		// The wall tool: why the end of the chain would skip the segment to the snapped cursor, found by
+		// committing the chain with the cursor added into a copy of the world (commitWallSegments): a
+		// crossing, an overlap, a placed item. Empty when it would build, or with no point placed.
+		std::string wallCommitRefusal_;
 
 		// Rectangle tool: the corners and the size label of the rectangle the first corner
 		// (points_) and the snapped cursor span, refreshed every move; empty when they make

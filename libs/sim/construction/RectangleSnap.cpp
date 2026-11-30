@@ -1,6 +1,7 @@
 #include "RectangleSnap.h"
 
 #include "SnapEngine.h"
+#include "SnapGuidesDetail.h"
 
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
@@ -13,13 +14,11 @@ namespace construction {
 
 	namespace {
 
-		constexpr double kEdgeAxisToleranceMeters = 1e-9;
 		constexpr double kMinimumSideMeters = 0.001;
 
-		// Round half up, the way the grid is defined (not half away from zero), so a
-		// negative coordinate halfway between grid lines goes toward +infinity.
-		double onGrid(double value, double spacing) {
-			return spacing > 0.0 ? std::floor(value / spacing + 0.5) * spacing : value;
+		// The offset's length rounded half up to the increment, its sign kept.
+		double roundedSide(double offset, double increment) {
+			return (offset < 0.0 ? -1.0 : 1.0) * snap_guides::roundHalfUp(std::abs(offset) / increment) * increment;
 		}
 
 		// A side to the millimetre without trailing zeros: "4", "3.5", "0.125". A value
@@ -46,53 +45,34 @@ namespace construction {
 	} // namespace
 
 	RectangleCornerSnap snapRectangleCorner(
-		const ConstructionWorld&	  world,
-		const assets::SnappingConfig& snapping,
-		const DrawingAids&			  aids,
-		::Foundation::Vec2			  cursor,
-		bool						  freeform
+		const ConstructionWorld&		  world,
+		const assets::SnappingConfig&	  snapping,
+		const DrawingAids&				  aids,
+		::Foundation::Vec2				  cursor,
+		std::optional<::Foundation::Vec2> firstCorner,
+		bool							  freeform
 	) {
 		if (freeform) {
 			return {cursor, RectangleSnapKind::None};
 		}
-		const double spacing = static_cast<double>(aids.rectangleGridSpacingMeters);
-
-		// The shared queries define "nearest existing corner or edge" for both drawing
-		// tools, so an exact tie resolves the same way here as in the freeform tool (the
-		// last of the equal hits). A tie is the only input where the prototype's
-		// first-wins loop gives a different point.
-		if (snapping.rectangleAdjacencySnaps) {
-			if (const auto corner = nearestFoundationCorner(world, cursor, snapping.vertexSnapRadiusMeters)) {
-				return {corner->point, RectangleSnapKind::Vertex};
-			}
-			if (const auto edge = nearestFoundationEdge(world, cursor, snapping.edgeSnapRadiusMeters)) {
-				const geometry::Ring& ring = world.get(edge->foundation)->ring;
-				const ::Foundation::Vec2 start = geometry::dequantize(ring[edge->edgeIndex]);
-				const ::Foundation::Vec2 end = geometry::dequantize(ring[(edge->edgeIndex + 1) % ring.size()]);
-				const double			 startX = start.x;
-				const double			 startY = start.y;
-				const double			 endX = end.x;
-				const double			 endY = end.y;
-				const bool horizontal = std::abs(startY - endY) < kEdgeAxisToleranceMeters;
-				const bool vertical = std::abs(startX - endX) < kEdgeAxisToleranceMeters;
-				if (horizontal || vertical) {
-					const double footX = edge->point.x;
-					const double footY = edge->point.y;
-					const double slidX = horizontal ? onGrid(footX, spacing) : footX;
-					const double slidY = horizontal ? footY : onGrid(footY, spacing);
-					const double edgeX = endX - startX;
-					const double edgeY = endY - startY;
-					const double along = ((slidX - startX) * edgeX + (slidY - startY) * edgeY) / (edgeX * edgeX + edgeY * edgeY);
-					if (along >= 0.0 && along <= 1.0) {
-						return {{static_cast<float>(slidX), static_cast<float>(slidY)}, RectangleSnapKind::Edge};
-					}
-				}
-				return {edge->point, RectangleSnapKind::Edge};
-			}
+		// The freeform tool's own queries and radii, so both tools land on existing geometry alike, an
+		// exact tie included (the last of the equal hits).
+		if (const auto corner = nearestFoundationCorner(world, cursor, snapping.vertexSnapRadiusMeters)) {
+			return {corner->point, RectangleSnapKind::Vertex};
 		}
-
+		if (const auto edge = nearestFoundationEdge(world, cursor, snapping.edgeSnapRadiusMeters)) {
+			return {edge->point, RectangleSnapKind::Edge};
+		}
+		const double increment = static_cast<double>(snapping.lengthIncrementMeters);
+		if (!firstCorner || !aids.roundLengths || increment <= 0.0) {
+			return {cursor, RectangleSnapKind::None};
+		}
+		const double startX = firstCorner->x;
+		const double startY = firstCorner->y;
 		return {
-			{static_cast<float>(onGrid(cursor.x, spacing)), static_cast<float>(onGrid(cursor.y, spacing))}, RectangleSnapKind::Grid
+			{static_cast<float>(startX + roundedSide(cursor.x - startX, increment)),
+			 static_cast<float>(startY + roundedSide(cursor.y - startY, increment))},
+			RectangleSnapKind::Rounded
 		};
 	}
 

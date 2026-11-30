@@ -179,7 +179,9 @@ namespace world_sim {
 	}
 
 	PlacementSystem::PointerState PlacementSystem::pointerState(glm::vec2 pointerMeters, bool freeform) const {
-		PointerState state{.pointer = pointerMeters, .freeform = freeform, .pressed = press.has_value()};
+		PointerState state{
+			.pointer = pointerMeters, .freeform = freeform, .pressed = press.has_value(), .zoom = camera != nullptr ? camera->zoom() : 0.0F
+		};
 		if (constructionWorld != nullptr) {
 			state.constructionVersion = constructionWorld->version();
 		}
@@ -218,12 +220,10 @@ namespace world_sim {
 			press->turning = press->turning || glm::distance(glm::vec2{screenX, screenY}, press->screen) > clickDistance;
 			if (press->turning) {
 				const std::optional<uint32_t> alignment =
-					constructionWorld != nullptr
-						? construction::itemAlignmentQuanta(*constructionWorld, press->pivot, assets::ConstructionRegistry::Get().snapping())
-						: std::nullopt;
+					constructionWorld != nullptr ? construction::itemAlignmentQuanta(*constructionWorld, press->pivot, snappingAtZoom())
+												 : std::nullopt;
 				turnQuanta = construction::snapItemTurn(
-					construction::turnDegreesToward(press->pivot, {pointer.x, pointer.y}), alignment, assets::ConstructionRegistry::Get().snapping(),
-					freeform
+					construction::turnDegreesToward(press->pivot, {pointer.x, pointer.y}), alignment, snappingAtZoom(), freeform
 				);
 			}
 		}
@@ -241,17 +241,19 @@ namespace world_sim {
 		return true;
 	}
 
+	assets::SnappingConfig PlacementSystem::snappingAtZoom() const {
+		const float zoom = camera != nullptr && camera->zoom() > 0.0F ? camera->zoom() : 1.0F;
+		return assets::snappingAtScale(assets::ConstructionRegistry::Get().snapping(), kPixelsPerMeter * zoom);
+	}
+
 	bool PlacementSystem::handleTurnKey(int direction, bool freeform) {
 		if (placementMode.state() != PlacementState::Placing) {
 			return false;
 		}
-		const std::optional<uint32_t> alignment =
-			constructionWorld != nullptr
-				? construction::itemAlignmentQuanta(*constructionWorld, rawPosition, assets::ConstructionRegistry::Get().snapping())
-				: std::nullopt;
-		settleGhost(construction::stepItemTurn(
-			placementMode.ghostTurnQuanta(), direction, alignment, assets::ConstructionRegistry::Get().snapping(), freeform
-		));
+		const std::optional<uint32_t> alignment = constructionWorld != nullptr
+													  ? construction::itemAlignmentQuanta(*constructionWorld, rawPosition, snappingAtZoom())
+													  : std::nullopt;
+		settleGhost(construction::stepItemTurn(placementMode.ghostTurnQuanta(), direction, alignment, snappingAtZoom(), freeform));
 		return true;
 	}
 
@@ -262,7 +264,7 @@ namespace world_sim {
 		if (items != nullptr) {
 			const std::vector<std::vector<glm::vec2>>& outlines = items->outlinesOf(defName, assets::AssetRegistry::Get()).reserved;
 			if (!outlines.empty()) {
-				const assets::SnappingConfig& snapping = assets::ConstructionRegistry::Get().snapping();
+				const assets::SnappingConfig		 snapping = snappingAtZoom();
 				const float					  reach = reachOf(outlines) + snapping.edgeSnapRadiusMeters;
 				std::vector<construction::FlushFace> faces;
 				if (constructionWorld != nullptr) {
