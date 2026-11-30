@@ -89,7 +89,7 @@ TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInsideAnUnbuiltFoundation) {
 		   .navigation = &navigation,
 		   .worldSeed = 7,
 		   .callbacks = {},
-		   .insideUnbuiltSite = [&sites](glm::vec2 point) { return ecs::anyFootprintContains(sites, point); }
+		   .unbuiltSites = [&sites] { return sites; }
 	}};
 	const std::string refusal = world_sim::spawnGroundRefusal(gated, &navigation, kStorageBox, {5.0F, 8.0F}, 0);
 	EXPECT_NE(refusal.find("not built yet"), std::string::npos) << refusal;

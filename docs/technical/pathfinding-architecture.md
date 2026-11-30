@@ -156,35 +156,15 @@ excludes blocked faces. A durable `ecs::Colony` origin in `GameWorldState` is th
 recovery snap, and on-mesh landing is guaranteed-clear (clear entities in a radius, spawn at the
 walkable face center).
 
-**`findValidPositionNear` (designed, not yet built).** The companion to `isValidPosition` and the
-single "where does a dropped thing land" primitive: inventory overflow, generic ground-drops,
-cancelling a foundation that still holds materials, deconstructing a station that holds contents,
-and completing a craft with a full pack. Signature
-`findValidPositionNear(origin, minDist = 1m, maxDist = unbounded)`: returns the nearest valid
-nav-mesh position at least `minDist` from the origin. `minDist` defaults to 1m so a drop never
-lands on the origin; `maxDist` is unbounded so a drop never fails to place (it self-bounds to the
-active mesh, since the dropper is already on it). Homed beside `nearestPathablePoint` (a drop-spot
-search, not a recovery snap). No occupancy modeling in the search — the mesh encodes occupancy as
-not-walkable, so the search just returns a valid nearby position. Build it WITH its consumers, not
-speculatively.
-
-The algorithm is three tiers, not a ring sweep. `minDist` is a provable lower bound on the
-answer, so once the circle of radius `minDist` touches walkable mesh, a point on it is optimal and
-no search is needed:
-
-1. `locateTriangle(origin)`.
-2. One-query shortcut: test the point at `minDist` in the preferred direction with
-   `isValidPosition`; if it misses, intersect the `minDist` circle with the origin face plus
-   adjacency neighbors and pick a point on a walkable arc (exact, distance == `minDist`).
-3. Rare fallback for an origin pinned in a sub-`minDist` pocket: best-first over mesh adjacency,
-   faces popped by nearest distance, each yielding its closest point at least `minDist` out
-   (closest-point-on-triangle, pushed onto the circle), first hit wins, stop when the frontier
-   lower bound passes it.
-
-Exact (continuous circle-vs-triangle, no angular stepping), near-constant in the common case,
-reuses locate plus the adjacency graph plus closest-point-on-triangle. Direction pick is a
-per-consumer parameter: a deterministic seed so drops fan out, plus optional aim (overflow
-spreads; craft output toward the colonist).
+**Where a dropped thing lands.** A loose drop (inventory overflow, a fell's remainder, a cancelled
+site's materials) is laid by `ecs::resourcePileDrops`: a deterministic spiral out from the drop,
+stepped by the pile's footprint, each spot clear ground (`isValidPosition`), off unbuilt sites, and
+clear of the piles and crates around, topping up same-item piles first. A crate, crafted or set down
+by a colonist, goes by the same spiral through `PlacementSystem::crateSetDownSpot`, preferring
+ground that is buildable now (off water and fords), its box clear of walls and of every placed
+item's body, clearance, and use areas. The dev spawn snaps a point to the nearest clear ground with
+`nearestPathablePoint`. No occupancy is modeled beyond what each search keeps off: the mesh holds
+obstacles as not-walkable.
 
 **How the mesh is triangulated (2026-09-27).** `buildNavMesh` arranges every input ring edge
 (`buildArrangement` splits at every crossing and touch and merges overlaps, so the edges form a

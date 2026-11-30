@@ -214,7 +214,7 @@ the landing, the shared commands, and the game's placement tool:
   the def's range by position, as `spawnEntity` rolls it today, unless `resources` is given).
 - `dropResourcePiles(def, position, quantity)`: today's `GameScene::dropResourcePiles`, the one
   ground-pile path.
-- `createPackaged(def, position, target)`: the packaged branch of the spawn drain.
+- `createPackaged(def, position)`: the packaged branch of the spawn drain, a crate set down with no target (`PlacementSystem::spawnCrate`).
 
 `PlacementExecutor` gains the insert, and its removal epoch becomes an edit epoch bumped by inserts as
 well, so nav patches over an inserted obstacle (the edit epoch is what nav reads to find placement changes). An
@@ -366,7 +366,7 @@ A position is valid when it is on a walkable face of the nav mesh
 Every verb that takes a position checks it after settling and rejects with `off-mesh`. Only movers
 generate the mesh (their sight radius plus a 16 m buffer) and nothing is ever removed from it, so
 ground no mover has meshed is invalid even on dry land. Scattered placements snap each point with
-`findValidPositionNear(point, 0)` as the dev verb does today and report how many landed.
+`nearestPathablePoint(point)` as the dev verb does today and report how many landed.
 
 ---
 
@@ -944,8 +944,8 @@ When sim-cli exists (not before):
   shows, and the trace statuses it adds.
 - [Colonist Task Arbitration](./colonist-task-arbitration.md): tiers and scores the trace reports.
 - [Decision Trace](../design/game-systems/colonists/decision-trace.md): the player-facing trace.
-- [Pathfinding Architecture](./pathfinding-architecture.md): the validity predicate,
-  `findValidPositionNear`.
+- [Pathfinding Architecture](./pathfinding-architecture.md): the validity predicate, and where a
+  dropped thing lands.
 - [Main Loop Timing](./main-loop-timing.md): the tick `step(dt)` reproduces, its order, and which rates follow frames, real time, or game time.
 - [Vision Architecture](./vision-architecture.md): discovery, shore points.
 - [Entity Placement](./entity-placement-system.md): the placement index.

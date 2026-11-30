@@ -12,6 +12,7 @@
 
 #include <construction/ItemClearance.h>
 #include <ecs/EntityID.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/systems/PlacedItemSystem.h>
@@ -76,8 +77,8 @@ class PlacementSystem {
 		ecs::NavigationSystem*			 navigation;		  // where furniture may go (isAreaBuildableNow)
 		uint64_t						 worldSeed;		  // for the traits of a spawned entity (computeTreeTraits)
 		Callbacks						 callbacks;
-		/// Whether a point lies inside the footprint of a foundation that is not built yet. Empty = none does.
-		std::function<bool(glm::vec2)> insideUnbuiltSite{};
+		/// The footprints of the foundations that are not built yet, as they stand now. Empty = there are none.
+		std::function<std::vector<ecs::FootprintBounds>()> unbuiltSites{};
 	};
 
 	PlacementSystem() = default;
@@ -205,9 +206,11 @@ class PlacementSystem {
 	) const;
 
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
-	/// (ecs::resourcePileDrops): its drawn footprint on walkable ground, off every unbuilt foundation (insideUnbuiltSite),
-	/// clear of `occupants` (the piles and crates already down), and clear of every placed item's body, clearance, flat
-	/// footprint, and use areas, installed or pending, so it never sits in a station's work spot.
+	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords), off every unbuilt foundation,
+	/// clear of `occupants` (the piles and crates already down), of every wall, and of every placed item's reserved
+	/// region, flat footprint, and use areas, installed or pending, so it never sits in a stream, against a wall, or in a
+	/// station's work spot. With no such ground in reach, the same search on clear ground (isValidPosition at its
+	/// centre), whose own last resort is clearance alone, so a set-down never fails.
 	[[nodiscard]] glm::vec2 crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const;
 
 	/// A freshly crafted `defName` in its crate, set down from `stationPos` (crateSetDownSpot) with no target: it stays a
@@ -226,7 +229,7 @@ class PlacementSystem {
 	ecs::NavigationSystem*			   navigation = nullptr;
 	uint64_t						   worldSeed = 0;
 	Callbacks						   callbacks;
-	std::function<bool(glm::vec2)>	   unbuiltSite{};
+	std::function<std::vector<ecs::FootprintBounds>()> unbuiltSites{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
 
 	PlacementMode placementMode;

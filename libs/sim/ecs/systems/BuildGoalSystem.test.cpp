@@ -43,7 +43,8 @@ namespace ecs {
 			return box;
 		}
 
-		// What PlacementSystem::spawnEntity and the crafted-furniture drain leave: an accept-everything box, packaged.
+		// A crafted box in its crate (PlacementSystem::spawnCrate): accept-everything, packaged, with no target until the
+		// player places it, which gives it one.
 		EntityID craftedBox(std::optional<glm::vec2> target) {
 			const EntityID box = installedBox(StorageConfiguration::createAcceptEverything());
 			world->addComponent<Packaged>(box, Packaged{target, false});

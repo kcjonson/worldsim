@@ -469,14 +469,14 @@ namespace world_sim {
 		const float			   scatter = std::strtof(param(cmd, "scatter", "0").c_str(), nullptr);
 
 		// The gate took the CENTER, but each scattered offset is its own point that can land in a
-		// river. Snap every scattered position onto walkable ground with the same primitive the
-		// colonist drops use (minDist 0 keeps a position that is already valid), then skip one the
-		// gate refuses (furniture in a ford, say) or with no mesh anywhere near it.
+		// river. Snap every scattered position to the nearest clear ground (a position already clear
+		// is kept), then skip one the gate refuses (furniture in a ford, say) or with no mesh anywhere
+		// near it.
 		std::vector<ecs::EntityID> spawned;
 		for (long i = 0; i < n; ++i) {
 			const Foundation::Vec2 off = spreadOffset(i, n, scatter);
 			const glm::vec2		   raw{at.x + off.x, at.y + off.y};
-			const std::optional<glm::vec2> placed = m_ctx.navigation->findValidPositionNear(raw, 0.0F);
+			const std::optional<glm::vec2> placed = m_ctx.navigation->nearestPathablePoint(raw);
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, {placed->x, placed->y}, turn).empty()) {
 				continue;
 			}

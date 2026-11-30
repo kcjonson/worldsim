@@ -349,7 +349,7 @@ namespace {
 					.onHideBuildMenu = [this]() { gameUI->hideBuildMenu(); },
 					.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }
 				},
-				.insideUnbuiltSite = [this](glm::vec2 position) { return ecs::anyFootprintContains(unbuiltSites(), position); }
+				.unbuiltSites = [this] { return unbuiltSites(); }
 			});
 
 			// Initialize DrawingSystem (foundation tool). Sibling of PlacementSystem;

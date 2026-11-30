@@ -8,8 +8,8 @@
 //
 // Derived data, never saved: the installed items are the placed parts items ColliderEntityIndex's walk of the ECS reports
 // (placedParts, flat items with no collider included), re-read when it moves, and the pending targets the crates the
-// ECS holds with a target, diffed in place each refresh. A target handed out before its crate exists is held (hold)
-// until the next refresh, which by then sees the crate. revision() moves on any change, so a reader settling on it (the
+// ECS holds with a target, diffed in place each refresh. An item the dev spawn has just put down, which the ECS reports
+// only at the next tick, is held (hold) until the next refresh, which by then sees it. revision() moves on any change, so a reader settling on it (the
 // still placement ghost) needs nothing else to notice an item installed, moved, turned, targeted, removed, blocked, or
 // cleared.
 //
@@ -68,7 +68,7 @@ namespace ecs {
 	class PlacedItemIndex {
 	  public:
 		struct Entry {
-			EntityID	  entity = kInvalidEntity; ///< kInvalidEntity for a held target
+			EntityID	  entity = kInvalidEntity; ///< kInvalidEntity for a held spawn
 			std::string	  defName;
 			glm::vec2	  position{0.0F, 0.0F};
 			float		  turnRadians = 0.0F;
@@ -88,7 +88,7 @@ namespace ecs {
 		};
 
 		/// Brings the index to the placed parts items `obstacles` reports and the crates with a target `world` holds,
-		/// dropping the held targets, and moves revision() when anything changed.
+		/// dropping the held spawns, and moves revision() when anything changed.
 		void refresh(const ColliderEntityIndex& obstacles, World& world, const assets::AssetRegistry& registry);
 
 		/// Holds an item given a spot before a refresh can see it (an item a dev spawn has just put down), as a pending
@@ -96,7 +96,7 @@ namespace ecs {
 		void hold(const std::string& defName, glm::vec2 position, float turnRadians, const assets::AssetRegistry& registry);
 
 		/// The entries whose box (outlines and use areas) meets the box from `lower` to `upper`, appended to `out`:
-		/// installed and pending in entity order, then the held targets.
+		/// installed and pending in entity order, then the held spawns.
 		void query(glm::vec2 lower, glm::vec2 upper, std::vector<const Entry*>& out) const;
 
 		/// `entity`'s entry, installed or pending.
@@ -110,7 +110,7 @@ namespace ecs {
 			}
 		}
 
-		[[nodiscard]] std::size_t	size() const { return entries.size() + heldTargets.size(); }
+		[[nodiscard]] std::size_t	size() const { return entries.size() + heldSpawns.size(); }
 		[[nodiscard]] std::uint64_t revision() const { return revisionCount; }
 
 		/// The boxes of the entries the last refresh added, moved, or removed: where an item's standing region may have
@@ -141,7 +141,8 @@ namespace ecs {
 		void unlist(const Key& key, const Entry& entry);
 
 		std::map<Key, Entry>							   entries;
-		std::vector<Entry>								   heldTargets;
+		/// Items a dev spawn has put down since the last refresh, before the ECS reports them.
+		std::vector<Entry>								   heldSpawns;
 		std::unordered_map<BucketKey, std::vector<Key>> buckets;
 		std::vector<std::pair<glm::vec2, glm::vec2>>	   changed;
 		std::uint64_t									   revisionCount = 0;

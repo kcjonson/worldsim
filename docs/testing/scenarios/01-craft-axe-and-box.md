@@ -1,7 +1,7 @@
 # Scenario 01: Craft axe and box
 
 **Status:** ready  
-**Last verified:** 2026-11-13
+**Last verified:** 2026-11-30, steps 1 and 5 to 10 on PR 568's first commit (2 to 4, and 11 to 14, not run)
 
 Verifies the full gather-and-craft loop: a colonist harvests raw materials from nearby world
 entities (no freebies) and produces both a `Recipe_AxePrimitive` and a `StorageBox` at a
@@ -25,10 +25,16 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
 # -> colonists[0].x, colonists[0].y  (note these as BX, BY)
 ```
 
-Spawn a `CraftingArea` a few meters from Bob on valid land (not over the river):
+Pick a spot CX,CY a few metres from Bob for the `CraftingArea`, with open ground 4 m south of it
+(CX,CY+4) where the box will be placed. Check both, and that no tree stands over them; if either
+check fails, try another spot (in the forest many are refused):
 
 ```
-curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=CraftingArea&at=<BX+5>,<BY>&n=1&scatter=0"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/ground?pts=<CX>,<CY>;<CX>,<CY+4>"
+# -> both points: valid true, buildableNow true
+curl.exe "http://127.0.0.1:<PORT>/api/dev/flora?rect=<CX-2>,<CY-2>,<CX+2>,<CY+6>"
+# -> trees 0
+curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=CraftingArea&at=<CX>,<CY>&n=1&scatter=0"
 ```
 
 Spawn harvestable resources near Bob. Keep scatter low so they land on valid land:
@@ -47,8 +53,8 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=SmallStone&at=<BX+2>,<BY-2>&
 Queue both recipes at the crafting station (axe first, then box):
 
 ```
-curl.exe "http://127.0.0.1:<PORT>/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<BX+5>,<BY>"
-curl.exe "http://127.0.0.1:<PORT>/api/dev/craft?recipe=StorageBox&n=1&at=<BX+5>,<BY>"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<CX>,<CY>"
+curl.exe "http://127.0.0.1:<PORT>/api/dev/craft?recipe=StorageBox&n=1&at=<CX>,<CY>"
 ```
 
 Accelerate time:
@@ -98,16 +104,20 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
 # -> colonists[0].inventory.AxePrimitive >= 1
 ```
 
-7. Poll placement until a `StorageBox` appears with no `useAreas`: the crafted box, in its crate beside the Crafting Area and off its patch. A "Crafted" toast says it is crated and needs placing.
+7. Poll placement until a `StorageBox` appears with no `useAreas` (a crate, not yet set up): the crafted box beside the Crafting Area. Off its patch: the crate's x,y is more than 1 m from CX,CY. A "Crafted" toast says it is crated and needs placing.
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=placement"
 # -> items[] has an entry with def=StorageBox and no useAreas
 ```
 
-8. Keep time running for a few in-game minutes: the crate stays where it is and Bob never sets it up. Look at it: an open wooden crate seen from the front, the Storage Box's lid showing inside it behind two pale slats across the crate's front.
+8. Keep time running for a few in-game minutes, reading `what=placement` now and then: the StorageBox keeps the same x,y and still has no `useAreas`, so Bob never sets it up. Look at it: an open wooden crate seen from the front, the Storage Box's lid showing inside it behind two pale slats across the crate's front.
 9. Click the crated box: one gold outline traces the crate, not separate outlines for crate and box, and the panel reads Storage Box, "Packaged (ready to place)", with a Place button.
-10. Click Place and click on open ground at `<BX+5>,<BY+4>`: a see-through Storage Box waits there, and Bob carries the crate over and sets it up. It stands on its own: a wooden chest under a lid with a clasp, no crate.
+10. Click Place and click at `<CX>,<CY+4>`: a see-through Storage Box waits there, and Bob carries the crate over and sets it up. It stands on its own: a wooden chest under a lid with a clasp, no crate.
+11. Find a point on a creek or river bank about 1 m from the water, KX,KY: `ground?pts=<KX>,<KY>` reads `buildableNow` true and `toWaterM` about 1.
+12. `spawn?def=CraftingArea&at=<KX>,<KY>&n=1&scatter=0`, then `give?material=Stick&n=8&where=loose&at=<KX>,<KY>` and the same for `PlantFiber` with `n=3`.
+13. `craft?recipe=StorageBox&n=1&at=<KX>,<KY>`: Bob crafts it, and a second StorageBox with no `useAreas` appears in `what=placement`.
+14. `ground?pts=<its x>,<its y>` reads `buildableNow` true and `inWater` false: the crate is on the bank, not in the water or a ford.
 
 ---
 

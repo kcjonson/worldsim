@@ -416,15 +416,6 @@ class NavigationSystem : public ISystem {
 	// and a move order clicked on water or a placed obstacle.
 	[[nodiscard]] std::optional<glm::vec2> nearestPathablePoint(glm::vec2 meters, float agentRadiusMeters) const;
 
-	// A clear point (isValidPosition) at least `minDistMeters` away from `origin`, used to place a thing a short
-	// distance OFF the spot that produced it. Deterministic: a single candidate at
-	// origin + minDist*dir, then a ring of fixed angles at that radius, then the nearest walkable
-	// point pushed out to minDist when that stays on mesh. `preferredDir` biases the first
-	// candidate; a zero vector falls back to {1,0}. nullopt when `origin` is off meshed ground or no
-	// face is walkable.
-	[[nodiscard]] std::optional<glm::vec2>
-	findValidPositionNear(glm::vec2 origin, float minDistMeters = 1.0F, glm::vec2 preferredDir = {0.0F, 0.0F}) const;
-
 	// True when `entity`, placed in `chunk`, is a detail ring in the nav mesh queries see. Collision
 	// pushes out of a placed obstacle only then, so the forward snap has had its turn first and the
 	// push and the mesh never disagree about it. Read between update() and endTick().

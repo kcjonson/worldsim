@@ -156,11 +156,11 @@ namespace ecs {
 	void PlacedItemIndex::refresh(const ColliderEntityIndex& obstacles, World& world, const assets::AssetRegistry& registry) {
 		++pass;
 		changed.clear();
-		bool moved = !heldTargets.empty();
-		for (const Entry& held : heldTargets) {
+		bool moved = !heldSpawns.empty();
+		for (const Entry& held : heldSpawns) {
 			changed.emplace_back(held.lower, held.upper);
 		}
-		heldTargets.clear();
+		heldSpawns.clear();
 		// Its own record of the registry's generation: outlinesOf, read by placement between refreshes, keeps another.
 		const bool reloaded = registry.generation() != registrySeen;
 		registrySeen = registry.generation();
@@ -209,7 +209,7 @@ namespace ecs {
 		Entry entry{.defName = defName, .position = position, .turnRadians = turnRadians, .pending = true};
 		entry.world = placedOutlines(outlinesOf(defName, registry), position, turnRadians);
 		boxOf(entry);
-		heldTargets.push_back(std::move(entry));
+		heldSpawns.push_back(std::move(entry));
 		++revisionCount;
 	}
 
@@ -254,7 +254,7 @@ namespace ecs {
 				out.push_back(&entry);
 			}
 		}
-		for (const Entry& held : heldTargets) {
+		for (const Entry& held : heldSpawns) {
 			if (boxesMeet(held, lower, upper)) {
 				out.push_back(&held);
 			}
