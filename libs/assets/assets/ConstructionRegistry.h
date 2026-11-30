@@ -239,7 +239,6 @@ namespace assets {
 		// Catch distances, window logical pixels.
 		float vertexSnapRadiusPx = 16.0F;
 		float edgeSnapRadiusPx = 12.0F;
-		float itemAlignRangePx = 80.0F;
 		float originCloseRadiusPx = 20.0F;
 		float guideTolerancePx = 12.0F;
 		float guideCrossingRadiusPx = 40.0F;
@@ -250,8 +249,9 @@ namespace assets {
 		// prototype's values, which the engine's own tests use.
 		float vertexSnapRadiusMeters = 0.4F;
 		float edgeSnapRadiusMeters = 0.3F;
+
 		// How far from a placed item's pivot the nearest wall face or foundation edge turns it square to
-		// itself (rotatable-placed-items 14.3).
+		// itself (rotatable-placed-items 14.3), a world range.
 		float itemAlignRangeMeters = 2.0F;
 
 		// The reach of every guide from committed structures: a corner (a foundation
@@ -261,7 +261,8 @@ namespace assets {
 		float guideRangeMeters = 8.0F;
 
 		// Perpendicular tolerance for a guide lock: the cursor snaps onto a guide
-		// line when it is within this distance of it.
+		// line when it is within this distance of it. Two near-parallel guides closer than
+		// this at the cursor count as one, as in the prototype.
 		float guideToleranceMeters = 0.3F;
 
 		float guideCrossingRadiusMeters = 1.0F;
@@ -281,8 +282,6 @@ namespace assets {
 		float guideAngleWindowDegrees = 7.5F;
 		bool  tieCrossingAngleToStep = true;
 		float guideCrossingMinAngleDegrees = 15.0F;
-		// Two near-parallel guides closer than this at the cursor count as one, a world distance.
-		float guideMergeDistanceMeters = 0.3F;
 
 		GuidePriorityRule priorityRule = GuidePriorityRule::SourceFirst;
 
@@ -439,6 +438,7 @@ namespace assets {
 		StyleColor snapVertexColor{1.0F, 0.85F, 0.3F, 0.9F};
 		StyleColor snapEdgeColor{0.4F, 0.85F, 1.0F, 0.9F};
 		StyleColor rawPointerColor{1.0F, 0.604F, 0.302F, 1.0F}; // the raw-pointer ring and the pull line to the snapped point
+		StyleColor drawingColor{0.549F, 0.769F, 1.0F, 1.0F};	   // placed edges and a valid segment to the snapped point
 		float	   fillPreviewAlpha = 0.15F;
 		float	   bandPreviewAlpha = 0.2F;
 		float	   lineWidth = 2.0F;

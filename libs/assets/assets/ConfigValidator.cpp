@@ -454,13 +454,11 @@ bool ConfigValidator::validateConstruction() {
     require(snappingSource, s.edgeSnapRadiusPx > 0.0F, "edgeSnapRadiusPx", s.edgeSnapRadiusPx, "positive");
     require(snappingSource, s.originCloseRadiusPx > 0.0F, "originCloseRadiusPx", s.originCloseRadiusPx, "positive");
     require(snappingSource, s.guideRangeMeters > 0.0F, "guideRangeMeters", s.guideRangeMeters, "positive");
-    require(snappingSource, s.itemAlignRangePx >= 0.0F, "itemAlignRangePx", s.itemAlignRangePx, "non-negative");
+    require(snappingSource, s.itemAlignRangeMeters >= 0.0F, "itemAlignRangeMeters", s.itemAlignRangeMeters, "non-negative");
     require(snappingSource, s.guideTolerancePx > 0.0F, "guideTolerancePx", s.guideTolerancePx, "positive");
     require(snappingSource, angleWindow >= 0.0F && angleWindow < 90.0F, "the angle catch window", angleWindow, "in [0, 90)");
     require(snappingSource, crossingMinimum > s.guideDirectionToleranceDegrees && crossingMinimum <= 90.0F,
             "the crossing minimum angle", crossingMinimum, "above the direction tolerance and at most 90");
-    require(snappingSource, s.guideMergeDistanceMeters >= 0.0F, "guideMergeDistanceMeters", s.guideMergeDistanceMeters,
-            "non-negative");
     require(snappingSource, s.guideCrossingRadiusPx >= s.guideTolerancePx, "guideCrossingRadiusPx", s.guideCrossingRadiusPx,
             "at least guideTolerancePx");
     require(snappingSource, s.guideDirectionToleranceDegrees > 0.0F && s.guideDirectionToleranceDegrees < angleWindow,

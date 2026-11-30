@@ -348,7 +348,7 @@ namespace assets {
 
 		cfg.vertexSnapRadiusPx = number("vertexSnapRadiusPx", cfg.vertexSnapRadiusPx);
 		cfg.edgeSnapRadiusPx = number("edgeSnapRadiusPx", cfg.edgeSnapRadiusPx);
-		cfg.itemAlignRangePx = number("itemAlignRangePx", cfg.itemAlignRangePx);
+		cfg.itemAlignRangeMeters = number("itemAlignRangeMeters", cfg.itemAlignRangeMeters);
 		cfg.originCloseRadiusPx = number("originCloseRadiusPx", cfg.originCloseRadiusPx);
 		cfg.guideTolerancePx = number("guideTolerancePx", cfg.guideTolerancePx);
 		cfg.guideCrossingRadiusPx = number("guideCrossingRadiusPx", cfg.guideCrossingRadiusPx);
@@ -362,7 +362,6 @@ namespace assets {
 		cfg.guideAngleWindowDegrees = number("guideAngleWindowDegrees", cfg.guideAngleWindowDegrees);
 		cfg.tieCrossingAngleToStep = flag("tieCrossingAngleToStep", cfg.tieCrossingAngleToStep);
 		cfg.guideCrossingMinAngleDegrees = number("guideCrossingMinAngleDegrees", cfg.guideCrossingMinAngleDegrees);
-		cfg.guideMergeDistanceMeters = number("guideMergeDistanceMeters", cfg.guideMergeDistanceMeters);
 
 		cfg.priorityRule = parseEnum(root, "priorityRule", cfg.priorityRule, snappingErrors,
 									 {{"sourceFirst", GuidePriorityRule::SourceFirst}, {"closest", GuidePriorityRule::Closest}});
@@ -379,7 +378,8 @@ namespace assets {
 		cfg.commonLengthWallsReadInsetFoundation =
 			flag("commonLengthWallsReadInsetFoundation", cfg.commonLengthWallsReadInsetFoundation);
 
-		if (pugi::xml_node bands = root.child("lengthIncrementBands")) {
+		// A list with no band keeps the defaults.
+		if (pugi::xml_node bands = root.child("lengthIncrementBands"); bands && bands.child("band")) {
 			cfg.lengthIncrementBandCount = 0;
 			for (pugi::xml_node band = bands.child("band"); band; band = band.next_sibling("band")) {
 				if (cfg.lengthIncrementBandCount == kMaxLengthIncrementBands) {
@@ -530,6 +530,7 @@ namespace assets {
 			cfg.preview.snapVertexColor = color(p, "snapVertexColor", cfg.preview.snapVertexColor);
 			cfg.preview.snapEdgeColor = color(p, "snapEdgeColor", cfg.preview.snapEdgeColor);
 			cfg.preview.rawPointerColor = color(p, "rawPointerColor", cfg.preview.rawPointerColor);
+			cfg.preview.drawingColor = color(p, "drawingColor", cfg.preview.drawingColor);
 			cfg.preview.fillPreviewAlpha = number(p, "fillPreviewAlpha", cfg.preview.fillPreviewAlpha);
 			cfg.preview.bandPreviewAlpha = number(p, "bandPreviewAlpha", cfg.preview.bandPreviewAlpha);
 			cfg.preview.lineWidth = number(p, "lineWidth", cfg.preview.lineWidth);
@@ -712,15 +713,16 @@ namespace assets {
 
 	SnappingConfig snappingAtScale(const SnappingConfig& snapping, float pixelsPerMeter) {
 		SnappingConfig scaled = snapping;
-		const float	   metersPerPixel = pixelsPerMeter > 0.0F ? 1.0F / pixelsPerMeter : 1.0F / kSnapTuningPixelsPerMeter;
+		// A zero, negative, or NaN scale reads as the tuning scale, for the catches and the rounding alike.
+		const float scale = pixelsPerMeter > 0.0F ? pixelsPerMeter : kSnapTuningPixelsPerMeter;
+		const float metersPerPixel = 1.0F / scale;
 		scaled.vertexSnapRadiusMeters = snapping.vertexSnapRadiusPx * metersPerPixel;
 		scaled.edgeSnapRadiusMeters = snapping.edgeSnapRadiusPx * metersPerPixel;
-		scaled.itemAlignRangeMeters = snapping.itemAlignRangePx * metersPerPixel;
 		scaled.originCloseRadiusMeters = snapping.originCloseRadiusPx * metersPerPixel;
 		scaled.guideToleranceMeters = snapping.guideTolerancePx * metersPerPixel;
 		scaled.guideCrossingRadiusMeters = snapping.guideCrossingRadiusPx * metersPerPixel;
 		scaled.commonLengthCatchMeters = snapping.commonLengthCatchPx * metersPerPixel;
-		scaled.lengthIncrementMeters = lengthIncrementAt(snapping, pixelsPerMeter);
+		scaled.lengthIncrementMeters = lengthIncrementAt(snapping, scale);
 		return scaled;
 	}
 

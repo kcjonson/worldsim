@@ -604,7 +604,7 @@ TEST_F(SnapGuides, GuideMergeDistance) {
 	};
 	const std::vector<Vec2> points{{0.0F, 0.0F}};
 	const Vec2				cursor{1.5F, 0.15F};
-	ASSERT_FLOAT_EQ(snapping.guideMergeDistanceMeters, 0.3F);
+	ASSERT_FLOAT_EQ(snapping.guideToleranceMeters, 0.3F); // the merge distance is the guide tolerance
 
 	SnapWorld apart;
 	apart.addFoundation({{3.0, 0.31}, {5.0, 0.31}, {5.0, 2.0}, {3.0, 2.0}});
@@ -620,6 +620,12 @@ TEST_F(SnapGuides, GuideMergeDistance) {
 	});
 	ASSERT_NE(throughCorner, merged.lines.end());
 	EXPECT_EQ(throughCorner->status, GuideLineStatus::Merged);
+
+	// At 24 px per metre the 12 px tolerance is 0.5 m, and so is the merge: guides 0.31 m apart, two at 40 px per
+	// metre, are one.
+	const assets::SnappingConfig zoomedOut = assets::snappingAtScale(snapping, 24.0F);
+	ASSERT_FLOAT_EQ(zoomedOut.guideToleranceMeters, 0.5F);
+	EXPECT_EQ(keptEastWest(studyGuides(zoomedOut, apart.world, points, cursor, guideAidsOn())), 1);
 }
 
 TEST_F(SnapGuides, GuideCrossingOnNodeOfMergedLineIgnored) {

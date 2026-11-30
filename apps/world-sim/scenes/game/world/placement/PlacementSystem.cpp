@@ -179,7 +179,9 @@ namespace world_sim {
 	}
 
 	PlacementSystem::PointerState PlacementSystem::pointerState(glm::vec2 pointerMeters, bool freeform) const {
-		PointerState state{.pointer = pointerMeters, .freeform = freeform, .pressed = press.has_value()};
+		PointerState state{
+			.pointer = pointerMeters, .freeform = freeform, .pressed = press.has_value(), .zoom = camera != nullptr ? camera->zoom() : 0.0F
+		};
 		if (constructionWorld != nullptr) {
 			state.constructionVersion = constructionWorld->version();
 		}

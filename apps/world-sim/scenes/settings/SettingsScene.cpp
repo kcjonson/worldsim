@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -324,7 +325,7 @@ namespace {
 				"drawing_round_lengths",
 				"Round lengths",
 				"Segment lengths come out round: to " +
-					formatNumber(snapping.lengthIncrementBands[snapping.lengthIncrementBandCount - 1].incrementMeters) +
+					formatNumber(assets::lengthIncrementAt(snapping, std::numeric_limits<float>::infinity())) +
 					" m up close, in coarser steps as the view zooms out.",
 				drawing.roundLengths
 			);

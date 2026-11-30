@@ -573,7 +573,7 @@ namespace construction::snap_guides {
 			return ranksBefore(study.lines[first], study.lines[second]);
 		});
 		const double tolerance = directionToleranceRadians(context);
-		const double mergeDistance = static_cast<double>(context.snapping->guideMergeDistanceMeters);
+		const double mergeDistance = static_cast<double>(context.snapping->guideToleranceMeters);
 		for (const std::size_t index : study.captured) {
 			GuideLine& line = study.lines[index];
 			const auto into = std::find_if(study.kept.begin(), study.kept.end(), [&](std::size_t keptIndex) {

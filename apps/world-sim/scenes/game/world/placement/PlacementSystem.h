@@ -248,6 +248,7 @@ class PlacementSystem {
 		glm::vec2	  pointer{0.0F, 0.0F};
 		bool		  freeform = false;
 		bool		  pressed = false;
+		float		  zoom = 0.0F;				   // the flush slide's edge catch is screen pixels
 		std::uint64_t constructionVersion = 0; // walls and foundations
 		std::uint64_t navigationGeneration = 0; // ground, water, and placed obstacles in the mesh
 		std::uint64_t seenEpoch = 0;			// ground the player has seen

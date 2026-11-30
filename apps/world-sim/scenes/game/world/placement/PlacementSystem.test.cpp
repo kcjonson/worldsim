@@ -332,6 +332,37 @@ TEST_F(PlacementFordTest, AWallBuiltBesideAStillGhostSlidesItOnTheNextUpdate) {
 	assets::ConstructionRegistry::Get().clear();
 }
 
+// The flush slide's edge catch is 12 screen pixels, so a zoom under a still pointer settles the ghost again: a wall
+// 0.5 m off is past the catch at 40 px per metre (0.3 m) and inside it at 8 (1.5 m).
+TEST_F(PlacementFordTest, AZoomUnderAStillPointerSettlesTheFlushSlideAgain) {
+	loadTestPartsBox();
+	std::filesystem::path root = std::filesystem::path(__FILE__);
+	for (int up = 0; up < 7; ++up) {
+		root = root.parent_path();
+	}
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
+	construction::ConstructionWorld walls;
+	placement->setConstructionWorld(&walls);
+	placement->cancel();
+	placement->selectBuildItem("TestPartsBox");
+	const glm::vec2 pivot{10.0F, kCreekY + 4.0F};
+	// The box's back edge is 0.3 m north of its pivot; a 0.2 m wall whose south face is 0.5 m beyond it.
+	const double centreline = static_cast<double>(pivot.y) - 0.3 - 0.5 - 0.1;
+	ASSERT_TRUE(walls
+					.commitSegment(
+						geometry::quantize({pivot.x - 2.0F, static_cast<float>(centreline)}),
+						geometry::quantize({pivot.x + 2.0F, static_cast<float>(centreline)}), "Wood", "Standard", construction::kInvalidFoundation, 0
+					)
+					.ok());
+	hover(pivot);
+	EXPECT_NEAR(placement->ghostPosition().y, pivot.y, 0.002F) << "past the catch at 40 px per metre";
+	seen.camera.setZoom(1.0F);
+	hover(pivot);
+	EXPECT_NEAR(placement->ghostPosition().y, pivot.y - 0.5F, 0.002F) << "inside it at 8 px per metre";
+	placement->setConstructionWorld(nullptr);
+	assets::ConstructionRegistry::Get().clear();
+}
+
 // A ghost over another item reads "Overlaps an item", installed or pending: the overlap is tested before the ground,
 // which the installed item's collider in the mesh also refuses. A box flush against another is placeable. A still ghost
 // learns of a target given under it on the next update, through the placed items' revision (rotatable-placed-items

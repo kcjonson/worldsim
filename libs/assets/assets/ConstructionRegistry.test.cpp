@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <random>
 #include <string>
 
@@ -295,7 +296,7 @@ TEST_F(ConstructionRegistryTest, Snapping_Parsed) {
 	EXPECT_FLOAT_EQ(s.edgeSnapRadiusPx, 12.0F);
 	EXPECT_FLOAT_EQ(s.angleIncrementDegrees, 15.0F);
 	EXPECT_FLOAT_EQ(s.originCloseRadiusPx, 20.0F);
-	EXPECT_FLOAT_EQ(s.itemAlignRangePx, 80.0F);
+	EXPECT_FLOAT_EQ(s.itemAlignRangeMeters, 2.0F);
 
 	EXPECT_FLOAT_EQ(s.guideRangeMeters, 8.0F);
 	EXPECT_FLOAT_EQ(s.guideTolerancePx, 12.0F);
@@ -308,7 +309,6 @@ TEST_F(ConstructionRegistryTest, Snapping_Parsed) {
 	EXPECT_FLOAT_EQ(s.guideAngleWindowDegrees, 7.5F);
 	EXPECT_TRUE(s.tieCrossingAngleToStep);
 	EXPECT_FLOAT_EQ(s.guideCrossingMinAngleDegrees, 15.0F);
-	EXPECT_FLOAT_EQ(s.guideMergeDistanceMeters, 0.3F);
 	EXPECT_FLOAT_EQ(s.effectiveGuideAngleWindowDegrees(), 7.5F);
 	EXPECT_FLOAT_EQ(s.effectiveGuideCrossingMinAngleDegrees(), 15.0F);
 
@@ -393,7 +393,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
   <vertexSnapRadiusPx>18</vertexSnapRadiusPx>
   <edgeSnapRadiusPx>14</edgeSnapRadiusPx>
   <originCloseRadiusPx>24</originCloseRadiusPx>
-  <itemAlignRangePx>70</itemAlignRangePx>
+  <itemAlignRangeMeters>3.5</itemAlignRangeMeters>
   <guideRangeMeters>6.0</guideRangeMeters>
   <guideTolerancePx>16</guideTolerancePx>
   <guideCrossingRadiusPx>50</guideCrossingRadiusPx>
@@ -404,7 +404,6 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
   <guideAngleWindowDegrees>30.0</guideAngleWindowDegrees>
   <tieCrossingAngleToStep>false</tieCrossingAngleToStep>
   <guideCrossingMinAngleDegrees>25.0</guideCrossingMinAngleDegrees>
-  <guideMergeDistanceMeters>0.2</guideMergeDistanceMeters>
   <priorityRule>closest</priorityRule>
   <commonLengthSourceBuildings>false</commonLengthSourceBuildings>
   <commonLengthSourceShape>false</commonLengthSourceShape>
@@ -445,7 +444,7 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_FLOAT_EQ(s.vertexSnapRadiusPx, 18.0F);
 	EXPECT_FLOAT_EQ(s.edgeSnapRadiusPx, 14.0F);
 	EXPECT_FLOAT_EQ(s.originCloseRadiusPx, 24.0F);
-	EXPECT_FLOAT_EQ(s.itemAlignRangePx, 70.0F);
+	EXPECT_FLOAT_EQ(s.itemAlignRangeMeters, 3.5F);
 	EXPECT_FLOAT_EQ(s.guideRangeMeters, 6.0F);
 	EXPECT_FLOAT_EQ(s.guideTolerancePx, 16.0F);
 	EXPECT_FLOAT_EQ(s.guideCrossingRadiusPx, 50.0F);
@@ -459,7 +458,6 @@ TEST_F(ConstructionRegistryTest, Snapping_EveryNewKeyParses) {
 	EXPECT_FALSE(s.tieCrossingAngleToStep);
 	EXPECT_FLOAT_EQ(s.guideCrossingMinAngleDegrees, 25.0F);
 	EXPECT_FLOAT_EQ(s.effectiveGuideCrossingMinAngleDegrees(), 25.0F);
-	EXPECT_FLOAT_EQ(s.guideMergeDistanceMeters, 0.2F);
 
 	EXPECT_EQ(s.priorityRule, GuidePriorityRule::Closest);
 
@@ -572,6 +570,11 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsUnknownEnumTokens) {
 
 	EXPECT_TRUE(validateWithSnapping("<?xml version=\"1.0\"?>\n<ConstructionSnapping></ConstructionSnapping>"));
 	EXPECT_EQ(ConstructionRegistry::Get().snapping().priorityRule, GuidePriorityRule::SourceFirst);
+
+	// A band list with no band keeps the default bands, so the finest increment Settings reads is still 0.1 m.
+	EXPECT_TRUE(validateWithSnapping("<?xml version=\"1.0\"?>\n<ConstructionSnapping><lengthIncrementBands/></ConstructionSnapping>"));
+	EXPECT_EQ(ConstructionRegistry::Get().snapping().lengthIncrementBandCount, 4U);
+	EXPECT_FLOAT_EQ(lengthIncrementAt(ConstructionRegistry::Get().snapping(), std::numeric_limits<float>::infinity()), 0.1F);
 }
 
 TEST_F(ConstructionRegistryTest, MmConversions_Correct) {
@@ -787,7 +790,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeGuideAndLengthKeys)
 	expectSnappingRejected("<guideDirectionToleranceDegrees>8</guideDirectionToleranceDegrees>", "guideDirectionToleranceDegrees");
 	expectSnappingRejected("<angleIncrementDegrees>100</angleIncrementDegrees>", "angleIncrementDegrees");
 	expectSnappingRejected("<doubleClickDistancePx>-1</doubleClickDistancePx>", "doubleClickDistancePx");
-	expectSnappingRejected("<itemAlignRangePx>-1</itemAlignRangePx>", "itemAlignRangePx");
+	expectSnappingRejected("<itemAlignRangeMeters>-1</itemAlignRangeMeters>", "itemAlignRangeMeters");
 	expectSnappingRejected("<doubleClickSeconds>0</doubleClickSeconds>", "doubleClickSeconds");
 	expectSnappingRejected("<doubleClickSeconds>-0.25</doubleClickSeconds>", "doubleClickSeconds");
 	// The rounding bands: out of order, coarser as the zoom closes in, an increment outside the set, and not ending on 0.1 m.
@@ -1276,9 +1279,8 @@ TEST(SnappingAtScale, CatchDistancesAreTheSamePixelsAtEveryZoom) {
 		EXPECT_FLOAT_EQ(scaled.originCloseRadiusMeters * pixelsPerMeter, 20.0F);
 		EXPECT_FLOAT_EQ(scaled.guideCrossingRadiusMeters * pixelsPerMeter, 40.0F);
 		EXPECT_FLOAT_EQ(scaled.commonLengthCatchMeters * pixelsPerMeter, 12.0F);
-		EXPECT_FLOAT_EQ(scaled.itemAlignRangeMeters * pixelsPerMeter, 80.0F);
+		EXPECT_FLOAT_EQ(scaled.itemAlignRangeMeters, 2.0F) << "a world distance";
 		EXPECT_FLOAT_EQ(scaled.guideRangeMeters, 8.0F) << "a world distance";
-		EXPECT_FLOAT_EQ(scaled.guideMergeDistanceMeters, 0.3F) << "a world distance";
 		EXPECT_FLOAT_EQ(scaled.commonLengthMergeMeters, 0.05F) << "a world distance";
 	}
 	const SnappingConfig tuned = snappingAtScale(snapping, kSnapTuningPixelsPerMeter);
@@ -1288,5 +1290,17 @@ TEST(SnappingAtScale, CatchDistancesAreTheSamePixelsAtEveryZoom) {
 	EXPECT_FLOAT_EQ(tuned.originCloseRadiusMeters, snapping.originCloseRadiusMeters);
 	EXPECT_FLOAT_EQ(tuned.guideCrossingRadiusMeters, snapping.guideCrossingRadiusMeters);
 	EXPECT_FLOAT_EQ(tuned.commonLengthCatchMeters, snapping.commonLengthCatchMeters);
-	EXPECT_FLOAT_EQ(tuned.itemAlignRangeMeters, snapping.itemAlignRangeMeters);
+}
+
+// A scale with no meaning (zero, negative, NaN) reads as the tuning scale for the catches and the rounding alike.
+TEST(SnappingAtScale, AScaleWithNoMeaningReadsAsTheTuningScale) {
+	const SnappingConfig snapping;
+	const SnappingConfig tuned = snappingAtScale(snapping, kSnapTuningPixelsPerMeter);
+	for (const float pixelsPerMeter : {0.0F, -8.0F, std::numeric_limits<float>::quiet_NaN()}) {
+		SCOPED_TRACE(pixelsPerMeter);
+		const SnappingConfig scaled = snappingAtScale(snapping, pixelsPerMeter);
+		EXPECT_FLOAT_EQ(scaled.vertexSnapRadiusMeters, tuned.vertexSnapRadiusMeters);
+		EXPECT_FLOAT_EQ(scaled.originCloseRadiusMeters, tuned.originCloseRadiusMeters);
+		EXPECT_FLOAT_EQ(scaled.lengthIncrementMeters, tuned.lengthIncrementMeters);
+	}
 }
