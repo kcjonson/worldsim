@@ -109,8 +109,17 @@ namespace assets {
 
 	/// A view's past this many vertices is an error (16-bit indices).
 	inline constexpr uint32_t kMaxViewVertices = 65535;
-	/// Validation rule 12: a view at a 15 degree stop at the finest level stays under this.
+	/// Validation rule 12: a view at a turn rule12Turns names, at the finest level, stays under this.
 	inline constexpr uint32_t kMaxStopViewVertices = 49152;
+	/// Rule 12's stops, every 15 degrees.
+	inline constexpr uint32_t kRule12StopQuanta = 1500;
+
+	/// The turns rule 12 builds a parts def's view at: every 15 degree stop, and one turn inside each interval between the
+	/// turns where a face with a drawing starts or stops drawing it (its projected width reaching faceDetailMinWidthMeters).
+	/// Which faces show art is fixed within such an interval but can differ from both stops round it (two art faces whose
+	/// normals are nearly opposite both show only in a window a few degrees wide), so the stops alone would miss a view
+	/// that draws both.
+	[[nodiscard]] std::vector<uint32_t> rule12Turns(const PartsAsset& parts, const ViewConfig& config);
 
 	/// One depth strip of a built view: its triangles are indices [firstIndex, firstIndex + indexCount).
 	struct ViewStrip {
@@ -134,6 +143,14 @@ namespace assets {
 		std::vector<std::vector<std::vector<glm::vec2>>> stripLines;
 	};
 
+	/// Why a build refused a view.
+	enum class ViewRefusal : uint8_t {
+		None,
+		PastLimit,	 ///< past kMaxViewVertices; the build stopped once it passed
+		LostShape,	 ///< a shape of a drawing tessellated to no fill or no stroke, which would draw the view without it
+		Unbuildable, ///< not a parts def, or no such level
+	};
+
 	struct ItemView {
 		uint32_t turnQuanta = 0;
 		uint8_t	 level = 0;
@@ -143,13 +160,21 @@ namespace assets {
 		std::vector<ViewStrip> strips;
 		/// How far from the pivot anything drawn at any turn reaches (section 6.9).
 		float reachMeters = 0.0F;
-		/// Why there is no view (past kMaxViewVertices, an unknown level, not a parts def); empty when built.
+		/// Why there is no view (past kMaxViewVertices, an unknown level, not a parts def), as the one line a path that draws
+		/// views logs for it, naming the def, the turn, the level, and what to do; empty when built.
 		std::string error;
-		/// How many vertices it would have, also when it is refused for being past kMaxViewVertices.
+		ViewRefusal refusal = ViewRefusal::None;
+		/// How many vertices it has; when it is refused for being past kMaxViewVertices, the count past it at which the
+		/// build stopped.
 		uint32_t vertexCount = 0;
 	};
 
-	/// Builds a parts def's view at a turn and one of its detail levels (0 for a def without levels).
+	/// A detail level as the asset manager names it, by its density ("80 px/m"), or "its one level" for a def without levels.
+	[[nodiscard]] std::string detailLevelName(const AssetDefinition& def, uint8_t level);
+
+	/// Builds a parts def's view at a turn and one of its detail levels (0 for a def without levels). A refusal logs
+	/// nothing: its error is the one line the path that draws it logs, once, as it holds the failure (rule 12's builds
+	/// report through validation instead).
 	[[nodiscard]] ItemView buildItemMesh(const AssetDefinition& def, uint32_t turnQuanta, uint8_t level, const ViewConfig& config);
 
 	/// A parts def's selection silhouette at a turn (section 15), from its footprints alone, no drawing read and

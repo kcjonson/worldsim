@@ -85,6 +85,7 @@ void GhostRenderer::beginFrame() {
 	// A reload changes the defs the views were built from.
 	if (const uint64_t generation = assets::AssetRegistry::Get().generation(); generation != viewsGeneration) {
 		views.clear();
+		refusedViews.clear();
 		viewsGeneration = generation;
 	}
 	for (auto& [key, held] : views) {
@@ -128,10 +129,18 @@ void GhostRenderer::render(const std::string& defName,
 		const auto	  key = std::make_tuple(defName, turnQuanta, level);
 		auto		  held = views.find(key);
 		if (held == views.end()) {
-			assets::ItemView view = assets::buildItemMesh(*def, turnQuanta, level, assets::GameViewConfig::Get().config());
-			if (!view.error.empty()) {
-				LOG_ERROR(Game, "No ghost view of %s at %u quanta: %s", defName.c_str(), turnQuanta, view.error.c_str());
-				return;
+			// A refused view is held too, with no mesh, and remembered past its drop, so a ghost staying at that turn or
+			// dragged back and forth through refused turns builds and logs each once; the overlays still draw.
+			assets::ItemView view;
+			if (!refusedViews.contains(key)) {
+				view = assets::buildItemMesh(*def, turnQuanta, level, assets::GameViewConfig::Get().config());
+				if (!view.error.empty()) {
+					LOG_ERROR(Game, "%s", view.error.c_str());
+					if (refusedViews.size() >= kMostRefusedViews) {
+						refusedViews.clear();
+					}
+					refusedViews.insert(key);
+				}
 			}
 			held = views
 					   .emplace(key, HeldView{.mesh = std::move(view.mesh), .overlays = assets::itemOverlays(*def, turnQuanta, look.hatchSpacingMeters)})

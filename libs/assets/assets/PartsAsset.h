@@ -231,6 +231,9 @@ namespace assets {
 	inline constexpr float kSmallestDrawingUnitMeters = 1.0e-6F;
 	/// The most points a drawing's curves may flatten into: a bound on the flattening work one drawing file can cause.
 	inline constexpr size_t kMostDrawingPoints = 65535;
+	/// The most vertices one shape of a drawing may tessellate into: a view tessellates each shape into a 16-bit mesh of
+	/// its own, and salal drops a shape past it whole.
+	inline constexpr size_t kMostShapeVertices = 65535;
 	/// The shortest a part with height may be: the collider's unit.
 	inline constexpr float kShortestPartMeters = 0.001F;
 	/// The largest gradient coordinate a mapped drawing may reach anywhere within its limit: a gradient repeating more

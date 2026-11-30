@@ -141,8 +141,13 @@ namespace {
 			std::cerr << "error: could not locate assets/world (run from a directory with assets/, or next to the staged exe)\n";
 			return false;
 		}
-		// The game's own load, so the view config parts defs are read with loads too and its problems are reported.
-		assets::loadAssetSystem({.definitions = assetsRoot, .sharedScripts = Foundation::findResourceString("assets/shared/scripts"), .recipes = {}}, false);
+		// The game's own load, so the view config parts defs are read with loads too and its problems are reported, with
+		// the authoring checks a game load leaves out.
+		assets::loadAssetSystem(
+			{.definitions = assetsRoot, .sharedScripts = Foundation::findResourceString("assets/shared/scripts"), .recipes = {}},
+			false,
+			assets::AssetChecks::Authoring
+		);
 		return true;
 	}
 

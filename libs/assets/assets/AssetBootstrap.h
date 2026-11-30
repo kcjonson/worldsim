@@ -1,5 +1,7 @@
 #pragma once
 
+#include "assets/AssetChecks.h"
+
 #include <utils/ResourcePath.h>
 
 #include <string>
@@ -22,10 +24,11 @@ namespace assets {
 	/// then load the recipes against that index. The apps' startup and the asset manager's Reload
 	/// go through here, since a definition's interned id is only good for the index it was read
 	/// from, and recipes hold ids.
-	/// When `async`, both registries are readable once AssetRegistry::isLoadComplete() is true.
-	void loadAssetSystem(const AssetSources& sources, bool async);
+	/// When `async`, both registries are readable once AssetRegistry::isLoadComplete() is true. `checks` is which
+	/// validations the load runs: the game loads with AssetChecks::Game, the asset tools with AssetChecks::Authoring.
+	void loadAssetSystem(const AssetSources& sources, bool async, AssetChecks checks);
 
 	/// Find the shipped assets root, shared Lua scripts and recipes, and load them.
-	void initializeAssetSystem(bool async, const std::string& assetsRootPath = "assets/world");
+	void initializeAssetSystem(bool async, AssetChecks checks, const std::string& assetsRootPath = "assets/world");
 
 } // namespace assets

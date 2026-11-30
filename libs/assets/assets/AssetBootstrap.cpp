@@ -8,7 +8,7 @@
 
 namespace assets {
 
-	void loadAssetSystem(const AssetSources& sources, bool async) {
+	void loadAssetSystem(const AssetSources& sources, bool async, AssetChecks checks) {
 		AssetRegistry& definitions = AssetRegistry::Get();
 
 		// Definitions first: clearing them joins a load still on the worker, which may be loading recipes.
@@ -32,16 +32,16 @@ namespace assets {
 		};
 
 		if (async) {
-			definitions.beginLoadAsync(sources.definitions, loadRecipes);
+			definitions.beginLoadAsync(sources.definitions, checks, loadRecipes);
 			LOG_INFO(Engine, "Asset loading started asynchronously from %s", sources.definitions.c_str());
 		} else {
-			const size_t loaded = definitions.loadDefinitionsFromFolder(sources.definitions);
+			const size_t loaded = definitions.loadDefinitionsFromFolder(sources.definitions, checks);
 			LOG_INFO(Engine, "Loaded %zu asset definitions from %s", loaded, sources.definitions.c_str());
 			loadRecipes();
 		}
 	}
 
-	void initializeAssetSystem(bool async, const std::string& assetsRootPath) {
+	void initializeAssetSystem(bool async, AssetChecks checks, const std::string& assetsRootPath) {
 		LOG_INFO(Engine, "Initializing asset system from %s", assetsRootPath.c_str());
 
 		const std::string definitionsPath = Foundation::findResourceString(assetsRootPath);
@@ -54,7 +54,8 @@ namespace assets {
 			{.definitions = definitionsPath,
 			 .sharedScripts = Foundation::findResourceString("assets/shared/scripts"),
 			 .recipes = Foundation::findResourceString("assets/recipes")},
-			async
+			async,
+			checks
 		);
 	}
 

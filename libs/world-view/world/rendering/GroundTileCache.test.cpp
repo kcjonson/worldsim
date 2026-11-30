@@ -64,7 +64,7 @@ namespace {
 		t.write("Tile/gen.lua", "-- a generator\n");
 		auto& registry = assets::AssetRegistry::Get();
 		registry.clearDefinitions();
-		registry.loadDefinitionsFromFolder(t.root.string());
+		registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 		return *registry.getDefinition("Ground_CacheTest");
 	}
 
@@ -143,7 +143,7 @@ TEST(GroundTileCacheTest, TheKeyFollowsTheLoadedDefAndTheScript) {
 	};
 	const auto reload = [&registry, &t]() {
 		registry.clearDefinitions();
-		registry.loadDefinitionsFromFolder(t.root.string());
+		registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	};
 	const GroundTileCache cache(t.root / "cache");
 	loadDef(t);
@@ -201,7 +201,7 @@ TEST(GroundTileCacheTest, AnSvgDefsKeyFollowsEachSvgOnDisk) {
 	t.write("Tile/a.svg", svg);
 	t.write("Tile/b.svg", svg);
 	registry.clearDefinitions();
-	registry.loadDefinitionsFromFolder(t.root.string());
+	registry.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const auto keyNow = [&registry]() {
 		return GroundTileCache::keyFor(*registry.getDefinition("Ground_CacheTest"), 4096);
 	};

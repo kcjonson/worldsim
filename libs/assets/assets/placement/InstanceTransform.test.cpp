@@ -42,7 +42,7 @@ namespace {
 				<< "<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>Block</defName><assetType>simple</assetType>"
 				   "<svgPath>block.svg</svgPath><worldHeight>1.5</worldHeight></AssetDef></AssetDefinitions>";
 			assets::AssetRegistry::Get().clearDefinitions();
-			assets::AssetRegistry::Get().loadDefinitionsFromFolder(root.string());
+			assets::AssetRegistry::Get().loadDefinitionsFromFolder(root.string(), assets::AssetChecks::Game);
 		}
 
 		~TempSimpleDef() {

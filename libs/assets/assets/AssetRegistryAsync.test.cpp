@@ -40,7 +40,7 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	Foundation::setResourceRoots({projectRoot()});
 
 	EXPECT_FALSE(reg.loadProgress().started.load());
-	initializeAssetSystem(true);
+	initializeAssetSystem(true, assets::AssetChecks::Game);
 	EXPECT_TRUE(reg.loadProgress().started.load());
 
 	waitForAsyncLoad(reg);
@@ -127,7 +127,7 @@ TEST(AssetBootstrapTest, ReloadResolvesRecipesAgainstTheNewIndex) {
 	}
 	writeAxeRecipe(recipeFolder);
 
-	loadAssetSystem(sourcesOf(definitionFolder, recipeFolder), false);
+	loadAssetSystem(sourcesOf(definitionFolder, recipeFolder), false, assets::AssetChecks::Game);
 	const RecipeDef* axe = recipes.getRecipe("Recipe_TestAxe");
 	ASSERT_NE(axe, nullptr);
 	ASSERT_EQ(axe->inputs.size(), 2U);
@@ -138,7 +138,7 @@ TEST(AssetBootstrapTest, ReloadResolvesRecipesAgainstTheNewIndex) {
 	for (int i = 0; i < 40; ++i) {
 		writeItem(definitionFolder, "Test_Extra" + std::to_string(i));
 	}
-	loadAssetSystem(sourcesOf(definitionFolder, recipeFolder), false);
+	loadAssetSystem(sourcesOf(definitionFolder, recipeFolder), false, assets::AssetChecks::Game);
 
 	EXPECT_TRUE(recipes.problems().empty());
 	EXPECT_EQ(recipes.size(), 1U);
@@ -155,7 +155,7 @@ TEST(AssetBootstrapTest, ReloadResolvesRecipesAgainstTheNewIndex) {
 	EXPECT_EQ(reg.getDefName(axe->stationDefNameId), "Test_Bench");
 
 	std::filesystem::remove_all(definitionFolder.root / "Test_Stick");
-	loadAssetSystem(sourcesOf(definitionFolder, recipeFolder), false);
+	loadAssetSystem(sourcesOf(definitionFolder, recipeFolder), false, assets::AssetChecks::Game);
 	EXPECT_EQ(recipes.size(), 0U);
 	EXPECT_EQ(
 		recipes.problems(),
@@ -269,7 +269,7 @@ TEST(AssetRegistryAsyncTest, MissingFolderRecordsValidationError) {
 	auto& reg = AssetRegistry::Get();
 	reg.clear();
 
-	const size_t loaded = reg.loadDefinitionsFromFolder("__no_such_assets_folder__");
+	const size_t loaded = reg.loadDefinitionsFromFolder("__no_such_assets_folder__", assets::AssetChecks::Game);
 	EXPECT_EQ(loaded, 0U);
 	EXPECT_GT(reg.getValidationReport().errorCount(), 0);
 
@@ -351,7 +351,7 @@ TEST(AssetRegistryYieldIndexTest, MatchesDefinitionsAcrossReload) {
 	}
 	reg.setSharedScriptsPath(projectRoot() / "assets" / "shared" / "scripts");
 
-	ASSERT_GT(reg.loadDefinitionsFromFolder(world.string()), 0U);
+	ASSERT_GT(reg.loadDefinitionsFromFolder(world.string(), assets::AssetChecks::Game), 0U);
 	expectYieldIndexMatchesScan(reg);
 	const uint32_t someYield = reg.getDefNameId(harvestablesByYieldScan(reg).begin()->first);
 
@@ -359,7 +359,7 @@ TEST(AssetRegistryYieldIndexTest, MatchesDefinitionsAcrossReload) {
 	EXPECT_TRUE(reg.harvestablesYielding(someYield).empty()) << "clear() empties the index";
 	EXPECT_EQ(reg.getDefinitionById(someYield), nullptr);
 
-	ASSERT_GT(reg.loadDefinitionsFromFolder(world.string()), 0U);
+	ASSERT_GT(reg.loadDefinitionsFromFolder(world.string(), assets::AssetChecks::Game), 0U);
 	expectYieldIndexMatchesScan(reg);
 
 	reg.clear();

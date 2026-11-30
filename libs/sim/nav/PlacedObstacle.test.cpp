@@ -58,7 +58,7 @@ namespace {
 				<< "<?xml version=\"1.0\"?><AssetDefinitions><AssetDef><defName>LuaBlock</defName><assetType>procedural</assetType>"
 				   "<generator><scriptPath>block.lua</scriptPath></generator></AssetDef></AssetDefinitions>";
 			assets::AssetRegistry::Get().clearDefinitions();
-			assets::AssetRegistry::Get().loadDefinitionsFromFolder(root.string());
+			assets::AssetRegistry::Get().loadDefinitionsFromFolder(root.string(), assets::AssetChecks::Game);
 		}
 
 		~ColliderDefs() {
@@ -183,7 +183,7 @@ TEST(PlacedObstacle, ShippedReach) {
 	registry.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
 	for (const char* xml :
 		 {"misc/BigRock/BigRock.xml", "flora/OakTree/OakTree.xml", "flora/MapleTree/MapleTree.xml", "flora/PineTree/PineTree.xml", "flora/PalmTree/PalmTree.xml"}) {
-		ASSERT_TRUE(registry.loadDefinitions((repo / "assets" / "world" / xml).string())) << xml;
+		ASSERT_TRUE(registry.loadDefinitions((repo / "assets" / "world" / xml).string(), assets::AssetChecks::Game)) << xml;
 	}
 	const float bigRock = std::hypot(58.0F, 9.0F) * (1.5F / 90.0F) * 1.2F;
 	const float pad		= std::sqrt(2.0F) * 0.05F * 1.2F;

@@ -9,10 +9,12 @@
 
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
+#include <utils/Log.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <numbers>
@@ -21,6 +23,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace assets;
@@ -279,37 +282,45 @@ namespace {
 	// outline over a part is 1e-4 m2 and up. A square millimetre sits between, well clear of both.
 	constexpr float kOverlapAreaSquareMeters = 1.0e-6F;
 
-	// The middle of what `polygon` and the convex `clip` (either winding) share, when they share more than
-	// kOverlapAreaSquareMeters.
-	std::optional<glm::vec2> overlapCentre(std::vector<glm::vec2> polygon, const std::vector<glm::vec2>& clip) {
+	// The middle of what `triangle` and the convex `clip` (either winding) share, when they share more than
+	// kOverlapAreaSquareMeters. No heap: the overlap test runs millions of times per suite.
+	template <size_t ClipCorners>
+	std::optional<glm::vec2> overlapCentre(const std::array<glm::vec2, 3>& triangle, const std::array<glm::vec2, ClipCorners>& clip) {
 		float clipArea = 0.0F;
-		for (size_t i = 0; i < clip.size(); ++i) {
-			clipArea += crossOf({0.0F, 0.0F}, clip[i], clip[(i + 1) % clip.size()]);
+		for (size_t i = 0; i < ClipCorners; ++i) {
+			clipArea += crossOf({0.0F, 0.0F}, clip[i], clip[(i + 1) % ClipCorners]);
 		}
 		const float sign = clipArea >= 0.0F ? 1.0F : -1.0F;
-		for (size_t edge = 0; edge < clip.size() && !polygon.empty(); ++edge) {
-			const glm::vec2		   from = clip[edge];
-			const glm::vec2		   to = clip[(edge + 1) % clip.size()];
-			std::vector<glm::vec2> kept;
-			for (size_t i = 0; i < polygon.size(); ++i) {
+		// A clip edge adds one corner to a convex polygon, but rounding can bend a clipped polygon enough for an edge
+		// to cross it more than twice, so the bound is each edge doubling it.
+		std::array<glm::vec2, (size_t{3} << ClipCorners)> polygon{};
+		std::array<glm::vec2, (size_t{3} << ClipCorners)> kept{};
+		std::copy(triangle.begin(), triangle.end(), polygon.begin());
+		size_t polygonSize = triangle.size();
+		for (size_t edge = 0; edge < ClipCorners && polygonSize > 0; ++edge) {
+			const glm::vec2 from = clip[edge];
+			const glm::vec2 to = clip[(edge + 1) % ClipCorners];
+			size_t			keptSize = 0;
+			for (size_t i = 0; i < polygonSize; ++i) {
 				const glm::vec2 current = polygon[i];
-				const glm::vec2 following = polygon[(i + 1) % polygon.size()];
+				const glm::vec2 following = polygon[(i + 1) % polygonSize];
 				const float		currentSide = sign * crossOf(from, to, current);
 				const float		followingSide = sign * crossOf(from, to, following);
 				if (currentSide >= 0.0F) {
-					kept.push_back(current);
+					kept[keptSize++] = current;
 				}
 				if ((currentSide >= 0.0F) != (followingSide >= 0.0F)) {
-					kept.push_back(current + (following - current) * (currentSide / (currentSide - followingSide)));
+					kept[keptSize++] = current + (following - current) * (currentSide / (currentSide - followingSide));
 				}
 			}
-			polygon = std::move(kept);
+			std::copy_n(kept.begin(), keptSize, polygon.begin());
+			polygonSize = keptSize;
 		}
 		float	  doubledArea = 0.0F;
 		glm::vec2 centre{0.0F};
-		for (size_t i = 0; i < polygon.size(); ++i) {
-			doubledArea += crossOf({0.0F, 0.0F}, polygon[i], polygon[(i + 1) % polygon.size()]);
-			centre += polygon[i] / static_cast<float>(polygon.size());
+		for (size_t i = 0; i < polygonSize; ++i) {
+			doubledArea += crossOf({0.0F, 0.0F}, polygon[i], polygon[(i + 1) % polygonSize]);
+			centre += polygon[i] / static_cast<float>(polygonSize);
 		}
 		if (std::abs(doubledArea) * 0.5F < kOverlapAreaSquareMeters) {
 			return std::nullopt;
@@ -1394,13 +1405,14 @@ TEST_F(ItemViewTest, NothingOfALowerPartShowsThroughThePartAboveIt) {
 		const ItemView view = checkedView(*def, quantaOf(degrees), 0, config);
 		ASSERT_TRUE(view.error.empty()) << view.error;
 		++views;
-		std::vector<glm::vec2> inner;
-		for (const glm::vec2 corner :
-			 {glm::vec2{-1.5F + inset, -0.5F + inset},
-			  glm::vec2{1.5F - inset, -0.5F + inset},
-			  glm::vec2{1.5F - inset, 0.5F - inset},
-			  glm::vec2{-1.5F + inset, 0.5F - inset}}) {
-			inner.push_back(turnedPoint(corner, turn) + glm::vec2{0.0F, -0.8F * config.heightRatio});
+		std::array<glm::vec2, 4> inner = {
+			glm::vec2{-1.5F + inset, -0.5F + inset},
+			glm::vec2{1.5F - inset, -0.5F + inset},
+			glm::vec2{1.5F - inset, 0.5F - inset},
+			glm::vec2{-1.5F + inset, 0.5F - inset}
+		};
+		for (glm::vec2& corner : inner) {
+			corner = turnedPoint(corner, turn) + glm::vec2{0.0F, -0.8F * config.heightRatio};
 		}
 		for (size_t index = 0; index + 2 < view.mesh.indices.size(); index += 3) {
 			if (sameColor(view.mesh.colors[view.mesh.indices[index]], slabTop)) {
@@ -1408,7 +1420,7 @@ TEST_F(ItemViewTest, NothingOfALowerPartShowsThroughThePartAboveIt) {
 			}
 			// The part of this triangle over the slab's inner top, and a point inside that part.
 			const std::array<glm::vec2, 3> corners = triangleOf(view, index);
-			const std::optional<glm::vec2> centre = overlapCentre(std::vector<glm::vec2>(corners.begin(), corners.end()), inner);
+			const std::optional<glm::vec2> centre = overlapCentre(corners, inner);
 			if (!centre.has_value()) {
 				continue;
 			}
@@ -1506,11 +1518,14 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 				}
 				return found;
 			};
+			// Per triangle, by draw order: its corners, its part (none for the outline), and its screen box.
 			struct Box {
 				float  minX, maxX, minY, maxY;
-				size_t index;
+				size_t triangle;
 			};
-			std::vector<Box> boxes;
+			std::vector<std::array<glm::vec2, 3>> triangleCorners;
+			std::vector<std::optional<size_t>>	  triangleParts;
+			std::vector<Box>					  boxes;
 			for (size_t index = 0; index + 2 < view.mesh.indices.size(); index += 3) {
 				const std::array<glm::vec2, 3> corners = triangleOf(view, index);
 				boxes.push_back(
@@ -1518,8 +1533,10 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 					 std::max({corners[0].x, corners[1].x, corners[2].x}),
 					 std::min({corners[0].y, corners[1].y, corners[2].y}),
 					 std::max({corners[0].y, corners[1].y, corners[2].y}),
-					 index}
+					 triangleCorners.size()}
 				);
+				triangleCorners.push_back(corners);
+				triangleParts.push_back(partOf(view.mesh.colors[view.mesh.indices[index]]));
 			}
 			std::sort(boxes.begin(), boxes.end(), [](const Box& left, const Box& right) { return left.minX < right.minX; });
 			for (size_t a = 0; a < boxes.size(); ++a) {
@@ -1527,20 +1544,20 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 					if (boxes[b].minY >= boxes[a].maxY || boxes[a].minY >= boxes[b].maxY) {
 						continue;
 					}
-					const size_t				   earlier = std::min(boxes[a].index, boxes[b].index);
-					const size_t				   later = std::max(boxes[a].index, boxes[b].index);
-					const std::array<glm::vec2, 3> earlierCorners = triangleOf(view, earlier);
-					const std::array<glm::vec2, 3> laterCorners = triangleOf(view, later);
-					const std::optional<glm::vec2> centre = overlapCentre(
-						std::vector<glm::vec2>(laterCorners.begin(), laterCorners.end()),
-						std::vector<glm::vec2>(earlierCorners.begin(), earlierCorners.end())
-					);
+					const size_t				   earlier = std::min(boxes[a].triangle, boxes[b].triangle);
+					const size_t				   later = std::max(boxes[a].triangle, boxes[b].triangle);
+					const std::optional<glm::vec2> centre = overlapCentre(triangleCorners[later], triangleCorners[earlier]);
 					if (!centre.has_value()) {
 						continue;
 					}
 					++pairs;
-					const auto partsOf = [&](size_t index) {
-						const std::optional<size_t> part = partOf(view.mesh.colors[view.mesh.indices[index]]);
+					// Two triangles of one part, or two outline triangles (whose parts both come from the same
+					// centre), always share a reading with the same part on both sides, so they are never wrong.
+					if (triangleParts[earlier] == triangleParts[later]) {
+						continue;
+					}
+					const auto partsOf = [&](size_t triangle) {
+						const std::optional<size_t> part = triangleParts[triangle];
 						return part.has_value() ? std::vector<size_t>{*part} : outlinesAt(*centre);
 					};
 					const std::vector<size_t> earlierParts = partsOf(earlier);
@@ -1552,8 +1569,8 @@ TEST_F(ItemViewTest, WhereTwoPartsOverlapOnScreenThePartInFrontDrawsLater) {
 						}
 					}
 					if (wrong) {
-						ADD_FAILURE() << name << " at " << degrees << " degrees: triangle " << later / 3 << " of part "
-									  << laterParts.front() << " draws over triangle " << earlier / 3 << " of part " << earlierParts.front()
+						ADD_FAILURE() << name << " at " << degrees << " degrees: triangle " << later << " of part "
+									  << laterParts.front() << " draws over triangle " << earlier << " of part " << earlierParts.front()
 									  << ", which is in front of it, at (" << centre->x << ", " << centre->y << ")";
 						return;
 					}
@@ -1846,42 +1863,121 @@ TEST_F(ItemViewTest, TheTemplateIsTheTurnZeroViewJoined) {
 }
 
 TEST_F(ItemViewTest, Rule12RefusesAViewOverTheVertexLimitAtAStop) {
-	// A top of 14,000 small squares: 56,000 vertices at every turn.
+	// A thin box whose 5 cm right end carries 13,000 small squares (52,000 vertices): the end is wide enough on the
+	// screen to draw its art only from about 53 to 127 degrees, so five stops fail and the rest of the turn is cheap.
 	std::string squares;
-	for (int column = 0; column < 140; ++column) {
-		for (int row = 0; row < 100; ++row) {
-			squares += "M" + std::to_string(column * 10) + " " + std::to_string(row * 10) + "h5v5h-5z";
+	for (int column = 0; column < 10; ++column) {
+		for (int row = 0; row < 1300; ++row) {
+			squares += "M" + std::to_string(column * 5) + " " + std::to_string(row * 3 / 4) + "." + std::to_string(row * 3 % 4 * 25) + "h0.4v0.4h-0.4z";
 		}
 	}
-	folder.write("Dense/top.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1400 1000\"><path d=\"" + squares + "\" fill=\"#808080\"/></svg>");
-	writeDef(
-		"Dense",
-		"<parts><part name=\"slab\"><footprint>" + rect(-0.7F, -0.5F, 0.7F, 0.5F) +
-			"</footprint><height bottom=\"0\" top=\"0.4\"/><top drawing=\"top.svg\"/><sides color=\"#808080\"/></part></parts><placements>" +
-			place("slab") + "</placements>"
-	);
-	// A box whose right end carries 13,000 squares (52,000 vertices): hidden at 0 degrees, over the limit once it shows.
-	std::string endSquares;
-	for (int column = 0; column < 130; ++column) {
-		for (int row = 0; row < 100; ++row) {
-			endSquares += "M" + std::to_string(column * 46 / 10) + "." + std::to_string(column * 46 % 10) + " " + std::to_string(row * 10) + "h2v2h-2z";
-		}
-	}
-	folder.write("Sideways/end.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 600 1000\"><path d=\"" + endSquares + "\" fill=\"#808080\"/></svg>");
+	folder.write("Sideways/end.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 50 1000\"><path d=\"" + squares + "\" fill=\"#808080\"/></svg>");
 	writeDef(
 		"Sideways",
-		"<parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.3F, 0.5F, 0.3F) +
-			"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"right\" drawing=\"end.svg\"/></sides>"
-			"</part></parts><placements>" + place("box") + "</placements>"
+		"<detailLevels>8, 24, 80</detailLevels><parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.025F, 0.5F, 0.025F) +
+			"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"right\" drawing=\"end.svg\"/>"
+			"</sides></part></parts><placements>" + place("box") + "</placements>"
 	);
-	writeWorkbench();
-	load("Dense");
-	EXPECT_TRUE(hasIssue("Dense", "its view at 0 degrees"));
-	const AssetDefinition* sideways = AssetRegistry::Get().getDefinition("Sideways");
+	const AssetDefinition* sideways = load("Sideways");
 	ASSERT_NE(sideways, nullptr);
-	EXPECT_LT(checkedView(*sideways, 0, 0, viewConfig()).vertexCount, kMaxStopViewVertices) << "under the limit at 0 degrees";
-	EXPECT_TRUE(hasIssue("Sideways", "its view at 15 degrees")) << "the first stop that shows the right end";
-	EXPECT_TRUE(issues("Workbench").empty()) << ::testing::PrintToString(issues("Workbench"));
+	EXPECT_LT(checkedView(*sideways, 0, 2, viewConfig()).vertexCount, kMaxStopViewVertices) << "under the limit at 0 degrees";
+	// Every stop from 60 to 120 fails; none passes what a view holds.
+	EXPECT_TRUE(hasIssue("Sideways", "(5 of the 24 stops); the most ")) << ::testing::PrintToString(issues("Sideways"));
+	EXPECT_TRUE(hasIssue("Sideways", "at its finest level, 80 px/m,"));
+}
+
+// Two panels whose drawn fronts face nearly opposite ways, one turned 172.5 degrees: each front draws its art for all
+// but the turns where it is nearly edge-on, so both draw at once only between about 272 and 275 degrees, between the
+// stops at 270 and 285. Rule 12 builds a turn inside every interval where the faces drawing art change, so it builds
+// one there. Which faces draw art doesn't depend on the drawing's size, so a one-square drawing shows it.
+TEST_F(ItemViewTest, Rule12ChecksATurnWhereTwoArtFacesShowBetweenStops) {
+	folder.write("Panels/front.svg", squaresSvg(1000, 1000, 1, 1, 10, 10));
+	writeDef(
+		"Panels",
+		"<parts><part name=\"panel\"><footprint>" + rect(-0.5F, -0.05F, 0.5F, 0.05F) +
+			"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"front\" drawing=\"front.svg\"/>"
+			"</sides></part></parts><placements>" + place("panel", -1.0F, 0.0F) + place("panel", 1.0F, 0.0F, 172.5F) + "</placements>"
+	);
+	const AssetDefinition* def = load("Panels", AssetChecks::Game);
+	ASSERT_NE(def, nullptr);
+	const auto drawingArt = [&](double degrees) {
+		const std::vector<VisibleFace> faces = visibleFaces(*def->parts, radiansOf(degrees), viewConfig());
+		return std::count_if(faces.begin(), faces.end(), [](const VisibleFace& face) { return face.drawsArt; });
+	};
+	EXPECT_EQ(drawingArt(270.0), 1) << "the stop before the window";
+	EXPECT_EQ(drawingArt(273.75), 2) << "inside the window";
+	EXPECT_EQ(drawingArt(285.0), 1) << "the stop after it";
+	const std::vector<uint32_t> turns = rule12Turns(*def->parts, viewConfig());
+	EXPECT_TRUE(std::any_of(turns.begin(), turns.end(), [](uint32_t turn) { return turn > quantaOf(272.3) && turn < quantaOf(275.2); }))
+		<< "a turn inside the window is checked";
+	EXPECT_EQ(std::count_if(turns.begin(), turns.end(), [](uint32_t turn) { return turn % kRule12StopQuanta == 0; }), 24) << "and every stop";
+}
+
+// A game loads a def that breaks rule 12 (rule 12 is the asset tools'), and a view past the index space fails when it
+// is built, as one line naming the def, the turn, the level, and the limit, under the logger's 255 characters for a
+// long def name, while its other turns build. Every runtime path (the renderer's builds, the ghost, the asset manager's
+// previews) builds through buildItemMesh and draws nothing for a view with an error; a parts def's template, its turn-0
+// view, is built when first asked for (a thumbnail, the build menu, a packaged crate) and refused the same way, filed
+// with no mesh and logged once. The box is placed turned 135 degrees, so both its drawn faces show at the item's turn 0.
+TEST_F(ItemViewTest, AGameLoadSkipsRule12AndAViewPastTheLimitFailsWhenBuilt) {
+	const std::string name = "AVeryLongDefinitionNameAsAModAuthorMightWriteItForAWorkbench";
+	writeOverflowingBox(name, false, 135.0F);
+	const AssetDefinition* def = load(name, AssetChecks::Game);
+	ASSERT_NE(def, nullptr);
+	EXPECT_TRUE(issues(name).empty()) << "a game's load builds none of its views: " << ::testing::PrintToString(issues(name));
+	const ItemView drawn = buildItemMesh(*def, quantaOf(225.0), 1, viewConfig());
+	EXPECT_TRUE(drawn.error.empty()) << drawn.error;
+	EXPECT_FALSE(drawn.strips.empty()) << "a turn where neither drawn face shows builds";
+
+	struct Lines {
+		std::atomic<int> count{0};
+		std::string		 last;
+	};
+	Lines lines;
+	foundation::Logger::setSink(
+		[](void* context, const foundation::LogRecord& record) {
+			if (std::string_view(record.message).find("view at 0 degrees") != std::string_view::npos) {
+				auto* counted = static_cast<Lines*>(context);
+				++counted->count;
+				counted->last = record.message;
+			}
+		},
+		&lines
+	);
+	const uint32_t id = AssetRegistry::Get().templateId(name, {});
+	EXPECT_EQ(AssetRegistry::Get().templateId(name, {}), id);
+	foundation::Logger::setSink(nullptr, nullptr);
+	ASSERT_NE(id, 0U);
+	EXPECT_EQ(AssetRegistry::Get().getTemplate(id), nullptr) << "filed with no mesh";
+	EXPECT_EQ(lines.count.load(), 1) << "built and logged once";
+	for (const std::string part : {name + ": view at 0 degrees, 24 px/m, has over 65535 vertices", std::string("nothing draws there"),
+								   std::string("the asset manager shows failing views.")}) {
+		EXPECT_NE(lines.last.find(part), std::string::npos) << part << " in: " << lines.last;
+	}
+	EXPECT_LT(lines.last.size(), 256U);
+}
+
+// A drawing whose one stroked path of 10,000 points would tessellate past the 65,535 vertices one shape's mesh holds:
+// salal would drop it whole with only a warning, so rule 13 refuses it at load, and nothing is silently lost.
+TEST_F(ItemViewTest, AShapeThatWouldTessellatePastAMeshIsRefusedAtLoad) {
+	std::string zigzag = "M0 0";
+	for (int point = 1; point < 10000; ++point) {
+		zigzag += " L" + std::to_string(point / 10) + "." + std::to_string(point % 10) + " " + std::to_string(point % 2 == 0 ? 0 : 100);
+	}
+	folder.write(
+		"Scribble/front.svg",
+		"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1000 1000\"><path d=\"" + zigzag + "\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/></svg>"
+	);
+	writeDef(
+		"Scribble",
+		"<parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.3F, 0.5F, 0.3F) +
+			"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"front\" drawing=\"front.svg\"/>"
+			"</sides></part></parts><placements>" + place("box") + "</placements>"
+	);
+	const AssetDefinition* def = load("Scribble");
+	ASSERT_NE(def, nullptr);
+	EXPECT_TRUE(hasIssue("Scribble", "has a shape that tessellates into up to")) << ::testing::PrintToString(issues("Scribble"));
+	EXPECT_FALSE(def->parts->parts[0].faces[2].drawing.has_value()) << "the face draws without it";
 }
 
 // ─── Kept layouts and the cull reach (sections 8 and 6.9) ────────────────────────────────────────────────

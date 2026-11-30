@@ -709,6 +709,7 @@ namespace assets {
 						.high = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max()},
 						.widestStroke = std::numeric_limits<float>::max(),
 						.mostPoints = kMostDrawingPoints,
+						.mostShapeVertices = kMostShapeVertices,
 					};
 					for (const DrawingUse* use : fileUses) {
 						const glm::vec2 scale = use->coversMeters / viewBoxSize;
@@ -759,11 +760,12 @@ namespace assets {
 							"drawing",
 							"drawing " + inQuotes(file) + " has " + problem + ", on " + fileUses.front()->what + moreUses(fileUses.size() - 1) +
 								formatted(
-									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, and its curves "
-									"flatten into at most %zu points",
+									"; mapped, a drawing reaches at most %g m past what it covers, its strokes are at most %g m wide, its curves "
+									"flatten into at most %zu points, and each shape tessellates into at most %zu vertices",
 									static_cast<double>(kLargestPartsLengthMeters),
 									static_cast<double>(kLargestPartsLengthMeters),
-									kMostDrawingPoints
+									kMostDrawingPoints,
+									kMostShapeVertices
 								),
 							resolved.string(),
 							fileParts

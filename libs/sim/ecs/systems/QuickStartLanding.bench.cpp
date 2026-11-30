@@ -39,7 +39,7 @@ namespace bench {
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 			registry.setSharedScriptsPath(projectRoot() / "assets" / "shared" / "scripts");
 			const std::filesystem::path worldAssets = projectRoot() / "assets" / "world";
-			if (registry.loadDefinitionsFromFolder(worldAssets.string()) == 0) {
+			if (registry.loadDefinitionsFromFolder(worldAssets.string(), assets::AssetChecks::Game) == 0) {
 				return {.error = "no asset definitions loaded from " + worldAssets.string()};
 			}
 			const std::vector<worldgen::LandingSite> sites = worldgen::findSuggestedLandingSites(

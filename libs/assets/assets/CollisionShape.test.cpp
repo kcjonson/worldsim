@@ -100,7 +100,7 @@ TEST(CollisionShapeTest, AbsentCollisionIsNone) {
 	t.writeXml("Absent", wrapDef(""));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -114,7 +114,7 @@ TEST(CollisionShapeTest, RectParsesMinMaxToCenterAndHalfExtents) {
 	t.writeXml("Rect", wrapDef("<collision><rect minX=\"-0.2\" minY=\"0.1\" maxX=\"0.6\" maxY=\"0.5\"/></collision>"));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -134,7 +134,7 @@ TEST(CollisionShapeTest, RectInvertedOrDegenerateIsNone) {
 	t.writeXml("RectBad", wrapDef("<collision><rect minX=\"1.0\" minY=\"1.0\" maxX=\"0.0\" maxY=\"1.0\"/></collision>"));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -184,7 +184,7 @@ TEST(CollisionShapeTest, PolygonParsesPoints) {
 	);
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -211,7 +211,7 @@ TEST(CollisionShapeTest, PolygonTooFewPointsIsNone) {
 	);
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -230,7 +230,7 @@ namespace {
 		inner += "</polygon></collision>";
 		t.writeXml("PolygonDef", wrapDef(inner));
 		AssetRegistry::Get().clearDefinitions();
-		AssetRegistry::Get().loadDefinitionsFromFolder(t.root.string());
+		AssetRegistry::Get().loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 		return AssetRegistry::Get().getDefinition("TestAsset");
 	}
 
@@ -312,7 +312,7 @@ TEST(CollisionShapeTest, EmptyCollisionBlockIsNone) {
 	t.writeXml("EmptyCollision", wrapDef("<collision></collision>"));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -336,7 +336,7 @@ TEST(CollisionShapeTest, OakTreeRectFollowsTrunkByAgeClass) {
 
 	reg.clearDefinitions();
 	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((oak / "OakTree.xml").string());
+	reg.loadDefinitions((oak / "OakTree.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeOak");
 	ASSERT_NE(def, nullptr);
@@ -363,7 +363,7 @@ TEST(CollisionShapeTest, OakGeneratorIsDeterministicPerVariant) {
 
 	reg.clearDefinitions();
 	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
-	reg.loadDefinitionsFromFolder(oak.string());
+	reg.loadDefinitionsFromFolder(oak.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeOak");
 	ASSERT_NE(def, nullptr);
 
@@ -396,7 +396,7 @@ TEST(CollisionShapeTest, MapleTreeRectFollowsTrunkByAgeClass) {
 
 	reg.clearDefinitions();
 	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((maple / "MapleTree.xml").string());
+	reg.loadDefinitions((maple / "MapleTree.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeMaple");
 	ASSERT_NE(def, nullptr);
@@ -420,7 +420,7 @@ TEST(CollisionShapeTest, PalmTreeHasRectHalfExtent0_06) {
 
 	reg.clearDefinitions();
 	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((palm / "PalmTree.xml").string());
+	reg.loadDefinitions((palm / "PalmTree.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreePalm");
 	ASSERT_NE(def, nullptr);
@@ -441,7 +441,7 @@ TEST(CollisionShapeTest, PineTreeHasRectHalfExtent0_09) {
 
 	reg.clearDefinitions();
 	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((pine / "PineTree.xml").string());
+	reg.loadDefinitions((pine / "PineTree.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreePine");
 	ASSERT_NE(def, nullptr);
@@ -457,7 +457,7 @@ TEST(CollisionShapeTest, RectDegenerateYIsNone) {
 	t.writeXml("RectBadY", wrapDef("<collision><rect minX=\"0\" minY=\"0\" maxX=\"1\" maxY=\"0\"/></collision>"));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -495,7 +495,7 @@ TEST(CollisionShapeTest, XmlCollisionWinsOverLuaEmit) {
 
 	reg.clearDefinitions();
 	reg.setSharedScriptsPath(sharedScripts);
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestXmlWins");
 	ASSERT_NE(def, nullptr);
 
@@ -537,7 +537,7 @@ TEST(CollisionShapeTest, LuaDegenerateRectIsNone) {
 		"</AssetDef></AssetDefinitions>";
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestDegenerateRect");
 	ASSERT_NE(def, nullptr);
 
@@ -558,7 +558,7 @@ TEST(CollisionShapeTest, BerryBushHasNoCollision) {
 
 	reg.clearDefinitions();
 	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
-	reg.loadDefinitions((bush / "BerryBush.xml").string());
+	reg.loadDefinitions((bush / "BerryBush.xml").string(), assets::AssetChecks::Game);
 
 	// BerryBush defName - find whatever loaded
 	const auto names = reg.getDefinitionNames();
@@ -588,7 +588,7 @@ TEST(CollisionShapeTest, SvgMetadataAabbToRect) {
 	t.writeXml("Aabb", wrapSimpleDef("shape.svg", 1.0F));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -613,7 +613,7 @@ TEST(CollisionShapeTest, SvgMetadataWinsOverXml) {
 	t.writeXml("SvgWins", wrapSimpleDef("shape.svg", 1.0F, "<collision><rect minX=\"-0.05\" minY=\"-0.05\" maxX=\"0.05\" maxY=\"0.05\"/></collision>"));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -634,7 +634,7 @@ TEST(CollisionShapeTest, SvgMetadataDegenerateIsNone) {
 	t.writeXml("DegAabb", wrapSimpleDef("shape.svg", 1.0F));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -657,7 +657,7 @@ TEST(CollisionShapeTest, SvgMetadataPolygon) {
 	t.writeXml("Poly", wrapSimpleDef("shape.svg", 1.0F));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -685,7 +685,7 @@ TEST(CollisionShapeTest, BigRockHasRimPolygonFromSvgMetadata) {
 	}
 
 	reg.clearDefinitions();
-	reg.loadDefinitions((rock / "BigRock.xml").string());
+	reg.loadDefinitions((rock / "BigRock.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("BigRock");
 	ASSERT_NE(def, nullptr);
@@ -730,7 +730,7 @@ TEST(CollisionShapeTest, SvgNoMetadataKeepsXmlCollision) {
 	);
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 
@@ -810,7 +810,7 @@ TEST(CollisionShapeTest, LuaRectIsCapturedPerAgeClass) {
 	writeAgedTree(t, "PerClass", "asset:setCollisionRect(ageClass == 'mature' and 0.4 or 0.1, 0.2, 0, 0.05)");
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("PerClass");
 	ASSERT_NE(def, nullptr);
 
@@ -829,7 +829,7 @@ TEST(CollisionShapeTest, SingleFileLoadCapturesEveryAgeClass) {
 	writeAgedTree(t, "OneFile", "asset:setCollisionRect(ageClass == 'mature' and 0.4 or 0.1, 0.2, 0, 0.05)");
 
 	reg.clearDefinitions();
-	ASSERT_TRUE(reg.loadDefinitions((t.root / "OneFile" / "OneFile.xml").string()));
+	ASSERT_TRUE(reg.loadDefinitions((t.root / "OneFile" / "OneFile.xml").string(), assets::AssetChecks::Game));
 	const AssetDefinition* def = reg.getDefinition("OneFile");
 	ASSERT_NE(def, nullptr);
 	EXPECT_FLOAT_EQ(def->collisionFor(0).halfExtentsMeters.x, 0.1F);
@@ -851,7 +851,7 @@ TEST(CollisionShapeTest, XmlRectCoversEveryAgeClass) {
 						  "</AssetDef></AssetDefinitions>";
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("XmlAged");
 	ASSERT_NE(def, nullptr);
 	EXPECT_FLOAT_EQ(def->collisionFor(0).halfExtentsMeters.x, 0.1F);
@@ -869,7 +869,7 @@ TEST(CollisionShapeTest, VariantDependentRectFailsSmokeCheck) {
 	writeImplicitTree(t, "DriftingFlat", "asset:setCollisionRect(0.1 + 0.1 * variantIndex, 0.2, 0, 0)");
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	ValidationReport report;
 	reg.checkCollisionVariantIndependence(report);
 
@@ -890,7 +890,7 @@ TEST(CollisionShapeTest, LevelDependentRectFailsSmokeCheck) {
 	writeAgedTree(t, "Drifting", "asset:setCollisionRect(0.1 + detailPxPerMeter / 1000, 0.2, 0, 0)", "<detailLevels>4, 24</detailLevels>");
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	ValidationReport report;
 	reg.checkDetailLevels(report);
 
@@ -911,7 +911,7 @@ TEST(CollisionShapeTest, ReferenceDensityAndImplicitClassFailSmokeCheck) {
 	writeImplicitTree(t, "Steady", "asset:setCollisionRect(0.1, 0.2, 0, 0)", "<detailLevels>4, 24</detailLevels>");
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	ValidationReport report;
 	reg.checkDetailLevels(report);
 
@@ -935,7 +935,7 @@ TEST(CollisionShapeTest, LevelReachPastTheMarginFailsSmokeCheck) {
 	writeReachTree(t, "Past", "1.2");
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	ValidationReport report;
 	reg.checkDetailLevels(report);
 
@@ -964,7 +964,7 @@ TEST(CollisionShapeTest, SimpleDefMeshIsAboutItsPivotAndColliderReachIsRecorded)
 	t.writeXml("Pivot", wrapSimpleDef("shape.svg", 1.0F));
 
 	reg.clearDefinitions();
-	reg.loadDefinitionsFromFolder(t.root.string());
+	reg.loadDefinitionsFromFolder(t.root.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("TestAsset");
 	ASSERT_NE(def, nullptr);
 	const auto* mesh = reg.getTemplate("TestAsset", {});

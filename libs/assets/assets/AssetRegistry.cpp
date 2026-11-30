@@ -753,7 +753,7 @@ namespace assets {
 		LOG_DEBUG(Engine, "Set shared scripts path: %s", path.string().c_str());
 	}
 
-	void AssetRegistry::loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def) {
+	void AssetRegistry::loadParts(const pugi::xml_node& defNode, const std::filesystem::path& folder, AssetDefinition& def, AssetChecks checks) {
 		for (const char* refused : kElementsPartsRefuses) {
 			if (defNode.child(refused)) {
 				m_validationReport.add(
@@ -789,35 +789,73 @@ namespace assets {
 		// A placed item stands at its authored size.
 		def.placement.scale = {.min = 1.0F, .max = 1.0F};
 
-		// Rule 12: the view at every 15 degree stop, at the finest level, stays under three quarters of the
-		// 16-bit index space, leaving room for the extra clipped vertices of turns between stops. Rule 13 keeps every
-		// number a view is built from finite and bounded, so its vertices are too.
-		constexpr uint32_t kStopQuanta = 1500;
-		const auto		   finest = static_cast<uint8_t>(std::max<size_t>(def.detailLevels.size(), 1) - 1);
-		for (uint32_t turn = 0; turn < kTurnQuantaPerTurn; turn += kStopQuanta) {
+		// Rule 12: the view at every turn rule12Turns names, at the finest level, stays under three quarters of the 16-bit
+		// index space, leaving room for the extra clipped vertices of the turns between. Rule 13 keeps every number a view is
+		// built from finite and bounded, so its vertices are too. Its builds are the asset tools' and CI's to run; a game
+		// builds a view when it first draws it, and one past the index space fails there with an error.
+		if (checks != AssetChecks::Authoring) {
+			return;
+		}
+		const auto finest = static_cast<uint8_t>(std::max<size_t>(def.detailLevels.size(), 1) - 1);
+		size_t					failing = 0;
+		size_t					failingStops = 0;
+		size_t					refused = 0;
+		std::optional<uint32_t> firstRefused;
+		uint32_t				most = 0;
+		uint32_t				mostTurn = 0;
+		std::optional<std::string> lostShape; // a view refused for a shape that tessellated to nothing, the first
+		for (const uint32_t turn : rule12Turns(*def.parts, view.config())) {
 			const ItemView built = buildItemMesh(def, turn, finest, view.config());
-			if (built.vertexCount >= kMaxStopViewVertices) {
-				m_validationReport.add(
-					Severity::Error,
-					def.defName,
-					"parts",
-					"its view at " + std::to_string(turn / 100) + " degrees has " + std::to_string(built.vertexCount) + " vertices at its finest level; a view stays under " +
-						std::to_string(kMaxStopViewVertices) + " at every 15 degree stop"
-				);
-				break;
+			if (built.refusal == ViewRefusal::LostShape && !lostShape.has_value()) {
+				lostShape = built.error;
 			}
+			if (built.vertexCount < kMaxStopViewVertices) {
+				continue;
+			}
+			++failing;
+			failingStops += turn % kRule12StopQuanta == 0 ? 1 : 0;
+			// A refused build stops counting once past the view limit, so only the turns under it have a count to compare.
+			if (!built.error.empty()) {
+				++refused;
+				firstRefused = firstRefused.value_or(turn);
+			} else if (built.vertexCount > most) {
+				most = built.vertexCount;
+				mostTurn = turn;
+			}
+		}
+		if (lostShape.has_value()) {
+			m_validationReport.add(Severity::Error, def.defName, "parts", "a view of it doesn't build: " + *lostShape);
+		}
+		if (failing > 0) {
+			const auto degrees = [](uint32_t turn) {
+				std::array<char, 32> text{};
+				std::snprintf(text.data(), text.size(), "%g degrees", static_cast<double>(turn) * kTurnQuantumDegrees);
+				return std::string(text.data());
+			};
+			const std::string worst = refused > 0 ? std::to_string(refused) + " of them pass the " + std::to_string(kMaxViewVertices) +
+														" a view holds, which a game draws nothing for, the first at " + degrees(*firstRefused)
+												  : "the most " + std::to_string(most) + " at " + degrees(mostTurn);
+			m_validationReport.add(
+				Severity::Error,
+				def.defName,
+				"parts",
+				"its view at its finest level, " + detailLevelName(def, finest) + ", reaches " + std::to_string(kMaxStopViewVertices) + " vertices at " +
+					std::to_string(failing) + " of the turns checked (" + std::to_string(failingStops) + " of the 24 stops); " + worst +
+					"; a view stays under " + std::to_string(kMaxStopViewVertices) +
+					" at every 15 degree stop and between them, so cut detail from its drawings or lower that level's density"
+			);
 		}
 	}
 
-	bool AssetRegistry::loadDefinitions(const std::string& xmlPath) {
+	bool AssetRegistry::loadDefinitions(const std::string& xmlPath, AssetChecks checks) {
 		stopSilhouettePrewarm(); // it adds to what a build reads
 		std::vector<std::string> loadedNames;
-		const bool				 loaded = parseDefinitions(xmlPath, loadedNames);
+		const bool				 loaded = parseDefinitions(xmlPath, checks, loadedNames);
 		prewarmTreeVariants(loadedNames);
 		return loaded;
 	}
 
-	bool AssetRegistry::parseDefinitions(const std::string& xmlPath, std::vector<std::string>& loadedNames) {
+	bool AssetRegistry::parseDefinitions(const std::string& xmlPath, AssetChecks checks, std::vector<std::string>& loadedNames) {
 		namespace fs = std::filesystem;
 
 		pugi::xml_document	   doc;
@@ -1289,7 +1327,7 @@ namespace assets {
 			}
 
 			if (def.assetType == AssetType::Parts) {
-				loadParts(defNode, baseFolder, def);
+				loadParts(defNode, baseFolder, def, checks);
 			}
 
 			// Store base folder for relative path resolution
@@ -1369,7 +1407,7 @@ namespace assets {
 		return loadedCount > 0;
 	}
 
-	size_t AssetRegistry::loadDefinitionsFromFolder(const std::string& folderPath, const std::function<void(int)>& onProgress) {
+	size_t AssetRegistry::loadDefinitionsFromFolder(const std::string& folderPath, AssetChecks checks, const std::function<void(int)>& onProgress) {
 		stopSilhouettePrewarm(); // it adds to what a build reads
 		namespace fs = std::filesystem;
 
@@ -1429,7 +1467,7 @@ namespace assets {
 				filesProcessed++;
 				size_t beforeCount = definitions.size();
 
-				if (parseDefinitions(entry.path().string(), loadedNames)) {
+				if (parseDefinitions(entry.path().string(), checks, loadedNames)) {
 					size_t loaded = definitions.size() - beforeCount;
 					totalLoaded += loaded;
 					LOG_DEBUG(Engine, "Loaded %zu definitions from %s", loaded, entry.path().string().c_str());
@@ -1468,7 +1506,7 @@ namespace assets {
 		return totalLoaded;
 	}
 
-	void AssetRegistry::beginLoadAsync(const std::string& folderPath, std::function<void()> afterDefinitions) {
+	void AssetRegistry::beginLoadAsync(const std::string& folderPath, AssetChecks checks, std::function<void()> afterDefinitions) {
 		if (m_loadThread.joinable()) {
 			m_loadThread.join();
 		}
@@ -1476,8 +1514,8 @@ namespace assets {
 		m_loadProgress.done.store(false);
 		m_loadProgress.started.store(true, std::memory_order_release);
 
-		m_loadThread = std::thread([this, folderPath, afterDefinitions = std::move(afterDefinitions)]() {
-			loadDefinitionsFromFolder(folderPath, [this](int loaded) { m_loadProgress.defsLoaded.store(loaded); });
+		m_loadThread = std::thread([this, folderPath, checks, afterDefinitions = std::move(afterDefinitions)]() {
+			loadDefinitionsFromFolder(folderPath, checks, [this](int loaded) { m_loadProgress.defsLoaded.store(loaded); });
 			if (afterDefinitions) {
 				afterDefinitions();
 			}
@@ -1804,7 +1842,13 @@ namespace assets {
 				return it->second;
 			}
 		}
-		return insertTemplate(*def, *key, buildTemplate(*def, *key, referenceDetailLevel(def->detailLevels)));
+		BuiltTemplate built = buildTemplate(*def, *key, referenceDetailLevel(def->detailLevels));
+		// A template the build refused (a parts item's turn-0 view past the limit) is filed with no mesh, so it is built,
+		// and this logged, once a load; what draws it draws nothing.
+		if (!built.mesh.has_value() && !built.error.empty()) {
+			LOG_ERROR(Engine, "%s", built.error.c_str());
+		}
+		return insertTemplate(*def, *key, std::move(built));
 	}
 
 	std::span<const float> AssetRegistry::detailLevels(uint32_t templateId) const {

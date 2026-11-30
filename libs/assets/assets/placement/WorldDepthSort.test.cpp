@@ -109,7 +109,7 @@ namespace assets {
 
 		AssetRegistry& registry = AssetRegistry::Get();
 		registry.clearDefinitions();
-		registry.loadDefinitionsFromFolder(root.string());
+		registry.loadDefinitionsFromFolder(root.string(), assets::AssetChecks::Game);
 		const AssetDefinition* def = registry.getDefinition("Boulder");
 		ASSERT_NE(def, nullptr);
 		ASSERT_EQ(def->collisionFor(0).type, CollisionShapeType::Rect);

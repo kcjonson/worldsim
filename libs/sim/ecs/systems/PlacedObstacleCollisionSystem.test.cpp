@@ -117,7 +117,7 @@ namespace {
 																			   "<svgPath>shape.svg</svgPath>"
 																			   "<worldHeight>1.0</worldHeight>"
 																			   "</AssetDef></AssetDefinitions>";
-		registry.loadDefinitionsFromFolder(root.string());
+		registry.loadDefinitionsFromFolder(root.string(), assets::AssetChecks::Game);
 		const std::uint32_t templateId = registry.templateId(kFarColliderDefName, {});
 		std::error_code		ignored;
 		std::filesystem::remove_all(root, ignored);

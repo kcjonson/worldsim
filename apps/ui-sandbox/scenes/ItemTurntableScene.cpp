@@ -166,7 +166,7 @@ namespace {
 			sheet = {};
 			definition = nullptr;
 			// The registry is one for the app: give the other scenes back the game's assets this scene replaced.
-			assets::initializeAssetSystem(false);
+			assets::initializeAssetSystem(false, assets::AssetChecks::Game);
 		}
 
 		void update(const app::FrameContext& frame) override {
@@ -245,8 +245,8 @@ namespace {
 				LOG_ERROR(UI, "Item turntable: %s not found", kItemsFolder);
 				return;
 			}
-			// The game's loader and validation, over the sandbox's items alone.
-			assets::loadAssetSystem({.definitions = folder, .sharedScripts = {}, .recipes = {}}, false);
+			// The game's loader, over the sandbox's authored items alone, with the authoring checks, so its issues are an author's.
+			assets::loadAssetSystem({.definitions = folder, .sharedScripts = {}, .recipes = {}}, false, assets::AssetChecks::Authoring);
 			const assets::ValidationReport& report = assets::AssetRegistry::Get().getValidationReport();
 			for (const assets::ValidationIssue& issue : report.issues) {
 				LOG_WARNING(UI, "Item turntable: %s: %s (%s)", issue.defName.c_str(), issue.message.c_str(), issue.context.c_str());
@@ -365,7 +365,7 @@ namespace {
 			}
 			drawn.view = assets::buildItemMesh(*definition, quanta, level, viewConfig);
 			if (!drawn.view.error.empty()) {
-				LOG_ERROR(UI, "Item turntable: no view at %s degrees: %s", degreesText(quanta).c_str(), drawn.view.error.c_str());
+				LOG_ERROR(UI, "%s", drawn.view.error.c_str());
 			}
 			drawn.built = true;
 		}

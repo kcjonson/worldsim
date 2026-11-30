@@ -39,7 +39,7 @@ namespace {
 		AssetRegistry& reg = AssetRegistry::Get();
 		reg.clearDefinitions();
 		reg.setSharedScriptsPath(root / "assets" / "shared" / "scripts");
-		reg.loadDefinitions(oak.string());
+		reg.loadDefinitions(oak.string(), assets::AssetChecks::Game);
 		return reg.getDefinition("Flora_TreeOak");
 	}
 
