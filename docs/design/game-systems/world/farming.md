@@ -19,10 +19,10 @@ Farming starts small and gets big. A first field at landing is three steps (clea
 
 Plants in the world are already abstractions. One berry bush on screen is a patch of bushes, one tree is a few trees, and an item of berries in a pack is an unknown number of berries. Farming makes this explicit, and it is the architectural rule the rest of this spec builds on.
 
-- A planted crop is made of stands. A stand is one entity covering a share of the field set by the crop's def: a potato stand covers 1.5 m2 of row and stands for the few potato plants growing there; a barley stand covers 4 m2 of broadcast grain. The stand is drawn as a small cluster of plants in that crop's layout.
+- A planted crop is made of stands. A stand is a single asset, like a berry bush, covering a share of the field that follows from the asset's footprint and the layout ([Row direction and layout](#row-direction-and-layout)): a potato stand covers about 1.5 m2 of row and stands for the few potato plants growing there; a barley stand covers about 4 m2 of broadcast grain. The stand is drawn as a small cluster of plants in that crop's layout.
 - A stand's yield is a real mass for the area it covers. A potato stand on good ground gives about 1.8 kg, because potatoes yield about 1.2 kg/m2 without modern inputs.
 - Produce is a mass noun counted in kg: Potatoes 312 kg, Barley 41 kg, Berries 6 kg. Item names are plural or mass nouns for the same reason.
-- Stand areas are set per crop. Large-plant crops (squash, cabbage) use 1 m2 stands, row crops 1.5 to 2 m2, and broadcast grain 4 m2.
+- A stand's area is derived, never a number in the crop's def: its footprint length along the row times the row pitch across (its footprint width plus any aisle). Large-plant crops (squash, cabbage) come to about 1 m2, row crops 1.5 to 2 m2, and broadcast grain 4 m2.
 
 Stands, the weeds among them, and the state of the field's ground (tilled, sown) are saved. Wild flora regenerates from the world seed when a chunk loads, but not into saved cleared ground such as a field or a foundation, and every change play makes to wild flora is kept ([Wild plant spread](./wild-plant-spread.md)).
 
@@ -31,8 +31,8 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 - Development is held per planting: the stands sown together on one patch share one clock of thermal time, stage, and vernalization. Each stand carries its own modifiers (water stress, soil, weeds, frost and heat damage) and its yield so far.
 - Crops update once a game day (development, water, weed competition, condition), with a frost check against each night's minimum. The slow seasonal plant tick trees use is too coarse for them.
 - Colonist memory holds fields and plantings, never single stands. A colonist working a field reads the stands in front of them.
-- Crop stands and weeds aren't navigation obstacles. Colonists walk between the rows.
-- A colony of 30 fed from its fields farms about 1 to 2 ha, fallow included. At the stand areas above that is about 4,000 to 13,000 stands, and the weed cap (one weed entity per 4 m2 of field at most, [Wild plant spread](./wild-plant-spread.md)) adds at most 5,000 more: farming's entities stay in the low tens of thousands at most. These figures assume the game's year of about 60 game days (a calendar ratio of about 6); a longer year makes the fields per colonist larger by the same factor.
+- A stand or weed blocks movement only if its asset has a collision shape, as a berry bush does ([Wild plant spread](./wild-plant-spread.md)). Stands without one are walked through. Where stands do block, the layout leaves an aisle, so colonists walk between the rows either way.
+- A colony of 30 fed from its fields farms about 1 to 2 ha, fallow included. At the typical stand areas above (1 to 4 m2 of field per stand, aisle included) that is about 2,500 to 20,000 stands, and the weed cap (one weed entity per 4 m2 of field at most, [Wild plant spread](./wild-plant-spread.md)) adds at most 5,000 more: farming's entities stay in the low tens of thousands at most, since a stand is a whole patch of plants, not one plant. These figures assume the game's year of about 60 game days (a calendar ratio of about 6); a longer year makes the fields per colonist larger by the same factor.
 
 ## Concepts
 
@@ -80,7 +80,7 @@ What the shared tools do (snapping, brush shapes and sizes, turning painted stro
 
 ### Row direction and layout
 
-Every field has a row direction, set while drawing. It starts along the field's longest straight edge, or along the long axis of a painted shape with no straight edge. **Q** and **E** turn it in the drawing tools' angle step (15 degrees); holding **Alt** with Q or E turns it by 1 degree. A faint overlay of parallel lines across the field shows it, spaced at the picked crop's row spacing, or 0.75 m with no crop picked. The direction can be changed later from the field's panel, by dragging a direction handle on the field; it applies to the next sowing, never to stands already in the ground.
+Every field has a row direction, set while drawing. It starts along the field's longest straight edge, or along the long axis of a painted shape with no straight edge. **Q** and **E** turn it in the drawing tools' angle step (15 degrees); holding **Alt** with Q or E turns it by 1 degree. A faint overlay of parallel lines across the field shows it, spaced at the picked crop's row pitch, derived from its stand asset as below, or at 1 m with no crop picked. The direction can be changed later from the field's panel, by dragging a direction handle on the field; it applies to the next sowing, never to stands already in the ground.
 
 How stands are laid out is the layout, which the crop's def gives a default for and the player can change per entry:
 
@@ -90,6 +90,14 @@ How stands are laid out is the layout, which the crop's def gives a default for 
 | Broadcast | Scattered evenly over the ground, no lines, by a seeded scatter | Barley, wheat, flax, wild rice |
 | Hills | Mounds spaced along the rows, a few plants to a mound | Squash |
 | Spaced | Single plants at wide spacing along the rows | Perennial bushes |
+
+Spacing comes from the stand's asset, never from numbers in the crop's def. The asset's footprint has a width across the row and a length along it. Stands sit end to end along a row at the footprint length. The pitch between row lines is the footprint width plus an aisle:
+
+- A stand whose asset has a collision shape is an obstacle, so the layout adds an aisle between rows as wide as a colonist's own clearance (the width they need to walk and work), so tending and harvest reach every stand.
+- A stand whose asset has no collision shape is walked through, so rows sit at the footprint width with no aisle.
+- A crop's layout may add an extra gap between rows or stands, which is the only spacing the def itself can give.
+
+Scattered layouts (Broadcast, and wild rice) space stands by the footprint the same way, as a seeded scatter at the density one footprint per stand area allows, with the same aisle rule where the asset blocks. A stand's area is its footprint length times the pitch, so its share of aisle is part of its area, and yield is stated per m2 of field with aisles included: stand yield is that rate times the stand's area, and the stand count of a field follows from its area divided by the stand area.
 
 Row lines are cut by the field's outline and its holes, and a part of a row too short to hold half a stand is left bare. With Broadcast the row direction still sets the direction work moves in (below), and the overlay draws it fainter. Trellises and espalier are layouts technology adds ([Technology extensions](#technology-extensions)).
 
@@ -298,7 +306,7 @@ Default values from agronomy, tuned in data. Seasons are real days on Earth from
 | Wild rice | Annual | Grasses | Water-loving | 100 to 180 days | 8 C, about 1400 | Killed at 0 C | Tolerant |
 | Berry bush | Perennial | Roses | Perennial bush | Fruits yearly | 5 C to fruit, about 900 | Dormant in winter | Tolerant |
 
-| Crop | Yield, kg/m2 | Seed, kg/m2 | Seed is | Stand area | Products |
+| Crop | Yield, kg/m2 | Seed, kg/m2 | Seed is | Typical stand area | Products |
 |------|-------------|-------------|---------|------------|----------|
 | Barley | 0.08 to 0.12 | 0.015 to 0.02 | Its own grain | 4 m2 | Barley, Straw |
 | Spring wheat | 0.06 to 0.09 | 0.015 to 0.02 | Its own grain | 4 m2 | Wheat, Straw |
@@ -313,6 +321,8 @@ Default values from agronomy, tuned in data. Seasons are real days on Earth from
 | Flax | 0.05 fibre, 0.04 seed | 0.006 to 0.01 | Its own seed | 4 m2 | Flax Fibre, Flaxseed |
 | Wild rice | 0.03 to 0.05 | 0.01 | Its own grain | 4 m2 | Wild Rice |
 | Berry bush | 0.3 to 0.6 a year | Cuttings, 0.05 | Cuttings from a bush | 2 m2 | Berries |
+
+Yields are per m2 of field, aisles included. The stand area is typical, from the stand asset's footprint and pitch ([Row direction and layout](#row-direction-and-layout)); a different asset of the same crop changes the stand count, not the yield per m2.
 
 These yields are for good ground and fair care without modern inputs. Grain, beans, flax, and potatoes return about 3 to 8 times their seed, what they gave before modern farming, and that ratio is what makes the seed bootstrap ([Seeds](#seeds)) a real loop. Maize is the exception, at 50 to 70 times: its large kernels are sown singly at wide spacing, about 2 to 3 g/m2 (20 to 30 kg/ha, the real rate), and each grows an ear of hundreds. Seed of biennials and squash is tiny and returns hundreds of times over, at the cost of a year's wait for a biennial's seed.
 
@@ -354,6 +364,8 @@ The Quick Start landing biome, temperate deciduous forest, holds a wild grain an
 Weeds are wild plants, and their arrival in a field is [Wild plant spread](./wild-plant-spread.md): seed rain from nearby wild plants by species, the ground's seed bank, the ground's Fertility, groundwater, and season, colonizing bare and tilled ground as it colonizes any open ground. A field in temperate grassland fills with grasses and wildflowers; a field cut from forest fills with bramble and herbs. Each weed is an ordinary wild flora entity, seen and harvestable like any other, and capped in density by species, so fallow ground never fills with unbounded entities. A weed left to set seed raises the seed bank, so a weedy year makes a weedier next year; tilling turns weeds under before they seed.
 
 A weed takes water, nutrients, and light from the stands near it, in proportion to its size and the crop's weed sensitivity. That competition counts most in the crop's critical period, the first part of its development (about the first 4 to 6 weeks of a real season). Crops that close a canopy (potatoes, maize, squash) shade out new weeds once established; low crops like carrots and flax never do.
+
+Whether a weed blocks movement comes from its species' asset: one with a collision shape is an obstacle, one without is walked through.
 
 The Weed step pulls them, strip by strip. Seedling weeds come out fast and grown ones slowly, so weeding early is cheaper as well as better.
 
@@ -747,7 +759,7 @@ The `<cultivation>` and `<states>` blocks, `kgMin` and `kgMax` on `<harvestable>
 
 ### Crop
 
-A crop is a plant def with a cultivation block. The same def places the plant wild, by its `<placement>` block, and grows it in fields, so a wild potato and a field potato are one species with one look and one phenology. A plant without a cultivation block can't be planted; one without placement never grows wild. A wild stand yields by its `<harvestable>`, in kg per stand (`kgMin` to `kgMax`), since a plant growing wild has no stand area; it names the same item as `<cultivation><products>` at the lower wild rate. A stand in a field yields by `<products>`, in kg/m2 times its area and its factors.
+A crop is a plant def with a cultivation block. The same def places the plant wild, by its `<placement>` block, and grows it in fields, so a wild potato and a field potato are one species with one look and one phenology. A plant without a cultivation block can't be planted; one without placement never grows wild. A wild stand yields by its `<harvestable>`, in kg per stand (`kgMin` to `kgMax`), since a plant growing wild has no stand area; it names the same item as `<cultivation><products>` at the lower wild rate. A stand in a field yields by `<products>`, in kg per m2 of field times the stand's derived area and its factors. The stand's size comes from its asset, so a def gives no stand area or row spacing.
 
 ```xml
 <AssetDefinitions>
@@ -784,8 +796,8 @@ A crop is a plant def with a cultivation block. The same def places the plant wi
       <family>Family_Nightshade</family>
       <careProfile>Care_Tuber</careProfile>
 
-      <stand areaM2="1.5"/>
-      <layout default="rows" rowSpacingM="0.75" plantSpacingM="0.35"/>
+      <!-- stand footprint and collision shape come from this asset; row pitch, stand spacing, and stand area are derived from them -->
+      <layout default="rows" extraGapM="0"/>   <!-- optional extra gap; Potato's stand has no collision shape, so no aisle is added -->
 
       <seed item="Potatoes" kgPerM2="0.2"/>
       <products>
@@ -1009,3 +1021,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: a field is one keep-clear area for its whole life; tilled and sown are states of its ground, and its arrival rules follow the state. Owner: "tilling and sowing aren't AREAS at all. they're states of a farm plot".
 - 2026-11-30: tilled and sown ground is shown in the world, not as a percentage alone: darker turned soil with furrows along the rows, then seedling rows; the panel repeats the percentage. Work runs in strips about a reach wide (about 1 m) along the row direction. A colonist takes a strip and the job carries the distance walked, so the drawn tilled shape is finished strips plus the current one up to their feet, as an exact vector shape; a finished strip is written to the tile data as Tilled (Sown with the planting for sowing), after which the shape is the tiles clipped to the field outline with furrows over the tile steps. A stopped colonist leaves a clean mid-strip edge and the next picks up at the saved distance.
 - 2026-11-30: a crop's visual stages and conditions are declared in its asset (XML `<states>`, drawn by its Lua generator or SVG variants) and previewed in the Asset Manager as a stage by condition grid. Owner: "we'll need to manage these states in the asset manager", "and by that I mean in LUA/XML".
+- 2026-11-30: whether a stand or weed blocks movement, and how wide rows are, come from the asset. Owner: "depends on the asset. a 'stand' is a single asset (like a berry bush) and assets can have their own collision mesh. the crop field rows must know how wide the asset is and adjust, the rows are not a fixed size."

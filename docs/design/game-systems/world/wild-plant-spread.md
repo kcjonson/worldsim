@@ -19,7 +19,7 @@ Each wild plant def gives its spread: the season it sheds seed, its dispersal di
 
 A spread plant is a stand like any wild plant, one entity covering an area and standing for the plants on it. Each species has a cap on its entities per m2, and all spread species together have a total cap (default one entity per 4 m2), so open ground never grows unbounded entities however long it lies. Once a patch is at its cap, new seed adds to the seed bank and the existing stands grow larger.
 
-A spread plant is a navigation obstacle only if its def gives it a collision shape. Weed species have none, so colonists walk through weeds as they walk between crop stands ([Farming](./farming.md#simulation-and-scale)).
+A spread plant is a navigation obstacle only if its def gives it a collision shape. A weed species whose def gives none is walked through, and one that does is an obstacle like any flora; crop stands follow the same rule, with an aisle between rows where they block ([Farming](./farming.md#simulation-and-scale)).
 
 ## Persistence
 
