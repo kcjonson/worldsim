@@ -32,7 +32,8 @@ Added to colonists alongside Task component. Updated each time AIDecisionSystem 
 ```cpp
 struct EvaluatedOption {
     TaskType taskType;
-    NeedType needType;              // For FulfillNeed tasks
+    NeedType needType;              // For FulfillNeed tasks: the hand-written needs code's handle
+    std::string needLabel;          // For FulfillNeed tasks: the need's label from the creature's list
     float needValue;                // Current need value (0-100)
     float threshold;                // Seek threshold for this need
 
@@ -118,14 +119,14 @@ void AIDecisionSystem::buildDecisionTrace(
     trace.options.clear();
     trace.lastEvaluationTime = currentGameTime();
 
-    // Evaluate each need type
-    for (size_t i = 0; i < static_cast<size_t>(NeedType::Count); ++i) {
-        auto needType = static_cast<NeedType>(i);
+    // Evaluate each need the hand-written needs code meets; a need its creature's chains meet is a chain option
+    for (const NeedType needType : NeedsComponent::kActionableNeeds) {
         const auto& need = needs.get(needType);
 
         EvaluatedOption option;
         option.taskType = TaskType::FulfillNeed;
         option.needType = needType;
+        option.needLabel = needs.labelOf(*needs.slotOf(needType));
         option.needValue = need.value;
         option.threshold = need.seekThreshold;
 

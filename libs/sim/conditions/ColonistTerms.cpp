@@ -4,6 +4,7 @@
 #include "SymbolBindings.h"
 
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/NeedLevels.h>
 #include <ecs/World.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Needs.h>
@@ -64,14 +65,6 @@ namespace conditions {
 			return bindings;
 		}
 
-		std::vector<std::pair<std::string, ecs::NeedType>> engineNeeds() {
-			std::vector<std::pair<std::string, ecs::NeedType>> needs;
-			for (std::size_t index = 0; index < ecs::kNeedLabels.size(); ++index) {
-				needs.emplace_back(conditionName(ecs::kNeedLabels[index]), static_cast<ecs::NeedType>(index));
-			}
-			return needs;
-		}
-
 		std::vector<std::pair<std::string, AttributeMember>> engineAttributes() {
 			std::vector<std::pair<std::string, AttributeMember>> attributes;
 			for (const ecs::AttributeField& field : ecs::kAttributeFields) {
@@ -98,15 +91,21 @@ namespace conditions {
 			}
 		}
 
-		void provideNeed(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
-			auto needs = bindEngineNames(vocabulary, assets::kNeedSymbols, engineNeeds(), errors);
-			record(errors, vocabulary.provide("need", ValueType::Number, {ValueType::Symbol}, [needs](const TermCall& call) {
-				const ecs::NeedType*	   need = needs->find(call.arguments[0].symbol());
+		/// need(id) takes every need id of the behavior library, bound to its interned id, which a colonist's need list
+		/// resolves to its slot (ecs::NeedSlots); a colonist without that need reads unknown.
+		void provideNeed(ConditionVocabulary& vocabulary, std::span<const std::string> needIds, std::vector<std::string>& errors) {
+			std::vector<std::pair<std::string, assets::NeedId>> names;
+			for (std::size_t index = 0; index < needIds.size(); ++index) {
+				names.emplace_back(needIds[index], assets::NeedId{static_cast<uint16_t>(index)});
+			}
+			auto needs = bindEngineNames(vocabulary, assets::kNeedSymbols, names, errors);
+			auto slots = std::make_shared<ecs::NeedSlots>();
+			slots->wire(std::vector<std::string>(needIds.begin(), needIds.end()));
+			record(errors, vocabulary.provide("need", ValueType::Number, {ValueType::Symbol}, [needs, slots](const TermCall& call) {
+				const assets::NeedId*	   needId = needs->find(call.arguments[0].symbol());
 				const ecs::NeedsComponent* component = call.context.world.getComponent<ecs::NeedsComponent>(call.context.colonist);
-				if (need == nullptr || component == nullptr) {
-					return TermValue::unknown();
-				}
-				return TermValue::fromNumber(component->get(*need).value);
+				const uint8_t			   slot = needId != nullptr && component != nullptr ? slots->slotOf(*component, *needId) : ecs::kNoNeedSlot;
+				return slot != ecs::kNoNeedSlot ? TermValue::fromNumber(component->at(slot).value) : TermValue::unknown();
 			}));
 		}
 
@@ -257,9 +256,10 @@ namespace conditions {
 		const assets::ConditionConfig& config,
 		const assets::TraitRegistry&   traits,
 		std::span<const std::string>   chainIds,
+		std::span<const std::string>   needIds,
 		std::vector<std::string>&	   errors
 	) {
-		provideNeed(vocabulary, errors);
+		provideNeed(vocabulary, needIds, errors);
 		provideAttribute(vocabulary, errors);
 		provideTrait(vocabulary, traits, errors);
 		provideCurrentTask(vocabulary, config, chainIds, errors);

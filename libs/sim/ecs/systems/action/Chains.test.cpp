@@ -393,7 +393,7 @@ namespace ecs::test {
 				world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 				world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
 				NeedsComponent needs = ecs::testing::shippedNeeds();
-				for (Need& need : needs.needs) {
+				for (Need& need : needs.all()) {
 					need.value = 100.0F;
 				}
 				world->addComponent<NeedsComponent>(entity, needs);
@@ -969,7 +969,8 @@ namespace ecs::test {
 		const auto basks = std::ranges::count_if(offered, [](const EvaluatedOption& option) { return option.needsServed == 2; });
 		EXPECT_EQ(basks, 1) << "one option serves both needs that name bask";
 		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it ranks ahead of the nearer unwind";
-		EXPECT_EQ(task(colonist).chain.needs, needBit(NeedType::Recreation) | needBit(NeedType::Temperature));
+		const NeedsComponent& needs = *world->getComponent<NeedsComponent>(colonist);
+		EXPECT_EQ(task(colonist).chain.needs, needs.bitOf(NeedType::Recreation) | needs.bitOf(NeedType::Temperature));
 		EXPECT_EQ(task(colonist).chain.entryKind, ChainEntryKind::Need);
 		EXPECT_EQ(task(colonist).reason.rfind("Recreation at 25%", 0), 0U) << "the trace names its lowest need: " << task(colonist).reason;
 	}
@@ -1032,7 +1033,7 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind"); }, 5.0F)) << "offered once the creature is cold";
 		ASSERT_EQ(offered().size(), 1U) << "unwind alone: bask's condition is still Unknown";
 		EXPECT_EQ(offered().front().needsServed, 1);
-		EXPECT_EQ(task(colonist).chain.needs, needBit(NeedType::Recreation));
+		EXPECT_EQ(task(colonist).chain.needs, world->getComponent<NeedsComponent>(colonist)->bitOf(NeedType::Recreation));
 		EXPECT_EQ(unmet(NeedType::Recreation), 0);
 		EXPECT_EQ(unmet(NeedType::Temperature), 1);
 

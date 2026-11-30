@@ -19,6 +19,7 @@
 #include "../EntityID.h"
 #include "../GoalTaskRegistry.h"
 #include "../ISystem.h"
+#include "../NeedLevels.h"
 #include "../SetDownSpotCallback.h"
 #include "../components/MemoryQueries.h"
 #include "../components/Needs.h"
@@ -310,8 +311,8 @@ struct ChainOffer {
 	assets::EntryHandle<assets::WorkEntry>	work;
 	/// The work entry takes its source from what the creature carries toward the root (the carry-in).
 	bool carriesIn = false;
-	/// The needs it serves, as needBit bits.
-	uint8_t needs = 0;
+	/// The needs it serves, a bit per slot of the colonist's need list.
+	NeedMask needs = 0;
 	/// The first step's target the decision resolved, and a work option's source and destination.
 	ChainTarget target;
 	ChainTarget source;
@@ -425,9 +426,9 @@ public:
 	/// reloads the library rewires it.
 	void setChains(const assets::EntryLibrary& library, queries::QueryEvaluator& evaluator, const conditions::RowConditions& rowConditions);
 
-	/// Whether the creature acts on `need` at all: the hand-written needs code meets it, or a `<satisfiedBy>` row of its
-	/// creature names a chain for it. A need neither meets is tracked and never acted on.
-	[[nodiscard]] bool actsOn(EntityID entity, NeedType need) const;
+	/// Whether the creature acts on the need at `slot` of its need list at all: the hand-written needs code meets it, or
+	/// a `<satisfiedBy>` row of its creature names a chain for it. A need neither meets is tracked and never acted on.
+	[[nodiscard]] bool actsOn(EntityID entity, std::size_t slot) const;
 
 	/// The storage boxes the colony knows, each with one item it holds, listed at most once per update, and the stamp
 	/// that moves whenever what they list does (QueryWorld::boxes, boxesStamp).
@@ -448,6 +449,10 @@ private:
 	///        a moving Wander re-evaluates every tick only when true, so the no-option hold (movement off)
 	///        keeps its periodic throttle
 	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive);
+
+	/// The needs of `needs`' list that some creature's chains meet, a bit per slot: a need of these crossing into
+	/// critical decides at once. Integers only, so it may run every tick.
+	[[nodiscard]] NeedMask chainedNeedsOf(const struct NeedsComponent& needs) const;
 
 	/// Build the decision trace: every need, work, and idle option the colonist has, sorted by the
 	/// (tier, score) key, with the best reachable one marked Selected
@@ -557,21 +562,9 @@ private:
 		return needChoiceSlot(task.needToFulfill, task.needToFulfill == NeedType::Hunger && task.needQuantity == 0 && task.needItemDefNameId == 0);
 	}
 
-	/// The slot whose nearest-of round a task's route widens: a need task's, or a chain need option's first need (its
-	/// lowest NeedType); none for a task that asks no round.
-	[[nodiscard]] static std::optional<std::size_t> widenedSlotOf(const struct Task& task) {
-		if (task.type == TaskType::FulfillNeed) {
-			return needSlotOf(task);
-		}
-		if (task.type == TaskType::Chain && task.chain.needs != 0) {
-			std::size_t slot = 0;
-			while ((task.chain.needs & (1U << slot)) == 0) {
-				++slot;
-			}
-			return slot;
-		}
-		return std::nullopt;
-	}
+	/// How many times the nearest-of round a task's route asks is doubled, in `memo`: a need task's by its need choice
+	/// slot, or a need chain's by the query its running `go` asks (resolveChainTarget); null for a task that asks no round.
+	[[nodiscard]] std::uint8_t* roundWideningOf(struct SourceReachMemo& memo, const struct Task& task) const;
 
 	/// Times a need's round can be doubled (SourceReachMemo::roundWidening): kNearestOfCount up to kWidestRound.
 	static constexpr std::uint8_t kMaxRoundWidening = 2;
@@ -627,7 +620,8 @@ private:
 		/// The creature's definition name, which its creatures' Appearance names.
 		std::string_view name;
 		struct NeedChain {
-			NeedType								need = NeedType::Count;
+			/// The need's id in the wired library, which chainNeedSlots finds a deciding colonist's slot of.
+			assets::NeedId							need;
 			assets::EntryHandle<assets::ChainEntry> chain;
 			const char*								label = "";
 			/// The row's `when`, in the wired row conditions; none for a row that always applies.
@@ -654,7 +648,7 @@ private:
 	/// One chain a deciding colonist's seeking needs name, and the needs that name it.
 	struct NamedChain {
 		assets::EntryHandle<assets::ChainEntry> chain;
-		uint8_t									needs = 0;
+		NeedMask								needs = 0;
 	};
 
 	/// What one deciding colonist's chain options read, gathered once per decision.
@@ -705,14 +699,14 @@ private:
 
 	/// File `offer` as the decision's next chain offer, `option` its trace row with its first target resolved.
 	void offerChain(
-		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, std::size_t round,
-		struct DecisionTrace& trace
+		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, struct DecisionTrace& trace
 	);
 
 	/// Resolve `offer`'s first target (the first `go` it reaches, through unmet `have` steps and `run` steps) into
-	/// `option` and `offer`: its status, target, distance, and Reserved holder. `round` is the nearest-of round size for
-	/// a need option, 0 for one target.
-	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option, std::size_t round);
+	/// `option` and `offer`: its status, target, distance, and Reserved holder. A need option asks a nearest-of round of
+	/// that `go`'s query, widened as the creature's rounds of the query have been (SourceReachMemo::queryWidening); any
+	/// other asks one target.
+	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option);
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
 	/// first; the colony's boxes listed only when the query reads them.
@@ -751,8 +745,13 @@ private:
 	bool offersChains = false;
 	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.
 	std::vector<NamedChain> namedChains;
-	/// Every need some creature's chains meet, as needBit bits: a need of these crossing into critical decides at once.
-	uint8_t						chainedNeeds = 0;
+	/// The deciding colonist's slot for each of its creature's need chain rows, kNoNeedSlot for a need it lacks; reused.
+	std::vector<uint8_t> needChainSlots;
+	/// The wired library's need ids in each colonist's need list.
+	NeedSlots chainNeedSlots;
+	/// Every need some creature's chains meet, by its id in the wired library: one of these crossing into critical
+	/// decides at once, whichever creature's chains meet it.
+	std::vector<assets::NeedId> chainedNeedIds;
 	std::vector<CreatureChains> creatureChains;
 	std::vector<WorkChains>		workChains;
 	/// This decision's chain options, by EvaluatedOption::chainOffer; reused across colonists.

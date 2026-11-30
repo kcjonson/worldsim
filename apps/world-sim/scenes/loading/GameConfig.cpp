@@ -92,12 +92,12 @@ namespace world_sim {
 			}
 		}
 		const bool entriesLoaded = workConfigLoaded && load.errors.empty();
-		// current_task takes the chains' ids.
+		// current_task takes the chains' ids, and need the needs'.
 		std::vector<std::string> chainIds;
 		for (const assets::ChainEntry& chain : load.entries.chains) {
 			chainIds.push_back(chain.id);
 		}
-		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human, chainIds);
+		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human, chainIds, load.entries.needIds);
 		load.errors.insert(load.errors.end(), colonistRules.errors.begin(), colonistRules.errors.end());
 		load.rules = std::move(colonistRules.rules);
 
@@ -118,8 +118,8 @@ namespace world_sim {
 			std::vector<std::string> nameErrors = assets::checkEntryNames(load.entries, names);
 			const bool				 namesKnown = nameErrors.empty();
 			load.errors.insert(load.errors.end(), nameErrors.begin(), nameErrors.end());
-			// Thought sources name the action entries, which load before them.
-			for (const std::string& error : load.rules.thoughtTypes->resolveActions(load.entries)) {
+			// Thought sources name the need and action entries, which load before them.
+			for (const std::string& error : load.rules.thoughtTypes->resolveEntries(load.entries)) {
 				load.errors.push_back("[thoughts] " + error);
 			}
 			// A row's `when` is written in the vocabulary, which the colonist rules just froze.

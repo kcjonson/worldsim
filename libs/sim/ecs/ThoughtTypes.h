@@ -3,8 +3,8 @@
 // The thought types and feelings, built from data with their conditions parsed, which ThoughtSystem
 // creates thoughts from. See /docs/design/game-systems/colonists/thoughts.md.
 
+#include "NeedLevels.h"
 #include "ThoughtPruning.h"
-#include "components/Needs.h"
 #include "components/Thoughts.h"
 
 #include <conditions/Condition.h>
@@ -64,10 +64,11 @@ namespace ecs {
 	struct ThoughtSource {
 		ThoughtEventTypeId thought = 0;
 		ThoughtTrigger	   trigger = ThoughtTrigger::Idle;
-		NeedType		   need = NeedType::Count;
+		/// The need a need source watches, set by ThoughtTypes::resolveEntries.
+		assets::NeedId need;
 		/// The threshold a need crosses: an index into assets::kNeedThresholdNames, highest first.
 		std::size_t threshold = 0;
-		/// The action entry an action source names, set by ThoughtTypes::resolveActions.
+		/// The action entry an action source names, set by ThoughtTypes::resolveEntries.
 		assets::EntryHandle<assets::ActionEntry> action;
 		ThingFilter				thing = ThingFilter::Any;
 		assets::CapabilityType	capability{};
@@ -98,13 +99,14 @@ namespace ecs {
 		/// Replaces everything with `config`. Returns every error: an unknown feeling, a type with no
 		/// feeling, a line limited to a feeling its type cannot produce, a condition that does not parse
 		/// (with its position), an <ends> naming no type or making a cycle, a line longer than the tuning
-		/// allows, or a source naming no need. Nothing is kept when there are errors. The action sources' actions
-		/// are entries of the behavior library, which resolveActions resolves once both have loaded.
+		/// allows. Nothing is kept when there are errors. The sources' needs and actions are entries of the behavior
+		/// library, which resolveEntries resolves once both have loaded.
 		std::vector<std::string> load(const assets::ThoughtConfig& config);
 
-		/// Resolve each action source's action, by its action entry id, in `entries`. Returns one error for each
-		/// that names no action, or names an action group.
-		std::vector<std::string> resolveActions(const assets::EntryLibrary& entries);
+		/// Resolve each need source's need, by its need id, and each action source's action, by its action entry id, in
+		/// `entries`. Returns one error for each that names no need a behavior or creature brings, names no action, or
+		/// names an action group.
+		std::vector<std::string> resolveEntries(const assets::EntryLibrary& entries);
 
 		[[nodiscard]] std::optional<ThoughtEventTypeId>		 findType(std::string_view name) const;
 		[[nodiscard]] std::optional<FeelingId>				 findFeeling(std::string_view name) const;
@@ -117,17 +119,21 @@ namespace ecs {
 		[[nodiscard]] double								 whileCheckSimulationSeconds() const { return whileCheckSeconds; }
 		[[nodiscard]] const ThoughtKeeping&					 keeping() const { return thoughtKeeping; }
 		[[nodiscard]] const conditions::ConditionVocabulary& vocabulary() const { return conditionVocabulary; }
+		/// The need sources' needs, by the library resolveEntries read, in each colonist's need list.
+		[[nodiscard]] const NeedSlots& needSlots() const { return sourceNeedSlots; }
 
 	  private:
-		/// An action source's action as written, and where, until resolveActions resolves it.
-		struct ActionName {
+		/// A source's need or action as written, and where, until resolveEntries resolves it.
+		struct EntryName {
 			std::size_t source = 0;
 			std::string written;
 			std::string place;
 		};
 
 		const conditions::ConditionVocabulary&				conditionVocabulary;
-		std::vector<ActionName>								actionNames;
+		std::vector<EntryName>								needNames;
+		NeedSlots											sourceNeedSlots;
+		std::vector<EntryName>								actionNames;
 		std::vector<FeelingDefinition>						feelings;
 		std::vector<ThoughtType>							types;
 		std::vector<ThoughtSource>							thoughtSources;

@@ -197,7 +197,7 @@ TEST_F(GameConfigNamesTest, AHumanWithoutANeedTheSimTracksFailsTheLoad) {
 	const world_sim::GameConfigLoad lacking = loadAll();
 	EXPECT_EQ(
 		lacking.errors,
-		std::vector<std::string>{"[creatures] Human: has no need \"hygiene\", which the sim tracks for every colonist"}
+		std::vector<std::string>{"[creatures] Human: has no need \"hygiene\", which the hand-written needs code meets for every colonist"}
 	);
 	EXPECT_FALSE(lacking.needLevels.loaded()) << "a failed load keeps no need levels";
 }

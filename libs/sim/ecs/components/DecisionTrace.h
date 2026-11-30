@@ -36,7 +36,8 @@ namespace ecs {
 	/// A single evaluated task option in the decision trace
 	struct EvaluatedOption {
 		TaskType taskType = TaskType::None;
-		NeedType needType = NeedType::Count; // For FulfillNeed tasks
+		NeedType	needType = NeedType::Count; // For FulfillNeed tasks
+		std::string needLabel;					// For FulfillNeed tasks: the need's label, from the creature's entries
 
 		// Need state at evaluation time
 		float needValue = 100.0F; // Current value (0-100%)

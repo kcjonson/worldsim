@@ -84,8 +84,8 @@ namespace queries {
 	struct ClaimReading {
 		/// The claim kinds the step names, as bits of assets::ClaimKind; none passes nothing over for claims.
 		uint8_t kinds = 0;
-		/// The needs this creature's option serves, as ecs::needBit bits; none reads every holder as taking.
-		uint8_t needs = 0;
+		/// The needs this creature's option serves, a bit per slot of its need list; none reads every holder as taking.
+		ecs::NeedMask needs = 0;
 		/// This creature's option's rung, as a position in the loaded ladder (assets::DecisionRungs): the caller's to
 		/// give whenever its option serves a need.
 		uint8_t tier = ecs::kUnrankedTier;

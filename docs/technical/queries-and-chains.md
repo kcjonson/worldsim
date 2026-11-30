@@ -518,6 +518,12 @@ offers it to colony members. The care work's rung is its work entry's.
 | `<NeedWeights>` in `mood.xml` | the creature's `<moodCost>` rows |
 | the decay literals in `Needs.cpp`, `assets/world/creatures/Human/needs.xml` | each need's `<drains>` and levels |
 
+A creature holds at most sixteen needs; a creature with more is a load error naming the creature and the count.
+A creature must have every need the hand-written needs code meets for every colonist; one without it is a load error
+naming the creature and the need. A need nothing in code meets may be there or not. An action's
+`<restore>` and `<consume>` take any need a behavior or creature brings, a mod's included; a creature without that
+need is not restored, and an open-ended action bound by it ends at once.
+
 ---
 
 ## The human behaviors
@@ -1288,8 +1294,9 @@ The loader refuses, besides the rules above:
 - The option's first target is the first `go` the chain reaches, through unmet `have` steps and `run` steps,
   and it is the target that `go` walks to when the chain starts. A chain that acts before it walks acts where
   the creature stands. The first target and the destination are reach-tested at selection.
-- A need option's query names a nearest-of round, widened as the round of the first need it serves (its
-  lowest need in the sim's order) is widened.
+- A need option's query names a nearest-of round, kept per creature by that query: the query of the first
+  `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
+  doubles the next, and a round that is routed starts it over.
 - An option's label is its entry's: the need's, the work's category's, the idle row's behavior's.
 - A creature's idle rows that apply are always offered, ranked by their order, and each is given its target only when the
   selection reaches it, after every option above it has been tested, so a higher option winning draws nothing
@@ -2382,7 +2389,6 @@ Rules from the first build of chains in the decision:
 - 2026-11-29: Only a pickup's planned amount is capped at what the creature can lift.
 - 2026-11-29: A work option whose planned amount is zero shows as NoRoom.
 - 2026-11-29: An option's first target is the first `go` it reaches, through unmet `have` steps and `run` steps.
-- 2026-11-29: A need option's nearest-of round widens with the round of the first need it serves.
 - 2026-11-29: An option's label is its need's, its work's category's, or its idle row's behavior's.
 - 2026-11-29: Idle rows are always offered, ranked by their order, and get their targets only when the selection reaches them.
 - 2026-11-29: A chain that finishes as it starts is done, and the next decision waits for the interval.
@@ -2436,6 +2442,16 @@ Rules from the first build of enjoying nature:
 - 2026-11-29: A running chain's place target is kept by its option at every decision while the chain is at its first `go` or the acting `do` after it; its query is not asked again.
 - 2026-11-29: A place a `go` asks its query for again is a new target when it is more than 0.5 m from the old one.
 - 2026-11-29: A creature's needs tab lists the needs it acts on (the hand-written ones and those a `<satisfiedBy>` row names) under Needs, and the rest dimmed under Comfort.
+
+Rules from the first build of the creature's need list:
+
+- 2026-11-30: A creature's need list is its needs in the creature's order, a mod's included; more than 16 is a load error naming the creature.
+- 2026-11-30: A creature without a need the hand-written needs code meets for every colonist is a load error naming the creature and the need; a need that code does not meet may be there or not.
+- 2026-11-30: The need term, a thought source, a need's chain rows, a `<need>` step, and an action's rows find a creature's need by its id, matched to the creature's list once and a slot after; a creature without it reads unknown, offers nothing, and is not moved.
+- 2026-11-30: The info panel, the needs tab, and the mood breakdown list a creature's own needs by their labels.
+- 2026-11-30: A need option's nearest-of round widens with the rounds of the query of the `go` it first reaches, through `run` and unmet `have` steps; a routed round starts it over.
+- 2026-11-30: An action's `<restore>` and `<consume>` take any need a behavior or creature brings; a creature without it is not restored.
+- 2026-11-30: The dev tools name a creature's needs by their ids; the dev `need` verb takes an id, else a label, in any case.
 
 Choices made in writing this document, not put to the owner:
 

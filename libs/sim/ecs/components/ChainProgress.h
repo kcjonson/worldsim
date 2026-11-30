@@ -71,11 +71,6 @@ namespace ecs {
 	/// decision does not offer (an order).
 	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle };
 
-	/// One bit per NeedType, the sim's handle for a need id.
-	[[nodiscard]] constexpr uint8_t needBit(NeedType need) {
-		return need < NeedType::Count ? static_cast<uint8_t>(1U << static_cast<unsigned>(need)) : uint8_t{0};
-	}
-
 	struct ChainProgress {
 		/// How deep `run` and unmet `have` steps may nest; deeper is a load error (resolveChainEntries).
 		static constexpr uint8_t kMaxDepth = 4;
@@ -86,8 +81,8 @@ namespace ecs {
 		/// The entry the chain's option came from: its kind, and for work the work entry.
 		ChainEntryKind						   entryKind = ChainEntryKind::None;
 		assets::EntryHandle<assets::WorkEntry> work;
-		/// The needs the option serves, as needBit bits; none for work, idle, and orders.
-		uint8_t needs = 0;
+		/// The needs the option serves, a bit per slot of the colonist's need list; none for work, idle, and orders.
+		NeedMask needs = 0;
 		/// The option's targets, which `<go to>` and `<do on>` name.
 		ChainTarget target;
 		ChainTarget source;

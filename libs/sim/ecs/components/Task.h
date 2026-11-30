@@ -335,11 +335,10 @@ struct Task {
 	/// Time since last decision re-evaluation (seconds)
 	float timeSinceEvaluation = 0.0F;
 
-	/// One bit per NeedType, set for each actionable need that was critical when the colonist last
-	/// decided. A need crossing into critical decides at once; one that stays critical waits for the
-	/// re-decide interval. Survives clear(), like the timer.
-	uint8_t criticalNeedsAtDecision = 0;
-	static_assert(static_cast<size_t>(NeedType::Count) <= 8, "criticalNeedsAtDecision holds one bit per need");
+	/// A bit per slot of the colonist's need list, set for each need acted on that was critical when the colonist
+	/// last decided. A need crossing into critical decides at once; one that stays critical waits for the re-decide
+	/// interval. Survives clear(), like the timer.
+	NeedMask criticalNeedsAtDecision = 0;
 
 	/// A failed route (NavState::CantFindWayTo) has had its prompt decision, and no route has been found
 	/// since: a further failure, the next pick's included, waits for the re-decide interval. Survives
