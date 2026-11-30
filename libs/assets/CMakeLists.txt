@@ -151,11 +151,12 @@ if(BUILD_TESTING)
         #   Windows CI, ctest -j4: 238.7 s on main before rule 12 moved into
         #   the tools (WOR-1165), past 300 s with it before its overlap test
         #   got cheaper
-        #   local: 123 s -> ~300 s on the Windows runner
-        #   750 s is 2.5x that.
+        #   local, with the use-area tests (PR 551) in: 147 s -> ~360 s on the
+        #   Windows runner
+        #   900 s is 2.5x that.
         # If the wall time grows, remeasure and keep TIMEOUT at least 2.5x the
         # slow-runner estimate (local * 2.4).
-        set_tests_properties(assets-tests PROPERTIES TIMEOUT 750)
+        set_tests_properties(assets-tests PROPERTIES TIMEOUT 900)
     endif()
 
     if(ASSETS_BENCHMARK_SOURCES)
