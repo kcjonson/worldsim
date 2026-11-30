@@ -20,9 +20,12 @@
 #include "MeshBand.test.h"
 #include "PlacedNothing.test.h"
 
+#include "../ActionEntries.h"
+#include "../ChainEntries.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
+#include "../SyntheticEntries.test.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -5860,6 +5863,7 @@ namespace ecs::test {
 		ClaimIndex claims;
 		Task&	   eater = claimWorld.addComponent<Task>(claimWorld.createEntity());
 		eater.type = TaskType::FulfillNeed;
+		eater.needToFulfill = NeedType::Thirst;
 		eater.instanceId = 1;
 		eater.priorityTier = rungNamed("critical_need");
 		ASSERT_TRUE(eater.claims.push(Claim::use(TargetKind::WorldKey, hashWorldEntity(kReachable, kWaterDefId))));
@@ -5877,8 +5881,8 @@ namespace ecs::test {
 				.memory = &taken,
 				.claims = {
 					.kinds = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Use)),
-					.tier = rungNamed("ordinary_need"),
-					.idleTier = rungNamed("idle")
+					.needs = needBit(NeedType::Thirst),
+					.tier = rungNamed("ordinary_need")
 			}
 		};
 		queries::QueryRequest forAcross{.query = library.findQuery("test/water"), .creature = 71, .position = kStart, .memory = &across};
@@ -7844,6 +7848,176 @@ namespace ecs::test {
 		}
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Thirst).value, 50.0F) << "never drank at the ninth";
 		EXPECT_LE(thirstRequests, 2) << "the nearest eight were asked about again";
+	}
+
+	// The harvest-stand world (trunk rings sealed for a mover's width) with a creature whose recreation a chain meets:
+	// the chain runner and the decision wired to a synthetic library, so a chain need option routes on a mesh.
+	class ChainMeshTest : public AIDecisionHarvestStandTest {
+	  protected:
+		static constexpr const char* kUnwinding = R"(<behavior id="unwinding" label="Unwinding">
+  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/></need>
+  <query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
+  <action id="relax" seconds="1" interruptable="false"><restore need="recreation" amount="60"/></action>
+  <chain id="unwind"><go query="water"/><do action="relax"/></chain>
+</behavior>)";
+		static constexpr const char* kTester = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/unwinding"/></creature>
+</AssetDef></AssetDefinitions>)";
+
+		void SetUp() override {
+			AIDecisionFirstMeshTest::SetUp();
+			world->registerSystem<TimeSystem>();
+			entries.emplace(
+				"chain-mesh",
+				ecs::testing::SyntheticEntryOptions{
+					.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
+					.trackedNeeds = trackedNeedIds(),
+					.shippedFolders = {"behaviors", "actions"},
+					.creatures = {"Tester"},
+				}
+			);
+			entries->write("behaviors/test/unwinding.xml", kUnwinding);
+			entries->write("creatures/Tester/Tester.xml", kTester);
+			assets::EntryLoad loaded = entries->load();
+			ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+			library = std::move(loaded.library);
+			ActionEntriesLoad actions = resolveActionEntries(library);
+			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
+			actionEntries = std::move(actions.actions);
+			ChainEntriesLoad chains = resolveChainEntries(library, actionEntries, nullptr);
+			ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+			chainEntries = std::move(chains.chains);
+			evaluator = std::make_unique<queries::QueryEvaluator>(library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{});
+			auto& ai = world->getSystem<AIDecisionSystem>();
+			auto& actionSystem = world->registerSystem<ActionSystem>(actionEntries, kTestRngSeed);
+			actionSystem.setChains(
+				{.library = &library,
+				 .chains = &chainEntries,
+				 .evaluator = evaluator.get(),
+				 .appendClaims = [&ai](EntityID creature, const Task& task) { ai.appendClaims(creature, task); }}
+			);
+			ai.setChains(library, *evaluator);
+		}
+
+		void TearDown() override {
+			world.reset();
+			evaluator.reset();
+			AIDecisionHarvestStandTest::TearDown();
+		}
+
+		/// A Tester colonist, every need met but recreation.
+		EntityID createTester(glm::vec2 at) {
+			const EntityID colonist = createColonist(at);
+			world->addComponent<Action>(colonist, Action{});
+			world->addComponent<Appearance>(colonist, Appearance{"Tester"});
+			satisfyAllNeeds(*getNeeds(colonist));
+			setNeedValue(colonist, NeedType::Recreation, 25.0F);
+			return colonist;
+		}
+
+		[[nodiscard]] bool unwinding(EntityID colonist) {
+			const Task& task = *getTask(colonist);
+			return task.type == TaskType::Chain && task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == "test/unwind";
+		}
+
+		std::optional<ecs::testing::SyntheticEntries> entries;
+		assets::EntryLibrary						  library;
+		ActionEntries								  actionEntries;
+		ChainEntries								  chainEntries;
+		std::unique_ptr<queries::QueryEvaluator>	  evaluator;
+	};
+
+	// One water he knows, ringed with a gap too narrow for him: the chain's route finds no known way, and the verdict is
+	// held under the water's memory key, so its query passes it over and he is not sent there again; water he can
+	// reach, learned later, is where he goes.
+	TEST_F(ChainMeshTest, R08_AChainWhoseRouteFailsLeavesAVerdictUnderItsTargetsKeyAndIsNotPickedAgain) {
+		constexpr glm::vec2							 kRinged{20.0F, 20.0F};
+		constexpr glm::vec2							 kOpen{8.0F, 40.0F};
+		std::vector<std::pair<std::string, glm::vec2>> placed;
+		appendTrunkRingWithGap(placed, kRinged);
+		placeTrees(placed);
+		const EntityID colonist = createTester({8.0F, 20.0F});
+		addKnownEntity(colonist, kRinged, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+		const auto* memo = world->getComponent<SourceReachMemo>(colonist);
+		for (int i = 0; i < 60 && !memo->hasVerdict(hashWorldEntity(kRinged, kWaterDefId)); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(memo->hasVerdict(hashWorldEntity(kRinged, kWaterDefId))) << "the verdict is held under the water's memory key";
+		for (int i = 0; i < 20; ++i) {
+			world->update(kTick);
+			EXPECT_FALSE(unwinding(colonist) && getTask(colonist)->workTarget() == kRinged) << "sent to the sealed water again, tick " << i;
+		}
+		addKnownEntity(colonist, kOpen, kWaterDefId, assets::CapabilityType::Drinkable);
+		bool relaxed = false;
+		for (int i = 0; i < 600 && !relaxed; ++i) {
+			world->update(kTick);
+			relaxed = getNeeds(colonist)->get(NeedType::Recreation).value > 50.0F;
+		}
+		EXPECT_TRUE(relaxed) << "never went to the water he can reach";
+	}
+
+	// Two waters, the nearer ringed with a gap too narrow for him: the chain's one request names both, its answer reaches
+	// the open one, and the step's target and its claims move there; he relaxes at it.
+	TEST_F(ChainMeshTest, AChainsRouteAnswerMovesItsStepTargetToTheSourceItReached) {
+		constexpr glm::vec2							 kRinged{20.0F, 20.0F};
+		constexpr glm::vec2							 kOpen{8.0F, 40.0F};
+		std::vector<std::pair<std::string, glm::vec2>> placed;
+		appendTrunkRingWithGap(placed, kRinged);
+		placeTrees(placed);
+		const EntityID colonist = createTester({8.0F, 20.0F});
+		addKnownEntity(colonist, kRinged, kWaterDefId, assets::CapabilityType::Drinkable);
+		addKnownEntity(colonist, kOpen, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+		bool moved = false;
+		for (int i = 0; i < 600 && getNeeds(colonist)->get(NeedType::Recreation).value < 50.0F; ++i) {
+			world->update(kTick);
+			moved = moved || (unwinding(colonist) && getTask(colonist)->chain.stepTarget.key == hashWorldEntity(kOpen, kWaterDefId) &&
+							  getTask(colonist)->sourceChoices.empty());
+		}
+		EXPECT_TRUE(moved) << "the step's target moved to the water the route reached";
+		EXPECT_GT(getNeeds(colonist)->get(NeedType::Recreation).value, 50.0F) << "never relaxed at the open water";
+	}
+
+	// More known waters than one request names, the nearest kNearestOfCount ringed: the chain's first request names
+	// them all, finds no known way, and the next decision's request names the one left, where he relaxes.
+	TEST_F(ChainMeshTest, R18_AChainNeedsNearestOfRequestWidensRoundByRoundToTheNextSource) {
+		constexpr glm::vec2							 kStart{8.0F, 20.0F};
+		constexpr glm::vec2							 kOpen{8.0F, 64.0F};
+		std::vector<std::pair<std::string, glm::vec2>> placed;
+		std::vector<glm::vec2>						 ringed;
+		for (size_t i = 0; i < kNearestOfCount; ++i) {
+			ringed.push_back({14.0F + 4.0F * static_cast<float>(i), 20.0F});
+			appendTrunkRingWithGap(placed, ringed.back());
+		}
+		placeTrees(placed);
+		startChurn();
+		const EntityID colonist = createTester(kStart);
+		for (const glm::vec2 at : ringed) {
+			addKnownEntity(colonist, at, kWaterDefId, assets::CapabilityType::Drinkable);
+		}
+		addKnownEntity(colonist, kOpen, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+
+		std::vector<size_t> named;
+		std::uint64_t		ticket = 0;
+		for (int i = 0; i < 600 && getNeeds(colonist)->get(NeedType::Recreation).value < 50.0F; ++i) {
+			churn(i);
+			world->update(kTick);
+			const Task& task = *getTask(colonist);
+			if (task.routeTicket != 0 && task.routeTicket != ticket && unwinding(colonist)) {
+				named.push_back(task.sourceChoices.empty() ? 1U : task.sourceChoices.size());
+			}
+			ticket = task.routeTicket;
+		}
+		ASSERT_EQ(named.size(), 2U) << "the waters took other than two requests";
+		EXPECT_EQ(named[0], kNearestOfCount) << "the first request names the nearest few";
+		EXPECT_EQ(named[1], 1U) << "the next names the one left";
+		const auto* memo = world->getComponent<SourceReachMemo>(colonist);
+		for (const glm::vec2 at : ringed) {
+			EXPECT_TRUE(memo->hasVerdict(hashWorldEntity(at, kWaterDefId)));
+		}
+		EXPECT_GT(getNeeds(colonist)->get(NeedType::Recreation).value, 50.0F) << "never relaxed at the next one";
 	}
 
 	// Every water he knows sealed for his width, obstacles felled far off every few ticks: over 10 s at 60

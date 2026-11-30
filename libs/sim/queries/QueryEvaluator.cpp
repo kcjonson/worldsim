@@ -25,6 +25,7 @@
 #include <cmath>
 #include <numbers>
 #include <string_view>
+#include <tuple>
 
 namespace queries {
 
@@ -298,6 +299,7 @@ namespace queries {
 					}
 					break;
 				case assets::CandidateSource::Box:
+					plan.hasBoxRows = true;
 					source.itemIsGoal = goalItem;
 					if (!goalItem) {
 						source.items = itemsOf(from.item);
@@ -323,19 +325,39 @@ namespace queries {
 		return plan;
 	}
 
-	QueryEvaluator::Record& QueryEvaluator::recordFor(ecs::EntityID creature, uint32_t query) {
-		const auto found =
-			std::lower_bound(records.begin(), records.end(), std::pair{creature, query}, [](const Record& record, const auto& key) {
-				return std::pair{record.creature, record.query} < key;
-			});
-		if (found != records.end() && found->creature == creature && found->query == query) {
+	QueryEvaluator::Record& QueryEvaluator::recordFor(ecs::EntityID creature, uint32_t query, uint64_t goal) {
+		const auto key = std::tuple{creature, query, goal};
+		const auto found = std::lower_bound(records.begin(), records.end(), key, [](const Record& record, const auto& wanted) {
+			return std::tuple{record.creature, record.query, record.goal} < wanted;
+		});
+		if (found != records.end() && found->creature == creature && found->query == query && found->goal == goal) {
 			return *found;
 		}
-		return *records.insert(found, Record{.creature = creature, .query = query});
+		return *records.insert(found, Record{.creature = creature, .query = query, .goal = goal});
+	}
+
+	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food) {
+		if (!food || reading.needs == 0) {
+			return true;
+		}
+		assert(reading.tier != ecs::kUnrankedTier && "the eater rule reads the option's ladder position");
+		return (holder.needs & reading.needs) != 0 && holder.tier <= reading.tier;
+	}
+
+	bool QueryEvaluator::readsBoxes(assets::EntryHandle<assets::QueryEntry> query) const {
+		const Plan& plan = plans[query.index];
+		return plan.hasBoxRows || plan.usesColonyStock;
+	}
+
+	bool isFood(const assets::AssetRegistry& registry, uint32_t defNameId, uint32_t item) {
+		const auto* itemDef = item != 0 ? registry.getDefinitionById(item) : nullptr;
+		const auto* def = registry.getDefinitionById(defNameId);
+		return (itemDef != nullptr && itemDef->isEdible()) || (def != nullptr && def->isEdible()) || registry.yieldsEdible(defNameId);
 	}
 
 	void QueryEvaluator::forget(ecs::EntityID creature) {
-		std::erase_if(records, [creature](const Record& record) { return record.creature == creature; });
+		const auto first = std::ranges::lower_bound(records, creature, {}, &Record::creature);
+		records.erase(first, std::ranges::upper_bound(first, records.end(), creature, {}, &Record::creature));
 	}
 
 	// --- One evaluation ------------------------------------------------------------------------------------------
@@ -506,8 +528,7 @@ namespace queries {
 			// when nothing is left once the takers' claims are counted, which reads quantities, never the units.
 			const ClaimReading& reading = request.claims;
 			uint64_t			stamp = combined(traits, reading.kinds);
-			stamp =
-				combined(stamp, (reading.everyHolderTakes ? 1U : 0U) | (uint64_t{reading.tier} << 8) | (uint64_t{reading.idleTier} << 16));
+			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 8));
 			stamp = combined(stamp, reading.self.current);
 			stamp = combined(stamp, reading.self.suspended);
 			stamp = combined(stamp, request.keepKey.has_value() ? *request.keepKey + 1 : 0);
@@ -531,7 +552,7 @@ namespace queries {
 		/// The record kept for this creature and query, made only for an evaluation that walks, its definition
 		/// terms dropped when what they read has moved.
 		void adoptRecord() {
-			record = &evaluator.recordFor(request.creature, request.query.index);
+			record = &evaluator.recordFor(request.creature, request.query.index, request.goal != nullptr ? request.goal->goalId : 0U);
 			if (record->definitionStamp != definitionStamp) {
 				record->definitions.clear();
 				record->definitionStamp = definitionStamp;
@@ -737,6 +758,20 @@ namespace queries {
 			if (!haveMesh) {
 				return target;
 			}
+			if (world.routeEnds == nullptr) {
+				return askRouteEnd(target);
+			}
+			for (const auto& [asked, end] : *world.routeEnds) {
+				if (asked == target) {
+					return end;
+				}
+			}
+			const std::optional<glm::vec2> end = askRouteEnd(target);
+			world.routeEnds->emplace_back(target, end);
+			return end;
+		}
+
+		[[nodiscard]] std::optional<glm::vec2> askRouteEnd(glm::vec2 target) const {
 			// An item used from its use areas is reached at its stand point on his own component (rotatable-placed-items 12).
 			if (const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
 				item != nullptr && !item->world.useAreas.empty()) {
@@ -759,16 +794,7 @@ namespace queries {
 				   request.reach->hasVerdict(sourceKey != 0 ? sourceKey : ecs::hashWorldEntity(target, 0));
 		}
 
-		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder) const {
-			const ClaimReading& reading = request.claims;
-			if (reading.everyHolderTakes) {
-				return true;
-			}
-			assert(
-				reading.tier != ecs::kUnrankedTier && reading.idleTier != ecs::kUnrankedTier && "the eater rule reads two ladder positions"
-			);
-			return holder.taskType == ecs::TaskType::FulfillNeed && holder.tier != reading.idleTier && holder.tier <= reading.tier;
-		}
+		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const { return queries::takes(request.claims, holder, food); }
 
 		/// A remembered thing is a loose pile when it was remembered as carryable, whichever row found it.
 		[[nodiscard]] bool isPile(const QueryCandidate& candidate) const {
@@ -821,9 +847,10 @@ namespace queries {
 				ecs::ClaimIndex::SourceShare taken;
 				uint32_t					 claimed = 0;
 				if (claims != nullptr) {
-					taken = claims->sourceClaimedWhere(
-						candidate.claimTarget, candidate.item, reading.self, [this](const ecs::ClaimHolder& each) { return takes(each); }
-					);
+					const bool food = isFood(evaluator.registry, candidate.defNameId, candidate.item);
+					taken = claims->sourceClaimedWhere(candidate.claimTarget, candidate.item, reading.self, [this, food](const ecs::ClaimHolder& each) {
+						return takes(each, food);
+					});
 					claimed = claims->sourceClaimed(candidate.claimTarget, candidate.item, reading.self);
 				}
 				const uint32_t wanted = candidate.wanted;
@@ -849,12 +876,13 @@ namespace queries {
 				return PassOverReason::None;
 			}
 			const std::optional<ecs::ClaimHolder> anyHolder = claims->useHolder(candidate.claimTarget, reading.self);
+			// Only food is read by holder; any other holder of anything else takes it.
+			const bool							  food = reading.needs != 0 && isFood(evaluator.registry, candidate.defNameId, candidate.item);
 			const std::optional<ecs::ClaimHolder> taker =
-				reading.everyHolderTakes
-					? anyHolder
-					: claims->useHolderWhere(candidate.claimTarget, reading.self, [this](const ecs::ClaimHolder& each) {
-						  return takes(each);
-					  });
+				!food ? anyHolder
+					  : claims->useHolderWhere(candidate.claimTarget, reading.self, [this](const ecs::ClaimHolder& each) {
+							return takes(each, true);
+						});
 			if (taker.has_value() && namesClaim(reading.kinds, assets::ClaimKind::Use)) {
 				holder = taker;
 				return PassOverReason::Claimed;
@@ -1670,6 +1698,9 @@ namespace queries {
 
 	QueryResult QueryEvaluator::evaluate(const QueryRequest& request, const QueryWorld& world) {
 		assert(request.query.valid() && request.memory != nullptr);
+#ifdef DEVELOPMENT_BUILD
+		++evaluations;
+#endif
 		Evaluation evaluation(*this, request, world);
 		return evaluation.run();
 	}

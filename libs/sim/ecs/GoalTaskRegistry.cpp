@@ -182,6 +182,8 @@ namespace ecs {
 		parentToChildren.clear();
 		nextGoalId = 1;
 		nextClaimSeq = 1;
+		++removalCount;
+		++clearCount;
 	}
 
 	uint64_t GoalTaskRegistry::createGoal(GoalTask goal) {
@@ -249,6 +251,7 @@ namespace ecs {
 
 		removeFromIndices(it->second);
 		goals.erase(it);
+		++removalCount;
 	}
 
 	void GoalTaskRegistry::removeGoalByDestination(EntityID destinationEntity) {

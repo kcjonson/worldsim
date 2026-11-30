@@ -917,7 +917,7 @@ namespace ecs::test {
 	}
 
 	TEST(ThoughtTypeDefinitions, TheShippedRulesLoadClean) {
-		ColonistRulesLoad load = loadColonistRules(testing::repoConfig(), testing::shippedHumanConfig());
+		ColonistRulesLoad load = loadColonistRules(testing::repoConfig(), testing::shippedHumanConfig(), {});
 		for (const std::string& error : load.errors) {
 			ADD_FAILURE() << error;
 		}

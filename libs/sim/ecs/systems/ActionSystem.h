@@ -38,6 +38,10 @@ namespace construction {
 
 namespace ecs {
 
+class World;
+class AIDecisionSystem;
+struct Inventory;
+
 enum class ActionMoment : uint8_t { Started, Finished };
 
 /// A colonist started or finished an action. An action finishes only when its effect takes (an Eat whose
@@ -75,8 +79,8 @@ struct ChainWiring {
 	std::function<void(EntityID creature, const Task& task)> appendClaims;
 };
 
-/// A chain to start on a creature, at a step, with the targets its option already has: the decision's selection, or
-/// the chain test helper.
+/// A chain to start on a creature, at a step, with the targets its option already has: the decision's selection, or an
+/// order.
 struct ChainStart {
 	assets::EntryHandle<assets::ChainEntry> chain;
 	uint8_t									step = 0;
@@ -88,10 +92,29 @@ struct ChainStart {
 	ChainGoal	goal;
 	/// The rung whoever selected it ranked it on, as a ladder position.
 	uint8_t tier = kUnrankedTier;
+	/// The entry its option came from, and the needs it serves (ChainProgress's fields of the same names).
+	ChainEntryKind						   entryKind = ChainEntryKind::None;
+	assets::EntryHandle<assets::WorkEntry> work;
+	uint8_t								   needs = 0;
+};
+
+/// How running a chain's steps left it.
+enum class ChainRun : uint8_t {
+	/// A step waits: a `go` walking, a `do` to act.
+	Running,
+	/// Its last step completed.
+	Finished,
+	/// It ended without finishing: no target for a step, a claim it cannot take, nothing to run.
+	Failed,
 };
 
 /// A query's pick as a chain's target, with the claim the query says it takes.
 [[nodiscard]] ChainTarget chainTargetOf(const queries::QueryCandidate& candidate);
+
+/// Whether a `have` is met for a creature holding `inventory`: it carries the chain's planned amount (`goal`) beyond
+/// the cargo it was handed, or the packaged `target` is carried or already at its placement target. The runner and the
+/// decision read it alike.
+[[nodiscard]] bool haveMet(World& world, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step);
 
 class ActionSystem : public ISystem {
 public:
@@ -211,9 +234,31 @@ public:
 
 	/// Start `start.chain` on `entity` at `start.step`: its action in progress is cleared, its task becomes the chain
 	/// (a new claim identity), the claims of every step whose target is already known are taken, and the steps run up
-	/// to the first that waits (a `go` walking, a `do` acting). False, with the task ended and the reason logged, when
-	/// the chain cannot start (no step target found, a claim it cannot size), or when it finished at once.
-	bool startChain(EntityID entity, const ChainStart& start);
+	/// to the first that waits (a `go` walking, a `do` acting). Running then; Finished, with the task ended, when its
+	/// last step completed at once; Failed, with the task ended and the reason logged, when it cannot start (no step
+	/// target found, a claim it cannot size).
+	ChainRun startChain(EntityID entity, const ChainStart& start);
+
+	/// Whether the first action `start` would perform needs free hands (the hands key at selection): the first `do` it
+	/// reaches, through unmet `have` steps and `run` steps, an action group's member for that step's target. False for a
+	/// chain that performs no action, or one the runner is not wired for.
+	[[nodiscard]] bool firstActionNeedsHands(EntityID entity, const ChainStart& start);
+
+	/// The `go` a Chain task walks moves to `target` (the source a nearest-of route reached): the claims the `do` after it
+	/// names move from the old target to it, filed with the claim index. The task's route and position are the caller's.
+	/// False (logged) when the claims cannot be taken.
+	bool moveGoTarget(EntityID entity, const ChainTarget& target);
+
+	/// The first `go` or `do` a chain started at `start` reaches, through unmet `have` steps (as `inventory` meets them)
+	/// and `run` steps, and the `do` acting on what that `go` walks to; nothing when it reaches neither. The decision
+	/// resolves an option's first target from it; the runner reads the same walk.
+	struct ReachedStep {
+		const assets::GoStep* go = nullptr;
+		const assets::DoStep* firstDo = nullptr;
+		/// The `do` right after `go` with no `on`, which acts on what it walks to; null when there is none.
+		const assets::DoStep* acting = nullptr;
+	};
+	[[nodiscard]] ReachedStep firstReachedStep(const Inventory& inventory, const ChainStart& start) const;
 
 	/// A point this close to where a target was is the same spot: a target moved further has gone, a creature target
 	/// further has left, and a leg's source or target is reached within it.
@@ -361,9 +406,9 @@ private:
 	void runChain(float deltaTime, const ChainActor& actor);
 
 	/// Run the steps from the current one up to the first that waits (a `go` walking, a `do` to act). The first `go`
-	/// run walks to `given` when it is set (the target the option already resolved) instead of finding its own. False
-	/// once the chain has ended, finished or not.
-	bool runSteps(const ChainActor& actor, const ChainTarget* given);
+	/// run walks to `given` when it is set (the target the option already resolved) instead of finding its own. Running
+	/// while a step waits; Finished or Failed once the chain has ended.
+	ChainRun runSteps(const ChainActor& actor, const ChainTarget* given);
 
 	/// The step the chain is on: the innermost running chain's current step.
 	[[nodiscard]] const assets::ChainStep& currentStep(const struct Task& task) const;
@@ -440,9 +485,35 @@ private:
 	/// Units of `item` the creature carries, which `held_gone` watches.
 	[[nodiscard]] static uint32_t heldUnits(const ChainActor& actor, uint32_t item);
 
-	/// Whether a `have` is met: the creature carries the planned amount beyond the cargo it was handed, or the packaged
-	/// target is carried or already at its placement target.
-	[[nodiscard]] bool haveMet(const ChainActor& actor, const assets::HaveStep& step) const;
+	/// Walk `chain` from `from`, taking the claims of every `do` step whose target is known while `claiming`, into the
+	/// chains its unmet `have` steps run (claiming) and its `run` steps run (not claiming); `given` is the target the
+	/// first `go` reached walks to, consumed by it. False (logged) when a claim cannot be taken.
+	bool takeKnownClaims(
+		const ChainActor&						actor,
+		assets::EntryHandle<assets::ChainEntry> chain,
+		std::size_t								from,
+		const ChainTarget*&						given,
+		uint8_t									depth,
+		bool									claiming
+	);
+
+	/// Re-query the current `go`'s target: its query asked again, the claims moving from the old target to the new one,
+	/// and the walk pointed there. False, with the chain ended for `why`, when the go names no query or finds nothing.
+	bool requeryGo(const ChainActor& actor, const assets::GoStep& go, const char* why);
+
+	/// Whether another creature's claim takes the current `go`'s target from this one, as its query reads claims.
+	[[nodiscard]] bool goTargetTaken(const ChainActor& actor, const ChainTarget& target);
+
+	/// Where `target` stands now: its entity's position while it exists, else where it was resolved.
+	[[nodiscard]] glm::vec2 standingAt(const ChainTarget& target) const;
+
+	/// The decision system whose claim index and box list the runner reads, found once; none in a world without one.
+	[[nodiscard]] AIDecisionSystem* decisionSystem();
+	AIDecisionSystem*				aiDecisionSystem = nullptr;
+
+	/// The claims a step's query reads (ClaimReading) for the creature's chain: the kinds the `do` acting on the go's
+	/// target names, the needs the chain serves, and its rung.
+	[[nodiscard]] queries::ClaimReading claimReading(const ChainActor& actor, const assets::DoStep* acting) const;
 
 	/// `<think>`: the thought to its recipients.
 	void giveThought(const ChainActor& actor, const assets::ThinkStep& step, ThoughtEventTypeId thought);
@@ -450,8 +521,8 @@ private:
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor);
 
-	/// The world a runner's query reads.
-	[[nodiscard]] queries::QueryWorld chainQueryWorld();
+	/// The world a runner's query reads, the colony's boxes listed only when `readsBoxes`.
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsBoxes);
 
 	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.
 	[[nodiscard]] double clockSeconds() const;

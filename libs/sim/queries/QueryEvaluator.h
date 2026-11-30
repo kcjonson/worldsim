@@ -16,6 +16,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -73,18 +74,17 @@ namespace queries {
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
-	/// creature (the candidate is passed over) or only holds it (`held` reads 1). A claim holder carries no need,
-	/// so an eater is a need task (ecs::TaskType::FulfillNeed) not on the idle rung and on a rung no lower than
-	/// this creature's option, as the decision's food search reads it.
+	/// creature (the candidate is passed over) or only holds it (`held` reads 1). Any other holder takes a candidate,
+	/// except food read for an option that serves a need: only an eater takes that, a holder serving one of the same
+	/// needs (ecs::ClaimHolder::needs) on a rung no lower than this creature's option, and anything else only holds it.
 	struct ClaimReading {
 		/// The claim kinds the step names, as bits of assets::ClaimKind; none passes nothing over for claims.
 		uint8_t kinds = 0;
-		/// An idle chain: every holder takes.
-		bool everyHolderTakes = false;
-		/// This creature's option's rung and the idle rung, as positions in the loaded ladder
-		/// (assets::DecisionRungs). Both are the caller's to give whenever claims are read by the eater rule.
+		/// The needs this creature's option serves, as ecs::needBit bits; none reads every holder as taking.
+		uint8_t needs = 0;
+		/// This creature's option's rung, as a position in the loaded ladder (assets::DecisionRungs): the caller's to
+		/// give whenever its option serves a need.
 		uint8_t tier = ecs::kUnrankedTier;
-		uint8_t idleTier = ecs::kUnrankedTier;
 		/// Units the step wants of any item, when it is not a meal.
 		uint32_t wanted = 1;
 		/// For a meal: the need points short of the need's seek level. The units wanted of an item are then
@@ -93,6 +93,14 @@ namespace queries {
 		std::optional<float> mealShortfall;
 		ecs::ClaimExclusion	 self{};
 	};
+
+	/// Whether `holder` takes a candidate from the creature whose claims `reading` reads; `food` says the candidate is
+	/// food, the one kind of thing the eater rule above reads by holder.
+	[[nodiscard]] bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food);
+
+	/// Whether a thing of `defNameId` that is a source of `item` is food: an edible item, or a harvestable whose yield is
+	/// edible.
+	[[nodiscard]] bool isFood(const assets::AssetRegistry& registry, uint32_t defNameId, uint32_t item);
 
 	/// Whether a remembered definition can serve the request at all (a tool to cut it, room to carry its yield,
 	/// a box's room for it): asked once per definition per evaluation, before any of its things is visited, and
@@ -150,6 +158,10 @@ namespace queries {
 	/// time; none when it is ready.
 	using RegrowthQuery = std::function<std::optional<double>(uint32_t defNameId, glm::vec2 position, double now)>;
 
+	/// Where a route from one deciding creature to each target asked about in its decision ends (none: no known way),
+	/// so a target's reach is answered once per decision, whichever query or reach test asks.
+	using RouteEnds = std::vector<std::pair<glm::vec2, std::optional<glm::vec2>>>;
+
 	/// The world a query reads beyond the creature's memory, shared by every creature deciding in one update.
 	/// Anything left null is read as absent: no nav system reaches everything, no chunks know no water, no
 	/// claim index holds nothing.
@@ -172,6 +184,9 @@ namespace queries {
 		double recentSightingGameMinutes = 0.0;
 		/// The sim's seeded generator, for `place="around"` and `pick="weighted"`.
 		std::mt19937* generator = nullptr;
+		/// The deciding creature's route ends, read and filled by every query of one decision; none asks each
+		/// evaluation afresh. Valid only while every request it serves stands at one position with one radius.
+		RouteEnds* routeEnds = nullptr;
 	};
 
 	enum class CandidateKind : uint8_t { Thing, Box, Mover, Place, Destination, Spot };
@@ -279,9 +294,29 @@ namespace queries {
 		/// nothing here (the loader refuses them in a counted query).
 		[[nodiscard]] QueryCount count(const QueryRequest& request, const QueryWorld& world);
 
+		/// Whether `query` reads the colony's boxes (a `<from box>` row, or `colony_stock`), so a caller lists them only
+		/// for a query that does.
+		[[nodiscard]] bool readsBoxes(assets::EntryHandle<assets::QueryEntry> query) const;
+
+#ifdef DEVELOPMENT_BUILD
+		/// Evaluations run since construction, and the records kept: tests read them to show a decision asks a fixed
+		/// number of queries and the cache stays sized to the creatures, queries, and goals asked.
+		uint64_t						  evaluations = 0;
+		[[nodiscard]] std::size_t		  recordCount() const { return records.size(); }
+		[[nodiscard]] std::size_t		  recordCount(uint64_t goal) const {
+			return static_cast<std::size_t>(std::ranges::count(records, goal, &Record::goal));
+		}
+#endif
+
 		/// Drop what is kept for `creature` (its definition caches and waits) once it is gone; the owner of the
-		/// evaluator calls it when a creature is destroyed.
+		/// evaluator calls it whenever an entity is destroyed, and an entity that kept nothing costs one search.
 		void forget(ecs::EntityID creature);
+
+		/// Drop what is kept for every goal `gone(goalId)` answers true for; the decision calls it once a goal is removed.
+		template <typename Gone>
+		void forgetGoals(const Gone& gone) {
+			std::erase_if(records, [&gone](const Record& record) { return record.goal != 0 && gone(record.goal); });
+		}
 
 	  private:
 		struct SourcePlan {
@@ -326,6 +361,7 @@ namespace queries {
 			bool excludesDistance = false;
 			bool usesColonyStock = false;
 			bool hasPlaceRows = false;
+			bool hasBoxRows = false;
 			/// A `<from kind>` row naming a mover, whose sightings move no memory version.
 			bool hasMoverRows = false;
 		};
@@ -357,10 +393,12 @@ namespace queries {
 			int64_t					 component = 0;
 		};
 
-		/// What is kept for one creature and query between evaluations.
+		/// What is kept for one creature, query, and goal between evaluations: a source query asked for several goals
+		/// keeps a wait for each.
 		struct Record {
 			ecs::EntityID								  creature = ecs::kInvalidEntity;
 			uint32_t									  query = 0;
+			uint64_t									  goal = 0;
 			uint64_t									  definitionStamp = 0;
 			std::unordered_map<uint32_t, DefinitionTerms> definitions;
 			std::optional<Wait>							  wait;
@@ -404,7 +442,7 @@ namespace queries {
 		class Evaluation;
 
 		[[nodiscard]] Plan	  planFor(const assets::QueryEntry& entry) const;
-		[[nodiscard]] Record& recordFor(ecs::EntityID creature, uint32_t query);
+		[[nodiscard]] Record& recordFor(ecs::EntityID creature, uint32_t query, uint64_t goal);
 
 		const assets::EntryLibrary&	 library;
 		const assets::AssetRegistry& registry;
@@ -416,7 +454,7 @@ namespace queries {
 		};
 		std::vector<ResolvedKind> kinds;
 		std::vector<Plan>		  plans;
-		std::vector<Record>		  records; // sorted by (creature, query)
+		std::vector<Record>		  records; // sorted by (creature, query, goal)
 
 		// Scratch, reused by every evaluation.
 		std::vector<Seed>			seeds;

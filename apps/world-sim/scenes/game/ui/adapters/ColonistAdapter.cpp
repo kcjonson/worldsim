@@ -13,8 +13,8 @@ namespace world_sim::adapters {
 	namespace {
 		// Concise verb for the roster tile's meter. Kept short for the narrow card; the
 		// dossier carries the richer, nav-aware phrasing.
-		std::string taskLabel(ecs::TaskType type) {
-			switch (type) {
+		std::string taskLabel(const ecs::Task& task) {
+			switch (task.type) {
 				case ecs::TaskType::FulfillNeed:   return "Tending need";
 				case ecs::TaskType::Craft:         return "Crafting";
 				case ecs::TaskType::Haul:          return "Hauling";
@@ -23,7 +23,15 @@ namespace world_sim::adapters {
 				case ecs::TaskType::Build:         return "Building";
 				case ecs::TaskType::Deconstruct:   return "Deconstructing";
 				case ecs::TaskType::Wander:        return "Wandering";
-				case ecs::TaskType::Chain:         return ecs::kRunningChainLabel;
+				case ecs::TaskType::Chain:
+					// By the kind of entry its option came from, as the hand-written tasks are named by type.
+					switch (task.chain.entryKind) {
+						case ecs::ChainEntryKind::Need: return "Tending need";
+						case ecs::ChainEntryKind::Work: return "Working";
+						case ecs::ChainEntryKind::Idle: return "Idling";
+						case ecs::ChainEntryKind::None: break;
+					}
+					return ecs::kRunningChainLabel;
 				default:                           return "";
 			}
 		}
@@ -54,7 +62,7 @@ namespace world_sim::adapters {
 			}
 		}
 
-		return {taskLabel(task->type), progress};
+		return {taskLabel(*task), progress};
 	}
 
 	std::vector<ColonistData> getColonists(ecs::World& world) {

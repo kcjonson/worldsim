@@ -42,6 +42,12 @@ namespace conditions {
 			return isNameStart(character) || isDigit(character);
 		}
 
+		/// A `/` joining two parts of a name, as a chain's id is a path (`human/wash`): one name character before it and a
+		/// name start after it.
+		bool isPathSeparator(std::string_view text, std::size_t at) {
+			return text[at] == '/' && at > 0 && isNameCharacter(text[at - 1]) && at + 1 < text.size() && isNameStart(text[at + 1]);
+		}
+
 		std::string joinNames(std::span<const DeclaredSymbol> symbols) {
 			std::string joined;
 			for (const DeclaredSymbol& symbol : symbols) {
@@ -74,8 +80,13 @@ namespace conditions {
 	} // namespace
 
 	bool isConditionName(std::string_view name) {
-		if (name.empty() || !isNameStart(name.front()) || !std::ranges::all_of(name, isNameCharacter)) {
+		if (name.empty() || !isNameStart(name.front())) {
 			return false;
+		}
+		for (std::size_t at = 0; at < name.size(); ++at) {
+			if (!isNameCharacter(name[at]) && !isPathSeparator(name, at)) {
+				return false;
+			}
 		}
 		return std::ranges::find(assets::kConditionReservedWords, name) == assets::kConditionReservedWords.end();
 	}
@@ -116,7 +127,7 @@ namespace conditions {
 			};
 			if (isNameStart(character)) {
 				std::size_t end = index + 1;
-				while (end < text.size() && isNameCharacter(text[end])) {
+				while (end < text.size() && (isNameCharacter(text[end]) || isPathSeparator(text, end))) {
 					++end;
 				}
 				token.spelling = text.substr(index, end - index);

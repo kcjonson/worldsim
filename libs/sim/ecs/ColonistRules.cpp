@@ -38,13 +38,19 @@ namespace ecs {
 		return {};
 	}
 
-	std::vector<std::string>
-	loadConditionVocabulary(conditions::ConditionVocabulary& vocabulary, const std::filesystem::path& folder, const assets::TraitRegistry& traits) {
+	std::vector<std::string> loadConditionVocabulary(
+		conditions::ConditionVocabulary&		vocabulary,
+		std::vector<assets::ConditionKindDef>& kinds,
+		const std::filesystem::path&			folder,
+		const assets::TraitRegistry&			traits,
+		std::span<const std::string>			chainIds
+	) {
 		const assets::ConditionConfigLoad config = assets::loadConditionConfig(folder);
 		if (!config.errors.empty()) {
 			return config.errors;
 		}
-		std::vector<std::string> errors = conditions::buildSimVocabulary(vocabulary, config.config, traits);
+		kinds = config.config.kinds;
+		std::vector<std::string> errors = conditions::buildSimVocabulary(vocabulary, config.config, traits, chainIds);
 		if (errors.empty()) {
 			LOG_INFO(Engine, "Loaded condition vocabulary from %s: %zu terms", folder.generic_string().c_str(), vocabulary.termCount());
 		}
@@ -83,7 +89,8 @@ namespace ecs {
 		return errors;
 	}
 
-	ColonistRulesLoad loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human) {
+	ColonistRulesLoad
+	loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, std::span<const std::string> chainIds) {
 		assert(human.errors.empty() && "loadColonistRules takes a human folder with no errors; its errors are the load's");
 		assert(!human.traits.empty() && !human.attributes.empty() && !human.needs.empty() && "loadColonistRules reads every kind it loads");
 		ColonistRulesLoad load;
@@ -107,7 +114,9 @@ namespace ecs {
 		if (!load.errors.empty()) {
 			return load;
 		}
-		addErrors(load.errors, "conditions", loadConditionVocabulary(*load.rules.vocabulary, configRoot / "conditions", traits));
+		addErrors(
+			load.errors, "conditions", loadConditionVocabulary(*load.rules.vocabulary, load.rules.kinds, configRoot / "conditions", traits, chainIds)
+		);
 		if (!load.errors.empty()) {
 			return load;
 		}

@@ -3,6 +3,7 @@
 #include <assets/ConditionConfig.h>
 #include <assets/TraitRegistry.h>
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,12 +16,14 @@ namespace conditions {
 	[[nodiscard]] std::string conditionName(std::string_view engineName);
 
 	/// need(kind) (0-100), attribute(kind) (0-20), trait(id), current_task(kind) and mid_craft, from the
-	/// colonist's own components. trait takes the ids in `traits`. current_task takes a task type or a task
-	/// group from `config`. Refusals go to `errors`.
+	/// colonist's own components. trait takes the ids in `traits`. current_task takes a task type, a chain id of
+	/// `chainIds` (the behavior library's chains, by index), or a task group from `config`, which lists both.
+	/// Refusals go to `errors`.
 	void provideColonistTerms(
 		ConditionVocabulary&		   vocabulary,
 		const assets::ConditionConfig& config,
 		const assets::TraitRegistry&   traits,
+		std::span<const std::string>   chainIds,
 		std::vector<std::string>&	   errors
 	);
 

@@ -55,6 +55,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/DetailLevels.h>
+#include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/AsyncChunkProcessor.h>
@@ -63,6 +64,7 @@
 // ECS
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
+#include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SystemSeeds.h>
@@ -167,6 +169,8 @@ namespace {
 			m_party = std::move(loadedState->party);
 			colonistRules = std::move(loadedState->colonistRules);
 			actionEntries = std::move(loadedState->actionEntries);
+			entries = std::move(loadedState->entries);
+			chainEntries = std::move(loadedState->chainEntries);
 			LOG_INFO(Game, "Loaded world: %zu chunks, %zu processed", m_chunkManager->loadedChunkCount(), m_processedChunks.size());
 			m_visibilityCover = std::make_unique<worldview::VisibilityCoverRenderer>();
 			// The camera loads only chunks that can show; the rest would be drawn under the cover's opaque fill.
@@ -591,6 +595,7 @@ namespace {
 				.pixelsPerMeter = kPixelsPerMeter,
 				.dialogOpen = [this] { return modalDialogOpen(); },
 				.cover = m_visibilityCover.get(),
+				.entries = &entries,
 				.planet = m_planet,
 				.landing = &landingSite,
 				.spawnColonist = [this](glm::vec2 pos, const std::string& name) { return spawnColonist(pos, name); },
@@ -1198,8 +1203,11 @@ namespace {
 			m_asyncProcessor.reset();
 			gameUI.reset();
 			ecsWorld.reset();
+			queryEvaluator.reset();
 			colonistRules = {};
 			actionEntries = {};
+			chainEntries = {};
+			entries = {};
 			m_placementExecutor.reset();
 			m_chunkManager.reset();
 			m_camera.reset();
@@ -1454,9 +1462,25 @@ namespace {
 			aiDecisionSystem.setDropResourceCallback(enqueueResourceDrop);
 			aiDecisionSystem.setSetDownSpotCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
 			constructionSystem.setPackagedSetDownCallback([this](glm::vec2 at) { return packageSetDownSpot(at); });
-			aiDecisionSystem.setSourceRegrowthCallback([this](uint32_t defNameId, glm::vec2 at, double now) {
+			const auto regrowingUntil = [this](uint32_t defNameId, glm::vec2 at, double now) {
 				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
+			};
+			aiDecisionSystem.setSourceRegrowthCallback(regrowingUntil);
+
+			// The chains of the behavior library: the decision offers them and the runner runs them, over one query
+			// evaluator, which forgets a creature once it is destroyed.
+			queryEvaluator = std::make_unique<queries::QueryEvaluator>(entries, assetRegistry, colonistRules.kinds);
+			aiDecisionSystem.setChains(entries, *queryEvaluator);
+			actionSystem.setChains({
+				.library = &entries,
+				.chains = &chainEntries,
+				.evaluator = queryEvaluator.get(),
+				.chunks = m_chunkManager.get(),
+				.regrowth = regrowingUntil,
+				.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
+				.appendClaims = [&aiDecisionSystem](ecs::EntityID creature, const ecs::Task& task) { aiDecisionSystem.appendClaims(creature, task); },
 			});
+			ecsWorld->addDestroyObserver([evaluator = queryEvaluator.get()](ecs::EntityID entity) { evaluator->forget(entity); });
 
 			// Wire up ActionSystem to take a harvested or picked-up source from the world as the action
 			// completes, reporting what it was just before: gone, standing, or regrowing.
@@ -2315,6 +2339,11 @@ namespace {
 		// The action entries ActionSystem's factories and AIDecisionSystem's hands rule read. Declared before
 		// ecsWorld, like the rules.
 		ecs::ActionEntries									actionEntries;
+		// The behavior library, its chains resolved for the runner, and the one query evaluator the decision and the
+		// runner share. Declared before ecsWorld, which holds handles into them.
+		assets::EntryLibrary								entries;
+		ecs::ChainEntries									chainEntries;
+		std::unique_ptr<queries::QueryEvaluator>			queryEvaluator;
 		std::unique_ptr<worldview::ChunkRenderer>		   m_renderer;
 		std::unique_ptr<worldview::EntityRenderer>		   m_entityRenderer;
 		std::unique_ptr<worldview::VisibilityCoverRenderer> m_visibilityCover;

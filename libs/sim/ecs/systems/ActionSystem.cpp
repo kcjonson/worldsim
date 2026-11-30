@@ -639,7 +639,7 @@ namespace ecs {
 		// there: another colonist converting a cut in this same update read that figure, and the two
 		// together never pass the need. The need itself is read now, past every deposit already landed.
 		static const ClaimIndex kNoClaims;
-		const auto*				ai = world->tryGetSystem<AIDecisionSystem>();
+		const auto*				ai = decisionSystem();
 		const uint32_t			quantity = std::min(
 			 {cargo, accepted,
 			  rootAvailable(goals.remainingNeed(*world, rootId, item, harvestBasis(*root)), ai != nullptr ? ai->claimIndex() : kNoClaims, rootId,
