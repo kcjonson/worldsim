@@ -88,11 +88,12 @@ give them: eating one unit a decision until hunger is above seek, carried food e
 strict free-before-held food rule, relief at 2, 4, and 5 s with the toilet finder's grid and weights
 and its ground fallback, Wash and Eat needing free hands, Sleep paying at its end with any bed taken
 before the ground, Craft fixed-duration and Craft, Build, and Deconstruct non-interruptable, no urgent
-rung and a decision at once only on critical, and wander pinned below gathering. Two things differ from
-the start, and both are in the spec's [Changes to behavior](./queries-and-chains.md#changes-to-behavior):
-relief decides at selection whether it covers both needs, which the code decides on arrival (no
-entry without logic can wait for arrival); and enjoying nature, which is new, owner-requested as
-WOR-1054.
+rung and a decision at once only on critical, and wander pinned below gathering. Relief decides on
+arrival whether it covers both needs, as the code does, through the engine's re-check where a need
+chain's walk ends. Two things differ from the start, and both are in the spec's
+[Changes to behavior](./queries-and-chains.md#changes-to-behavior): a need not below seek on arrival is
+not met, where the code always meets the need it set out for; and enjoying nature, which is new,
+owner-requested as WOR-1054.
 
 Every other section of Changes to behavior is its own ticket after its path has moved. It lands only
 with the owner's sign-off and lists the test expectations it changes.
@@ -497,15 +498,17 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Depends on: 19.
 21. Relieving.
     - Built: `human/relieving` with the relief query (latrines, the grid, the fallback, `is_place`, the
-      proximity sums), `seeking(need)`, and the three actions through the spawn primitive.
+      proximity sums), its rows using `seeking(need)` (which exists, with the arrival re-check that settles
+      bladder, bowels, or both where the walk ends), and the three actions through the spawn primitive.
     - Deleted: the Bladder and Digestion cases, `Action::Toilet` and its three entries' factory rows in
       `ActionEntries` (`FactoryAction::Urinate`, `Defecate`, `RelieveBoth`), `findToiletLocation`.
     - Must pass: the `ToiletActionCreation_*` tests ported to the entries, `StartsToiletActionOnArrival`,
       `ToiletFullyRelievesBladder`, `PoopingSpawnsBioPile`, `PeeingDoesNotSpawnBioPile`,
       `BladderNeedUsesGroundFallback`, `UnreachableBedAndToiletFallBackToGround`, the relief-spot
-      test, the relieving scenario. A test that depends on the on-arrival choice of both needs is
-      ported to the choice at setting off, as the spec's Relief decided before setting off states, and
-      its changed expectation is listed in the PR.
+      test, the relieving scenario. Relief decides on arrival as the hand-written code does, so the
+      on-arrival tests keep their expectations. The one deliberate difference, the spec's Relief decided
+      on arrival: a need not below seek on arrival is not relieved; a test that expects it relieved lists
+      its changed expectation in the PR.
     - The log names the entry id (`Started human/urinate action (2.0s duration)`), so scenario 23 steps 4,
       6, 12, and 17 change; this ticket edits `docs/testing/scenarios/23-colonists-relieve-themselves.md`
       to match.

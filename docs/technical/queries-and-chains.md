@@ -529,7 +529,7 @@ need is not restored, and an open-ended action bound by it ends at once.
 ## The human behaviors
 
 The behaviors in this section reproduce the hand-written behavior value for value, with the one
-difference [Relief decided before setting off](#relief-decided-before-setting-off) states.
+difference [Relief decided on arrival](#relief-decided-on-arrival) states.
 [Changes to behavior](#changes-to-behavior) gives what some of them become, and the human behaviors
 with no hand-written predecessor, enjoying nature among them. Each block below is one file under
 `assets/config/behaviors/`.
@@ -1109,11 +1109,36 @@ the chain goes on to its deposit leg.
 
 ### Ending a step
 
-A `go` ends on arrival. A `do` ends when its action completes, or, for an open-ended action, when the
+A `go` ends on arrival, and a need's chain asks again there what started the trip before its next action
+starts ([Re-checked on arrival](#re-checked-on-arrival)). A `do` ends when its action completes, or, for an open-ended action, when the
 action's bound is reached. A step also ends on the events the engine reports for it, written as
 `<ends on="..."/>`: `held_gone` (what the creature holds for the step is used up), `target_gone` (the
 target no longer exists or is no longer where it was), or `target_left` (a creature target walked
 away). A step never ends on a condition.
+
+### Re-checked on arrival
+
+When a need's chain ends a walk (a `go` finishes where the creature walked to), and before the action after it
+starts, the engine asks what started the trip again. It offers the options of that chain and of the chains of the needs
+it serves, ranked as the decision ranks them, with the target the creature walked to kept:
+
+- Still needed. When the chain's option is not offered, since no need it serves is below seek with a row that
+  applies, the chain ends there, its action does not start, and the creature decides again at once.
+- Which row fits. When another chain of a need it serves ranks first and its first `go` takes where the creature
+  stands (the thing it walked to, or the place, when that `go` asks the query that drew it), that chain starts in its
+  place and acts there in the same update, with no second walk.
+
+Otherwise the action starts in the update the walk ends. Nothing else is offered at that moment, so no option takes the
+creature at arrival that a decision a moment earlier would not have given it; once the action starts, the next decision's
+switch gate applies to it as to any action. The chain's steps stay a straight list: the re-check is the engine's, never a
+step or a `when` on one.
+
+Relief meets both needs this way: a colonist sets out on `relieve_bladder`, Digestion crosses seek on the way, and where
+the walk ends `relieve_both` ranks first, since it serves more needs, and acts at the same spot. A need something else
+met on the way is not acted on.
+
+Work and idle chains are not asked again on arrival; the checks on their targets, their claims, and their action's start
+answer what changes on the way ([How the runner reads a step](#how-the-runner-reads-a-step)).
 
 ### When a target is resolved
 
@@ -1321,7 +1346,9 @@ The loader refuses, besides the rules above:
   draws afresh, and the place is only reach-tested. On a later leg the option's first target is drawn again.
   A `go` whose place has no known way asks its query again and walks to the new place. The option
   is scored at its distance to that place, 0 while the creature acts there, and a draw that would find nothing
-  does not take the running chain's option away.
+  does not take the running chain's option away. A need's option whose first `go` asks the query that drew the place a
+  running need's chain walks to, or acts at, keeps that place too when the two serve a need in common, so a relief for both
+  needs goes where the relief for one was going.
 - A running chain no option of the decision names (an order; or a need's, an idle row's, or work's chain whose
   option is no longer offered, its need back above seek between legs, its row's `when` false, its goal
   no longer available) keeps its task against
@@ -1999,15 +2026,13 @@ What some human behaviors become, and the human behaviors with no hand-written p
 section is the end state of that behavior; the entries under [The human behaviors](#the-human-behaviors)
 are what it is before it.
 
-### Relief decided before setting off
+### Relief decided on arrival
 
-Which relief a colonist takes (bladder, bowels, or both) is decided when it sets off, not on arrival.
-The hand-written code decides on arrival whether a relief covers both needs, from the levels it finds
-then, and always relieves the need it set out for. The data entries decide it when the option is
-selected: `relieve_both` is chosen while both needs are below seek, and a colonist on its way to
-relieve one need switches to `relieve_both` at a later decision if the other crosses seek on the way,
-since that option then ranks first. A need that crosses seek in the last moments before arrival waits
-for the next relief.
+Which relief a colonist takes (bladder, bowels, or both) is settled where its walk ends, as the
+hand-written code settles it: a need that crosses seek on the way is relieved with the one it set out
+for ([Re-checked on arrival](#re-checked-on-arrival)). The one difference: the hand-written code always
+relieves the need it set out for, and the chains relieve a need only while it is below seek when the
+colonist arrives.
 
 ### Enjoying nature
 
@@ -2246,7 +2271,6 @@ The following he settled with "Yes to all" when they were put to him:
   order. The mood rung is `low_mood`.
 - 2026-11-17: Ids are unique per entry type, the referring attribute naming the type, so a chain and an
   action may share an id.
-- 2026-11-17: Relief (bladder, bowels, or both) is decided when the colonist sets off, not on arrival.
 - 2026-11-17: Temperature's mood cost is 60, up from 40.
 - 2026-11-20: A mood episode bumps another colonist's claim on its target held on a lower rung (the `low_mood` rung is a bumping rung).
 - 2026-11-20: A player's order bumps another colonist's claim on its target held on a lower rung (the `player_order` rung is a bumping rung).
@@ -2471,6 +2495,11 @@ Rules from the first build of washing:
 - 2026-11-30: A hand-written option ranks before a chain option tied with it on everything before the tie-break id, whatever their ids.
 - 2026-11-30: An action a chain runs has a `label`, the name the player sees it by; one without is a load error.
 - 2026-11-30: A need met by a chain reads in the decision trace as a hand-written need's option does, a satisfied row included.
+
+The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
+
+- 2026-11-30: A need's chain asks again where its walk ends whether its trip is still needed and which of its needs'
+  rows fits, so relief (bladder, bowels, or both) is decided on arrival, and a need not below seek on arrival is not met.
 
 Choices made in writing this document, not put to the owner:
 

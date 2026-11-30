@@ -21,6 +21,7 @@
 #include "../ISystem.h"
 #include "../NeedLevels.h"
 #include "../SetDownSpotCallback.h"
+#include "../components/DecisionTrace.h"
 #include "../components/MemoryQueries.h"
 #include "../components/Needs.h"
 #include "../components/SourceReachMemo.h"
@@ -426,6 +427,22 @@ public:
 	/// reloads the library rewires it.
 	void setChains(const assets::EntryLibrary& library, queries::QueryEvaluator& evaluator, const conditions::RowConditions& rowConditions);
 
+	/// What a need chain's walk finds where it ends, before the action after it starts.
+	enum class Arrival : uint8_t {
+		/// The chain still fits: its action starts in this update.
+		GoesOn,
+		/// No need it serves offers it any more: it ends, and the creature decides again at once.
+		NotNeeded,
+		/// Another chain of a need it serves ranks first now and acts where he stands: it has started in its place.
+		Replaced,
+	};
+
+	/// Ask again, as `entity`'s need chain ends its walk, what started the trip: the options of its own chain and of the
+	/// chains of the needs it serves, ranked as the decision ranks them, with the target he walked to kept. Nothing else is
+	/// offered, so no other option takes him at arrival that a decision a moment earlier would not have
+	/// (queries-and-chains.md, Re-checked on arrival).
+	[[nodiscard]] Arrival reconsiderOnArrival(EntityID entity);
+
 	/// Whether the creature acts on the need at `slot` of its need list at all: the hand-written needs code meets it, or
 	/// a `<satisfiedBy>` row of its creature names a chain for it. A need neither meets is tracked and never acted on.
 	[[nodiscard]] bool actsOn(EntityID entity, std::size_t slot) const;
@@ -685,7 +702,10 @@ private:
 	/// The creature's chains, by its appearance's definition; none for a creature the library does not know.
 	[[nodiscard]] const CreatureChains* creatureOf(EntityID entity) const;
 
-	void addNeedOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
+	/// With `arriving`, only its own chain and the chains serving a need it serves are offered.
+	void addNeedOptions(
+		const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace, const ChainProgress* arriving = nullptr
+	);
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
 
@@ -756,6 +776,10 @@ private:
 	std::vector<WorkChains>		workChains;
 	/// This decision's chain options, by EvaluatedOption::chainOffer; reused across colonists.
 	std::vector<ChainOffer> chainOffers;
+	/// The options reconsiderOnArrival ranks; reused across colonists, and never the creature's own trace.
+	DecisionTrace arrivalOptions;
+	/// The arbitration key of a chain option `currentTask`'s creature is offered, as the decision sets it.
+	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
 	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read

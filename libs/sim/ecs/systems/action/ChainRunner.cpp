@@ -588,9 +588,23 @@ namespace ecs {
 			if (task.state != TaskState::Arrived) {
 				return;
 			}
-			nextStep(task);
-			if (runSteps(actor, nullptr) != ChainRun::Running) {
+			// What started a need's trip is asked again where it ends, before the action after it starts.
+			AIDecisionSystem*				ai = task.chain.entryKind == ChainEntryKind::Need ? decisionSystem() : nullptr;
+			const AIDecisionSystem::Arrival arrival = ai != nullptr ? ai->reconsiderOnArrival(actor.entity) : AIDecisionSystem::Arrival::GoesOn;
+			if (arrival == AIDecisionSystem::Arrival::NotNeeded) {
+				endChain(actor, "no need it serves is below seek where its walk ended");
 				return;
+			}
+			if (arrival == AIDecisionSystem::Arrival::Replaced) {
+				// The chain that took its place starts its action here, in this update, as this one would have.
+				if (!task.chain.active()) {
+					return;
+				}
+			} else {
+				nextStep(task);
+				if (runSteps(actor, nullptr) != ChainRun::Running) {
+					return;
+				}
 			}
 		}
 
