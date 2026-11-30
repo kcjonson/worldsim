@@ -265,14 +265,21 @@ namespace ecs {
 			checkNesting(library, {static_cast<uint32_t>(&chain - library.chains.data())}, running, load.errors, chain);
 			running.clear();
 		}
-		// A chain a creature's need names is offered for that need, whose level the sim must track.
+		// A chain a creature's need names is offered for that need, whose level the sim must track, and which the
+		// hand-written needs code does not also meet.
 		for (const assets::CreatureEntry& creature : library.creatures) {
 			for (const assets::CreatureNeed& need : creature.needs) {
 				const bool chained = std::ranges::any_of(need.satisfiedBy, [](const assets::SatisfiedBy& row) { return row.chain.has_value(); });
-				if (chained && !trackedNeed(library, need.id)) {
+				if (!chained) {
+					continue;
+				}
+				const std::optional<NeedType> tracked = trackedNeed(library, need.id);
+				const std::string			  named = "[creatures] " + creature.name + ": need \"" + library.needIds[need.id.index] + "\"";
+				if (!tracked) {
+					load.errors.push_back(named + " names a chain in <satisfiedBy>, and is no need the sim tracks");
+				} else if (std::ranges::find(NeedsComponent::kActionableNeeds, *tracked) != NeedsComponent::kActionableNeeds.end()) {
 					load.errors.push_back(
-						"[creatures] " + creature.name + ": need \"" + library.needIds[need.id.index] +
-						"\" names a chain in <satisfiedBy>, and is no need the sim tracks"
+						named + " names a chain in <satisfiedBy>, and the hand-written needs code meets it too; a need has one owner"
 					);
 				}
 			}

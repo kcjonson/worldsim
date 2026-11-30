@@ -42,8 +42,8 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 17. Read Bob's card in `/api/ui/tree` (the colonist list, top-left) and `layoutScale` in `/api/state?what=uiscale`: its ui px position times `layoutScale` is the point for `/api/input`.
 18. Click Bob's card: the info panel opens at the bottom-left with tabs NEEDS, BIO, GEAR, LOG.
 19. Press the panel's eye button: the colonist details dialog opens.
-20. Press the dialog's NEEDS tab: Hygiene is listed under "Vital needs" with Hunger, Thirst, Energy, Bladder, and Digestion, at full brightness.
-21. Read the same tab below that group: Recreation and Temperature are under "Comfort", dimmed.
+20. Press the dialog's NEEDS tab: Hygiene is listed under "Needs" with Hunger, Thirst, Energy, Bladder, Digestion, and Recreation, at full brightness.
+21. Read the same tab below that group: Temperature alone is under "Comfort", dimmed.
 
 ---
 

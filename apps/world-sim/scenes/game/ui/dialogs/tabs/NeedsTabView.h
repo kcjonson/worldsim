@@ -1,9 +1,9 @@
 #pragma once
 
 // NeedsTabView - the dossier's Needs tab: a full-width Mood meter and its caption, then two columns.
-// Left, the vital and (dimmed) comfort needs as meters. Right, the mood breakdown (each need's cost, a
-// line when the needs reach their floor of 0, each held thought's amount and time left, and the target
-// they make) over a Body & Ailments empty state.
+// Left, the needs the colonist acts on, then the (dimmed) comfort needs it only tracks, as meters. Right, the mood breakdown (each need's
+// cost, a line when the needs reach their floor of 0, each held thought's amount and time left, and the target they make) over a Body &
+// Ailments empty state.
 
 #include "scenes/game/ui/models/ThoughtLogModel.h"
 
@@ -22,6 +22,8 @@ namespace world_sim {
 		// Below its seek threshold.
 		std::array<bool, 8> needsAttention{};
 		std::array<bool, 8> isCritical{};
+		// The colonist acts on it (AIDecisionSystem::actsOn): listed under Needs, else dimmed under Comfort.
+		std::array<bool, 8> actedOn{};
 
 		float		  mood = 100.0F;
 		std::string	  moodLabel;
@@ -42,9 +44,13 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
+		void showNeedGroups(const std::array<bool, 8>& actedOn);
 		void showBreakdown(const MoodBreakdown& breakdown);
 
 		ui::Ref<ui::ProgressBar>				moodMeter;
+		ui::Ref<ui::Component>					needColumn;
+		ui::Ref<ui::Component>					needList;
+		std::array<bool, 8>						shownActedOn{};
 		std::array<ui::Ref<ui::ProgressBar>, 8> needMeters;
 		ui::Ref<ui::Component>					needRows;
 		ui::Ref<ui::Text>						needsFloor;

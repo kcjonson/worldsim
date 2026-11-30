@@ -286,7 +286,7 @@ Backstory paragraph (`--fs-md`, `--lh-loose`). `Divider` "Traits." Trait `Badge`
 
 The colonist's Needs + Mood system. A full-width `Meter` for Mood (tone `auto`) at the top, captioned that mood eases toward a target made of the needs and the thoughts the colonist holds. Then the eight needs in a 2-column grid; each row is an icon (14px, `--text-dim`) + `Meter` (size `sm`) colored against that need's *own* thresholds: `crit` below its critical threshold, `warn` below its seek threshold, else `ok`.
 
-Two groups: **Vital Needs** (Hunger, Thirst, Energy, Bladder, Digestion — the five the AI acts on today) and **Comfort** (Hygiene, Recreation, Temperature — tracked but not yet pursued, rendered slightly dimmed), with a note that colonists don't act on comfort needs yet.
+Two groups: **Needs**, every need the colonist acts on (Hunger, Thirst, Energy, Bladder, Digestion, Hygiene, Recreation), and **Comfort**, the needs it only tracks (Temperature), rendered slightly dimmed, with a note that colonists don't act on comfort needs yet. Which group a need is in comes from the colonist's behaviors: a need some behavior meets is acted on.
 
 Beside the needs, a **Mood breakdown** divider over the parts of the mood target, the same contributions the target is summed from:
 

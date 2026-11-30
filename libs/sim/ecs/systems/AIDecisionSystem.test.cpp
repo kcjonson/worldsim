@@ -7877,8 +7877,7 @@ namespace ecs::test {
 					.creatures = {"Tester"},
 				}
 			);
-			entries->write("behaviors/test/unwinding.xml", kUnwinding);
-			entries->write("creatures/Tester/Tester.xml", kTester);
+			writeEntries(*entries);
 			assets::EntryLoad loaded = entries->load();
 			ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 			library = std::move(loaded.library);
@@ -7907,6 +7906,12 @@ namespace ecs::test {
 			world.reset();
 			evaluator.reset();
 			AIDecisionHarvestStandTest::TearDown();
+		}
+
+		/// The Tester creature and the behaviors it includes, beside the shipped behaviors and actions.
+		virtual void writeEntries(const ecs::testing::SyntheticEntries& written) {
+			written.write("behaviors/test/unwinding.xml", kUnwinding);
+			written.write("creatures/Tester/Tester.xml", kTester);
 		}
 
 		/// A Tester colonist, every need met but recreation.
@@ -8069,6 +8074,102 @@ namespace ecs::test {
 		EXPECT_GE(local.y, 0.3F + 0.25F) << "not standing in the use area: (" << local.x << ", " << local.y << ")";
 		EXPECT_LE(local.y, 1.1F);
 		EXPECT_LE(std::abs(local.x), 0.6F);
+	}
+
+	// The shipped human/enjoying_nature on the chain mesh world, included alone by the Tester creature: the first need a
+	// shipped behavior meets end to end by data.
+	class EnjoyNatureTest : public ChainMeshTest {
+	  protected:
+		static constexpr const char* kNatureLover = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="human/enjoying_nature"/></creature>
+</AssetDef></AssetDefinitions>)";
+		static constexpr glm::vec2	 kStart{8.0F, 20.0F};
+		static constexpr int		 kHalfGameHourTicks = 300;
+
+		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
+			written.write("creatures/Tester/Tester.xml", kNatureLover);
+		}
+
+		[[nodiscard]] bool goingOutForNature(EntityID colonist) {
+			const Task& task = *getTask(colonist);
+			return task.type == TaskType::Chain && task.chain.active() &&
+				   library.chains[task.chain.frames[0].chain.index].id == "human/enjoy_nature";
+		}
+
+		[[nodiscard]] bool enjoyingNature(EntityID colonist) {
+			const Action& action = *world->getComponent<Action>(colonist);
+			return goingOutForNature(colonist) && action.isActive() && action.values->id == "human/enjoy_nature";
+		}
+
+		[[nodiscard]] float recreation(EntityID colonist) { return getNeeds(colonist)->get(NeedType::Recreation).value; }
+
+		/// Runs until the colonist enjoys nature, and answers where he went.
+		std::optional<glm::vec2> walkOutToEnjoyNature(EntityID colonist) {
+			std::optional<glm::vec2> spot;
+			for (int i = 0; i < 600 && !enjoyingNature(colonist); ++i) {
+				world->update(kTick);
+				if (goingOutForNature(colonist)) {
+					spot = getTask(colonist)->chain.stepTarget.position;
+				}
+			}
+			return enjoyingNature(colonist) ? spot : std::nullopt;
+		}
+	};
+
+	// Below its seek level he walks to a spot within 30 m and enjoys nature there for two game hours, Recreation rising
+	// as he goes, 5 a game hour; passing the seek level on the way does not end it.
+	TEST_F(EnjoyNatureTest, ABoredColonistWalksOutAndGainsRecreationAsHeGoes) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		const std::optional<glm::vec2> spot = walkOutToEnjoyNature(colonist);
+		ASSERT_TRUE(spot.has_value()) << "never went out to enjoy nature";
+		EXPECT_LE(glm::distance(*spot, kStart), 30.0F) << "went further than the query's 30 m";
+		const float atStart = recreation(colonist);
+
+		for (int i = 0; i < kHalfGameHourTicks; ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(enjoyingNature(colonist)) << "stopped within half a game hour";
+		EXPECT_GT(recreation(colonist), atStart + 2.0F) << "half a game hour paid less than 5 a game hour";
+		EXPECT_LT(recreation(colonist), atStart + 2.6F) << "half a game hour paid more than 5 a game hour";
+
+		int ticks = kHalfGameHourTicks;
+		for (; ticks < 1400 && enjoyingNature(colonist); ++ticks) {
+			world->update(kTick);
+		}
+		EXPECT_FALSE(enjoyingNature(colonist)) << "still at it past two game hours";
+		EXPECT_GE(ticks, 1190) << "stopped before two game hours";
+		EXPECT_GT(recreation(colonist), atStart + 8.5F) << "two game hours paid less than 10";
+		EXPECT_LE(recreation(colonist), atStart + 10.1F) << "two game hours paid more than 10";
+	}
+
+	// Critical hunger with a berry in his pack pulls him away mid-way; the Recreation he gained stays, and he eats.
+	TEST_F(EnjoyNatureTest, HungerPullsHimAwayAndHeKeepsWhatHeGained) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(walkOutToEnjoyNature(colonist).has_value()) << "never went out to enjoy nature";
+		const float atStart = recreation(colonist);
+		for (int i = 0; i < kHalfGameHourTicks; ++i) {
+			world->update(kTick);
+		}
+		const float gained = recreation(colonist);
+		ASSERT_GT(gained, atStart + 2.0F) << "gained nothing to keep";
+
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
+		setNeedValue(colonist, NeedType::Hunger, 5.0F);
+		for (int i = 0; i < 20 && enjoyingNature(colonist); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_FALSE(enjoyingNature(colonist)) << "hunger never pulled him away";
+		EXPECT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
+		EXPECT_EQ(getTask(colonist)->needToFulfill, NeedType::Hunger);
+		EXPECT_GE(recreation(colonist), gained - 0.05F) << "lost the Recreation he gained";
+
+		for (int i = 0; i < 100 && getNeeds(colonist)->get(NeedType::Hunger).value <= 5.0F; ++i) {
+			world->update(kTick);
+		}
+		EXPECT_GT(getNeeds(colonist)->get(NeedType::Hunger).value, 5.0F) << "never ate";
+		EXPECT_GE(recreation(colonist), gained - 0.2F) << "lost the Recreation he gained";
 	}
 
 	// Every water he knows sealed for his width, obstacles felled far off every few ticks: over 10 s at 60

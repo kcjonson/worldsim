@@ -13,7 +13,9 @@ All of it is on `main` and on this branch.
 
 - Needs: `NeedType` (eight values), `kNeedLabels`, `NeedsComponent` with a fixed array and
   `kActionableNeeds` (six, Wash included). Since ticket 16 each need is a `<need>` entry of a behavior
-  the human includes, with its levels and its drain, none with a `<satisfiedBy>`; each mood cost is a
+  the human includes, with its levels and its drain; since ticket 17 Recreation's has the one
+  `<satisfiedBy>` (`human/enjoy_nature`), and a need both a `<satisfiedBy>` row and `kActionableNeeds`
+  name is a load error (`resolveChainEntries`); each mood cost is a
   `<moodCost>` row of the human's `<creature>` block; and `NeedLevels` reads the human's needs into the
   fixed array by need id. Before it the decay rates were literals in
   `libs/sim/ecs/components/Needs.cpp` and the thresholds and costs were in
@@ -58,7 +60,8 @@ All of it is on `main` and on this branch.
   `task.type`. `BM_WorkDecision` sets every need to 100, so no bench covers the needs path.
 - Scenarios: none covers sleep, relieving (and the bio pile), or the box-to-box pull. Scenario 19
   breaks the need entries in `assets/config/behaviors/` and the human's `<creature>` block; scenario 21
-  expects Recreation and Temperature dimmed under Comfort.
+  expects Recreation under Needs with the six acted on and Temperature alone dimmed under Comfort;
+  scenario 28 covers enjoying nature.
 
 ## Rules for the move
 
@@ -394,9 +397,19 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       the both-owners load check; the needs tab grouping by `<satisfiedBy>`. Without that check, a need both a
       hand-written option and a `<satisfiedBy>` row serve can show a FulfillNeed option beside a "no way to meet
       it" trace row; the check removes that.
-    - Deleted: none.
-    - Must pass: new tests (a bored colonist goes and gains; hunger pulls it away and it keeps the
-      gain), scenario 21 updated, the new enjoy-nature scenario.
+    - Values: the owner's starting values, 5 Recreation a game hour for at most two game hours, as a
+      fixed 120 s action paying 10 along (the spec's open-ended 2 a minute up to 90 is replaced); the
+      spec's `pleasant_spot` query (8 points within 30 m, weighted toward near); no thought on finishing,
+      since the spec names none.
+    - The needs tab reads `AIDecisionSystem::actsOn`, the hand-written list or a `<satisfiedBy>` row of the
+      colonist's creature, in place of `kActionableNeeds`.
+    - Deleted: the needs tab's own `actedOn` over `kActionableNeeds`.
+    - Must pass: new tests (`EnjoyNatureTest.ABoredColonistWalksOutAndGainsRecreationAsHeGoes`,
+      `EnjoyNatureTest.HungerPullsHimAwayAndHeKeepsWhatHeGained`,
+      `ChainsTest.TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets`), scenario 21 updated, scenario 28
+      (enjoy nature).
+    - Left out: "outdoors". The design's "anywhere outdoors" is not in the spec's query, and no fact tells
+      a place inside a room from one outside; a colonist in a walled room may pick a spot inside it.
     - Depends on: 15, 16.
 18. Needs as the creature's list.
     - Built: `NeedsComponent` as a list of capacity 16 with ids; mood, thoughts, conditions, the UI,
@@ -711,7 +724,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
   `ChainClaims.test.cpp` tests assert the claim lists themselves
   (`PileHaulClaimsTheSourceThenCarriesWhatItLifted` and its siblings), and they run against each moved
   shape.
-- Recreation becomes acted on, a 60 s activity on the ordinary-need rung above opportunistic work, so
+- Recreation becomes acted on, an activity of up to 120 s (two game hours) on the ordinary-need rung
+  above opportunistic work, so
   colony throughput changes after about five game days. Guard: the enjoy-nature scenario and the owner's
   sign-off of WOR-1054.
 - Dev and UI readers of `kNeedLabels` and `needToFulfill` (`DevCommandHandler.cpp`, `SelectionAdapter`,

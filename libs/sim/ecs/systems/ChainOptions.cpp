@@ -377,6 +377,15 @@ namespace ecs {
 		return nullptr;
 	}
 
+	bool AIDecisionSystem::actsOn(EntityID entity, NeedType need) const {
+		if (std::ranges::find(NeedsComponent::kActionableNeeds, need) != NeedsComponent::kActionableNeeds.end()) {
+			return true;
+		}
+		const CreatureChains* creature = creatureOf(entity);
+		return creature != nullptr &&
+			   std::ranges::any_of(creature->needChains, [need](const CreatureChains::NeedChain& row) { return row.need == need; });
+	}
+
 	void AIDecisionSystem::addChainOptions(ChainDecision& decision, DecisionTrace& trace) {
 		// A library that offers no chain costs the decision nothing.
 		if (!offersChains || library == nullptr || evaluator == nullptr) {

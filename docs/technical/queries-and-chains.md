@@ -2005,13 +2005,23 @@ restores a little Recreation over a long time, keeping what it gained when somet
     <exclude fact="distance" above="30"/>
     <weigh fact="distance" by="-0.1"/>
   </query>
-  <action id="enjoy_nature" hands="any" interruptable="true" pays="along">
-    <restore need="recreation" amount="2" seconds="60" upTo="90"/>
+  <action id="enjoy_nature" seconds="120" hands="any" interruptable="true" pays="along">
+    <restore need="recreation" amount="10"/>
   </action>
 </behavior>
 ```
 
-Recreation drains at a constant rate and only `enjoy_nature` restores it.
+Recreation drains at a constant rate and only `enjoy_nature` restores it. The action lasts two game hours
+(an action second is a game minute) and pays as it goes, 5 Recreation a game hour, so a whole run is worth
+10; it is the poor baseline later recreation improves on. Recreation passing its seek level partway does not
+end it: the chain is then a running chain no option names, and keeps its task against lower rungs
+([How the decision offers a chain](#how-the-decision-offers-a-chain)). Anything on its own rung or a higher one that wins
+the decision takes the colonist away, and the action is interruptable, so what it has paid stays and
+nothing more is paid. Below seek it stays on the `ordinary_need` rung, above opportunistic work.
+
+A need has one owner: a need that a `<satisfiedBy>` row names and the hand-written needs code
+(`kActionableNeeds`) also meets is a load error naming the creature and the need, so no need is offered by
+both.
 
 ### An urgent-need rung
 
@@ -2406,6 +2416,12 @@ Rules from the first build of the need entries:
 - 2026-11-29: A creature with no mood takes no mood cost from any need.
 - 2026-11-29: A thought source names a need by its id, and one naming none of the sim's needs is a load error.
 - 2026-11-29: A `<Needs>` file in a creature folder is a load error, like any root the folder does not hold.
+
+Rules from the first build of enjoying nature:
+
+- 2026-11-30: `enjoy_nature` restores 5 Recreation a game hour for at most two game hours at a time, the owner's starting values, as a fixed 120 s action paying 10 along; it replaces the open-ended 2 a minute up to 90 chosen in writing this document.
+- 2026-11-30: A need a `<satisfiedBy>` row names and the hand-written needs code also meets is a load error naming the creature and the need.
+- 2026-11-30: A creature's needs tab lists the needs it acts on (the hand-written ones and those a `<satisfiedBy>` row names) under Needs, and the rest dimmed under Comfort.
 
 Choices made in writing this document, not put to the owner:
 

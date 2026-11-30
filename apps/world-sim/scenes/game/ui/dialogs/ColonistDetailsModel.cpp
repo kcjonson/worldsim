@@ -14,6 +14,7 @@
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
@@ -266,6 +267,11 @@ namespace world_sim {
 
 	void ColonistDetailsModel::extractNeedsData(const ecs::World& world, ecs::EntityID colonistId) {
 		const auto* needs = world.getComponent<ecs::NeedsComponent>(colonistId);
+		// A world with no decision acts on no need.
+		const auto* decision = world.tryGetSystem<ecs::AIDecisionSystem>();
+		for (size_t i = 0; i < 8; ++i) {
+			needsData.actedOn[i] = decision != nullptr && decision->actsOn(colonistId, static_cast<ecs::NeedType>(i));
+		}
 		if (needs != nullptr) {
 			for (size_t i = 0; i < 8; ++i) {
 				const auto& need = needs->needs[i];
