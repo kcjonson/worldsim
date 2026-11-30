@@ -15,8 +15,9 @@ namespace assets {
 		// names another; empty when it can't be found, which leaves the view config unloaded and its parts defs
 		// unread.
 		std::string config = Foundation::findResourceString("assets/config");
-		// Build every selectable procedural template's selection silhouette with the load
-		// (AssetRegistry::prewarmSilhouettes): the game's, which selects among them. Other loaders build one on first ask.
+		// Start building every selectable procedural template's selection silhouette in the background once the
+		// definitions are in (AssetRegistry::prewarmSilhouettes), without waiting for them: the game's load, which
+		// selects among them. Other loaders build one on first ask.
 		bool prewarmSilhouettes = false;
 	};
 

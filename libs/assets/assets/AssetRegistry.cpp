@@ -1507,6 +1507,7 @@ namespace assets {
 		if (m_loadThread.joinable()) {
 			m_loadThread.join();
 		}
+		stopSilhouettePrewarm();
 	}
 
 	const AssetDefinition* AssetRegistry::getDefinition(const std::string& defName) const {
@@ -2061,60 +2062,90 @@ namespace assets {
 	}
 
 	void AssetRegistry::prewarmSilhouettes() {
-		std::vector<std::pair<const AssetDefinition*, TreeTraits>> keys;
+		stopSilhouettePrewarm();
+		struct Key {
+			std::string defName;
+			TreeTraits	traits;
+		};
+		std::vector<Key> keys;
 		for (const auto& [name, def] : definitions) {
 			if (def.assetType != AssetType::Procedural || def.role == AssetRole::Groundcover || !def.capabilities.hasAny()) {
 				continue;
 			}
 			if (def.ageClasses.empty()) {
 				for (uint16_t variant = 0; variant < std::max<uint32_t>(def.variantCount, 1U); ++variant) {
-					keys.push_back({&def, {.ageClass = 0, .variant = variant}});
+					keys.push_back({name, {.ageClass = 0, .variant = variant}});
 				}
 				continue;
 			}
 			for (size_t ageClass = 0; ageClass < def.ageClasses.size(); ++ageClass) {
 				for (uint16_t variant = 0; variant < def.ageClasses[ageClass].variants; ++variant) {
-					keys.push_back({&def, {.ageClass = static_cast<uint8_t>(ageClass), .variant = variant}});
+					keys.push_back({name, {.ageClass = static_cast<uint8_t>(ageClass), .variant = variant}});
 				}
 			}
 		}
-		// Ordered by name, so a def without age classes gets the same template ids every load.
-		std::sort(keys.begin(), keys.end(), [](const auto& left, const auto& right) {
-			if (left.first->defName != right.first->defName) {
-				return left.first->defName < right.first->defName;
+		// The mature class first (the most common tree), then by name, so a def without age classes gets the same
+		// template ids every load.
+		std::sort(keys.begin(), keys.end(), [](const Key& left, const Key& right) {
+			if (left.defName != right.defName) {
+				return left.defName < right.defName;
 			}
-			return left.second.ageClass != right.second.ageClass ? left.second.ageClass < right.second.ageClass : left.second.variant < right.second.variant;
+			return left.traits.ageClass != right.traits.ageClass ? left.traits.ageClass < right.traits.ageClass : left.traits.variant < right.traits.variant;
 		});
-		std::vector<uint32_t> ids;
-		ids.reserve(keys.size());
-		for (const auto& [def, traits] : keys) {
-			ids.push_back(templateId(def->defName, traits));
+		if (keys.empty()) {
+			return;
 		}
 
-		const auto					 start = std::chrono::steady_clock::now();
-		std::vector<AssetSilhouette> silhouettes(ids.size());
-		foundation::TaskPool		 pool;
-		pool.parallelFor(0, ids.size(), 1, [&](size_t first, size_t last) {
-			for (size_t i = first; i < last; ++i) {
-				if (const renderer::TessellatedMesh* mesh = getTemplate(ids[i]); mesh != nullptr) {
-					silhouettes[i] = silhouetteOfMesh(*mesh);
-				}
-			}
-		});
+		// Lifetime: a job reads the definitions and the template meshes through the registry (templateId and
+		// getTemplate, each under its own lock), and holds no pointer past its build. Nothing frees or changes either while the
+		// work runs: every path that does (clear, clearDefinitions, clearCaches, overrideGeneratorParams, a reload, which goes through clear,
+		// and the destructor) calls stopSilhouettePrewarm first, which stops the work and joins it.
+		const uint64_t		  generation = cacheGeneration.load(std::memory_order_acquire);
+		auto				  ids = std::make_shared<std::vector<uint32_t>>(keys.size(), 0U);
+		std::function<void(const std::stop_token&)> hold;
 		{
-			std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
-			for (size_t i = 0; i < ids.size(); ++i) {
-				if (ids[i] != 0) {
-					m_silhouetteCache.try_emplace(ids[i], std::move(silhouettes[i]));
-				}
-			}
+			std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+			hold = m_silhouettePrewarmHold;
 		}
-		LOG_INFO(
-			Engine,
-			"Built %zu selection silhouettes in %.1f ms",
-			ids.size(),
-			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()
+		auto prewarm = std::make_unique<SilhouettePrewarm>(
+			keys.size(),
+			[this, keys, ids](size_t job) {
+				const uint32_t id = templateId(keys[job].defName, keys[job].traits);
+				(*ids)[job] = id;
+				const renderer::TessellatedMesh* mesh = id != 0 ? getTemplate(id) : nullptr;
+				return mesh != nullptr ? silhouetteOfMesh(*mesh) : AssetSilhouette{};
+			},
+			[this, ids, generation](size_t job, AssetSilhouette&& silhouette) {
+				std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
+				// One built on the calling thread by getSilhouette meanwhile wins; it is the same silhouette.
+				if ((*ids)[job] != 0 && cacheGeneration.load(std::memory_order_acquire) == generation) {
+					m_silhouetteCache.try_emplace((*ids)[job], std::move(silhouette));
+				}
+			},
+			std::move(hold)
 		);
+		std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+		m_silhouettePrewarm = std::move(prewarm);
+	}
+
+	bool AssetRegistry::silhouettePrewarmDone() const {
+		std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+		return m_silhouettePrewarm == nullptr || m_silhouettePrewarm->done();
+	}
+
+	void AssetRegistry::setSilhouettePrewarmHold(std::function<void(const std::stop_token&)> hold) {
+		std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+		m_silhouettePrewarmHold = std::move(hold);
+	}
+
+	void AssetRegistry::stopSilhouettePrewarm() {
+		std::unique_ptr<SilhouettePrewarm> stopping;
+		{
+			std::lock_guard<std::mutex> lock(m_silhouettePrewarmMutex);
+			stopping = std::move(m_silhouettePrewarm);
+		}
+		// Destroyed with no lock held: the destructor stops the work and joins it, and the work takes the cache locks.
+		stopping.reset();
 	}
 	void AssetRegistry::admitCollisionShapes(const std::vector<std::string>& defNames) {
 		for (const std::string& name : defNames) {
@@ -2338,6 +2369,7 @@ namespace assets {
 			LOG_ERROR(Engine, "Definition not found: %s", defName.c_str());
 			return;
 		}
+		stopSilhouettePrewarm(); // it reads the params
 		for (const auto& [name, value] : params) {
 			found->second.params.setString(name.c_str(), value);
 		}
@@ -2641,6 +2673,7 @@ namespace assets {
 		if (m_loadThread.joinable()) {
 			m_loadThread.join();
 		}
+		stopSilhouettePrewarm();
 		definitions.clear();
 		clearCaches();
 		largestCollisionReach.store(0.0F, std::memory_order_relaxed);
@@ -2946,6 +2979,7 @@ namespace assets {
 	}
 
 	void AssetRegistry::clearCaches() {
+		stopSilhouettePrewarm();
 		{
 			std::lock_guard<std::mutex> lk(templateCacheMutex);
 			m_templateIds.clear();
@@ -2970,6 +3004,7 @@ namespace assets {
 	}
 
 	void AssetRegistry::clearDefinitions() {
+		stopSilhouettePrewarm();
 		definitions.clear();
 		clearCaches();
 		largestCollisionReach.store(0.0F, std::memory_order_relaxed);

@@ -15,6 +15,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <functional>
+#include <thread>
 #include <cmath>
 
 using namespace assets;
@@ -224,43 +228,142 @@ TEST(AssetRegistrySilhouette, OutlineHoldsWhatIsDrawnAndTheHitRegionHoldsTheOutl
 	EXPECT_FALSE(insideAny(sil->hitRegion, {hitRightmost.x + 20, hitRightmost.y}));
 	reg.clear();
 }
-// Only a load that asks for it builds the selectable procedural silhouettes (the game's); any other load leaves them
-// to the first ask, and a clear drops them with the templates.
-TEST(AssetRegistrySilhouette, OnlyALoadThatAsksBuildsTheSilhouettesAhead) {
-	const TempAssetFolder folder;
-	const std::string	  script = R"(
+namespace {
+
+	// A small library: a selectable procedural def with three variants and a procedural def nothing selects.
+	struct PrewarmLibrary {
+		TempAssetFolder folder;
+		PrewarmLibrary() {
+			const std::string script = R"(
 local p = Path()
-p:addVertex(-1, -1) p:addVertex(1, -1) p:addVertex(1, 1) p:addVertex(-1, 1)
+p:addVertex(-1, -1) p:addVertex(1, -1) p:addVertex(1, 1) p:addVertex(-0.5, 1.5) p:addVertex(-1, 1)
 p:setColor(0.2, 0.3, 0.1, 1.0)
 asset:addPath(p)
 )";
-	folder.write("Picked/Picked.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>
+			folder.write("Picked/Picked.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>
   <defName>Flora_TestPicked</defName>
   <assetType>procedural</assetType>
+  <variantCount>3</variantCount>
   <generator><scriptPath>gen.lua</scriptPath></generator>
   <capabilities><harvestable yield="Stick" amountMin="1" amountMax="1"/></capabilities>
 </AssetDef></AssetDefinitions>)");
-	folder.write("Picked/gen.lua", script);
-	folder.write("Scenery/Scenery.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>
+			folder.write("Picked/gen.lua", script);
+			folder.write("Scenery/Scenery.xml", R"(<?xml version="1.0"?><AssetDefinitions><AssetDef>
   <defName>Flora_TestScenery</defName>
   <assetType>procedural</assetType>
   <generator><scriptPath>gen.lua</scriptPath></generator>
 </AssetDef></AssetDefinitions>)");
-	folder.write("Scenery/gen.lua", script);
-	auto&		reg = AssetRegistry::Get();
-	const auto	load = [&](bool prewarm) {
-		 loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}, .prewarmSilhouettes = prewarm}, false);
+			folder.write("Scenery/gen.lua", script);
+		}
+		void load(bool prewarm) const {
+			loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}, .prewarmSilhouettes = prewarm}, false);
+		}
 	};
 
-	load(false);
-	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "a tool's or a test's load builds none ahead";
+	bool waitFor(const std::function<bool()>& condition) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+		while (!condition()) {
+			if (std::chrono::steady_clock::now() > deadline) {
+				return false;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		return true;
+	}
 
-	load(true);
-	EXPECT_TRUE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "the game's load builds a selectable one";
+	// Holds every background build until released or stopped, counting the builds that reached it.
+	struct Hold {
+		std::atomic<bool> released{false};
+		std::atomic<int>  reached{0};
+		std::atomic<bool> sawStop{false};
+		std::function<void(const std::stop_token&)> function() {
+			return [this](const std::stop_token& stop) {
+				++reached;
+				while (!released.load() && !stop.stop_requested()) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1));
+				}
+				sawStop = sawStop.load() || stop.stop_requested();
+			};
+		}
+	};
+
+} // namespace
+
+// A plain load (a tool's, a test's) starts nothing; the game's load returns before its silhouettes exist, and they
+// land later, the selectable def's only.
+TEST(AssetRegistrySilhouette, OnlyTheGamesLoadBuildsSilhouettesAndItDoesNotWaitForThem) {
+	const PrewarmLibrary library;
+	auto&				 reg = AssetRegistry::Get();
+	library.load(false);
+	EXPECT_TRUE(reg.silhouettePrewarmDone());
+	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {})));
+
+	Hold hold;
+	reg.setSilhouettePrewarmHold(hold.function());
+	library.load(true);
+	EXPECT_FALSE(reg.silhouettePrewarmDone()) << "the load returned with the builds still held";
+	for (uint16_t variant = 0; variant < 3; ++variant) {
+		EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = variant})));
+	}
+	hold.released = true;
+	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
+	for (uint16_t variant = 0; variant < 3; ++variant) {
+		EXPECT_TRUE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = variant})));
+	}
 	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestScenery", {}))) << "nothing selects scenery";
+	reg.setSilhouettePrewarmHold({});
+	reg.clear();
+}
 
+// A click while the background build is held builds the silhouette itself, without waiting; the background one,
+// landing later, loses to it and is the same.
+TEST(AssetRegistrySilhouette, AClickDuringTheBackgroundBuildBuildsTheSameSilhouette) {
+	const PrewarmLibrary library;
+	auto&				 reg = AssetRegistry::Get();
+	Hold				 hold;
+	reg.setSilhouettePrewarmHold(hold.function());
+	library.load(true);
+	const uint32_t		   id = reg.templateId("Flora_TestPicked", {.ageClass = 0, .variant = 1});
+	const AssetSilhouette* clicked = reg.getSilhouette(id);
+	ASSERT_NE(clicked, nullptr);
+	const std::vector<geometry::Ring> rings = clicked->rings;
+	hold.released = true;
+	ASSERT_TRUE(waitFor([&] { return reg.silhouettePrewarmDone(); }));
+	EXPECT_EQ(reg.getSilhouette(id), clicked) << "the first one filed stays";
+	EXPECT_EQ(reg.getSilhouette(id)->rings, rings);
+	EXPECT_EQ(silhouetteOfMesh(*reg.getTemplate(id)).rings, rings) << "a background build makes the same rings";
+	reg.setSilhouettePrewarmHold({});
 	reg.clear();
-	load(false);
-	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "a clear drops them with the templates";
+}
+
+// A clear during the background build stops it and waits for the builds in progress before freeing anything they
+// read; nothing they made survives it.
+TEST(AssetRegistrySilhouette, AClearDuringTheBackgroundBuildStopsItFirst) {
+	const PrewarmLibrary library;
+	auto&				 reg = AssetRegistry::Get();
+	Hold				 hold;
+	reg.setSilhouettePrewarmHold(hold.function());
+	library.load(true);
+	ASSERT_TRUE(waitFor([&] { return hold.reached.load() > 0; }));
 	reg.clear();
+	EXPECT_TRUE(hold.sawStop.load()) << "the held build was stopped, and the clear returned after it let go";
+	EXPECT_TRUE(reg.silhouettePrewarmDone());
+	reg.setSilhouettePrewarmHold({});
+	library.load(false);
+	EXPECT_FALSE(reg.hasSilhouette(reg.templateId("Flora_TestPicked", {}))) << "nothing from before the clear";
+	reg.clear();
+}
+
+// Destroying the builder mid-build stops and joins it: the held build sees the stop and nothing is filed after.
+TEST(AssetRegistrySilhouette, ABackgroundBuilderDestroyedMidBuildJoins) {
+	Hold			 hold;
+	std::atomic<int> filed{0};
+	{
+		const SilhouettePrewarm prewarm(
+			8, [](size_t) { return AssetSilhouette{}; }, [&](size_t, AssetSilhouette&&) { ++filed; }, hold.function()
+		);
+		ASSERT_TRUE(waitFor([&] { return hold.reached.load() > 0; }));
+	}
+	EXPECT_TRUE(hold.sawStop.load());
+	EXPECT_EQ(filed.load(), 0);
 }

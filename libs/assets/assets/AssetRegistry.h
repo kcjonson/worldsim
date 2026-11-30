@@ -10,6 +10,7 @@
 #include "assets/ItemView.h"
 #include "assets/MeshSilhouette.h"
 #include "assets/MotionDef.h"
+#include "assets/SilhouettePrewarm.h"
 #include "assets/TessellatedPaths.h"
 #include "assets/TreeTraits.h"
 
@@ -24,6 +25,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -188,12 +190,22 @@ namespace assets {
 		/// mutex, heavy compute off-lock), safe to call from chunk workers like getTemplate.
 		const AssetSilhouette* getSilhouette(uint32_t templateId);
 
-		/// Builds and caches the selection silhouette of every template of a selectable procedural def that isn't
-		/// groundcover (every tree age class and variant, every variant of a palm, pine or procedural bush), building
-		/// the templates it needs, on a task pool. A tree's silhouette costs 47 to 157 ms, too long for the click that
-		/// would first ask for it. Only the game asks for this, at its asset load (AssetSources::prewarmSilhouettes);
-		/// every other loader builds a silhouette on first ask. A clear drops them with the templates.
+		/// Starts building, in the background, the selection silhouette of every template of a selectable procedural
+		/// def that isn't groundcover (every tree age class and variant, every variant of a palm, pine or procedural
+		/// bush), and returns at once: a tree's silhouette costs 47 to 157 ms (several seconds in Debug), too long for
+		/// the click that would first ask for it and too long for a load to wait on. Each one is filed in the cache as
+		/// it lands; getSilhouette never waits on it, and builds one not yet landed itself. Runs on one thread
+		/// (SilhouettePrewarm says why), leaving the cores to the first frames' level builds and nav. A clear, a reload, another call, or the registry's destruction stops it and joins it first, so the
+		/// worst wait is the builds in progress. Only the game asks for this, at its asset load
+		/// (AssetSources::prewarmSilhouettes); every other loader builds a silhouette on first ask.
 		void prewarmSilhouettes();
+
+		/// Whether the background silhouette builds prewarmSilhouettes started have all landed (true when none ran).
+		[[nodiscard]] bool silhouettePrewarmDone() const;
+
+		/// For tests: called on a background thread before each build prewarmSilhouettes makes, with its stop token,
+		/// so a test can hold a build. Empty for none.
+		void setSilhouettePrewarmHold(std::function<void(const std::stop_token&)> hold);
 
 		/// Whether a template's selection silhouette is already built (by prewarmSilhouettes or an earlier getSilhouette).
 		[[nodiscard]] bool hasSilhouette(uint32_t templateId) const;
@@ -580,6 +592,14 @@ namespace assets {
 		std::atomic<bool>			  m_countingNameLookups{false};
 		mutable std::atomic<uint64_t> m_nameLookups{0};
 #endif
+
+		// Stops and joins the background silhouette builds, if any. Before anything they read is freed.
+		void stopSilhouettePrewarm();
+
+		std::function<void(const std::stop_token&)> m_silhouettePrewarmHold;
+		mutable std::mutex							m_silhouettePrewarmMutex; // guards the pointer below
+		// Last, so it is stopped and joined before every member it reads is destroyed.
+		std::unique_ptr<SilhouettePrewarm> m_silhouettePrewarm;
 	};
 
 } // namespace assets

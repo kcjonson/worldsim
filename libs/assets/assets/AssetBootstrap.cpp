@@ -25,7 +25,7 @@ namespace assets {
 
 		// Recipes resolve their def-name ids against the definition index, so they load after the
 		// definitions in both paths: on the worker before it reports done, or after the blocking load. The
-		// silhouettes, when asked for, follow them the same way.
+		// silhouettes' background build, when asked for, starts the same way.
 		auto afterDefinitions = [recipesPath = sources.recipes, prewarmSilhouettes = sources.prewarmSilhouettes]() {
 			if (!recipesPath.empty()) {
 				RecipeRegistry::Get().loadRecipesFromFolder(recipesPath);
