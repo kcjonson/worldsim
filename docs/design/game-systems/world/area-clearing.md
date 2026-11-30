@@ -39,7 +39,7 @@ One policy, used by every user:
 | User | Region | Release | Groundcover | Kept |
 |------|--------|---------|-------------|------|
 | Foundation | Its footprint | Whole region: material hauling and building wait until the footprint is clear | Bared, as construction starts | Nothing |
-| Field | Its polygon, holes included | By position: tilling strips are cut over released ground, so tilling starts while clearing goes on | Left: tilling turns it under | Nothing, wild plants of the field's own crop included |
+| Field | Its polygon, holes included | By position: tilling strips are cut over Cleared ground, so tilling starts while clearing goes on | Left: tilling turns it under | Nothing, wild plants of the field's own crop included |
 | Dumping zone | Its polygon | By position: dumping starts on cleared ground | Left | Nothing |
 | Path | Its polygon | By position | Bared | Nothing |
 
@@ -50,16 +50,12 @@ A keep-clear area is a persistent area, unlike a clear order, which is a tempora
 | Keep-clear area | What counts as an arrival, and what happens |
 |-----------------|---------------------------------------------|
 | Foundation blueprint, until built | An item set down or a plant spreading into the footprint gets a clear order for that thing. A colonist the player controls in the footprint is waited on, any other mover is stepped out, the way colonists step out of a finishing wall. Once built, the floor is the barrier and the keep-clear behavior ends |
-| Field, after sowing | A spreading plant is a weed ([Farming](./farming.md#weeds)), handled by tending with no clear order. An item set down gets a clear order for that item. Movers walk between rows |
+| Field | By the field's state. Unsown ground (Cleared or Tilled): a plant spreading in or an item set down gets a clear order for that thing, and work that needs the ground waits on a colonist the player controls and steps any other mover out. Sown ground: a spreading plant is a weed ([Farming](./farming.md#weeds)), handled by tending with no clear order; an item set down gets a clear order for that item; movers walk between rows |
 | Dumping zone | Dumped items are its contents. A plant that blocks dumping gets a clear order for that plant. Groundcover is left. Movers walk through |
 | Path | A plant or item on it gets a clear order for that thing. Movers walk through |
 | Standalone keep-clear area | Any item or plant gets a clear order for that thing |
 
-Tilling and sowing are not a keep-clear area. They check the ground at the moment they act, and issue a clear order for what they find:
-
-| Work | When it checks | What it does with what it finds |
-|------|----------------|---------------------------------|
-| Tilling and sowing | The ground they are about to work | Plants and items get a clear order; the player's colonist in the way is waited on, any other mover is stepped out |
+A field is one keep-clear area for its whole life; tilled and sown are states of its ground, and the rules follow the state.
 
 [Building and construction](./building-construction.md#obstacles-auto-clear) and [Farming](./farming.md#clearing) give each user's reasons. A player who wants to keep a particular plant or thing subtracts it from the region.
 
@@ -75,7 +71,7 @@ The region is the user's polygon.
 ## Related documents
 
 - [Building and construction](./building-construction.md): foundations, which clear their footprint.
-- [Farming](./farming.md): fields, which release cleared ground by position and keep groundcover for tilling.
+- [Farming](./farming.md): fields, which mark cleared ground Cleared by position and keep groundcover for tilling.
 - [Area drawing](./area-drawing.md): the shared tools regions are drawn with.
 - [Wild plant spread](./wild-plant-spread.md): what grows back into cleared ground, and persistence.
 - [Storage system](../../features/storage-system.md): where cleared produce goes.

@@ -24,7 +24,7 @@ Plants in the world are already abstractions. One berry bush on screen is a patc
 - Produce is a mass noun counted in kg: Potatoes 312 kg, Barley 41 kg, Berries 6 kg. Item names are plural or mass nouns for the same reason.
 - Stand areas are set per crop. Large-plant crops (squash, cabbage) use 1 m2 stands, row crops 1.5 to 2 m2, and broadcast grain 4 m2.
 
-Stands, the weeds among them, and the field's worked ground (tilled, sown) are saved. Wild flora regenerates from the world seed when a chunk loads, but not into saved cleared ground such as a field or a foundation, and every change play makes to wild flora is kept ([Wild plant spread](./wild-plant-spread.md)).
+Stands, the weeds among them, and the state of the field's ground (tilled, sown) are saved. Wild flora regenerates from the world seed when a chunk loads, but not into saved cleared ground such as a field or a foundation, and every change play makes to wild flora is kept ([Wild plant spread](./wild-plant-spread.md)).
 
 ### Simulation and scale
 
@@ -53,7 +53,8 @@ Stands, the weeds among them, and the field's worked ground (tilled, sown) are s
 | Seed | Whatever a crop is planted from: true seed, seed tubers, or cuttings. An item by mass |
 | Seed reserve | The seed the colony holds back, per crop, for the next season's sowing of every field growing that crop |
 | Weed | A wild plant that has spread into a field ([Wild plant spread](./wild-plant-spread.md)) |
-| Strip | A band of a field along its rows, cut for one colonist's job, worked out from the field each time it's needed |
+| Ground state | What stage of the field's work a spot of ground has reached: Uncleared, Cleared, Tilled, Sown, or Unworkable. Kept in the terrain tile data like the soil values |
+| Strip | A band of a field along its rows, about one reach wide, that one colonist takes and walks end to end. Worked out from the field and its ground states each time work is offered |
 | Ground history | The five soil values, disease, and crop history, kept in the terrain tile data under the ground ([Soil](./soil.md)) |
 
 ## Fields
@@ -108,6 +109,7 @@ A readout at the pointer gives the numbers in a line: `Fertility 72%  Loam  Damp
 - Open water deeper than the field's crops tolerate. Water is what the terrain polygons say it is. A field may run into the wet margin of a river or lake (ground that is saturated, or under standing water no deeper than a wading depth); only a crop that tolerates standing water is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`). Deeper water is left out of the field when it is drawn.
 - Foundations, built or blueprint. Drawing over one leaves it out. A foundation drawn later over part of a field takes that ground from the field: its config strip says so while drawing (`Takes 40 m2 from Field 2`), and the stands there are cleared with the rest of the footprint.
 - Other zones (above).
+- Ground that can't be worked. Water beyond the crop's tolerance and foundations are cut from the field when it is drawn. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
 
 Trees, rocks, bushes, wild plants, and loose items don't stop a field being drawn. They're cleared.
 
@@ -116,11 +118,27 @@ Trees, rocks, bushes, wild plants, and loose items don't stop a field being draw
 A field clears its ground with [Area clearing](./area-clearing.md), the one clear-area behaviour foundations, dumping zones, and paths use too. A field sets it this way:
 
 - Region: the field's polygon, holes included.
-- Release: by position. Any part of the field with nothing left standing on it is released for tilling as soon as it is clear, and tilling strips are cut over released ground, so tilling starts at one end while felling goes on at the other.
+- Release: by position. Any spot of the field with nothing left standing on it takes the Cleared state as soon as it is clear, and tilling strips are cut over Cleared ground, so tilling starts at one end while felling goes on at the other.
 - Groundcover: left. Groundcover (grasses and low cover) stays, and tilling turns it under.
 - Yield: the shared policy. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield (berries, or seed the colony knows how to gather), then removed; a felled tree gives its wood, produce is hauled by storage, and items are hauled to the nearest ground outside the field and outside any other zone.
 - Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant subtracts it from the field.
-- Checks: cleared ground is not assumed to stay clear. Tilling and sowing check the ground they are about to work, and a plant or item that has arrived gets a clear order; a colonist the player controls in the way is waited on, and any other mover is stepped out. After sowing, the field is a [keep-clear area](./area-clearing.md#keep-clear-areas): a plant spreading into it is a weed handled by tending, not a clear order, and an item set down gets a clear order for that item alone, not for the field. Movers walk between rows and are not asked to leave.
+- Checks: cleared ground is not assumed to stay clear. The field is a [keep-clear area](./area-clearing.md#keep-clear-areas) for its whole life, with rules by the state of its ground. On unsown ground (Cleared or Tilled), a plant spreading in or an item set down gets a clear order for that one thing, and work that needs the ground waits on a colonist the player controls and steps any other mover out. On Sown ground, a spreading plant is a weed handled by tending, an item set down gets a clear order for that item alone, and movers walk between rows.
+
+### Ground states
+
+A field is one polygon the player drew and one keep-clear area for its whole life. Tilling and sowing are not areas and the player never creates or manages them. Each spot of ground inside the field has a state, kept in the terrain tile data beside the soil values:
+
+| State | Meaning |
+|-------|---------|
+| Uncleared | Something stands or lies on it that the field's clearing has not yet dealt with |
+| Cleared | Nothing stands on it; ready to be tilled |
+| Tilled | Turned and prepared; ready to be sown while the window is open |
+| Sown | Carries a planting (its crop and row direction), which grows as stands |
+| Unworkable | Skipped by tilling and sowing |
+
+The tilled and sown parts of a field are shapes derived from these states, for drawing and for cutting work strips. They are never objects. Because the state belongs to the ground, merging, splitting, or subtracting a field never loses progress: the reshaped field reads the states where they lie.
+
+Unworkable ground comes three ways. Water beyond the crop's tolerance, and foundations, are cut from the field when it is drawn and are not part of it. Bare rock, or Stoniness above a limit, takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is subtracted from the field as a hole.
 
 The config strip lists what a finished field will clear before the player commits it, as counts (`Clears 3 trees, 12 berry bushes, 2 rocks`), so nobody loses a berry thicket by surprise.
 
@@ -134,7 +152,7 @@ Split cuts a field in two along a line the player draws across it (click, click,
 
 Merge joins two or more selected fields that touch. The merged field takes the schedule of the field selected first; plantings in the ground keep their own crops and row directions until harvested.
 
-None of these loses work or history. Progress lives on the ground (tilled ground, sown stands) and history lives in the ground's own tile data, so a reshaped field reads both from where they lie.
+None of these loses work or history. Progress lives in the ground states and the sown stands, and history lives in the ground's own tile data, so a reshaped field reads both from where they lie.
 
 ### Removing a field
 
@@ -560,7 +578,7 @@ The dialog takes the room its content needs and doesn't resize as entries are se
 
 ## Work and task ordering
 
-A field is one work source. What it needs is, on each part of its ground, the step of its schedule that ground is ready for: tilling where clearing has released ground and the seed covers it, sowing on tilled ground while the window is open, weeding where weeds compete, harvest where stands are ripe. It offers that work as strips.
+A field is one work source. What it needs is, on each part of its ground, the step of its schedule that ground is ready for: tilling Cleared ground the seed covers, sowing Tilled ground while the window is open, weeding where weeds compete, harvest where stands are ripe. It offers that work as strips.
 
 ### Work types
 
@@ -577,13 +595,15 @@ Plant, Tend, and Harvest Crops are on by default for colonists whose backstory o
 
 ### Strips
 
-A strip is a band of the field's polygon along its row direction, as wide as the work's reach (the width one colonist works in a pass, given by each piece of work: default 1.5 m for hand work), cut by the field's outline and holes, and cut along its length where one colonist's job ends (a job is a config amount of work, default one working hour). Strips are worked out from the polygon and the state of the ground each time work is offered, and only over ground ready for the step (for tilling, ground clearing has released); they're never stored. Progress lives on the ground: tilled ground is a region of the field, sown ground is its stands, and weeded ground is where the weeds aren't. So Add, Subtract, Split, and Merge never lose part-done work: the next strips are cut from the new polygon over what the ground already holds.
+A strip is a band of the field's polygon along its row direction, about one reach wide (the width one colonist works in a pass, given by each piece of work: about 1 m for hand work), cut by the field's outline and holes. Strips are worked out from the polygon and the ground states each time work is offered, and only over ground in the state the step needs (for tilling, Cleared; for sowing, Tilled); they are never stored.
 
-A colonist claims a strip for one step, works along it (their path follows the rows), and finishes it or leaves it part done for someone else. Strips are what let a large field take many workers at once, and what make a half-sown field look like a sown block beside a tilled one.
+A colonist takes a strip for one step and walks it along the rows. The job carries how far along the strip they are, as a distance. The tilled shape drawn in the world is the finished strips plus the current strip up to the colonist's position, an exact vector shape following the rows, so the leading edge sits at their feet; neighbouring strips advance side by side. When a strip finishes, its ground is written into the tile data as Tilled (for sowing, Sown with the planting). From then on the drawn shape is the Tilled tiles clipped to the field outline, with furrows laid along the rows, which hide the tile steps at the edges. A colonist who stops leaves a clean edge mid-strip, and whoever resumes picks up at the saved distance. Part-way progress along a strip lives on the job, so it survives a save only if the job does; finished strips live in the ground. Add, Subtract, Split, and Merge never lose part-done work, because the next strips are cut from the new polygon over the states the ground already holds.
+
+Strips are what let a large field take many workers at once, and what make a half-sown field look like a sown block beside a tilled one.
 
 ### Order within a field
 
-Each part of the ground goes through its entry's steps in order: clear, prepare, fertilize, sow, tend, harvest. A strip waits only on its own ground's previous step, never on the rest of the field.
+Each spot of ground goes through its entry's steps in order: clear, prepare, fertilize, sow, tend, harvest, with its state recording how far it has got. A strip waits only on its own ground's previous step, never on the rest of the field.
 
 Strips are offered from the end of the field nearest the colony's storage, along the rows, so the sown part grows as a block. When more than one step has ground waiting, the field's own order is:
 
@@ -659,12 +679,15 @@ The player sees it in four places: the suitability overlay and pointer readout w
 Selecting a field opens its panel:
 
 - Name, area in m2, priority.
+- Ground progress as percentages of the workable area: cleared, tilled, sown.
 - Each crop in the ground: its plantings, stage, sown area of total, predicted harvest in kg with its range, and when it's likely ripe.
 - Soil: Grain, Organics, Acidity, Fertility, Stoniness, wetness, weed pressure, and any family's disease, each a number, read from the ground under the field.
 - Next step and progress, by area: `Weed: 120 of 400 m2`.
 - Seed: needed, in the reserve, this field's share, and Grow for while the field is filling.
 - Warnings, as in the scheduler.
 - Actions: Schedule, Pick crop, Add, Subtract, Split, Merge (with another field selected), Row direction, Priority, Pause, Remove field.
+
+In the world, tilled ground is drawn as darker turned soil with furrows along the field's row direction, and sown ground shows seedling rows along the rows. The panel's percentages repeat what the ground already shows. Unworkable ground is marked in the overlay.
 
 Selecting a stand shows its crop, its planting's stage and progress through it, when it was sown, its yield so far in kg, and the factors behind it as percentages: `Fertility 92%  Water 85%  Weeds 70%  Heat -8%`. A weed shows as the wild plant it is.
 
@@ -975,3 +998,5 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: cleared ground may not stay clear: plant spread, an item a colonist drops, and a mover wandering in can all arrive after a clear. Owner: "all systems need to account for the fact". Refined: "note that clear area is a temporary work order that can be completed. once completed it no longer exists as a task. its not a long running thing". So a clear order is issued for a region and ends when it is clear, and no system assumes ground is still clear. Each checks the ground when it acts (build work before and during a stretch, tilling and sowing before working a strip, a path's upkeep, dumping) and issues a new clear order for what arrived, or handles it itself (tending takes a weed in a sown field); a mover in the way is asked to step out then.
 - 2026-11-30: two concepts, kept distinct. Owner: "there may be a seperate thing, a concept of a 'keep clear area' that is indeed a manually drawn persistent thing. but thats not what a clear order is. however a zone like a dumping zone or a farm field, inherits the behavior of this 'keep clear area' so that if something is dropped there, and order to clear the item (not the whole zone) is issues." A clear order is a temporary work order over a region, done when it is clear. A keep-clear area is persistent, and anything arriving in it gets a clear order for that one thing; fields, dumping zones, and paths are keep-clear areas with their own arrival rules, and foundations are not (build work checks its footprint when it acts).
 - 2026-11-30: a foundation blueprint is a keep-clear area until it is built. Owner: "I guess a foundation blueprint would also inherit the keep clear area behavior." An item set down or a plant spreading into the footprint gets a clear order for that one thing; movers follow the wall rule, so a player's colonist is waited on and any other mover is stepped out. Once built, the floor is the barrier and the keep-clear behavior ends.
+- 2026-11-30: a field is one keep-clear area for its whole life; tilled and sown are states of its ground, and its arrival rules follow the state. Owner: "tilling and sowing aren't AREAS at all. they're states of a farm plot".
+- 2026-11-30: tilled and sown ground is shown in the world, not as a percentage alone: darker turned soil with furrows along the rows, then seedling rows; the panel repeats the percentage. Work runs in strips about a reach wide (about 1 m) along the row direction. A colonist takes a strip and the job carries the distance walked, so the drawn tilled shape is finished strips plus the current one up to their feet, as an exact vector shape; a finished strip is written to the tile data as Tilled (Sown with the planting for sowing), after which the shape is the tiles clipped to the field outline with furrows over the tile steps. A stopped colonist leaves a clean mid-strip edge and the next picks up at the saved distance.
