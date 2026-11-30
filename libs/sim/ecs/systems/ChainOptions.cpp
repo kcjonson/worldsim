@@ -846,6 +846,13 @@ namespace ecs {
 			std::optional<uint64_t> keep = keptKey(running.stepTarget);
 			if (!keep.has_value() && offer.kind == ChainEntryKind::Need) {
 				keep = decision.currentTask.needSourceHeadingFor();
+				// A kept target is taken alone, so one this chain refuses would leave the option nothing: it is not kept.
+				ChainTarget heading;
+				heading.kind = ChainTarget::Kind::Thing;
+				heading.key = keep.value_or(0);
+				if (keep.has_value() && chainRefused(decision.entity, offer, heading)) {
+					keep.reset();
+				}
 			}
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, reached.go->query->handle, reached.acting != nullptr ? reached.acting->claims : uint8_t{0},

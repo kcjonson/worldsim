@@ -1734,6 +1734,24 @@ namespace ecs::test {
 		EXPECT_NE(all.find("<chain id=\\\"held_walk\\\"> step 1 <go> ends on held_gone"), std::string::npos) << all;
 	}
 
+	// An action a chain runs is shown to the player by its label, so one without is refused, naming the chain, the step,
+	// and the action.
+	TEST_F(ChainsTest, TheLoadRefusesAChainRunningAnActionWithNoLabel) {
+		entries->write("behaviors/test/mute.xml", R"(<behavior id="mute">
+  <action id="hum" seconds="1" interruptable="false"><restore need="recreation" amount="5"/></action>
+  <chain id="hum_along"><do action="hum"/></chain>
+</behavior>)");
+		const assets::EntryLoad loaded = entries->load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
+		EXPECT_EQ(
+			chains.errors,
+			(std::vector<std::string>{"[behaviors] test/mute.xml: <chain id=\"hum_along\"> step 1 <do> performs \"test/hum\", which has no "
+									  "label; the player sees a running action by its label"})
+		);
+	}
+
 	// A need the hand-written needs code meets, named by a <satisfiedBy> row too, would have two owners: an option from
 	// each, or one beside a trace row saying no row applies. The load refuses it; recreation, outside that code, loads.
 	TEST_F(ChainsTest, TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets) {

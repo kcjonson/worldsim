@@ -94,6 +94,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -364,6 +365,18 @@ namespace ecs::test {
 		/// He performs the action entry `action`.
 		[[nodiscard]] bool performing(EntityID colonist, std::string_view action) {
 			return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), action);
+		}
+
+		/// The shipped chain `chain` refused on the remembered thing `key` for `colonist`, as a failed start leaves it, for
+		/// as long as the test runs.
+		void refuseShippedChain(EntityID colonist, std::string_view chain, uint64_t key) {
+			world->getSystem<AIDecisionSystem>().chainRefusals.push_back({
+				.creature = colonist,
+				.chain = ecs::testing::shippedEntries().findChain(std::string(chain)).index,
+				.kind = ChainTarget::Kind::Thing,
+				.target = key,
+				.until = std::numeric_limits<uint64_t>::max(),
+			});
 		}
 
 		// The decision holds the shipped chains, so they go after the world.
@@ -1404,7 +1417,7 @@ namespace ecs::test {
 		ASSERT_NE(trace, nullptr);
 
 		// Should have 8 options: 6 needs + wander (no Gather Food since inventory has food), and the satisfied row of
-		// Recreation, which the shipped chains wired here meet (main, with no chains wired, counted 7).
+		// Recreation, which the shipped chains wired here meet; without the chains wired Recreation has no row.
 		EXPECT_EQ(trace->options.size(), 8u);
 
 		// Verify all need types are present
@@ -1767,7 +1780,7 @@ namespace ecs::test {
 		ASSERT_NE(trace->getSelected(), nullptr);
 		EXPECT_FALSE(describeOption(*world, *trace->getSelected()).empty());
 		// Still has all options (6 needs + wander, no Gather Food since has food), and the satisfied row of Recreation,
-		// which the shipped chains wired here meet (main, with no chains wired, counted 7).
+		// which the shipped chains wired here meet; without the chains wired Recreation has no row.
 		EXPECT_EQ(trace->options.size(), 8u);
 	}
 
@@ -5462,6 +5475,35 @@ namespace ecs::test {
 		}
 		ASSERT_EQ(action->type, ActionType::Drink) << "never drank after washing";
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, shore), 1.0F) << "drank away from the shore he washed at";
+	}
+
+	// The shore he walks to for a drink is one the washing chain refused (a start there failed): the wash's option is not
+	// held to it, and finds the other shore he knows.
+	TEST_F(NeedActionInPlaceTest, AWashRefusedAtTheShoreHeDrinksAtWashesAtAnother) {
+		const glm::vec2 drinkShore{2.0F, 6.0F};
+		const glm::vec2 otherShore{-20.0F, 6.0F};
+		const auto		colonist = createActingColonist({-8.0F, 6.0F});
+		addKnownShore(colonist, drinkShore);
+		addKnownShore(colonist, otherShore);
+		getNeeds(colonist)->get(NeedType::Thirst).value = 30.0F;
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->needToFulfill, NeedType::Thirst);
+		ASSERT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(drinkShore, kWaterDefId)) << "the nearer shore is the drink's";
+		refuseShippedChain(colonist, "human/wash_at_water", hashWorldEntity(drinkShore, kWaterDefId));
+
+		getNeeds(colonist)->get(NeedType::Hygiene).value = 30.0F;
+		const float last = getTrace(colonist)->lastEvaluationTime;
+		for (int i = 0; i < 40 && getTrace(colonist)->lastEvaluationTime == last; ++i) {
+			world->update(kTick);
+		}
+		const auto& options = getTrace(colonist)->options;
+		const auto	wash = std::ranges::find_if(options, [](const EvaluatedOption& option) {
+			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
+		 });
+		ASSERT_NE(wash, options.end());
+		EXPECT_NE(wash->status, OptionStatus::NoSource) << "the refused shore he heads to held the option to nothing";
+		ASSERT_TRUE(wash->targetPosition.has_value());
+		EXPECT_LT(glm::distance(*wash->targetPosition, otherShore), 1.0F) << "the wash goes to the other shore";
 	}
 
 	// A critical sleeper that slides into water is snapped back ashore, which clears its task, so it

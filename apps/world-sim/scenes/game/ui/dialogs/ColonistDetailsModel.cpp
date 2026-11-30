@@ -32,7 +32,6 @@
 namespace world_sim {
 
 	namespace {
-		/// The label of the need a need task serves, from the colonist's need list; none when it names none.
 		/// The label of the need a task serves: a FulfillNeed task's, or the first a need chain serves; none for any other.
 		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);

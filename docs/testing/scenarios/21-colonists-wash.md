@@ -26,27 +26,28 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 1. Wait 5 s after the game scene is up: Bob has looked around and knows the river.
 2. Note the highest `id` in Bob's `thoughts.recent` (none when the list is missing).
 3. Read Bob's card in `/api/ui/tree` (the colonist list, top-left) and `layoutScale` in `/api/state?what=uiscale`: its ui px position times `layoutScale` is the point for `/api/input`.
-4. Click Bob's card: the info panel opens at the bottom-left with tabs NEEDS, BIO, GEAR, LOG. Press T (`/api/input?ev=keydown,t&ev=keyup,t`): the decision inspector opens.
-5. Set Bob's Hygiene to 20 (`/api/dev/need?colonist=<id>&need=Hygiene&value=20`): ok.
-6. Read the log (`curl.exe -m 3 http://127.0.0.1:8081/stream/logs`): an `[AI]` line for Bob starts "Hygiene at" and ends `-> (x, y)`; note that point.
-7. While he walks, read `/api/ui/tree`: the inspector's "Selected:" line and the info panel's task line read "Hygiene at NN% (NNm away)", naming no place.
-8. Read `/api/dev/ground?pts=<x>,<y>` with step 6's point: `inWater` is true, or `toWaterM` is near 0, so the target is at the river.
-9. While he washes (3 s), read `/api/ui/tree`: the inspector's action line reads "Wash (NN%)".
-10. Read the log again: an `[Action]` line for Bob reads "Started human/wash action (3.0s duration)", so he walked there and began washing.
-11. Read the log again: an `[Action]` line for Bob reads "Completed human/wash action (restored 100.0%)", about 3 s after the start.
-12. Read Bob in `what=colonists`: `needs.hygiene` is above 99.
-13. Read Bob's `thoughts.recent` entries newer than step 2's id: a hygiene-falls thought such as `filthy` (expected, since Hygiene was set to 20), then exactly one `freshly_washed`.
-14. Pause the game (`/api/control?action=pause`): ok.
-15. Set Bob's Thirst to 30 (`/api/dev/need?colonist=<id>&need=Thirst&value=30`): ok.
-16. Set Bob's Hygiene to 30 (`/api/dev/need?colonist=<id>&need=Hygiene&value=30`): ok.
-17. Resume the game (`/api/control?action=resume`): ok.
-18. Read Bob over the next game minutes: his `action` is `Drink` first.
-19. Keep reading: his `action` turns `human/wash` after the drink, at the same shore point, and `task.chain` is `human/wash_at_water`.
-20. Read Bob after both: `needs.thirst` and `needs.hygiene` are both above 90.
-21. Press T: the inspector closes. Press the info panel's eye button: the colonist details dialog opens.
-22. Press the dialog's NEEDS tab: Hygiene is listed under "Needs" with Hunger, Thirst, Energy, Bladder, Digestion, and Recreation, at full brightness.
-23. Read the same tab below that group: Temperature alone is under "Comfort", dimmed.
-24. Exit the game (`curl.exe "http://127.0.0.1:8081/api/control?action=exit"`): `{"status":"ok","action":"exit","shutdown":"complete"}`.
+4. Click Bob's card: the info panel opens at the bottom-left with tabs NEEDS, BIO, GEAR, LOG.
+5. Press T (`/api/input?ev=keydown,t&ev=keyup,t`): the decision inspector opens.
+6. Press the info panel's eye button: the colonist details dialog opens on its BIO tab.
+7. Set Bob's Hygiene to 20 (`/api/dev/need?colonist=<id>&need=Hygiene&value=20`): ok.
+8. Read the log (`curl.exe -m 3 http://127.0.0.1:8081/stream/logs`): an `[AI]` line for Bob starts "Hygiene at" and ends `-> (x, y)`; note that point.
+9. While he walks, read `/api/ui/tree`: the inspector's "Selected:" line and the info panel's task line read "Hygiene at NN% (NNm away)", naming no place, and the dialog's "Currently:" line reads "Going to Hygiene".
+10. Read `/api/dev/ground?pts=<x>,<y>` with step 8's point: `inWater` is true, or `toWaterM` is near 0, so the target is at the river.
+11. While he washes (3 s), read `/api/ui/tree`: the inspector's action line reads "Wash (NN%)", and the dialog's "Currently:" line reads "Fulfilling Hygiene".
+12. Read the log again: an `[Action]` line for Bob reads "Started human/wash action (3.0s duration)", so he walked there and began washing.
+13. Read the log again: an `[Action]` line for Bob reads "Completed human/wash action (restored 100.0%)", about 3 s after the start.
+14. Read Bob in `what=colonists`: `needs.hygiene` is above 99.
+15. Read Bob's `thoughts.recent` entries newer than step 2's id: a hygiene-falls thought such as `filthy` (expected, since Hygiene was set to 20), then exactly one `freshly_washed`.
+16. Pause the game (`/api/control?action=pause`): ok.
+17. Set Bob's Thirst to 30 (`/api/dev/need?colonist=<id>&need=Thirst&value=30`): ok.
+18. Set Bob's Hygiene to 30 (`/api/dev/need?colonist=<id>&need=Hygiene&value=30`): ok.
+19. Resume the game (`/api/control?action=resume`): ok.
+20. Read Bob in `what=colonists` every half second: his `action` is `Drink` first; note his `x`, `y` while he drinks.
+21. Keep reading: his `action` turns `human/wash` after the drink and `task.chain` is `human/wash_at_water`, with his `x`, `y` within 0.5 m of step 20's, so he washes at the shore point he drank at.
+22. Read Bob after both: `needs.thirst` and `needs.hygiene` are both above 90.
+23. Press the dialog's NEEDS tab: Hygiene is listed under "Needs" with Hunger, Thirst, Energy, Bladder, Digestion, and Recreation, at full brightness.
+24. Read the same tab below that group: Temperature alone is under "Comfort", dimmed.
+25. Exit the game (`curl.exe "http://127.0.0.1:8081/api/control?action=exit"`): `{"status":"ok","action":"exit","shutdown":"complete"}`.
 
 ---
 

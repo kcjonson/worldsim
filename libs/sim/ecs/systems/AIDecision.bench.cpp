@@ -25,10 +25,10 @@
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 #include "ShippedPriorityConfig.test.h"
 
 #include "../ActionEntries.h"
-#include "../ChainEntries.h"
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
@@ -55,7 +55,6 @@
 #include <assets/RecipeDef.test.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/ShippedEntries.test.h>
-#include <queries/QueryEvaluator.h>
 
 #include <benchmark/benchmark.h>
 
@@ -327,12 +326,10 @@ namespace {
 	// A behavior library for BM_ChainWorkDecision, written beside the shipped actions and fact tuning: a creature whose
 	// recreation a chain to a tree meets, with an idle row, and a work entry cutting wood for every harvest goal.
 	struct ChainLibrary {
-		assets::EntryLibrary					 library;
-		ecs::ActionEntries						 actions;
-		ecs::ChainEntries						 chains;
-		conditions::RowConditions				 rowConditions;
-		std::unique_ptr<queries::QueryEvaluator> evaluator;
-		std::vector<std::string>				 errors;
+		assets::EntryLibrary	  library;
+		ecs::ActionEntries		  actions;
+		ecs::testing::WiredChains wired;
+		std::vector<std::string>  errors;
 	};
 
 	constexpr const char* kChainCreature = "BenchChain";
@@ -394,15 +391,10 @@ namespace {
 		}
 		loaded->library = std::move(entries.library);
 		ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(loaded->library);
-		ecs::ChainEntriesLoad  chains = ecs::resolveChainEntries(loaded->library, actions.actions, nullptr);
 		loaded->errors = std::move(actions.errors);
-		loaded->errors.insert(loaded->errors.end(), chains.errors.begin(), chains.errors.end());
 		loaded->actions = std::move(actions.actions);
-		loaded->chains = std::move(chains.chains);
-		loaded->rowConditions = ecs::testing::rowConditionsOf(loaded->library);
-		loaded->evaluator = std::make_unique<queries::QueryEvaluator>(
-			loaded->library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, loaded->rowConditions
-		);
+		loaded->wired = ecs::testing::WiredChains::of(loaded->library, loaded->actions, nullptr, ecs::testing::shippedVocabulary());
+		loaded->errors.insert(loaded->errors.end(), loaded->wired.errors.begin(), loaded->wired.errors.end());
 		return loaded;
 	}
 
@@ -435,9 +427,8 @@ namespace {
 				 assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 1234U
 			 );
 			if (chains != nullptr) {
-				ecs::ActionSystem& actions = world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
-				actions.setChains({.library = &chains->library, .chains = &chains->chains, .evaluator = chains->evaluator.get()});
-				ai.setChains(chains->library, *chains->evaluator, chains->rowConditions);
+				world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
+				ecs::testing::wireChains(world, chains->library, chains->wired);
 			}
 			wantWood(world);
 
