@@ -75,6 +75,7 @@ Kevin answered the open proposals on 2026-11-30. Free-text answers are quoted; t
 - The taper band draws with the ground, under everything standing: Kevin chose what was written.
 - The view setting: Kevin chose a HUD control that steps through the three states, plus a hotkey.
 - Tools act on the plan footprint, and the player visibility cover draws over lifted walls: Kevin chose what was written.
+- The enclosed-room shade, told that how it meets a lifted cap was not designed: "I think the room shade is just a slight darker tint in inclosed areas." It stays the one plan layer `building-construction.md` describes. A cap or face is tinted where it draws over the enclosed area and clear where it does not, and no rule for lifted walls is added. Two earlier drafts of a special rule (never shade walls; shade the cap's inner half) were dropped.
 
 ### Rules written as design that await Kevin
 
@@ -91,10 +92,6 @@ These are the orchestrating session's calls, written into the spec and tracked o
 - `docs/design/game-systems/world/rotatable-placed-items.md` and `docs/technical/rendering/rotatable-placed-items.md` assign the wall look to another ticket, and the design says a 0.8 m workbench never looks taller than a 2.4 m wall.
 - `docs/technical/rendering/world-depth-sorting.md` draws walls in the ground layer under every upright.
 - `docs/technical/building-construction-architecture.md` draws wall tops below colonists and items.
-
-### Undecided
-
-- How the enclosed-room shade (one plan layer bounded by wall centrelines, per `building-construction.md`) meets a lifted cap and inward faces is not designed; the spec is silent on it.
 
 ### Known gaps
 

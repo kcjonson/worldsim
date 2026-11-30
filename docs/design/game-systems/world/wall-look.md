@@ -137,6 +137,10 @@ The cases a build shows clean, square to the screen and turned:
 
 A blueprint draws flat in plan as [Building & Construction](./building-construction.md) describes. As a wall is built its drawn height is `wallHeight` times its build progress, so its lift, its faces, and its shadow grow with the work and reach full at completion; the construction visuals that show the work invested draw on that rising cap and its faces. Deconstruction runs the same way down.
 
+## The enclosed look
+
+The enclosed look is a slight darker tint over an enclosed area in plan, as [Building & Construction](./building-construction.md) describes. Walls with height change nothing about it: a cap or face is tinted where it draws over that area and clear where it does not.
+
 ## Selection and tools
 
 Selecting, hit-testing, snapping, and every drawing tool act on the plan footprint in every view, never on the lifted cap.
