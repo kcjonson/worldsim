@@ -1,7 +1,7 @@
 # Scenario 25: rotatable items
 
 **Status:** draft  
-**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 95 on 2026-11-29 with the shipped placed items converted to parts
+**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 104 on 2026-11-29 with the shipped placed items as parts items, the ghost overlays of 94 and 96 not looked at, and 105 at scenario 14's spot
 
 A parts item draws at any turn with the faces the turn shows, sorts against a colonist and another item along its whole length, doesn't pop at the edge of the screen, draws its detail levels as the camera zooms, selects by its turned shape, and is turned while placing it with Q/E or a drag, snapped square to a wall and flush against it. Placed, it is an obstacle colonists walk round; a ghost over another item, across a wall, or in a clearance is refused with the reason, and a wall can't be drawn through an item or its clearance. A colonist works an item from its use area; one with nowhere to stand shows a marker, a panel note, and one toast, its orders wait, and a ghost that would leave an item no room, or have none itself, is refused. Spec: [rotatable-placed-items.md](../../technical/rendering/rotatable-placed-items.md), sections 3, 6.8, 8, 9, 10, 11, 12, 13, 14, and 15.
 
@@ -16,6 +16,8 @@ The test item is `TestPartsBox`: a box 1.2 m wide (local x), 0.6 m deep and 0.8 
 Read Bob's `id`, `x` and `y` from `/api/state?what=colonists` (BID, BX, BY) and pick a row of open ground near him; call its west end RX,RY.
 
 Obstacles and refusals (steps 34 on), at the Quick Start landing on open ground clear of trees: kill every box; spawn a `TestPartsBox` at `30,27` turned 30 and a `TestClearanceBench` (a bench 1.6 m by 0.5 m keeping a strip 0.6 m deep clear along its front, +y at turn 0) at `30,31` turned 0; `package?def=TestPartsBox&at=24,31&target=37,31.5` (a crate waiting to be installed at 37,31.5); `walls?pts=38.5,25;38.5,29&host=0&built=1`; `foundation?pts=26,30;40,30;40,33;26,33&material=Wood&built=1`. Select Bob, click Draft in his panel, and `teleport?colonist=<BID>&to=27,27`. To order him to a point, jump the camera there at zoom 6 and right-click the window's centre. After step 35, `time?speed=0`, so no colonist installs the crate.
+
+Placed items (steps 87 on), on open ground clear of trees near Bob, PX,PY the centre of the Crafting Area, with the box and the shelf 2.5 m and 5 m east of it; `time?speed=1` and Bob working on his own (not drafted).
 
 Use areas (steps 63 on), on open ground clear of trees near Bob, its centre UX,UY: `time?speed=1`, click Draft again in Bob's panel so he works on his own, then `spawn?def=TestPartsStation&at=<UX>,<UY>&n=1&scatter=0&turn=0` (a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it, +y at turn 0, with an arrow on its top pointing to the front), `give?material=SmallStone&n=4&where=colonist&at=<BX>,<BY>` and the same for `Stick` and `PlantFiber` with `n=2`, and `craft?recipe=Recipe_AxePrimitive&n=3&at=<UX>,<UY>`. `what=placement` lists each parts item's `useAreas` and `standing` (where a colonist may stand in them) and `use`; `what=colonists` gives Bob's `task.standPoint`.
 
@@ -129,13 +131,23 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 84. Press E until the arrow on its top points away from the explored ground.
 85. Move the pointer to the edge of what has been seen, the ghost's body on seen ground and its strip on unseen ground: the ghost is red and `what=placement` `reason` is "Use area unexplored".
 86. Press Esc: placement ends.
-87. `reveal?on=1`, then `place?def=CraftingArea` over open ground clear of trees, its centre PX,PY: a see-through patch of dirt with a circle scratched in it, a stone chopper and a stick by its rim, follows the pointer, its blue use area over the circle and no cyan collider.
-88. Press E twice and click: `what=placement` lists the CraftingArea at `turnDegrees` 30, `"use":"usable"`.
-89. `place?def=StorageBox`, hold it at `<PX+2.5>,<PY>`: a see-through box under its lid, the clasp on its front, the blue use area and the hatched clearance in front of it, the collider in cyan. Press E three times and click: placed at 45, its front and right end showing.
-90. `place?def=Shelf`, hold it at `<PX+5>,<PY>`, press Q twice and click: placed at 330, its boards showing on its front.
-91. `ground?pts=<PX>,<PY>;<PX+2.5>,<PY>;<PX+5>,<PY>`: the patch reads `valid` true (colonists walk over it), the box and the shelf `valid` false; `teleport` into the box answers 400 naming a placed obstacle.
-92. `give?material=Wood&n=10&where=colonist&slot=hands`: Bob carries it to the box or the shelf and `what=storage` shows Wood 10 in it.
-93. Give Bob 2 SmallStone, 1 Stick and 1 PlantFiber and `craft?recipe=Recipe_AxePrimitive&n=1&at=<PX>,<PY>`: the job leaves `what=stations` and Bob holds an AxePrimitive.
-94. Drop 8 Stick and 3 PlantFiber loose near the patch and `craft?recipe=StorageBox&n=1&at=<PX>,<PY>`: a second StorageBox appears in `what=storage` a metre or so off the patch, installed, its body clear of the patch.
-95. `spawn?def=TestTallBox&at=<PX+4>,<PY+3>&n=1&scatter=0&turn=30`: a box 2 m tall with the stencil on every side it shows, its square footprint centred on the spawn point.
-96. Exit the game.
+87. `reveal?on=1`.
+88. `place?def=CraftingArea` and hold the pointer at PX,PY: a see-through patch of earth follows it, the grass showing through, a broken circle scratched in it, a stone chopper and a stick by its rim, no part outline, its blue use area over the circle and no cyan collider.
+89. Press E twice: `what=placement` reads `turnDegrees` 30.
+90. Click: `what=placement` lists the CraftingArea at 30, `"use":"usable"`.
+91. `place?def=CraftingArea` and hold the pointer on the first one's centre: red, "Overlaps an item".
+92. Move it 0.75 m west, half over the first: still "Overlaps an item".
+93. Move it 1.6 m west of the first's centre, clear of it: valid. Press Esc.
+94. `place?def=StorageBox` and hold it at `<PX+2.5>,<PY>`: a see-through chest under a thin lid, the clasp on its front, its blue use area all round it, no clearance, the collider in cyan.
+95. Press E three times and click: placed at 45, its front and right end showing.
+96. `place?def=Shelf` and hold it at `<PX+5>,<PY>`: an open frame with three boards across its front, its use area and its hatched clearance both reaching 0.95 m in front of it.
+97. Press Q twice and click: placed at 330.
+98. `ground?pts=<PX>,<PY>;<PX+2.5>,<PY>;<PX+5>,<PY>`: the patch reads `valid` true (colonists walk over it), the box and the shelf `valid` false.
+99. `teleport?colonist=<BID>&to=<PX+2.5>,<PY>`: a 400 naming a placed obstacle.
+100. `give?material=Wood&n=10&where=colonist&slot=hands`: Bob carries it to the Storage Box and `what=storage` shows Wood 10 in it. `what=colonists` `task.standPoint` may be on any side of the box.
+101. `give?material=SmallStone&n=2&where=loose&at=<PX-1>,<PY-2>`, and the same with `Stick` and `PlantFiber`, `n=1`: three loose piles beside the patch.
+102. `craft?recipe=Recipe_AxePrimitive&n=1&at=<PX>,<PY>`: the job leaves `what=stations` and Bob holds an AxePrimitive.
+103. `give?material=Stick&n=8&where=loose&at=<PX-1>,<PY-2>` and `give?material=PlantFiber&n=3&where=loose&at=<PX-1>,<PY-2>`: two more loose piles.
+104. `craft?recipe=StorageBox&n=1&at=<PX>,<PY>`: a second StorageBox appears in `what=storage` a metre or so off the patch, installed, its body clear of the patch.
+105. `spawn?def=TestTallBox&at=<PX+4>,<PY+3>&n=1&scatter=0&turn=30`: a box 2 m tall with the stencil on every side it shows, its 1.2 m square footprint centred on the spawn point.
+106. Exit the game.

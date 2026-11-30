@@ -84,7 +84,7 @@ A recipe consists of:
 Recipe:
   id: axe_primitive
   materials: [stone, stick, plant_fiber]
-  station: crafting_spot
+  station: CraftingArea
   output: axe_primitive
   skill: woodworking
 ```

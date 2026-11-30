@@ -2,10 +2,10 @@
 
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
+#include <assets/AssetRegistry.h>
 #include <ecs/components/WorkQueue.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 
 namespace world_sim {
@@ -14,19 +14,9 @@ void CraftingDialogModel::setStation(ecs::EntityID stationId, const std::string&
 	currentStationId = stationId;
 	currentStationDefName = stationDefName;
 
-	// Create human-readable label from defName
-	// e.g., "CraftingArea" -> "Crafting Area"
-	// Simple conversion: insert space before capitals (except first)
-	std::string result;
-	result.reserve(stationDefName.size() + 4); // Room for a few spaces
-	for (size_t i = 0; i < stationDefName.size(); ++i) {
-		char c = stationDefName[i];
-		if (i > 0 && std::isupper(c) != 0) {
-			result += ' ';
-		}
-		result += c;
-	}
-	stationLabel = std::move(result);
+	// The station's display name, its def's <label>.
+	const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(stationDefName);
+	stationLabel = def != nullptr ? def->label : stationDefName;
 
 	// Reset selection
 	selectedRecipe.clear();

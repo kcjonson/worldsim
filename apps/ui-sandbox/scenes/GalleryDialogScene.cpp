@@ -39,7 +39,7 @@ namespace {
 
 			ui::Ref<ui::Dialog> dialog = ui::Dialog::open(*root().get(), {.title = "MARA VANCE", .panelSize = {760.0F, 420.0F}});
 			constexpr std::array<const char*, 6> kItems{
-				"Wooden Wall", "Stone Wall", "Campfire", "Crafting Area", "Wooden Door", "Storage Shelf"
+				"Wooden Wall", "Stone Wall", "Campfire", "Crafting Area", "Wooden Door", "Shelf"
 			};
 			for (std::size_t i = 0; i < kItems.size(); ++i) {
 				dialog.get()->content().addChild<ui::ListRow>({

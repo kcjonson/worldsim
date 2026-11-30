@@ -282,7 +282,7 @@ To inherit from an asset in a different folder, use `@defName`:
 
 ### Parts Asset Elements
 
-The schema is [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema) section 4 and the checks its section 5; `assets/world/storage/StorageBox` (a body under a lid, used from its front) and `assets/world/stations/CraftingArea` (one flat part, no body) are shipped examples. Loading produces `assets::PartsAsset` (`assets/PartsAsset.h`) on `AssetDefinition::parts`, and the derived collider's rings on `AssetDefinition::partsColliders`; its section 5 errors go into the registry's validation report.
+The schema is [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema) section 4 and the checks its section 5; `assets/world/storage/StorageBox` (a body under a lid, used from all round), `assets/world/storage/Shelf` (used from its front) and `assets/world/stations/CraftingArea` (one flat part with no outline, no body) are shipped examples. Loading produces `assets::PartsAsset` (`assets/PartsAsset.h`) on `AssetDefinition::parts`, and the derived collider's rings on `AssetDefinition::partsColliders`; its section 5 errors go into the registry's validation report.
 
 ### Age classes
 

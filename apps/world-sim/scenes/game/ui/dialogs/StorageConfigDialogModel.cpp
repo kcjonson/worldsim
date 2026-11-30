@@ -2,11 +2,11 @@
 
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
+#include <assets/AssetRegistry.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 
 #include <algorithm>
-#include <cctype>
 #include <optional>
 #include <unordered_map>
 
@@ -17,18 +17,9 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 	currentContainerId = containerId;
 	currentContainerDefName = containerDefName;
 
-	// Create human-readable label from defName
-	// e.g., "StorageBox" -> "Storage Box"
-	std::string result;
-	result.reserve(containerDefName.size() + 4);
-	for (size_t i = 0; i < containerDefName.size(); ++i) {
-		char c = containerDefName[i];
-		if (i > 0 && std::isupper(static_cast<unsigned char>(c)) != 0) {
-			result += ' ';
-		}
-		result += c;
-	}
-	containerLabel = std::move(result);
+	// The container's display name, its def's <label>.
+	const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(containerDefName);
+	containerLabel = def != nullptr ? def->label : containerDefName;
 
 	// Reset selection and pending form state
 	selectedItem.clear();
