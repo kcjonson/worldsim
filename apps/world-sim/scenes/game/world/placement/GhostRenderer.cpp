@@ -59,6 +59,28 @@ void GhostRenderer::renderRefusal(
 	});
 }
 
+void GhostRenderer::renderBlockedUseAreas(
+	const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, const world::WorldCamera& camera, int viewportWidth, int viewportHeight,
+	float uiScale
+) {
+	const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+	if (def == nullptr || def->parts == nullptr) {
+		return;
+	}
+	const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
+	const worldview::ItemScreenFrame frame{
+		.pivot = camera.worldToScreen(worldPos.x, worldPos.y, viewportWidth, viewportHeight, kPixelsPerMeter),
+		.pixelsPerMeter = camera.worldDistanceToScreen(1.0F, kPixelsPerMeter),
+	};
+	worldview::drawItemOverlays(
+		assets::itemOverlays(*def, turnQuanta, look.hatchSpacingMeters),
+		frame,
+		{.useAreas = true, .clearance = false, .footprints = false, .collider = false},
+		look,
+		{.pixel = uiScale, .opacity = 1.0F, .refused = true, .key = kPlacingOverlayKey}
+	);
+}
+
 void GhostRenderer::beginFrame() {
 	// A reload changes the defs the views were built from.
 	if (const uint64_t generation = assets::AssetRegistry::Get().generation(); generation != viewsGeneration) {

@@ -37,6 +37,7 @@ namespace construction {
 
 namespace ecs {
 	class NavigationSystem;
+	class PlayerVisibilitySystem;
 }
 
 namespace world_sim {
@@ -171,10 +172,32 @@ class PlacementSystem {
 	/// Why `defName` can't be set up at `worldPos` turned `turnQuanta` (rotatable-placed-items 14.2), the checks in order:
 	/// its body against other items' bodies, installed and pending, then against the walls (construction::bodyRefusal);
 	/// its ground (footprintBuildableNow); its footprint seen, when player visibility is on and `rules` is Player; its clearance
-	/// (construction::clearanceRefusal). `ignore` (the crate being moved) is left out. Nothing when it can. The ghost's,
-	/// the dev spawn's, and a crafted crate's install target's.
+	/// (construction::clearanceRefusal); room to use it, and room left for the items beside it (useRefusal). `ignore`
+	/// (the crate being moved) is left out. Nothing when it can. The ghost's, the dev spawn's, and a crafted crate's
+	/// install target's.
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
 	refusalAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
+
+	/// A refusal, and for BlocksAnotherItem the item it would block.
+	struct Refusal {
+		construction::PlacementRefusal reason = construction::PlacementRefusal::OverlapsItem;
+		ecs::EntityID				   blocks = ecs::kInvalidEntity;
+	};
+
+	/// refusalAt with the item a BlocksAnotherItem refusal names.
+	[[nodiscard]] std::optional<Refusal>
+	refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
+
+	/// Rules 6 and 7 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
+	/// `turnRadians`: NoRoomToUse when no use area of its own has room with its collider and the walls counted,
+	/// UseAreaUnexplored when it would have some were the unseen and unmeshed ground open, and BlocksAnotherItem when an
+	/// item, installed or pending, that has room now would have none with `held`'s collider standing here
+	/// (ecs::judgeUse). The ground under `ignore` (an item being moved) reads open. `visibility` null takes all ground as
+	/// explored, as the dev verbs do.
+	[[nodiscard]] std::optional<Refusal> useRefusal(
+		const ecs::PlacedItemIndex& items, const ecs::ItemOutlines& held, glm::vec2 position, float turnRadians, ecs::EntityID ignore,
+		const ecs::PlayerVisibilitySystem* visibility
+	) const;
 
 	/// Where a freshly crafted `defName` crate is installed beside the station at `stationPos`, at turn 0: a
 	/// spot at least 1 m off it, tried first along `aim` (NavigationSystem::findValidPositionNear),
@@ -232,6 +255,8 @@ class PlacementSystem {
 	std::optional<PointerState> lastMove;
 	/// Why the ghost can't go where it was last settled.
 	std::optional<construction::PlacementRefusal> refusal;
+	/// The item the ghost would leave with nowhere to stand, when that is its refusal; its use areas are drawn refused.
+	ecs::EntityID blockedItem = ecs::kInvalidEntity;
 
 	/// The pointer state now, with the world's revisions.
 	[[nodiscard]] PointerState pointerState(glm::vec2 pointerMeters, bool freeform) const;

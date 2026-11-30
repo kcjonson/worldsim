@@ -78,6 +78,7 @@
 #include "StandPoints.h"
 
 #include <core/Vec2i64.h>
+#include <polygon/Polygon.h>
 
 #include <nav/NavMesh.h>
 #include <nav/PatchableMesh.h>
@@ -385,6 +386,27 @@ class NavigationSystem : public ISystem {
 	// Empty off meshed ground, and when no spot beside the obstacle or the band stands clear. Never a
 	// point inside a placed obstacle or a built wall.
 	[[nodiscard]] StandPoints standPointsBeside(glm::vec2 target, glm::vec2 from, float agentRadiusMeters) const;
+
+	// The meshed faces that meet the box from `lower` to `upper`, reached from the faces under `seeds`, in millimetres:
+	// those a mover may stand on (walkable in truth), those he may not, and the edges where standable ground ends,
+	// against a face he may not stand on or against the mesh's edge. The faces only the rings of `openUnder` cover read as the
+	// ground beneath them, as if those were gone.
+	struct GroundNear {
+		std::vector<geometry::Ring>										open;
+		std::vector<geometry::Ring>										blocked;
+		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> blockedEdges;
+		std::vector<std::pair<geometry::Vec2i64, geometry::Vec2i64>> meshEdges;
+		// Some of the box is not meshed: a seed off the mesh, or the mesh's edge inside the box.
+		bool reachesUnmeshed = false;
+	};
+	[[nodiscard]] GroundNear groundNear(glm::vec2 lower, glm::vec2 upper, const std::vector<glm::vec2>& seeds, const std::vector<EntityID>& openUnder) const;
+
+	// How far a standing disc keeps clear of what it stands beside, past its radius.
+	static constexpr float kStandMarginMeters = 0.02F;
+
+	// The boxes of the mesh patches that landed since the last call, emptied by it: where ground, water, walls, or
+	// placed obstacles changed. Its one reader takes them each tick.
+	[[nodiscard]] std::vector<std::pair<glm::vec2, glm::vec2>> takeLandedPatchBoxes();
 
 	// The nearest point where a mover of radius `agentRadiusMeters` stands: his whole disc on ground a
 	// route crosses, clear of water, placed obstacles and the mesh's edge, and of the BUILT-wall
@@ -777,6 +799,9 @@ class NavigationSystem : public ISystem {
 	std::uint64_t										   routeTick = 0; // updates so far
 	// The nav mesh's reports since the last slice, collected from its jobs.
 	std::vector<geometry::nav::PatchReport> routeReports;
+	// The boxes of the patches collected since takeLandedPatchBoxes last emptied them.
+	std::vector<std::pair<glm::vec2, glm::vec2>> landedPatchBoxes;
+	static constexpr std::size_t				 kMaxLandedPatchBoxes = 1024;
 	bool									sliceStarted	 = false;
 	double									sliceMs			 = 0.0; // written by the route worker
 	bool									holdingLimits	 = false;

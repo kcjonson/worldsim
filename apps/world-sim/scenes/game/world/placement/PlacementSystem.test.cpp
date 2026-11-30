@@ -10,6 +10,7 @@
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
 #include <assets/TurnQuanta.h>
+#include <assets/UseAreaRoom.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
@@ -19,6 +20,7 @@
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlacedNothing.test.h>
+#include <ecs/systems/UseRoom.h>
 #include <world/chunk/ChunkManager.h>
 #include <world/chunk/SyntheticWorldSampler.h>
 
@@ -609,4 +611,134 @@ TEST_F(PlacementUnbuiltSiteTest, InstallTargetSearchKeepsOffTheSite) {
 	EXPECT_FALSE(unbuiltSites.front().contains(*target));
 	EXPECT_GE(glm::distance(*target, station), 0.99F);
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, {4.0F, 8.0F}, 0));
+}
+
+namespace {
+
+	// The shipped test station: a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it.
+	void loadTestPartsStation() {
+		std::filesystem::path root = std::filesystem::path(__FILE__);
+		for (int up = 0; up < 7; ++up) {
+			root = root.parent_path();
+		}
+		ASSERT_TRUE(assets::loadTestViewConfig());
+		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions((root / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string()));
+		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("TestPartsStation"), nullptr);
+	}
+
+	constexpr world_sim::PlacementSystem::PlacementRules kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
+
+} // namespace
+
+// Rules 6 and 7 (rotatable-placed-items 14.2): a station whose strip a box already fills has no room to use it, and a box
+// set down in an installed station's strip would block it. Beside it, each is placeable.
+TEST_F(PlacementFordTest, NoRoomToUseItAndBlocksAnotherItem) {
+	loadTestPartsBox();
+	loadTestPartsStation();
+	placement->cancel();
+	const Foundation::Vec2 stationAt{10.0F, kCreekY + 5.0F};
+	placement->spawnEntity("TestPartsStation", stationAt, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+
+	const Foundation::Vec2 inStrip{stationAt.x, stationAt.y + 0.75F};
+	EXPECT_EQ(placement->refusalAt("TestPartsBox", inStrip, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::BlocksAnotherItem);
+	EXPECT_EQ(placement->refusalAt("TestPartsBox", {stationAt.x + 2.0F, stationAt.y}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt);
+
+	const Foundation::Vec2 boxAt{stationAt.x + 5.0F, stationAt.y};
+	placement->spawnEntity("TestPartsBox", boxAt, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	EXPECT_EQ(
+		placement->refusalAt("TestPartsStation", {boxAt.x, boxAt.y - 0.75F}, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::NoRoomToUse
+	) << "its strip is under the box";
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", {boxAt.x, boxAt.y + 1.5F}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt)
+		<< "its strip faces away from the box";
+}
+
+// Rule 6 on the edge of what is seen: a station on seen ground whose strip lies on unseen ground reads "Use area
+// unexplored"; the dev verbs' rules take it.
+TEST_F(PlacementVisibilityTest, AUseAreaOnUnseenGroundIsUnexplored) {
+	loadTestPartsStation();
+	// Turned so its front faces +x, its body just inside the seen disc and its strip outside it.
+	const Foundation::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.45F, 0.0F};
+	const uint32_t		   facingEast = assets::turnQuantaFromDegrees(270.0);
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", edge, facingEast, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::UseAreaUnexplored);
+	EXPECT_EQ(
+		placement->refusalAt("TestPartsStation", edge, facingEast, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Dev), std::nullopt
+	);
+}
+
+// Installed there, the same station is not blocked but unexplored: no toast, no NowhereToStand, and its state says so
+// (rotatable-placed-items 12).
+TEST_F(PlacementVisibilityTest, AnInstalledStationWithItsStripUnseenIsUnexploredNotBlocked) {
+	loadTestPartsStation();
+	const Foundation::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.45F, 0.0F};
+	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", edge, assets::turnQuantaFromDegrees(270.0));
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	const ecs::PlacedItemIndex::Entry* entry = seen.world.getSystem<ecs::PlacedItemSystem>().items().find(station);
+	ASSERT_NE(entry, nullptr);
+	EXPECT_EQ(entry->use, ecs::UseState::Unexplored);
+	EXPECT_FALSE(ecs::nowhereToStand(seen.world, station));
+}
+
+// The seen edge runs across a use area with room on both sides of it: every standing piece lies on seen ground, and a
+// stand point asked for from the unseen side is on seen ground (rotatable-placed-items 4.2).
+TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround) {
+	assets::AssetDefinition bench;
+	bench.defName = "Test_WideUseAreaBench";
+	bench.assetType = assets::AssetType::Parts;
+	assets::PartsAsset parts{.bodyTopMeters = 0.9F};
+	// A strip 4 m by 2 m in front of the body (+y at turn 0), reaching 3.5 m to its right.
+	parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.5F, 0.4F}, {3.5F, 0.4F}, {3.5F, 2.4F}, {-0.5F, 2.4F}}}}});
+	bench.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+	bench.partsColliders.push_back(
+		{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.5F, -0.3F}, {0.5F, -0.3F}, {0.5F, 0.3F}, {-0.5F, 0.3F}}}
+	);
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(bench));
+	// The strip spans x from 2 m inside the seen disc to 2 m outside it, y from -1 to 1.
+	constexpr float		 kRadius = world_sim::testing::kSeenRadiusMeters;
+	const glm::vec2		 at{kRadius - 1.5F, -1.4F};
+	const ecs::EntityID item = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(item, ecs::Position{at});
+	seen.world.addComponent<ecs::Rotation>(item, ecs::Rotation{0.0F});
+	seen.world.addComponent<ecs::Appearance>(item, ecs::Appearance{"Test_WideUseAreaBench"});
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	ASSERT_TRUE(navigation->isValidPosition({kRadius + 1.0F, 0.0F})) << "the unseen half is meshed";
+	const ecs::PlacedItemIndex::Entry* entry = seen.world.getSystem<ecs::PlacedItemSystem>().items().find(item);
+	ASSERT_NE(entry, nullptr);
+	EXPECT_EQ(entry->use, ecs::UseState::Usable);
+	ASSERT_FALSE(entry->standing.empty());
+	for (const geometry::RegionPolygon& piece : entry->standing.pieces) {
+		EXPECT_TRUE(seen.visibility.isSeen(assets::pointInside(piece)));
+		for (const geometry::Vec2i64& micrometres : piece.outer) {
+			const glm::vec2 corner{static_cast<float>(micrometres.x) * 1.0e-6F, static_cast<float>(micrometres.y) * 1.0e-6F};
+			EXPECT_LE(glm::length(corner), kRadius + 0.05F) << "standing reaches unseen ground at (" << corner.x << ", " << corner.y << ")";
+		}
+	}
+	const std::optional<glm::vec2> stand = ecs::standPointIn(*navigation, entry->standing, {kRadius + 3.0F, 0.0F}, geometry::nav::kNoComponent);
+	ASSERT_TRUE(stand.has_value());
+	EXPECT_TRUE(seen.visibility.isSeen(*stand)) << "stand point (" << stand->x << ", " << stand->y << ") is unseen";
+}
+
+// An item moved a short way reads the ground under its own old body as open: a station slid back so its strip lies where
+// its body stood has room (rule 6), and the same spot is refused to any other item.
+TEST_F(PlacementFordTest, AStationMovedBackOverItsOwnSpotHasRoom) {
+	loadTestPartsStation();
+	placement->cancel();
+	const Foundation::Vec2 stationAt{10.0F, kCreekY + 5.0F};
+	const ecs::EntityID	   station = placement->spawnEntity("TestPartsStation", stationAt, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	navigation->finishPendingBuilds();
+	ASSERT_TRUE(navigation->placedObstacleInNavMesh(station));
+	const Foundation::Vec2 back{stationAt.x, stationAt.y - 0.7F};
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", back, 0, station, kPlayer), std::nullopt);
+	EXPECT_EQ(placement->refusalAt("TestPartsStation", back, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::NoRoomToUse);
 }

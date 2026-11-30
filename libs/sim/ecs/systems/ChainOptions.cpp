@@ -8,6 +8,7 @@
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "NavigationSystem.h"
+#include "PlacedItemSystem.h"
 #include "TimeSystem.h"
 
 #include "../ActionEntries.h"
@@ -224,6 +225,7 @@ namespace ecs {
 			.destinationPosition = goal.destinationPosition,
 			.item = item,
 			.builderSpots = goal.builderSpots,
+			.nowhereToStand = GoalTaskRegistry::Get().nowhereToStand(goal.id),
 		};
 		const auto* config = world.isAlive(goal.destinationEntity) ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
 		const auto* itemDef = registry.getDefinitionById(item);
@@ -246,6 +248,7 @@ namespace ecs {
 			// One name lookup for the box, one for each kind of item it holds.
 			const uint64_t key = hashWorldEntity(at.value, registry.getDefNameId(appearance.defName));
 			const bool	   packaged = world.hasComponent<Packaged>(box);
+			const bool	   noRoom = nowhereToStand(world, box);
 			const size_t   first = boxes.size();
 			for (const ItemStack& stack : store.items) {
 				const auto same = std::find_if(boxes.begin() + static_cast<std::ptrdiff_t>(first), boxes.end(), [&](const queries::KnownBox& known) {
@@ -265,13 +268,14 @@ namespace ecs {
 					.quantity = stack.quantity,
 					.priority = itemDef != nullptr ? static_cast<uint8_t>(config.getPriorityFor(itemDef->defName, itemDef->category)) : uint8_t{0},
 					.packaged = packaged,
+					.nowhereToStand = noRoom,
 				});
 			}
 		}
 		for (const queries::KnownBox& known : boxes) {
 			mix(static_cast<uint64_t>(known.box));
 			mix((uint64_t{known.item} << 32) | known.quantity);
-			mix((uint64_t{known.priority} << 1) | (known.packaged ? 1U : 0U));
+			mix((uint64_t{known.priority} << 2) | (known.packaged ? 1U : 0U) | (known.nowhereToStand ? 2U : 0U));
 		}
 		return stamp;
 	}
@@ -645,6 +649,9 @@ namespace ecs {
 			.generator = &m_rng,
 			.routeEnds = &m_routeEnds,
 		};
+		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
+			queryWorld.placedItems = &items->items();
+		}
 		if (evaluator->readsBoxes(query)) {
 			queryWorld.boxes = colonyBoxes(queryWorld.boxesStamp);
 		}

@@ -2,6 +2,7 @@
 
 #include "scenes/shared/SalalUi.h"
 
+#include <ecs/systems/PlacedItemSystem.h>
 #include <ui/Context.h>
 #include <ui/components/ListRow.h>
 #include <ui/components/ProgressBar.h>
@@ -214,12 +215,19 @@ namespace world_sim {
 		});
 		step("+1", 1);
 		step("+10", 10);
-		details.addChild<ui::Button>({
+		const ui::Ref<ui::Component> adding = details.addChild<ui::Component>({
 			.margin = {kPickerGap, 0.0F, 0.0F, 0.0F},
+			.layout = {.display = ui::Display::Flex, .flexWrap = ui::FlexWrap::Wrap, .gap = 8.0F, .alignItems = ui::AlignItems::Center},
+		});
+		addButton = adding.addChild<ui::Button>({
+			.layout = {.flexShrink = 0.0F},
 			.label = "Add to Queue",
 			.variant = ui::ButtonVariant::Primary,
 			.onPress = [this] { addToQueue(); },
 		});
+		// A station with nowhere to stand takes no new order (rotatable-placed-items 12): said where the order is given.
+		blockedNote = adding.addChild<ui::Text>({.style = body(theme, tokens::color::statusWarn), .text = "Blocked: nowhere to stand"});
+		blockedNote.get()->setVisible(false);
 
 		// The queue.
 		const ui::Ref<ui::Component> right = columns.addChild<ui::Component>(
@@ -250,6 +258,11 @@ namespace world_sim {
 		}
 		if (full || change == CraftingDialogModel::UpdateType::Queue) {
 			showQueue();
+		}
+		if (const bool nowhere = ecs::nowhereToStand(world, model.stationId()); fresh || nowhere != stationBlocked) {
+			stationBlocked = nowhere;
+			addButton.get()->setEnabled(!nowhere);
+			blockedNote.get()->setVisible(nowhere);
 		}
 		fresh = false;
 		detailsChanged = false;

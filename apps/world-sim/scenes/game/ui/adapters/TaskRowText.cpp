@@ -12,6 +12,9 @@ namespace world_sim::adapters {
 		/// The status, its flags, and the status's own part of the detail.
 		TaskRowText rowStatus(const TaskRowFacts& facts) {
 			const bool working = !facts.workers.empty();
+			if (facts.nowhereToStand) {
+				return {.status = "Blocked: nowhere to stand", .blocked = true};
+			}
 			if (facts.buildSite) {
 				if (!facts.underConstruction) {
 					return {.status = "Needs materials", .detail = facts.workers, .blocked = true};
@@ -87,6 +90,10 @@ namespace world_sim::adapters {
 		appendPart(detail, quantityText(facts.needed, facts.onTheWay));
 		if (facts.workers.empty() && !facts.knownTo.empty()) {
 			appendPart(detail, "known to " + facts.knownTo);
+		}
+		// The hint only where the row carries no count of its own: a feeder row reads its count, the item's row the hint.
+		if (facts.nowhereToStand && detail.empty()) {
+			detail = "move what is in the way";
 		}
 		row.detail = std::move(detail);
 		return row;

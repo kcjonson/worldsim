@@ -1,15 +1,15 @@
 # Scenario 20: Drawing tools
 
 **Status:** ready  
-**Last verified:** 2026-11-20, in two runs: steps 1 to 32 with the crew landing west of the river, before steps 36 to 44 existed; and steps 36 to 44 by injected input in a game from `--scene=game` with reveal on. Steps 33 to 35 are person-only and were not run
+**Last verified:** 2026-11-29, on one launch by injected input: steps 1 to 14 and 19 to 32 (step 32 checked that the five helper lines are gone, not the four Rectangle rows); then, after the presets were reordered, steps 45 to 50 alone in a fresh Quick Start game, so with the 1 m grid where step 20 leaves 0.5 m. Steps 15 to 18 and 36 to 44 were last run 2026-11-20, when Settings opened from the main menu only: 15 to 18 with steps 1 to 32 and the crew landing west of the river, 36 to 44 in a game from `--scene=game` with reveal on. Steps 33 to 35 are person-only and were not run
 
-Verifies what scenarios 03 and 04 leave out of the drawing tools: the Rectangle tool's quieter edge cases, Freeform with every helper off, each Drawing Setting no other scenario turns on, and the key guide's rows for the opening and Add tools and for the helper legend.
+Verifies what scenarios 03 and 04 leave out of the drawing tools: the Rectangle tool's quieter edge cases, Freeform with every helper off, each Drawing Setting no other scenario turns on, the three Drawing Settings presets, and the key guide's rows for the opening and Add tools and for the helper legend.
 
 ---
 
 ## Preconditions
 
-A fresh launch of world-sim with no game started (the settings below are changed from the main menu and hold for the process, so this scenario runs on its own launch). No colonist or item is needed.
+A fresh launch of world-sim with no game started (the Drawing Settings below, the foundation tool Build > Foundation opens among them, are changed from the pause menu and hold for the process, so this scenario runs on its own launch). No colonist or item is needed.
 
 ---
 
@@ -21,7 +21,7 @@ Launch without `--scene=game`, so the splash and main menu show:
 build\apps\world-sim\RelWithDebInfo\world-sim.exe --http-port <PORT> --background --no-settings
 ```
 
-Pick Enter Expedition, then Quick Start. The menus' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash, `menu_quick_start` and `menu_settings` on the main menu, and in Settings `settings_back`, a switch per `drawing_<name>_toggle` (`drawing_align_existing_toggle`, `drawing_round_lengths_toggle`, `drawing_guides_from_world_axes_toggle` and the rest) and `drawing_grid_spacing`, whose 0.5 meters segment has no id and is clicked by its text. A switch's row spans the width, so click the switch at the row's left. Poll `?what=colonists` until it answers 200, then centre the camera and read it:
+Pick Enter Expedition, then Quick Start. The menus' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash, `menu_quick_start` on the main menu, `top_bar_menu` in the game, `pause_menu_settings`, `pause_menu_resume` and `pause_menu_main_menu` in the pause menu, and in Settings `settings_back`, the presets `drawing_preset_basic`, `drawing_preset_freeform` and `drawing_preset_helpers`, a switch per `drawing_<name>_toggle` (`drawing_align_existing_toggle`, `drawing_round_lengths_toggle`, `drawing_guides_from_world_axes_toggle` and the rest, each reading its state as `value`) and `drawing_grid_spacing`, whose 0.5 meters segment has no id and is clicked by its text. A switch's row spans the width, so click the switch at the row's left. The settings list scrolls on a short window: to reach a row below its bottom, move the pointer onto the list and scroll (`ev=move,x,y`, then `ev=scroll,x,y,-10`). Poll `?what=colonists` until it answers 200, then centre the camera and read it:
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/control?action=camera&x=40&y=10&zoom=3"
@@ -52,17 +52,17 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 16. Move the pointer out of the window and back: `followingPointer` is false with `pointer` null, then true.
 17. Click (44, 9) and leave the pointer on it: no red reason beside the cursor, `status.hint` is "Keep placing points" and `verdict.proposed` is false. Press Backspace.
 18. Press `?` (inject `char,63`): `keyGuide.collapsed` is true and the guide is a "Keys ?" chip. Press Esc once: `tool` is `none`.
-19. Open the top bar's Menu, pick Main Menu, then Settings: the Drawing Settings section shows.
-20. Switch Align to existing buildings on and Round lengths to 0.1 m off, and pick 0.5 meters under Grid spacing: the two switches read on and off, and 0.5 meters is the picked segment.
-21. Pick Back, then Quick Start: a new game shows, and `settings.roundLengths` is false and `settings.rectangleGridSpacingMeters` is 0.500.
+19. Open the top bar's Menu, then pick Settings: the Drawing Settings section shows over the paused game.
+20. Switch Align to existing buildings on and Round lengths to 0.1 m off, and pick 0.5 meters under Grid spacing (scroll the list down to reach it): the two switches read on and off, and 0.5 meters is the picked segment.
+21. Pick Back, then the pause menu's Main Menu, then Quick Start: a new game shows without step 11's foundation, and `settings.roundLengths` is false, `settings.rectangleGridSpacingMeters` is 0.500 and `settings.foundationTool` is `Freeform`.
 22. Centre the camera again, then make a triangle with a slanting edge as a built foundation (`curl.exe "http://127.0.0.1:<PORT>/api/dev/foundation?pts=30,10;36,10;33,14&material=Wood&built=1"`, quoted so the shell leaves the `;` alone): `?what=construction` lists it `Built`.
-23. Pick Build, then Foundation (Rectangle opens, the first pick of this game), and move to (46.3, 8.2): `snap.point` is (46.5, 8). Click, then move to (50.8, 12.4): `rectangle.sizeLabel` is "4.5 m x 4.5 m". Press Esc.
+23. Pick Build, then Foundation (Freeform opens, the tool picked in step 7), then Rectangle in the strip's picker, and move to (46.3, 8.2): `snap.point` is (46.5, 8). Click, then move to (50.8, 12.4): `rectangle.sizeLabel` is "4.5 m x 4.5 m". Press Esc.
 24. Pick Freeform and click (40, 12), then move to (46.37, 12.31): `snap.lengthSnap` is `None` and `snap.segmentLengthMeters` is not a multiple of 0.1.
 25. Move to (41.5, 10), on the line from the point parallel to the triangle's slanting edge: `snap.guides[0].source` is `NearbyStructure` and its `relation` is `Parallel`; a guide line shows. Press Esc twice: `tool` is `none`.
-26. Open the top bar's Menu, pick Main Menu, then Settings: the Drawing Settings section shows.
+26. Open the top bar's Menu, then pick Settings: the Drawing Settings section shows.
 27. Switch Align to existing buildings off, and Guides from the world axes, Crossings, Common lengths, Guide distances and Angle readout on: each reads as set. Leave Round lengths off (step 29's exact 6.500 needs it) and the grid as it is.
-28. Pick Back, then Quick Start: a new game shows, and `settings.guidesFromWorldAxes` is true and `settings.roundLengths` is still false.
-29. Centre the camera again, pick Build, Foundation, then Freeform. Click (36, 8), then move to (36.1, 14.5): `snap.guides[0].source` is `WorldAxes` and its `distanceFromNodeMeters` is 6.500, and a number reading `6.50 m` sits on the guide.
+28. Pick Back, then Main Menu, then Quick Start: a new game shows, and `settings.guidesFromWorldAxes` is true and `settings.roundLengths` is still false.
+29. Centre the camera again, then pick Build, Foundation (Freeform opens, step 24's pick). Click (36, 8), then move to (36.1, 14.5): `snap.guides[0].source` is `WorldAxes` and its `distanceFromNodeMeters` is 6.500, and a number reading `6.50 m` sits on the guide.
 30. Click (42, 12), then move to (36.1, 12.1): `snap.kind` is `GuideCrossing` and `snap.point` is (36, 12), and a dot marks the crossing with both guides drawn.
 31. Look at the key guide: under the six Freeform rows it lists "Lined up with something", "A square corner", "Two guides cross", "= and ticks: same length as an edge already built" and "Arc and degrees: the corner's angle", each with its mark, then the "? or H hides this" line.
 32. Press Esc twice, then pick Build, Foundation, and Rectangle in the picker: the key guide lists the four Rectangle rows and none of those five lines. Press Esc: `tool` is `none`.
@@ -78,6 +78,12 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 42. Pick Build, then Wall and move the pointer twice (the first move only wakes it, as in step 37) to (DOOR_X, 14), 4 m south of the wall on the same foundation, where DOOR_X is the door's `x` in `?what=construction`. Click: `status.pointCount` is 1. Move to the door's centre (DOOR_X, 10): `verdict.valid` is false and `status.message` reads "an opening is in the way". Click: `status.pointCount` stays 1, no wall is added, and a toast reads "Invalid point: an opening is in the way".
 43. Move the pointer to the midpoint between the door and the window on the wall, (MID, 10) with MID halfway between DOOR_X and WINDOW_X (about 1 m clear of each one's edge): `verdict.valid` is true. Click, then press Enter: `?what=construction` lists the new wall from (DOOR_X, 14) to there, the host wall in two pieces, and the door on the first piece at the same `x`. Press Esc until `tool` is `none`.
 44. Pick Build, then Wall and move the pointer twice to the door's centre (DOOR_X, 10): `status.message` reads "an opening is in the way". Click: `status.pointCount` stays 0 and the same toast shows. Press Esc until `tool` is `none`.
+45. Open the top bar's Menu, then Settings: under "// DRAWING SETTINGS" three buttons sit in a row, Basic, Freeform and Freeform with helpers, with a line under them. Pick Freeform with helpers: the eight helper switches (Angle steps to Angle readout) and Round lengths read on, Show key guide is as it was, 0.5 meters is still picked, and no button stays highlighted.
+46. Pick Freeform: the eight helper switches read off, Round lengths on, and Show key guide and the grid as before.
+47. Pick Basic: the switches read as after step 46. Pick Freeform again, Back, then Resume: `settings.foundationTool` is `Freeform`, the eight helpers false and `settings.roundLengths` true. Pick Build, then Foundation: `tool` is `foundationFreeform`.
+48. With that tool on and nothing placed, open the Menu, then Settings, pick Basic, then Back: `tool` is `foundationRectangle` and `settings.foundationTool` is `Rectangle`. Pick Resume, press Esc, then pick Build, Foundation: `tool` is `foundationRectangle`. Pick Freeform in the strip's picker: `settings.foundationTool` is `Freeform`.
+49. Click (40, 10) and (46, 10): `status.pointCount` is 2. Open the Menu, then Settings, pick Basic, Back, then Resume: `tool` is still `foundationFreeform` with `status.pointCount` 2, and `settings.foundationTool` is `Rectangle`. Press Esc: `status.pointCount` is 0 and `tool` is still `foundationFreeform`. Press Esc again, then pick Build, Foundation: `tool` is `foundationRectangle`. Press Esc until `tool` is `none`.
+50. Open the Menu, then Settings, pick Freeform with helpers, Back, then Resume. Pick Build, Foundation (Freeform opens, the preset's tool), click (40, 10) and (46, 10), then move to (49.1, 6.9): `snap.kind` is `Angle`, with an `AngleStep` guide from (46, 10), and `snap.segmentLengthMeters` is 4.400. Press Esc until `tool` is `none`.
 
 ---
 
@@ -86,9 +92,9 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 ```
 GET /api/state?what=drawing
   -> tool == "none"
-  -> settings.guidesFromWorldAxes == true && settings.guideCrossings == true
-  -> settings.roundLengths == false && settings.rectangleGridSpacingMeters == 0.5
-  -> settings.alignToExistingBuildings == false
+  -> every helper true (step 50's Freeform with helpers), settings.roundLengths == true
+  -> settings.rectangleGridSpacingMeters == 0.5 && settings.showKeyGuide == true
+  -> settings.foundationTool == "Freeform" (step 50's preset)
 ```
 
 ---
@@ -103,6 +109,6 @@ GET /api/state?what=drawing
 
 ## Notes
 
-Settings open only from the main menu and last for the launch, so the steps visit them twice: Align to existing buildings, Round lengths and the grid first (the foundation from step 22 gives Align a building to line up with), then the helpers that need no building. Round lengths stays off through the second visit. Steps 19 to 21 and 26 to 28 lose the game they leave, which is why step 22 re-makes a foundation. A new game opens with the key guide unfolded.
+Settings open from the pause menu (the top bar's Menu, then Settings) over the paused game, and last for the launch. The steps visit them twice for the switches: Align to existing buildings, Round lengths and the grid first (the foundation from step 22 gives Align a building to line up with), then the helpers that need no building. Round lengths stays off through the second visit. Steps 21 and 28 then start a new game from the pause menu's Main Menu, so the next part draws on clear ground, which is why step 22 re-makes a foundation; the settings, the foundation tool included, carry into it. Steps 45 to 50 stay in one game: a preset applies as Settings closes, a foundation tool left on with nothing placed switches to the preset's tool, and one with a shape in progress keeps its tool until the next Build > Foundation, even once Esc has cleared the shape. A new game opens with the key guide unfolded.
 
 Crossings needs at least one guide source on; the world axes are that source here. Steps 33 to 35 need a held modifier key, which injected input cannot send.

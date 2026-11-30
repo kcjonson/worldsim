@@ -10,6 +10,10 @@
 #include "WallStandPoint.h"
 #include "NavigationSystem.h"
 #include "PhysicsSystem.h"
+#include "CraftingGoalSystem.h"
+#include "PlacedItemSystem.h"
+#include "StorageGoalSystem.h"
+#include "UseRoom.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
 #include "FootprintRectangle.test.h"
@@ -34,6 +38,7 @@
 #include "../components/MemoryQueries.h"
 #include "../components/Movement.h"
 #include "../components/NavPath.h"
+#include "../components/Packaged.h"
 #include "../components/Needs.h"
 #include "../components/PlayerControlled.h"
 #include "../components/Skills.h"
@@ -50,6 +55,7 @@
 #include <queries/QueryEvaluator.h>
 
 #include "assets/AssetRegistry.h"
+#include "assets/PartsAsset.h"
 #include "assets/ConstructionRegistry.h"
 #include "assets/PriorityConfig.h"
 #include "assets/RecipeDef.test.h"
@@ -8014,6 +8020,52 @@ namespace ecs::test {
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Recreation).value, 50.0F) << "never relaxed at the next one";
 	}
 
+	// A chain's query target that is a parts item used from a use area (rotatable-placed-items 12): the query's route end
+	// is the stand point in the area (QueryWorld::placedItems), and he acts standing in it, never behind the item, where he
+	// starts.
+	TEST_F(ChainMeshTest, AChainsQueryTargetInAPartsItemEndsOnItsStandPointInTheUseArea) {
+		world->registerSystem<PlacedItemSystem>();
+		assets::AssetDefinition well;
+		well.defName = "Test_UseAreaWell";
+		well.assetType = assets::AssetType::Parts;
+		assets::PartsAsset parts{.bodyTopMeters = 0.9F};
+		parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.3F}, {0.6F, 0.3F}, {0.6F, 1.1F}, {-0.6F, 1.1F}}}}});
+		well.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		well.partsColliders.push_back(
+			{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
+		);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(well));
+		constexpr glm::vec2 kWellAt{20.0F, 20.0F};
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		const EntityID item = world->createEntity();
+		world->addComponent<Position>(item, Position{kWellAt});
+		world->addComponent<Rotation>(item, Rotation{0.0F});
+		world->addComponent<Appearance>(item, Appearance{"Test_UseAreaWell"});
+		const EntityID colonist = createTester(kWellAt + glm::vec2{0.0F, -3.0F});
+		addKnownEntity(colonist, kWellAt, kWaterDefId, assets::CapabilityType::Drinkable);
+		nav->finishPendingBuilds();
+		std::optional<glm::vec2> routeEnd;
+		std::optional<glm::vec2> actedFrom;
+		for (int i = 0; i < 1500 && !actedFrom.has_value(); ++i) {
+			world->update(kTick);
+			if (!routeEnd.has_value() && unwinding(colonist)) {
+				routeEnd = getTask(colonist)->chain.stepTarget.goal;
+			}
+			if (unwinding(colonist) && world->getComponent<Action>(colonist)->isActive()) {
+				actedFrom = world->getComponent<Position>(colonist)->value;
+			}
+		}
+		ASSERT_TRUE(routeEnd.has_value()) << "the chain never started";
+		const glm::vec2 end = *routeEnd - kWellAt;
+		EXPECT_TRUE(end.y >= 0.3F && end.y <= 1.1F && std::abs(end.x) <= 0.6F)
+			<< "the query's route end is not in the use area: (" << end.x << ", " << end.y << ")";
+		ASSERT_TRUE(actedFrom.has_value()) << "never relaxed at the item";
+		const glm::vec2 local = *actedFrom - kWellAt;
+		EXPECT_GE(local.y, 0.3F + 0.25F) << "not standing in the use area: (" << local.x << ", " << local.y << ")";
+		EXPECT_LE(local.y, 1.1F);
+		EXPECT_LE(std::abs(local.x), 0.6F);
+	}
+
 	// Every water he knows sealed for his width, obstacles felled far off every few ticks: over 10 s at 60
 	// ticks a second, the route requests he makes (his needs' and his wanders') stay few. Rounds of a
 	// sealed need are asked again only as verdicts reach kVerdictMinTicks.
@@ -8601,6 +8653,422 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_GT(store.getQuantity("Berry"), 0U) << "the cut never reached the station";
+	}
+
+	// Use areas and blocked items (rotatable-placed-items 12): a parts station worked only from a strip in front of it,
+	// with its real goal systems and the placed item system that judges its room.
+	class AIDecisionUseAreaTest : public AIDecisionHarvestStandTest {
+	  protected:
+		static constexpr const char* kStation = "Test_UseAreaStation";
+		static constexpr const char* kBlocker = "Test_UseAreaBlocker";
+		static constexpr const char* kTable = "Test_UseAreaTable";
+		static constexpr glm::vec2	 kStationAt{20.0F, 20.0F};
+
+		void SetUp() override {
+			AIDecisionHarvestStandTest::SetUp();
+			world->registerSystem<PlacedItemSystem>().setBlockedCallback([this](EntityID, const std::string&) { ++blockedToasts; });
+			world->registerSystem<CraftingGoalSystem>();
+			registerUseAreaDefs();
+			assets::RecipeDef recipe;
+			recipe.defName = "Recipe_Nothing";
+			recipe.label = recipe.defName;
+			recipe.workAmount = assets::kTestRecipeWorkAmount;
+			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+		}
+
+		static void registerUseAreaDefs() {
+			// A table 3 m square whose install target can stand over a whole use area.
+			assets::AssetDefinition table;
+			table.defName = kTable;
+			table.assetType = assets::AssetType::Parts;
+			table.parts = std::make_shared<const assets::PartsAsset>(assets::PartsAsset{.bodyTopMeters = 0.8F});
+			table.partsColliders.push_back(
+				{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-1.5F, -1.5F}, {1.5F, -1.5F}, {1.5F, 1.5F}, {-1.5F, 1.5F}}}
+			);
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(table));
+			// A bench 1.2 m by 0.6 m used from 0.3 m to 1.1 m in front of it (+y at turn 0).
+			assets::AssetDefinition station;
+			station.defName = kStation;
+			station.assetType = assets::AssetType::Parts;
+			assets::PartsAsset parts{.bodyTopMeters = 0.9F};
+			parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.3F}, {0.6F, 0.3F}, {0.6F, 1.1F}, {-0.6F, 1.1F}}}}});
+			station.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+			station.partsColliders.push_back(
+				{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
+			);
+			station.capabilities.craftable = assets::CraftableCapability{};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(station));
+			// A box filling the strip but for 2 cm along the bench, where no colonist fits.
+			assets::AssetDefinition blocker;
+			blocker.defName = kBlocker;
+			blocker.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.75F, 0.44F}});
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(blocker));
+		}
+
+		// A crate of `defName` waiting to be installed at `target`, its install target in the index and in no mesh.
+		EntityID addPending(const char* defName, glm::vec2 target) {
+			const EntityID crate = world->createEntity();
+			world->addComponent<Position>(crate, Position{kStationAt + glm::vec2{-8.0F, -6.0F}});
+			world->addComponent<Appearance>(crate, Appearance{defName});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = target});
+			return crate;
+		}
+
+		void run(int ticks) {
+			for (int i = 0; i < ticks; ++i) {
+				world->update(kTick);
+			}
+		}
+
+		EntityID addStation() {
+			GoalTaskRegistry::Get().clear();
+			const EntityID station = world->createEntity();
+			world->addComponent<Position>(station, Position{kStationAt});
+			world->addComponent<Rotation>(station, Rotation{0.0F});
+			world->addComponent<Appearance>(station, Appearance{kStation});
+			world->addComponent<WorkQueue>(station).addJob("Recipe_Nothing", 3);
+			world->addComponent<Inventory>(station, Inventory::createForStorage());
+			return station;
+		}
+
+		EntityID addBlocker() {
+			const EntityID box = world->createEntity();
+			world->addComponent<Position>(box, Position{kStationAt + glm::vec2{0.0F, 0.76F}});
+			world->addComponent<Appearance>(box, Appearance{kBlocker});
+			return box;
+		}
+
+		[[nodiscard]] UseState useOf(EntityID entity) const {
+			const PlacedItemIndex::Entry* entry = world->getSystem<PlacedItemSystem>().items().find(entity);
+			return entry != nullptr ? entry->use : UseState::Usable;
+		}
+
+		[[nodiscard]] GoalStatus craftStatus(EntityID station) const {
+			const GoalTask* craft = GoalTaskRegistry::Get().getGoalByDestination(station);
+			return craft != nullptr ? craft->status : GoalStatus::Available;
+		}
+
+		int blockedToasts = 0;
+	};
+
+	// The colonist walks round from behind the bench and crafts standing in its use area, never behind it or at its
+	// ends, where a stand-off round the collider would have put him.
+	TEST_F(AIDecisionUseAreaTest, AColonistCraftsStandingInTheUseArea) {
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		const EntityID station = addStation();
+		const EntityID colonist = createColonist(kStationAt + glm::vec2{0.0F, -3.0F});
+		world->addComponent<Action>(colonist, Action{});
+		satisfyAllNeeds(*getNeeds(colonist));
+		std::optional<glm::vec2> craftedFrom;
+		for (int i = 0; i < 1500 && !craftedFrom.has_value(); ++i) {
+			world->update(kTick);
+			const Action* action = world->getComponent<Action>(colonist);
+			if (getTask(colonist)->type == TaskType::Craft && action->isActive()) {
+				craftedFrom = world->getComponent<Position>(colonist)->value;
+			}
+		}
+		ASSERT_TRUE(craftedFrom.has_value()) << "never crafted";
+		EXPECT_EQ(useOf(station), UseState::Usable);
+		const glm::vec2 local = *craftedFrom - kStationAt;
+		EXPECT_GE(local.y, 0.3F + 0.25F) << "not standing in the strip in front: (" << local.x << ", " << local.y << ")";
+		EXPECT_LE(local.y, 1.1F);
+		EXPECT_LE(std::abs(local.x), 0.6F);
+	}
+
+	// A box set down in the strip leaves the bench with nowhere to stand: one toast, its craft NowhereToStand across
+	// later polls (never Blocked or Available), its bills kept, and a colonist on his way there drops the task. The box
+	// taken away, the craft comes back of itself and the bills are worked; set down again, a second toast.
+	TEST_F(AIDecisionUseAreaTest, ABlockedStationPausesItsBillsAndAColonistDropsItsCraft) {
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		const EntityID station = addStation();
+		const EntityID colonist = createColonist(kStationAt + glm::vec2{-8.0F, 3.0F});
+		world->addComponent<Action>(colonist, Action{});
+		satisfyAllNeeds(*getNeeds(colonist));
+		for (int i = 0; i < 200 && getTask(colonist)->type != TaskType::Craft; ++i) {
+			world->update(kTick);
+		}
+		ASSERT_EQ(getTask(colonist)->type, TaskType::Craft) << "never set off to craft";
+		const uint64_t craftInstance = getTask(colonist)->instanceId;
+		const auto	   claimsOfCraft = [&] {
+			std::size_t count = 0;
+			world->getSystem<AIDecisionSystem>().claimIndex().forEachClaim([&](const Claim&, const ClaimHolder& holder) {
+				count += holder.instanceId == craftInstance ? 1U : 0U;
+			});
+			return count;
+		};
+		ASSERT_GT(claimsOfCraft(), 0U) << "the craft claims its station";
+
+		const EntityID box = addBlocker();
+		bool		   dropped = false;
+		for (int i = 0; i < 200; ++i) {
+			world->update(kTick);
+			EXPECT_NE(craftStatus(station), GoalStatus::Blocked);
+			dropped = dropped || getTask(colonist)->type != TaskType::Craft;
+		}
+		// Only lower rungs are left to him (idle), and his claims still go.
+		EXPECT_EQ(claimsOfCraft(), 0U) << "the dropped craft's claims stayed";
+		EXPECT_EQ(useOf(station), UseState::Blocked);
+		EXPECT_EQ(blockedToasts, 1) << "told once, not every tick";
+		EXPECT_EQ(craftStatus(station), GoalStatus::NowhereToStand);
+		EXPECT_TRUE(dropped) << "kept walking to a station with nowhere to stand";
+		EXPECT_NE(getTask(colonist)->type, TaskType::Craft);
+		ASSERT_FALSE(world->getComponent<WorkQueue>(station)->jobs.empty()) << "the bills went";
+		EXPECT_EQ(world->getComponent<WorkQueue>(station)->jobs.front().completed, 0U);
+
+		world->destroyEntity(box);
+		const auto completed = [&] { return world->getComponent<WorkQueue>(station)->jobs.empty() ? 3U : world->getComponent<WorkQueue>(station)->jobs.front().completed; };
+		for (int i = 0; i < 2000 && completed() == 0U; ++i) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(useOf(station), UseState::Usable);
+		EXPECT_GT(completed(), 0U) << "the bills never went on";
+		EXPECT_EQ(blockedToasts, 1);
+
+		addBlocker();
+		for (int i = 0; i < 100; ++i) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(blockedToasts, 2) << "blocked anew after it cleared";
+	}
+
+	// A crate's install target in the strip is an obstacle to the room test though it is in no mesh, and a storage box
+	// with nowhere to stand has its umbrella NowhereToStand.
+	TEST_F(AIDecisionUseAreaTest, APendingTargetBlocksAndAStorageBoxTakesNowhereToStand) {
+		world->registerSystem<StorageGoalSystem>();
+		assets::AssetDefinition box;
+		box.defName = "Test_UseAreaBox";
+		box.assetType = assets::AssetType::Parts;
+		assets::PartsAsset parts{.bodyTopMeters = 0.6F};
+		parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.3F}, {0.6F, 0.3F}, {0.6F, 1.1F}, {-0.6F, 1.1F}}}}});
+		box.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		box.partsColliders.push_back(
+			{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
+		);
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(box));
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+
+		const EntityID storage = world->createEntity();
+		world->addComponent<Position>(storage, Position{kStationAt});
+		world->addComponent<Rotation>(storage, Rotation{0.0F});
+		world->addComponent<Appearance>(storage, Appearance{"Test_UseAreaBox"});
+		world->addComponent<Inventory>(storage, Inventory::createForStorage());
+		StorageConfiguration config;
+		config.rules.push_back({.defName = "Berry", .minAmount = 0, .maxAmount = 10});
+		world->addComponent<StorageConfiguration>(storage, std::move(config));
+		for (int i = 0; i < 70; ++i) {
+			world->update(kTick);
+		}
+		ASSERT_EQ(useOf(storage), UseState::Usable);
+
+		// A packaged blocker waiting to be installed across the strip.
+		const EntityID crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{{12.0F, 22.0F}});
+		world->addComponent<Appearance>(crate, Appearance{"Test_UseAreaBox"});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = kStationAt + glm::vec2{0.0F, 0.92F}});
+		for (int i = 0; i < 70; ++i) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(useOf(storage), UseState::Blocked) << "the pending target is in the way";
+		const GoalTask* umbrella = GoalTaskRegistry::Get().getGoalByDestination(storage);
+		ASSERT_NE(umbrella, nullptr);
+		EXPECT_EQ(umbrella->status, GoalStatus::NowhereToStand);
+
+		// No source while blocked, but its berries are still the colony's stock: the box list chain queries read keeps it.
+		world->getComponent<Inventory>(storage)->addItem("Berry", 3);
+		const EntityID knower = createColonist({12.0F, 18.0F});
+		addKnownEntity(knower, kStationAt, assets::AssetRegistry::Get().getDefNameId("Test_UseAreaBox"), assets::CapabilityType::Storage);
+		ColonyStorageKnowledge knowledge;
+		std::vector<queries::KnownBox> listed;
+		listColonyBoxes(*world, assets::AssetRegistry::Get(), knowledge, listed);
+		ASSERT_EQ(listed.size(), 1U) << "a blocked box's stock is left out of colony_stock";
+		EXPECT_EQ(listed[0].quantity, 3U);
+		EXPECT_TRUE(listed[0].nowhereToStand);
+
+		world->destroyEntity(crate);
+		for (int i = 0; i < 70; ++i) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(useOf(storage), UseState::Usable);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(storage)->status, GoalStatus::Available);
+	}
+
+	// A running chain whose goal's root becomes NowhereToStand is dropped, though it holds against every lower option while
+	// its goal is workable (rotatable-placed-items 12): the status survives the port of work to chains.
+	TEST_F(AIDecisionSystemTest, ARunningChainForANowhereToStandGoalIsDropped) {
+		GoalTask craft;
+		craft.type = GoalType::Craft;
+		craft.owner = GoalOwner::CraftingGoalSystem;
+		craft.destinationEntity = world->createEntity();
+		craft.status = GoalStatus::Available;
+		const uint64_t craftId = GoalTaskRegistry::Get().createGoal(std::move(craft));
+		const auto chainingColonist = [&] {
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			satisfyAllNeeds(*getNeeds(colonist));
+			Task& task = *getTask(colonist);
+			task.type = TaskType::Chain;
+			task.state = TaskState::Moving;
+			task.priorityTier = rungNamed("committed_work");
+			task.chain.goal.goalId = craftId;
+			task.chain.goal.rootGoalId = craftId;
+			task.timeSinceEvaluation = reEvalInterval();
+			return colonist;
+		};
+
+		const EntityID working = chainingColonist();
+		world->update(0.016F);
+		EXPECT_EQ(getTask(working)->type, TaskType::Chain) << "a workable chain holds";
+
+		GoalTaskRegistry::Get().updateGoal(craftId, [](GoalTask& goal) { goal.status = GoalStatus::NowhereToStand; });
+		const EntityID blocked = chainingColonist();
+		world->update(0.016F);
+		EXPECT_NE(getTask(blocked)->type, TaskType::Chain) << "its item has nowhere to stand";
+	}
+
+	// A table's install target holding the whole strip, no edge of it near, blocks the bench; installed, its body reaches
+	// the mesh a tick or more later, and the bench stays blocked through it with no second toast.
+	TEST_F(AIDecisionUseAreaTest, AWholeStripUnderATableTargetStaysBlockedThroughItsInstall) {
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		const EntityID station = addStation();
+		run(5);
+		ASSERT_EQ(useOf(station), UseState::Usable);
+
+		const glm::vec2 target = kStationAt + glm::vec2{0.0F, 0.7F};
+		const EntityID	table = addPending(kTable, target);
+		run(5);
+		EXPECT_EQ(useOf(station), UseState::Blocked);
+		EXPECT_EQ(blockedToasts, 1);
+
+		world->removeComponent<Packaged>(table);
+		world->getComponent<Position>(table)->value = target;
+		world->addComponent<Rotation>(table, Rotation{0.0F});
+		for (int i = 0; i < 60; ++i) {
+			world->update(kTick);
+			ASSERT_EQ(useOf(station), UseState::Blocked) << "usable for a moment at tick " << i << " as the table went in";
+		}
+		EXPECT_EQ(blockedToasts, 1);
+	}
+
+	// Blocked while he crafts: the craft under way (its action running) finishes, and no further one starts; his claims on
+	// the station go with the task.
+	TEST_F(AIDecisionUseAreaTest, ACraftUnderWayFinishesAndNoOtherStarts) {
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		const EntityID station = addStation();
+		const EntityID colonist = createColonist(kStationAt + glm::vec2{-4.0F, 3.0F});
+		world->addComponent<Action>(colonist, Action{});
+		satisfyAllNeeds(*getNeeds(colonist));
+		const auto crafting = [&] { return getTask(colonist)->type == TaskType::Craft && world->getComponent<Action>(colonist)->isActive(); };
+		for (int i = 0; i < 1500 && !crafting(); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(crafting()) << "never crafted";
+		const auto completed = [&] { return world->getComponent<WorkQueue>(station)->jobs.front().completed; };
+		const uint32_t before = completed();
+
+		addPending(kTable, kStationAt + glm::vec2{0.0F, 0.7F});
+		run(400);
+		EXPECT_EQ(useOf(station), UseState::Blocked);
+		EXPECT_EQ(completed(), before + 1) << "the craft under way finishes, and only it";
+		EXPECT_NE(getTask(colonist)->type, TaskType::Craft);
+		for (const Claim& claim : getTask(colonist)->claims) {
+			EXPECT_NE(claim.target(), static_cast<uint64_t>(station)) << "a claim on the station outlived the task";
+		}
+	}
+
+	// The first judgement after a reload knows nothing it could have changed from, so a station still blocked is not told
+	// again.
+	TEST_F(AIDecisionUseAreaTest, AReloadDoesNotToastWhatWasAlreadyBlocked) {
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+		const EntityID station = addStation();
+		addBlocker();
+		run(60);
+		ASSERT_EQ(useOf(station), UseState::Blocked);
+		ASSERT_EQ(blockedToasts, 1);
+
+		assets::AssetRegistry::Get().clearDefinitions();
+		registerUseAreaDefs();
+		run(10);
+		EXPECT_EQ(useOf(station), UseState::Blocked);
+		EXPECT_EQ(blockedToasts, 1);
+	}
+
+	// Use areas on both sides of a river: a colonist on the south bank is sent to the area on his side, though the one
+	// across the water is nearer in a straight line (rotatable-placed-items 12).
+	TEST_F(AIDecisionRiverTest, TheStandPointIsOnHisSideOfTheWater) {
+		world->registerSystem<PlacedItemSystem>();
+		assets::AssetDefinition mat;
+		mat.defName = "Test_UseAreaMat";
+		mat.assetType = assets::AssetType::Parts;
+		assets::PartsAsset parts;
+		parts.useAreas.push_back({.name = "north", .polygons = {{.outer = {{-0.5F, 3.2F}, {0.5F, 3.2F}, {0.5F, 4.2F}, {-0.5F, 4.2F}}}}});
+		parts.useAreas.push_back({.name = "south", .polygons = {{.outer = {{7.5F, -4.5F}, {8.5F, -4.5F}, {8.5F, -3.5F}, {7.5F, -3.5F}}}}});
+		mat.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(mat));
+		const glm::vec2 itemAt{0.0F, kRiverY};
+		const glm::vec2 from{0.0F, kRiverY - 4.0F};
+		meshBand(*world, {from, itemAt + glm::vec2{0.0F, 4.0F}, itemAt + glm::vec2{8.0F, -4.0F}});
+		nav->finishPendingBuilds();
+		ASSERT_FALSE(nav->connected(from, itemAt + glm::vec2{0.0F, 3.7F})) << "the north area must be across the water";
+		const EntityID item = world->createEntity();
+		world->addComponent<Position>(item, Position{itemAt});
+		world->addComponent<Rotation>(item, Rotation{0.0F});
+		world->addComponent<Appearance>(item, Appearance{"Test_UseAreaMat"});
+		for (int i = 0; i < 5; ++i) {
+			world->update(kTick);
+		}
+		const PlacedItemIndex::Entry* entry = world->getSystem<PlacedItemSystem>().items().find(item);
+		ASSERT_NE(entry, nullptr);
+		ASSERT_EQ(entry->standing.pieces.size(), 2U) << "room in both areas";
+		const std::optional<glm::vec2> stand = standPointIn(*nav, entry->standing, from, nav->componentAt(from));
+		ASSERT_TRUE(stand.has_value());
+		EXPECT_GT(stand->x, 7.0F) << "sent across the water to the nearer area";
+	}
+
+	// A box with nowhere to stand is no source for a pull into a box that ranks above it.
+	TEST_F(AIDecisionUseAreaTest, ABlockedBoxIsNoPullSource) {
+		auto&		   registry = assets::AssetRegistry::Get();
+		const uint32_t woodId = registerPullItem(registry, "Wood");
+		registerStorageDef(registry, "Box");
+		assets::AssetDefinition crate;
+		crate.defName = "Test_UseAreaCrate";
+		crate.assetType = assets::AssetType::Parts;
+		assets::PartsAsset parts{.bodyTopMeters = 0.6F};
+		parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.3F}, {0.6F, 0.3F}, {0.6F, 1.1F}, {-0.6F, 1.1F}}}}});
+		crate.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		crate.partsColliders.push_back(
+			{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
+		);
+		crate.capabilities.storage = assets::StorageCapability{};
+		registry.registerTestDefinition(std::move(crate));
+		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
+		nav->finishPendingBuilds();
+
+		const glm::vec2 lowAt = kStationAt;
+		const glm::vec2 highAt = kStationAt + glm::vec2{4.0F, 0.0F};
+		const EntityID	lowBox = makeStorageBox(lowAt, "Test_UseAreaCrate", "Wood", ecs::StoragePriority::Low, 10);
+		world->addComponent<Rotation>(lowBox, Rotation{0.0F});
+		const EntityID highBox = makeStorageBox(highAt, "Box", "Wood", ecs::StoragePriority::High);
+		makeUmbrellaGoal(highBox, highAt, woodId);
+		const auto pullFromLow = [&](glm::vec2 at) {
+			const EntityID colonist = createColonist(at);
+			satisfyAllNeeds(*getNeeds(colonist));
+			addKnownEntity(colonist, lowAt, registry.getDefNameId("Test_UseAreaCrate"), assets::CapabilityType::Storage);
+			addKnownEntity(colonist, highAt, registry.getDefNameId("Box"), assets::CapabilityType::Storage);
+			world->update(kTick);
+			const auto* pull = findPullOption(*getTrace(colonist));
+			return pull != nullptr && pull->haulSourceStorageId == static_cast<uint64_t>(lowBox);
+		};
+		ASSERT_TRUE(pullFromLow(kStationAt + glm::vec2{2.0F, 3.0F})) << "sanity: pulled from while it has room";
+
+		addPending(kTable, lowAt + glm::vec2{0.0F, 0.7F});
+		run(5);
+		ASSERT_EQ(useOf(lowBox), UseState::Blocked);
+		EXPECT_FALSE(pullFromLow(kStationAt + glm::vec2{2.0F, 4.0F}));
 	}
 
 	// A need whose way there detours 60 m from it: water 20 m north behind a long wall the colonist
