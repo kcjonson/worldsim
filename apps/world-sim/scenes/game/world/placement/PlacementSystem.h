@@ -161,7 +161,7 @@ class PlacementSystem {
 	/// Whether `defName` may be set up at `worldPos` turned `turnQuanta`: not on an unbuilt foundation
 	/// (insideUnbuiltSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
 	/// flush against an obstacle or a wall, is clear ground out of any ford (NavigationSystem::isAreaBuildableNow).
-	/// The footprint is the item's collider rings, or just `worldPos` for an item with none. False with no nav system.
+	/// The footprint is every footprint the item covers: its collider rings and its flat parts'. False with no nav system.
 	/// The ground rule of refusalAt.
 	[[nodiscard]] bool footprintBuildableNow(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
 
@@ -205,8 +205,9 @@ class PlacementSystem {
 	/// when none does, so the crate waits for the player to place it.
 	[[nodiscard]] std::optional<glm::vec2> installTargetNear(const std::string& defName, glm::vec2 stationPos, glm::vec2 aim);
 
-	/// Whether `defName` turns when placed: a parts item. Every other def is placed at turn 0.
-	[[nodiscard]] static bool turns(const std::string& defName);
+	/// Whether `defName` is a placed item: a parts def, which the player places, turns, and moves, and the dev verbs
+	/// spawn by the placement rules. Every other def (a tree, a rock, a loose item) is put down at turn 0.
+	[[nodiscard]] static bool isPlacedItem(const std::string& defName);
 
   private:
 	ecs::World*						   ecsWorld = nullptr;
@@ -270,8 +271,7 @@ class PlacementSystem {
 	/// def that is not a parts def.
 	[[nodiscard]] ecs::ItemOutlines outlinesAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
 
-	/// `defName`'s footprint at `worldPos` turned `turnQuanta`: outlinesAt's collider rings, or just `worldPos` when it
-	/// has none.
+	/// `defName`'s footprints at `worldPos` turned `turnQuanta`: outlinesAt's collider rings and flat footprints.
 	[[nodiscard]] std::vector<std::vector<glm::vec2>> footprintAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
 
 	/// The placed item index, from the world's PlacedItemSystem; null when it has none.

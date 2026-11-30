@@ -454,9 +454,8 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// silhouette. Centroid pre-cull first, same as the other dynamic types.
 	SelectionPick furniture;
 	for (auto [entity, pos, appearance] : ecsWorld->view<ecs::Position, ecs::Appearance>()) {
-		// Skip crafting stations (WorkQueue), colonists, and piles
-		if (ecsWorld->getComponent<ecs::WorkQueue>(entity) != nullptr || ecsWorld->getComponent<ecs::Colonist>(entity) != nullptr ||
-			ecsWorld->getComponent<ecs::ResourceStack>(entity) != nullptr) {
+		// Stations are picked above.
+		if (ecsWorld->getComponent<ecs::WorkQueue>(entity) != nullptr) {
 			continue;
 		}
 		// A packaged item in a colonist's hands is not drawn here (DynamicEntityRenderSystem skips it), so it isn't

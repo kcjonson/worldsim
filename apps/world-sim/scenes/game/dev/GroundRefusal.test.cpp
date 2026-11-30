@@ -121,7 +121,7 @@ TEST_F(GroundRefusalTest, SpawnRefusesAPartsItemIntoAnotherItem) {
 
 // Anything else is put down, not built: a loose item goes in the creek, as a dropped one does.
 TEST_F(GroundRefusalTest, SpawnPutsANonFurnitureDefInTheCreek) {
-	ASSERT_FALSE(world_sim::PlacementSystem::turns(kLooseStone));
+	ASSERT_FALSE(world_sim::PlacementSystem::isPlacedItem(kLooseStone));
 	EXPECT_TRUE(world_sim::spawnGroundRefusal(placement, &navigation, kLooseStone, {10.0F, kCreekY}, 0).empty());
 	EXPECT_FALSE(world_sim::spawnGroundRefusal(placement, &navigation, kLooseStone, {500.0F, 500.0F}, 0).empty()) << "ground no mover has meshed";
 }

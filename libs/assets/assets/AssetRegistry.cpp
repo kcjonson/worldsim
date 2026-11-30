@@ -1328,6 +1328,11 @@ namespace assets {
 
 			if (def.assetType == AssetType::Parts) {
 				loadParts(defNode, baseFolder, def, checks);
+			} else if (def.isPlacedItem()) {
+				m_validationReport.add(
+					Severity::Error, def.defName, "assetType",
+					"a station, storage, or furniture is placed by the player, so it is a parts def (<assetType>parts</assetType>); it can't be placed"
+				);
 			}
 
 			// Store base folder for relative path resolution

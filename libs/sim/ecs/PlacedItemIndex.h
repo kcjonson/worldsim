@@ -46,11 +46,13 @@ namespace ecs {
 	struct ItemOutlines {
 		std::vector<std::vector<glm::vec2>>		  collider;
 		std::vector<std::vector<glm::vec2>>		  reserved;
+		/// Each flat part's placed footprint (a mat, a crafting area's patch): no body, but ground the item covers.
+		std::vector<std::vector<glm::vec2>>		  flat;
 		std::vector<std::vector<assets::AreaPolygon>> useAreas;
 		/// Each use area eroded on its own (assets::erodedArea), one a use area, put where the areas are.
 		std::vector<assets::StandingRegion> erodedAreas;
 
-		[[nodiscard]] bool empty() const { return collider.empty() && reserved.empty() && useAreas.empty(); }
+		[[nodiscard]] bool empty() const { return collider.empty() && reserved.empty() && flat.empty() && useAreas.empty(); }
 	};
 
 	/// A parts def's outlines in the item's frame at turn 0; empty for any other def.

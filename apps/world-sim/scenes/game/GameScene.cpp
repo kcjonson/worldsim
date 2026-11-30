@@ -736,7 +736,7 @@ namespace {
 			using Type = foundation::InputEvent::Type;
 			windowPresence.observe(event.type);
 			const world_sim::KeyGuideToggle::State keyGuideState{
-				.toolActive = m_drawingSystem->isActive() || placingATurnableItem(),
+				.toolActive = m_drawingSystem->isActive() || m_placementSystem->state() == world_sim::PlacementState::Placing,
 				.modalDialogOpen = modalDialogOpen(),
 				.showKeyGuide = world_sim::UserSettings::Get().drawing.showKeyGuide,
 			};
@@ -1049,7 +1049,10 @@ namespace {
 			// visibility), and the tool on to the key guide over it.
 			gameUI->setConstructionStatus(m_drawingSystem->status());
 			gameUI->setKeyGuide(
-				m_drawingSystem->activeTool(), placingATurnableItem(), world_sim::UserSettings::Get().drawing, m_drawingSystem->keyGuideCollapsed()
+				m_drawingSystem->activeTool(),
+				m_placementSystem->state() == world_sim::PlacementState::Placing,
+				world_sim::UserSettings::Get().drawing,
+				m_drawingSystem->keyGuideCollapsed()
 			);
 
 			m_lastUpdateMs = elapsedMs(updateStart, Clock::now());
@@ -1243,12 +1246,6 @@ namespace {
 		const char* name() const override { return kSceneName; }
 
 	  private:
-		// Placing an item the key guide has turning keys for.
-		bool placingATurnableItem() const {
-			return m_placementSystem->state() == world_sim::PlacementState::Placing &&
-				   world_sim::PlacementSystem::turns(m_placementSystem->selectedDefName());
-		}
-
 		// The world's one-press keys; false for a key that isn't one, or does nothing now. `freeform` is Alt held,
 		// which turns a placed item by a degree instead of to the next stop.
 		bool handleHotkey(foundation::Key key, bool freeform) {

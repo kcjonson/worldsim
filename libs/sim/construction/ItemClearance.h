@@ -59,7 +59,8 @@ namespace construction {
 
 	/// Rules 1 and 2 of 14.2 for an item whose outlines in the world are `held`, against every other item `items`
 	/// holds (installed and pending, `ignore` aside: the crate being moved) and the walls `wallRings`
-	/// (wallOutlines): OverlapsItem when its collider meets another's collider, WallInTheWay when it meets a wall.
+	/// (wallOutlines): OverlapsItem when its collider meets another's collider or a flat footprint of its meets another's,
+	/// WallInTheWay when its collider meets a wall.
 	[[nodiscard]] std::optional<PlacementRefusal> bodyRefusal(
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore
 	);

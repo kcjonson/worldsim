@@ -516,6 +516,12 @@ namespace assets {
 		uint8_t		 handsRequired = 1;				// Hands needed to carry (1 or 2). 2-hand items can't fit in backpack.
 		std::string	 toolType;						// If a tool, the work it enables (e.g. "Axe"); empty = not a tool
 
+		/// A placed, player-built item: a station, storage, or furniture (a crafted Furniture output comes out packaged
+		/// and is installed where the player places it). Such a def is a parts def (rotatable-placed-items 5, rule 14).
+		[[nodiscard]] bool isPlacedItem() const {
+			return capabilities.craftable.has_value() || capabilities.storage.has_value() || category == ItemCategory::Furniture;
+		}
+
 		/// Check if this entity can exist in inventory
 		[[nodiscard]] bool isCarryable() const { return itemProperties.has_value(); }
 
