@@ -315,7 +315,7 @@ Example crops, which show the range the definitions cover. Default values from a
 | Field beans | 0.10 to 0.15 | 0.02 to 0.025 | Its own beans | 2 m2 | Field Beans |
 | Potato | 1.0 to 1.5 | 0.15 to 0.25 | Part of the harvest | 1.5 m2 | Potatoes |
 | Maize | 0.10 to 0.20 | 0.002 to 0.003 | Its own grain | 2 m2 | Maize |
-| Squash | 1.0 to 2.0 | 0.0005 | Seed from ripe fruit | 1 m2 | Squash |
+| Squash | 1.0 to 2.0 | 0.0005 | Seed from ripe fruit | 1 m2 | Squash, Squash Blossoms |
 | Carrot | 1.5 to 2.5 | 0.0005 | Second-year seed heads | 1 m2 | Carrots |
 | Turnip | 1.5 to 2.5 | 0.0003 | Second-year seed heads | 1 m2 | Turnips |
 | Cabbage | 2.0 to 3.0 | 0.0005 | Second-year seed heads | 1 m2 | Cabbage |
@@ -537,7 +537,7 @@ Each crop entry is a sequence of steps, each with a trigger:
 | Thin, Earth up, other tending | At the stage the care profile names | Per the profile |
 | Weed | Whenever weeds compete with the crop, through its critical period and after | Yes, on by default |
 | Water | Whenever the ground is drier than the crop wants | Yes, on by default |
-| Harvest | Ripe | No |
+| Harvest | Each product's stage (Ripe by default), one step per product | No |
 | Keep for seed | At harvest, for a biennial: its seed share left in the ground to flower the next year | Yes |
 | After harvest | Till the stubble in, or leave it to the next Prepare | Yes |
 
@@ -606,7 +606,7 @@ The dialog takes the room its content needs and doesn't resize as entries are se
 
 ## Work and task ordering
 
-A field is one work source. What it needs is, on each part of its ground, the step of its schedule that ground is ready for: tilling Cleared ground the seed covers, sowing Tilled ground while the window is open, weeding where weeds compete, harvest where stands are ripe. It offers that work as strips.
+A field is one work source. What it needs is, on each part of its ground, the step of its schedule that ground is ready for: tilling Cleared ground the seed covers, sowing Tilled ground while the window is open, weeding where weeds compete, harvest where stands have reached a product's stage. It offers that work as strips.
 
 ### Work types
 
@@ -776,11 +776,22 @@ How the designer's six steps map to the systems above:
 
 Every crop, family, care profile, and tending task is XML that works on its own, with an optional named Lua script for logic the XML can't express. The crops in the examples are illustrative.
 
-The `<cultivation>` and `<states>` blocks, `kgMin` and `kgMax` on `<harvestable>`, the CropFamilyDef, CareProfileDef, and TendingTaskDef defs, and on items `countedBy`, `nutritionPerKg`, `<keeps>`, and `<fertilizer>` are schema this spec adds. `<generator>`, `<placement>`, and `<capabilities>` are the existing schema of [Asset definitions](../../../technical/asset-system/asset-definitions.md).
+The `<cultivation>` and `<states>` blocks, the `stage`, `endsStand`, `regrowDays`, and `costsLater` attributes on `<product>`, `kgMin` and `kgMax` on `<harvestable>`, the CropFamilyDef, CareProfileDef, and TendingTaskDef defs, and on items `countedBy`, `nutritionPerKg`, `<keeps>`, and `<fertilizer>` are schema this spec adds. `<generator>`, `<placement>`, and `<capabilities>` are the existing schema of [Asset definitions](../../../technical/asset-system/asset-definitions.md).
 
 ### Crop
 
 A crop is a plant def with a cultivation block. Where the plant also grows wild, the same def places it, by its `<placement>` block, and grows it in fields, so a wild potato and a field potato are one species with one look and one phenology. A plant without a cultivation block can't be planted; one without placement never grows wild, and its seed comes only from other sources ([Where seed comes from](#where-seed-comes-from)). A wild stand yields by its `<harvestable>`, in kg per stand (`kgMin` to `kgMax`), since a plant growing wild has no stand area; it names the same item as `<cultivation><products>` at the lower wild rate. A stand in a field yields by `<products>`, in kg per m2 of field times the stand's derived area and its factors. The stand's size comes from its asset, so a def gives no stand area or row spacing.
+
+A crop can give several products, each its own item def and its own `<product>`. Each product says when it is taken (`stage`, the growth stage it is harvested at) and whether taking it ends the stand (`endsStand`). A product that leaves the stand standing is picked again after its `regrowDays` (real days, scaled by the crop clock) while the stand stays in that stage. Each product is its own harvest job, with its own window in the schedule. Grain and straw share a stage and are taken in one pass; a tuber at Ripe ends the stand, and its stalk comes with it as plant waste, a separate item; a flower picked at Flowering leaves the plant to fruit later:
+
+```xml
+<products>
+  <product item="SquashBlossoms" kgPerM2="0.05" stage="Flowering" endsStand="false" regrowDays="3" costsLater="2"/>
+  <product item="Squash"         kgPerM2="2.0"  stage="Ripe"      endsStand="true"/>
+</products>
+```
+
+Picking an early product can cost a later one, as picking blossoms costs fruit in a real squash patch: `costsLater` is the kg of later products lost per kg taken.
 
 ```xml
 <AssetDefinitions>
@@ -822,7 +833,8 @@ A crop is a plant def with a cultivation block. Where the plant also grows wild,
 
       <seed item="Potatoes" kgPerM2="0.2"/>
       <products>
-        <product item="Potatoes" kgPerM2="1.2"/>
+        <!-- stage: when it is taken; endsStand: whether taking it ends the stand -->
+        <product item="Potatoes" kgPerM2="1.2" stage="Ripe" endsStand="true"/>
       </products>
 
       <environment>
@@ -885,7 +897,7 @@ A biennial's second year is its seed year. A crop overrides any value of its car
     <stage name="Bolting"   degreeDays="300"/>
     <stage name="Seed head" degreeDays="600"/>
     <products>
-      <product item="TurnipSeed" kgPerM2="0.05"/>
+      <product item="TurnipSeed" kgPerM2="0.05" stage="Seed head" endsStand="true"/>
     </products>
   </seedYear>
 </cultivation>
@@ -1085,3 +1097,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: there is no seed reserve; the reserve and the Grow for setting are removed. Seed is an ordinary item, stored and hauled like any other, and keeping enough for sowing is the player's stock management through storage. Owner: "there is no seed reserve. seeds are just an asset, an item. they get stored and moved around like any other. they're not a special thing." The starving colonist's eat-seed-last rule becomes ordinary food data: a seed item is edible with low nutrition and Poor quality, and the food choice leaves it until better food is gone. Owner: "this should just naturally be part of the food priority system. seeds are low calorie and undesirable, but edible."
 - 2026-11-30: how much an eater wants seed is the eater's own taste, a colonist or an animal; keeping seed safe is where it is stored. Owner: "who knows, maybe some colonist will LOVE eating seeds. Or maybe a chicken. Better keep the seeds stored in a place where a chicken can't get to them".
 - 2026-11-30: the scheduler is a follow-up ticket (WOR-1234), outside the first implementation; the spec says so at the top of the scheduler section. Owner: "note in the spec that the crop scheduler is a followup ticket. not part of the initial implementation."
+- 2026-11-30: a crop gives one or more products, each its own item def, each saying when it is taken and whether taking it ends the stand. Owner, asked about a plant that produces "a Flower and a Fruit? Or a tuber and a stalk?": "add".
