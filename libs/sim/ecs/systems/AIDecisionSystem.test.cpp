@@ -5698,6 +5698,83 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 90.0F);
 		EXPECT_EQ(started, std::vector<std::string>{"human/defecate"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// Set out for the bladder, the bowels cross seek on the way, with the ordinary decisions falling on the walk: the
+	// relief for both does not take over mid-walk (the running trip keeps its in-progress bonus), so the task and its
+	// route are kept and he never stops, and where the walk ends both are met in one stop.
+	TEST_F(ReliefOnArrivalTest, TheBowelsCrossingSeekMidWalkKeepTheTripAndItsRouteAndBothAreMetWhereItEnds) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bladder"));
+		const Action& action = *world->getComponent<Action>(colonist);
+		const auto	  speed = [&] { return glm::length(world->getComponent<Velocity>(colonist)->value); };
+		for (int tick = 0; tick < 100 && speed() == 0.0F; ++tick) {
+			world->update(kTick);
+		}
+		ASSERT_GT(speed(), 0.0F) << "he never set off";
+		const uint64_t trip = getTask(colonist)->instanceId;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+
+		int stops = 0;
+		for (int tick = 0; tick < 400 && getTask(colonist)->state == TaskState::Moving && !action.isActive(); ++tick) {
+			world->update(kTick);
+			if (getTask(colonist)->state != TaskState::Moving || action.isActive()) {
+				break;
+			}
+			ASSERT_TRUE(running(colonist, "human/relieve_bladder")) << "the trip was replaced mid-walk, tick " << tick;
+			ASSERT_EQ(getTask(colonist)->instanceId, trip);
+			stops += speed() == 0.0F ? 1 : 0;
+		}
+		EXPECT_EQ(stops, 0) << "his route was dropped mid-walk";
+		EXPECT_TRUE(performing(colonist, "human/relieve_both")) << "both, where the walk ended";
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// Both relief needs seek on one rung, Digestion the lower: the relief for both reads by need order, Bladder, as main's
+	// tied options did (Bladder before Digestion), not by the lower need.
+	TEST_F(ReliefOnArrivalTest, TheReliefForBothReadsAsBladderWhicheverNeedIsLower) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 25.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_both"));
+		EXPECT_EQ(getTask(colonist)->reason, "Bladder at 25% (6m away)");
+	}
+
+	// Hunger and both relief needs seek on one rung, the food in his pack (0 m) nearer than the relief spot (6 m): the
+	// nearer meal ranks first, as on main, where the relief options competed on score like any need.
+	TEST_F(ReliefOnArrivalTest, ANearerMealOnTheSameRungComesBeforeTheReliefForBoth) {
+		const auto colonist = createRelieving();
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		getNeeds(colonist)->get(NeedType::Hunger).value = 40.0F;
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+		world->update(kTick);
+		EXPECT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
+		EXPECT_EQ(getTask(colonist)->needToFulfill, NeedType::Hunger);
+		EXPECT_EQ(world->getComponent<Action>(colonist)->type, ActionType::Eat);
+	}
+
+	// Asleep on the ground (an interruptable sleep, ordinary), both relief needs cross ordinary seek: the sleep keeps its
+	// in-progress bonus and he is not woken, as on main, where one relief option at a time competed on score.
+	TEST_F(ReliefOnArrivalTest, BothReliefNeedsCrossingSeekOnTheSleepersRungDoNotWakeHim) {
+		const auto colonist = createActingColonist(kStart);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		world->update(kTick);
+		const Action& action = *world->getComponent<Action>(colonist);
+		ASSERT_EQ(action.type, ActionType::Sleep);
+		getNeeds(colonist)->get(NeedType::Bladder).value = 25.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+		for (int tick = 0; tick < 40; ++tick) {
+			world->update(kTick);
+			ASSERT_EQ(action.type, ActionType::Sleep) << "woken at tick " << tick;
+		}
+		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"}) << "no relief started while he slept";
 	}
 
 	// A critical sleeper that slides into water is snapped back ashore, which clears its task, so it

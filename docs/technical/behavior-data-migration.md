@@ -540,9 +540,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       factory-shape cases and `config-loading.md`'s example move to `human/eat` and `human/sleep`, and the tests that
       used a Toilet as their hand-written action to Eat. A need chain's option whose first target is a place reads
       `(using ground)` where he stands, as the hand-written relief did.
-    - Not expressible by the query, for the owner: on `main` a route verdict on the finder's best spot relieved him
-      where he stood; the query passes that spot over and takes the next one
-      (`SpotWhoseRouteFailedIsPassedOverForTheNextSpot`).
+    - Accepted by the owner: on `main` a route verdict on the finder's best spot relieved him where he stood; the query
+      passes that spot over and takes the next one (`SpotWhoseRouteFailedIsPassedOverForTheNextSpot`).
+    - A chain several needs name wins only a tie of score with its siblings at a decision, and ranks first by rule where
+      a walk ends, so `relieve_both` neither jumps a nearer meal or a sleep on its rung nor replaces a running relief
+      mid-walk; it is shown by need order (Bladder before Digestion), as `main`'s tied options were.
     - Depends on: 2, 15a, 20.
 22. Sleep (pays at its end).
     - Built: `human/sleeping` with the bed-before-ground prefer row, `sleep_quality`, the `asleep`

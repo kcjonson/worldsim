@@ -121,11 +121,12 @@ namespace ecs {
 		// reserved is passed over at selection, so the carry-in wins as soon as none is left.
 		int8_t gatheringRank = 0;
 
-		// Within a tier, the needs below their seek level the option serves, compared first: a chain several needs
-		// name ranks ahead of one serving fewer. A need's own option serves its one need; work and idle serve none.
+		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many
+		// breaks a tie of score, so a chain several needs name wins over its sibling chains only where they are otherwise
+		// equal. A need's own option serves its one need; work and idle serve none.
 		uint8_t needsServed = 0;
 
-		// Within a tier, after needsServed: an idle row's place in its creature's order, earlier rows higher, so a
+		// Within a tier, after serving a need: an idle row's place in its creature's order, earlier rows higher, so a
 		// creature's idle rows rank in its order ahead of any score. 0 for everything else.
 		uint8_t orderRank = 0;
 
@@ -193,20 +194,22 @@ namespace ecs {
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
-		/// Lower tier wins; within a tier, more needs served first, then the earlier idle row, then the higher gathering
-		/// rank, then higher score; then, between two options serving needs, the one shown by the earlier NeedType, whoever
-		/// meets it (Thirst drinks before a tied wash whatever the two chains' places in the library, and a hand-written need
-		/// and a chain's tie as two hand-written needs do); then a hand-written option before a chain option (the two kinds
-		/// make their ids apart, so their ids do not order one against the other); then tiebreakId ascending (a
-		/// multiplayer-determinism guard, since the goal registry iterates hash-bucket order). This is THE arbitration: tier
-		/// is inviolable, score can never cross a tier boundary.
+		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
+		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
+		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
+		/// then, between two options serving needs, the one shown by the earlier NeedType, whoever meets it (Thirst drinks
+		/// before a tied wash whatever the two chains' places in the library, and a hand-written need and a chain's tie as
+		/// two hand-written needs do); then a hand-written option before a chain option (the two kinds make their ids apart,
+		/// so their ids do not order one against the other); then tiebreakId ascending (a multiplayer-determinism guard,
+		/// since the goal registry iterates hash-bucket order). This is THE arbitration: tier is inviolable, score can never
+		/// cross a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {
 				return a.tier < b.tier;
 			}
-			if (a.needsServed != b.needsServed) {
-				return a.needsServed > b.needsServed;
+			if ((a.needsServed > 0) != (b.needsServed > 0)) {
+				return a.needsServed > 0;
 			}
 			if (a.orderRank != b.orderRank) {
 				return a.orderRank > b.orderRank;
@@ -216,6 +219,9 @@ namespace ecs {
 			}
 			if (a.score != b.score) {
 				return a.score > b.score;
+			}
+			if (a.needsServed != b.needsServed) {
+				return a.needsServed > b.needsServed;
 			}
 			if (a.needsServed > 0 && a.needType != b.needType) {
 				return a.needType < b.needType;
