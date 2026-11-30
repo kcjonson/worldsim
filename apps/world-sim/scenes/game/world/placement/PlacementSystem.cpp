@@ -146,7 +146,7 @@ namespace world_sim {
 	}
 
 	void PlacementSystem::selectBuildItem(const std::string& defName) {
-		if (!isPlacedItem(defName)) {
+		if (!isPartsDef(defName)) {
 			LOG_WARNING(Game, "'%s' is not a parts def, so it can't be placed", defName.c_str());
 			return;
 		}
@@ -163,7 +163,7 @@ namespace world_sim {
 		// The relocation takes over from whatever was being placed, so the item is never left waiting for a spot
 		// with no ghost to pick one.
 		cancel();
-		if (!isPlacedItem(defName)) {
+		if (!isPartsDef(defName)) {
 			LOG_WARNING(Game, "'%s' is not a parts def, so it can't be placed", defName.c_str());
 			return;
 		}
@@ -344,8 +344,8 @@ namespace world_sim {
 
 	std::optional<PlacementSystem::Refusal>
 	PlacementSystem::refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const {
-		if (!isPlacedItem(defName)) {
-			return Refusal{.reason = construction::PlacementRefusal::NotBuildableGround};
+		if (!isPartsDef(defName)) {
+			return Refusal{.reason = construction::PlacementRefusal::NotPlaceable};
 		}
 		const ecs::PlacedItemIndex* items = placedItems();
 		const ecs::ItemOutlines		held = outlinesAt(defName, worldPos, turnQuanta);
@@ -422,7 +422,7 @@ namespace world_sim {
 		return std::nullopt;
 	}
 
-	bool PlacementSystem::isPlacedItem(const std::string& defName) {
+	bool PlacementSystem::isPartsDef(const std::string& defName) {
 		const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
 		return def != nullptr && def->parts != nullptr;
 	}

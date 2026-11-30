@@ -89,7 +89,7 @@ namespace ecs {
 			entry.lower = glm::min(entry.useLower, entry.position);
 			entry.upper = glm::max(entry.useUpper, entry.position);
 			bool first = false;
-			for (const std::vector<std::vector<glm::vec2>>* rings : {&entry.world.collider, &entry.world.reserved}) {
+			for (const std::vector<std::vector<glm::vec2>>* rings : {&entry.world.collider, &entry.world.reserved, &entry.world.flat}) {
 				for (const std::vector<glm::vec2>& ring : *rings) {
 					grow(entry.lower, entry.upper, first, ring);
 				}

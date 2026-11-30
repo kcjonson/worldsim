@@ -241,7 +241,7 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 	ASSERT_TRUE(std::filesystem::exists(boxXml)) << "the shipped StorageBox is not at " << boxXml.string();
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(boxXml.string(), assets::AssetChecks::Game));
-	ASSERT_TRUE(world_sim::PlacementSystem::isPlacedItem("StorageBox"));
+	ASSERT_TRUE(world_sim::PlacementSystem::isPartsDef("StorageBox"));
 
 	// Its lid reaches 0.27 m north and south of its pivot.
 	const float bank = kCreekY + kCreekHalfWidthMeters;
@@ -261,7 +261,7 @@ namespace {
 		const std::filesystem::path xml = root / "assets" / "world" / "misc" / "TestPartsBox" / "TestPartsBox.xml";
 		ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string(), assets::AssetChecks::Game));
-		ASSERT_TRUE(world_sim::PlacementSystem::isPlacedItem("TestPartsBox"));
+		ASSERT_TRUE(world_sim::PlacementSystem::isPartsDef("TestPartsBox"));
 	}
 
 	const ecs::Rotation* placedRotation(ecs::World& world, const char* defName) {
@@ -592,6 +592,57 @@ TEST_F(PlacementFordTest, FlatFootprintsDoNotOverlapButMayTouch) {
 	EXPECT_EQ(placement->refusalAt(kPatch, {at.x + 0.75F, at.y}, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem)
 		<< "half over it";
 	EXPECT_EQ(placement->refusalAt(kPatch, {at.x + 1.5F, at.y}, 0, ecs::kInvalidEntity, kPlayer), std::nullopt) << "touching";
+	EXPECT_EQ(placement->refusalAt(kPatch, {at.x + 1.0F, at.y + 1.0F}, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::OverlapsItem)
+		<< "over its corner, diagonally";
+}
+
+// A flat footprint is held to the body rules (14.2 rules 1 and 2): over a box, pending or installed, it overlaps an item;
+// a box set down on a flat item overlaps it; across a wall's band a wall is in the way. Flush against each is placeable.
+TEST_F(PlacementFordTest, AFlatFootprintIsHeldToTheBodyRules) {
+	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
+	placement->cancel();
+	constexpr auto kPlayer = world_sim::PlacementSystem::PlacementRules::Player;
+	const auto	   refusal = [&](const char* def, Foundation::Vec2 at) { return placement->refusalAt(def, at, 0, ecs::kInvalidEntity, kPlayer); };
+
+	const Foundation::Vec2 boxAt{10.0F, kCreekY + 4.0F};
+	placement->spawnEntity(kBox, boxAt, 0);
+	const ecs::EntityID crate = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(crate, ecs::Position{{boxAt.x + 6.0F, boxAt.y + 4.0F}});
+	seen.world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
+	seen.world.addComponent<ecs::Packaged>(crate, ecs::Packaged{.targetPosition = glm::vec2{boxAt.x + 4.0F, boxAt.y}});
+	for (int i = 0; i < 4; ++i) {
+		seen.world.update(0.016F);
+		navigation->finishPendingBuilds();
+	}
+	EXPECT_EQ(refusal(kPatch, {boxAt.x + 0.5F, boxAt.y}), construction::PlacementRefusal::OverlapsItem) << "over the installed box";
+	EXPECT_EQ(refusal(kPatch, {boxAt.x + 4.5F, boxAt.y}), construction::PlacementRefusal::OverlapsItem) << "over the pending box";
+	EXPECT_EQ(refusal(kPatch, {boxAt.x + kBoxHalfExtent + 0.75F, boxAt.y}), std::nullopt) << "flush beside the installed box";
+
+	const Foundation::Vec2 patchAt{boxAt.x, boxAt.y + 5.0F};
+	placement->spawnEntity(kPatch, patchAt, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	EXPECT_EQ(refusal(kBox, patchAt), construction::PlacementRefusal::OverlapsItem) << "a box on the patch";
+	EXPECT_EQ(refusal(kBox, {patchAt.x + 0.75F + kBoxHalfExtent, patchAt.y}), std::nullopt) << "a box flush beside the patch";
+
+	std::filesystem::path root = std::filesystem::path(__FILE__);
+	for (int up = 0; up < 7; ++up) {
+		root = root.parent_path();
+	}
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
+	construction::ConstructionWorld walls;
+	placement->setConstructionWorld(&walls);
+	const float centreline = boxAt.y + 9.0F;
+	ASSERT_TRUE(walls
+					.commitSegment(
+						geometry::quantize({boxAt.x - 3.0F, centreline}), geometry::quantize({boxAt.x + 3.0F, centreline}), "Wood", "Standard",
+						construction::kInvalidFoundation, 0
+					)
+					.ok());
+	EXPECT_EQ(refusal(kPatch, {boxAt.x, centreline + 0.5F}), construction::PlacementRefusal::WallInTheWay) << "across the wall's band";
+	EXPECT_EQ(refusal(kPatch, {boxAt.x, centreline + 0.1F + 0.75F}), std::nullopt) << "flush against the wall's face";
+	placement->setConstructionWorld(nullptr);
+	assets::ConstructionRegistry::Get().clear();
 }
 
 // A storage def with no <parts> is a load error (rotatable-placed-items 5, rule 14) and is never placed.
@@ -610,7 +661,7 @@ TEST_F(PlacementFordTest, AStorageDefWithNoPartsIsALoadErrorAndIsNotPlaceable) {
 		return issue.defName == "OldBox" && issue.severity == assets::Severity::Error && issue.field == "assetType";
 	}));
 
-	EXPECT_FALSE(world_sim::PlacementSystem::isPlacedItem("OldBox"));
+	EXPECT_FALSE(world_sim::PlacementSystem::isPartsDef("OldBox"));
 	placement->cancel();
 	placement->selectBuildItem("OldBox");
 	EXPECT_NE(placement->state(), world_sim::PlacementState::Placing);
@@ -618,6 +669,8 @@ TEST_F(PlacementFordTest, AStorageDefWithNoPartsIsALoadErrorAndIsNotPlaceable) {
 		placement->refusalAt("OldBox", {10.0F, kCreekY + 3.0F}, 0, ecs::kInvalidEntity, world_sim::PlacementSystem::PlacementRules::Player).has_value()
 	);
 	EXPECT_FALSE(placement->installTargetNear("OldBox", {10.0F, kCreekY + 3.0F}, {1.0F, 0.0F}).has_value());
+	const std::string spawn = world_sim::spawnGroundRefusal(*placement, navigation, "OldBox", {10.0F, kCreekY + 3.0F}, 0);
+	EXPECT_NE(spawn.find("no <parts>"), std::string::npos) << spawn;
 }
 
 namespace {

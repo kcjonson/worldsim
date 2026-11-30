@@ -140,7 +140,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 93. Move it 1.6 m west of the first's centre, clear of it: valid. Press Esc.
 94. `place?def=StorageBox` and hold it at `<PX+2.5>,<PY>`: a see-through chest under a thin lid, the clasp on its front, its blue use area all round it, no clearance, the collider in cyan.
 95. Press E three times and click: placed at 45, its front and right end showing.
-96. `place?def=Shelf` and hold it at `<PX+5>,<PY>`: an open frame with three boards across its front, its use area and its hatched clearance both reaching 0.95 m in front of it.
+96. `place?def=Shelf` and hold it at `<PX+5>,<PY>`: an open frame with three boards across its front, its use area and its hatched clearance both running 0.75 m out from its front face.
 97. Press Q twice and click: placed at 330.
 98. `ground?pts=<PX>,<PY>;<PX+2.5>,<PY>;<PX+5>,<PY>`: the patch reads `valid` true (colonists walk over it), the box and the shelf `valid` false.
 99. `teleport?colonist=<BID>&to=<PX+2.5>,<PY>`: a 400 naming a placed obstacle.

@@ -2,6 +2,7 @@
 
 #include "scenes/game/world/placement/PlacementSystem.h"
 
+#include <assets/AssetRegistry.h>
 #include <ecs/systems/NavigationSystem.h>
 
 namespace world_sim {
@@ -27,7 +28,11 @@ namespace world_sim {
 		if (navigation == nullptr) {
 			return where() + "has no nav mesh to stand on";
 		}
-		if (PlacementSystem::isPlacedItem(def)) {
+		if (const assets::AssetDefinition* asset = assets::AssetRegistry::Get().getDefinition(def);
+			asset != nullptr && asset->isPlacedItem() && asset->parts == nullptr) {
+			return where() + "is a station, storage, or furniture with no <parts>, so it can't be placed (rule 14)";
+		}
+		if (PlacementSystem::isPartsDef(def)) {
 			if (placement.insideUnbuiltSite(at)) {
 				return where() + "is inside a foundation that is not built yet";
 			}

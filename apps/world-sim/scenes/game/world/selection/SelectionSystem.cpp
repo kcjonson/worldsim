@@ -155,14 +155,11 @@ namespace {
 
 	// The depth a placed parts item draws at a world point: the largest anchor among its strips whose region
 	// (assets::stripRegions) lies within the outline's half width of the point, else the nearest strip's
-	// (rotatable-placed-items 15).
-	std::optional<float> frontAnchorAt(uint32_t templateId, uint32_t turnQuanta, glm::vec2 position, glm::vec2 worldPos) {
-		auto&					  registry = assets::AssetRegistry::Get();
-		const assets::ItemLayout* layout = registry.stripLayout(templateId, turnQuanta);
+	// (rotatable-placed-items 15). The registry builds a parts def's layout on first ask, and it has a strip for every part.
+	float frontAnchorAt(uint32_t templateId, uint32_t turnQuanta, glm::vec2 position, glm::vec2 worldPos) {
+		auto&						   registry = assets::AssetRegistry::Get();
+		const assets::ItemLayout*	   layout = registry.stripLayout(templateId, turnQuanta);
 		const assets::AssetDefinition* def = registry.templateRecord(templateId).def;
-		if (layout == nullptr || def == nullptr || def->parts == nullptr || layout->layout.strips.empty()) {
-			return std::nullopt;
-		}
 		const assets::ViewConfig& config = assets::GameViewConfig::Get().config();
 		const auto regions = assets::stripRegions(*def->parts, layout->layout, assets::turnRadiansFromQuanta(turnQuanta), config);
 		const glm::vec2			  local = worldPos - position;
@@ -180,7 +177,7 @@ namespace {
 				front = front.has_value() ? std::max(*front, anchor) : anchor;
 			}
 		}
-		return front.has_value() ? front : assets::computeAnchorY(position.y, layout->layout.strips[nearest].anchorLocalY, 1.0F);
+		return front.has_value() ? *front : assets::computeAnchorY(position.y, layout->layout.strips[nearest].anchorLocalY, 1.0F);
 	}
 
 	// The sprites packaged furniture draws (back crate, item, front crate), laid out exactly as
@@ -387,25 +384,14 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	}
 
 	// A candidate's SelectionPick, at the depth it draws at under the click, as the renderer sorts it: a packaged
-	// entity its crate's, a placed parts item its front strip's there, anything else its own anchor.
+	// entity its crate's, a placed parts item (every station and piece of furniture) its front strip's there.
 	const auto pickOf = [&](ecs::EntityID entity, const ecs::Appearance& appearance, glm::vec2 position, float distance, bool packaged) {
 		SelectionPick pick{.entity = entity, .distance = distance};
 		if (packaged) {
 			pick.anchorY = packagedLayoutFor(appearance, position).crateFront.anchorY;
 			return pick;
 		}
-		auto&		   registry = assets::AssetRegistry::Get();
-		const uint32_t templateId = dynamicRenderTemplate(ecsWorld, entity, appearance);
-		if (isPartsTemplate(templateId)) {
-			if (const std::optional<float> front = frontAnchorAt(templateId, turnOf(ecsWorld, entity), position, worldPos); front.has_value()) {
-				pick.anchorY = *front;
-				return pick;
-			}
-		}
-		pick.anchorY = worldview::dynamicAnchorY(
-			registry.getDefinition(dynamicRenderDefName(ecsWorld, entity, appearance.defName)), appearance.traits.ageClass,
-			worldview::templateBounds(registry.getTemplate(templateId)), position.y, appearance.scale
-		);
+		pick.anchorY = frontAnchorAt(dynamicRenderTemplate(ecsWorld, entity, appearance), turnOf(ecsWorld, entity), position, worldPos);
 		return pick;
 	};
 
@@ -425,7 +411,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		float dy = pos.value.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);
 
-		if (dist >= kSelectionRadius) {
+		if (dist >= kSelectionRadius || !isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
 			continue;
 		}
 		const bool packaged = packaging != nullptr;

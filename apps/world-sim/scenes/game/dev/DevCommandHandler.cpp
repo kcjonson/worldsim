@@ -447,7 +447,7 @@ namespace world_sim {
 			if (turnText.empty()) {
 				return reject("spawn: turn= is empty; give it degrees clockwise, or leave it out for 0");
 			}
-			if (!PlacementSystem::isPlacedItem(def)) {
+			if (!PlacementSystem::isPartsDef(def)) {
 				return reject("spawn: turn= is for a parts def, and " + def + " isn't one");
 			}
 			char*		 end = nullptr;
@@ -479,7 +479,7 @@ namespace world_sim {
 			}
 			spawned.push_back(m_ctx.placement->spawnEntity(def, {placed->x, placed->y}, turn));
 			// The placed item index sees the item only at the next tick: held until then, so the next spot keeps off it.
-			if (PlacementSystem::isPlacedItem(def)) {
+			if (PlacementSystem::isPartsDef(def)) {
 				if (ecs::PlacedItemSystem* items = m_ctx.world->tryGetSystem<ecs::PlacedItemSystem>()) {
 					items->items().hold(def, *placed, assets::turnRadiansFromQuanta(turn), assets::AssetRegistry::Get());
 				}
@@ -747,7 +747,7 @@ namespace world_sim {
 
 	DevRefusal DevCommandHandler::devPackage(const app::DevRequest& cmd) {
 		const std::string def = param(cmd, "def");
-		if (!PlacementSystem::isPlacedItem(def)) {
+		if (!PlacementSystem::isPartsDef(def)) {
 			return refuse("package: '" + def + "' is not a parts def");
 		}
 		const std::optional<Foundation::Vec2> crateSpot = parseOnePoint(param(cmd, "at"));
@@ -800,7 +800,7 @@ namespace world_sim {
 		out << ",\"items\":[";
 		bool first = true;
 		for (auto [entity, position, rotation, appearance] : m_ctx.world->view<ecs::Position, ecs::Rotation, ecs::Appearance>()) {
-			if (!PlacementSystem::isPlacedItem(appearance.defName)) {
+			if (!PlacementSystem::isPartsDef(appearance.defName)) {
 				continue;
 			}
 			out << (first ? "" : ",") << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"def\":\"" << jsonEscape(appearance.defName)

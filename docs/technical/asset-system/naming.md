@@ -17,7 +17,7 @@ A def writes its display name as `<label>`; a def with no `<label>` shows its `d
 
 ## defName
 
-A def's `defName` is its key in its registry: unique among every definition in that registry, whatever folder it is in, and every reference to it (a recipe's `thing=` and `<station>`, a dev verb's `def=`, code) uses it as written. A second def with a name already loaded replaces the first, so a name is never reused.
+A def's `defName` is its key in its registry: unique among every definition in that registry, whatever folder it is in, and every reference to it (a recipe's `thing=` and `<station>`, a dev verb's `def=`, code) uses it as written. A second def with a name already loaded replaces the first, so give every def a name of its own.
 
 - The `defName` is the display name with the spaces removed, nothing added and nothing dropped, so each can be derived from the other: letters and digits only, PascalCase.
 - The asset's folder says what kind of thing it is (`storage`, `stations`, `misc`), so the name carries no type prefix.

@@ -1271,10 +1271,10 @@ TEST_F(ItemViewTest, AnOutlineIsNeverCutWhereAFootprintEndsOnABandEdge) {
 	EXPECT_NEAR(bandThickness(table.mesh, config.outlineColor, {0.0F, 0.12F}, {0.0F, 0.33F}, 0.05F), config.outlineWidthMeters, config.outlineWidthMeters * 0.01F);
 }
 
-// A part with outline="none" draws neither outline stroke; the part beside it keeps both of its own.
+// A part with outline="none" draws neither outline stroke; the part sharing an edge with it keeps both of its own.
 TEST_F(ItemViewTest, APartWithNoOutlineDrawsNoOutlineAndItsNeighbourKeepsItsOwn) {
 	const ViewConfig& config = viewConfig();
-	std::string		  bare = block("bare", 2.0F, 0.0F, 3.0F, 1.0F, 0.0F, 0.5F);
+	std::string		  bare = block("bare", 1.0F, 0.0F, 2.0F, 1.0F, 0.0F, 0.5F);
 	bare.replace(bare.find("<part name=\"bare\">"), std::string("<part name=\"bare\">").size(), "<part name=\"bare\" outline=\"none\">");
 	writeDef(
 		"OneOutlined",
@@ -1287,11 +1287,13 @@ TEST_F(ItemViewTest, APartWithNoOutlineDrawsNoOutlineAndItsNeighbourKeepsItsOwn)
 	size_t outlineBeside = 0;
 	for (size_t i = 0; i < view.mesh.vertices.size(); ++i) {
 		const bool outlineColor = sameColor(view.mesh.colors[i], config.outlineColor) || sameColor(view.mesh.colors[i], config.outlineTopColor);
-		outlineBeside += outlineColor && view.mesh.vertices[i].x > 1.5F ? 1 : 0;
+		outlineBeside += outlineColor && view.mesh.vertices[i].x > 1.1F ? 1 : 0;
 	}
 	EXPECT_EQ(outlineBeside, 0U) << "the bare part has no outline";
 	const float ratio = config.heightRatio;
 	EXPECT_NEAR(bandThickness(view.mesh, config.outlineColor, {0.1F, 1.0F}, {0.9F, 1.0F}, 0.05F), config.outlineWidthMeters, config.outlineWidthMeters * 0.01F);
+	EXPECT_NEAR(bandThickness(view.mesh, config.outlineColor, {1.0F, 0.2F}, {1.0F, 0.8F}, 0.05F), config.outlineWidthMeters, config.outlineWidthMeters * 0.01F)
+		<< "along the shared edge";
 	EXPECT_NEAR(
 		bandThickness(view.mesh, config.outlineTopColor, {0.1F, 1.0F - 0.5F * ratio}, {0.9F, 1.0F - 0.5F * ratio}, 0.05F), config.outlineTopWidthMeters,
 		config.outlineTopWidthMeters * 0.01F

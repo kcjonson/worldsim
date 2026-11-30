@@ -205,9 +205,10 @@ class PlacementSystem {
 	/// when none does, so the crate waits for the player to place it.
 	[[nodiscard]] std::optional<glm::vec2> installTargetNear(const std::string& defName, glm::vec2 stationPos, glm::vec2 aim);
 
-	/// Whether `defName` is a placed item: a parts def, which the player places, turns, and moves, and the dev verbs
-	/// spawn by the placement rules. Every other def (a tree, a rock, a loose item) is put down at turn 0.
-	[[nodiscard]] static bool isPlacedItem(const std::string& defName);
+	/// Whether `defName` is a parts def: the only kind the player places, turns, and moves, and that the dev verbs spawn by
+	/// the placement rules. Every other def (a tree, a rock, a loose item) is put down at turn 0, and a station, storage,
+	/// or furniture def that isn't one (a rule 14 error) is never placed.
+	[[nodiscard]] static bool isPartsDef(const std::string& defName);
 
   private:
 	ecs::World*						   ecsWorld = nullptr;
