@@ -43,8 +43,9 @@ namespace conditions {
 		RowConditions() = default;
 
 		/// Whether these are the conditions compiled from a library of `library`'s shape: the same queries, creatures'
-		/// needs, and behaviors, each with the same rows, and a condition exactly where a row has a `when`. What wires a
-		/// library with its conditions checks this in every build.
+		/// needs, and behaviors, each with the same rows, a condition exactly where a row has a `when`, and no query with
+		/// more than kMaxConditionalQueryRows conditional rows. What wires a library with its conditions checks this in
+		/// every build.
 		[[nodiscard]] bool compiledFrom(const assets::EntryLibrary& library) const;
 
 		/// The condition of fact row `row` (its index in QueryEntry::rows) of the query at `query` in the library; none

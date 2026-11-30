@@ -391,7 +391,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 17. Enjoy nature (WOR-1054, owner-requested new behavior).
     - Built: `human/enjoying_nature`'s chain, query, and action, and the `<satisfiedBy>` on the Recreation
       need its file already holds, whose need option the decision offers through ticket 15's chain options;
-      the both-owners load check; the needs tab grouping by `<satisfiedBy>`.
+      the both-owners load check; the needs tab grouping by `<satisfiedBy>`. Without that check, a need both a
+      hand-written option and a `<satisfiedBy>` row serve can show a FulfillNeed option beside a "no way to meet
+      it" trace row; the check removes that.
     - Deleted: none.
     - Must pass: new tests (a bored colonist goes and gains; hunger pulls it away and it keeps the
       gain), scenario 21 updated, the new enjoy-nature scenario.

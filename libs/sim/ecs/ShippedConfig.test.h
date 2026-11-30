@@ -78,7 +78,12 @@ namespace ecs::testing {
 	/// `library`'s row conditions compiled against the shipped vocabulary; a condition that does not parse stops the run.
 	inline conditions::RowConditions rowConditionsOf(const assets::EntryLibrary& library) {
 		conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, shippedVocabulary());
-		stopOnErrors("row conditions", compiled.errors);
+		for (const std::string& error : compiled.errors) {
+			std::fprintf(stderr, "row conditions: %s\n", error.c_str());
+		}
+		if (!compiled.errors.empty()) {
+			std::abort();
+		}
 		return std::move(compiled.conditions);
 	}
 

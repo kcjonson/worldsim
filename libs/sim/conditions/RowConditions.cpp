@@ -138,7 +138,9 @@ namespace conditions {
 			return false;
 		}
 		for (std::size_t query = 0; query < library.queries.size(); ++query) {
-			if (!conditionsWhereWritten(queryRows[query], library.queries[query].rows)) {
+			const std::vector<assets::FactRow>& rows = library.queries[query].rows;
+			const auto conditional = std::ranges::count_if(rows, [](const assets::FactRow& row) { return !row.when.empty(); });
+			if (!conditionsWhereWritten(queryRows[query], rows) || static_cast<std::size_t>(conditional) > kMaxConditionalQueryRows) {
 				return false;
 			}
 		}
@@ -190,7 +192,7 @@ namespace conditions {
 						load.warnings.push_back(
 							entry + " " + rowLabel(first, element) + " and " + rowLabel(second, element) +
 							" have conditions that are exact negations of each other ('" + one.text + "' and '" + other.text +
-							"'); each row is its own option, never the else of another"
+							"'); each row is its own option, never the else of another; when what they ask is Unknown, neither applies"
 						);
 					}
 				}

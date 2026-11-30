@@ -420,8 +420,9 @@ public:
 	/// Give the decision the behavior library and the query evaluator it shares with the chain runner, so it offers the
 	/// chains a creature's needs, idle rows, and the colony's work entries name, and the library's compiled row
 	/// conditions: a `<satisfiedBy>` or `<idle>` row with a `when` is offered only while its condition is true of the
-	/// deciding creature. Unwired, it offers none. All three must outlive the system; whoever reloads the library
-	/// rewires it.
+	/// deciding creature. The conditions must be the ones compiled from this library (RowConditions::compiledFrom); any
+	/// others stop the game with a logged error. Unwired, it offers none. All three must outlive the system; whoever
+	/// reloads the library rewires it.
 	void setChains(const assets::EntryLibrary& library, queries::QueryEvaluator& evaluator, const conditions::RowConditions& rowConditions);
 
 	/// The storage boxes the colony knows, each with one item it holds, listed at most once per update, and the stamp

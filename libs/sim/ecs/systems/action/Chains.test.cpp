@@ -1002,6 +1002,15 @@ namespace ecs::test {
 				return option.status == OptionStatus::NoRowApplies && option.needType == need;
 			});
 		};
+		// The trace line of recreation's row when none of its rows applies; empty when it has none.
+		const auto unmetLine = [&] {
+			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+				if (option.status == OptionStatus::NoRowApplies && option.needType == NeedType::Recreation) {
+					return describeOption(*world, option);
+				}
+			}
+			return std::string();
+		};
 		const auto decidesAgain = [&] {
 			const float last = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
 			return runUntil([&] { return world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime != last; }, 5.0F);
@@ -1013,6 +1022,7 @@ namespace ecs::test {
 		world->update(kTick);
 		EXPECT_TRUE(offered().empty());
 		EXPECT_EQ(unmet(NeedType::Recreation), 1);
+		EXPECT_EQ(unmetLine(), "Recreation at 25% (no way to meet it now)");
 		EXPECT_FALSE(running(colonist, "unwind"));
 		EXPECT_FALSE(running(colonist, "bask"));
 
@@ -1037,6 +1047,10 @@ namespace ecs::test {
 		ASSERT_TRUE(decidesAgain());
 		EXPECT_TRUE(offered().empty()) << "no longer offered once the condition is false again";
 		EXPECT_EQ(unmet(NeedType::Recreation), 1);
+
+		setNeed(colonist, NeedType::Recreation, 5.0F);
+		ASSERT_TRUE(decidesAgain());
+		EXPECT_EQ(unmetLine(), "Recreation at 5% (critical) (no way to meet it now)");
 	}
 
 	TEST_F(ChainsTest, AnIdleRowIsOfferedOnlyWhileItsConditionHolds) {
@@ -1133,7 +1147,7 @@ namespace ecs::test {
 		EXPECT_EQ(named("[creatures] First/First.xml: <creature> <need id=\"thirst\"> row 1 <satisfiedBy>: "), 1)
 			<< ::testing::PrintToString(compiled.errors);
 
-		const std::string each = "; each row is its own option, never the else of another";
+		const std::string each = "; each row is its own option, never the else of another; when what they ask is Unknown, neither applies";
 		EXPECT_EQ(
 			compiled.warnings,
 			(std::vector<std::string>{

@@ -1467,6 +1467,22 @@ namespace queries::test {
 		EXPECT_NE(compiled.errors[0].find("carried_food"), std::string::npos) << compiled.errors[0];
 		EXPECT_NE(compiled.errors[0].find("at column 1 in 'carried_food < 1'"), std::string::npos) << compiled.errors[0];
 		EXPECT_EQ(compiled.errors[1].rfind("[behaviors] test/sample.xml: <query id=\"food\"> row 4 <exclude>: ", 0), 0U) << compiled.errors[1];
+
+		// A query takes at most 64 rows with a condition: one more is the load's one error, and such conditions are
+		// never wired.
+		std::string crowded = R"(<query id="crowded"><from pile="edible"/><weigh fact="distance" by="-1"/>)";
+		for (int row = 0; row < 65; ++row) {
+			crowded += R"xml(<weigh fact="quality" by="1" when="need(recreation) &lt; 30"/>)xml";
+		}
+		const assets::EntryLibrary			tooMany = test_entries::loadQueryEntries(crowded + "</query>");
+		const conditions::RowConditionsLoad refused = conditions::compileRowConditions(tooMany, ecs::testing::shippedVocabulary());
+		EXPECT_EQ(
+			refused.errors,
+			std::vector<std::string>{
+				"[behaviors] test/sample.xml: <query id=\"crowded\"> has 65 rows with a condition; a query takes at most 64"
+			}
+		);
+		EXPECT_FALSE(refused.conditions.compiledFrom(tooMany));
 	}
 
 	// --- Counting and the definition facts ------------------------------------------------------------------------

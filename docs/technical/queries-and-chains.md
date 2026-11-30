@@ -1275,8 +1275,8 @@ The loader refuses, besides the rules above:
   a row that applies, so a chain several needs name serves the needs whose rows apply. An idle row that does
   not apply leaves the order of the other idle rows as written. A need with a `<satisfiedBy>` row is the
   chains' to meet whether or not a row applies at the decision, so its decision on critical is not delayed by
-  a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace shows
-  it as a need nothing that meets it applies to at that decision.
+  a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace lists
+  it as having no row that applies.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
@@ -2385,7 +2385,7 @@ Rules from the first build of conditions on rows:
 - 2026-11-29: A need below seek names a chain only through a row that applies.
 - 2026-11-29: An idle row that does not apply leaves the order of the other idle rows as written.
 - 2026-11-29: A need with a `<satisfiedBy>` row is the chains' to meet whether or not a row applies at the decision.
-- 2026-11-29: A need below seek none of whose rows applies is shown in the decision's trace as a need nothing that meets it applies to.
+- 2026-11-29: A need below seek none of whose rows applies offers nothing, and the decision's trace lists it as having no row that applies.
 - 2026-11-29: A running chain whose row's `when` is false is a running chain no option names.
 - 2026-11-29: A query row's `when` is asked each time the query is asked, by the decision and the runner alike.
 - 2026-11-29: A query row that does not apply bounds no search, as it weighs and removes nothing.

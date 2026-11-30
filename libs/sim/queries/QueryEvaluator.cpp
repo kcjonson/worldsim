@@ -483,8 +483,8 @@ namespace queries {
 			if (!plan.hasConditions) {
 				return;
 			}
-			// Every condition is asked before the shared scratch is touched: a term that asks a query of its own runs
-			// a whole evaluation on this evaluator, scratch and all.
+			// Every condition is asked before the shared scratch is touched: a term that asks a query of its own would
+			// run a whole evaluation on this evaluator, scratch and all.
 			uint64_t	holding = 0;
 			std::size_t conditional = 0;
 			for (const FactRowPlan& row : plan.rows) {

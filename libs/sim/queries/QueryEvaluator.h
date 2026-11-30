@@ -285,7 +285,8 @@ namespace queries {
 		/// `kinds` are the condition vocabulary's `<Kind>` declarations, which `<from kind>` rows name.
 		/// `rowConditions` are `library`'s compiled row conditions, which must outlive the evaluator: a `<weigh>`,
 		/// `<exclude>`, or `<prefer>` row with a `when` applies to an evaluation only while its condition is true of
-		/// the request's creature in QueryWorld::world.
+		/// the request's creature in QueryWorld::world. They must be the ones compiled from `library`
+		/// (RowConditions::compiledFrom); any others stop the game with a logged error.
 		QueryEvaluator(
 			const assets::EntryLibrary&				  library,
 			const assets::AssetRegistry&			  registry,

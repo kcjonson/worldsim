@@ -490,14 +490,12 @@ namespace ecs {
 		}
 		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
 		// left unmet.
-		const auto unmet = static_cast<uint8_t>(seekingNeeds & ~offeredNeeds);
+		auto unmet = static_cast<uint8_t>(seekingNeeds & ~offeredNeeds);
 		for (const CreatureChains::NeedChain& row : creature.needChains) {
-			if ((unmet & needBit(row.need)) == 0 ||
-				std::ranges::any_of(trace.options, [&](const EvaluatedOption& option) {
-					return option.status == OptionStatus::NoRowApplies && option.needType == row.need;
-				})) {
+			if ((unmet & needBit(row.need)) == 0) {
 				continue;
 			}
+			unmet = static_cast<uint8_t>(unmet & ~needBit(row.need));
 			const Need&		need = decision.needs.get(row.need);
 			EvaluatedOption option;
 			option.taskType = TaskType::Chain;
