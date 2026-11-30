@@ -103,6 +103,8 @@ No stroke draws thinner than one screen pixel. A face narrower than one screen p
 
 ## Doors and windows
 
+A door's leaf and a window's glazing are thinner than the wall and sit inset from both of its faces, about a quarter of the wall's thickness from each. The wall's thickness shows around them: on the cap as a strip of threshold or sill either side of the leaf or glass, and on a face as a recess with the leaf or glass set back in it.
+
 In the full-height views an opening draws on the visible face as its elevation, between its sill and its head mapped onto the face as any height is. The cap, and the face above the head, run on over it, and the cap is plain.
 
 The short-wall view's face is too short to read as an elevation, so it draws openings its own way. An opening draws on the cap as its plan drawing. A window then runs a short way down the face from the cap's edge, about a quarter of the face, with wall below it down to the ground. A door runs down the whole face to the ground.
