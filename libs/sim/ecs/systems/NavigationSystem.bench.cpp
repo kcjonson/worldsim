@@ -1563,7 +1563,8 @@ namespace {
 			 .sharedScripts = (bench::projectRoot() / "assets" / "shared" / "scripts").string(),
 			 .recipes = {},
 			 .config = (bench::projectRoot() / "assets" / "config").string()},
-			false
+			false,
+			assets::AssetChecks::Game
 		);
 		for (auto _ : state) {
 			assets::PlacementExecutor placement(registry);

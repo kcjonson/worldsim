@@ -144,10 +144,18 @@ if(BUILD_TESTING)
         worldsim_test_data(assets-tests assets)
         # TIMEOUT is the only hang guard: the async-load and chunk-placement waits
         # have no deadline of their own (AssetRegistry.test.h).
-        # Calibration (2026-11, CI Debug, ctest -j4): 17-56 s across Linux and
-        # Windows runners. 300 s is 5x the slowest; keep it at least 2x the
-        # slow-runner worst case.
-        set_tests_properties(assets-tests PROPERTIES TIMEOUT 300)
+        # Calibration (2026-11-29, Debug): the Windows runner is the slow one,
+        # at ~2.4x local wall time (ItemViewTest's slowest tests: 103.9 s vs
+        # 43.7 s, 15.6 s vs 6.7 s).
+        #   Windows CI, ctest -j4: 238.7 s on main before rule 12 moved into
+        #   the tools (WOR-1165), past 300 s with it before its overlap test
+        #   got cheaper
+        #   local, with the use-area tests (PR 551) in: 147 s -> ~360 s on the
+        #   Windows runner
+        #   900 s is 2.5x that.
+        # If the wall time grows, remeasure and keep TIMEOUT at least 2.5x the
+        # slow-runner estimate (local * 2.4).
+        set_tests_properties(assets-tests PROPERTIES TIMEOUT 900)
     endif()
 
     if(ASSETS_BENCHMARK_SOURCES)

@@ -97,6 +97,13 @@ namespace assets {
 			}
 			std::size_t points = 0;
 			for (const NSVGshape* shape = parsed.image->shapes; shape != nullptr; shape = shape->next) {
+				const bool stroked = shape->stroke.type != NSVG_PAINT_NONE && shape->strokeWidth > 0.0F;
+				// What appendShapeMesh puts in the one mesh it builds of the shape, as far as it can be counted before: the fill's
+				// flattened points, and a centroid for a gradient fill of one subpath, which fans from it; then each subpath's
+				// stroke band at its own bound, 4 vertices a segment and 3 a join. An outline crossing itself adds a vertex at each
+				// crossing, which this doesn't count; a view that meets such a shape tessellated to nothing refuses itself.
+				const bool	 gradientFill = shape->fill.type == NSVG_PAINT_LINEAR_GRADIENT || shape->fill.type == NSVG_PAINT_RADIAL_GRADIENT;
+				std::size_t shapeVertices = gradientFill && shape->paths != nullptr && shape->paths->next == nullptr ? 1 : 0;
 				if (shape->stroke.type != NSVG_PAINT_NONE && !(std::abs(shape->strokeWidth) <= limits.widestStroke)) {
 					return "a stroke " + number(shape->strokeWidth) + " viewBox units wide, past the widest it may be, " + number(limits.widestStroke);
 				}
@@ -114,16 +121,27 @@ namespace assets {
 					if (path->npts < 4) {
 						continue;
 					}
-					points += path->closed != 0 ? 0 : 1;
+					std::size_t pathPoints = path->closed != 0 ? 0 : 1;
 					for (int segment = 0; segment + 3 < path->npts; segment += 3) {
 						const float* at = &path->pts[segment * 2];
-						points += flattenedPoints(
-							{{at[0], at[1]}, {at[2], at[3]}, {at[4], at[5]}, {at[6], at[7]}}, tolerance, 0, limits.mostPoints - std::min(points, limits.mostPoints)
+						pathPoints += flattenedPoints(
+							{{at[0], at[1]}, {at[2], at[3]}, {at[4], at[5]}, {at[6], at[7]}}, tolerance, 0, limits.mostPoints - std::min(points + pathPoints, limits.mostPoints)
 						);
-						if (points > limits.mostPoints) {
+						if (points + pathPoints > limits.mostPoints) {
 							return "curves that flatten into more than " + std::to_string(limits.mostPoints) + " points";
 						}
 					}
+					points += pathPoints;
+					shapeVertices += pathPoints;
+					if (stroked && pathPoints >= 2) {
+						const std::size_t segments = path->closed != 0 ? pathPoints : pathPoints - 1;
+						const std::size_t joins = path->closed != 0 ? pathPoints : pathPoints - 2;
+						shapeVertices += segments * 4 + joins * 3;
+					}
+				}
+				if (shapeVertices > limits.mostShapeVertices) {
+					return "a shape that tessellates into up to " + std::to_string(shapeVertices) + " vertices, past the " +
+						   std::to_string(limits.mostShapeVertices) + " one shape's mesh holds, so it would be dropped; split it into smaller shapes";
 				}
 			}
 			return std::nullopt;

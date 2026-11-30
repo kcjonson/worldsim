@@ -110,7 +110,7 @@ TEST(PackagedLayout, CrateLayersShareTheCrateBox) {
 	ASSERT_TRUE(std::filesystem::exists(xml)) << xml.string();
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	registry.clearDefinitions();
-	ASSERT_TRUE(registry.loadDefinitions(xml.string()));
+	ASSERT_TRUE(registry.loadDefinitions(xml.string(), assets::AssetChecks::Game));
 
 	for (const char* layer : {"PackagingCrate", "PackagingCrateFront"}) {
 		SCOPED_TRACE(layer);

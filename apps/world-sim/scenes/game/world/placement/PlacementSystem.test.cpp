@@ -240,7 +240,7 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 	const std::filesystem::path boxXml = root / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
 	ASSERT_TRUE(std::filesystem::exists(boxXml)) << "the shipped StorageBox is not at " << boxXml.string();
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
-	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(boxXml.string()));
+	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(boxXml.string(), assets::AssetChecks::Game));
 	ASSERT_TRUE(world_sim::PlacementSystem::turns("StorageBox"));
 
 	// Its lid reaches 0.27 m north and south of its pivot.
@@ -260,7 +260,7 @@ namespace {
 		}
 		const std::filesystem::path xml = root / "assets" / "world" / "misc" / "TestPartsBox" / "TestPartsBox.xml";
 		ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
-		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string()));
+		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string(), assets::AssetChecks::Game));
 		ASSERT_TRUE(world_sim::PlacementSystem::turns("TestPartsBox"));
 	}
 
@@ -609,7 +609,7 @@ namespace {
 			root = root.parent_path();
 		}
 		ASSERT_TRUE(assets::loadTestViewConfig());
-		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions((root / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string()));
+		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions((root / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string(), assets::AssetChecks::Game));
 		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("TestPartsStation"), nullptr);
 	}
 

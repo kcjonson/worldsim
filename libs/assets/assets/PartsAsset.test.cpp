@@ -12,10 +12,12 @@
 #include "assets/ViewConfig.h"
 
 #include <glm/geometric.hpp>
+#include <pugixml.hpp>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <limits>
@@ -986,12 +988,45 @@ TEST_F(PartsAssetTest, APartsScriptsRandomNumbersAreTheSameEveryLoad) {
 	}
 }
 
-// The ui-sandbox's demo items (assets/sandbox/items), loaded with the shipped view config, as the sandbox loads them.
-TEST_F(PartsAssetTest, TheSandboxDemoItemsLoadWithNoIssues) {
+// Rule 12 over every shipped parts def, as the asset tools run it: every definition file under assets/ that holds a
+// parts def, wherever it is, loaded alone with the shipped view config and the authoring checks, so a new folder is
+// never missed. The ui-sandbox's demo items (assets/sandbox/items) load with no issue at all.
+TEST_F(PartsAssetTest, EveryShippedPartsDefPassesRule12) {
 	ASSERT_TRUE(loadShippedViewConfig());
-	AssetRegistry& registry = AssetRegistry::Get();
+	const std::filesystem::path assetsRoot = shippedConfigFolder().parent_path();
+	AssetRegistry&				registry = AssetRegistry::Get();
+	registry.setSharedScriptsPath(assetsRoot / "shared" / "scripts");
+	size_t partsDefs = 0;
+	for (const auto& entry : std::filesystem::recursive_directory_iterator(assetsRoot)) {
+		if (!entry.is_regular_file() || entry.path().extension() != ".xml") {
+			continue;
+		}
+		pugi::xml_document document;
+		if (!document.load_file(entry.path().c_str())) {
+			continue;
+		}
+		const pugi::xml_object_range defs = document.child("AssetDefinitions").children("AssetDef");
+		if (std::none_of(defs.begin(), defs.end(), [](const pugi::xml_node& def) {
+				std::string type = def.child_value("assetType");
+				std::erase_if(type, [](char character) { return std::isspace(static_cast<unsigned char>(character)) != 0; });
+				return type == "parts";
+			})) {
+			continue;
+		}
+		registry.clearDefinitions();
+		ASSERT_TRUE(registry.loadDefinitions(entry.path().string(), AssetChecks::Authoring)) << entry.path();
+		for (const std::string& name : registry.getDefinitionNames()) {
+			const AssetDefinition* def = registry.getDefinition(name);
+			if (def != nullptr && def->assetType == AssetType::Parts) {
+				++partsDefs;
+				EXPECT_FALSE(hasIssue(name, "vertices at")) << entry.path();
+			}
+		}
+	}
+	EXPECT_GT(partsDefs, 3U) << "the demo workbench and the library's parts items, at least";
+
 	registry.clearDefinitions();
-	EXPECT_GT(registry.loadDefinitionsFromFolder((shippedConfigFolder().parent_path() / "sandbox" / "items").string()), 0U);
+	EXPECT_GT(registry.loadDefinitionsFromFolder((assetsRoot / "sandbox" / "items").string(), AssetChecks::Authoring), 0U);
 	const ValidationReport& report = registry.getValidationReport();
 	EXPECT_EQ(report.errorCount(), 0) << ::testing::PrintToString(issues("Workbench"));
 	EXPECT_EQ(report.warningCount(), 0) << ::testing::PrintToString(issues("Workbench", Severity::Warning));

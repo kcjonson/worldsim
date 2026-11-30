@@ -527,7 +527,13 @@ namespace asset_manager {
 			def.detailLevels.empty() ? "one level" : std::format("{:g} px/m{}", def.detailLevels[level], finest ? ", the finest" : "")
 		);
 		const assets::ItemView front = assets::buildItemMesh(def, 0, level, assets::GameViewConfig::Get().config());
-		keyValue("vertices", std::format("{} at that level, front on (turn 0)", front.vertexCount));
+		// A view refused for its size stopped counting just past the limit, so only that is known.
+		keyValue(
+			"vertices",
+			front.refusal == assets::ViewRefusal::PastLimit ? std::format("over {} at that level, front on (turn 0): no view", assets::kMaxViewVertices)
+			: front.error.empty()							 ? std::format("{} at that level, front on (turn 0)", front.vertexCount)
+															 : std::string("no view at that level, front on (turn 0)")
+		);
 
 		// Each area and the shapes it was made of, so an artist sees which came from the XML and which from a drawing.
 		heading("USE AREAS AND CLEARANCE  -  METRES");

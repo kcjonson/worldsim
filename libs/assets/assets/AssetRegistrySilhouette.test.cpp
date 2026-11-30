@@ -160,7 +160,7 @@ square(0, 1.0)
 )");
 	auto& reg = AssetRegistry::Get();
 	reg.clear();
-	reg.loadDefinitionsFromFolder(folder.root.string());
+	reg.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Game);
 
 	const AssetSilhouette* sil = reg.getSilhouette("Flora_TestShaded", TreeTraits{});
 	ASSERT_NE(sil, nullptr);
@@ -284,7 +284,7 @@ asset:addPath(p)
 </AssetDef></AssetDefinitions>)");
 			folder.write("Scenery/gen.lua", script);
 		}
-		void load() const { loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}}, false); }
+		void load() const { loadAssetSystem({.definitions = folder.root.string(), .sharedScripts = {}, .recipes = {}}, false, assets::AssetChecks::Game); }
 	};
 
 	// Holds each background build (after its template is built, before its silhouette) until released or stopped,
@@ -424,7 +424,7 @@ TEST_F(AssetRegistryPrewarm, AnAddingWriterStopsTheBuilderFirst) {
 	Access::hold(registry, gate.hold());
 	registry.prewarmSilhouettes();
 	ASSERT_TRUE(gate.waitReached(1));
-	registry.loadDefinitions((library.folder.root / "Extra" / "Extra.xml").string());
+	registry.loadDefinitions((library.folder.root / "Extra" / "Extra.xml").string(), assets::AssetChecks::Game);
 	EXPECT_TRUE(registry.silhouettePrewarmDone());
 	std::lock_guard<std::mutex> lock(gate.mutex);
 	EXPECT_TRUE(gate.sawStop);

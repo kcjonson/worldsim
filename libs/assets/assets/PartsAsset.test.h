@@ -60,10 +60,11 @@ namespace assets::parts_fixtures {
 		void SetUp() override { ASSERT_TRUE(loadTestViewConfig()); }
 		void TearDown() override { AssetRegistry::Get().clearDefinitions(); }
 
-		const AssetDefinition* load(const std::string& name) {
+		// Loads the folder with `checks`: the asset tools' by default, so a fixture is validated as an author sees it.
+		const AssetDefinition* load(const std::string& name, AssetChecks checks = AssetChecks::Authoring) {
 			AssetRegistry& registry = AssetRegistry::Get();
 			registry.clearDefinitions();
-			registry.loadDefinitionsFromFolder(folder.root.string());
+			registry.loadDefinitionsFromFolder(folder.root.string(), checks);
 			return registry.getDefinition(name);
 		}
 
@@ -89,6 +90,34 @@ namespace assets::parts_fixtures {
 				all += "\n  " + message;
 			}
 			return ::testing::AssertionFailure() << "no issue containing '" << part << "' for " << defName << "; got:" << all;
+		}
+
+		// An SVG of `columns` x `rows` 2-unit squares, `across` and `down` units apart, in one filled path: four vertices a
+		// square, so a face's vertex count is set by its square count.
+		static std::string squaresSvg(int width, int height, int columns, int rows, int across, int down) {
+			std::string path;
+			for (int column = 0; column < columns; ++column) {
+				for (int row = 0; row < rows; ++row) {
+					path += "M" + std::to_string(column * across) + " " + std::to_string(row * down) + "h2v2h-2z";
+				}
+			}
+			return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 " + std::to_string(width) + " " + std::to_string(height) +
+				   "\"><path d=\"" + path + "\" fill=\"#808080\"/></svg>";
+		}
+
+		// A 1 m x 0.6 m box whose right face, and back face unless `rightOnly`, carry 13,000 squares each (52,000 vertices),
+		// every drawing within rule 13's budgets. At 0 degrees neither face shows and the view is small; from 15 to 165 the
+		// right one shows, past rule 12's stop limit and under the view limit; at 135 the back shows too, past the view limit.
+		// Placed turned `turnDegrees`, which moves all of that round by as much.
+		void writeOverflowingBox(const std::string& name, bool rightOnly = false, float turnDegrees = 0.0F) {
+			folder.write(name + "/right.svg", squaresSvg(600, 1000, 100, 130, 6, 7));
+			folder.write(name + "/back.svg", rightOnly ? squaresSvg(1000, 1000, 1, 1, 10, 7) : squaresSvg(1000, 1000, 100, 130, 10, 7));
+			writeDef(
+				name,
+				"<detailLevels>8, 24, 80</detailLevels><parts><part name=\"box\"><footprint>" + rect(-0.5F, -0.3F, 0.5F, 0.3F) +
+					"</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#808080\"/><sides color=\"#808080\"><face side=\"right\" drawing=\"right.svg\"/>"
+					"<face side=\"back\" drawing=\"back.svg\"/></sides></part></parts><placements>" + place("box", 0.0F, 0.0F, turnDegrees) + "</placements>"
+			);
 		}
 
 		// The workbench of section 4.4, every drawing at its face's proportions.

@@ -130,7 +130,7 @@ namespace assets {
 </AssetDefinitions>)";
 		AssetRegistry& registry = AssetRegistry::Get();
 		registry.clear();
-		ASSERT_TRUE(registry.loadDefinitions(xml.string()));
+		ASSERT_TRUE(registry.loadDefinitions(xml.string(), assets::AssetChecks::Game));
 		std::filesystem::remove(xml);
 
 		const AssetDefinition* aged = registry.getDefinition("Aged");
@@ -227,7 +227,7 @@ asset:addPath(p)
 		writeTestTree(folder);
 		AssetRegistry& registry = AssetRegistry::Get();
 		registry.clear();
-		registry.loadDefinitionsFromFolder(folder.root.string());
+		registry.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Game);
 
 		const TreeTraits sapling0{.ageClass = 0, .variant = 0};
 		const TreeTraits mature0{.ageClass = 1, .variant = 0};
@@ -280,7 +280,7 @@ asset:addPath(p)
 		writeTestTree(folder);
 		AssetRegistry& registry = AssetRegistry::Get();
 		registry.clear();
-		registry.loadDefinitionsFromFolder(folder.root.string());
+		registry.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Game);
 
 		const ValidationReport& report = registry.getValidationReport();
 		const auto				named = std::find_if(report.issues.begin(), report.issues.end(), [](const ValidationIssue& issue) {
@@ -300,7 +300,7 @@ asset:addPath(p)
 		writeFailingTree(folder);
 		AssetRegistry& registry = AssetRegistry::Get();
 		registry.clear();
-		registry.loadDefinitionsFromFolder(folder.root.string());
+		registry.loadDefinitionsFromFolder(folder.root.string(), assets::AssetChecks::Game);
 
 		const ValidationReport& report = registry.getValidationReport();
 		const auto				errorFor = [&](const std::string& where) {

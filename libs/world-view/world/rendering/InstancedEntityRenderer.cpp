@@ -29,6 +29,11 @@ namespace worldview {
 			}
 			return static_cast<uint32_t>(use - uses.begin());
 		}
+
+		/// A template with no def to build its view from, refused as a build refuses a view.
+		assets::ItemView viewWithoutDefinition(uint32_t templateId) {
+			return {.error = "Template " + std::to_string(templateId) + " has no definition, so no item view"};
+		}
 	} // namespace
 
 	InstancedEntityRenderer::InstancedEntityRenderer()
@@ -110,10 +115,16 @@ namespace worldview {
 				continue; // released, or from before a clear
 			}
 			if (!done.result.has_value() || !done.result->error.empty() || done.result->mesh.vertices.empty()) {
-				LOG_ERROR(
-					Engine, "Template %u has no view at %u quanta, detail level %u: %s", done.key.templateId, done.key.turnQuanta,
-					static_cast<unsigned>(done.key.level), done.result.has_value() ? done.result->error.c_str() : "the build failed"
-				);
+				// Logged once a build: the slot stays Failed while wanted; a level other than the reference is released after
+				// evictAfter frames unwanted and built, and logged, again on a later want.
+				if (done.result.has_value() && !done.result->error.empty()) {
+					LOG_ERROR(Engine, "%s", done.result->error.c_str());
+				} else {
+					LOG_ERROR(
+						Engine, "Template %u has no view at %u quanta, detail level %u: %s", done.key.templateId, done.key.turnQuanta,
+						static_cast<unsigned>(done.key.level), done.result.has_value() ? "nothing drawn" : "no definition"
+					);
+				}
 				itemViews.setState(*slot, ViewState::Failed);
 				continue;
 			}
@@ -221,10 +232,16 @@ namespace worldview {
 	void InstancedEntityRenderer::installView(uint32_t slot, assets::ItemView view) {
 		const ViewRecord& record = itemViews.view(slot);
 		if (!view.error.empty() || view.mesh.vertices.empty()) {
-			LOG_ERROR(
-				Engine, "Template %u has no view at %u quanta, detail level %u: %s", record.templateId, record.turnQuanta,
-				static_cast<unsigned>(record.level), view.error.empty() ? "nothing drawn" : view.error.c_str()
-			);
+			// Logged once a build: the slot stays Failed while wanted; a level other than the reference is released after
+			// evictAfter frames unwanted and built, and logged, again on a later want.
+			if (!view.error.empty()) {
+				LOG_ERROR(Engine, "%s", view.error.c_str());
+			} else {
+				LOG_ERROR(
+					Engine, "Template %u has no view at %u quanta, detail level %u: nothing drawn", record.templateId, record.turnQuanta,
+					static_cast<unsigned>(record.level)
+				);
+			}
 			itemViews.setState(slot, ViewState::Failed);
 			return;
 		}
@@ -262,7 +279,7 @@ namespace worldview {
 				const assets::AssetDefinition* def = assets::AssetRegistry::Get().templateRecord(layout.templateId).def;
 				installView(
 					slot, def != nullptr ? assets::buildItemMesh(*def, layout.turnQuanta, level, assets::GameViewConfig::Get().config())
-										 : assets::ItemView{.error = "no definition"}
+										 : viewWithoutDefinition(layout.templateId)
 				);
 				return;
 			}
@@ -291,6 +308,7 @@ namespace worldview {
 	void InstancedEntityRenderer::prepareFirstViews(const std::vector<assets::DepthSortItem>& items, float screenPixelsPerMeter) {
 		struct Job {
 			uint32_t					   slot = 0;
+			uint32_t					   templateId = 0;
 			const assets::AssetDefinition* def = nullptr;
 			uint32_t					   turnQuanta = 0;
 			uint8_t						   level = 0;
@@ -307,7 +325,7 @@ namespace worldview {
 			for (const uint8_t level : {levels.reference, assets::detailLevelFor(levels.densities, screenPixelsPerMeter)}) {
 				const auto [slot, isNew] = itemViews.viewSlot(layout->templateId, layout->turnQuanta, level, level == levels.reference, frameIndex);
 				if (isNew) {
-					jobs.push_back({.slot = slot, .def = def, .turnQuanta = layout->turnQuanta, .level = level});
+					jobs.push_back({.slot = slot, .templateId = layout->templateId, .def = def, .turnQuanta = layout->turnQuanta, .level = level});
 				}
 			}
 		}
@@ -321,7 +339,7 @@ namespace worldview {
 			pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
 				for (size_t i = first; i < last; ++i) {
 					built[i] = jobs[i].def != nullptr ? assets::buildItemMesh(*jobs[i].def, jobs[i].turnQuanta, jobs[i].level, assets::GameViewConfig::Get().config())
-													  : assets::ItemView{.error = "no definition"};
+													  : viewWithoutDefinition(jobs[i].templateId);
 				}
 			});
 		}

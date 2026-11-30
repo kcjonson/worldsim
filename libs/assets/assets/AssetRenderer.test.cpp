@@ -80,7 +80,7 @@ namespace {
 	void loadAssets() {
 		AssetRegistry::Get().clear();
 		AssetRegistry::Get().setSharedScriptsPath(projectRoot() / "assets" / "shared" / "scripts");
-		AssetRegistry::Get().loadDefinitionsFromFolder((projectRoot() / "assets" / "world").string());
+		AssetRegistry::Get().loadDefinitionsFromFolder((projectRoot() / "assets" / "world").string(), assets::AssetChecks::Game);
 	}
 
 	std::string firstOfType(AssetType type) {
