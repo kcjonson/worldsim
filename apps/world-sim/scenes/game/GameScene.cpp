@@ -277,7 +277,7 @@ namespace {
 							m_placementSystem->cancel();
 						}
 						if (structure == "foundation") {
-							m_drawingSystem->pickFoundationTool(m_drawingSystem->lastFoundationTool());
+							m_drawingSystem->pickFoundationTool(world_sim::UserSettings::Get().drawing.foundationTool);
 						} else if (structure == "wall") {
 							m_drawingSystem->activateWallTool();
 						} else if (structure == "door") {
@@ -287,9 +287,11 @@ namespace {
 						}
 					},
 				.onFoundationToolSelected =
-					[this](world_sim::FoundationTool tool) {
+					[this](assets::FoundationTool tool) {
 						if (m_drawingSystem) {
 							m_drawingSystem->pickFoundationTool(tool);
+							LOG_INFO(Game, "Setting: foundation tool -> %s", world_sim::foundationToolName(tool));
+							world_sim::UserSettings::Get().save(owner->settings());
 						}
 					},
 				.onConstructionMaterialSelected =
@@ -1174,6 +1176,13 @@ namespace {
 				metrics->setEcsSystemTimings(m_ecsTimingsCache);
 
 				metrics->setGpuTimes(m_gpuTimer.getTimeMs(), m_tileGpuTimer.getTimeMs());
+			}
+		}
+
+		// Back from Settings, where a preset may have changed the foundation tool.
+		void onUncovered() override {
+			if (m_drawingSystem) {
+				m_drawingSystem->followFoundationToolSetting();
 			}
 		}
 

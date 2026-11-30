@@ -1674,55 +1674,97 @@ TEST_F(DrawingRectangleTest, TheFeedbackKnowsWhatPlacedTheCorner) {
 
 namespace {
 
-	// The Build menu's Foundation entry and the strip's tool picker, through a DrawingSystem new
-	// to the session.
-	class DrawingFoundationPickTest : public DrawingCloseTest {};
+	// The Build menu's Foundation entry and the strip's tool picker, with the Drawing Settings' foundation
+	// tool at its default, Rectangle.
+	class DrawingFoundationPickTest : public DrawingCloseTest {
+	  protected:
+		static assets::FoundationTool& foundationToolSetting() { return world_sim::UserSettings::Get().drawing.foundationTool; }
+
+		// What Build > Foundation does.
+		void pickFoundationEntry() { drawing->pickFoundationTool(foundationToolSetting()); }
+	};
 
 } // namespace
 
-TEST_F(DrawingFoundationPickTest, TheFirstFoundationPickThisSessionOpensRectangle) {
-	EXPECT_EQ(drawing->lastFoundationTool(), world_sim::FoundationTool::Rectangle);
-	drawing->pickFoundationTool(drawing->lastFoundationTool());
-	EXPECT_TRUE(drawing->isRectangleTool());
-	EXPECT_EQ(drawing->status().foundationTool, world_sim::FoundationTool::Rectangle);
+TEST_F(DrawingFoundationPickTest, TheFoundationEntryOpensTheToolTheSettingNames) {
+	pickFoundationEntry();
+	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Rectangle) << "the default";
+	drawing->deactivate();
+	foundationToolSetting() = assets::FoundationTool::Freeform;
+	pickFoundationEntry();
+	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform) << "as a preset or the file left it";
 }
 
+// The strip's card writes the setting, even for the tool already on (a preset may have named the other
+// since); activating a tool directly does not.
 TEST_F(DrawingFoundationPickTest, AfterPickingFreeformTheFoundationEntryOpensFreeform) {
-	drawing->pickFoundationTool(drawing->lastFoundationTool());
-	drawing->pickFoundationTool(world_sim::FoundationTool::Freeform);
-	EXPECT_EQ(drawing->status().foundationTool, world_sim::FoundationTool::Freeform);
+	pickFoundationEntry();
+	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
+	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
+	foundationToolSetting() = assets::FoundationTool::Rectangle;
+	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
+	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Freeform) << "the card for the tool already on";
 	drawing->deactivate();
 	drawing->activateWallTool();
 	drawing->deactivate();
-	EXPECT_EQ(drawing->lastFoundationTool(), world_sim::FoundationTool::Freeform);
-	drawing->pickFoundationTool(drawing->lastFoundationTool());
-	EXPECT_EQ(drawing->status().foundationTool, world_sim::FoundationTool::Freeform);
-	EXPECT_FALSE(drawing->isRectangleTool());
+	pickFoundationEntry();
+	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
 	drawing->activateRectangleTool();
 	drawing->deactivate();
-	EXPECT_EQ(drawing->lastFoundationTool(), world_sim::FoundationTool::Rectangle) << "activating it records the pick too";
+	EXPECT_EQ(foundationToolSetting(), assets::FoundationTool::Freeform) << "activating a tool leaves the setting alone";
+}
+
+// Back from Settings, a foundation tool with nothing placed becomes the one a preset named; one with a
+// corner or a point keeps its shape and its tool.
+TEST_F(DrawingFoundationPickTest, AToolWithNothingPlacedFollowsTheSettingAndOneWithAShapeKeepsIt) {
+	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
+	foundationToolSetting() = assets::FoundationTool::Freeform;
+	drawing->followFoundationToolSetting();
+	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
+
+	place({{0.0F, 0.0F}, {6.0F, 0.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
+	foundationToolSetting() = assets::FoundationTool::Rectangle;
+	drawing->followFoundationToolSetting();
+	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
+	EXPECT_EQ(drawing->status().pointCount, 2);
+
+	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
+	const glm::vec2 corner = seen.screenOf({2.0F, 1.0F});
+	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
+	drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
+	ASSERT_EQ(drawing->status().pointCount, 1);
+	foundationToolSetting() = assets::FoundationTool::Freeform;
+	drawing->followFoundationToolSetting();
+	EXPECT_TRUE(drawing->isRectangleTool()) << "the first corner keeps its tool";
+	EXPECT_EQ(drawing->status().pointCount, 1);
+
+	drawing->deactivate();
+	drawing->activateWallTool();
+	drawing->followFoundationToolSetting();
+	EXPECT_TRUE(drawing->status().wall) << "only a foundation tool follows";
 }
 
 // Switching tools drops the shape in progress, as the prototype's tool buttons do; picking the
 // tool already on keeps it.
 TEST_F(DrawingFoundationPickTest, ThePickerSwitchesToolsAndDropsTheShapeInProgress) {
-	drawing->pickFoundationTool(world_sim::FoundationTool::Rectangle);
+	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
 	const glm::vec2 corner = seen.screenOf({2.0F, 1.0F});
 	drawing->handlePress(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
 	drawing->handleClick(corner.x, corner.y, kViewportWidth, kViewportHeight, false);
 	ASSERT_EQ(drawing->status().pointCount, 1);
-	drawing->pickFoundationTool(world_sim::FoundationTool::Rectangle);
+	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
 	EXPECT_EQ(drawing->status().pointCount, 1) << "the same tool keeps its corner";
 
-	drawing->pickFoundationTool(world_sim::FoundationTool::Freeform);
-	EXPECT_EQ(drawing->status().foundationTool, world_sim::FoundationTool::Freeform);
+	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
+	EXPECT_EQ(drawing->status().foundationTool, assets::FoundationTool::Freeform);
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	place({{0.0F, 0.0F}, {6.0F, 0.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
-	drawing->pickFoundationTool(world_sim::FoundationTool::Freeform);
+	drawing->pickFoundationTool(assets::FoundationTool::Freeform);
 	EXPECT_EQ(drawing->status().pointCount, 2);
 
-	drawing->pickFoundationTool(world_sim::FoundationTool::Rectangle);
+	drawing->pickFoundationTool(assets::FoundationTool::Rectangle);
 	EXPECT_TRUE(drawing->isRectangleTool());
 	EXPECT_EQ(drawing->status().pointCount, 0);
 	EXPECT_TRUE(drawing->world().foundations().empty());
@@ -2586,11 +2628,10 @@ namespace {
 
 } // namespace
 
-TEST_F(DrawingSnapshotTest, NoToolHoldsNothingButTheLastFoundationPick) {
+TEST_F(DrawingSnapshotTest, NoToolHoldsNothing) {
 	drawing->deactivate();
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	EXPECT_FALSE(shot.tool.has_value());
-	EXPECT_EQ(shot.lastFoundationTool, world_sim::FoundationTool::Rectangle);
 	EXPECT_FALSE(shot.followingPointer);
 	EXPECT_TRUE(shot.points.empty());
 	EXPECT_FALSE(shot.snap.has_value());
@@ -2604,7 +2645,6 @@ TEST_F(DrawingSnapshotTest, FreeformWithTwoPointsAndThePointerOnAThirdReportsThe
 	hoverFreeform({4.0F, -4.0F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
 	EXPECT_EQ(shot.tool, world_sim::ToolKind::Foundation);
-	EXPECT_EQ(shot.lastFoundationTool, world_sim::FoundationTool::Freeform);
 	EXPECT_TRUE(shot.followingPointer);
 	ASSERT_EQ(shot.points.size(), 2U);
 	expectPoint(shot.points[0], {0.0F, 0.0F});

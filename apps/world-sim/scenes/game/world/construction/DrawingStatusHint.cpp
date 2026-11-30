@@ -25,7 +25,7 @@ namespace world_sim {
 				hint.tone = StatusHintTone::Crit;
 				hint.text = status.message;
 			}
-		} else if (status.foundationTool == FoundationTool::Rectangle) {
+		} else if (status.foundationTool == assets::FoundationTool::Rectangle) {
 			hint.text = status.pointCount == 0 ? "Click or drag from a corner" : "Click the opposite corner";
 			if (!status.valid && !status.message.empty()) {
 				hint.tone = StatusHintTone::Crit;
