@@ -83,6 +83,15 @@ The standing rule is no mock renders or screenshots in `docs/`. Kevin made an ex
 
 The figures are not the boards he approved pixel for pixel. Before they went in, the three views were redrawn with 2.5 m walls (the approved boards had 2.4 m), with the cap of each connected run drawn as one shape with one outline and mitred faces where the angled yard wall meets the house and turns its corner (the approved boards drew those as overlapping pieces, the joins he called awful), and with the two angled faces toned by the bearing rule. Trees, placed items, and colonists in them are hand copies, not game art.
 
+### Decided from the figures
+
+Kevin's corrections once the figures were in front of him, in order:
+
+- "weird triangle there", at the yard wall's corner in the full-height figure. A draw-order mistake in the figure (the long wall's face drawn over the wall standing in front of it); no rule changed.
+- Windows in the short-wall view: "I expect in the top low wall version, the window does not go to the ground, there is some wall below it and the window just barely starts at where the wall cuts." Asked whether that made the short wall a cut wall and not a compressed one: "this is purely visual. this window goes all the way to the ground and it should not." The compressed wall stands; the opening rule for the short-wall view was rewritten.
+- Opening thickness: "doors and windows should not inherit the wall thickness. they should be inset a bit." Then "they should have their own thickness as part of their asset def.", then "or maybe not asset def, but perhaps a couple options like walls themselves. so you could put a thin window in a thick wall". An opening has its own thickness, picked from a few presets as wall thickness is. He gave no preset values. Centring the opening in the wall, and never letting it be thicker than its wall, are the orchestrating session's additions.
+- The notch: with openings drawn as thin bands on a full-width wall, "these still visually read as the window and door being the same thickness as the wall. I expected a notch inwards". The wall's outline now steps in to the opening's thickness on both sides, with jamb faces. Shown that, he confirmed it: "Yes, that's it".
+
 ### Rules written as design that await Kevin
 
 These are the orchestrating session's calls, written into the spec and tracked on the epic:
