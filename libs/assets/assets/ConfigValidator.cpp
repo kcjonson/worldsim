@@ -6,7 +6,6 @@
 #include "assets/MemoryConfig.h"
 #include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
-#include "assets/WorkTypeRegistry.h"
 
 #include <utils/Log.h>
 
@@ -17,30 +16,8 @@ namespace assets {
 
 std::vector<ValidationError> ConfigValidator::errors;
 
-bool ConfigValidator::validateWorkTypes() {
-    const auto& workTypeRegistry = WorkTypeRegistry::Get();
-
-    bool valid = true;
-
-    for (const auto& workTypeDefName : workTypeRegistry.getWorkTypeNames()) {
-        const auto* workType = workTypeRegistry.getWorkType(workTypeDefName);
-        if (!workType) continue;
-
-        // Check trigger capability is specified
-        if (workType->triggerCapability.empty()) {
-            LOG_WARNING(Engine,
-                "WorkType '%s' has no triggerCapability - it won't generate any tasks",
-                workTypeDefName.c_str());
-            // Not an error, just a warning
-        }
-    }
-
-    return valid;
-}
-
 bool ConfigValidator::validatePriorityConfig() {
     const auto& priorityConfig = PriorityConfig::Get();
-    const auto& workTypeRegistry = WorkTypeRegistry::Get();
 
     bool valid = true;
 
@@ -53,22 +30,6 @@ bool ConfigValidator::validatePriorityConfig() {
     if (std::isfinite(maxDistance) && maxDistance <= 0.0F) {
         addError("PriorityConfig", "DistanceFactor maxDistance must be a positive number", "got " + std::to_string(maxDistance));
         valid = false;
-    }
-
-    // Check that category order references valid categories
-    for (const auto& categoryName : priorityConfig.getCategoryOrder()) {
-        if (!workTypeRegistry.hasCategory(categoryName)) {
-            std::string availableCategories;
-            for (const auto& name : workTypeRegistry.getCategoryNames()) {
-                if (!availableCategories.empty()) availableCategories += ", ";
-                availableCategories += name;
-            }
-
-            addError("PriorityConfig",
-                    "WorkCategoryOrder references unknown category '" + categoryName + "'",
-                    "Available categories: " + availableCategories);
-            valid = false;
-        }
     }
 
     return valid;
@@ -537,12 +498,6 @@ bool ConfigValidator::validateAll() {
     clearErrors();
 
     bool valid = true;
-
-    // Validate in dependency order
-    if (!validateWorkTypes()) {
-        LOG_ERROR(Engine, "WorkTypes validation failed");
-        valid = false;
-    }
 
     if (!validatePriorityConfig()) {
         LOG_ERROR(Engine, "PriorityConfig validation failed");
