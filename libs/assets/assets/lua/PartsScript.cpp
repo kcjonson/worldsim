@@ -19,7 +19,9 @@
 #include <sol/sol.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <initializer_list>
 #include <iterator>
 #include <sstream>
@@ -40,15 +42,24 @@ namespace assets {
 			}
 		}
 
+		/// A key's number as a float. Infinity and NaN pass, for validation to name with their part; a finite number past
+		/// a float's range is refused here, since narrowing it is undefined.
 		float field(const sol::table& table, const char* key, std::optional<float> fallback = std::nullopt) {
-			const sol::optional<double> value = table[key];
-			if (!value.has_value()) {
+			const sol::object value = table[key];
+			if (value.get_type() == sol::type::lua_nil) {
 				if (!fallback.has_value()) {
 					throw std::runtime_error(std::string("missing number '") + key + "'");
 				}
 				return *fallback;
 			}
-			return static_cast<float>(*value);
+			if (value.get_type() != sol::type::number) {
+				throw std::runtime_error(std::string("'") + key + "' is a " + sol::type_name(value.lua_state(), value.get_type()) + ", not a number");
+			}
+			const double number = value.as<double>();
+			if (std::isfinite(number) && std::abs(number) > static_cast<double>(std::numeric_limits<float>::max())) {
+				throw std::runtime_error(std::string("'") + key + "' is past the largest number a float holds");
+			}
+			return static_cast<float>(number);
 		}
 
 		std::string text(const sol::table& table, const char* key) {
@@ -204,8 +215,8 @@ namespace assets {
 		asset.set_function("addClearance", [&authored](const sol::table&, const sol::table& table) {
 			onlyKeys(table, {"marginMeters", "shapes"}, "addClearance");
 			AuthoredArea& clearance = authored.clearance.has_value() ? *authored.clearance : authored.clearance.emplace();
-			if (const sol::optional<double> margin = table["marginMeters"]; margin.has_value() && *margin != 0.0) {
-				clearance.shapes.push_back({.kind = AuthoredAreaShape::Kind::Margin, .distanceMeters = static_cast<float>(*margin)});
+			if (const float margin = field(table, "marginMeters", 0.0F); margin != 0.0F) {
+				clearance.shapes.push_back({.kind = AuthoredAreaShape::Kind::Margin, .distanceMeters = margin});
 			}
 			appendShapes(table, clearance);
 		});
