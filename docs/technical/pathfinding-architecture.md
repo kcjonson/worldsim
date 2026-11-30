@@ -160,9 +160,13 @@ walkable face center).
 site's materials) is laid by `ecs::resourcePileDrops`: a deterministic spiral out from the drop,
 stepped by the pile's footprint, each spot clear ground (`isValidPosition`), off unbuilt sites, and
 clear of the piles and crates around, topping up same-item piles first. A crate, crafted or set down
-by a colonist, goes by the same spiral through `PlacementSystem::crateSetDownSpot`, preferring
-ground that is buildable now (off water and fords), its box clear of walls and of every placed
-item's body, clearance, and use areas. The dev spawn snaps a point to the nearest clear ground with
+by a colonist, goes by the same spiral through `PlacementSystem::crateSetDownSpot`: ground on his
+side from where he sets it down (connected to him over the mesh, so never beyond water, and in a
+straight line from him that crosses no wall, since the mesh's components read every wall open),
+buildable now (off water and fords), its box clear of unbuilt sites, walls, and every placed
+item's body, clearance, flat footprint, and use areas. A reachable spot further out is taken over
+an unreachable near one; with no buildable ground in reach it takes reachable clear ground, then any
+clear ground. The dev spawn snaps a point to the nearest clear ground with
 `nearestPathablePoint`. No occupancy is modeled beyond what each search keeps off: the mesh holds
 obstacles as not-walkable.
 

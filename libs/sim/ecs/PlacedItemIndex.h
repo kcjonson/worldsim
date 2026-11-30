@@ -9,9 +9,9 @@
 // Derived data, never saved: the installed items are the placed parts items ColliderEntityIndex's walk of the ECS reports
 // (placedParts, flat items with no collider included), re-read when it moves, and the pending targets the crates the
 // ECS holds with a target, diffed in place each refresh. An item the dev spawn has just put down, which the ECS reports
-// only at the next tick, is held (hold) until the next refresh, which by then sees it. revision() moves on any change, so a reader settling on it (the
-// still placement ghost) needs nothing else to notice an item installed, moved, turned, targeted, removed, blocked, or
-// cleared.
+// only at the next tick, is held (hold) until the next refresh, which by then sees it. revision() moves on any change,
+// so a reader settling on it (the still placement ghost) needs nothing else to notice an item installed, moved, turned,
+// targeted, removed, blocked, or cleared.
 //
 // Each entry carries whether a colonist can use it (section 12): its standing region and its use state, which
 // PlacedItemSystem works out and sets (setUse); nothing else decides them.

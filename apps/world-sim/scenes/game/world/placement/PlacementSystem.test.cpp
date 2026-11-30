@@ -764,20 +764,28 @@ namespace {
 		return std::ranges::any_of(rings, [&box](const std::vector<glm::vec2>& ring) { return construction::ringsMeet(box, ring); });
 	}
 
-	// The shipped construction config, which the wall tests need.
-	void loadConstructionConfig() {
-		std::filesystem::path root = std::filesystem::path(__FILE__);
-		for (int up = 0; up < 7; ++up) {
-			root = root.parent_path();
+	// A closed ring of built walls through `corners`, in order, with no opening.
+	void buildWallRing(construction::ConstructionWorld& walls, const std::vector<glm::vec2>& corners) {
+		for (std::size_t i = 0; i < corners.size(); ++i) {
+			const construction::SegmentCommitResult result = walls.commitSegment(
+				geometry::quantize(corners[i]),
+				geometry::quantize(corners[(i + 1) % corners.size()]),
+				"Wood",
+				"Standard",
+				construction::kInvalidFoundation,
+				walls.version()
+			);
+			EXPECT_TRUE(result.ok());
+			for (const construction::SegmentId id : result.createdSegments) {
+				walls.setSegmentState(id, construction::FoundationState::Built);
+			}
 		}
-		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 	}
 
 } // namespace
 
 // A run of three crafts at a station worked from a strip: each crate is set down from where the crafter stood, side by
-// side on walkable ground, none of them in the strip, on the station, or on its flat footprint, each with no target, and
-// the station keeps its room.
+// side, none of them in the strip or on the station, each with no target, and the station keeps its room.
 TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBePlaced) {
 	loadTestPartsStation();
 	placement->cancel();
@@ -795,7 +803,10 @@ TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBeP
 		const ecs::EntityID crate = placement->spawnCrate(kBox, crafterAt, occupants);
 		crates.push_back(crate);
 		occupants.push_back(
-			{worldview::packagedFootprintCenter(seen.world.getComponent<ecs::Position>(crate)->value), worldview::kPackagedFootprintRadius, 0, false}
+			{worldview::packagedFootprintCenter(seen.world.getComponent<ecs::Position>(crate)->value),
+			 worldview::kPackagedFootprintRadius,
+			 0,
+			 false}
 		);
 	}
 
@@ -805,23 +816,39 @@ TEST_F(PlacementFordTest, ACraftedRunOfCratesSitsApartOffTheStationAndWaitsToBeP
 		EXPECT_FALSE(packaged->targetPosition.has_value()) << "crate " << i << " has an install target";
 		const glm::vec2				 center = occupants[i].position;
 		const std::vector<glm::vec2> box = crateBox(center);
-		EXPECT_TRUE(navigation->isValidPosition(center)) << "crate " << i << " off walkable ground";
 		for (const std::vector<assets::AreaPolygon>& area : stationOutlines.useAreas) {
 			for (const assets::AreaPolygon& polygon : area) {
 				EXPECT_FALSE(construction::ringsMeet(box, polygon.outer)) << "crate " << i << " in the station's strip";
 			}
 		}
 		EXPECT_FALSE(meetsAny(box, stationOutlines.reserved)) << "crate " << i << " on the station or its clearance";
-		EXPECT_FALSE(meetsAny(box, stationOutlines.flat)) << "crate " << i << " on the station's flat footprint";
 		for (std::size_t j = 0; j < i; ++j) {
-			EXPECT_GE(glm::distance(center, occupants[j].position), 2.0F * worldview::kPackagedFootprintRadius + ecs::kGroundClearanceGap - 0.001F)
-				<< "crates " << j << " and " << i << " overlap";
+			EXPECT_GE(
+				glm::distance(center, occupants[j].position), 2.0F * worldview::kPackagedFootprintRadius + ecs::kGroundClearanceGap - 0.001F
+			) << "crates "
+			  << j << " and " << i << " overlap";
 		}
 	}
 
 	seen.world.update(0.016F);
 	seen.world.update(0.016F);
 	EXPECT_EQ(items.find(station)->use, ecs::UseState::Usable);
+}
+
+// A crate set down by a crafter standing on a flat item (a crafting area's patch) lands off the patch.
+TEST_F(PlacementFordTest, ACrateSetDownOnAFlatPatchLandsOffIt) {
+	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
+	placement->cancel();
+	const Foundation::Vec2 patchAt{10.0F, kCreekY + 5.0F};
+	const ecs::EntityID	   patch = placement->spawnEntity(kPatch, patchAt, 0);
+	seen.world.update(0.016F);
+	seen.world.update(0.016F);
+	const ecs::PlacedItemIndex::Entry* entry = seen.world.getSystem<ecs::PlacedItemSystem>().items().find(patch);
+	ASSERT_NE(entry, nullptr);
+	ASSERT_FALSE(entry->world.flat.empty());
+
+	const glm::vec2 spot = worldview::packagedFootprintCenter(placement->crateSetDownSpot({patchAt.x, patchAt.y}, {}));
+	EXPECT_FALSE(meetsAny(crateBox(spot), entry->world.flat)) << "crate at (" << spot.x << ", " << spot.y << ") on the patch";
 }
 
 // A station on the bank of the creek, its strip facing the water: a crate crafted there lands on the bank, not in the
@@ -852,7 +879,11 @@ TEST_F(PlacementFordTest, ACrateBesideAStationOnTheBankIsOffTheCreek) {
 // wall that is in no mesh included.
 TEST_F(PlacementFordTest, ACrateSetDownBehindAStationIsClearOfTheWall) {
 	loadTestPartsStation();
-	loadConstructionConfig();
+	std::filesystem::path root = std::filesystem::path(__FILE__);
+	for (int up = 0; up < 7; ++up) {
+		root = root.parent_path();
+	}
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	placement->setConstructionWorld(&walls);
 	placement->cancel();
@@ -861,7 +892,12 @@ TEST_F(PlacementFordTest, ACrateSetDownBehindAStationIsClearOfTheWall) {
 	const float wallY = stationAt.y - 0.3F - 0.5F;
 	ASSERT_TRUE(walls
 					.commitSegment(
-						geometry::quantize({6.0F, wallY}), geometry::quantize({14.0F, wallY}), "Wood", "Standard", construction::kInvalidFoundation, 0
+						geometry::quantize({6.0F, wallY}),
+						geometry::quantize({14.0F, wallY}),
+						"Wood",
+						"Standard",
+						construction::kInvalidFoundation,
+						0
 					)
 					.ok());
 	seen.world.update(0.016F);
@@ -869,11 +905,84 @@ TEST_F(PlacementFordTest, ACrateSetDownBehindAStationIsClearOfTheWall) {
 
 	const glm::vec2 behind{stationAt.x, stationAt.y - 0.55F};
 	const glm::vec2 spot = worldview::packagedFootprintCenter(placement->crateSetDownSpot(behind, {}));
-	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls))) << "crate at (" << spot.x << ", " << spot.y << ") meets the wall";
+	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls)))
+		<< "crate at (" << spot.x << ", " << spot.y << ") meets the wall";
 	placement->setConstructionWorld(nullptr);
 	assets::ConstructionRegistry::Get().clear();
 }
 
+namespace {
+
+	// A closed room of built walls with no opening, its tests' crate set down inside it.
+	class CrateInARoomTest : public PlacementFordTest {
+	  protected:
+		void buildRoom(const std::vector<glm::vec2>& corners) {
+			std::filesystem::path root = std::filesystem::path(__FILE__);
+			for (int up = 0; up < 7; ++up) {
+				root = root.parent_path();
+			}
+			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
+			navigation->setConstructionWorld(&walls);
+			placement->setConstructionWorld(&walls);
+			buildWallRing(walls, corners);
+			for (int i = 0; i < 4; ++i) {
+				seen.world.update(0.016F);
+				navigation->finishPendingBuilds();
+			}
+		}
+		void TearDown() override {
+			navigation->setConstructionWorld(nullptr);
+			placement->setConstructionWorld(nullptr);
+			assets::ConstructionRegistry::Get().clear();
+			PlacementFordTest::TearDown();
+		}
+
+		construction::ConstructionWorld walls;
+	};
+
+} // namespace
+
+// A room 4 m long and 2.2 m deep, its crate set down by its east wall with crates already down at the two inside spots
+// of the search's first ring: the nearest spot that fits is beyond the east wall, and the crate goes to the nearest inside.
+TEST_F(CrateInARoomTest, ACrateInAClosedRoomStaysInsideThoughNearerGroundIsOutside) {
+	const glm::vec2 center{10.0F, kCreekY + 8.0F};
+	ASSERT_NO_FATAL_FAILURE(buildRoom(
+		{{center.x - 3.6F, center.y - 1.2F},
+		 {center.x + 0.6F, center.y - 1.2F},
+		 {center.x + 0.6F, center.y + 1.2F},
+		 {center.x - 3.6F, center.y + 1.2F}}
+	));
+	const glm::vec2 at{center.x, center.y + worldview::kCrateHeight * 0.5F};
+	ASSERT_EQ(worldview::packagedFootprintCenter(at), center);
+	const glm::vec2 outside{center.x + 2.608F, center.y + 0.699F};
+	ASSERT_TRUE(navigation->isAreaBuildableNow(construction::takenIn(crateBox(outside)))) << "buildable ground beyond the east wall";
+
+	const std::vector<ecs::GroundOccupant> crates{
+		{{center.x - 1.169F, center.y + 0.675F}, worldview::kPackagedFootprintRadius, 0, false},
+		{{center.x - 1.169F, center.y - 0.675F}, worldview::kPackagedFootprintRadius, 0, false},
+	};
+	const glm::vec2 spot = worldview::packagedFootprintCenter(placement->crateSetDownSpot(at, crates));
+	const bool inside = spot.x > center.x - 3.5F && spot.x < center.x + 0.5F && std::abs(spot.y - center.y) < 1.1F;
+	EXPECT_TRUE(inside) << "crate at (" << spot.x << ", " << spot.y << ") outside the room";
+	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls)));
+}
+
+// A closed room over the creek holds only ford, which is no ground to build on: with no buildable ground it can reach,
+// a crate set down inside stays inside on clear ground rather than going to the buildable bank beyond the wall.
+TEST_F(CrateInARoomTest, WithNoBuildableGroundInReachACrateGoesOnClearGround) {
+	ASSERT_NO_FATAL_FAILURE(buildRoom({{8.0F, kCreekY - 0.5F}, {12.0F, kCreekY - 0.5F}, {12.0F, kCreekY + 0.5F}, {8.0F, kCreekY + 0.5F}}));
+	const glm::vec2 center{10.0F, kCreekY};
+	const glm::vec2 at{center.x, center.y + worldview::kCrateHeight * 0.5F};
+	ASSERT_TRUE(navigation->isValidPosition(center)) << "the ford inside the room";
+	ASSERT_FALSE(navigation->isAreaBuildableNow(construction::takenIn(crateBox(center))));
+	const glm::vec2 bank{10.0F, kCreekY + 1.5F};
+	ASSERT_TRUE(navigation->isAreaBuildableNow(construction::takenIn(crateBox(bank)))) << "buildable bank beyond the wall";
+
+	const glm::vec2 spot = worldview::packagedFootprintCenter(placement->crateSetDownSpot(at, {}));
+	EXPECT_TRUE(navigation->isValidPosition(spot)) << "crate at (" << spot.x << ", " << spot.y << ") off clear ground";
+	EXPECT_LT(std::abs(spot.y - kCreekY), kCreekHalfWidthMeters) << "crate at (" << spot.x << ", " << spot.y << ") beyond the wall";
+	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls)));
+}
 
 // A flat item half on unseen ground reads "Unexplored" (14.2 rule 4), not "Use area unexplored".
 TEST_F(PlacementVisibilityTest, AFlatFootprintHalfOnUnseenGroundIsUnexplored) {

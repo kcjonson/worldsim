@@ -25,6 +25,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <iterator>
 #include <random>
@@ -43,6 +44,9 @@ namespace world_sim {
 			}
 			return reach;
 		}
+
+		// A straight line tested against the walls as a strip this far either side of it, past the flush tolerance.
+		constexpr float kWallLineHalfWidth = 0.01F;
 	} // namespace
 
 	const ecs::PlacedItemIndex* PlacementSystem::placedItems() const {
@@ -312,19 +316,31 @@ namespace world_sim {
 	glm::vec2 PlacementSystem::crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const {
 		const ecs::PlacedItemIndex*				   items = placedItems();
 		const std::vector<std::vector<glm::vec2>>& walls = wallRings();
-		const std::vector<ecs::FootprintBounds>	   sites = unbuiltSites ? unbuiltSites() : std::vector<ecs::FootprintBounds>{};
-		const glm::vec2							   halfCrate{worldview::kCrateWidth * 0.5F, worldview::kCrateHeight * 0.5F};
+		std::vector<std::vector<glm::vec2>>		   sites;
+		if (unbuiltSites) {
+			for (const ecs::FootprintBounds& site : unbuiltSites()) {
+				std::vector<glm::vec2>& ring = sites.emplace_back();
+				for (const geometry::Vec2i64& point : site.ring) {
+					ring.emplace_back(
+						static_cast<float>(static_cast<double>(point.x) * 1.0e-3), static_cast<float>(static_cast<double>(point.y) * 1.0e-3)
+					);
+				}
+			}
+		}
+		const glm::vec2 halfCrate{worldview::kCrateWidth * 0.5F, worldview::kCrateHeight * 0.5F};
+
 		const auto crateBox = [&halfCrate](glm::vec2 center) {
 			const glm::vec2 lower = center - halfCrate;
 			const glm::vec2 upper = center + halfCrate;
 			return std::vector<glm::vec2>{lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
 		};
-		// The crate's drawn box around a footprint center meets a wall, or an item's reserved region (its body among it),
-		// flat footprint, or use area.
-		const auto blocked = [&](glm::vec2 center) {
-			const std::vector<glm::vec2> crate = crateBox(center);
-			const auto meetsCrate = [&crate](const std::vector<glm::vec2>& ring) { return construction::ringsMeet(crate, ring); };
-			if (std::ranges::any_of(walls, meetsCrate)) {
+		// The crate's drawn box around a footprint center meets an unbuilt site, a wall, or an item's reserved region (its
+		// body among it), flat footprint, or use area.
+		const auto kept = [&](glm::vec2 center) {
+			const auto meetsCrate = [crate = crateBox(center)](const std::vector<glm::vec2>& ring) {
+				return construction::ringsMeet(crate, ring);
+			};
+			if (std::ranges::any_of(sites, meetsCrate) || std::ranges::any_of(walls, meetsCrate)) {
 				return true;
 			}
 			if (items == nullptr) {
@@ -339,20 +355,46 @@ namespace world_sim {
 					   });
 			});
 		};
-		const auto kept = [&](glm::vec2 center) { return ecs::anyFootprintContains(sites, center) || blocked(center); };
+		// Ground on the colonist's own side: connected to `at` over the mesh (never beyond water), and in a straight line
+		// from him that crosses no wall. The mesh's components read every wall open, so the line is what keeps a crate in
+		// the room he stands in.
+		const auto acrossAWall = [&](glm::vec2 center) {
+			const glm::vec2 along = center - at;
+			const float		length = glm::length(along);
+			if (length < 1.0e-4F) {
+				return false;
+			}
+			const glm::vec2				 side = glm::vec2{-along.y, along.x} * (kWallLineHalfWidth / length);
+			const std::vector<glm::vec2> line{at + side, center + side, center - side, at - side};
+			return std::ranges::any_of(walls, [&line](const std::vector<glm::vec2>& wall) { return construction::ringsMeet(line, wall); });
+		};
+		const auto reachable = [&](glm::vec2 center) {
+			return navigation != nullptr && navigation->connected(at, center) && !acrossAWall(center);
+		};
+		const auto clearGround = [&](glm::vec2 center) {
+			return navigation != nullptr && navigation->isValidPosition(center);
+		};
 		const auto buildable = [&](glm::vec2 center) {
 			return navigation != nullptr && navigation->isAreaBuildableNow(construction::takenIn(crateBox(center)));
 		};
-		const auto clearGround = [this](glm::vec2 center) { return navigation != nullptr && navigation->isValidPosition(center); };
 		const glm::vec2 center = worldview::packagedFootprintCenter(at);
-		const auto		search = [&](const std::function<bool(glm::vec2)>& ground) {
-			 return ecs::resourcePileDrops(1, 1, center, worldview::kPackagedFootprintRadius, occupants, ground, kept).spawns.front().first;
+
+		const auto search = [&](const std::function<bool(glm::vec2)>& ground) {
+			return ecs::resourcePileDrops(1, 1, center, worldview::kPackagedFootprintRadius, occupants, ground, kept).spawns.front().first;
 		};
-		// The buildable search's last resort lays the crate by clearance alone; on ground that isn't buildable, search again
-		// for clear ground, which has its own last resort.
-		glm::vec2 spot = search(buildable);
-		if (!buildable(spot)) {
-			spot = search(clearGround);
+		// Each search's own last resort lays the crate by clearance alone, so a spot that fails its search's ground test
+		// sends it to the next: reachable buildable ground, then reachable clear ground, then any clear ground.
+		const std::array<std::function<bool(glm::vec2)>, 3> grounds{
+			[&](glm::vec2 point) { return buildable(point) && reachable(point); },
+			[&](glm::vec2 point) { return clearGround(point) && reachable(point); },
+			clearGround,
+		};
+		glm::vec2 spot = center;
+		for (const std::function<bool(glm::vec2)>& ground : grounds) {
+			spot = search(ground);
+			if (ground(spot)) {
+				break;
+			}
 		}
 		return at + (spot - center);
 	}

@@ -366,7 +366,7 @@ A position is valid when it is on a walkable face of the nav mesh
 Every verb that takes a position checks it after settling and rejects with `off-mesh`. Only movers
 generate the mesh (their sight radius plus a 16 m buffer) and nothing is ever removed from it, so
 ground no mover has meshed is invalid even on dry land. Scattered placements snap each point with
-`nearestPathablePoint(point)` as the dev verb does today and report how many landed.
+`nearestPathablePoint(point)` as the dev verb does and report how many landed.
 
 ---
 

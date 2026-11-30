@@ -206,11 +206,13 @@ class PlacementSystem {
 	) const;
 
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
-	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords), off every unbuilt foundation,
-	/// clear of `occupants` (the piles and crates already down), of every wall, and of every placed item's reserved
-	/// region, flat footprint, and use areas, installed or pending, so it never sits in a stream, against a wall, or in a
-	/// station's work spot. With no such ground in reach, the same search on clear ground (isValidPosition at its
-	/// centre), whose own last resort is clearance alone, so a set-down never fails.
+	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
+	/// (connected to `at` over the mesh, and in a straight line from it that crosses no wall), off every unbuilt
+	/// foundation, clear of `occupants` (the piles and crates already down), of every wall, and of every placed item's
+	/// reserved region, flat footprint, and use areas, installed or pending, so it never sits in a stream, against a
+	/// wall, beyond one, or in a station's work spot. With no such ground in reach, reachable clear ground
+	/// (isValidPosition at its centre), then any clear ground, whose search's own last resort is clearance alone, so a
+	/// set-down never fails.
 	[[nodiscard]] glm::vec2 crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const;
 
 	/// A freshly crafted `defName` in its crate, set down from `stationPos` (crateSetDownSpot) with no target: it stays a

@@ -1,7 +1,7 @@
 # Scenario 01: Craft axe and box
 
 **Status:** ready  
-**Last verified:** 2026-11-30, steps 1 and 5 to 10 on PR 568's first commit (2 to 4, and 11 to 14, not run)
+**Last verified:** 2026-11-30, steps 1 to 4 and 6 to 10, and the creek-bank crate of 11 to 16 with the kills, the 2 m spot, and the teleport done by hand before they were written in (then steps 11 to 14); 5 not run
 
 Verifies the full gather-and-craft loop: a colonist harvests raw materials from nearby world
 entities (no freebies) and produces both a `Recipe_AxePrimitive` and a `StorageBox` at a
@@ -114,10 +114,12 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=placement"
 8. Keep time running for a few in-game minutes, reading `what=placement` now and then: the StorageBox keeps the same x,y and still has no `useAreas`, so Bob never sets it up. Look at it: an open wooden crate seen from the front, the Storage Box's lid showing inside it behind two pale slats across the crate's front.
 9. Click the crated box: one gold outline traces the crate, not separate outlines for crate and box, and the panel reads Storage Box, "Packaged (ready to place)", with a Place button.
 10. Click Place and click at `<CX>,<CY+4>`: a see-through Storage Box waits there, and Bob carries the crate over and sets it up. It stands on its own: a wooden chest under a lid with a clasp, no crate.
-11. Find a point on a creek or river bank about 1 m from the water, KX,KY: `ground?pts=<KX>,<KY>` reads `buildableNow` true and `toWaterM` about 1.
-12. `spawn?def=CraftingArea&at=<KX>,<KY>&n=1&scatter=0`, then `give?material=Stick&n=8&where=loose&at=<KX>,<KY>` and the same for `PlantFiber` with `n=3`.
-13. `craft?recipe=StorageBox&n=1&at=<KX>,<KY>`: Bob crafts it, and a second StorageBox with no `useAreas` appears in `what=placement`.
-14. `ground?pts=<its x>,<its y>` reads `buildableNow` true and `inWater` false: the crate is on the bank, not in the water or a ford.
+11. Read the ids of the box set up at step 10 and of the Crafting Area from `what=placement`, and `kill?colonist=<id>` each (the verb takes any entity id): neither is listed any more, so Bob hauls nothing back to the box and the next craft can only go to the new patch.
+12. Find a point on a creek or river bank as close to the water as a Crafting Area is accepted, about 2 m (`ground?pts=` reads `buildableNow` true and `toWaterM` about 2), KX,KY, and `spawn?def=CraftingArea&at=<KX>,<KY>&n=1&scatter=0`: placed. A 400 naming "Not buildable ground" means move the point a little further from the water and try again.
+13. `teleport?colonist=<BOB_ID>&to=<a point 2 m from KX,KY on the side away from the water>`: Bob stands beside the patch and can see it (tasks are discovery-gated).
+14. `give?material=Stick&n=8&where=loose&at=<KX>,<KY>` and the same for `PlantFiber` with `n=3`: piles by the patch.
+15. `craft?recipe=StorageBox&n=1&at=<KX>,<KY>`: Bob crafts it, and a StorageBox with no `useAreas` appears in `what=placement`.
+16. `ground?pts=<its x>,<its y>` reads `inWater` false and `buildableNow` true: the crate is on the bank, not in the water or a ford.
 
 ---
 
@@ -142,8 +144,9 @@ GET /api/state?what=storage
 ## Pass / fail
 
 **Pass:** axe appears in Bob's inventory; the box comes out crated, stays crated until placed, and
-then a `StorageBox` entry appears in `?what=storage`. Both produced by gathering: no materials were
-given via `give`.
+then a `StorageBox` entry appears in `?what=storage`. The axe and that first box are produced by
+gathering: no materials for them are given via `give` (only the creek-bank box of steps 11 to 16
+is). The creek-bank crate lands on the bank.
 
 **Fail:** if Bob freezes without harvesting (check `/api/state?what=colonists` for `action`
 field); or if after ~5 real minutes at speed 3 neither recipe completes.

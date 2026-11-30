@@ -83,8 +83,9 @@ namespace ecs {
 		// the colonist's hands: it comes out PACKAGED, a crate set down beside the station that
 		// waits for the player to place it. Everything else (tools, raw materials) goes through
 		// the canonical "give to colonist" cascade: an empty hand, then a belt slot, then the
-		// backpack, then a loose ground drop -- weight-respecting at every step. Keying on category (not handsRequired) is deliberate: Wood is
-		// also two-hand but must stay a carryable resource, not become a packaged install.
+		// backpack, then a loose ground drop -- weight-respecting at every step. Keying on category
+		// (not handsRequired) is deliberate: Wood is also two-hand but must stay a carryable
+		// resource, not become a packaged install.
 		const glm::vec2 dropPos = action.targetPosition; // colonist crafts standing at the station
 		bool			crated = false;
 		for (const auto& [itemName, count] : craftEff.outputs) {
