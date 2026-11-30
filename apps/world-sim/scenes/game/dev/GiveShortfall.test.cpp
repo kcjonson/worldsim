@@ -39,7 +39,7 @@ TEST(GiveShortfallTest, EmptyHandsThatTookNoArmfulBlameCarryWeight) {
 TEST(GiveShortfallTest, OnlyAnItemIsGiven) {
 	EXPECT_EQ(world_sim::giveMaterialRefusal(nullptr, "Wod"), "unknown asset 'Wod'");
 	assets::AssetDefinition definition;
-	EXPECT_EQ(world_sim::giveMaterialRefusal(&definition, "BasicBox"), "'BasicBox' is not an item");
+	EXPECT_EQ(world_sim::giveMaterialRefusal(&definition, "StorageBox"), "'StorageBox' is not an item");
 	definition.itemProperties = assets::ItemProperties{};
 	EXPECT_TRUE(world_sim::giveMaterialRefusal(&definition, "Wood").empty());
 }

@@ -234,7 +234,7 @@ Four command category buttons, each with an icon + label + chevron-up caret. Cli
 - Orders (bolt): Mine, Chop Wood, Harvest, Haul, Cancel
 - Zones (layers): Stockpile, Growing, Dumping
 - Build (hammer): Foundation, Wall, Door, Floor
-- Production (box): Campfire, Crafting Spot, Shelf
+- Production (box): Campfire, Crafting Area, Shelf
 
 **Active state** — the button background goes to `--bg-active`, label to `--accent-bright`.
 

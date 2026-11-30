@@ -38,7 +38,7 @@ struct WorldEntitySelection {
 /// A crafting station (ECS entity with WorkQueue) is selected
 struct CraftingStationSelection {
 	ecs::EntityID	 entityId; // ECS entity ID
-	std::string		 defName;  // Asset definition name (e.g., "CraftingSpot")
+	std::string		 defName;  // Asset definition name (e.g., "CraftingArea")
 	Foundation::Vec2 position; // World position
 };
 
@@ -46,7 +46,7 @@ struct CraftingStationSelection {
 /// Furniture can be packaged (needs placement) or placed (can be re-packaged)
 struct FurnitureSelection {
 	ecs::EntityID	 entityId;	  // ECS entity ID
-	std::string		 defName;	  // Asset definition name (e.g., "BasicShelf")
+	std::string		 defName;	  // Asset definition name (e.g., "Shelf")
 	Foundation::Vec2 position;	  // World position
 	bool			 isPackaged;  // True if has Packaged component
 };

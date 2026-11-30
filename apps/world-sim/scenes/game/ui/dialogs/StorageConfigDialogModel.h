@@ -71,7 +71,7 @@ class StorageConfigDialogModel {
 
 	/// Set the storage container to configure
 	/// @param containerId ECS entity ID of the storage container
-	/// @param containerDefName Asset defName (e.g., "BasicShelf")
+	/// @param containerDefName Asset defName (e.g., "Shelf")
 	void setContainer(ecs::EntityID containerId, const std::string& containerDefName);
 
 	/// Clear selection (when dialog closes)

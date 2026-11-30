@@ -15,7 +15,7 @@ mechanism, not a craft-specific fork.
 
 ## 1. Craft-as-construction: the station store
 
-A crafting station holds its own materials. A `CraftingSpot` spawns with an `Inventory` store
+A crafting station holds its own materials. A `CraftingArea` spawns with an `Inventory` store
 alongside its `WorkQueue`, the way a build site holds its delivered manifest; `PlacementSystem`
 attaches the store. Colonists haul each recipe input INTO the station, and the Craft action
 consumes the inputs FROM the station store. This replaced the older model where staged materials

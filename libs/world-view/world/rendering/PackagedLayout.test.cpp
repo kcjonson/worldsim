@@ -35,7 +35,7 @@ namespace {
 
 // Draw order is back crate, item, front crate, all on one ground baseline.
 TEST(PackagedLayout, BackItemFrontShareBaseline) {
-	const auto pl = packagedLayout({3.0F, 7.0F}, "BasicBox", 1.0F, {1, 1, 1, 1}, Foundation::Rect{0.0F, 0.0F, 0.857F, 0.6F});
+	const auto pl = packagedLayout({3.0F, 7.0F}, "StorageBox", 1.0F, {1, 1, 1, 1}, Foundation::Rect{0.0F, 0.0F, 0.857F, 0.6F});
 	EXPECT_EQ(pl.crateBack.defName, "PackagingCrate");
 	EXPECT_EQ(pl.crateFront.defName, "PackagingCrateFront");
 	EXPECT_FLOAT_EQ(pl.crateBack.anchorY, 7.0F);
@@ -73,7 +73,7 @@ TEST(PackagedLayout, SmallItemKeepsItsSize) {
 // The layout's three sprites go through the real depth sort with an unrelated entity on the
 // same baseline ahead of them, and still come out back, item, front.
 TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
-	const auto			 pl = packagedLayout({2.0F, 5.0F}, "BasicBox", 1.0F, {1, 1, 1, 1}, Foundation::Rect{0.0F, 0.0F, 0.857F, 0.6F});
+	const auto			 pl = packagedLayout({2.0F, 5.0F}, "StorageBox", 1.0F, {1, 1, 1, 1}, Foundation::Rect{0.0F, 0.0F, 0.857F, 0.6F});
 	assets::PlacedEntity other;
 	other.defName = "Rock";
 	other.position = {2.0F, 4.0F};

@@ -18,7 +18,7 @@ void StorageConfigDialogModel::setContainer(ecs::EntityID containerId,
 	currentContainerDefName = containerDefName;
 
 	// Create human-readable label from defName
-	// e.g., "BasicShelf" -> "Basic Shelf"
+	// e.g., "StorageBox" -> "Storage Box"
 	std::string result;
 	result.reserve(containerDefName.size() + 4);
 	for (size_t i = 0; i < containerDefName.size(); ++i) {

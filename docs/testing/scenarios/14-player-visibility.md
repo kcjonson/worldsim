@@ -55,9 +55,9 @@ Launch as [../README.md](../README.md) says and take Quick Start. It is seeded, 
 38. Order Bob to (-37, -47.2), out the door and past the room's south-west corner: the room's shadow swings round the corner with no jump.
 39. Order him to (-330, -47) and twice more west into the black: the tint's edge sits just outside his bright rim, no dark band between.
 40. Set 10x, order him west into the black twice more, set 1x: the tint's edge sits within a few metres of his rim.
-41. Teleport him to (-35, -17), press B, click Crafting Spot, and hover tinted ground at zoom 6: the ghost reads valid.
-42. Click: a crafting spot is placed, and the tool closes.
-43. Jump 250 m north into the black, press B, click Crafting Spot again, and hover: the ghost is faint dark red; a click places nothing. Press Escape.
+41. Teleport him to (-35, -17), press B, click Crafting Area, and hover tinted ground at zoom 6: the ghost reads valid.
+42. Click: a crafting area is placed, and the tool closes.
+43. Jump 250 m north into the black, press B, click Crafting Area again, and hover: the ghost is faint dark red; a click places nothing. Press Escape.
 44. Right-click the black 100 m north of the edge: a marker at the edge, and Bob walks there and stops.
 45. As he arrives: a bright disc opens past the old edge.
 46. Right-click the black again: he walks on to the new edge.

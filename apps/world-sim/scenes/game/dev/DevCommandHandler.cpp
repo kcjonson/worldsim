@@ -1309,7 +1309,7 @@ namespace world_sim {
 			}
 		}
 		if (best == nullptr) {
-			LOG_WARNING(Game, "[DevAPI] craft: no crafting station found (spawn a CraftingSpot first)");
+			LOG_WARNING(Game, "[DevAPI] craft: no crafting station found (spawn a CraftingArea first)");
 			m_ctx.ui->pushNotification("Dev", "No crafting station to queue at", ui::ToastSeverity::Warning);
 			return;
 		}

@@ -52,10 +52,10 @@ Defined in each item's XML via the `Carryable` capability:
 </AssetDef>
 ```
 
-**File:** `assets/world/storage/BasicBox/BasicBox.xml`
+**File:** `assets/world/storage/StorageBox/StorageBox.xml`
 ```xml
 <AssetDef>
-  <defName>BasicBox</defName>
+  <defName>StorageBox</defName>
   <capabilities>
     <!-- When packaged (not placed), needs 2 hands -->
     <carryable handsRequired="2" packaged="true"/>

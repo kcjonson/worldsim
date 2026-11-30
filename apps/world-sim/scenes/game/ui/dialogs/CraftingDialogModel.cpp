@@ -15,7 +15,7 @@ void CraftingDialogModel::setStation(ecs::EntityID stationId, const std::string&
 	currentStationDefName = stationDefName;
 
 	// Create human-readable label from defName
-	// e.g., "CraftingSpot" -> "Crafting Spot"
+	// e.g., "CraftingArea" -> "Crafting Area"
 	// Simple conversion: insert space before capitals (except first)
 	std::string result;
 	result.reserve(stationDefName.size() + 4); // Room for a few spaces

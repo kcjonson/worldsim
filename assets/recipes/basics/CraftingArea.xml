@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Crafting Spot - Innate recipe known by all colonists from start -->
+<!-- Crafting Area - Innate recipe known by all colonists from start -->
 <!-- workAmount is required. Left out: an input or output count is 1 (a whole number, 1 or more, when given), innate is false (true or false when given). Each thing, and a station other than none, names a definition. -->
 <RecipeDef>
-    <defName>Recipe_CraftingSpot</defName>
-    <label>Crafting Spot</label>
-    <description>A simple spot on the ground where basic items can be crafted.</description>
+    <defName>CraftingArea</defName>
+    <label>Crafting Area</label>
+    <description>A cleared patch of ground marked out for working by hand.</description>
 
     <!-- No inputs required -->
     <inputs />
@@ -13,7 +13,7 @@
     <station>none</station>
 
     <outputs>
-        <output thing="CraftingSpot" count="1"/>
+        <output thing="CraftingArea" count="1"/>
     </outputs>
 
     <!-- Builds instantly -->

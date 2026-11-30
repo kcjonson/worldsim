@@ -568,7 +568,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 
 ## Def names and recipes
 
-**Stations:** `CraftingSpot` (crafting), `BasicBox` (container/storage).
+**Stations:** `CraftingArea` (crafting), `StorageBox` (container/storage).
 
 **Flora (yield Wood on fell, require an axe):** `Flora_TreeOak` (~20-30 wood), `Flora_TreeMaple`,
 `Flora_TreePine`. Sticks from `Flora_WoodyBush` (harvest, no tool). Fiber from `Flora_Reed`.
@@ -583,7 +583,7 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | Recipe defName | Inputs |
 |---------------|--------|
 | `Recipe_AxePrimitive` | 2 SmallStone + 1 Stick + 1 PlantFiber |
-| `Recipe_BasicBox` | 8 Stick + 3 PlantFiber |
+| `StorageBox` | 8 Stick + 3 PlantFiber |
 
 ---
 
@@ -610,7 +610,7 @@ These are **open bugs**, not test failures. Do not flag them as regressions.
 - **Combined flow: reliable as of 2026-06-29.** The phantom harvest-loop and queued-job stall
   are fixed (colonist task arbitration epic). Running all four scenarios back-to-back with one
   colonist now completes end-to-end.
-- **Crafted box placement.** A freshly crafted `BasicBox` lands on the crafting station
+- **Crafted box placement.** A freshly crafted `StorageBox` lands on the crafting station
   (cosmetic; the box is still usable). `findValidPositionNear` follow-up in flight.
 - **A box below its minimum waits for a known tree.** The box's stocking cut is open only while
   some colonist knows a tree that yields its item; the storage goal system checks that on every

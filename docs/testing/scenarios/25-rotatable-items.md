@@ -129,13 +129,13 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 84. Press E until the arrow on its top points away from the explored ground.
 85. Move the pointer to the edge of what has been seen, the ghost's body on seen ground and its strip on unseen ground: the ghost is red and `what=placement` `reason` is "Use area unexplored".
 86. Press Esc: placement ends.
-87. `reveal?on=1`, then `place?def=CraftingSpot` over open ground clear of trees, its centre PX,PY: a see-through earth mat follows the pointer, its blue use area all round it and no cyan collider.
-88. Press E twice and click: `what=placement` lists the CraftingSpot at `turnDegrees` 30, `"use":"usable"`.
-89. `place?def=BasicBox`, hold it at `<PX+2.5>,<PY>`: a see-through box under its lid, the clasp on its front, the blue use area and the hatched clearance in front of it, the collider in cyan. Press E three times and click: placed at 45, its front and right end showing.
-90. `place?def=BasicShelf`, hold it at `<PX+5>,<PY>`, press Q twice and click: placed at 330, its boards showing on its front.
-91. `ground?pts=<PX>,<PY>;<PX+2.5>,<PY>;<PX+5>,<PY>`: the mat reads `valid` true (colonists walk over it), the box and the shelf `valid` false; `teleport` into the box answers 400 naming a placed obstacle.
+87. `reveal?on=1`, then `place?def=CraftingArea` over open ground clear of trees, its centre PX,PY: a see-through patch of dirt with a circle scratched in it, a stone chopper and a stick by its rim, follows the pointer, its blue use area over the circle and no cyan collider.
+88. Press E twice and click: `what=placement` lists the CraftingArea at `turnDegrees` 30, `"use":"usable"`.
+89. `place?def=StorageBox`, hold it at `<PX+2.5>,<PY>`: a see-through box under its lid, the clasp on its front, the blue use area and the hatched clearance in front of it, the collider in cyan. Press E three times and click: placed at 45, its front and right end showing.
+90. `place?def=Shelf`, hold it at `<PX+5>,<PY>`, press Q twice and click: placed at 330, its boards showing on its front.
+91. `ground?pts=<PX>,<PY>;<PX+2.5>,<PY>;<PX+5>,<PY>`: the patch reads `valid` true (colonists walk over it), the box and the shelf `valid` false; `teleport` into the box answers 400 naming a placed obstacle.
 92. `give?material=Wood&n=10&where=colonist&slot=hands`: Bob carries it to the box or the shelf and `what=storage` shows Wood 10 in it.
 93. Give Bob 2 SmallStone, 1 Stick and 1 PlantFiber and `craft?recipe=Recipe_AxePrimitive&n=1&at=<PX>,<PY>`: the job leaves `what=stations` and Bob holds an AxePrimitive.
-94. Drop 8 Stick and 3 PlantFiber loose near the mat and `craft?recipe=Recipe_BasicBox&n=1&at=<PX>,<PY>`: a second BasicBox appears in `what=storage` a metre or so off the mat, installed, its body clear of the mat.
+94. Drop 8 Stick and 3 PlantFiber loose near the patch and `craft?recipe=StorageBox&n=1&at=<PX>,<PY>`: a second StorageBox appears in `what=storage` a metre or so off the patch, installed, its body clear of the patch.
 95. `spawn?def=TestTallBox&at=<PX+4>,<PY+3>&n=1&scatter=0&turn=30`: a box 2 m tall with the stencil on every side it shows, its square footprint centred on the spawn point.
 96. Exit the game.

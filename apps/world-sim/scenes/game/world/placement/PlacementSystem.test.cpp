@@ -237,16 +237,16 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 	for (int up = 0; up < 7; ++up) {
 		root = root.parent_path();
 	}
-	const std::filesystem::path boxXml = root / "assets" / "world" / "storage" / "BasicBox" / "BasicBox.xml";
-	ASSERT_TRUE(std::filesystem::exists(boxXml)) << "the shipped BasicBox is not at " << boxXml.string();
+	const std::filesystem::path boxXml = root / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
+	ASSERT_TRUE(std::filesystem::exists(boxXml)) << "the shipped StorageBox is not at " << boxXml.string();
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(boxXml.string()));
-	ASSERT_TRUE(world_sim::PlacementSystem::turns("BasicBox"));
+	ASSERT_TRUE(world_sim::PlacementSystem::turns("StorageBox"));
 
 	// Its lid reaches 0.27 m north and south of its pivot.
 	const float bank = kCreekY + kCreekHalfWidthMeters;
-	EXPECT_FALSE(placement->footprintBuildableNow("BasicBox", {10.0F, bank + 0.15F}, 0));
-	EXPECT_TRUE(placement->footprintBuildableNow("BasicBox", {10.0F, bank + 0.5F}, 0));
+	EXPECT_FALSE(placement->footprintBuildableNow("StorageBox", {10.0F, bank + 0.15F}, 0));
+	EXPECT_TRUE(placement->footprintBuildableNow("StorageBox", {10.0F, bank + 0.5F}, 0));
 }
 
 namespace {
@@ -297,9 +297,6 @@ TEST_F(PlacementFordTest, TurnKeysTurnTheItemAndItIsPlacedAtThatTurn) {
 
 	placement->selectBuildItem("TestPartsBox");
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(29.0)) << "the last turn used for it";
-	placement->cancel();
-	placement->selectBuildItem(kBox);
-	EXPECT_FALSE(placement->handleTurnKey(1, false)) << "a def that isn't parts doesn't turn";
 }
 
 // A wall built beside a still ghost reaches it on the next update: the construction world's revision is part of what

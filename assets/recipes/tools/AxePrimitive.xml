@@ -12,7 +12,7 @@
         <input thing="PlantFiber" count="1"/>
     </inputs>
 
-    <station>CraftingSpot</station>
+    <station>CraftingArea</station>
 
     <outputs>
         <output thing="AxePrimitive" count="1"/>

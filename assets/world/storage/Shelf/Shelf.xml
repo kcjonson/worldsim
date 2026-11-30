@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- BasicShelf - an open wooden shelf for tools: 1.0 m wide, 0.4 m deep and 1.5 m tall, two boards
-     inside its frame. It stands under a colonist's eye, so he sees over it. Colonists use it from its
-     front, where its clearance keeps other items' bodies and walls out; its back and ends have none,
-     so it backs flush onto a wall and stands end to end with another shelf. Crafted, it comes out
-     packaged and is set up where the player places it. -->
+<!-- Shelf - an open wooden shelf for tools that stands against a wall: 1.0 m wide, 0.4 m deep (a
+     tool shelf's depth, room for an axe laid flat) and 1.5 m tall, with boards at about 0.5 m and
+     1.0 m above its bottom board, so the top one is at chest height. It stands under a colonist's eye,
+     so he sees over it. Colonists use it from its front, where its clearance keeps other items' bodies
+     and walls out; its back and ends have none, so it backs flush onto a wall and stands end to end
+     with another shelf. Crafted, it comes out packaged and is set up where the player places it. -->
 <AssetDefinitions>
   <AssetDef>
-    <defName>BasicShelf</defName>
-    <label>Basic Shelf</label>
+    <defName>Shelf</defName>
+    <label>Shelf</label>
     <assetType>parts</assetType>
     <category>Furniture</category>
     <handsRequired>2</handsRequired>

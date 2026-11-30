@@ -547,8 +547,8 @@ namespace ecs::test {
 		world->addComponent<Position>(shelf, Position{{0.0F, 0.0F}});
 		world->addComponent<Packaged>(shelf, Packaged{glm::vec2{5.0F, 5.0F}, true});
 		inventory(bob).carryingPackagedEntity = shelf;
-		inventory(bob).leftHand = ItemStack{"BasicShelf", 1};
-		inventory(bob).rightHand = ItemStack{"BasicShelf", 1};
+		inventory(bob).leftHand = ItemStack{"Shelf", 1};
+		inventory(bob).rightHand = ItemStack{"Shelf", 1};
 
 		Action				settle = Action::fromEntry(ActionType::PlacePackaged, values("settle"));
 		PlacePackagedEffect place;

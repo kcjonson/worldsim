@@ -64,7 +64,7 @@ namespace world_sim {
 			std::function<void(ecs::EntityID)>		onColonistFollowed;		 ///< Called on double-click to follow
 			std::function<void(ecs::EntityID)>		onColonistControlToggle; ///< Called when the colonist Control/Release button is clicked
 			std::function<void(const std::string&)> onBuildItemSelected;	 ///< Called when item selected from build menu
-			std::function<void(const std::string&)> onProductionSelected;	 ///< Called when production item selected (e.g., CraftingSpot)
+			std::function<void(const std::string&)> onProductionSelected;	 ///< Called when production item selected (e.g., CraftingArea)
 			QueueRecipeCallback						onQueueRecipe;			 ///< Called when recipe queued at station
 			std::function<void(const std::string&)> onCancelJob;			 ///< Called when job canceled from queue
 			std::function<void(ecs::EntityID, const std::string&)> onOpenCraftingDialog; ///< Called to open crafting dialog

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- BasicShelf Recipe - Craft a simple wooden shelf for tool storage -->
+<!-- Shelf Recipe - Craft an open wooden shelf for tools -->
 <!-- workAmount is required. Left out: an input or output count is 1 (a whole number, 1 or more, when given), innate is false (true or false when given). Each thing, and a station other than none, names a definition. -->
 <RecipeDef>
-    <defName>Recipe_BasicShelf</defName>
-    <label>Basic Shelf</label>
-    <description>A simple wooden shelf for storing tools and equipment. Keeps your workspace organized.</description>
+    <defName>Shelf</defName>
+    <label>Shelf</label>
+    <description>An open wooden shelf that stands against a wall and holds tools.</description>
 
     <!-- Required materials -->
     <inputs>
@@ -13,10 +13,10 @@
     </inputs>
 
     <!-- Requires a crafting station -->
-    <station>CraftingSpot</station>
+    <station>CraftingArea</station>
 
     <outputs>
-        <output thing="BasicShelf" count="1"/>
+        <output thing="Shelf" count="1"/>
     </outputs>
 
     <!-- Takes some time to build -->

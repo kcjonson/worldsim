@@ -144,7 +144,7 @@ namespace assets {
 	};
 
 	/// Craftable capability - entity is a crafting station
-	/// Used for workbenches, crafting spots, and other production stations
+	/// Used for workbenches, crafting areas, and other production stations
 	struct CraftableCapability {
 		// For now, this is just a marker capability
 		// Future: could include speed modifiers, quality bonuses, etc.

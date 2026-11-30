@@ -78,7 +78,7 @@ namespace world_sim::testing {
 		static void SetUpTestSuite() {
 			Foundation::setResourceRoots({projectRoot()});
 			assets::initializeAssetSystem(false);
-			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("CraftingSpot"), nullptr);
+			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("CraftingArea"), nullptr);
 			ASSERT_GT(assets::RecipeRegistry::Get().size(), 0U);
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(projectRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml"));

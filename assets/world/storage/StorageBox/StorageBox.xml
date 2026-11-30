@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- BasicBox - a plain wooden box for raw materials: a body 0.8 m wide, 0.5 m deep and 0.52 m tall
-     under a lid that overhangs it by 2 cm, 0.6 m tall in all. Colonists use it from its front, where
-     its clearance keeps other items' bodies and walls out; its back and ends have none, so it backs
-     flush onto a wall and stands end to end with another box. Crafted, it comes out packaged and is
-     set up where the player places it. -->
+<!-- Storage Box - a wooden chest for raw materials, the size of a blanket chest: a body 0.8 m wide,
+     0.5 m deep and 0.44 m tall under a lid 6 cm thick that overhangs it by 2 cm, 0.5 m tall in all, so
+     two hands carry it packaged and a colonist reaches the bottom from standing. Colonists use it from
+     its front, where its clearance keeps other items' bodies and walls out; its back and ends have
+     none, so it backs flush onto a wall and stands end to end with another box. Crafted, it comes out
+     packaged and is set up where the player places it. -->
 <AssetDefinitions>
   <AssetDef>
-    <defName>BasicBox</defName>
-    <label>Basic Box</label>
+    <defName>StorageBox</defName>
+    <label>Storage Box</label>
     <assetType>parts</assetType>
     <category>Furniture</category>
     <handsRequired>2</handsRequired>
@@ -24,7 +25,7 @@
     <parts>
       <part name="body">
         <footprint><rect minX="-0.4" minY="-0.25" maxX="0.4" maxY="0.25"/></footprint>
-        <height bottom="0" top="0.52"/>
+        <height bottom="0" top="0.44"/>
         <top color="#8B5A2B"/>
         <sides color="#8B5A2B">
           <face side="front" drawing="body-front.svg"/>
@@ -34,7 +35,7 @@
       </part>
       <part name="lid">
         <footprint><rect minX="-0.42" minY="-0.27" maxX="0.42" maxY="0.27"/></footprint>
-        <height bottom="0.52" top="0.6"/>
+        <height bottom="0.44" top="0.5"/>
         <top drawing="lid-top.svg"/>
         <sides color="#A0703C"/>
       </part>

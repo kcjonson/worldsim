@@ -46,7 +46,7 @@ namespace assets {
 		[[nodiscard]] const RecipeDef* getRecipe(const std::string& defName) const;
 
 		/// Get all recipes that can be crafted at a specific station
-		/// @param stationDefName The station definition name (e.g., "CraftingSpot")
+		/// @param stationDefName The station definition name (e.g., "CraftingArea")
 		/// @return Vector of recipes (pointers to internal storage)
 		[[nodiscard]] std::vector<const RecipeDef*> getRecipesForStation(const std::string& stationDefName) const;
 

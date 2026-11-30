@@ -350,7 +350,7 @@ Two stores hold world things, and which one a thing lives in decides what sees i
 A static def is a def with biome placement rules (`placement.biomes` non-empty), the same test that
 puts a def into the placement spawn order (`PlacementExecutor::buildDependencyGraph`). Today that is every flora
 def, the rocks, and `SmallStone`; stations, storage, and items without placement rules
-(`CraftingSpot`, `BasicBox`, `Wood`, `Berry`) are not static. Every def with a harvestable capability
+(`CraftingArea`, `StorageBox`, `Wood`, `Berry`) are not static. Every def with a harvestable capability
 is static.
 
 `spawn` routes by that rule, in both front ends: a static def goes into the index through
@@ -697,7 +697,7 @@ same tree; the scenario lands with the tool, to show it covers the case.
 # One tree, one unit of wood wanted: exactly one colonist cuts it.
 world seed=7 speed=3
 spawn def=Flora_TreeOak at=origin+(12,0) name=oak
-spawn def=BasicBox at=origin+(-4,0) name=box
+spawn def=StorageBox at=origin+(-4,0) name=box
 storage at=box item=Wood category=RawMaterial priority=High min=1
 colonist at=origin+(0,2) name=Ada
 colonist at=origin+(0,-2) name=Ben
@@ -715,7 +715,7 @@ expect count(task[*].type == Harvest) == 0
 ```
 # A colonist hauling wood drops what it is doing for food when hunger turns critical, then resumes.
 world seed=3 speed=3
-spawn def=BasicBox at=origin+(10,0) name=box
+spawn def=StorageBox at=origin+(10,0) name=box
 storage at=box item=Wood category=RawMaterial priority=High min=30
 give material=Wood n=30 where=pile at=origin+(-10,0)
 spawn def=Flora_BerryBush at=origin+(0,8) name=bush
@@ -741,7 +741,7 @@ the load, so it holds before and after that fix.
 
 | Case | Script setup | Checks | Phase |
 |---|---|---|---|
-| 01 craft axe and box | station, bushes, reeds, stones spawned; both recipes queued | station store reaches each BOM exactly, never over; axe in a colonist's hands or belt; a `BasicBox` storage entity exists | 1 |
+| 01 craft axe and box | station, bushes, reeds, stones spawned; both recipes queued | station store reaches each BOM exactly, never over; axe in a colonist's hands or belt; a `StorageBox` storage entity exists | 1 |
 | 02 stock box with wood | box with a Wood rule, oaks spawned, axe given | box reaches the rule's min; axe on the belt after a fell | 1 |
 | 03 build wood foundation | foundation blueprint over spawned trees | phases Clearing, AwaitingMaterials, UnderConstruction, Built | 2 |
 | 04 build walls | built foundation, wall blueprints | all segments Built | 2 |

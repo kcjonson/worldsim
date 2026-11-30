@@ -310,7 +310,7 @@ Filters narrow down which entities generate tasks:
   <looseItem>true</looseItem>             <!-- Must be loose (not in storage) -->
   <indoor>true</indoor>                   <!-- Must be indoors -->
   <neededByRecipe>true</neededByRecipe>   <!-- Must be needed by active recipe -->
-  <stationType>CraftingSpot</stationType> <!-- Must be this station type -->
+  <stationType>CraftingArea</stationType> <!-- Must be this station type -->
 </filter>
 ```
 
@@ -359,7 +359,7 @@ At load time, the system:
 3. Replaces placeholders with station-specific values
 
 **Example generated work types:**
-- `Work_Craft_CraftingSpot` — "Craft at Crafting Spot" (skill: none)
+- `Work_Craft_CraftingArea` — "Craft at Crafting Area" (skill: none)
 - `Work_Craft_Forge` — "Craft at Forge" (skill: Smithing)
 - `Work_Craft_TailoringBench` — "Craft at Tailoring Bench" (skill: Tailoring)
 
