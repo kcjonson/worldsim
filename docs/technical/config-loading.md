@@ -216,9 +216,12 @@ extra.xml: <action id="bash"> effect 1 <damage> lowers a condition, which nothin
 loader itself refuses `pays="end"` and a `curve` on an open-ended action. Over those rules, each entry the
 hand-written action factories and the hands rule read (`human/eat`, `common/drink`, `pickup`, `craft`, and the rest)
 is checked against the fixed shape its factory reads, listed in that header; an entry missing, or with anything its
-factory does not read, is an error the same way (`[behaviors] human/washing.xml: <action id="wash"> effect 2 <consume> is not an effect the sim's Wash
-action performs`; a missing one, `action "human/wash" is missing; the sim's Wash action reads it from
-behaviors/human/washing.xml`).
+factory does not read, is an error the same way (`[behaviors] common/drinking_at_water.xml: <action id="drink"> pays must be end; the sim's
+Drink action pays when it completes`; a missing one, `action "common/drink" is missing; the sim's Drink action reads it
+from behaviors/common/drinking_at_water.xml`). An action's `label` is read as written, what the task list calls
+it while it runs; `ecs::resolveChainEntries` refuses a chain whose `do` names an action without one
+(`[behaviors] human/washing.xml: <chain id="wash_at_water"> step 2 <do> performs "human/wash", which has no label;
+the player sees a running action by its label`).
 `GameScene` holds the resolved `ecs::ActionEntries` and hands it to `ActionSystem` and `AIDecisionSystem`.
 
 | Folder | Root | Prefix |

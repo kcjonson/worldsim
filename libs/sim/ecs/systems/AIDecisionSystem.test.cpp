@@ -4,6 +4,7 @@
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
@@ -93,6 +94,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -344,6 +346,41 @@ namespace ecs::test {
 			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
 			world->addComponent<Inventory>(station, Inventory::createForStorage());
 		}
+
+		/// The shipped behaviors' chains wired into the decision, and into the ActionSystem when one is registered, as
+		/// GameScene wires them. A colonist is offered its creature's chains once it is a Human (Appearance).
+		void wireShippedChains() {
+			shippedChains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			);
+			ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
+			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
+		}
+
+		/// He runs the shipped chain `chain`.
+		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
+			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
+		}
+
+		/// He performs the action entry `action`.
+		[[nodiscard]] bool performing(EntityID colonist, std::string_view action) {
+			return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), action);
+		}
+
+		/// The shipped chain `chain` refused on the remembered thing `key` for `colonist`, as a failed start leaves it, for
+		/// as long as the test runs.
+		void refuseShippedChain(EntityID colonist, std::string_view chain, uint64_t key) {
+			world->getSystem<AIDecisionSystem>().chainRefusals.push_back({
+				.creature = colonist,
+				.chain = ecs::testing::shippedEntries().findChain(std::string(chain)).index,
+				.kind = ChainTarget::Kind::Thing,
+				.target = key,
+				.until = std::numeric_limits<uint64_t>::max(),
+			});
+		}
+
+		// The decision holds the shipped chains, so they go after the world.
+		ecs::testing::WiredChains shippedChains;
 
 		std::unique_ptr<World> world;
 
@@ -1355,7 +1392,11 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, TraceContainsAllNeedsPlusWander) {
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		wireShippedChains();
 		auto colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Appearance>(colonist, Appearance{"Human"});
+		world->addComponent<Action>(colonist, Action{});
 
 		// All needs satisfied
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -1365,7 +1406,7 @@ namespace ecs::test {
 		setNeedValue(colonist, NeedType::Digestion, 100.0F);
 
 		// Give colonist food in inventory to suppress Gather Food option
-		// (otherwise we'd get 8 options: 6 needs + gather food + wander)
+		// (otherwise we'd get 9 options: 7 needs + gather food + wander)
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
 		inventory->addItem("Berry", 1);
@@ -1375,8 +1416,9 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 
-		// Should have 7 options: 6 needs + wander (no Gather Food since inventory has food)
-		EXPECT_EQ(trace->options.size(), 7u);
+		// Should have 8 options: 6 needs + wander (no Gather Food since inventory has food), and the satisfied row of
+		// Recreation, which the shipped chains wired here meet; without the chains wired Recreation has no row.
+		EXPECT_EQ(trace->options.size(), 8u);
 
 		// Verify all need types are present
 		bool hasHunger = false, hasThirst = false, hasEnergy = false, hasBladder = false, hasDigestion = false, hasHygiene = false,
@@ -1384,7 +1426,7 @@ namespace ecs::test {
 		for (const auto& option : trace->options) {
 			if (option.taskType == TaskType::Wander) {
 				hasWander = true;
-			} else if (option.taskType == TaskType::FulfillNeed) {
+			} else if (option.taskType == TaskType::FulfillNeed || option.taskType == TaskType::Chain) {
 				switch (option.needType) {
 					case NeedType::Hunger:
 						hasHunger = true;
@@ -1421,7 +1463,11 @@ namespace ecs::test {
 
 	// Washing looks for Washable water only, and a colonist that knows none goes on with its day.
 	TEST_F(AIDecisionSystemTest, GrubbyColonistWithNoKnownWaterDoesNothingAboutIt) {
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		wireShippedChains();
 		auto colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Appearance>(colonist, Appearance{"Human"});
+		world->addComponent<Action>(colonist, Action{});
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		addKnownEntity(colonist, {4.0F, 0.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, NeedType::Hygiene, 20.0F);
@@ -1432,10 +1478,66 @@ namespace ecs::test {
 		EXPECT_EQ(task->type, TaskType::Wander) << "a colonist with nowhere to wash is not stuck";
 		const auto& options = getTrace(colonist)->options;
 		const auto	hygiene = std::ranges::find_if(options, [](const EvaluatedOption& option) {
-			 return option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Hygiene;
+			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
 		 });
 		ASSERT_NE(hygiene, options.end());
 		EXPECT_EQ(hygiene->status, OptionStatus::NoSource) << "drinkable-only water is no place to wash";
+	}
+
+	// Thirst and Hygiene equally low at one shore point, with the washing chain first in its library, so its option's
+	// tie-break id (0) is below Thirst's NeedType: the drink still ranks first, since a hand-written option ranks before
+	// a tied chain option whatever their ids.
+	TEST_F(AIDecisionSystemTest, ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary) {
+		const ecs::testing::SyntheticEntries entries(
+			"wash-first",
+			ecs::testing::SyntheticEntryOptions{
+				.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
+				.shippedFolders = {"behaviors", "actions"},
+				.creatures = {"Washer"},
+			}
+		);
+		entries.write("behaviors/a/washing.xml", R"(<behavior id="washing" label="Washing">
+  <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15"><drains perGameMinute="0.015"/><satisfiedBy chain="wash_at_water"/></need>
+  <chain id="wash_at_water"><go query="water_to_wash_in"/><do action="human/wash"/></chain>
+  <query id="water_to_wash_in"><from capability="washable"/><weigh fact="distance" by="-1"/></query>
+</behavior>)");
+		entries.write("creatures/Washer/Washer.xml", R"(<AssetDefinitions><AssetDef><defName>Washer</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="a/washing"/></creature>
+</AssetDef></AssetDefinitions>)");
+		assets::EntryLoad loaded = entries.load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		ASSERT_EQ(loaded.library.chains.front().id, "a/wash_at_water") << "the washing chain is the library's first";
+		ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
+		world->registerSystem<ActionSystem>(actions.actions, kTestRngSeed);
+		ecs::testing::WiredChains wired =
+			ecs::testing::WiredChains::of(loaded.library, actions.actions, nullptr, ecs::testing::shippedVocabulary());
+		ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
+		ecs::testing::wireChains(*world, loaded.library, wired);
+
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Appearance>(colonist, Appearance{"Washer"});
+		world->addComponent<Action>(colonist, Action{});
+		addKnownShore(colonist, {6.0F, 0.0F});
+		setNeedValue(colonist, NeedType::Thirst, 30.0F);
+		setNeedValue(colonist, NeedType::Hygiene, 30.0F);
+		world->update(0.016F);
+
+		EXPECT_EQ(getTask(colonist)->needToFulfill, NeedType::Thirst) << "the tied wash took the shore";
+		const auto& options = getTrace(colonist)->options;
+		const auto	wash = std::ranges::find_if(options, [](const EvaluatedOption& option) {
+			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
+		 });
+		const auto drink = std::ranges::find_if(options, [](const EvaluatedOption& option) {
+			return option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Thirst;
+		});
+		ASSERT_NE(wash, options.end());
+		ASSERT_NE(drink, options.end());
+		EXPECT_EQ(drink->tier, wash->tier);
+		EXPECT_EQ(drink->score, wash->score) << "the options no longer tie, so the tie-break is not what picks the drink";
+		EXPECT_EQ(wash->tiebreakId, 0U) << "the washing chain's option has the lowest id a chain option can";
+		// The world holds the actions and the chains, which go with this test.
+		world.reset();
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceOptionsSortedByPriority) {
@@ -1642,7 +1744,11 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceClearedOnReEvaluation) {
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		wireShippedChains();
 		auto colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Appearance>(colonist, Appearance{"Human"});
+		world->addComponent<Action>(colonist, Action{});
 
 		// Give colonist food to suppress Gather Food option
 		auto* inventory = world->getComponent<Inventory>(colonist);
@@ -1673,7 +1779,9 @@ namespace ecs::test {
 		// The key is that it's still valid
 		ASSERT_NE(trace->getSelected(), nullptr);
 		EXPECT_FALSE(describeOption(*world, *trace->getSelected()).empty());
-		EXPECT_EQ(trace->options.size(), 7u); // Still has all options (6 needs + wander, no Gather Food since has food)
+		// Still has all options (6 needs + wander, no Gather Food since has food), and the satisfied row of Recreation,
+		// which the shipped chains wired here meet; without the chains wired Recreation has no row.
+		EXPECT_EQ(trace->options.size(), 8u);
 	}
 
 	// =============================================================================
@@ -5071,6 +5179,7 @@ namespace ecs::test {
 		void SetUp() override {
 			AIDecisionFirstMeshTest::SetUp();
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			wireShippedChains();
 		}
 
 		[[nodiscard]] world::ChunkManager* chunkRegion() const override { return slidePondChunks(); }
@@ -5078,6 +5187,7 @@ namespace ecs::test {
 		EntityID createActingColonist(glm::vec2 position) {
 			const auto colonist = createColonist(position);
 			world->addComponent<Action>(colonist, Action{});
+			world->addComponent<Appearance>(colonist, Appearance{"Human"});
 			satisfyAllNeeds(*getNeeds(colonist));
 			nav->finishPendingBuilds();
 			EXPECT_TRUE(nav->hasMesh()) << "navmesh never built";
@@ -5225,14 +5335,13 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->type, TaskType::FulfillNeed);
-		ASSERT_EQ(task->needToFulfill, NeedType::Hygiene);
+		ASSERT_TRUE(running(colonist, "human/wash_at_water"));
 		EXPECT_EQ(task->state, TaskState::Moving);
 
-		for (int i = 0; i < 400 && action->type != ActionType::Wash; ++i) {
+		for (int i = 0; i < 400 && !performing(colonist, "human/wash"); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(action->type, ActionType::Wash) << "never began washing on arrival";
+		ASSERT_TRUE(performing(colonist, "human/wash")) << "never began washing on arrival";
 		for (int i = 0; i < 200 && action->isActive(); ++i) {
 			world->update(kTick);
 		}
@@ -5258,11 +5367,11 @@ namespace ecs::test {
 			ASSERT_EQ(task->needToFulfill, NeedType::Thirst) << "switched to washing on the way to drink";
 		}
 		ASSERT_EQ(action->type, ActionType::Drink);
-		for (int i = 0; i < 400 && action->type != ActionType::Wash; ++i) {
+		for (int i = 0; i < 400 && !performing(colonist, "human/wash"); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(action->type, ActionType::Wash) << "never washed after drinking";
-		EXPECT_EQ(task->needToFulfill, NeedType::Hygiene);
+		ASSERT_TRUE(performing(colonist, "human/wash")) << "never washed after drinking";
+		EXPECT_TRUE(running(colonist, "human/wash_at_water"));
 		for (int i = 0; i < 200 && action->isActive(); ++i) {
 			world->update(kTick);
 		}
@@ -5271,7 +5380,8 @@ namespace ecs::test {
 	}
 
 	// Pins the need tie-break: Thirst and Hygiene equally below seek, one shore point known, decided once
-	// from idle. Their options tie on tier and score, so NeedType order alone picks Drink.
+	// from idle. Their options tie on tier and score, so the tie-break picks Drink: a hand-written option ranks before a
+	// tied chain option (ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary holds it when the ids would not).
 	TEST_F(NeedActionInPlaceTest, EquallyLowThirstAndHygieneAtOneShoreTieBreakToThirst) {
 		const auto colonist = createActingColonist({-8.0F, 6.0F});
 		addKnownShore(colonist, {2.0F, 6.0F});
@@ -5283,12 +5393,9 @@ namespace ecs::test {
 		const EvaluatedOption* thirst = nullptr;
 		const EvaluatedOption* hygiene = nullptr;
 		for (const EvaluatedOption& option : getTrace(colonist)->options) {
-			if (option.taskType != TaskType::FulfillNeed) {
-				continue;
-			}
-			if (option.needType == NeedType::Thirst) {
+			if (option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Thirst) {
 				thirst = &option;
-			} else if (option.needType == NeedType::Hygiene) {
+			} else if (option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene) {
 				hygiene = &option;
 			}
 		}
@@ -5313,16 +5420,21 @@ namespace ecs::test {
 		const glm::vec2 shore = task->targetPosition;
 		world->update(kTick);
 		ASSERT_EQ(task->state, TaskState::Moving);
+		// Mid-walk he learns of a shore point just behind him, nearer than the one he walks to.
+		for (int i = 0; i < 400 && glm::distance(world->getComponent<Position>(colonist)->value, water) > 6.0F; ++i) {
+			world->update(kTick);
+		}
+		addKnownShore(colonist, world->getComponent<Position>(colonist)->value - glm::vec2{1.5F, 0.0F});
 
 		getNeeds(colonist)->get(NeedType::Hygiene).value = 10.0F;
 		world->update(kTick);
-		ASSERT_EQ(task->needToFulfill, NeedType::Hygiene) << "the critical wash was read as the drink already under way";
+		ASSERT_TRUE(running(colonist, "human/wash_at_water")) << "the critical wash was read as the drink already under way";
 		EXPECT_LT(glm::distance(task->targetPosition, shore), 0.5F) << "the wash is at the same shore point";
 
 		for (int i = 0; i < 400 && !action->isActive(); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(action->type, ActionType::Wash);
+		ASSERT_TRUE(performing(colonist, "human/wash"));
 		for (int i = 0; i < 400 && action->type != ActionType::Drink; ++i) {
 			world->update(kTick);
 		}
@@ -5332,6 +5444,66 @@ namespace ecs::test {
 		}
 		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Hygiene).value, 100.0F);
 		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Thirst).value, 100.0F);
+	}
+
+	// The mirror case: on the way to wash, Thirst crosses seek and a shore point much nearer than the one he walks to is
+	// learned. The drink's option is the shore he walks to, so it ties the wash and the wash's in-progress margin keeps
+	// him on it: he washes there, then drinks there.
+	TEST_F(NeedActionInPlaceTest, ThirstOnTheWayToWashDrinksAfterAtTheSameShore) {
+		const glm::vec2 water{2.0F, 6.0F};
+		const auto		colonist = createActingColonist({-20.0F, 6.0F});
+		addKnownShore(colonist, water);
+		getNeeds(colonist)->get(NeedType::Hygiene).value = 30.0F;
+		world->update(kTick);
+		const Task*	  task = getTask(colonist);
+		const Action* action = world->getComponent<Action>(colonist);
+		ASSERT_TRUE(running(colonist, "human/wash_at_water"));
+		const glm::vec2 shore = task->targetPosition;
+		world->update(kTick);
+		ASSERT_EQ(task->state, TaskState::Moving);
+		addKnownShore(colonist, world->getComponent<Position>(colonist)->value - glm::vec2{0.5F, 0.0F});
+		getNeeds(colonist)->get(NeedType::Thirst).value = 40.0F;
+
+		for (int i = 0; i < 400 && !action->isActive(); ++i) {
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, "human/wash_at_water")) << "left the walk to wash, tick " << i;
+		}
+		ASSERT_TRUE(performing(colonist, "human/wash"));
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, shore), 1.0F) << "washed away from the shore he set out for";
+		for (int i = 0; i < 400 && action->type != ActionType::Drink; ++i) {
+			world->update(kTick);
+		}
+		ASSERT_EQ(action->type, ActionType::Drink) << "never drank after washing";
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, shore), 1.0F) << "drank away from the shore he washed at";
+	}
+
+	// The shore he walks to for a drink is one the washing chain refused (a start there failed): the wash's option is not
+	// held to it, and finds the other shore he knows.
+	TEST_F(NeedActionInPlaceTest, AWashRefusedAtTheShoreHeDrinksAtWashesAtAnother) {
+		const glm::vec2 drinkShore{2.0F, 6.0F};
+		const glm::vec2 otherShore{-20.0F, 6.0F};
+		const auto		colonist = createActingColonist({-8.0F, 6.0F});
+		addKnownShore(colonist, drinkShore);
+		addKnownShore(colonist, otherShore);
+		getNeeds(colonist)->get(NeedType::Thirst).value = 30.0F;
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->needToFulfill, NeedType::Thirst);
+		ASSERT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(drinkShore, kWaterDefId)) << "the nearer shore is the drink's";
+		refuseShippedChain(colonist, "human/wash_at_water", hashWorldEntity(drinkShore, kWaterDefId));
+
+		getNeeds(colonist)->get(NeedType::Hygiene).value = 30.0F;
+		const float last = getTrace(colonist)->lastEvaluationTime;
+		for (int i = 0; i < 40 && getTrace(colonist)->lastEvaluationTime == last; ++i) {
+			world->update(kTick);
+		}
+		const auto& options = getTrace(colonist)->options;
+		const auto	wash = std::ranges::find_if(options, [](const EvaluatedOption& option) {
+			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
+		 });
+		ASSERT_NE(wash, options.end());
+		EXPECT_NE(wash->status, OptionStatus::NoSource) << "the refused shore he heads to held the option to nothing";
+		ASSERT_TRUE(wash->targetPosition.has_value());
+		EXPECT_LT(glm::distance(*wash->targetPosition, otherShore), 1.0F) << "the wash goes to the other shore";
 	}
 
 	// A critical sleeper that slides into water is snapped back ashore, which clears its task, so it
@@ -7862,7 +8034,7 @@ namespace ecs::test {
 		static constexpr const char* kUnwinding = R"(<behavior id="unwinding" label="Unwinding">
   <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/></need>
   <query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
-  <action id="relax" seconds="1" interruptable="false"><restore need="recreation" amount="60"/></action>
+  <action id="relax" label="Relax" seconds="1" interruptable="false"><restore need="recreation" amount="60"/></action>
   <chain id="unwind"><go query="water"/><do action="relax"/></chain>
 </behavior>)";
 		static constexpr const char* kTester = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
@@ -7887,27 +8059,15 @@ namespace ecs::test {
 			ActionEntriesLoad actions = resolveActionEntries(library);
 			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
 			actionEntries = std::move(actions.actions);
-			ChainEntriesLoad chains = resolveChainEntries(library, actionEntries, nullptr);
+			chains = ecs::testing::WiredChains::of(library, actionEntries, nullptr, ecs::testing::shippedVocabulary());
 			ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
-			chainEntries = std::move(chains.chains);
-			rowConditions = ecs::testing::rowConditionsOf(library);
-			evaluator = std::make_unique<queries::QueryEvaluator>(
-				library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, rowConditions
-			);
-			auto& ai = world->getSystem<AIDecisionSystem>();
-			auto& actionSystem = world->registerSystem<ActionSystem>(actionEntries, kTestRngSeed);
-			actionSystem.setChains(
-				{.library = &library,
-				 .chains = &chainEntries,
-				 .evaluator = evaluator.get(),
-				 .appendClaims = [&ai](EntityID creature, const Task& task) { ai.appendClaims(creature, task); }}
-			);
-			ai.setChains(library, *evaluator, rowConditions);
+			world->registerSystem<ActionSystem>(actionEntries, kTestRngSeed);
+			ecs::testing::wireChains(*world, library, chains);
 		}
 
 		void TearDown() override {
 			world.reset();
-			evaluator.reset();
+			chains.evaluator.reset();
 			AIDecisionHarvestStandTest::TearDown();
 		}
 
@@ -7927,10 +8087,7 @@ namespace ecs::test {
 			return colonist;
 		}
 
-		[[nodiscard]] bool unwinding(EntityID colonist) {
-			const Task& task = *getTask(colonist);
-			return task.type == TaskType::Chain && task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == "test/unwind";
-		}
+		[[nodiscard]] bool unwinding(EntityID colonist) { return ecs::testing::isRunning(library, *getTask(colonist), "test/unwind"); }
 
 		/// More known waters than two widened rounds name (kNearestOfCount, then twice that, then one), each ringed with a gap
 		/// too narrow for him: each round fails, and the next route request names twice as many, by the query of the `go`
@@ -7990,9 +8147,7 @@ namespace ecs::test {
 		std::optional<ecs::testing::SyntheticEntries> entries;
 		assets::EntryLibrary						  library;
 		ActionEntries								  actionEntries;
-		ChainEntries								  chainEntries;
-		conditions::RowConditions					  rowConditions;
-		std::unique_ptr<queries::QueryEvaluator>	  evaluator;
+		ecs::testing::WiredChains					  chains;
 	};
 
 	// One water he knows, ringed with a gap too narrow for him: the chain's route finds no known way, and the verdict is
@@ -8185,14 +8340,11 @@ namespace ecs::test {
 		}
 
 		[[nodiscard]] bool goingOutForNature(EntityID colonist) {
-			const Task& task = *getTask(colonist);
-			return task.type == TaskType::Chain && task.chain.active() &&
-				   library.chains[task.chain.frames[0].chain.index].id == "human/enjoy_nature";
+			return ecs::testing::isRunning(library, *getTask(colonist), "human/enjoy_nature");
 		}
 
 		[[nodiscard]] bool enjoyingNature(EntityID colonist) {
-			const Action& action = *world->getComponent<Action>(colonist);
-			return goingOutForNature(colonist) && action.isActive() && action.values->id == "human/enjoy_nature";
+			return goingOutForNature(colonist) && ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/enjoy_nature");
 		}
 
 		[[nodiscard]] float recreation(EntityID colonist) { return getNeeds(colonist)->get(NeedType::Recreation).value; }
@@ -8345,23 +8497,14 @@ namespace ecs::test {
 			written.write("creatures/Tester/Tester.xml", kFickleTester);
 		}
 
-		[[nodiscard]] bool goingOut(EntityID colonist) {
-			const Task& task = *getTask(colonist);
-			return task.type == TaskType::Chain && task.chain.active() &&
-				   library.chains[task.chain.frames[0].chain.index].id == "test/go_out";
-		}
+		[[nodiscard]] bool goingOut(EntityID colonist) { return ecs::testing::isRunning(library, *getTask(colonist), "test/go_out"); }
 	};
 
 	// The shipped human acts on Hunger through the hand-written needs code and on Recreation through enjoying nature, and
 	// only tracks Temperature; a creature whose definition no library creature names acts on Recreation not at all.
 	TEST_F(AIDecisionSystemTest, ActsOnTheNeedsTheHandWrittenCodeOrASatisfiedByRowMeets) {
-		const assets::EntryLibrary&		library = ecs::testing::shippedEntries();
-		const conditions::RowConditions rowConditions = ecs::testing::rowConditionsOf(library);
-		queries::QueryEvaluator			evaluator(
-			library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, rowConditions
-		);
-		auto& ai = world->getSystem<AIDecisionSystem>();
-		ai.setChains(library, evaluator, rowConditions);
+		wireShippedChains();
+		auto&		   ai = world->getSystem<AIDecisionSystem>();
 		const EntityID human = createColonist({0.0F, 0.0F});
 		world->addComponent<Appearance>(human, Appearance{"Human"});
 		const EntityID stranger = createColonist({5.0F, 0.0F});
@@ -8369,11 +8512,10 @@ namespace ecs::test {
 
 		const NeedsComponent& needs = *getNeeds(human);
 		EXPECT_TRUE(ai.actsOn(human, *needs.slotOf(NeedType::Recreation)));
+		EXPECT_TRUE(ai.actsOn(human, *needs.slotOf(NeedType::Hygiene)));
 		EXPECT_TRUE(ai.actsOn(human, *needs.slotOf(NeedType::Hunger)));
 		EXPECT_FALSE(ai.actsOn(human, *needs.slotOf(NeedType::Temperature)));
 		EXPECT_FALSE(ai.actsOn(stranger, *needs.slotOf(NeedType::Recreation)));
-		// The decision holds the evaluator, which goes with this test.
-		world.reset();
 	}
 
 	TEST_F(FickleNatureTest, AQueryThatWouldAnswerNothingMidWalkDoesNotDropTheWalk) {
@@ -8440,7 +8582,7 @@ namespace ecs::test {
     <from place="around" radius="4" count="8"/>
     <exclude fact="distance" above="4"/>
   </query>
-  <action id="pause" seconds="1" interruptable="true"><restore need="recreation" amount="1"/></action>
+  <action id="pause" label="Pause" seconds="1" interruptable="true"><restore need="recreation" amount="1"/></action>
   <chain id="out_and_on"><go query="far_spot"/><do action="pause"/><go query="near_spot"/><do action="pause"/></chain>
 </behavior>)";
 		static constexpr const char* kTwoLegTester = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
