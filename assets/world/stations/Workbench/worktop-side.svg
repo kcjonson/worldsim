@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 8">
-  <rect x="0" y="0" width="180" height="8" fill="#7b5232"/>
-  <path fill="none" d="M2 4.4 L52 3.8 L110 4.6 L178 4" stroke="#5e3b1e" stroke-width="0.8"/>
-  <rect x="9" y="0" width="6" height="8" fill="#c4a86b" stroke="#8a7444" stroke-width="0.8"/>
-  <rect x="165" y="0" width="6" height="8" fill="#c4a86b" stroke="#8a7444" stroke-width="0.8"/>
-  <g data-lod="24">
-    <path fill="none" d="M9 6 L15 3 M165 6 L171 3" stroke="#8a7444" stroke-width="0.6"/>
-  </g>
-</svg>

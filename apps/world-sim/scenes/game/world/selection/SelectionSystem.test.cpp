@@ -245,7 +245,8 @@ TEST_F(SelectionPartsTest, OfTwoOverlappingItemsTheOneDrawnInFrontIsPicked) {
 	EXPECT_GT(nearerTheBack, 0U) << "some of those clicks are nearer the box behind";
 }
 
-// A packaged item or station a colonist is carrying is not drawn where it was, so it isn't picked there.
+// A packaged item or station a colonist is carrying is not drawn where it was, so it isn't picked there. A station on the
+// ground in its crate is crated furniture, to be placed; installed, it is a station.
 TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 	const glm::vec2		at{5.0F, 5.0F};
 	const ecs::EntityID box = addBox(at, 0.0);
@@ -258,16 +259,20 @@ TEST_F(SelectionPartsTest, ACarriedPackagedItemIsNotPicked) {
 	const ecs::EntityID station = addBox(stationAt, 35.0);
 	seen.world.addComponent<ecs::WorkQueue>(station, ecs::WorkQueue{});
 	seen.world.addComponent<ecs::Packaged>(station, ecs::Packaged{});
-	const auto stationClicked = [&] {
-		selection->clearSelection();
-		const glm::vec2 screen = seen.screenOf(stationAt);
-		selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
-		const auto* picked = std::get_if<world_sim::CraftingStationSelection>(&selection->current());
-		return picked != nullptr ? picked->entityId : ecs::EntityID{0};
-	};
-	EXPECT_EQ(stationClicked(), station) << "a packaged station on the ground";
+	EXPECT_EQ(clickAt(stationAt), station) << "a packaged station on the ground";
+	const auto* crated = std::get_if<world_sim::FurnitureSelection>(&selection->current());
+	ASSERT_NE(crated, nullptr);
+	EXPECT_TRUE(crated->isPackaged) << "so its panel offers Place";
 	seen.world.getComponent<ecs::Packaged>(station)->beingCarried = true;
-	EXPECT_EQ(stationClicked(), 0U) << "carried";
+	EXPECT_EQ(clickAt(stationAt), 0U) << "carried";
+	EXPECT_FALSE(std::holds_alternative<world_sim::CraftingStationSelection>(selection->current()));
+
+	seen.world.removeComponent<ecs::Packaged>(station);
+	const glm::vec2 screen = seen.screenOf(stationAt);
+	selection->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight);
+	const auto* installed = std::get_if<world_sim::CraftingStationSelection>(&selection->current());
+	ASSERT_NE(installed, nullptr) << "installed, it is a station";
+	EXPECT_EQ(installed->entityId, station);
 }
 
 // A packaged item set down just south of a placed one: its crate draws over the placed item where they overlap, so a

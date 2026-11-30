@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Workbench - a hand-built timber bench for shaping wood: 1.8 m wide, 0.7 m deep, its worktop
      0.85 m above the ground. The top is three split slabs 8 cm thick, lashed with plant fiber onto
-     four log legs 10 cm across (one leg part placed four times), with a stick rail lashed between
-     the front legs and another between the back legs. A billet being worked lies on the top beside
-     a stone chopper and a wooden mallet. It stands under a colonist's eye, so he sees over it.
+     four posts hewn 10 cm square (one leg part placed four times), with a stick rail lashed between
+     the front legs and another between the back legs. A billet being worked, a stone chopper and a
+     wooden mallet are drawn on the top; the slabs' edges and the rails are plain wood. It stands under a colonist's eye, so he sees over it.
      Colonists work it standing in a strip along its front; its clearance is as deep as that strip,
      so a wall drawn flush against the clearance still leaves room to stand. Its back and ends have
      none, so it backs flush onto a wall and stands end to end with another bench. Crafted, it comes
@@ -32,18 +32,13 @@
         <footprint><rect minX="-0.73" minY="-0.025" maxX="0.73" maxY="0.025"/></footprint>
         <height bottom="0.18" top="0.24"/>
         <top color="#7B5232"/>
-        <sides color="#7B5232">
-          <face side="front back" drawing="rail-side.svg"/>
-        </sides>
+        <sides color="#7B5232"/>
       </part>
       <part name="worktop">
         <footprint><rect minX="-0.9" minY="-0.35" maxX="0.9" maxY="0.35"/></footprint>
         <height bottom="0.77" top="0.85"/>
         <top drawing="worktop-top.svg"/>
-        <sides color="#7B5232">
-          <face side="front back" drawing="worktop-side.svg"/>
-          <face side="left right" drawing="worktop-end.svg"/>
-        </sides>
+        <sides color="#8B5A2B"/>
       </part>
     </parts>
 

@@ -19,6 +19,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/WorkingStation.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
 #include <predicates/Predicates.h>
@@ -395,13 +396,11 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		return pick;
 	};
 
-	// Priority 1.5: Check ECS stations (entities with WorkQueue). Same centroid pre-cull
-	// then silhouette test as colonists; a packaged station tests its crate, and one a colonist
-	// carries isn't drawn where it was, so it isn't picked there.
+	// Priority 1.5: Check ECS stations, installed ones only (a station in its crate is picked as crated furniture
+	// below). Same centroid pre-cull then silhouette test as colonists.
 	SelectionPick station;
 	for (auto [entity, pos, appearance, workQueue] : ecsWorld->view<ecs::Position, ecs::Appearance, ecs::WorkQueue>()) {
-		const auto* packaging = ecsWorld->getComponent<ecs::Packaged>(entity);
-		if (packaging != nullptr && packaging->beingCarried) {
+		if (!ecs::isWorkingStation(*ecsWorld, entity)) {
 			continue;
 		}
 		if (!selectableAt(entity, pos.value)) {
@@ -414,13 +413,10 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		if (dist >= kSelectionRadius || !isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
 			continue;
 		}
-		const bool packaged = packaging != nullptr;
-		const bool under = packaged ? packagedUnderClick(appearance, pos.value, worldPos, kSelectionRadius)
-									: dynamicUnderClick(ecsWorld, entity, appearance, pos.value, worldPos);
-		if (!under) {
+		if (!dynamicUnderClick(ecsWorld, entity, appearance, pos.value, worldPos)) {
 			continue;
 		}
-		if (const SelectionPick pick = pickOf(entity, appearance, pos.value, dist, packaged); pick.beats(station)) {
+		if (const SelectionPick pick = pickOf(entity, appearance, pos.value, dist, false); pick.beats(station)) {
 			station = pick;
 		}
 	}
@@ -435,13 +431,13 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		}
 	}
 
-	// Priority 1.6: Furniture and placed objects: every placed parts item but a station (storage,
-	// a table, a test box). Packaged ones test the crate layers + item; placed ones test their own
-	// silhouette. Centroid pre-cull first, same as the other dynamic types.
+	// Priority 1.6: Furniture and placed objects: every placed parts item but an installed station (storage,
+	// a table, a test box, any item in its crate). Packaged ones test the crate layers + item; placed ones test their
+	// own silhouette. Centroid pre-cull first, same as the other dynamic types.
 	SelectionPick furniture;
 	for (auto [entity, pos, appearance] : ecsWorld->view<ecs::Position, ecs::Appearance>()) {
-		// Stations are picked above.
-		if (ecsWorld->getComponent<ecs::WorkQueue>(entity) != nullptr) {
+		// Installed stations are picked above.
+		if (ecs::isWorkingStation(*ecsWorld, entity)) {
 			continue;
 		}
 		// A packaged item in a colonist's hands is not drawn here (DynamicEntityRenderSystem skips it), so it isn't

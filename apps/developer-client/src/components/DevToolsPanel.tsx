@@ -12,7 +12,7 @@ const FLORA = [
   'Flora_TreeOak', 'Flora_TreeMaple', 'Flora_TreePalm',
   'Flora_BerryBush', 'Flora_WoodyBush', 'Groundcover_Grass', 'Flora_Reed',
 ];
-const PLACEABLES = [...FLORA, 'CraftingArea', 'StorageBox', 'Shelf'];
+const PLACEABLES = [...FLORA, 'CraftingArea', 'StorageBox', 'Shelf', 'Workbench'];
 const MATERIALS = ['Wood', 'Stick', 'SmallStone', 'Berry', 'PlantFiber', 'Misc_BioPile'];
 const NEEDS = ['Hunger', 'Thirst', 'Energy', 'Bladder', 'Digestion', 'Hygiene', 'Recreation', 'Temperature'];
 const GIVE_WHERE = ['site', 'loose', 'colonist', 'storage'];
