@@ -1,5 +1,6 @@
 #include "QueryEvaluator.h"
 
+#include <ecs/FoodServices.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
@@ -643,12 +644,7 @@ namespace queries {
 			if (!reading.mealShortfall.has_value()) {
 				return reading.wanted;
 			}
-			const assets::AssetDefinition* def = evaluator.registry.getDefinitionById(item);
-			const float restore = def != nullptr && def->itemProperties.has_value() && def->itemProperties->edible.has_value()
-									  ? def->itemProperties->edible->nutrition * 100.0F
-									  : 0.0F;
-			const float shortfall = *reading.mealShortfall;
-			return restore > 0.0F && shortfall > restore ? static_cast<uint32_t>(std::ceil(shortfall / restore)) : 1U;
+			return ecs::mealUnits(evaluator.registry, item, *reading.mealShortfall);
 		}
 
 		// --- Item facts ---
@@ -877,12 +873,10 @@ namespace queries {
 					});
 					claimed = claims->sourceClaimed(candidate.claimTarget, candidate.item, reading.self);
 				}
-				const uint32_t wanted = candidate.wanted;
-				const uint32_t have = live.value_or(taken.quantity > 0 ? 0U : wanted);
-				candidate.left = have > taken.quantity ? have - taken.quantity : 0U;
-				const uint32_t unclaimed = live.has_value() ? (have > claimed ? have - claimed : 0U) : (claimed > 0 ? 0U : wanted);
-				candidate.held = unclaimed < std::min(wanted, candidate.left) ? 1.0F : 0.0F;
-				candidate.claimQuantity = std::min(wanted, candidate.left);
+				const ecs::SourceAvailability availability = ecs::sourceAvailability(live, taken.quantity, claimed, candidate.wanted);
+				candidate.left = availability.left;
+				candidate.held = availability.held ? 1.0F : 0.0F;
+				candidate.claimQuantity = std::min(candidate.wanted, candidate.left);
 				if (live.has_value() && *live == 0) {
 					return PassOverReason::Exhausted;
 				}

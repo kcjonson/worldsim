@@ -43,14 +43,19 @@ All of it is on `main` and on this branch.
   `putDownUnwantedArmful`, `setDownUnplacedFurniture`.
 - Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
-  (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, `makeRoomToEat`, the `apply*Effect`
-  functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
+  (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
   and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, and since ticket 20 `common/drink`, runs
   only as a chain's `do`, with no
   factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
   error without one), which the task list's action line shows. The line shows a hand-written action by
   `actionTypeName` and a chain-run action by its entry's label, so each path's move labels its entries with
   the type name the line reads today, and the type names retire as the paths move.
+- Food services: since ticket 23, `FoodServices.{h,cpp}` holds `mealUnits` (the meal amount),
+  `sourceAvailability` (what a pile or box has left for one taker, and the free-before-held line), and
+  `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback), and
+  `components/MemoryQueries.h` holds `NearestOfRound` (a need's nearest-of request filled with the
+  survivors of its search). The hunger code calls all four, the query evaluator the first two, and the
+  chain runner's meal takes `makeRoomToEat`.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -532,7 +537,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `docs/testing/scenarios/22-colonists-sleep.md` to match.
     - `human/sleep` gets `label="Sleep"`, so the task list's action line reads as it does today.
     - Depends on: 21.
-23. Food services extracted (refactor).
+23. Food services extracted (refactor, WOR-1081, PR 569).
     - Built: the meal amount, the free-before-held line, the nearest-of request among survivors, and
       `makeRoomToEat` as services the old hunger code calls.
     - Deleted: the inline copies of those services in the hunger code.

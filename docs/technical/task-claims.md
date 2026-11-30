@@ -578,7 +578,7 @@ task and the next decision eats from the pack, the way a harvest does.
 
 A full pack never stops a colonist eating, whatever kind the source is. No room is checked when the
 food is chosen; the take itself (the cut of a bush, the pickup from a pile, the withdraw from a box)
-starts by making room, at the source, through one rule (`ActionSystem::makeRoomToEat`). Without it a
+starts by making room, at the source, through one rule (`ecs::makeRoomToEat`, in `FoodServices.h`). Without it a
 cut into a pack with no room takes nothing, the bush stays ready, and the colonist picks it again
 forever. Making room frees what limits the take and no more than the meal needs, and never costs a
 tool (equipment) or food:
