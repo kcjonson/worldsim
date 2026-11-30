@@ -750,8 +750,14 @@ namespace ecs {
 		if (reached.go != nullptr && reached.go->to == assets::StepTarget::Source) {
 			first = offer.source;
 		}
-		// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round.
-		if (reached.go != nullptr && reached.go->query.has_value()) {
+		// A place the running chain walks to or acts at is kept as it is: asking the query again would draw a new one.
+		const bool keepsPlace =
+			sameEntry && running.stepTarget.kind == ChainTarget::Kind::Place && reached.go != nullptr && reached.go->query.has_value();
+		if (keepsPlace) {
+			first = running.stepTarget;
+			offer.target = first;
+		} else if (reached.go != nullptr && reached.go->query.has_value()) {
+			// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round.
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, reached.go->query->handle, reached.acting != nullptr ? reached.acting->claims : uint8_t{0},
 				round > 0 ? round - 1 : 0, keptKey(running.stepTarget)
@@ -779,8 +785,8 @@ namespace ecs {
 		if (!first.resolved()) {
 			return;
 		}
-		// A start of this option on this target failed a short while ago.
-		if (chainRefused(decision.entity, offer, first)) {
+		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
+		if (!keepsPlace && chainRefused(decision.entity, offer, first)) {
 			option.targetDefNameId = first.defNameId;
 			return;
 		}

@@ -11,9 +11,6 @@ namespace world_sim {
 
 	namespace {
 
-		// Meters are kept by NeedType; the needs the colonist acts on are listed first, the ones it only tracks after.
-		constexpr std::size_t kNeedCount = static_cast<std::size_t>(ecs::NeedType::Count);
-
 		constexpr float kColumnGap = 24.0F;
 		constexpr float kRowGap = 14.0F;
 		constexpr float kSectionGap = 12.0F;
@@ -115,8 +112,8 @@ namespace world_sim {
 
 		ui::Ref<ui::Component> columns =
 			addChild<ui::Component>({.layout = {.display = ui::Display::Flex, .gap = kColumnGap, .alignItems = ui::AlignItems::Start}});
+		// Its groups are built at the first update, which says which needs the colonist acts on.
 		needColumn = column(*columns.get(), kRowGap);
-		showNeedGroups({});
 
 		ui::Ref<ui::Component> right = column(*columns.get(), theme.get(tokens::spacing::space2));
 		right.addChild<tabs::KickerDivider>({.label = "Mood breakdown"});
@@ -157,7 +154,6 @@ namespace world_sim {
 			.title = "No injuries or ailments",
 			.subtitle = "Wounds, illness, and treatment arrive with the medical update.",
 		});
-		update({});
 	}
 
 	void NeedsTabView::update(const NeedsData& data) {
@@ -171,10 +167,10 @@ namespace world_sim {
 		// An ASCII separator: the font atlas has no middot.
 		mood->setValueText(std::to_string(static_cast<int>(data.mood)) + "% - " + (data.moodLabel.empty() ? "Mood" : data.moodLabel));
 
-		if (data.actedOn != shownActedOn) {
+		if (shownActedOn != data.actedOn) {
 			showNeedGroups(data.actedOn);
 		}
-		for (std::size_t i = 0; i < kNeedCount; ++i) {
+		for (std::size_t i = 0; i < ecs::kNeedCount; ++i) {
 			ui::ProgressBar* meter = needMeters[i].get();
 			const ui::Tone tone = data.isCritical[i] ? ui::Tone::Danger : (data.needsAttention[i] ? ui::Tone::Warning : ui::Tone::Positive);
 			meter->setValue(data.needValues[i] / 100.0F);
@@ -186,7 +182,7 @@ namespace world_sim {
 		}
 	}
 
-	void NeedsTabView::showNeedGroups(const std::array<bool, kNeedCount>& actedOn) {
+	void NeedsTabView::showNeedGroups(const std::array<bool, ecs::kNeedCount>& actedOn) {
 		shownActedOn = actedOn;
 		const ui::Theme& theme = getContext()->getTheme();
 		ui::Component&	 parent = *needColumn.get();
@@ -194,7 +190,7 @@ namespace world_sim {
 			parent.removeChild(needList);
 		}
 		needList = parent.addChild<ui::Component>(
-			{.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kRowGap}}
+			{.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kRowGap, .flexGrow = 1.0F}}
 		);
 		const auto addMeter = [&](std::size_t need) {
 			needMeters[need] = needList.addChild<ui::ProgressBar>({
@@ -204,7 +200,7 @@ namespace world_sim {
 			});
 		};
 		needList.addChild<tabs::KickerDivider>({.label = "Needs"});
-		for (std::size_t need = 0; need < kNeedCount; ++need) {
+		for (std::size_t need = 0; need < ecs::kNeedCount; ++need) {
 			if (actedOn[need]) {
 				addMeter(need);
 			}
@@ -213,7 +209,7 @@ namespace world_sim {
 			return;
 		}
 		needList.addChild<tabs::KickerDivider>({.margin = {kSectionGap, 0.0F, 0.0F, 0.0F}, .label = "Comfort"});
-		for (std::size_t need = 0; need < kNeedCount; ++need) {
+		for (std::size_t need = 0; need < ecs::kNeedCount; ++need) {
 			if (!actedOn[need]) {
 				addMeter(need);
 			}

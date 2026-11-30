@@ -30,7 +30,7 @@ export function HealthTab() {
 
 			<div className={styles.cols}>
 				<div className={styles.col}>
-					<Divider label="Vital Needs" />
+					<Divider label="Needs" />
 					<div className={styles.needs}>
 						{vital.map((n) => (
 							<NeedRow key={n.name} n={n} />

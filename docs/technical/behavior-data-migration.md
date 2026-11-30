@@ -37,7 +37,8 @@ All of it is on `main` and on this branch.
 - Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
   (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, `makeRoomToEat`, the `apply*Effect`
-  functions). Every action but Sleep is non-interruptable; Sleep pays at its end.
+  functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
+  and `human/enjoy_nature` pays along.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -408,8 +409,14 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `EnjoyNatureTest.HungerPullsHimAwayAndHeKeepsWhatHeGained`,
       `ChainsTest.TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets`), scenario 21 updated, scenario 28
       (enjoy nature).
-    - Left out: "outdoors". The design's "anywhere outdoors" is not in the spec's query, and no fact tells
-      a place inside a room from one outside; a colonist in a walled room may pick a spot inside it.
+    - Also: a running chain's option keeps its place target at every decision, without asking the place
+      query again (`EnjoyNatureTest.TheRunningOptionKeepsTheSpotHeIsOn`,
+      `EnjoyNatureTest.OrdinaryHungerTakesHimOnlyOnceRecreationIsAboveSeek`,
+      `FickleNatureTest.AQueryThatWouldAnswerNothingMidWalkDoesNotDropTheWalk`), and
+      `AIDecisionSystemTest.ActsOnTheNeedsTheHandWrittenCodeOrASatisfiedByRowMeets`.
+    - Left out: "outdoors". The design's "anywhere outdoors" is not in the spec's query; it needs a fact
+      that tells a place inside a room from one outside, which none of the facts is. A colonist in a walled
+      room may pick a spot inside it.
     - Depends on: 15, 16.
 18. Needs as the creature's list.
     - Built: `NeedsComponent` as a list of capacity 16 with ids; mood, thoughts, conditions, the UI,
@@ -484,7 +491,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       claim), is resized at each decision that keeps the task, and its source claim follows.
     - Deleted: the needs loop, `needToCapability`, `firstAction` for needs,
       `startNeedAction`, `kActionableNeeds`, `NeedType`, `Task::need*`, `Action::Eat` and the eat
-      factory row, the gather option and its sentinel in `classifyTier`.
+      factory row, the gather option and its sentinel in `classifyTier`, the both-owners load check in
+      `resolveChainEntries` and the hand-written half of `AIDecisionSystem::actsOn` (with
+      `kActionableNeeds` gone, `actsOn` is the `<satisfiedBy>` rows alone). The Seams line "the loader
+      fails if a need is in both" goes with them.
     - Must pass: every hunger test in `ChainClaims.test.cpp`, `FoodSkipsEveryUnreachableNearerSource`,
       `AGonePileIsForgottenAndOtherFoodFound`, `EatWhoseFoodVanishedFinishesNothing`,
       `EatStartsOnArrivalAndFinishesOnceFed`, `HungerHarvestsTheSourceTheDecisionNamed`,

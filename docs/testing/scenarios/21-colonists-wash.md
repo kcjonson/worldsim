@@ -1,7 +1,7 @@
 # Scenario 21: Colonists wash
 
 **Status:** ready  
-**Last verified:** 2026-11-30
+**Last verified:** 2026-11-29
 
 A colonist low on Hygiene walks to water it knows and washes there, the way it drinks. Spec:
 [needs.md](../../design/game-systems/colonists/needs.md#hygiene).
@@ -44,6 +44,7 @@ file under `%TEMP%\world-sim\logs` has the same lines.
 19. Press the panel's eye button: the colonist details dialog opens.
 20. Press the dialog's NEEDS tab: Hygiene is listed under "Needs" with Hunger, Thirst, Energy, Bladder, Digestion, and Recreation, at full brightness.
 21. Read the same tab below that group: Temperature alone is under "Comfort", dimmed.
+22. Exit the game (`curl.exe "http://127.0.0.1:8081/api/control?action=exit"`): `{"status":"ok","action":"exit","shutdown":"complete"}`.
 
 ---
 

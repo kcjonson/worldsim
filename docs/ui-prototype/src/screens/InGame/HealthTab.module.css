@@ -42,7 +42,7 @@
 	flex: 1;
 	min-width: 0;
 }
-/* comfort needs are tracked but not yet acted on — dim them a touch */
+/* comfort needs are tracked, and colonists don't act on them, so dim them a touch */
 .comfort {
 	opacity: 0.7;
 }

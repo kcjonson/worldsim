@@ -267,13 +267,12 @@ namespace world_sim {
 
 	void ColonistDetailsModel::extractNeedsData(const ecs::World& world, ecs::EntityID colonistId) {
 		const auto* needs = world.getComponent<ecs::NeedsComponent>(colonistId);
-		// A world with no decision acts on no need.
-		const auto* decision = world.tryGetSystem<ecs::AIDecisionSystem>();
-		for (size_t i = 0; i < 8; ++i) {
-			needsData.actedOn[i] = decision != nullptr && decision->actsOn(colonistId, static_cast<ecs::NeedType>(i));
+		const auto& decision = world.getSystem<ecs::AIDecisionSystem>();
+		for (size_t need = 0; need < ecs::kNeedCount; ++need) {
+			needsData.actedOn[need] = decision.actsOn(colonistId, static_cast<ecs::NeedType>(need));
 		}
 		if (needs != nullptr) {
-			for (size_t i = 0; i < 8; ++i) {
+			for (size_t i = 0; i < ecs::kNeedCount; ++i) {
 				const auto& need = needs->needs[i];
 				needsData.needValues[i] = need.value;
 				needsData.needsAttention[i] = need.needsAttention();

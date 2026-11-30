@@ -7,23 +7,25 @@
 
 #include "scenes/game/ui/models/ThoughtLogModel.h"
 
+#include <ecs/components/Mood.h>
 #include <ui/Component.h>
 #include <ui/components/ProgressBar.h>
 #include <ui/shapes/Text.h>
 
 #include <array>
+#include <optional>
 #include <string>
 
 namespace world_sim {
 
 	struct NeedsData {
-		// 0-100 for all 8 needs, by NeedType.
-		std::array<float, 8> needValues{};
+		// 0-100 for every need, by NeedType.
+		std::array<float, ecs::kNeedCount> needValues{};
 		// Below its seek threshold.
-		std::array<bool, 8> needsAttention{};
-		std::array<bool, 8> isCritical{};
+		std::array<bool, ecs::kNeedCount> needsAttention{};
+		std::array<bool, ecs::kNeedCount> isCritical{};
 		// The colonist acts on it (AIDecisionSystem::actsOn): listed under Needs, else dimmed under Comfort.
-		std::array<bool, 8> actedOn{};
+		std::array<bool, ecs::kNeedCount> actedOn{};
 
 		float		  mood = 100.0F;
 		std::string	  moodLabel;
@@ -44,22 +46,22 @@ namespace world_sim {
 		void onMount() override;
 
 	  private:
-		void showNeedGroups(const std::array<bool, 8>& actedOn);
+		void showNeedGroups(const std::array<bool, ecs::kNeedCount>& actedOn);
 		void showBreakdown(const MoodBreakdown& breakdown);
 
-		ui::Ref<ui::ProgressBar>				moodMeter;
-		ui::Ref<ui::Component>					needColumn;
-		ui::Ref<ui::Component>					needList;
-		std::array<bool, 8>						shownActedOn{};
-		std::array<ui::Ref<ui::ProgressBar>, 8> needMeters;
-		ui::Ref<ui::Component>					needRows;
-		ui::Ref<ui::Text>						needsFloor;
-		ui::Ref<ui::Component>					thoughtRows;
-		ui::Ref<ui::Text>						noThoughts;
-		ui::Ref<ui::Text>						moodTarget;
-		ui::Ref<ui::Text>						clampedNote;
-		MoodBreakdown							shownBreakdown;
-		bool									breakdownShown = false;
+		ui::Ref<ui::ProgressBar>							  moodMeter;
+		ui::Ref<ui::Component>								  needColumn;
+		ui::Ref<ui::Component>								  needList;
+		std::optional<std::array<bool, ecs::kNeedCount>>	  shownActedOn;
+		std::array<ui::Ref<ui::ProgressBar>, ecs::kNeedCount> needMeters;
+		ui::Ref<ui::Component>								  needRows;
+		ui::Ref<ui::Text>									  needsFloor;
+		ui::Ref<ui::Component>								  thoughtRows;
+		ui::Ref<ui::Text>									  noThoughts;
+		ui::Ref<ui::Text>									  moodTarget;
+		ui::Ref<ui::Text>									  clampedNote;
+		MoodBreakdown										  shownBreakdown;
+		bool												  breakdownShown = false;
 	};
 
 } // namespace world_sim

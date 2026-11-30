@@ -60,7 +60,7 @@ Skills
 For the first playable prototype:
 
 - **Included:** Hunger, Thirst, Energy, Bladder needs; the ordinary_need, opportunistic_work, and idle rungs; basic task queue
-- **Deferred:** Panic/Breakdown, Hygiene/Recreation, player control modes, skills
+- **Deferred:** Panic/Breakdown, player control modes, skills
 
 See [MVP Scope](../mvp-scope.md) for complete details.
 

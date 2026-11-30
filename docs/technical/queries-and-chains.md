@@ -1297,6 +1297,10 @@ The loader refuses, besides the rules above:
 - A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
+- A running chain's option whose first `go` asks a query and whose target is a place keeps that place: the
+  query is not asked again, since a place query draws afresh, and the place is only reach-tested. The option
+  is scored at its distance to that place, 0 while the creature acts there, and a draw that would find nothing
+  does not take the running chain's option away.
 - A running chain no option of the decision names (an order; or a need's, an idle row's, or work's chain whose
   option is no longer offered, its need back above seek between legs, its row's `when` false, its goal
   no longer available) keeps its task against
@@ -2011,17 +2015,22 @@ restores a little Recreation over a long time, keeping what it gained when somet
 </behavior>
 ```
 
+`pleasant_spot` has no outdoors term, so a colonist inside a walled room may pick a spot inside it; an
+outdoors term needs a fact that tells a place inside a room from one outside.
+
 Recreation drains at a constant rate and only `enjoy_nature` restores it. The action lasts two game hours
 (an action second is a game minute) and pays as it goes, 5 Recreation a game hour, so a whole run is worth
-10; it is the poor baseline later recreation improves on. Recreation passing its seek level partway does not
-end it: the chain is then a running chain no option names, and keeps its task against lower rungs
-([How the decision offers a chain](#how-the-decision-offers-a-chain)). Anything on its own rung or a higher one that wins
-the decision takes the colonist away, and the action is interruptable, so what it has paid stays and
-nothing more is paid. Below seek it stays on the `ordinary_need` rung, above opportunistic work.
+10; it is the poor baseline later recreation improves on. Below seek its option is on the `ordinary_need`
+rung, above opportunistic work, and below the need's critical level on the `critical_need` rung. While it
+runs, its option keeps the spot the colonist walks to or stands on, so a rival on the same rung takes him
+only when it is nearer than that spot.
 
-A need has one owner: a need that a `<satisfiedBy>` row names and the hand-written needs code
-(`kActionableNeeds`) also meets is a load error naming the creature and the need, so no need is offered by
-both.
+Recreation passing its seek level partway does not end it: the chain is then a running chain no option
+names, and keeps its task against lower rungs
+([How the decision offers a chain](#how-the-decision-offers-a-chain)).
+
+Anything on its own rung or a higher one that wins the decision takes the colonist away, and the action is
+interruptable, so what it has paid stays and nothing more is paid. A need is met by one owner.
 
 ### An urgent-need rung
 
@@ -2419,9 +2428,10 @@ Rules from the first build of the need entries:
 
 Rules from the first build of enjoying nature:
 
-- 2026-11-30: `enjoy_nature` restores 5 Recreation a game hour for at most two game hours at a time, the owner's starting values, as a fixed 120 s action paying 10 along; it replaces the open-ended 2 a minute up to 90 chosen in writing this document.
-- 2026-11-30: A need a `<satisfiedBy>` row names and the hand-written needs code also meets is a load error naming the creature and the need.
-- 2026-11-30: A creature's needs tab lists the needs it acts on (the hand-written ones and those a `<satisfiedBy>` row names) under Needs, and the rest dimmed under Comfort.
+- 2026-11-29: `enjoy_nature` restores 5 Recreation a game hour for at most two game hours at a time, the owner's starting values, as a fixed 120 s action paying 10 along; it replaces the open-ended 2 a minute up to 90 chosen in writing this document.
+- 2026-11-29: A need a `<satisfiedBy>` row names and the hand-written needs code also meets is a load error naming the creature and the need.
+- 2026-11-29: A running chain's place target is kept by its option at every decision; its query is not asked again.
+- 2026-11-29: A creature's needs tab lists the needs it acts on (the hand-written ones and those a `<satisfiedBy>` row names) under Needs, and the rest dimmed under Comfort.
 
 Choices made in writing this document, not put to the owner:
 
