@@ -184,7 +184,10 @@ namespace ecs {
 			for (const auto handle : performed) {
 				const ActionValues&		   values = actions.of(handle);
 				const assets::ActionEntry& entry = library.actions[handle.index];
-				const uint8_t			   needed = targetDataOf(values);
+				if (entry.label.empty()) {
+					errors.push_back(where + " performs \"" + entry.id + "\", which has no label; the player sees a running action by its label");
+				}
+				const uint8_t needed = targetDataOf(values);
 				const uint8_t			   targeted = needed & static_cast<uint8_t>(~dataBit(TargetData::Install));
 				if (std::popcount(static_cast<uint8_t>(needed & ~dataBit(TargetData::None))) > 1 &&
 					(needed & ~dataBit(TargetData::None)) != takeAndInstall) {

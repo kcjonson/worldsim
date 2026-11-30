@@ -491,7 +491,7 @@ namespace ecs {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
 		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
-		// The offer's index keeps two chain options apart; a hand-written option with the same id ranks first (higherPriority).
+		// The offer's index keeps two chain options apart; a hand-written option tied with one ranks first (higherPriority).
 		option.tiebreakId = (stableKey << 16) | index;
 		chainOffers.push_back(std::move(offer));
 		if (chainOffers.back().deferred) {
@@ -564,26 +564,36 @@ namespace ecs {
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, trace);
 		}
 		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
-		// left unmet.
+		// left unmet. A met need has a satisfied row, as a hand-written need has, on the idle rung, asking no query.
 		auto unmet = static_cast<NeedMask>(seekingNeeds & ~offeredNeeds);
+		NeedMask shown = 0;
 		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
 			const CreatureChains::NeedChain& row = creature.needChains[index];
 			const uint8_t					 slot = needChainSlots[index];
-			if (slot == kNoNeedSlot || (unmet & slotBit(slot)) == 0) {
+			if (slot == kNoNeedSlot || (shown & slotBit(slot)) != 0) {
 				continue;
 			}
-			unmet = static_cast<NeedMask>(unmet & ~slotBit(slot));
+			const bool met = (seekingNeeds & slotBit(slot)) == 0;
+			if (!met && (unmet & slotBit(slot)) == 0) {
+				continue;
+			}
+			shown = static_cast<NeedMask>(shown | slotBit(slot));
 			const Need&		need = decision.needs.at(slot);
 			EvaluatedOption option;
 			option.taskType = TaskType::Chain;
 			option.needType = decision.needs.typeOf(slot);
 			option.needValue = need.value;
 			option.threshold = need.seekThreshold;
-			option.critical = need.isCritical();
-			option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
-			option.needsServed = 1;
 			option.reason = row.label;
-			option.status = OptionStatus::NoRowApplies;
+			if (met) {
+				option.tier = m_rungs.idle;
+				option.status = OptionStatus::Satisfied;
+			} else {
+				option.critical = need.isCritical();
+				option.tier = option.critical ? m_rungs.criticalNeed : m_rungs.ordinaryNeed;
+				option.needsServed = 1;
+				option.status = OptionStatus::NoRowApplies;
+			}
 			trace.options.push_back(option);
 		}
 	}
@@ -830,10 +840,16 @@ namespace ecs {
 			first = running.stepTarget;
 			offer.target = first;
 		} else if (reached.go != nullptr && reached.go->query.has_value()) {
-			// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round.
+			// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round. A need's
+			// query also asks first the source another need's task heads for, as the hand-written needs do, so two needs
+			// met at one place keep the place he walks to.
+			std::optional<uint64_t> keep = keptKey(running.stepTarget);
+			if (!keep.has_value() && offer.kind == ChainEntryKind::Need) {
+				keep = decision.currentTask.needSourceHeadingFor();
+			}
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, reached.go->query->handle, reached.acting != nullptr ? reached.acting->claims : uint8_t{0},
-				round > 0 ? round - 1 : 0, keptKey(running.stepTarget)
+				round > 0 ? round - 1 : 0, keep
 			);
 			if (!takeQueryPick(picked, first, option)) {
 				return;

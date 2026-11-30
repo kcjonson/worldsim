@@ -305,7 +305,13 @@ namespace ecs::test {
 		EXPECT_FALSE(wash.interruptable);
 		EXPECT_TRUE(wash.freeHands);
 		EXPECT_EQ(wash.pays, Pays::End);
+		EXPECT_FLOAT_EQ(wash.curve, 1.0F);
+		EXPECT_EQ(wash.skill, "");
+		EXPECT_EQ(wash.bound, ActionBound::None);
+		EXPECT_EQ(wash.effects.size(), 1U);
 		EXPECT_EQ(describe(wash, load.actions.needIds), std::vector<std::string>{"restore Hygiene 100"});
+		EXPECT_EQ(primaryNeed(wash, load.actions.needIds), NeedType::Hygiene);
+		EXPECT_EQ(wash.label, "Wash");
 	}
 
 	TEST_F(ActionEntriesTest, TheNeedAnActionServesIsItsPrimaryRestoreWhereverItIsWritten) {
@@ -355,8 +361,8 @@ namespace ecs::test {
 			 "[actions] carrying.xml: <actionGroup id=\"deposit\"> is an action group; the sim's Deposit action reads one action"},
 			// Durations.
 			{carrying,
-			 R"(id="pickup" on="loose_item" seconds="0.5")",
-			 R"(id="pickup" on="loose_item" workFrom="durability" skill="Harvesting")",
+			 R"(on="loose_item" seconds="0.5")",
+			 R"(on="loose_item" workFrom="durability" skill="Harvesting")",
 			 "[actions] carrying.xml: <action id=\"pickup\"> takes a fixed duration (seconds) in the sim's Pickup action"},
 			{carrying,
 			 R"(workFrom="durability" skill="Harvesting")",
@@ -409,8 +415,8 @@ namespace ecs::test {
 			 "<put/><put/>",
 			 "[actions] carrying.xml: <action id=\"deposit\"> effect 2 <put> is a second <put>; the sim's Deposit action performs one"},
 			{carrying,
-			 R"(id="pickup" on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
-			 R"(id="pickup" on="loose_item" seconds="0.5" hands="free" interruptable="false"><take clears="true"/></action>)"
+			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
+			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false"><take clears="true"/></action>)"
 			 R"(<action id="spare" seconds="1" interruptable="false">)",
 			 "[actions] carrying.xml: <action id=\"pickup\"> effect 1 <take> clears must be left out; the sim's Pickup action takes "
 			 "without clearing"},

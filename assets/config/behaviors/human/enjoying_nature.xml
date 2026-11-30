@@ -19,7 +19,7 @@
   </query>
 
   <!-- 5 Recreation a game hour, for at most two game hours at a time. -->
-  <action id="enjoy_nature" seconds="120" hands="any" interruptable="true" pays="along">
+  <action id="enjoy_nature" label="Enjoy nature" seconds="120" hands="any" interruptable="true" pays="along">
     <restore need="recreation" amount="10"/>
   </action>
 </behavior>

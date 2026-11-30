@@ -112,8 +112,10 @@ namespace ecs {
 	/// One action entry's values.
 	struct ActionValues {
 		assets::EntryHandle<assets::ActionEntry> entry;
-		/// The entry's id, for warnings.
-		std::string			   id;
+		/// The entry's id, for warnings, the logs, and the dev tools.
+		std::string id;
+		/// What the player sees the running action called; every action a chain runs has one (resolveChainEntries).
+		std::string			   label;
 		assets::ActionDuration duration = assets::ActionDuration::Seconds;
 		/// The fixed duration; 0 for a duration from the target's durability or the job, or an open-ended action.
 		float		 seconds = 0.0F;

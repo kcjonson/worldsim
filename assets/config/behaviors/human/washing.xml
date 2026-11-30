@@ -16,7 +16,7 @@
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="wash" seconds="3" hands="free" interruptable="false">
+  <action id="wash" label="Wash" seconds="3" hands="free" interruptable="false">
     <restore need="hygiene" amount="100"/>
   </action>
 </behavior>

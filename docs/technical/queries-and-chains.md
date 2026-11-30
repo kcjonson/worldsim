@@ -589,7 +589,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from capability="washable"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="wash" seconds="3" hands="free" interruptable="false">
+  <action id="wash" label="Wash" seconds="3" hands="free" interruptable="false">
     <restore need="hygiene" amount="100"/>
   </action>
 </behavior>
@@ -748,6 +748,9 @@ finish.
 
 ### An action entry
 
+- `label` is what the player sees the running action called, in the task list's action line (`Wash`). An
+  action a chain's `do` names, each member of a group included, has one; one without is a load error naming
+  the chain, the step, and the action.
 - Duration is one of `seconds`, a fixed time; `workFrom="durability" skill="Harvesting"`, the target's
   durability over the work rate that skill gives; `workFrom="job"`, the station's current job's work amount
   at the fixed rate of 100 work ticks a second, with no `skill`; or nothing, with an open-ended effect
@@ -1282,7 +1285,8 @@ The loader refuses, besides the rules above:
   not apply leaves the order of the other idle rows as written. A need with a `<satisfiedBy>` row is the
   chains' to meet whether or not a row applies at the decision, so its decision on critical is not delayed by
   a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace lists
-  it as having no row that applies.
+  it as having no row that applies. A need at or above seek is listed as satisfied, as a hand-written need is,
+  and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
@@ -1297,13 +1301,21 @@ The loader refuses, besides the rules above:
 - A need option's query names a nearest-of round, kept per creature by that query: the query of the first
   `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
   doubles the next, and a round that is routed starts it over.
-- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's.
+- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's. A need's
+  option reads as a hand-written need's does, its level and how far its target is, and names no target; any
+  other option names its target by the target definition's label, and names none whose definition has no
+  label.
 - A creature's idle rows that apply are always offered, ranked by their order, and each is given its target only when the
   selection reaches it, after every option above it has been tested, so a higher option winning draws nothing
   from the sim's seeded generator.
 - A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
+- A need option's query asks first the remembered source the creature's running need task heads for, another
+  need's included (a hand-written need's source, or a need chain's step target), and takes it alone while it
+  survives; the hand-written needs read a need chain's step target the same way. So two needs met at one
+  place keep the place the creature walks to: walking to a shore to drink, a wash goes to that shore, and the
+  reverse.
 - A running chain's option whose first `go` asks a query and whose target is a place keeps that place while
   the chain is at that `go` or the `do` acting after it: the query is not asked again, since a place query
   draws afresh, and the place is only reach-tested. On a later leg the option's first target is drawn again.
@@ -1325,11 +1337,11 @@ The loader refuses, besides the rules above:
   interval. The refusal is no route verdict, since why a start fails (a claim on another step,
   a step with no target) need not be about that target, and the hand-written options and the queries read
   verdicts.
-- A hand-written option and a chain option tied on every term of the ranking and on their tie-break id rank
-  the hand-written one first, since the two kinds make their ids apart.
+- A hand-written option and a chain option tied on every term of the ranking before the tie-break id rank the
+  hand-written one first, whatever their ids, since the two kinds make their ids apart.
 - A creature decides at once when any need it acts on crosses into critical, the needs its chains meet
   included (requirement 5).
-- `current_task(...)` takes a chain id as written (`human/wash`): a name's parts are joined by `/`.
+- `current_task(...)` takes a chain id as written (`human/wash_at_water`): a name's parts are joined by `/`.
 
 ---
 
@@ -2018,7 +2030,7 @@ restores a little Recreation over a long time, keeping what it gained when somet
     <exclude fact="distance" above="30"/>
     <weigh fact="distance" by="-0.1"/>
   </query>
-  <action id="enjoy_nature" seconds="120" hands="any" interruptable="true" pays="along">
+  <action id="enjoy_nature" label="Enjoy nature" seconds="120" hands="any" interruptable="true" pays="along">
     <restore need="recreation" amount="10"/>
   </action>
 </behavior>
@@ -2455,7 +2467,10 @@ Rules from the first build of the creature's need list:
 
 Rules from the first build of washing:
 
-- 2026-11-30: A met need a chain meets has no row in the decision trace, where a met need the hand-written needs code meets has a satisfied one.
+- 2026-11-30: A need option's query asks first the source the creature's running need task heads for, another need's included, as the hand-written needs do.
+- 2026-11-30: A hand-written option ranks before a chain option tied with it on everything before the tie-break id, whatever their ids.
+- 2026-11-30: An action a chain runs has a `label`, the name the player sees it by; one without is a load error.
+- 2026-11-30: A need met by a chain reads in the decision trace as a hand-written need's option does, a satisfied row included.
 
 Choices made in writing this document, not put to the owner:
 

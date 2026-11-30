@@ -12,7 +12,7 @@ old code for a path in the same change that moves it.
 All of it is on `main` and on this branch.
 
 - Needs: `NeedType` (eight values, the old loop's handle), `NeedsComponent` and
-  `kActionableNeeds` (five since ticket 19 took Wash out). Since ticket 16 each need is a `<need>` entry of
+  `kActionableNeeds` (five since ticket 19 took Hygiene out). Since ticket 16 each need is a `<need>` entry of
   a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's has a
   `<satisfiedBy>` (`human/enjoy_nature`), and since ticket 19 Hygiene's (`human/wash_at_water`), and a
   need both a `<satisfiedBy>` row and `kActionableNeeds` name is a load error (`resolveChainEntries`);
@@ -465,8 +465,14 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `ActionEntries::wash`, and `NeedsComponent::hygiene` go with the factory. The examples that named
       hygiene as a need the old loop meets move to another it still meets: scenario 19 steps 38 and 39 and
       the load tests to thirst or digestion, the factory-shape cases and `config-loading.md`'s example to
-      `common/drink`. A met Hygiene has no row in the decision trace, as a met need a chain meets has none
-      (`TraceContainsAllNeedsPlusWander` and `TraceClearedOnReEvaluation` count six options).
+      `common/drink`.
+    - Also, for parity with the hand-written path: a need chain's query asks first the source a running need
+      task heads for, and the hand-written needs read a need chain's step target as theirs
+      (`ThirstOnTheWayToWashDrinksAfterAtTheSameShore`); a hand-written option ranks before a tied chain
+      option whatever the ids (`ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary`); a met need a chain
+      meets has a satisfied trace row; a need chain's option reads as a hand-written need's; the details tabs
+      name a need chain's need; and an `<action>` has a `label`, which the task list shows and every action a
+      chain runs has.
     - Must pass: `GrubbyColonistWithNoKnownWaterDoesNothingAboutIt`,
       `GrubbyColonistWalksToKnownWaterAndWashes`, `ThirstyAndGrubbyColonistDrinksThenWashes`,
       `EquallyLowThirstAndHygieneAtOneShoreTieBreakToThirst`,

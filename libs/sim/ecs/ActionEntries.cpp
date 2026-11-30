@@ -329,6 +329,7 @@ namespace ecs {
 		/// What every action entry has, read as written: its timing, hands, payout, and effect rows.
 		void readCommon(const assets::ActionEntry& entry, ActionValues& values) {
 			values.id = entry.id;
+			values.label = entry.label;
 			values.duration = entry.duration;
 			values.seconds = entry.seconds;
 			values.interruptable = entry.interruptable;

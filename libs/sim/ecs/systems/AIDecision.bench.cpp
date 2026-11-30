@@ -358,7 +358,7 @@ namespace {
   <idle chain="loiter"/>
   <query id="trees"><from yields="BenchWork_Wood"/><weigh fact="distance" by="-1"/></query>
   <query id="spot"><from place="around" minRadius="2" radius="6" count="1"/><exclude fact="distance" above="6"/></query>
-  <action id="sit" seconds="5" interruptable="true"><restore need="recreation" amount="30"/></action>
+  <action id="sit" label="Sit" seconds="5" interruptable="true"><restore need="recreation" amount="30"/></action>
   <chain id="rest"><go query="trees"/><do action="sit"/></chain>
   <chain id="loiter"><go query="spot"/></chain>
 </behavior>)";
