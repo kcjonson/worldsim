@@ -1,6 +1,7 @@
-// Tests for the view config (assets/config/rendering/view.xml, rotatable-placed-items.md section 18): the shipped
-// file loads, and a missing file, a missing key, an out-of-range value, and a malformed colour each land in the
-// registry's validation report naming what is wrong.
+// Tests for the view config (assets/config/rendering/view.xml, rotatable-placed-items.md sections 10 and 18): the
+// shipped file loads, and a missing file, a missing key, an out-of-range value, and a malformed colour each land in the
+// registry's validation report naming what is wrong, the running config kept; a running game's reload refuses a bad
+// file the same way.
 
 #include "assets/AssetBootstrap.h"
 #include "assets/AssetRegistry.h"
@@ -56,15 +57,22 @@ TEST(ViewConfigTest, ATestFileLoadsItsValues) {
 	EXPECT_FLOAT_EQ(config.depthStripMergeMeters, 0.02F);
 }
 
-TEST(ViewConfigTest, AMissingFileIsReported) {
+// A load's file that can't be read is reported, and the config running before it stays (the asset manager's Reload).
+TEST(ViewConfigTest, AMissingFileIsReportedAndTheRunningConfigStays) {
+	ASSERT_TRUE(loadTestViewConfig());
+	const uint64_t		  revision = GameViewConfig::Get().revision();
 	const TempAssetFolder empty;
 	const std::string	  problems = viewProblems(empty.root);
 	EXPECT_NE(problems.find("rendering/view.xml: not readable XML"), std::string::npos) << problems;
-	EXPECT_FALSE(GameViewConfig::Get().loaded());
+	EXPECT_TRUE(GameViewConfig::Get().loaded());
+	EXPECT_EQ(GameViewConfig::Get().revision(), revision);
+	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().heightRatio, 0.35F);
 }
 
 TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachReportedByName) {
-	const auto problemsWith = [](const std::string& from, const std::string& to) {
+	ASSERT_TRUE(loadTestViewConfig());
+	const uint64_t revision = GameViewConfig::Get().revision();
+	const auto	   problemsWith = [](const std::string& from, const std::string& to) {
 		const TempAssetFolder config;
 		config.write(kViewConfigFile, viewXmlWith(from, to));
 		return viewProblems(config.root);
@@ -77,5 +85,42 @@ TEST(ViewConfigTest, AMissingKeyAnOutOfRangeValueAndAMalformedColourAreEachRepor
 	EXPECT_NE(notPositive.find("heightRatio must be above 0"), std::string::npos) << notPositive;
 	const std::string colour = problemsWith("topColor=\"#33241A\"", "topColor=\"brown\"");
 	EXPECT_NE(colour.find("topColor must be a colour, #RRGGBB"), std::string::npos) << colour;
-	EXPECT_FALSE(GameViewConfig::Get().loaded());
+	EXPECT_EQ(GameViewConfig::Get().revision(), revision) << "none of them ran";
+}
+
+// A running game's reload (rotatable-placed-items 10): a malformed file, or one changing a key a running game takes only
+// at an asset load, is refused with the reason, the running config untouched; a file the same as the running config
+// changes nothing; and a shading change runs, naming the keys.
+TEST(ViewConfigTest, AReloadRefusesABadFileAndKeepsTheRunningConfig) {
+	ASSERT_TRUE(loadTestViewConfig());
+	const uint64_t revision = GameViewConfig::Get().revision();
+	const auto	   reloadWith = [](const std::string& text) {
+		  const TempAssetFolder config;
+		  config.write(kViewConfigFile, text);
+		  return reloadViewConfig(config.root);
+	};
+
+	const ViewConfigReload malformed = reloadWith(viewXmlWith("ambient=\"0.66\"", "ambient=\"dim\""));
+	ASSERT_EQ(malformed.refusals.size(), 1U);
+	EXPECT_NE(malformed.refusals.front().find("ambient"), std::string::npos) << malformed.refusals.front();
+	const ViewConfigReload loadOnly = reloadWith(viewXmlWith("<depthStripWidthMeters>0.25", "<depthStripWidthMeters>0.3"));
+	ASSERT_EQ(loadOnly.refusals.size(), 1U);
+	EXPECT_NE(loadOnly.refusals.front().find("depthStripWidthMeters changes how definitions load or where depth strips are cut"), std::string::npos)
+		<< loadOnly.refusals.front();
+	EXPECT_TRUE(reloadWith("<WorldView>").refusals.size() == 1U) << "not readable XML";
+	EXPECT_EQ(GameViewConfig::Get().revision(), revision);
+	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().ambient, 0.66F);
+	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().depthStripWidthMeters, 0.25F);
+
+	const ViewConfigReload same = reloadWith(kTestViewXml);
+	EXPECT_TRUE(same.refusals.empty());
+	EXPECT_TRUE(same.changed.empty());
+	EXPECT_EQ(GameViewConfig::Get().revision(), revision);
+
+	const ViewConfigReload shaded = reloadWith(viewXmlWith("diffuse=\"0.6\"", "diffuse=\"0.5\""));
+	EXPECT_TRUE(shaded.refusals.empty());
+	EXPECT_EQ(shaded.changed, std::vector<std::string>{"sideShading diffuse"});
+	EXPECT_NE(GameViewConfig::Get().revision(), revision);
+	EXPECT_FLOAT_EQ(GameViewConfig::Get().config().diffuse, 0.5F);
+	ASSERT_TRUE(loadTestViewConfig());
 }

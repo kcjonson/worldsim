@@ -135,6 +135,7 @@ namespace {
 			worldview::LayoutFrame*	  settled = nullptr;
 			if (views.settle(layout, 1, nextMesh, settled)) {
 				settled->view = layout.id;
+				worldview::ItemViewIndex::measure(*settled, layout.layout.strips);
 				planner.reserveOrders(settled->firstMesh, static_cast<uint32_t>(layout.layout.strips.size()));
 			}
 			if (entry.strip == 0) {
@@ -431,9 +432,13 @@ TEST_F(ItemStripDrawTest, ViewsNothingWantsAreReleasedAndTheirSlotsHandedOutAgai
 	(void)views.follow(assets::AssetRegistry::Get().generation());
 	bool		standing = true; // an item stands at (bench, 45 degrees)
 	const auto	kept = [&](uint32_t templateId, uint32_t turnQuanta) { return standing && templateId == bench && turnQuanta == 4500; };
-	const auto	reference = views.viewSlot(bench, 4500, 1, true, 1).first;
-	const auto	finer = views.viewSlot(bench, 4500, 2, false, 1).first;
-	const auto	requested = views.viewSlot(bench, 9000, 2, false, 1).first;
+	const auto	inStream = [&](uint32_t slot) {
+		 views.view(slot).streamWanted = true;
+		 return slot;
+	};
+	const auto reference = inStream(views.viewSlot(bench, 4500, 1, true, 1).first);
+	const auto finer = inStream(views.viewSlot(bench, 4500, 2, false, 1).first);
+	const auto requested = inStream(views.viewSlot(bench, 9000, 2, false, 1).first);
 	views.setState(reference, ViewState::Ready);
 	views.setState(finer, ViewState::Ready);
 	views.setState(requested, ViewState::Requested);
@@ -441,25 +446,42 @@ TEST_F(ItemStripDrawTest, ViewsNothingWantsAreReleasedAndTheirSlotsHandedOutAgai
 
 	views.view(finer).drawnFrame = 50;
 	views.view(requested).wantedFrame = 90;
-	EXPECT_TRUE(views.releaseStale(1 + kEvict, kEvict, kept).empty()) << "nothing is stale yet";
-	EXPECT_EQ(views.releaseStale(151, kEvict, kept), std::vector<uint32_t>{finer}) << "the finer view, not drawn for the span";
+	EXPECT_TRUE(views.releaseUnwanted(1 + kEvict, kEvict, kept).empty()) << "nothing is unwanted yet";
+	EXPECT_EQ(views.releaseUnwanted(151, kEvict, kept), std::vector<uint32_t>{finer}) << "the finer view, not drawn for the span";
 	EXPECT_EQ(views.readyMask(bench, 4500), 0b010);
 	EXPECT_FALSE(views.findView(bench, 4500, 2).has_value());
 
-	const std::vector<uint32_t> late = views.releaseStale(1000, kEvict, kept);
+	const std::vector<uint32_t> late = views.releaseUnwanted(1000, kEvict, kept);
 	EXPECT_EQ(late, std::vector<uint32_t>{requested}) << "never ready and not wanted for the span; the reference view stays while the item stands";
 	EXPECT_TRUE(views.findView(bench, 4500, 1).has_value());
 	standing = false;
-	EXPECT_EQ(views.releaseStale(1000, kEvict, kept), std::vector<uint32_t>{reference}) << "the item is gone";
+	EXPECT_EQ(views.releaseUnwanted(1000, kEvict, kept), std::vector<uint32_t>{reference}) << "the item is gone";
 	EXPECT_EQ(views.viewCount(), 0U);
 	EXPECT_EQ(views.readyMask(bench, 4500), 0);
 
 	// A turn dragged through a thousand angles, each view released as the next comes: the slots stay few.
 	for (uint32_t turn = 0; turn < 1000; ++turn) {
 		const uint64_t frame = 2000 + (static_cast<uint64_t>(turn) * (kEvict + 1));
-		views.setState(views.viewSlot(bench, turn, 1, true, frame).first, ViewState::Ready);
-		(void)views.releaseStale(frame, kEvict, kept);
+		views.setState(inStream(views.viewSlot(bench, turn, 1, true, frame).first), ViewState::Ready);
+		(void)views.releaseUnwanted(frame, kEvict, kept);
 	}
 	EXPECT_LE(views.slotBound(), 3U);
 	EXPECT_LE(views.viewCount(), 2U);
+
+	// The placement ghost's views, which no item wanted: one goes once neither this frame nor the last wanted it, at a
+	// turn of its own or not; a refused one stays the span, so a ghost dragged back to it builds and logs it no more;
+	// and the reference view of a pending install's turn stays while the install is pending.
+	(void)views.releaseUnwanted(1000000, kEvict, kept);
+	standing = true;
+	const auto ghostDrawn = views.viewSlot(bench, 777, 1, true, 5000).first;
+	const auto ghostRefused = views.viewSlot(bench, 778, 1, true, 5000).first;
+	const auto pendingTurn = views.viewSlot(bench, 4500, 1, true, 5000).first;
+	views.setState(ghostDrawn, ViewState::Ready);
+	views.setState(ghostRefused, ViewState::Failed);
+	views.setState(pendingTurn, ViewState::Ready);
+	EXPECT_TRUE(views.releaseUnwanted(5001, kEvict, kept).empty()) << "wanted last frame";
+	EXPECT_EQ(views.releaseUnwanted(5002, kEvict, kept), std::vector<uint32_t>{ghostDrawn});
+	EXPECT_TRUE(views.releaseUnwanted(5000 + kEvict, kEvict, kept).empty()) << "the refusal is remembered, the pending turn kept";
+	EXPECT_EQ(views.releaseUnwanted(5001 + kEvict, kEvict, kept), std::vector<uint32_t>{ghostRefused});
+	EXPECT_TRUE(views.findView(bench, 4500, 1).has_value()) << "an item is to be installed at 45 degrees";
 }

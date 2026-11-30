@@ -79,6 +79,9 @@ class EntityRenderer {
 	/// The detail levels last frame's upright stream drew, and the level requests still pending
 	[[nodiscard]] const InstancedEntityRenderer::LevelStats& lastUprightLevels() const { return instancedDynamic.levelStats(); }
 
+	/// The renderer of the upright stream, whose item view cache the placement ghost draws from.
+	[[nodiscard]] InstancedEntityRenderer& itemViews() { return instancedDynamic; }
+
 	/// Upload a CPU-baked chunk mesh (from a worker thread bake) to the GPU.
 	/// Call on the render thread; replaces any existing baked data for the chunk.
 	void uploadBakedChunk(const world::ChunkCoordinate& coord, assets::BakedChunkCPUData&& cpuData);

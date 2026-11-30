@@ -19,19 +19,13 @@ namespace assets {
 		return std::max(outlineWidthMeters, outlineTopWidthMeters) * 0.5F;
 	}
 
-	GameViewConfig& GameViewConfig::Get() {
-		static GameViewConfig instance;
-		return instance;
-	}
-
-	bool GameViewConfig::loadFromFile(const std::filesystem::path& configRoot, const std::filesystem::path& file) {
-		clear();
-
+	ViewConfigRead readViewConfig(const std::filesystem::path& configRoot, const std::filesystem::path& file) {
+		ViewConfigRead		 out;
 		const std::string	 source = file.generic_string();
 		pugi::xml_document	 document;
-		const pugi::xml_node root = readRootElement(document, configRoot / file, "WorldView", source, problemList);
+		const pugi::xml_node root = readRootElement(document, configRoot / file, "WorldView", source, out.problems);
 		if (!root) {
-			return false;
+			return out;
 		}
 
 		ConfigReader reader(source);
@@ -89,26 +83,90 @@ namespace assets {
 		read.depthStripRiseMeters = child("depthStripRiseMeters", 0.0F, false, "above 0");
 		read.depthStripMergeMeters = child("depthStripMergeMeters", 0.0F, true, "at least 0");
 
-		std::vector<std::string> problems = reader.takeProblems();
-		if (!problems.empty()) {
-			clear();
-			problemList = std::move(problems);
-			LOG_ERROR(Engine, "View config %s has %zu bad value(s)", source.c_str(), problemList.size());
+		out.problems = reader.takeProblems();
+		if (out.problems.empty()) {
+			out.config = read;
+		}
+		return out;
+	}
+
+	std::vector<ViewConfigDifference> differences(const ViewConfig& from, const ViewConfig& to) {
+		std::vector<ViewConfigDifference> found;
+		const auto number = [&](const char* key, float ViewConfig::* field, bool atLoadOnly) {
+			if (from.*field != to.*field) {
+				found.push_back({.key = key, .atLoadOnly = atLoadOnly});
+			}
+		};
+		const auto rgb = [&](const char* key, Foundation::Color ViewConfig::* field) {
+			const Foundation::Color& left = from.*field;
+			const Foundation::Color& right = to.*field;
+			if (left.r != right.r || left.g != right.g || left.b != right.b) {
+				found.push_back({.key = key, .atLoadOnly = false});
+			}
+		};
+		number("heightRatio", &ViewConfig::heightRatio, false);
+		number("light azimuthDegrees", &ViewConfig::lightAzimuthDegrees, false);
+		number("light elevationDegrees", &ViewConfig::lightElevationDegrees, false);
+		number("sideShading ambient", &ViewConfig::ambient, false);
+		number("sideShading diffuse", &ViewConfig::diffuse, false);
+		number("sideShading wrap", &ViewConfig::wrap, false);
+		rgb("partOutline color", &ViewConfig::outlineColor);
+		// The outline's half width is where depth strip bands start and end (section 6.7).
+		number("partOutline widthMeters", &ViewConfig::outlineWidthMeters, true);
+		rgb("partOutline topColor", &ViewConfig::outlineTopColor);
+		number("partOutline topWidthMeters", &ViewConfig::outlineTopWidthMeters, true);
+		if (from.outlineTopColor.a != to.outlineTopColor.a) {
+			found.push_back({.key = "partOutline topOpacity", .atLoadOnly = false});
+		}
+		// Drawings are flattened and checked against these as their definitions load (section 6.1).
+		number("drawings aspectTolerance", &ViewConfig::aspectToleranceRelative, true);
+		number("drawings curveToleranceMeters", &ViewConfig::curveToleranceMeters, true);
+		number("drawings overflowMeters", &ViewConfig::overflowMeters, true);
+		number("drawings faceDetailMinWidthMeters", &ViewConfig::faceDetailMinWidthMeters, false);
+		number("depthStripWidthMeters", &ViewConfig::depthStripWidthMeters, true);
+		number("depthStripRiseMeters", &ViewConfig::depthStripRiseMeters, true);
+		number("depthStripMergeMeters", &ViewConfig::depthStripMergeMeters, true);
+		return found;
+	}
+
+	const ViewConfig GameViewConfig::kNone{};
+
+	GameViewConfig& GameViewConfig::Get() {
+		static GameViewConfig instance;
+		return instance;
+	}
+
+	bool GameViewConfig::loadFromFile(const std::filesystem::path& configRoot, const std::filesystem::path& file) {
+		ViewConfigRead read = readViewConfig(configRoot, file);
+		const std::string source = file.generic_string();
+		problemList = std::move(read.problems);
+		if (!read.config.has_value()) {
+			LOG_ERROR(Engine, "View config %s has %zu problem(s); %s", source.c_str(), problemList.size(), loaded() ? "the running one stays" : "none is running");
 			return false;
 		}
-		values = read;
-		isLoaded = true;
+		run(*read.config);
 		LOG_INFO(Engine, "Loaded view config from %s", source.c_str());
 		return true;
 	}
 
-	void GameViewConfig::clear(const std::string& problem) {
-		isLoaded = false;
-		values = {};
-		problemList.clear();
-		if (!problem.empty()) {
-			problemList.push_back(problem);
+	void GameViewConfig::reportUnread(const std::string& problem) {
+		problemList = {problem};
+	}
+
+	void GameViewConfig::run(const ViewConfig& config) {
+		const ViewConfig* running = live.load(std::memory_order_acquire);
+		if (running != nullptr && differences(*running, config).empty()) {
+			return;
 		}
+		std::lock_guard<std::mutex> lock(keptMutex);
+		kept.push_back(config);
+		live.store(&kept.back(), std::memory_order_release);
+		revisionNumber.fetch_add(1, std::memory_order_acq_rel);
+	}
+
+	const ViewConfig& GameViewConfig::config() const {
+		const ViewConfig* running = live.load(std::memory_order_acquire);
+		return running != nullptr ? *running : kNone;
 	}
 
 } // namespace assets

@@ -1,6 +1,7 @@
-// The placement ghost of a parts item on the null backend (rotatable-placed-items 14.4): a view the build refuses is
-// held like any other and remembered once dropped, so a ghost that stays at that turn (a crate waiting for delivery
-// draws one every frame) or is dragged through refused turns builds and logs each once, not every frame.
+// The placement ghost of a parts item on the null backend (rotatable-placed-items 14.4): its view is the renderer's
+// item view cache's, where a view the build refuses is held as refused, so a ghost that stays at that turn (a crate
+// waiting for delivery draws one every frame) or is dragged through refused turns builds and logs each once, not
+// every frame.
 
 #include "GhostRenderer.h"
 
@@ -12,6 +13,7 @@
 #include <assets/TurnQuanta.h>
 #include <utils/Log.h>
 #include <world/camera/WorldCamera.h>
+#include <world/rendering/InstancedEntityRenderer.h>
 
 #include <gtest/gtest.h>
 
@@ -56,12 +58,13 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 		},
 		&lines
 	);
-	world_sim::GhostRenderer ghost;
-	world::WorldCamera		 camera;
+	auto						 views = std::make_unique<worldview::InstancedEntityRenderer>();
+	world_sim::GhostRenderer	 ghost;
+	world::WorldCamera			 camera;
 	camera.setPosition({0.0F, 0.0F});
 	for (int frame = 0; frame < 30; ++frame) {
 		ghost.beginFrame();
-		ghost.render("Overflowing", {0.0F, 0.0F}, assets::turnQuantaFromDegrees(135.0), camera, 800, 600, false, true, 1.0F);
+		ghost.render(*views, "Overflowing", {0.0F, 0.0F}, assets::turnQuantaFromDegrees(135.0), camera, 800, 600, false, true, 1.0F);
 		ghost.endFrame();
 	}
 	EXPECT_EQ(lines.count.load(), 1) << "built and logged once while the ghost stays at 135 degrees";
@@ -77,9 +80,11 @@ TEST_F(GhostRendererTest, ARefusedViewIsBuiltAndLoggedOnceWhileTheGhostStaysAtIt
 	for (int sweep = 0; sweep < 2; ++sweep) {
 		for (const double degrees : {120.0, 125.0, 130.0, 135.0}) {
 			ghost.beginFrame();
-			ghost.render("Overflowing", {0.0F, 0.0F}, assets::turnQuantaFromDegrees(degrees), camera, 800, 600, false, true, 1.0F);
+			ghost.render(*views, "Overflowing", {0.0F, 0.0F}, assets::turnQuantaFromDegrees(degrees), camera, 800, 600, false, true, 1.0F);
 			ghost.endFrame();
 		}
 	}
 	EXPECT_EQ(lines.count.load(), 3) << "120, 125, and 130 once each; 135 was logged before";
+	views.reset(); // its meshes go while the backend is there
+	foundation::Logger::setSink(nullptr, nullptr);
 }

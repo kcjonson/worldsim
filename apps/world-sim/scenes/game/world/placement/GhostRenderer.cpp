@@ -2,12 +2,9 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
-#include <assets/DetailLevels.h>
-#include <assets/ItemView.h>
-#include <assets/ViewConfig.h>
 #include <font/FontRenderer.h>
 #include <primitives/Primitives.h>
-#include <utils/Log.h>
+#include <world/rendering/InstancedEntityRenderer.h>
 #include <world/rendering/ItemViewDrawing.h>
 
 namespace world_sim {
@@ -82,22 +79,22 @@ void GhostRenderer::renderBlockedUseAreas(
 }
 
 void GhostRenderer::beginFrame() {
-	// A reload changes the defs the views were built from.
-	if (const uint64_t generation = assets::AssetRegistry::Get().generation(); generation != viewsGeneration) {
-		views.clear();
-		refusedViews.clear();
-		viewsGeneration = generation;
+	// A reload changes the defs the overlays were made from, and starts template ids over.
+	if (const uint64_t generation = assets::AssetRegistry::Get().generation(); generation != overlaysGeneration) {
+		overlays.clear();
+		overlaysGeneration = generation;
 	}
-	for (auto& [key, held] : views) {
+	for (auto& [key, held] : overlays) {
 		held.drawn = false;
 	}
 }
 
 void GhostRenderer::endFrame() {
-	std::erase_if(views, [](const auto& entry) { return !entry.second.drawn; });
+	std::erase_if(overlays, [](const auto& entry) { return !entry.second.drawn; });
 }
 
-void GhostRenderer::render(const std::string& defName,
+void GhostRenderer::render(worldview::InstancedEntityRenderer& itemViews,
+						   const std::string& defName,
 						   Foundation::Vec2 worldPos,
 						   uint32_t turnQuanta,
 						   const world::WorldCamera& camera,
@@ -106,7 +103,9 @@ void GhostRenderer::render(const std::string& defName,
 						   bool placing,
 						   bool isValid,
 						   float uiScale) {
-	const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+	assets::AssetRegistry&		   registry = assets::AssetRegistry::Get();
+	const uint32_t				   templateId = registry.templateId(defName, {});
+	const assets::AssetDefinition* def = registry.templateRecord(templateId).def;
 	if (def == nullptr || def->parts == nullptr) {
 		return;
 	}
@@ -121,27 +120,9 @@ void GhostRenderer::render(const std::string& defName,
 		.opacity = isValid ? kGhostAlpha : kInvalidAlpha, .refused = !isValid, .key = placing ? kPlacingBodyKey : kPendingBodyKey
 	};
 
-	// The view at the ghost's turn, turned already, at the level the camera's density draws (rotatable-placed-items 14.4).
-	const uint8_t level = assets::detailLevelFor(def->detailLevels, kPixelsPerMeter * camera.zoom());
-	const auto	  key = std::make_tuple(defName, turnQuanta, level);
-	auto		  held = views.find(key);
-	if (held == views.end()) {
-		// A refused view is held too, with no mesh, and remembered past its drop, so a ghost staying at that turn or
-		// dragged back and forth through refused turns builds and logs each once; the overlays still draw.
-		assets::ItemView view;
-		if (!refusedViews.contains(key)) {
-			view = assets::buildItemMesh(*def, turnQuanta, level, assets::GameViewConfig::Get().config());
-			if (!view.error.empty()) {
-				LOG_ERROR(Game, "%s", view.error.c_str());
-				if (refusedViews.size() >= kMostRefusedViews) {
-					refusedViews.clear();
-				}
-				refusedViews.insert(key);
-			}
-		}
-		held = views
-				   .emplace(key, HeldView{.mesh = std::move(view.mesh), .overlays = assets::itemOverlays(*def, turnQuanta, look.hatchSpacingMeters)})
-				   .first;
+	auto held = overlays.find({templateId, turnQuanta});
+	if (held == overlays.end()) {
+		held = overlays.emplace(std::make_pair(templateId, turnQuanta), HeldOverlays{.overlays = assets::itemOverlays(*def, turnQuanta, look.hatchSpacingMeters)}).first;
 	}
 	held->second.drawn = true;
 	// Under the ghost, on the ground; the collider is 14.4's footprint line, the parts' own footprints the asset
@@ -156,7 +137,11 @@ void GhostRenderer::render(const std::string& defName,
 		 .refused = !isValid,
 		 .key = placing ? kPlacingOverlayKey : kPendingOverlayKey}
 	);
-	worldview::drawItemView(held->second.mesh, frame, look, ghost);
+	// The view at the ghost's turn, turned already, from the renderer's cache (rotatable-placed-items 14.4): none
+	// while it is refused, which the cache logs once and holds; the overlays still draw.
+	if (const renderer::TessellatedMesh* view = itemViews.ghostView(templateId, turnQuanta, kPixelsPerMeter * camera.zoom())) {
+		worldview::drawItemView(*view, frame, look, ghost);
+	}
 }
 
 } // namespace world_sim

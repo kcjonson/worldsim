@@ -1,21 +1,24 @@
 #pragma once
 
 // GhostRenderer - Renders a semi-transparent preview of an entity during placement.
-// The item is drawn from its item view at the ghost's turn (assets::buildItemMesh, the builder the placed item's view
-// comes from) through worldview::drawItemView with alpha, tinted where placement is refused. Under it, its use areas,
-// clearance, and collider (assets::itemOverlays, drawn by worldview::drawItemOverlays).
+// The item is drawn from its item view at the ghost's turn, read from the renderer's item view cache
+// (InstancedEntityRenderer::ghostView, which builds it there when missing), through worldview::drawItemView with
+// alpha, tinted where placement is refused. Under it, its use areas, clearance, and collider (assets::itemOverlays,
+// drawn by worldview::drawItemOverlays).
 
 #include <assets/ItemOverlays.h>
 #include <math/Types.h>
-#include <vector/Types.h>
 #include <world/camera/WorldCamera.h>
 
 #include <cstdint>
 #include <map>
-#include <set>
 #include <string>
 #include <string_view>
-#include <tuple>
+#include <utility>
+
+namespace worldview {
+	class InstancedEntityRenderer;
+}
 
 namespace world_sim {
 
@@ -25,11 +28,12 @@ class GhostRenderer {
   public:
 	GhostRenderer() = default;
 
-	/// Starts a frame's ghosts: views drawn last frame are kept until endFrame, unless the asset registry has
-	/// reloaded since they were built.
+	/// Starts a frame's ghosts: overlays drawn last frame are kept until endFrame, unless the asset registry has
+	/// reloaded since they were made.
 	void beginFrame();
 
 	/// Render the ghost at the given world position; nothing for a def that is not a parts def
+	/// @param itemViews The renderer whose item view cache the ghost's view is read from and built into
 	/// @param defName Asset definition name to render
 	/// @param worldPos World position (center of entity)
 	/// @param turnQuanta The turn the item is drawn at
@@ -39,7 +43,8 @@ class GhostRenderer {
 	/// @param placing The ghost being placed, drawn over every pending install's; false for a pending install
 	/// @param isValid Whether the placement position is valid (affects tint color)
 	/// @param uiScale The interface size: a logical pixel of the overlays' lines and labels is this many screen pixels
-	void render(const std::string& defName,
+	void render(worldview::InstancedEntityRenderer& itemViews,
+				const std::string& defName,
 				Foundation::Vec2 worldPos,
 				uint32_t turnQuanta,
 				const world::WorldCamera& camera,
@@ -60,23 +65,17 @@ class GhostRenderer {
 		int viewportHeight, float uiScale
 	);
 
-	/// Drops the views no ghost drew this frame, so a drag through many turns keeps only the one it shows.
+	/// Drops the overlays no ghost drew this frame, so a drag through many turns keeps only the one it shows.
 	void endFrame();
 
   private:
-	// A ghost's view and overlays: the placing ghost and every pending install each hold one.
-	struct HeldView {
-		renderer::TessellatedMesh mesh;
-		assets::ItemOverlays	  overlays;
-		bool					  drawn = false;
+	// A ghost's overlays: the placing ghost and every pending install each hold one, by (template, turn).
+	struct HeldOverlays {
+		assets::ItemOverlays overlays;
+		bool				 drawn = false;
 	};
-	// By (def, turn, level), under the registry generation they were built in.
-	std::map<std::tuple<std::string, uint32_t, uint8_t>, HeldView> views;
-	// The views the build refused under this generation, kept after their views drop. Bounded: a drag at 0.01 degree
-	// steps through a refused range adds one a step, so past the bound it starts over, and those log again.
-	static constexpr size_t										   kMostRefusedViews = 4096;
-	std::set<std::tuple<std::string, uint32_t, uint8_t>>		   refusedViews;
-	uint64_t													   viewsGeneration = 0;
+	std::map<std::pair<uint32_t, uint32_t>, HeldOverlays> overlays;
+	uint64_t											  overlaysGeneration = 0;
 };
 
 } // namespace world_sim

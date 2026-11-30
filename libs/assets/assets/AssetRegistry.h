@@ -120,14 +120,22 @@ namespace assets {
 
 		/// A parts template's strip layout at a turn (rotatable-placed-items 8): computed from its def the first time
 		/// it is asked for, on the asking thread, and kept while something asks for it between two calls of
-		/// releaseUnaskedLayouts. The pointer is valid until the next releaseUnaskedLayouts or clear. Null for a
-		/// template that isn't a parts def's.
+		/// releaseUnaskedLayouts. The pointer is valid until the next releaseUnaskedLayouts or clear; a view config
+		/// change (followViewConfig) updates the layout behind it in place. Null for a template that isn't a parts def's.
 		[[nodiscard]] const ItemLayout* stripLayout(uint32_t templateId, uint32_t turnQuanta);
 
 		/// The selection silhouette of a parts template at a turn (rotatable-placed-items 15, buildItemSilhouette), built
-		/// on the asking thread the first time and kept with the strip layout, which this asks for. Valid as
-		/// stripLayout's pointer is; null for a template that isn't a parts def's.
+		/// on the asking thread the first time and kept with the strip layout, which this asks for. Valid until the next
+		/// releaseUnaskedLayouts, view config change, or clear; null for a template that isn't a parts def's.
 		[[nodiscard]] const ItemSilhouette* itemSilhouette(uint32_t templateId, uint32_t turnQuanta);
+
+		/// Follows a change of the running view config (GameViewConfig::run) while a game runs, on the main thread,
+		/// for a change of keys a running game takes (ViewConfigDifference::atLoadOnly false, which leave every
+		/// layout's strips and anchors as they are): rebuilds each parts template (its turn-0 view at the reference
+		/// level) in place and drops its silhouette, raises maxReachMeters to the new reach, and recomputes each kept
+		/// strip layout in place, dropping its silhouette. Item views are the renderer's, which follows
+		/// GameViewConfig::revision itself.
+		void followViewConfig();
 
 		/// Releases every strip layout, and its silhouette, that nothing asked for since the last call. Every installed
 		/// parts item asks for its layout each frame (DynamicEntityRenderSystem), which calls this first, so a layout

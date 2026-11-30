@@ -4,7 +4,9 @@
 
 #include <utils/ResourcePath.h>
 
+#include <filesystem>
 #include <string>
+#include <vector>
 
 namespace assets {
 
@@ -30,5 +32,20 @@ namespace assets {
 
 	/// Find the shipped assets root, shared Lua scripts and recipes, and load them.
 	void initializeAssetSystem(bool async, AssetChecks checks, const std::string& assetsRootPath = "assets/world");
+
+	/// What reloadViewConfig did.
+	struct ViewConfigReload {
+		/// Why the file was refused, the running config untouched: what it got wrong, or each key it changes that a
+		/// running game takes only at an asset load. Empty when it was taken.
+		std::vector<std::string> refusals;
+		/// The keys it changed, as view.xml writes them; empty for a file the same as the running config.
+		std::vector<std::string> changed;
+	};
+
+	/// Reads the view config again while a game runs and runs it (rotatable-placed-items 10), on the main thread with
+	/// the definitions loaded: the registry follows it at once (AssetRegistry::followViewConfig), and the renderer
+	/// rebuilds every item view it keeps, each drawing its old view until its replacement is uploaded. A file that
+	/// can't be read, has a bad value, or changes a key a running game takes only at an asset load is refused.
+	ViewConfigReload reloadViewConfig(const std::filesystem::path& configRoot = Foundation::findResourceString("assets/config"));
 
 } // namespace assets

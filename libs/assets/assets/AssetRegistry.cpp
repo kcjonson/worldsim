@@ -2015,6 +2015,67 @@ namespace assets {
 		return layoutIds.contains(layoutKey(templateId, turnQuanta));
 	}
 
+	void AssetRegistry::followViewConfig() {
+		const ViewConfig& config = GameViewConfig::Get().config();
+
+		struct PartsTemplate {
+			uint32_t			   id = 0;
+			const AssetDefinition* def = nullptr;
+			TreeTraits			   traits;
+		};
+		std::vector<PartsTemplate> partsTemplates;
+		{
+			std::lock_guard<std::mutex> lock(templateCacheMutex);
+			for (uint32_t index = 0; index < m_templates.size(); ++index) {
+				const TemplateEntry& entry = *m_templates[index];
+				if (entry.def->parts != nullptr) {
+					partsTemplates.push_back({.id = index + 1, .def = entry.def, .traits = entry.traits});
+				}
+			}
+		}
+		for (const PartsTemplate& parts : partsTemplates) {
+			BuiltTemplate built = buildTemplate(*parts.def, parts.traits, referenceDetailLevel(parts.def->detailLevels));
+			if (!built.mesh.has_value() && !built.error.empty()) {
+				LOG_ERROR(Engine, "%s", built.error.c_str());
+			}
+			raiseTo(m_maxReach, itemReachMeters(*parts.def->parts, config));
+			std::lock_guard<std::mutex> lock(templateCacheMutex);
+			m_templates[parts.id - 1]->mesh = std::move(built.mesh);
+		}
+		{
+			std::lock_guard<std::mutex> lock(m_silhouetteCacheMutex);
+			for (const PartsTemplate& parts : partsTemplates) {
+				m_silhouetteCache.erase(parts.id);
+			}
+		}
+
+		struct Kept {
+			uint32_t id = 0;
+			uint32_t templateId = 0;
+			uint32_t turnQuanta = 0;
+		};
+		std::vector<Kept> kept;
+		{
+			std::lock_guard<std::mutex> lock(layoutMutex);
+			for (uint32_t id = 0; id < layouts.size(); ++id) {
+				if (layouts[id] != nullptr) {
+					kept.push_back({.id = id, .templateId = layouts[id]->layout.templateId, .turnQuanta = layouts[id]->layout.turnQuanta});
+				}
+			}
+		}
+		for (const Kept& layout : kept) {
+			StripLayout fresh = assets::stripLayout(*templateRecord(layout.templateId).def, layout.turnQuanta, config);
+			std::lock_guard<std::mutex> lock(layoutMutex);
+			KeptLayout* current = layouts[layout.id].get();
+			if (current == nullptr || current->layout.templateId != layout.templateId || current->layout.turnQuanta != layout.turnQuanta) {
+				continue; // released meanwhile
+			}
+			current->layout.layout = std::move(fresh);
+			current->silhouette.reset();
+		}
+		LOG_INFO(Engine, "Followed the view config: %zu parts templates and %zu kept layouts rebuilt", partsTemplates.size(), kept.size());
+	}
+
 	bool AssetRegistry::isTallDef(const std::string& defName) {
 		const AssetDefinition* def = getDefinition(defName);
 		if (def == nullptr) {

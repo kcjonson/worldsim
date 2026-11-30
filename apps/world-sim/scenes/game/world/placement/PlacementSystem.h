@@ -40,6 +40,10 @@ namespace ecs {
 	class PlayerVisibilitySystem;
 }
 
+namespace worldview {
+	class InstancedEntityRenderer;
+}
+
 namespace world_sim {
 
 /// PlacementSystem - Coordinates entity placement workflow.
@@ -130,11 +134,12 @@ class PlacementSystem {
 
 	// --- Rendering ---
 
-	/// Render ghost preview (call during render phase)
+	/// Render ghost preview (call during render phase, after the world's entities)
 	/// Renders both the active placement ghost AND ghosts for all packaged
 	/// items awaiting colonist delivery (those with targetPosition set), and beside a refused ghost the reason.
+	/// @param itemViews The renderer whose item view cache the ghosts draw from (rotatable-placed-items 14.4)
 	/// @param uiScale The interface size, which the overlays' lines and labels follow
-	void render(int viewportW, int viewportH, float uiScale);
+	void render(worldview::InstancedEntityRenderer& itemViews, int viewportW, int viewportH, float uiScale);
 
 	// --- State Queries ---
 

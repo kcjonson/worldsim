@@ -15,6 +15,7 @@
 #include "scenes/game/world/selection/SelectionSystem.h"
 #include "scenes/game/world/selection/SelectionTypes.h"
 
+#include <assets/AssetBootstrap.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/Entries.h>
@@ -167,6 +168,7 @@ namespace world_sim {
 		verb("select", &DevCommandHandler::devSelect);
 		verb("place", &DevCommandHandler::devPlace);
 		verb("package", &DevCommandHandler::devPackage);
+		verb("view-config", &DevCommandHandler::devViewConfig);
 		verb("kill", &DevCommandHandler::devKill);
 		verb("complete", &DevCommandHandler::devComplete);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
@@ -743,6 +745,24 @@ namespace world_sim {
 		m_ctx.placement->selectBuildItem(def);
 		LOG_INFO(Game, "[DevAPI] place: '%s'", def.c_str());
 		return {};
+	}
+
+	DevRefusal DevCommandHandler::devViewConfig(const app::DevRequest& /*cmd*/) {
+		const assets::ViewConfigReload reload = assets::reloadViewConfig();
+		if (!reload.refusals.empty()) {
+			std::string message = "view-config: ";
+			for (size_t index = 0; index < reload.refusals.size(); ++index) {
+				message += (index == 0 ? "" : "; ") + reload.refusals[index];
+			}
+			return refuse(message);
+		}
+		std::string changed = ",\"changed\":[";
+		for (size_t index = 0; index < reload.changed.size(); ++index) {
+			changed += (index == 0 ? "\"" : ",\"") + jsonEscape(reload.changed[index]) + "\"";
+		}
+		changed += "],\"revision\":" + std::to_string(assets::GameViewConfig::Get().revision());
+		LOG_INFO(Game, "[DevAPI] view-config: %zu key(s) changed", reload.changed.size());
+		return {.okFields = changed};
 	}
 
 	DevRefusal DevCommandHandler::devPackage(const app::DevRequest& cmd) {

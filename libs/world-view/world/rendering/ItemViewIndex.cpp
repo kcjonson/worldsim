@@ -18,7 +18,43 @@ namespace worldview {
 		freeSlots.clear();
 		readyOfTurn.clear();
 		frames.clear();
+		stale.clear();
 		return dropped;
+	}
+
+	bool ItemViewIndex::followRevision(uint64_t revision) {
+		if (revision == runningRevision) {
+			return false;
+		}
+		runningRevision = revision;
+		stale.clear();
+		for (const auto& [key, slot] : slotOfKey) {
+			ViewRecord& record = records[slot];
+			record.replacement = ViewState::Absent;
+			if (record.revision == revision) {
+				continue;
+			}
+			switch (record.state) {
+				case ViewState::Ready:
+				case ViewState::Waiting:
+					stale.push_back(slot);
+					break;
+				case ViewState::Failed:
+					setState(slot, ViewState::Absent);
+					record.revision = revision;
+					break;
+				case ViewState::Absent:
+				case ViewState::Requested:
+					record.revision = revision;
+					break;
+			}
+		}
+		return true;
+	}
+
+	bool ItemViewIndex::pruneStale() {
+		std::erase_if(stale, [this](uint32_t slot) { return !isStale(slot); });
+		return !stale.empty();
 	}
 
 	std::pair<uint32_t, bool> ItemViewIndex::viewSlot(uint32_t templateId, uint32_t turnQuanta, uint8_t level, bool reference, uint64_t frame) {
@@ -34,7 +70,13 @@ namespace worldview {
 			records.emplace_back();
 		}
 		records[slot] = {
-			.templateId = templateId, .turnQuanta = turnQuanta, .level = level, .reference = reference, .wantedFrame = frame, .drawnFrame = frame
+			.templateId = templateId,
+			.turnQuanta = turnQuanta,
+			.level = level,
+			.reference = reference,
+			.revision = runningRevision,
+			.wantedFrame = frame,
+			.drawnFrame = frame,
 		};
 		slotOfKey.emplace(key, slot);
 		return {slot, true};
@@ -67,21 +109,25 @@ namespace worldview {
 		return found != readyOfTurn.end() ? found->second : 0;
 	}
 
-	std::vector<uint32_t> ItemViewIndex::releaseStale(
+	std::vector<uint32_t> ItemViewIndex::releaseUnwanted(
 		uint64_t frame, uint64_t evictAfter, const std::function<bool(uint32_t templateId, uint32_t turnQuanta)>& kept
 	) {
+		// A ghost's view is wanted after a frame's walk, so one wanted last frame is still the ghost's this frame.
+		constexpr uint64_t	  kGhostFrames = 1;
 		std::vector<uint32_t> released;
 		for (const auto& [key, slot] : slotOfKey) {
 			const ViewRecord& record = records[slot];
 			const uint64_t	  lastUse = record.state == ViewState::Ready ? record.drawnFrame : record.wantedFrame;
-			if (frame - lastUse <= evictAfter || (record.reference && kept(record.templateId, record.turnQuanta))) {
+			const uint64_t	  window = !record.streamWanted && record.state != ViewState::Failed ? kGhostFrames : evictAfter;
+			if (frame - lastUse <= window || (record.reference && kept(record.templateId, record.turnQuanta))) {
 				continue;
 			}
 			released.push_back(slot);
 		}
 		for (const uint32_t slot : released) {
 			setState(slot, ViewState::Absent);
-			const ViewRecord& record = records[slot];
+			ViewRecord& record = records[slot];
+			record.replacement = ViewState::Absent;
 			slotOfKey.erase(viewKey(record.templateId, record.turnQuanta, record.level));
 			freeSlots.push_back(slot);
 		}
@@ -104,14 +150,11 @@ namespace worldview {
 		nextMesh += static_cast<uint32_t>(layout.layout.strips.size());
 		settled.itemsMeet = false;
 		settled.items.clear();
-		settled.boxMin = glm::vec2{std::numeric_limits<float>::max()};
-		settled.boxMax = glm::vec2{std::numeric_limits<float>::lowest()};
-		for (const assets::ItemStrip& strip : layout.layout.strips) {
-			settled.boxMin = glm::min(settled.boxMin, glm::vec2{strip.minX, strip.minY});
-			settled.boxMax = glm::max(settled.boxMax, glm::vec2{strip.maxX, strip.maxY});
-		}
+		settled.boxMin = glm::vec2{0.0F};
+		settled.boxMax = glm::vec2{0.0F};
 		return true;
 	}
+
 
 	void ItemViewIndex::noteItem(LayoutFrame& frame, glm::vec2 position) {
 		if (frame.itemsMeet) {

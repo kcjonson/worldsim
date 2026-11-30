@@ -30,9 +30,8 @@ namespace worldview {
 			return static_cast<uint32_t>(use - uses.begin());
 		}
 
-		/// A template with no def to build its view from, refused as a build refuses a view.
-		assets::ItemView viewWithoutDefinition(uint32_t templateId) {
-			return {.error = "Template " + std::to_string(templateId) + " has no definition, so no item view"};
+		uint64_t runningRevision() {
+			return assets::GameViewConfig::Get().revision();
 		}
 	} // namespace
 
@@ -41,12 +40,15 @@ namespace worldview {
 			  assets::AssetRegistry::BuiltTemplate built = assets::AssetRegistry::Get().buildTemplateLevel(key.templateId, key.level);
 			  return std::move(built.mesh);
 		  }),
-		  // Both builds read a def off the lock on the pool; AssetRegistry::generation says why that holds.
-		  viewBuilder([](const ItemViewKey& key) -> std::optional<assets::ItemView> {
+		  // Both builds read a def off the lock on the pool; AssetRegistry::generation says why that holds. A build reads
+		  // the view config once, which stays valid after a change (GameViewConfig), and a result of a revision no longer
+		  // running is dropped where it is collected.
+		  viewBuilder([this](const ItemViewKey& key) -> std::optional<assets::ItemView> {
 			  const assets::AssetDefinition* def = assets::AssetRegistry::Get().templateRecord(key.templateId).def;
 			  if (def == nullptr) {
 				  return std::nullopt;
 			  }
+			  viewBuildCount.fetch_add(1, std::memory_order_relaxed);
 			  return assets::buildItemMesh(*def, key.turnQuanta, key.level, assets::GameViewConfig::Get().config());
 		  }) {}
 
@@ -56,12 +58,93 @@ namespace worldview {
 		}
 		TemplateLevels& levels = templateLevels[templateId];
 		if (!levels.resolved) {
+			const assets::AssetRegistry::TemplateRecord record = assets::AssetRegistry::Get().templateRecord(templateId);
 			levels.densities = assets::AssetRegistry::Get().detailLevels(templateId);
 			levels.reference = assets::referenceDetailLevel(levels.densities);
-			levels.mesh = assets::AssetRegistry::Get().getTemplate(templateId);
+			levels.mesh = record.mesh;
+			levels.parts = record.def != nullptr && record.def->parts != nullptr;
 			levels.resolved = true;
 		}
 		return levels;
+	}
+
+	assets::ItemView InstancedEntityRenderer::buildView(const assets::AssetDefinition* def, uint32_t templateId, uint32_t turnQuanta, uint8_t level) {
+		if (def == nullptr) {
+			// Refused as a build refuses a view.
+			return {.error = "Template " + std::to_string(templateId) + " has no definition, so no item view"};
+		}
+		viewBuildCount.fetch_add(1, std::memory_order_relaxed);
+		return assets::buildItemMesh(*def, turnQuanta, level, assets::GameViewConfig::Get().config());
+	}
+
+	void InstancedEntityRenderer::logRefusal(const assets::ItemView& view, uint32_t templateId, uint32_t turnQuanta, uint8_t level) {
+		if (!view.error.empty()) {
+			LOG_ERROR(Engine, "%s", view.error.c_str());
+			return;
+		}
+		LOG_ERROR(Engine, "Template %u has no view at %u quanta, detail level %u: nothing drawn", templateId, turnQuanta, static_cast<unsigned>(level));
+	}
+
+	void InstancedEntityRenderer::followSources() {
+		// A registry clear started template ids and layouts over: the views kept by them go, with their waiting uploads.
+		if (itemViews.follow(assets::AssetRegistry::Get().generation())) {
+			viewSlots.clear();
+			std::erase_if(uploadQueue, [](const Upload& upload) { return upload.kind != UploadKind::TemplateLevel; });
+		}
+		const uint64_t revision = runningRevision();
+		if (itemViews.followRevision(revision)) {
+			// A replacement built for the revision before is not this one's.
+			for (ViewSlot& slot : viewSlots) {
+				slot.replacementMesh = {};
+				slot.replacementStrips.clear();
+			}
+			std::erase_if(uploadQueue, [](const Upload& upload) { return upload.kind == UploadKind::Replacement; });
+		}
+		if (revision == followedRevision) {
+			return;
+		}
+		followedRevision = revision;
+		// A parts template is its turn-0 view (rotatable-placed-items 6.9), which the registry rebuilt in place: its
+		// reference level is uploaded again now, and its finer levels go, to be built again, the reference drawing
+		// meanwhile.
+		for (uint32_t templateId = 0; templateId < templateLevels.size(); ++templateId) {
+			TemplateLevels& levels = templateLevels[templateId];
+			if (!levels.resolved || !levels.parts) {
+				continue;
+			}
+			levels.resolved = false;
+			const bool referenceDrawn = slotIndex(templateId, levels.reference) < meshSlots.size() &&
+										meshSlots[slotIndex(templateId, levels.reference)].state == SlotState::Ready;
+			for (uint8_t level = 0; level < assets::kMaxDetailLevels; ++level) {
+				const uint32_t index = slotIndex(templateId, level);
+				if (index < meshSlots.size() && meshSlots[index].state != SlotState::Absent) {
+					release(index, SlotState::Absent);
+				}
+			}
+			TemplateLevels& fresh = levelsOf(templateId);
+			if (referenceDrawn && fresh.mesh != nullptr) {
+				MeshSlot& slot = slotAt(slotIndex(templateId, fresh.reference));
+				slot.registryMesh = fresh.mesh;
+				slot.wantedFrame = frameIndex;
+				upload(slotIndex(templateId, fresh.reference));
+			}
+		}
+	}
+
+	void InstancedEntityRenderer::wantReplacements() {
+		if (!itemViews.pruneStale()) {
+			return;
+		}
+		const uint64_t generation = assets::AssetRegistry::Get().generation();
+		const uint64_t revision = runningRevision();
+		for (const uint32_t slot : itemViews.staleSlots()) {
+			ViewRecord& record = itemViews.view(slot);
+			if (record.state != ViewState::Ready || record.replacement == ViewState::Waiting) {
+				continue; // a view waiting for its upload is replaced once it is up
+			}
+			record.replacement = ViewState::Requested;
+			viewBuilder.want({.templateId = record.templateId, .turnQuanta = record.turnQuanta, .level = record.level, .generation = generation, .revision = revision});
+		}
 	}
 
 	InstancedEntityRenderer::MeshSlot& InstancedEntityRenderer::slotAt(uint32_t index) {
@@ -89,14 +172,18 @@ namespace worldview {
 			slot.state = SlotState::Requested;
 		}
 		if (slot.state == SlotState::Requested) {
-			levelBuilder.want({.templateId = templateId, .level = level});
+			levelBuilder.want({.templateId = templateId, .level = level, .revision = runningRevision()});
 		}
 	}
 
 	void InstancedEntityRenderer::collectAndUpload() {
+		const uint64_t revision = runningRevision();
 		for (auto& done : levelBuilder.takeFinished()) {
 			const uint32_t index = slotIndex(done.key.templateId, done.key.level);
 			MeshSlot&	   slot = slotAt(index);
+			if (slot.state != SlotState::Requested || done.key.revision != revision) {
+				continue; // released, or built under a view config no longer running; wanted again, it is requested again
+			}
 			if (!done.result.has_value() || done.result->vertices.empty()) {
 				LOG_ERROR(Engine, "Template %u has no mesh at detail level %u", done.key.templateId, static_cast<unsigned>(done.key.level));
 				slot.state = SlotState::Failed;
@@ -104,53 +191,90 @@ namespace worldview {
 			}
 			slot.builtMesh = std::move(done.result);
 			slot.state = SlotState::Waiting;
-			uploadQueue.push_back({.index = index, .view = false});
+			uploadQueue.push_back({.index = index, .kind = UploadKind::TemplateLevel});
 		}
 
 		const uint64_t generation = assets::AssetRegistry::Get().generation();
 		for (auto& done : viewBuilder.takeFinished()) {
-			const std::optional<uint32_t> slot =
-				done.key.generation == generation ? itemViews.findView(done.key.templateId, done.key.turnQuanta, done.key.level) : std::nullopt;
-			if (!slot.has_value() || itemViews.view(*slot).state != ViewState::Requested) {
-				continue; // released, or from before a clear
+			const std::optional<uint32_t> slot = done.key.generation == generation && done.key.revision == revision
+													 ? itemViews.findView(done.key.templateId, done.key.turnQuanta, done.key.level)
+													 : std::nullopt;
+			if (!slot.has_value()) {
+				continue; // released, or from before a clear or a view config change
+			}
+			ViewRecord& record = itemViews.view(*slot);
+			const bool	replacing = record.state == ViewState::Ready && record.replacement == ViewState::Requested;
+			if (!replacing && record.state != ViewState::Requested) {
+				continue;
 			}
 			if (!done.result.has_value() || !done.result->error.empty() || done.result->mesh.vertices.empty()) {
 				// Logged once a build: the slot stays Failed while wanted; a level other than the reference is released after
-				// evictAfter frames unwanted and built, and logged, again on a later want.
-				if (done.result.has_value() && !done.result->error.empty()) {
-					LOG_ERROR(Engine, "%s", done.result->error.c_str());
+				// evictAfter frames unwanted and built, and logged, again on a later want. A refused replacement is the
+				// view under the running config, so it takes the old view's place.
+				if (done.result.has_value()) {
+					logRefusal(*done.result, done.key.templateId, done.key.turnQuanta, done.key.level);
 				} else {
-					LOG_ERROR(
-						Engine, "Template %u has no view at %u quanta, detail level %u: %s", done.key.templateId, done.key.turnQuanta,
-						static_cast<unsigned>(done.key.level), done.result.has_value() ? "nothing drawn" : "no definition"
-					);
+					LOG_ERROR(Engine, "Template %u has no definition, so no item view", done.key.templateId);
+				}
+				if (replacing) {
+					viewSlots[*slot] = ViewSlot{};
+					record.replacement = ViewState::Absent;
+					record.revision = revision;
 				}
 				itemViews.setState(*slot, ViewState::Failed);
 				continue;
 			}
-			viewSlots[*slot].mesh = std::move(done.result->mesh);
-			viewSlots[*slot].strips = std::move(done.result->strips);
+			ViewSlot& view = viewSlots[*slot];
+			if (replacing) {
+				view.replacementMesh = std::move(done.result->mesh);
+				view.replacementStrips = std::move(done.result->strips);
+				record.replacement = ViewState::Waiting;
+				uploadQueue.push_back({.index = *slot, .kind = UploadKind::Replacement});
+				continue;
+			}
+			view.mesh = std::move(done.result->mesh);
+			view.strips = std::move(done.result->strips);
 			itemViews.setState(*slot, ViewState::Waiting);
-			uploadQueue.push_back({.index = *slot, .view = true});
+			uploadQueue.push_back({.index = *slot, .kind = UploadKind::View});
 		}
 
 		uint32_t uploadedVertices = 0;
 		while (!uploadQueue.empty()) {
 			const Upload next = uploadQueue.front();
-			if (next.view && itemViews.view(next.index).state != ViewState::Waiting) {
+			const bool	 gone = (next.kind == UploadKind::TemplateLevel && meshSlots[next.index].state != SlotState::Waiting) ||
+							   (next.kind == UploadKind::View && itemViews.view(next.index).state != ViewState::Waiting) ||
+							   (next.kind == UploadKind::Replacement && itemViews.view(next.index).replacement != ViewState::Waiting);
+			if (gone) {
 				uploadQueue.pop_front(); // released while it waited
 				continue;
 			}
-			const auto vertices = static_cast<uint32_t>(next.view ? viewSlots[next.index].mesh.vertices.size() : meshSlots[next.index].mesh()->vertices.size());
+			size_t vertices = 0;
+			switch (next.kind) {
+				case UploadKind::TemplateLevel:
+					vertices = meshSlots[next.index].mesh()->vertices.size();
+					break;
+				case UploadKind::View:
+					vertices = viewSlots[next.index].mesh.vertices.size();
+					break;
+				case UploadKind::Replacement:
+					vertices = viewSlots[next.index].replacementMesh.vertices.size();
+					break;
+			}
 			if (uploadedVertices > 0 && uploadedVertices + vertices > kUploadVertexBudget) {
 				break;
 			}
 			uploadQueue.pop_front();
-			uploadedVertices += vertices;
-			if (next.view) {
-				uploadView(next.index);
-			} else {
-				upload(next.index);
+			uploadedVertices += static_cast<uint32_t>(vertices);
+			switch (next.kind) {
+				case UploadKind::TemplateLevel:
+					upload(next.index);
+					break;
+				case UploadKind::View:
+					uploadView(next.index);
+					break;
+				case UploadKind::Replacement:
+					uploadReplacement(next.index);
+					break;
 			}
 		}
 	}
@@ -209,10 +333,10 @@ namespace worldview {
 		lastLevelStats.residentLevels = resident;
 		lastLevelStats.residentBytes = bytes;
 
-		// A reference view stays while an installed item stands at its template and turn: the registry keeps that
-		// layout exactly as long (AssetRegistry::releaseUnaskedLayouts).
+		// A reference view stays while an installed item or a pending install stands at its template and turn: the
+		// registry keeps that layout exactly as long (AssetRegistry::releaseUnaskedLayouts).
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-		for (const uint32_t slot : itemViews.releaseStale(frameIndex, kEvictAfterFrames, [&](uint32_t templateId, uint32_t turnQuanta) {
+		for (const uint32_t slot : itemViews.releaseUnwanted(frameIndex, kEvictAfterFrames, [&](uint32_t templateId, uint32_t turnQuanta) {
 				 return registry.keepsStripLayout(templateId, turnQuanta);
 			 })) {
 			viewSlots[slot] = ViewSlot{};
@@ -234,14 +358,7 @@ namespace worldview {
 		if (!view.error.empty() || view.mesh.vertices.empty()) {
 			// Logged once a build: the slot stays Failed while wanted; a level other than the reference is released after
 			// evictAfter frames unwanted and built, and logged, again on a later want.
-			if (!view.error.empty()) {
-				LOG_ERROR(Engine, "%s", view.error.c_str());
-			} else {
-				LOG_ERROR(
-					Engine, "Template %u has no view at %u quanta, detail level %u: nothing drawn", record.templateId, record.turnQuanta,
-					static_cast<unsigned>(record.level)
-				);
-			}
+			logRefusal(view, record.templateId, record.turnQuanta, record.level);
 			itemViews.setState(slot, ViewState::Failed);
 			return;
 		}
@@ -265,44 +382,91 @@ namespace worldview {
 		itemViews.setState(slot, ViewState::Ready);
 	}
 
-	void InstancedEntityRenderer::wantView(const assets::ItemLayout& layout, uint8_t level, uint8_t reference) {
-		const auto [slot, isNew] = itemViews.viewSlot(layout.templateId, layout.turnQuanta, level, level == reference, frameIndex);
+	void InstancedEntityRenderer::uploadReplacement(uint32_t slot) {
+		ViewSlot&	view = viewSlots[slot];
+		ViewRecord& record = itemViews.view(slot);
+		record.replacement = ViewState::Absent;
+		Renderer::InstancedMeshHandle handle = Renderer::Primitives::uploadInstancedMesh(view.replacementMesh, kInitialViewInstanceCapacity);
+		if (!handle.isValid()) {
+			LOG_ERROR(
+				Engine, "The rebuilt view of template %u at %u quanta, detail level %u, failed to upload", record.templateId, record.turnQuanta,
+				static_cast<unsigned>(record.level)
+			);
+			view = ViewSlot{};
+			record.revision = runningRevision();
+			itemViews.setState(slot, ViewState::Failed);
+			return;
+		}
+		// The old view's buffers go with its handle; every strip of the slot draws the new view from here on.
+		view.handle = std::move(handle);
+		view.mesh = std::move(view.replacementMesh);
+		view.strips = std::move(view.replacementStrips);
+		view.replacementMesh = {};
+		view.replacementStrips.clear();
+		view.capacity = kInitialViewInstanceCapacity;
+		record.revision = runningRevision();
+	}
+
+	void InstancedEntityRenderer::wantView(uint32_t templateId, uint32_t turnQuanta, uint8_t level, uint8_t reference, bool stream) {
+		const auto [slot, isNew] = itemViews.viewSlot(templateId, turnQuanta, level, level == reference, frameIndex);
 		if (slot >= viewSlots.size()) {
 			viewSlots.resize(static_cast<size_t>(slot) + 1);
 		}
 		ViewRecord& record = itemViews.view(slot);
 		record.wantedFrame = frameIndex;
+		record.streamWanted = record.streamWanted || stream;
 		if (record.state == ViewState::Absent) {
 			if (level == reference) {
 				// On this thread at its first want, uploaded at once, so the item draws on the frame it first appears
 				// (rotatable-placed-items 10): one item's parts, a few dozen shapes.
-				const assets::AssetDefinition* def = assets::AssetRegistry::Get().templateRecord(layout.templateId).def;
-				installView(
-					slot, def != nullptr ? assets::buildItemMesh(*def, layout.turnQuanta, level, assets::GameViewConfig::Get().config())
-										 : viewWithoutDefinition(layout.templateId)
-				);
+				installView(slot, buildView(assets::AssetRegistry::Get().templateRecord(templateId).def, templateId, turnQuanta, level));
 				return;
 			}
 			itemViews.setState(slot, ViewState::Requested);
 		}
 		if (record.state == ViewState::Requested) {
-			viewBuilder.want({.templateId = layout.templateId, .turnQuanta = layout.turnQuanta, .level = level, .generation = assets::AssetRegistry::Get().generation()});
+			viewBuilder.want(
+				{.templateId = templateId,
+				 .turnQuanta = turnQuanta,
+				 .level = level,
+				 .generation = assets::AssetRegistry::Get().generation(),
+				 .revision = runningRevision()}
+			);
 		}
 	}
 
-	uint32_t InstancedEntityRenderer::settleView(const assets::ItemLayout& layout, LevelStats& levelStats) {
-		const TemplateLevels& levels = levelsOf(layout.templateId);
-		const uint8_t		  wanted = assets::detailLevelFor(levels.densities, levelStats.screenPixelsPerMeter);
-		wantView(layout, levels.reference, levels.reference); // the fallback of last resort
-		wantView(layout, wanted, levels.reference);
+	uint32_t InstancedEntityRenderer::settleView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter, bool stream) {
+		const TemplateLevels& levels = levelsOf(templateId);
+		const uint8_t		  wanted = assets::detailLevelFor(levels.densities, screenPixelsPerMeter);
+		wantView(templateId, turnQuanta, levels.reference, levels.reference, stream); // the fallback of last resort
+		wantView(templateId, turnQuanta, wanted, levels.reference, stream);
 
-		const std::optional<uint8_t> level = assets::nearestReadyLevel(itemViews.readyMask(layout.templateId, layout.turnQuanta), wanted);
+		const std::optional<uint8_t> level = assets::nearestReadyLevel(itemViews.readyMask(templateId, turnQuanta), wanted);
 		if (!level.has_value()) {
 			return kNotAView;
 		}
-		const uint32_t slot = *itemViews.findView(layout.templateId, layout.turnQuanta, *level);
+		const uint32_t slot = *itemViews.findView(templateId, turnQuanta, *level);
 		itemViews.view(slot).drawnFrame = frameIndex;
 		return slot;
+	}
+
+	const renderer::TessellatedMesh* InstancedEntityRenderer::ghostView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter) {
+		followSources();
+		const uint32_t slot = settleView(templateId, turnQuanta, screenPixelsPerMeter, false);
+		return slot != kNotAView ? &viewSlots[slot].mesh : nullptr;
+	}
+
+	std::optional<InstancedEntityRenderer::CachedView> InstancedEntityRenderer::cachedView(uint32_t templateId, uint32_t turnQuanta, uint8_t level) const {
+		const std::optional<uint32_t> slot = itemViews.findView(templateId, turnQuanta, level);
+		if (!slot.has_value()) {
+			return std::nullopt;
+		}
+		const ViewRecord& record = itemViews.view(*slot);
+		return CachedView{
+			.state = record.state,
+			.revision = record.revision,
+			.mesh = record.state == ViewState::Ready ? &viewSlots[*slot].mesh : nullptr,
+		};
 	}
 
 	void InstancedEntityRenderer::prepareFirstViews(const std::vector<assets::DepthSortItem>& items, float screenPixelsPerMeter) {
@@ -324,6 +488,7 @@ namespace worldview {
 			const assets::AssetDefinition* def = assets::AssetRegistry::Get().templateRecord(layout->templateId).def;
 			for (const uint8_t level : {levels.reference, assets::detailLevelFor(levels.densities, screenPixelsPerMeter)}) {
 				const auto [slot, isNew] = itemViews.viewSlot(layout->templateId, layout->turnQuanta, level, level == levels.reference, frameIndex);
+				itemViews.view(slot).streamWanted = true;
 				if (isNew) {
 					jobs.push_back({.slot = slot, .templateId = layout->templateId, .def = def, .turnQuanta = layout->turnQuanta, .level = level});
 				}
@@ -338,8 +503,7 @@ namespace worldview {
 			foundation::TaskPool pool;
 			pool.parallelFor(0, jobs.size(), 1, [&](size_t first, size_t last) {
 				for (size_t i = first; i < last; ++i) {
-					built[i] = jobs[i].def != nullptr ? assets::buildItemMesh(*jobs[i].def, jobs[i].turnQuanta, jobs[i].level, assets::GameViewConfig::Get().config())
-													  : viewWithoutDefinition(jobs[i].templateId);
+					built[i] = buildView(jobs[i].def, jobs[i].templateId, jobs[i].turnQuanta, jobs[i].level);
 				}
 			});
 		}
@@ -466,17 +630,15 @@ namespace worldview {
 		animIndices.clear();
 		uint32_t animVertexBase = 0;
 
-		// A registry clear started template ids and layouts over: the views kept by them go, with their waiting uploads.
-		if (itemViews.follow(assets::AssetRegistry::Get().generation())) {
-			viewSlots.clear();
-			std::erase_if(uploadQueue, [](const Upload& upload) { return upload.view; });
-		}
+		followSources();
 
 		// Take what the level builders finished and upload it within budget first, so the walk below
 		// draws every level that is ready: a level other than the reference first wanted in this
 		// frame's walk draws from a later frame, and its template draws the nearest ready level until
-		// then. A reference level uploads in the walk, the first time its template is drawn.
+		// then. A reference level uploads in the walk, the first time its template is drawn. A view's
+		// replacement after a view config change takes its place here, before anything draws it.
 		collectAndUpload();
+		wantReplacements();
 		if (frameIndex == 1) {
 			prepareFirstViews(items, scale);
 		}
@@ -638,10 +800,13 @@ namespace worldview {
 				const assets::ItemLayout& layout = *upright.itemLayout;
 				LayoutFrame*			  settled = nullptr;
 				if (itemViews.settle(layout, frameIndex, nextStripMesh, settled)) {
-					settled->view = settleView(layout, levelStats);
+					settled->view = settleView(layout.templateId, layout.turnQuanta, levelStats.screenPixelsPerMeter, true);
 					const TemplateLevels& levels = levelsOf(layout.templateId);
-					if (settled->view != kNotAView && !levels.densities.empty()) {
-						settled->levelUse = useOf(levelStats.viewUses, levels.densities[itemViews.view(settled->view).level]);
+					if (settled->view != kNotAView) {
+						ItemViewIndex::measure(*settled, viewSlots[settled->view].strips);
+						if (!levels.densities.empty()) {
+							settled->levelUse = useOf(levelStats.viewUses, levels.densities[itemViews.view(settled->view).level]);
+						}
 					}
 					// In the stored order, ascending anchor, as the stream brings them, so each strip ranks after
 					// the strips of its item it shares cells with and stays in their layer.
@@ -659,7 +824,8 @@ namespace worldview {
 					viewSlots[settled->view].strips[upright.strip].indexCount == 0) {
 					continue;
 				}
-				const assets::ItemStrip& box = layout.layout.strips[upright.strip];
+				// The drawn view's own box: after a view config change the old view draws until its replacement is up.
+				const assets::ViewStrip& box = viewSlots[settled->view].strips[upright.strip];
 				const Foundation::Vec2	 position{upright.position.x, upright.position.y};
 				const Foundation::Vec2	 pixelMin = ((position + Foundation::Vec2{box.minX, box.minY}) * scale) + screenOffset;
 				const Foundation::Vec2	 pixelMax = ((position + Foundation::Vec2{box.maxX, box.maxY}) * scale) + screenOffset;

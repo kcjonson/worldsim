@@ -22,6 +22,7 @@
 #include <math/Types.h>
 #include <vector/Types.h>
 
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -68,6 +69,26 @@ class InstancedEntityRenderer {
 	/// Emit the pre-sorted upright stream in order (ascending anchorY). stripUprights is how many of the items are
 	/// parts items' depth strips (WorldDepthGather::stripUprightCount), which bounds the strips' planner mesh ids.
 	void emitSorted(const std::vector<assets::DepthSortItem>& items, uint32_t stripUprights, const assets::RenderContext& ctx, RenderStats& stats);
+
+	/// The mesh of the view the placement ghost of (template, turn) draws at a screen density (rotatable-placed-items
+	/// 14.4), from the item view cache, wanted as an item in the stream wants its view: the reference level built on
+	/// this thread at its first want and uploaded, the density's level from the view builder, and the nearest ready one
+	/// drawn; null while none is (a refused view). So a pending install's ghost and the item a colonist installs there
+	/// draw from one view. Called on the GL thread after the frame's emitSorted.
+	[[nodiscard]] const renderer::TessellatedMesh* ghostView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter);
+
+	/// Item views built so far, on any path (this thread, the first frame's task pool, the view builder), replacements
+	/// for a view config change included.
+	[[nodiscard]] uint64_t viewBuilds() const { return viewBuildCount.load(std::memory_order_relaxed); }
+
+	/// What the item view cache holds for (template, turn, level): its state, the view config revision of the view it
+	/// draws, and that view's mesh (null unless Ready). Nullopt when it holds nothing there.
+	struct CachedView {
+		ViewState						 state = ViewState::Absent;
+		uint64_t						 revision = 0;
+		const renderer::TessellatedMesh* mesh = nullptr;
+	};
+	[[nodiscard]] std::optional<CachedView> cachedView(uint32_t templateId, uint32_t turnQuanta, uint8_t level) const;
 
 	/// Set (or clear) the selected entity's outline for this frame. Injected into
 	/// the depth-sort stream at its anchorY so nearer entities occlude it.
@@ -145,6 +166,7 @@ class InstancedEntityRenderer {
 		uint8_t							 reference = 0;
 		uint8_t							 readyMask = 0; // bit i: level i is Ready
 		bool							 resolved = false;
+		bool							 parts = false; // a parts def's: its mesh is built from the view config
 		uint64_t						 frame = 0;
 		uint32_t						 drawSlot = kNoSlot; // kNoSlot: no level is ready
 		Foundation::Vec2				 boundsMin{0.0F, 0.0F};
@@ -154,53 +176,65 @@ class InstancedEntityRenderer {
 	};
 	std::vector<TemplateLevels> templateLevels;
 
+	// The view config revision is part of a template level's key, and with the registry generation part of a view's: a
+	// mesh built before a config change or a clear is not the one wanted after it.
 	struct TemplateLevelKey {
 		uint32_t templateId = 0;
 		uint8_t	 level = 0;
+		uint64_t revision = 0;
 		bool	 operator==(const TemplateLevelKey&) const = default;
 		struct Hash {
-			size_t operator()(const TemplateLevelKey& key) const { return std::hash<uint64_t>{}((static_cast<uint64_t>(key.templateId) << 8U) | key.level); }
+			size_t operator()(const TemplateLevelKey& key) const {
+				return std::hash<uint64_t>{}((static_cast<uint64_t>(key.templateId) << 8U) ^ key.level ^ (key.revision << 48U));
+			}
 		};
 	};
-	// The registry generation is part of a view's key: a view built before a clear is not the view of the same
-	// template id after it.
 	struct ItemViewKey {
 		uint32_t templateId = 0;
 		uint32_t turnQuanta = 0;
 		uint8_t	 level = 0;
 		uint64_t generation = 0;
+		uint64_t revision = 0;
 		bool	 operator==(const ItemViewKey&) const = default;
 		struct Hash {
 			size_t operator()(const ItemViewKey& key) const {
 				return std::hash<uint64_t>{}((static_cast<uint64_t>(key.templateId) << 24U) ^ (static_cast<uint64_t>(key.turnQuanta) << 8U) ^ key.level ^
-											 (key.generation << 56U));
+											 (key.generation << 56U) ^ (key.revision << 40U));
 			}
 		};
 	};
 
+	// Counted by every path that builds an item view; the view builder's workers add to it.
+	std::atomic<uint64_t> viewBuildCount{0};
+
 	LevelBuilder<TemplateLevelKey, renderer::TessellatedMesh> levelBuilder;
 	LevelBuilder<ItemViewKey, assets::ItemView>				  viewBuilder;
 
-	// A mesh waiting for its upload, oldest first: a template level's slot or an item view's.
+	// A mesh waiting for its upload, oldest first: a template level's slot, an item view's, or a view's replacement.
+	enum class UploadKind : uint8_t { TemplateLevel, View, Replacement };
 	struct Upload {
-		uint32_t index = 0;
-		bool	 view = false;
+		uint32_t   index = 0;
+		UploadKind kind = UploadKind::TemplateLevel;
 	};
 	std::deque<Upload> uploadQueue;
 	uint64_t		   frameIndex = 0;
 	LevelStats		   lastLevelStats;
 
 	// A parts item's view (def, turn, level) on the GPU (rotatable-placed-items 9.2 and 10), uploaded once: its
-	// mesh, kept to re-upload when its instance buffer grows, and each depth strip's index range, in the
-	// layout's order. Its state and when it was wanted and drawn are in itemViews.
+	// mesh, kept to re-upload when its instance buffer grows and for the placement ghost to draw, and each depth
+	// strip's index range and box, in the layout's order. After a view config change, its rebuild waits beside it
+	// until uploaded, then takes its place. Its state and when it was wanted and drawn are in itemViews.
 	struct ViewSlot {
 		Renderer::InstancedMeshHandle  handle;
 		renderer::TessellatedMesh	   mesh;
 		std::vector<assets::ViewStrip> strips;
 		uint32_t					   capacity = 0;
+		renderer::TessellatedMesh	   replacementMesh;
+		std::vector<assets::ViewStrip> replacementStrips;
 	};
 	std::vector<ViewSlot> viewSlots; // by ItemViewIndex::viewSlot
 	ItemViewIndex		  itemViews;
+	uint64_t			  followedRevision = 0; // the view config revision the template slots were last brought to
 
 	// This frame's runs, by the index the planner gave them; the planner says the order they draw in. A run of a
 	// template draws its slot's mesh; a run of a depth strip (view != kNotAView) draws that strip of the view, and
@@ -257,20 +291,36 @@ class InstancedEntityRenderer {
 	/// Releases the non-reference levels not drawn for kEvictAfterFrames, and counts the rest.
 	void evictStale();
 
-	/// Settles a layout's view for this frame, at its first strip, as settleLevel does a template's level: asks for
-	/// the level the camera's density picks and the reference level, and draws the nearest one that is ready.
-	/// kNotAView when none is.
-	uint32_t settleView(const assets::ItemLayout& layout, LevelStats& levelStats);
+	/// Follows a registry clear (every view dropped) and a view config change (each view rebuilt, drawing its old one
+	/// meanwhile; each parts template re-uploaded from the registry, its finer levels built again). Idempotent.
+	void followSources();
 
-	/// Asks for a layout's view at a level this frame: the reference level is built on this thread and uploaded at
-	/// once the first time, so an item draws the frame it first appears; another goes to the view builder.
-	void wantView(const assets::ItemLayout& layout, uint8_t level, uint8_t reference);
+	/// Wants the replacement of every view drawn under an older view config revision, from the view builder.
+	void wantReplacements();
+
+	/// Builds an item view, counted.
+	assets::ItemView buildView(const assets::AssetDefinition* def, uint32_t templateId, uint32_t turnQuanta, uint8_t level);
+
+	/// Settles a (template, turn)'s view, as settleLevel does a template's level: asks for the level the density picks
+	/// and the reference level, and draws the nearest one that is ready. kNotAView when none is. `stream` is whether an
+	/// item in the stream asks, or the placement ghost.
+	uint32_t settleView(uint32_t templateId, uint32_t turnQuanta, float screenPixelsPerMeter, bool stream);
+
+	/// Asks for a (template, turn)'s view at a level this frame: the reference level is built on this thread and
+	/// uploaded at once the first time, so an item draws the frame it first appears; another goes to the view builder.
+	void wantView(uint32_t templateId, uint32_t turnQuanta, uint8_t level, uint8_t reference, bool stream);
 
 	/// The view slot's mesh, sized to its slot, for a view that was built (or why not); Ready or Failed after.
 	void installView(uint32_t slot, assets::ItemView view);
 
 	/// Uploads a waiting view; Ready, or Failed (logged).
 	void uploadView(uint32_t slot);
+
+	/// Uploads a waiting replacement and swaps it in for the slot's view; on a failure (logged) the slot is Failed.
+	void uploadReplacement(uint32_t slot);
+
+	/// Logs why a build gave no view, once a build.
+	static void logRefusal(const assets::ItemView& view, uint32_t templateId, uint32_t turnQuanta, uint8_t level);
 
 	/// Before the world is first shown, every view the first frame draws, at its wanted level and the reference
 	/// level, built on a task pool while this waits, and uploaded (rotatable-placed-items 10, load).
