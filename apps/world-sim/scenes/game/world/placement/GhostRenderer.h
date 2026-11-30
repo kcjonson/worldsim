@@ -1,10 +1,9 @@
 #pragma once
 
 // GhostRenderer - Renders a semi-transparent preview of an entity during placement.
-// A parts item is drawn from its item view at the ghost's turn (assets::buildItemMesh, the builder the placed
-// item's view comes from), any other def from its template, upright; both through worldview::drawItemView with alpha,
-// tinted where placement is refused. Under a parts item, its use areas, clearance, and collider (assets::itemOverlays,
-// drawn by worldview::drawItemOverlays).
+// The item is drawn from its item view at the ghost's turn (assets::buildItemMesh, the builder the placed item's view
+// comes from) through worldview::drawItemView with alpha, tinted where placement is refused. Under it, its use areas,
+// clearance, and collider (assets::itemOverlays, drawn by worldview::drawItemOverlays).
 
 #include <assets/ItemOverlays.h>
 #include <math/Types.h>
@@ -29,10 +28,10 @@ class GhostRenderer {
 	/// reloaded since they were built.
 	void beginFrame();
 
-	/// Render the ghost at the given world position
+	/// Render the ghost at the given world position; nothing for a def that is not a parts def
 	/// @param defName Asset definition name to render
 	/// @param worldPos World position (center of entity)
-	/// @param turnQuanta The turn a parts item is drawn at; any other def is drawn upright
+	/// @param turnQuanta The turn the item is drawn at
 	/// @param camera World camera for coordinate transforms
 	/// @param viewportWidth Viewport width in pixels
 	/// @param viewportHeight Viewport height in pixels
@@ -64,7 +63,7 @@ class GhostRenderer {
 	void endFrame();
 
   private:
-	// A parts ghost's view and overlays: the placing ghost and every pending install each hold one.
+	// A ghost's view and overlays: the placing ghost and every pending install each hold one.
 	struct HeldView {
 		renderer::TessellatedMesh mesh;
 		assets::ItemOverlays	  overlays;

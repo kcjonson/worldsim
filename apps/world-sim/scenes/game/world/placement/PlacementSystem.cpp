@@ -6,7 +6,6 @@
 #include <assets/RecipeRegistry.h>
 #include <assets/TreeTraits.h>
 #include <assets/TurnQuanta.h>
-#include <assets/placement/InstanceTransform.h>
 #include <assets/placement/PlacementExecutor.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/ItemSnap.h>
@@ -42,23 +41,6 @@ namespace world_sim {
 				}
 			}
 			return reach;
-		}
-
-		// A non-parts def's collision outline at `worldPos` (it never turns); nothing when it has none.
-		std::optional<std::vector<glm::vec2>> collisionOutlineAt(const assets::AssetDefinition& def, Foundation::Vec2 worldPos) {
-			const assets::InstanceTransform placed = assets::uprightInstance({worldPos.x, worldPos.y});
-			const assets::CollisionShape&	footprint = def.collisionFor(0);
-			std::vector<glm::vec2>			ring;
-			if (footprint.type == assets::CollisionShapeType::Rect) {
-				for (const glm::vec2 corner : footprint.rectCornersLocal()) {
-					ring.push_back(placed.toWorld(corner));
-				}
-			} else if (footprint.type == assets::CollisionShapeType::Polygon) {
-				for (const glm::vec2 point : footprint.pointsMeters) {
-					ring.push_back(placed.toWorld(point));
-				}
-			}
-			return ring.empty() ? std::nullopt : std::optional{std::move(ring)};
 		}
 	} // namespace
 
@@ -338,21 +320,13 @@ namespace world_sim {
 	ecs::ItemOutlines PlacementSystem::outlinesAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
 		const assets::AssetRegistry&   registry = assets::AssetRegistry::Get();
 		const assets::AssetDefinition* def = registry.getDefinition(defName);
-		if (def == nullptr) {
+		if (def == nullptr || def->parts == nullptr) {
 			return {};
 		}
-		if (def->parts != nullptr) {
-			const ecs::PlacedItemIndex* items = placedItems();
-			return ecs::placedOutlines(
-				items != nullptr ? items->outlinesOf(defName, registry) : ecs::itemOutlines(*def), {worldPos.x, worldPos.y}, assets::turnRadiansFromQuanta(turnQuanta)
-			);
-		}
-		ecs::ItemOutlines outlines;
-		if (std::optional<std::vector<glm::vec2>> outline = collisionOutlineAt(*def, worldPos)) {
-			outlines.collider.push_back(*outline);
-			outlines.reserved.push_back(std::move(*outline));
-		}
-		return outlines;
+		const ecs::PlacedItemIndex* items = placedItems();
+		return ecs::placedOutlines(
+			items != nullptr ? items->outlinesOf(defName, registry) : ecs::itemOutlines(*def), {worldPos.x, worldPos.y}, assets::turnRadiansFromQuanta(turnQuanta)
+		);
 	}
 
 	std::optional<construction::PlacementRefusal>
@@ -436,11 +410,6 @@ namespace world_sim {
 			}
 		}
 		return std::nullopt;
-	}
-
-	bool PlacementSystem::isFurniture(const std::string& defName) {
-		const auto* def = assets::AssetRegistry::Get().getDefinition(defName);
-		return def != nullptr && (def->capabilities.craftable.has_value() || def->capabilities.storage.has_value());
 	}
 
 	bool PlacementSystem::turns(const std::string& defName) {

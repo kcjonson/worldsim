@@ -27,7 +27,7 @@ namespace world_sim {
 		if (navigation == nullptr) {
 			return where() + "has no nav mesh to stand on";
 		}
-		if (PlacementSystem::isFurniture(def) || PlacementSystem::turns(def)) {
+		if (PlacementSystem::turns(def)) {
 			if (placement.insideUnbuiltSite(at)) {
 				return where() + "is inside a foundation that is not built yet";
 			}

@@ -1,7 +1,7 @@
 # Scenario 25: rotatable items
 
 **Status:** draft  
-**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged
+**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 95 on 2026-11-29 with the shipped placed items converted to parts
 
 A parts item draws at any turn with the faces the turn shows, sorts against a colonist and another item along its whole length, doesn't pop at the edge of the screen, draws its detail levels as the camera zooms, selects by its turned shape, and is turned while placing it with Q/E or a drag, snapped square to a wall and flush against it. Placed, it is an obstacle colonists walk round; a ghost over another item, across a wall, or in a clearance is refused with the reason, and a wall can't be drawn through an item or its clearance. A colonist works an item from its use area; one with nowhere to stand shows a marker, a panel note, and one toast, its orders wait, and a ghost that would leave an item no room, or have none itself, is refused. Spec: [rotatable-placed-items.md](../../technical/rendering/rotatable-placed-items.md), sections 3, 6.8, 8, 9, 10, 11, 12, 13, 14, and 15.
 
@@ -129,4 +129,13 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 84. Press E until the arrow on its top points away from the explored ground.
 85. Move the pointer to the edge of what has been seen, the ghost's body on seen ground and its strip on unseen ground: the ghost is red and `what=placement` `reason` is "Use area unexplored".
 86. Press Esc: placement ends.
-87. Exit the game.
+87. `reveal?on=1`, then `place?def=CraftingSpot` over open ground clear of trees, its centre PX,PY: a see-through earth mat follows the pointer, its blue use area all round it and no cyan collider.
+88. Press E twice and click: `what=placement` lists the CraftingSpot at `turnDegrees` 30, `"use":"usable"`.
+89. `place?def=BasicBox`, hold it at `<PX+2.5>,<PY>`: a see-through box under its lid, the clasp on its front, the blue use area and the hatched clearance in front of it, the collider in cyan. Press E three times and click: placed at 45, its front and right end showing.
+90. `place?def=BasicShelf`, hold it at `<PX+5>,<PY>`, press Q twice and click: placed at 330, its boards showing on its front.
+91. `ground?pts=<PX>,<PY>;<PX+2.5>,<PY>;<PX+5>,<PY>`: the mat reads `valid` true (colonists walk over it), the box and the shelf `valid` false; `teleport` into the box answers 400 naming a placed obstacle.
+92. `give?material=Wood&n=10&where=colonist&slot=hands`: Bob carries it to the box or the shelf and `what=storage` shows Wood 10 in it.
+93. Give Bob 2 SmallStone, 1 Stick and 1 PlantFiber and `craft?recipe=Recipe_AxePrimitive&n=1&at=<PX>,<PY>`: the job leaves `what=stations` and Bob holds an AxePrimitive.
+94. Drop 8 Stick and 3 PlantFiber loose near the mat and `craft?recipe=Recipe_BasicBox&n=1&at=<PX>,<PY>`: a second BasicBox appears in `what=storage` a metre or so off the mat, installed, its body clear of the mat.
+95. `spawn?def=TestTallBox&at=<PX+4>,<PY+3>&n=1&scatter=0&turn=30`: a box 2 m tall with the stencil on every side it shows, its square footprint centred on the spawn point.
+96. Exit the game.

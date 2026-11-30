@@ -15,7 +15,6 @@
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/FacingDirection.h>
-#include <ecs/components/Inventory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Transform.h>
@@ -450,13 +449,12 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		}
 	}
 
-	// Priority 1.6: Furniture and placed objects: storage containers (entities with Inventory
-	// but no WorkQueue) and any other placed parts item (a table, a test box). Packaged ones
-	// test the crate layers + item; placed ones test their own silhouette. Centroid pre-cull
-	// first, same as the other dynamic types.
+	// Priority 1.6: Furniture and placed objects: every placed parts item but a station (storage,
+	// a table, a test box). Packaged ones test the crate layers + item; placed ones test their own
+	// silhouette. Centroid pre-cull first, same as the other dynamic types.
 	SelectionPick furniture;
 	for (auto [entity, pos, appearance] : ecsWorld->view<ecs::Position, ecs::Appearance>()) {
-		// Skip crafting stations (WorkQueue), colonists (they have Inventory for carrying items), and piles
+		// Skip crafting stations (WorkQueue), colonists, and piles
 		if (ecsWorld->getComponent<ecs::WorkQueue>(entity) != nullptr || ecsWorld->getComponent<ecs::Colonist>(entity) != nullptr ||
 			ecsWorld->getComponent<ecs::ResourceStack>(entity) != nullptr) {
 			continue;
@@ -478,7 +476,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 		if (dist >= kSelectionRadius) {
 			continue;
 		}
-		if (ecsWorld->getComponent<ecs::Inventory>(entity) == nullptr && !isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
+		if (!isPartsTemplate(dynamicRenderTemplate(ecsWorld, entity, appearance))) {
 			continue;
 		}
 		const bool packaged = packaging != nullptr;

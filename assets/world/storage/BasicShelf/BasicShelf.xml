@@ -1,29 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- BasicShelf - Simple wooden shelf for storing tools and equipment
-     Craftable furniture that provides organized storage for tools.
-     When crafted, spawns as packaged item that player places via ghost preview.
--->
+<!-- BasicShelf - an open wooden shelf for tools: 1.0 m wide, 0.4 m deep and 1.5 m tall, two boards
+     inside its frame. It stands under a colonist's eye, so he sees over it. Colonists use it from its
+     front, where its clearance keeps other items' bodies and walls out; its back and ends have none,
+     so it backs flush onto a wall and stands end to end with another shelf. Crafted, it comes out
+     packaged and is set up where the player places it. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>BasicShelf</defName>
     <label>Basic Shelf</label>
-    <assetType>simple</assetType>
-    <svgPath>basic_shelf.svg</svgPath>
-    <worldHeight>1.5</worldHeight>
-
-    <rendering>
-      <complexity>simple</complexity>
-    </rendering>
-
-    <!-- Item category: this is furniture -->
+    <assetType>parts</assetType>
     <category>Furniture</category>
-
-    <!-- Carrying: requires 2 hands (can't fit in backpack) -->
     <handsRequired>2</handsRequired>
 
-    <!-- Entity capabilities -->
     <capabilities>
-      <!-- Storage container for tools -->
       <storage>
         <acceptedCategories>
           <category>Tool</category>
@@ -32,8 +21,28 @@
       </storage>
     </capabilities>
 
-    <!-- No placement - only created via crafting -->
+    <parts>
+      <part name="frame">
+        <footprint><rect minX="-0.5" minY="-0.2" maxX="0.5" maxY="0.2"/></footprint>
+        <height bottom="0" top="1.5"/>
+        <top drawing="frame-top.svg"/>
+        <sides color="#6B4423">
+          <face side="front" drawing="frame-front.svg"/>
+          <face side="back" drawing="frame-back.svg"/>
+          <face side="left right" drawing="frame-end.svg"/>
+        </sides>
+      </part>
+    </parts>
 
-    <variantCount>1</variantCount>
+    <placements>
+      <place part="frame"/>
+    </placements>
+
+    <useAreas>
+      <rect minX="-0.6" minY="0.2" maxX="0.6" maxY="0.95"/>
+    </useAreas>
+    <clearance>
+      <rect minX="-0.5" minY="0.2" maxX="0.5" maxY="0.8"/>
+    </clearance>
   </AssetDef>
 </AssetDefinitions>

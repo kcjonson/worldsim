@@ -6,6 +6,7 @@
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/PartsAsset.h>
+#include <assets/ViewConfig.h>
 
 #include <visibility/ForestShape.h>
 #include <visibility/SightClip.h>
@@ -234,7 +235,6 @@ TEST(SightHeight, ABodyReachesTheEyeFromItsDefsHeight) {
 	EXPECT_TRUE(vision::reachesEyeHeight(simple(1.601F))) << "just over";
 	EXPECT_EQ(vision::bodyTopMm(simple(1.5F)), 1500) << "a BigRock";
 	EXPECT_FALSE(vision::reachesEyeHeight(simple(1.5F))) << "a BigRock";
-	EXPECT_TRUE(vision::reachesEyeHeight(simple(2.0F))) << "a TestTallBox";
 
 	assets::AssetDefinition unwritten;
 	unwritten.assetType = assets::AssetType::Simple;
@@ -264,16 +264,19 @@ TEST(SightHeight, APartsItemReachesTheEyeByItsTallestPart) {
 	EXPECT_FALSE(vision::reachesEyeHeight(parts(0.0F)));
 }
 
-// The shipped defs: a BigRock is low, a TestTallBox and an oak reach the eye.
+// The shipped defs: a BigRock and a BasicShelf are low, a TestTallBox and an oak reach the eye.
 TEST(SightHeight, ShippedBodies) {
 	const std::filesystem::path repo	 = SIM_TEST_REPO_DIR;
 	assets::AssetRegistry&		registry = assets::AssetRegistry::Get();
+	ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "assets" / "config", assets::kViewConfigFile)) << "parts defs are read under it";
 	registry.clearDefinitions();
 	registry.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
-	for (const char* xml : {"misc/BigRock/BigRock.xml", "misc/TestTallBox/TestTallBox.xml", "flora/OakTree/OakTree.xml"}) {
+	for (const char* xml :
+		 {"misc/BigRock/BigRock.xml", "misc/TestTallBox/TestTallBox.xml", "storage/BasicShelf/BasicShelf.xml", "flora/OakTree/OakTree.xml"}) {
 		ASSERT_TRUE(registry.loadDefinitions((repo / "assets" / "world" / xml).string())) << xml;
 	}
 	EXPECT_FALSE(vision::reachesEyeHeight(*registry.getDefinition("BigRock")));
+	EXPECT_FALSE(vision::reachesEyeHeight(*registry.getDefinition("BasicShelf"))) << "1.5 m, under the eye";
 	EXPECT_TRUE(vision::reachesEyeHeight(*registry.getDefinition("TestTallBox")));
 	EXPECT_TRUE(vision::reachesEyeHeight(*registry.getDefinition("Flora_TreeOak")));
 	registry.clearDefinitions();

@@ -1,29 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- BasicBox - Simple wooden box for storing raw materials
-     Craftable furniture that provides storage for loose resources.
-     When crafted, spawns as packaged item that player places via ghost preview.
--->
+<!-- BasicBox - a plain wooden box for raw materials: a body 0.8 m wide, 0.5 m deep and 0.52 m tall
+     under a lid that overhangs it by 2 cm, 0.6 m tall in all. Colonists use it from its front, where
+     its clearance keeps other items' bodies and walls out; its back and ends have none, so it backs
+     flush onto a wall and stands end to end with another box. Crafted, it comes out packaged and is
+     set up where the player places it. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>BasicBox</defName>
     <label>Basic Box</label>
-    <assetType>simple</assetType>
-    <svgPath>basic_box.svg</svgPath>
-    <worldHeight>0.6</worldHeight>
-
-    <rendering>
-      <complexity>simple</complexity>
-    </rendering>
-
-    <!-- Item category: this is furniture -->
+    <assetType>parts</assetType>
     <category>Furniture</category>
-
-    <!-- Carrying: requires 2 hands (can't fit in backpack) -->
     <handsRequired>2</handsRequired>
 
-    <!-- Entity capabilities -->
     <capabilities>
-      <!-- Storage container for raw materials -->
       <storage>
         <acceptedCategories>
           <category>RawMaterial</category>
@@ -32,8 +21,35 @@
       </storage>
     </capabilities>
 
-    <!-- No placement - only created via crafting -->
+    <parts>
+      <part name="body">
+        <footprint><rect minX="-0.4" minY="-0.25" maxX="0.4" maxY="0.25"/></footprint>
+        <height bottom="0" top="0.52"/>
+        <top color="#8B5A2B"/>
+        <sides color="#8B5A2B">
+          <face side="front" drawing="body-front.svg"/>
+          <face side="back" drawing="body-back.svg"/>
+          <face side="left right" drawing="body-end.svg"/>
+        </sides>
+      </part>
+      <part name="lid">
+        <footprint><rect minX="-0.42" minY="-0.27" maxX="0.42" maxY="0.27"/></footprint>
+        <height bottom="0.52" top="0.6"/>
+        <top drawing="lid-top.svg"/>
+        <sides color="#A0703C"/>
+      </part>
+    </parts>
 
-    <variantCount>1</variantCount>
+    <placements>
+      <place part="body"/>
+      <place part="lid"/>
+    </placements>
+
+    <useAreas>
+      <rect minX="-0.5" minY="0.27" maxX="0.5" maxY="1.0"/>
+    </useAreas>
+    <clearance>
+      <rect minX="-0.42" minY="0.27" maxX="0.42" maxY="0.87"/>
+    </clearance>
   </AssetDef>
 </AssetDefinitions>
