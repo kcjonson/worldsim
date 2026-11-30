@@ -56,7 +56,8 @@ export function readReport(json, repetitions) {
 // realTimeMs is the one compared: the planet pipeline benchmark works on another thread.
 // planet is the .wsplanet the planet-reading benchmarks load (WORLDSIM_PLANET), set for every target.
 // repetitions: a target whose benchmarks are one cold iteration each needs several, or a run has no noise to judge by.
-export async function runBenchmarks({ exe, planet, repetitions = 1, filter, log = console.log }) {
+// stopAt: a Date; a run still going then is killed and throws, so the night counts it missing.
+export async function runBenchmarks({ exe, planet, repetitions = 1, filter, stopAt, log = console.log }) {
 	const report = path.join(os.tmpdir(), `bench-${process.pid}-${Date.now()}.json`);
 	const args = benchArguments({ report, repetitions, filter });
 	const child = spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore', env: { ...process.env, WORLDSIM_PLANET: planet } });
@@ -64,6 +65,8 @@ export async function runBenchmarks({ exe, planet, repetitions = 1, filter, log 
 		child.on('error', reject);
 		child.on('exit', resolve);
 	});
+	let expired = false;
+	const deadlineTimer = stopAt ? setTimeout(() => { expired = true; child.kill(); }, Math.max(0, stopAt.getTime() - Date.now())) : null;
 	// After the spawn: typeperf resolves its process counters once, when it starts
 	const image = path.basename(exe).replace(/\.exe$/i, '');
 	const sampler = startLoadSampler(child.pid, image);
@@ -77,8 +80,10 @@ export async function runBenchmarks({ exe, planet, repetitions = 1, filter, log 
 			samples.push({ pstate: null, ...sampler.read() });
 		}
 		const code = await exited;
+		if (expired) throw new Error(`${image} was still running at the deadline`);
 		if (code !== 0) throw new Error(`${image} exited with ${code}`);
 	} finally {
+		clearTimeout(deadlineTimer);
 		sampler.stop();
 		processWatch.stop();
 		if (running) child.kill();
@@ -91,5 +96,5 @@ export async function runBenchmarks({ exe, planet, repetitions = 1, filter, log 
 	for (const entry of benchmarks) log(`${entry.name.padEnd(48)} ${entry.realTimeMs.toPrecision(4)} ms`);
 
 	const reasons = voidReasons([{ samples, ...processWatch.take() }], { gpu: false });
-	return { executable: image, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, benchmarks, skipped, samples };
+	return { executable: image, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, filter: filter ?? null, repetitions, benchmarks, skipped, samples };
 }

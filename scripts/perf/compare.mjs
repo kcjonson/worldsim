@@ -121,8 +121,16 @@ function settle(found, baseRuns, tipRuns) {
 // benchmark, on real time. Benchmarks run from nanoseconds to seconds, so the thresholds are
 // shares of base, where a frame capture's are milliseconds.
 export function compareBenchRuns(baseRuns, tipRuns) {
+	const runs = [...baseRuns, ...tipRuns];
+	// Runs of different cases or repetitions time different things
+	const setup = (run) => `filter ${run.filter ?? 'none'}, ${run.repetitions ?? 1} repetition(s)`;
+	for (const run of runs) {
+		if (setup(run) !== setup(runs[0])) throw new Error(`the runs differ in what they ran: ${setup(runs[0])} against ${setup(run)}`);
+	}
+	// A benchmark skipped or failed in any run, even one repetition of it (a median still comes from the others), is judged in none
+	const skipped = [...new Set(runs.flatMap((run) => (run.skipped ?? []).map((entry) => entry.name)))];
 	const names = baseRuns[0].benchmarks.map((entry) => entry.name)
-		.filter((name) => [...baseRuns, ...tipRuns].every((run) => run.benchmarks.some((entry) => entry.name === name)));
+		.filter((name) => !skipped.includes(name) && runs.every((run) => run.benchmarks.some((entry) => entry.name === name)));
 	if (names.length === 0) throw new Error('the base and tip runs share no benchmark, so there is nothing to compare');
 	const entriesOf = (runs, name) => runs.map((run) => ({ value: run.benchmarks.find((entry) => entry.name === name).realTimeMs, void: Boolean(run.void) }));
 
@@ -141,8 +149,6 @@ export function compareBenchRuns(baseRuns, tipRuns) {
 	});
 
 	const found = cells.some((cell) => cell.major) ? 'major' : cells.some((cell) => cell.regressed) ? 'regressed' : 'clean';
-	// A benchmark that skipped itself in any run is judged in none, and the report names it
-	const skipped = [...new Set([...baseRuns, ...tipRuns].flatMap((run) => (run.skipped ?? []).map((entry) => entry.name)))];
 	return { ...settle(found, baseRuns, tipRuns), cells, skipped };
 }
 

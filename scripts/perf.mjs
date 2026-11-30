@@ -61,7 +61,7 @@ const kBenchTargets = {
 	world: { paths: [/^libs\/(world|worldgen)\//], repetitions: 1 },
 	assets: { paths: [/^libs\/assets\//], repetitions: 1 },
 	worldgen: { paths: [/^libs\/worldgen\//], repetitions: 1 },
-	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//], repetitions: 3, filter: '-BM_SightForest' },
+	sim: { paths: [/^libs\/(sim|geometry|world|worldgen|assets)\//, /^assets\//], repetitions: 3, filter: '-BM_SightForest' },
 };
 const kIdleChecksNeeded = 2;
 const kBatchPort = 8097;
@@ -270,10 +270,11 @@ async function buildAt(sha, night, deadline, targets) {
 // Where a target's exe lands under the batch worktree's build
 const builtDir = (...parts) => (kWindows ? path.join(buildTree, 'build', ...parts, 'RelWithDebInfo') : path.join(buildTree, 'build', ...parts));
 
-// The benchmark executables of one SHA, each copied with its DLLs to bench-builds/<sha>/<target>/.
-// Answers { target: exe path }.
+// The benchmark executables of one SHA, each copied with its DLLs to bench-builds/<sha>/<target>-benchmarks/
+// (never a bare <target>: bench-builds/<sha>/assets is the SHA's staged assets, which the `assets` target
+// would share). Answers { target: exe path }.
 async function benchSnapshot(sha, night, deadline, targets) {
-	const dirOf = (target) => path.join(nightlyDir, 'bench-builds', sha, target);
+	const dirOf = (target) => path.join(nightlyDir, 'bench-builds', sha, `${target}-benchmarks`);
 	const missing = targets.filter((target) => !fs.existsSync(path.join(dirOf(target), '.complete')));
 	if (missing.length > 0) await buildAt(sha, night, deadline, missing.map((target) => `${target}-benchmarks`));
 	for (const target of missing) {
@@ -286,9 +287,15 @@ async function benchSnapshot(sha, night, deadline, targets) {
 		}
 		fs.writeFileSync(path.join(dirOf(target), '.complete'), `${new Date().toISOString()}\n`);
 	}
-	// The worktree is at this SHA from the build above; a snapshot with nothing missing keeps its assets
 	const exes = Object.fromEntries(targets.map((target) => [target, path.join(dirOf(target), `${target}-benchmarks${kWindows ? '.exe' : ''}`)]));
-	if (missing.length > 0) stageBenchAssets(path.join(buildTree, 'assets'), assetsBesideExe(exes[targets[0]]));
+	// The SHA's assets, once: a snapshot built before they were staged gets them on its next use
+	const assetsDir = assetsBesideExe(exes[targets[0]]);
+	const staged = path.join(assetsDir, '.staged');
+	if (!fs.existsSync(staged)) {
+		if (missing.length === 0) git(buildTree, 'checkout', '--quiet', '--detach', sha);
+		stageBenchAssets(path.join(buildTree, 'assets'), assetsDir);
+		fs.writeFileSync(staged, `${new Date().toISOString()}\n`);
+	}
 	return exes;
 }
 
@@ -476,6 +483,7 @@ const benchTargetOf = (exe) => kBenchTargets[path.basename(exe).replace(/-benchm
 
 async function bench(options) {
 	// A session's own run: one executable it built, timed where it stands
+	if (options.filter === true) fail('--filter needs a benchmark filter, such as BM_RealChunksGround');
 	if (typeof options.filter === 'string' && typeof options.exe !== 'string') fail('--filter goes with --exe');
 	if (typeof options.exe === 'string') {
 		const exe = path.resolve(options.exe);
@@ -506,7 +514,7 @@ async function bench(options) {
 	if (result.stopped) return result;
 	await takeInterleaved(run, result, {
 		built, items: targets, key: 'target', folder: 'bench',
-		take: (exes, target) => runBenchmarks({ exe: exes[target], planet: kSharedPlanet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, log: progress }),
+		take: (exes, target) => runBenchmarks({ exe: exes[target], planet: kSharedPlanet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, stopAt: run.stopAt, log: progress }),
 	});
 	return result;
 }

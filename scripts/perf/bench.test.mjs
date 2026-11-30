@@ -59,6 +59,36 @@ test("a snapshot gets the SHA's assets as copies, without planets", () => {
 	}
 });
 
+test('one errored repetition names the benchmark and keeps its median row for compare to drop', () => {
+	const json = { benchmarks: [run('BM_A', 2), run('BM_A', 0, { error_occurred: true, error_message: 'repetition failed' }), run('BM_A', 2), aggregate('BM_A', 'median', 2)] };
+	const { benchmarks, skipped } = readReport(json, 3);
+	assert.deepEqual(skipped, [{ name: 'BM_A', message: 'repetition failed' }]);
+	assert.deepEqual(benchmarks.map((entry) => entry.name), ['BM_A']);
+});
+
+test("staging never touches a target's snapshot folder, the assets target's included", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-snap-'));
+	try {
+		for (const target of ['assets', 'sim']) {
+			const folder = path.join(root, 'sha', `${target}-benchmarks`);
+			fs.mkdirSync(folder, { recursive: true });
+			fs.writeFileSync(path.join(folder, `${target}-benchmarks.exe`), 'exe');
+			fs.writeFileSync(path.join(folder, '.complete'), 'x');
+			assert.equal(assetsBesideExe(path.join(folder, `${target}-benchmarks.exe`)), path.join(root, 'sha', 'assets'));
+		}
+		const from = path.join(root, 'checkout-assets');
+		fs.mkdirSync(path.join(from, 'config'), { recursive: true });
+		fs.writeFileSync(path.join(from, 'config', 'a.xml'), '<a/>');
+		stageBenchAssets(from, path.join(root, 'sha', 'assets'));
+		stageBenchAssets(from, path.join(root, 'sha', 'assets'));
+		for (const target of ['assets', 'sim']) {
+			assert.deepEqual(fs.readdirSync(path.join(root, 'sha', `${target}-benchmarks`)).sort(), ['.complete', `${target}-benchmarks.exe`]);
+		}
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test('a skipped benchmark is named, never timed', () => {
 	const skip = { skipped: true, skip_message: 'no planet (WORLDSIM_PLANET)', real_time: 0, cpu_time: 0 };
 	for (const repetitions of [1, 3]) {
