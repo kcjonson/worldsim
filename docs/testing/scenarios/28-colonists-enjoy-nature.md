@@ -33,9 +33,9 @@ Recreation drains 0.01 a second.
 3. Read Bob in `what=colonists` within 5 s: `task.chain` is `human/enjoy_nature`, `task.reason` starts "Recreation at", and `task.workTarget` is within 30 m of Bob's `x`, `y`.
 4. Read the log: an `[Action]` line for Bob reads "Started human/enjoy_nature action (120.0s duration)".
 5. Read Bob twice, 10 s apart: `action` is `human/enjoy_nature` both times, his `x`, `y` do not move, and `needs.Recreation` has risen by about 0.7 (5 a game hour less its drain).
-6. Read Bob's card in `/api/ui/tree` (the colonist list, top-left) and `layoutScale` in `/api/state?what=uiscale`, click the card, press the info panel's eye button, then the dialog's TASKS tab: "Currently" reads "Recreation at ... (Xm away)" with a progress bar.
-7. Read the TASKS tab twice more, 2 s apart: the "(Xm away)" does not change, and Bob stays on his spot.
-8. Close the dialog.
+6. Read Bob's card in `/api/ui/tree` (the colonist list, top-left) and `layoutScale` in `/api/state?what=uiscale`, click the card, then press T (`/api/input?ev=keydown,t&ev=keyup,t`): the decision inspector opens bottom-left, and its "Selected:" line reads "Recreation at ...". The inspector is drawn from the live decision.
+7. Read the "Selected:" line in `/api/ui/tree` three times, 2 s apart, while he acts: it reads "(0m away)" each time, and Bob stays on his spot.
+8. Press T again: the inspector closes.
 9. Give Bob food on the ground 4 m from him (`/api/dev/give?material=Berry&n=5&where=loose&at=<Bob x + 4>,<Bob y>`): ok.
 10. Set Bob's Hunger to 40 (`/api/dev/need?colonist=<id>&need=Hunger&value=40`): ok.
 11. Read Bob every 2 s for 10 s: `action` stays `human/enjoy_nature`, and he does not move (Recreation is below 30, and his spot is nearer than the food).
@@ -44,10 +44,11 @@ Recreation drains 0.01 a second.
 14. Give Bob food in his pack (`/api/dev/give?material=Berry&n=3&where=colonist&at=<Bob x>,<Bob y>`), then set his Hunger to 5: ok.
 15. Read Bob within 2 s: `action` is `Eat`, not `human/enjoy_nature`, and `needs.Recreation` is no lower than step 13's value, less 0.01 a second since.
 16. Read Bob every 5 s until `action` is no longer `Eat`: `needs.Hunger` is above 5; within 10 s more `task.chain` is `human/enjoy_nature` (Recreation is still below 30).
-17. Set Bob's Recreation to 25 and wait 3 minutes, reading Bob every 30 s: he keeps enjoying nature until two minutes after the action started (`action` is `human/enjoy_nature`), Recreation passes 30 partway and he keeps at it, and the log has "Completed human/enjoy_nature action (restored 10.0%)".
-18. Read Bob after that: `task.chain` is no longer `human/enjoy_nature`, and Recreation is between 30 and 35.
-19. Read the run's log file under `%TEMP%\world-sim\logs` from the start of the run: no `[ERROR]` line.
-20. Exit the game (`curl.exe "http://127.0.0.1:8081/api/control?action=exit"`): `{"status":"ok","action":"exit","shutdown":"complete"}`.
+17. Set Bob's Hunger, Thirst, Energy, Bladder, Digestion, and Hygiene to 100, so no ordinary need on his rung takes him, and his Recreation to 40. Read Bob every 10 s until `action` is no longer `human/enjoy_nature` (at most two minutes: a run under way runs to its end against lower rungs).
+18. Set Bob's Recreation to 25 and wait 3 minutes, reading Bob every 30 s: he walks out and enjoys nature for two minutes (`action` is `human/enjoy_nature`), Recreation passes 30 partway and he keeps at it, and the log has "Completed human/enjoy_nature action (restored 10.0%)".
+19. Read Bob after that: `task.chain` is no longer `human/enjoy_nature`, and Recreation is about 33.8 (25, plus 10, less 1.2 of drain), less a little for his walk out.
+20. Read the run's log file under `%TEMP%\world-sim\logs` from the start of the run: no `[ERROR]` line.
+21. Exit the game (`curl.exe "http://127.0.0.1:8081/api/control?action=exit"`): `{"status":"ok","action":"exit","shutdown":"complete"}`.
 
 ---
 
@@ -58,6 +59,6 @@ while ordinary hunger has food close by and Recreation is below 30, critical hun
 taking back what he gained, and a whole run lasts two game hours and pays 10.
 
 **Fail:** Bob stands idle with Recreation below 30; Recreation rises only at the end of the action, or not
-at all; the "(Xm away)" jitters while he stands still; ordinary hunger pulls him off his spot while
+at all; the inspector's "Selected:" line reads a distance other than 0 m while he acts; ordinary hunger pulls him off his spot while
 Recreation is below 30; the interruption drops Recreation back; the action runs on past two game hours or
 ends when Recreation passes 30.

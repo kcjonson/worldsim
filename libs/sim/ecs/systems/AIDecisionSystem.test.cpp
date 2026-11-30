@@ -8318,6 +8318,93 @@ namespace ecs::test {
 		EXPECT_LT(glm::distance(getTask(colonist)->chain.stepTarget.position, spot), 0.5F) << "walked somewhere else";
 	}
 
+	// A kept spot whose route finds no known way mid-walk: the query is asked again and he walks to the new spot, in the
+	// same chain. A real failed route can't be staged on open land, so the verdict is written by hand.
+	TEST_F(EnjoyNatureTest, AKeptSpotWithNoKnownWayLeadsToANewSpot) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		for (int i = 0; i < 100 && !(goingOutForNature(colonist) && getTask(colonist)->state == TaskState::Moving); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(goingOutForNature(colonist) && getTask(colonist)->state == TaskState::Moving) << "never set out";
+		const uint64_t			   instance = getTask(colonist)->instanceId;
+		const glm::vec2			   spot = getTask(colonist)->chain.stepTarget.position;
+		const SourceReachMemo::Key now{
+			.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion
+		};
+		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(spot, 0), now, 0);
+
+		bool moved = false;
+		for (int i = 0; i < 20 && !moved; ++i) {
+			world->update(kTick);
+			ASSERT_TRUE(goingOutForNature(colonist)) << "the chain ended, tick " << i;
+			ASSERT_EQ(getTask(colonist)->instanceId, instance) << "a new chain started in its place, tick " << i;
+			moved = glm::distance(getTask(colonist)->chain.stepTarget.position, spot) > 0.5F;
+		}
+		EXPECT_TRUE(moved) << "still walking to the spot with no known way";
+		for (int i = 0; i < 600 && !enjoyingNature(colonist); ++i) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(enjoyingNature(colonist)) << "never enjoyed nature at the new spot";
+	}
+
+	// A need's chain with two legs, each to a place: on the second leg the option's first target is drawn for the first
+	// `go` again, not kept from the place the second leg walks to.
+	class TwoLegNatureTest : public EnjoyNatureTest {
+	  protected:
+		static constexpr const char* kTwoLegs = R"(<behavior id="two_legs" label="Two legs">
+  <need id="recreation" label="Recreation" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="out_and_on"/></need>
+  <query id="far_spot" pick="weighted">
+    <from place="around" minRadius="20" radius="30" count="8"/>
+    <exclude fact="distance" above="30"/>
+  </query>
+  <query id="near_spot" pick="weighted">
+    <from place="around" radius="4" count="8"/>
+    <exclude fact="distance" above="4"/>
+  </query>
+  <action id="pause" seconds="1" interruptable="true"><restore need="recreation" amount="1"/></action>
+  <chain id="out_and_on"><go query="far_spot"/><do action="pause"/><go query="near_spot"/><do action="pause"/></chain>
+</behavior>)";
+		static constexpr const char* kTwoLegTester = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/two_legs"/></creature>
+</AssetDef></AssetDefinitions>)";
+
+		void writeEntries(const ecs::testing::SyntheticEntries& written) override {
+			written.write("behaviors/test/two_legs.xml", kTwoLegs);
+			written.write("creatures/Tester/Tester.xml", kTwoLegTester);
+		}
+	};
+
+	TEST_F(TwoLegNatureTest, OnTheSecondLegTheOptionsFirstTargetIsNotTheSecondLegsPlace) {
+		const EntityID colonist = createTester(kStart);
+		nav->finishPendingBuilds();
+		const auto onSecondLeg = [&] {
+			const Task& task = *getTask(colonist);
+			return task.type == TaskType::Chain && task.chain.active() && task.chain.depth == 1 && task.chain.frames[0].step >= 2;
+		};
+		for (int i = 0; i < 600 && !onSecondLeg(); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(onSecondLeg()) << "never reached the second leg";
+		int	  decisions = 0;
+		float lastEvaluation = getTrace(colonist)->lastEvaluationTime;
+		for (int i = 0; i < 100 && onSecondLeg(); ++i) {
+			world->update(kTick);
+			if (!onSecondLeg() || getTrace(colonist)->lastEvaluationTime == lastEvaluation) {
+				continue;
+			}
+			lastEvaluation = getTrace(colonist)->lastEvaluationTime;
+			const EvaluatedOption* option = recreationOption(colonist);
+			if (option == nullptr || !option->targetPosition.has_value()) {
+				continue;
+			}
+			++decisions;
+			EXPECT_GT(glm::distance(*option->targetPosition, getTask(colonist)->chain.stepTarget.position), 0.5F)
+				<< "the option's first target is the second leg's place";
+		}
+		EXPECT_GT(decisions, 0) << "no decision on the second leg offered the option";
+	}
+
 	// Every water he knows sealed for his width, obstacles felled far off every few ticks: over 10 s at 60
 	// ticks a second, the route requests he makes (his needs' and his wanders') stay few. Rounds of a
 	// sealed need are asked again only as verdicts reach kVerdictMinTicks.

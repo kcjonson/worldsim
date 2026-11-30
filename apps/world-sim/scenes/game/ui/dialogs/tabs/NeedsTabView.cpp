@@ -216,7 +216,7 @@ namespace world_sim {
 		}
 		needList.addChild<ui::Text>({
 			.style = world_sim::text(theme, {.size = tokens::fontSize::fs2xs, .color = tokens::color::textFaint}),
-			.text = "Comfort needs are tracked, but colonists don't act on them yet.",
+			.text = "Comfort needs are tracked, but colonists don't act on them.",
 			.wrap = true,
 		});
 	}

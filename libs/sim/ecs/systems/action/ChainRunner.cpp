@@ -743,7 +743,10 @@ namespace ecs {
 		Task&		 task = actor.task;
 		ChainTarget& walked = task.chain.stepTarget;
 		const ChainTarget again = go.query ? goTarget(actor, go) : ChainTarget{};
-		const bool		  same = again.resolved() && again.kind == walked.kind && again.key == walked.key && again.entity == walked.entity;
+		// A place's key is only its draw index and it has no entity: a place is the same one within kSameSpotMeters.
+		const bool same = again.resolved() && again.kind == walked.kind &&
+						  (walked.kind == ChainTarget::Kind::Place ? glm::distance(again.position, walked.position) <= kSameSpotMeters
+																   : again.key == walked.key && again.entity == walked.entity);
 		if (!again.resolved() || same) {
 			endChain(actor, why);
 			return false;

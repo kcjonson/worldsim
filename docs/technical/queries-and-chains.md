@@ -1297,8 +1297,10 @@ The loader refuses, besides the rules above:
 - A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
-- A running chain's option whose first `go` asks a query and whose target is a place keeps that place: the
-  query is not asked again, since a place query draws afresh, and the place is only reach-tested. The option
+- A running chain's option whose first `go` asks a query and whose target is a place keeps that place while
+  the chain is at that `go` or the `do` acting after it: the query is not asked again, since a place query
+  draws afresh, and the place is only reach-tested. On a later leg the option's first target is drawn again.
+  A `go` whose place has no known way asks its query again and walks to the new place. The option
   is scored at its distance to that place, 0 while the creature acts there, and a draw that would find nothing
   does not take the running chain's option away.
 - A running chain no option of the decision names (an order; or a need's, an idle row's, or work's chain whose
@@ -2023,14 +2025,15 @@ Recreation drains at a constant rate and only `enjoy_nature` restores it. The ac
 10; it is the poor baseline later recreation improves on. Below seek its option is on the `ordinary_need`
 rung, above opportunistic work, and below the need's critical level on the `critical_need` rung. While it
 runs, its option keeps the spot the colonist walks to or stands on, so a rival on the same rung takes him
-only when it is nearer than that spot.
+only when it outscores the kept spot.
 
-Recreation passing its seek level partway does not end it: the chain is then a running chain no option
-names, and keeps its task against lower rungs
-([How the decision offers a chain](#how-the-decision-offers-a-chain)).
+Recreation passing its seek level partway does not end it against lower rungs: the chain is then a running
+chain no option names, which keeps its task against them, and anything on its own rung or a higher one takes
+him from then on ([How the decision offers a chain](#how-the-decision-offers-a-chain)).
 
 Anything on its own rung or a higher one that wins the decision takes the colonist away, and the action is
-interruptable, so what it has paid stays and nothing more is paid. A need is met by one owner.
+interruptable, so what it has paid stays and nothing more is paid. A need is met by one owner; a need two
+owners meet is a load error.
 
 ### An urgent-need rung
 
@@ -2430,7 +2433,8 @@ Rules from the first build of enjoying nature:
 
 - 2026-11-29: `enjoy_nature` restores 5 Recreation a game hour for at most two game hours at a time, the owner's starting values, as a fixed 120 s action paying 10 along; it replaces the open-ended 2 a minute up to 90 chosen in writing this document.
 - 2026-11-29: A need a `<satisfiedBy>` row names and the hand-written needs code also meets is a load error naming the creature and the need.
-- 2026-11-29: A running chain's place target is kept by its option at every decision; its query is not asked again.
+- 2026-11-29: A running chain's place target is kept by its option at every decision while the chain is at its first `go` or the acting `do` after it; its query is not asked again.
+- 2026-11-29: A place a `go` asks its query for again is a new target when it is more than 0.5 m from the old one.
 - 2026-11-29: A creature's needs tab lists the needs it acts on (the hand-written ones and those a `<satisfiedBy>` row names) under Needs, and the rest dimmed under Comfort.
 
 Choices made in writing this document, not put to the owner:
