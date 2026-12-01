@@ -13,7 +13,7 @@ Farming starts small and gets big. A first field at landing is three steps (clea
 5. Good defaults, everything adjustable. Picking a crop fills in a sensible schedule for that field's climate. Every step can be changed, and the schedule repeats on its own.
 6. Shown in the world. A thirsty, weedy, frost-bitten, or rotting crop looks it. The numbers behind it are one click away and never buried.
 7. Defined in data. Crops, families, care profiles, and tending tasks are XML, with an optional named Lua script where a crop needs logic XML can't express.
-8. Vector to the player. A field is a polygon with holes, its rows run at any angle, and everything it holds is placed by position. No grid appears in what the player draws or sees.
+8. Vector to the player. A field is a polygon, its rows run at any angle, and everything it holds is placed by position. No grid appears in what the player draws or sees.
 
 ## Plants as stands, produce by mass
 
@@ -38,7 +38,7 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 
 | Term | Meaning |
 |------|---------|
-| Field | A drawn polygon (with holes allowed) designated for growing, with a name, a row direction, a priority, and a schedule |
+| Field | A drawn polygon designated for growing, with a name, a row direction, a priority, and a schedule |
 | Crop | A plant species the colony knows how to cultivate, defined by a plant def with a cultivation block |
 | Family | A crop's botanical family, which sets how many years it rests between crops on the same ground |
 | Stand | One entity covering a share of a field, holding its modifiers and its yield so far |
@@ -68,13 +68,13 @@ A field is drawn on explored ground. Ground in the unexplored area can't be part
 
 ### Drawing a field
 
-Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rectangle, Freeform, and Paint with a circle or square brush of adjustable size, each in add or subtract. The same family draws foundations, dumping zones, and paths. Paint suits fields best, since good ground rarely comes in rectangles: a player can paint along a river bank where the suitability overlay is green and leave out the stony patch in the middle.
+Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rectangle, Freeform, and Paint with a circle or square brush of adjustable size; an existing field changes through Modify. The same family draws foundations, dumping zones, and paths. Paint suits fields best, since good ground rarely comes in rectangles: a player can paint along a river bank where the suitability overlay is green and stop short of the stony patch at its edge.
 
-What the shared tools do (snapping, brush shapes and sizes, turning painted strokes into a clean polygon, the shape rules) is that spec's. What's particular to a field:
+What the shared tools do (snapping, brush shapes and sizes, turning what a movement paints into a clean polygon, the shape rules) is that spec's. What's particular to a field:
 
-- The config strip carries, beside the shared tool picker and brush controls, an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
-- Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field may have holes.
-- A new field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). Where a stroke crosses one, the overlap is left out of the new field and shown so. Growing an existing field is done with Add on that field ([Reshaping a placed field](#reshaping-a-placed-field)).
+- The config strip carries, beside the shared mode picker and brush controls (and in Modify the Add and Subtract toggle), an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
+- Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field has no holes, and holds at most 1,000 points across its outline, in whatever mode it was drawn.
+- A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that overlaps any of them is an invalid shape, red with its reason, and places nothing; a field grows through Modify ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Drawing a field with no crop picked is fine. When the field is finished its panel opens with the crop picker.
 
 ### Row direction and layout
@@ -98,7 +98,7 @@ Spacing comes from the stand's asset, never from numbers in the crop's def. The 
 
 Scattered layouts (Broadcast, and wild rice) space stands by the footprint the same way, as a seeded scatter at the density one footprint per stand area allows, with the same aisle rule where the asset blocks. A stand's area is its footprint length times the pitch, so its share of aisle is part of its area, and yield is stated per m2 of field with aisles included: stand yield is that rate times the stand's area, and the stand count of a field follows from its area divided by the stand area.
 
-Row lines are cut by the field's outline and its holes, and a part of a row too short to hold half a stand is left bare. With Broadcast the row direction still sets the direction work moves in (below), and the overlay draws it fainter. Trellises and espalier are layouts technology adds ([Technology extensions](#technology-extensions)).
+Row lines are cut by the field's outline, and a part of a row too short to hold half a stand is left bare. With Broadcast the row direction still sets the direction work moves in (below), and the overlay draws it fainter. Trellises and espalier are layouts technology adds ([Technology extensions](#technology-extensions)).
 
 ### Terrain suitability while drawing
 
@@ -113,10 +113,12 @@ A readout at the pointer gives the numbers in a line: `Fertility 72%  Loam  Damp
 
 ### What a field can't hold
 
-- Open water deeper than the field's crops tolerate. Water is what the terrain polygons say it is. A field may run into the wet margin of a river or lake (ground that is saturated, or under standing water no deeper than a wading depth); only a crop that tolerates standing water is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`). Deeper water is left out of the field when it is drawn.
-- Foundations, built or blueprint. Drawing over one leaves it out. A foundation drawn later over part of a field takes that ground from the field: its config strip says so while drawing (`Takes 40 m2 from Field 2`), and the stands there are cleared with the rest of the footprint ([Reshaping a placed field](#reshaping-a-placed-field)).
+A field is placed by a foundation's rules ([Building & Construction](./building-construction.md#shape-constraints), the terrain row): a shape over ground it can't hold is invalid, reads red with its reason, and places nothing. Nothing is trimmed off to make it fit.
+
+- Water of any depth, a pond or a stream shallow enough to wade included. Water is what the terrain polygons say it is. The waterlogged margin of a river or lake is ground, not water, and a field may run up to the water's edge; only a crop that tolerates waterlogging is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`).
+- Foundations, built or blueprint. A field overlapping one is an invalid shape, and so is a foundation drawn over a field. A building on field ground goes there after the field is made smaller with Modify ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Other zones (above).
-- Ground that can't be worked. Water beyond the crop's tolerance and foundations are cut from the field when it is drawn. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
+- Ground that can't be worked. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
 
 Trees, rocks, bushes, wild plants, and loose items don't stop a field being drawn. They're cleared.
 
@@ -124,11 +126,11 @@ Trees, rocks, bushes, wild plants, and loose items don't stop a field being draw
 
 A field clears its ground with [Area clearing](./area-clearing.md), the one clear-area behaviour foundations, dumping zones, and paths use too. A field sets it this way:
 
-- Region: the field's polygon, holes included.
+- Region: the field's polygon.
 - Release: by position. Any spot of the field with nothing left standing on it takes the Cleared state as soon as it is clear, and tilling strips are cut over Cleared ground, so tilling starts at one end while felling goes on at the other.
 - Groundcover: left. Groundcover (grasses and low cover) stays, and tilling turns it under. Groundcover spreading in later is a weed on Tilled or Sown ground ([Weeds](#weeds)).
 - Yield: the shared policy. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield (berries, or seed the colony knows how to gather), then removed; a felled tree gives its wood, produce is hauled by storage, and items are hauled to the nearest ground outside the field and outside any other zone.
-- Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant subtracts it from the field.
+- Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant cuts it out of the field's edge with Modify.
 - Checks: cleared ground is not assumed to stay clear. The field is a [keep-clear area](./area-clearing.md#keep-clear-areas) for its whole life, with rules by the state of its ground. On Cleared ground, groundcover spreading in stays (it was left), while any other plant spreading in or an item set down gets a clear order for that one thing. On Tilled ground before sowing, any wild plant on it, groundcover included, is a weed; sowing prepares the seedbed and turns those weeds under as part of the sowing pass, so no clear order is issued for them, and an item set down gets a clear order. On Sown ground, a spreading plant is a weed handled by tending, and an item set down gets a clear order for that item alone. On every state, work that needs the ground waits on a colonist the player controls and steps any other mover out, and movers walk between rows on Sown ground.
 
 ### Ground states
@@ -145,7 +147,7 @@ A field is one polygon the player drew and one keep-clear area for its whole lif
 
 The tilled and sown parts of a field are shapes derived from these states, for drawing and for cutting work strips. They are never objects. Because the state belongs to the ground, merging, splitting, or subtracting a field never loses progress: the reshaped field reads the states where they lie.
 
-Unworkable ground comes three ways. Water beyond the crop's tolerance, and foundations, are cut from the field when it is drawn and are not part of it. Bare rock, or Stoniness above a limit, takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is subtracted from the field as a hole.
+Unworkable ground is bare rock, or Stoniness above a limit: takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is cut out of the field from its edge with Modify; a field has no holes.
 
 The config strip lists what a finished field will clear before the player commits it, as counts (`Clears 3 trees, 12 berry bushes, 2 rocks`), so nobody loses a berry thicket by surprise.
 
@@ -153,11 +155,11 @@ Breaking new ground is slow. The first tilling of sod or forest floor takes seve
 
 ### Reshaping a placed field
 
-A field can be reshaped at any time with the shared tools' Add and Subtract, from its panel. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
+A field can be reshaped at any time with the drawing system's [Modify](./drawing-system.md#modifying-a-shape): select it, choose Modify, then draw in Freeform to add to it, or hold Ctrl to cut from it. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
 
 Split cuts a field in two along a line the player draws across it (click, click, or a chain of clicks ending on the far edge). Each part becomes a field with a copy of the schedule, and plantings in the ground split with their stands and keep growing.
 
-Merge joins two or more selected fields that touch. The merged field takes the schedule of the field selected first; plantings in the ground keep their own crops and row directions until harvested.
+Merge joins two or more selected fields that touch, unless the merged field would enclose ground that isn't field ("Would enclose a hole"). The merged field takes the schedule of the field selected first; plantings in the ground keep their own crops and row directions until harvested.
 
 None of these loses work or history. Progress lives in the ground states and the sown stands, and history lives in the ground's own tile data, so a reshaped field reads both from where they lie.
 
@@ -255,7 +257,7 @@ Heat costs yield where the real plant is sensitive. Each crop gives a threshold 
 
 Too much water hurts most crops. Ground that stays wetter than field capacity drowns roots, and each crop's care profile gives a waterlogging tolerance: potatoes and beans tolerate little, barley some. A wet year on low ground shows as yellowing stands and lower yields, and the Wetness overlay warns of it while drawing.
 
-A few crops want wet feet. Wild rice grows in standing water from about 0.15 to 0.6 m deep at a lake or slow river margin and needs no watering; its fields run into the margin itself. Such crops are, beside damp floodplain soil, the second way a colony with no means to water can farm.
+A few crops want wet feet. Wild rice grows on the waterlogged ground at a lake or slow river margin and needs no watering; its fields run right up to the water's edge. Such crops are, beside damp floodplain soil, the second way a colony with no means to water can farm.
 
 ### Yield
 
@@ -425,7 +427,7 @@ Example profiles, with example crops in each.
 | Brassica | 3 | Medium | High | High | Heavy | Weed | Cabbage |
 | Tender warm crop | 2 | Medium, then shades out | Medium | High | Heavy | Weed, Mulch | Maize, squash |
 | Fibre | 3 | Very high | Medium | Low | Light | Weed | Flax |
-| Water-loving | 2 | Low (water keeps weeds out) | Standing water | Low | Neutral | None | Wild rice |
+| Water-loving | 2 | Low (water keeps weeds out) | Waterlogged ground | Low | Neutral | None | Wild rice |
 | Perennial bush | 1 | Low once established | Medium | Medium | Neutral | Prune, Mulch | Berry bush |
 
 Watering is a step every crop's schedule has (below), so profiles don't list it.
@@ -623,7 +625,7 @@ Plant, Tend, and Harvest Crops are on by default for colonists whose backstory o
 
 ### Strips
 
-A strip is a band of the field's polygon along its row direction, about one reach wide (the width one colonist works in a pass, given by each piece of work: about 1 m for hand work), cut by the field's outline and holes. Strips are worked out from the polygon and the ground states each time work is offered, and only over ground in the state the step needs (for tilling, Cleared; for sowing, Tilled); they are never stored.
+A strip is a band of the field's polygon along its row direction, about one reach wide (the width one colonist works in a pass, given by each piece of work: about 1 m for hand work), cut by the field's outline. Strips are worked out from the polygon and the ground states each time work is offered, and only over ground in the state the step needs (for tilling, Cleared; for sowing, Tilled); they are never stored.
 
 A colonist takes a strip for one step and walks it along the rows. The job carries how far along the strip they are, as a distance. The tilled shape drawn in the world is the finished strips plus the current strip up to the colonist's position, an exact vector shape following the rows, so the leading edge sits at their feet; neighbouring strips advance side by side. When a strip finishes, its ground is written into the tile data as Tilled (for sowing, Sown with the planting). From then on the drawn shape is the Tilled tiles clipped to the field outline, with furrows laid along the rows, which hide the tile steps at the edges. A colonist who stops leaves a clean edge mid-strip, and whoever resumes picks up at the saved distance. Part-way progress along a strip lives on the job, so it survives a save only if the job does; finished strips live in the ground. Add, Subtract, Split, and Merge never lose part-done work, because the next strips are cut from the new polygon over the states the ground already holds.
 
@@ -718,7 +720,7 @@ Selecting a field opens its panel:
 - Next step and progress, by area: `Weed: 120 of 400 m2`.
 - Seed: what the next sowing needs, and what storage holds.
 - Warnings, as in the scheduler.
-- Actions: Schedule, Pick crop, Add, Subtract, Split, Merge (with another field selected; [Reshaping a placed field](#reshaping-a-placed-field)), Row direction, Priority, Pause, Remove field.
+- Actions: Schedule, Pick crop, Modify, Split, Merge (with another field selected; [Reshaping a placed field](#reshaping-a-placed-field)), Row direction, Priority, Pause, Remove field.
 
 In the world, tilled ground is drawn as darker turned soil with furrows along the field's row direction, and sown ground shows seedling rows along the rows. The panel's percentages repeat what the ground already shows. Unworkable ground is marked in the overlay.
 
@@ -1027,7 +1029,7 @@ Technology adds to farming at set points. Each is designed here as far as where 
 - [Building and construction](./building-construction.md): foundations, the other main user of area clearing.
 - [Soil](./soil.md): Grain, Organics, Acidity, Fertility, Stoniness, and the ground's history.
 - [Weather](./weather.md): daily temperature, soil temperature, rain, frost, and heat waves at a place and date.
-- [Groundwater](./groundwater.md): the wetness scale, water table, waterlogging, and standing water at field margins.
+- [Groundwater](./groundwater.md): the wetness scale, water table, and waterlogging, at field margins too.
 - [Season system](../../features/season-system.md): the calendar, climate normals, and day length.
 - [Planet parameters](../../features/world-generation/planet-parameters.md): the orbital period that sets the year length.
 - [Wetness](./wetness.md): rain and drying.
@@ -1099,3 +1101,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: the scheduler is a follow-up ticket (WOR-1234), outside the first implementation; the spec says so at the top of the scheduler section. Owner: "note in the spec that the crop scheduler is a followup ticket. not part of the initial implementation."
 - 2026-11-30: a crop gives one or more products, each its own item def, each saying when it is taken and whether taking it ends the stand. Owner, asked about a plant that produces "a Flower and a Fruit? Or a tuber and a stalk?": "add".
 - 2026-11-30: the colonists' own waste is the existing Bio Pile item, used as a fertilizer; no separate night soil item. Owner: "what is NightSoil? you mean bio mass? don't colonists poop already?"
+- 2026-11-30: a field is valid or refused, never trimmed, and takes a foundation's placement rules, so no water of any depth is in a field and water-loving crops grow on the waterlogged margin. Owner: "A pond cannot be in a farm. A shape must be valid. Same placement rules as a foundation."

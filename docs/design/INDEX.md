@@ -80,6 +80,7 @@ World mechanics, rooms, resources, and entity interactions.
 | [Rooms](./game-systems/world/rooms.md) | Room types, detection, bonuses |
 | [Crafting](./game-systems/world/crafting.md) | Resource chains, recipes |
 | [Building & Construction](./game-systems/world/building-construction.md) | Freeform foundations, walls, doors/windows, rooms |
+| [Drawing System](./game-systems/world/drawing-system.md) | The shared drawing tools for everything drawn on the ground (foundations, walls, fields, zones, paths, and more): Rectangle, Freeform, Polyline, and Paint, snapping and guides, add and subtract, Drawing Settings, the key guide |
 | [Fire](./game-systems/world/fire.md) | Lit entities, flammability, spread |
 | [Smell](./game-systems/world/smell.md) | Smell emitters and colonist exposure |
 | [Germs](./game-systems/world/germs.md) | Contamination, transfer, sickness |

@@ -607,7 +607,7 @@ namespace construction {
 		const GuideContext&					   context,
 		const LengthStep&					   lengths
 	) const {
-		// Priority, most specific first (design Walls > Drawing), led by the close onto
+		// Priority, most specific first (design Walls > Drawing walls), led by the close onto
 		// the chain's first point as in snap(). The point comes back exactly, so
 		// closesWallChain sees the close.
 		if (!input.freeform && snapToOrigin(points, cursor, kMinClosingWallChainPoints, input.originCloseRadiusMeters)) {
