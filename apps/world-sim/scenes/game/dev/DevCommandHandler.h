@@ -178,7 +178,7 @@ namespace world_sim {
 		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is
 		// a 400.
 		DevRefusal	devCraft(const app::DevRequest& cmd);
-		// storage?at=x,y&item=<def>|*&category=&priority=&min=&max=: adds a rule to the nearest box. A
+		// storage?at=x,y&item=<def>|*&category=&priority=&min=&max=: adds a rule to the nearest storage container. A
 		// named item's category comes from its definition (category= may only repeat it); an unknown
 		// item is a 400. category= picks the wildcard's category, RawMaterial by default.
 		app::DevResponse devStorage(const app::DevRequest& cmd);

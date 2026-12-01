@@ -52,7 +52,7 @@ struct DisplayRule {
 	uint32_t					   maxAmount;  // 0 = unlimited
 	bool						   isWildcard; // defName == "*"
 	assets::ItemCategory category;
-	// Whether the colony knows a source to fill this box with this item (engine pull's source set).
+	// Whether the colony knows a source to fill this storage container with this item (engine pull's source set).
 	// Only meaningful for specific-item rules; wildcards name no single item to source, so left true.
 	bool						   knownSource{true};
 };
@@ -166,7 +166,7 @@ class StorageConfigDialogModel {
 	void updateInventoryCounts(const ecs::World& world);
 
 	/// Compute, per configured specific-item rule, whether the colony knows a source the engine pull
-	/// would use to fill this box with that item; drive the unknown-source toast de-dup from it.
+	/// would use to fill this storage container with that item; drive the unknown-source toast de-dup from it.
 	void updateKnownSources(ecs::World& world);
 
 	/// Update rules for selected item
@@ -202,7 +202,7 @@ class StorageConfigDialogModel {
 	// right-column DisplayRule build reuses the world scan refresh() already paid for.
 	std::unordered_map<std::string, bool> knownSourceByDefName;
 
-	// Which boxes the colony knows, shared by every item updateKnownSources asks about in one refresh.
+	// Which storage containers the colony knows, shared by every item updateKnownSources asks about in one refresh.
 	ecs::ColonyStorageKnowledge storageKnowledge;
 
 	// Pending rule settings (center column form state)
