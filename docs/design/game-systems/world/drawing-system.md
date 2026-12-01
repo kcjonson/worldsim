@@ -1,6 +1,6 @@
 # Drawing system
 
-One set of drawing tools for everything the player draws on the ground: foundations, walls, fields, dumping zones, and paths. Each of those is a **use** of the drawing system. The system owns how a shape is drawn (the modes, snapping, guides, rounding, the drawn feedback, the keys, Modify, and the player's Drawing Settings); each use owns what its shape is, what it refuses, and what happens once it's committed, in its own spec.
+One set of drawing tools for everything the player draws on the ground, such as foundations, walls, fields, dumping zones, and paths; more will come. Each of those is a **use** of the drawing system. The system owns how a shape is drawn (the modes, snapping, guides, rounding, the drawn feedback, the keys, Modify, and the player's Drawing Settings); each use owns what its shape is, what it refuses, and what happens once it's committed, in its own spec.
 
 ## Design pillars
 
@@ -14,7 +14,7 @@ One set of drawing tools for everything the player draws on the ground: foundati
 
 | Term | Meaning |
 |------|---------|
-| Use | A thing drawn with the system: foundation, wall, field, dumping zone, path. Declares its modes and rules (below) |
+| Use | A thing drawn with the system (a foundation, wall, field, dumping zone, or path, among others). Declares its modes and rules (below) |
 | Mode | How a shape is drawn: Rectangle, Freeform, Polyline, or Paint |
 | Shape | What a mode produces: a polygon (Rectangle, Freeform, Paint) or a chain of segments (Polyline) |
 | Snap geometry | The existing shapes whose corners and edges a point can land on, which the use names |
@@ -26,6 +26,8 @@ One set of drawing tools for everything the player draws on the ground: foundati
 
 ## Uses
 
+The uses below are examples, not the whole list; any new thing drawn on the ground is another use, declaring the same things.
+
 | Use | Modes | Snap geometry | Modify | A conflict | Spec |
 |-----|-------|---------------|--------|------------|------|
 | Foundation | Rectangle, Freeform | Foundations, blueprints included | Yes, by the foundation's rules | Refuses | [Building & Construction](./building-construction.md#foundations) |
@@ -34,7 +36,7 @@ One set of drawing tools for everything the player draws on the ground: foundati
 | Dumping zone | Rectangle, Freeform, Paint | Zones, stockpiles, fields, and foundations | Yes | Refuses | |
 | Path | Rectangle, Freeform, Paint | Paths, zones, stockpiles, fields, and foundations | Yes | Refuses | |
 
-Paint is for areas whose edges follow the ground (fields, dumping zones, paths), never for foundations, whose edges are walls.
+Paint is for areas whose edges follow the ground (fields, dumping zones, and paths, for example), never for foundations, whose edges are walls.
 
 Drawing makes new shapes only. No shape is drawn on top of another, of any kind: a field over a field, a field over a foundation, a dumping zone over a stockpile, and a foundation over a foundation are all invalid shapes, which read red with their reason and place nothing. A shape that only shares an edge with another is a new shape beside it. No shape has holes. An existing shape changes only through [Modify](#modifying-a-shape).
 
