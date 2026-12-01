@@ -375,7 +375,8 @@ namespace ecs::test {
 		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, overTheEdge));
 		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, turnedOverIt));
 		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, padOverIt)) << "the mesh holds the pad, so it is on the site";
-		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, clearOfTheEdge)) << "the goal offers no tree the gate does not wait on";
+		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, clearOfTheEdge))
+			<< "the goal offers no tree the gate does not wait on";
 
 		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
 			<< "the trunks over the edge are cleared";

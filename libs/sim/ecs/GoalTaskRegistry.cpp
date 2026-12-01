@@ -8,11 +8,11 @@
 #include "components/StructureBlueprint.h"
 #include "components/WorkQueue.h"
 
+#include "nav/NavInputBuilder.h"
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/placement/SpatialIndex.h>
 #include <construction/ItemClearance.h>
-#include "nav/NavInputBuilder.h"
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
@@ -177,8 +177,8 @@ namespace ecs {
 			return true;
 		}
 		const float reach = nav::placedObstacleReachMeters(registry);
-		if (ring.size() < 3 || placed.position.x < min.x - reach || placed.position.x > max.x + reach || placed.position.y < min.y - reach ||
-			placed.position.y > max.y + reach) {
+		if (ring.size() < 3 || placed.position.x < min.x - reach || placed.position.x > max.x + reach ||
+			placed.position.y < min.y - reach || placed.position.y > max.y + reach) {
 			return false;
 		}
 		const assets::AssetDefinition* def = registry.getDefinition(placed.defName);

@@ -389,7 +389,8 @@ namespace ecs {
 		bounds.reachers.clear();
 		// Inside the ring blocks; outside it, a body reaching over the edge blocks and is listed for the clear goal.
 		const auto check = [&](uint32_t defNameId, const assets::PlacedEntity& placed) {
-			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) || !bounds.overlappedBy(assetRegistry, placed)) {
+			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) ||
+				!bounds.overlappedBy(assetRegistry, placed)) {
 				return;
 			}
 			clear = false;

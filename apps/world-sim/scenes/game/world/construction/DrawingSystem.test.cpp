@@ -1043,7 +1043,7 @@ TEST_F(DrawingFordTest, WallCloseOnTheBankIsAccepted) {
 // A trunk standing just outside the foundation with its foot over the edge is the foundation's to clear, so a wall
 // along that edge reads valid and is placed: only the terrain refuses a wall.
 TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
-	constexpr const char* kTrunk = "Test_DrawingWallTrunk";
+	constexpr const char*	kTrunk = "Test_DrawingWallTrunk";
 	assets::AssetDefinition tree;
 	tree.defName = kTrunk;
 	tree.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});

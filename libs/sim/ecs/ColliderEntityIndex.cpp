@@ -51,7 +51,7 @@ namespace ecs {
 		return placed;
 	}
 
-	const ColliderEntityIndex::DefSeen&ColliderEntityIndex::defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry) {
+	const ColliderEntityIndex::DefSeen& ColliderEntityIndex::defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry) {
 		auto [known, inserted] = defsSeen.try_emplace(entity);
 		if (inserted || known->second.defName != defName) {
 			const assets::AssetDefinition* def = registry.getDefinition(defName);
