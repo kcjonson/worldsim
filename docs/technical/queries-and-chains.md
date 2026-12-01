@@ -602,7 +602,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </need>
   <chain id="sleep">
     <go query="place_to_sleep"/>
-    <do action="sleep" claims="use"/>
+    <do action="sleep" claims="use"><ends on="target_gone"/></do>
   </chain>
   <query id="place_to_sleep">
     <from capability="sleepable"/>
@@ -711,7 +711,9 @@ lower class), and the ground where the colonist stands when it knows none it can
 is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
 Sleeping Spot (55) up to 15 m farther. A bed is claimed (`claims="use"` on the sleep) from selection until the
 sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
-is a place and is never claimed. A sleepable thing must sleep better than the ground, or the game config load fails,
+is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
+gone (vision does not remember a crated item), and the sleep's `target_gone` ends it unpaid; he decides again. A
+sleepable thing must sleep better than the ground, or the game config load fails,
 since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
 with no walk; one walked to a bed is
 [re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not

@@ -5883,6 +5883,35 @@ namespace ecs::test {
 		EXPECT_TRUE(holdsBed(first, otherBed) != holdsBed(second, otherBed)) << "and the other bed the other's";
 	}
 
+	// A bed crated under him is forgotten when he sees it (vision forgets a re-crated item, VisionSystemTest), and that
+	// ends the sleep unpaid: no Energy, no finished sleep for a thought to come of, and the bed no longer his.
+	TEST_F(ReliefOnArrivalTest, ASleepEndsUnpaidWhenHisBedIsCratedUnderHim) {
+		std::vector<std::string> finished;
+		world->getSystem<ActionSystem>().addActionObserver([&finished](const ActionEvent& event) {
+			if (event.moment == ActionMoment::Finished && event.action.valid()) {
+				finished.push_back(ecs::testing::shippedEntries().actions[event.action.index].id);
+			}
+		});
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		world->update(1.0F);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+
+		world->getComponent<Memory>(colonist)->forgetWorldEntity(kPile, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
+		world->update(kTick);
+		EXPECT_FALSE(
+			running(colonist, "human/sleep") && glm::distance(getTask(colonist)->chain.stepTarget.position, kPile) < 0.5F &&
+			getTask(colonist)->chain.stepTarget.kind == ChainTarget::Kind::Thing
+		) << "the sleep at the bed ends (one on the ground may follow)";
+		EXPECT_FALSE(holdsBed(colonist));
+		EXPECT_LT(need(colonist, NeedType::Energy), 20.0F + 1.0F) << "nothing paid";
+		EXPECT_TRUE(std::ranges::find(finished, "human/sleep") == finished.end()) << "no finished sleep";
+	}
+
 	// Woken by a critical need, he lets the bed go.
 	TEST_F(ReliefOnArrivalTest, ASleeperWokenByACriticalNeedReleasesHisBed) {
 		const auto colonist = createActingColonist(kStart);
