@@ -45,8 +45,7 @@ namespace ecs {
 		None = 0,
 
 		// Need Fulfillment Actions
-		Eat,   // Consuming food item from inventory
-		Sleep, // Sleeping on ground or bed
+		Eat, // Consuming food item from inventory
 
 		// Resource Collection Actions
 		Pickup,	  // Pick up ground item directly into inventory
@@ -302,9 +301,7 @@ namespace ecs {
 		/// Where the creature stood when the action started, which a `<spawn>` puts its thing at.
 		glm::vec2 startPosition{0.0F, 0.0F};
 
-		/// Whether this action can be interrupted by higher-priority tasks.
-		/// Eating is NOT interruptable.
-		/// Sleep can be interrupted for critical needs.
+		/// Whether this action can be interrupted by higher-priority tasks, as its entry says.
 		bool interruptable = true;
 
 		// --- Effect data (variant - contains type-specific data) ---
@@ -407,14 +404,6 @@ namespace ecs {
 			Action action = fromEntry(ActionType::Eat, actions.eat());
 			action.context.consumedDefNameId = foodDefNameId;
 			action.context.nutrition = nutrition;
-			return action;
-		}
-
-		/// Factory: Sleep action - restores energy by its entry's amount times the sleep quality.
-		/// @param quality The place's sleep quality (the ground's from ActionEntries, 1.0 for a bed)
-		static Action Sleep(const ActionEntries& actions, float quality) {
-			Action action = fromEntry(ActionType::Sleep, actions.sleep());
-			action.context.sleepQuality = quality;
 			return action;
 		}
 
@@ -647,10 +636,9 @@ namespace ecs {
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 13> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 12> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Eat, "Eat"},
-		{ActionType::Sleep, "Sleep"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
 		{ActionType::Withdraw, "Withdraw"},

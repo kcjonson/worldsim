@@ -539,6 +539,7 @@ namespace ecs {
 				return;
 			}
 			action.clear();
+			task.asleep = false;
 			releaseStepClaims(task, std::get<assets::DoStep>(step.step));
 			fileClaims(actor);
 			nextStep(task);
@@ -625,6 +626,7 @@ namespace ecs {
 					}
 					return;
 				case DoStart::Started:
+					task.asleep = action.values->asleep;
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;
 			}
@@ -661,6 +663,7 @@ namespace ecs {
 		   };
 		const bool takes = lifting != nullptr;
 		action.clear();
+		task.asleep = false;
 		// A take that took nothing is a take that lifted nothing, which ends the chain unless it carries cargo on.
 		if (!took && !takes) {
 			endChain(actor, "its action's effect did not take");

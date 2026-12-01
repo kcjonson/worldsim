@@ -44,9 +44,9 @@ Read from the code on `main` at 0b12648a.
   the Build action has no duration and adds work each tick. A builder who stops loses nothing and
   anyone may continue. The Build and Deconstruct actions are still non-interruptable, so a builder
   on a large blueprint cannot leave it even for a critical need.
-- **Sleep pays at the end.** 8 s, restoring `60 * quality` energy on completion. Quality is an
-  inline choice in `NeedActions.cpp`: 0.5 when the colonist sleeps where it stands, 1.0 at any
-  other target. A sleeper woken early gets nothing.
+- **Sleep pays at the end.** 8 s, restoring `60 * quality` energy on completion. Quality is the
+  `sleep_quality` fact of where the `human/sleep` chain lies down: 0.5 on the ground where the colonist
+  stands, 1.0 at a sleepable thing. A sleeper woken early gets nothing.
 - **A Craft option is never tested for reach.** Hauls and harvests ask whether their source can be
   reached; the Craft option in `buildDecisionTrace` does not ask about its station.
 - **Cancelling a job** (`WorkQueue::removeJob`) leaves whatever was delivered sitting in the

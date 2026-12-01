@@ -829,7 +829,6 @@ private:
 
 	/// Reused candidate storage for need-source queries, so a decision allocates nothing once it has grown
 	std::vector<SourceCandidate> sourceScratch;
-	std::vector<SourceCandidate> m_chosenScratch;
 #ifdef DEVELOPMENT_BUILD
 	/// Need-source candidates the nearest-first walks, and a need chain's query, have asked to admit since construction.
 	/// Tests read it to show a need looks at the nearest few, not the size of the memory.

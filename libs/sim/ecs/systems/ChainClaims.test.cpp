@@ -2361,13 +2361,14 @@ namespace ecs::test {
 		world->addComponent<Position>(pile, Position{pilePos});
 		makeLoosePile(*world, pile, stoneId, pilePos, 5);
 		const EntityID sleeper = createColonist({-3.0F, 0.0F});
+		makeHuman(sleeper);
 		world->getComponent<Inventory>(sleeper)->addItem("Stone", 3);
 		decide(sleeper);
 		ASSERT_EQ(getTask(sleeper)->type, TaskType::Haul);
 		const uint64_t carryIn = getTask(sleeper)->instanceId;
 		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
 		decide(sleeper);
-		ASSERT_EQ(getTask(sleeper)->needToFulfill, NeedType::Energy);
+		ASSERT_TRUE(running(sleeper, "human/sleep"));
 		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
 
 		const EntityID other = createColonist({3.5F, 0.0F});
@@ -2377,7 +2378,7 @@ namespace ecs::test {
 		const auto	energy = [&] { return world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value; };
 		ASSERT_TRUE(run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
-			return energy() > 5.0F && getTask(sleeper)->needToFulfill != NeedType::Energy;
+			return energy() > 5.0F && !running(sleeper, "human/sleep");
 		})) << "he never woke";
 		run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
@@ -3738,10 +3739,12 @@ namespace ecs::test {
 			root = craftRoot(station, stationPos, "Stone", 3);
 			childGoal(GoalType::Haul, root, station, stationPos, stoneId);
 			sleeper = createColonist({0.0F, 0.0F});
+			makeHuman(sleeper);
 			world->getComponent<Inventory>(sleeper)->addItem("Stone", 3);
 		}
 
-		/// The sleeper takes the carry-in, then falls asleep with the stones.
+		/// The sleeper takes the carry-in, then falls asleep with the stones: the sleep starts, and he decides again
+		/// asleep.
 		void carryThenSleep() {
 			decide(sleeper);
 			ASSERT_EQ(getTask(sleeper)->type, TaskType::Haul);
@@ -3749,7 +3752,12 @@ namespace ecs::test {
 			carryIn = getTask(sleeper)->instanceId;
 			world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
 			decide(sleeper);
-			ASSERT_EQ(getTask(sleeper)->needToFulfill, NeedType::Energy);
+			ASSERT_TRUE(running(sleeper, "human/sleep"));
+			actions->update(0.1F);
+			ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(sleeper), "human/sleep"));
+			ASSERT_TRUE(getTask(sleeper)->asleep);
+			decide(sleeper);
+			ASSERT_TRUE(running(sleeper, "human/sleep"));
 			ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
 			ASSERT_EQ(getTask(sleeper)->suspended->instanceId, carryIn);
 		}

@@ -185,7 +185,9 @@ namespace ecs::test {
 		registry.updateGoal(cut, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
 
 		colonist(seeingTo(NeedType::Thirst, root, stone, 4), {});
-		colonist(seeingTo(NeedType::Energy, root, stone, 5), {});
+		Task sleeping = seeingTo(NeedType::Energy, root, stone, 5);
+		sleeping.asleep = true;
+		colonist(sleeping, {});
 		colonist(cutting(cut, root, stone, 2), {});
 		Task stranded = cutting(cut, root, stone, 3);
 		stranded.navState = NavState::CantFindWayTo;

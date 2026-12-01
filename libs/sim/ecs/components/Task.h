@@ -332,6 +332,10 @@ struct Task {
 	/// A Chain task's progress: its chain and step, its targets, and what its takes lifted. Reset by clear().
 	ChainProgress chain;
 
+	/// An `asleep` action runs (ActionSystem sets it as the action starts and clears it with the action), so the suspended
+	/// record holds nothing for its goods (ClaimIndex).
+	bool asleep = false;
+
 	/// Time since last decision re-evaluation (seconds)
 	float timeSinceEvaluation = 0.0F;
 
@@ -447,6 +451,7 @@ struct Task {
 		placeTargetRotation.reset();
 		chainStep = 0;
 		chain = ChainProgress{};
+		asleep = false;
 		priorityTier = kUnrankedTier;
 		priority = 0.0F;
 		// Note: timeSinceEvaluation NOT reset here - caller handles timer logic

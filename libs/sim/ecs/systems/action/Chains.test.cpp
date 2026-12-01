@@ -734,8 +734,9 @@ namespace ecs::test {
 		const uint8_t  ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "linger", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
 		run(0.3F);
-		// A hand-written need met where he stands (the ground), so nothing but the action in progress holds it off.
-		setNeed(colonist, NeedType::Energy, 5.0F);
+		// A hand-written need met where he stands (food in his pack), so nothing but the action in progress holds it off.
+		inventory(colonist).addItem("Berry", 1);
+		setNeed(colonist, NeedType::Hunger, 5.0F);
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
 
@@ -780,8 +781,9 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, R08_AChainWhoseRouteFailedIsLeftForWhatTheCreatureCanReach) {
 		const EntityID colonist = createColonist();
-		// A hand-written need met where he stands (the ground): a fix he can reach.
-		setNeed(colonist, NeedType::Energy, 25.0F);
+		// A hand-written need met where he stands (food in his pack): a fix he can reach.
+		inventory(colonist).addItem("Berry", 1);
+		setNeed(colonist, NeedType::Hunger, 40.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
 		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});
@@ -1990,11 +1992,11 @@ namespace ecs::test {
 	// A need the hand-written needs code meets, named by a <satisfiedBy> row too, would have two owners: an option from
 	// each, or one beside a trace row saying no row applies. The load refuses it; recreation, outside that code, loads.
 	TEST_F(ChainsTest, TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets) {
-		entries->write("behaviors/test/sleeping_too.xml", R"(<behavior id="sleeping_too" label="Sleeping too">
-  <need id="energy" label="Energy" seek="30" urgent="20" critical="10"><drains perGameMinute="0.05"/><satisfiedBy chain="unwind"/></need>
+		entries->write("behaviors/test/eating_too.xml", R"(<behavior id="eating_too" label="Eating too">
+  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10"><drains perGameMinute="0.08"/><satisfiedBy chain="unwind"/></need>
 </behavior>)");
 		entries->write("creatures/Tester/Tester.xml", R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/tending"/><behavior id="test/sleeping_too"/></creature>
+  <creature mood="false"><behavior id="test/tending"/><behavior id="test/eating_too"/></creature>
 </AssetDef></AssetDefinitions>)");
 		const assets::EntryLoad loaded = entries->load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -2002,7 +2004,7 @@ namespace ecs::test {
 		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
 		EXPECT_EQ(
 			chains.errors,
-			(std::vector<std::string>{"[creatures] Tester: need \"energy\" names a chain in <satisfiedBy>, and the hand-written needs "
+			(std::vector<std::string>{"[creatures] Tester: need \"hunger\" names a chain in <satisfiedBy>, and the hand-written needs "
 									  "code meets it too; a need has one owner"})
 		);
 	}

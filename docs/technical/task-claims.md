@@ -762,7 +762,7 @@ On later selections:
   holds a goal's in-flight.
 
 Sleep releases the hold. A record keeps its goods and can still be adopted when the colonist wakes,
-but while the colonist sleeps (its task is the Sleep need) the record counts as no in-flight and no
+but while the colonist sleeps (an `asleep` action runs, `Task::asleep`) the record counts as no in-flight and no
 inbound for anyone else, so another colonist is offered the fetch or cut those goods would have
 covered. Sleep is long, and a goal should not wait out a night on goods lying in a pack. A record
 kept by eating, drinking, or the toilet keeps counting, and the rule follows the task holding the

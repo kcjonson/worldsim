@@ -15,7 +15,7 @@ namespace ecs {
 		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, WorkUp, WorkDown };
 
 		/// How the action's `<restore>` rows are written.
-		enum class RestoreForm : uint8_t { None, Nutrition, SleepQuality };
+		enum class RestoreForm : uint8_t { None, Nutrition };
 
 		using assets::ActionDuration;
 		using assets::ActionTarget;
@@ -30,7 +30,6 @@ namespace ecs {
 			FactoryAction				action = FactoryAction::Count;
 			ActionDuration				duration = ActionDuration::Seconds;
 			Pays						pays = Pays::End;
-			bool						asleep = false;
 			std::optional<ActionTarget> on;
 			Performs					performs = Performs::Nothing;
 			RestoreForm					restoreForm = RestoreForm::None;
@@ -51,13 +50,6 @@ namespace ecs {
 			 .performs = Performs::Consume,
 			 .restoreForm = RestoreForm::Nutrition,
 			 .primary = NeedType::Hunger},
-			{.id = "human/sleep",
-			 .factory = "Sleep",
-			 .file = "behaviors/human/sleeping.xml",
-			 .action = FactoryAction::Sleep,
-			 .asleep = true,
-			 .restoreForm = RestoreForm::SleepQuality,
-			 .primary = NeedType::Energy},
 			{.id = "pickup",
 			 .factory = "Pickup",
 			 .file = "actions/carrying.xml",
@@ -309,6 +301,7 @@ namespace ecs {
 			values.freeHands = entry.hands == assets::Hands::Free;
 			values.pays = entry.pays;
 			values.curve = entry.curve;
+			values.asleep = entry.asleep;
 			if (entry.duration == ActionDuration::FromDurability) {
 				values.skill = entry.skill;
 			}
@@ -451,11 +444,8 @@ namespace ecs {
 												   : "pays must be along; the sim's " + factory + " action advances its work as it goes"
 					);
 				}
-				if (entry.asleep != expected.asleep) {
-					refuse(
-						expected.asleep ? "asleep must be true; the sim's " + factory + " action is sleep"
-										: "asleep must be left out; the sim's " + factory + " action is not sleep"
-					);
+				if (entry.asleep) {
+					refuse("asleep must be left out; the sim's " + factory + " action is not sleep");
 				}
 				if (expected.on && (!entry.on || !sameTarget(*entry.on, *expected.on))) {
 					refuse("on must be " + targetName(*expected.on) + ", what the sim's " + factory + " action works on");
@@ -526,26 +516,22 @@ namespace ecs {
 					return;
 				}
 				tally.primarySeen = tally.primarySeen || primary;
-				const bool wantsNutrition = expected.restoreForm == RestoreForm::Nutrition;
-				const bool wantsSleep = expected.restoreForm == RestoreForm::SleepQuality;
-				if (!primary && (wantsSleep || tally.sideRows > 0)) {
+				if (!primary && tally.sideRows > 0) {
 					refuse(
 						effect + " restores " + needId + "; the sim's " + factory + " action restores " + needIdOf(expected.primary) +
-						(wantsSleep ? " alone" : " and at most one side effect")
+						" and at most one side effect"
 					);
 					return;
 				}
-				const bool scaled = restore.scaleBy.has_value();
-				if (restore.onTarget || restore.upTo || restore.from.has_value() != wantsNutrition || scaled != wantsSleep ||
-					(scaled && restore.scaleBy->fact != kSleepQualityFact)) {
+				if (restore.onTarget || restore.upTo || !restore.from.has_value() || restore.scaleBy.has_value()) {
 					refuse(
-						effect + " must restore " +
-						(wantsNutrition ? std::string("from=\"nutrition\" with a scale") : std::string("an amount with scaleBy=\"sleep_quality\"")) +
-						", the creature's own, with no seconds or upTo; that is what the sim's " + factory + " action applies"
+						effect +
+						" must restore from=\"nutrition\" with a scale, the creature's own, with no seconds or upTo; that is what the sim's " +
+						factory + " action applies"
 					);
 					return;
 				}
-				const float amount = wantsNutrition ? restore.scale : *restore.amount;
+				const float amount = restore.scale;
 				if (primary && amount <= 0.0F) {
 					refuse(
 						effect + " restores " + needId + ", the need the sim's " + factory +

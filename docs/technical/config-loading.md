@@ -188,9 +188,8 @@ the creature's order, into its need list: each need's id, label, levels, drain, 
 each need the hand-written needs code names (`NeedType`). `loadGameConfig` returns it beside the library. The
 list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's included, up to 16
 (`ecs::kNeedCapacity`). More than 16, a `<drains>` with `<rate>` rows, and a human without a need the
-hand-written needs code meets (hunger, thirst, energy, bladder, digestion, hygiene) are errors naming the
-creature (`[creatures] Human: has no need "hygiene", which the hand-written needs code meets for every
-colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load logs
+hand-written needs code meets (hunger) are errors naming the creature (`[creatures] Human: has no need "hunger",
+which the hand-written needs code meets for every colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load logs
 that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
 `NeedsComponent` is constructed from the loaded `NeedLevels`, one slot per need of the list with a `Need`
 carrying its thresholds, its `decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought sources,
@@ -207,11 +206,11 @@ row in a fixed-duration action paying along, a second bound in an open-ended act
 amount 0, and a `<spawn>` on the ground of a carryable, harvestable, craftable, or storage definition (`[actions]
 extra.xml: <action id="bash"> effect 1 <damage> lowers a condition, which nothing in the sim has`). The
 loader itself refuses `pays="end"` and a `curve` on an open-ended action. Over those rules, each entry the
-hand-written action factories and the hands rule read (`human/eat`, `human/sleep`, `pickup`, `craft`, and the rest)
+hand-written action factories and the hands rule read (`human/eat`, `pickup`, `craft`, and the rest)
 is checked against the fixed shape its factory reads, listed in that header; an entry missing, or with anything its
-factory does not read, is an error the same way (`[behaviors] human/sleeping.xml: <action id="sleep"> pays must be end; the sim's
-Sleep action pays when it completes`; a missing one, `action "human/sleep" is missing; the sim's Sleep action reads
-it from behaviors/human/sleeping.xml`). An action's `label` is read as written, what the task list calls
+factory does not read, is an error the same way (`[behaviors] human/eating.xml: <action id="eat"> asleep must be left
+out; the sim's Eat action is not sleep`; a missing one, `action "human/eat" is missing; the sim's Eat action reads
+it from behaviors/human/eating.xml`). An action's `label` is read as written, what the task list calls
 it while it runs; `ecs::resolveChainEntries` refuses a chain whose `do` names an action without one
 (`[behaviors] human/washing.xml: <chain id="wash_at_water"> step 2 <do> performs "human/wash", which has no label;
 the player sees a running action by its label`).
