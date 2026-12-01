@@ -155,7 +155,7 @@ Breaking new ground is slow. The first tilling of sod or forest floor takes seve
 
 ### Reshaping a placed field
 
-A field can be reshaped at any time with the drawing system's [Modify](./drawing-system.md#modifying-a-shape): select it, choose Modify, then draw to add to it, or hold Ctrl to cut from it. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
+A field can be reshaped at any time with the drawing system's [Modify](./drawing-system.md#modifying-a-shape): select it, choose Modify, then draw in Freeform to add to it, or hold Ctrl to cut from it. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
 
 Split cuts a field in two along a line the player draws across it (click, click, or a chain of clicks ending on the far edge). Each part becomes a field with a copy of the schedule, and plantings in the ground split with their stands and keep growing.
 
