@@ -635,6 +635,49 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->placeSourcePosition, stoodAt) << "picked up where it was set down";
 	}
 
+	// A packaged storage container with goods in it, set down where its carrier stands, is listed there in the storage
+	// container list.
+	TEST_F(ChainClaimsTest, AStorageContainerSetDownIsListedWhereItWasSetDown) {
+		registerItem("Shelf", 2, 12.0F);
+		registerItem("Test_SetDownStone", 1, 0.5F);
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const glm::vec2 stoodAt{5.0F, 1.0F};
+		const EntityID	shelf = world->createEntity();
+		world->addComponent<Position>(shelf, Position{itemPos});
+		world->addComponent<Appearance>(shelf, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(shelf, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+		Inventory goods = Inventory::createForStorage();
+		goods.addItem("Test_SetDownStone", 3);
+		world->addComponent<Inventory>(shelf, std::move(goods));
+		world->addComponent<StorageConfiguration>(shelf, StorageConfiguration{});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const uint32_t shelfId = assets::AssetRegistry::Get().getDefNameId("Shelf");
+		const auto	   storageMask = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(itemPos, shelfId, storageMask);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(stoodAt, shelfId, storageMask);
+		const auto listedAt = [&]() -> std::optional<glm::vec2> {
+			uint64_t stamp = 0;
+			for (const queries::KnownBox& known : ai->storageContainers(stamp)) {
+				if (known.box == shelf) {
+					return known.position;
+				}
+			}
+			return std::nullopt;
+		};
+		ASSERT_EQ(listedAt(), itemPos);
+
+		decide(colonist);
+		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
+		act(colonist, itemPos);
+		ASSERT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(shelf));
+		world->getComponent<Position>(colonist)->value = stoodAt;
+		world->getComponent<Packaged>(shelf)->targetPosition.reset();
+		ASSERT_EQ(listedAt(), itemPos) << "carried, it is listed where it was picked up";
+		decide(colonist);
+		ASSERT_EQ(world->getComponent<Position>(shelf)->value, stoodAt);
+		EXPECT_EQ(listedAt(), stoodAt);
+	}
+
 	// Furniture set down where a site will be built goes to the nearest valid ground off every site
 	// instead, by the loose-drop rule the world answers with.
 	TEST_F(ChainClaimsTest, FurnitureSetDownOnASiteGoesToGroundOffIt) {
@@ -2361,13 +2404,14 @@ namespace ecs::test {
 		world->addComponent<Position>(pile, Position{pilePos});
 		makeLoosePile(*world, pile, stoneId, pilePos, 5);
 		const EntityID sleeper = createColonist({-3.0F, 0.0F});
+		makeHuman(sleeper);
 		world->getComponent<Inventory>(sleeper)->addItem("Stone", 3);
 		decide(sleeper);
 		ASSERT_EQ(getTask(sleeper)->type, TaskType::Haul);
 		const uint64_t carryIn = getTask(sleeper)->instanceId;
 		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
 		decide(sleeper);
-		ASSERT_EQ(getTask(sleeper)->needToFulfill, NeedType::Energy);
+		ASSERT_TRUE(running(sleeper, "human/sleep"));
 		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
 
 		const EntityID other = createColonist({3.5F, 0.0F});
@@ -2377,7 +2421,7 @@ namespace ecs::test {
 		const auto	energy = [&] { return world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value; };
 		ASSERT_TRUE(run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
-			return energy() > 5.0F && getTask(sleeper)->needToFulfill != NeedType::Energy;
+			return energy() > 5.0F && !running(sleeper, "human/sleep");
 		})) << "he never woke";
 		run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
@@ -3738,6 +3782,7 @@ namespace ecs::test {
 			root = craftRoot(station, stationPos, "Stone", 3);
 			childGoal(GoalType::Haul, root, station, stationPos, stoneId);
 			sleeper = createColonist({0.0F, 0.0F});
+			makeHuman(sleeper);
 			world->getComponent<Inventory>(sleeper)->addItem("Stone", 3);
 		}
 
@@ -3749,7 +3794,7 @@ namespace ecs::test {
 			carryIn = getTask(sleeper)->instanceId;
 			world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
 			decide(sleeper);
-			ASSERT_EQ(getTask(sleeper)->needToFulfill, NeedType::Energy);
+			ASSERT_TRUE(running(sleeper, "human/sleep"));
 			ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
 			ASSERT_EQ(getTask(sleeper)->suspended->instanceId, carryIn);
 		}
@@ -3767,6 +3812,31 @@ namespace ecs::test {
 		uint64_t		root = 0;
 		uint64_t		carryIn = 0;
 	};
+
+	// Bound for a bed metres off, the carrier holds nothing on his walk: another colonist is offered the goods then.
+	TEST_F(SleepReleaseTest, AnotherColonistIsOfferedWhatACarrierWalkingToHisBedCarries) {
+		assets::AssetDefinition bed;
+		bed.defName = "Bed";
+		bed.capabilities.sleepable = assets::SleepableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+		remember(sleeper, {8.0F, 0.0F}, "Bed", assets::CapabilityType::Sleepable);
+		decide(sleeper);
+		ASSERT_EQ(getTask(sleeper)->type, TaskType::Haul);
+		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
+		decide(sleeper);
+		ASSERT_TRUE(running(sleeper, "human/sleep"));
+		ASSERT_EQ(getTask(sleeper)->state, TaskState::Moving) << "walking to the bed";
+		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
+		EXPECT_EQ(indexedClaimsOf(sleeper), 0U) << "bound for sleep, its record holds nothing";
+		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
+
+		const EntityID other = createColonist({0.5F, 0.0F});
+		remember(other, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		decide(other);
+		ASSERT_EQ(getTask(other)->type, TaskType::Haul);
+		EXPECT_EQ(getTask(other)->haulQuantity, 3U) << "the whole need is offered while he walks";
+		EXPECT_EQ(getTask(sleeper)->state, TaskState::Moving) << "still on his walk";
+	}
 
 	TEST_F(SleepReleaseTest, AnotherColonistIsOfferedWhatASleeperCarries) {
 		carryThenSleep();

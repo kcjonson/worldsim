@@ -182,6 +182,10 @@ namespace ecs {
 		progress.entryKind = start.entryKind;
 		progress.work = start.work;
 		progress.needs = start.needs;
+		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
+		const ReachedStep reached = firstReachedStep(*inventory, start);
+		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
+							  actionEntries.of(reached.firstDo->action.handle).asleep;
 
 		// The claims of every step whose target the option already has are taken now, in its own steps and in the chains
 		// its unmet `have` steps run; a step whose target a query finds later takes its claims when it is found. The
@@ -539,6 +543,7 @@ namespace ecs {
 				return;
 			}
 			action.clear();
+			task.boundForSleep = false;
 			releaseStepClaims(task, std::get<assets::DoStep>(step.step));
 			fileClaims(actor);
 			nextStep(task);
@@ -625,6 +630,7 @@ namespace ecs {
 					}
 					return;
 				case DoStart::Started:
+					task.boundForSleep = action.values->asleep;
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;
 			}
@@ -661,6 +667,7 @@ namespace ecs {
 		   };
 		const bool takes = lifting != nullptr;
 		action.clear();
+		task.boundForSleep = false;
 		// A take that took nothing is a take that lifted nothing, which ends the chain unless it carries cargo on.
 		if (!took && !takes) {
 			endChain(actor, "its action's effect did not take");
@@ -790,7 +797,7 @@ namespace ecs {
 		if (auto* ai = decisionSystem()) {
 			query.claims = &ai->claimIndex();
 			if (readsBoxes) {
-				query.boxes = ai->colonyBoxes(query.boxesStamp);
+				query.boxes = ai->storageContainers(query.boxesStamp);
 			}
 		}
 		query.world = world;

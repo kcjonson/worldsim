@@ -300,7 +300,7 @@ namespace queries {
 		/// nothing here (the loader refuses them in a counted query).
 		[[nodiscard]] QueryCount count(const QueryRequest& request, const QueryWorld& world);
 
-		/// Whether `query` reads the colony's boxes (a `<from box>` row, or `colony_stock`), so a caller lists them only
+		/// Whether `query` reads the colony's storage containers (a `<from box>` row, or `colony_stock`), so a caller lists them only
 		/// for a query that does.
 		[[nodiscard]] bool readsBoxes(assets::EntryHandle<assets::QueryEntry> query) const;
 

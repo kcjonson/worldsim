@@ -276,7 +276,7 @@ namespace ecs {
 		return query;
 	}
 
-	uint64_t listColonyBoxes(
+	uint64_t listStorageContainers(
 		World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownBox>& boxes
 	) {
 		boxes.clear();
@@ -321,13 +321,37 @@ namespace ecs {
 		return stamp;
 	}
 
-	std::span<const queries::KnownBox> AIDecisionSystem::colonyBoxes(uint64_t& stamp) {
-		if (!knownBoxesListed) {
-			knownBoxesStamp = listColonyBoxes(*world, m_registry, m_colonyStorage, knownBoxes);
-			knownBoxesListed = true;
+	bool AIDecisionSystem::storageContainersCurrent() {
+		bool	   current = knownStorageContainersBuilt;
+		const auto keep = [&current](uint64_t& kept, uint64_t now) {
+			current = current && kept == now;
+			kept = now;
+		};
+		StorageContainerListInputs& from = knownStorageContainersFrom;
+		const auto*					placedItems = world->tryGetSystem<PlacedItemSystem>();
+		keep(from.storage, storageRevision);
+		keep(from.configurations, world->revisionOf<StorageConfiguration>());
+		keep(from.inventories, world->revisionOf<Inventory>());
+		keep(from.packaged, world->revisionOf<Packaged>());
+		keep(from.placedItems, placedItems != nullptr ? placedItems->items().revision() : 0);
+		keep(from.registry, m_registry.generation());
+		keep(from.memoriesOfStorageContainers, Memory::storageChanges());
+		keep(from.memories, world->revisionOf<Memory>());
+		keep(from.members, world->revisionOf<ColonyMember>());
+		return current;
+	}
+
+	std::span<const queries::KnownBox> AIDecisionSystem::storageContainers(uint64_t& stamp) {
+		if (!storageContainersCurrent()) {
+			storageContainerKnowledge.invalidate();
+			knownStorageContainersStamp = listStorageContainers(*world, m_registry, storageContainerKnowledge, knownStorageContainers);
+			knownStorageContainersBuilt = true;
+#ifdef DEVELOPMENT_BUILD
+			++storageContainerListBuilds;
+#endif
 		}
-		stamp = knownBoxesStamp;
-		return knownBoxes;
+		stamp = knownStorageContainersStamp;
+		return knownStorageContainers;
 	}
 
 	void AIDecisionSystem::setChains(
@@ -818,7 +842,7 @@ namespace ecs {
 			queryWorld.placedItems = &items->items();
 		}
 		if (evaluator->readsBoxes(query)) {
-			queryWorld.boxes = colonyBoxes(queryWorld.boxesStamp);
+			queryWorld.boxes = storageContainers(queryWorld.boxesStamp);
 		}
 		return evaluator->evaluate(request, queryWorld);
 	}

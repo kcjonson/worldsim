@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -124,6 +125,7 @@ namespace ecs {
 		static constexpr size_t kCapabilityTypeCount = 10;
 		static_assert(kCapabilityTypeCount == assets::kCapabilityNames.size(), "a capability index for every capability");
 		static_assert(kCapabilityTypeCount <= 16, "a capability mask holds every capability in 16 bits");
+		static constexpr uint16_t kStorageBit = 1U << static_cast<unsigned>(assets::CapabilityType::Storage);
 
 		// --- Owner ---
 
@@ -139,6 +141,12 @@ namespace ecs {
 		/// Bumped whenever a world entity is remembered for the first time or forgotten, so a decision can
 		/// tell by one compare that the set of remembered sources hasn't changed since it last looked.
 		std::uint64_t worldEntityVersion = 0;
+
+		/// Moves whenever any Memory remembers a storage container (a world entity with the Storage capability) for the
+		/// first time or forgets one, or is cleared. One count for every Memory, so the storage container list tells by one
+		/// compare that no member's memory of storage containers has changed; a change in another world's memory costs it
+		/// only a rebuild.
+		[[nodiscard]] static std::uint64_t storageChanges() { return storageChangeCount.load(std::memory_order_relaxed); }
 
 		/// Movers seen (colonists; animals later), keyed by EntityID
 		std::unordered_map<EntityID, KnownDynamicEntity> knownDynamicEntities;
@@ -307,6 +315,9 @@ namespace ecs {
 				}
 			}
 			++worldEntityVersion;
+			if ((capabilityMask & kStorageBit) != 0) {
+				storageChanged();
+			}
 
 			// Add to capability indices
 			for (size_t cap = 0; cap < kCapabilityTypeCount; ++cap) {
@@ -365,6 +376,7 @@ namespace ecs {
 		void clear() {
 			knownWorldEntities.clear();
 			++worldEntityVersion;
+			storageChanged();
 			knownDynamicEntities.clear();
 			for (auto& index : capabilityIndex) {
 				index.clear();
@@ -504,6 +516,9 @@ namespace ecs {
 		[[nodiscard]] size_t knownOpeningCount() const { return knownOpenings.size(); }
 
 	  private:
+		inline static std::atomic<std::uint64_t> storageChangeCount{0};
+		static void storageChanged() { storageChangeCount.fetch_add(1, std::memory_order_relaxed); }
+
 		/// Detach node `idx` from the linked order (slot stays allocated).
 		void lruUnlink(uint32_t idx) {
 			LruNode& n = lru.nodes[idx];
@@ -621,6 +636,9 @@ namespace ecs {
 					if (movedDefinition != known.defNameId) {
 						worldEntitiesByDef.find(movedDefinition)->second.capabilitySlots[cap] = capabilitySlot;
 					}
+				}
+				if ((found->second.capabilityMask & kStorageBit) != 0) {
+					storageChanged();
 				}
 				knownWorldEntities.erase(found);
 				++worldEntityVersion;

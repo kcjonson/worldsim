@@ -337,9 +337,9 @@ struct ChainOffer {
 /// and its builder spots.
 [[nodiscard]] queries::QueryGoal queryGoalOf(World& world, const assets::AssetRegistry& registry, const GoalTask& goal, uint32_t item);
 
-/// The storage boxes the colony knows, each with one item it holds, as a query's `<from box>` rows read them, into
+/// The storage containers the colony knows, each with one item it holds, as a query's `<from box>` rows read them, into
 /// `boxes`; the number returned moves whenever what they list does.
-uint64_t listColonyBoxes(
+uint64_t listStorageContainers(
 	World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownBox>& boxes
 );
 
@@ -447,9 +447,12 @@ public:
 	/// a `<satisfiedBy>` row of its creature names a chain for it. A need neither meets is tracked and never acted on.
 	[[nodiscard]] bool actsOn(EntityID entity, std::size_t slot) const;
 
-	/// The storage boxes the colony knows, each with one item it holds, listed at most once per update, and the stamp
-	/// that moves whenever what they list does (QueryWorld::boxes, boxesStamp).
-	[[nodiscard]] std::span<const queries::KnownBox> colonyBoxes(uint64_t& stamp);
+	/// The storage containers the colony knows, each with one item it holds, and the stamp that moves whenever what they
+	/// list does (QueryWorld::boxes, boxesStamp). Listed again only when something it is listed from has changed.
+	[[nodiscard]] std::span<const queries::KnownBox> storageContainers(uint64_t& stamp);
+
+	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
+	void storageChanged() { ++storageRevision; }
 
 	[[nodiscard]] int priority() const override { return 60; }
 
@@ -729,7 +732,7 @@ private:
 	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option);
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
-	/// first; the colony's boxes listed only when the query reads them.
+	/// first; the colony's storage containers listed only when the query reads them.
 	[[nodiscard]] queries::QueryResult askChainQuery(
 		const ChainDecision& decision, const ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
 		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep
@@ -802,10 +805,38 @@ private:
 	uint64_t goalClearsSeen = 0;
 	/// The (creature, chain) pairs already warned of a chain that finished as it started with its need unmet.
 	std::vector<std::pair<std::string_view, uint32_t>> warnedFinishedUnmet;
-	/// The boxes the colony knows, listed at most once per update.
-	std::vector<queries::KnownBox> knownBoxes;
-	uint64_t					   knownBoxesStamp = 0;
-	bool						   knownBoxesListed = false;
+	/// The storage containers the colony knows, and what they were listed from: listed again only when one of these has
+	/// moved. A storage container written in place (storageChanged), a storage container's components added or removed,
+	/// its room to stand worked out again, an asset reload, any memory of a storage container gained or lost
+	/// (Memory::storageChanges), or a Memory or a colony membership added or removed. Each is one compare, so a read with
+	/// nothing changed costs no walk.
+	struct StorageContainerListInputs {
+		uint64_t storage = 0;
+		uint64_t configurations = 0;
+		uint64_t inventories = 0;
+		uint64_t packaged = 0;
+		uint64_t placedItems = 0;
+		uint64_t registry = 0;
+		uint64_t memoriesOfStorageContainers = 0;
+		uint64_t memories = 0;
+		uint64_t members = 0;
+	};
+	/// Records the inputs as they stand now in knownStorageContainersFrom; true when the list was built from these same
+	/// ones.
+	[[nodiscard]] bool storageContainersCurrent();
+	std::vector<queries::KnownBox> knownStorageContainers;
+	uint64_t					   knownStorageContainersStamp = 0;
+	bool						   knownStorageContainersBuilt = false;
+	StorageContainerListInputs	   knownStorageContainersFrom;
+	uint64_t					   storageRevision = 0;
+	/// Its own memo of which storage containers the colony knows, worked out afresh for each listing, so a listing made
+	/// after a member remembered more since the update began reads what he remembers now.
+	ColonyStorageKnowledge storageContainerKnowledge;
+#ifdef DEVELOPMENT_BUILD
+	/// Times the storage container list was built since construction; tests read it to show it is built only after a
+	/// change.
+	uint64_t storageContainerListBuilds = 0;
+#endif
 
 	const assets::AssetRegistry& m_registry;
 	const assets::RecipeRegistry& m_recipeRegistry;
@@ -829,7 +860,6 @@ private:
 
 	/// Reused candidate storage for need-source queries, so a decision allocates nothing once it has grown
 	std::vector<SourceCandidate> sourceScratch;
-	std::vector<SourceCandidate> m_chosenScratch;
 #ifdef DEVELOPMENT_BUILD
 	/// Need-source candidates the nearest-first walks, and a need chain's query, have asked to admit since construction.
 	/// Tests read it to show a need looks at the nearest few, not the size of the memory.

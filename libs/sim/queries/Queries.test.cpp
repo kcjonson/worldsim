@@ -1,7 +1,7 @@
 // Query evaluation (/docs/technical/queries-and-chains.md, Queries): each source, each row, both picks, the
 // walk's horizon and the alternates that widen it, fallback rows, claims, the wait and everything that ends it,
 // the Reserved row, meals sized per item, work gates, the kept target, the cost at 10,000 remembered things, no
-// allocation once warm, determinism, and the nearest source against nearestAdmitted. Entries are read by the
+// allocation once warm, determinism, and the nearest sources over a large memory. Entries are read by the
 // real loader (QueryEntries.test.h). No nav system is wired here, so everything is reachable and every place
 // walkable; the relief query against the toilet finder on real terrain, and the wait's component and epoch
 // stamps, are in AIDecisionSystem.test.cpp.
@@ -1036,59 +1036,30 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(asked)).key, keyOf({1.0F, 0.0F}, bush));
 	}
 
-	// The target the creature heads for is asked first: taken alone while it survives (one visit, as
-	// nearestAdmitted's keepKey), and when it is passed over the round goes on to the nearest 8 with 9 visits.
-	TEST_F(QueriesTest, TheKeptTargetIsAskedFirstAsNearestAdmittedAsksIt) {
+	// The target the creature heads for is asked first: taken alone while it survives, in one visit, however many are
+	// nearer, and when it is passed over the round goes on to the nearest 8, in 9 visits (the kept one and the eight).
+	TEST_F(QueriesTest, TheKeptTargetIsAskedFirstAndTakenAloneWhileItSurvives) {
 		load(R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)");
 		for (uint32_t i = 0; i < 50; ++i) {
 			remember({static_cast<float>(i + 1), 0.0F}, kWater + 100 + i, assets::CapabilityType::Drinkable);
 		}
 		const uint64_t kept = keyOf({20.0F, 0.0F}, kWater + 119);
-		const auto	   mainRound = [&](bool keptAdmitted, uint64_t& admitted) {
-			std::vector<ecs::SourceCandidate> scratch;
-			std::vector<ecs::SourceCandidate> chosen;
-			ecs::collectWithCapability(
-				memory,
-				assets::CapabilityType::Drinkable,
-				{0.0F, 0.0F},
-				[](uint64_t, const ecs::KnownWorldEntity&) { return true; },
-				scratch
-			);
-			ecs::nearestAdmitted(
-				scratch,
-				chosen,
-				[&](ecs::SourceCandidate& candidate) {
-					++admitted;
-					return keptAdmitted || candidate.key != kept;
-				},
-				ecs::kNearestOfCount,
-				kept
-			);
-			return chosen;
-		};
-		QueryRequest asked = request("water");
+		QueryRequest   asked = request("water");
 		asked.alternates = ecs::kNearestOfCount - 1;
 		asked.keepKey = kept;
 		asked.claims = readingAt(kUseClaim, "ordinary_need");
 
-		uint64_t		  admitted = 0;
-		const auto		  chosenKept = mainRound(true, admitted);
 		const QueryResult keptResult = run(asked);
 		ASSERT_EQ(keptResult.ranked.size(), 1U);
 		EXPECT_EQ(keptResult.ranked[0].key, kept);
-		EXPECT_EQ(chosenKept.size(), 1U);
-		EXPECT_EQ(keptResult.visits, admitted);
 		EXPECT_EQ(keptResult.visits, 1U);
 
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, kept), ecs::TaskType::FulfillNeed, "critical_need");
-		admitted = 0;
-		const auto		  chosenWithout = mainRound(false, admitted);
 		const QueryResult passedOver = run(asked);
-		ASSERT_EQ(passedOver.ranked.size(), chosenWithout.size());
-		for (std::size_t index = 0; index < chosenWithout.size(); ++index) {
-			EXPECT_EQ(passedOver.ranked[index].key, chosenWithout[index].key) << index;
+		ASSERT_EQ(passedOver.ranked.size(), ecs::kNearestOfCount);
+		for (uint32_t index = 0; index < ecs::kNearestOfCount; ++index) {
+			EXPECT_EQ(passedOver.ranked[index].key, keyOf({static_cast<float>(index + 1), 0.0F}, kWater + 100 + index)) << index;
 		}
-		EXPECT_EQ(passedOver.visits, admitted);
 		EXPECT_EQ(passedOver.visits, 9U);
 	}
 
@@ -1295,10 +1266,9 @@ namespace queries::test {
 	// --- Equivalence ---------------------------------------------------------------------------------------------
 
 	// FindsANeedSourceInALargeMemory's thirsty colonist: 9,990 waters, each its own definition, beside piles and
-	// trees, and no mesh. The need search's nearest-of round (nearestAdmitted over collectWithCapability) and a
-	// nearest-water query keeping kNearestOfCount ranked pick the same sources in the same order, each asking
-	// about 8 of them.
-	TEST_F(QueriesTest, ANearestSourceQueryMatchesNearestAdmittedOverALargeMemory) {
+	// trees, and no mesh. A nearest-water query keeping kNearestOfCount ranked picks the 8 nearest waters, nearest
+	// first, asking about those 8 alone.
+	TEST_F(QueriesTest, ANearestSourceQueryPicksTheNearestEightOverALargeMemory) {
 		load(R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)");
 		for (int i = 0; i < 3; ++i) {
 			remember({3.0F + static_cast<float>(i), 0.0F}, berry, assets::CapabilityType::Carryable);
@@ -1312,30 +1282,14 @@ namespace queries::test {
 			);
 		}
 
-		std::vector<ecs::SourceCandidate> scratch;
-		std::vector<ecs::SourceCandidate> chosen;
-		uint64_t						  admitted = 0;
-		ecs::collectWithCapability(
-			memory, assets::CapabilityType::Drinkable, {0.0F, 0.0F}, [](uint64_t, const ecs::KnownWorldEntity&) { return true; }, scratch
-		);
-		ecs::nearestAdmitted(
-			scratch,
-			chosen,
-			[&](ecs::SourceCandidate&) {
-				++admitted;
-				return true;
-			},
-			ecs::kNearestOfCount
-		);
-
 		QueryRequest asked = request("water");
 		asked.alternates = ecs::kNearestOfCount - 1;
 		const QueryResult result = run(asked);
-		ASSERT_EQ(result.ranked.size(), chosen.size());
-		for (std::size_t index = 0; index < chosen.size(); ++index) {
-			EXPECT_EQ(result.ranked[index].key, chosen[index].key) << index;
+		ASSERT_EQ(result.ranked.size(), ecs::kNearestOfCount);
+		for (uint32_t index = 0; index < ecs::kNearestOfCount; ++index) {
+			const auto at = static_cast<float>(index);
+			EXPECT_EQ(result.ranked[index].key, keyOf({at, at}, kWater + 1000 + index)) << index;
 		}
-		EXPECT_EQ(admitted, 8U);
 		EXPECT_EQ(result.visits, 8U);
 	}
 
