@@ -88,8 +88,8 @@ Crafted output (and, by intent, every item handed to a colonist) routes through 
 `giveItemToColonist` in `libs/sim/ecs/InventoryMass.h`: empty hand, then belt slot, then
 backpack, then ground drop, weight-respecting at every step. Overflow drops a loose pile at the
 colonist. This replaced a path that force-added output to the backpack, skipping hands and belt and
-ignoring carry weight. The ground-drop leg is the natural consumer of `findValidPositionNear` (see
-the nav doc) once that lands. Harvest-yield and pile-pickup add sites should be consolidated onto
+ignoring carry weight. The ground-drop leg lays the pile by the one loose-drop path,
+`ecs::resourcePileDrops` (see the nav doc). Harvest-yield and pile-pickup add sites should be consolidated onto
 this one cascade (open follow-up).
 
 ## 5. Provisioning model (goal-driven, availability-resolved)
@@ -168,6 +168,6 @@ Single-colonist crafting was made reliable by fixing the blockers that let a que
   root, source and destination claims, the Reserved status.
 - [Physical Stack Inventory](./physical-stack-inventory.md) — slot-based inventory, stack sizes,
   ground piles, and the build-site delivery model that the station store reuses.
-- [Pathfinding & Navigation](./pathfinding-architecture.md) — `findValidPositionNear`, the ground
-  drop primitive the cascade's drop leg uses.
+- [Pathfinding & Navigation](./pathfinding-architecture.md) — where a dropped thing lands, the
+  ground drop the cascade's drop leg uses.
 - [Multi-colonist crafting](../design/multi-colonist-crafting.md) — the deferred coordination spec.

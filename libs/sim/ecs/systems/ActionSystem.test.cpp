@@ -1636,17 +1636,14 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 		<< "Colonist keeps the armful remainder beyond the haul quantity";
 }
 
-// End-to-end PlacePackaged from a craft: a packaged entity whose targetPosition is set (exactly
-// what the furniture-craft path spawns) is auto-picked-up by BuildGoalSystem (raises the goal),
-// then the EXISTING two-phase PlacePackaged pipeline installs it -- the Packaged component is
-// removed and the entity's Position ends at the target. ZERO new carry/place/install code: this
-// drives the same goal + PickupPackaged + PlacePackaged path a player-placed storage container would.
-TEST_F(ActionSystemGoalTest, PlacePackagedFromCraftInstallsAtTargetAndUnpackages) {
+// End-to-end PlacePackaged: a crate the player has placed (its targetPosition set) gets a goal
+// from BuildGoalSystem, then the two-phase PlacePackaged pipeline installs it -- the Packaged
+// component is removed and the entity's Position ends at the target.
+TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	auto& registry = GoalTaskRegistry::Get();
 	world->registerSystem<BuildGoalSystem>(); // raises the PlacePackaged goal from the Packaged entity
 
-	// A crafted StorageBox sits packaged at the station spot, with its install target a short walk
-	// away (what setSpawnPackagedAtCallback wires: spawn AT target, targetPosition set).
+	// A crafted StorageBox sits crated by the station, and the player has placed it a short walk away.
 	const glm::vec2 sourcePos{2.0F, 2.0F};
 	const glm::vec2 targetPos{3.0F, 2.0F};
 	EntityID		container = world->createEntity();
@@ -1661,7 +1658,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedFromCraftInstallsAtTargetAndUnpackages
 	world->addComponent<ecs::Packaged>(container, packaged);
 
 	// BuildGoalSystem throttles to every 30 frames; pump past that so it raises the place goal
-	// from the Packaged entity (proving the auto-creation the furniture path relies on).
+	// from the placed crate.
 	for (int i = 0; i < 35; ++i) {
 		world->update(0.016F);
 	}
@@ -1714,9 +1711,9 @@ TEST_F(ActionSystemGoalTest, PlacePackagedFromCraftInstallsAtTargetAndUnpackages
 	EXPECT_FALSE(inventory->rightHand.has_value());
 }
 
-// Regression (WOR-566): a storage container crafted at a station spawns AT its install target, so the pickup
-// phase is skipped and the colonist never carries it. Installing it must leave whatever the
-// colonist holds alone -- here the axe crafted just before at the same station.
+// Regression: a storage container placed on the spot where its crate already sits skips the pickup phase, so
+// the colonist never carries it. Installing it must leave whatever the colonist holds alone --
+// here an axe.
 TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 	world->registerSystem<BuildGoalSystem>();
 
@@ -3037,9 +3034,8 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 }
 
 // A crafted FURNITURE output (StorageBox) does NOT seat in the colonist's hands: it routes to the
-// new spawn-packaged callback with the station position, leaving both hands empty. This is what
-// keeps a crafted storage container from overlapping the station -- it comes out packaged and is installed a
-// short distance away via the existing PlacePackaged flow.
+// spawn-packaged callback with the station position, leaving both hands empty, and the crafted
+// notice says it came out crated.
 TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged) {
 	// StorageBox: a furniture output (two-hand, like the real packaged items).
 	assets::AssetDefinition containerDef;
@@ -3058,7 +3054,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	recipe.outputs.push_back({"StorageBox", 0, 1});
 	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
-	// Capture the spawn-packaged callback (the app would resolve a spot and enqueue a spawn).
+	// Capture the spawn-packaged callback (the app would enqueue a crate to set down).
 	int		  spawnFires = 0;
 	std::string spawnedDef;
 	glm::vec2 spawnedStationPos{-999.0F, -999.0F};
@@ -3068,6 +3064,8 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 			spawnedDef = defName;
 			spawnedStationPos = stationPos;
 		});
+	std::optional<bool> craftedCrated;
+	world->getSystem<ActionSystem>().setItemCraftedCallback([&](const std::string&, bool crated) { craftedCrated = crated; });
 
 	const glm::vec2 stationPos{3.0F, 7.0F};
 	EntityID station = world->createEntity();
@@ -3100,6 +3098,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	EXPECT_EQ(spawnedDef, "StorageBox");
 	EXPECT_FLOAT_EQ(spawnedStationPos.x, stationPos.x);
 	EXPECT_FLOAT_EQ(spawnedStationPos.y, stationPos.y);
+	EXPECT_EQ(craftedCrated, std::optional<bool>{true}) << "the crafted notice says it came out crated";
 
 	// The station's Wood was still consumed (the craft ran).
 	EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Wood"), 6U) << "4 Wood consumed (10 - 4)";
@@ -3134,6 +3133,8 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 	int spawnFires = 0;
 	world->getSystem<ActionSystem>().setSpawnPackagedAtCallback(
 		[&](const std::string&, glm::vec2) { ++spawnFires; });
+	std::optional<bool> craftedCrated;
+	world->getSystem<ActionSystem>().setItemCraftedCallback([&](const std::string&, bool crated) { craftedCrated = crated; });
 
 	EntityID station = world->createEntity();
 	world->addComponent<Position>(station, Position{{0.0F, 0.0F}});
@@ -3156,6 +3157,7 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 	world->update(1.0F);
 
 	EXPECT_EQ(spawnFires, 0) << "a tool output must NOT fire the furniture spawn-packaged callback";
+	EXPECT_EQ(craftedCrated, std::optional<bool>{false}) << "a tool is not crated";
 	EXPECT_EQ(ecs::availableQuantity(*inventory, "AxePrimitive"), 1U) << "the tool landed in the colonist's inventory";
 	EXPECT_TRUE(inventory->isHolding("AxePrimitive")) << "a one-hand tool seats in an empty hand";
 }

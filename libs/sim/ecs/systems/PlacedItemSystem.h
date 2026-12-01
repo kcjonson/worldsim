@@ -1,13 +1,12 @@
 #pragma once
 
 // Keeps the placed item index (PlacedItemIndex.h, rotatable-placed-items 11.3) for placement, the wall tool, the dev
-// spawn, a crafted crate's install target, and whatever sends a colonist to use an item, which reach it through
-// World::tryGetSystem.
+// spawn, a crate's set-down, and whatever sends a colonist to use an item, which reach it through World::tryGetSystem.
 //
 // It runs right after NavigationSystem (51) and before the goal systems (55 on): an item that leaves its crate to be
 // installed (the install action, 350) loses its pending target and is read as installed in the same refresh, the next
 // tick, so it is never in neither. Spawns and removals the tick defers (DeferredEditsSystem, 800) arrive the tick
-// after; an install target handed out in between is held (PlacedItemIndex::hold) until then. The world's input, read
+// after; an item a dev spawn puts down in between is held (PlacedItemIndex::hold) until then. The world's input, read
 // before World::update, sees the index as of the last tick.
 //
 // Each refresh it works out again whether a colonist can use an item (section 12, judgeUse) for the items whose use

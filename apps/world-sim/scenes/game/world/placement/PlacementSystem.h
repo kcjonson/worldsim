@@ -13,7 +13,9 @@
 #include <assets/ConstructionRegistry.h>
 #include <construction/ItemClearance.h>
 #include <ecs/EntityID.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/PlacedItemIndex.h>
+#include <ecs/components/ResourceStack.h>
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/World.h>
 #include <math/Types.h>
@@ -76,8 +78,8 @@ class PlacementSystem {
 		ecs::NavigationSystem*			 navigation;		  // where furniture may go (isAreaBuildableNow)
 		uint64_t						 worldSeed;		  // for the traits of a spawned entity (computeTreeTraits)
 		Callbacks						 callbacks;
-		/// Whether a point lies inside the footprint of a foundation that is not built yet. Empty = none does.
-		std::function<bool(glm::vec2)> insideUnbuiltSite{};
+		/// The footprints of the foundations that are not built yet, as they stand now. Empty = there are none.
+		std::function<std::vector<ecs::FootprintBounds>()> unbuiltSites{};
 	};
 
 	PlacementSystem() = default;
@@ -156,7 +158,7 @@ class PlacementSystem {
 	// --- Entity Spawning (public for ActionSystem callback) ---
 
 	/// Spawn a placed entity with appropriate components, turned `turnQuanta` (rotatable-placed-items 3).
-	/// Used by placement workflow and by dropItemCallback for crafted items
+	/// Used by the placement workflow, the dev verbs, and spawnCrate
 	ecs::EntityID spawnEntity(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta);
 
 	/// Whether `worldPos` lies inside the footprint of a foundation that is not built yet (a blueprint
@@ -171,16 +173,15 @@ class PlacementSystem {
 	/// The ground rule of refusalAt.
 	[[nodiscard]] bool footprintBuildableNow(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const;
 
-	/// Which of the placement rules a check applies: all of them, as the player's ghost and a crafted crate's install
-	/// target do, or all but the explored rule, as the dev verbs do (they put things on meshed ground no one has seen).
+	/// Which of the placement rules a check applies: all of them, as the player's ghost does, or all but the explored
+	/// rule, as the dev verbs do (they put things on meshed ground no one has seen).
 	enum class PlacementRules : uint8_t { Player, Dev };
 
 	/// Why `defName` can't be set up at `worldPos` turned `turnQuanta` (rotatable-placed-items 14.2), the checks in order:
 	/// its body against other items' bodies, installed and pending, then against the walls (construction::bodyRefusal);
 	/// its ground (footprintBuildableNow); its footprint seen, when player visibility is on and `rules` is Player; its clearance
 	/// (construction::clearanceRefusal); room to use it, and room left for the items beside it (useRefusal). `ignore`
-	/// (the crate being moved) is left out. Nothing when it can. The ghost's, the dev spawn's, and a crafted crate's
-	/// install target's.
+	/// (the crate being moved) is left out. Nothing when it can. The ghost's and the dev spawn's.
 	[[nodiscard]] std::optional<construction::PlacementRefusal>
 	refusalAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
@@ -205,11 +206,19 @@ class PlacementSystem {
 		const ecs::PlayerVisibilitySystem* visibility
 	) const;
 
-	/// Where a freshly crafted `defName` crate is installed beside the station at `stationPos`, at turn 0: a
-	/// spot at least 1 m off it, tried first along `aim` (NavigationSystem::findValidPositionNear),
-	/// that refusalAt takes, held in the placed item index as a pending target until its crate is spawned. nullopt
-	/// when none does, so the crate waits for the player to place it.
-	[[nodiscard]] std::optional<glm::vec2> installTargetNear(const std::string& defName, glm::vec2 stationPos, glm::vec2 aim);
+	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
+	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
+	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
+	/// a doorway), off every unbuilt foundation, clear of `occupants` (the piles and crates already down), of every wall,
+	/// planned or built, and of every placed item's reserved region, flat footprint, and use areas, installed or pending,
+	/// so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
+	/// reach, reachable clear ground (isValidPosition at its centre), then any clear ground, whose search's own last
+	/// resort is clearance alone, so a set-down never fails.
+	[[nodiscard]] glm::vec2 crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const;
+
+	/// A freshly crafted `defName` in its crate, set down from `stationPos` (crateSetDownSpot) with no target: it stays a
+	/// crate until the player places it.
+	ecs::EntityID spawnCrate(const std::string& defName, glm::vec2 stationPos, const std::vector<ecs::GroundOccupant>& occupants);
 
 	/// Whether `defName` is a parts def: the only kind the player places, turns, and moves, and that the dev verbs spawn by
 	/// the placement rules. Every other def (a tree, a rock, a loose item) is put down at turn 0, and a station, storage,
@@ -223,7 +232,7 @@ class PlacementSystem {
 	ecs::NavigationSystem*			   navigation = nullptr;
 	uint64_t						   worldSeed = 0;
 	Callbacks						   callbacks;
-	std::function<bool(glm::vec2)>	   unbuiltSite{};
+	std::function<std::vector<ecs::FootprintBounds>()> unbuiltSites{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
 
 	PlacementMode placementMode;

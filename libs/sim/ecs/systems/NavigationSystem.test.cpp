@@ -3743,9 +3743,9 @@ TEST_F(NavigationSystemTest, UnmeshedColonistNotRelocated) {
 	EXPECT_EQ(pos->value, kUnmeshed) << "a colonist off meshed ground must NOT be relocated";
 }
 
-// --- findValidPositionNear: place a thing a short distance off an origin --------
+// --- nearestPathablePoint: where the dev spawn puts a thing asked for at a point ------
 
-TEST_F(NavigationSystemTest, FindValidPositionNearOpenGroundReturnsPointAtDistance) {
+TEST_F(NavigationSystemTest, NearestPathablePointOfClearGroundIsThePointItself) {
 	ConstructionWorld cw;
 	World			  world;
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
@@ -3755,117 +3755,24 @@ TEST_F(NavigationSystemTest, FindValidPositionNearOpenGroundReturnsPointAtDistan
 
 	const glm::vec2 origin{2.0F, 2.0F};
 	ASSERT_TRUE(meshClear(sys, origin));
-
-	const float					   minDist = 1.5F;
-	const std::optional<glm::vec2> result  = sys.findValidPositionNear(origin, minDist);
+	const std::optional<glm::vec2> result = sys.nearestPathablePoint(origin);
 	ASSERT_TRUE(result.has_value());
-	EXPECT_TRUE(meshClear(sys, *result));
-	EXPECT_NE(*result, origin);
-	const float dist = glm::distance(origin, *result);
-	EXPECT_GE(dist, minDist - 0.01F);
-	EXPECT_NEAR(dist, minDist, 0.01F) << "an open-ground hit sits exactly on the minDist ring";
+	EXPECT_EQ(*result, origin);
 }
 
-// Origin in the pond, a 1 m ring wholly in the water: the fallback snaps to the nearest shore,
-// still on mesh and at least minDist away.
-TEST_F(NavigationSystemTest, FindValidPositionNearInPocketFallsBackToNearestWalkable) {
+// A point in the pond: the nearest shore, on the mesh.
+TEST_F(NavigationSystemTest, NearestPathablePointInAPondIsOnTheShore) {
 	ConstructionWorld cw;
 	World			  world;
-	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
+	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	wireWaterPatch(world, sys, cw);
 	settle(sys);
 
 	const glm::vec2 origin{40.0F, 40.0F};
-	ASSERT_TRUE(sys.inSimArea(origin));
 	ASSERT_FALSE(meshClear(sys, origin));
-
-	const float					   minDist = 1.0F;
-	const std::optional<glm::vec2> result  = sys.findValidPositionNear(origin, minDist);
+	const std::optional<glm::vec2> result = sys.nearestPathablePoint(origin);
 	ASSERT_TRUE(result.has_value());
 	EXPECT_TRUE(meshClear(sys, *result));
-	EXPECT_GE(glm::distance(origin, *result), minDist - 0.01F);
-}
-
-// The push branch: a 2200 m ring from the pond clears all meshed ground (the farthest corner of
-// the loaded chunks is 2115 m away), so the nearest shore is pushed out to minDist, lands off the
-// mesh, and the shore point itself comes back instead.
-TEST_F(NavigationSystemTest, FindValidPositionNearPushedFallbackStaysOnMesh) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
-	wireWaterPatch(world, sys, cw);
-	settle(sys);
-
-	const glm::vec2 origin{40.0F, 40.0F};
-	const float		minDist = 2200.0F;
-	ASSERT_FALSE(meshClear(sys, origin));
-	const std::optional<glm::vec2> nearest = sys.findValidPositionNear(origin, 0.0F);
-	ASSERT_TRUE(nearest.has_value());
-	ASSERT_LT(glm::distance(origin, *nearest), minDist);
-	ASSERT_FALSE(meshClear(sys, origin + (*nearest - origin) / glm::distance(origin, *nearest) * minDist)) << "the push must land off the mesh";
-
-	const std::optional<glm::vec2> result = sys.findValidPositionNear(origin, minDist);
-	ASSERT_TRUE(result.has_value());
-	EXPECT_TRUE(meshClear(sys, *result)) << "the pushed fallback must be re-validated on mesh";
-}
-
-TEST_F(NavigationSystemTest, FindValidPositionNearIsDeterministic) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	wireArea(world, sys);
-	sys.setConstructionWorld(&cw);
-	settle(sys);
-
-	const glm::vec2				   origin{3.0F, 3.0F};
-	const std::optional<glm::vec2> a = sys.findValidPositionNear(origin, 1.0F, {0.5F, 0.5F});
-	const std::optional<glm::vec2> b = sys.findValidPositionNear(origin, 1.0F, {0.5F, 0.5F});
-	ASSERT_TRUE(a.has_value());
-	ASSERT_TRUE(b.has_value());
-	EXPECT_EQ(*a, *b);
-}
-
-TEST_F(NavigationSystemTest, FindValidPositionNearHonorsPreferredDirOnOpenGround) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	wireArea(world, sys);
-	sys.setConstructionWorld(&cw);
-	settle(sys);
-
-	const glm::vec2				   origin{2.0F, 2.0F};
-	const float					   minDist = 2.0F;
-	const std::optional<glm::vec2> result  = sys.findValidPositionNear(origin, minDist, {1.0F, 0.0F});
-	ASSERT_TRUE(result.has_value());
-	EXPECT_NEAR(result->x, origin.x + minDist, 0.001F);
-	EXPECT_NEAR(result->y, origin.y, 0.001F);
-}
-
-// Every ring candidate refused and only the origin's own spot acceptable: no target, not the origin.
-TEST_F(NavigationSystemTest, FindValidPositionNearWithAcceptNeverAnswersTheOriginItself) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	wireArea(world, sys);
-	sys.setConstructionWorld(&cw);
-	settle(sys);
-
-	const glm::vec2 origin{2.0F, 2.0F};
-	ASSERT_TRUE(meshClear(sys, origin));
-	const auto onlyTheOrigin = [&](glm::vec2 candidate) { return glm::distance(candidate, origin) < 0.5F; };
-	EXPECT_FALSE(sys.findValidPositionNear(origin, 1.0F, {1.0F, 0.0F}, onlyTheOrigin).has_value());
-}
-
-TEST_F(NavigationSystemTest, FindValidPositionNearOffMeshedGroundReturnsNullopt) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	wireArea(world, sys);
-	sys.setConstructionWorld(&cw);
-	settle(sys);
-
-	ASSERT_FALSE(sys.inSimArea(kUnmeshed));
-	EXPECT_FALSE(sys.findValidPositionNear(kUnmeshed, 1.0F).has_value());
 }
 
 // With nothing pending finishPendingBuilds changes nothing; after an edit it returns with the
@@ -7492,9 +7399,6 @@ TEST_F(NavigationSystemTest, PositionChecksHoldAfterTheChunkUnloads) {
 	ASSERT_TRUE(nearest.has_value());
 	EXPECT_TRUE(sys.isValidPosition(*nearest));
 	EXPECT_LT(glm::distance(*nearest, obstacleAt), 4.0F);
-	const std::optional<glm::vec2> placed = sys.findValidPositionNear(obstacleAt, 0.0F);
-	ASSERT_TRUE(placed.has_value());
-	EXPECT_TRUE(sys.isValidPosition(*placed));
 	EXPECT_TRUE(sys.isPointBuildableOnceCleared(obstacleAt)) << "a placed obstacle is cleared to build, not built round";
 }
 
@@ -7684,7 +7588,6 @@ TEST_F(NavigationSystemTest, NoMeshedGroundIsNeverValid) {
 		  EXPECT_FALSE(nav.nearestPathablePoint(kUnmeshed).has_value());
 		  EXPECT_FALSE(nav.nearestPathablePoint(kUnmeshed, kAgentRadius).has_value());
 		  EXPECT_FALSE(nav.nearestTerrainWalkablePoint(kUnmeshed).has_value());
-		  EXPECT_FALSE(nav.findValidPositionNear(kUnmeshed).has_value());
 		  EXPECT_FALSE(nav.connected(kUnmeshed, kUnmeshed));
 	};
 	nothingValid(rig.nav);
