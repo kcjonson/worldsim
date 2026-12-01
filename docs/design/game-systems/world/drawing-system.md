@@ -21,7 +21,7 @@ One set of drawing tools for everything the player draws on the ground: foundati
 | Catch | The distance within which the pointer takes something (a corner, an edge, a guide, a crossing, the close, a common length), in screen pixels |
 | Guide | A line through a point along a direction, drawn while the pointer is on it |
 | Helper | A Drawing Settings switch that turns on one kind of snapping together with what it draws |
-| Commit | The moment a shape, a segment, or a stroke becomes the use's: a blueprint, a field, a zone |
+| Commit | The moment a shape, a segment, or a painted area becomes the use's: a blueprint, a field, a zone |
 | Add, Subtract | What a committed shape does to the use's existing shape it overlaps: grows it, or cuts it |
 
 ## Uses
@@ -121,15 +121,15 @@ Backspace removes the last point. If something else commits across a placed segm
 A brush swept over the ground. Paint suits areas that follow the land, like a field along a river bank that leaves out a stony patch.
 
 - **Brush.** A circle or a square, picked in the config strip, the square's sides on the world axes. Its size is its width (the circle's diameter, the square's side) in metres, from 1 m to 20 m, 4 m to start. The typed `[` and `]` characters (whatever keys make them on the player's keyboard) step it down and up by a tenth of its current size, rounded to 0.1 m, and the strip has a size readout with smaller and larger buttons. Shape and size are kept between games in Drawing Settings, with no control there of their own.
-- **Cursor.** The brush is drawn at the pointer at its true size on the ground, an outline in the add or subtract colour, so the player sees what a stroke will cover at every zoom. Changing the size shows the previous outline briefly, fading.
-- **Stroke.** Press and drag: the ground the brush passes over fills as a preview. A click without a drag paints one dab, the brush's own shape.
-- **Commit on release.** Releasing the button commits the stroke. There is no accept step. A stroke that overlaps the use's existing shape adds to it ([Add and subtract](#add-and-subtract)); one that overlaps nothing makes a new shape.
-- **Cancel.** Esc or right-click during a stroke drops that stroke; with no stroke in progress, either leaves the tool.
+- **Cursor.** The brush is drawn at the pointer at its true size on the ground, an outline in the add or subtract colour, so the player sees what a drag will cover at every zoom. Changing the size shows the previous outline briefly, fading.
+- **One movement.** Painting is a single movement: press to start, drag, release to end. The ground the brush passes over fills as a preview while the button is held. A click without a drag paints one dab, the brush's own shape.
+- **Commit on release.** Releasing the button commits what was painted. There is no accept step and nothing to build up before committing. A painted area that overlaps the use's existing shape adds to it ([Add and subtract](#add-and-subtract)); one that overlaps nothing makes a new shape.
+- **Cancel.** Esc or right-click while the button is held drops what this movement painted; with the button up, either leaves the tool.
 - **No snapping.** The brush follows the pointer. Snap geometry, guides, and rounding don't apply, and Alt changes nothing.
-- **Clean outline.** A committed stroke becomes a polygon: the swept brush, joined with or cut from the existing shape by the rules below, then simplified so no point sits closer to the line through its neighbours than 5 cm or 1% of the brush size, whichever is larger. A circle brush is a 32-sided polygon. The shape the player sees after the commit is that polygon, never the dabs.
-- **Point limit.** An area drawn with Paint holds at most 1,000 points across its whole outline, holes included. While a stroke would take the shape past it, the preview reads red ("Too complex"); releasing drops the stroke, the shape stays as it was, and a toast says why ("Shape too complex: 1,000 points at most").
+- **Clean outline.** What a movement paints becomes a polygon as the drag goes, not only at the release: the swept brush, joined with or cut from the existing shape by the rules below, then simplified so no point sits closer to the line through its neighbours than 5 cm or 1% of the brush size, whichever is larger. A circle brush is a 32-sided polygon. The preview is that polygon, so the point count it holds is the one the release commits, and the shape after the commit is that polygon, never the dabs.
+- **Point limit.** An area drawn with Paint holds at most 1,000 points across its whole outline, holes included. While the movement would take the shape past it, the preview reads red ("Too complex"); releasing drops what it painted, the shape stays as it was, and a toast says why ("Shape too complex: 1,000 points at most").
 
-The config strip shows the area the stroke adds or removes beside the shape's total (`Area 1,180 m²  -46`), and the use's own readout under the brush (a field shows the ground's suitability there).
+The config strip shows the area the movement adds or removes beside the shape's total (`Area 1,180 m²  -46`), and the use's own readout under the brush (a field shows the ground's suitability there).
 
 ## Add and subtract
 
@@ -260,7 +260,7 @@ One rule: solid means geometry, dotted and part transparent means alignment, sma
 
 - Validity colours the shape in progress: blueprint blue when valid, red when the commit would refuse it, with the reason beside the pointer and in the config strip. A refused click also toasts the reason ("Invalid point: corner too tight").
 - A pointer that hasn't visibly moved since a click proposes nothing about what that click placed: no "points too close", nothing red, and the strip shows the mode's hint. A click there places nothing and says nothing. The first visible move, of the mouse or of the camera under it, brings back every refusal that applies.
-- Freeform's faint fill from the third point, Rectangle's fill and outline while its second corner is pending, and Paint's fill under the stroke.
+- Freeform's faint fill from the third point, Rectangle's fill and outline while its second corner is pending, and Paint's fill under the brush's path.
 - Freeform's close halo when the shape can close.
 - The length label beside the segment being drawn (`4.00 m`, `=` on a common length), Rectangle's size label at the pointer (`4 m x 3 m`), and Paint's brush outline.
 - The use's running readouts in the config strip.
@@ -319,7 +319,7 @@ Keys per mode:
 | Rectangle | Click: place two opposite corners (or drag). Ctrl: hold to subtract. Backspace / Esc / Right-click: drop the first corner. Esc again: leave the tool. Alt: hold to place the raw cursor (no snapping). |
 | Freeform | Click: place a point. Click point 1: close the shape. Ctrl: hold to subtract. Backspace: undo a point. Esc / Right-click: cancel the shape. Esc again: leave the tool. Alt: hold to turn snapping off. |
 | Polyline | Click: place a point. Click point 1: close the loop. Double-click / Enter: end the chain. Right-click: end the chain and leave the tool. Backspace: undo a point. Esc: end the chain. Esc again: leave the tool. Alt: hold to turn snapping off. |
-| Paint | Drag: paint. Click: paint one dab. Ctrl: hold to subtract. [ / ]: smaller or larger brush. Esc / Right-click: cancel the stroke. Esc again: leave the tool. |
+| Paint | Drag: paint. Click: paint one dab. Ctrl: hold to subtract. [ / ]: smaller or larger brush. Esc / Right-click: drop what is being painted. Esc again: leave the tool. |
 
 A use without Subtract drops the Ctrl line. A use adds its own rows (the wall tool's Ctrl+click edge fill, the field tool's Q / E to turn rows).
 
@@ -340,10 +340,10 @@ Legend lines, in Freeform and Polyline only (Rectangle, Paint, and the opening t
 | Input | Effect |
 |-------|--------|
 | Click | Place a point; in Rectangle, a corner; in Paint, one dab. With no tool active, select |
-| Press, drag, release | Rectangle: the rectangle from the press to the release. Paint: a stroke, committed on release |
+| Press, drag, release | Rectangle: the rectangle from the press to the release. Paint: one painted area, committed on release |
 | Click the first point | Close a Freeform shape; close a Polyline loop |
 | Double-click, Enter | End a Polyline chain (a double-click's first click places the final point) |
-| Esc | Drop what's in progress (a Freeform shape, Rectangle's first corner, a Paint stroke) or end a Polyline chain; again, with nothing in progress, leave the tool |
+| Esc | Drop what's in progress (a Freeform shape, Rectangle's first corner, what is being painted) or end a Polyline chain; again, with nothing in progress, leave the tool |
 | Right-click | As Esc, except Polyline, where it ends the chain and leaves the tool |
 | Backspace | Undo the last point; drop Rectangle's first corner |
 | Ctrl (hold) | Subtract, in Rectangle, Freeform, and Paint |
