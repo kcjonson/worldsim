@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 187 82">
+  <rect x="0" y="0" width="187" height="82" fill="#cdb882"/>
+  <rect x="124" y="0" width="63" height="82" fill="#6b7a56"/>
+  <path d="M5 9 C3 22 3 60 5 73 L33 75 C37 62 37 21 33 7 Z" fill="#dcc995" stroke="#8a7444" stroke-width="1.5"/>
+  <line fill="none" x1="124" y1="0" x2="124" y2="82" stroke="#4a5640" stroke-width="2"/>
+  <g data-lod="24">
+    <path fill="none" d="M40 27 L70 26.4 L98 27.6 L122 27" stroke="#a8925e" stroke-width="1.5"/>
+    <path fill="none" d="M40 55 L66 55.6 L94 54.6 L122 55.3" stroke="#a8925e" stroke-width="1.5"/>
+    <path fill="none" d="M132 6 L132 76 M180 6 L180 76" stroke="#8a9670" stroke-width="2"/>
+    <path fill="none" d="M19 10 C17 30 17 52 19 72" stroke="#b8954f" stroke-width="1"/>
+  </g>
+  <g data-lod="60">
+    <path fill="none" d="M48 12 L54 10 M66 15 L73 14 M88 9 L94 11 M104 16 L111 14 M52 40 L58 38 M76 43 L83 42 M100 38 L106 40 M58 68 L65 66 M82 71 L88 72 M108 66 L114 68" stroke="#b8954f" stroke-width="1"/>
+    <path fill="none" d="M44 1 L46 4 M60 0.5 L59 4 M78 1 L80 4.5 M96 0.5 L95 4 M112 1 L114 4 M50 81 L52 78 M70 81.5 L69 78 M90 81 L92 77.5 M108 81.5 L107 78" stroke="#e3cf8c" stroke-width="1"/>
+    <path fill="none" d="M9 20 L14 18 M10 34 L16 33 M9 48 L15 50 M10 62 L16 60 M24 16 L29 18 M25 40 L30 38 M24 64 L29 66" stroke="#b8954f" stroke-width="1"/>
+    <path fill="none" d="M140 14 L170 15 M138 30 L172 29 M140 46 L168 47 M138 62 L172 61" stroke="#5c6a49" stroke-width="1"/>
+  </g>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 194 22">
+  <rect x="0" y="0" width="194" height="22" fill="#7b5232"/>
+  <rect x="0" y="0" width="8" height="22" fill="#6b4423"/>
+  <rect x="186" y="0" width="8" height="22" fill="#6b4423"/>
+  <line fill="none" x1="8" y1="0" x2="8" y2="22" stroke="#33241a" stroke-width="1.5"/>
+  <line fill="none" x1="186" y1="0" x2="186" y2="22" stroke="#33241a" stroke-width="1.5"/>
+  <line fill="none" x1="8" y1="11" x2="186" y2="11" stroke="#5e3b1e" stroke-width="1.5"/>
+  <g data-lod="24">
+    <rect x="10" y="2" width="6" height="18" fill="#c4a86b"/>
+    <rect x="178" y="2" width="6" height="18" fill="#c4a86b"/>
+    <rect x="94" y="2" width="6" height="18" fill="#c4a86b"/>
+  </g>
+  <g data-lod="60">
+    <path fill="none" d="M24 5 L46 4.6 M62 6 L80 6.4 M110 4 L132 4.5 M150 6 L170 5.6" stroke="#6e4522" stroke-width="1"/>
+    <path fill="none" d="M30 16 L52 16.4 M70 17 L86 16.6 M118 16 L140 16.5 M156 17 L174 16.6" stroke="#6e4522" stroke-width="1"/>
+    <path fill="none" d="M10 6 L16 3 M10 11 L16 8 M10 16 L16 13 M178 6 L184 3 M178 11 L184 8 M178 16 L184 13 M94 6 L100 3 M94 11 L100 8 M94 16 L100 13" stroke="#8a7444" stroke-width="1"/>
+  </g>
+</svg>

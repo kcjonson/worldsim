@@ -6116,17 +6116,25 @@ namespace ecs::test {
 
 		[[nodiscard]] float need(EntityID colonist, NeedType type) { return getNeeds(colonist)->get(type).value; }
 
-		/// A bed he remembers at kPile, 6 m from where he stands, of a sleepable definition.
-		void rememberBed(EntityID colonist) {
+		/// A bed he remembers at `at` (kPile, 6 m from where he stands), of a sleepable definition at quality 70.
+		void rememberBed(EntityID colonist, glm::vec2 at = kPile) {
 			auto& registry = assets::AssetRegistry::Get();
 			if (registry.getDefinition("Test_Bed") == nullptr) {
 				assets::AssetDefinition bed;
 				bed.defName = "Test_Bed";
-				bed.capabilities.sleepable = assets::SleepableCapability{};
+				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
 				registry.registerTestDefinition(std::move(bed));
 			}
 			const uint32_t bed = registry.getDefNameId("Test_Bed");
-			world->getComponent<Memory>(colonist)->rememberWorldEntity(kPile, bed, registry.getCapabilityMask(bed));
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(at, bed, registry.getCapabilityMask(bed));
+		}
+
+		/// Whether his task holds a use claim on the bed at `at`.
+		[[nodiscard]] bool holdsBed(EntityID colonist, glm::vec2 at = kPile) {
+			const uint64_t key = hashWorldEntity(at, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
+			return std::ranges::any_of(getTask(colonist)->claims, [key](const Claim& claim) {
+				return claim.kind() == ClaimKind::Use && claim.target() == key;
+			});
 		}
 
 		[[nodiscard]] int piles() {
@@ -6218,8 +6226,8 @@ namespace ecs::test {
 		EXPECT_EQ(piles(), 0);
 	}
 
-	// A bed 6 m off is taken before the ground he stands on: he walks there, lies down asleep, and the bed's quality pays
-	// the whole 60 at the end.
+	// A bed 6 m off is taken before the ground he stands on: he walks there holding it, lies down asleep, and the bed's
+	// quality, 70, pays 42 of the 60 at the end, when the bed is his no longer.
 	TEST_F(ReliefOnArrivalTest, ATiredColonistWalksToHisBedAndSleepsThereAtItsQuality) {
 		const auto colonist = createActingColonist(kStart);
 		rememberBed(colonist);
@@ -6227,30 +6235,121 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
 		EXPECT_EQ(getTask(colonist)->reason, "Energy at 20% (6m away)");
 		EXPECT_TRUE(getTask(colonist)->boundForSleep) << "bound for sleep from the choice, the walk included";
+		EXPECT_TRUE(holdsBed(colonist)) << "the bed is his from when he sets out";
 
 		walkToTheEnd(colonist);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		EXPECT_TRUE(getTask(colonist)->boundForSleep);
+		EXPECT_TRUE(holdsBed(colonist)) << "and while he sleeps";
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "asleep at the bed";
 		finishAction(colonist);
 		EXPECT_FALSE(getTask(colonist)->boundForSleep) << "awake once the sleep ends";
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Energy), 80.0F) << "a bed's quality is 1";
+		EXPECT_FALSE(holdsBed(colonist)) << "released when he wakes";
+		EXPECT_NEAR(need(colonist, NeedType::Energy), 62.0F, 1e-4F) << "60 at the bed's 70 of 100";
 		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"});
 	}
 
-	// Two tired colonists and one bed: a bed is not claimed, so both set out for it.
-	TEST_F(ReliefOnArrivalTest, TwoTiredColonistsBothSetOutForOneBed) {
-		const auto first = createActingColonist(kStart);
-		const auto second = createActingColonist(kStart + glm::vec2(0.0F, 1.0F));
+	// Two tired colonists and one bed: the first to choose holds it, and the second, passing it over, sleeps where he
+	// stands.
+	TEST_F(ReliefOnArrivalTest, TwoTiredColonistsAndOneBedOneTakesItTheOtherSleepsOnTheGround) {
+		const glm::vec2 secondAt = kStart + glm::vec2(0.0F, 1.0F);
+		const auto		first = createActingColonist(kStart);
+		const auto		second = createActingColonist(secondAt);
 		rememberBed(first);
 		rememberBed(second);
 		getNeeds(first)->get(NeedType::Energy).value = 20.0F;
 		getNeeds(second)->get(NeedType::Energy).value = 20.0F;
 		world->update(kTick);
+		ASSERT_TRUE(running(first, "human/sleep"));
+		ASSERT_TRUE(running(second, "human/sleep"));
+		const bool firstHasIt = glm::distance(getTask(first)->chain.stepTarget.position, kPile) < 0.5F;
+		const EntityID inBed = firstHasIt ? first : second;
+		const EntityID onGround = firstHasIt ? second : first;
+		EXPECT_LT(glm::distance(getTask(inBed)->chain.stepTarget.position, kPile), 0.5F) << "one has the bed";
+		EXPECT_TRUE(holdsBed(inBed));
+		EXPECT_LT(
+			glm::distance(getTask(onGround)->chain.stepTarget.position, world->getComponent<Position>(onGround)->value), 0.5F
+		) << "the other the ground where he stands";
+		EXPECT_FALSE(holdsBed(onGround));
+	}
+
+	// Two tired colonists and two beds: one each.
+	TEST_F(ReliefOnArrivalTest, TwoTiredColonistsAndTwoBedsTakeOneEach) {
+		const glm::vec2 otherBed = kPile + glm::vec2(0.0F, 3.0F);
+		const auto		first = createActingColonist(kStart);
+		const auto		second = createActingColonist(kStart + glm::vec2(0.0F, 1.0F));
 		for (const EntityID colonist : {first, second}) {
-			EXPECT_TRUE(running(colonist, "human/sleep"));
-			EXPECT_LT(glm::distance(getTask(colonist)->chain.stepTarget.position, kPile), 0.5F) << "the bed";
+			rememberBed(colonist);
+			rememberBed(colonist, otherBed);
+			getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
 		}
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "human/sleep"));
+		ASSERT_TRUE(running(second, "human/sleep"));
+		EXPECT_TRUE(holdsBed(first) != holdsBed(second)) << "the bed at kPile is one colonist's";
+		EXPECT_TRUE(holdsBed(first, otherBed) != holdsBed(second, otherBed)) << "and the other bed the other's";
+	}
+
+	// A bed crated under him is forgotten when he sees it (vision forgets a re-crated item, VisionSystemTest), and that
+	// ends the sleep unpaid: no Energy, no finished sleep for a thought to come of, and the bed no longer his.
+	TEST_F(ReliefOnArrivalTest, ASleepEndsUnpaidWhenHisBedIsCratedUnderHim) {
+		std::vector<std::string> finished;
+		world->getSystem<ActionSystem>().addActionObserver([&finished](const ActionEvent& event) {
+			if (event.moment == ActionMoment::Finished && event.action.valid()) {
+				finished.push_back(ecs::testing::shippedEntries().actions[event.action.index].id);
+			}
+		});
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		world->update(1.0F);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+
+		world->getComponent<Memory>(colonist)->forgetWorldEntity(kPile, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
+		world->update(kTick);
+		EXPECT_FALSE(
+			running(colonist, "human/sleep") && glm::distance(getTask(colonist)->chain.stepTarget.position, kPile) < 0.5F &&
+			getTask(colonist)->chain.stepTarget.kind == ChainTarget::Kind::Thing
+		) << "the sleep at the bed ends (one on the ground may follow)";
+		EXPECT_FALSE(holdsBed(colonist));
+		EXPECT_LT(need(colonist, NeedType::Energy), 20.0F + 1.0F) << "nothing paid";
+		EXPECT_TRUE(std::ranges::find(finished, "human/sleep") == finished.end()) << "no finished sleep";
+	}
+
+	// Woken by a critical need, he lets the bed go.
+	TEST_F(ReliefOnArrivalTest, ASleeperWokenByACriticalNeedReleasesHisBed) {
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		addKnownShore(colonist, {-14.0F, 0.0F});
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		ASSERT_TRUE(holdsBed(colonist));
+
+		getNeeds(colonist)->get(NeedType::Thirst).value = 5.0F;
+		for (int tick = 0; tick < 40 && running(colonist, "human/sleep"); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_FALSE(running(colonist, "human/sleep")) << "woken";
+		EXPECT_FALSE(holdsBed(colonist));
+	}
+
+	// Leaving the colony on his way to bed, he decides again, and the bed is not held past that decision unless he takes
+	// it again for the sleep he still needs.
+	TEST_F(ReliefOnArrivalTest, LeavingTheColonyOnTheWayToBedHoldsItOnlyForTheSleepHeStillTakes) {
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		ASSERT_TRUE(holdsBed(colonist));
+
+		leaveColony(*world, colonist);
+		world->update(kTick);
+		EXPECT_EQ(holdsBed(colonist), running(colonist, "human/sleep")) << "the claim lives on his sleep and nowhere else";
 	}
 
 	// Set out for his bed, Energy restored on the way: he does not lie down where the walk ends. On main he slept whatever
@@ -6264,6 +6363,7 @@ namespace ecs::test {
 
 		walkToTheEnd(colonist);
 		EXPECT_FALSE(running(colonist, "human/sleep")) << "the trip ended where the walk did";
+		EXPECT_FALSE(holdsBed(colonist)) << "and the bed with it";
 		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 		world->update(kTick);
 		EXPECT_TRUE(started.empty());

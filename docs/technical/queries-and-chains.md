@@ -602,12 +602,13 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </need>
   <chain id="sleep">
     <go query="place_to_sleep"/>
-    <do action="sleep"/>
+    <do action="sleep" claims="use"><ends on="target_gone"/></do>
   </chain>
   <query id="place_to_sleep">
     <from capability="sleepable"/>
     <from place="here"/>
-    <prefer fact="sleep_quality" below="1"/>
+    <prefer fact="is_place"/>
+    <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
   <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
@@ -705,9 +706,16 @@ Any known latrine is taken before a spot on the ground, at any distance. With no
 off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
 for the next one, and with no spot left the colonist relieves itself where it stands.
 
-Sleep takes any known bed it can get to before the ground, at any distance, the nearest by straight line, and the
-ground where the colonist stands when it knows none it can get to. A bed is not claimed, so two colonists may lie
-down in one. A sleep on the ground starts where the colonist stands, with no walk; one walked to a bed is
+Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
+lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
+is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
+Sleeping Spot (55) up to 15 m farther. A bed is claimed (`claims="use"` on the sleep) from selection until the
+sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
+is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
+gone (vision does not remember a crated item), and the sleep's `target_gone` ends it unpaid; he decides again. A
+sleepable thing must sleep better than the ground, or the game config load fails,
+since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
+with no walk; one walked to a bed is
 [re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
 lie down.
 
@@ -930,7 +938,7 @@ low-mood behavior's roll multiplier can read what its query weighed.
 | `waste_nearby` | item | 0 and up | at a place, the sum, over remembered waste things (bio piles) within the tuned distance `r`, of `1 - d/r` for each at distance `d`; 0 on a thing |
 | `food_nearby` | item | 0 and up | the same sum over remembered edible things within its tuned distance, at a place; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `grid`) rather than a thing |
-| `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, 1 at a sleepable thing, 0 at a thing that is not sleepable |
+| `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
 | `below_destination` | item | 0 or 1 | for a box candidate, its priority for the goal's item is strictly below the destination's |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |

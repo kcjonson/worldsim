@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Straw Bed - a single bed for one colonist: a low frame of split timber 2.0 m long and 0.9 m wide,
+     lashed with plant fiber, holding a coarse tick stuffed with dried reed and grass fiber, a straw
+     pillow at the head and a wool blanket folded over the foot. The frame's rails are 0.22 m high
+     and the mattress sits on them to 0.36 m; a headboard of three slabs lashed between two posts
+     stands 0.6 m at the head end. It is lower than a colonist's eye, so he sees over it. He gets into
+     it from a strip along its front (its use area); the strip is its clearance, so a row of beds
+     stands with room to get into each, and its back and ends have none, so it backs onto a wall.
+     Its quality is Good: a real bed, a long way short of a proper one. Crafted, it comes out
+     packaged and is set up where the player places it. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>StrawBed</defName>
+    <label>Straw Bed</label>
+    <assetType>parts</assetType>
+    <category>Furniture</category>
+    <handsRequired>2</handsRequired>
+    <detailLevels>8, 24, 60</detailLevels>
+
+    <capabilities>
+      <sleepable quality="70"/>
+    </capabilities>
+
+    <parts>
+      <part name="frame">
+        <footprint><rect minX="-0.94" minY="-0.45" maxX="1.0" maxY="0.45"/></footprint>
+        <height bottom="0" top="0.22"/>
+        <top color="#7B5232"/>
+        <sides color="#7B5232">
+          <face side="front back" drawing="frame-side.svg"/>
+          <face side="left right" drawing="frame-end.svg"/>
+        </sides>
+      </part>
+      <part name="headboard">
+        <footprint><rect minX="-0.03" minY="-0.45" maxX="0.03" maxY="0.45"/></footprint>
+        <height bottom="0" top="0.6"/>
+        <top color="#6B4423"/>
+        <sides color="#6B4423">
+          <face side="left right" drawing="headboard-end.svg"/>
+        </sides>
+      </part>
+      <part name="mattress">
+        <footprint><rect minX="-0.9" minY="-0.41" maxX="0.97" maxY="0.41"/></footprint>
+        <height bottom="0.22" top="0.36"/>
+        <top drawing="mattress-top.svg"/>
+        <sides color="#CDB882">
+          <face side="front" drawing="mattress-front.svg"/>
+          <face side="back" drawing="mattress-back.svg"/>
+          <face side="left" drawing="mattress-head.svg"/>
+          <face side="right" drawing="mattress-foot.svg"/>
+        </sides>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="frame"/>
+      <place part="headboard" x="-0.97"/>
+      <place part="mattress"/>
+    </placements>
+
+    <useAreas>
+      <rect minX="-1.0" minY="0.45" maxX="1.0" maxY="1.15"/>
+    </useAreas>
+    <clearance>
+      <rect minX="-1.0" minY="0.45" maxX="1.0" maxY="1.15"/>
+    </clearance>
+  </AssetDef>
+</AssetDefinitions>

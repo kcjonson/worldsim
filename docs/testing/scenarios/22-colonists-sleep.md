@@ -16,8 +16,9 @@ server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below i
 is in `/api/state?what=colonists`; ids are large numbers (for example 4294967296), so copy it exactly.
 Keep time at normal speed.
 
-No shipped asset is a bed (nothing has the `sleepable` capability), so the ground is the only sleep a
-tester can make; a bed is covered by unit tests.
+Steps 1 to 16 are the ground, with nothing sleepable placed. Steps 17 on use the two sleepable things
+the game ships: the Sleeping Spot (placed for nothing from the Production menu) and the Straw Bed
+(made at a Workbench from 4 Wood and 12 Plant Fiber, comes out crated and is set up beside it).
 
 Read the log with a bounded request, `curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`, soon after
 the step that causes the line (it starts 1000 entries back). An `[AI]` line ends with the target
@@ -44,6 +45,42 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 15. Set Bob's Energy to 100.
 16. Exit the game (`/api/control?action=exit`).
 
+### Sleeping Spot and Straw Bed
+
+Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/ground` that read `buildableNow` true.
+
+17. Spawn a Workbench 4 m from Bob (`/api/dev/spawn?def=Workbench&at=<BX+4>,<BY>`): `what=stations` lists it.
+18. Drop 4 Wood beside it (`/api/dev/give?material=Wood&n=4&where=loose&at=<BX+3>,<BY+2>`).
+19. Drop 12 Plant Fiber beside it (`material=PlantFiber&n=12`, same `at`).
+20. Queue the bed (`/api/dev/craft?recipe=StrawBed&n=1&at=<BX+4>,<BY>`).
+21. Set `/api/dev/time?speed=3`.
+22. Read the log until "Crafted 1 x StrawBed (packaged for placement near station)".
+23. Read the log until "Completed PlacePackaged action": `what=placement` lists a `StrawBed` beside the bench.
+24. Set `time?speed=1`.
+25. Click the bed in the world: its panel shows Straw Bed and a Move button.
+26. Click Move: `what=placement` reads `placing`, `def` `StrawBed`.
+27. Move the pointer to open ground and click: Bob carries the crate there, and `what=placement` lists the bed at the new spot.
+28. Open Production and click Sleeping Spot: `what=placement` reads `placing`, `def` `SleepingSpot`.
+29. Click open ground about 20 m from the bed: `what=placement` lists a `SleepingSpot` at once, with no crate and no colonist work.
+30. Teleport Bob to stand 2 m from the bed's front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`).
+31. Set his Energy to 25: his task's `workTarget` is the bed's position.
+32. Read Bob: `action` is `human/sleep`, standing in the strip along the bed's front.
+33. Read the log after the 8 s: "Completed human/sleep action (restored 42.0%)".
+34. Read Bob's `thoughts.recent`: it gains `slept_in_bed`.
+35. Teleport Bob to stand 1 m from the spot, on its far side from the bed (the bed more than 15 m farther).
+36. Set his Energy to 25: his `workTarget` is the spot.
+37. Read the log after the 8 s: "Completed human/sleep action (restored 33.0%)", and no `slept_in_bed` or `slept_on_ground` is added.
+38. Spawn Al 60 m or more from both (`/api/dev/colonist?at=<x>,<y>&name=Al`).
+39. Set Al's Energy to 25: his task reads "(using ground)" and he sleeps where he stands.
+40. Read the log after the 8 s: "Completed human/sleep action (restored 30.0%)".
+41. Spawn Cy 1 m from Bob, near the bed.
+42. Pause, and set Bob's Energy to 25 and Cy's Energy to 25.
+43. Resume: one of them heads for the bed and the other sleeps on the spot or the ground; they never stand in the bed's strip together.
+44. Read both after the 8 s: each slept through to "Completed human/sleep action", and neither was woken.
+45. Make a crated bed far from everyone (`/api/dev/package?def=StrawBed&at=<x>,<y>`).
+46. Spawn Di 3 m from it and set her Energy to 25: she sleeps on the ground, "(using ground)", not at the crate.
+47. Exit the game.
+
 ---
 
 ## Pass / fail
@@ -51,6 +88,11 @@ point `(x, y)`; read that, not the arrow or the `(tier N, score N)` part before 
 **Pass:** Bob lies down where he stands, stays still for 8 s, gains 30 Energy at the end and not
 before, records one `slept_on_ground`, and a critical thirst wakes him to drink without paying the
 sleep.
+
+From step 17: the bed is crafted, crated, and set up where the player moves it; the spot is there
+the moment it is placed; a sleep pays 42 in the bed, 33 on the spot, and 30 on the ground; the bed
+wins over the spot unless the spot is more than 15 m nearer; one sleeper per bed; and a colonist who
+has seen no bed, or only a crate, sleeps on the ground.
 
 **Fail:** Bob walks somewhere to sleep with no bed known; Energy rises during the sleep; the sleep
 pays a value other than 30 on the ground; critical thirst leaves him asleep; a woken sleep pays out.

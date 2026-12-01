@@ -3817,7 +3817,7 @@ namespace ecs::test {
 	TEST_F(SleepReleaseTest, AnotherColonistIsOfferedWhatACarrierWalkingToHisBedCarries) {
 		assets::AssetDefinition bed;
 		bed.defName = "Bed";
-		bed.capabilities.sleepable = assets::SleepableCapability{};
+		bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
 		remember(sleeper, {8.0F, 0.0F}, "Bed", assets::CapabilityType::Sleepable);
 		decide(sleeper);
@@ -3827,7 +3827,7 @@ namespace ecs::test {
 		ASSERT_TRUE(running(sleeper, "human/sleep"));
 		ASSERT_EQ(getTask(sleeper)->state, TaskState::Moving) << "walking to the bed";
 		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
-		EXPECT_EQ(indexedClaimsOf(sleeper), 0U) << "bound for sleep, its record holds nothing";
+		EXPECT_EQ(indexedClaimsOf(sleeper), 1U) << "bound for sleep, he holds his bed and his record holds nothing";
 		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
 
 		const EntityID other = createColonist({0.5F, 0.0F});

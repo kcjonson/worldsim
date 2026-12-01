@@ -406,7 +406,7 @@ namespace ecs::test {
 				registry.registerTestDefinition(std::move(tree));
 				assets::AssetDefinition bed;
 				bed.defName = "Bed";
-				bed.capabilities.sleepable = assets::SleepableCapability{};
+				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
 				registry.registerTestDefinition(std::move(bed));
 			}
 
@@ -2560,7 +2560,7 @@ namespace ecs::test {
 		setNeed(colonist, NeedType::Energy, 20.0F);
 		ASSERT_TRUE(startChainAt(colonist, "sleep_in_bed", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "sleep_in_bed"); }));
-		EXPECT_NEAR(need(colonist, NeedType::Energy), 60.0F, 0.01F) << "a bed's quality is 1";
+		EXPECT_NEAR(need(colonist, NeedType::Energy), 48.0F, 0.01F) << "40 at the bed's quality, 70 of 100";
 	}
 
 	TEST_F(ChainsTest, AHaveIsMetByAPackageAlreadyAtItsPlacement) {

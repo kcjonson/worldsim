@@ -188,6 +188,10 @@ namespace assets {
 		std::optional<StorageCapability>	 storage;
 		std::optional<WashableCapability>	 washable;
 
+		/// How well a creature sleeps on it, 0 to 1 as facts weigh: the sleepable quality over 100; 0 when it is
+		/// not sleepable.
+		[[nodiscard]] float sleepQuality() const { return sleepable.has_value() ? sleepable->quality / kQualityHighest : 0.0F; }
+
 		/// Check if entity has any capabilities
 		[[nodiscard]] bool hasAny() const {
 			return edible.has_value() || drinkable.has_value() || sleepable.has_value() || toilet.has_value() || waste.has_value() ||

@@ -853,7 +853,8 @@ namespace ecs {
 		const ChainGoal&	 goal = progress.goal;
 		const bool			 use = (step.claims & bit(assets::ClaimKind::Use)) != 0;
 		const bool			 sourceQuantity = (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0;
-		if ((use || sourceQuantity) && target.resolved()) {
+		// A place (the ground where he stands) is nobody's to take.
+		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place) {
 			// A step naming both holds the one its target fits.
 			const bool fromSource =
 				sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity || target.kind == ChainTarget::Kind::Box);

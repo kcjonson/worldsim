@@ -237,10 +237,15 @@ class ActionSystemTest : public ::testing::Test {
 		berryDef.itemProperties->stackSize = 20;
 		berryDef.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(berryDef));
+		// A bed at 70 and a sleeping spot at 55, as the Straw Bed and the Sleeping Spot ship.
 		assets::AssetDefinition bed;
 		bed.defName = "Bed";
-		bed.capabilities.sleepable = assets::SleepableCapability{};
+		bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
 		assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+		assets::AssetDefinition spot;
+		spot.defName = "SleepingSpot";
+		spot.capabilities.sleepable = assets::SleepableCapability{.quality = 55.0F};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(spot));
 
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 		shippedChains = ecs::testing::WiredChains::of(
@@ -327,10 +332,10 @@ class ActionSystemTest : public ::testing::Test {
 	}
 
 	/// A bed the colonist remembers where he stands.
-	ChainTarget bedWhereHeStands(EntityID entity) {
+	ChainTarget bedWhereHeStands(EntityID entity, const std::string& defName = "Bed") {
 		auto&			registry = assets::AssetRegistry::Get();
 		const glm::vec2 at = world->getComponent<Position>(entity)->value;
-		const uint32_t	bed = registry.getDefNameId("Bed");
+		const uint32_t	bed = registry.getDefNameId(defName);
 		world->getComponent<Memory>(entity)->rememberWorldEntity(at, bed, registry.getCapabilityMask(bed));
 		ChainTarget target;
 		target.kind = ChainTarget::Kind::Thing;
@@ -603,12 +608,18 @@ TEST_F(ActionSystemTest, SleepRestorationAffectedByQuality) {
 	// Ground sleep restores 30% (60 * 0.5 quality)
 	EXPECT_FLOAT_EQ(needs->get(NeedType::Energy).value, 70.0F); // 40 + 30
 
-	// At a bed the same sleep restores 60.
+	// On a sleeping spot (55) the same sleep restores 33, and in a bed (70) 42: 60 at the place's quality.
+	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy, bedWhereHeStands(colonist, "SleepingSpot"));
+	setNeedValue(colonist, NeedType::Energy, 20.0F);
+	world->update(0.1F);
+	world->update(8.0F);
+	EXPECT_NEAR(needs->get(NeedType::Energy).value, 53.0F, 1e-4F); // 20 + 33
+
 	setupArrivedOnChain(colonist, "human/sleep", NeedType::Energy, bedWhereHeStands(colonist));
 	setNeedValue(colonist, NeedType::Energy, 20.0F);
 	world->update(0.1F);
 	world->update(8.0F);
-	EXPECT_FLOAT_EQ(needs->get(NeedType::Energy).value, 80.0F); // 20 + 60
+	EXPECT_NEAR(needs->get(NeedType::Energy).value, 62.0F, 1e-4F); // 20 + 42
 }
 
 // The relief for both, Bladder at 20 and Digestion at 25: both relieved, 5 s, a pile where he stands. The bowels alone,
