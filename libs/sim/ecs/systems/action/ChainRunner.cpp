@@ -790,7 +790,7 @@ namespace ecs {
 		if (auto* ai = decisionSystem()) {
 			query.claims = &ai->claimIndex();
 			if (readsBoxes) {
-				query.boxes = ai->colonyBoxes(query.boxesStamp);
+				query.boxes = ai->storageContainers(query.boxesStamp);
 			}
 		}
 		query.world = world;

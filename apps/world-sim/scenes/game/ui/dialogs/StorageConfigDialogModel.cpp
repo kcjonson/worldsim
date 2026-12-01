@@ -3,6 +3,7 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
 #include <assets/AssetRegistry.h>
+#include <ecs/StorageChanges.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/StorageConfiguration.h>
 
@@ -184,6 +185,7 @@ bool StorageConfigDialogModel::addRule(ecs::World& world) {
 	};
 
 	config->addRule(rule);
+	ecs::storageChanged(world);
 	return true;
 }
 
@@ -207,6 +209,7 @@ bool StorageConfigDialogModel::addCategoryWildcard(ecs::World& world) {
 	};
 
 	config->addRule(rule);
+	ecs::storageChanged(world);
 	return true;
 }
 
@@ -216,6 +219,7 @@ void StorageConfigDialogModel::removeRule(ecs::World& world, size_t ruleIndex) {
 		return;
 	}
 	config->removeRule(ruleIndex);
+	ecs::storageChanged(world);
 }
 
 void StorageConfigDialogModel::addAllCategories(ecs::World& world) {
@@ -244,6 +248,7 @@ void StorageConfigDialogModel::addAllCategories(ecs::World& world) {
 			});
 		}
 	}
+	ecs::storageChanged(world);
 }
 
 void StorageConfigDialogModel::removeAllRules(ecs::World& world) {
@@ -252,6 +257,7 @@ void StorageConfigDialogModel::removeAllRules(ecs::World& world) {
 		return;
 	}
 	config->clear();
+	ecs::storageChanged(world);
 }
 
 void StorageConfigDialogModel::extractAvailableItems(

@@ -37,6 +37,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/StorageChanges.h>
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -426,6 +427,9 @@ namespace world_sim {
 			} else {
 				added = inventory->addItem(material, n);
 			}
+			if (where == "storage" && added > 0) {
+				ecs::storageChanged(*m_ctx.world);
+			}
 			const std::string target = where == "storage" ? "the nearest storage" : "the nearest colonist's " + slot;
 			return answer(added, target, added < n ? giveShortfallReason(*inventory, material, slot) : std::string{});
 		}
@@ -703,6 +707,9 @@ namespace world_sim {
 			return refuse("teleport: " + refusal);
 		}
 		pos->value = {to.x, to.y};
+		if (m_ctx.world->hasComponent<ecs::StorageConfiguration>(id)) {
+			ecs::storageChanged(*m_ctx.world);
+		}
 		if (auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(id)) {
 			target->active = false;
 		}
@@ -1444,6 +1451,7 @@ namespace world_sim {
 		rule.minAmount = minAmount;
 		rule.maxAmount = maxAmount;
 		const size_t replaced = storageConfig->setRule(std::move(rule));
+		ecs::storageChanged(*m_ctx.world);
 
 		LOG_INFO(
 			Game,

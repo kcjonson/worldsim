@@ -1,5 +1,6 @@
 #include "StoreOrDrop.h"
 
+#include "StorageChanges.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Packaged.h"
@@ -90,8 +91,11 @@ namespace ecs {
 				}
 				const uint32_t added = box.inventory->addItem(defName, std::min(remaining, box.room));
 				remaining -= added;
-				if (added > 0 && stored) {
-					stored(box.entity);
+				if (added > 0) {
+					storageChanged(world);
+					if (stored) {
+						stored(box.entity);
+					}
 				}
 				LOG_DEBUG(
 					Engine, "[Action] Stored %u x %s in storage %llu within reach", added, defName.c_str(), static_cast<unsigned long long>(box.entity)

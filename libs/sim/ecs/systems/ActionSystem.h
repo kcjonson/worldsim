@@ -520,7 +520,7 @@ private:
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor);
 
-	/// The world a runner's query reads, the colony's boxes listed only when `readsBoxes`.
+	/// The world a runner's query reads, the colony's storage containers listed only when `readsBoxes`.
 	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsBoxes);
 
 	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.

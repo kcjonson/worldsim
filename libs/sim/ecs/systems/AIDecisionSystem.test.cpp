@@ -28,6 +28,8 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
+#include "../StorageChanges.h"
+#include "../StoreOrDrop.h"
 #include "../SyntheticEntries.test.h"
 #include "../World.h"
 #include "../WorldSource.h"
@@ -220,13 +222,16 @@ namespace ecs::test {
 		/// Need-source candidates the need searches have asked to admit so far.
 		uint64_t needSourceVisits() { return world->getSystem<AIDecisionSystem>().needSourceVisits; }
 
-		/// Boxes the colony's box knowledge has worked out so far.
+		/// Storage containers the colony's storage knowledge has worked out so far.
 		uint64_t colonyStorageWorkedOut() { return world->getSystem<AIDecisionSystem>().m_colonyStorage.workedOut; }
 		uint64_t boxRoomsReadOut() { return world->getSystem<AIDecisionSystem>().m_boxRooms.readOut; }
 		uint64_t boxPrioritiesReadOut() { return world->getSystem<AIDecisionSystem>().m_boxRooms.priorityReadOut; }
 
 		/// Remaining needs the AI has worked out so far.
 		uint64_t needsWorkedOut() { return world->getSystem<AIDecisionSystem>().m_needs.computed; }
+
+		/// Times the storage container list has been built so far.
+		uint64_t storageContainerListBuilds() { return world->getSystem<AIDecisionSystem>().storageContainerListBuilds; }
 #endif
 
 		/// Drive the private chain-interruption handler directly. This fixture is a friend of
@@ -9832,7 +9837,7 @@ namespace ecs::test {
 		addKnownEntity(knower, kStationAt, assets::AssetRegistry::Get().getDefNameId("Test_UseAreaBox"), assets::CapabilityType::Storage);
 		ColonyStorageKnowledge knowledge;
 		std::vector<queries::KnownBox> listed;
-		listColonyBoxes(*world, assets::AssetRegistry::Get(), knowledge, listed);
+		listStorageContainers(*world, assets::AssetRegistry::Get(), knowledge, listed);
 		ASSERT_EQ(listed.size(), 1U) << "a blocked box's stock is left out of colony_stock";
 		EXPECT_EQ(listed[0].quantity, 3U);
 		EXPECT_TRUE(listed[0].nowhereToStand);
@@ -9843,6 +9848,209 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(useOf(storage), UseState::Usable);
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(storage)->status, GoalStatus::Available);
+	}
+
+	// The storage container list chain queries read (storageContainers) is built again only when something it lists has
+	// changed, and every kind of change is seen by the next read.
+	class StorageContainerListTest : public AIDecisionSystemTest {
+	  protected:
+		void SetUp() override {
+			AIDecisionSystemTest::SetUp();
+			auto& registry = assets::AssetRegistry::Get();
+			ASSERT_NE(registerPullItem(registry, kStone), 0U);
+			assets::AssetDefinition log;
+			log.defName = kLog;
+			log.label = kLog;
+			log.handsRequired = 2;
+			log.category = assets::ItemCategory::RawMaterial;
+			log.capabilities.carryable = assets::CarryableCapability{1};
+			log.itemProperties = assets::ItemProperties{};
+			log.itemProperties->stackSize = 40;
+			log.itemProperties->massKg = 2.5F;
+			registry.registerTestDefinition(std::move(log));
+			registerStorageDef(registry, kStorageContainer);
+			storageContainerDefId = registry.getDefNameId(kStorageContainer);
+			knower = createColonist({0.0F, 0.0F});
+		}
+
+		/// A storage container holding `quantity` of `item` at `at`, which the colony knows.
+		EntityID knownStorageContainer(glm::vec2 at, uint32_t quantity, const std::string& item = kStone) {
+			const EntityID container = makeStorageBox(at, kStorageContainer, item, StoragePriority::Medium, quantity);
+			addKnownEntity(knower, at, storageContainerDefId, assets::CapabilityType::Storage);
+			return container;
+		}
+
+		/// The list's entry for `container`, read as a chain query reads it; nullopt when it lists none.
+		std::optional<queries::KnownBox> listed(EntityID container) {
+			uint64_t stamp = 0;
+			for (const queries::KnownBox& known : world->getSystem<AIDecisionSystem>().storageContainers(stamp)) {
+				if (known.box == container) {
+					return known;
+				}
+			}
+			return std::nullopt;
+		}
+
+		static constexpr const char* kStone = "Test_ListStone";
+		static constexpr const char* kLog = "Test_ListLog";
+		static constexpr const char* kStorageContainer = "Test_ListStorageContainer";
+		uint32_t					 storageContainerDefId = 0;
+		EntityID					 knower = kInvalidEntity;
+	};
+
+	// Colonists walking and deciding, remembering things that are not storage containers, and piles lifted and dropped
+	// away from any storage container change nothing the list reads.
+	TEST_F(StorageContainerListTest, IsNotBuiltAgainWhileColonistsGoAboutThingsThatAreNotStorageContainers) {
+		world->registerSystem<MovementSystem>();
+		world->registerSystem<PhysicsSystem>();
+		const EntityID container = knownStorageContainer({4.0F, 0.0F}, 5);
+		const EntityID walker = createColonist({-6.0F, 0.0F});
+		ASSERT_EQ(listed(container)->quantity, 5U);
+		const glm::vec2 walkerStart = world->getComponent<Position>(walker)->value;
+#ifdef DEVELOPMENT_BUILD
+		const uint64_t built = storageContainerListBuilds();
+#endif
+		auto&			   registry = assets::AssetRegistry::Get();
+		const uint32_t	   stoneId = registry.getDefNameId(kStone);
+		const glm::vec2	   pileAt{-30.0F, 0.0F};
+		uint32_t		   dropped = 0;
+		const DropResourceCallback drop = [&dropped](const std::string&, float, float, uint32_t quantity, glm::vec2) { dropped += quantity; };
+		for (int update = 0; update < 120; ++update) {
+			world->update(0.05F);
+			if (update == 10) {
+				addKnownEntity(walker, {20.0F, 0.0F}, kBerryBushDefId, assets::CapabilityType::Harvestable);
+				addKnownEntity(knower, {22.0F, 3.0F}, kBerryBushDefId + 1, assets::CapabilityType::Harvestable);
+			}
+			if (update == 20) {
+				const EntityID pile = world->createEntity();
+				world->addComponent<Position>(pile, Position{pileAt});
+				world->addComponent<Appearance>(pile, Appearance{kStone});
+				makeLoosePile(*world, pile, stoneId, pileAt, 4);
+				world->getComponent<Inventory>(walker)->addItem(kStone, 4);
+				destroyWorldEntity(*world, pile);
+			}
+			if (update == 30) {
+				ASSERT_EQ(world->getComponent<Inventory>(walker)->removeItem(kStone, 4), 4U);
+				EXPECT_EQ(storeOrDrop(*world, kStone, 4, pileAt, drop), 0U) << "no storage container within reach";
+			}
+			EXPECT_EQ(listed(container)->quantity, 5U);
+		}
+		EXPECT_EQ(dropped, 4U);
+		EXPECT_GT(glm::distance(world->getComponent<Position>(walker)->value, walkerStart), 0.5F) << "he walked";
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(storageContainerListBuilds(), built) << "120 updates and reads with no storage container changed build it no more";
+#endif
+	}
+
+	TEST_F(StorageContainerListTest, SeesAStorageContainersRulesChange) {
+		const EntityID container = knownStorageContainer({4.0F, 0.0F}, 5);
+		ASSERT_EQ(listed(container)->priority, static_cast<uint8_t>(StoragePriority::Medium));
+
+		world->getComponent<StorageConfiguration>(container)->rules[0].priority = StoragePriority::High;
+		storageChanged(*world);
+		EXPECT_EQ(listed(container)->priority, static_cast<uint8_t>(StoragePriority::High));
+	}
+
+	// The list holds the storage containers some colony member remembers: it follows what they see, forget, and who they
+	// are.
+	TEST_F(StorageContainerListTest, FollowsWhichStorageContainersTheColonyMembersRemember) {
+		const glm::vec2 at{-4.0F, 0.0F};
+		const EntityID	container = makeStorageBox(at, kStorageContainer, kStone, StoragePriority::Medium, 3);
+		const EntityID	other = createColonist({8.0F, 0.0F});
+		EXPECT_FALSE(listed(container).has_value()) << "no member has seen it";
+#ifdef DEVELOPMENT_BUILD
+		const uint64_t built = storageContainerListBuilds();
+#endif
+		addKnownEntity(other, {20.0F, 0.0F}, kBerryBushDefId, assets::CapabilityType::Harvestable);
+		EXPECT_FALSE(listed(container).has_value());
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(storageContainerListBuilds(), built) << "remembering a bush is no reason to list the storage containers again";
+#endif
+
+		addKnownEntity(other, at, storageContainerDefId, assets::CapabilityType::Storage);
+		ASSERT_TRUE(listed(container).has_value()) << "the first member to see it makes it the colony's";
+		EXPECT_EQ(listed(container)->quantity, 3U);
+
+		world->getComponent<Memory>(other)->forgetWorldEntity(at, storageContainerDefId);
+		EXPECT_FALSE(listed(container).has_value()) << "forgotten by the only member who knew it";
+
+		addKnownEntity(other, at, storageContainerDefId, assets::CapabilityType::Storage);
+		ASSERT_TRUE(listed(container).has_value());
+		leaveColony(*world, other);
+		EXPECT_FALSE(listed(container).has_value()) << "the only member who remembers it left the colony";
+
+		joinColony(*world, other);
+		EXPECT_TRUE(listed(container).has_value()) << "and is back";
+	}
+
+	TEST_F(StorageContainerListTest, SeesADepositAndAWithdrawal) {
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto&		   actions = world->getSystem<ActionSystem>();
+		const glm::vec2 at{0.0F, 0.0F};
+		const EntityID container = knownStorageContainer(at, 5);
+		ASSERT_EQ(listed(container)->quantity, 5U);
+
+		world->addComponent<Action>(knower, Action{});
+		world->getComponent<Inventory>(knower)->addItem(kStone, 3);
+		Task& task = *getTask(knower);
+		task.type = TaskType::Haul;
+		task.state = TaskState::Arrived;
+		task.targetPosition = at;
+		*world->getComponent<Action>(knower) = Action::Deposit(ecs::testing::shippedActions(), kStone, 3, static_cast<uint64_t>(container), at);
+		actions.update(0.1F);
+		actions.update(2.0F);
+		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kStone), 8U);
+		EXPECT_EQ(listed(container)->quantity, 8U) << "the deposit";
+
+		task.type = TaskType::Harvest;
+		task.state = TaskState::Arrived;
+		task.targetPosition = at;
+		*world->getComponent<Action>(knower) = Action::Withdraw(ecs::testing::shippedActions(), kStone, 2, static_cast<uint64_t>(container), at);
+		actions.update(0.1F);
+		actions.update(2.0F);
+		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kStone), 6U);
+		EXPECT_EQ(listed(container)->quantity, 6U) << "the withdrawal";
+	}
+
+	TEST_F(StorageContainerListTest, SeesAStorageContainerPackagedPlacedElsewhereAndDestroyed) {
+		const glm::vec2 from{4.0F, 0.0F};
+		const glm::vec2 to{-4.0F, 0.0F};
+		const EntityID container = knownStorageContainer(from, 5);
+		addKnownEntity(knower, to, storageContainerDefId, assets::CapabilityType::Storage);
+		ASSERT_FALSE(listed(container)->packaged);
+
+		world->addComponent<Packaged>(container, Packaged{});
+		EXPECT_TRUE(listed(container)->packaged);
+
+		// As an install does: moved to its target, then no longer packaged.
+		world->getComponent<Position>(container)->value = to;
+		world->removeComponent<Packaged>(container);
+		const auto placed = listed(container);
+		ASSERT_TRUE(placed.has_value());
+		EXPECT_FALSE(placed->packaged);
+		EXPECT_EQ(placed->position, to);
+
+		world->destroyEntity(container);
+		EXPECT_FALSE(listed(container).has_value());
+	}
+
+	// One colonist puts goods away in a storage container partway through an update; a colonist deciding after him in it
+	// reads them.
+	TEST_F(StorageContainerListTest, AColonistLaterInTheUpdateSeesGoodsAnotherPutAway) {
+		const EntityID container = knownStorageContainer({0.5F, 0.0F}, 5, kLog);
+		ASSERT_EQ(listed(container)->quantity, 5U);
+
+		Inventory& inventory = *world->getComponent<Inventory>(knower);
+		ASSERT_EQ(addArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
+		Task& task = *getTask(knower);
+		task.type = TaskType::Haul;
+		task.chainStep = 1;
+		task.haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId(kLog);
+		task.state = TaskState::Moving;
+		callHandleChainInterruption(knower, task, inventory, *world->getComponent<Position>(knower), TaskType::Harvest, NeedType::Count);
+		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kLog), 9U) << "the armful went into the storage container within reach";
+
+		EXPECT_EQ(listed(container)->quantity, 9U);
 	}
 
 	// A running chain whose goal's root becomes NowhereToStand is dropped, though it holds against every lower option while
