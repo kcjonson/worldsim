@@ -20,7 +20,7 @@ When a region grows (Add, for a field see [Reshaping a placed field](./farming.m
 
 | Parameter | What it sets |
 |-----------|--------------|
-| Region | The polygon to clear, with holes where the user allows them. Things in a hole are outside the region and are left alone |
+| Region | The polygon to clear |
 | Release | When cleared ground is handed to the user's next work: the whole region at once, once every part is clear, or by position, any part of the region with nothing left standing on it as soon as it is clear, so the next work starts on cleared ground while clearing goes on elsewhere. Released ground is ground; the user's own work cuts its jobs over it, and checks it again when that work starts |
 | Groundcover | Bared: groundcover is removed with nothing to show for it when the user's work starts on that ground. Left: groundcover stays for the user's own work to deal with |
 | Yield | What happens to what the clearing produces and finds (below) |
@@ -33,7 +33,7 @@ One policy, used by every user:
 - A plant with ripe yield is harvested before it is removed: berries in fruit, and seed in its season where the colony knows how to gather it. A felled tree gives its wood, a broken rock its stone.
 - Produce, wood, and stone are hauled by storage, the way any harvest is.
 - Placed items (workbenches, stations, furniture, storage boxes) are uninstalled into their packaged form, and what they hold is hauled by storage; the packaged item is then moved out like any other item.
-- Items and loose things that storage doesn't take are hauled out to the nearest walkable ground outside the region and outside any other zone, field, or foundation footprint. Nothing is ever dropped into one of the region's holes.
+- Items and loose things that storage doesn't take are hauled out to the nearest walkable ground outside the region and outside any other zone, field, or foundation footprint.
 
 ## Users
 
@@ -58,14 +58,14 @@ A keep-clear area is a persistent area, unlike a clear order, which is a tempora
 
 A field is one keep-clear area for its whole life; tilled and sown are states of its ground, and the rules follow the state.
 
-[Building and construction](./building-construction.md#obstacles-auto-clear) and [Farming](./farming.md#clearing) give each user's reasons. A player who wants to keep a particular plant or thing subtracts it from the region.
+[Building and construction](./building-construction.md#obstacles-auto-clear) and [Farming](./farming.md#clearing) give each user's reasons. A player who wants to keep a particular plant or thing cuts it out of the region's edge with [Modify](./drawing-system.md#modifying-a-shape).
 
 ## Requirements
 
 The region is the user's polygon.
 
 - A clear order ends when its region is clear. Anything arriving later gets a new order, from the keep-clear area it arrived in or from the work that needs the ground.
-- A thing is in the region when its position is inside the polygon or on its edge, and outside every hole.
+- A thing is in the region when its position is inside the polygon or on its edge.
 - "Nearest ground outside" is found against the region's polygon and the other zones', fields', and footprints' polygons, never by sampling the ground.
 - Clearing work is ordinary work through the task system, claimed and worked like any other.
 

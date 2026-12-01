@@ -68,12 +68,12 @@ A field is drawn on explored ground. Ground in the unexplored area can't be part
 
 ### Drawing a field
 
-Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rectangle, Freeform, and Paint with a circle or square brush of adjustable size, each in add or subtract. The same family draws foundations, dumping zones, and paths. Paint suits fields best, since good ground rarely comes in rectangles: a player can paint along a river bank where the suitability overlay is green and leave out the stony patch in the middle.
+Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rectangle, Freeform, and Paint with a circle or square brush of adjustable size; an existing field changes through Modify. The same family draws foundations, dumping zones, and paths. Paint suits fields best, since good ground rarely comes in rectangles: a player can paint along a river bank where the suitability overlay is green and leave out the stony patch at its edge.
 
-What the shared tools do (snapping, brush shapes and sizes, turning painted strokes into a clean polygon, the shape rules) is that spec's. What's particular to a field:
+What the shared tools do (snapping, brush shapes and sizes, turning what a movement paints into a clean polygon, the shape rules) is that spec's. What's particular to a field:
 
 - The config strip carries, beside the shared mode picker and brush controls (and in Modify the Add and Subtract toggle), an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
-- Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field has no holes.
+- Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field has no holes, and holds at most 1,000 points across its outline, in whatever mode it was drawn.
 - A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that overlaps any of them is an invalid shape, red with its reason, and places nothing; a field grows through Modify ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Drawing a field with no crop picked is fine. When the field is finished its panel opens with the crop picker.
 
@@ -157,7 +157,7 @@ A field can be reshaped at any time with the drawing system's [Modify](./drawing
 
 Split cuts a field in two along a line the player draws across it (click, click, or a chain of clicks ending on the far edge). Each part becomes a field with a copy of the schedule, and plantings in the ground split with their stands and keep growing.
 
-Merge joins two or more selected fields that touch. The merged field takes the schedule of the field selected first; plantings in the ground keep their own crops and row directions until harvested.
+Merge joins two or more selected fields that touch, unless the merged field would enclose ground that isn't field ("Would enclose a hole"). The merged field takes the schedule of the field selected first; plantings in the ground keep their own crops and row directions until harvested.
 
 None of these loses work or history. Progress lives in the ground states and the sown stands, and history lives in the ground's own tile data, so a reshaped field reads both from where they lie.
 

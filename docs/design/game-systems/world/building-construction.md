@@ -59,7 +59,7 @@ Foundations are drawn with the [Drawing system](./drawing-system.md) in Rectangl
 
 Select Foundation in the Build menu: it opens in the foundation's mode from Drawing Settings, Rectangle until the player picks another. The config strip adds material choices and a live cost readout ([Config strip](#config-strip)). Material is picked before drawing, and the ghost renders in that material's blueprint style.
 
-Committing the shape (Rectangle's second corner, Freeform's close) creates the foundation blueprint. A shape over an existing foundation is invalid; a foundation grows through [Modify](#editing-modify). The shape constraints apply to every drawn shape: an invalid one previews red with its reason and the commit is refused.
+Committing the shape (Rectangle's second corner, Freeform's close) creates the foundation blueprint. A shape over an existing foundation, or over any other area (a field, a zone, a stockpile, a path), is invalid; a foundation grows through [Modify](#editing-modify). The shape constraints apply to every drawn shape: an invalid one previews red with its reason and the commit is refused.
 
 ### Shape Constraints
 
@@ -114,7 +114,8 @@ A foundation is changed with the drawing system's [Modify](./drawing-system.md#m
 - **Different material, or a separate building?** Draw a separate foundation snapped exactly edge-to-edge (the zero-gap case the clearance rule permits). It remains a distinct foundation: its own entity, own info panel, own demolition. A stone wing on a wood house is two snapped foundations, not one mixed one. Each foundation renders its own floor pattern up to the shared edge; the hairline material seam is the honest visual. A wall along the shared edge belongs to one side (see Host Foundation under Walls).
 - **Subtract**, blueprint and built: the cut is a notch from the edge, attached at two points ([Modify](./drawing-system.md#modifying-a-shape)). It is refused if it would split the foundation, remove it whole, or leave an outline that fails a shape constraint, while the foundation is being demolished, or while it has another change pending (one at a time). Before the click commits, the config strip lists what the cut takes with it (`Demolishes 3 wall segments, 1 door; uninstalls 2 items`).
   - *On a blueprint*, the outline shrinks at once. Build work done on the removed part is lost, and materials delivered beyond what the smaller foundation needs drop at the site, as when a blueprint is cancelled. Wall and opening blueprints whose footprint overlaps the removed part are cancelled with it, and placed objects standing in it are uninstalled.
-  - *On a built foundation*, the removed part becomes demolition work, done by builders like any demolition and refunding the same share of its materials. First every placed object installed in the removed part is uninstalled (packed and moved out, as clearing moves a placed item), then every opening on an affected wall and every wall segment whose footprint overlaps the removed part is demolished, then the floor of the removed part. Rooms update as the walls go.
+  - *On a built foundation*, the removed part becomes demolition work, done by builders like any demolition and refunding the same share of its materials. First every placed object installed in the removed part is uninstalled (packed and moved out, as clearing moves a placed item; a station mid-craft has its craft interrupted), then every opening on an affected wall and every wall segment whose footprint overlaps the removed part is demolished, then the floor of the removed part. Wall and opening blueprints over it, and walls still being built, are cancelled instead: delivered materials drop at the site and partial work is lost, as for any cancelled blueprint. Loose items on the removed part are hauled off it before the floor goes. The floor's demolition waits on a colonist the player controls standing on it and steps any other mover off it, as build work does. Rooms update as the walls go.
+  - *Until its floor is demolished*, the removed part is no foundation for anything new: walls, openings, and placed objects drawn or placed on it read red ("Being removed").
 
 When an Add extends past an exterior wall, that wall simply becomes an interior wall. Nothing moves.
 
@@ -349,7 +350,7 @@ The [Drawing system's config strip](./drawing-system.md#config-strip) while a st
 - **Material cards:** icon, name, per-unit cost (per m² or per m). One selected at a time; each tool keeps its own selection for the session. Modify shows none, since it keeps the foundation's material.
 - **Thickness presets** (Wall tool): the selected material's presets, each its name over its thickness in meters, with their stat summary (HP, insulation, cost) on hover.
 - **Type picker** (Door/Window tool): the opening types and their thickness presets.
-- **Live readouts:** running area or length, total material cost, work estimate, updated as the cursor moves. Modify leads with the edit and the foundation's material ("Add to foundation (wood)") and reads the area of the outline the edit would leave and how much it changes by. The wall tool's length is the chain's with the segment being drawn, beside that segment's own length (`Len: 7.5 m  (seg 2.5 m)`). The door and window tools show the type and its width.
+- **Live readouts:** running area or length, total material cost, work estimate, updated as the cursor moves. Modify leads with the edit and the foundation's material ("Modify foundation (wood)") and reads the area of the outline the edit would leave and how much it changes by. The wall tool's length is the chain's with the segment being drawn, beside that segment's own length (`Len: 7.5 m  (seg 2.5 m)`). The door and window tools show the type and its width.
 
 Changing material or thickness mid-session applies to the next shape, not shapes already drawn.
 
@@ -419,7 +420,7 @@ The drawing keys are in the [Drawing system](./drawing-system.md#keyboard-and-mo
 
 ## Config surface
 
-In the spirit of everything else in the game, no magic numbers in code. Constraints, snap behavior, and construction tuning live in an external config file (`assets/config/construction/`, following the `assets/config/work/` pattern); material definitions live in their material asset XML. The player's own choices about the drawing tools are not config: they are Drawing Settings (UI & Selection > Drawing Settings), whose defaults the config file supplies.
+In the spirit of everything else in the game, no magic numbers in code. Constraints, snap behavior, and construction tuning live in an external config file (`assets/config/construction/`, following the `assets/config/work/` pattern); material definitions live in their material asset XML. The player's own choices about the drawing tools are not config: they are Drawing Settings ([Drawing system](./drawing-system.md#drawing-settings)), whose defaults the config file supplies.
 
 | What | Examples |
 |------|----------|
