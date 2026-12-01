@@ -186,7 +186,8 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.getTaskAgeConfig().maxBonus, 100);
 	EXPECT_TRUE(config.decisionRungProblems().empty());
 	const DecisionRungs& rungs = config.decisionRungs();
-	EXPECT_LT(rungs.criticalNeed, rungs.committedWork);
+	EXPECT_LT(rungs.criticalNeed, rungs.playerOrder);
+	EXPECT_LT(rungs.playerOrder, rungs.committedWork);
 	EXPECT_LT(rungs.committedWork, rungs.ordinaryNeed);
 	EXPECT_LT(rungs.ordinaryNeed, rungs.opportunisticWork);
 	EXPECT_LT(rungs.opportunisticWork, rungs.idle);
@@ -195,6 +196,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.rungs()[config.decisionRungs().opportunisticWork], "opportunistic_work");
 	EXPECT_EQ(config.rungs()[config.decisionRungs().idle], "idle");
 	EXPECT_EQ(config.rungs()[config.decisionRungs().criticalNeed], "critical_need");
+	EXPECT_EQ(config.rungs()[config.decisionRungs().playerOrder], "player_order");
 }
 
 TEST_F(WorkConfigTest, MoodConfig_ShippedValuesArePinned) {
@@ -416,31 +418,41 @@ TEST_F(WorkConfigTest, PriorityConfig_TheDecisionsRungsKeepTheirOrder) {
 
 	EXPECT_TRUE(
 		problemsFor(
-			rung("critical_need") + rung("survival") + rung("committed_work") + rung("low_mood") + rung("ordinary_need") +
-			rung("opportunistic_work") + rung("idle") + rung("after_idle")
+			rung("critical_need") + rung("survival") + rung("player_order") + rung("committed_work") + rung("low_mood") +
+			rung("ordinary_need") + rung("opportunistic_work") + rung("idle") + rung("after_idle")
 		)
 			.empty()
 	) << "other rungs may sit anywhere among the decision's";
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("critical_need") + rung("committed_work") + rung("ordinary_need") + rung("idle") +
-			rung("opportunistic_work")
+			rung("survival") + rung("critical_need") + rung("player_order") + rung("committed_work") + rung("ordinary_need") +
+			rung("idle") + rung("opportunistic_work")
 		),
 		std::vector<std::string>{
-			"<ladder> has \"idle\" above \"opportunistic_work\"; the decision ranks options on critical_need, committed_work, "
-			"ordinary_need, opportunistic_work, and idle, in that order"
+			"<ladder> has \"idle\" above \"opportunistic_work\"; the decision ranks options on critical_need, player_order, "
+			"committed_work, ordinary_need, opportunistic_work, and idle, in that order"
 		}
 	);
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("ordinary_need") + rung("critical_need") + rung("committed_work") + rung("opportunistic_work") +
-			rung("idle")
+			rung("survival") + rung("ordinary_need") + rung("critical_need") + rung("player_order") + rung("committed_work") +
+			rung("opportunistic_work") + rung("idle")
 		),
 		std::vector<std::string>{
-			"<ladder> has \"ordinary_need\" above \"committed_work\"; the decision ranks options on critical_need, committed_work, "
-			"ordinary_need, opportunistic_work, and idle, in that order"
+			"<ladder> has \"ordinary_need\" above \"committed_work\"; the decision ranks options on critical_need, player_order, "
+			"committed_work, ordinary_need, opportunistic_work, and idle, in that order"
 		}
 	) << "one error, naming the first two out of order";
+	EXPECT_EQ(
+		problemsFor(
+			rung("survival") + rung("critical_need") + rung("committed_work") + rung("player_order") + rung("ordinary_need") +
+			rung("opportunistic_work") + rung("idle")
+		),
+		std::vector<std::string>{
+			"<ladder> has \"committed_work\" above \"player_order\"; the decision ranks options on critical_need, player_order, "
+			"committed_work, ordinary_need, opportunistic_work, and idle, in that order"
+		}
+	) << "an order outranks committed work";
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_TaskAgeBonusIsCappedAtAnyAge) {

@@ -181,6 +181,7 @@ namespace ecs {
 		progress.goal = start.goal;
 		progress.entryKind = start.entryKind;
 		progress.work = start.work;
+		progress.order = start.order;
 		progress.needs = start.needs;
 		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
 		const ReachedStep reached = firstReachedStep(*inventory, start);

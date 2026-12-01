@@ -8,13 +8,14 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Transform.h>
 #include <ecs/components/Task.h>
+#include <ecs/systems/AIDecisionSystem.h>
 
 namespace world_sim::adapters {
 
 	namespace {
 		// Concise verb for the roster tile's meter. Kept short for the narrow card; the
 		// dossier carries the richer, nav-aware phrasing.
-		std::string taskLabel(const ecs::Task& task) {
+		std::string taskLabel(const ecs::World& world, const ecs::Task& task) {
 			switch (task.type) {
 				case ecs::TaskType::FulfillNeed:   return "Tending need";
 				case ecs::TaskType::Craft:         return "Crafting";
@@ -30,6 +31,11 @@ namespace world_sim::adapters {
 						case ecs::ChainEntryKind::Need: return "Tending need";
 						case ecs::ChainEntryKind::Work: return "Working";
 						case ecs::ChainEntryKind::Idle: return "Idling";
+						case ecs::ChainEntryKind::Order:
+							if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().orderLabelOf(task)) {
+								return *label;
+							}
+							break;
 						case ecs::ChainEntryKind::None: break;
 					}
 					return ecs::kRunningChainLabel;
@@ -63,7 +69,7 @@ namespace world_sim::adapters {
 			}
 		}
 
-		return {taskLabel(*task), progress};
+		return {taskLabel(world, *task), progress};
 	}
 
 	std::vector<ColonistData> getColonists(ecs::World& world) {

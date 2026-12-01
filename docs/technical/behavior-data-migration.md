@@ -75,6 +75,15 @@ All of it is on `main` and on this branch.
   traits, claims, and the human's own memory and vision do not. The kind `colonist` (`ecs::kColonistKind`), in a
   condition or a query's `<from kind>`, is answered by the engine: a recently seen human who is a member. A human
   who leaves drops the colony work he is doing at his next decision, and the goals count members' memories only.
+- Orders: since ticket 31, `assets/config/orders/orders.xml` ships `relieve_here` (on the ground, running
+  `relieve_at_target`, which performs `human/urinate`). An order given (`AIDecisionSystem::issueOrder`, the dev
+  `order` verb) is the `PlayerOrder` component on the colonist, offered on the `player_order` rung
+  (`DecisionRungs::playerOrder`) at each decision as a chain option of kind `ChainEntryKind::Order`, and dropped when
+  its chain ends, is refused, or cannot be done (before it starts, only when nothing above its rung is
+  selectable), when another option takes him from it, when he takes direct control or leaves the colony, and when
+  the library is rewired. A second order replaces the first, and a running order's chain whose order he no longer
+  holds is taken off. An order keeps his suspended work as a need does; an order's chain whose first `go` asks a
+  query is a load error.
 - Config: `assets/config/work/categories.xml`, the seven work categories as `<category>` entries (ids,
   labels, order, `canDisable`; ticket 37 deleted `legacy/work-types.xml`, `WorkTypeRegistry`, and
   `<WorkCategoryOrder>`, with the work types, which nothing read, and `Skills::canPerformWorkType`), and
@@ -657,9 +666,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnArmfulNobodyWantsIsPutDown`, `AnArmfulNobodyWantsIsPutDownToGatherFood`; scenario 13;
       `BM_IdleDecision`.
     - Depends on: 24.
-31. Orders.
+31. Orders (WOR-1089, PR 582).
     - Built: `<order>` entries and a dev verb that issues one. There is no "move here" order; moving
-      a colonist is direct control, which stays as it is.
+      a colonist is direct control, which stays as it is. Shipped: `relieve_here` in
+      `assets/config/orders/orders.xml`. `player_order` is a rung the decision ranks on.
     - Deleted: none.
     - Must pass: new tests for an order's chain and rung.
     - Depends on: 15, 21 (`relieve_here` performs `human/urinate`).

@@ -2162,6 +2162,7 @@ namespace ecs {
 
 				// Get the best option's (tier, score) key
 				const auto* selected = trace->getSelected();
+				settleUnstartedOrder(entity, *trace, selected);
 				uint8_t		newTier = (selected != nullptr) ? selected->tier : m_rungs.idle;
 				float		newScore = (selected != nullptr) ? selected->score : 0.0F;
 
@@ -2220,14 +2221,16 @@ namespace ecs {
 					}
 				}
 
-				// A running chain no option of this decision names (an order, or a need's or work's chain whose option is no
-				// longer offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
-				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand.
+				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
+				// offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
+				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, and an order's
+				// whose order he no longer holds: a new order ends the old one's claim on him.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool unofferedChainHolds =
 					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					!runsAnOrderNotHeld(entity, task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
@@ -2329,9 +2332,9 @@ namespace ecs {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > currentTier && !servesNowhereToStand(*world, task)) {
+					} else if (newTier > currentTier && !servesNowhereToStand(*world, task) && !runsAnOrderNotHeld(entity, task)) {
 						// A lower-tier challenger never preempts in-progress work, unless that work's item has
-						// nowhere to stand. (A higher tier always interrupts; a same-tier winner already beat the
+						// nowhere to stand, or it is an order he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
@@ -3897,13 +3900,13 @@ namespace ecs {
 		const uint32_t	   itemId = chainItem(task);
 		const std::string& item = m_registry.getDefName(itemId);
 
-		// A need interrupting a haul or cut whose goods the colonist keeps leaves it as its suspended
+		// A need or an order interrupting a haul or cut whose goods the colonist keeps leaves it as its suspended
 		// record, so the goods stay committed to where they were going. Called on every path that keeps
 		// them; a drop keeps none, and the pile it leaves is an ordinary source with no claims.
 		const auto keepGoods = [&]() {
-			const bool servesNeed = selected.chainOffer != EvaluatedOption::kNoChainOffer ? chainOffers[selected.chainOffer].needs != 0
-																						  : selected.taskType == TaskType::FulfillNeed;
-			if (!servesNeed) {
+			const bool keeps = selected.chainOffer != EvaluatedOption::kNoChainOffer ? keepsSuspendedWork(chainOffers[selected.chainOffer])
+																					 : selected.taskType == TaskType::FulfillNeed;
+			if (!keeps) {
 				return;
 			}
 			auto record = suspendableWork(task, ecs::availableQuantity(inventory, item));
@@ -4050,6 +4053,8 @@ namespace ecs {
 		if (world->getComponent<PlayerControlled>(entity) == nullptr) {
 			world->addComponent<PlayerControlled>(entity);
 		}
+		// Direct control wins over an order, as over any task: the player drives him now.
+		dropOrder(entity, "the player took direct control");
 		// Abandon the current task and its suspended record. Their claims go with them, so the work
 		// returns to the pool at once; carried items stay with the colonist, uncommitted.
 		if (auto* task = world->getComponent<Task>(entity)) {

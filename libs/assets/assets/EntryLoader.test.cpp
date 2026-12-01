@@ -982,11 +982,60 @@ TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},
+		{R"(<order id="harvest" label="Harvest" chain="harvest_target"/>)", "<order id=\"harvest\"> on is missing"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable"/>)", "<order id=\"harvest\"> chain is missing"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_target" colour="red"/>)",
+		 "<order id=\"harvest\">: unknown attribute 'colour'"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_target"/><order id="harvest" label="Again" on="ground" chain="harvest_target"/>)",
+		 "<order id=\"harvest\"> order \"harvest\" is defined twice, first in [orders] orders.xml"},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
 		write("config/orders/orders.xml", "<orders><chain id=\"harvest_target\"><go to=\"target\"/></chain>" + entry.written + "</orders>");
 		EXPECT_EQ(onlyError(), "[orders] orders.xml: " + entry.expected);
+	}
+}
+
+// An order acts on the target the player gave, so its chain's first walk may not go to a query's pick instead.
+TEST_F(OrderLoaderTest, AnOrderWhoseChainWalksFirstToAQueryIsRefused) {
+	sample(R"(<query id="near"><from capability="toilet"/><weigh fact="distance" by="-1"/></query>)");
+	write("config/orders/orders.xml", R"(<orders>
+  <order id="relieve_near" label="Relieve self" on="ground" chain="walk_to_toilet"/>
+  <chain id="walk_to_toilet"><go query="test/near"/></chain>
+</orders>)");
+	EXPECT_EQ(
+		onlyError(), "[orders] orders.xml: <order id=\"relieve_near\"> chain \"walk_to_toilet\" walks first to query \"test/near\"; an "
+					 "order's chain walks to the target it is given (go to=\"target\")"
+	);
+}
+
+// A `have` met when the order starts skips its fetch, so the `go` after it is the first walk: one asking a query is
+// refused whether or not the fetch walks first to the target.
+TEST_F(OrderLoaderTest, AnOrderWhoseChainWalksToAQueryAfterAMetHaveIsRefused) {
+	sample(R"(<query id="near"><from capability="toilet"/><weigh fact="distance" by="-1"/></query>)");
+	write("config/orders/orders.xml", R"(<orders>
+  <order id="fetch_then_relieve" label="Relieve self" on="ground" chain="fetch_then_walk"/>
+  <chain id="fetch_then_walk"><have capability="edible" fetch="walk_to_target"/><go query="test/near"/></chain>
+  <chain id="walk_to_target"><go to="target"/></chain>
+</orders>)");
+	EXPECT_EQ(
+		onlyError(), "[orders] orders.xml: <order id=\"fetch_then_relieve\"> chain \"fetch_then_walk\" walks first to query \"test/near\"; "
+					 "an order's chain walks to the target it is given (go to=\"target\")"
+	);
+}
+
+// An order naming a chain that runs itself, many times over and never walking, loads at once to the cycle error alone.
+TEST_F(OrderLoaderTest, AnOrderOnAChainThatRunsItselfIsTheCycleErrorAlone) {
+	std::string loop = "<chain id=\"loop\">";
+	for (int step = 0; step < 40; ++step) {
+		loop += "<run chain=\"loop\"/>";
+	}
+	loop += "</chain>";
+	write("config/orders/orders.xml", "<orders><order id=\"spin\" label=\"Spin\" on=\"ground\" chain=\"loop\"/>" + loop + "</orders>");
+	const EntryLoad loaded = load();
+	ASSERT_FALSE(loaded.errors.empty());
+	for (const std::string& error : loaded.errors) {
+		EXPECT_EQ(error, "[orders] orders.xml: <chain id=\"loop\"> runs itself: \"loop\" -> \"loop\"");
 	}
 }
 
