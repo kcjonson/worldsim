@@ -8,13 +8,16 @@
 
   <chain id="sleep">
     <go query="place_to_sleep"/>
-    <do action="sleep"/>
+    <do action="sleep" claims="use"/>
   </chain>
 
+  <!-- Any bed he can get to before the ground, at any distance; among beds a quality point is worth a
+       metre, so a Straw Bed (70) beats a Sleeping Spot (55) up to 15 m farther. -->
   <query id="place_to_sleep">
     <from capability="sleepable"/>
     <from place="here"/>
-    <prefer fact="sleep_quality" below="1"/>
+    <prefer fact="is_place"/>
+    <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
 

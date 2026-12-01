@@ -746,7 +746,8 @@ namespace queries {
 				}
 				const ecs::KnownWorldEntity* known =
 					candidate.kind == CandidateKind::Thing ? memory.getWorldEntity(candidate.key) : nullptr;
-				return known != nullptr && (known->capabilityMask & capabilityBit(assets::CapabilityType::Sleepable)) != 0 ? 1.0F : 0.0F;
+				const assets::AssetDefinition* def = known != nullptr ? evaluator.registry.getDefinitionById(known->defNameId) : nullptr;
+				return def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 			}
 			if (factIndex == fact::kBelowDestination) {
 				const KnownBox* box = boxOf(candidate);

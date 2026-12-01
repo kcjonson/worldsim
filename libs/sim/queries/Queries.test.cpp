@@ -124,6 +124,14 @@ namespace queries::test {
 
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
+		static uint32_t registerSleepable(const char* name, float quality) {
+			assets::AssetDefinition def;
+			def.defName = name;
+			def.capabilities.sleepable = assets::SleepableCapability{.quality = quality};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+			return assets::AssetRegistry::Get().getDefNameId(name);
+		}
+
 		static uint32_t registerEdible(assets::AssetRegistry& registry, const char* name, float quality, float nutrition) {
 			assets::AssetDefinition def;
 			def.defName = name;
@@ -487,7 +495,7 @@ namespace queries::test {
 	// Prefer by an item fact at a place (sleep), above a line (distance), and by a definition fact (quality).
 	TEST_F(QueriesTest, PreferRanksWhatItWouldExcludeBelowEverythingItKeeps) {
 		load(
-			R"(<query id="sleep"><from capability="sleepable"/><from place="here"/><prefer fact="sleep_quality" below="1"/><weigh fact="distance" by="-1"/></query>
+			R"(<query id="sleep"><from capability="sleepable"/><from place="here"/><prefer fact="is_place"/><weigh fact="sleep_quality" by="100"/><weigh fact="distance" by="-1"/></query>
 			<query id="near_first"><from pile="edible"/><prefer fact="distance" above="10"/><weigh fact="quality" by="4"/></query>
 			<query id="good_first"><from pile="edible"/><prefer fact="quality" below="0.6"/><weigh fact="distance" by="-1"/></query>)"
 		);
@@ -495,15 +503,31 @@ namespace queries::test {
 		EXPECT_EQ(ground.kind, CandidateKind::Place);
 		EXPECT_EQ(ground.preferClass, 1U);
 
-		remember({30.0F, 0.0F}, kBed, assets::CapabilityType::Sleepable);
+		const uint32_t lowBed = registerSleepable("LowBed", 40.0F);
+		remember({30.0F, 0.0F}, lowBed, assets::CapabilityType::Sleepable);
 		const QueryResult bed = run("sleep");
-		EXPECT_EQ(pickOf(bed).key, keyOf({30.0F, 0.0F}, kBed)) << "any bed before the ground, at any distance";
+		EXPECT_EQ(pickOf(bed).key, keyOf({30.0F, 0.0F}, lowBed)) << "any bed before the ground, at any distance, at any quality";
 		EXPECT_EQ(bed.visits, 1U) << "the ground, the lower class, is not walked once a bed survives";
 
 		remember({6.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({12.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
 		EXPECT_EQ(pickOf(run("near_first")).item, berry) << "the better stew is past the line";
 		EXPECT_EQ(pickOf(run("good_first")).item, stew) << "the nearer berries are below the quality line";
+	}
+
+	// Among sleepable things a quality point is worth a metre (place_to_sleep): a bed at 70 beats a spot at 55 up to 15 m
+	// farther.
+	TEST_F(QueriesTest, SleepTradesAPlacesQualityAgainstDistance) {
+		load(
+			R"(<query id="sleep"><from capability="sleepable"/><from place="here"/><prefer fact="is_place"/><weigh fact="sleep_quality" by="100"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		const uint32_t bed = registerSleepable("Bed", 70.0F);
+		const uint32_t spot = registerSleepable("Spot", 55.0F);
+		remember({5.0F, 0.0F}, spot, assets::CapabilityType::Sleepable);
+		remember({21.0F, 0.0F}, bed, assets::CapabilityType::Sleepable);
+		EXPECT_EQ(pickOf(run("sleep")).key, keyOf({5.0F, 0.0F}, spot)) << "55 - 5 against 70 - 21";
+		remember({0.0F, 19.0F}, bed, assets::CapabilityType::Sleepable);
+		EXPECT_EQ(pickOf(run("sleep")).key, keyOf({0.0F, 19.0F}, bed)) << "70 - 19 against 55 - 5";
 	}
 
 	TEST_F(QueriesTest, ScaleMultipliesAFactsWeightForACreatureWithTheTrait) {
