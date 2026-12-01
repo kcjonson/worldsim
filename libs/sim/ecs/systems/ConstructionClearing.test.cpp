@@ -446,6 +446,38 @@ namespace ecs::test {
 		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
 	}
 
+	// A spawned tree's body is read turned and scaled as the nav mesh reads it: 0.45 m outside the edge, square on and
+	// at scale 1 its padded trunk stops 0.2 m short, but turned 45 degrees at scale 1.5 its corner reaches over, so it
+	// holds the site and the clear goal names it; the plain one beside it does not.
+	TEST_F(FootprintClearingTest, ASpawnedTrunkTurnedAndScaledOverTheEdgeHoldsTheSite) {
+		giveTreesTrunks();
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition grown = *registry.getDefinition(kTree);
+		grown.placement.scale.max = 1.5F; // a tree may stand that large, so the search for what reaches a site looks that far
+		registry.registerTestDefinition(std::move(grown));
+		placeAroundTheOrigin({});
+		const auto spawnTree = [&](glm::vec2 at, float radians, float scale) {
+			const EntityID tree = world->createEntity();
+			world->addComponent<Position>(tree, Position{at});
+			Appearance appearance{kTree};
+			appearance.scale = scale;
+			world->addComponent<Appearance>(tree, std::move(appearance));
+			world->addComponent<Rotation>(tree, Rotation{radians});
+		};
+		const glm::vec2 turnedAndScaled{8.45F, 4.0F};
+		const glm::vec2 plain{8.45F, 6.0F};
+		spawnTree(turnedAndScaled, 0.785398F, 1.5F);
+		spawnTree(plain, 0.0F, 1.0F);
+
+		ASSERT_TRUE(runUntil([] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty(); }))
+			<< "the turned, scaled trunk holds the site";
+		const GoalTask* clear = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).front();
+		const uint32_t	tree = registry.getDefNameId(kTree);
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, turnedAndScaled));
+		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, plain));
+		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
+	}
+
 	// A runtime-spawned bush (an ECS entity, not in the placement index) is a blocker a colonist can
 	// remember and clear: it holds the site in Clearing exactly as placed flora does until his clear
 	// takes it, through the same take-source the game wires.

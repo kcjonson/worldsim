@@ -39,7 +39,19 @@ namespace ecs {
 		}
 	} // namespace
 
-	const ColliderEntityIndex::DefSeen& ColliderEntityIndex::defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry) {
+	assets::PlacedEntity spawnedPlacement(const World& world, EntityID entity, glm::vec2 position, const Appearance& appearance) {
+		assets::PlacedEntity placed;
+		placed.defName = appearance.defName;
+		placed.position = position;
+		placed.scale = appearance.scale;
+		placed.traits = appearance.traits;
+		if (const Rotation* rotation = world.getComponent<Rotation>(entity); rotation != nullptr) {
+			placed.rotation = rotation->radians;
+		}
+		return placed;
+	}
+
+	const ColliderEntityIndex::DefSeen&ColliderEntityIndex::defOf(EntityID entity, const std::string& defName, const assets::AssetRegistry& registry) {
 		auto [known, inserted] = defsSeen.try_emplace(entity);
 		if (inserted || known->second.defName != defName) {
 			const assets::AssetDefinition* def = registry.getDefinition(defName);
@@ -78,15 +90,7 @@ namespace ecs {
 			if (def == nullptr || nav::placedObstacleColliders(*def, appearance.traits.ageClass).empty()) {
 				continue;
 			}
-			Entry entry{.entity = entity};
-			entry.placed.defName = appearance.defName;
-			entry.placed.position = position.value;
-			entry.placed.scale = appearance.scale;
-			entry.placed.traits = appearance.traits;
-			if (const Rotation* rotation = world.getComponent<Rotation>(entity); rotation != nullptr) {
-				entry.placed.rotation = rotation->radians;
-			}
-			current.emplace(entity, std::move(entry));
+			current.emplace(entity, Entry{.entity = entity, .placed = spawnedPlacement(world, entity, position.value, appearance)});
 		}
 
 		Changes changes;

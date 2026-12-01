@@ -2,6 +2,7 @@
 
 #include "GoalSystemHelpers.h"
 
+#include "../ColliderEntityIndex.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../WorldSource.h"
@@ -374,15 +375,7 @@ namespace ecs {
 			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
 				continue;
 			}
-			SpawnedHarvestable& spawned = m_spawnedHarvestables.emplace_back();
-			spawned.defNameId = defNameId;
-			spawned.placed.defName = appearance.defName;
-			spawned.placed.position = position.value;
-			spawned.placed.scale = appearance.scale;
-			spawned.placed.traits = appearance.traits;
-			if (const Rotation* rotation = world->getComponent<Rotation>(entity); rotation != nullptr) {
-				spawned.placed.rotation = rotation->radians;
-			}
+			m_spawnedHarvestables.push_back({defNameId, spawnedPlacement(*world, entity, position.value, appearance)});
 		}
 	}
 
