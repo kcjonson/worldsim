@@ -7535,24 +7535,141 @@ TEST_F(NavigationSystemTest, StandPointBesideARingedTargetIsNone) {
 	EXPECT_TRUE(rig.nav.isValidPosition(*beside));
 }
 
-// Floor against a built wall's face with a placed obstacle a little way off it, the gap between them narrower than
-// a mover's disc: pushing the disc clear of the wall pushes it into the obstacle. The target gets no stand point, or
-// one where the disc does stand, on the target's side of the wall; never a point in the wall's clearance or the obstacle.
-TEST_F(NavigationSystemTest, FloorBetweenAWallAndAPlacedObstacleGetsNoStandPointOrAClearOne) {
-	registerObstacle("Test_NavObstacleByAWall", 0.3F);
+namespace {
+	// Whether the straight line from `a` to `b` passes through the solid body of a wall of half thickness `half` along
+	// the x axis at `wallY` from `fromX` to `toX`, round at both ends, open over each of `doors` (x ranges). Sampled
+	// finely: the test's own reading, apart from the code's.
+	bool lineThroughWall(glm::vec2 a, glm::vec2 b, float wallY, float fromX, float toX, float half,
+						 const std::vector<std::pair<float, float>>& doors = {}) {
+		constexpr int kSamples = 4000;
+		for (int i = 0; i <= kSamples; ++i) {
+			const glm::vec2 p		= a + (b - a) * (static_cast<float>(i) / kSamples);
+			const float		clamped = std::clamp(p.x, fromX, toX);
+			const bool		inDoor	= std::any_of(doors.begin(), doors.end(), [&](const auto& door) { return clamped >= door.first && clamped <= door.second; });
+			if (!inDoor && glm::distance(p, glm::vec2{clamped, wallY}) < half - 0.001F) {
+				return true;
+			}
+		}
+		return false;
+	}
+} // namespace
+
+// Floor 5 cm off a built wall's face with a placed obstacle 0.3 m off it (its edge 0.6 m from the wall's centre line
+// here, 0.3 m wide each side): pushing the disc clear of the wall pushes it into the obstacle, and nowhere within a
+// disc's width on the target's side holds it, so there is no stand point.
+TEST_F(NavigationSystemTest, FloorBetweenAWallAndANearPlacedObstacleHasNoStandPoint) {
+	registerObstacle("Test_NavObstacleNearAWall", 0.3F);
 	const glm::vec2 target{20.0F, 20.0F + 0.10F + 0.05F};
+	const glm::vec2 obstacleAt{20.0F, 20.70F};
 	WalkRig			rig(target);
 	buildWall(rig.cw, {17000, 20000}, {23000, 20000});
-	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleByAWall", {{20.0F, 20.75F}});
+	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleNearAWall", {obstacleAt});
 	settle(rig.nav);
-	ASSERT_FALSE(rig.nav.isValidPosition({20.0F, 20.75F})) << "the obstacle is in";
+	ASSERT_FALSE(rig.nav.isValidPosition(obstacleAt)) << "the obstacle is in";
 	ASSERT_TRUE(rig.nav.isValidPosition(target)) << "the target is floor";
+	EXPECT_TRUE(rig.nav.standPointsBeside(target, {20.0F, 25.0F}, kAgentRadius).empty());
+}
+
+// The same with the obstacle far enough off the wall for the disc to stand between them: a stand point on the
+// target's side, clear of both.
+TEST_F(NavigationSystemTest, FloorBetweenAWallAndAFarPlacedObstacleIsStoodBetweenThem) {
+	registerObstacle("Test_NavObstacleOffAWall", 0.3F);
+	const glm::vec2 target{20.0F, 20.0F + 0.10F + 0.05F};
+	const glm::vec2 obstacleAt{20.0F, 21.20F};
+	WalkRig			rig(target);
+	buildWall(rig.cw, {17000, 20000}, {23000, 20000});
+	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleOffAWall", {obstacleAt});
+	settle(rig.nav);
+	ASSERT_FALSE(rig.nav.isValidPosition(obstacleAt)) << "the obstacle is in";
 	const StandPoints stands = rig.nav.standPointsBeside(target, {20.0F, 25.0F}, kAgentRadius);
+	ASSERT_EQ(stands.size(), 1U);
+	EXPECT_TRUE(rig.nav.discFitsAt(stands[0], kAgentRadius));
+	EXPECT_GE(stands[0].y - 20.0F, 0.10F + kAgentRadius) << "on the target's side, clear of the wall";
+	EXPECT_LT(glm::distance(stands[0], target), 2.0F * kAgentRadius);
+}
+
+// Floor 2.5 cm off a wall's face 3 cm from its free end, with placed obstacles over the ground on its side: the
+// nearest point the disc fits is round the wall's end, (20.38, 19.78), reached by a line that crosses the centre line
+// past the end but clips the wall's round end. The target is never worked through the wall's body, and no
+// other point within reach is clear, so it has no stand point.
+TEST_F(NavigationSystemTest, AStandPointRoundAWallsEndIsNotReachedThroughItsCorner) {
+	registerObstacle("Test_NavObstacleOverAWallEnd", 0.3F);
+	const glm::vec2 target{19.97F, 20.0F + 0.10F + 0.025F};
+	WalkRig			rig(target);
+	buildWall(rig.cw, {17000, 20000}, {20000, 20000});
+	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleOverAWallEnd", {{19.6F, 20.85F}, {20.65F, 20.45F}});
+	settle(rig.nav);
+	ASSERT_TRUE(rig.nav.isValidPosition(target)) << "the target is floor";
+	const StandPoints stands = rig.nav.standPointsBeside(target, {19.0F, 25.0F}, kAgentRadius);
+	EXPECT_TRUE(stands.empty()) << "the only points within reach are round the end, through its corner";
 	if (!stands.empty()) {
+		EXPECT_FALSE(lineThroughWall(target, stands[0], 20.0F, 17.0F, 20.0F, 0.10F))
+			<< "reached through the wall at (" << stands[0].x << ", " << stands[0].y << ")";
 		EXPECT_TRUE(rig.nav.discFitsAt(stands[0], kAgentRadius));
-		EXPECT_GE(stands[0].y - 20.0F, 0.10F + kAgentRadius) << "on the target's side, clear of the wall";
-		EXPECT_LT(glm::distance(stands[0], target), 2.0F * kAgentRadius);
 	}
+}
+
+// Floor beside a door's jamb, 3 cm off the wall's face, with a placed obstacle over the ground on its side and the
+// doorway's mouth: the nearest points the disc fits are past the wall, such as (20.15, 23.93), reached by lines that
+// cross its centre line inside the door's span but cut the jamb. None is taken, so it has no stand point.
+TEST_F(NavigationSystemTest, AStandPointThroughADoorwayIsNotReachedThroughItsJamb) {
+	registerObstacle("Test_NavObstacleByAJamb", 0.45F);
+	const glm::vec2 target{20.6F, 24.0F + 0.10F + 0.03F};
+	WalkRig			rig(target);
+	const SegmentId wall = buildWall(rig.cw, {17000, 24000}, {23000, 24000});
+	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood");
+	ASSERT_NE(door, kInvalidOpening);
+	ASSERT_TRUE(rig.cw.setOpeningState(door, FoundationState::Built));
+	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleByAJamb", {{20.5F, 24.75F}});
+	settle(rig.nav);
+	ASSERT_TRUE(rig.nav.isValidPosition(target)) << "the target is floor";
+	const StandPoints stands = rig.nav.standPointsBeside(target, {20.6F, 28.0F}, kAgentRadius);
+	EXPECT_TRUE(stands.empty()) << "the only points within reach are past the wall, through the jamb";
+	if (!stands.empty()) {
+		EXPECT_FALSE(lineThroughWall(target, stands[0], 24.0F, 17.0F, 23.0F, 0.10F, {{19.55F, 20.45F}}))
+			<< "reached through the jamb at (" << stands[0].x << ", " << stands[0].y << ")";
+		EXPECT_GT(stands[0].y, 24.0F) << "on the target's side";
+	}
+}
+
+// With nothing else in the way, floor on a door's threshold, in its mouth, beside its jamb, and past the wall's free
+// end each still gets a stand point, reached through no part of the wall.
+TEST_F(NavigationSystemTest, FloorByADoorAndAWallsEndStillHasAStandPoint) {
+	const glm::vec2 threshold{20.0F, 24.0F};
+	WalkRig			rig(threshold);
+	const SegmentId wall = buildWall(rig.cw, {17000, 24000}, {23000, 24000});
+	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood");
+	ASSERT_NE(door, kInvalidOpening);
+	ASSERT_TRUE(rig.cw.setOpeningState(door, FoundationState::Built));
+	settle(rig.nav);
+	for (const glm::vec2 target : {threshold, glm::vec2{20.0F, 24.13F}, glm::vec2{20.6F, 24.13F}, glm::vec2{19.4F, 23.87F},
+								   glm::vec2{23.0F + 0.15F, 24.0F}, glm::vec2{23.0F + 0.05F, 24.0F + 0.13F}}) {
+		const StandPoints stands = rig.nav.standPointsBeside(target, {20.0F, 28.0F}, kAgentRadius);
+		ASSERT_EQ(stands.size(), 1U) << "at (" << target.x << ", " << target.y << ")";
+		EXPECT_FALSE(lineThroughWall(target, stands[0], 24.0F, 17.0F, 23.0F, 0.10F, {{19.55F, 20.45F}}))
+			<< "at (" << target.x << ", " << target.y << ")";
+		EXPECT_TRUE(rig.nav.discFitsAt(stands[0], kAgentRadius)) << "at (" << target.x << ", " << target.y << ")";
+	}
+}
+
+// Floor just inside a doorway's mouth with a placed obstacle over it: the disc is pushed down through the open door
+// to the far side, by a line inside the door's span that meets neither jamb, and that stand point is taken.
+TEST_F(NavigationSystemTest, AStandPointThroughAnOpenDoorwayIsTaken) {
+	registerObstacle("Test_NavObstacleOverADoorway", 0.25F);
+	const glm::vec2 target{20.0F, 24.0F + 0.13F};
+	WalkRig			rig(target);
+	const SegmentId wall = buildWall(rig.cw, {17000, 24000}, {23000, 24000});
+	const auto		door = rig.cw.addOpening(wall, 0.5F, "Door", "Wood");
+	ASSERT_NE(door, kInvalidOpening);
+	ASSERT_TRUE(rig.cw.setOpeningState(door, FoundationState::Built));
+	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleOverADoorway", {{20.0F, 24.55F}});
+	settle(rig.nav);
+	ASSERT_TRUE(rig.nav.isValidPosition(target)) << "the target is floor";
+	const StandPoints stands = rig.nav.standPointsBeside(target, {20.0F, 28.0F}, kAgentRadius);
+	ASSERT_EQ(stands.size(), 1U);
+	EXPECT_LT(stands[0].y, 24.0F) << "past the wall, through the door";
+	EXPECT_LT(std::abs(stands[0].x - 20.0F), 0.45F) << "in the doorway";
+	EXPECT_FALSE(lineThroughWall(target, stands[0], 24.0F, 17.0F, 23.0F, 0.10F, {{19.55F, 20.45F}}));
 }
 
 // Where no ground is meshed nothing is valid, before any mesh and off the meshed ground after.

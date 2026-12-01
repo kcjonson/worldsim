@@ -473,21 +473,66 @@ namespace ecs {
 			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), [](glm::vec2) { return true; });
 		}
 
-		// Whether the straight line from `a` to `b` passes through a built band: across its centreline
-		// outside its door spans.
-		bool crossesBand(glm::vec2 a, glm::vec2 b, const std::vector<WallBandM>& bands) {
-			const glm::vec2 step = b - a;
+		// Whether the straight line from `a` to `b` passes through a built band's solid body, the part
+		// WallCollisionSystem holds a disc out of: within its half thickness of the centreline, square across at
+		// the edges of its door spans (which stay open), round past its free ends. The body is taken
+		// kSolidInsetMeters thin so a line that only touches its face does not count.
+		constexpr float kSolidInsetMeters = 1e-4F;
+		bool lineMeetsBand(glm::vec2 a, glm::vec2 b, const std::vector<WallBandM>& bands) {
 			for (const WallBandM& band : bands) {
-				const glm::vec2 along		= band.v1 - band.v0;
-				const float		denominator = step.x * along.y - step.y * along.x;
-				if (std::abs(denominator) < 1e-9F) {
+				const glm::vec2 along  = band.v1 - band.v0;
+				const float     length = std::sqrt(along.x * along.x + along.y * along.y);
+				const float     half   = band.halfThicknessMeters - kSolidInsetMeters;
+				if (length <= 1e-6F || half <= 0.0F) {
 					continue;
 				}
-				const glm::vec2 offset = band.v0 - a;
-				const float		onLine = (offset.x * along.y - offset.y * along.x) / denominator;
-				const float		onBand = (offset.x * step.y - offset.y * step.x) / denominator;
-				if (onLine >= 0.0F && onLine <= 1.0F && onBand >= 0.0F && onBand <= 1.0F && !inDoorSpan(band, onBand)) {
-					return true;
+				const glm::vec2 axis = along / length;
+				const glm::vec2 normal{-axis.y, axis.x};
+				// The line in the wall's frame: s along the centreline from v0, d across it.
+				const float alongA  = glm::dot(a - band.v0, axis);
+				const float acrossA = glm::dot(a - band.v0, normal);
+				const float alongB  = glm::dot(b - band.v0, axis);
+				const float acrossB = glm::dot(b - band.v0, normal);
+				// The stretches of centreline with no door span, in metres along it.
+				std::vector<std::pair<float, float>> spans = band.doorSpans;
+				std::sort(spans.begin(), spans.end());
+				std::vector<std::pair<float, float>> solid;
+				float                                reached = 0.0F;
+				for (const auto& [first, second] : spans) {
+					if (first * length > reached) {
+						solid.emplace_back(reached, first * length);
+					}
+					reached = std::max(reached, second * length);
+				}
+				if (reached < length) {
+					solid.emplace_back(reached, length);
+				}
+				for (const auto& [from, to] : solid) {
+					// Liang-Barsky: the part of the line inside from <= s <= to and |d| <= half.
+					float      enter = 0.0F;
+					float      leave = 1.0F;
+					const auto clip  = [&](float start, float delta, float low, float high) {
+						if (std::abs(delta) < 1e-12F) {
+							return start >= low && start <= high;
+						}
+						float atLow  = (low - start) / delta;
+						float atHigh = (high - start) / delta;
+						if (atLow > atHigh) {
+							std::swap(atLow, atHigh);
+						}
+						enter = std::max(enter, atLow);
+						leave = std::min(leave, atHigh);
+						return enter <= leave;
+					};
+					if (clip(alongA, alongB - alongA, from, to) && clip(acrossA, acrossB - acrossA, -half, half)) {
+						return true;
+					}
+					// A free end of the wall is round: its cap is the disc of the half thickness there.
+					for (const auto& [cap, atEnd] : {std::pair{band.v0, from <= 0.0F}, std::pair{band.v1, to >= length}}) {
+						if (atEnd && dist2(cap, closestOnSegment(cap, a, b)) < half * half) {
+							return true;
+						}
+					}
 				}
 			}
 			return false;
@@ -2350,7 +2395,7 @@ namespace ecs {
 				const std::vector<WallBandM> near  = bandsNear(bands, target, reach + agentRadiusMeters + kClearMarginMeters);
 				const std::optional<glm::vec2> clear =
 					nearestStandableWhere(detailMesh, target, agentRadiusMeters, near, reach * reach,
-										  [&](glm::vec2 point) { return !crossesBand(target, point, near); });
+										  [&](glm::vec2 point) { return !lineMeetsBand(target, point, near); });
 				if (clear.has_value()) {
 					stands.push(*clear);
 				}

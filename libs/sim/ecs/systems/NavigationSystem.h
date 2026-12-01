@@ -380,7 +380,8 @@ class NavigationSystem : public ISystem {
 	//    truth and in no placed obstacle.
 	//  - the target is ground walkable in truth: the nearest point where the disc stands clear
 	//    (nearestPathablePoint's clearance), the target itself when it does, within a disc's width of it and
-	//    reached from it in a straight line through no built wall. A floor target against a wall face is
+	//    reached from it in a straight line that meets no built wall's body (its full thickness, round past a
+	//    free end, open across a built door). A floor target against a wall face is
 	//    worked from where the disc can stand on its side of the wall, never through the wall.
 	//  - the target is inside a built wall's band (a wall's centreline, an opening not yet built in it):
 	//    a spot on each side of the band, straight out from the target to where the disc stands clear of
