@@ -663,7 +663,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnArmfulNobodyWantsIsPutDown`, `AnArmfulNobodyWantsIsPutDownToGatherFood`; scenario 13;
       `BM_IdleDecision`.
     - Depends on: 24.
-31. Orders (WOR-1089, PR NNN).
+31. Orders (WOR-1089, PR 582).
     - Built: `<order>` entries and a dev verb that issues one. There is no "move here" order; moving
       a colonist is direct control, which stays as it is. Shipped: `relieve_here` in
       `assets/config/orders/orders.xml`. `player_order` is a rung the decision ranks on.
