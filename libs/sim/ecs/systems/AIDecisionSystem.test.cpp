@@ -21,6 +21,7 @@
 #include "TimeSystem.h"
 #include "UseRoom.h"
 #include "VisionSystem.h"
+#include "WallCollisionSystem.h"
 #include "WallStandPoint.h"
 
 #include "../ActionEntries.h"
@@ -11493,6 +11494,78 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_LE(glm::distance(at, kWater), 1.0F) << "never arrived";
+	}
+
+	// A wander point 6 cm from a built wall's face, closer than the wall lets his disc stand: he walks to
+	// where it does stand, beside the point, and arrives there instead of being held short of it (WOR-1244).
+	TEST_F(AIDecisionWallTest, AWanderPointAgainstAWallFaceIsReachedFromWhereHisDiscFits) {
+		const auto commit =
+			construction.commitSegment({0, 2000}, {6000, 2000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+		ASSERT_TRUE(commit.ok());
+		for (const auto id : commit.createdSegments) {
+			construction.setSegmentState(id, construction::FoundationState::Built);
+		}
+		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+		const auto colonist = createColonist({3.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(walkUntilMoving(colonist));
+
+		constexpr float		kWallFace = 2.0F - 0.10F;
+		constexpr glm::vec2 kAgainstFace{3.0F, kWallFace - 0.06F};
+		Task&				task = *getTask(colonist);
+		ASSERT_EQ(task.type, TaskType::Wander);
+		task.targetPosition = kAgainstFace;
+		task.obstructedTarget.reset();
+		getMovementTarget(colonist)->target = kAgainstFace;
+		world->getComponent<NavPath>(colonist)->valid = false;
+
+		bool arrived = false;
+		for (int i = 0; i < 100 && !arrived; ++i) {
+			world->update(kTick);
+			arrived = getTask(colonist)->type == TaskType::Wander && getTask(colonist)->state == TaskState::Arrived;
+		}
+		ASSERT_TRUE(arrived) << "held short of the point, the wander never ended";
+		const glm::vec2 at = world->getComponent<Position>(colonist)->value;
+		EXPECT_LT(glm::distance(at, kAgainstFace), 2.0F * 0.3F) << "beside the point";
+		EXPECT_GE(kWallFace - at.y, 0.3F - 0.01F) << "his disc clear of the wall";
+	}
+
+	// Built walls a metre apart across the whole wander area leave only a 0.2 m strip between each pair where his
+	// disc fits. Every wander point offered over many decisions is in such a strip (or past the walls' ends), never
+	// inside a wall's clearance, though most points the wander rolls are (WOR-1244).
+	TEST_F(AIDecisionWallTest, WanderPointsAreNeverInsideAWallsClearance) {
+		constexpr int kHalfSpan = 10;
+		for (int y = -kHalfSpan; y <= kHalfSpan; ++y) {
+			const auto commit = construction.commitSegment({-kHalfSpan * 1000, y * 1000}, {kHalfSpan * 1000, y * 1000}, "Wood", "Standard",
+														   construction::kInvalidFoundation, construction.version());
+			ASSERT_TRUE(commit.ok());
+			for (const auto id : commit.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+		}
+		constexpr glm::vec2 kStart{0.0F, 0.5F};
+		const auto			colonist = createColonist(kStart);
+		satisfyAllNeeds(*getNeeds(colonist));
+		nav->finishPendingBuilds();
+
+		int offered = 0;
+		for (int decision = 0; decision < 120; ++decision) {
+			getTask(colonist)->clear();
+			world->getComponent<Position>(colonist)->value = kStart;
+			world->update(kTick);
+			const auto* wander = findOption(*getTrace(colonist), [](const EvaluatedOption& o) { return o.taskType == TaskType::Wander; });
+			if (wander == nullptr || !wander->targetPosition.has_value()) {
+				continue;
+			}
+			++offered;
+			const glm::vec2 point = *wander->targetPosition;
+			if (std::abs(point.x) < static_cast<float>(kHalfSpan)) {
+				const float toNearestWall = std::abs(point.y - std::round(point.y));
+				EXPECT_GE(toNearestWall, 0.10F + 0.3F - 1e-4F) << "a wander point inside a wall's clearance at (" << point.x << ", " << point.y << ")";
+			}
+		}
+		EXPECT_GE(offered, 10) << "test setup: too few wander points were offered to judge";
 	}
 
 	// A route to water that found no known way is a verdict, held while nothing changes, and forgotten

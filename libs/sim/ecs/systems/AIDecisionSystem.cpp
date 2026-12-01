@@ -2611,10 +2611,9 @@ namespace ecs {
 		const auto hasVerdict = [&](std::uint64_t sourceKey, const glm::vec2& target) {
 			return haveMesh && sourceReach.hasVerdict(verdictKey(sourceKey, target));
 		};
-		// Where a route to `target` ends when he is connected to it: the target, or the stand point beside
-		// the placed obstacle it lies in. nullopt: no known way, or nowhere to stand. Ground with a label is
-		// clear, so the target is its own end; a target with none is in water, off meshed ground, or in a
-		// placed obstacle, and only the last is asked for a stand point. Each target once a decision.
+		// Where a route to `target` ends when he is connected to it (routeEndAt): the stand point beside it, the
+		// target itself on ground his disc fits. nullopt: no known way, or nowhere to stand. A source whose end is
+		// not the target is chosen with the target as its obstructed target. Each target once a decision.
 		// A cut's or a pile's candidate keeps its answer on its own entry (WorkSources), so it asks the core;
 		// every other target is kept in m_routeEnds.
 		const auto routeEndOf = [&](const glm::vec2& target) -> std::optional<glm::vec2> {
@@ -3125,16 +3124,8 @@ namespace ecs {
 				if (!connectedTo(target)) {
 					return false;
 				}
-				// His disc's rim, every 45 degrees.
-				constexpr float kDiagonal = 0.70710678F;
-				for (const glm::vec2 rim : {glm::vec2{1.0F, 0.0F}, glm::vec2{-1.0F, 0.0F}, glm::vec2{0.0F, 1.0F}, glm::vec2{0.0F, -1.0F},
-											glm::vec2{kDiagonal, kDiagonal}, glm::vec2{-kDiagonal, kDiagonal}, glm::vec2{kDiagonal, -kDiagonal},
-											glm::vec2{-kDiagonal, -kDiagonal}}) {
-					if (!m_navSystem->isValidPosition(target + rim * agentRadius)) {
-						return false;
-					}
-				}
-				return true;
+				// His disc stands there as it is, clear of built walls too, so its stand point is the point itself.
+				return m_navSystem->discFitsAt(target, agentRadius);
 			};
 			glm::vec2 wanderTarget	 = wanderUnderway ? currentTask.targetPosition : generateWanderTarget(position.value);
 			bool	  foundReachable = wanderUnderway || standable(wanderTarget);
@@ -3317,7 +3308,8 @@ namespace ecs {
 				// an opening or a built wall is its centre on the wall's line, since a wall face reads as clear
 				// ground. That centre, like any other target (a pile, a need source, a box, a station), is moved
 				// to a stand point when its route is asked (requestRoute): either side of the built wall it lies
-				// in, or beside the placed obstacle; with no stand point there, it is no source.
+				// in, beside the placed obstacle, or, on floor his disc does not fit (against a wall's face),
+				// where it does on the target's side; with no stand point there, it is no source.
 				const bool snapEligible = option.taskType == TaskType::Harvest ||
 										  option.taskType == TaskType::Build || option.taskType == TaskType::Deconstruct;
 				if (haveMesh && needsTarget && snapEligible) {
@@ -3714,19 +3706,7 @@ namespace ecs {
 
 	std::optional<glm::vec2>
 	AIDecisionSystem::askRouteEnd(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target) const {
-		// An item used from its use areas is reached at its stand point on his own component, or not at all.
-		if (const PlacedItemIndex::Entry* item = itemUsedAt(*world, target)) {
-			return his != geometry::nav::kNoComponent ? standPointIn(*m_navSystem, item->standing, from, his) : std::nullopt;
-		}
-		const geometry::nav::ComponentLabel label = m_navSystem->componentAt(target);
-		if (label != geometry::nav::kNoComponent) {
-			return label == his ? std::optional<glm::vec2>(target) : std::nullopt;
-		}
-		if (his != geometry::nav::kNoComponent && m_navSystem->isOnMesh(target)) {
-			const std::optional<glm::vec2> stand = m_navSystem->standPointsBeside(target, from, radius).nearest();
-			return stand.has_value() && m_navSystem->componentAt(*stand) == his ? stand : std::nullopt;
-		}
-		return std::nullopt;
+		return routeEndAt(*m_navSystem, itemUsedAt(*world, target), from, his, radius, target);
 	}
 
 	std::optional<glm::vec2>

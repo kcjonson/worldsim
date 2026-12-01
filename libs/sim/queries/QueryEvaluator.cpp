@@ -777,10 +777,8 @@ namespace queries {
 			return hisLabel != geometry::nav::kNoComponent && world.navigation->componentAt(point) == hisLabel;
 		}
 
-		/// Where a route to `target` ends when the creature is joined to it: the target, or the stand point beside
-		/// the placed obstacle it lies in. Ground with a label is clear; a target with none is in water, off the
-		/// mesh, or in a placed obstacle, and only the last has a stand point. With no mesh nothing is known
-		/// unreachable.
+		/// Where a route to `target` ends when the creature is joined to it (ecs::routeEndAt): the stand point beside
+		/// it, the target itself on ground his disc fits. With no mesh nothing is known unreachable.
 		[[nodiscard]] std::optional<glm::vec2> routeEnd(glm::vec2 target) const {
 			if (!haveMesh) {
 				return target;
@@ -800,20 +798,9 @@ namespace queries {
 
 		[[nodiscard]] std::optional<glm::vec2> askRouteEnd(glm::vec2 target) const {
 			// An item used from its use areas is reached at its stand point on his own component (rotatable-placed-items 12).
-			if (const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
-				item != nullptr && !item->world.useAreas.empty()) {
-				return hisLabel != geometry::nav::kNoComponent ? ecs::standPointIn(*world.navigation, item->standing, request.position, hisLabel) : std::nullopt;
-			}
-			const geometry::nav::ComponentLabel label = world.navigation->componentAt(target);
-			if (label != geometry::nav::kNoComponent) {
-				return label == hisLabel ? std::optional<glm::vec2>(target) : std::nullopt;
-			}
-			if (hisLabel != geometry::nav::kNoComponent && world.navigation->isOnMesh(target)) {
-				const std::optional<glm::vec2> stand =
-					world.navigation->standPointsBeside(target, request.position, request.agentRadius).nearest();
-				return stand.has_value() && joined(*stand) ? stand : std::nullopt;
-			}
-			return std::nullopt;
+			const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
+			const ecs::PlacedItemIndex::Entry* usedItem = item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
+			return ecs::routeEndAt(*world.navigation, usedItem, request.position, hisLabel, request.agentRadius, target);
 		}
 
 		[[nodiscard]] bool hasVerdict(uint64_t sourceKey, glm::vec2 target) const {

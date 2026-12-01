@@ -170,8 +170,9 @@ The same rooms drawn as one loop and a divider, which here has the higher id:
 38. `opening?seg=<id of the north piece from (25, 2) to (28, 2)>&type=Door&t=0.5&built=1`: a door at (26.5, 2), `Built`.
 39. `opening?seg=<id of the divider from (28, 2) to (28, 7)>&type=Door&t=0.5&built=1`: a door at (28, 4.5), `Built`.
 40. Run steps 27 to 32 in this game: after step 32, Eve's `x,y` read 28 < x < 31 and 2 < y < 7, inside the second room.
+41. Right-click (29.5, 6.85), 5 cm in from the south wall's inner face: Eve walks to it and her `x,y` stop changing with y between about 6.47 and 6.59 (she stops within 0.1 m of the point where her disc clears the wall, 0.42 m from its centre line).
 
-**Pass:** steps 22 to 40 read as written. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (28, 7.4), or `?what=colonists` never shows her inside the second room.
+**Pass:** steps 22 to 41 read as written. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (28, 7.4), or `?what=colonists` never shows her inside the second room; or after step 41 she stands at y 6.600 exactly, pressed against the wall's clearance short of the point and never arriving.
 
 ---
 

@@ -15,6 +15,7 @@
 #include "FootprintRectangle.test.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
+#include "WallCollisionSystem.h"
 #include "PhysicsSystem.h"
 #include "PlacedNothing.test.h"
 #include "StorageGoalSystem.h"
@@ -4297,6 +4298,70 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(narrow)->builderSlot, 0U);
 		EXPECT_EQ(getTask(narrow)->targetPosition, *narrowStand);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), narrow);
+	}
+
+	// A hungry colonist in a walled room knows three berry piles; the nearest lies in the room's inner corner, closer
+	// to both faces than his disc fits. Chosen among the three in one route request, it is walked to
+	// where his disc stands beside it, and he eats from it there instead of being held short of it (WOR-1244).
+	TEST_F(ClaimsOnRealRoutesTest, AFoodPileInAnInnerCornerIsEatenFromWhereHisDiscFits) {
+		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+		const uint32_t	berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
+		const EntityID	colonist = createColonist({1.0F, 1.0F});
+		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		wallIn({-2000, -2000}, {2000, 2000}, colonist);
+		// 1 cm from both faces: where the walls hold him, 0.4 m out from each, is 0.41 m from it, past his reach.
+		const glm::vec2 inTheCorner{2.0F - 0.10F - 0.01F, 2.0F - 0.10F - 0.01F};
+		EntityID		cornerPile = kInvalidEntity;
+		for (const glm::vec2 at : {inTheCorner, glm::vec2{-1.5F, -1.0F}, glm::vec2{-1.5F, 1.4F}}) {
+			const EntityID pile = world->createEntity();
+			world->addComponent<Position>(pile, Position{at});
+			makeLoosePile(*world, pile, berryId, at, 5);
+			remember(colonist, at, "Berry", assets::CapabilityType::Carryable);
+			cornerPile = at == inTheCorner ? pile : cornerPile;
+		}
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+
+		bool choseAmongSources = false;
+		for (int tick = 0; tick < 300 && world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value < 50.0F; ++tick) {
+			world->update(kTick);
+			choseAmongSources = choseAmongSources || getTask(colonist)->sourceChoices.size() > 1;
+		}
+		EXPECT_TRUE(choseAmongSources) << "test setup: the pile was never one of several sources";
+		EXPECT_GE(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value, 50.0F) << "held short of the pile, he never ate";
+		EXPECT_LT(world->getComponent<ResourceStack>(cornerPile)->quantity, 5U) << "he ate from the pile in the corner";
+	}
+
+	// The only food he knows lies in a gap between two walls narrower than his disc: there is nowhere to stand
+	// beside it, so it is no source, and no route is asked for it decision after decision.
+	TEST_F(ClaimsOnRealRoutesTest, FoodWithNowhereToStandBesideItIsNoSourceAndNoRouteIsAsked) {
+		for (const std::int64_t y : {2000, 2700}) {
+			const auto commit =
+				construction.commitSegment({-3000, y}, {3000, y}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+			ASSERT_TRUE(commit.ok());
+			for (const auto id : commit.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+		}
+		const uint32_t	berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
+		const EntityID	colonist = createColonist({0.0F, 0.0F});
+		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+		const glm::vec2 inTheGap{0.0F, 2.0F + 0.10F + 0.05F};
+		const EntityID	pile = world->createEntity();
+		world->addComponent<Position>(pile, Position{inTheGap});
+		makeLoosePile(*world, pile, berryId, inTheGap, 5);
+		remember(colonist, inTheGap, "Berry", assets::CapabilityType::Carryable);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		ASSERT_TRUE(nav->standPointsBeside(inTheGap, {0.0F, 0.0F}, world->getComponent<AgentRadius>(colonist)->radiusMeters).empty());
+
+		const std::uint64_t asked = nav->routeStats().requests;
+		for (int tick = 0; tick < 50; ++tick) {
+			world->update(kTick);
+			EXPECT_NE(getTask(colonist)->workTarget(), inTheGap) << "tick " << tick;
+		}
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 5U);
+		EXPECT_LE(nav->routeStats().requests - asked, 10U) << "routes asked for food he cannot stand beside";
 	}
 
 } // namespace ecs::test
