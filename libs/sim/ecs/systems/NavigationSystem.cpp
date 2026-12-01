@@ -437,10 +437,12 @@ namespace ecs {
 			return std::nullopt;
 		}
 
-		// Nearest point to `meters` where a disc of `r` stands clear (pushedClear): per crossable face,
-		// `meters` itself when it lies there, else its nearest point nudged into the face, and the
-		// face's centroid, each pushed clear.
-		std::optional<glm::vec2> nearestStandable(const gnav::PatchableMesh& mesh, glm::vec2 meters, float r, const std::vector<WallBandM>& bands) {
+		// Nearest point to `meters` within sqrt(limitDistanceSquared) where a disc of `r` stands clear (pushedClear) and
+		// `accept` takes: per crossable face, `meters` itself when it lies there, else its nearest point
+		// nudged into the face, and the face's centroid, each pushed clear.
+		template <typename Accept>
+		std::optional<glm::vec2> nearestStandableWhere(const gnav::PatchableMesh& mesh, glm::vec2 meters, float r, const std::vector<WallBandM>& bands,
+													   float limitDistanceSquared, Accept accept) {
 			std::optional<glm::vec2> best;
 			float					 bestD2	  = 0.0F;
 			const auto				 consider = [&](std::optional<glm::vec2> p) {
@@ -448,7 +450,8 @@ namespace ecs {
 					  return;
 				  }
 				  const std::optional<glm::vec2> clear = pushedClear(mesh, *p, r, bands);
-				  if (clear.has_value() && (!best.has_value() || dist2(meters, *clear) < bestD2)) {
+				  if (clear.has_value() && dist2(meters, *clear) <= limitDistanceSquared && (!best.has_value() || dist2(meters, *clear) < bestD2) &&
+					  accept(*clear)) {
 					  best	 = clear;
 					  bestD2 = dist2(meters, *clear);
 				  }
@@ -461,9 +464,92 @@ namespace ecs {
 								 : intoFace(mesh, t, closestPointOnTriangle(meters, tri.a, tri.b, tri.c).point, centroid));
 					consider(intoFace(mesh, t, centroid, centroid));
 				}
-				return best.has_value() ? bestD2 : std::numeric_limits<float>::infinity();
+				return best.has_value() ? bestD2 : limitDistanceSquared;
 			});
 			return best;
+		}
+
+		std::optional<glm::vec2> nearestStandable(const gnav::PatchableMesh& mesh, glm::vec2 meters, float r, const std::vector<WallBandM>& bands) {
+			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), [](glm::vec2) { return true; });
+		}
+
+		// Whether the straight line from `a` to `b` passes through a built band's solid body, the part
+		// WallCollisionSystem holds a disc out of: within its half thickness of the centreline, square across at
+		// the edges of its door spans (which stay open), round past its free ends. The body is taken
+		// kSolidInsetMeters thin so a line that only touches its face does not count.
+		constexpr float kSolidInsetMeters = 1e-4F;
+		bool lineMeetsBand(glm::vec2 a, glm::vec2 b, const std::vector<WallBandM>& bands) {
+			for (const WallBandM& band : bands) {
+				const glm::vec2 along  = band.v1 - band.v0;
+				const float     length = std::sqrt(along.x * along.x + along.y * along.y);
+				const float     half   = band.halfThicknessMeters - kSolidInsetMeters;
+				if (length <= 1e-6F || half <= 0.0F) {
+					continue;
+				}
+				const glm::vec2 axis = along / length;
+				const glm::vec2 normal{-axis.y, axis.x};
+				// The line in the wall's frame: s along the centreline from v0, d across it.
+				const float alongA  = glm::dot(a - band.v0, axis);
+				const float acrossA = glm::dot(a - band.v0, normal);
+				const float alongB  = glm::dot(b - band.v0, axis);
+				const float acrossB = glm::dot(b - band.v0, normal);
+				// The stretches of centreline with no door span, in metres along it.
+				std::vector<std::pair<float, float>> spans = band.doorSpans;
+				std::sort(spans.begin(), spans.end());
+				std::vector<std::pair<float, float>> solid;
+				float                                reached = 0.0F;
+				for (const auto& [first, second] : spans) {
+					if (first * length > reached) {
+						solid.emplace_back(reached, first * length);
+					}
+					reached = std::max(reached, second * length);
+				}
+				if (reached < length) {
+					solid.emplace_back(reached, length);
+				}
+				for (const auto& [from, to] : solid) {
+					// Liang-Barsky: the part of the line inside from <= s <= to and |d| <= half.
+					float      enter = 0.0F;
+					float      leave = 1.0F;
+					const auto clip  = [&](float start, float delta, float low, float high) {
+						if (std::abs(delta) < 1e-12F) {
+							return start >= low && start <= high;
+						}
+						float atLow  = (low - start) / delta;
+						float atHigh = (high - start) / delta;
+						if (atLow > atHigh) {
+							std::swap(atLow, atHigh);
+						}
+						enter = std::max(enter, atLow);
+						leave = std::min(leave, atHigh);
+						return enter <= leave;
+					};
+					if (clip(alongA, alongB - alongA, from, to) && clip(acrossA, acrossB - acrossA, -half, half)) {
+						return true;
+					}
+					// A free end of the wall is round: its cap is the disc of the half thickness there.
+					for (const auto& [cap, atEnd] : {std::pair{band.v0, from <= 0.0F}, std::pair{band.v1, to >= length}}) {
+						if (atEnd && dist2(cap, closestOnSegment(cap, a, b)) < half * half) {
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		}
+
+		// The bands whose solid part comes within `reachMeters` of `point`: all a disc or a straight line kept within
+		// reachMeters - r - kClearMarginMeters of `point` can meet.
+		std::vector<WallBandM> bandsNear(const std::vector<WallBandM>& bands, glm::vec2 point, float reachMeters) {
+			std::vector<WallBandM> near;
+			for (const WallBandM& band : bands) {
+				const glm::vec2 centre = band.v0 + (band.v1 - band.v0) * closestParam(point, band.v0, band.v1);
+				const float		within = reachMeters + band.halfThicknessMeters;
+				if (dist2(point, centre) <= within * within) {
+					near.push_back(band);
+				}
+			}
+			return near;
 		}
 
 		// The built band whose solid part holds `point`; null when none does.
@@ -1250,6 +1336,27 @@ namespace ecs {
 					LOG_ERROR(Engine, "[Nav] refused: %s", describe(k).c_str());
 				}
 			}
+		}
+	} // namespace
+
+	struct BuiltWallBands {
+		const construction::ConstructionWorld* world   = nullptr;
+		std::uint64_t						   version = 0;
+		std::vector<WallBandM>				   bands;
+	};
+
+	namespace {
+		const std::vector<WallBandM>& builtBands(std::unique_ptr<BuiltWallBands>& cache, const construction::ConstructionWorld* world) {
+			const std::uint64_t version = world != nullptr ? world->version() : 0;
+			if (cache == nullptr) {
+				cache = std::make_unique<BuiltWallBands>();
+			} else if (cache->world == world && cache->version == version) {
+				return cache->bands;
+			}
+			cache->world   = world;
+			cache->version = version;
+			cache->bands   = resolveBuiltBands(world);
+			return cache->bands;
 		}
 	} // namespace
 
@@ -2280,11 +2387,20 @@ namespace ecs {
 		const auto standable = [&](glm::vec2 p) { return truthWalkable(detailMesh, p); };
 		const std::optional<PlacedObstacle> collider = placedObstacleAt(target);
 		if (!collider.has_value()) {
+			const std::vector<WallBandM>& bands = builtBands(builtWallBands, constructionWorld);
 			if (standable(target)) {
-				stands.push(target);
+				// Where his disc fits (nearestPathablePoint's clearance), so WallCollisionSystem never holds him short of
+				// it: within a disc's width, on the target's side of every wall. Only walls that reach that far matter.
+				const float					 reach = 2.0F * agentRadiusMeters;
+				const std::vector<WallBandM> near  = bandsNear(bands, target, reach + agentRadiusMeters + kClearMarginMeters);
+				const std::optional<glm::vec2> clear =
+					nearestStandableWhere(detailMesh, target, agentRadiusMeters, near, reach * reach,
+										  [&](glm::vec2 point) { return !lineMeetsBand(target, point, near); });
+				if (clear.has_value()) {
+					stands.push(*clear);
+				}
 				return stands;
 			}
-			const std::vector<WallBandM> bands = resolveBuiltBands(constructionWorld);
 			if (const WallBandM* band = bandHolding(target, bands)) {
 				stands = besideBand(detailMesh, *band, target, agentRadiusMeters, bands);
 				if (stands.size() == StandPoints::kCapacity && dist2(stands[1], from) < dist2(stands[0], from)) {
@@ -2458,8 +2574,18 @@ namespace ecs {
 		if (detailMesh.locate(nav::toMm(meters)) < 0) {
 			return std::nullopt;
 		}
-		const std::vector<WallBandM> bands = resolveBuiltBands(constructionWorld);
-		return nearestStandable(detailMesh, meters, agentRadiusMeters, bands);
+		return nearestStandable(detailMesh, meters, agentRadiusMeters, builtBands(builtWallBands, constructionWorld));
+	}
+
+	bool NavigationSystem::discFitsAt(glm::vec2 meters, float agentRadiusMeters) const {
+		join();
+		if (!crossableFace(detailMesh, detailMesh.locate(nav::toMm(meters)))) {
+			return false;
+		}
+		// pushedClear leaves a point alone only when no band comes within its clearance and margin.
+		const std::vector<WallBandM> near =
+			bandsNear(builtBands(builtWallBands, constructionWorld), meters, agentRadiusMeters + kClearMarginMeters);
+		return pushedClear(detailMesh, meters, agentRadiusMeters, near) == std::optional<glm::vec2>(meters);
 	}
 
 	std::optional<glm::vec2> NavigationSystem::findValidPositionNear(

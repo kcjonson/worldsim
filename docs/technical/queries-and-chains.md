@@ -602,15 +602,16 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </need>
   <chain id="sleep">
     <go query="place_to_sleep"/>
-    <do action="sleep"/>
+    <do action="sleep" claims="use"><ends on="target_gone"/></do>
   </chain>
   <query id="place_to_sleep">
     <from capability="sleepable"/>
     <from place="here"/>
-    <prefer fact="sleep_quality" below="1"/>
+    <prefer fact="is_place"/>
+    <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>
@@ -705,8 +706,18 @@ Any known latrine is taken before a spot on the ground, at any distance. With no
 off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
 for the next one, and with no spot left the colonist relieves itself where it stands.
 
-Sleep takes any known bed before the ground, at any distance, and the ground where the colonist stands
-when it knows none.
+Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
+lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
+is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
+Sleeping Spot (55) up to 15 m farther. A bed is claimed (`claims="use"` on the sleep) from selection until the
+sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
+is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
+gone (vision does not remember a crated item), and the sleep's `target_gone` ends it unpaid; he decides again. A
+sleepable thing must sleep better than the ground, or the game config load fails,
+since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
+with no walk; one walked to a bed is
+[re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
+lie down.
 
 Drinking and washing are separate chains, so a colonist low on both takes the critical one first, else
 the one whose behavior is included first
@@ -927,7 +938,7 @@ low-mood behavior's roll multiplier can read what its query weighed.
 | `waste_nearby` | item | 0 and up | at a place, the sum, over remembered waste things (bio piles) within the tuned distance `r`, of `1 - d/r` for each at distance `d`; 0 on a thing |
 | `food_nearby` | item | 0 and up | the same sum over remembered edible things within its tuned distance, at a place; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `grid`) rather than a thing |
-| `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, 1 at a sleepable thing, 0 at a thing that is not sleepable |
+| `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
 | `below_destination` | item | 0 or 1 | for a box candidate, its priority for the goal's item is strictly below the destination's |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
@@ -1056,8 +1067,12 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    an exclusion on `held` removed a candidate, or when a work gate turned a definition away, since no stamp
    covers those.
 7. Answer once per decision. A source's reach answer is shared by every query and work entry that asks
-   in the same decision; each pile is offered to one goal only per decision; the colony's food boxes
-   are listed once per update.
+   in the same decision; each pile is offered to one goal only per decision; the colony's storage
+   containers are listed once, and listed again only when something the list reads has changed: a
+   storage container built, destroyed, packaged, or placed, what one holds, its rules, where it stands,
+   its room to stand, or what the colony's members remember. Every write to a storage container in
+   place says so (`storageChanged`), the
+   rest show in the component pools' revisions, so a read after a deposit in the same update sees it.
 8. No allocation in the steady state. The walk, the definition cache, and the results use scratch
    buffers the query system owns and reuses across creatures. Results are in a total order: a fallback
    candidate after every other, then the prefer class, then the score, the distance, and the key, where
@@ -1208,10 +1223,10 @@ State survives in two places only, and both belong to the world or the goods rat
 
 - On the thing worked. A blueprint's `workDone` keeps what was built.
 - On the goods carried. A work task carrying cargo toward a root (a haul past its pickup, a cut
-  carrying what earlier cuts of its gathering landed) that is interrupted by a need, with the goods
-  kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
+  carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
+  the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
   and in-flight for the goods held ([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
-  Another need task keeps the record; the carry-in to the record's root, item, and destination, or a
+  Another need task or an order keeps the record; the carry-in to the record's root, item, and destination, or a
   further cut for that root and item, adopts it, taking its instance id and claims; any other selection
   discards it; and while an `asleep` action runs, the record counts for no one else. Resuming is that
   adoption, a new task under the old identity, not a replay of the old chain from its step.
@@ -1356,15 +1371,16 @@ The loader refuses, besides the rules above:
   does not take the running chain's option away. A need's option whose first `go` asks the query that drew the place a
   running need's chain walks to, or acts at, keeps that place too when the two serve a need in common, so a relief for both
   needs goes where the relief for one was going.
-- A running chain no option of the decision names (an order; or a need's, an idle row's, or work's chain whose
+- A running chain no option of the decision names (a need's, an idle row's, or work's chain whose
   option is no longer offered, its need back above seek between legs, its row's `when` false, its goal
   no longer available) keeps its task against
   options on lower rungs and yields to one on its own rung or a higher one. One whose route failed is a fresh
   pick. A need's chain holds this way while the creature walks, and ends where its walk ends
   ([Re-checked on arrival](#re-checked-on-arrival)).
 - A chain that finishes as it starts is done, and the creature's next decision waits for the interval, so a
-  chain whose steps are already met is not started every frame. A chain that does not start leaves a refusal
-  on its chain, goal, and first target for 300 AI updates, which only chain options read: meanwhile that option
+  chain whose steps are already met is not started every frame. A chain that does not start, an order's
+  excepted ([Idle and player orders](#idle-and-player-orders)), leaves a refusal on its chain, goal, and first
+  target for 300 AI updates, which only chain options read: meanwhile that option
   is not offered on that target. A query's refused pick gives way to the next candidate the query already
   ranked that is not refused, with no new query; with every ranked candidate refused, the option has none and
   the decision takes the next option. A place is refused whatever the place, since a drawn place
@@ -1735,6 +1751,25 @@ order. Moving a
 colonist is direct control: direct control suspends the AI, snaps the click to walkable ground, and returns the creature's
 work to the pool ([Player control](../design/features/player-control.md)). Direct control and player
 orders are unavailable to a colonist in a low-mood episode.
+
+An order given is held on the colonist and offered at each of his decisions on the `player_order` rung, its
+target the one given, so it waits behind anything the ladder ranks above it and runs once nothing does. Its
+option is its running chain by the order and the target, so an order's chain walks first to that target: a chain
+whose first `go`, through `run` and `have` steps, asks a query is a load error. An order takes the target its `on`
+names: a place for an order on the ground, a remembered thing with the capability for one on a capability. Only a
+colony member is given an order. There is no queue of orders: a second order replaces the first, and a running
+order's chain whose order the colonist no longer holds (replaced or dropped) is held against nothing, so it is
+taken off at his next decision once a non-interruptable action finishes, whether or not the second order can be
+done. An order keeps the colonist's suspended work as a need's chain does, so he goes back to that work after it.
+The order is dropped when:
+
+- its chain ends, finished or refused as it starts; a refused order leaves no refusal on its target;
+- once started, its option cannot be done at a decision (no known way to its target, no target), or its route fails;
+- not yet started, its option cannot be done at a decision where nothing on a higher rung is selectable, so it is
+  what he would do; behind a higher rung it waits, since what keeps it from him may pass first;
+- another option takes the colonist from its chain, since orders keep nothing;
+- the colonist leaves the colony, at his next decision; a running order's chain is then taken off as above;
+- the player takes direct control, which wins over an order; a colonist under direct control is given none.
 
 ---
 
@@ -2521,6 +2556,13 @@ Rules from the first build of relieving:
   need order, replacing "the lowest".
 - 2026-11-30: A relief spot with a route verdict is passed over for the next spot (owner ruling).
 
+Rules from the first build of sleeping:
+
+- 2026-11-30: A creature is bound for sleep from the moment a chain whose next action is `asleep` takes its task until
+  that action ends, so its suspended record holds nothing from the decision on, its walk to a bed included.
+- 2026-11-30: A sleep walked to a bed is re-checked on arrival as relief is; with Energy no longer below seek there,
+  the colonist does not lie down (owner ruling, as for relief).
+
 Rules from the first build of colony membership:
 
 - 2026-11-30: A human who is not a member is a mover like any other to the player: drawn only while a member
@@ -2531,6 +2573,13 @@ Rules from the first build of colony membership:
 - 2026-11-30: A human who leaves the colony drops the colony work he is doing at his next decision, as an
   interruption drops it, whatever the action; a need's task or chain he is running goes on.
 - 2026-11-30: The goals count what the colony knows from its members' memories alone.
+- 2026-11-30: An order given is held on the colonist and offered at each decision on the `player_order` rung until its chain ends; one not started waits behind the rungs above it.
+- 2026-11-30: A second order replaces the first, whether or not it can be done; there is no queue of orders, and a running order's chain whose order is no longer held is taken off at the next decision.
+- 2026-11-30: An order whose chain is refused as it starts, or whose route fails, is dropped, and leaves no refusal on its target; one that cannot be done at a decision is dropped once started, and before that only where nothing on a higher rung is selectable.
+- 2026-11-30: Direct control wins over an order: taking it drops the order, and a colonist under it is given none.
+- 2026-11-30: A human who leaves the colony drops the order he holds at his next decision, and a running order's chain is taken off as for a replaced order.
+- 2026-11-30: An order takes the target its `on` names (a place on the ground, a remembered thing with the capability), and an order's chain whose first `go` asks a query is a load error.
+- 2026-11-30: An order keeps the colonist's suspended work as a need's chain does.
 
 The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
 

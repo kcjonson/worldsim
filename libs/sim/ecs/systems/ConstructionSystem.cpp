@@ -4,6 +4,7 @@
 
 #include "../ColliderEntityIndex.h"
 #include "../GoalTaskRegistry.h"
+#include "../StorageChanges.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Appearance.h"
@@ -336,6 +337,9 @@ namespace ecs {
 		for (const Lying& move : lying) {
 			const glm::vec2 setDownAt = m_packagedSetDown(move.to);
 			world->getComponent<Position>(move.item)->value = setDownAt;
+			if (world->hasComponent<StorageConfiguration>(move.item)) {
+				storageChanged(*world);
+			}
 			LOG_DEBUG(
 				Engine, "[Construction] Moved packaged entity %u off a site about to be built, to (%.1f, %.1f)",
 				static_cast<uint32_t>(move.item), setDownAt.x, setDownAt.y

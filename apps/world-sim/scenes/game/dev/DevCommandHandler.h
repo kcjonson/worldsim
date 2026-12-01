@@ -150,6 +150,10 @@ namespace world_sim {
 		// leave-colony?colonist=<id>: ends his colony membership through the path a <leave_colony/> step runs. Refused
 		// for an entity that is no colony member.
 		DevRefusal devLeaveColony(const app::DevRequest& cmd);
+		// order?colonist=<id>&order=<order id>&at=x,y: gives him the player's order on the ground at `at`, where he stands
+		// without one, as issueOrder does. Refused for an entity that does not exist or is no colony member, one under direct
+		// control, an order the library lacks, and an order given on a thing.
+		DevRefusal devOrder(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
 		DevRefusal devFoundation(const app::DevRequest& cmd);
 		// foundation-edit?id=<foundationId>&mode=add|subtract&pts=x0,y0;x1,y1;... runs the

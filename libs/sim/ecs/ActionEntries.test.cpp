@@ -163,17 +163,6 @@ namespace ecs::test {
 			 ActionBound::None,
 			 NeedType::Hunger,
 			 {"consume edible 1", "restore Hunger 100 nutrition", "restore Digestion -100 nutrition"}},
-			{"sleep",
-			 FactoryAction::Sleep,
-			 Seconds,
-			 8.0F,
-			 true,
-			 false,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 NeedType::Energy,
-			 {"restore Energy 60 sleep_quality"}},
 			{"pickup", FactoryAction::Pickup, Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
 			{"withdraw", FactoryAction::Withdraw, Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
 			{"harvest",
@@ -254,6 +243,22 @@ namespace ecs::test {
 		}
 		EXPECT_FLOAT_EQ(load.actions.groundSleepQuality, 0.5F);
 
+		// human/sleep is a chain's action, held by its handle, with the values the Sleep factory had.
+		const ActionValues& sleep = load.actions.of(loaded().findAction("human/sleep"));
+		EXPECT_EQ(sleep.duration, Seconds);
+		EXPECT_FLOAT_EQ(sleep.seconds, 8.0F);
+		EXPECT_TRUE(sleep.interruptable);
+		EXPECT_FALSE(sleep.freeHands);
+		EXPECT_EQ(sleep.pays, Pays::End);
+		EXPECT_FLOAT_EQ(sleep.curve, 1.0F);
+		EXPECT_EQ(sleep.skill, "");
+		EXPECT_EQ(sleep.bound, ActionBound::None);
+		EXPECT_EQ(sleep.effects.size(), 1U);
+		EXPECT_EQ(describe(sleep, load.actions.needIds), std::vector<std::string>{"restore Energy 60 sleep_quality"});
+		EXPECT_EQ(primaryNeed(sleep, load.actions.needIds), NeedType::Energy);
+		EXPECT_TRUE(sleep.asleep);
+		EXPECT_EQ(sleep.label, "Sleep");
+
 		// human/wash is a chain's action, held by its handle, with the values the Wash factory had.
 		const ActionValues& wash = load.actions.of(loaded().findAction("human/wash"));
 		EXPECT_EQ(wash.duration, Seconds);
@@ -333,22 +338,19 @@ namespace ecs::test {
 	TEST_F(ActionEntriesTest, EachEntryContentAFactoryDoesNotReadIsOneError) {
 		const std::string		eating = "behaviors/human/eating.xml";
 		const std::string		washing = "behaviors/human/washing.xml";
-		const std::string		sleeping = "behaviors/human/sleeping.xml";
 		const std::string		carrying = "actions/carrying.xml";
 		const std::string		making = "actions/making.xml";
 		const std::string		eat = "[behaviors] human/eating.xml: <action id=\"eat\"> ";
 		const std::string		wash = "[behaviors] human/washing.xml: <action id=\"wash\"> ";
-		const std::string		sleep = "[behaviors] human/sleeping.xml: <action id=\"sleep\"> ";
 		const std::string		washRow = R"(<restore need="hygiene" amount="100"/>)";
 		const std::string		hungerRow = R"(<restore need="hunger" from="nutrition" scale="100"/>)";
 		const std::string		eatHeader = R"(seconds="2" hands="free" interruptable="false">)";
-		const std::string		sleepHeader = R"(interruptable="true" asleep="true">)";
 		const std::vector<Case> cases = {
 			// Entries.
-			{sleeping,
-			 R"(id="sleep")",
-			 R"(id="nap")",
-			 "action \"human/sleep\" is missing; the sim's Sleep action reads it from behaviors/human/sleeping.xml"},
+			{eating,
+			 R"(<action id="eat")",
+			 R"(<action id="munch")",
+			 "action \"human/eat\" is missing; the sim's Eat action reads it from behaviors/human/eating.xml"},
 			{carrying,
 			 R"(<action id="deposit")",
 			 R"(<actionGroup id="deposit">pickup withdraw</actionGroup><action id="old_deposit")",
@@ -369,15 +371,10 @@ namespace ecs::test {
 			 "[actions] making.xml: <action id=\"craft\"> takes a duration from the job's work amount (workFrom=\"job\") in the sim's "
 			 "Craft action"},
 			// Entry attributes.
-			{sleeping,
-			 sleepHeader,
-			 R"(interruptable="true" asleep="true" pays="along">)",
-			 sleep + "pays must be end; the sim's Sleep action pays when it completes"},
 			{eating,
 			 eatHeader,
 			 R"(seconds="2" hands="free" interruptable="false" asleep="true">)",
 			 eat + "asleep must be left out; the sim's Eat action is not sleep"},
-			{sleeping, R"( asleep="true")", "", sleep + "asleep must be true; the sim's Sleep action is sleep"},
 			{carrying,
 			 R"(on="storage")",
 			 R"(on="loose_item")",
@@ -426,10 +423,10 @@ namespace ecs::test {
 			 R"(capability="drinkable")",
 			 eat + "effect 1 <consume> capability must be edible, the one capability the engine finds held units of"},
 			// Spawn.
-			{sleeping,
-			 R"(scaleBy="sleep_quality"/>)",
-			 R"(scaleBy="sleep_quality"/><spawn def="Misc_BioPile"/>)",
-			 sleep + "effect 2 <spawn> is not an effect the sim's Sleep action performs"},
+			{eating,
+			 R"(scale="-100"/>)",
+			 R"(scale="-100"/><spawn def="Misc_BioPile"/>)",
+			 eat + "effect 4 <spawn> is not an effect the sim's Eat action performs"},
 			// Restores.
 			{eating, hungerRow, "", eat + "has no <restore> of hunger, the need the sim's Eat action serves"},
 			{eating,
@@ -442,10 +439,6 @@ namespace ecs::test {
 			 eat + "effect 2 <restore> restores hunger, the need the sim's Eat action serves, so its amount must be above 0; only its side "
 				   "effect may lower a need"},
 			{eating, hungerRow, hungerRow + hungerRow, eat + "effect 3 <restore> restores hunger a second time; the sim's Eat action restores it once"},
-			{sleeping,
-			 R"(scaleBy="sleep_quality"/>)",
-			 R"(scaleBy="sleep_quality"/><restore need="hunger" amount="5"/>)",
-			 sleep + "effect 2 <restore> restores hunger; the sim's Sleep action restores energy alone"},
 			{eating,
 			 R"(<restore need="hunger" from="nutrition" scale="100"/>)",
 			 R"(<restore need="hunger" amount="30"/>)",
@@ -456,16 +449,6 @@ namespace ecs::test {
 			 R"(scale="100" who="target")",
 			 eat + "effect 2 <restore> must restore from=\"nutrition\" with a scale, the creature's own, with no seconds or upTo; that is "
 				   "what the sim's Eat action applies"},
-			{sleeping,
-			 R"(scaleBy="sleep_quality")",
-			 R"(scaleBy="sleep_quality" who="target")",
-			 sleep + "effect 1 <restore> must restore an amount with scaleBy=\"sleep_quality\", the creature's own, with no seconds or "
-					 "upTo; that is what the sim's Sleep action applies"},
-			{sleeping,
-			 R"( scaleBy="sleep_quality")",
-			 "",
-			 sleep + "effect 1 <restore> must restore an amount with scaleBy=\"sleep_quality\", the creature's own, with no seconds or "
-					 "upTo; that is what the sim's Sleep action applies"},
 		};
 		for (const Case& tried : cases) {
 			SCOPED_TRACE(tried.file + ": " + tried.from + " -> " + tried.to);

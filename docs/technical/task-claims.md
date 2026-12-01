@@ -217,8 +217,10 @@ Built, each by a chain that runs today:
   while the Build task lives (Build and Deconstruct, below).
 - Need tasks claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
   box), so two hungry colonists do not converge on the last berries.
+- Sleep claiming its bed (Use on the bed, `claims="use"` on the sleep step), from selection until the sleep
+  or the chain ends, so one sleeper lies in a bed; the ground is a place and is never claimed.
 
-Planned, none of which needs a new kind: bed, toilet, and medical slots (with ownership),
+Planned, none of which needs a new kind: toilet and medical slots, bed ownership,
 Chain_Rescue's patient and medical bed, mobile targets (hunting and taming, an Entity key with a
 last-known position from Memory's dynamic entities), slots on deconstruction, and colonist death and
 incapacitation, which do not exist in `libs/` yet.
@@ -550,8 +552,15 @@ to a stand point beside the wall (`NavigationSystem::standPointsBeside`): one on
 the target to where the colonist's disc clears every built band, both asked of one route each time he
 asks, so the answer is the side he can get to as he now believes, and a wall he learns on the way sends
 him round to the other. The target stays the opening or wall (`Task::obstructedTarget`); he is judged
-there standing at the stand point. With neither side clear, the route fails with no stand point. A built
-door's centre is walkable, so a door ordered demolished is worked from the doorway. An opening on a wall
+there standing at the stand point. With neither side clear, the route fails with no stand point.
+
+A target on the floor against a built wall's face (a loose pile, an item dropped beside it) is not inside
+the band, but his disc does not fit there either. It is routed to the nearest point on its own side where
+the disc clears the wall, within a disc's width, and judged there the same way; a need's source gets that
+point when it is chosen among several. With no such point the route fails with no stand point, and a source
+is no source.
+
+A built door's centre is walkable, so a door ordered demolished is worked from the doorway. An opening on a wall
 still a blueprint is not inside anything solid, so its delivery goes to its own place; once the wall is
 built, the next route asked for it finds the band and its two sides.
 
@@ -559,7 +568,8 @@ built, the next route asked for it finds the band and its two sides.
 
 Eat records Use on a bush or SourceQuantity of one meal on a pile or box; food already in the pack is
 possessed and takes none, and the gather-food option claims its bush like Eat. Drink takes no claim
-from unbounded water. Planned: sleep and toilet slots come with beds and toilets.
+from unbounded water. Sleep records Use on the bed it walks to and none on the ground. Planned: toilet slots
+come with toilets.
 
 A hungry colonist with no food in its pack searches, nearest reachable first in one search: a ready
 harvestable whose yield is edible, a loose pile of an edible item it remembers, and a storage box the
@@ -767,7 +777,7 @@ On later selections:
   holds a goal's in-flight.
 
 Sleep releases the hold. A record keeps its goods and can still be adopted when the colonist wakes,
-but while the colonist sleeps (its task is the Sleep need) the record counts as no in-flight and no
+but while the colonist sleeps (from choosing a chain bound for an `asleep` action, the walk to a bed included, `Task::boundForSleep`) the record counts as no in-flight and no
 inbound for anyone else, so another colonist is offered the fetch or cut those goods would have
 covered. Sleep is long, and a goal should not wait out a night on goods lying in a pack. A record
 kept by eating, drinking, or the toilet keeps counting, and the rule follows the task holding the

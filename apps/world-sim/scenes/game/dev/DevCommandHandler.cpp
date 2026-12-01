@@ -37,6 +37,7 @@
 #include <ecs/components/Packaged.h>
 #include <ecs/InventoryMass.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/StorageChanges.h>
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -173,6 +174,7 @@ namespace world_sim {
 		verb("view-config", &DevCommandHandler::devViewConfig);
 		verb("kill", &DevCommandHandler::devKill);
 		verb("leave-colony", &DevCommandHandler::devLeaveColony);
+		verb("order", &DevCommandHandler::devOrder);
 		verb("complete", &DevCommandHandler::devComplete);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
 		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
@@ -425,6 +427,9 @@ namespace world_sim {
 				}
 			} else {
 				added = inventory->addItem(material, n);
+			}
+			if (where == "storage" && added > 0) {
+				ecs::storageChanged(*m_ctx.world);
 			}
 			const std::string target = where == "storage" ? "the nearest storage" : "the nearest colonist's " + slot;
 			return answer(added, target, added < n ? giveShortfallReason(*inventory, material, slot) : std::string{});
@@ -703,6 +708,9 @@ namespace world_sim {
 			return refuse("teleport: " + refusal);
 		}
 		pos->value = {to.x, to.y};
+		if (m_ctx.world->hasComponent<ecs::StorageConfiguration>(id)) {
+			ecs::storageChanged(*m_ctx.world);
+		}
 		if (auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(id)) {
 			target->active = false;
 		}
@@ -903,6 +911,45 @@ namespace world_sim {
 		ecs::leaveColony(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] leave-colony: #%llu", static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", "Left the colony", ui::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devOrder(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		const std::string	name = param(cmd, "order");
+		const auto*			position = m_ctx.world->isAlive(id) ? m_ctx.world->getComponent<ecs::Position>(id) : nullptr;
+		if (position == nullptr) {
+			return refuse("order: no entity #" + param(cmd, "colonist"));
+		}
+		const assets::EntryHandle<assets::OrderEntry> order = m_ctx.entries != nullptr ? m_ctx.entries->findOrder(name) : assets::EntryHandle<assets::OrderEntry>{};
+		if (!order.valid()) {
+			return refuse("order: no order named \"" + name + "\"");
+		}
+		glm::vec2 at = position->value;
+		if (hasParam(cmd, "at")) {
+			const std::vector<Foundation::Vec2> points = parsePointList(param(cmd, "at"));
+			if (points.size() != 1 || !std::isfinite(points.front().x) || !std::isfinite(points.front().y)) {
+				return refuse("order: at=x,y is one point");
+			}
+			at = {points.front().x, points.front().y};
+		}
+		ecs::ChainTarget target;
+		target.kind = ecs::ChainTarget::Kind::Place;
+		target.position = at;
+		target.goal = at;
+		switch (m_ctx.world->getSystem<ecs::AIDecisionSystem>().issueOrder(id, order, target)) {
+			case ecs::AIDecisionSystem::OrderRefusal::None:
+				break;
+			case ecs::AIDecisionSystem::OrderRefusal::NotAMember:
+				return refuse("order: #" + param(cmd, "colonist") + " is no colony member");
+			case ecs::AIDecisionSystem::OrderRefusal::UnderDirectControl:
+				return refuse("order: #" + param(cmd, "colonist") + " is under direct control");
+			case ecs::AIDecisionSystem::OrderRefusal::NoSuchOrder:
+				return refuse("order: no order named \"" + name + "\"");
+			case ecs::AIDecisionSystem::OrderRefusal::WrongTarget:
+				return refuse("order: \"" + name + "\" is given on a thing; this verb gives orders on the ground");
+		}
+		LOG_INFO(Game, "[DevAPI] order: #%llu %s at (%.1f, %.1f)", static_cast<unsigned long long>(id), name.c_str(), at.x, at.y);
 		return {};
 	}
 
@@ -1444,6 +1491,7 @@ namespace world_sim {
 		rule.minAmount = minAmount;
 		rule.maxAmount = maxAmount;
 		const size_t replaced = storageConfig->setRule(std::move(rule));
+		ecs::storageChanged(*m_ctx.world);
 
 		LOG_INFO(
 			Game,

@@ -62,6 +62,7 @@ namespace assets {
 	/// handle a work entry's rung is too: a lower position outranks a higher one.
 	struct DecisionRungs {
 		uint8_t criticalNeed = 0;
+		uint8_t playerOrder = 0;
 		uint8_t committedWork = 0;
 		uint8_t ordinaryNeed = 0;
 		uint8_t opportunisticWork = 0;

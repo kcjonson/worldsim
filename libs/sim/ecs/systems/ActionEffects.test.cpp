@@ -347,7 +347,7 @@ namespace ecs::test {
 
 		// Scaled by the target's sleep quality.
 		setNeed(bob, NeedType::Energy, 10.0F);
-		Action snooze = Action::fromEntry(ActionType::Sleep, values("snooze"));
+		Action snooze = Action::fromEntry(ActionType::Chain, values("snooze"));
 		snooze.context.sleepQuality = 0.5F;
 		start(bob, snooze);
 		world->update(4.0F);
@@ -635,9 +635,9 @@ namespace ecs::test {
 		for (const EntityID colonist : {nap, rest, doze}) {
 			setNeed(colonist, NeedType::Energy, 10.0F);
 		}
-		start(nap, Action::fromEntry(ActionType::Sleep, values("nap")));
-		start(rest, Action::fromEntry(ActionType::Sleep, values("rest")));
-		start(doze, Action::fromEntry(ActionType::Sleep, values("doze")));
+		start(nap, Action::fromEntry(ActionType::Chain, values("nap")));
+		start(rest, Action::fromEntry(ActionType::Chain, values("rest")));
+		start(doze, Action::fromEntry(ActionType::Chain, values("doze")));
 
 		world->update(2.0F);
 		EXPECT_FLOAT_EQ(need(nap, NeedType::Energy), 10.0F) << "paying at its end, nothing yet";
@@ -653,8 +653,8 @@ namespace ecs::test {
 		for (const EntityID colonist : {nap, doze}) {
 			setNeed(colonist, NeedType::Energy, 10.0F);
 		}
-		start(nap, Action::fromEntry(ActionType::Sleep, values("nap")));
-		start(doze, Action::fromEntry(ActionType::Sleep, values("doze")));
+		start(nap, Action::fromEntry(ActionType::Chain, values("nap")));
+		start(doze, Action::fromEntry(ActionType::Chain, values("doze")));
 		world->update(2.0F);
 		const int finishedBefore = finished[nap] + finished[doze];
 		takeControl(nap);
@@ -670,7 +670,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
 		setNeed(bob, NeedType::Energy, 10.0F);
-		start(bob, Action::fromEntry(ActionType::Sleep, values("glow")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("glow")));
 		const auto piles = [this] {
 			int count = 0;
 			for (auto [entity, appearance] : world->view<Appearance>()) {

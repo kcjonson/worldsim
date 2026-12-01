@@ -129,9 +129,8 @@ namespace ecs {
 		}
 		if (bySleepQuality) {
 			const bool thing = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Entity;
-			started.context.sleepQuality = !thing ? actionEntries.groundSleepQuality
-										   : registry.hasCapability(target.defNameId, assets::CapabilityType::Sleepable) ? 1.0F
-																														 : 0.0F;
+			const assets::AssetDefinition* def = thing ? registry.getDefinitionById(target.defNameId) : nullptr;
+			started.context.sleepQuality = !thing ? actionEntries.groundSleepQuality : def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 		}
 		if (onTarget) {
 			if (target.entity == kInvalidEntity || world->getComponent<NeedsComponent>(target.entity) == nullptr) {

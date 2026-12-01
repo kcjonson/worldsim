@@ -103,6 +103,14 @@ public:
         registry.removeComponent<T>(entity);
     }
 
+    /// Moves whenever a T is added to, replaced on, or removed from any entity, a destroyed entity's included; a write
+    /// through getComponent does not move it.
+    template <typename T>
+    [[nodiscard]] uint64_t revisionOf() const {
+        const auto* pool = registry.getPool<T>();
+        return pool != nullptr ? pool->revision() : 0;
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // View (Query) System
     // ─────────────────────────────────────────────────────────────────────────

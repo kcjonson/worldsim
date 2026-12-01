@@ -173,7 +173,7 @@ See [Colonist Mood](./mood.md): the roll curve, the behavior list, refusing work
 |------|---------------------|------------------|
 | Hunger | Edible | Berry Bush, Meals, Raw Meat |
 | Thirst | Drinkable | Pond, Well, Water Bottle |
-| Energy | Sleepable | Ground, Bedroll, Bed |
+| Energy | Sleepable | Ground, Sleeping Spot, Straw Bed |
 | Bladder | Toilet | Latrine, Toilet, Ground (fallback) |
 | Hygiene | Washable | Pond, Bath, Shower |
 | Recreation | None | Enjoying nature, at a spot nearby |

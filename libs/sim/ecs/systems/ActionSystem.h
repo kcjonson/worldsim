@@ -80,8 +80,7 @@ struct ChainWiring {
 	std::function<void(EntityID creature, const Task& task)> appendClaims;
 };
 
-/// A chain to start on a creature, at a step, with the targets its option already has: the decision's selection, or an
-/// order.
+/// A chain to start on a creature, at a step, with the targets its option already has: the decision's selection.
 struct ChainStart {
 	assets::EntryHandle<assets::ChainEntry> chain;
 	uint8_t									step = 0;
@@ -94,9 +93,10 @@ struct ChainStart {
 	/// The rung whoever selected it ranked it on, as a ladder position.
 	uint8_t tier = kUnrankedTier;
 	/// The entry its option came from, and the needs it serves (ChainProgress's fields of the same names).
-	ChainEntryKind						   entryKind = ChainEntryKind::None;
-	assets::EntryHandle<assets::WorkEntry> work;
-	NeedMask							   needs = 0;
+	ChainEntryKind							entryKind = ChainEntryKind::None;
+	assets::EntryHandle<assets::WorkEntry>	work;
+	assets::EntryHandle<assets::OrderEntry> order;
+	NeedMask								needs = 0;
 };
 
 /// How running a chain's steps left it.
@@ -302,9 +302,7 @@ private:
 		struct Inventory& inventory
 	);
 
-	/// Start a need-fulfillment action (Hunger/Energy).
-	/// Extracted from startAction's FulfillNeed switch; handles the inventory-food, harvestable-food,
-	/// and sleep cases.
+	/// Start a need-fulfillment action (Hunger): food from the pack, a pile or box, or a harvestable.
 	void startNeedAction(
 		struct Task& task,
 		struct Action& action,
@@ -520,7 +518,7 @@ private:
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor);
 
-	/// The world a runner's query reads, the colony's boxes listed only when `readsBoxes`.
+	/// The world a runner's query reads, the colony's storage containers listed only when `readsBoxes`.
 	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsBoxes);
 
 	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.

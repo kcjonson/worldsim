@@ -64,7 +64,7 @@
   </thought>
 
   <thought id="slept_in_bed" label="Slept in a bed" importance="normal">
-    <source trigger="actionFinishes" action="human/sleep" on="sleepable"/>
+    <source trigger="actionFinishes" action="human/sleep" on="sleepable" qualityAtLeast="good"/>
     <feeling is="content" mood="+4" hours="12"/>
     <feeling is="delighted" when="attribute(sanity) >= 15" mood="+5" hours="12"/>
     <line>Slept like a log.</line>

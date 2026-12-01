@@ -14,7 +14,7 @@ Spec: [needs.md](../../design/game-systems/colonists/needs.md#bladder--poop).
 Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` (RelWithDebInfo), dev
 server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Bob's id
 is in `/api/state?what=colonists`; copy it exactly. Keep time at normal speed. Run after scenario 22
-in the same game is fine once his `action` is not `Sleep`.
+in the same game is fine once his `action` is not `human/sleep`.
 
 No shipped asset is a latrine (nothing has the `toilet` capability), so the ground is the only relief
 a tester can make; a latrine is covered by unit tests.

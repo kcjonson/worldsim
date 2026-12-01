@@ -5,6 +5,7 @@
 // first, inviolable; score orders within a tier only). An option's tier is the position of its rung
 // in the arbitration ladder (assets::PriorityConfig), highest first. The rungs it ranks on:
 // - critical_need: a need below its critical threshold
+// - player_order: the order the player gave the colonist
 // - committed_work: a queued craft or build and its provisioning chain - STICKY
 // - ordinary_need: a need below its seek threshold
 // - opportunistic_work: loose hauls, stocking, undirected harvest
@@ -310,6 +311,7 @@ struct ChainOffer {
 	assets::EntryHandle<assets::ChainEntry> chain;
 	ChainEntryKind							kind = ChainEntryKind::None;
 	assets::EntryHandle<assets::WorkEntry>	work;
+	assets::EntryHandle<assets::OrderEntry> order;
 	/// The work entry takes its source from what the creature carries toward the root (the carry-in).
 	bool carriesIn = false;
 	/// The needs it serves, a bit per slot of the colonist's need list.
@@ -328,18 +330,24 @@ struct ChainOffer {
 	SourceChoices choices;
 };
 
+/// A need's chain or a player's order keeps the colonist's suspended work record, so he goes back to that work after it;
+/// any other chain discards it.
+[[nodiscard]] inline bool keepsSuspendedWork(const ChainOffer& offer) {
+	return offer.needs != 0 || offer.kind == ChainEntryKind::Order;
+}
+
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
-/// the item, the source and the destination, with a target that has no entity the same within 0.5 m; the step is not
-/// compared. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
+/// the item, the source and the destination, with a target that has no entity the same within 0.5 m, and for an order its
+/// target too; the step is not compared. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
 
 /// The goal a query of work for `goal` and `item` reads: its id, destination, the destination's priority for the item,
 /// and its builder spots.
 [[nodiscard]] queries::QueryGoal queryGoalOf(World& world, const assets::AssetRegistry& registry, const GoalTask& goal, uint32_t item);
 
-/// The storage boxes the colony knows, each with one item it holds, as a query's `<from box>` rows read them, into
+/// The storage containers the colony knows, each with one item it holds, as a query's `<from box>` rows read them, into
 /// `boxes`; the number returned moves whenever what they list does.
-uint64_t listColonyBoxes(
+uint64_t listStorageContainers(
 	World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownBox>& boxes
 );
 
@@ -411,6 +419,27 @@ public:
 	/// reachable is near the click (no order issued).
 	[[nodiscard]] std::optional<glm::vec2> issuePlayerMoveOrder(EntityID entity, glm::vec2 worldGoal);
 
+	/// Why an order was not given.
+	enum class OrderRefusal : uint8_t {
+		None,
+		/// Only a colony member is the player's to order.
+		NotAMember,
+		/// Direct control wins over an order: the player drives him.
+		UnderDirectControl,
+		/// The order is none of the wired library's.
+		NoSuchOrder,
+		/// The target is not what the order is given on: a place for an order on the ground, a remembered thing with the
+		/// capability for an order on one.
+		WrongTarget,
+	};
+
+	/// Give `colonist` the player's order `order` on `target`, replacing any order he holds; he decides at his next update.
+	/// The order is offered on the player_order rung until its chain ends (queries-and-chains.md, Idle and player orders).
+	[[nodiscard]] OrderRefusal issueOrder(EntityID colonist, assets::EntryHandle<assets::OrderEntry> order, const ChainTarget& target);
+
+	/// The label of the order whose chain `task` runs; none for any other task.
+	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
+
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
 	[[nodiscard]] const ClaimIndex& claimIndex() const { return m_claims; }
@@ -447,9 +476,12 @@ public:
 	/// a `<satisfiedBy>` row of its creature names a chain for it. A need neither meets is tracked and never acted on.
 	[[nodiscard]] bool actsOn(EntityID entity, std::size_t slot) const;
 
-	/// The storage boxes the colony knows, each with one item it holds, listed at most once per update, and the stamp
-	/// that moves whenever what they list does (QueryWorld::boxes, boxesStamp).
-	[[nodiscard]] std::span<const queries::KnownBox> colonyBoxes(uint64_t& stamp);
+	/// The storage containers the colony knows, each with one item it holds, and the stamp that moves whenever what they
+	/// list does (QueryWorld::boxes, boxesStamp). Listed again only when something it is listed from has changed.
+	[[nodiscard]] std::span<const queries::KnownBox> storageContainers(uint64_t& stamp);
+
+	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
+	void storageChanged() { ++storageRevision; }
 
 	[[nodiscard]] int priority() const override { return 60; }
 
@@ -537,15 +569,16 @@ private:
 	[[nodiscard]] bool sourceHeldAgainst(EntityID entity, const struct Task& task, const SourceChoice& choice);
 
 	/// Where a colonist at `from` may stand to reach `target`, nearest him first: beside the placed obstacle
-	/// in the mesh it lies in, either side of the built wall it lies in, else the target itself
+	/// in the mesh it lies in, either side of the built wall it lies in, else where his disc fits beside the
+	/// target on its side of every wall, the target itself on ground the disc fits
 	/// (NavigationSystem::standPointsBeside); the target itself off every face a mover may stand on (water,
 	/// unmeshed ground), left to the route. `placedTarget`: the target is a placed thing (a harvest's
 	/// source), always asked of standPointsBeside. Empty: nowhere to stand.
 	[[nodiscard]] StandPoints standPointFor(glm::vec2 target, glm::vec2 from, float radius, bool placedTarget) const;
 
 	/// Where a route from `from` (a colonist of `radius` on component `his`) to `target` ends when he is joined to it,
-	/// with no search: the target, when its ground has his component label, or the stand point beside the placed obstacle
-	/// it lies in; none for no known way, or nowhere to stand. Needs the mesh.
+	/// with no search (routeEndAt): the stand point beside the target on his component, the target itself on ground his
+	/// disc fits; none for no known way, or nowhere to stand. Needs the mesh.
 	[[nodiscard]] std::optional<glm::vec2>
 	askRouteEnd(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target) const;
 
@@ -686,7 +719,8 @@ private:
 	};
 
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
-	/// it), for each work entry, goal, and item the colony's goals offer a colony member, and for each of its idle rows,
+	/// it), for the order a colony member holds, for each work entry, goal, and item the colony's goals offer a colony
+	/// member, and for each of its idle rows,
 	/// each with its claims read and its rung set. Need and work options have their first target resolved here; an idle
 	/// row's is resolved when the selection reaches it (resolveDeferredChain). Fills `decision`'s runner and clock. Costs
 	/// nothing when the library offers no chain.
@@ -708,6 +742,17 @@ private:
 	);
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
+	/// The order the colonist holds, on the player_order rung; an order whose chain has ended, or that cannot be done, is
+	/// dropped instead.
+	void addOrderOption(const ChainDecision& decision, struct DecisionTrace& trace);
+	/// Drop the order `colonist` holds, saying why in the log.
+	void dropOrder(EntityID colonist, const char* why);
+	/// Drop the order `colonist` holds and has not started when its option in `trace` cannot be done and nothing above
+	/// its rung was selectable (`selected`, none or on a rung no higher), so it was what he would do; behind a higher
+	/// rung it waits.
+	void settleUnstartedOrder(EntityID colonist, const struct DecisionTrace& trace, const EvaluatedOption* selected);
+	/// `task` runs an order's chain whose order `colonist` no longer holds (replaced or dropped): no hold keeps it.
+	[[nodiscard]] bool runsAnOrderNotHeld(EntityID colonist, const Task& task) const;
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(
@@ -729,7 +774,7 @@ private:
 	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option);
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
-	/// first; the colony's boxes listed only when the query reads them.
+	/// first; the colony's storage containers listed only when the query reads them.
 	[[nodiscard]] queries::QueryResult askChainQuery(
 		const ChainDecision& decision, const ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
 		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep
@@ -802,10 +847,38 @@ private:
 	uint64_t goalClearsSeen = 0;
 	/// The (creature, chain) pairs already warned of a chain that finished as it started with its need unmet.
 	std::vector<std::pair<std::string_view, uint32_t>> warnedFinishedUnmet;
-	/// The boxes the colony knows, listed at most once per update.
-	std::vector<queries::KnownBox> knownBoxes;
-	uint64_t					   knownBoxesStamp = 0;
-	bool						   knownBoxesListed = false;
+	/// The storage containers the colony knows, and what they were listed from: listed again only when one of these has
+	/// moved. A storage container written in place (storageChanged), a storage container's components added or removed,
+	/// its room to stand worked out again, an asset reload, any memory of a storage container gained or lost
+	/// (Memory::storageChanges), or a Memory or a colony membership added or removed. Each is one compare, so a read with
+	/// nothing changed costs no walk.
+	struct StorageContainerListInputs {
+		uint64_t storage = 0;
+		uint64_t configurations = 0;
+		uint64_t inventories = 0;
+		uint64_t packaged = 0;
+		uint64_t placedItems = 0;
+		uint64_t registry = 0;
+		uint64_t memoriesOfStorageContainers = 0;
+		uint64_t memories = 0;
+		uint64_t members = 0;
+	};
+	/// Records the inputs as they stand now in knownStorageContainersFrom; true when the list was built from these same
+	/// ones.
+	[[nodiscard]] bool storageContainersCurrent();
+	std::vector<queries::KnownBox> knownStorageContainers;
+	uint64_t					   knownStorageContainersStamp = 0;
+	bool						   knownStorageContainersBuilt = false;
+	StorageContainerListInputs	   knownStorageContainersFrom;
+	uint64_t					   storageRevision = 0;
+	/// Its own memo of which storage containers the colony knows, worked out afresh for each listing, so a listing made
+	/// after a member remembered more since the update began reads what he remembers now.
+	ColonyStorageKnowledge storageContainerKnowledge;
+#ifdef DEVELOPMENT_BUILD
+	/// Times the storage container list was built since construction; tests read it to show it is built only after a
+	/// change.
+	uint64_t storageContainerListBuilds = 0;
+#endif
 
 	const assets::AssetRegistry& m_registry;
 	const assets::RecipeRegistry& m_recipeRegistry;
@@ -829,7 +902,6 @@ private:
 
 	/// Reused candidate storage for need-source queries, so a decision allocates nothing once it has grown
 	std::vector<SourceCandidate> sourceScratch;
-	std::vector<SourceCandidate> m_chosenScratch;
 #ifdef DEVELOPMENT_BUILD
 	/// Need-source candidates the nearest-first walks, and a need chain's query, have asked to admit since construction.
 	/// Tests read it to show a need looks at the nearest few, not the size of the memory.
