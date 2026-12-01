@@ -100,7 +100,7 @@ The blueprint shows badges for outstanding clear work.
 Drawn → Blueprint (editable) → Materials delivered → Under construction → Built
 ```
 
-1. **Blueprint.** Selectable, has an info panel (material, area, cost, work estimate, clear-task status). Fully editable until the first material is delivered: drag vertices, add a vertex on an edge, delete vertices, all constraint-checked. Cancel at any time; any delivered materials drop at the site.
+1. **Blueprint.** Selectable, has an info panel (material, area, cost, work estimate, clear-task status). Its shape changes only through [Modify](#editing-modify); there is no vertex dragging. Cancel at any time; any delivered materials drop at the site.
 2. **Materials delivered.** The blueprint advertises material needs; colonists haul using standard haul chains. Delivered materials appear visually staged at the site (procedural piles along the perimeter). All materials must be delivered before build work starts.
 3. **Under construction.** Builders (Construction work type) work the site. Total work is computed from area × material work factor. Building skill affects speed only in v1 (no quality tiers). Multiple colonists can build simultaneously, spaced along the footprint (max concurrent builders scales with perimeter, config).
 4. **Built.** The foundation is a walkable floor surface and a valid canvas for walls.
@@ -393,16 +393,14 @@ Per structure and state. All panels show name/type, material, and dimensions in 
 
 | Selection | Shows | Actions |
 |-----------|-------|---------|
-| Foundation blueprint | material, area, delivered/required materials, clear-task status, work remaining | Edit shape, Modify, Cancel |
+| Foundation blueprint | material, area, delivered/required materials, clear-task status, work remaining | Modify, Cancel |
 | Foundation (built) | material, area, HP, insulation, beauty, speed modifier, walls/rooms summary | Modify, Demolish building (cascade), Demolish foundation (enabled when clear) |
 | Wall blueprint segment | material, thickness, length, required materials | Cancel |
 | Wall segment (built) | material, thickness, length, HP, insulation, flammability | Demolish segment |
 | Opening blueprint | type, material, host wall | Cancel |
 | Opening (built) | type, material, HP, insulation, flammability | Demolish |
 
-**Edit shape** (foundation blueprint) re-enters drawing-like editing: vertex handles appear, drag to move, click an edge midpoint to add a vertex, select a vertex and Backspace to delete, all constraint-checked live. Available until the first material is delivered.
-
-Wall blueprints have no vertex editing; segments are cheap, cancel and redraw.
+Foundations and walls have no vertex editing: a foundation changes through Modify, and a wall segment is cheap to cancel and redraw.
 
 ### Keyboard and mouse reference
 
@@ -412,7 +410,6 @@ The drawing keys are in the [Drawing system](./drawing-system.md#keyboard-and-mo
 |-------|--------|
 | Click (no tool active) | Select; click again in the same spot to cycle down the stack |
 | Double-click a wall | Expand the selection to its connected run |
-| Backspace | Delete the selected vertex (shape editing) |
 | Ctrl+click foundation edge | Fill edge with wall |
 | Shift+click | Add to selection |
 
