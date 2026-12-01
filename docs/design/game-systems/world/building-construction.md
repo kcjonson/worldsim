@@ -59,7 +59,7 @@ Foundations are drawn with the [Drawing system](./drawing-system.md) in Rectangl
 
 Select Foundation in the Build menu: it opens in the foundation's mode from Drawing Settings, Rectangle until the player picks another. The config strip adds material choices and a live cost readout ([Config strip](#config-strip)). Material is picked before drawing, and the ghost renders in that material's blueprint style.
 
-Committing the shape (Rectangle's second corner, Freeform's close) creates the foundation blueprint, or, overlapping an existing foundation, adds to it ([Editing: add and subtract](#editing-add-and-subtract)). The shape constraints apply to every drawn shape: an invalid one previews red with its reason and the commit is refused.
+Committing the shape (Rectangle's second corner, Freeform's close) creates the foundation blueprint. A shape over an existing foundation is invalid; a foundation grows through [Modify](#editing-modify). The shape constraints apply to every drawn shape: an invalid one previews red with its reason and the commit is refused.
 
 ### Shape Constraints
 
@@ -105,15 +105,15 @@ Drawn → Blueprint (editable) → Materials delivered → Under construction �
 3. **Under construction.** Builders (Construction work type) work the site. Total work is computed from area × material work factor. Building skill affects speed only in v1 (no quality tiers). Multiple colonists can build simultaneously, spaced along the footprint (max concurrent builders scales with perimeter, config).
 4. **Built.** The foundation is a walkable floor surface and a valid canvas for walls.
 
-### Editing: add and subtract
+### Editing: Modify
 
-Foundations are reshaped in the foundation tool itself, with the drawing system's one [add and subtract model](./drawing-system.md#add-and-subtract): a shape that overlaps a foundation adds to it, and the same shape with Ctrl held subtracts.
+A foundation is changed with the drawing system's [Modify](./drawing-system.md#modifying-a-shape), as a blueprint and once built: select it, choose Modify in its panel, then draw in Rectangle or Freeform to add to it, or hold Ctrl to cut from it. Drawing a new foundation over an existing one is an invalid shape.
 
-- **Add:** a shape overlapping a foundation of the strip's material. A shape overlapping a foundation of another material, or a field, stockpile, or zone, is an invalid shape. On a blueprint whose shape is still editable (nothing delivered, no build work), the shape joins the blueprint's outline in place. On a built foundation, the new region becomes a blueprint extension attached to it; when built, the two merge into one foundation. The merged outline must satisfy all shape constraints. A shape that only shares an edge with a foundation is a new foundation beside it.
+- **Add**, blueprint and built: the drawn shape overlaps the foundation or shares an edge with it, and takes its material. On a blueprint whose shape is still editable (nothing delivered, no build work), it joins the blueprint's outline in place. On a built foundation, the new region becomes a blueprint extension attached to it; when built, the two merge into one foundation. The merged outline must satisfy all shape constraints.
 - **What an add refuses**, red with its reason: a blueprint with materials delivered or build work done ("materials already delivered"); a built foundation that already has a pending extension (one at a time); a pending extension itself; a foundation being demolished; a shape that adds nothing ("nothing to add"); an outline that pinches ("shapes meet at a single point"), comes out in more than one piece ("addition must be one piece"), or, on a built foundation, wraps around to close on itself ("addition can't wrap around"); and, on a blueprint, an outline that would enclose a hole ("would enclose a hole").
 - **Different material, or a separate building?** Draw a separate foundation snapped exactly edge-to-edge (the zero-gap case the clearance rule permits). It remains a distinct foundation: its own entity, own info panel, own demolition. A stone wing on a wood house is two snapped foundations, not one mixed one. Each foundation renders its own floor pattern up to the shared edge; the hairline material seam is the honest visual. A wall along the shared edge belongs to one side (see Host Foundation under Walls).
 - **Subtract:** only while the foundation's shape is still editable: a blueprint with nothing delivered, no build work, and not being demolished. The subtraction must cross the boundary (carving an interior hole is invalid). It is refused if it would split the foundation, remove it whole, cut under a wall the foundation hosts, or leave an outline that fails a shape constraint.
-- **Built foundations never shrink.** A subtract over a built foundation reads red with its reason. Removal is whole-foundation demolition only.
+- **Built foundations never shrink.** In Modify on a built foundation, a Ctrl shape reads red with its reason. Removal is whole-foundation demolition only.
 
 When an Add extends past an exterior wall, that wall simply becomes an interior wall. Nothing moves.
 
@@ -343,12 +343,12 @@ The gameplay bar's [Build▾] menu gets a **Structure** category: Foundation, Wa
 
 ### Config strip
 
-The [Drawing system's config strip](./drawing-system.md#config-strip) while a structure tool is active, with its mode picker and Add and Subtract toggle for Foundation, plus:
+The [Drawing system's config strip](./drawing-system.md#config-strip) while a structure tool is active, with its mode picker for Foundation, and its Add and Subtract toggle in Modify, plus:
 
-- **Material cards:** icon, name, per-unit cost (per m² or per m). One selected at a time; each tool keeps its own selection for the session.
+- **Material cards:** icon, name, per-unit cost (per m² or per m). One selected at a time; each tool keeps its own selection for the session. Modify shows none, since it keeps the foundation's material.
 - **Thickness presets** (Wall tool): the selected material's presets, each its name over its thickness in meters, with their stat summary (HP, insulation, cost) on hover.
 - **Type picker** (Door/Window tool): the opening types and their thickness presets.
-- **Live readouts:** running area or length, total material cost, work estimate, updated as the cursor moves. An add over a foundation, or a subtract, leads with the edit and the foundation's material ("Add to foundation (wood)") and reads the area of the outline the edit would leave and how much it changes by. The wall tool's length is the chain's with the segment being drawn, beside that segment's own length (`Len: 7.5 m  (seg 2.5 m)`). The door and window tools show the type and its width.
+- **Live readouts:** running area or length, total material cost, work estimate, updated as the cursor moves. Modify leads with the edit and the foundation's material ("Add to foundation (wood)") and reads the area of the outline the edit would leave and how much it changes by. The wall tool's length is the chain's with the segment being drawn, beside that segment's own length (`Len: 7.5 m  (seg 2.5 m)`). The door and window tools show the type and its width.
 
 Changing material or thickness mid-session applies to the next shape, not shapes already drawn.
 
@@ -391,8 +391,8 @@ Per structure and state. All panels show name/type, material, and dimensions in 
 
 | Selection | Shows | Actions |
 |-----------|-------|---------|
-| Foundation blueprint | material, area, delivered/required materials, clear-task status, work remaining | Edit shape, Cancel |
-| Foundation (built) | material, area, HP, insulation, beauty, speed modifier, walls/rooms summary | Demolish building (cascade), Demolish foundation (enabled when clear) |
+| Foundation blueprint | material, area, delivered/required materials, clear-task status, work remaining | Edit shape, Modify, Cancel |
+| Foundation (built) | material, area, HP, insulation, beauty, speed modifier, walls/rooms summary | Modify, Demolish building (cascade), Demolish foundation (enabled when clear) |
 | Wall blueprint segment | material, thickness, length, required materials | Cancel |
 | Wall segment (built) | material, thickness, length, HP, insulation, flammability | Demolish segment |
 | Opening blueprint | type, material, host wall | Cancel |

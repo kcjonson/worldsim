@@ -1,6 +1,6 @@
 # Drawing system
 
-One set of drawing tools for everything the player draws on the ground: foundations, walls, fields, dumping zones, and paths. Each of those is a **use** of the drawing system. The system owns how a shape is drawn (the modes, snapping, guides, rounding, the drawn feedback, the keys, the add and subtract model, and the player's Drawing Settings); each use owns what its shape is, what it refuses, and what happens once it's committed, in its own spec.
+One set of drawing tools for everything the player draws on the ground: foundations, walls, fields, dumping zones, and paths. Each of those is a **use** of the drawing system. The system owns how a shape is drawn (the modes, snapping, guides, rounding, the drawn feedback, the keys, Modify, and the player's Drawing Settings); each use owns what its shape is, what it refuses, and what happens once it's committed, in its own spec.
 
 ## Design pillars
 
@@ -8,7 +8,7 @@ One set of drawing tools for everything the player draws on the ground: foundati
 2. **Three levels of drawing.** A new player meets the simplest tool first, a two-click rectangle, and freeform drawing with every helper on is one choice away. A first colony shouldn't die, and a first-time player shouldn't leave, because the tools asked too much at once.
 3. **Adjacency kept, style escapable.** Landing on an existing corner or edge is adjacency, and in Freeform and Polyline it holds under Alt. Everything else that moves the pointer (guides, angle steps, common lengths, rounding) is style, and holding Alt drops it. Rectangle under Alt takes the raw pointer, adjacency included, and Paint has no snapping at all.
 4. **What the preview shows is what the commit makes.** A part the commit would refuse reads red with its reason as it's drawn, and the click places nothing. Nothing is refused after the fact.
-5. **One model for every use.** The same modes, keys, snaps, and add and subtract work the same way wherever they appear. A use picks which modes it offers; it never redefines one.
+5. **One model for every use.** The same modes, keys, snaps, and Modify work the same way wherever they appear. A use picks which modes it offers; it never redefines one.
 
 ## Concepts
 
@@ -22,12 +22,12 @@ One set of drawing tools for everything the player draws on the ground: foundati
 | Guide | A line through a point along a direction, drawn while the pointer is on it |
 | Helper | A Drawing Settings switch that turns on one kind of snapping together with what it draws |
 | Commit | The moment a shape, a segment, or a painted area becomes the use's: a blueprint, a field, a zone |
-| Add, Subtract | What a committed shape does to the use's existing shape it overlaps: grows it, or cuts it |
+| Modify | Changing an existing shape: select it, choose Modify, then draw to add to it or hold Ctrl to cut from it |
 
 ## Uses
 
-| Use | Modes | Snap geometry | Subtract | A conflict | Spec |
-|-----|-------|---------------|----------|------------|------|
+| Use | Modes | Snap geometry | Modify | A conflict | Spec |
+|-----|-------|---------------|--------|------------|------|
 | Foundation | Rectangle, Freeform | Foundations, blueprints included | Yes, by the foundation's rules | Refuses | [Building & Construction](./building-construction.md#foundations) |
 | Wall | Polyline | Foundations (at the wall's inset) and walls | No | Refuses | [Building & Construction](./building-construction.md#walls) |
 | Field | Rectangle, Freeform, Paint | Fields, stockpiles, zones, and foundations | Yes | Refuses | [Farming](./farming.md#drawing-a-field) |
@@ -36,14 +36,14 @@ One set of drawing tools for everything the player draws on the ground: foundati
 
 Paint is for areas whose edges follow the ground (fields, dumping zones, paths), never for foundations, whose edges are walls.
 
-No shape is drawn on top of another use's shape. A field, zone, path, or foundation that overlaps a different kind of area (a field over a foundation, a dumping zone over a field, a foundation over a stockpile) is an invalid shape: it reads red with its reason and the commit places nothing. Overlapping a shape of its own use is an add ([Add and subtract](#add-and-subtract)).
+Drawing makes new shapes only. No shape is drawn on top of another, of any kind: a field over a field, a field over a foundation, a dumping zone over a stockpile, and a foundation over a foundation are all invalid shapes, which read red with their reason and place nothing. A shape that only shares an edge with another is a new shape beside it. An existing shape changes only through [Modify](#modifying-a-shape).
 
 A use declares:
 
 - Which modes it offers, and which one a new player meets first (Rectangle wherever it is offered; the wall's only mode is Polyline).
 - Its snap geometry, and any extra snaps of its own, in its own order (the wall tool's wall endpoints, points along walls, and foundation corners and edges at the wall's inset).
-- Whether it has Subtract, and what a cut may and may not leave.
-- What it refuses, and for each conflict whether the shape is refused (reads red, and the click places nothing) or the conflicting part is left out (drawn as left out, and the rest commits). Overlapping another use's shape always refuses; leaving out is for the ground itself (a field leaves out water deeper than its crops tolerate). A foundation overlapping one that refuses the add refuses ([what an add refuses](./building-construction.md#editing-add-and-subtract)).
+- Whether it has Modify, and what a cut may and may not leave.
+- What it refuses, and for each conflict whether the shape is refused (reads red, and the click places nothing) or the conflicting part is left out (drawn as left out, and the rest commits). Overlapping another shape always refuses; leaving out is for the ground itself (a field leaves out water deeper than its crops tolerate).
 - Its shape rules: the minimum area, whether holes are allowed, the most points its outline may have, and any constraints of its own (a foundation's corner angles and clearances exist for pathing, and a field has none of them).
 - What its config strip adds to the shared one: material, crop, readouts.
 - Its own keys, if any (the wall tool's Ctrl+click edge fill, the field tool's Q and E for row direction).
@@ -123,27 +123,28 @@ Backspace removes the last point. If something else commits across a placed segm
 A brush swept over the ground. Paint suits areas that follow the land, like a field along a river bank that leaves out a stony patch.
 
 - **Brush.** A circle or a square, picked in the config strip, the square's sides on the world axes. Its size is its width (the circle's diameter, the square's side) in metres, from 1 m to 20 m, 4 m to start. The typed `[` and `]` characters (whatever keys make them on the player's keyboard) step it down and up by a tenth of its current size, rounded to 0.1 m, and the strip has a size readout with smaller and larger buttons. Shape and size are kept between games in Drawing Settings, with no control there of their own.
-- **Cursor.** The brush is drawn at the pointer at its true size on the ground, an outline in the add or subtract colour, so the player sees what a drag will cover at every zoom. Changing the size shows the previous outline briefly, fading.
+- **Cursor.** The brush is drawn at the pointer at its true size on the ground, an outline (in the subtract colour while subtracting in Modify), so the player sees what a drag will cover at every zoom. Changing the size shows the previous outline briefly, fading.
 - **One movement.** Painting is a single movement: press to start, drag, release to end. The ground the brush passes over fills as a preview while the button is held. A click without a drag paints one dab, the brush's own shape.
-- **Commit on release.** Releasing the button commits what was painted. There is no accept step and nothing to build up before committing. A painted area that overlaps the use's existing shape adds to it ([Add and subtract](#add-and-subtract)); one that overlaps nothing makes a new shape.
+- **Commit on release.** Releasing the button commits what was painted. There is no accept step and nothing to build up before committing. What one movement paints is one new shape, or in Modify one addition to or cut from the target; painting over another shape is refused, as any overlap is.
 - **Cancel.** Esc or right-click while the button is held drops what this movement painted; with the button up, either leaves the tool.
 - **No snapping.** The brush follows the pointer. Snap geometry, guides, and rounding don't apply, and Alt changes nothing.
-- **Clean outline.** What a movement paints becomes a polygon as the drag goes, not only at the release: the swept brush, joined with or cut from the existing shape by the rules below, then simplified so no point sits closer to the line through its neighbours than 5 cm or 1% of the brush size, whichever is larger. A circle brush is a 32-sided polygon. The preview is that polygon, so the point count it holds is the one the release commits, and the shape after the commit is that polygon, never the dabs.
-- **Point limit.** An area drawn with Paint holds at most 1,000 points across its whole outline, holes included. Past it the shape is invalid, as any refused shape is: while the movement would take the shape past it, the preview reads red ("Too complex"); releasing drops what it painted, the shape stays as it was, and a toast says why ("Shape too complex: 1,000 points at most").
+- **Clean outline.** What a movement paints becomes a polygon as the drag goes, not only at the release: the swept brush (joined with or cut from the target, in Modify), simplified so no point sits closer to the line through its neighbours than 5 cm or 1% of the brush size, whichever is larger. A circle brush is a 32-sided polygon. The preview is that polygon, so the point count it holds is the one the release commits, and the shape after the commit is that polygon, never the dabs.
+- **Point limit.** An area drawn with Paint holds at most 1,000 points across its whole outline, holes included. Past it the shape is invalid, as any refused shape is: while the movement would take the shape past it, the preview reads red ("Too complex"); releasing places nothing, and a toast says why ("Shape too complex: 1,000 points at most").
 
-The config strip shows the area the movement adds or removes beside the shape's total (`Area 1,180 m²  -46`), and the use's own readout under the brush (a field shows the ground's suitability there).
+The config strip shows the area painted so far (`Area 1,180 m²`), or in Modify the change beside the target's total (`Area 1,180 m²  -46`), and the use's own readout under the brush (a field shows the ground's suitability there).
 
-## Add and subtract
+## Modifying a shape
 
-One model in every mode that makes a polygon, replacing separate add and subtract tools.
+Drawing makes new shapes. An existing shape is changed by selecting it and choosing **Modify** in its panel, which puts the drawing tool on that one shape: what the player draws then adds to it, and with Ctrl held cuts from it.
 
-- **Add.** A shape that overlaps an existing shape of the same use grows it, and takes that shape's settings. The use may require the settings to match: a foundation adds only to a foundation of the strip's material, and a shape over one of another material is invalid. A shape that only shares an edge with one, or touches nothing, makes a new shape: two foundations snapped edge to edge stay two, each with its own panel and demolition. A shape that overlaps two existing shapes adds to the one it overlapped first (where the paint began, the first point, the first corner), and its overlap with the other follows the use's conflict rule; joining two shapes is the use's own action (a field's Merge). An add the use refuses (the shape it overlaps can't change any more) reads red with its reason. An add that grows nothing, a shape wholly inside an existing one, reads red ("Nothing to add") and places nothing.
-- **Subtract.** Holding **Ctrl** subtracts, the same in Rectangle, Freeform, and Paint. The preview draws in the subtract colour while Ctrl is held, and the shape cuts the use's shapes it overlaps when it commits; Ctrl's state at the commit (the release, the close, the second corner) is what counts. A subtract that overlaps nothing places nothing and says so ("Nothing to remove"). A subtract across several shapes cuts each by its own rules, and if any of them refuses its cut, the whole subtract reads red and places nothing.
-- **The strip's toggle.** For a use with Subtract, the config strip has an Add and Subtract toggle, for a player who would rather click than hold a key. Ctrl held always subtracts, whichever the toggle shows.
-- **What a cut leaves.** The use decides. A use that allows a split leaves each piece its own shape with the original's settings, and a piece under the minimum area goes with the cut. A foundation's cut rules are in [Building & Construction](./building-construction.md#editing-add-and-subtract); a field may be holed or split.
-- **Alt while subtracting.** Ctrl and Alt held together make AltGr on many keyboards, so the tools never read them as a pair: a subtract snaps as an add does, and Alt is for adds.
-
-Polyline has no subtract. Its Ctrl is the use's own (the wall tool's Ctrl+click edge fill).
+- **Starting.** Modify is in the panel of a field, a zone, a path, or a foundation, with exactly one of them selected. It opens the use's drawing tool in its mode from Drawing Settings, with the selected shape highlighted as the target and the config strip leading with it ("Modify Field 2", "Modify foundation (wood)"). Walls have no Modify; a wall segment is cancelled and drawn again.
+- **Add.** A shape drawn in Modify joins the target. It must overlap the target or share an edge with it ("Must touch Field 2" otherwise), and it must not overlap any other shape, as in ordinary drawing. It takes the target's settings: a foundation's material, a field's crop and schedule. The strip shows the area the edit adds beside the target's total.
+- **Subtract.** Holding **Ctrl** subtracts, the same in Rectangle, Freeform, and Paint, and the config strip has an Add and Subtract toggle for a player who would rather click; Ctrl held subtracts whichever the toggle shows. The preview draws in the subtract colour, and the shape cuts only the target: parts of it over open ground or another shape are ignored. Ctrl's state at the commit (the release, the close, the second corner) is what counts. A subtract that misses the target reads red ("Nothing to remove") and places nothing.
+- **What a cut may leave** is the use's to say. A field may be holed or split, each piece then its own field with a copy of the schedule, and a piece under the minimum area goes with the cut. A foundation's rules are in [Building & Construction](./building-construction.md#editing-modify): Modify works on a blueprint and on a built foundation, which grows but never shrinks.
+- **Each commit is one change.** The tool stays in Modify on the same target after each commit, so a player can add and cut several times. Esc or right-click drops what's in progress, and with nothing in progress leaves Modify, back to the selected shape.
+- **Checks.** The edited shape must still meet the use's shape rules, the point limit included; an edit that would break one reads red with its reason and places nothing.
+- **Snapping.** As in ordinary drawing, the target's own corners and edges included.
+- **Alt.** Ctrl and Alt held together make AltGr on many keyboards, so the tools never read them as a pair: a subtract snaps as an add does.
 
 ## Snapping
 
@@ -256,7 +257,7 @@ One rule: solid means geometry, dotted and part transparent means alignment, sma
 - **Guides** are one muted teal; colour by source (shape, nearby shape, world, common length) is the config alternative. Colours are written with an alpha of FF, and their opacity comes from the guide and marker opacity keys. Sizes are screen pixels and never scale with zoom; label text follows the Interface size.
 - **Guide distances** (helper). Each guide drawn carries its distance from its own point to the snapped pointer, to two decimals, beside the guide's middle on the side away from the segment, nudged along so labels don't overlap. A guide from the previous point is not labelled, since that distance is the segment's own length and its label says it; at a crossing both guides are labelled (unless one runs from the previous point). A label reads `=` when the distance matches a kept common length. A guide under 40 px on screen goes without.
 - **Angle readout** (helper). The corner at the previous point (and, from three points on with the pointer within twice the close catch of the first point, the closing corner there) shows its angle: a polygon reads its interior angle so far, an open chain the angle between its two segments. A corner within 0.05 degrees of square gets the right-angle marker; any other gets an arc and its angle to one decimal (`75.0` and a degree sign). Nothing shows on the first segment, or under Alt.
-- **Add and subtract.** A shape being added previews in blueprint blue, a subtract in the subtract colour, and a part the use leaves out (a field over deep water) in a hatched, dimmed fill that reads as not included.
+- **Modify and left out.** In Modify the target draws highlighted, an addition previews in blueprint blue and a cut in the subtract colour. A part the use leaves out (a field over deep water) draws in a hatched, dimmed fill that reads as not included.
 
 ### Feedback while drawing
 
@@ -272,10 +273,10 @@ One rule: solid means geometry, dotted and part transparent means alignment, sma
 A horizontal strip docked above the gameplay bar while a drawing tool is active. The shared parts, in order:
 
 - **Mode picker**, for a use with more than one mode: Rectangle ("Two corners"), Freeform ("Point by point"), Paint ("Brush"). The pick is the use's mode in Drawing Settings, so the use opens in it next time, in this game and the next.
-- **Add and Subtract toggle**, for a use with Subtract.
+- **Add and Subtract toggle**, in Modify.
 - **Brush**, in Paint: the shape (circle or square) and the size readout with smaller and larger buttons.
 - **The use's own controls and readouts**: material and cost for a foundation, thickness for a wall, crop and predicted harvest for a field. Freeform adds the point count, which Rectangle and Paint leave out.
-- **Message area**: a hint for the next step ("Click or drag from a corner", "Click origin to close", "Right-click / Enter to finish", "Drag to paint, Ctrl to subtract"), or the reason the pointer's position is refused, which also shows beside the pointer.
+- **Message area**: a hint for the next step ("Click or drag from a corner", "Click origin to close", "Right-click / Enter to finish", "Drag to paint", "Ctrl to subtract" in Modify), or the reason the pointer's position is refused, which also shows beside the pointer.
 
 ## Drawing Settings
 
@@ -318,12 +319,13 @@ Keys per mode:
 
 | Mode | Keys |
 |------|------|
-| Rectangle | Click: place two opposite corners (or drag). Ctrl: hold to subtract. Backspace / Esc / Right-click: drop the first corner. Esc again: leave the tool. Alt: hold to place the raw cursor (no snapping). |
-| Freeform | Click: place a point. Click point 1: close the shape. Ctrl: hold to subtract. Backspace: undo a point. Esc / Right-click: cancel the shape. Esc again: leave the tool. Alt: hold to turn snapping off. |
+| Rectangle | Click: place two opposite corners (or drag). Backspace / Esc / Right-click: drop the first corner. Esc again: leave the tool. Alt: hold to place the raw cursor (no snapping). |
+| Freeform | Click: place a point. Click point 1: close the shape. Backspace: undo a point. Esc / Right-click: cancel the shape. Esc again: leave the tool. Alt: hold to turn snapping off. |
 | Polyline | Click: place a point. Click point 1: close the loop. Double-click / Enter: end the chain. Right-click: end the chain and leave the tool. Backspace: undo a point. Esc: end the chain. Esc again: leave the tool. Alt: hold to turn snapping off. |
-| Paint | Drag: paint. Click: paint one dab. Ctrl: hold to subtract. [ / ]: smaller or larger brush. Esc / Right-click: drop what is being painted. Esc again: leave the tool. |
+| Modify | Draw in the use's modes: add to the selected shape. Ctrl: hold to subtract. Esc with nothing in progress: stop modifying. |
+| Paint | Drag: paint. Click: paint one dab. [ / ]: smaller or larger brush. Esc / Right-click: drop what is being painted. Esc again: leave the tool. |
 
-A use without Subtract drops the Ctrl line. A use adds its own rows (the wall tool's Ctrl+click edge fill, the field tool's Q / E to turn rows).
+In Modify the Modify row shows above the mode's row. A use adds its own rows (the wall tool's Ctrl+click edge fill, the field tool's Q / E to turn rows).
 
 The close is taught by the "Click point 1" row, and in Freeform by the strip's "Click origin to close" once three points are placed and the shape is valid; on the ground the close ring and halo are all that mark it.
 
@@ -348,7 +350,7 @@ Legend lines, in Freeform and Polyline only (Rectangle, Paint, and the opening t
 | Esc | Drop what's in progress (a Freeform shape, Rectangle's first corner, what is being painted) or end a Polyline chain; again, with nothing in progress, leave the tool |
 | Right-click | As Esc, except Polyline, where it ends the chain and leaves the tool |
 | Backspace | Undo the last point; drop Rectangle's first corner |
-| Ctrl (hold) | Subtract, in Rectangle, Freeform, and Paint |
+| Ctrl (hold) | In Modify: subtract from the selected shape, in Rectangle, Freeform, and Paint |
 | Alt (hold) | No angle steps, guides, common lengths, or rounding; adjacency stays, except in Rectangle, which takes the raw pointer |
 | [ / ] | Paint: smaller or larger brush |
 | ? or H | Collapse or reopen the key guide |
@@ -380,15 +382,11 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **One add and subtract model, Ctrl held to subtract**, 2026-11-30, picked by the owner from the options offered ("Yes, one model" and "Ctrl held"), over the foundation's separate Add and Subtract tools. The wall tool's Ctrl+click edge fill is separate, and walls have no subtract.
 - **No reshaping handles after placement in this spec**, from the owner, 2026-11-30, removing them from the mock: they "imply that the shape can be changed after painting, which we're not addressing." Point editing for areas and buildings is its own work.
 - **No grid; helpers on by default; catches fixed on screen; rounding in zoom bands no finer than 0.1 m; the prototype is the reference, not redesigned; no settings migration**, all from the owner's playtest of 2026-11-30, recorded in [Building & Construction](./building-construction.md#addendum-playtest-decisions-2026-11-30).
-- **Everything about Paint beyond its scope and its commit, and everything about the dumping zone and path uses**, 2026-11-30, chosen in this spec, not by the owner, and not built: the brush's sizes (1 m to 20 m, 4 m to start, steps of a tenth of the size), its square on the world axes, the `[` and `]` keys (Shift and the wheel zoom the camera), the strip's brush controls and area readout, the true-size brush outline and its fade, the stroke preview, the one-dab click, Esc and right-click in Paint, no snapping and Alt inert in Paint, the 5 cm outline tolerance, the Brush label and hint, the Paint and Ctrl key guide rows, and the zone and path rows of the uses table (their snap geometry, Subtract, and paths drawn as areas with no Polyline or width).
-- **Add only on overlap; sharing an edge makes a new shape**, 2026-11-30, chosen in this spec, not by the owner, so the one model keeps what the separate tools gave: two same-material foundations snapped edge to edge stay two, each with its own panel and demolition. Which material a foundation add takes is settled below.
-- **A shape overlapping two shapes adds to the one overlapped first**, 2026-11-30, chosen in this spec, not by the owner: joining shapes stays the use's own action (a field's Merge), so a careless stroke never merges two fields with different schedules.
-- **Subtract in Rectangle as well as Freeform and Paint; Ctrl's state at the commit decides; a subtract across several shapes cuts each or none; a split leaves pieces with the original's settings, and a piece under the minimum area goes with the cut; "Nothing to add" and "Nothing to remove" for every use**, 2026-11-30, chosen in this spec, not by the owner. The subtract colour has no config key yet.
-- **Ctrl held always subtracts, and the strip's toggle is a click-only alternative**, 2026-11-30, chosen in this spec, not by the owner, over Ctrl flipping the toggle, following the owner's pick of "Ctrl held".
-- **Ctrl and Alt are never read together**, 2026-11-30, chosen in this spec, not by the owner: they make AltGr on many Windows keyboards.
-- **The foundation panels' Add and Subtract actions go** (the built panel's Add, the blueprint panel's Add and Subtract), 2026-11-30, chosen in this spec, not by the owner: drawing over the foundation is the add, with Ctrl the subtract.
+- **Everything about Paint beyond its scope and its commit, and everything about the dumping zone and path uses**, 2026-11-30, chosen in this spec, not by the owner, and not built: the brush's sizes (1 m to 20 m, 4 m to start, steps of a tenth of the size), its square on the world axes, the `[` and `]` keys (Shift and the wheel zoom the camera), the strip's brush controls and area readout, the true-size brush outline and its fade, the stroke preview, the one-dab click, Esc and right-click in Paint, no snapping and Alt inert in Paint, the 5 cm outline tolerance, the Brush label and hint, the Paint key guide row, and the zone and path rows of the uses table (their snap geometry, Modify, and paths drawn as areas with no Polyline or width).
 - **A preset sets the mode of every polygon use, Paint included**, 2026-11-30, chosen in this spec, not by the owner; each use's mode and the brush are saved settings.
 - **Snap geometry for fields, zones, and paths includes foundations, stockpiles, and each other**, 2026-11-30, chosen in this spec, not by the owner, so a field can be drawn flush against a building or a path.
 - **Fields, zones, and paths align and snap to buildings in Rectangle and Freeform, not in Paint**, from the owner, 2026-11-30: "alignment guides and snap should account for buildings on rect and poly mode, not paint."
 - **A painted area holds at most 1,000 points; a stroke past it is dropped with a toast**, from the owner, 2026-11-30: "there should be a limit, but it should be high. if hit the shape should cancel and a toast about it being too complex. as painting happens the algo should be careful about how many geometry points its actually leaving. maybe 1000? pick a number." The number 1,000, the red preview before the release, the 32-sided circle, and the simplification tolerance growing with the brush were chosen in this spec.
 - **No shape on top of another use's shape; a foundation over one of another material is invalid; too many points is an invalid shape**, from the owner, 2026-11-30, asked whether a foundation drawn over another material's foundation adds in that material: "you cannot draw any areas/zones on top of other areas/zones for now. farmland cannot overlap a foundation. same behavior for too many points. invalid shape." This replaces the left-out conflict rule for fields, zones, and paths, a field cutting a foundation out, and a foundation add taking the overlapped foundation's material. Applying it to a foundation drawn over a field, and keeping an add over a shape of the same use, were read in this spec.
+- **Drawing makes new shapes only; no shape over any other, of any kind; an existing shape changes through select, then Modify**, from the owner, 2026-11-30, correcting the reading above that drawing over a shape of the same use adds to it: "nope. it does not. can't draw a zone over a zone. period.", "there will be different mechanics for modifing an existing shape/zone", "it will probally be 'select it, then click modify' which will include add/subtract. think through that", and "this will apply to foundations as well, in blueprint and built." A built foundation still never shrinks under Modify, by the construction spec's existing rule. This keeps the one add and subtract model and Ctrl held to subtract, above, inside Modify.
+- **How Modify works**, 2026-11-30, chosen in this spec, not by the owner, and not built: Modify on one selected field, zone, path, or foundation and none for walls; the tool opening in the use's mode on the target; an addition must overlap or share an edge with the target and overlap nothing else; it takes the target's settings (a foundation add the foundation's material); a cut ignores everything but the target; Ctrl's state at the commit decides; the strip's toggle as a click-only alternative to Ctrl; staying in Modify after each commit; a split field's pieces as fields with a copy of the schedule, and pieces under the minimum area going with the cut; "Must touch" and "Nothing to remove"; Ctrl and Alt never read together (AltGr); the subtract colour, which has no config key yet.

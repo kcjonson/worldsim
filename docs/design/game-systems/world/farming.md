@@ -72,9 +72,9 @@ Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rec
 
 What the shared tools do (snapping, brush shapes and sizes, turning painted strokes into a clean polygon, the shape rules) is that spec's. What's particular to a field:
 
-- The config strip carries, beside the shared mode picker, Add and Subtract toggle, and brush controls, an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
+- The config strip carries, beside the shared mode picker and brush controls (and in Modify the Add and Subtract toggle), an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
 - Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field may have holes.
-- A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that overlaps a field adds to it ([Reshaping a placed field](#reshaping-a-placed-field)); one that overlaps anything else here is an invalid shape, red with its reason, and places nothing.
+- A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that overlaps any of them is an invalid shape, red with its reason, and places nothing; a field grows through Modify ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Drawing a field with no crop picked is fine. When the field is finished its panel opens with the crop picker.
 
 ### Row direction and layout
@@ -114,7 +114,7 @@ A readout at the pointer gives the numbers in a line: `Fertility 72%  Loam  Damp
 ### What a field can't hold
 
 - Open water deeper than the field's crops tolerate. Water is what the terrain polygons say it is. A field may run into the wet margin of a river or lake (ground that is saturated, or under standing water no deeper than a wading depth); only a crop that tolerates standing water is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`). Deeper water is left out of the field when it is drawn.
-- Foundations, built or blueprint. A field overlapping one is an invalid shape, and so is a foundation drawn over a field. A building on field ground goes there after the field is made smaller with a subtract ([Reshaping a placed field](#reshaping-a-placed-field)).
+- Foundations, built or blueprint. A field overlapping one is an invalid shape, and so is a foundation drawn over a field. A building on field ground goes there after the field is made smaller with Modify ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Other zones (above).
 - Ground that can't be worked. Water beyond the crop's tolerance is cut from the field when it is drawn, and a field can't be drawn over a foundation. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
 
@@ -153,7 +153,7 @@ Breaking new ground is slow. The first tilling of sod or forest floor takes seve
 
 ### Reshaping a placed field
 
-A field can be reshaped at any time with the drawing system's [add and subtract](./drawing-system.md#add-and-subtract): a shape drawn over it with the field tool adds to it, and with Ctrl held subtracts. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
+A field can be reshaped at any time with the drawing system's [Modify](./drawing-system.md#modifying-a-shape): select it, choose Modify, then draw to add to it, or hold Ctrl to cut from it. Add extends it, and the new ground is cleared and joins the field's schedule. Subtract takes ground away; stands on the removed ground are left unmanaged, as when a field is removed (below), and the strip reads what goes before the click commits (`Leaves 14 stands unmanaged, about 25 kg of Potatoes`).
 
 Split cuts a field in two along a line the player draws across it (click, click, or a chain of clicks ending on the far edge). Each part becomes a field with a copy of the schedule, and plantings in the ground split with their stands and keep growing.
 
@@ -718,7 +718,7 @@ Selecting a field opens its panel:
 - Next step and progress, by area: `Weed: 120 of 400 m2`.
 - Seed: what the next sowing needs, and what storage holds.
 - Warnings, as in the scheduler.
-- Actions: Schedule, Pick crop, Split, Merge (with another field selected; [Reshaping a placed field](#reshaping-a-placed-field)), Row direction, Priority, Pause, Remove field.
+- Actions: Schedule, Pick crop, Modify, Split, Merge (with another field selected; [Reshaping a placed field](#reshaping-a-placed-field)), Row direction, Priority, Pause, Remove field.
 
 In the world, tilled ground is drawn as darker turned soil with furrows along the field's row direction, and sown ground shows seedling rows along the rows. The panel's percentages repeat what the ground already shows. Unworkable ground is marked in the overlay.
 
