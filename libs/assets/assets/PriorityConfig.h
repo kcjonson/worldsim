@@ -49,10 +49,10 @@ namespace assets {
 	};
 
 	/// Storage-priority weight config (AI arbitration, within the opportunistic_work rung only).
-	/// A storage-stocking option's destination box has a StoragePriority for the item (Low..Critical,
-	/// ranked 0..3). The within-tier score gains rank * weight, so a higher-priority destination box
+	/// A storage-stocking option's destination storage container has a StoragePriority for the item (Low..Critical,
+	/// ranked 0..3). The within-tier score gains rank * weight, so a higher-priority destination storage container
 	/// outranks a lower-priority one even when farther. Set to the distance factor's max (300) so
-	/// storage priority DOMINATES distance within that rung (a Critical box farther away beats a Low box
+	/// storage priority DOMINATES distance within that rung (a Critical storage container farther away beats a Low one
 	/// nearer). It can never cross a tier boundary: tier is compared first, lexicographically.
 	struct StoragePriorityConfig {
 		int16_t weight = 0; // Per-priority-rank score weight (rank 0..3 * weight)

@@ -6,7 +6,7 @@
 
 ## 2026-06-29 session (PR #241 — colonist gameplay stabilization)
 
-Four end-to-end gameplay scenarios driven to completion (craft axe, craft + stock box, build
+Four end-to-end gameplay scenarios driven to completion (craft axe, craft + stock storage container, build
 foundation, build walls). See dev log
 `docs/development-log/entries/2026-06-29-colonist-gameplay-stabilization.md`.
 
@@ -26,7 +26,7 @@ foundation, build walls). See dev log
   into `DrawingSystem` and dev verbs.
 - [x] **Gather-food priority lowered + construction provisioning/build-action floors** — interim
   fix keeping construction work above idle; superseded by the arbitration epic implementation.
-- [x] **StorageRule.minAmount shortfall → harvest goals** — box falling below min level triggers
+- [x] **StorageRule.minAmount shortfall → harvest goals** — storage container falling below min level triggers
   harvest, enabling the chop-and-stock loop.
 - [x] **Forest-by-river quickstart landing + denser forest + fail-fast on missing prebuilt planet.**
 - [x] **Construction readback: walls + delivered/required/progress + phase** in `/api/state`.
@@ -68,7 +68,7 @@ in the approved plan `~/.claude/plans/ok-some-bugs-related-resilient-treasure.md
 ## Open follow-ups / known issues
 - [ ] **Prefer-nearest-source provisioning** (efficiency, not correctness; surfaced by `716e540`) — with natural ground-scatter (SmallStone is everywhere), a craft prefers fetching far scattered stock over cutting an adjacent source, so provisioning takes long round-trips. Completion is guaranteed by the priority floor + re-resolve; it's just not efficient. A "prefer nearest source" pass in the haul/harvest resolution would tighten it.
 - [ ] **Consolidate item-add sites onto `giveItemToColonist`** (One-Path) — craft output now uses the canonical hand→belt→backpack→drop cascade (`InventoryMass.h`), but harvest-yield and pickup still add via `addItem` / `addArmful` directly. Route them all through the one cascade. (Partial: the two-hand armful sites in `HarvestActions.cpp` now run `stowHeldToolsForArmful` first, so a held axe is moved belt→pack→drop before the wood is lifted — see "Belt stow-to-free-hands" below.)
-- [x] **Belt stow-to-free-hands on armful pickup** (combined-flow blocker, bulk-materials spec §4) — a colonist who CRAFTED an axe got it seated in a HAND (`giveItemToColonist` hand-first), then `addArmful` for the two-hand wood needed both hands free, returned 0, and the whole fell yield dropped ("Collected 0 … carry-limited"); wood never reached the hands or the box. Fixed: `ecs::stowHeldToolsToFreeHands` (`InventoryMass.h`) moves a held one-hand tool belt→pack→drop, wired as `ActionSystem::stowHeldToolsForArmful` (`HaulActions.cpp`) and called before both two-hand `addArmful` sites in `HarvestActions.cpp` (fell completion + loose-pile haul). The axe stays valid for the chop tool-check from the belt (`inventoryHoldsToolType` already scans it). Belt is 2 one-hand slots (`Inventory::belt`). Engine-tests 872 green (+6 new); in-game: crafted-axe colonist fells → "Collected 14 of 18 x Wood" into hands, axe stowed to belt, hauls 14 to the box. Colonist state readback now exposes `hands`/`belt` (`DevCommandHandler.cpp`).
+- [x] **Belt stow-to-free-hands on armful pickup** (combined-flow blocker, bulk-materials spec §4) — a colonist who CRAFTED an axe got it seated in a HAND (`giveItemToColonist` hand-first), then `addArmful` for the two-hand wood needed both hands free, returned 0, and the whole fell yield dropped ("Collected 0 … carry-limited"); wood never reached the hands or the storage container. Fixed: `ecs::stowHeldToolsToFreeHands` (`InventoryMass.h`) moves a held one-hand tool belt→pack→drop, wired as `ActionSystem::stowHeldToolsForArmful` (`HaulActions.cpp`) and called before both two-hand `addArmful` sites in `HarvestActions.cpp` (fell completion + loose-pile haul). The axe stays valid for the chop tool-check from the belt (`inventoryHoldsToolType` already scans it). Belt is 2 one-hand slots (`Inventory::belt`). Engine-tests 872 green (+6 new); in-game: crafted-axe colonist fells → "Collected 14 of 18 x Wood" into hands, axe stowed to belt, hauls 14 to the storage container. Colonist state readback now exposes `hands`/`belt` (`DevCommandHandler.cpp`).
 - [x] **Unify ground-drops.** Every loose drop goes through one path, `ecs::resourcePileDrops` (a deterministic spiral of clear spots off unbuilt sites and clear of the piles and crates around, topping up same-item piles first), and every crate set-down through `PlacementSystem::crateSetDownSpot` on the same spiral.
 - [ ] **Phase 2 nav** (approved plan): static **coarse geography mesh** — big impassables only (rivers as polylines, NO assets), built once per chunk, never recalculated — for **long-range routing** across unsimulated space; plus **skip-nav-for-stationary** agents.
 - [x] **AI arbitration / "reliably do the queued job"** — CONSOLIDATED into spec + epic (see "AI-arbitration" section below). Spec: `docs/technical/colonist-task-arbitration.md`.
@@ -148,7 +148,7 @@ placement is resolved by `NavigationSystem::isAreaWalkable` (PR #241).
 
 - [x] **Foundation blueprint freezes colonist in an infinite loop** — FIXED in PR #241 (harvest-
   target snap to reachable adjacent point; off-area reject; build-action priority floor).
-- [ ] **An installed box can't be re-packaged** — STILL OPEN. Crafted furniture comes out crated
+- [ ] **An installed storage container can't be re-packaged** — STILL OPEN. Crafted furniture comes out crated
   beside the station and is set up where the player places it, but an installed item can't be
   turned back into a crate to move it.
 - [ ] **Items in a fordable stream** — STILL OPEN. Loose drops (overflow, craft output with a full

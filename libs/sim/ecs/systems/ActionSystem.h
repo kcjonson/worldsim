@@ -300,7 +300,7 @@ private:
 		struct Inventory& inventory
 	);
 
-	/// Start a need-fulfillment action (Hunger): food from the pack, a pile or box, or a harvestable.
+	/// Start a need-fulfillment action (Hunger): food from the pack, a pile or storage container, or a harvestable.
 	void startNeedAction(
 		struct Task& task,
 		struct Action& action,
@@ -449,7 +449,7 @@ private:
 
 	/// The member of action group `group` whose `on` matches `target`; none when no member acts on it.
 	[[nodiscard]] assets::EntryHandle<assets::ActionEntry> memberFor(const assets::ActionEntry& group, const ChainTarget& target) const;
-	/// `<take>`: from a packaged thing, a box, a harvestable, or a loose pile. AlreadyHeld when the chain's goods beyond
+	/// `<take>`: from a packaged thing, a storage container, a harvestable, or a loose pile. AlreadyHeld when the chain's goods beyond
 	/// what it was handed and has taken are carried already.
 	DoStart
 		 buildTake(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started, ChainLift& alreadyHeld);
@@ -502,7 +502,7 @@ private:
 	/// Where `target` stands now: its entity's position while it exists, else where it was resolved.
 	[[nodiscard]] glm::vec2 standingAt(const ChainTarget& target) const;
 
-	/// The decision system whose claim index and box list the runner reads, found once; none in a world without one.
+	/// The decision system whose claim index and storage container list the runner reads, found once; none in a world without one.
 	[[nodiscard]] AIDecisionSystem* decisionSystem();
 	AIDecisionSystem*				aiDecisionSystem = nullptr;
 
@@ -516,8 +516,8 @@ private:
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor);
 
-	/// The world a runner's query reads, the colony's storage containers listed only when `readsBoxes`.
-	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsBoxes);
+	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`.
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers);
 
 	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.
 	[[nodiscard]] double clockSeconds() const;
@@ -572,7 +572,7 @@ private:
 	/// a warning naming the action, and the row takes nothing.
 	bool refuseWithoutTarget(const struct Action& action, const char* element);
 
-	/// `<take>`: take from the action's target into hands or pack. A harvestable, a loose pile, or a box (its
+	/// `<take>`: take from the action's target into hands or pack. A harvestable, a loose pile, or a storage container (its
 	/// CollectionEffect): pool-withdraw vs single-shot, source removal or cooldown, the row's `clears` removing the
 	/// source whatever it is. A packaged item (its PlacePackagedEffect): lifted into both hands once they are cleared.
 	/// `colonistPosition` is where a tool stowed to free the hands is put away or dropped from. False when nothing came
@@ -585,7 +585,7 @@ private:
 		struct Memory&		 memory
 	);
 
-	/// Take from a harvestable, a loose pile, or a box, `clears` removing the source whatever it is.
+	/// Take from a harvestable, a loose pile, or a storage container, `clears` removing the source whatever it is.
 	bool takeFromSource(
 		bool				 clears,
 		const struct Action& action,
@@ -597,7 +597,7 @@ private:
 	/// Lift the packaged item into both hands, cleared first.
 	bool liftPackaged(const struct Action& action, struct Inventory& inventory);
 
-	/// `<put>`: put what the creature carries into the action's target (a storage box, a craft station's store, a
+	/// `<put>`: put what the creature carries into the action's target (a storage container, a craft station's store, a
 	/// blueprint's manifest), metered to what it still needs and has room for. False when the target took nothing.
 	bool applyPut(const struct Action& action, struct Inventory& inventory);
 

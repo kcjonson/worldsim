@@ -1,4 +1,4 @@
-# Scenario 01: Craft axe and box
+# Scenario 01: Craft axe and storage container
 
 **Status:** ready  
 **Last verified:** 2026-11-30, steps 1 to 4 and 6 to 16
@@ -26,7 +26,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
 ```
 
 Pick a spot CX,CY a few metres from Bob for the `CraftingArea`, with open ground 4 m south of it
-(CX,CY+4) where the box will be placed. Check both, and that no tree stands over them; if either
+(CX,CY+4) where the storage container will be placed. Check both, and that no tree stands over them; if either
 check fails, try another spot (in the forest many are refused):
 
 ```
@@ -50,7 +50,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=Flora_Reed&at=<BX-3>,<BY+3>&
 curl.exe "http://127.0.0.1:<PORT>/api/dev/spawn?def=SmallStone&at=<BX+2>,<BY-2>&n=4&scatter=1"
 ```
 
-Queue both recipes at the crafting station (axe first, then box):
+Queue both recipes at the crafting station (axe first, then storage container):
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/dev/craft?recipe=Recipe_AxePrimitive&n=1&at=<CX>,<CY>"
@@ -87,7 +87,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=stations"
    station store should fill to the **exact** BOM quantities — no excess. Bob is the one doing
    the work; materials are not given for free.
 
-4. Once the axe is crafted and the box's inputs are wanted, poll `what=stations` between trips: at least once `store.Stick` (or `store.PlantFiber`) rises by more than 1 in one jump, because Bob cuts several bushes or reeds before walking to the station; no jump takes it past the BOM (8 Stick, 3 PlantFiber).
+4. Once the axe is crafted and the storage container's inputs are wanted, poll `what=stations` between trips: at least once `store.Stick` (or `store.PlantFiber`) rises by more than 1 in one jump, because Bob cuts several bushes or reeds before walking to the station; no jump takes it past the BOM (8 Stick, 3 PlantFiber).
 
 5. Keep Bob's needs up every ~2 real minutes:
 
@@ -104,7 +104,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=colonists"
 # -> colonists[0].inventory.AxePrimitive >= 1
 ```
 
-7. Poll placement until a `StorageBox` appears with no `useAreas` (a crate, not yet set up): the crafted box beside the Crafting Area. Off its patch: the crate's x,y is more than 1 m from CX,CY. A "Crafted" toast says it is crated and needs placing.
+7. Poll placement until a `StorageBox` appears with no `useAreas` (a crate, not yet set up): the crafted storage container beside the Crafting Area. Off its patch: the crate's x,y is more than 1 m from CX,CY. A "Crafted" toast says it is crated and needs placing.
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=placement"
@@ -112,9 +112,9 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=placement"
 ```
 
 8. Keep time running for a few in-game minutes, reading `what=placement` now and then: the StorageBox keeps the same x,y and still has no `useAreas`, so Bob never sets it up. Look at it: an open wooden crate seen from the front, the Storage Box's lid showing inside it behind two pale slats across the crate's front.
-9. Click the crated box: one gold outline traces the crate, not separate outlines for crate and box, and the panel reads Storage Box, "Packaged (ready to place)", with a Place button.
+9. Click the crated storage container: one gold outline traces the crate, not separate outlines for crate and storage container, and the panel reads Storage Box, "Packaged (ready to place)", with a Place button.
 10. Click Place and click at `<CX>,<CY+4>`: a see-through Storage Box waits there, and Bob carries the crate over and sets it up. It stands on its own: a wooden chest under a lid with a clasp, no crate.
-11. Read the ids of the box set up at step 10 and of the Crafting Area from `what=placement`, and `kill?colonist=<id>` each (the verb takes any entity id; its toast reads "Colonist removed" though it removes the box and the patch): neither is listed any more, so Bob hauls nothing back to the box and the next craft can only go to the new patch.
+11. Read the ids of the storage container set up at step 10 and of the Crafting Area from `what=placement`, and `kill?colonist=<id>` each (the verb takes any entity id; its toast reads "Colonist removed" though it removes the storage container and the patch): neither is listed any more, so Bob hauls nothing back to the storage container and the next craft can only go to the new patch.
 12. Find a point on a creek or river bank as close to the water as a Crafting Area is accepted, about 2 m (`ground?pts=` reads `buildableNow` true and `toWaterM` about 2), KX,KY, and `spawn?def=CraftingArea&at=<KX>,<KY>&n=1&scatter=0`: placed. A 400 naming "Not buildable ground" means move the point a little further from the water and try again.
 13. `teleport?colonist=<BOB_ID>&to=<a point 2 m from KX,KY on the side away from the water>`: Bob stands beside the patch and can see it (tasks are discovery-gated).
 14. `give?material=Stick&n=8&where=loose&at=<KX>,<KY>` and the same for `PlantFiber` with `n=3`: piles by the patch.
@@ -134,7 +134,7 @@ GET /api/state?what=stations
 GET /api/state?what=colonists
   -> colonists[0].inventory.AxePrimitive >= 1
 
-# Box exists as a storage entity, set up where the player placed it
+# Storage container exists as a storage entity, set up where the player placed it
 GET /api/state?what=storage
   -> storages[].some(s => s.defName == "StorageBox")
 ```
@@ -143,9 +143,9 @@ GET /api/state?what=storage
 
 ## Pass / fail
 
-**Pass:** axe appears in Bob's inventory; the box comes out crated, stays crated until placed, and
-then a `StorageBox` entry appears in `?what=storage`. The axe and that first box are produced by
-gathering: no materials for them are given via `give` (only the creek-bank box of steps 11 to 16
+**Pass:** axe appears in Bob's inventory; the storage container comes out crated, stays crated until placed, and
+then a `StorageBox` entry appears in `?what=storage`. The axe and that first storage container are produced by
+gathering: no materials for them are given via `give` (only the creek-bank storage container of steps 11 to 16
 is). The creek-bank crate lands on the bank.
 
 **Fail:** if Bob freezes without harvesting (check `/api/state?what=colonists` for `action`

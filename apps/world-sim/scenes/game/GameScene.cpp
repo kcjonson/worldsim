@@ -1790,9 +1790,9 @@ namespace {
 			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
 		}
 
-		/// Re-package an INSTALLED box so it can be moved, then drive the existing relocation flow.
-		/// Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and immediately
-		/// enters placement mode. The box's Inventory rides along untouched -- contents survive the move
+		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the
+		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
+		/// immediately enters placement mode. A storage container's Inventory rides along untouched -- contents survive the move
 		/// (RimWorld-style). Once the player picks the spot, the standard PlacePackaged pipeline carries
 		/// + installs it (Packaged removed, navmesh reclaims the old footprint via the entity-move path).
 		void handleMoveFurniture() {
@@ -1802,7 +1802,7 @@ namespace {
 				LOG_WARNING(Game, "Cannot move furniture: no furniture selected");
 				return;
 			}
-			// Only installed boxes are movable here; an already-packaged one uses the Place flow.
+			// Only installed furniture is movable here; an already-packaged one uses the Place flow.
 			if (furnitureSel->isPackaged || ecsWorld->hasComponent<ecs::Packaged>(furnitureSel->entityId)) {
 				LOG_WARNING(Game, "Cannot move furniture: entity %u is already packaged", static_cast<uint32_t>(furnitureSel->entityId));
 				return;
@@ -1811,11 +1811,11 @@ namespace {
 			// Re-package in place: nullopt target = awaiting the player's spot pick. Inventory stays put.
 			ecsWorld->addComponent<ecs::Packaged>(furnitureSel->entityId, ecs::Packaged{std::nullopt, false});
 
-			// Reuse the exact relocation pipeline a packaged box's [Place] button uses.
+			// Reuse the exact relocation pipeline a packaged item's [Place] button uses.
 			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
 			LOG_INFO(
 				Game,
-				"Re-packaged installed box '%s' (entity %u) for move - awaiting placement",
+				"Re-packaged installed furniture '%s' (entity %u) for move - awaiting placement",
 				furnitureSel->defName.c_str(),
 				static_cast<uint32_t>(furnitureSel->entityId)
 			);

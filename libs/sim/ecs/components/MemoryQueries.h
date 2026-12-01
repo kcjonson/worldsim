@@ -29,9 +29,9 @@ inline constexpr std::size_t kNearestOfCount = 8;
 inline constexpr std::size_t kWidestRound	 = SourceChoices::kCapacity;
 
 /// A source and its squared straight-line distance. A remembered world entity has `entity`; a storage
-/// box the colony knows has `storage` instead, `key` its world key, `item` what it is a source of (also
+/// container the colony knows has `storage` instead, `key` its world key, `item` what it is a source of (also
 /// set for a loose pile, whose entity is the item itself), and `storageIndex` its place in the caller's
-/// list of boxes. `goal` is where a route to it ends: the source itself, or the stand point beside the
+/// list of storage containers. `goal` is where a route to it ends: the source itself, or the stand point beside the
 /// placed obstacle it lies in, set by whoever admits it.
 struct SourceCandidate {
 	float					distSq;
@@ -64,7 +64,7 @@ inline void putKeptFirst(std::vector<SourceCandidate>& scratch, std::optional<ui
 }
 
 /// Hand `scratch`'s candidates to `visit` nearest by straight line first, ties broken by key and then
-/// item (every item in one box shares the box's key) so the order is deterministic, until it returns
+/// item (every item in one storage container shares its key) so the order is deterministic, until it returns
 /// false. Only the candidates handed over are ordered (a heap), and `scratch` is consumed. True when
 /// every candidate was handed over.
 template <typename Visit> bool visitNearestFirst(std::vector<SourceCandidate>& scratch, Visit&& visit) {

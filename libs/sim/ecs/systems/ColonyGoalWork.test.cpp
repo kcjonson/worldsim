@@ -50,14 +50,14 @@ namespace ecs::test {
 			return GoalTaskRegistry::Get().createGoal(std::move(goal));
 		}
 
-		/// A box taking Stone, and its storage umbrella, accepting Stone.
-		uint64_t stoneBox(StorageRule rule) {
-			const EntityID box = world.createEntity();
-			world.addComponent<Inventory>(box, Inventory::createForStorage());
+		/// A storage container taking Stone, and its storage umbrella, accepting Stone.
+		uint64_t stoneStorageContainer(StorageRule rule) {
+			const EntityID container = world.createEntity();
+			world.addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
 			config.addRule(rule);
-			world.addComponent<StorageConfiguration>(box, std::move(config));
-			const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, box);
+			world.addComponent<StorageConfiguration>(container, std::move(config));
+			const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 			GoalTaskRegistry::Get().updateGoal(root, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
 			return root;
 		}
@@ -116,7 +116,7 @@ namespace ecs::test {
 
 	TEST_F(ColonyGoalWorkTest, ListsEveryColonistOfferedAGoalAndCountsItsInFlight) {
 		auto&		   registry = GoalTaskRegistry::Get();
-		const uint64_t root = stoneBox(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .maxAmount = 20});
+		const uint64_t root = stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .maxAmount = 20});
 
 		const EntityID first = colonist(hauling(root, stone, 3), {haulOption(root, OptionStatus::Selected)});
 		const EntityID second =
@@ -137,18 +137,18 @@ namespace ecs::test {
 		EXPECT_EQ(count->onTheWay, 8U);
 	}
 
-	// Right after a cut lands, the cutter hauls toward the box's root goal before his next decision offers it.
+	// Right after a cut lands, the cutter hauls toward the storage container's root goal before his next decision offers it.
 	TEST_F(ColonyGoalWorkTest, AStorageGoalWithAWorkerHasWorkWithoutAnOffer) {
-		const uint64_t root = stoneBox(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .maxAmount = 20});
+		const uint64_t root = stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .maxAmount = 20});
 		EXPECT_FALSE(ColonyGoalWork(world, claims).hasWork(*GoalTaskRegistry::Get().getGoal(root)));
 
 		colonist(hauling(root, stone, 2), {});
 		EXPECT_TRUE(ColonyGoalWork(world, claims).hasWork(*GoalTaskRegistry::Get().getGoal(root)));
 	}
 
-	// A box's room is no shortfall: a box with no maximum would read "needs 1987".
+	// A storage container's room is no shortfall: a storage container with no maximum would read "needs 1987".
 	TEST_F(ColonyGoalWorkTest, AStorageHaulReportsNoNeed) {
-		const uint64_t root = stoneBox(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial});
+		const uint64_t root = stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial});
 		ASSERT_GT(GoalTaskRegistry::Get().remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
 		colonist(hauling(root, stone, 2), {haulOption(root, OptionStatus::Selected)});
 
@@ -158,11 +158,11 @@ namespace ecs::test {
 		EXPECT_EQ(count->onTheWay, 2U);
 	}
 
-	// A cut stocking a box counts toward its minimum, net of what is on its way.
+	// A cut stocking a storage container counts toward its minimum, net of what is on its way.
 	TEST_F(ColonyGoalWorkTest, AStockingCutsNeedIsTheMinimumLessWhatIsOnItsWay) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const uint64_t root =
-			stoneBox(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 6, .maxAmount = 20});
+			stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 6, .maxAmount = 20});
 		const GoalTask& umbrella = *registry.getGoal(root);
 		const uint64_t	cut = make(GoalType::Harvest, GoalOwner::StorageGoalSystem, umbrella.destinationEntity, root);
 		registry.updateGoal(cut, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
@@ -180,7 +180,7 @@ namespace ecs::test {
 	TEST_F(ColonyGoalWorkTest, ASleepersGoodsAndAStrandedCuttersYieldAreNotOnTheWay) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const uint64_t root =
-			stoneBox(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 30, .maxAmount = 40});
+			stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 30, .maxAmount = 40});
 		const uint64_t cut = make(GoalType::Harvest, GoalOwner::StorageGoalSystem, registry.getGoal(root)->destinationEntity, root);
 		registry.updateGoal(cut, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
 

@@ -111,7 +111,7 @@ namespace assets {
 		Item,
 		Yields,
 		Pile,
-		Box,
+		StorageContainer,
 		PlaceHere,
 		PlaceAround,
 		PlaceGrid,

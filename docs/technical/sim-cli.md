@@ -549,7 +549,7 @@ selector  := "[" ( name | "#" id | index | "*" ) "]"
 
 Examples: `colonists[Ada].needs.Thirst > 90`, `task[Ada].target.def == Terrain_Shore`,
 `colonists[Ada].belt has AxePrimitive`, `count(task[*].target.name == oak) <= 1`,
-`storage[box].inventory.Wood >= 40 or time.minutes > 600`.
+`storage[container].inventory.Wood >= 40 or time.minutes > 600`.
 
 A failed assertion reports every path it read with its value, so the failure line explains itself.
 
@@ -694,8 +694,8 @@ same tree; the scenario lands with the tool, to show it covers the case.
 # One tree, one unit of wood wanted: exactly one colonist cuts it.
 world seed=7 speed=3
 spawn def=Flora_TreeOak at=origin+(12,0) name=oak
-spawn def=StorageBox at=origin+(-4,0) name=box
-storage at=box item=Wood category=RawMaterial priority=High min=1
+spawn def=StorageBox at=origin+(-4,0) name=container
+storage at=container item=Wood category=RawMaterial priority=High min=1
 colonist at=origin+(0,2) name=Ada
 colonist at=origin+(0,-2) name=Ben
 give material=AxePrimitive n=1 where=colonist colonist=Ada slot=hands
@@ -703,7 +703,7 @@ give material=AxePrimitive n=1 where=colonist colonist=Ben slot=hands
 remember colonist=Ada name=oak
 remember colonist=Ben name=oak
 always count(task[*].target.name == oak) <= 1
-wait until="storage[box].inventory.Wood >= 1" timeout=6h
+wait until="storage[container].inventory.Wood >= 1" timeout=6h
 expect count(task[*].type == Harvest) == 0
 ```
 
@@ -712,8 +712,8 @@ expect count(task[*].type == Harvest) == 0
 ```
 # A colonist hauling wood drops what it is doing for food when hunger turns critical, then resumes.
 world seed=3 speed=3
-spawn def=StorageBox at=origin+(10,0) name=box
-storage at=box item=Wood category=RawMaterial priority=High min=30
+spawn def=StorageBox at=origin+(10,0) name=container
+storage at=container item=Wood category=RawMaterial priority=High min=30
 give material=Wood n=30 where=pile at=origin+(-10,0)
 spawn def=Flora_BerryBush at=origin+(0,8) name=bush
 colonist at=origin name=Ada
@@ -726,7 +726,7 @@ expect trace[Ada].history[0].cause == critical-need
 expect trace[Ada].history[0].from.type == Haul
 expect trace[Ada].history[0].from.ended == preempted
 wait until="colonists[Ada].needs.Hunger > 50" timeout=2h
-wait until="storage[box].inventory.Wood >= 30" timeout=6h
+wait until="storage[container].inventory.Wood >= 30" timeout=6h
 ```
 
 Stowing or dropping a load on interruption happens inside the chain-interruption handler, not as a
@@ -738,8 +738,8 @@ the load, so it holds before and after that fix.
 
 | Case | Script setup | Checks | Phase |
 |---|---|---|---|
-| 01 craft axe and box | station, bushes, reeds, stones spawned; both recipes queued | station store reaches each BOM exactly, never over; axe in a colonist's hands or belt; a `StorageBox` storage entity exists | 1 |
-| 02 stock box with wood | box with a Wood rule, oaks spawned, axe given | box reaches the rule's min; axe on the belt after a fell | 1 |
+| 01 craft axe and Storage Box | station, bushes, reeds, stones spawned; both recipes queued | station store reaches each BOM exactly, never over; axe in a colonist's hands or belt; a `StorageBox` storage entity exists | 1 |
+| 02 stock a storage container with wood | storage container with a Wood rule, oaks spawned, axe given | storage container reaches the rule's min; axe on the belt after a fell | 1 |
 | 03 build wood foundation | foundation blueprint over spawned trees | phases Clearing, AwaitingMaterials, UnderConstruction, Built | 2 |
 | 04 build walls | built foundation, wall blueprints | all segments Built | 2 |
 | Eat from pack | Berry in pack, hunger 30 | eats without moving to a source; pack Berry drops | 1 |

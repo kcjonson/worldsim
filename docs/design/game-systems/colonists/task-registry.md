@@ -132,7 +132,7 @@ The "Tasks (N)" panel lists Layer 1 goals that have something to do
 (`apps/world-sim/scenes/game/ui/adapters/GlobalTaskAdapter.cpp`): Harvest, Haul, Build, Craft, and
 PlacePackaged goals, each with a description ("Cut for Wood", "Haul Wood", "Haul Materials", "Build
 structure", "Craft", "Place Item", with "(for crafting)" on a craft's children), the destination's
-position, and its distance from the camera center. A storage goal with nothing to do (a box with no
+position, and its distance from the camera center. A storage goal with nothing to do (a storage container with no
 room for anything it accepts, a stocking cut whose minimum is met) is left out while the goal stays.
 The colonist view's task tab shows the same rows measured from the colonist; it is not filtered to
 what that colonist knows.

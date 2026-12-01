@@ -51,7 +51,7 @@ Use `std::variant` to hold type-specific data in a tagged union:
 
 ```cpp
 // The target data an effect row acts on - each holds ONLY what its kind needs
-struct CollectionEffect {   // a <take> from a harvestable, a pile, or a box
+struct CollectionEffect {   // a <take> from a harvestable, a pile, or a storage container
     std::string itemDefName;
     uint32_t quantity = 1;
     glm::vec2 sourcePosition{0.0F, 0.0F};

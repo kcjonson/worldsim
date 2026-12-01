@@ -43,7 +43,7 @@ namespace ecs {
 
 		// Cascade-remove a storage's umbrella Haul goal AND its stocking Harvest children, which
 		// hang off the umbrella. A plain removeGoalByDestination drops only the top-level Haul and
-		// would orphan the children. Another system's goal on the box (a placement goal) is not ours.
+		// would orphan the children. Another system's goal on the storage container (a placement goal) is not ours.
 		auto removeStorageGoalTree = [&registry](EntityID storage) {
 			const auto* goal = registry.getGoalByDestination(storage);
 			if (goal != nullptr && goal->owner == GoalOwner::StorageGoalSystem) {
@@ -54,23 +54,23 @@ namespace ecs {
 		// Query all entities with StorageConfiguration + Inventory + Position
 		for ([[maybe_unused]] auto [entity, config, inventory, position] :
 			 world->view<StorageConfiguration, Inventory, Position>()) {
-			// A box with no rules, or a packaged one (being placed or moved, it wants nothing), has no storage goal
+			// A storage container with no rules, or a packaged one (being placed or moved, it wants nothing), has no storage goal
 			if (!config.hasRules() || world->hasComponent<Packaged>(entity)) {
 				removeStorageGoalTree(entity);
 				storagesWithGoals.erase(entity);
 				continue;
 			}
 
-			// The placement goal of a box just installed stays until BuildGoalSystem retires it at its next poll
+			// The placement goal of a storage container just installed stays until BuildGoalSystem retires it at its next poll
 			const auto* existingGoal = registry.getGoalByDestination(entity);
 			if (existingGoal != nullptr && existingGoal->owner != GoalOwner::StorageGoalSystem) {
 				continue;
 			}
 
-			// The umbrella stays while the box has rules, full or not, so goods on their way keep counting
+			// The umbrella stays while the storage container has rules, full or not, so goods on their way keep counting
 			// toward it and a suspended record of them stays adoptable. How much of each item it wants is
 			// its remaining need (GoalTaskRegistry::remainingNeed), counted in items against its rules and
-			// its room, so a full box simply wants nothing.
+			// its room, so a full storage container simply wants nothing.
 			std::vector<uint32_t> acceptedDefNameIds;
 			assets::ItemCategory  primaryCategory = assets::ItemCategory::None;
 			for (const auto& rule : config.rules) {
@@ -101,7 +101,7 @@ namespace ecs {
 
 			reconcileStockingHarvests(registry, assetRegistry, config, umbrellaId);
 
-			// A box with nowhere to stand (rotatable-placed-items 12): the umbrella and its children NowhereToStand, so
+			// A storage container with nowhere to stand (rotatable-placed-items 12): the umbrella and its children NowhereToStand, so
 			// nothing is hauled into it or cut for it, until a poll after room returns.
 			const GoalStatus status = nowhereToStand(*world, entity) ? GoalStatus::NowhereToStand : GoalStatus::Available;
 			const auto		 write = [status](GoalTask& goal) { goal.status = status; };
@@ -127,7 +127,7 @@ namespace ecs {
 	void StorageGoalSystem::reconcileStockingHarvests(
 		GoalTaskRegistry& registry, const assets::AssetRegistry& assetRegistry, const StorageConfiguration& config, uint64_t umbrellaId
 	) {
-		// One Harvest child per specific-item rule whose minimum the box lacks, while a colonist knows
+		// One Harvest child per specific-item rule whose minimum the storage container lacks, while a colonist knows
 		// a harvestable that yields the item. The child only marks that cutting is open for the item;
 		// how much more to cut is the umbrella's remaining need toward the minimum, net of in-flight.
 		// Category wildcard rules never drive harvest.

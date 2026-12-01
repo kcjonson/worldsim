@@ -79,7 +79,7 @@ namespace ecs {
 			stationInv->removeItem(itemName, count);
 		}
 
-		// Route each output by category. FURNITURE (shelves, boxes, stations) is never seated in
+		// Route each output by category. FURNITURE (shelves, storage containers, stations) is never seated in
 		// the colonist's hands: it comes out PACKAGED, a crate set down beside the station that
 		// waits for the player to place it. Everything else (tools, raw materials) goes through
 		// the canonical "give to colonist" cascade: an empty hand, then a belt slot, then the

@@ -19,7 +19,7 @@ namespace {
 
 	using world_sim::testing::kCreekY;
 
-	constexpr const char* kStorageBox = "Test_GroundRefusalStorageBox";
+	constexpr const char* kStorageContainer = "Test_GroundRefusalStorageContainer";
 	constexpr const char* kLooseStone = "Test_GroundRefusalLooseStone";
 
 	// A parts box 0.6 m square and 0.8 m tall.
@@ -37,9 +37,9 @@ namespace {
 	class GroundRefusalTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			assets::AssetDefinition box = partsBox(kStorageBox);
-			box.capabilities.storage = assets::StorageCapability{};
-			assets::AssetRegistry::Get().registerTestDefinition(box);
+			assets::AssetDefinition container = partsBox(kStorageContainer);
+			container.capabilities.storage = assets::StorageCapability{};
+			assets::AssetRegistry::Get().registerTestDefinition(container);
 			assets::AssetDefinition stone;
 			stone.defName = kLooseStone;
 			assets::AssetRegistry::Get().registerTestDefinition(stone);
@@ -75,8 +75,8 @@ TEST_F(GroundRefusalTest, FoundationAcrossTheCreekIsRefusedAndBesideItIsTaken) {
 
 // The spawn verb sets furniture up where the placement tool would, never in the creek.
 TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInTheCreekAndTakesItOnTheBank) {
-	EXPECT_FALSE(world_sim::spawnGroundRefusal(placement, &navigation, kStorageBox, {10.0F, kCreekY}, 0).empty());
-	EXPECT_TRUE(world_sim::spawnGroundRefusal(placement, &navigation, kStorageBox, {10.0F, kCreekY - 2.0F}, 0).empty());
+	EXPECT_FALSE(world_sim::spawnGroundRefusal(placement, &navigation, kStorageContainer, {10.0F, kCreekY}, 0).empty());
+	EXPECT_TRUE(world_sim::spawnGroundRefusal(placement, &navigation, kStorageContainer, {10.0F, kCreekY - 2.0F}, 0).empty());
 }
 
 // Furniture is not spawned inside a foundation still to be built, and is on bare ground beside it.
@@ -91,9 +91,9 @@ TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInsideAnUnbuiltFoundation) {
 		   .callbacks = {},
 		   .unbuiltSites = [&sites] { return sites; }
 	}};
-	const std::string refusal = world_sim::spawnGroundRefusal(gated, &navigation, kStorageBox, {5.0F, 8.0F}, 0);
+	const std::string refusal = world_sim::spawnGroundRefusal(gated, &navigation, kStorageContainer, {5.0F, 8.0F}, 0);
 	EXPECT_NE(refusal.find("not built yet"), std::string::npos) << refusal;
-	EXPECT_TRUE(world_sim::spawnGroundRefusal(gated, &navigation, kStorageBox, {5.0F, 12.0F}, 0).empty());
+	EXPECT_TRUE(world_sim::spawnGroundRefusal(gated, &navigation, kStorageContainer, {5.0F, 12.0F}, 0).empty());
 	EXPECT_TRUE(world_sim::spawnGroundRefusal(gated, &navigation, kLooseStone, {5.0F, 8.0F}, 0).empty()) << "a loose item is put down, not installed";
 }
 

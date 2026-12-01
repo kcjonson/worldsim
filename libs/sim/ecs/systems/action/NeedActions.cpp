@@ -57,16 +57,16 @@ namespace ecs {
 					break;
 				}
 
-				// Priority 2: one meal from the storage box or loose pile the decision chose. The pickup or
+				// Priority 2: one meal from the storage container or loose pile the decision chose. The pickup or
 				// withdraw puts it in the pack, the task ends, and the next decision eats it from there, as
-				// after a harvest. The effect lifts only what is there and what fits; an emptied box or a
+				// after a harvest. The effect lifts only what is there and what fits; an emptied storage container or a
 				// pile gone since it was seen lifts nothing, and the colonist decides again.
 				if (task.needItemDefNameId != 0) {
 					const std::string& food = registry.getDefName(task.needItemDefNameId);
 					if (task.needSourceStorageId != 0) {
-						const auto box = static_cast<EntityID>(task.needSourceStorageId);
-						if (world->getComponent<Inventory>(box) == nullptr || world->hasComponent<Packaged>(box)) {
-							LOG_DEBUG(Engine, "[Action] Food box %llu is gone or being moved", static_cast<unsigned long long>(task.needSourceStorageId));
+						const auto container = static_cast<EntityID>(task.needSourceStorageId);
+						if (world->getComponent<Inventory>(container) == nullptr || world->hasComponent<Packaged>(container)) {
+							LOG_DEBUG(Engine, "[Action] Food storage container %llu is gone or being moved", static_cast<unsigned long long>(task.needSourceStorageId));
 							action.clear();
 							break;
 						}
@@ -94,7 +94,7 @@ namespace ecs {
 						// The decision passes over a regrowing bush, but one another colonist cut while this
 						// one walked over still pays nothing at completion (takeFromSource).
 
-						// An eater makes room for its meal as at a pile or box; a pack that could take none of
+						// An eater makes room for its meal as at a pile or storage container; a pack that could take none of
 						// the yield would leave the bush standing ready and bring him back to it. Gathering
 						// food sizes no meal and makes no room.
 						if (task.needQuantity > 0) {

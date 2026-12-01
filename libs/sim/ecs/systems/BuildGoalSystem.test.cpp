@@ -16,9 +16,9 @@
 
 namespace ecs {
 
-	// Both systems that put a goal on a storage box run together on real configured boxes, so each
+	// Both systems that put a goal on a storage container run together on real configured storage containers, so each
 	// one's handling of the other's goal is what the tests see.
-	class BoxGoalOwnershipTest : public ::testing::Test {
+	class StorageContainerGoalOwnershipTest : public ::testing::Test {
 	  protected:
 		static constexpr int kFramesUntilBothPolled = 200;
 		static constexpr int kStableFrames = 600;
@@ -35,30 +35,30 @@ namespace ecs {
 			world.reset();
 		}
 
-		EntityID installedBox(StorageConfiguration config) {
-			const EntityID box = world->createEntity();
-			world->addComponent<Position>(box, Position{{2.0F, 2.0F}});
-			world->addComponent<Inventory>(box, Inventory::createForStorage());
-			world->addComponent<StorageConfiguration>(box, std::move(config));
-			return box;
+		EntityID installedStorageContainer(StorageConfiguration config) {
+			const EntityID container = world->createEntity();
+			world->addComponent<Position>(container, Position{{2.0F, 2.0F}});
+			world->addComponent<Inventory>(container, Inventory::createForStorage());
+			world->addComponent<StorageConfiguration>(container, std::move(config));
+			return container;
 		}
 
-		// A crafted box in its crate (PlacementSystem::spawnCrate): accept-everything, packaged, with no target until the
-		// player places it, which gives it one.
-		EntityID craftedBox(std::optional<glm::vec2> target) {
-			const EntityID box = installedBox(StorageConfiguration::createAcceptEverything());
-			world->addComponent<Packaged>(box, Packaged{target, false});
-			return box;
+		// A crafted storage container in its crate (PlacementSystem::spawnCrate): accept-everything, packaged, with no target
+		// until the player places it, which gives it one.
+		EntityID craftedStorageContainer(std::optional<glm::vec2> target) {
+			const EntityID container = installedStorageContainer(StorageConfiguration::createAcceptEverything());
+			world->addComponent<Packaged>(container, Packaged{target, false});
+			return container;
 		}
 
-		// What handleMoveFurniture does to an installed box that already has its storage umbrella.
-		EntityID movedBox(std::optional<glm::vec2> target) {
-			const EntityID box = installedBox(StorageConfiguration::createAcceptEverything());
+		// What handleMoveFurniture does to an installed storage container that already has its storage umbrella.
+		EntityID movedStorageContainer(std::optional<glm::vec2> target) {
+			const EntityID container = installedStorageContainer(StorageConfiguration::createAcceptEverything());
 			runFrames(kFramesUntilBothPolled);
-			const GoalTask* umbrella = GoalTaskRegistry::Get().getGoalByDestination(box);
-			EXPECT_NE(umbrella, nullptr) << "an installed box with rules has its storage umbrella before the move";
-			world->addComponent<Packaged>(box, Packaged{target, false});
-			return box;
+			const GoalTask* umbrella = GoalTaskRegistry::Get().getGoalByDestination(container);
+			EXPECT_NE(umbrella, nullptr) << "an installed storage container with rules has its storage umbrella before the move";
+			world->addComponent<Packaged>(container, Packaged{target, false});
+			return container;
 		}
 
 		void runFrames(int count) {
@@ -67,14 +67,14 @@ namespace ecs {
 			}
 		}
 
-		static std::vector<const GoalTask*> goalsOn(EntityID box) {
+		static std::vector<const GoalTask*> goalsOn(EntityID container) {
 			std::vector<const GoalTask*> found;
 			for (GoalOwner owner : {GoalOwner::StorageGoalSystem,
 									GoalOwner::CraftingGoalSystem,
 									GoalOwner::BuildGoalSystem,
 									GoalOwner::ConstructionGoalSystem}) {
 				for (const GoalTask* goal : GoalTaskRegistry::Get().getGoalsByOwner(owner)) {
-					if (goal->destinationEntity == box) {
+					if (goal->destinationEntity == container) {
 						found.push_back(goal);
 					}
 				}
@@ -82,11 +82,11 @@ namespace ecs {
 			return found;
 		}
 
-		// Runs until the box's only goal is BuildGoalSystem's placement goal, and returns its id (0 if it never was).
-		uint64_t placementGoalOnceUp(EntityID box) {
+		// Runs until the storage container's only goal is BuildGoalSystem's placement goal, and returns its id (0 if it never was).
+		uint64_t placementGoalOnceUp(EntityID container) {
 			for (int frame = 0; frame < kFramesUntilBothPolled; ++frame) {
 				world->update(0.016F);
-				const auto goals = goalsOn(box);
+				const auto goals = goalsOn(container);
 				if (goals.size() == 1 && goals.front()->type == GoalType::PlacePackaged) {
 					return goals.front()->id;
 				}
@@ -94,11 +94,11 @@ namespace ecs {
 			return 0;
 		}
 
-		// Over kStableFrames the box keeps exactly the one placement goal, under the same id, with nothing written into it.
-		void expectPlacementGoalHolds(EntityID box, uint64_t goalId) {
+		// Over kStableFrames the storage container keeps exactly the one placement goal, under the same id, with nothing written into it.
+		void expectPlacementGoalHolds(EntityID container, uint64_t goalId) {
 			for (int frame = 0; frame < kStableFrames; ++frame) {
 				world->update(0.016F);
-				const auto goals = goalsOn(box);
+				const auto goals = goalsOn(container);
 				ASSERT_EQ(goals.size(), 1U) << "frame " << frame;
 				const GoalTask& goal = *goals.front();
 				ASSERT_EQ(goal.id, goalId) << "frame " << frame;
@@ -112,19 +112,19 @@ namespace ecs {
 		std::unique_ptr<World> world;
 	};
 
-	TEST_F(BoxGoalOwnershipTest, APackagedBoxAwaitingItsSpotHasNoGoal) {
-		const EntityID crafted = craftedBox(std::nullopt);
-		const EntityID moved = movedBox(std::nullopt);
+	TEST_F(StorageContainerGoalOwnershipTest, APackagedStorageContainerAwaitingItsSpotHasNoGoal) {
+		const EntityID crafted = craftedStorageContainer(std::nullopt);
+		const EntityID moved = movedStorageContainer(std::nullopt);
 
 		runFrames(kFramesUntilBothPolled);
 
 		EXPECT_TRUE(goalsOn(crafted).empty());
-		EXPECT_TRUE(goalsOn(moved).empty()) << "the storage umbrella is retired while the box is packaged";
+		EXPECT_TRUE(goalsOn(moved).empty()) << "the storage umbrella is retired while the storage container is packaged";
 	}
 
-	TEST_F(BoxGoalOwnershipTest, APackagedBoxWithASpotHoldsOnlyItsPlacementGoal) {
-		const EntityID crafted = craftedBox(glm::vec2{6.0F, 2.0F});
-		const EntityID moved = movedBox(glm::vec2{6.0F, 4.0F});
+	TEST_F(StorageContainerGoalOwnershipTest, APackagedStorageContainerWithASpotHoldsOnlyItsPlacementGoal) {
+		const EntityID crafted = craftedStorageContainer(glm::vec2{6.0F, 2.0F});
+		const EntityID moved = movedStorageContainer(glm::vec2{6.0F, 4.0F});
 
 		const uint64_t craftedGoal = placementGoalOnceUp(crafted);
 		const uint64_t movedGoal = placementGoalOnceUp(moved);
@@ -135,24 +135,24 @@ namespace ecs {
 		expectPlacementGoalHolds(moved, movedGoal);
 	}
 
-	TEST_F(BoxGoalOwnershipTest, ABoxWithNoRulesKeepsItsPlacementGoal) {
-		const EntityID box = installedBox(StorageConfiguration::createEmpty());
-		world->addComponent<Packaged>(box, Packaged{glm::vec2{6.0F, 2.0F}, false});
+	TEST_F(StorageContainerGoalOwnershipTest, AStorageContainerWithNoRulesKeepsItsPlacementGoal) {
+		const EntityID container = installedStorageContainer(StorageConfiguration::createEmpty());
+		world->addComponent<Packaged>(container, Packaged{glm::vec2{6.0F, 2.0F}, false});
 
-		const uint64_t goal = placementGoalOnceUp(box);
+		const uint64_t goal = placementGoalOnceUp(container);
 		ASSERT_NE(goal, 0U);
 
-		expectPlacementGoalHolds(box, goal);
+		expectPlacementGoalHolds(container, goal);
 	}
 
-	TEST_F(BoxGoalOwnershipTest, APlacedBoxTradesItsPlacementGoalForAStorageUmbrella) {
-		const EntityID box = craftedBox(glm::vec2{6.0F, 2.0F});
-		ASSERT_NE(placementGoalOnceUp(box), 0U);
+	TEST_F(StorageContainerGoalOwnershipTest, APlacedStorageContainerTradesItsPlacementGoalForAStorageUmbrella) {
+		const EntityID container = craftedStorageContainer(glm::vec2{6.0F, 2.0F});
+		ASSERT_NE(placementGoalOnceUp(container), 0U);
 
-		world->removeComponent<Packaged>(box);
+		world->removeComponent<Packaged>(container);
 		runFrames(kFramesUntilBothPolled);
 
-		const auto goals = goalsOn(box);
+		const auto goals = goalsOn(container);
 		ASSERT_EQ(goals.size(), 1U);
 		EXPECT_EQ(goals.front()->type, GoalType::Haul);
 		EXPECT_EQ(goals.front()->owner, GoalOwner::StorageGoalSystem);

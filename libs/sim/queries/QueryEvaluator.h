@@ -1,7 +1,7 @@
 #pragma once
 
 // Query evaluation: for one creature and one query entry, the target the query picks from what the creature
-// remembers (and the boxes the colony knows), or why there is none. The chain runner asks it when a step that
+// remembers (and the storage containers the colony knows), or why there is none. The chain runner asks it when a step that
 // names a query starts, and the decision when it offers a chain, keeping the ranked alternates for a need's
 // nearest-of route request and the claim the target takes. See /docs/technical/queries-and-chains.md
 // (Queries).
@@ -48,18 +48,18 @@ namespace ecs {
 
 namespace queries {
 
-	/// A storage box the colony knows and one item it holds: each pair is a candidate of a `<from box>` row.
-	struct KnownBox {
-		ecs::EntityID box = ecs::kInvalidEntity;
-		uint64_t	  key = 0; // the box's world key, as Memory files it
+	/// A storage container the colony knows and one item it holds: each pair is a candidate of a `<from container>` row.
+	struct KnownStorageContainer {
+		ecs::EntityID storageContainer = ecs::kInvalidEntity;
+		uint64_t	  key = 0; // the storage container's world key, as Memory files it
 		glm::vec2	  position{0.0F, 0.0F};
 		uint32_t	  item = 0;
 		uint32_t	  quantity = 0;
-		/// The box's storage priority for the item (ecs::StoragePriority), which `below_destination` reads.
+		/// The storage container's storage priority for the item (ecs::StoragePriority), which `below_destination` reads.
 		uint8_t priority = 0;
-		/// A packaged box is no source.
+		/// A packaged storage container is no source.
 		bool packaged = false;
-		/// A box with nowhere to stand (rotatable-placed-items 12) is no source either, but what it holds still counts as
+		/// A storage container with nowhere to stand (rotatable-placed-items 12) is no source either, but what it holds still counts as
 		/// the colony's stock (`colony_stock`).
 		bool nowhereToStand = false;
 	};
@@ -106,7 +106,7 @@ namespace queries {
 	[[nodiscard]] bool isFood(const assets::AssetRegistry& registry, uint32_t defNameId, uint32_t item);
 
 	/// Whether a remembered definition can serve the request at all (a tool to cut it, room to carry its yield,
-	/// a box's room for it): asked once per definition per evaluation, before any of its things is visited, and
+	/// a storage container's room for it): asked once per definition per evaluation, before any of its things is visited, and
 	/// never cached, since the answer follows the creature's inventory. It refers to a callable the caller keeps
 	/// alive for the evaluation and owns nothing, so making one never allocates. An empty gate lets everything.
 	class DefinitionGate {
@@ -150,7 +150,7 @@ namespace queries {
 		/// round asks a route for them all at once.
 		std::size_t		 alternates = 0;
 		const QueryGoal* goal = nullptr;
-		/// The memory key (or box key) of the target the creature is heading for: asked first, among the rows that
+		/// The memory key (or storage container key) of the target the creature is heading for: asked first, among the rows that
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
 		std::optional<uint64_t> keepKey;
@@ -178,9 +178,9 @@ namespace queries {
 		const ecs::LoosePileIndex* piles = nullptr;
 		/// The placed items: a target that is one is reached at its stand point in its use areas.
 		const ecs::PlacedItemIndex* placedItems = nullptr;
-		std::span<const KnownBox>  boxes;
-		/// Moves whenever `boxes` or what they hold changes; a recorded wait and colony_stock read it.
-		uint64_t			 boxesStamp = 0;
+		std::span<const KnownStorageContainer> storageContainers;
+		/// Moves whenever `storageContainers` or what they hold changes; a recorded wait and colony_stock read it.
+		uint64_t			 storageContainersStamp = 0;
 		const RegrowthQuery* regrowth = nullptr;
 		/// TimeSystem::simulationSeconds, the clock regrowth and sightings are stamped on.
 		double now = 0.0;
@@ -193,7 +193,7 @@ namespace queries {
 		RouteEnds* routeEnds = nullptr;
 	};
 
-	enum class CandidateKind : uint8_t { Thing, Box, Mover, Place, Destination, Spot };
+	enum class CandidateKind : uint8_t { Thing, StorageContainer, Mover, Place, Destination, Spot };
 
 	/// Why a candidate that survived the rows was passed over.
 	enum class PassOverReason : uint8_t { None, Verdict, Packaged, Exhausted, Unreachable, Regrowing, Claimed };
@@ -205,11 +205,11 @@ namespace queries {
 		bool	 fallback = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
 		uint8_t preferClass = 0;
-		/// A thing's memory key, a box's world key, a mover's entity id, a grid point's scan index, an `around`
+		/// A thing's memory key, a storage container's world key, a mover's entity id, a grid point's scan index, an `around`
 		/// point's draw index, a spot's index.
 		uint64_t	  key = 0;
 		uint32_t	  defNameId = 0;
-		/// What it is a source of: a pile's or a box's item, a harvestable's yield.
+		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t	  item = 0;
 		ecs::EntityID entity = ecs::kInvalidEntity;
 		glm::vec2	  position{0.0F, 0.0F};
@@ -220,10 +220,10 @@ namespace queries {
 		float	  held = 0.0F;
 		/// Units the step wants of its item (a meal at its nutrition, or the request's units).
 		uint32_t wanted = 1;
-		/// What a pile or a box has left for this creature once the holders that take it are counted.
+		/// What a pile or a storage container has left for this creature once the holders that take it are counted.
 		uint32_t left = 0;
 		/// The claim the target takes when its step names it: use for a thing taken whole, source quantity for
-		/// a pile or a box (the smaller of what is wanted and what is left), a slot for a builder spot.
+		/// a pile or a storage container (the smaller of what is wanted and what is left), a slot for a builder spot.
 		ecs::ClaimTarget  claimTarget{};
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		uint32_t		  claimQuantity = 1;
@@ -236,7 +236,7 @@ namespace queries {
 		/// Every candidate was removed by an exclusion or a definition gate.
 		AllExcluded,
 		/// Every candidate that survived the exclusions was passed over (a route verdict, regrowing, not
-		/// joined, a packaged box, nothing left, taken by a claim): the spec's wait.
+		/// joined, a packaged storage container, nothing left, taken by a claim): the spec's wait.
 		AllPassedOver,
 		/// An `exclude` or `prefer` row reads a fact nothing answers, so its line would decide on a value the
 		/// sim does not have; nothing was walked. A row's condition does not change this.
@@ -253,7 +253,7 @@ namespace queries {
 		std::optional<QueryCandidate> reserved;
 		ecs::EntityID				  reservedBy = ecs::kInvalidEntity;
 		/// With AllPassedOver, for the trace: of the candidates passed over, the best ranked with the most
-		/// telling reason (taken by a claim, then regrowing, then nothing left, a packaged box, a verdict, not
+		/// telling reason (taken by a claim, then regrowing, then nothing left, a packaged storage container, a verdict, not
 		/// joined), and that reason.
 		std::optional<QueryCandidate> waitingOn;
 		PassOverReason				  waitingOnReason = PassOverReason::None;
@@ -300,9 +300,9 @@ namespace queries {
 		/// nothing here (the loader refuses them in a counted query).
 		[[nodiscard]] QueryCount count(const QueryRequest& request, const QueryWorld& world);
 
-		/// Whether `query` reads the colony's storage containers (a `<from box>` row, or `colony_stock`), so a caller lists them only
+		/// Whether `query` reads the colony's storage containers (a `<from container>` row, or `colony_stock`), so a caller lists them only
 		/// for a query that does.
-		[[nodiscard]] bool readsBoxes(assets::EntryHandle<assets::QueryEntry> query) const;
+		[[nodiscard]] bool readsStorageContainers(assets::EntryHandle<assets::QueryEntry> query) const;
 
 #ifdef DEVELOPMENT_BUILD
 		/// Evaluations run since construction, and the records kept: tests read them to show a decision asks a fixed
@@ -337,7 +337,7 @@ namespace queries {
 			/// The definitions a row's remembered things are of, sorted; empty when they come from the
 			/// capability (Capability, Kind) or from the goal.
 			std::vector<uint32_t> definitions;
-			/// A `<from box>` row's items, sorted; empty when the item is the goal's.
+			/// A `<from container>` row's items, sorted; empty when the item is the goal's.
 			std::vector<uint32_t> items;
 			bool				  itemIsGoal = false;
 			float				  radius = 0.0F;
@@ -367,7 +367,7 @@ namespace queries {
 			bool excludesDistance = false;
 			bool usesColonyStock = false;
 			bool hasPlaceRows = false;
-			bool hasBoxRows = false;
+			bool hasStorageContainerRows = false;
 			/// A `<from kind>` row naming a mover, whose sightings move no memory version.
 			bool hasMoverRows = false;
 		};
@@ -385,7 +385,7 @@ namespace queries {
 			uint64_t memoryVersion = 0;
 			double	 readyAt = 0.0;
 			uint64_t verdictGeneration = 0;
-			uint64_t boxesStamp = 0;
+			uint64_t storageContainersStamp = 0;
 			/// The goal, the claim reading's kinds, tiers, and exclusion, the traits, and the keep key it was asked
 			/// with.
 			uint64_t requestStamp = 0;

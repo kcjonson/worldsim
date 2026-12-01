@@ -2,7 +2,7 @@
 
 // Shared helpers for the goal-generating systems (CraftingGoalSystem, StorageGoalSystem,
 // ConstructionSystem). Each was duplicated across two systems; this is the single home so
-// "does any colonist know a source" and "does the colony know this box" have one definition.
+// "does any colonist know a source" and "does the colony know this storage container" have one definition.
 
 #include "../ColonyMembership.h"
 #include "../World.h"
@@ -24,52 +24,52 @@ namespace ecs {
 		return world.view<Memory, ColonyMember>();
 	}
 
-	/// The storage boxes any colonist remembers. A storage-to-storage pull may only source from a box
-	/// the colony actually knows about (no god-view), mirroring how a loose pickup is gated on the pile
-	/// being in memory. A box is recorded in memory by its Appearance defName + Position (the same key
-	/// VisionSystem's Pass 2 uses when it sees the box). A colony-placed/-built box is normally already
-	/// in memory.
+	/// The storage containers any colonist remembers. A storage-to-storage pull may only source from a
+	/// storage container the colony actually knows about (no god-view), mirroring how a loose pickup is gated
+	/// on the pile being in memory. A storage container is recorded in memory by its Appearance defName +
+	/// Position (the same key VisionSystem's Pass 2 uses when it sees it). A colony-placed/-built storage
+	/// container is normally already in memory.
 	///
-	/// A memo for one pass (an AI update, a UI model refresh): a box's answer is worked out the first
-	/// time it is asked about after invalidate(), one probe of each colonist's memory, and later
-	/// questions about it read the memo. Boxes nobody asks about cost nothing. Indexed by entity index
+	/// A memo for one pass (an AI update, a UI model refresh): a storage container's answer is worked out the
+	/// first time it is asked about after invalidate(), one probe of each colonist's memory, and later
+	/// questions about it read the memo. Storage containers nobody asks about cost nothing. Indexed by entity index
 	/// and stamped with the pass, so a warm memo allocates nothing.
 	class ColonyStorageKnowledge {
 	  public:
 		void invalidate() { ++m_pass; }
 
-		[[nodiscard]] bool knows(World& world, const assets::AssetRegistry& reg, EntityID box) {
-			const uint32_t index = getIndex(box);
+		[[nodiscard]] bool knows(World& world, const assets::AssetRegistry& reg, EntityID container) {
+			const uint32_t index = getIndex(container);
 			if (index >= m_answers.size()) {
 				m_answers.resize(index + 1);
 			}
 			Answer& answer = m_answers[index];
-			if (answer.pass != m_pass || answer.box != box) {
-				answer = {m_pass, box, workOut(world, reg, box)};
+			if (answer.pass != m_pass || answer.container != container) {
+				answer = {m_pass, container, workOut(world, reg, container)};
 			}
 			return answer.known;
 		}
 
 #ifdef DEVELOPMENT_BUILD
-		/// Boxes worked out since construction; tests read it to show each asked box is worked out
-		/// once per pass, and unasked boxes not at all.
+		/// Storage containers worked out since construction; tests read it to show each asked one is worked
+		/// out once per pass, and unasked ones not at all.
 		uint64_t workedOut = 0;
 #endif
 
 	  private:
 		struct Answer {
 			uint64_t pass = 0;
-			EntityID box = kInvalidEntity;
+			EntityID container = kInvalidEntity;
 			bool	 known = false;
 		};
 
-		[[nodiscard]] bool workOut(World& world, const assets::AssetRegistry& reg, EntityID box) {
+		[[nodiscard]] bool workOut(World& world, const assets::AssetRegistry& reg, EntityID container) {
 #ifdef DEVELOPMENT_BUILD
 			++workedOut;
 #endif
-			const auto* appearance = world.getComponent<Appearance>(box);
-			const auto* boxPos = world.getComponent<Position>(box);
-			if (appearance == nullptr || boxPos == nullptr || world.getComponent<StorageConfiguration>(box) == nullptr) {
+			const auto* appearance = world.getComponent<Appearance>(container);
+			const auto* containerPos = world.getComponent<Position>(container);
+			if (appearance == nullptr || containerPos == nullptr || world.getComponent<StorageConfiguration>(container) == nullptr) {
 				return false;
 			}
 			const uint32_t defNameId = reg.getDefNameId(appearance->defName);
@@ -78,7 +78,7 @@ namespace ecs {
 			}
 			for (auto [colonist, memory, member] : colonyMemories(world)) {
 				(void)colonist;
-				if (memory.knowsWorldEntity(boxPos->value, defNameId)) {
+				if (memory.knowsWorldEntity(containerPos->value, defNameId)) {
 					return true;
 				}
 			}

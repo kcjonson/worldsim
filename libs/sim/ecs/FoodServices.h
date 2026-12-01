@@ -1,7 +1,7 @@
 #pragma once
 
 // The engine services a meal is served through, asked by whoever offers or takes food (the decision's hunger
-// search, the query evaluator, the actions that take toward a meal): the meal amount, what a pile or box has left
+// search, the query evaluator, the actions that take toward a meal): the meal amount, what a pile or storage container has left
 // for one taker and whether others hold it, and making room in the pack for a meal. See
 // /docs/technical/task-claims.md (Need tasks).
 
@@ -28,7 +28,7 @@ namespace ecs {
 	/// the item's nutrition (x 100), at least one.
 	[[nodiscard]] uint32_t mealUnits(const assets::AssetRegistry& registry, uint32_t item, float shortfall);
 
-	/// What a pile or a box has for one taker.
+	/// What a pile or a storage container has for one taker.
 	struct SourceAvailability {
 		/// What is left once the holders that take it from this taker have theirs.
 		uint32_t left = 0;
@@ -48,7 +48,7 @@ namespace ecs {
 		return {.left = left, .held = unclaimed < std::min(wanted, left)};
 	}
 
-	/// A creature standing at `position` about to take `meal` units of `food` from a bush, pile, or box makes room for
+	/// A creature standing at `position` about to take `meal` units of `food` from a bush, pile, or storage container makes room for
 	/// them, freeing only what limits it and no more than the meal needs. A slot: the pack's last stack that is neither
 	/// a tool nor food goes whole, or failing that a pack tool moves to the belt or a free hand. Weight: just enough
 	/// units of such goods, pack (last stack first) then hands. Goods the task's suspended record carries go only once

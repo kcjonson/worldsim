@@ -29,7 +29,7 @@ namespace ecs {
 
 	/// How many more units of `defName` a storage container takes: 0 unless its configuration
 	/// accepts the item; otherwise its physical room (stack headroom + free slots, the Inventory's
-	/// addableCount) clamped to the configured max for the item. The one "what does this box
+	/// addableCount) clamped to the configured max for the item. The one "what does this storage container
 	/// take" rule, shared by the storage-to-storage pull and storeOrDrop.
 	[[nodiscard]] uint32_t storageRoomFor(
 		const StorageConfiguration& config, const Inventory& inventory, const std::string& defName, assets::ItemCategory category
@@ -39,11 +39,11 @@ namespace ecs {
 	/// as much as fits into placed storage within kStoreWithinReachMeters (nearest first; not
 	/// Packaged, not a crafting station, not behind a built wall), then drop the rest through
 	/// `drop`. Safe inside a system's view loop: it only mutates existing Inventory components and
-	/// the drop callback enqueues. `stored`, when set, is told each box that took something. Returns
+	/// the drop callback enqueues. `stored`, when set, is told each storage container that took something. Returns
 	/// units stored.
 	uint32_t storeOrDrop(
 		World& world, const std::string& defName, uint32_t quantity, glm::vec2 position, const DropResourceCallback& drop,
-		const std::function<void(EntityID box)>& stored = {}
+		const std::function<void(EntityID container)>& stored = {}
 	);
 
 } // namespace ecs

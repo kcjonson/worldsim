@@ -94,7 +94,7 @@ std::unordered_set<uint32_t> collectObtainableMaterials(ecs::World& world) {
 
 bool isStorageSourceKnown(
 	ecs::World& world, const std::unordered_set<uint32_t>& memorySources, ecs::ColonyStorageKnowledge& storageKnowledge,
-	ecs::EntityID destBox, const std::string& itemDefName
+	ecs::EntityID destinationContainer, const std::string& itemDefName
 ) {
 	auto&		   registry = assets::AssetRegistry::Get();
 	const uint32_t itemId = registry.getDefNameId(itemDefName);
@@ -107,17 +107,17 @@ bool isStorageSourceKnown(
 		return true;
 	}
 
-	// Otherwise the engine pull only sources from a STRICTLY-lower-priority box the colony KNOWS.
+	// Otherwise the engine pull only sources from a STRICTLY-lower-priority storage container the colony KNOWS.
 	// Mirror evaluateHaulOptions' source gate exactly: same item, strict-< getPriorityFor on the
 	// item's category, ColonyStorageKnowledge. getPriorityFor falls back to Low for an
-	// unconfigured box, so an unknown-priority box holding the item is a valid lower source.
+	// unconfigured storage container, so an unknown-priority storage container holding the item is a valid lower source.
 	const auto* itemDef = registry.getDefinition(itemDefName);
 	if (itemDef == nullptr) {
 		return false;
 	}
 	const assets::ItemCategory category = itemDef->category;
 
-	const auto* destConfig = world.getComponent<ecs::StorageConfiguration>(destBox);
+	const auto* destConfig = world.getComponent<ecs::StorageConfiguration>(destinationContainer);
 	if (destConfig == nullptr) {
 		return false;
 	}
@@ -126,7 +126,7 @@ bool isStorageSourceKnown(
 	const auto known = collectInventorySources(
 		world,
 		[&](ecs::EntityID source, const ecs::Inventory& inv) {
-			if (source == destBox) {
+			if (source == destinationContainer) {
 				return false;
 			}
 			if (inv.getQuantity(itemDefName) == 0) {
@@ -140,7 +140,7 @@ bool isStorageSourceKnown(
 			if (!(static_cast<uint8_t>(srcPriority) < static_cast<uint8_t>(destPriority))) {
 				return false;
 			}
-			// Mirror the engine's drainable gate: a box pinned exactly at its configured
+			// Mirror the engine's drainable gate: a storage container pinned exactly at its configured
 			// minimum has nothing to give, so it must not show as a valid source.
 			if (inv.getQuantity(itemDefName) <= srcConfig->getMinAmountFor(itemDefName, category)) {
 				return false;
