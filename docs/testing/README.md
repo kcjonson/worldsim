@@ -267,8 +267,8 @@ spec, and the `/perf-nightly` skill runs it.
 
 | # | Name | File |
 |---|------|------|
-| 01 | Craft axe and box | [scenarios/01-craft-axe-and-box.md](./scenarios/01-craft-axe-and-box.md) |
-| 02 | Stock box with wood | [scenarios/02-stock-box-with-wood.md](./scenarios/02-stock-box-with-wood.md) |
+| 01 | Craft axe and Storage Box | [scenarios/01-craft-axe-and-box.md](./scenarios/01-craft-axe-and-box.md) |
+| 02 | Stock a storage container with wood | [scenarios/02-stock-box-with-wood.md](./scenarios/02-stock-box-with-wood.md) |
 | 03 | Build wood foundation | [scenarios/03-build-wood-foundation.md](./scenarios/03-build-wood-foundation.md) |
 | 04 | Build walls | [scenarios/04-build-walls.md](./scenarios/04-build-walls.md) |
 | 05 | ui-sandbox scene menu and gallery | [scenarios/05-ui-sandbox-menu-and-gallery.md](./scenarios/05-ui-sandbox-menu-and-gallery.md) |
@@ -290,7 +290,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 21 | Colonists wash | [scenarios/21-colonists-wash.md](./scenarios/21-colonists-wash.md) |
 | 22 | Colonists sleep | [scenarios/22-colonists-sleep.md](./scenarios/22-colonists-sleep.md) |
 | 23 | Colonists relieve themselves | [scenarios/23-colonists-relieve-themselves.md](./scenarios/23-colonists-relieve-themselves.md) |
-| 24 | Box-to-box pull | [scenarios/24-box-to-box-pull.md](./scenarios/24-box-to-box-pull.md) |
+| 24 | Pull between storage containers | [scenarios/24-box-to-box-pull.md](./scenarios/24-box-to-box-pull.md) |
 | 25 | Rotatable items | [scenarios/25-rotatable-items.md](./scenarios/25-rotatable-items.md) |
 | 26 | Colonists build openings | [scenarios/26-colonists-build-openings.md](./scenarios/26-colonists-build-openings.md) |
 | 27 | Landing sites | [scenarios/27-landing-sites.md](./scenarios/27-landing-sites.md) |
@@ -637,9 +637,9 @@ These are **open bugs**, not test failures. Do not flag them as regressions.
 - **Combined flow: reliable as of 2026-06-29.** The phantom harvest-loop and queued-job stall
   are fixed (colonist task arbitration epic). Running all four scenarios back-to-back with one
   colonist now completes end-to-end.
-- **Crafted box placement.** A freshly crafted `StorageBox` lands on the crafting station
-  (cosmetic; the box is still usable). `findValidPositionNear` follow-up in flight.
-- **A box below its minimum waits for a known tree.** The box's stocking cut is open only while
+- **Crafted storage container placement.** A freshly crafted `StorageBox` lands on the crafting station
+  (cosmetic; it is still usable). `findValidPositionNear` follow-up in flight.
+- **A storage container below its minimum waits for a known tree.** Its stocking cut is open only while
   some colonist knows a tree that yields its item; the storage goal system checks that on every
-  poll, so cutting resumes as soon as a colonist discovers another tree. While nobody knows one, the box
-  waits; that is discovery gating, not a stall.
+  poll, so cutting resumes as soon as a colonist discovers another tree. While nobody knows one, the
+  storage container waits; that is discovery gating, not a stall.

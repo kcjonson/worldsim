@@ -145,7 +145,7 @@ There is no chain bonus, and `priority-tuning.xml` holds no chain value. Two thi
 
 ### Example: Bob hauling wood to a build site
 
-His deposit leg is at the work-order tier. A hungry Bob (Hunger at 40%, an ordinary need) finishes the delivery first, and so does a very hungry one, since only a critical need drops an armful its root still wants. A critically hungry Bob (below 10%) switches: a two-hand armful can't be stowed, so it goes into a box within reach that takes it, else onto the ground as a pile, and he eats.
+His deposit leg is at the work-order tier. A hungry Bob (Hunger at 40%, an ordinary need) finishes the delivery first, and so does a very hungry one, since only a critical need drops an armful its root still wants. A critically hungry Bob (below 10%) switches: a two-hand armful can't be stowed, so it goes into a storage container within reach that takes it, else onto the ground as a pile, and he eats.
 
 ---
 
@@ -164,7 +164,7 @@ His deposit leg is at the work-order tier. A hungry Bob (Hunger at 40%, an ordin
 
 ### Item Dropped
 
-1. Item goes into a box within reach (1.5 m, no wall between) that takes it, else spawns at the
+1. Item goes into a storage container within reach (1.5 m, no wall between) that takes it, else spawns at the
    colonist's position as a loose pile
 2. Original colonist's chain progress and claims for it end
 3. The pile is an ordinary source with no claims (anyone can haul it)
@@ -196,7 +196,7 @@ If colonist is hauling 5 sticks (1-hand each, batched):
 ### Storage Fills Mid-Haul
 
 1. The deposit takes what still fits; the colonist keeps the rest, which holds no claim
-2. The colonist re-evaluates; a carry-in to any box that wants the item takes it there
+2. The colonist re-evaluates; a carry-in to any storage container that wants the item takes it there
 
 ### Several Colonists Bound for One Point
 

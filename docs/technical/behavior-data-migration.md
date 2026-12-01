@@ -56,7 +56,7 @@ All of it is on `main` and on this branch.
   `actionTypeName` and a chain-run action by its entry's label, so each path's move labels its entries with
   the type name the line reads today, and the type names retire as the paths move.
 - Food services: since ticket 23, `FoodServices.{h,cpp}` holds `mealUnits` (the meal amount),
-  `sourceAvailability` (what a pile or box has left for one taker, and the free-before-held line), and
+  `sourceAvailability` (what a pile or storage container has left for one taker, and the free-before-held line), and
   `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback), and
   `components/MemoryQueries.h` holds `NearestOfRound` (a need's nearest-of request filled with the
   survivors of its search). The hunger code calls all four, the query evaluator the first two, and the
@@ -89,7 +89,7 @@ All of it is on `main` and on this branch.
   `GoalTaskRegistry.test.cpp`, `StoreOrDrop.test.cpp`, the goal-system suites, and the benches in
   `AIDecision.bench.cpp`. The tests hold about 310 `== TaskType::X` asserts and 104 hand assignments of
   `task.type`. `BM_WorkDecision` sets every need to 100, so no bench covers the needs path.
-- Scenarios: 22 covers sleep, 23 relieving (and the bio pile), and 24 the box-to-box pull. Scenario 19
+- Scenarios: 22 covers sleep, 23 relieving (and the bio pile), and 24 the pull between storage containers. Scenario 19
   breaks the need entries in `assets/config/behaviors/` and the human's `<creature>` block; scenario 21
   expects Recreation under Needs with the six acted on and Temperature alone dimmed under Comfort;
   scenario 28 covers enjoying nature.
@@ -145,7 +145,7 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   hand-written factories take their durations, interruptability, and hands from the entries, and supply
   only the targets and context the rows act on. Each path's ticket deletes its factory; ticket 44 deletes
   the rest with the factories.
-- No cargo handoff spans two runners: gather food moves with Eat, and the box-to-box pull moves after
+- No cargo handoff spans two runners: gather food moves with Eat, and the pull between storage containers moves after
   the gathering.
 
 ### Porting tests
@@ -177,7 +177,7 @@ other documents, the scenarios and the relief-spot test that guard paths with no
 needs path lacks, the assertion guard, summed mood costs, `GoalType`, and the human's asset folder and
 config moved to their homes.
 
-Scenarios: the three new ones (sleep, relieving, box-to-box pull), verified on `main`; 12, 18, 19, 21
+Scenarios: the three new ones (sleep, relieving, the pull between storage containers), verified on `main`; 12, 18, 19, 21
 after the folder moves.
 
 ### Phase 1: the engine
@@ -223,7 +223,7 @@ Scenarios: 13, with a wander step.
 ### Phase 5: colony work, one path at a time
 
 Place packaged, deconstruct, build, the site clear, the gathering (cut, pile haul, carry-in together),
-the box-to-box pull, then the craft, then interruptable crafts as a behavior change signed off by the
+the pull between storage containers, then the craft, then interruptable crafts as a behavior change signed off by the
 owner. The work services are first extracted from the old builders as a refactor.
 
 Scenarios: 02 step 10 and 03 (place packaged), 03 step 10 (deconstruct), 03, 04, 15 (build), 02
@@ -264,7 +264,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
    - Deleted: none.
    - Must pass: review.
    - Depends on: none.
-2. Scenarios for sleep, relieving self, and the box-to-box pull; a relief-spot rule test.
+2. Scenarios for sleep, relieving self, and the pull between storage containers; a relief-spot rule test.
    - Built: three scenarios verified on `main`; a `findToiletLocation` test pinning 1.5 m off water,
      the proximity sums toward waste and away from food, a latrine before the ground, and the ground
      fallback.
@@ -382,10 +382,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       to `AIDecisionSystem::appendClaims`; replace the interim `chainHolds` rule with identity plus
       hysteresis (requirement 3, and requirement 4's yield to the same rung); wire `setChains` in GameScene
       with a kept EntryLibrary, a kept ChainEntries, and one QueryEvaluator shared with the decision; give
-      the runner the colony's box list and `QueryRequest::goal`; fill `ChainGoal::goalId`,
+      the runner the colony's storage container list and `QueryRequest::goal`; fill `ChainGoal::goalId`,
       `ChainGoal::cargo`, and `ChainGoal::expectedYield` from the option (ticket 39 supplies the handed
       cargo value); pass the decision's resolved target to a `go` inside an unmet `have`'s fetch; re-query a
-      target claimed against or given a route verdict mid-walk, and a box, entity, or creature target gone
+      target claimed against or given a route verdict mid-walk, and a storage container, entity, or creature target gone
       mid-walk.
     - Owns the named tests of requirement 3 (hysteresis on a chain), requirement 8 (`verdictKeyOf`'s chain
       branch, which needs a mesh), requirement 14 (total order), requirement 15 (bounded lookups), and
@@ -600,9 +600,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Must pass: every hunger test in `ChainClaims.test.cpp`, `FoodSkipsEveryUnreachableNearerSource`,
       `AGonePileIsForgottenAndOtherFoodFound`, `EatWhoseFoodVanishedFinishesNothing`,
       `EatStartsOnArrivalAndFinishesOnceFed`, `HungerHarvestsTheSourceTheDecisionNamed`,
-      `AMealGrowsWhenHungerTurnsCriticalOnTheWay`, the food-box and food-wait tests,
+      `AMealGrowsWhenHungerTurnsCriticalOnTheWay`, the food-storage-container and food-wait tests,
       `FindsANeedSourceInALargeMemory`, `GatheringFoodNeedsRoomForTheYield`,
-      `AColonistGatheringKeepsItsBushWithAStoredBoxNearer`, `TurningHungryOnTheWayToGatherEatsTheNearerFood`,
+      `AColonistGatheringKeepsItsBushWithAStoredStorageContainerNearer`, `TurningHungryOnTheWayToGatherEatsTheNearerFood`,
       `GatherFoodRanksAboveWanderInIdleTier`; scenario 12; the need bench.
     - Settles: a gatherer whose idle row's `when="carried_food < 1"` turns false on the way is a running chain
       no option names (queries-and-chains.md, Decision rules); the decision lets it finish or yield to an idle
@@ -686,7 +686,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `FurnitureWhosePlacementIsCancelledIsSetDownPackaged`, `FurnitureSetDownOnASiteGoesToGroundOffIt`,
       `ReselectingAPlacementWhileCarryingGoesStraightToTheSpot`,
       `CarryingOnePackagedItemDoesNotMakeAnotherOneDelivering`, `PlacePackagedWithoutPickupKeepsHeldTool`,
-      `PickupPackagedOfABoxAlreadyCarriedTakesNothing`, the `PlacePackaged*` and `PickupPackaged*` tests;
+      `PickupPackagedOfAStorageContainerAlreadyCarriedTakesNothing`, the `PlacePackaged*` and `PickupPackaged*` tests;
       scenarios 02 step 10 and 03.
     - Depends on: 30.
 34. Deconstruct.
@@ -723,7 +723,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 39. The gathering: cut, pile haul, and carry-in.
     - Built: the entries with `gathers`, the cargo handoff between tasks (a start form carrying the handed
       claims and the instance identity), the decision at once after a landed cut or a gathering pickup
-      (`requestDecision`); the work gates (the tool to cut, room to carry the yield, a box's
+      (`requestDecision`); the work gates (the tool to cut, room to carry the yield, a storage container's
       room) as the query request's definition gate.
     - Deleted: `evaluateHarvestOptions`, the pile part of `evaluateHaulOptions`,
       `evaluateCarryInOptions`, `headToDeposit`, `carryHarvestIn`, `startHarvestAction`, the pile part
@@ -734,13 +734,13 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `InterruptedTwoHandArmfulDropsOnceWithWholeQuantity`, `WorkGatesComeBeforeTheSources`,
       `HaulGoalsOfferEachPileOnce`, `HarvestGoalSeesEveryDefThatYieldsItsItem`; scenario 02; the bench.
     - Depends on: 38.
-40. Box-to-box pull.
-    - Built: `pull_from_box`, `below_destination`.
+40. Pull between storage containers.
+    - Built: `pull_from_container`, `below_destination`.
     - Deleted: the rest of the haul builder and start.
-    - Must pass: the `Pull*` and `TwoHandPull*` tests, `BoxToBoxPullClaimsTheSourceBox`,
-      `WithdrawPullsFromSourceBoxThenDepositsIntoDestBox`,
-      `WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDestBox`, `NoPullBetweenSamePriorityBoxes`,
-      `NoPullFromHigherPriorityBox`; the pull scenario.
+    - Must pass: the `Pull*` and `TwoHandPull*` tests, `StorageContainerToStorageContainerPullClaimsTheSourceStorageContainer`,
+      `WithdrawPullsFromSourceContainerThenDepositsIntoDestinationContainer`,
+      `WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDestinationContainer`, `NoPullBetweenSamePriorityStorageContainers`,
+      `NoPullFromHigherPriorityStorageContainer`; the pull scenario.
     - Depends on: 39.
 41. Craft.
     - Built: the craft work entry, the fixed-duration `craft` action with the `<craft>` effect, the

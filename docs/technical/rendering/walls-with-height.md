@@ -399,7 +399,7 @@ Strips are stored in ascending anchor, ties left to right, each one contiguous i
 
 ### 8.4 Against colonists, items, trees, and doorways
 
-A wall strip is an upright like an item strip, and the rotatable design's section 8 holds for it: on any vertical line, of two things whose footprints are disjoint, the one further south draws later. A colonist north of a wall is covered by its cap and face; south of it, the colonist draws over the wall. Inside a room the colonist sorts after the north wall's strip and before the south wall's. Since a wall's drawing stays within its footprint and above it, an item or colonist flush against a wall's side or foot overlaps no part of it out of order. A placed item's strips and a tree sort against wall strips by anchor, so a storage box flush inside a south wall is partly covered by that wall's cap, and a shelf inside a north wall draws over it. In the stream walls draw after short flora and groundcover, which draw before every upright. The anchor errs one way, by at most the rise, as for items.
+A wall strip is an upright like an item strip, and the rotatable design's section 8 holds for it: on any vertical line, of two things whose footprints are disjoint, the one further south draws later. A colonist north of a wall is covered by its cap and face; south of it, the colonist draws over the wall. Inside a room the colonist sorts after the north wall's strip and before the south wall's. Since a wall's drawing stays within its footprint and above it, an item or colonist flush against a wall's side or foot overlaps no part of it out of order. A placed item's strips and a tree sort against wall strips by anchor, so a storage container flush inside a south wall is partly covered by that wall's cap, and a shelf inside a north wall draws over it. In the stream walls draw after short flora and groundcover, which draw before every upright. The anchor errs one way, by at most the rise, as for items.
 
 The footprint is uncut at openings, so a doorway is inside the wall's interval: a colonist walking through a door sorts behind the wall's strip until the colonist's feet pass its southern edge and in front after it, covered by the leaf and the lintel while in the opening.
 
@@ -575,7 +575,7 @@ Unit tests, merged into the suites that cover the same paths. `WallOffset.test.c
 - `StripsFollowTheirSource`: two east to west walls 0.5 m apart in the full-height view, each wall's triangles in its own strips; an east to west wall is one strip.
 - `PartialHeight`: a wall at half progress lifts half as far, its base the full footprint and its inset half.
 - The chunk test: a graph built past 49,152 vertices splits at a footprint vertex x into two chunks that cover every triangle once (14.4); from 14.6, the chunks' strips cover every triangle once too.
-- Sorting, with the planner as the item tests use it: a colonist 0.3 m north of an angled wall is covered by no strip south of it; one inside a room sorts after the north wall's strip and before the south wall's; a box flush inside a south wall draws before that wall's strip.
+- Sorting, with the planner as the item tests use it: a colonist 0.3 m north of an angled wall is covered by no strip south of it; one inside a room sorts after the north wall's strip and before the south wall's; a storage container flush inside a south wall draws before that wall's strip.
 - `WallViews.UnchangedBaseRebuildsNothing`, `OnlyTheChangedGraphRebuilds`, `ProgressStepRebuildsOneGraph`, `TeardownRunsDown`, `CullBoxReachesUpByTheLift`, `ViewSwitchBuildsTheOtherLift`, `FinerLevelBuildsOffThread`.
 
 `libs/sim/construction/ItemClearance.test.cpp`: `TallItemRefusedIndoors` (3.0 m inside a built room), `ItemAsTallAsTheWallStandsIndoors` (2.5 m), `TallItemStandsOutdoors`, `RoomWithADoorIsIndoors`, `WallRoundATallItemIsNotRefused`.
@@ -609,7 +609,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings -
    is hidden behind it). Click the "Full walls" button: it reads "Short walls".
 5. `teleport?colonist=<BOB_ID>&to=18,5.4`: Bob draws over the south wall.
 6. `spawn?def=StorageBox&at=19.5,4.63&n=1&scatter=0&turn=0` (its 0.54 m deep body flush with the south
-   wall's inner face at 4.9): the lower front of the box is hidden behind the south wall's cap and face.
+   wall's inner face at 4.9): the lower front of the storage container is hidden behind the south wall's cap and face.
 7. `opening?seg=<id of the wall from (15,5) to (21,5)>&type=Door&t=0.5&built=1`: the door draws across
    the wall's whole thickness at zoom 3.
 8. `control?action=camera&x=18&y=5&zoom=8`: the door is notched in, its leaf between two jambs.

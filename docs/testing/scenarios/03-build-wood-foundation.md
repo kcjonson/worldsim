@@ -1,7 +1,7 @@
 # Scenario 03: Build wood foundation over trees
 
 **Status:** ready  
-**Last verified:** 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged box; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
+**Last verified:** 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
 
 Verifies the full foundation construction lifecycle: a colonist clears on-footprint trees, chops
 for materials, and builds a `Wood` foundation to completion, unaided, without freezing.
@@ -117,10 +117,10 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
    quarter cut away, `pts=X,Y;X+8,Y;X+8,Y+4;X+4,Y+4;X+4,Y+8;X,Y+8`), placed so a tree stands in the
    notch (`X+6,Y+6`) and grass grows there (at the Quick Start landing X=26, Y=1.5 puts an oak at (31.34, 8.36) in the notch). Bob does not clear the notch's tree (no "Clearing ...
    from build site" for it), the site leaves `Clearing` with it standing (he may still cut it later
-   for Wood, as any tree), and once built the notch's grass is still drawn while the floor is bare. A packaged box (one not yet placed) lying on its floor before the blueprint was drawn sits
+   for Wood, as any tree), and once built the notch's grass is still drawn while the floor is bare. A packaged storage container (one not yet placed) lying on its floor before the blueprint was drawn sits
    just outside the floor once building starts; one lying in the notch has not moved.
 
-9. With the site built, give Bob an armful of wood (`/api/dev/give?material=Wood&n=10&where=colonist&slot=hands`): if no box in the world still takes Wood, the next time he wanders he puts it down as a heap where he stands (`colonists[0].hands` empties, no deposit anywhere); if a box does take Wood, he carries it there instead.
+9. With the site built, give Bob an armful of wood (`/api/dev/give?material=Wood&n=10&where=colonist&slot=hands`): if no storage container in the world still takes Wood, the next time he wanders he puts it down as a heap where he stands (`colonists[0].hands` empties, no deposit anywhere); if a storage container does take Wood, he carries it there instead.
 
 10. Once the L-shaped foundation from step 8 is built, select it and press Demolish: the Tasks panel shows one "Deconstruct structure" row reading "Deconstructing - Bob (N%)", N rising, and Bob's dossier Tasks tab lists the same row under Known work.
 

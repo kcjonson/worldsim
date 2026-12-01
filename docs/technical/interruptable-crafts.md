@@ -19,7 +19,7 @@ how sleep pays out when it is cut short, and what the player sees.
 Read from the code on `main` at 0b12648a.
 
 - **A craft is one action.** `Action::Craft` runs for `RecipeDef::workAmount / 100` seconds (0.9 s
-  for a box, 1.2 s for a shelf, 5 s for an axe) and is not interruptable. Its progress is
+  for a Storage Box, 1.2 s for a shelf, 5 s for an axe) and is not interruptable. Its progress is
   `Action::elapsed`. `WorkQueue::progress` is a copy made each tick for the UI; nothing reads it
   back. Skill does not change craft speed.
 - **Inputs are consumed at the end.** `startCraftAction` checks that the station's store holds every

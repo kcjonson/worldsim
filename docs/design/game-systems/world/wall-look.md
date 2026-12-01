@@ -146,7 +146,7 @@ To hold that along an angled or bent wall, a wall enters the order the way a pla
 
 Nothing of a wall lies outside its footprint on the ground, so the whole wall (its faces, its cap, and its outline) sorts as its depth strips.
 
-A storage box against the inside of a south wall is partly covered by that wall's cap, and a shelf against the inside of a north wall draws over that wall.
+A storage container against the inside of a south wall is partly covered by that wall's cap, and a shelf against the inside of a north wall draws over that wall.
 
 ## Joins
 
