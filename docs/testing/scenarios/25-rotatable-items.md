@@ -1,7 +1,7 @@
 # Scenario 25: rotatable items
 
 **Status:** draft  
-**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 105 on 2026-11-29 with the shipped placed items as parts items, the ghost overlays of 94 and 97 not looked at, and 106 at scenario 14's spot; 107 to 137 on 2026-11-30 before PR 560 merged, as the same actions numbered 107 to 131 then (no TestPartsBox stood at the turns of 117), the items of 87 to 106 set up without running those steps (the Crafting Area, Storage Box and Shelf placed with the build tool at PX,PY = -26.5,-16 with the box turned 45 and the shelf 330, the TestTallBox spawned at `<PX+4>,<PY+3>`), TX,TY = `<PX+2.5>,<PY-4>` open as written, and the Shelf's build tool still placing after its click until an Esc before step 114; 138 to 176 on 2026-11-30, run literally by a tester after PR 562's second round (the first-choice spot had a tree over it, step 147's click needed the crate where drawn, and at speed 2 step 155's sample was missed; the text now says how)
+**Last verified:** 2026-11-21, steps 1 to 5, 7, 8, 10 to 15, 17 to 21, 23 to 26, 28, 29, 32 and 33; 9 and 16 the same day before PR 542 merged (6: the second box's spawn was moved off the first's collider, so they didn't overlap; 22, 30 and 31 need a held Alt, which injected input can't send; 27 not run); 34 to 56 on 2026-11-21 after PR 543 merged; 63 to 86 on 2026-11-29 before PR 551 merged; 87 to 105 on 2026-11-29 with the shipped placed items as parts items, the ghost overlays of 94 and 97 not looked at, and 106 at scenario 14's spot; 107 to 137 on 2026-11-30 before PR 560 merged, as the same actions numbered 107 to 131 then (no TestPartsBox stood at the turns of 117), the items of 87 to 106 set up without running those steps (the Crafting Area, Storage Box and Shelf placed with the build tool at PX,PY = -26.5,-16 with the box turned 45 and the shelf 330, the TestTallBox spawned at `<PX+4>,<PY+3>`), TX,TY = `<PX+2.5>,<PY-4>` open as written, and the Shelf's build tool still placing after its click until an Esc before step 114; 138 to 182 on 2026-11-30, all passing but 172, whose turn-90 bench was refused for a trunk at a spot with trees (the preconditions find a spot with none)
 
 A parts item draws at any turn with the faces the turn shows, sorts against a colonist and another item along its whole length, doesn't pop at the edge of the screen, draws its detail levels as the camera zooms, selects by its turned shape, and is turned while placing it with Q/E or a drag, snapped square to a wall and flush against it. Placed, it is an obstacle colonists walk round; a ghost over another item, across a wall, or in a clearance is refused with the reason, and a wall can't be drawn through an item or its clearance. A colonist works an item from its use area; one with nowhere to stand shows a marker, a panel note, and one toast, its orders wait, and a ghost that would leave an item no room, or have none itself, is refused. An item installed from a crate draws from its ghost's view, and a view config reload changes the items on the screen with none going missing. Spec: [rotatable-placed-items.md](../../technical/rendering/rotatable-placed-items.md), sections 3, 6.8, 8, 9, 10, 11, 12, 13, 14, and 15.
 
@@ -25,7 +25,7 @@ View config (steps 124 on): the game reads the `view.xml` staged beside its exec
 
 Use areas (steps 63 on), on open ground clear of trees near Bob, its centre UX,UY: `time?speed=1`, click Draft again in Bob's panel so he works on his own, then `spawn?def=TestPartsStation&at=<UX>,<UY>&n=1&scatter=0&turn=0` (a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it, +y at turn 0, with an arrow on its top pointing to the front), `give?material=SmallStone&n=4&where=colonist&at=<BX>,<BY>` and the same for `Stick` and `PlantFiber` with `n=2`, and `craft?recipe=Recipe_AxeAtTestPartsStation&n=3&at=<UX>,<UY>` (the axe made at the test station). `what=placement` lists each parts item's `useAreas` and `standing` (where a colonist may stand in them) and `use`; `what=colonists` gives Bob's `task.standPoint`.
 
-Workbench (steps 138 on): a fresh launch as above, `reveal?on=1`, `time?speed=1`, Bob working on his own, and CX,CY a spot near him with open ground (no trees, rocks, or water) from CX-2 to CX+11 and from CY-5 to CY+6, which step 139 checks. Ground can be buildable under a tree's canopy, so find the spot first: teleport Bob near it so the ground is meshed, then `flora?rect=<CX-2>,<CY-5>,<CX+11>,<CY+6>` should read `trees` 0; if it doesn't, try another spot. The Workbench is 1.8 m wide and 0.7 m deep, worked from a strip 2 m wide running 0.75 m out from its front (+y at turn 0), its clearance as deep as that strip and as wide as the bench.
+Workbench (steps 138 on): a fresh launch as above, `reveal?on=1`, `time?speed=1`, Bob working on his own, and CX,CY a spot with open ground (no trees, rocks, or water) from CX-5 to CX+11 and from CY-5 to CY+8, which step 139 checks. Ground can be buildable under a tree's canopy, and near the landing there may be no such rect, so scan for it: try candidate spots outward from Bob a rect's width at a time, teleport Bob to each first so its ground is meshed, and read `flora?rect=<CX-5>,<CY-5>,<CX+11>,<CY+8>` until one reads `trees` 0; then teleport Bob there. The Quick Start world has a fixed seed, and CX,CY = 28,56 has worked there. The Workbench is 1.8 m wide and 0.7 m deep, worked from a strip 2 m wide running 0.75 m out from its front (+y at turn 0), its clearance as deep as that strip and as wide as the bench.
 
 Placing (steps 19 on): `curl.exe "http://127.0.0.1:<PORT>/api/dev/place?def=TestPartsBox"` starts placing it; pointer moves, keys, presses and releases go in through `/api/input` (`ev=move,<x>,<y>`, `ev=keydown,e`, one key a request, `ev=down,<x>,<y>`, `ev=up,<x>,<y>`, `ev=click,<x>,<y>,right`). `/api/state?what=placement` reads the ghost's `turnDegrees` and position and lists placed parts items with their turns. The wall of steps 26 to 31 is `/api/dev/walls?pts=<WX>,<WY>;<WX+5.64>,<WY+2.05>&host=0&built=1`, 6 m at 20 degrees on open ground. Injected input can't hold Alt: steps 22, 30 and 31 are done on the keyboard. Exit is `curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`.
 
@@ -189,7 +189,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 136. `ui/lint` reads `"count":0`.
 137. Exit the game.
 138. Launch again and set up as in the Workbench preconditions.
-139. `ground?pts=<CX>,<CY>;<CX+4>,<CY+2>;<CX+6>,<CY>;<CX+10>,<CY+4>;<CX+8>,<CY-2>;<CX+8>,<CY-3.5>;<CX+2>,<CY+4>`: every point reads `valid` and `buildableNow` true; if one doesn't, move CX,CY and read again.
+139. `ground?pts=<CX>,<CY>;<CX+4>,<CY+2>;<CX+6>,<CY>;<CX+10>,<CY+4>;<CX+10>,<CY+3.1>;<CX+10>,<CY+4.9>;<CX+9.3>,<CY+4>;<CX+8>,<CY-2>;<CX+8>,<CY-3.5>;<CX+2>,<CY+4>;<CX+5>,<CY+6>;<CX-4>,<CY+3>` (the turn-90 bench of step 172 among them: its ends and its strip): every point reads `valid` and `buildableNow` true; if one doesn't, move CX,CY and read again.
 140. `spawn?def=CraftingArea&at=<CX>,<CY>&n=1&scatter=0`: placed (a 400 naming "Not buildable ground" means its 1.5 m circle reaches something step 139 missed: move CX,CY a metre and go back to 139).
 141. Click the Crafting Area, then Open Crafting Menu: Primitive Axe, Storage Box and Workbench are listed, Workbench needing 6 Wood, 4 Stick and 4 Plant Fiber, and no Shelf.
 142. Press Esc: the dialog closes.
@@ -200,30 +200,36 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 147. Click the crate where it is drawn (a click on the ground point under a canopy picks the tree): the panel reads Workbench, "Packaged (ready to place)", with a Place button and no Open Crafting Menu.
 148. Click Place and move the pointer to `<CX+6>,<CY>` (WX,WY): a see-through Workbench at turn 0 with its use area and hatched clearance, `what=placement` `valid` true.
 149. Click: placement ends and a see-through bench waits at WX,WY.
-150. `time?speed=1`, and keep it at 1 through step 156: Bob carries the crate there and sets it up; `what=placement` lists a Workbench at WX,WY, turn 0, `"use":"usable"`.
+150. `time?speed=1`, and keep it at 1 through step 159: Bob carries the crate there and sets it up; `what=placement` lists a Workbench at WX,WY, turn 0, `"use":"usable"`.
 151. Look at it: a timber top of three split slabs on four squared posts, lashed with fiber at each end, a stick rail under its front, a billet, a stone chopper and a mallet drawn on the top.
 152. `give?material=Stick&n=10&where=loose&at=<WX-1>,<WY+2>`: a pile beside the bench.
 153. `give?material=PlantFiber&n=5&where=loose&at=<WX-1>,<WY+2>`: a second pile.
 154. `craft?recipe=Shelf&n=1&at=<WX>,<WY>`: queued.
 155. Poll `what=colonists` about once a second while he works (the craft lasts a few seconds): he carries the materials to the bench, and while `task.reason` reads "Crafting Shelf" he stands in front of it (`x` within 1 m of WX, `y` between WY+0.35 and WY+1.1).
-156. Wait: a Shelf crate comes out and Bob sets the Shelf up; `what=placement` lists it.
-157. Click the bench, then Open Crafting Menu: Shelf is the one recipe, 10 Stick and 5 Plant Fiber.
-158. Press Esc: the dialog closes.
-159. `give?material=Wood&n=6&where=loose&at=<CX-1>,<CY-2>`: a pile beside the Crafting Area.
-160. `give?material=Stick&n=4&where=loose&at=<CX-1>,<CY-2>`: a second pile.
-161. `give?material=PlantFiber&n=4&where=loose&at=<CX-1>,<CY-2>`: a third pile.
-162. `craft?recipe=Workbench&n=1&at=<CX>,<CY>`: Bob hauls the piles to the patch and crafts.
-163. Wait: a Workbench crate comes out and Bob sets it up a short way off the patch; `what=placement` lists a second Workbench, `"use":"usable"`.
-164. `place?def=Workbench`, hold the pointer over open ground and press E twice: the see-through bench turns to 30, its use area and clearance turning with it.
-165. Press Esc: placement ends.
-166. `spawn?def=Workbench&at=<CX+10>,<CY+4>&n=1&scatter=0&turn=90` (VX,VY): placed, `what=placement` lists its use area west of it, x from VX-1.1 to VX-0.35.
-167. `give?material=Stick&n=10&where=loose&at=<VX-2>,<VY+1>`: a pile.
-168. `give?material=PlantFiber&n=5&where=loose&at=<VX-2>,<VY+1>`: a second pile.
-169. `craft?recipe=Shelf&n=1&at=<VX>,<VY>`: Bob works standing west of the bench, on its front side (`x` between VX-1.1 and VX-0.35, `y` within 1 m of VY).
-170. `spawn?def=StorageBox&at=<VX-0.72>,<VY>&n=1&scatter=0&turn=90`, into the bench's strip: a 400 naming "Too close", the bench's clearance keeping the box out.
-171. `spawn?def=StorageBox&at=<CX+8>,<CY-2>&n=1&scatter=0`: placed.
-172. `spawn?def=Workbench&at=<CX+8>,<CY-2.85>&n=1&scatter=0&turn=0`, its strip over the box: a 400 naming "Too close".
-173. `spawn?def=Workbench&at=<CX+8>,<CY-3.5>&n=1&scatter=0&turn=180`, its back to the box and its strip facing away: placed.
-174. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place, as before.
-175. `ui/lint` reads `"count":0`.
-176. Exit the game.
+156. Wait: a Shelf crate comes out beside the bench, clear of its strip, and stays a crate (in `what=placement` a Shelf with no `useAreas`); the bench still reads `"use":"usable"`.
+157. Click the Shelf crate where it is drawn: the panel reads Shelf, "Packaged (ready to place)", with a Place button.
+158. Click Place and move the pointer to `<CX+5>,<CY+6>`: a see-through Shelf, `what=placement` `valid` true.
+159. Click: Bob carries the crate there and sets the Shelf up; `what=placement` lists it with its `useAreas`.
+160. Click the bench, then Open Crafting Menu: Shelf is the one recipe, 10 Stick and 5 Plant Fiber.
+161. Press Esc: the dialog closes.
+162. `give?material=Wood&n=6&where=loose&at=<CX-1>,<CY-2>`: a pile beside the Crafting Area.
+163. `give?material=Stick&n=4&where=loose&at=<CX-1>,<CY-2>`: a second pile.
+164. `give?material=PlantFiber&n=4&where=loose&at=<CX-1>,<CY-2>`: a third pile.
+165. `craft?recipe=Workbench&n=1&at=<CX>,<CY>`: Bob hauls the piles to the patch and crafts.
+166. Wait: a Workbench crate comes out a short way off the patch, not on it, and stays a crate (in `what=placement` a Workbench with no `useAreas`); compare its x,y with CX,CY: more than 1 m apart.
+167. Click the Workbench crate where it is drawn: the panel reads Workbench, "Packaged (ready to place)", with a Place button.
+168. Click Place and move the pointer to `<CX-4>,<CY+3>`: a see-through Workbench at turn 0, `what=placement` `valid` true.
+169. Click: Bob carries the crate there and sets it up; `what=placement` lists a second Workbench, `"use":"usable"`.
+170. `place?def=Workbench`, hold the pointer over open ground and press E twice: the see-through bench turns to 30, its use area and clearance turning with it.
+171. Press Esc: placement ends.
+172. `spawn?def=Workbench&at=<CX+10>,<CY+4>&n=1&scatter=0&turn=90` (VX,VY): placed, `what=placement` lists its use area west of it, x from VX-1.1 to VX-0.35.
+173. `give?material=Stick&n=10&where=loose&at=<VX-2>,<VY+1>`: a pile.
+174. `give?material=PlantFiber&n=5&where=loose&at=<VX-2>,<VY+1>`: a second pile.
+175. `craft?recipe=Shelf&n=1&at=<VX>,<VY>`: Bob works standing west of the bench, on its front side (`x` between VX-1.1 and VX-0.35, `y` within 1 m of VY).
+176. `spawn?def=StorageBox&at=<VX-0.72>,<VY>&n=1&scatter=0&turn=90`, into the bench's strip: a 400 naming "Too close", the bench's clearance keeping the box out.
+177. `spawn?def=StorageBox&at=<CX+8>,<CY-2>&n=1&scatter=0`: placed.
+178. `spawn?def=Workbench&at=<CX+8>,<CY-2.85>&n=1&scatter=0&turn=0`, its strip over the box: a 400 naming "Too close".
+179. `spawn?def=Workbench&at=<CX+8>,<CY-3.5>&n=1&scatter=0&turn=180`, its back to the box and its strip facing away: placed.
+180. `package?def=Shelf&at=<CX+2>,<CY+4>`, `time?speed=0`, and click the crate: the panel reads Shelf, "Packaged (ready to place)", with Place, as before.
+181. `ui/lint` reads `"count":0`.
+182. Exit the game.

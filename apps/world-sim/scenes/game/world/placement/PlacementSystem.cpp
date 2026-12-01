@@ -19,11 +19,13 @@
 #include <ecs/systems/UseRoom.h>
 #include <primitives/Primitives.h>
 #include <utils/Log.h>
+#include <world/rendering/PackagedLayout.h>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <iterator>
 #include <random>
@@ -42,6 +44,9 @@ namespace world_sim {
 			}
 			return reach;
 		}
+
+		// A straight line tested against the walls as a strip this far either side of it, past the flush tolerance.
+		constexpr float kWallLineHalfWidth = 0.01F;
 	} // namespace
 
 	const ecs::PlacedItemIndex* PlacementSystem::placedItems() const {
@@ -72,7 +77,7 @@ namespace world_sim {
 		  navigation(args.navigation),
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
-		  unbuiltSite(args.insideUnbuiltSite) {
+		  unbuiltSites(args.unbuiltSites) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
@@ -297,7 +302,7 @@ namespace world_sim {
 	}
 
 	bool PlacementSystem::insideUnbuiltSite(Foundation::Vec2 worldPos) const {
-		return unbuiltSite && unbuiltSite({worldPos.x, worldPos.y});
+		return unbuiltSites && ecs::anyFootprintContains(unbuiltSites(), {worldPos.x, worldPos.y});
 	}
 
 	bool PlacementSystem::footprintBuildableNow(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
@@ -310,20 +315,116 @@ namespace world_sim {
 		});
 	}
 
-	std::optional<glm::vec2> PlacementSystem::installTargetNear(const std::string& defName, glm::vec2 stationPos, glm::vec2 aim) {
-		if (navigation == nullptr) {
-			return std::nullopt;
-		}
-		const std::optional<glm::vec2> target = navigation->findValidPositionNear(stationPos, 1.0F, aim, [&](glm::vec2 candidate) {
-			return !refusalAt(defName, {candidate.x, candidate.y}, 0, ecs::kInvalidEntity, PlacementRules::Player).has_value();
-		});
-		// Its crate is spawned later in the tick: held until then, so the next craft finishing this tick keeps off it.
-		if (target.has_value()) {
-			if (ecs::PlacedItemSystem* system = ecsWorld != nullptr ? ecsWorld->tryGetSystem<ecs::PlacedItemSystem>() : nullptr) {
-				system->items().hold(defName, *target, 0.0F, assets::AssetRegistry::Get());
+	glm::vec2 PlacementSystem::crateSetDownSpot(glm::vec2 at, const std::vector<ecs::GroundOccupant>& occupants) const {
+		const ecs::PlacedItemIndex*				   items = placedItems();
+		const std::vector<std::vector<glm::vec2>>& walls = wallRings();
+		std::vector<std::vector<glm::vec2>>		   sites;
+		if (unbuiltSites) {
+			for (const ecs::FootprintBounds& site : unbuiltSites()) {
+				std::vector<glm::vec2>& ring = sites.emplace_back();
+				for (const geometry::Vec2i64& point : site.ring) {
+					ring.emplace_back(
+						static_cast<float>(static_cast<double>(point.x) * 1.0e-3), static_cast<float>(static_cast<double>(point.y) * 1.0e-3)
+					);
+				}
 			}
 		}
-		return target;
+		const glm::vec2 halfCrate{worldview::kCrateWidth * 0.5F, worldview::kCrateHeight * 0.5F};
+
+		const auto crateBox = [&halfCrate](glm::vec2 center) {
+			const glm::vec2 lower = center - halfCrate;
+			const glm::vec2 upper = center + halfCrate;
+			return std::vector<glm::vec2>{lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
+		};
+		// The crate's drawn box around a footprint center meets an unbuilt site, a wall, or an item's reserved region (its
+		// body among it), flat footprint, or use area.
+		const auto kept = [&](glm::vec2 center) {
+			const auto meetsCrate = [crate = crateBox(center)](const std::vector<glm::vec2>& ring) {
+				return construction::ringsMeet(crate, ring);
+			};
+			if (std::ranges::any_of(sites, meetsCrate) || std::ranges::any_of(walls, meetsCrate)) {
+				return true;
+			}
+			if (items == nullptr) {
+				return false;
+			}
+			std::vector<const ecs::PlacedItemIndex::Entry*> near;
+			items->query(center - halfCrate, center + halfCrate, near);
+			return std::ranges::any_of(near, [&](const ecs::PlacedItemIndex::Entry* entry) {
+				return std::ranges::any_of(entry->world.reserved, meetsCrate) || std::ranges::any_of(entry->world.flat, meetsCrate) ||
+					   std::ranges::any_of(entry->world.useAreas, [&](const std::vector<assets::AreaPolygon>& area) {
+						   return std::ranges::any_of(area, [&](const assets::AreaPolygon& polygon) { return meetsCrate(polygon.outer); });
+					   });
+			});
+		};
+		// Ground on the colonist's own side: connected to `at` over the mesh (never beyond water), and in a straight line
+		// from him that crosses no built wall. The mesh's components read every wall open, so the line is what keeps a crate
+		// in the room he stands in. A wall he stands in (a doorway, whose band runs whole across the opening) is no wall to
+		// him. The crate keeps off planned walls as well as built ones (`kept`), but only a built one stops him reaching across.
+		const std::vector<std::vector<glm::vec2>> builtWalls =
+			constructionWorld != nullptr ? construction::wallOutlines(*constructionWorld, construction::WallsOf::Built)
+										 : std::vector<std::vector<glm::vec2>>{};
+
+		const glm::vec2				 standHalf{kWallLineHalfWidth, kWallLineHalfWidth};
+		const std::vector<glm::vec2> standing{
+			at - standHalf, {at.x + standHalf.x, at.y - standHalf.y}, at + standHalf, {at.x - standHalf.x, at.y + standHalf.y}
+		};
+		std::vector<std::vector<glm::vec2>> blocking;
+		for (const std::vector<glm::vec2>& wall : builtWalls) {
+			if (!construction::ringsMeet(standing, wall)) {
+				blocking.push_back(wall);
+			}
+		}
+		const auto acrossAWall = [&](glm::vec2 center) {
+			const glm::vec2 along = center - at;
+			const float		length = glm::length(along);
+			if (length < 1.0e-4F) {
+				return false;
+			}
+			const glm::vec2				 side = glm::vec2{-along.y, along.x} * (kWallLineHalfWidth / length);
+			const std::vector<glm::vec2> line{at + side, center + side, center - side, at - side};
+			return std::ranges::any_of(blocking, [&line](const std::vector<glm::vec2>& wall) {
+				return construction::ringsMeet(line, wall);
+			});
+		};
+		const auto reachable = [&](glm::vec2 center) {
+			return navigation != nullptr && navigation->connected(at, center) && !acrossAWall(center);
+		};
+		const auto clearGround = [&](glm::vec2 center) {
+			return navigation != nullptr && navigation->isValidPosition(center);
+		};
+		const auto buildable = [&](glm::vec2 center) {
+			return navigation != nullptr && navigation->isAreaBuildableNow(construction::takenIn(crateBox(center)));
+		};
+		const glm::vec2 center = worldview::packagedFootprintCenter(at);
+
+		const auto search = [&](const std::function<bool(glm::vec2)>& ground) {
+			return ecs::resourcePileDrops(1, 1, center, worldview::kPackagedFootprintRadius, occupants, ground, kept).spawns.front().first;
+		};
+		// Each search's own last resort lays the crate by clearance alone, so a spot that fails its search's ground test
+		// sends it to the next: reachable buildable ground, then reachable clear ground, then any clear ground.
+		const std::array<std::function<bool(glm::vec2)>, 3> grounds{
+			[&](glm::vec2 point) { return buildable(point) && reachable(point); },
+			[&](glm::vec2 point) { return clearGround(point) && reachable(point); },
+			clearGround,
+		};
+		glm::vec2 spot = center;
+		for (const std::function<bool(glm::vec2)>& ground : grounds) {
+			spot = search(ground);
+			if (ground(spot)) {
+				break;
+			}
+		}
+		return at + (spot - center);
+	}
+
+	ecs::EntityID
+	PlacementSystem::spawnCrate(const std::string& defName, glm::vec2 stationPos, const std::vector<ecs::GroundOccupant>& occupants) {
+		const glm::vec2		spot = crateSetDownSpot(stationPos, occupants);
+		const ecs::EntityID entity = spawnEntity(defName, {spot.x, spot.y}, 0);
+		ecsWorld->addComponent<ecs::Packaged>(entity, ecs::Packaged{});
+		LOG_INFO(Game, "Crated '%s' at (%.1f, %.1f), awaiting placement", defName.c_str(), spot.x, spot.y);
+		return entity;
 	}
 
 	ecs::ItemOutlines PlacementSystem::outlinesAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {

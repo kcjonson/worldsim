@@ -133,10 +133,13 @@ namespace construction {
 			return ring;
 		}
 
-		// Every wall segment of `world` with a thickness, as the offsetter takes it.
-		std::vector<geometry::WallSegment> wallSegmentsOf(const ConstructionWorld& world) {
+		// Every wall segment of `world` with a thickness that `which` takes, as the offsetter takes it.
+		std::vector<geometry::WallSegment> wallSegmentsOf(const ConstructionWorld& world, WallsOf which = WallsOf::Every) {
 			std::vector<geometry::WallSegment> segments;
 			for (const WallSegment& segment : world.segments()) {
+				if (which == WallsOf::Built && !isBuilt(segment)) {
+					continue;
+				}
 				const Vertex*					first = world.getVertex(segment.v0);
 				const Vertex*					second = world.getVertex(segment.v1);
 				const assets::ThicknessPreset* preset = assets::ConstructionRegistry::Get().getThicknessPreset(segment.material, segment.thicknessPreset);
@@ -226,8 +229,8 @@ namespace construction {
 		return lattice.has_value() ? toMeters(takenInLattice(*lattice, static_cast<double>(kFlushToleranceMm)), kUnitsPerMeter) : ring;
 	}
 
-	std::vector<std::vector<glm::vec2>> wallOutlines(const ConstructionWorld& world) {
-		const std::vector<geometry::WallSegment> segments = wallSegmentsOf(world);
+	std::vector<std::vector<glm::vec2>> wallOutlines(const ConstructionWorld& world, WallsOf which) {
+		const std::vector<geometry::WallSegment> segments = wallSegmentsOf(world, which);
 		std::vector<std::vector<glm::vec2>>		 outlines;
 		for (const std::vector<std::size_t>& graph : geometry::connectedWallGraphs(segments)) {
 			std::vector<geometry::WallSegment> members;
