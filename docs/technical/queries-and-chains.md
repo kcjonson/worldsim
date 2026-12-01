@@ -1056,10 +1056,11 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    an exclusion on `held` removed a candidate, or when a work gate turned a definition away, since no stamp
    covers those.
 7. Answer once per decision. A source's reach answer is shared by every query and work entry that asks
-   in the same decision; each pile is offered to one goal only per decision; the colony's boxes are
-   listed once, and listed again only when something the list reads has changed: a box built,
-   destroyed, packaged, or placed, what one holds, its rules, where it stands, its room to stand, or
-   what the colony's members remember. Every write to a box in place says so (`storageChanged`), the
+   in the same decision; each pile is offered to one goal only per decision; the colony's storage
+   containers are listed once, and listed again only when something the list reads has changed: a
+   storage container built, destroyed, packaged, or placed, what one holds, its rules, where it stands,
+   its room to stand, or what the colony's members remember. Every write to a storage container in
+   place says so (`storageChanged`), the
    rest show in the component pools' revisions, so a read after a deposit in the same update sees it.
 8. No allocation in the steady state. The walk, the definition cache, and the results use scratch
    buffers the query system owns and reuses across creatures. Results are in a total order: a fallback

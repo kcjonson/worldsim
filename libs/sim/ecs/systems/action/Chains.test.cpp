@@ -1678,7 +1678,7 @@ namespace ecs::test {
 		};
 		const EntityID near = box({4.0F, 0.0F});
 		const EntityID far = box({9.0F, 0.0F});
-		world->update(kTick); // the colony's box list, which the runner's query reads, is listed by the decision
+		world->update(kTick); // the storage container list, which the runner's query reads, is listed by the decision
 		ASSERT_TRUE(startChainAt(colonist, "raid", 0, {}));
 		ASSERT_EQ(task(colonist).chain.stepTarget.entity, near) << "the runner's query read the box list";
 		world->destroyEntity(near);

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -141,10 +142,11 @@ namespace ecs {
 		/// tell by one compare that the set of remembered sources hasn't changed since it last looked.
 		std::uint64_t worldEntityVersion = 0;
 
-		/// Bumped whenever a storage box (a world entity remembered with the Storage capability) is remembered for the
-		/// first time or forgotten, or the memory is cleared: the colony's box list reads it to tell the boxes its members
-		/// know have not changed.
-		std::uint64_t storageVersion = 0;
+		/// Moves whenever any Memory remembers a storage container (a world entity with the Storage capability) for the
+		/// first time or forgets one, or is cleared. One count for every Memory, so the storage container list tells by one
+		/// compare that no member's memory of storage containers has changed; a change in another world's memory costs it
+		/// only a rebuild.
+		[[nodiscard]] static std::uint64_t storageChanges() { return storageChangeCount.load(std::memory_order_relaxed); }
 
 		/// Movers seen (colonists; animals later), keyed by EntityID
 		std::unordered_map<EntityID, KnownDynamicEntity> knownDynamicEntities;
@@ -314,7 +316,7 @@ namespace ecs {
 			}
 			++worldEntityVersion;
 			if ((capabilityMask & kStorageBit) != 0) {
-				++storageVersion;
+				storageChanged();
 			}
 
 			// Add to capability indices
@@ -374,7 +376,7 @@ namespace ecs {
 		void clear() {
 			knownWorldEntities.clear();
 			++worldEntityVersion;
-			++storageVersion;
+			storageChanged();
 			knownDynamicEntities.clear();
 			for (auto& index : capabilityIndex) {
 				index.clear();
@@ -514,6 +516,9 @@ namespace ecs {
 		[[nodiscard]] size_t knownOpeningCount() const { return knownOpenings.size(); }
 
 	  private:
+		inline static std::atomic<std::uint64_t> storageChangeCount{0};
+		static void storageChanged() { storageChangeCount.fetch_add(1, std::memory_order_relaxed); }
+
 		/// Detach node `idx` from the linked order (slot stays allocated).
 		void lruUnlink(uint32_t idx) {
 			LruNode& n = lru.nodes[idx];
@@ -633,7 +638,7 @@ namespace ecs {
 					}
 				}
 				if ((found->second.capabilityMask & kStorageBit) != 0) {
-					++storageVersion;
+					storageChanged();
 				}
 				knownWorldEntities.erase(found);
 				++worldEntityVersion;

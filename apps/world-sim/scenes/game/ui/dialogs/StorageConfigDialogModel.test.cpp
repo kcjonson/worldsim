@@ -1,4 +1,4 @@
-// The storage dialog's rule edits reach the colony's box list colonists' chains read.
+// The storage dialog's rule edits reach the storage container list colonists' chains read.
 
 #include "StorageConfigDialogModel.h"
 
@@ -65,15 +65,15 @@ namespace world_sim {
 
 			void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
-			/// The priority the colony's box list gives the box's stones.
+			/// The priority the storage container list gives the storage container's stones.
 			[[nodiscard]] ecs::StoragePriority listedPriority() {
 				uint64_t stamp = 0;
-				for (const queries::KnownBox& known : world.getSystem<ecs::AIDecisionSystem>().colonyBoxes(stamp)) {
+				for (const queries::KnownBox& known : world.getSystem<ecs::AIDecisionSystem>().storageContainers(stamp)) {
 					if (known.box == box) {
 						return static_cast<ecs::StoragePriority>(known.priority);
 					}
 				}
-				ADD_FAILURE() << "the box list has no entry for the box";
+				ADD_FAILURE() << "the storage container list has no entry for the storage container";
 				return ecs::StoragePriority::Low;
 			}
 
@@ -82,7 +82,7 @@ namespace world_sim {
 			StorageConfigDialogModel model;
 		};
 
-		TEST_F(StorageConfigDialogModelTest, EveryRuleEditReachesTheColonyBoxList) {
+		TEST_F(StorageConfigDialogModelTest, EveryRuleEditReachesTheStorageContainerList) {
 			ASSERT_EQ(listedPriority(), ecs::StoragePriority::Medium);
 
 			model.setPriority(ecs::StoragePriority::High);
