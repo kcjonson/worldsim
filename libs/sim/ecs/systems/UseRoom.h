@@ -54,4 +54,12 @@ namespace ecs {
 	[[nodiscard]] std::optional<glm::vec2>
 	standPointIn(const NavigationSystem& navigation, const assets::StandingRegion& region, glm::vec2 from, geometry::nav::ComponentLabel label);
 
+	/// Where a route from `from` (a mover of `radius` on component `his`) to `target` ends when he is joined to it, with
+	/// no route search: for an item used from its use areas (`usedItem`, else null), its stand point in them on his
+	/// component; for anything else on meshed ground, the stand point beside it (NavigationSystem::standPointsBeside: where
+	/// his disc fits by floor against a wall, beside a placed obstacle, either side of a built wall) when that is on his
+	/// component. nullopt: no known way, or nowhere to stand. The AI's and the query evaluator's one answer.
+	[[nodiscard]] std::optional<glm::vec2> routeEndAt(const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem, glm::vec2 from,
+													  geometry::nav::ComponentLabel his, float radius, glm::vec2 target);
+
 } // namespace ecs

@@ -537,15 +537,16 @@ private:
 	[[nodiscard]] bool sourceHeldAgainst(EntityID entity, const struct Task& task, const SourceChoice& choice);
 
 	/// Where a colonist at `from` may stand to reach `target`, nearest him first: beside the placed obstacle
-	/// in the mesh it lies in, either side of the built wall it lies in, else the target itself
+	/// in the mesh it lies in, either side of the built wall it lies in, else where his disc fits beside the
+	/// target on its side of every wall, the target itself on ground the disc fits
 	/// (NavigationSystem::standPointsBeside); the target itself off every face a mover may stand on (water,
 	/// unmeshed ground), left to the route. `placedTarget`: the target is a placed thing (a harvest's
 	/// source), always asked of standPointsBeside. Empty: nowhere to stand.
 	[[nodiscard]] StandPoints standPointFor(glm::vec2 target, glm::vec2 from, float radius, bool placedTarget) const;
 
 	/// Where a route from `from` (a colonist of `radius` on component `his`) to `target` ends when he is joined to it,
-	/// with no search: the target, when its ground has his component label, or the stand point beside the placed obstacle
-	/// it lies in; none for no known way, or nowhere to stand. Needs the mesh.
+	/// with no search (routeEndAt): the stand point beside the target on his component, the target itself on ground his
+	/// disc fits; none for no known way, or nowhere to stand. Needs the mesh.
 	[[nodiscard]] std::optional<glm::vec2>
 	askRouteEnd(glm::vec2 from, geometry::nav::ComponentLabel his, float radius, glm::vec2 target) const;
 
