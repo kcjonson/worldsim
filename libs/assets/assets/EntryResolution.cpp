@@ -428,28 +428,49 @@ namespace assets::entry_loading {
 
 	void Loader::checkOrderChains() {
 		const EntryLibrary& library = result.library;
-		// The first `go` the chain reaches, through `run` and `have` steps (a `have` counted as unmet); none when it acts
-		// before it walks. Bounded, since a chain that runs itself is checkChains' error.
-		const auto firstGo = [&library](auto& self, EntryHandle<ChainEntry> chain, int depth) -> const GoStep* {
-			if (!chain.valid() || depth > 8) {
-				return nullptr;
-			}
-			for (const ChainStep& step : library.chains[chain.index].steps) {
-				if (const auto* go = std::get_if<GoStep>(&step.step)) {
-					return go;
-				}
-				const EntryHandle<ChainEntry> nested = std::holds_alternative<HaveStep>(step.step) ? std::get<HaveStep>(step.step).fetch.handle
-													   : std::holds_alternative<RunStep>(step.step) ? std::get<RunStep>(step.step).chain.handle
-																									: EntryHandle<ChainEntry>{};
-				if (const GoStep* go = self(self, nested, depth + 1)) {
-					return go;
-				}
-			}
-			return nullptr;
+		// Every `go` that can be the first a chain reaches, through `run` steps and `have` steps both met (skipped) and
+		// unmet (its fetch run): the first of them asking a query, and whether every path walks. Each chain is walked
+		// once; checkChains has refused any chain that runs itself.
+		struct FirstWalk {
+			const GoStep* queried = nullptr;
+			bool		  alwaysWalks = false;
+		};
+		std::vector<std::optional<FirstWalk>> walks(library.chains.size());
+		const auto							  firstWalk = [&](auto& self, EntryHandle<ChainEntry> chain) -> FirstWalk {
+			  if (!chain.valid()) {
+				  return {};
+			  }
+			  if (walks[chain.index]) {
+				  return *walks[chain.index];
+			  }
+			  FirstWalk found;
+			  const auto take = [&found](const FirstWalk& nested) {
+				  found.queried = found.queried != nullptr ? found.queried : nested.queried;
+			  };
+			  for (const ChainStep& step : library.chains[chain.index].steps) {
+				  if (const auto* go = std::get_if<GoStep>(&step.step)) {
+					  take({.queried = go->query.has_value() ? go : nullptr});
+					  found.alwaysWalks = true;
+					  break;
+				  }
+				  if (const auto* run = std::get_if<RunStep>(&step.step)) {
+					  const FirstWalk nested = self(self, run->chain.handle);
+					  take(nested);
+					  if (nested.alwaysWalks) {
+						  found.alwaysWalks = true;
+						  break;
+					  }
+				  } else if (const auto* have = std::get_if<HaveStep>(&step.step)) {
+					  // Met, the fetch is skipped and the steps after it may walk first.
+					  take(self(self, have->fetch.handle));
+				  }
+			  }
+			  walks[chain.index] = found;
+			  return found;
 		};
 		for (const OrderEntry& order : library.orders) {
-			const GoStep* go = firstGo(firstGo, order.chain.handle, 0);
-			if (go != nullptr && go->query.has_value()) {
+			const GoStep* go = firstWalk(firstWalk, order.chain.handle).queried;
+			if (go != nullptr) {
 				fail(
 					order.file + ": " + entryLabel("order", order.id) + " chain " + inQuotes(order.chain.written) + " walks first to query " +
 					inQuotes(go->query->written) + "; an order's chain walks to the target it is given (go to=\"target\")"

@@ -768,12 +768,15 @@ namespace ecs {
 		if (world->hasComponent<PlayerControlled>(colonist)) {
 			return OrderRefusal::UnderDirectControl;
 		}
-		// An order on the ground takes a place; one on a capability, a thing he remembers that has it.
+		// An order on the ground takes a place; one on a capability, a thing he remembers, by its memory key, whose
+		// definition has it.
 		const assets::OrderTarget& on = library->orders[order.index].on;
+		const auto*				   memory = world->getComponent<Memory>(colonist);
+		const KnownWorldEntity*	   known = target.kind == ChainTarget::Kind::Thing && memory != nullptr ? memory->getWorldEntity(target.key) : nullptr;
 		const bool				   fits = on.kind == assets::OrderTarget::Kind::Ground
 											  ? target.kind == ChainTarget::Kind::Place
-											  : target.kind == ChainTarget::Kind::Thing &&
-							(m_registry.getCapabilityMask(target.defNameId) & (1U << static_cast<unsigned>(on.capability))) != 0;
+											  : known != nullptr &&
+							(m_registry.getCapabilityMask(known->defNameId) & (1U << static_cast<unsigned>(on.capability))) != 0;
 		if (!fits) {
 			return OrderRefusal::WrongTarget;
 		}

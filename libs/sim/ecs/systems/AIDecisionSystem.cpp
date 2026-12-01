@@ -2332,9 +2332,9 @@ namespace ecs {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > currentTier && !servesNowhereToStand(*world, task)) {
+					} else if (newTier > currentTier && !servesNowhereToStand(*world, task) && !runsAnOrderNotHeld(entity, task)) {
 						// A lower-tier challenger never preempts in-progress work, unless that work's item has
-						// nowhere to stand. (A higher tier always interrupts; a same-tier winner already beat the
+						// nowhere to stand, or it is an order he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate

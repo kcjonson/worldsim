@@ -1632,6 +1632,125 @@ namespace ecs::test {
 		world.reset();
 	}
 
+	namespace {
+		/// Orders of a test's own, with an interruptable action: `dawdle_here` on the ground, and `lie_down` on a sleepable
+		/// thing, each walking to its target and dawdling there.
+		constexpr const char* kSyntheticOrders = R"(<orders>
+  <order id="dawdle_here" label="Dawdle" on="ground" chain="dawdle_at_target"/>
+  <order id="lie_down" label="Lie down" on="sleepable" chain="dawdle_at_target"/>
+  <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
+</orders>)";
+		constexpr const char* kDawdleAction = R"(<actions>
+  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
+</actions>)";
+
+		/// A synthetic library, its actions, and its chains, wired into a test world; they outlive the world they are in.
+		struct SyntheticOrders {
+			assets::EntryLoad		   loaded;
+			ActionEntriesLoad		   actions;
+			ecs::testing::WiredChains wired;
+		};
+	} // namespace
+
+	/// `entries` loaded with kSyntheticOrders and kDawdleAction beside the shipped behaviors and actions, and wired into
+	/// the world with an ActionSystem of their actions.
+	std::unique_ptr<SyntheticOrders> wireSyntheticOrders(World& world, const ecs::testing::SyntheticEntries& entries, uint32_t rngSeed) {
+		entries.write("orders/orders.xml", kSyntheticOrders);
+		entries.write("actions/dawdle.xml", kDawdleAction);
+		auto orders = std::make_unique<SyntheticOrders>();
+		orders->loaded = entries.load();
+		EXPECT_TRUE(orders->loaded.errors.empty()) << ::testing::PrintToString(orders->loaded.errors);
+		orders->actions = resolveActionEntries(orders->loaded.library);
+		EXPECT_TRUE(orders->actions.errors.empty()) << ::testing::PrintToString(orders->actions.errors);
+		world.registerSystem<ActionSystem>(orders->actions.actions, rngSeed);
+		orders->wired = ecs::testing::WiredChains::of(orders->loaded.library, orders->actions.actions, nullptr, ecs::testing::shippedVocabulary());
+		EXPECT_TRUE(orders->wired.errors.empty()) << ::testing::PrintToString(orders->wired.errors);
+		ecs::testing::wireChains(world, orders->loaded.library, orders->wired);
+		return orders;
+	}
+
+	// An order he no longer holds (he left the colony) is taken off at his next decision even mid an interruptable action,
+	// which a lower rung could not otherwise interrupt.
+	TEST_F(AIDecisionSystemTest, AnOrderNoLongerHeldIsTakenOffMidAnInterruptableAction) {
+		const ecs::testing::SyntheticEntries entries(
+			"dawdle-order",
+			ecs::testing::SyntheticEntryOptions{.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped, .shippedFolders = {"behaviors", "actions"}}
+		);
+		const auto orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Action>(colonist, Action{});
+		ChainTarget here;
+		here.kind = ChainTarget::Kind::Place;
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(colonist, orders->loaded.library.findOrder("dawdle_here"), here), AIDecisionSystem::OrderRefusal::None);
+		world->update(0.016F);
+		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "dawdle"));
+		ASSERT_TRUE(world->getComponent<Action>(colonist)->interruptable);
+
+		leaveColony(*world, colonist);
+		for (int tick = 0; tick < 60; ++tick) {
+			world->update(0.016F);
+		}
+		EXPECT_EQ(world->getComponent<PlayerOrder>(colonist), nullptr);
+		EXPECT_FALSE(ecs::testing::isRunning(orders->loaded.library, *getTask(colonist), "dawdle_at_target")) << "he carried on with the order";
+		world.reset();
+	}
+
+	// An order takes the target its `on` names: a place for one on the ground; for one on a capability, a thing he
+	// remembers, by its key, whose definition has the capability. A target that does not fit leaves his order as it was.
+	TEST_F(AIDecisionSystemTest, AnOrderTakesTheKindOfTargetItIsGivenOn) {
+		auto& registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition cot;
+		cot.defName = "Order_Cot";
+		cot.capabilities.sleepable = assets::SleepableCapability{};
+		registry.registerTestDefinition(std::move(cot));
+		assets::AssetDefinition rock;
+		rock.defName = "Order_Rock";
+		registry.registerTestDefinition(std::move(rock));
+		const ecs::testing::SyntheticEntries entries(
+			"order-targets",
+			ecs::testing::SyntheticEntryOptions{.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped, .shippedFolders = {"behaviors", "actions"}}
+		);
+		const auto orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		auto&		   memory = *world->getComponent<Memory>(colonist);
+		const auto	   remembered = [&](glm::vec2 at, const char* definition) {
+			  const uint32_t id = registry.getDefNameId(definition);
+			  memory.rememberWorldEntity(at, id, registry.getCapabilityMask(id));
+			  ChainTarget thing;
+			  thing.kind = ChainTarget::Kind::Thing;
+			  thing.key = hashWorldEntity(at, id);
+			  thing.defNameId = id;
+			  thing.position = at;
+			  thing.goal = at;
+			  return thing;
+		};
+		const ChainTarget cotTarget = remembered({3.0F, 0.0F}, "Order_Cot");
+		const ChainTarget rockTarget = remembered({-3.0F, 0.0F}, "Order_Rock");
+		ASSERT_NE(memory.getWorldEntity(cotTarget.key), nullptr) << "a thing is keyed in memory as the test keys it";
+		ChainTarget forgotten = cotTarget;
+		forgotten.key = hashWorldEntity({9.0F, 9.0F}, cotTarget.defNameId);
+		forgotten.position = {9.0F, 9.0F};
+		ChainTarget place;
+		place.kind = ChainTarget::Kind::Place;
+		place.position = {2.0F, 2.0F};
+
+		auto&		 decisions = world->getSystem<AIDecisionSystem>();
+		const auto	 lieDown = orders->loaded.library.findOrder("lie_down");
+		const auto	 dawdleHere = orders->loaded.library.findOrder("dawdle_here");
+		using Refusal = AIDecisionSystem::OrderRefusal;
+		ASSERT_EQ(decisions.issueOrder(colonist, lieDown, cotTarget), Refusal::None) << "a remembered thing with the capability";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, rockTarget), Refusal::WrongTarget) << "a remembered thing without it";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, forgotten), Refusal::WrongTarget) << "a key he does not remember";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, place), Refusal::WrongTarget) << "a place for an order on a capability";
+		EXPECT_EQ(decisions.issueOrder(colonist, dawdleHere, cotTarget), Refusal::WrongTarget) << "a thing for an order on the ground";
+		const auto* held = world->getComponent<PlayerOrder>(colonist);
+		ASSERT_NE(held, nullptr);
+		EXPECT_EQ(held->order, lieDown) << "the order he holds is unchanged";
+		EXPECT_EQ(held->target.key, cotTarget.key);
+		world.reset();
+	}
+
 	TEST_F(AIDecisionSystemTest, TraceOptionsSortedByPriority) {
 		auto colonist = createColonist({0.0F, 0.0F});
 
@@ -5935,21 +6054,6 @@ namespace ecs::test {
 			world->update(kTick);
 			ASSERT_FALSE(running(colonist, "relieve_at_target")) << "tick " << tick;
 		}
-	}
-
-	// An order on the ground takes a place, not a thing.
-	TEST_F(PlayerOrderTest, AnOrderTakesTheKindOfTargetItIsGivenOn) {
-		const auto colonist = createActingColonist(kStart);
-		ChainTarget thing;
-		thing.kind = ChainTarget::Kind::Thing;
-		thing.key = 7;
-		thing.position = kSpot;
-		thing.goal = kSpot;
-		EXPECT_EQ(
-			world->getSystem<AIDecisionSystem>().issueOrder(colonist, ecs::testing::shippedEntries().findOrder("relieve_here"), thing),
-			AIDecisionSystem::OrderRefusal::WrongTarget
-		);
-		EXPECT_EQ(held(colonist), nullptr);
 	}
 
 	// The order's chain runs to its end at the spot he was sent to, though no need of his seeks there (an order is no need
