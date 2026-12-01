@@ -45,9 +45,7 @@ namespace ecs {
 		None = 0,
 
 		// Need Fulfillment Actions
-		Eat,	// Consuming food item from inventory
-		Sleep,	// Sleeping on ground or bed
-		Toilet, // Using toilet or ground relief
+		Eat, // Consuming food item from inventory
 
 		// Resource Collection Actions
 		Pickup,	  // Pick up ground item directly into inventory
@@ -186,8 +184,8 @@ namespace ecs {
 		/// clear drops it just outside the footprint, off the ground the site will stand on.
 		std::optional<glm::vec2> dropAt;
 
-		/// Storage-to-storage pull only (ActionType::Withdraw): the SOURCE box entity to take items
-		/// FROM. When non-zero the collection removes `quantity` of `itemDefName` from that box's
+		/// Storage-to-storage pull only (ActionType::Withdraw): the SOURCE storage container entity to take items
+		/// FROM. When non-zero the collection removes `quantity` of `itemDefName` from that storage container's
 		/// Inventory (clamped to the live quantity) instead of touching a ground entity; the pile/pool/
 		/// single-shot ground paths are bypassed. 0 for a ground Pickup or a Harvest.
 		uint64_t sourceStorageId = 0;
@@ -303,9 +301,7 @@ namespace ecs {
 		/// Where the creature stood when the action started, which a `<spawn>` puts its thing at.
 		glm::vec2 startPosition{0.0F, 0.0F};
 
-		/// Whether this action can be interrupted by higher-priority tasks.
-		/// Biological needs (Eat, Toilet) are NOT interruptable.
-		/// Sleep can be interrupted for critical needs.
+		/// Whether this action can be interrupted by higher-priority tasks, as its entry says.
 		bool interruptable = true;
 
 		// --- Effect data (variant - contains type-specific data) ---
@@ -411,26 +407,6 @@ namespace ecs {
 			return action;
 		}
 
-		/// Factory: Sleep action - restores energy by its entry's amount times the sleep quality.
-		/// @param quality The place's sleep quality (the ground's from ActionEntries, 1.0 for a bed)
-		static Action Sleep(const ActionEntries& actions, float quality) {
-			Action action = fromEntry(ActionType::Sleep, actions.sleep());
-			action.context.sleepQuality = quality;
-			return action;
-		}
-
-		/// Factory: Toilet action - relieves the bladder, the bowels, or both, from the matching entry; only a relief
-		/// whose entry spawns (the bowels) leaves a bio pile.
-		/// @param position Where the colonist relieves himself
-		/// @param doPee Whether to relieve bladder; at least one of doPee and doPoop is true
-		/// @param doPoop Whether to relieve digestion
-		static Action Toilet(const ActionEntries& actions, glm::vec2 position, bool doPee, bool doPoop) {
-			const ActionValues& values = doPee && doPoop ? actions.relieveBoth() : (doPoop ? actions.defecate() : actions.urinate());
-			Action				action = fromEntry(ActionType::Toilet, values);
-			action.targetPosition = position;
-			return action;
-		}
-
 		/// Factory: Pickup action - instantly pick up a ground item
 		/// @param itemDefName Item definition to add to inventory
 		/// @param quantity Number of items to pick up
@@ -460,12 +436,12 @@ namespace ecs {
 
 		/// Factory: Withdraw action - take items out of a storage container into the colonist's
 		/// inventory (the pickup leg of a storage->storage pull). Mirrors Pickup, but the source is a
-		/// box's Inventory (sourceStorageId), not a ground entity: the effect removes from that box
+		/// storage container's Inventory (sourceStorageId), not a ground entity: the effect removes from that storage container
 		/// (clamped to its live quantity) and never destroys it.
-		/// @param itemDefName Item to take from the source box and add to inventory
+		/// @param itemDefName Item to take from the source storage container and add to inventory
 		/// @param quantity Number of items to withdraw
 		/// @param sourceStorageId Entity ID of the source storage container
-		/// @param sourcePos Position of the source box (the walk-to target)
+		/// @param sourcePos Position of the source storage container (the walk-to target)
 		static Action Withdraw(
 			const ActionEntries& actions,
 			const std::string&	 itemDefName,
@@ -480,8 +456,8 @@ namespace ecs {
 			collEff.itemDefName = itemDefName;
 			collEff.quantity = quantity;
 			collEff.sourcePosition = sourcePos;
-			collEff.sourceDefName = itemDefName; // unused by the box-withdraw path, but kept consistent
-			collEff.destroySource = false; // never destroy the box
+			collEff.sourceDefName = itemDefName; // unused by the storage container-withdraw path, but kept consistent
+			collEff.destroySource = false; // never destroy the storage container
 			collEff.regrowthTime = 0.0F;
 			collEff.sourceStorageId = sourceStorageId;
 			action.effect = collEff;
@@ -660,11 +636,9 @@ namespace ecs {
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 14> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 12> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Eat, "Eat"},
-		{ActionType::Sleep, "Sleep"},
-		{ActionType::Toilet, "Toilet"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
 		{ActionType::Withdraw, "Withdraw"},

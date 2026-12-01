@@ -297,7 +297,7 @@ namespace world_sim {
 			);
 		}
 
-		// Place (packaged) vs Move (installed). Move re-packages the box in place and immediately
+		// Place (packaged) vs Move (installed). Move re-packages the item in place and immediately
 		// enters relocation, so the player picks a new spot and a colonist carries + reinstalls it.
 		if (selection.isPackaged) {
 			content.slots.push_back(

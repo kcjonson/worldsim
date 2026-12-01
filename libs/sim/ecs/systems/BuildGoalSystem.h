@@ -16,7 +16,7 @@ class World;
 /// 2. Creates/updates PlacePackaged goals in GoalTaskRegistry
 /// 3. Removes goals when placement is complete or the target is cleared
 ///
-/// It touches only goals it owns. A moved box's storage goal is StorageGoalSystem's to retire, and the
+/// It touches only goals it owns. A moved storage container's storage goal is StorageGoalSystem's to retire, and the
 /// placement goal waits for the destination to come free.
 ///
 /// Priority: 57 (after CraftingGoalSystem at 56)

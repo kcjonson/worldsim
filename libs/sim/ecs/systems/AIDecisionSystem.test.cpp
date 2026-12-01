@@ -5,6 +5,7 @@
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
 #include "ChainWiring.test.h"
+#include "../ColonyMembership.h"
 #include "ConstructionSystem.h"
 #include "CraftingGoalSystem.h"
 #include "FootprintRectangle.test.h"
@@ -20,6 +21,7 @@
 #include "TimeSystem.h"
 #include "UseRoom.h"
 #include "VisionSystem.h"
+#include "WallCollisionSystem.h"
 #include "WallStandPoint.h"
 
 #include "../ActionEntries.h"
@@ -27,6 +29,8 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
+#include "../StorageChanges.h"
+#include "../StoreOrDrop.h"
 #include "../SyntheticEntries.test.h"
 #include "../World.h"
 #include "../WorldSource.h"
@@ -43,13 +47,13 @@
 #include "../components/Packaged.h"
 #include "../components/Needs.h"
 #include "../components/PlayerControlled.h"
+#include "../components/PlayerOrder.h"
 #include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
-#include "../components/ToiletLocationFinder.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
 
@@ -176,6 +180,7 @@ namespace ecs::test {
 			world->addComponent<Task>(entity, Task{});
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			joinColony(*world, entity);
 			return entity;
 		}
 
@@ -219,13 +224,16 @@ namespace ecs::test {
 		/// Need-source candidates the need searches have asked to admit so far.
 		uint64_t needSourceVisits() { return world->getSystem<AIDecisionSystem>().needSourceVisits; }
 
-		/// Boxes the colony's box knowledge has worked out so far.
+		/// Storage containers the colony's storage knowledge has worked out so far.
 		uint64_t colonyStorageWorkedOut() { return world->getSystem<AIDecisionSystem>().m_colonyStorage.workedOut; }
-		uint64_t boxRoomsReadOut() { return world->getSystem<AIDecisionSystem>().m_boxRooms.readOut; }
-		uint64_t boxPrioritiesReadOut() { return world->getSystem<AIDecisionSystem>().m_boxRooms.priorityReadOut; }
+		uint64_t containerRoomsReadOut() { return world->getSystem<AIDecisionSystem>().m_storageContainerRooms.readOut; }
+		uint64_t containerPrioritiesReadOut() { return world->getSystem<AIDecisionSystem>().m_storageContainerRooms.priorityReadOut; }
 
 		/// Remaining needs the AI has worked out so far.
 		uint64_t needsWorkedOut() { return world->getSystem<AIDecisionSystem>().m_needs.computed; }
+
+		/// Times the storage container list has been built so far.
+		uint64_t storageContainerListBuilds() { return world->getSystem<AIDecisionSystem>().storageContainerListBuilds; }
 #endif
 
 		/// Drive the private chain-interruption handler directly. This fixture is a friend of
@@ -275,22 +283,22 @@ namespace ecs::test {
 		/// Get the needs component for an entity
 		NeedsComponent* getNeeds(EntityID entity) { return world->getComponent<NeedsComponent>(entity); }
 
-		/// Build a storage box entity: StorageConfiguration (one rule for `item` at `priority` with the
+		/// Build a storage container entity: StorageConfiguration (one rule for `item` at `priority` with the
 		/// given min/max) + Inventory (createForStorage, pre-filled with `initialQty`) + Position +
-		/// Appearance (defName `boxDef`, a registered Storage def so ColonyStorageKnowledge can key it).
-		EntityID makeStorageBox(
-			glm::vec2 pos, const std::string& boxDef, const std::string& item, ecs::StoragePriority priority,
+		/// Appearance (defName `containerDef`, a registered Storage def so ColonyStorageKnowledge can key it).
+		EntityID makeStorageContainer(
+			glm::vec2 pos, const std::string& containerDef, const std::string& item, ecs::StoragePriority priority,
 			uint32_t initialQty = 0, uint32_t minAmount = 0, uint32_t maxAmount = 0
 		) {
-			auto box = world->createEntity();
-			world->addComponent<Position>(box, Position{pos});
-			world->addComponent<Appearance>(box, Appearance{boxDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			auto container = world->createEntity();
+			world->addComponent<Position>(container, Position{pos});
+			world->addComponent<Appearance>(container, Appearance{containerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
 			auto inv = Inventory::createForStorage();
 			if (initialQty > 0) {
 				inv.addItem(item, initialQty);
 			}
-			world->addComponent<Inventory>(box, std::move(inv));
+			world->addComponent<Inventory>(container, std::move(inv));
 
 			ecs::StorageConfiguration config;
 			config.addRule(ecs::StorageRule{
@@ -300,36 +308,36 @@ namespace ecs::test {
 				.minAmount = minAmount,
 				.maxAmount = maxAmount,
 			});
-			world->addComponent<ecs::StorageConfiguration>(box, std::move(config));
-			return box;
+			world->addComponent<ecs::StorageConfiguration>(container, std::move(config));
+			return container;
 		}
 
 		/// Create the ordinary umbrella Haul goal (StorageGoalSystem-owned) that a storage
-		/// box raises when it wants items. This is the goal whose evaluation runs the pull scan.
-		uint64_t makeUmbrellaGoal(EntityID destBox, glm::vec2 destPos, uint32_t itemDefNameId) {
+		/// container raises when it wants items. This is the goal whose evaluation runs the pull scan.
+		uint64_t makeUmbrellaGoal(EntityID destinationContainer, glm::vec2 destPos, uint32_t itemDefNameId) {
 			GoalTask haul;
 			haul.type = GoalType::Haul;
 			haul.owner = GoalOwner::StorageGoalSystem;
-			haul.destinationEntity = destBox;
+			haul.destinationEntity = destinationContainer;
 			haul.destinationPosition = destPos;
 			haul.acceptedDefNameIds = {itemDefNameId};
 			haul.status = GoalStatus::Available;
 			return GoalTaskRegistry::Get().createGoal(std::move(haul));
 		}
 
-		/// A storage box at `pos` stocking `item` toward `minAmount`, its umbrella, and the stocking
+		/// A storage container at `pos` stocking `item` toward `minAmount`, its umbrella, and the stocking
 		/// Harvest child StorageGoalSystem raises for it. Returns the Harvest goal's id.
 		uint64_t makeStockingHarvest(glm::vec2 pos, const std::string& item, uint32_t minAmount = 10) {
 			const uint32_t itemId = assets::AssetRegistry::Get().getDefNameId(item);
-			const EntityID box = makeStorageBox(pos, "Box", item, ecs::StoragePriority::Medium, 0, minAmount);
+			const EntityID container = makeStorageContainer(pos, "StorageContainer", item, ecs::StoragePriority::Medium, 0, minAmount);
 			GoalTask	   harvest;
 			harvest.type = GoalType::Harvest;
 			harvest.owner = GoalOwner::StorageGoalSystem;
-			harvest.destinationEntity = box;
+			harvest.destinationEntity = container;
 			harvest.destinationPosition = pos;
 			harvest.acceptedDefNameIds = {itemId};
 			harvest.yieldDefNameId = itemId;
-			harvest.parentGoalId = makeUmbrellaGoal(box, pos, itemId);
+			harvest.parentGoalId = makeUmbrellaGoal(container, pos, itemId);
 			harvest.status = GoalStatus::Available;
 			return GoalTaskRegistry::Get().createGoal(std::move(harvest));
 		}
@@ -574,7 +582,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, EnergyNeedUsesGroundFallback) {
-		auto colonist = createColonist({5.0F, 5.0F});
+		auto colonist = createHuman({5.0F, 5.0F});
 
 		// No sleepable entities in memory - Energy should use ground fallback
 		// Use a lower value to ensure it's actionable (different needs may have different thresholds)
@@ -587,8 +595,8 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Energy);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/sleep"));
 
 		// Target should be current position (ground fallback)
 		EXPECT_FLOAT_EQ(task->targetPosition.x, 5.0F);
@@ -596,10 +604,11 @@ namespace ecs::test {
 
 		// Should immediately be in Arrived state (no movement needed)
 		EXPECT_EQ(task->state, TaskState::Arrived);
+		EXPECT_EQ(task->reason, "Energy at 20% (using ground)");
 	}
 
 	TEST_F(AIDecisionSystemTest, BladderNeedUsesGroundFallback) {
-		auto colonist = createColonist({-3.0F, 7.0F});
+		auto colonist = createHuman({-3.0F, 7.0F});
 
 		// No toilet entities in memory - Bladder should use ground fallback
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -611,17 +620,34 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Bladder);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/relieve_bladder"));
 
 		// Target should be current position (ground fallback)
 		EXPECT_FLOAT_EQ(task->targetPosition.x, -3.0F);
 		EXPECT_FLOAT_EQ(task->targetPosition.y, 7.0F);
-		EXPECT_EQ(task->state, TaskState::Arrived);
+		EXPECT_TRUE(performing(colonist, "human/urinate")) << "relieving where he stands, with no walk";
+	}
+
+	// A relief reads as the hand-written one did: on the ground where he stands "(using ground)", and a spot he walks to
+	// by its distance.
+	TEST_F(AIDecisionSystemTest, AReliefReadsUsingGroundWhereHeStandsAndItsDistanceElsewhere) {
+		const auto here = createHuman({-3.0F, 7.0F});
+		setNeedValue(here, NeedType::Bladder, 25.0F);
+		const auto walker = createHuman({20.0F, 7.0F});
+		setNeedValue(walker, NeedType::Digestion, 25.0F);
+		addKnownEntity(walker, {14.0F, 7.0F}, 1005, assets::CapabilityType::Waste);
+
+		world->update(0.016F);
+
+		EXPECT_TRUE(running(here, "human/relieve_bladder"));
+		EXPECT_EQ(getTask(here)->reason, "Bladder at 25% (using ground)");
+		EXPECT_TRUE(running(walker, "human/relieve_bowels"));
+		EXPECT_EQ(getTask(walker)->reason, "Digestion at 25% (6m away)");
 	}
 
 	TEST_F(AIDecisionSystemTest, CriticalEnergyUsesGroundFallback) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Critical energy with no bed available
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -633,8 +659,8 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Energy);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/sleep"));
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
 
@@ -1010,11 +1036,12 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, MovementTargetDeactivatedForArrivedTask) {
 		auto colonist = createColonist({5.0F, 5.0F});
 
-		// Bladder with no toilet - will use ground fallback (already at position)
-		setNeedValue(colonist, NeedType::Hunger, 100.0F);
+		// Hunger with food in the pack - eats where he stands (already at position)
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		setNeedValue(colonist, NeedType::Hunger, 20.0F); // Actionable, eats from the pack
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
-		setNeedValue(colonist, NeedType::Bladder, 25.0F); // Actionable, uses ground fallback
+		setNeedValue(colonist, NeedType::Bladder, 100.0F);
 
 		world->update(0.016F);
 
@@ -1033,9 +1060,9 @@ namespace ecs::test {
 	// =============================================================================
 
 #ifdef DEVELOPMENT_BUILD
-	// A box wanting an item nobody knows a source of, and no lower-priority box holding it: its room is
+	// A storage container wanting an item nobody knows a source of, and no lower-priority storage container holding it: its room is
 	// never read, however many items it names.
-	TEST_F(AIDecisionSystemTest, AStorageBoxWithNoSourceIsNeverMeasured) {
+	TEST_F(AIDecisionSystemTest, AStorageContainerWithNoSourceIsNeverMeasured) {
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition wood;
 		wood.defName = "Wood";
@@ -1045,29 +1072,29 @@ namespace ecs::test {
 		wood.itemProperties = assets::ItemProperties{};
 		wood.itemProperties->stackSize = 100;
 		registry.registerTestDefinition(std::move(wood));
-		assets::AssetDefinition boxDef;
-		boxDef.defName = "Box";
-		boxDef.label = "Box";
-		boxDef.capabilities.storage = assets::StorageCapability{};
-		registry.registerTestDefinition(std::move(boxDef));
-		const glm::vec2 boxPos{6.0F, -4.0F};
-		const EntityID	box = makeStorageBox(boxPos, "Box", "Wood", ecs::StoragePriority::High);
-		makeUmbrellaGoal(box, boxPos, registry.getDefNameId("Wood"));
+		assets::AssetDefinition containerDef;
+		containerDef.defName = "StorageContainer";
+		containerDef.label = "StorageContainer";
+		containerDef.capabilities.storage = assets::StorageCapability{};
+		registry.registerTestDefinition(std::move(containerDef));
+		const glm::vec2 containerPos{6.0F, -4.0F};
+		const EntityID	container = makeStorageContainer(containerPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
+		makeUmbrellaGoal(container, containerPos, registry.getDefNameId("Wood"));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		addKnownEntity(colonist, boxPos, registry.getDefNameId("Box"), assets::CapabilityType::Storage);
+		addKnownEntity(colonist, containerPos, registry.getDefNameId("StorageContainer"), assets::CapabilityType::Storage);
 
-		const uint64_t before = boxRoomsReadOut();
+		const uint64_t before = containerRoomsReadOut();
 		world->update(0.016F);
 		ASSERT_TRUE(getTask(colonist)->isActive());
-		EXPECT_EQ(boxRoomsReadOut(), before);
+		EXPECT_EQ(containerRoomsReadOut(), before);
 	}
 #endif
 
 	TEST_F(AIDecisionSystemTest, EveryColonistOfManyGetsATask) {
 		constexpr int kNumColonists = 100;
 
-		// A low box holding Wood and a high box wanting it, both known to every colonist, so each
-		// colonist's evaluation asks whether the colony knows the source box. A second low box holds
+		// A low storage container holding Wood and a high storage container wanting it, both known to every colonist, so each
+		// colonist's evaluation asks whether the colony knows the source storage container. A second low storage container holds
 		// Wood nobody has seen, and a third holds none, so it is never asked about.
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition wood;
@@ -1079,20 +1106,20 @@ namespace ecs::test {
 		wood.itemProperties->stackSize = 100;
 		wood.itemProperties->massKg = 0.1F;
 		registry.registerTestDefinition(std::move(wood));
-		assets::AssetDefinition boxDef;
-		boxDef.defName = "Box";
-		boxDef.label = "Box";
-		boxDef.capabilities.storage = assets::StorageCapability{};
-		registry.registerTestDefinition(std::move(boxDef));
+		assets::AssetDefinition containerDef;
+		containerDef.defName = "StorageContainer";
+		containerDef.label = "StorageContainer";
+		containerDef.capabilities.storage = assets::StorageCapability{};
+		registry.registerTestDefinition(std::move(containerDef));
 		const uint32_t	woodId = registry.getDefNameId("Wood");
-		const uint32_t	boxDefId = registry.getDefNameId("Box");
+		const uint32_t	containerDefId = registry.getDefNameId("StorageContainer");
 		const glm::vec2 lowPos{2.0F, -4.0F};
 		const glm::vec2 highPos{6.0F, -4.0F};
-		const EntityID	lowBox = makeStorageBox(lowPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID	highBox = makeStorageBox(highPos, "Box", "Wood", ecs::StoragePriority::High);
-		const EntityID	unseenBox = makeStorageBox({-40.0F, -40.0F}, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		makeStorageBox({-50.0F, -40.0F}, "Box", "Wood", ecs::StoragePriority::Low);
-		makeUmbrellaGoal(highBox, highPos, woodId);
+		const EntityID	lowStorageContainer = makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		const EntityID	highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
+		const EntityID	unseenStorageContainer = makeStorageContainer({-40.0F, -40.0F}, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		makeStorageContainer({-50.0F, -40.0F}, "StorageContainer", "Wood", ecs::StoragePriority::Low);
+		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
 
 		// Create many colonists
 		std::vector<EntityID> colonists;
@@ -1121,14 +1148,14 @@ namespace ecs::test {
 			}
 		}
 		for (auto colonist : colonists) {
-			addKnownEntity(colonist, lowPos, boxDefId, assets::CapabilityType::Storage);
-			addKnownEntity(colonist, highPos, boxDefId, assets::CapabilityType::Storage);
+			addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
+			addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
 		}
 
 #ifdef DEVELOPMENT_BUILD
 		const uint64_t workedOutBefore = colonyStorageWorkedOut();
-		const uint64_t roomsBefore = boxRoomsReadOut();
-		const uint64_t prioritiesBefore = boxPrioritiesReadOut();
+		const uint64_t roomsBefore = containerRoomsReadOut();
+		const uint64_t prioritiesBefore = containerPrioritiesReadOut();
 #endif
 		world->update(0.016F);
 
@@ -1138,27 +1165,27 @@ namespace ecs::test {
 			ASSERT_NE(task, nullptr);
 			EXPECT_TRUE(task->isActive());
 			const auto& options = getTrace(colonist)->options;
-			EXPECT_TRUE(std::any_of(options.begin(), options.end(), [lowBox](const EvaluatedOption& o) {
-				return o.haulSourceStorageId == static_cast<uint64_t>(lowBox);
-			})) << "every colonist is offered the pull from the known low box";
-			EXPECT_FALSE(std::any_of(options.begin(), options.end(), [unseenBox](const EvaluatedOption& o) {
-				return o.haulSourceStorageId == static_cast<uint64_t>(unseenBox);
-			})) << "nobody has seen the other box";
+			EXPECT_TRUE(std::any_of(options.begin(), options.end(), [lowStorageContainer](const EvaluatedOption& o) {
+				return o.haulSourceStorageId == static_cast<uint64_t>(lowStorageContainer);
+			})) << "every colonist is offered the pull from the known low storage container";
+			EXPECT_FALSE(std::any_of(options.begin(), options.end(), [unseenStorageContainer](const EvaluatedOption& o) {
+				return o.haulSourceStorageId == static_cast<uint64_t>(unseenStorageContainer);
+			})) << "nobody has seen the other storage container";
 		}
 
 #ifdef DEVELOPMENT_BUILD
-		// Each box asked about is worked out once for the update, not once per colonist, and the box
+		// Each storage container asked about is worked out once for the update, not once per colonist, and the storage container
 		// holding no Wood is never worked out at all.
 		EXPECT_EQ(colonyStorageWorkedOut() - workedOutBefore, 2U);
-		// The high box's room for Wood is read from the world once for the hundred colonists.
-		EXPECT_EQ(boxRoomsReadOut() - roomsBefore, 1U);
+		// The high storage container's room for Wood is read from the world once for the hundred colonists.
+		EXPECT_EQ(containerRoomsReadOut() - roomsBefore, 1U);
 		// Its priority for Wood, which orders every colonist's pull within the tier, is read once too.
-		EXPECT_EQ(boxPrioritiesReadOut() - prioritiesBefore, 1U);
+		EXPECT_EQ(containerPrioritiesReadOut() - prioritiesBefore, 1U);
 #endif
 	}
 
 #ifdef DEVELOPMENT_BUILD
-	// Twenty colonists decide in one update against ten storage boxes, each naming three items and
+	// Twenty colonists decide in one update against ten storage containers, each naming three items and
 	// stocking one of them by cutting, while each colonist carries two of the items and knows a pile of
 	// each and a bush. Every root's remaining need is asked by the loose haul, the pull, the carry-in,
 	// and the cut, by every colonist, yet each (root, item, basis) is worked out once for the update.
@@ -1181,11 +1208,11 @@ namespace ecs::test {
 		bush.capabilities.harvestable = assets::HarvestableCapability{};
 		bush.capabilities.harvestable->yieldDefName = "Ore";
 		registry.registerTestDefinition(std::move(bush));
-		assets::AssetDefinition box;
-		box.defName = "Box";
-		box.label = "Box";
-		box.capabilities.storage = assets::StorageCapability{};
-		registry.registerTestDefinition(std::move(box));
+		assets::AssetDefinition container;
+		container.defName = "StorageContainer";
+		container.label = "StorageContainer";
+		container.capabilities.storage = assets::StorageCapability{};
+		registry.registerTestDefinition(std::move(container));
 		const uint32_t ore = registry.getDefNameId("Ore");
 		const uint32_t clay = registry.getDefNameId("Clay");
 		const uint32_t flint = registry.getDefNameId("Flint");
@@ -1194,21 +1221,21 @@ namespace ecs::test {
 		constexpr int kColonists = 20;
 		for (int i = 0; i < kRoots; ++i) {
 			const glm::vec2 at{static_cast<float>(i) * 4.0F, 20.0F};
-			const EntityID	boxEntity = makeStorageBox(at, "Box", "Ore", StoragePriority::Medium, 0, /*minAmount=*/30);
-			auto&			config = *world->getComponent<StorageConfiguration>(boxEntity);
+			const EntityID	containerEntity = makeStorageContainer(at, "StorageContainer", "Ore", StoragePriority::Medium, 0, /*minAmount=*/30);
+			auto&			config = *world->getComponent<StorageConfiguration>(containerEntity);
 			config.addRule(StorageRule{.defName = "Clay", .category = assets::ItemCategory::RawMaterial});
 			config.addRule(StorageRule{.defName = "Flint", .category = assets::ItemCategory::RawMaterial});
 			GoalTask umbrella;
 			umbrella.type = GoalType::Haul;
 			umbrella.owner = GoalOwner::StorageGoalSystem;
-			umbrella.destinationEntity = boxEntity;
+			umbrella.destinationEntity = containerEntity;
 			umbrella.destinationPosition = at;
 			umbrella.acceptedDefNameIds = {ore, clay, flint};
 			const uint64_t umbrellaId = GoalTaskRegistry::Get().createGoal(std::move(umbrella));
 			GoalTask harvest;
 			harvest.type = GoalType::Harvest;
 			harvest.owner = GoalOwner::StorageGoalSystem;
-			harvest.destinationEntity = boxEntity;
+			harvest.destinationEntity = containerEntity;
 			harvest.destinationPosition = at;
 			harvest.acceptedDefNameIds = {ore};
 			harvest.yieldDefNameId = ore;
@@ -1236,7 +1263,7 @@ namespace ecs::test {
 			decided += trace.options.empty() ? 0 : 1;
 		}
 		ASSERT_EQ(decided, kColonists);
-		// Ore, Clay, and Flint against each box's stock target, and Ore against its cutting minimum.
+		// Ore, Clay, and Flint against each storage container's stock target, and Ore against its cutting minimum.
 		EXPECT_EQ(needsWorkedOut() - before, static_cast<uint64_t>(kRoots * 3 + kRoots));
 
 		// The next update works them out again: a deposit between updates shows at once.
@@ -1272,8 +1299,8 @@ namespace ecs::test {
 		const uint32_t woodId = registry.getDefNameId("Wood");
 		const uint32_t treeId = registry.getDefNameId("Tree");
 
-		const glm::vec2 boxPos{0.0F, 6.0F};
-		makeStockingHarvest(boxPos, "Wood");
+		const glm::vec2 containerPos{0.0F, 6.0F};
+		makeStockingHarvest(containerPos, "Wood");
 
 		// Two colonists remember the same 3 piles and 2 trees; one also remembers 9,990 waters.
 		constexpr int kPiles = 3;
@@ -1311,7 +1338,7 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_EQ(task->type, TaskType::Chain);
 
-		// The first to decide fetches a pile before it cuts; its fetch covers the box's minimum, so the
+		// The first to decide fetches a pile before it cuts; its fetch covers the storage container's minimum, so the
 		// second is offered no cut. One haul option stands for the three piles and one cut option for both
 		// trees; the second also shows the first's pile, nearest, as the haul's Reserved row.
 		for (EntityID colonist : {lean, full}) {
@@ -1338,7 +1365,7 @@ namespace ecs::test {
 #endif
 	}
 
-	// A goal the colonist can't serve visits none of its sources: a full box, a pack with no room, and
+	// A goal the colonist can't serve visits none of its sources: a full storage container, a pack with no room, and
 	// a cut without the tool are each settled before any remembered pile or tree is looked at.
 	TEST_F(AIDecisionSystemTest, WorkGatesComeBeforeTheSources) {
 		auto&					registry = assets::AssetRegistry::Get();
@@ -1363,16 +1390,16 @@ namespace ecs::test {
 
 		const glm::vec2 fullPos{0.0F, 6.0F};
 		const glm::vec2 roomyPos{0.0F, -6.0F};
-		const EntityID	fullBox = makeStorageBox(fullPos, "Box", "Wood", ecs::StoragePriority::High, /*qty=*/50 * 40);
-		ASSERT_EQ(world->getComponent<Inventory>(fullBox)->addableCount("Wood"), 0U);
-		const EntityID roomyBox = makeStorageBox(roomyPos, "Box", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/10);
-		makeUmbrellaGoal(fullBox, fullPos, woodId);
+		const EntityID	fullStorageContainer = makeStorageContainer(fullPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/50 * 40);
+		ASSERT_EQ(world->getComponent<Inventory>(fullStorageContainer)->addableCount("Wood"), 0U);
+		const EntityID roomyStorageContainer = makeStorageContainer(roomyPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/10);
+		makeUmbrellaGoal(fullStorageContainer, fullPos, woodId);
 		GoalTask harvest;
 		harvest.type = GoalType::Harvest;
 		harvest.owner = GoalOwner::StorageGoalSystem;
 		harvest.yieldDefNameId = woodId;
 		harvest.destinationPosition = roomyPos;
-		harvest.parentGoalId = makeUmbrellaGoal(roomyBox, roomyPos, woodId);
+		harvest.parentGoalId = makeUmbrellaGoal(roomyStorageContainer, roomyPos, woodId);
 		harvest.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(harvest));
 
@@ -1397,7 +1424,7 @@ namespace ecs::test {
 		});
 		EXPECT_EQ(harvests, 1);
 		EXPECT_EQ(harvestNoRoom, 1);
-		// The roomy box's goal says why it can't be served; the full box's says nothing.
+		// The roomy storage container's goal says why it can't be served; the full storage container's says nothing.
 		const auto hauls = std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return o.taskType == TaskType::Haul; });
 		const auto noRoom = std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) {
 			return o.taskType == TaskType::Haul && o.status == OptionStatus::NoRoom;
@@ -1562,6 +1589,169 @@ namespace ecs::test {
 		world.reset();
 	}
 
+	// An order whose chain is refused as it starts (its second walk asks for water he knows none of) is dropped, reported,
+	// and not offered again, so the refusal does not repeat at every decision.
+	TEST_F(AIDecisionSystemTest, AnOrderWhoseChainIsRefusedIsDroppedAndNotOfferedAgain) {
+		const ecs::testing::SyntheticEntries entries(
+			"refused-order",
+			ecs::testing::SyntheticEntryOptions{
+				.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
+				.shippedFolders = {"behaviors", "actions"},
+			}
+		);
+		entries.write("orders/orders.xml", R"(<orders>
+  <order id="drink_from_here" label="Drink" on="ground" chain="walk_then_drink"/>
+  <chain id="walk_then_drink"><go to="target"/><go query="common/water_nearby"/><do action="common/drink"/></chain>
+</orders>)");
+		assets::EntryLoad loaded = entries.load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
+		world->registerSystem<ActionSystem>(actions.actions, kTestRngSeed);
+		ecs::testing::WiredChains wired =
+			ecs::testing::WiredChains::of(loaded.library, actions.actions, nullptr, ecs::testing::shippedVocabulary());
+		ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
+		ecs::testing::wireChains(*world, loaded.library, wired);
+
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Action>(colonist, Action{});
+		ChainTarget here;
+		here.kind = ChainTarget::Kind::Place;
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(colonist, loaded.library.findOrder("drink_from_here"), here), AIDecisionSystem::OrderRefusal::None);
+		world->update(0.016F);
+
+		EXPECT_FALSE(ecs::testing::isRunning(loaded.library, *getTask(colonist), "walk_then_drink"));
+		EXPECT_EQ(world->getComponent<PlayerOrder>(colonist), nullptr) << "a refused order is dropped";
+		EXPECT_TRUE(getTask(colonist)->decideAtInterval) << "the decision after the refusal waits for the interval";
+		const uint8_t playerOrder = assets::PriorityConfig::Get().decisionRungs().playerOrder;
+		for (int tick = 0; tick < 100; ++tick) {
+			world->update(0.016F);
+		}
+		EXPECT_EQ(std::ranges::count(getTrace(colonist)->options, playerOrder, &EvaluatedOption::tier), 0) << "offered again";
+		// The world holds the actions and the chains, which go with this test.
+		world.reset();
+	}
+
+	namespace {
+		/// Orders of a test's own, with an interruptable action: `dawdle_here` on the ground, and `lie_down` on a sleepable
+		/// thing, each walking to its target and dawdling there.
+		constexpr const char* kSyntheticOrders = R"(<orders>
+  <order id="dawdle_here" label="Dawdle" on="ground" chain="dawdle_at_target"/>
+  <order id="lie_down" label="Lie down" on="sleepable" chain="dawdle_at_target"/>
+  <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
+</orders>)";
+		constexpr const char* kDawdleAction = R"(<actions>
+  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
+</actions>)";
+
+		/// A synthetic library, its actions, and its chains, wired into a test world; they outlive the world they are in.
+		struct SyntheticOrders {
+			assets::EntryLoad		   loaded;
+			ActionEntriesLoad		   actions;
+			ecs::testing::WiredChains wired;
+		};
+	} // namespace
+
+	/// `entries` loaded with kSyntheticOrders and kDawdleAction beside the shipped behaviors and actions, and wired into
+	/// the world with an ActionSystem of their actions.
+	std::unique_ptr<SyntheticOrders> wireSyntheticOrders(World& world, const ecs::testing::SyntheticEntries& entries, uint32_t rngSeed) {
+		entries.write("orders/orders.xml", kSyntheticOrders);
+		entries.write("actions/dawdle.xml", kDawdleAction);
+		auto orders = std::make_unique<SyntheticOrders>();
+		orders->loaded = entries.load();
+		EXPECT_TRUE(orders->loaded.errors.empty()) << ::testing::PrintToString(orders->loaded.errors);
+		orders->actions = resolveActionEntries(orders->loaded.library);
+		EXPECT_TRUE(orders->actions.errors.empty()) << ::testing::PrintToString(orders->actions.errors);
+		world.registerSystem<ActionSystem>(orders->actions.actions, rngSeed);
+		orders->wired = ecs::testing::WiredChains::of(orders->loaded.library, orders->actions.actions, nullptr, ecs::testing::shippedVocabulary());
+		EXPECT_TRUE(orders->wired.errors.empty()) << ::testing::PrintToString(orders->wired.errors);
+		ecs::testing::wireChains(world, orders->loaded.library, orders->wired);
+		return orders;
+	}
+
+	// An order he no longer holds (he left the colony) is taken off at his next decision even mid an interruptable action,
+	// which a lower rung could not otherwise interrupt.
+	TEST_F(AIDecisionSystemTest, AnOrderNoLongerHeldIsTakenOffMidAnInterruptableAction) {
+		const ecs::testing::SyntheticEntries entries(
+			"dawdle-order",
+			ecs::testing::SyntheticEntryOptions{.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped, .shippedFolders = {"behaviors", "actions"}}
+		);
+		const auto orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Action>(colonist, Action{});
+		ChainTarget here;
+		here.kind = ChainTarget::Kind::Place;
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(colonist, orders->loaded.library.findOrder("dawdle_here"), here), AIDecisionSystem::OrderRefusal::None);
+		world->update(0.016F);
+		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "dawdle"));
+		ASSERT_TRUE(world->getComponent<Action>(colonist)->interruptable);
+
+		leaveColony(*world, colonist);
+		for (int tick = 0; tick < 60; ++tick) {
+			world->update(0.016F);
+		}
+		EXPECT_EQ(world->getComponent<PlayerOrder>(colonist), nullptr);
+		EXPECT_FALSE(ecs::testing::isRunning(orders->loaded.library, *getTask(colonist), "dawdle_at_target")) << "he carried on with the order";
+		world.reset();
+	}
+
+	// An order takes the target its `on` names: a place for one on the ground; for one on a capability, a thing he
+	// remembers, by its key, whose definition has the capability. A target that does not fit leaves his order as it was.
+	TEST_F(AIDecisionSystemTest, AnOrderTakesTheKindOfTargetItIsGivenOn) {
+		auto& registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition cot;
+		cot.defName = "Order_Cot";
+		cot.capabilities.sleepable = assets::SleepableCapability{};
+		registry.registerTestDefinition(std::move(cot));
+		assets::AssetDefinition rock;
+		rock.defName = "Order_Rock";
+		registry.registerTestDefinition(std::move(rock));
+		const ecs::testing::SyntheticEntries entries(
+			"order-targets",
+			ecs::testing::SyntheticEntryOptions{.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped, .shippedFolders = {"behaviors", "actions"}}
+		);
+		const auto orders = wireSyntheticOrders(*world, entries, kTestRngSeed);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		auto&		   memory = *world->getComponent<Memory>(colonist);
+		const auto	   remembered = [&](glm::vec2 at, const char* definition) {
+			  const uint32_t id = registry.getDefNameId(definition);
+			  memory.rememberWorldEntity(at, id, registry.getCapabilityMask(id));
+			  ChainTarget thing;
+			  thing.kind = ChainTarget::Kind::Thing;
+			  thing.key = hashWorldEntity(at, id);
+			  thing.defNameId = id;
+			  thing.position = at;
+			  thing.goal = at;
+			  return thing;
+		};
+		const ChainTarget cotTarget = remembered({3.0F, 0.0F}, "Order_Cot");
+		const ChainTarget rockTarget = remembered({-3.0F, 0.0F}, "Order_Rock");
+		ASSERT_NE(memory.getWorldEntity(cotTarget.key), nullptr) << "a thing is keyed in memory as the test keys it";
+		ChainTarget forgotten = cotTarget;
+		forgotten.key = hashWorldEntity({9.0F, 9.0F}, cotTarget.defNameId);
+		forgotten.position = {9.0F, 9.0F};
+		ChainTarget place;
+		place.kind = ChainTarget::Kind::Place;
+		place.position = {2.0F, 2.0F};
+
+		auto&		 decisions = world->getSystem<AIDecisionSystem>();
+		const auto	 lieDown = orders->loaded.library.findOrder("lie_down");
+		const auto	 dawdleHere = orders->loaded.library.findOrder("dawdle_here");
+		using Refusal = AIDecisionSystem::OrderRefusal;
+		ASSERT_EQ(decisions.issueOrder(colonist, lieDown, cotTarget), Refusal::None) << "a remembered thing with the capability";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, rockTarget), Refusal::WrongTarget) << "a remembered thing without it";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, forgotten), Refusal::WrongTarget) << "a key he does not remember";
+		EXPECT_EQ(decisions.issueOrder(colonist, lieDown, place), Refusal::WrongTarget) << "a place for an order on a capability";
+		EXPECT_EQ(decisions.issueOrder(colonist, dawdleHere, cotTarget), Refusal::WrongTarget) << "a thing for an order on the ground";
+		const auto* held = world->getComponent<PlayerOrder>(colonist);
+		ASSERT_NE(held, nullptr);
+		EXPECT_EQ(held->order, lieDown) << "the order he holds is unchanged";
+		EXPECT_EQ(held->target.key, cotTarget.key);
+		world.reset();
+	}
+
 	TEST_F(AIDecisionSystemTest, TraceOptionsSortedByPriority) {
 		auto colonist = createColonist({0.0F, 0.0F});
 
@@ -1686,7 +1876,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceGroundFallbackForEnergyAndBladder) {
-		auto colonist = createColonist({5.0F, 5.0F});
+		auto colonist = createHuman({5.0F, 5.0F});
 
 		// Energy and Bladder need attention, no entities in memory
 		// Note: Energy/Bladder seek threshold is 30%, so values must be < 30% to be actionable
@@ -1704,12 +1894,10 @@ namespace ecs::test {
 		const EvaluatedOption* energyOption = nullptr;
 		const EvaluatedOption* bladderOption = nullptr;
 		for (const auto& option : trace->options) {
-			if (option.taskType == TaskType::FulfillNeed) {
-				if (option.needType == NeedType::Energy) {
-					energyOption = &option;
-				} else if (option.needType == NeedType::Bladder) {
-					bladderOption = &option;
-				}
+			if (option.taskType == TaskType::Chain && option.needType == NeedType::Energy) {
+				energyOption = &option;
+			} else if (option.taskType == TaskType::Chain && option.needType == NeedType::Bladder) {
+				bladderOption = &option;
 			}
 		}
 
@@ -2152,7 +2340,7 @@ namespace ecs::test {
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, {2.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);
 
-		// A stocking harvest: StorageGoalSystem chops to fill a box toward its minimum. No Craft/Build
+		// A stocking harvest: StorageGoalSystem chops to fill a storage container toward its minimum. No Craft/Build
 		// root, so servesActiveWorkOrder is false and it stays on opportunistic_work.
 		(void)stickId;
 		makeStockingHarvest({4.0F, 0.0F}, "StockStick");
@@ -2171,10 +2359,10 @@ namespace ecs::test {
 	// =============================================================================
 	// Storage-to-storage pull (storage priority, Phase 2)
 	// =============================================================================
-	// A higher-priority destination box pulls items UP from strictly-lower-priority boxes. The
-	// helpers below register a one-hand carryable item and build storage boxes (StorageConfiguration
+	// A higher-priority destination storage container pulls items UP from strictly-lower-priority containers. The
+	// helpers below register a one-hand carryable item and build storage containers (StorageConfiguration
 	// + Inventory + Position + Appearance) whose Appearance defName resolves so ColonyStorageKnowledge
-	// can key the box in memory.
+	// can key the storage container in memory.
 
 	namespace {
 		// Register a light one-hand carryable RawMaterial; returns its defNameId. Light so carry
@@ -2193,17 +2381,17 @@ namespace ecs::test {
 			return registry.getDefNameId(defName);
 		}
 
-		// Register a storage container asset def (Storage capability). One def is shared by all boxes
-		// in a test; its defName is what ColonyStorageKnowledge resolves from a box's Appearance.
+		// Register a storage container asset def (Storage capability). One def is shared by all storage containers
+		// in a test; its defName is what ColonyStorageKnowledge resolves from a storage container's Appearance.
 		void registerStorageDef(assets::AssetRegistry& registry, const std::string& defName) {
-			assets::AssetDefinition box;
-			box.defName = defName;
-			box.label = defName;
-			box.capabilities.storage = assets::StorageCapability{};
-			registry.registerTestDefinition(std::move(box));
+			assets::AssetDefinition container;
+			container.defName = defName;
+			container.label = defName;
+			container.capabilities.storage = assets::StorageCapability{};
+			registry.registerTestDefinition(std::move(container));
 		}
 
-		// Find the storage->storage pull option (a Haul with a source box set) in a trace.
+		// Find the storage->storage pull option (a Haul with a source storage container set) in a trace.
 		[[nodiscard]] const EvaluatedOption* findPullOption(const DecisionTrace& trace) {
 			return findOption(trace, [](const EvaluatedOption& o) {
 				return o.taskType == TaskType::Haul && o.haulSourceStorageId != 0;
@@ -2211,53 +2399,53 @@ namespace ecs::test {
 		}
 	} // namespace
 
-	// 1. Pull from lower: a Low box holds Wood, a High box wants Wood -> a pull option sourced from the
-	//    Low box, targeting the High box.
-	TEST_F(AIDecisionSystemTest, PullFromLowerPriorityBox) {
+	// 1. Pull from lower: a Low storage container holds Wood, a High storage container wants Wood -> a pull option sourced from the
+	//    Low storage container, targeting the High storage container.
+	TEST_F(AIDecisionSystemTest, PullFromLowerPriorityStorageContainer) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		const glm::vec2 lowPos{2.0F, 0.0F};
 		const glm::vec2 highPos{4.0F, 0.0F};
-		const EntityID lowBox = makeStorageBox(lowPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID highBox = makeStorageBox(highPos, "Box", "Wood", ecs::StoragePriority::High);
+		const EntityID lowStorageContainer = makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
 
 		auto colonist = createColonist({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, lowPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, highPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(highBox, highPos, woodId);
+		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
 
 		world->update(0.016F);
 
 		const auto* pull = findPullOption(*getTrace(colonist));
-		ASSERT_NE(pull, nullptr) << "a high box should pull Wood from a low box";
-		EXPECT_EQ(pull->haulSourceStorageId, static_cast<uint64_t>(lowBox));
-		EXPECT_EQ(pull->haulDestinationId, static_cast<uint64_t>(highBox));
+		ASSERT_NE(pull, nullptr) << "a high storage container should pull Wood from a low storage container";
+		EXPECT_EQ(pull->haulSourceStorageId, static_cast<uint64_t>(lowStorageContainer));
+		EXPECT_EQ(pull->haulDestinationId, static_cast<uint64_t>(highStorageContainer));
 		EXPECT_TRUE(pull->servesStorageStocking);
 	}
 
-	// 2. Never from same: two Medium boxes both holding Wood -> NO pull between them (strict-< gate).
-	TEST_F(AIDecisionSystemTest, NoPullBetweenSamePriorityBoxes) {
+	// 2. Never from same: two Medium storage containers both holding Wood -> NO pull between them (strict-< gate).
+	TEST_F(AIDecisionSystemTest, NoPullBetweenSamePriorityStorageContainers) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		const glm::vec2 aPos{2.0F, 0.0F};
 		const glm::vec2 bPos{4.0F, 0.0F};
-		makeStorageBox(aPos, "Box", "Wood", ecs::StoragePriority::Medium, /*qty=*/10);
-		const EntityID boxB = makeStorageBox(bPos, "Box", "Wood", ecs::StoragePriority::Medium, /*qty=*/10);
+		makeStorageContainer(aPos, "StorageContainer", "Wood", ecs::StoragePriority::Medium, /*qty=*/10);
+		const EntityID containerB = makeStorageContainer(bPos, "StorageContainer", "Wood", ecs::StoragePriority::Medium, /*qty=*/10);
 
 		auto colonist = createColonist({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, aPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, bPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, aPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, bPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(boxB, bPos, woodId);
+		makeUmbrellaGoal(containerB, bPos, woodId);
 
 		world->update(0.016F);
 
@@ -2265,83 +2453,83 @@ namespace ecs::test {
 			<< "equal priority must not pull (strict-< gate)";
 	}
 
-	// 3. Never from higher: a High box holds Wood, a Low box wants Wood -> no pull from High into Low.
-	TEST_F(AIDecisionSystemTest, NoPullFromHigherPriorityBox) {
+	// 3. Never from higher: a High storage container holds Wood, a Low storage container wants Wood -> no pull from High into Low.
+	TEST_F(AIDecisionSystemTest, NoPullFromHigherPriorityStorageContainer) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		const glm::vec2 highPos{2.0F, 0.0F};
 		const glm::vec2 lowPos{4.0F, 0.0F};
-		makeStorageBox(highPos, "Box", "Wood", ecs::StoragePriority::High, /*qty=*/10);
-		const EntityID lowBox = makeStorageBox(lowPos, "Box", "Wood", ecs::StoragePriority::Low);
+		makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/10);
+		const EntityID lowStorageContainer = makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low);
 
 		auto colonist = createColonist({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, highPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, lowPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(lowBox, lowPos, woodId);
+		makeUmbrellaGoal(lowStorageContainer, lowPos, woodId);
 
 		world->update(0.016F);
 
 		EXPECT_EQ(findPullOption(*getTrace(colonist)), nullptr)
-			<< "a low box must not pull from a higher box";
+			<< "a low storage container must not pull from a higher storage container";
 	}
 
-	// 4. Conflict, higher dest wins: a Low box holds Wood; a High box and a Critical box both want it.
-	//    The selected option's destination is the Critical box (storagePriorityBias breaks the tie
+	// 4. Conflict, higher dest wins: a Low storage container holds Wood; a High storage container and a Critical storage container both want it.
+	//    The selected option's destination is the Critical storage container (storagePriorityBias breaks the tie
 	//    within opportunistic_work), deterministically.
 	TEST_F(AIDecisionSystemTest, PullConflictHigherDestinationWins) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		const glm::vec2 lowPos{2.0F, 0.0F};
 		const glm::vec2 highPos{4.0F, 0.0F};
 		const glm::vec2 critPos{6.0F, 0.0F};
-		const EntityID lowBox = makeStorageBox(lowPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID highBox = makeStorageBox(highPos, "Box", "Wood", ecs::StoragePriority::High);
-		const EntityID critBox = makeStorageBox(critPos, "Box", "Wood", ecs::StoragePriority::Critical);
+		const EntityID lowStorageContainer = makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
+		const EntityID critStorageContainer = makeStorageContainer(critPos, "StorageContainer", "Wood", ecs::StoragePriority::Critical);
 
 		auto colonist = createColonist({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, lowPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, highPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, critPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, critPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(highBox, highPos, woodId);
-		makeUmbrellaGoal(critBox, critPos, woodId);
+		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
+		makeUmbrellaGoal(critStorageContainer, critPos, woodId);
 
 		world->update(0.016F);
 
 		const auto* selected = getTrace(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
-		EXPECT_EQ(selected->haulSourceStorageId, static_cast<uint64_t>(lowBox));
-		EXPECT_EQ(selected->haulDestinationId, static_cast<uint64_t>(critBox))
+		EXPECT_EQ(selected->haulSourceStorageId, static_cast<uint64_t>(lowStorageContainer));
+		EXPECT_EQ(selected->haulDestinationId, static_cast<uint64_t>(critStorageContainer))
 			<< "the Critical destination outranks the High one within opportunistic_work";
 	}
 
-	// 5. Don't-drain-below-min: source Low box holds 10 Wood with its OWN rule min=8 -> pull qty == 2.
+	// 5. Don't-drain-below-min: source Low storage container holds 10 Wood with its OWN rule min=8 -> pull qty == 2.
 	TEST_F(AIDecisionSystemTest, PullDoesNotDrainSourceBelowItsMin) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		const glm::vec2 lowPos{2.0F, 0.0F};
 		const glm::vec2 highPos{4.0F, 0.0F};
-		makeStorageBox(lowPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10, /*min=*/8);
-		const EntityID highBox = makeStorageBox(highPos, "Box", "Wood", ecs::StoragePriority::High);
+		makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10, /*min=*/8);
+		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
 
 		auto colonist = createColonist({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, lowPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, highPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(highBox, highPos, woodId);
+		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
 
 		world->update(0.016F);
 
@@ -2350,25 +2538,25 @@ namespace ecs::test {
 		EXPECT_EQ(pull->haulQuantity, 2U) << "10 held - 8 source min = 2 drainable";
 	}
 
-	// 6. Don't-overfill: dest High box max=15 already holds 10; source Low box holds 10 -> pull qty == 5.
+	// 6. Don't-overfill: dest High storage container max=15 already holds 10; source Low storage container holds 10 -> pull qty == 5.
 	TEST_F(AIDecisionSystemTest, PullDoesNotOverfillDestinationMax) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		const glm::vec2 lowPos{2.0F, 0.0F};
 		const glm::vec2 highPos{4.0F, 0.0F};
-		makeStorageBox(lowPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID highBox =
-			makeStorageBox(highPos, "Box", "Wood", ecs::StoragePriority::High, /*qty=*/10, /*min=*/0, /*max=*/15);
+		makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		const EntityID highStorageContainer =
+			makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/10, /*min=*/0, /*max=*/15);
 
 		auto colonist = createColonist({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, lowPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, highPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(highBox, highPos, woodId);
+		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
 
 		world->update(0.016F);
 
@@ -2382,70 +2570,70 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, PullCriticalDestinationOutscoresLowWithinOpportunisticWork) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		// One shared Low source feeds BOTH a Medium dest and a Critical dest (Low < both, so each is a
 		// legal pull). Both pulls are opportunistic_work; the Critical destination's bias gives it the higher score.
 		const glm::vec2 lowSrcPos{2.0F, 0.0F};
 		const glm::vec2 medDestPos{4.0F, 0.0F};
 		const glm::vec2 critDestPos{6.0F, 0.0F};
-		makeStorageBox(lowSrcPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID medBox = makeStorageBox(medDestPos, "Box", "Wood", ecs::StoragePriority::Medium);
-		const EntityID critBox = makeStorageBox(critDestPos, "Box", "Wood", ecs::StoragePriority::Critical);
+		makeStorageContainer(lowSrcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		const EntityID medStorageContainer = makeStorageContainer(medDestPos, "StorageContainer", "Wood", ecs::StoragePriority::Medium);
+		const EntityID critStorageContainer = makeStorageContainer(critDestPos, "StorageContainer", "Wood", ecs::StoragePriority::Critical);
 
 		auto colonist = createColonist({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, lowSrcPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, medDestPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, critDestPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, lowSrcPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, medDestPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, critDestPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(medBox, medDestPos, woodId);
-		makeUmbrellaGoal(critBox, critDestPos, woodId);
+		makeUmbrellaGoal(medStorageContainer, medDestPos, woodId);
+		makeUmbrellaGoal(critStorageContainer, critDestPos, woodId);
 
 		world->update(0.016F);
 
-		const auto* medPull = findOption(*getTrace(colonist), [medBox](const EvaluatedOption& o) {
-			return o.haulSourceStorageId != 0 && o.haulDestinationId == static_cast<uint64_t>(medBox);
+		const auto* medPull = findOption(*getTrace(colonist), [medStorageContainer](const EvaluatedOption& o) {
+			return o.haulSourceStorageId != 0 && o.haulDestinationId == static_cast<uint64_t>(medStorageContainer);
 		});
-		const auto* critPull = findOption(*getTrace(colonist), [critBox](const EvaluatedOption& o) {
-			return o.haulSourceStorageId != 0 && o.haulDestinationId == static_cast<uint64_t>(critBox);
+		const auto* critPull = findOption(*getTrace(colonist), [critStorageContainer](const EvaluatedOption& o) {
+			return o.haulSourceStorageId != 0 && o.haulDestinationId == static_cast<uint64_t>(critStorageContainer);
 		});
 		ASSERT_NE(medPull, nullptr);
 		ASSERT_NE(critPull, nullptr);
 		EXPECT_EQ(medPull->tier, rungNamed("opportunistic_work")) << "stocking pulls stay on opportunistic_work";
 		EXPECT_EQ(critPull->tier, rungNamed("opportunistic_work")) << "stocking pulls stay on opportunistic_work";
 		EXPECT_GT(critPull->score, medPull->score) << "Critical destination outscores Medium within the tier";
-		EXPECT_EQ(getTrace(colonist)->getSelected()->haulDestinationId, static_cast<uint64_t>(critBox));
+		EXPECT_EQ(getTrace(colonist)->getSelected()->haulDestinationId, static_cast<uint64_t>(critStorageContainer));
 	}
 
-	// 8. Discovery-gating: the source box is NOT in any colonist's memory -> no pull option (no god-view).
-	TEST_F(AIDecisionSystemTest, PullRequiresColonyToKnowSourceBox) {
+	// 8. Discovery-gating: the source storage container is NOT in any colonist's memory -> no pull option (no god-view).
+	TEST_F(AIDecisionSystemTest, PullRequiresColonyToKnowSourceStorageContainer) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		const glm::vec2 lowPos{2.0F, 0.0F};
 		const glm::vec2 highPos{4.0F, 0.0F};
-		makeStorageBox(lowPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID highBox = makeStorageBox(highPos, "Box", "Wood", ecs::StoragePriority::High);
+		makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
 
 		auto colonist = createColonist({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
-		// Knows the DESTINATION box only; the source Low box is deliberately unknown.
-		addKnownEntity(colonist, highPos, boxDefId, assets::CapabilityType::Storage);
+		// Knows the DESTINATION storage container only; the source Low storage container is deliberately unknown.
+		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(highBox, highPos, woodId);
+		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
 
 		world->update(0.016F);
 
 		EXPECT_EQ(findPullOption(*getTrace(colonist)), nullptr)
-			<< "an unknown source box must not be pulled from (no magic discovery)";
+			<< "an unknown source storage container must not be pulled from (no magic discovery)";
 	}
 
 	// 9. Two-hand carry holds against a fresh same-tier pull (the drop-loop regression). A pull is a
-	//    two-phase Haul: walk to SOURCE box A, Withdraw the armful, then carry to DEST box B and
+	//    two-phase Haul: walk to SOURCE storage container A, Withdraw the armful, then carry to DEST storage container B and
 	//    deposit. Mid-carry (phase 2, target B, the two-hand Wood riding in both hands), the colonist
 	//    is still standing on A which still holds Wood, so evaluateHaulOptions' pull-source scan
 	//    re-emits a FRESH withdraw option pointing back at A with a high score (distance ~0). The
@@ -2453,7 +2641,7 @@ namespace ecs::test {
 	//    different -> would treat it as a same-tier switch and drop the un-stowable armful, then
 	//    withdraw + drop again forever. The two-hand-carry guard must HOLD the delivery so it
 	//    completes. Real two-hand Wood; this exercises the re-eval mid-carry the action round-trip
-	//    test (WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDestBox) skipped. A full armful now has no
+	//    test (WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDestStorageContainer) skipped. A full armful now has no
 	//    room for more, so the scan offers no withdraw at all; the hold must still keep the delivery.
 	TEST_F(AIDecisionSystemTest, TwoHandPullHoldsAgainstFreshSamePriorityPullMidCarry) {
 		auto& registry = assets::AssetRegistry::Get();
@@ -2471,25 +2659,25 @@ namespace ecs::test {
 		woodDef.itemProperties->massKg = 2.5F;
 		registry.registerTestDefinition(std::move(woodDef));
 		const uint32_t woodId = registry.getDefNameId("Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		// Source A (Low) still holds Wood -> the pull-source scan keeps re-emitting a source-A option.
 		// Dest B (High) wants Wood. Repro mirrors the in-game report (A Low 30, B High min 20).
 		const glm::vec2 srcPos{2.0F, 0.0F};
 		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID srcBox = makeStorageBox(srcPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/30);
-		const EntityID destBox = makeStorageBox(destPos, "Box", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/20);
+		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/30);
+		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/20);
 
-		// Colonist standing ON the source box, mid-carry: a two-hand Wood armful in hands, task on its
-		// deposit leg (phase 2) heading to the dest box. priorityTier opportunistic_work = the stocking
+		// Colonist standing ON the source storage container, mid-carry: a two-hand Wood armful in hands, task on its
+		// deposit leg (phase 2) heading to the dest storage container. priorityTier opportunistic_work = the stocking
 		// rung the original pull selection stamped (a same-tier challenger must NOT preempt it).
 		auto  colonist = createColonist(srcPos);
 		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, srcPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, destPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
 
-		const uint64_t haulId = makeUmbrellaGoal(destBox, destPos, woodId);
+		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
 
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
@@ -2500,14 +2688,14 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		task->type = TaskType::Haul;
-		task->state = TaskState::Moving; // in-flight toward the dest box (phase 2)
+		task->state = TaskState::Moving; // in-flight toward the dest storage container (phase 2)
 		task->navState = NavState::Traveling; // has a believed route (NOT CantFindWayTo) -> guard applies
 		task->haulGoalId = haulId;
 		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
 		task->haulQuantity = 14;
-		task->haulSourceStorageId = static_cast<uint64_t>(srcBox);
+		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
 		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destBox);
+		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
 		task->haulTargetPosition = destPos;
 		task->haulFromInventory = false;
 		task->targetPosition = destPos; // the deposit leg targets B; the fresh pull option targets A
@@ -2525,19 +2713,19 @@ namespace ecs::test {
 		});
 		EXPECT_NE(noRoom, nullptr) << "the trace says why the pull isn't offered";
 
-		// The colonist must HOLD the in-flight delivery: still hauling the same Wood to box B, with the
+		// The colonist must HOLD the in-flight delivery: still hauling the same Wood to storage container B, with the
 		// armful still in hands. No switch, no drop loop.
 		EXPECT_EQ(task->type, TaskType::Haul) << "stays on the haul (did not switch tasks)";
-		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destBox)) << "still delivering to the dest box";
+		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destinationContainer)) << "still delivering to the dest storage container";
 		EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x) << "still targeting the deposit leg, not re-pointed at A";
 		EXPECT_TRUE(inventory->isHolding("Wood")) << "the two-hand armful stayed in hands (not dropped)";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "the full armful is intact -- nothing dropped";
 	}
 
 	// 9b. A two-hand carry finishes its delivery when the source is drained mid-carry (the second-haul
-	//     abandonment). Same mid-carry setup as #9, but the source box is drained to its OWN min so the
-	//     pull-source scan offers NOTHING, while box B still wants Wood. The colonist once walked off
-	//     carrying the un-stowable armful indefinitely (dest box stalls, Wood stranded in hands). The
+	//     abandonment). Same mid-carry setup as #9, but the source storage container is drained to its OWN min so the
+	//     pull-source scan offers NOTHING, while storage container B still wants Wood. The colonist once walked off
+	//     carrying the un-stowable armful indefinitely (dest storage container stalls, Wood stranded in hands). The
 	//     armful's carry-in is the same task as the deposit leg it is on, so it is kept, nothing drops,
 	//     and the deposit stops at B's configured max with the surplus still carried.
 	TEST_F(AIDecisionSystemTest, TwoHandPullHoldsAgainstWanderWhenSourceDrainedMidCarry) {
@@ -2554,23 +2742,23 @@ namespace ecs::test {
 		woodDef.itemProperties->massKg = 2.5F;
 		registry.registerTestDefinition(std::move(woodDef));
 		const uint32_t woodId = registry.getDefNameId("Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		// Source A (Low) is at its OWN min (held == minAmount == 8) -> 0 drainable -> NO pull offered.
 		const glm::vec2 srcPos{2.0F, 0.0F};
 		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID srcBox = makeStorageBox(srcPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
+		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
 		// Dest B (High) holds 13 and takes up to 20: it still wants 7 of the 14 carried.
-		const EntityID destBox = makeStorageBox(destPos, "Box", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20, /*max=*/20);
+		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20, /*max=*/20);
 
 		// Colonist mid-carry: a two-hand Wood armful in hands, task on its deposit leg (phase 2) to B.
 		auto colonist = createColonist(srcPos);
 		satisfyAllNeeds(*getNeeds(colonist)); // all needs met -> idle; the only floor option is Wander
-		addKnownEntity(colonist, srcPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, destPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
 
-		const uint64_t haulId = makeUmbrellaGoal(destBox, destPos, woodId);
+		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
 
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
@@ -2581,14 +2769,14 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		task->type = TaskType::Haul;
-		task->state = TaskState::Moving;	  // in-flight toward the dest box (phase 2)
+		task->state = TaskState::Moving;	  // in-flight toward the dest storage container (phase 2)
 		task->navState = NavState::Traveling; // has a believed route (NOT CantFindWayTo) -> guard applies
 		task->haulGoalId = haulId;
 		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
 		task->haulQuantity = 14;
-		task->haulSourceStorageId = static_cast<uint64_t>(srcBox);
+		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
 		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destBox);
+		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
 		task->haulTargetPosition = destPos;
 		task->haulFromInventory = false;
 		task->targetPosition = destPos;
@@ -2605,15 +2793,15 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 		EXPECT_EQ(selected->taskType, TaskType::Haul) << "the armful's carry-in to B outranks Wander";
 		EXPECT_TRUE(selected->haulFromInventory);
-		EXPECT_EQ(selected->haulDestinationId, static_cast<uint64_t>(destBox));
+		EXPECT_EQ(selected->haulDestinationId, static_cast<uint64_t>(destinationContainer));
 		EXPECT_EQ(selected->haulQuantity, 7U) << "sized to what B still takes";
 
 		// It is the delivery the colonist is already on: kept as it is, not cleared and re-selected.
 		EXPECT_EQ(task->type, TaskType::Haul);
 		EXPECT_FALSE(task->haulFromInventory) << "the deposit leg was kept, not replaced by a fresh carry-in";
 		EXPECT_EQ(task->chainStep, 1);
-		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destBox)) << "still delivering to the dest box";
-		EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x) << "still targeting the deposit leg (box B)";
+		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destinationContainer)) << "still delivering to the dest storage container";
+		EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x) << "still targeting the deposit leg (container B)";
 		EXPECT_TRUE(inventory->isHolding("Wood")) << "the two-hand armful stayed in hands (not stranded by a wander)";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "the full armful is intact -- nothing dropped";
 
@@ -2625,7 +2813,7 @@ namespace ecs::test {
 		for (int frame = 0; frame < 20 && task->type == TaskType::Haul; ++frame) {
 			world->update(0.25F);
 		}
-		EXPECT_EQ(world->getComponent<Inventory>(destBox)->getQuantity("Wood"), 20U) << "never past the configured max";
+		EXPECT_EQ(world->getComponent<Inventory>(destinationContainer)->getQuantity("Wood"), 20U) << "never past the configured max";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 7U) << "the surplus stays carried";
 	}
 
@@ -2646,17 +2834,17 @@ namespace ecs::test {
 		woodDef.itemProperties->massKg = 2.5F;
 		registry.registerTestDefinition(std::move(woodDef));
 		const uint32_t woodId = registry.getDefNameId("Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
 		const glm::vec2 srcPos{2.0F, 0.0F};
 		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID srcBox = makeStorageBox(srcPos, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
-		const EntityID destBox = makeStorageBox(destPos, "Box", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20);
+		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
+		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20);
 
 		auto colonist = createColonist(srcPos);
-		addKnownEntity(colonist, srcPos, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, destPos, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
 		// A critical hunger (5%) with a valid eat-from-inventory path -> critical_need, strictly above the haul.
 		auto* needsForPreempt = getNeeds(colonist);
 		needsForPreempt->get(NeedType::Thirst).value = 100.0F;
@@ -2665,7 +2853,7 @@ namespace ecs::test {
 		needsForPreempt->get(NeedType::Digestion).value = 100.0F;
 		needsForPreempt->get(NeedType::Hunger).value = 5.0F; // critical -> critical_need
 
-		const uint64_t haulId = makeUmbrellaGoal(destBox, destPos, woodId);
+		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
 
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
@@ -2682,9 +2870,9 @@ namespace ecs::test {
 		task->haulGoalId = haulId;
 		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
 		task->haulQuantity = carried;
-		task->haulSourceStorageId = static_cast<uint64_t>(srcBox);
+		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
 		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destBox);
+		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
 		task->haulTargetPosition = destPos;
 		task->haulFromInventory = false;
 		task->targetPosition = destPos;
@@ -3104,20 +3292,20 @@ namespace ecs::test {
 		EXPECT_EQ(hungerTarget(), seenLater) << "a newly remembered ready bush is taken at once";
 	}
 
-	// The wait holds with the real VisionSystem looking on: a storage box and a loose pile beside the
+	// The wait holds with the real VisionSystem looking on: a storage container and a loose pile beside the
 	// colonist live only in the ECS, and seeing them again each vision tick must not read as a change
 	// to what it remembers, or the wait would drop and every regrowing bush be asked again each decision.
-	TEST_F(AIDecisionSystemTest, RegrowingFoodWaitHoldsBesideAPileAndABox) {
+	TEST_F(AIDecisionSystemTest, RegrowingFoodWaitHoldsBesideAPileAndAStorageContainer) {
 		auto&			registry = assets::AssetRegistry::Get();
 		const uint32_t	berryBushId = registerBerryBush(registry);
-		const uint32_t	boxId = registry.registerSyntheticDefinition(
-			 "Test_WaitBox", static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Storage))
+		const uint32_t	containerId = registry.registerSyntheticDefinition(
+			 "Test_WaitStorageContainer", static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Storage))
 		 );
 		const uint32_t pileId = registry.registerSyntheticDefinition(
 			"Test_WaitPile", static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable))
 		);
 		const glm::vec2 bushAt{4.0F, 0.0F};
-		const glm::vec2 boxAt{1.0F, 0.0F};
+		const glm::vec2 containerAt{1.0F, 0.0F};
 		const glm::vec2 pileAt{0.0F, 1.0F};
 
 		assets::PlacementExecutor		  executor(registry);
@@ -3137,7 +3325,7 @@ namespace ecs::test {
 			return std::optional<double>{1000.0};
 		});
 
-		for (const auto& [defName, at] : {std::pair{"Test_WaitBox", boxAt}, std::pair{"Test_WaitPile", pileAt}}) {
+		for (const auto& [defName, at] : {std::pair{"Test_WaitStorageContainer", containerAt}, std::pair{"Test_WaitPile", pileAt}}) {
 			const auto entity = world->createEntity();
 			world->addComponent<Position>(entity, Position{at});
 			world->addComponent<Appearance>(entity, Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
@@ -3153,13 +3341,13 @@ namespace ecs::test {
 		decide();
 		const Memory* memory = world->getComponent<Memory>(colonist);
 		ASSERT_TRUE(memory->knowsWorldEntity(bushAt, berryBushId));
-		ASSERT_TRUE(memory->knowsWorldEntity(boxAt, boxId));
+		ASSERT_TRUE(memory->knowsWorldEntity(containerAt, containerId));
 		ASSERT_TRUE(memory->knowsWorldEntity(pileAt, pileId));
 		ASSERT_EQ(asked, 1) << "the regrowing bush is asked once";
 		for (int i = 0; i < 5; ++i) {
 			decide();
 		}
-		EXPECT_EQ(asked, 1) << "five vision ticks over an unchanged box and pile leave the wait standing";
+		EXPECT_EQ(asked, 1) << "five vision ticks over an unchanged storage container and pile leave the wait standing";
 		const auto* hunger = findOption(*getTrace(colonist), isHungerNeedOption);
 		ASSERT_NE(hunger, nullptr);
 		EXPECT_EQ(hunger->status, OptionStatus::Regrowing);
@@ -3195,6 +3383,11 @@ namespace ecs::test {
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
 			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, ecs::testing::shippedActions(), kTestRngSeed);
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			shippedChains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			);
+			ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
+			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 		}
 
 		void TearDown() override {
@@ -3217,6 +3410,7 @@ namespace ecs::test {
 			world->addComponent<Action>(entity, Action{});				 // Required for ActionSystem
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{}); // Required for priority-based switching
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			joinColony(*world, entity);
 			return entity;
 		}
 
@@ -3230,6 +3424,8 @@ namespace ecs::test {
 		Action*			getAction(EntityID entity) { return world->getComponent<Action>(entity); }
 		NeedsComponent* getNeeds(EntityID entity) { return world->getComponent<NeedsComponent>(entity); }
 
+		// The decision and the actions hold the shipped chains, so they go after the world.
+		ecs::testing::WiredChains shippedChains;
 		std::unique_ptr<World>	  world;
 		static constexpr uint32_t kTestRngSeed = 42;
 	};
@@ -3239,14 +3435,15 @@ namespace ecs::test {
 	TEST_F(AIActionIntegrationTest, ActionCompletesWithoutReEvaluationInterrupt) {
 		auto colonist = createColonist({0.0F, 0.0F});
 
-		// Set up low bladder need (uses ground fallback, so arrives immediately)
-		setNeedValue(colonist, NeedType::Hunger, 100.0F);
+		// Set up low hunger with food in the pack (eaten where he stands, so arrives immediately)
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		setNeedValue(colonist, NeedType::Hunger, 20.0F); // Actionable - eats from the pack
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
-		setNeedValue(colonist, NeedType::Bladder, 20.0F); // Actionable - will use ground fallback
+		setNeedValue(colonist, NeedType::Bladder, 100.0F);
 
-		// Frame 1: AI assigns task, state = Arrived (ground fallback)
-		// Action system starts the toilet action
+		// Frame 1: AI assigns task, state = Arrived (eating from the pack)
+		// Action system starts the eat action, which is not interruptable
 		world->update(0.016F);
 
 		auto* task = getTask(colonist);
@@ -3257,12 +3454,12 @@ namespace ecs::test {
 
 		// Verify action started
 		EXPECT_TRUE(action->isActive()) << "Action should have started";
-		EXPECT_EQ(action->type, ActionType::Toilet);
+		EXPECT_EQ(action->type, ActionType::Eat);
 		EXPECT_EQ(task->state, TaskState::Arrived);
 		EXPECT_EQ(task->type, TaskType::FulfillNeed);
 
 		// Frame 2-N: Continue processing
-		// The action duration is 3 seconds (Toilet action)
+		// The action duration is 2 seconds (Eat action)
 		// We'll update in small increments to observe behavior
 
 		// Store initial state
@@ -3271,7 +3468,7 @@ namespace ecs::test {
 		ActionType initialActionType = action->type;
 
 		// Run several frames to complete the action
-		// Toilet action is 3.0s, so we need at least 3.5s to ensure completion
+		// Eat action is 2.0s, so 4s ensures completion
 		for (int i = 0; i < 20; ++i) {
 			world->update(0.2F);
 
@@ -3282,17 +3479,16 @@ namespace ecs::test {
 			}
 		}
 
-		// After 4 seconds total (20 * 0.2), action should be complete (Toilet is 3s)
+		// After 4 seconds total (20 * 0.2), action should be complete (Eat is 2s)
 
 		// The critical check: the action should have been able to complete
 		// and the need should have been restored
 		auto* needs = getNeeds(colonist);
 		ASSERT_NE(needs, nullptr);
 
-		// If the bug exists, bladder won't be restored because the action was interrupted
-		// If fixed, bladder should be 100% (toilet fully relieves bladder)
-		EXPECT_GT(needs->bladder().value, 20.0F)
-			<< "Bladder should have been restored by completed toilet action, but action was interrupted";
+		// If the bug exists, hunger won't be restored because the action was interrupted
+		EXPECT_GT(needs->hunger().value, 20.0F)
+			<< "Hunger should have been restored by completed eat action, but action was interrupted";
 	}
 
 	/// Test that eat action completes successfully and restores hunger
@@ -3404,6 +3600,7 @@ namespace ecs::test {
 	/// task assigned → movement → arrival → action → completion → new task
 	TEST_F(AIActionIntegrationTest, FullNeedFulfillmentCycle) {
 		auto colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Appearance>(colonist, Appearance{"Human"});
 
 		// Use ground fallback (Energy) to simplify - no movement needed
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -3417,11 +3614,11 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		auto* action = getAction(colonist);
 
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Energy);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "human/sleep"));
 		EXPECT_EQ(task->state, TaskState::Arrived);
 		EXPECT_TRUE(action->isActive());
-		EXPECT_EQ(action->type, ActionType::Sleep);
+		EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/sleep"));
 
 		// Sleep action takes 8 seconds
 		// Run updates to complete it
@@ -3431,7 +3628,7 @@ namespace ecs::test {
 
 		// After sleep completes, energy should be restored
 		auto* needs = getNeeds(colonist);
-		EXPECT_GT(needs->energy().value, 20.0F) << "Energy should have been restored by sleep action";
+		EXPECT_GT(needs->get(NeedType::Energy).value, 20.0F) << "Energy should have been restored by sleep action";
 
 		// And a new task should be assigned (wander, since all needs satisfied)
 		EXPECT_TRUE(task->isActive());
@@ -3747,8 +3944,8 @@ namespace ecs::test {
 		EXPECT_TRUE(actions.pickup().freeHands) << "Pickup action should need hands";
 		EXPECT_TRUE(actions.craft().freeHands) << "Craft action should need hands";
 		EXPECT_TRUE(actions.harvest().freeHands) << "Harvest action should need hands";
-		EXPECT_FALSE(actions.sleep().freeHands) << "Sleep action should NOT need hands";
-		EXPECT_FALSE(actions.urinate().freeHands) << "Relieving should NOT need hands";
+		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/sleep")).freeHands) << "Sleep action should NOT need hands";
+		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/urinate")).freeHands) << "Relieving should NOT need hands";
 		EXPECT_TRUE(actions.eat().freeHands) << "Eat action should need hands";
 	}
 
@@ -3798,6 +3995,109 @@ namespace ecs::test {
 		EXPECT_EQ(task->buildBlueprintEntityId, static_cast<uint64_t>(blueprint));
 	}
 
+	// Colony work is offered to colony members: beside a member offered a deconstruct, a storage haul, a craft, and a
+	// build, a human who left the colony is offered none of them, nor anything on a work rung.
+	TEST_F(AIDecisionSystemTest, AHumanWhoIsNotAMemberIsOfferedNoColonyWork) {
+		auto& registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition pelletDef;
+		pelletDef.defName = "Pellet";
+		pelletDef.label = "Pellet";
+		pelletDef.handsRequired = 1;
+		pelletDef.category = assets::ItemCategory::RawMaterial;
+		pelletDef.capabilities.carryable = assets::CarryableCapability{1};
+		pelletDef.itemProperties = assets::ItemProperties{};
+		pelletDef.itemProperties->stackSize = 40;
+		pelletDef.itemProperties->massKg = 0.1F;
+		registry.registerTestDefinition(std::move(pelletDef));
+		const uint32_t pelletId = registry.getDefNameId("Pellet");
+
+		const auto worker = [&] {
+			const EntityID colonist = createColonist({0.0F, 0.0F});
+			setNeedValue(colonist, NeedType::Hunger, 100.0F);
+			setNeedValue(colonist, NeedType::Thirst, 100.0F);
+			setNeedValue(colonist, NeedType::Energy, 100.0F);
+			setNeedValue(colonist, NeedType::Bladder, 100.0F);
+			Skills skills;
+			skills.setLevel("Construction", 5.0F);
+			world->addComponent<Skills>(colonist, std::move(skills));
+			addKnownEntity(colonist, {2.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
+			return colonist;
+		};
+		const EntityID member = worker();
+		const EntityID leaver = worker();
+		leaveColony(*world, leaver);
+
+		const auto blueprintAt = [&](glm::vec2 at, StructureBlueprint::BuildPhase phase, float workDone, bool demolishing, GoalType type) {
+			const EntityID blueprint = world->createEntity();
+			world->addComponent<Position>(blueprint, Position{at});
+			world->addComponent<Structure>(blueprint, Structure{StructureKind::Foundation, /*graphId=*/0});
+			StructureBlueprint bp;
+			bp.phase = phase;
+			bp.workTotal = 50.0F;
+			bp.workDone = workDone;
+			bp.demolishing = demolishing;
+			world->addComponent<StructureBlueprint>(blueprint, bp);
+			GoalTask goal;
+			goal.type = type;
+			goal.owner = GoalOwner::ConstructionGoalSystem;
+			goal.destinationEntity = blueprint;
+			goal.destinationPosition = at;
+			goal.status = GoalStatus::Available;
+			GoalTaskRegistry::Get().createGoal(std::move(goal));
+		};
+		blueprintAt({3.0F, 0.0F}, StructureBlueprint::BuildPhase::Complete, 50.0F, true, GoalType::Deconstruct);
+		blueprintAt({-3.0F, 0.0F}, StructureBlueprint::BuildPhase::UnderConstruction, 0.0F, false, GoalType::Build);
+
+		const EntityID storage = world->createEntity();
+		world->addComponent<Position>(storage, Position{{4.0F, 0.0F}});
+		Inventory storageInv;
+		storageInv.maxCapacity = 5;
+		world->addComponent<Inventory>(storage, storageInv);
+		world->addComponent<StorageConfiguration>(storage, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+		GoalTask haul;
+		haul.type = GoalType::Haul;
+		haul.owner = GoalOwner::StorageGoalSystem;
+		haul.destinationEntity = storage;
+		haul.destinationPosition = {4.0F, 0.0F};
+		haul.acceptedCategory = assets::ItemCategory::RawMaterial;
+		haul.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(haul));
+
+		const EntityID station = world->createEntity();
+		world->addComponent<Position>(station, Position{{0.0F, 4.0F}});
+		makeStationNeed(station, "Pellet", 2);
+
+		world->update(0.016F);
+
+		const auto offers = [&](EntityID colonist, TaskType type) {
+			return std::ranges::any_of(getTrace(colonist)->options, [type](const EvaluatedOption& option) { return option.taskType == type; });
+		};
+		for (const TaskType type : {TaskType::Deconstruct, TaskType::Haul, TaskType::Craft, TaskType::Build}) {
+			EXPECT_TRUE(offers(member, type)) << "the member is offered task type " << static_cast<int>(type);
+			EXPECT_FALSE(offers(leaver, type)) << "the leaver is offered task type " << static_cast<int>(type);
+		}
+		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		for (const EvaluatedOption& option : getTrace(leaver)->options) {
+			EXPECT_NE(option.tier, rungs.committedWork);
+			EXPECT_NE(option.tier, rungs.opportunisticWork);
+		}
+	}
+
+	// He keeps his needs and meets them: leaving the colony takes nothing from the person.
+	TEST_F(AIDecisionSystemTest, AHumanWhoLeftTheColonyStillMeetsHisNeeds) {
+		auto colonist = createHuman({0.0F, 0.0F});
+		leaveColony(*world, colonist);
+		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
+		setNeedValue(colonist, NeedType::Hunger, 100.0F);
+		setNeedValue(colonist, NeedType::Thirst, 40.0F);
+		setNeedValue(colonist, NeedType::Energy, 100.0F);
+		setNeedValue(colonist, NeedType::Bladder, 100.0F);
+
+		world->update(0.016F);
+
+		EXPECT_TRUE(running(colonist, "common/drink_at_water"));
+	}
+
 	// =============================================================================
 	// Storage-haul sizing: a haul to a storage is sized by what the destination can ACCEPT
 	// of the specific item (Inventory::addableCount = stack headroom + freeSlots * stackSize),
@@ -3834,7 +4134,7 @@ namespace ecs::test {
 		addKnownEntity(colonist, {2.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
 
 		// A 5-slot storage with an empty Inventory, plus the StorageGoalSystem-style Haul goal
-		// pointing at it. The value under test is that the PROPOSED haul is sized by the box's room
+		// pointing at it. The value under test is that the PROPOSED haul is sized by the storage container's room
 		// in items (200), not its 5 slots.
 		auto	  storage = world->createEntity();
 		world->addComponent<Position>(storage, Position{{4.0F, 0.0F}});
@@ -3941,9 +4241,9 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->type, TaskType::Haul) << "and the colonist takes one";
 	}
 
-	// Goods a colonist carries that a box wants are delivered to it: a pack full of Ballast goes into a
-	// box that takes raw materials.
-	TEST_F(AIDecisionSystemTest, CarriedGoodsABoxWantsAreDelivered) {
+	// Goods a colonist carries that a storage container wants are delivered to it: a pack full of Ballast goes into a
+	// storage container that takes raw materials.
+	TEST_F(AIDecisionSystemTest, CarriedGoodsAStorageContainerWantsAreDelivered) {
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition ballast;
 		ballast.defName = "Ballast";
@@ -3963,9 +4263,9 @@ namespace ecs::test {
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		inventory->addItem("Ballast", 20);
 
-		const glm::vec2 boxAt{4.0F, 0.0F};
+		const glm::vec2 containerAt{4.0F, 0.0F};
 		auto			storage = world->createEntity();
-		world->addComponent<Position>(storage, Position{boxAt});
+		world->addComponent<Position>(storage, Position{containerAt});
 		Inventory storageInv;
 		storageInv.maxCapacity = 5;
 		world->addComponent<Inventory>(storage, storageInv);
@@ -3974,7 +4274,7 @@ namespace ecs::test {
 		goal.type = GoalType::Haul;
 		goal.owner = GoalOwner::StorageGoalSystem;
 		goal.destinationEntity = storage;
-		goal.destinationPosition = boxAt;
+		goal.destinationPosition = containerAt;
 		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
 		goal.status = GoalStatus::Available;
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
@@ -3987,7 +4287,7 @@ namespace ecs::test {
 		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(storage));
 		EXPECT_EQ(task->haulQuantity, 20U);
 
-		world->getComponent<Position>(colonist)->value = boxAt;
+		world->getComponent<Position>(colonist)->value = containerAt;
 		task->state = TaskState::Arrived;
 		for (int frame = 0; frame < 20 && task->type == TaskType::Haul; ++frame) {
 			world->update(0.25F);
@@ -4249,23 +4549,23 @@ namespace ecs::test {
 			addKnownEntity(colonist, {-2.0F - static_cast<float>(i), 0.0F}, trinketId, assets::CapabilityType::Carryable);
 		}
 
-		const auto makeBox = [&](glm::vec2 at, std::vector<StorageRule> rules) {
-			auto box = world->createEntity();
-			world->addComponent<Position>(box, Position{at});
-			world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const auto makeStorageContainerWithRules = [&](glm::vec2 at, std::vector<StorageRule> rules) {
+			auto container = world->createEntity();
+			world->addComponent<Position>(container, Position{at});
+			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
 			for (StorageRule& rule : rules) {
 				config.addRule(std::move(rule));
 			}
-			world->addComponent<StorageConfiguration>(box, std::move(config));
-			return box;
+			world->addComponent<StorageConfiguration>(container, std::move(config));
+			return container;
 		};
 		const glm::vec2 categoryAt{4.0F, 4.0F};
 		const glm::vec2 namedAt{-4.0F, 4.0F};
 		GoalTask category;
 		category.type = GoalType::Haul;
 		category.owner = GoalOwner::StorageGoalSystem;
-		category.destinationEntity = makeBox(categoryAt, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial},
+		category.destinationEntity = makeStorageContainerWithRules(categoryAt, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial},
 														  StorageRule{.defName = "Bread", .category = assets::ItemCategory::Food}});
 		category.destinationPosition = categoryAt;
 		category.acceptedCategory = assets::ItemCategory::RawMaterial;
@@ -4275,7 +4575,7 @@ namespace ecs::test {
 		GoalTask named;
 		named.type = GoalType::Haul;
 		named.owner = GoalOwner::StorageGoalSystem;
-		named.destinationEntity = makeBox(namedAt, {StorageRule{.defName = "Pellet", .category = assets::ItemCategory::RawMaterial}});
+		named.destinationEntity = makeStorageContainerWithRules(namedAt, {StorageRule{.defName = "Pellet", .category = assets::ItemCategory::RawMaterial}});
 		named.destinationPosition = namedAt;
 		named.acceptedDefNameIds = {pelletId, pelletId};
 		named.status = GoalStatus::Available;
@@ -4630,15 +4930,15 @@ namespace ecs::test {
 	// Taking control mid-action abandons the in-progress Action too, not just the Task. Otherwise
 	// ActionSystem (which starts a new action only when the current one is inactive) would later run
 	// the stale action against whatever task the colonist picks up after release, applying a
-	// mismatched effect. Uses a non-interruptable Toilet -- the case the normal task-switch path is
+	// mismatched effect. Uses a non-interruptable Eat -- the case the normal task-switch path is
 	// structurally forbidden from abandoning, which taking control abandons unconditionally.
 	TEST_F(AIDecisionSystemTest, EnterControlClearsInProgressAction) {
 		auto colonist = createColonist({0.0F, 0.0F});
-		Action relieving;
-		relieving.type = ActionType::Toilet;
-		relieving.state = ActionState::InProgress;
-		relieving.interruptable = false;
-		world->addComponent<Action>(colonist, relieving);
+		Action eating;
+		eating.type = ActionType::Eat;
+		eating.state = ActionState::InProgress;
+		eating.interruptable = false;
+		world->addComponent<Action>(colonist, eating);
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
@@ -5193,7 +5493,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	// The whole frame pipeline a need action runs through: AI, nav, movement, physics, and actions,
-	// over a built mesh with a pond. A ground-fallback need action (Sleep, Eat from inventory, Toilet)
+	// over a built mesh with a pond. A ground-fallback need action (Sleep, Eat from inventory, a relief)
 	// starts in place with the movement target switched off, so whatever velocity the colonist was
 	// walking at when it decided must not carry it anywhere for the action's duration.
 	class NeedActionInPlaceTest : public AIDecisionFirstMeshTest {
@@ -5245,16 +5545,16 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Energy);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
 		ASSERT_TRUE(action->isActive());
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		const glm::vec2 bedSpot = task->targetPosition;
 
 		const Stillness still = stepThroughAction(colonist, bedSpot);
 		EXPECT_FALSE(action->isActive()) << "the sleep never finished";
 		EXPECT_EQ(still.maxSpeed, 0.0F) << "the sleeper kept a walking velocity";
 		EXPECT_LT(still.maxDrift, 1e-4F) << "the sleeper slid away from where it lay down";
-		EXPECT_FLOAT_EQ(getNeeds(colonist)->energy().value, 50.0F) << "ground sleep restores 30, every time";
+		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Energy).value, 50.0F) << "ground sleep restores 30, every time";
 	}
 
 	TEST_F(NeedActionInPlaceTest, ToiletStartedMidStrideLeavesBioPileUnderColonist) {
@@ -5266,7 +5566,7 @@ namespace ecs::test {
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
 		ASSERT_TRUE(action->isActive());
-		ASSERT_EQ(action->type, ActionType::Toilet);
+		ASSERT_TRUE(performing(colonist, "human/defecate"));
 		const glm::vec2 squatSpot = task->targetPosition;
 
 		const Stillness still = stepThroughAction(colonist, squatSpot);
@@ -5287,30 +5587,30 @@ namespace ecs::test {
 	}
 
 	// Sleep is interruptable: a critical need wakes a colonist sleeping off a non-critical one, and the
-	// Sleep action goes with the task it served. The toilet starts in place, so the Toilet action must
+	// Sleep action goes with the task it served. The relief starts in place, so its action must
 	// start on the switch's own tick and run, not wait out a stale Sleep whose completion would clear
-	// the toilet task undone (WOR-820).
+	// the relief task undone (WOR-820).
 	TEST_F(NeedActionInPlaceTest, WokenSleeperCarriesOutTheNewTask) {
 		const auto colonist = createActingColonist({-8.0F, 6.0F});
 		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Energy);
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		world->update(kTick);
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		getNeeds(colonist)->get(NeedType::Digestion).value = 5.0F;
 		world->update(kTick);
-		ASSERT_EQ(task->needToFulfill, NeedType::Digestion) << "the critical need did not wake the sleeper";
-		EXPECT_EQ(action->type, ActionType::Toilet) << "the Sleep action outlived the task it served";
+		ASSERT_TRUE(running(colonist, "human/relieve_bowels")) << "the critical need did not wake the sleeper";
+		EXPECT_TRUE(performing(colonist, "human/defecate")) << "the Sleep action outlived the task it served";
 
 		const glm::vec2 squatSpot = task->targetPosition;
 		stepThroughAction(colonist, squatSpot);
 		EXPECT_FALSE(action->isActive()) << "the toilet action never finished";
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Digestion).value, 5.0F) << "the toilet task ended undone";
-		EXPECT_LT(getNeeds(colonist)->energy().value, 25.0F) << "the interrupted sleep paid out";
+		EXPECT_LT(getNeeds(colonist)->get(NeedType::Energy).value, 25.0F) << "the interrupted sleep paid out";
 		bool bioPile = false;
 		for (auto [entity, appearance] : world->view<Appearance>()) {
 			bioPile = bioPile || appearance.defName == "Misc_BioPile";
@@ -5328,8 +5628,8 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Energy);
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		getNeeds(colonist)->get(NeedType::Thirst).value = 5.0F;
 		world->update(kTick);
@@ -5339,14 +5639,14 @@ namespace ecs::test {
 
 		for (int i = 0; i < 400 && !performing(colonist, "common/drink"); ++i) {
 			world->update(kTick);
-			EXPECT_NE(action->type, ActionType::Sleep) << "the Sleep came back";
+			EXPECT_FALSE(performing(colonist, "human/sleep")) << "the Sleep came back";
 		}
 		ASSERT_TRUE(performing(colonist, "common/drink")) << "never began drinking on arrival";
 		for (int i = 0; i < 200 && action->isActive(); ++i) {
 			world->update(kTick);
 		}
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Thirst).value, 5.0F) << "the drink task ended undone";
-		EXPECT_LT(getNeeds(colonist)->energy().value, 25.0F) << "the interrupted sleep paid out";
+		EXPECT_LT(getNeeds(colonist)->get(NeedType::Energy).value, 25.0F) << "the interrupted sleep paid out";
 	}
 
 	TEST_F(NeedActionInPlaceTest, GrubbyColonistWalksToKnownWaterAndWashes) {
@@ -5528,6 +5828,753 @@ namespace ecs::test {
 		EXPECT_LT(glm::distance(*wash->targetPosition, otherShore), 1.0F) << "the wash goes to the other shore";
 	}
 
+	// The player's orders (queries-and-chains.md, Idle and player orders), on the shipped `relieve_here` order and its
+	// chain, in a meshed world where the colonist walks: an order is held on him, offered on the player_order rung, run to
+	// its end, and then dropped.
+	class PlayerOrderTest : public NeedActionInPlaceTest {
+	  protected:
+		/// Give `colonist` the shipped `relieve_here` order on the ground at `at`.
+		AIDecisionSystem::OrderRefusal relieveAt(EntityID colonist, glm::vec2 at) {
+			ChainTarget target;
+			target.kind = ChainTarget::Kind::Place;
+			target.position = at;
+			target.goal = at;
+			return world->getSystem<AIDecisionSystem>().issueOrder(colonist, ecs::testing::shippedEntries().findOrder("relieve_here"), target);
+		}
+
+		[[nodiscard]] const PlayerOrder* held(EntityID colonist) { return world->getComponent<PlayerOrder>(colonist); }
+
+		/// The order's row of his last decision; none when he held no order then.
+		[[nodiscard]] const EvaluatedOption* orderOption(EntityID colonist) {
+			const auto& options = getTrace(colonist)->options;
+			const auto	found = std::ranges::find(options, rungs().playerOrder, &EvaluatedOption::tier);
+			return found != options.end() ? &*found : nullptr;
+		}
+
+		[[nodiscard]] static const assets::DecisionRungs& rungs() { return assets::PriorityConfig::Get().decisionRungs(); }
+
+		void finishAction(EntityID colonist) {
+			const Action& action = *world->getComponent<Action>(colonist);
+			for (int tick = 0; tick < 300 && action.isActive(); ++tick) {
+				world->update(kTick);
+			}
+		}
+
+		/// `colonist` carries two pebbles a craft station at kSpot needs for a queued job: committed work, its goal a haul
+		/// whose root is the craft.
+		void carryForACraft(EntityID colonist) {
+			auto& registry = assets::AssetRegistry::Get();
+			if (registry.getDefinition("Order_Pebble") == nullptr) {
+				assets::AssetDefinition pebble;
+				pebble.defName = "Order_Pebble";
+				pebble.label = "Pebble";
+				pebble.handsRequired = 1;
+				pebble.category = assets::ItemCategory::RawMaterial;
+				pebble.capabilities.carryable = assets::CarryableCapability{1};
+				pebble.itemProperties = assets::ItemProperties{};
+				pebble.itemProperties->stackSize = 50;
+				pebble.itemProperties->massKg = 0.5F;
+				registry.registerTestDefinition(std::move(pebble));
+			}
+			const uint32_t pebbleId = registry.getDefNameId("Order_Pebble");
+			const auto	   station = world->createEntity();
+			world->addComponent<Position>(station, Position{kSpot});
+			makeStationNeed(station, "Order_Pebble", 2);
+
+			GoalTask craft;
+			craft.type = GoalType::Craft;
+			craft.owner = GoalOwner::CraftingGoalSystem;
+			craft.destinationEntity = station;
+			craft.destinationPosition = kSpot;
+			craft.status = GoalStatus::Blocked;
+			const uint64_t craftId = GoalTaskRegistry::Get().createGoal(std::move(craft));
+			GoalTask haul;
+			haul.type = GoalType::Haul;
+			haul.owner = GoalOwner::CraftingGoalSystem;
+			haul.destinationEntity = station;
+			haul.destinationPosition = kSpot;
+			haul.acceptedDefNameIds = {pebbleId};
+			haul.parentGoalId = craftId;
+			haul.status = GoalStatus::Available;
+			GoalTaskRegistry::Get().createGoal(std::move(haul));
+
+			world->getComponent<Inventory>(colonist)->addItem("Order_Pebble", 2);
+		}
+
+		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
+		static constexpr glm::vec2 kSpot{-14.0F, 6.0F};
+	};
+
+	// Ordered while asleep on an ordinary need, he wakes and relieves himself where he was told: the order's rung is above
+	// the ordinary need's, and every surface reads the order's label.
+	TEST_F(PlayerOrderTest, AnOrderOutranksAnOrdinaryNeedAndWakesASleeper) {
+		const auto colonist = createActingColonist(kStart);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+
+		const glm::vec2 here = world->getComponent<Position>(colonist)->value;
+		ASSERT_EQ(relieveAt(colonist, here), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		EXPECT_TRUE(running(colonist, "relieve_at_target"));
+		EXPECT_TRUE(performing(colonist, "human/urinate"));
+		EXPECT_EQ(getTask(colonist)->priorityTier, rungs().playerOrder);
+		const EvaluatedOption* order = orderOption(colonist);
+		ASSERT_NE(order, nullptr);
+		EXPECT_EQ(order->status, OptionStatus::Selected);
+		const auto& options = getTrace(colonist)->options;
+		const auto	sleep = std::ranges::find_if(options, [](const EvaluatedOption& option) {
+			 return option.taskType == TaskType::Chain && option.needType == NeedType::Energy;
+		 });
+		ASSERT_NE(sleep, options.end());
+		EXPECT_EQ(sleep->tier, rungs().ordinaryNeed);
+		EXPECT_LT(order->tier, sleep->tier) << "the order's rung is above the ordinary need's";
+
+		EXPECT_EQ(getTask(colonist)->reason, "Relieve self");
+		EXPECT_EQ(describeOption(*world, *getTrace(colonist)->getSelected()), "Relieve self");
+		const std::string* label = world->getSystem<AIDecisionSystem>().orderLabelOf(*getTask(colonist));
+		ASSERT_NE(label, nullptr);
+		EXPECT_EQ(*label, "Relieve self");
+	}
+
+	// Carrying pebbles a craft station's job needs, he hauls them on the committed_work rung; an order outranks the haul.
+	TEST_F(PlayerOrderTest, AnOrderOutranksCommittedWork) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->type, TaskType::Haul) << "he carries the pebbles to the station";
+
+		ASSERT_EQ(relieveAt(colonist, world->getComponent<Position>(colonist)->value), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		const auto& options = getTrace(colonist)->options;
+		const auto	haul = std::ranges::find(options, TaskType::Haul, &EvaluatedOption::taskType);
+		ASSERT_NE(haul, options.end()) << "the haul is still on offer";
+		EXPECT_EQ(haul->tier, rungs().committedWork);
+		ASSERT_NE(orderOption(colonist), nullptr);
+		EXPECT_EQ(orderOption(colonist)->status, OptionStatus::Selected);
+		EXPECT_LT(orderOption(colonist)->tier, haul->tier);
+		EXPECT_TRUE(running(colonist, "relieve_at_target"));
+		EXPECT_TRUE(performing(colonist, "human/urinate"));
+	}
+
+	// An order keeps the work he set down for it, as a need does: his haul's goods stay committed, and once the order
+	// ends he carries them on under the same instance.
+	TEST_F(PlayerOrderTest, AnOrderKeepsTheHaulItInterruptsForAfter) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->type, TaskType::Haul);
+		const uint64_t haulInstance = getTask(colonist)->instanceId;
+
+		ASSERT_EQ(relieveAt(colonist, world->getComponent<Position>(colonist)->value), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		ASSERT_TRUE(getTask(colonist)->suspended.has_value()) << "the order keeps the haul as his suspended record";
+		EXPECT_EQ(getTask(colonist)->suspended->instanceId, haulInstance);
+
+		finishAction(colonist);
+		for (int tick = 0; tick < 10 && getTask(colonist)->type != TaskType::Haul; ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(getTask(colonist)->type, TaskType::Haul) << "he goes back to his haul";
+		EXPECT_EQ(getTask(colonist)->instanceId, haulInstance) << "under the same instance, adopted from the record";
+	}
+
+	// A critical need comes before a held order, as the ladder ranks critical_need (and low_mood) above player_order; the
+	// order waits on him and runs once the need no longer outranks it.
+	TEST_F(PlayerOrderTest, ACriticalNeedComesBeforeAHeldOrder) {
+		const std::vector<std::string>& ladder = assets::PriorityConfig::Get().rungs();
+		const auto						position = [&ladder](std::string_view rung) { return std::ranges::find(ladder, rung) - ladder.begin(); };
+		EXPECT_LT(position("critical_need"), position("player_order"));
+		EXPECT_LT(position("low_mood"), position("player_order"));
+
+		const auto colonist = createActingColonist(kStart);
+		getNeeds(colonist)->get(NeedType::Energy).value = 5.0F;
+		ASSERT_EQ(relieveAt(colonist, world->getComponent<Position>(colonist)->value), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		EXPECT_TRUE(running(colonist, "human/sleep"));
+		EXPECT_EQ(getTask(colonist)->priorityTier, rungs().criticalNeed);
+		const EvaluatedOption* order = orderOption(colonist);
+		ASSERT_NE(order, nullptr);
+		EXPECT_EQ(order->status, OptionStatus::Available) << "offered, and passed over for the critical need";
+		ASSERT_NE(held(colonist), nullptr) << "the order waits on him";
+		EXPECT_FALSE(held(colonist)->started);
+
+		finishAction(colonist);
+		for (int tick = 0; tick < 10 && !running(colonist, "relieve_at_target"); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(running(colonist, "relieve_at_target")) << "the order runs once the need is no longer critical";
+	}
+
+	// An order held behind a critical need survives a decision at which it cannot be done (a route verdict on its spot):
+	// it could not have won there, and once his belief moves the verdict goes and the order runs after the need.
+	TEST_F(PlayerOrderTest, AHeldOrderOutlivesAVerdictWhileAHigherRungRuns) {
+		const auto colonist = createActingColonist(kStart);
+		auto*	   memory = world->getComponent<Memory>(colonist);
+		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory->beliefVersion};
+		// The key mirrors verdictKey(0, spot) in AIDecisionSystem.cpp.
+		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(kSpot, 0), now, aiTick());
+		getNeeds(colonist)->get(NeedType::Energy).value = 5.0F;
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		ASSERT_TRUE(running(colonist, "human/sleep"));
+		ASSERT_NE(orderOption(colonist), nullptr);
+		EXPECT_EQ(orderOption(colonist)->status, OptionStatus::NoSource) << "no known way to the spot at this decision";
+		ASSERT_NE(held(colonist), nullptr) << "behind the critical need the order waits";
+
+		// He learns something while he sleeps: his belief moves, and the verdict made under the old one is forgotten.
+		++memory->beliefVersion;
+		finishAction(colonist);
+		for (int tick = 0; tick < 10 && !running(colonist, "relieve_at_target"); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(running(colonist, "relieve_at_target")) << "the order runs once the need lets him go";
+	}
+
+	// A second order replaces the first even when it cannot be done: he stops the first, the second is dropped, and he
+	// decides for himself.
+	TEST_F(PlayerOrderTest, AnOrderThatCannotBeDoneStillReplacesTheRunningOne) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
+
+		ASSERT_EQ(relieveAt(colonist, {5000.0F, 5000.0F}), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		EXPECT_EQ(held(colonist), nullptr) << "the second order is dropped";
+		EXPECT_FALSE(running(colonist, "relieve_at_target")) << "the first order is not carried on";
+		for (int tick = 0; tick < 20; ++tick) {
+			world->update(kTick);
+			ASSERT_FALSE(running(colonist, "relieve_at_target")) << "tick " << tick;
+		}
+	}
+
+	// The order's chain runs to its end at the spot he was sent to, though no need of his seeks there (an order is no need
+	// chain, so its walk is not re-checked on arrival); then the order is dropped and he decides for himself.
+	TEST_F(PlayerOrderTest, AnOrderRunsToItsEndThenHeDecidesForHimself) {
+		const auto colonist = createActingColonist(kStart);
+		getNeeds(colonist)->get(NeedType::Bladder).value = 80.0F;
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "the spot is a walk away";
+
+		const Action& action = *world->getComponent<Action>(colonist);
+		for (int tick = 0; tick < 400 && !action.isActive(); ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, "relieve_at_target")) << "the order was dropped on the way, tick " << tick;
+		}
+		EXPECT_TRUE(performing(colonist, "human/urinate"));
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kSpot), 1.0F);
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Bladder).value, 100.0F);
+
+		for (int tick = 0; tick < 10 && held(colonist) != nullptr; ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(held(colonist), nullptr) << "the order ended with its chain";
+		EXPECT_FALSE(running(colonist, "relieve_at_target"));
+		EXPECT_EQ(orderOption(colonist), nullptr) << "his decision offers no order";
+		EXPECT_TRUE(getTask(colonist)->isActive()) << "he decides for himself";
+	}
+
+	// The shipped relieve_here on the ground where he stands: no walk, and the relief starts in the update he decides.
+	TEST_F(PlayerOrderTest, RelieveHereRelievesWhereHeStands) {
+		const auto colonist = createActingColonist(kStart);
+		getNeeds(colonist)->get(NeedType::Bladder).value = 60.0F;
+		const glm::vec2 here = world->getComponent<Position>(colonist)->value;
+		ASSERT_EQ(relieveAt(colonist, here), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		EXPECT_TRUE(running(colonist, "relieve_at_target"));
+		EXPECT_EQ(getTask(colonist)->state, TaskState::Arrived);
+		EXPECT_TRUE(performing(colonist, "human/urinate"));
+		finishAction(colonist);
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, here), 0.1F);
+		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Bladder).value, 100.0F);
+	}
+
+	// No queue of player commands: a second order replaces the first, mid-walk.
+	TEST_F(PlayerOrderTest, ASecondOrderReplacesTheFirst) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
+
+		const glm::vec2 here = world->getComponent<Position>(colonist)->value;
+		ASSERT_EQ(relieveAt(colonist, here), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		ASSERT_NE(held(colonist), nullptr);
+		EXPECT_LT(glm::distance(held(colonist)->target.position, here), 0.01F) << "the second order is the one held";
+		EXPECT_TRUE(running(colonist, "relieve_at_target"));
+		EXPECT_LT(glm::distance(getTask(colonist)->chain.target.position, here), 0.01F) << "he runs the second order";
+		EXPECT_TRUE(performing(colonist, "human/urinate"));
+	}
+
+	// An order on ground he has no way to is dropped at the decision that finds so, and not offered again.
+	TEST_F(PlayerOrderTest, AnOrderThatCannotBeDoneIsDropped) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_EQ(relieveAt(colonist, {5000.0F, 5000.0F}), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		EXPECT_FALSE(running(colonist, "relieve_at_target"));
+		EXPECT_EQ(held(colonist), nullptr) << "dropped, not held to be offered again";
+		const EvaluatedOption* order = orderOption(colonist);
+		ASSERT_NE(order, nullptr) << "the decision that dropped it shows why";
+		EXPECT_EQ(order->status, OptionStatus::NoSource);
+		for (int tick = 0; tick < 10; ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(orderOption(colonist), nullptr);
+	}
+
+	// Direct control wins over an order: taking it drops the order he holds, and a colonist under it takes none.
+	TEST_F(PlayerOrderTest, DirectControlWinsOverAnOrder) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		decisions.enterControl(colonist);
+		EXPECT_EQ(held(colonist), nullptr);
+		EXPECT_FALSE(running(colonist, "relieve_at_target"));
+		EXPECT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::UnderDirectControl);
+		EXPECT_EQ(held(colonist), nullptr);
+
+		decisions.releaseControl(colonist);
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "relieve_at_target")) << "released, he decides afresh with no order";
+	}
+
+	// Only a colony member is the player's to order; one who leaves drops the order he holds.
+	TEST_F(PlayerOrderTest, OnlyAColonyMemberIsOrdered) {
+		const auto stranger = createActingColonist(kStart);
+		leaveColony(*world, stranger);
+		EXPECT_EQ(relieveAt(stranger, kStart), AIDecisionSystem::OrderRefusal::NotAMember);
+		EXPECT_EQ(held(stranger), nullptr);
+
+		const auto colonist = createActingColonist(kStart);
+		getNeeds(colonist)->get(NeedType::Energy).value = 5.0F;
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_NE(held(colonist), nullptr) << "waiting behind the critical need";
+		leaveColony(*world, colonist);
+		getTask(colonist)->timeSinceEvaluation = reEvalInterval();
+		world->update(kTick);
+		EXPECT_EQ(held(colonist), nullptr);
+	}
+
+	// Relief settled where the walk ends (queries-and-chains.md, Relief decided on arrival), on the shipped chains. A bio
+	// pile he remembers 6 m west draws the relief spot onto it, so each trip is a walk, and no decision of the interval
+	// falls on the way, so only the re-check where the walk ends sees what changed.
+	class ReliefOnArrivalTest : public NeedActionInPlaceTest {
+	  protected:
+		void SetUp() override {
+			NeedActionInPlaceTest::SetUp();
+			world->getSystem<ActionSystem>().addActionObserver([this](const ActionEvent& event) {
+				if (event.moment == ActionMoment::Started && event.action.valid()) {
+					started.push_back(ecs::testing::shippedEntries().actions[event.action.index].id);
+				}
+			});
+		}
+
+		EntityID createRelieving() {
+			const auto colonist = createActingColonist(kStart);
+			addKnownEntity(colonist, kPile, kBioPileDefId, assets::CapabilityType::Waste);
+			return colonist;
+		}
+
+		/// He sets out on `chain`, toward the spot on the pile.
+		void setsOut(EntityID colonist, std::string_view chain) {
+			world->update(kTick);
+			ASSERT_TRUE(running(colonist, chain));
+			ASSERT_EQ(getTask(colonist)->state, TaskState::Moving) << "the spot on the pile is a walk away";
+			ASSERT_LT(glm::distance(getTask(colonist)->chain.stepTarget.position, kPile), 0.5F);
+		}
+
+		/// The trip walked to where it ends, with no decision of the interval on the way.
+		void walkToTheEnd(EntityID colonist) {
+			const Action& action = *world->getComponent<Action>(colonist);
+			for (int tick = 0; tick < 400 && getTask(colonist)->state == TaskState::Moving && !action.isActive(); ++tick) {
+				getTask(colonist)->timeSinceEvaluation = 0.0F;
+				world->update(kTick);
+			}
+		}
+
+		void finishAction(EntityID colonist) {
+			const Action& action = *world->getComponent<Action>(colonist);
+			for (int tick = 0; tick < 200 && action.isActive(); ++tick) {
+				world->update(kTick);
+			}
+		}
+
+		[[nodiscard]] float need(EntityID colonist, NeedType type) { return getNeeds(colonist)->get(type).value; }
+
+		/// A bed he remembers at `at` (kPile, 6 m from where he stands), of a sleepable definition at quality 70.
+		void rememberBed(EntityID colonist, glm::vec2 at = kPile) {
+			auto& registry = assets::AssetRegistry::Get();
+			if (registry.getDefinition("Test_Bed") == nullptr) {
+				assets::AssetDefinition bed;
+				bed.defName = "Test_Bed";
+				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
+				registry.registerTestDefinition(std::move(bed));
+			}
+			const uint32_t bed = registry.getDefNameId("Test_Bed");
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(at, bed, registry.getCapabilityMask(bed));
+		}
+
+		/// Whether his task holds a use claim on the bed at `at`.
+		[[nodiscard]] bool holdsBed(EntityID colonist, glm::vec2 at = kPile) {
+			const uint64_t key = hashWorldEntity(at, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
+			return std::ranges::any_of(getTask(colonist)->claims, [key](const Claim& claim) {
+				return claim.kind() == ClaimKind::Use && claim.target() == key;
+			});
+		}
+
+		[[nodiscard]] int piles() {
+			int count = 0;
+			for (auto [entity, appearance] : world->view<Appearance>()) {
+				count += appearance.defName == "Misc_BioPile" ? 1 : 0;
+			}
+			return count;
+		}
+
+		std::vector<std::string> started;
+
+		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
+		static constexpr glm::vec2 kPile{-14.0F, 6.0F};
+		static constexpr uint32_t  kBioPileDefId = 1005;
+	};
+
+	// Set out for the bladder, the bowels cross seek on the way: both, in one stop where the walk ends, with no second walk.
+	TEST_F(ReliefOnArrivalTest, SetOutForTheBladderWithTheBowelsCrossingSeekOnTheWayRelievesBothInOneStop) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bladder"));
+		const glm::vec2 walkedTo = getTask(colonist)->chain.stepTarget.position;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_TRUE(running(colonist, "human/relieve_both"));
+		EXPECT_TRUE(performing(colonist, "human/relieve_both")) << "both, in the update the walk ended";
+		EXPECT_LE(glm::distance(getTask(colonist)->chain.stepTarget.position, walkedTo), ActionSystem::kSameSpotMeters) << "no second walk";
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// Set out for both, both still below seek where the walk ends: both.
+	TEST_F(ReliefOnArrivalTest, SetOutForBothWithBothStillSeekingRelievesBoth) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_both"));
+
+		walkToTheEnd(colonist);
+		EXPECT_TRUE(performing(colonist, "human/relieve_both"));
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// Set out for both, the bowels restored on the way: the bladder alone, where the walk ends, and no pile.
+	TEST_F(ReliefOnArrivalTest, SetOutForBothWithOneRestoredOnTheWayRelievesOnlyTheOneStillNeeded) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_both"));
+		const glm::vec2 walkedTo = getTask(colonist)->chain.stepTarget.position;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 90.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_TRUE(running(colonist, "human/relieve_bladder"));
+		EXPECT_TRUE(performing(colonist, "human/urinate"));
+		EXPECT_LE(glm::distance(getTask(colonist)->chain.stepTarget.position, walkedTo), ActionSystem::kSameSpotMeters) << "no second walk";
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 90.0F) << "the need met on the way is not acted on";
+		EXPECT_EQ(started, std::vector<std::string>{"human/urinate"});
+		EXPECT_EQ(piles(), 0);
+	}
+
+	// Set out for the bladder, restored on the way: nothing where the walk ends, and he decides again at once. On main he
+	// relieved the need he came for whatever its level; the one deliberate difference.
+	TEST_F(ReliefOnArrivalTest, SetOutForTheBladderRestoredOnTheWayDoesNothingWhereTheWalkEnds) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bladder"));
+		getNeeds(colonist)->get(NeedType::Bladder).value = 90.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_FALSE(running(colonist, "human/relieve_bladder")) << "the trip ended where the walk did";
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "it ended where the walk did";
+		world->update(kTick);
+		EXPECT_TRUE(started.empty());
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 90.0F);
+		EXPECT_EQ(piles(), 0);
+	}
+
+	// A bed 6 m off is taken before the ground he stands on: he walks there holding it, lies down asleep, and the bed's
+	// quality, 70, pays 42 of the 60 at the end, when the bed is his no longer.
+	TEST_F(ReliefOnArrivalTest, ATiredColonistWalksToHisBedAndSleepsThereAtItsQuality) {
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		EXPECT_EQ(getTask(colonist)->reason, "Energy at 20% (6m away)");
+		EXPECT_TRUE(getTask(colonist)->boundForSleep) << "bound for sleep from the choice, the walk included";
+		EXPECT_TRUE(holdsBed(colonist)) << "the bed is his from when he sets out";
+
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		EXPECT_TRUE(getTask(colonist)->boundForSleep);
+		EXPECT_TRUE(holdsBed(colonist)) << "and while he sleeps";
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "asleep at the bed";
+		finishAction(colonist);
+		EXPECT_FALSE(getTask(colonist)->boundForSleep) << "awake once the sleep ends";
+		EXPECT_FALSE(holdsBed(colonist)) << "released when he wakes";
+		EXPECT_NEAR(need(colonist, NeedType::Energy), 62.0F, 1e-4F) << "60 at the bed's 70 of 100";
+		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"});
+	}
+
+	// Two tired colonists and one bed: the first to choose holds it, and the second, passing it over, sleeps where he
+	// stands.
+	TEST_F(ReliefOnArrivalTest, TwoTiredColonistsAndOneBedOneTakesItTheOtherSleepsOnTheGround) {
+		const glm::vec2 secondAt = kStart + glm::vec2(0.0F, 1.0F);
+		const auto		first = createActingColonist(kStart);
+		const auto		second = createActingColonist(secondAt);
+		rememberBed(first);
+		rememberBed(second);
+		getNeeds(first)->get(NeedType::Energy).value = 20.0F;
+		getNeeds(second)->get(NeedType::Energy).value = 20.0F;
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "human/sleep"));
+		ASSERT_TRUE(running(second, "human/sleep"));
+		const bool firstHasIt = glm::distance(getTask(first)->chain.stepTarget.position, kPile) < 0.5F;
+		const EntityID inBed = firstHasIt ? first : second;
+		const EntityID onGround = firstHasIt ? second : first;
+		EXPECT_LT(glm::distance(getTask(inBed)->chain.stepTarget.position, kPile), 0.5F) << "one has the bed";
+		EXPECT_TRUE(holdsBed(inBed));
+		EXPECT_LT(
+			glm::distance(getTask(onGround)->chain.stepTarget.position, world->getComponent<Position>(onGround)->value), 0.5F
+		) << "the other the ground where he stands";
+		EXPECT_FALSE(holdsBed(onGround));
+	}
+
+	// Two tired colonists and two beds: one each.
+	TEST_F(ReliefOnArrivalTest, TwoTiredColonistsAndTwoBedsTakeOneEach) {
+		const glm::vec2 otherBed = kPile + glm::vec2(0.0F, 3.0F);
+		const auto		first = createActingColonist(kStart);
+		const auto		second = createActingColonist(kStart + glm::vec2(0.0F, 1.0F));
+		for (const EntityID colonist : {first, second}) {
+			rememberBed(colonist);
+			rememberBed(colonist, otherBed);
+			getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		}
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "human/sleep"));
+		ASSERT_TRUE(running(second, "human/sleep"));
+		EXPECT_TRUE(holdsBed(first) != holdsBed(second)) << "the bed at kPile is one colonist's";
+		EXPECT_TRUE(holdsBed(first, otherBed) != holdsBed(second, otherBed)) << "and the other bed the other's";
+	}
+
+	// A bed crated under him is forgotten when he sees it (vision forgets a re-crated item, VisionSystemTest), and that
+	// ends the sleep unpaid: no Energy, no finished sleep for a thought to come of, and the bed no longer his.
+	TEST_F(ReliefOnArrivalTest, ASleepEndsUnpaidWhenHisBedIsCratedUnderHim) {
+		std::vector<std::string> finished;
+		world->getSystem<ActionSystem>().addActionObserver([&finished](const ActionEvent& event) {
+			if (event.moment == ActionMoment::Finished && event.action.valid()) {
+				finished.push_back(ecs::testing::shippedEntries().actions[event.action.index].id);
+			}
+		});
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		world->update(1.0F);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+
+		world->getComponent<Memory>(colonist)->forgetWorldEntity(kPile, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
+		world->update(kTick);
+		EXPECT_FALSE(
+			running(colonist, "human/sleep") && glm::distance(getTask(colonist)->chain.stepTarget.position, kPile) < 0.5F &&
+			getTask(colonist)->chain.stepTarget.kind == ChainTarget::Kind::Thing
+		) << "the sleep at the bed ends (one on the ground may follow)";
+		EXPECT_FALSE(holdsBed(colonist));
+		EXPECT_LT(need(colonist, NeedType::Energy), 20.0F + 1.0F) << "nothing paid";
+		EXPECT_TRUE(std::ranges::find(finished, "human/sleep") == finished.end()) << "no finished sleep";
+	}
+
+	// Woken by a critical need, he lets the bed go.
+	TEST_F(ReliefOnArrivalTest, ASleeperWokenByACriticalNeedReleasesHisBed) {
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		addKnownShore(colonist, {-14.0F, 0.0F});
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		ASSERT_TRUE(holdsBed(colonist));
+
+		getNeeds(colonist)->get(NeedType::Thirst).value = 5.0F;
+		for (int tick = 0; tick < 40 && running(colonist, "human/sleep"); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_FALSE(running(colonist, "human/sleep")) << "woken";
+		EXPECT_FALSE(holdsBed(colonist));
+	}
+
+	// Leaving the colony on his way to bed, he decides again, and the bed is not held past that decision unless he takes
+	// it again for the sleep he still needs.
+	TEST_F(ReliefOnArrivalTest, LeavingTheColonyOnTheWayToBedHoldsItOnlyForTheSleepHeStillTakes) {
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		ASSERT_TRUE(holdsBed(colonist));
+
+		leaveColony(*world, colonist);
+		world->update(kTick);
+		EXPECT_EQ(holdsBed(colonist), running(colonist, "human/sleep")) << "the claim lives on his sleep and nowhere else";
+	}
+
+	// Set out for his bed, Energy restored on the way: he does not lie down where the walk ends. On main he slept whatever
+	// its level; the arrival re-check's difference, as for relief.
+	TEST_F(ReliefOnArrivalTest, SetOutForHisBedWithEnergyRestoredOnTheWayDoesNotLieDown) {
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		getNeeds(colonist)->get(NeedType::Energy).value = 90.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_FALSE(running(colonist, "human/sleep")) << "the trip ended where the walk did";
+		EXPECT_FALSE(holdsBed(colonist)) << "and the bed with it";
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
+		world->update(kTick);
+		EXPECT_TRUE(started.empty());
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Energy), 90.0F);
+	}
+
+	// Set out for the bladder, restored on the way while the bowels crossed seek: that trip ends where the walk does, and
+	// the next decision sets out for the bowels.
+	TEST_F(ReliefOnArrivalTest, SetOutForTheBladderRestoredWhileTheBowelsCrossedSeekEndsAndSetsOutForTheBowels) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bladder"));
+		getNeeds(colonist)->get(NeedType::Bladder).value = 90.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_FALSE(running(colonist, "human/relieve_bladder"));
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "human/relieve_bowels")) << "the next decision sets out for the bowels";
+		finishAction(colonist);
+		for (int tick = 0; tick < 400 && need(colonist, NeedType::Digestion) < 100.0F; ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 90.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/defecate"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// Set out for the bladder, the bowels cross seek on the way, with the ordinary decisions falling on the walk: the
+	// relief for both does not take over mid-walk (the running trip keeps its in-progress bonus), so the task and its
+	// route are kept and he never stops, and where the walk ends both are met in one stop.
+	TEST_F(ReliefOnArrivalTest, TheBowelsCrossingSeekMidWalkKeepTheTripAndItsRouteAndBothAreMetWhereItEnds) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_bladder"));
+		const Action& action = *world->getComponent<Action>(colonist);
+		const auto	  speed = [&] { return glm::length(world->getComponent<Velocity>(colonist)->value); };
+		for (int tick = 0; tick < 100 && speed() == 0.0F; ++tick) {
+			world->update(kTick);
+		}
+		ASSERT_GT(speed(), 0.0F) << "he never set off";
+		const uint64_t trip = getTask(colonist)->instanceId;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+
+		int stops = 0;
+		for (int tick = 0; tick < 400 && getTask(colonist)->state == TaskState::Moving && !action.isActive(); ++tick) {
+			world->update(kTick);
+			if (getTask(colonist)->state != TaskState::Moving || action.isActive()) {
+				break;
+			}
+			ASSERT_TRUE(running(colonist, "human/relieve_bladder")) << "the trip was replaced mid-walk, tick " << tick;
+			ASSERT_EQ(getTask(colonist)->instanceId, trip);
+			stops += speed() == 0.0F ? 1 : 0;
+		}
+		EXPECT_EQ(stops, 0) << "his route was dropped mid-walk";
+		EXPECT_TRUE(performing(colonist, "human/relieve_both")) << "both, where the walk ended";
+		finishAction(colonist);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 100.0F);
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Digestion), 100.0F);
+		EXPECT_EQ(started, std::vector<std::string>{"human/relieve_both"});
+		EXPECT_EQ(piles(), 1);
+	}
+
+	// Both relief needs seek on one rung, Digestion the lower: the relief for both reads by need order, Bladder, as main's
+	// tied options did (Bladder before Digestion), not by the lower need.
+	TEST_F(ReliefOnArrivalTest, TheReliefForBothReadsAsBladderWhicheverNeedIsLower) {
+		const auto colonist = createRelieving();
+		getNeeds(colonist)->get(NeedType::Bladder).value = 25.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/relieve_both"));
+		EXPECT_EQ(getTask(colonist)->reason, "Bladder at 25% (6m away)");
+	}
+
+	// Hunger and both relief needs seek on one rung, the food in his pack (0 m) nearer than the relief spot (6 m): the
+	// nearer meal ranks first, as on main, where the relief options competed on score like any need.
+	TEST_F(ReliefOnArrivalTest, ANearerMealOnTheSameRungComesBeforeTheReliefForBoth) {
+		const auto colonist = createRelieving();
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		getNeeds(colonist)->get(NeedType::Hunger).value = 40.0F;
+		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+		world->update(kTick);
+		EXPECT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
+		EXPECT_EQ(getTask(colonist)->needToFulfill, NeedType::Hunger);
+		EXPECT_EQ(world->getComponent<Action>(colonist)->type, ActionType::Eat);
+	}
+
+	// Asleep on the ground (an interruptable sleep, ordinary), both relief needs cross ordinary seek: the sleep keeps its
+	// in-progress bonus and he is not woken, as on main, where one relief option at a time competed on score.
+	TEST_F(ReliefOnArrivalTest, BothReliefNeedsCrossingSeekOnTheSleepersRungDoNotWakeHim) {
+		const auto colonist = createActingColonist(kStart);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		world->update(kTick);
+		const Action& action = *world->getComponent<Action>(colonist);
+		ASSERT_TRUE(ecs::testing::isPerforming(action, "human/sleep"));
+		getNeeds(colonist)->get(NeedType::Bladder).value = 25.0F;
+		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
+		for (int tick = 0; tick < 40; ++tick) {
+			world->update(kTick);
+			ASSERT_TRUE(ecs::testing::isPerforming(action, "human/sleep")) << "woken at tick " << tick;
+		}
+		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"}) << "no relief started while he slept";
+	}
+
 	// A critical sleeper that slides into water is snapped back ashore, which clears its task, so it
 	// re-decides; still sliding, it goes straight back in. The sleep must hold one decision throughout.
 	TEST_F(NeedActionInPlaceTest, CriticalSleeperDoesNotReDecideEveryTick) {
@@ -5540,9 +6587,9 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Energy);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
 		ASSERT_TRUE(action->isActive());
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		int		  decisions = 0;
 		glm::vec2 decidedSpot = task->targetPosition;
@@ -5602,16 +6649,21 @@ namespace ecs::test {
 		}
 
 		// With `need` at 20 (food in his pack keeps gather-food out of the way), the task he takes serves it at
-		// `expected`.
+		// `expected`: Energy the sleeping chain's, Bladder and Digestion the relief chains' (a Human's).
 		void expectNeedTarget(EntityID colonist, NeedType need, glm::vec2 expected) {
 			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 			setNeedValue(colonist, need, 20.0F);
 			world->update(kTick);
 			const Task* task = getTask(colonist);
 			ASSERT_NE(task, nullptr);
-			EXPECT_EQ(task->type, TaskType::FulfillNeed) << static_cast<int>(need);
-			EXPECT_EQ(task->needToFulfill, need);
-			EXPECT_EQ(task->targetPosition, expected) << static_cast<int>(need);
+			EXPECT_EQ(task->type, TaskType::Chain) << static_cast<int>(need);
+			EXPECT_TRUE(running(
+				colonist,
+				need == NeedType::Energy	  ? "human/sleep"
+				: need == NeedType::Bladder ? "human/relieve_bladder"
+											: "human/relieve_bowels"
+			));
+			EXPECT_EQ(task->chain.stepTarget.position, expected) << static_cast<int>(need);
 		}
 
 		static constexpr glm::vec2 kStart{0.0F, 0.0F};
@@ -5701,6 +6753,7 @@ namespace ecs::test {
 	// take the ground fallback, as when no source is known.
 	TEST_F(AIDecisionRiverTest, UnreachableBedAndToiletFallBackToGround) {
 		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		setNeedValue(colonist, NeedType::Energy, 20.0F);
 		setNeedValue(colonist, NeedType::Bladder, 20.0F);
@@ -5712,9 +6765,9 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 		for (const NeedType need : {NeedType::Energy, NeedType::Bladder}) {
-			const auto* option = findOption(*trace, [need](const EvaluatedOption& o) {
-				return o.taskType == TaskType::FulfillNeed && o.needType == need;
-			});
+			// Energy is the sleeping chain's, Bladder the relief chains'.
+			const auto* option =
+				findOption(*trace, [need](const EvaluatedOption& o) { return o.taskType == TaskType::Chain && o.needType == need; });
 			ASSERT_NE(option, nullptr);
 			EXPECT_NE(option->status, OptionStatus::NoSource) << static_cast<int>(need);
 			ASSERT_TRUE(option->targetPosition.has_value());
@@ -5724,23 +6777,46 @@ namespace ecs::test {
 		}
 	}
 
-	// The relief spot (findToiletLocation): a 3 m grid round the colonist, each point scored 100 less its
-	// distance, plus 10 x (1 - d / 8) per known waste pile within 8 m, less 20 x (1 - d / 15) per known food
-	// within 15 m. Finder-only tests mesh the band between the rivers with one colonist at kStart and ask
-	// from the origin with a memory of their own.
+	// The relief spot (the shipped `human/place_to_relieve` query): a 3 m grid round the colonist, each point scored 100
+	// less its distance, plus 10 x (1 - d / 8) per known waste pile within 8 m, less 20 x (1 - d / 15) per known food
+	// within 15 m. Spot-only tests mesh the band between the rivers with one colonist at kStart and ask from the origin
+	// with a memory of their own.
 	class RelievingSpotTest : public AIDecisionRiverTest {
 	  protected:
 		void SetUp() override {
 			AIDecisionRiverTest::SetUp();
 			world->getSystem<AIDecisionSystem>().setChunkManager(twoRiverChunks());
+			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			wireShippedChains();
 		}
 
-		[[nodiscard]] std::optional<glm::vec2> spotFromMemory(glm::vec2 from, const Memory& memory) {
-			return findToiletLocation(from, *twoRiverChunks(), *nav, memory);
+		/// The shipped relief query asked by `knower` from `from`, over `chunks`.
+		[[nodiscard]] queries::QueryResult
+		reliefQuery(EntityID knower, glm::vec2 from, world::ChunkManager& chunks, const SourceReachMemo* reach = nullptr) {
+			const Memory& memory = *world->getComponent<Memory>(knower);
+			return shippedChains.evaluator->evaluate(
+				{.query = ecs::testing::shippedEntries().findQuery("human/place_to_relieve"),
+				 .creature = knower,
+				 .position = from,
+				 .memory = &memory,
+				 .reach = reach},
+				{.navigation = nav, .chunks = &chunks}
+			);
+		}
+
+		/// The relief query's spot on the ground for `knower` from `from`; none when it falls back to where he stands.
+		[[nodiscard]] std::optional<glm::vec2> spotFromMemory(EntityID knower, glm::vec2 from) {
+			const queries::QueryResult result = reliefQuery(knower, from, *twoRiverChunks());
+			return result.target() == nullptr || result.target()->fallback ? std::nullopt : std::optional(result.target()->position);
 		}
 
 		// Asks from `from` with a memory holding only these piles and foods, kept on an entity of its own.
 		[[nodiscard]] std::optional<glm::vec2> spotFrom(glm::vec2 from, const std::vector<glm::vec2>& wastes, const std::vector<glm::vec2>& foods = {}) {
+			return spotFromMemory(knowerOf(wastes, foods), from);
+		}
+
+		/// An entity remembering only these piles and foods.
+		[[nodiscard]] EntityID knowerOf(const std::vector<glm::vec2>& wastes, const std::vector<glm::vec2>& foods) {
 			const EntityID knower = world->createEntity();
 			world->addComponent<Memory>(knower, Memory{});
 			for (const glm::vec2 waste : wastes) {
@@ -5749,7 +6825,7 @@ namespace ecs::test {
 			for (const glm::vec2 food : foods) {
 				addKnownEntity(knower, food, kFoodDefId, assets::CapabilityType::Edible);
 			}
-			return spotFromMemory(from, *world->getComponent<Memory>(knower));
+			return knower;
 		}
 
 		void addKnownWaste(EntityID colonist, glm::vec2 at) { addKnownEntity(colonist, at, kBioPileDefId, assets::CapabilityType::Waste); }
@@ -5849,18 +6925,20 @@ namespace ecs::test {
 		);
 	}
 
-	// A known latrine 12 m east is taken over the finder's spot on a pile 6 m west.
+	// A known latrine 12 m east is taken over the spot on a pile 6 m west.
 	TEST_F(RelievingSpotTest, KnownLatrineIsTakenBeforeTheGroundEvenFarther) {
-		const auto		colonist = makeColonistBetweenRivers();
+		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		const glm::vec2 latrine = kStart + glm::vec2(12.0F, 0.0F);
 		addKnownWaste(colonist, kStart + glm::vec2(-6.0F, 0.0F));
 		addKnownEntity(colonist, latrine, kToiletDefId, assets::CapabilityType::Toilet);
 		expectNeedTarget(colonist, NeedType::Bladder, latrine);
 	}
 
-	// With no latrine known, Bladder and Digestion each go to the finder's spot.
+	// With no latrine known, Bladder and Digestion each go to the spot on the ground.
 	TEST_F(RelievingSpotTest, NoLatrineGoesToTheFinderSpot) {
 		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		addKnownWaste(colonist, kStart + glm::vec2(-6.0F, 0.0F));
 		for (const NeedType need : {NeedType::Bladder, NeedType::Digestion}) {
 			getTask(colonist)->clear();
@@ -5870,16 +6948,19 @@ namespace ecs::test {
 		}
 	}
 
-	// The finder's spot had a route that failed (a verdict on it): relieve where he stands. A real failed
-	// route can't be staged on open land, so the verdict is written by hand.
-	TEST_F(RelievingSpotTest, SpotWhoseRouteFailedFallsBackToWhereTheColonistStands) {
-		const auto		colonist = makeColonistBetweenRivers();
+	// The best spot had a route that failed (a verdict on it): the query passes it over, as it passes over every target
+	// with a verdict, and takes the next spot, 3 m west (103.25). On main the hand-written finder relieved where he stood
+	// instead; the query cannot say "a verdict on the best spot falls back", and the owner rules on which the game keeps.
+	// A real failed route can't be staged on open land, so the verdict is written by hand.
+	TEST_F(RelievingSpotTest, SpotWhoseRouteFailedIsPassedOverForTheNextSpot) {
+		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		const glm::vec2 spot = kStart + glm::vec2(-6.0F, 0.0F);
 		addKnownWaste(colonist, spot);
 		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion};
 		// The key mirrors verdictKey(0, spot) in AIDecisionSystem.cpp.
 		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(spot, 0), now, 0);
-		expectNeedTarget(colonist, NeedType::Bladder, kStart);
+		expectNeedTarget(colonist, NeedType::Bladder, kStart + glm::vec2(-3.0F, 0.0F));
 	}
 
 	// No latrine and no spot (no chunk is ready, so nothing is meshed): relieve where he stands.
@@ -5887,61 +6968,41 @@ namespace ecs::test {
 		withholdChunks();
 		world->getSystem<AIDecisionSystem>().setChunkManager(pendingChunks.get());
 		const glm::vec2 standing{4.0F, -2.0F};
-		const auto		colonist = createColonist(standing);
+		const auto		colonist = createHuman(standing);
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownWaste(colonist, standing + glm::vec2(-6.0F, 0.0F));
-		ASSERT_EQ(spotFromMemory(standing, *world->getComponent<Memory>(colonist)), std::nullopt);
+		const queries::QueryResult noSpot = reliefQuery(colonist, standing, *pendingChunks);
+		ASSERT_NE(noSpot.target(), nullptr);
+		ASSERT_TRUE(noSpot.target()->fallback) << "no spot on the ground";
 		expectNeedTarget(colonist, NeedType::Bladder, standing);
 	}
 
-	// The spec's place_to_relieve query (queries-and-chains.md, The human behaviors), read by the loader, against
-	// findToiletLocation on every layout the tests above use, plus two: mirrored piles that tie (the finder keeps
-	// the first point in its scan, the query the lowest key at equal score and distance, which is the scan order),
-	// and chunks that are not ready while the mesh is. Where the finder finds no spot the query takes its fallback,
-	// where the colonist stands, as the decision does.
+	// The shipped place_to_relieve query on every layout the tests above use, plus two: mirrored piles that tie (the
+	// lowest key at equal score and distance wins, which is the grid's scan order, as the hand-written finder kept the
+	// first point in its scan), and chunks that are not ready while the mesh is. With no spot the query takes its
+	// fallback, where the colonist stands.
 	TEST_F(RelievingSpotTest, ThePlaceToRelieveQueryPicksTheFindersSpot) {
-		const assets::EntryLibrary library = queries::test_entries::loadQueryEntries(R"(<query id="place_to_relieve">
-			<from capability="toilet"/>
-			<from place="grid" spacing="3" radius="25"/>
-			<from place="here" fallback="true"/>
-			<exclude fact="on_shore"/>
-			<prefer fact="is_place"/>
-			<weigh fact="distance" by="-1"/>
-			<weigh fact="waste_nearby" by="10"/>
-			<weigh fact="food_nearby" by="-20"/>
-		</query>)");
-		ASSERT_TRUE(library.findQuery("test/place_to_relieve").valid());
-		const conditions::RowConditions rowConditions = ecs::testing::rowConditionsOf(library);
-		queries::QueryEvaluator			evaluator(library, assets::AssetRegistry::Get(), {}, rowConditions);
-		world::ChunkManager		unready(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
+		ASSERT_TRUE(ecs::testing::shippedEntries().findQuery("human/place_to_relieve").valid());
+		world::ChunkManager unready(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
 		makeColonistBetweenRivers();
 
 		const auto bothFrom = [&](glm::vec2						from,
 								  const std::vector<glm::vec2>& wastes,
 								  const std::vector<glm::vec2>& foods,
 								  world::ChunkManager&			chunks) -> std::optional<glm::vec2> {
-			const EntityID knower = world->createEntity();
-			world->addComponent<Memory>(knower, Memory{});
-			for (const glm::vec2 waste : wastes) {
-				addKnownWaste(knower, waste);
-			}
-			for (const glm::vec2 food : foods) {
-				addKnownEntity(knower, food, kFoodDefId, assets::CapabilityType::Edible);
-			}
-			const Memory&				   memory = *world->getComponent<Memory>(knower);
-			const std::optional<glm::vec2> spot = findToiletLocation(from, chunks, *nav, memory);
-			const queries::QueryWorld	   on{.navigation = nav, .chunks = &chunks};
-			const queries::QueryResult	   result = evaluator.evaluate(
-				{.query = library.findQuery("test/place_to_relieve"), .creature = knower, .position = from, .memory = &memory}, on
-			);
+			const queries::QueryResult result = reliefQuery(knowerOf(wastes, foods), from, chunks);
 			EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
 			if (result.target() == nullptr) {
-				return spot;
+				return std::nullopt;
 			}
 			EXPECT_EQ(result.target()->kind, queries::CandidateKind::Place);
-			EXPECT_EQ(result.target()->fallback, !spot.has_value()) << "at (" << from.x << ", " << from.y << ")";
-			EXPECT_EQ(result.target()->position, spot.value_or(from)) << "at (" << from.x << ", " << from.y << ")";
-			return spot;
+			if (result.target()->fallback) {
+				EXPECT_EQ(result.target()->position, from) << "the fallback is where he stands, at (" << from.x << ", " << from.y << ")";
+				return std::nullopt;
+			}
+			EXPECT_EQ(nav->componentAt(result.target()->position), nav->componentAt(from))
+				<< "a spot joined to where he stands, at (" << from.x << ", " << from.y << ")";
+			return result.target()->position;
 		};
 		world::ChunkManager& ready = *twoRiverChunks();
 		const auto			 both = [&](glm::vec2 from, const std::vector<glm::vec2>& wastes, const std::vector<glm::vec2>& foods = {}) {
@@ -5982,62 +7043,36 @@ namespace ecs::test {
 		// The chunk gate: meshed ground in chunks that are not ready has no spot.
 		EXPECT_EQ(bothFrom(kStart, {kStart + glm::vec2(-6.0F, 0.0F)}, {}, unready), std::nullopt);
 
-		// Latrines: the decision takes the nearest it can reach (nearestAdmitted), wherever the water and the piles
-		// are, and so does the query, whose place facts read 0 on a thing. A latrine 0.25 m inside the shore line
+		// Latrines: the query takes the nearest it can reach, wherever the water and the piles are, as the
+		// hand-written finder did, its place facts reading 0 on a thing. A latrine 0.25 m inside the shore line
 		// against one farther on dry ground; then a near latrine against a far one ringed by bio piles.
 		const auto latrineFrom = [&](const std::vector<glm::vec2>& latrines, const std::vector<glm::vec2>& wastes) {
-			const EntityID knower = world->createEntity();
-			world->addComponent<Memory>(knower, Memory{});
+			const EntityID knower = knowerOf(wastes, {});
 			for (const glm::vec2 latrine : latrines) {
 				addKnownEntity(knower, latrine, kToiletDefId, assets::CapabilityType::Toilet);
 			}
-			for (const glm::vec2 waste : wastes) {
-				addKnownWaste(knower, waste);
-			}
-			const Memory&				 memory = *world->getComponent<Memory>(knower);
-			std::vector<SourceCandidate> scratch;
-			std::vector<SourceCandidate> chosen;
-			collectWithCapability(
-				memory, assets::CapabilityType::Toilet, kStart, [](uint64_t, const KnownWorldEntity&) { return true; }, scratch
-			);
-			nearestAdmitted(
-				scratch,
-				chosen,
-				[&](SourceCandidate& candidate) { return nav->componentAt(candidate.position) == nav->componentAt(kStart); },
-				kNearestOfCount
-			);
-			const queries::QueryResult result = evaluator.evaluate(
-				{.query = library.findQuery("test/place_to_relieve"), .creature = knower, .position = kStart, .memory = &memory},
-				{.navigation = nav, .chunks = &ready}
-			);
+			const queries::QueryResult result = reliefQuery(knower, kStart, ready);
 			EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
-			EXPECT_FALSE(chosen.empty());
-			if (result.target() != nullptr && !chosen.empty()) {
-				EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
-				EXPECT_EQ(result.target()->position, chosen.front().position);
+			EXPECT_NE(result.target(), nullptr);
+			if (result.target() == nullptr) {
+				return kStart;
 			}
-			return chosen.empty() ? kStart : chosen.front().position;
+			EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
+			return result.target()->position;
 		};
 		ASSERT_LT(glm::length(onShore - kStart), 18.0F);
 		EXPECT_EQ(latrineFrom({onShore, {18.0F, 0.0F}}, {}), onShore);
 		EXPECT_EQ(latrineFrom({{6.0F, 0.0F}, {-10.0F, 0.0F}}, pileCluster({-10.0F, 1.0F})), glm::vec2(6.0F, 0.0F));
 
-		// A route verdict on the finder's spot. The query passes the spot over, as it passes over every target with
-		// a verdict, and takes the next spot. The decision's hand-written path relieves where he stands instead
-		// (SpotWhoseRouteFailedFallsBackToWhereTheColonistStands). The spec states both; the owner rules on which
-		// the data path keeps.
-		const EntityID knower = world->createEntity();
-		world->addComponent<Memory>(knower, Memory{});
-		addKnownWaste(knower, kStart + glm::vec2(-6.0F, 0.0F));
+		// A route verdict on the best spot. The query passes the spot over, as it passes over every target with a
+		// verdict, and takes the next spot (SpotWhoseRouteFailedIsPassedOverForTheNextSpot).
+		const EntityID	knower = knowerOf({kStart + glm::vec2(-6.0F, 0.0F)}, {});
 		const Memory&	memory = *world->getComponent<Memory>(knower);
 		SourceReachMemo reach;
 		reach.recordVerdict(
 			hashWorldEntity(kStart + glm::vec2(-6.0F, 0.0F), 0), {.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, 0
 		);
-		const queries::QueryResult passedOver = evaluator.evaluate(
-			{.query = library.findQuery("test/place_to_relieve"), .creature = knower, .position = kStart, .memory = &memory, .reach = &reach},
-			{.navigation = nav, .chunks = &ready}
-		);
+		const queries::QueryResult passedOver = reliefQuery(knower, kStart, ready, &reach);
 		ASSERT_EQ(passedOver.outcome, queries::QueryOutcome::Found);
 		EXPECT_FALSE(passedOver.target()->fallback);
 		EXPECT_NE(passedOver.target()->position, kStart + glm::vec2(-6.0F, 0.0F));
@@ -6114,7 +7149,8 @@ namespace ecs::test {
 
 	// A reachable bed is taken before the ground he stands on, though it is 12 m off and the ground 0.
 	TEST_F(AIDecisionRiverTest, ReachableBedIsTakenBeforeTheGround) {
-		const auto		colonist = makeColonistBetweenRivers();
+		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		const glm::vec2 bed = kStart + glm::vec2(12.0F, 0.0F);
 		addKnownEntity(colonist, bed, kBedDefId, assets::CapabilityType::Sleepable);
 		expectNeedTarget(colonist, NeedType::Energy, bed);
@@ -6148,7 +7184,7 @@ namespace ecs::test {
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t oakId = registerHarvestableYielding(registry, "Flora_RiverOak", "RiverWood").harvestableId;
 		const uint32_t bushId = registerHarvestableYielding(registry, "Flora_RiverBush", "RiverStick").harvestableId;
-		// Both boxes where he stands, so each trip is twice the tree's distance: 48, 50, and 56 m.
+		// Both storage containers where he stands, so each trip is twice the tree's distance: 48, 50, and 56 m.
 		const uint64_t	woodGoal = makeStockingHarvest(kStart, "RiverWood");
 		const uint64_t	stickGoal = makeStockingHarvest(kStart, "RiverStick");
 		const glm::vec2 across = northBank(0.0F);
@@ -6212,37 +7248,37 @@ namespace ecs::test {
 		EXPECT_EQ(wood->harvestTargetKey, hashWorldEntity(regrowingOak, oakId)) << "the row names the tree it waits on";
 	}
 
-	// A high box pulls from two low boxes, the better-ranked one across the river. The one pull option
-	// falls back to the box on his side, which is chosen in the same decision.
-	TEST_F(AIDecisionRiverTest, PullFallsBackPastAnUnreachableBoxInOneDecision) {
+	// A high storage container pulls from two low storage containers, the better-ranked one across the river. The one pull option
+	// falls back to the storage container on his side, which is chosen in the same decision.
+	TEST_F(AIDecisionRiverTest, PullFallsBackPastAnUnreachableStorageContainerInOneDecision) {
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
-		const uint32_t	boxDefId = registry.getDefNameId("Box");
+		registerStorageDef(registry, "StorageContainer");
+		const uint32_t	containerDefId = registry.getDefNameId("StorageContainer");
 		const glm::vec2 across = northBank(0.0F);
-		const EntityID	acrossBox = makeStorageBox(across, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID	nearBox = makeStorageBox(kReachable, "Box", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID	highBox = makeStorageBox(kStart, "Box", "Wood", ecs::StoragePriority::High);
-		const uint64_t	goalId = makeUmbrellaGoal(highBox, kStart, woodId);
+		const EntityID	acrossStorageContainer = makeStorageContainer(across, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		const EntityID	nearStorageContainer = makeStorageContainer(kReachable, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		const EntityID	highStorageContainer = makeStorageContainer(kStart, "StorageContainer", "Wood", ecs::StoragePriority::High);
+		const uint64_t	goalId = makeUmbrellaGoal(highStorageContainer, kStart, woodId);
 		const auto		colonist = makeColonistBetweenRivers();
-		addKnownEntity(colonist, across, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, kReachable, boxDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, kStart, boxDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, across, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, kReachable, containerDefId, assets::CapabilityType::Storage);
+		addKnownEntity(colonist, kStart, containerDefId, assets::CapabilityType::Storage);
 
 		world->update(kTick);
 
-		EXPECT_EQ(workGroupKeys(goalId), (std::vector<uint64_t>{static_cast<uint64_t>(acrossBox), static_cast<uint64_t>(nearBox)}))
-			<< "the box across ranks first";
+		EXPECT_EQ(workGroupKeys(goalId), (std::vector<uint64_t>{static_cast<uint64_t>(acrossStorageContainer), static_cast<uint64_t>(nearStorageContainer)}))
+			<< "the storage container across ranks first";
 		const auto& options = getTrace(colonist)->options;
 		EXPECT_EQ(std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return o.haulSourceStorageId != 0; }), 1);
 		const auto* selected = getTrace(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
 		ASSERT_EQ(selected->taskType, TaskType::Haul);
-		EXPECT_EQ(selected->haulSourceStorageId, static_cast<uint64_t>(nearBox)) << "the box on his side, in the decision the far one failed";
+		EXPECT_EQ(selected->haulSourceStorageId, static_cast<uint64_t>(nearStorageContainer)) << "the storage container on his side, in the decision the far one failed";
 	}
 
 	// A fetch's best-ranked pile is across the river and a later one is on his side. The pile he can get to
-	// holds a fresh cut for the same box back; with only the pile across, the cut is not held back.
+	// holds a fresh cut for the same storage container back; with only the pile across, the cut is not held back.
 	TEST_F(AIDecisionRiverTest, AConnectedPileRankedLaterStillHoldsTheCutBack) {
 		const auto [bushId, stickId] = registerHarvestableYielding(assets::AssetRegistry::Get(), "Flora_PileBush", "PileStick");
 		const uint64_t	cutGoal = makeStockingHarvest(kStart, "PileStick");
@@ -6826,14 +7862,14 @@ namespace ecs::test {
 		}
 	}
 
-	// Two piles for one box, the nearer with a verdict from a route that found no known way to it. The one
+	// Two piles for one storage container, the nearer with a verdict from a route that found no known way to it. The one
 	// haul option ranks the nearer first and, in one decision, falls back to the farther, which is chosen.
 	TEST_F(AIDecisionWallTest, HaulFallsBackPastAPileWithAVerdict) {
 		const uint32_t	stickId = registerHarvestableYielding(assets::AssetRegistry::Get(), "Flora_WallBush", "WallStick").yieldId;
-		const glm::vec2 boxAt{0.0F, -3.0F};
+		const glm::vec2 containerAt{0.0F, -3.0F};
 		const glm::vec2 nearPile{2.0F, 0.0F};
 		const glm::vec2 farPile{-5.0F, 0.0F};
-		makeStockingHarvest(boxAt, "WallStick");
+		makeStockingHarvest(containerAt, "WallStick");
 		const auto colonist = createColonist(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, nearPile, stickId, assets::CapabilityType::Carryable);
@@ -9269,7 +10305,7 @@ namespace ecs::test {
 			);
 			station.capabilities.craftable = assets::CraftableCapability{};
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(station));
-			// A box filling the strip but for 2 cm along the bench, where no colonist fits.
+			// A storage container filling the strip but for 2 cm along the bench, where no colonist fits.
 			assets::AssetDefinition blocker;
 			blocker.defName = kBlocker;
 			blocker.setCollision(0, {.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.75F, 0.44F}});
@@ -9303,10 +10339,10 @@ namespace ecs::test {
 		}
 
 		EntityID addBlocker() {
-			const EntityID box = world->createEntity();
-			world->addComponent<Position>(box, Position{kStationAt + glm::vec2{0.0F, 0.76F}});
-			world->addComponent<Appearance>(box, Appearance{kBlocker});
-			return box;
+			const EntityID container = world->createEntity();
+			world->addComponent<Position>(container, Position{kStationAt + glm::vec2{0.0F, 0.76F}});
+			world->addComponent<Appearance>(container, Appearance{kBlocker});
+			return container;
 		}
 
 		[[nodiscard]] UseState useOf(EntityID entity) const {
@@ -9368,8 +10404,8 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Berry"), 2U) << "the store went";
 	}
 
-	// A box set down in the strip leaves the bench with nowhere to stand: one toast, its craft NowhereToStand across
-	// later polls (never Blocked or Available), its bills kept, and a colonist on his way there drops the task. The box
+	// A storage container set down in the strip leaves the bench with nowhere to stand: one toast, its craft NowhereToStand across
+	// later polls (never Blocked or Available), its bills kept, and a colonist on his way there drops the task. The storage container
 	// taken away, the craft comes back of itself and the bills are worked; set down again, a second toast.
 	TEST_F(AIDecisionUseAreaTest, ABlockedStationPausesItsBillsAndAColonistDropsItsCraft) {
 		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
@@ -9392,7 +10428,7 @@ namespace ecs::test {
 		};
 		ASSERT_GT(claimsOfCraft(), 0U) << "the craft claims its station";
 
-		const EntityID box = addBlocker();
+		const EntityID container = addBlocker();
 		bool		   dropped = false;
 		for (int i = 0; i < 200; ++i) {
 			world->update(kTick);
@@ -9409,7 +10445,7 @@ namespace ecs::test {
 		ASSERT_FALSE(world->getComponent<WorkQueue>(station)->jobs.empty()) << "the bills went";
 		EXPECT_EQ(world->getComponent<WorkQueue>(station)->jobs.front().completed, 0U);
 
-		world->destroyEntity(box);
+		world->destroyEntity(container);
 		const auto completed = [&] { return world->getComponent<WorkQueue>(station)->jobs.empty() ? 3U : world->getComponent<WorkQueue>(station)->jobs.front().completed; };
 		for (int i = 0; i < 2000 && completed() == 0U; ++i) {
 			world->update(kTick);
@@ -9425,27 +10461,27 @@ namespace ecs::test {
 		EXPECT_EQ(blockedToasts, 2) << "blocked anew after it cleared";
 	}
 
-	// A crate's install target in the strip is an obstacle to the room test though it is in no mesh, and a storage box
+	// A crate's install target in the strip is an obstacle to the room test though it is in no mesh, and a storage container
 	// with nowhere to stand has its umbrella NowhereToStand.
-	TEST_F(AIDecisionUseAreaTest, APendingTargetBlocksAndAStorageBoxTakesNowhereToStand) {
+	TEST_F(AIDecisionUseAreaTest, APendingTargetBlocksAndAStorageContainerTakesNowhereToStand) {
 		world->registerSystem<StorageGoalSystem>();
-		assets::AssetDefinition box;
-		box.defName = "Test_UseAreaBox";
-		box.assetType = assets::AssetType::Parts;
+		assets::AssetDefinition container;
+		container.defName = "Test_UseAreaStorageContainer";
+		container.assetType = assets::AssetType::Parts;
 		assets::PartsAsset parts{.bodyTopMeters = 0.6F};
 		parts.useAreas.push_back({.name = {}, .polygons = {{.outer = {{-0.6F, 0.3F}, {0.6F, 0.3F}, {0.6F, 1.1F}, {-0.6F, 1.1F}}}}});
-		box.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
-		box.partsColliders.push_back(
+		container.parts = std::make_shared<const assets::PartsAsset>(std::move(parts));
+		container.partsColliders.push_back(
 			{.type = assets::CollisionShapeType::Polygon, .pointsMeters = {{-0.6F, -0.3F}, {0.6F, -0.3F}, {0.6F, 0.3F}, {-0.6F, 0.3F}}}
 		);
-		assets::AssetRegistry::Get().registerTestDefinition(std::move(box));
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(container));
 		meshBand(*world, {{10.0F, 20.0F}, {30.0F, 20.0F}});
 		nav->finishPendingBuilds();
 
 		const EntityID storage = world->createEntity();
 		world->addComponent<Position>(storage, Position{kStationAt});
 		world->addComponent<Rotation>(storage, Rotation{0.0F});
-		world->addComponent<Appearance>(storage, Appearance{"Test_UseAreaBox"});
+		world->addComponent<Appearance>(storage, Appearance{"Test_UseAreaStorageContainer"});
 		world->addComponent<Inventory>(storage, Inventory::createForStorage());
 		StorageConfiguration config;
 		config.rules.push_back({.defName = "Berry", .minAmount = 0, .maxAmount = 10});
@@ -9458,7 +10494,7 @@ namespace ecs::test {
 		// A packaged blocker waiting to be installed across the strip.
 		const EntityID crate = world->createEntity();
 		world->addComponent<Position>(crate, Position{{12.0F, 22.0F}});
-		world->addComponent<Appearance>(crate, Appearance{"Test_UseAreaBox"});
+		world->addComponent<Appearance>(crate, Appearance{"Test_UseAreaStorageContainer"});
 		world->addComponent<Packaged>(crate, Packaged{.targetPosition = kStationAt + glm::vec2{0.0F, 0.92F}});
 		for (int i = 0; i < 70; ++i) {
 			world->update(kTick);
@@ -9468,14 +10504,14 @@ namespace ecs::test {
 		ASSERT_NE(umbrella, nullptr);
 		EXPECT_EQ(umbrella->status, GoalStatus::NowhereToStand);
 
-		// No source while blocked, but its berries are still the colony's stock: the box list chain queries read keeps it.
+		// No source while blocked, but its berries are still the colony's stock: the storage container list chain queries read keeps it.
 		world->getComponent<Inventory>(storage)->addItem("Berry", 3);
 		const EntityID knower = createColonist({12.0F, 18.0F});
-		addKnownEntity(knower, kStationAt, assets::AssetRegistry::Get().getDefNameId("Test_UseAreaBox"), assets::CapabilityType::Storage);
+		addKnownEntity(knower, kStationAt, assets::AssetRegistry::Get().getDefNameId("Test_UseAreaStorageContainer"), assets::CapabilityType::Storage);
 		ColonyStorageKnowledge knowledge;
-		std::vector<queries::KnownBox> listed;
-		listColonyBoxes(*world, assets::AssetRegistry::Get(), knowledge, listed);
-		ASSERT_EQ(listed.size(), 1U) << "a blocked box's stock is left out of colony_stock";
+		std::vector<queries::KnownStorageContainer> listed;
+		listStorageContainers(*world, assets::AssetRegistry::Get(), knowledge, listed);
+		ASSERT_EQ(listed.size(), 1U) << "a blocked storage container's stock is left out of colony_stock";
 		EXPECT_EQ(listed[0].quantity, 3U);
 		EXPECT_TRUE(listed[0].nowhereToStand);
 
@@ -9485,6 +10521,209 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(useOf(storage), UseState::Usable);
 		EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(storage)->status, GoalStatus::Available);
+	}
+
+	// The storage container list chain queries read (storageContainers) is built again only when something it lists has
+	// changed, and every kind of change is seen by the next read.
+	class StorageContainerListTest : public AIDecisionSystemTest {
+	  protected:
+		void SetUp() override {
+			AIDecisionSystemTest::SetUp();
+			auto& registry = assets::AssetRegistry::Get();
+			ASSERT_NE(registerPullItem(registry, kStone), 0U);
+			assets::AssetDefinition log;
+			log.defName = kLog;
+			log.label = kLog;
+			log.handsRequired = 2;
+			log.category = assets::ItemCategory::RawMaterial;
+			log.capabilities.carryable = assets::CarryableCapability{1};
+			log.itemProperties = assets::ItemProperties{};
+			log.itemProperties->stackSize = 40;
+			log.itemProperties->massKg = 2.5F;
+			registry.registerTestDefinition(std::move(log));
+			registerStorageDef(registry, kStorageContainer);
+			storageContainerDefId = registry.getDefNameId(kStorageContainer);
+			knower = createColonist({0.0F, 0.0F});
+		}
+
+		/// A storage container holding `quantity` of `item` at `at`, which the colony knows.
+		EntityID knownStorageContainer(glm::vec2 at, uint32_t quantity, const std::string& item = kStone) {
+			const EntityID container = makeStorageContainer(at, kStorageContainer, item, StoragePriority::Medium, quantity);
+			addKnownEntity(knower, at, storageContainerDefId, assets::CapabilityType::Storage);
+			return container;
+		}
+
+		/// The list's entry for `container`, read as a chain query reads it; nullopt when it lists none.
+		std::optional<queries::KnownStorageContainer> listed(EntityID container) {
+			uint64_t stamp = 0;
+			for (const queries::KnownStorageContainer& known : world->getSystem<AIDecisionSystem>().storageContainers(stamp)) {
+				if (known.storageContainer == container) {
+					return known;
+				}
+			}
+			return std::nullopt;
+		}
+
+		static constexpr const char* kStone = "Test_ListStone";
+		static constexpr const char* kLog = "Test_ListLog";
+		static constexpr const char* kStorageContainer = "Test_ListStorageContainer";
+		uint32_t					 storageContainerDefId = 0;
+		EntityID					 knower = kInvalidEntity;
+	};
+
+	// Colonists walking and deciding, remembering things that are not storage containers, and piles lifted and dropped
+	// away from any storage container change nothing the list reads.
+	TEST_F(StorageContainerListTest, IsNotBuiltAgainWhileColonistsGoAboutThingsThatAreNotStorageContainers) {
+		world->registerSystem<MovementSystem>();
+		world->registerSystem<PhysicsSystem>();
+		const EntityID container = knownStorageContainer({4.0F, 0.0F}, 5);
+		const EntityID walker = createColonist({-6.0F, 0.0F});
+		ASSERT_EQ(listed(container)->quantity, 5U);
+		const glm::vec2 walkerStart = world->getComponent<Position>(walker)->value;
+#ifdef DEVELOPMENT_BUILD
+		const uint64_t built = storageContainerListBuilds();
+#endif
+		auto&			   registry = assets::AssetRegistry::Get();
+		const uint32_t	   stoneId = registry.getDefNameId(kStone);
+		const glm::vec2	   pileAt{-30.0F, 0.0F};
+		uint32_t		   dropped = 0;
+		const DropResourceCallback drop = [&dropped](const std::string&, float, float, uint32_t quantity, glm::vec2) { dropped += quantity; };
+		for (int update = 0; update < 120; ++update) {
+			world->update(0.05F);
+			if (update == 10) {
+				addKnownEntity(walker, {20.0F, 0.0F}, kBerryBushDefId, assets::CapabilityType::Harvestable);
+				addKnownEntity(knower, {22.0F, 3.0F}, kBerryBushDefId + 1, assets::CapabilityType::Harvestable);
+			}
+			if (update == 20) {
+				const EntityID pile = world->createEntity();
+				world->addComponent<Position>(pile, Position{pileAt});
+				world->addComponent<Appearance>(pile, Appearance{kStone});
+				makeLoosePile(*world, pile, stoneId, pileAt, 4);
+				world->getComponent<Inventory>(walker)->addItem(kStone, 4);
+				destroyWorldEntity(*world, pile);
+			}
+			if (update == 30) {
+				ASSERT_EQ(world->getComponent<Inventory>(walker)->removeItem(kStone, 4), 4U);
+				EXPECT_EQ(storeOrDrop(*world, kStone, 4, pileAt, drop), 0U) << "no storage container within reach";
+			}
+			EXPECT_EQ(listed(container)->quantity, 5U);
+		}
+		EXPECT_EQ(dropped, 4U);
+		EXPECT_GT(glm::distance(world->getComponent<Position>(walker)->value, walkerStart), 0.5F) << "he walked";
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(storageContainerListBuilds(), built) << "120 updates and reads with no storage container changed build it no more";
+#endif
+	}
+
+	TEST_F(StorageContainerListTest, SeesAStorageContainersRulesChange) {
+		const EntityID container = knownStorageContainer({4.0F, 0.0F}, 5);
+		ASSERT_EQ(listed(container)->priority, static_cast<uint8_t>(StoragePriority::Medium));
+
+		world->getComponent<StorageConfiguration>(container)->rules[0].priority = StoragePriority::High;
+		storageChanged(*world);
+		EXPECT_EQ(listed(container)->priority, static_cast<uint8_t>(StoragePriority::High));
+	}
+
+	// The list holds the storage containers some colony member remembers: it follows what they see, forget, and who they
+	// are.
+	TEST_F(StorageContainerListTest, FollowsWhichStorageContainersTheColonyMembersRemember) {
+		const glm::vec2 at{-4.0F, 0.0F};
+		const EntityID	container = makeStorageContainer(at, kStorageContainer, kStone, StoragePriority::Medium, 3);
+		const EntityID	other = createColonist({8.0F, 0.0F});
+		EXPECT_FALSE(listed(container).has_value()) << "no member has seen it";
+#ifdef DEVELOPMENT_BUILD
+		const uint64_t built = storageContainerListBuilds();
+#endif
+		addKnownEntity(other, {20.0F, 0.0F}, kBerryBushDefId, assets::CapabilityType::Harvestable);
+		EXPECT_FALSE(listed(container).has_value());
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(storageContainerListBuilds(), built) << "remembering a bush is no reason to list the storage containers again";
+#endif
+
+		addKnownEntity(other, at, storageContainerDefId, assets::CapabilityType::Storage);
+		ASSERT_TRUE(listed(container).has_value()) << "the first member to see it makes it the colony's";
+		EXPECT_EQ(listed(container)->quantity, 3U);
+
+		world->getComponent<Memory>(other)->forgetWorldEntity(at, storageContainerDefId);
+		EXPECT_FALSE(listed(container).has_value()) << "forgotten by the only member who knew it";
+
+		addKnownEntity(other, at, storageContainerDefId, assets::CapabilityType::Storage);
+		ASSERT_TRUE(listed(container).has_value());
+		leaveColony(*world, other);
+		EXPECT_FALSE(listed(container).has_value()) << "the only member who remembers it left the colony";
+
+		joinColony(*world, other);
+		EXPECT_TRUE(listed(container).has_value()) << "and is back";
+	}
+
+	TEST_F(StorageContainerListTest, SeesADepositAndAWithdrawal) {
+		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		auto&		   actions = world->getSystem<ActionSystem>();
+		const glm::vec2 at{0.0F, 0.0F};
+		const EntityID container = knownStorageContainer(at, 5);
+		ASSERT_EQ(listed(container)->quantity, 5U);
+
+		world->addComponent<Action>(knower, Action{});
+		world->getComponent<Inventory>(knower)->addItem(kStone, 3);
+		Task& task = *getTask(knower);
+		task.type = TaskType::Haul;
+		task.state = TaskState::Arrived;
+		task.targetPosition = at;
+		*world->getComponent<Action>(knower) = Action::Deposit(ecs::testing::shippedActions(), kStone, 3, static_cast<uint64_t>(container), at);
+		actions.update(0.1F);
+		actions.update(2.0F);
+		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kStone), 8U);
+		EXPECT_EQ(listed(container)->quantity, 8U) << "the deposit";
+
+		task.type = TaskType::Harvest;
+		task.state = TaskState::Arrived;
+		task.targetPosition = at;
+		*world->getComponent<Action>(knower) = Action::Withdraw(ecs::testing::shippedActions(), kStone, 2, static_cast<uint64_t>(container), at);
+		actions.update(0.1F);
+		actions.update(2.0F);
+		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kStone), 6U);
+		EXPECT_EQ(listed(container)->quantity, 6U) << "the withdrawal";
+	}
+
+	TEST_F(StorageContainerListTest, SeesAStorageContainerPackagedPlacedElsewhereAndDestroyed) {
+		const glm::vec2 from{4.0F, 0.0F};
+		const glm::vec2 to{-4.0F, 0.0F};
+		const EntityID container = knownStorageContainer(from, 5);
+		addKnownEntity(knower, to, storageContainerDefId, assets::CapabilityType::Storage);
+		ASSERT_FALSE(listed(container)->packaged);
+
+		world->addComponent<Packaged>(container, Packaged{});
+		EXPECT_TRUE(listed(container)->packaged);
+
+		// As an install does: moved to its target, then no longer packaged.
+		world->getComponent<Position>(container)->value = to;
+		world->removeComponent<Packaged>(container);
+		const auto placed = listed(container);
+		ASSERT_TRUE(placed.has_value());
+		EXPECT_FALSE(placed->packaged);
+		EXPECT_EQ(placed->position, to);
+
+		world->destroyEntity(container);
+		EXPECT_FALSE(listed(container).has_value());
+	}
+
+	// One colonist puts goods away in a storage container partway through an update; a colonist deciding after him in it
+	// reads them.
+	TEST_F(StorageContainerListTest, AColonistLaterInTheUpdateSeesGoodsAnotherPutAway) {
+		const EntityID container = knownStorageContainer({0.5F, 0.0F}, 5, kLog);
+		ASSERT_EQ(listed(container)->quantity, 5U);
+
+		Inventory& inventory = *world->getComponent<Inventory>(knower);
+		ASSERT_EQ(addArmful(inventory, assets::AssetRegistry::Get(), kLog, 4), 4U);
+		Task& task = *getTask(knower);
+		task.type = TaskType::Haul;
+		task.chainStep = 1;
+		task.haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId(kLog);
+		task.state = TaskState::Moving;
+		callHandleChainInterruption(knower, task, inventory, *world->getComponent<Position>(knower), TaskType::Harvest, NeedType::Count);
+		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kLog), 9U) << "the armful went into the storage container within reach";
+
+		EXPECT_EQ(listed(container)->quantity, 9U);
 	}
 
 	// A running chain whose goal's root becomes NowhereToStand is dropped, though it holds against every lower option while
@@ -9621,11 +10860,11 @@ namespace ecs::test {
 		EXPECT_GT(stand->x, 7.0F) << "sent across the water to the nearer area";
 	}
 
-	// A box with nowhere to stand is no source for a pull into a box that ranks above it.
-	TEST_F(AIDecisionUseAreaTest, ABlockedBoxIsNoPullSource) {
+	// A storage container with nowhere to stand is no source for a pull into a storage container that ranks above it.
+	TEST_F(AIDecisionUseAreaTest, ABlockedStorageContainerIsNoPullSource) {
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "Box");
+		registerStorageDef(registry, "StorageContainer");
 		assets::AssetDefinition crate;
 		crate.defName = "Test_UseAreaCrate";
 		crate.assetType = assets::AssetType::Parts;
@@ -9642,24 +10881,24 @@ namespace ecs::test {
 
 		const glm::vec2 lowAt = kStationAt;
 		const glm::vec2 highAt = kStationAt + glm::vec2{4.0F, 0.0F};
-		const EntityID	lowBox = makeStorageBox(lowAt, "Test_UseAreaCrate", "Wood", ecs::StoragePriority::Low, 10);
-		world->addComponent<Rotation>(lowBox, Rotation{0.0F});
-		const EntityID highBox = makeStorageBox(highAt, "Box", "Wood", ecs::StoragePriority::High);
-		makeUmbrellaGoal(highBox, highAt, woodId);
+		const EntityID	lowStorageContainer = makeStorageContainer(lowAt, "Test_UseAreaCrate", "Wood", ecs::StoragePriority::Low, 10);
+		world->addComponent<Rotation>(lowStorageContainer, Rotation{0.0F});
+		const EntityID highStorageContainer = makeStorageContainer(highAt, "StorageContainer", "Wood", ecs::StoragePriority::High);
+		makeUmbrellaGoal(highStorageContainer, highAt, woodId);
 		const auto pullFromLow = [&](glm::vec2 at) {
 			const EntityID colonist = createColonist(at);
 			satisfyAllNeeds(*getNeeds(colonist));
 			addKnownEntity(colonist, lowAt, registry.getDefNameId("Test_UseAreaCrate"), assets::CapabilityType::Storage);
-			addKnownEntity(colonist, highAt, registry.getDefNameId("Box"), assets::CapabilityType::Storage);
+			addKnownEntity(colonist, highAt, registry.getDefNameId("StorageContainer"), assets::CapabilityType::Storage);
 			world->update(kTick);
 			const auto* pull = findPullOption(*getTrace(colonist));
-			return pull != nullptr && pull->haulSourceStorageId == static_cast<uint64_t>(lowBox);
+			return pull != nullptr && pull->haulSourceStorageId == static_cast<uint64_t>(lowStorageContainer);
 		};
 		ASSERT_TRUE(pullFromLow(kStationAt + glm::vec2{2.0F, 3.0F})) << "sanity: pulled from while it has room";
 
 		addPending(kTable, lowAt + glm::vec2{0.0F, 0.7F});
 		run(5);
-		ASSERT_EQ(useOf(lowBox), UseState::Blocked);
+		ASSERT_EQ(useOf(lowStorageContainer), UseState::Blocked);
 		EXPECT_FALSE(pullFromLow(kStationAt + glm::vec2{2.0F, 4.0F}));
 	}
 
@@ -10257,6 +11496,78 @@ namespace ecs::test {
 		EXPECT_LE(glm::distance(at, kWater), 1.0F) << "never arrived";
 	}
 
+	// A wander point 6 cm from a built wall's face, closer than the wall lets his disc stand: he walks to
+	// where it does stand, beside the point, and arrives there instead of being held short of it (WOR-1244).
+	TEST_F(AIDecisionWallTest, AWanderPointAgainstAWallFaceIsReachedFromWhereHisDiscFits) {
+		const auto commit =
+			construction.commitSegment({0, 2000}, {6000, 2000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+		ASSERT_TRUE(commit.ok());
+		for (const auto id : commit.createdSegments) {
+			construction.setSegmentState(id, construction::FoundationState::Built);
+		}
+		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+		const auto colonist = createColonist({3.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(walkUntilMoving(colonist));
+
+		constexpr float		kWallFace = 2.0F - 0.10F;
+		constexpr glm::vec2 kAgainstFace{3.0F, kWallFace - 0.06F};
+		Task&				task = *getTask(colonist);
+		ASSERT_EQ(task.type, TaskType::Wander);
+		task.targetPosition = kAgainstFace;
+		task.obstructedTarget.reset();
+		getMovementTarget(colonist)->target = kAgainstFace;
+		world->getComponent<NavPath>(colonist)->valid = false;
+
+		bool arrived = false;
+		for (int i = 0; i < 100 && !arrived; ++i) {
+			world->update(kTick);
+			arrived = getTask(colonist)->type == TaskType::Wander && getTask(colonist)->state == TaskState::Arrived;
+		}
+		ASSERT_TRUE(arrived) << "held short of the point, the wander never ended";
+		const glm::vec2 at = world->getComponent<Position>(colonist)->value;
+		EXPECT_LT(glm::distance(at, kAgainstFace), 2.0F * 0.3F) << "beside the point";
+		EXPECT_GE(kWallFace - at.y, 0.3F - 0.01F) << "his disc clear of the wall";
+	}
+
+	// Built walls a metre apart across the whole wander area leave only a 0.2 m strip between each pair where his
+	// disc fits. Every wander point offered over many decisions is in such a strip (or past the walls' ends), never
+	// inside a wall's clearance, though most points the wander rolls are (WOR-1244).
+	TEST_F(AIDecisionWallTest, WanderPointsAreNeverInsideAWallsClearance) {
+		constexpr int kHalfSpan = 10;
+		for (int y = -kHalfSpan; y <= kHalfSpan; ++y) {
+			const auto commit = construction.commitSegment({-kHalfSpan * 1000, y * 1000}, {kHalfSpan * 1000, y * 1000}, "Wood", "Standard",
+														   construction::kInvalidFoundation, construction.version());
+			ASSERT_TRUE(commit.ok());
+			for (const auto id : commit.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+		}
+		constexpr glm::vec2 kStart{0.0F, 0.5F};
+		const auto			colonist = createColonist(kStart);
+		satisfyAllNeeds(*getNeeds(colonist));
+		nav->finishPendingBuilds();
+
+		int offered = 0;
+		for (int decision = 0; decision < 120; ++decision) {
+			getTask(colonist)->clear();
+			world->getComponent<Position>(colonist)->value = kStart;
+			world->update(kTick);
+			const auto* wander = findOption(*getTrace(colonist), [](const EvaluatedOption& o) { return o.taskType == TaskType::Wander; });
+			if (wander == nullptr || !wander->targetPosition.has_value()) {
+				continue;
+			}
+			++offered;
+			const glm::vec2 point = *wander->targetPosition;
+			if (std::abs(point.x) < static_cast<float>(kHalfSpan)) {
+				const float toNearestWall = std::abs(point.y - std::round(point.y));
+				EXPECT_GE(toNearestWall, 0.10F + 0.3F - 1e-4F) << "a wander point inside a wall's clearance at (" << point.x << ", " << point.y << ")";
+			}
+		}
+		EXPECT_GE(offered, 10) << "test setup: too few wander points were offered to judge";
+	}
+
 	// A route to water that found no known way is a verdict, held while nothing changes, and forgotten
 	// once a wall beside the water goes: removing a wall moves the connectivity epoch.
 	TEST_F(AIDecisionWallTest, FailedRouteToAFarTargetClearsWhenAWallBesideItGoes) {
@@ -10615,32 +11926,32 @@ namespace ecs::test {
 	}
 
 #ifdef DEVELOPMENT_BUILD
-	// Each update reads more boxes than the table starts with; over many updates the table stays the size
+	// Each update reads more storage containers than the table starts with; over many updates the table stays the size
 	// one update's reads need instead of growing with every read since the session began.
-	TEST_F(AIDecisionSystemTest, BoxRoomCacheStaysSizedToOneUpdate) {
+	TEST_F(AIDecisionSystemTest, StorageContainerRoomCacheStaysSizedToOneUpdate) {
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t berry = registry.getDefNameId("Berry");
-		std::vector<EntityID> boxes;
+		std::vector<EntityID> containers;
 		for (int i = 0; i < 200; ++i) {
-			const EntityID box = world->createEntity();
-			world->addComponent<Inventory>(box, Inventory::createForStorage());
-			boxes.push_back(box);
+			const EntityID container = world->createEntity();
+			world->addComponent<Inventory>(container, Inventory::createForStorage());
+			containers.push_back(container);
 		}
-		BoxRoomCache cache;
+		StorageContainerRoomCache cache;
 		size_t		 afterFirst = 0;
 		for (int update = 0; update < 100; ++update) {
 			cache.invalidate();
-			for (EntityID box : boxes) {
-				ASSERT_TRUE(cache.get(*world, registry, box, berry).has_value());
+			for (EntityID container : containers) {
+				ASSERT_TRUE(cache.get(*world, registry, container, berry).has_value());
 			}
 			afterFirst = update == 0 ? cache.capacity() : afterFirst;
 		}
 		EXPECT_EQ(cache.capacity(), afterFirst);
-		EXPECT_LE(cache.capacity(), 4 * boxes.size());
-		EXPECT_EQ(cache.readOut, 100U * boxes.size());
+		EXPECT_LE(cache.capacity(), 4 * containers.size());
+		EXPECT_EQ(cache.readOut, 100U * containers.size());
 	}
 
-	// A hungry, thirsty colonist with work on offer for a stocking box, a box pulling from a lower one, and
+	// A hungry, thirsty colonist with work on offer for a stocking storage container, a storage container pulling from a lower one, and
 	// a station: the decision asks the registry by name a fixed number of times, however many trees,
 	// bushes, piles, and waters it remembers.
 	TEST_F(AIDecisionSystemTest, NameLookupsPerDecisionDoNotGrowWithMemory) {
@@ -10668,17 +11979,17 @@ namespace ecs::test {
 		};
 		harvestable("Tree", "Wood");
 		harvestable("Flora_BerryBush", "Berry");
-		assets::AssetDefinition boxDef;
-		boxDef.defName = "Box";
-		boxDef.label = "Box";
-		boxDef.capabilities.storage = assets::StorageCapability{};
-		registry.registerTestDefinition(std::move(boxDef));
+		assets::AssetDefinition containerDef;
+		containerDef.defName = "StorageContainer";
+		containerDef.label = "StorageContainer";
+		containerDef.capabilities.storage = assets::StorageCapability{};
+		registry.registerTestDefinition(std::move(containerDef));
 		const uint32_t woodId = registry.getDefNameId("Wood");
 		const uint32_t stoneId = registry.getDefNameId("Stone");
 		const uint32_t treeId = registry.getDefNameId("Tree");
 		const uint32_t bushId = registry.getDefNameId("Flora_BerryBush");
 		const uint32_t berryId = registry.getDefNameId("Berry");
-		const uint32_t boxId = registry.getDefNameId("Box");
+		const uint32_t containerId = registry.getDefNameId("StorageContainer");
 
 		// One decision in a fresh world whose colonist remembers `perKind` of each kind of source.
 		const auto lookupsForOneDecision = [&](int perKind) {
@@ -10689,8 +12000,8 @@ namespace ecs::test {
 			makeStockingHarvest({0.0F, 8.0F}, "Wood");
 			const glm::vec2 highPos{8.0F, 0.0F};
 			const glm::vec2 lowPos{-8.0F, 0.0F};
-			const EntityID	high = makeStorageBox(highPos, "Box", "Stone", ecs::StoragePriority::High);
-			makeStorageBox(lowPos, "Box", "Stone", ecs::StoragePriority::Low, 30);
+			const EntityID	high = makeStorageContainer(highPos, "StorageContainer", "Stone", ecs::StoragePriority::High);
+			makeStorageContainer(lowPos, "StorageContainer", "Stone", ecs::StoragePriority::Low, 30);
 			makeUmbrellaGoal(high, highPos, stoneId);
 			const EntityID station = world->createEntity();
 			world->addComponent<Position>(station, Position{{0.0F, -8.0F}});
@@ -10701,8 +12012,8 @@ namespace ecs::test {
 			setNeedValue(colonist, NeedType::Thirst, 40.0F);
 			setNeedValue(colonist, NeedType::Energy, 100.0F);
 			setNeedValue(colonist, NeedType::Bladder, 100.0F);
-			addKnownEntity(colonist, highPos, boxId, assets::CapabilityType::Storage);
-			addKnownEntity(colonist, lowPos, boxId, assets::CapabilityType::Storage);
+			addKnownEntity(colonist, highPos, containerId, assets::CapabilityType::Storage);
+			addKnownEntity(colonist, lowPos, containerId, assets::CapabilityType::Storage);
 			for (int i = 0; i < perKind; ++i) {
 				const float		angle = static_cast<float>(i) * 0.37F;
 				const float		radius = 12.0F + static_cast<float>(i) * 0.25F;

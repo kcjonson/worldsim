@@ -9,6 +9,7 @@
 #include "../components/Knowledge.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
+#include "../components/Packaged.h"
 #include "../components/Transform.h"
 
 #include <vision/SeenArea.h>
@@ -676,7 +677,7 @@ namespace ecs {
 		// separate cooldown map flips -> keep). Shore entries are synthetic
 		// terrain, not placement entities; they never disappear, so skip them.
 		//
-		// Entries absent from the index are only candidates: piles, boxes, stations and
+		// Entries absent from the index are only candidates: piles, storage containers, stations and
 		// spawned flora live in the ECS alone, so pass 2 strikes off each one it sees,
 		// and what is left after it is forgotten. An unchanged pile in view then costs
 		// no memory write. Forgetting a SET of keys is order-independent (no LRU/
@@ -806,6 +807,11 @@ namespace ecs {
 						m_sightingTime = simulationSeconds(*world);
 					}
 					memory.rememberDynamicEntity(otherEntity, defNameId, otherPos.value, *m_sightingTime);
+					continue;
+				}
+				// A crated item is used for nothing until it is set up: a crated bed is no bed. Not counted as
+				// seen either, so an item the player re-crates where it stood is forgotten.
+				if (world->hasComponent<Packaged>(otherEntity)) {
 					continue;
 				}
 				if (defNameId != 0) {

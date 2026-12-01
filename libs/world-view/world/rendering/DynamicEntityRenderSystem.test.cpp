@@ -5,6 +5,7 @@
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
@@ -28,6 +29,7 @@ namespace {
 			world.registerSystem<ecs::TimeSystem>();
 			colonist = addEntity({0.0F, 0.0F}, "Test_RenderedColonist");
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Tester"});
+			ecs::joinColony(world, colonist);
 			ecs::Memory memory;
 			memory.sightRadius = 15.0F;
 			world.addComponent<ecs::Memory>(colonist, std::move(memory));

@@ -5,6 +5,7 @@
 #include "VisionSystem.h"
 
 #include "../World.h"
+#include "../ColonyMembership.h"
 #include "../components/Colonist.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
@@ -59,6 +60,7 @@ namespace {
 			const EntityID colonist = world.createEntity();
 			world.addComponent<Position>(colonist, Position{at});
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
+			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
 			world.getComponent<Memory>(colonist)->owner = colonist;
 			return colonist;
@@ -164,6 +166,21 @@ TEST(PlayerVisibilitySystem, StraightWalkIsOneRing) {
 	EXPECT_TRUE(colony.visibility.isSeen({200.0F + kSight - 0.1F, 0.0F}));
 	EXPECT_FALSE(colony.visibility.isSeen({200.0F + kSight + 0.1F, 0.0F}));
 	EXPECT_FALSE(colony.visibility.isSeen({100.0F, kSight + 0.1F}));
+}
+
+// A human who left the colony is no colonist: what he sees is not in the player's sight, and his walk adds nothing to
+// the seen record.
+TEST(PlayerVisibilitySystem, ANonMembersSightRevealsNothing) {
+	Colony		   colony;
+	const EntityID colonist = colony.addColonist({0.0F, 0.0F});
+	leaveColony(colony.world, colonist);
+	colony.tick();
+	EXPECT_FALSE(colony.visibility.isVisible({kSight - 1.0F, 0.0F}));
+
+	colony.walk(colonist, {40.0F, 0.0F}, 0.05F);
+	EXPECT_EQ(colony.visibility.seenArea().shapesPending(), 0U);
+	EXPECT_EQ(colony.visibility.seenArea().ringsRegistered(), 0U);
+	EXPECT_FALSE(colony.visibility.isSeen({20.0F, kSight - 1.0F}));
 }
 
 // A wobble inside the slack keeps one leg; a turn ends it.
@@ -851,6 +868,7 @@ namespace {
 			const EntityID colonist = world.createEntity();
 			world.addComponent<Position>(colonist, Position{at});
 			world.addComponent<Colonist>(colonist, Colonist{"Test"});
+			joinColony(world, colonist);
 			world.addComponent<Memory>(colonist, Memory{});
 			world.getComponent<Memory>(colonist)->owner = colonist;
 			world.addComponent<MovementTarget>(colonist, MovementTarget{.target = at + glm::vec2{1000.0F, 0.0F}, .speed = 2.0F, .active = true});

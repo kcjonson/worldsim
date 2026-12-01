@@ -5,6 +5,7 @@
 
 #include "../ActionSystem.h"
 
+#include "../../ColonyMembership.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
@@ -66,7 +67,7 @@ namespace ecs {
 			return task.chain.target;
 		}
 
-		/// The claim `target` takes as a use, or as `quantity` units of its item from a pile or box, in its own key space.
+		/// The claim `target` takes as a use, or as `quantity` units of its item from a pile or storage container, in its own key space.
 		[[nodiscard]] Claim claimOn(const ChainTarget& target, bool sourceQuantity, uint32_t quantity) {
 			auto	 space = static_cast<TargetKind>(target.claimSpace);
 			uint64_t key = target.claimKey;
@@ -89,8 +90,8 @@ namespace ecs {
 			case queries::CandidateKind::Thing:
 				target.kind = ChainTarget::Kind::Thing;
 				break;
-			case queries::CandidateKind::Box:
-				target.kind = ChainTarget::Kind::Box;
+			case queries::CandidateKind::StorageContainer:
+				target.kind = ChainTarget::Kind::StorageContainer;
 				break;
 			case queries::CandidateKind::Mover:
 				target.kind = ChainTarget::Kind::Mover;
@@ -180,7 +181,12 @@ namespace ecs {
 		progress.goal = start.goal;
 		progress.entryKind = start.entryKind;
 		progress.work = start.work;
+		progress.order = start.order;
 		progress.needs = start.needs;
+		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
+		const ReachedStep reached = firstReachedStep(*inventory, start);
+		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
+							  actionEntries.of(reached.firstDo->action.handle).asleep;
 
 		// The claims of every step whose target the option already has are taken now, in its own steps and in the chains
 		// its unmet `have` steps run; a step whose target a query finds later takes its claims when it is found. The
@@ -499,9 +505,8 @@ namespace ecs {
 				nextStep(task);
 				continue;
 			}
-			LOG_ERROR(Engine, "[Chain] %s: <leave_colony/> needs colony membership, which the sim does not have", chain.id.c_str());
-			endChain(actor, "it asked to leave the colony, which the sim cannot do");
-			return ChainRun::Failed;
+			leaveColony(*world, actor.entity);
+			nextStep(task);
 		}
 	}
 
@@ -539,6 +544,7 @@ namespace ecs {
 				return;
 			}
 			action.clear();
+			task.boundForSleep = false;
 			releaseStepClaims(task, std::get<assets::DoStep>(step.step));
 			fileClaims(actor);
 			nextStep(task);
@@ -549,7 +555,7 @@ namespace ecs {
 		if (go != nullptr) {
 			if (task.state == TaskState::Moving) {
 				ChainTarget& target = task.chain.stepTarget;
-				// A target gone on the way (a remembered thing forgotten, a box or entity no longer there, a creature that
+				// A target gone on the way (a remembered thing forgotten, a storage container or entity no longer there, a creature that
 				// no longer exists), or one another creature's claim now takes: its query is asked again, and a target the
 				// option named ends the chain. One a route found no known way to is asked again only when a query picked it:
 				// a target the option named keeps its task, which holds only the goods it carries until a route is found.
@@ -558,11 +564,11 @@ namespace ecs {
 									   : nullptr;
 				const bool gone =
 					(target.kind == ChainTarget::Kind::Thing && actor.memory.getWorldEntity(target.key) == nullptr) ||
-					((target.kind == ChainTarget::Kind::Box || target.kind == ChainTarget::Kind::Entity) &&
+					((target.kind == ChainTarget::Kind::StorageContainer || target.kind == ChainTarget::Kind::Entity) &&
 					 (live == nullptr || glm::distance(live->value, task.chain.targetAtStepStart) > kSameSpotMeters)) ||
 					(target.kind == ChainTarget::Kind::Mover && live == nullptr);
 				const auto*	   memo = world->getComponent<SourceReachMemo>(actor.entity);
-				const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Box;
+				const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
 				const uint64_t verdictKey = keyed ? target.key : hashWorldEntity(target.position, 0);
 				const bool	   picked = go->query.has_value();
 				const char*	   why = gone ? "the target it walked to is gone"
@@ -625,6 +631,7 @@ namespace ecs {
 					}
 					return;
 				case DoStart::Started:
+					task.boundForSleep = action.values->asleep;
 					actionStarted(actor.entity, task, action, actor.memory);
 					break;
 			}
@@ -661,6 +668,7 @@ namespace ecs {
 		   };
 		const bool takes = lifting != nullptr;
 		action.clear();
+		task.boundForSleep = false;
 		// A take that took nothing is a take that lifted nothing, which ends the chain unless it carries cargo on.
 		if (!took && !takes) {
 			endChain(actor, "its action's effect did not take");
@@ -689,7 +697,7 @@ namespace ecs {
 			request.traits = traits->ids;
 		}
 		request.claims = claimReading(actor, doStepAfterGo(actor.task));
-		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a box's priority below its destination.
+		// A work chain's queries read its goal: `goal` items, `<from goal>` rows, and a storage container's priority below its destination.
 		const ChainGoal& goal = actor.task.chain.goal;
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
@@ -698,7 +706,7 @@ namespace ecs {
 			request.goal = &queryGoal;
 		}
 		const queries::QueryResult result =
-			chainWiring.evaluator->evaluate(request, chainQueryWorld(chainWiring.evaluator->readsBoxes(request.query)));
+			chainWiring.evaluator->evaluate(request, chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query)));
 		const queries::QueryCandidate* pick = result.target();
 		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
 	}
@@ -743,10 +751,10 @@ namespace ecs {
 		if ((acting->claims & bit(assets::ClaimKind::SourceQuantity)) == 0) {
 			return false;
 		}
-		// A pile or a box is taken when the takers' shares leave nothing of what it holds.
+		// A pile or a storage container is taken when the takers' shares leave nothing of what it holds.
 		std::optional<uint32_t> live;
 		const std::string&		item = assets::AssetRegistry::Get().getDefName(target.item);
-		if (target.kind == ChainTarget::Kind::Box) {
+		if (target.kind == ChainTarget::Kind::StorageContainer) {
 			const auto* store = world->isAlive(target.entity) ? world->getComponent<Inventory>(target.entity) : nullptr;
 			live = store != nullptr ? std::optional<uint32_t>(store->getQuantity(item)) : std::nullopt;
 		} else if (const EntityID pile = m_loosePiles.find(*world, target.item, target.position); pile != kInvalidEntity) {
@@ -783,14 +791,14 @@ namespace ecs {
 		return true;
 	}
 
-	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsBoxes) {
+	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
 		if (auto* ai = decisionSystem()) {
 			query.claims = &ai->claimIndex();
-			if (readsBoxes) {
-				query.boxes = ai->colonyBoxes(query.boxesStamp);
+			if (readsStorageContainers) {
+				query.storageContainers = ai->storageContainers(query.storageContainersStamp);
 			}
 		}
 		query.world = world;
@@ -845,10 +853,11 @@ namespace ecs {
 		const ChainGoal&	 goal = progress.goal;
 		const bool			 use = (step.claims & bit(assets::ClaimKind::Use)) != 0;
 		const bool			 sourceQuantity = (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0;
-		if ((use || sourceQuantity) && target.resolved()) {
+		// A place (the ground where he stands) is nobody's to take.
+		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place) {
 			// A step naming both holds the one its target fits.
 			const bool fromSource =
-				sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity || target.kind == ChainTarget::Kind::Box);
+				sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity || target.kind == ChainTarget::Kind::StorageContainer);
 			const uint32_t quantity = target.claimQuantity > 0 ? target.claimQuantity : std::max(goal.quantity, 1U);
 			take(claimOn(target, fromSource, quantity));
 		}
@@ -1036,7 +1045,7 @@ namespace ecs {
 						return true;
 					}
 					break;
-				case ChainTarget::Kind::Box:
+				case ChainTarget::Kind::StorageContainer:
 				case ChainTarget::Kind::Entity:
 					if (live == nullptr || glm::distance(live->value, progress.targetAtStepStart) > kSameSpotMeters) {
 						return true;

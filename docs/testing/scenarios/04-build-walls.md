@@ -96,7 +96,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=construction"
 
 5. At the Quick Start creek, `walls?pts=6.5,8;9.5,8&host=0&close=0&built=0` and `spawn?def=StorageBox&at=7.9,8` both answer 400 and create nothing.
 6. With the wall tool held over the creek at (7.9, 8), the status reads "not on buildable ground" and a click adds no point (`status.valid` false, `status.message` and `verdict.reason` "not on buildable ground", `status.pointCount` 0 after the click).
-7. On the east bank, `walls?pts=9.9,5;9.9,8&host=0&close=0&built=0` and `spawn?def=StorageBox&at=10.9,8`, a metre east of the wall's end, both answer 200. The chain adds a fifth wall. (A box's body may not meet a wall's band, so `spawn?def=StorageBox&at=9.9,8` answers 400 "A wall is in the way".)
+7. On the east bank, `walls?pts=9.9,5;9.9,8&host=0&close=0&built=0` and `spawn?def=StorageBox&at=10.9,8`, a metre east of the wall's end, both answer 200. The chain adds a fifth wall. (A storage container's body may not meet a wall's band, so `spawn?def=StorageBox&at=9.9,8` answers 400 "A wall is in the way".)
 8. `ground?pts=7.9,8` reads `valid` true and `buildableNow` false, and Bob still walks through the creek.
 
 ---
@@ -170,8 +170,9 @@ The same rooms drawn as one loop and a divider, which here has the higher id:
 38. `opening?seg=<id of the north piece from (25, 2) to (28, 2)>&type=Door&t=0.5&built=1`: a door at (26.5, 2), `Built`.
 39. `opening?seg=<id of the divider from (28, 2) to (28, 7)>&type=Door&t=0.5&built=1`: a door at (28, 4.5), `Built`.
 40. Run steps 27 to 32 in this game: after step 32, Eve's `x,y` read 28 < x < 31 and 2 < y < 7, inside the second room.
+41. Right-click (29.5, 6.85), 5 cm in from the south wall's inner face: Eve walks to it and her `x,y` stop changing with y between about 6.47 and 6.59 (she stops within 0.1 m of the point where her disc clears the wall, 0.42 m from its centre line).
 
-**Pass:** steps 22 to 40 read as written. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (28, 7.4), or `?what=colonists` never shows her inside the second room.
+**Pass:** steps 22 to 41 read as written. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (28, 7.4), or `?what=colonists` never shows her inside the second room; or after step 41 she stands at y 6.600 exactly, pressed against the wall's clearance short of the point and never arriving.
 
 ---
 

@@ -347,7 +347,7 @@ namespace ecs::test {
 
 		// Scaled by the target's sleep quality.
 		setNeed(bob, NeedType::Energy, 10.0F);
-		Action snooze = Action::fromEntry(ActionType::Sleep, values("snooze"));
+		Action snooze = Action::fromEntry(ActionType::Chain, values("snooze"));
 		snooze.context.sleepQuality = 0.5F;
 		start(bob, snooze);
 		world->update(4.0F);
@@ -392,36 +392,36 @@ namespace ecs::test {
 		EXPECT_EQ(finished[bob], 2);
 	}
 
-	TEST_F(ActionEffectsTest, TakeAndPutMoveGoodsBetweenABoxAndTheCreature) {
+	TEST_F(ActionEffectsTest, TakeAndPutMoveGoodsBetweenAStorageContainerAndTheCreature) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{0.5F, 0.0F}});
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{0.5F, 0.0F}});
 		Inventory store = Inventory::createForStorage();
 		store.addItem("Berry", 5);
-		world->addComponent<Inventory>(box, std::move(store));
+		world->addComponent<Inventory>(container, std::move(store));
 
 		Action			 lift = Action::fromEntry(ActionType::Withdraw, values("lift"));
 		CollectionEffect take;
 		take.itemDefName = "Berry";
 		take.quantity = 2;
-		take.sourceStorageId = box;
+		take.sourceStorageId = container;
 		lift.effect = take;
 		start(bob, lift);
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 2U);
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Berry"), 3U);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 3U);
 
 		Action		  stow = Action::fromEntry(ActionType::Deposit, values("stow"));
 		DepositEffect put;
 		put.itemDefName = "Berry";
 		put.quantity = 2;
-		put.storageEntityId = box;
+		put.storageEntityId = container;
 		stow.effect = put;
 		start(bob, stow);
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 0U);
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Berry"), 5U);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 5U);
 		EXPECT_EQ(finished[bob], 2);
 	}
 
@@ -555,7 +555,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, SpawnMakesItsDefinitionWhereTheCreatureStandsOrInItsHands) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
-		start(bob, Action::fromEntry(ActionType::Toilet, values("leave_mark")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("leave_mark")));
 		world->update(1.0F);
 		int piles = 0;
 		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
@@ -567,7 +567,7 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(piles, 1);
 
-		start(bob, Action::fromEntry(ActionType::Toilet, values("pick_berry")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("pick_berry")));
 		world->update(1.0F);
 		ASSERT_TRUE(inventory(bob).rightHand.has_value());
 		EXPECT_EQ(inventory(bob).rightHand->defName, "Berry");
@@ -575,7 +575,7 @@ namespace ecs::test {
 		// With both hands full it goes where a crafted output does: belt, pack, then stored or dropped.
 		inventory(bob).leftHand = ItemStack{"Stick", 1};
 		inventory(bob).rightHand = ItemStack{"Stick", 1};
-		start(bob, Action::fromEntry(ActionType::Toilet, values("pick_berry")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("pick_berry")));
 		world->update(1.0F);
 		ASSERT_TRUE(inventory(bob).rightHand.has_value());
 		EXPECT_EQ(inventory(bob).rightHand->defName, "Stick");
@@ -586,7 +586,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, ASpawnLandsWhereTheCreatureStoodWhenTheActionStarted) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
-		start(bob, Action::Toilet(ecs::testing::shippedActions(), {3.0F, 4.0F}, false, true));
+		start(bob, Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("human/defecate"))));
 		world->update(1.0F);
 		// Something moves him mid-action without clearing it (a wall finishing over him steps him out).
 		world->getComponent<Position>(bob)->value = {6.0F, 4.0F};
@@ -635,9 +635,9 @@ namespace ecs::test {
 		for (const EntityID colonist : {nap, rest, doze}) {
 			setNeed(colonist, NeedType::Energy, 10.0F);
 		}
-		start(nap, Action::fromEntry(ActionType::Sleep, values("nap")));
-		start(rest, Action::fromEntry(ActionType::Sleep, values("rest")));
-		start(doze, Action::fromEntry(ActionType::Sleep, values("doze")));
+		start(nap, Action::fromEntry(ActionType::Chain, values("nap")));
+		start(rest, Action::fromEntry(ActionType::Chain, values("rest")));
+		start(doze, Action::fromEntry(ActionType::Chain, values("doze")));
 
 		world->update(2.0F);
 		EXPECT_FLOAT_EQ(need(nap, NeedType::Energy), 10.0F) << "paying at its end, nothing yet";
@@ -653,8 +653,8 @@ namespace ecs::test {
 		for (const EntityID colonist : {nap, doze}) {
 			setNeed(colonist, NeedType::Energy, 10.0F);
 		}
-		start(nap, Action::fromEntry(ActionType::Sleep, values("nap")));
-		start(doze, Action::fromEntry(ActionType::Sleep, values("doze")));
+		start(nap, Action::fromEntry(ActionType::Chain, values("nap")));
+		start(doze, Action::fromEntry(ActionType::Chain, values("doze")));
 		world->update(2.0F);
 		const int finishedBefore = finished[nap] + finished[doze];
 		takeControl(nap);
@@ -670,7 +670,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
 		setNeed(bob, NeedType::Energy, 10.0F);
-		start(bob, Action::fromEntry(ActionType::Sleep, values("glow")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("glow")));
 		const auto piles = [this] {
 			int count = 0;
 			for (auto [entity, appearance] : world->view<Appearance>()) {

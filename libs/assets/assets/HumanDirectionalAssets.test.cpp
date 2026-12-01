@@ -6,11 +6,8 @@
 
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
-#include "assets/ConditionConfig.h"
 
 #include <gtest/gtest.h>
-
-#include <filesystem>
 
 using namespace assets;
 
@@ -46,19 +43,4 @@ TEST_F(HumanDirectionalAssets, AllDirectionTemplatesAndMotionsResolve) {
 		EXPECT_FALSE(mesh->parts.empty());
 		EXPECT_NE(reg.getMotion(name), nullptr);
 	}
-
-	// A mover kind naming no shipped definition resolves to id 0, and near() on it reads Unknown.
-	// <root>/libs/assets/assets/HumanDirectionalAssets.test.cpp -> <root>/assets/config/conditions
-	const std::filesystem::path conditions =
-		std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "conditions";
-	const ConditionConfigLoad load = loadConditionConfig(conditions);
-	ASSERT_TRUE(load.errors.empty()) << (load.errors.empty() ? "" : load.errors.front());
-	int moversChecked = 0;
-	for (const ConditionKindDef& kind : load.config.kinds) {
-		if (!kind.mover.empty()) {
-			++moversChecked;
-			EXPECT_NE(reg.getDefinition(kind.mover), nullptr) << "kind " << kind.name << " names mover " << kind.mover;
-		}
-	}
-	EXPECT_GE(moversChecked, 1) << "the shipped kinds name no mover, so nothing was checked";
 }

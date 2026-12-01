@@ -173,18 +173,18 @@ TEST_F(GameConfigNamesTest, ARowConditionTheVocabularyCannotParseFailsTheLoad) {
 TEST_F(GameConfigNamesTest, AHumanWithoutANeedTheSimTracksFailsTheLoad) {
 	EXPECT_TRUE(loadAll().needLevels.loaded()) << "the human's need levels resolve with the load";
 
-	// A human that neither includes the behavior bringing energy nor gives its cost.
+	// A human that neither includes the behavior bringing hunger nor gives its cost.
 	std::ofstream(human / "Human.xml") << R"(<AssetDefinitions><AssetDef>
   <defName>Human</defName><assetType>simple</assetType><svgPath>human.svg</svgPath><motion>biped.motion.xml</motion>
   <creature mood="true">
-    <behavior id="human/eating"/>
     <behavior id="common/drinking_at_water"/>
+    <behavior id="human/sleeping"/>
     <behavior id="human/relieving"/>
     <behavior id="human/washing"/>
     <behavior id="human/enjoying_nature"/>
     <behavior id="human/temperature"/>
-    <moodCost need="hunger" cost="25"/>
     <moodCost need="thirst" cost="25"/>
+    <moodCost need="energy" cost="20"/>
     <moodCost need="bladder" cost="10"/>
     <moodCost need="digestion" cost="10"/>
     <moodCost need="hygiene" cost="15"/>
@@ -195,9 +195,28 @@ TEST_F(GameConfigNamesTest, AHumanWithoutANeedTheSimTracksFailsTheLoad) {
 	const world_sim::GameConfigLoad lacking = loadAll();
 	EXPECT_EQ(
 		lacking.errors,
-		std::vector<std::string>{"[creatures] Human: has no need \"energy\", which the hand-written needs code meets for every colonist"}
+		std::vector<std::string>{"[creatures] Human: has no need \"hunger\", which the hand-written needs code meets for every colonist"}
 	);
 	EXPECT_FALSE(lacking.needLevels.loaded()) << "a failed load keeps no need levels";
+}
+
+// place_to_sleep takes any sleepable thing over the ground, so one that sleeps no better than the ground (0.5) fails the
+// load.
+TEST_F(GameConfigNamesTest, ASleepableThingNoBetterThanTheGroundFailsTheLoad) {
+	assets::AssetDefinition bed;
+	bed.defName = "Test_Bed";
+	bed.capabilities.sleepable = assets::SleepableCapability{.quality = 51.0F};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+	const world_sim::GameConfigLoad better = loadAll();
+	EXPECT_TRUE(better.errors.empty()) << ::testing::PrintToString(better.errors);
+
+	assets::AssetDefinition mat;
+	mat.defName = "Test_Mat";
+	mat.capabilities.sleepable = assets::SleepableCapability{.quality = 40.0F};
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(mat));
+	EXPECT_EQ(
+		loadAll().errors, std::vector<std::string>{"[assets] Test_Mat: its sleepable quality 40 sleeps no better than the ground (50)"}
+	);
 }
 
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {

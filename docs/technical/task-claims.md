@@ -22,7 +22,7 @@ Built:
 
 - Claims on tasks (`Task::claims`, `instanceId`, `claimSeq`, `SuspendedWork`), the claim index
   (`ClaimIndex`), and its development-build validator.
-- Chain claims for every chain shape that runs: harvest with carry-in, fetch from stock (pile and box),
+- Chain claims for every chain shape that runs: harvest with carry-in, fetch from stock (pile and storage container),
   carry-in from possession, placement, the Craft slot, build-site clears, and need tasks.
 - Remaining need at the root (`GoalTaskRegistry::remainingNeed`), read from the world, with its
   per-update cache (`RemainingNeedCache`).
@@ -34,7 +34,7 @@ Built:
 - The evaluators reading claims, with `Reserved` and `NoRoom` rows in the decision trace.
 - One work option per goal, item, and source kind, its sources ranked off the trace and tried in rank
   order ([Reserved rows, and option dedup](#reserved-rows-and-option-dedup)).
-- Hunger from the pack, bushes, loose piles, and storage boxes, with eater urgency and making room
+- Hunger from the pack, bushes, loose piles, and storage containers, with eater urgency and making room
   to eat.
 
 Not built:
@@ -84,7 +84,7 @@ them correct without touching it.
 ## Vocabulary and scope
 
 A **claim** is a short-lived commitment by one task: "this task will take 14 wood from that pile",
-"this task will deposit 14 wood into that box". It lives exactly as long as the task, or the part
+"this task will deposit 14 wood into that storage container". It lives exactly as long as the task, or the part
 of the task that needs it.
 
 **Ownership** is a long-lived stored permission: a bed or room owner, a work order restricted to a
@@ -94,7 +94,7 @@ boundary and the query order (below).
 
 **Possession** means goods carried by a colonist: hands, belt, or pack. Nobody else can take them,
 so they need no claim on themselves; what they carry is a claim on where they are going (inbound,
-in-flight). Goods stored in a box are not possessed. A box is a source like a pile, and taking
+in-flight). Goods stored in a storage container are not possessed. A storage container is a source like a pile, and taking
 from it is claimed with a source quantity claim.
 
 **Task** means the `Task` component (`libs/sim/ecs/components/Task.h`): one per colonist, the
@@ -115,11 +115,11 @@ A colonist deciding about a target applies, in order:
 
 1. Discovery: the target is in its own Memory ([Memory](../design/game-systems/colonists/memory.md)).
    A colonist never targets something it has not seen. The one exception is storage the colony
-   has placed, as a source for box-to-box transfer and as food for a hungry colonist: it is common
-   colony knowledge, gated by `ColonyStorageKnowledge` (any colonist remembers the box), and any
-   colonist may use it. Boxes are things the colony built, and transfer, driven by the item's
-   priority in each box, should run reliably rather than wait for a colonist who personally saw the
-   source box. The exception covers colony-placed storage only. Its cost is handled by the per-update
+   has placed, as a source for storage-to-storage transfer and as food for a hungry colonist: it is common
+   colony knowledge, gated by `ColonyStorageKnowledge` (any colonist remembers the storage container), and any
+   colonist may use it. Storage containers are things the colony built, and transfer, driven by the item's
+   priority in each storage container, should run reliably rather than wait for a colonist who personally saw the
+   source storage container. The exception covers colony-placed storage only. Its cost is handled by the per-update
    memo under performance requirements.
 2. Permission: ownership filters (not this colonist's bed, a work order restricted to someone
    else). Stored, long-lived, out of scope.
@@ -138,7 +138,7 @@ Each claim carries a target-kind tag, because the three key spaces overlap as ra
 | Kind | Key | Example |
 |---|---|---|
 | WorldKey | the Memory world-entity key, `hashWorldEntity(position, defNameId)` | tree, berry bush, ground pile |
-| Entity | `EntityID` | storage box, crafting station, blueprint, packaged item, colonist |
+| Entity | `EntityID` | storage container, crafting station, blueprint, packaged item, colonist |
 | Goal | `GoalTask::id` | craft, storage umbrella, construction umbrella |
 
 The Memory key is what the harvest path stores in `Task::harvestTargetKey`, so claims on
@@ -153,9 +153,9 @@ remembered things use the key every colonist computes for the same object. A pil
 | Kind | Counts | Target | Lifetime |
 |---|---|---|---|
 | Use | exclusive use, quantity 1 | WorldKey or Entity | until the work on it ends (harvest done, item picked up) |
-| Source quantity | units to be taken from a source | pile (WorldKey), box (Entity) | until pickup or withdraw |
+| Source quantity | units to be taken from a source | pile (WorldKey), storage container (Entity) | until pickup or withdraw |
 | Slot | one slot, optionally a numbered one | station, a foundation's builder spot (numbered); planned for bed, toilet, interaction spot | while the task that took it lives |
-| Inbound | units to be deposited at a destination | box, station store, blueprint manifest | until deposit, or until the goods are dropped |
+| Inbound | units to be deposited at a destination | storage container, station store, blueprint manifest | until deposit, or until the goods are dropped |
 | In-flight | units on their way toward a root goal | Goal (with item) | until deposit, or until the goods are dropped |
 
 The data on the task (`Task.h`):
@@ -198,8 +198,8 @@ InFlight is Goal), so no claim can be filed where its queries never look. A targ
 its one unnumbered slot (a station) and conflicts with every slot on that target, numbered or not;
 two numbered slots conflict only with themselves.
 
-Inbound and in-flight look redundant for a haul but guard different limits. Inbound protects a box's
-physical room (two hauls into one box must fit in it together). In-flight protects the goal's need,
+Inbound and in-flight look redundant for a haul but guard different limits. Inbound protects a storage container's
+physical room (two hauls into one storage container must fit in it together). In-flight protects the goal's need,
 including harvests that have not produced goods yet. A haul carries both; a harvest carries Inbound
 only for the goods earlier cuts of its gathering already put in the colonist's hands. Inbound at a
 station store or a blueprint is recorded but not read; the root's in-flight already bounds them.
@@ -209,16 +209,18 @@ station store or a blueprint is recorded but not read; the root's in-flight alre
 Built, each by a chain that runs today:
 
 - Use on harvest sources (trees, bushes) and on packaged items being placed.
-- Source quantity on loose piles and on storage boxes drained by storage-to-storage pulls.
-- Inbound at storage boxes, crafting station stores, and blueprint manifests.
+- Source quantity on loose piles and on storage containers drained by storage-to-storage pulls.
+- Inbound at storage containers, crafting station stores, and blueprint manifests.
 - In-flight toward storage, craft, and construction root goals.
 - The craft station slot, from Craft selection, held while the Craft task lives.
 - A foundation's builder spots, one numbered slot on the blueprint each, from Build selection, held
   while the Build task lives (Build and Deconstruct, below).
 - Need tasks claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
-  box), so two hungry colonists do not converge on the last berries.
+  storage container), so two hungry colonists do not converge on the last berries.
+- Sleep claiming its bed (Use on the bed, `claims="use"` on the sleep step), from selection until the sleep
+  or the chain ends, so one sleeper lies in a bed; the ground is a place and is never claimed.
 
-Planned, none of which needs a new kind: bed, toilet, and medical slots (with ownership),
+Planned, none of which needs a new kind: toilet and medical slots, bed ownership,
 Chain_Rescue's patient and medical bed, mobile targets (hunting and taming, an Entity key with a
 last-known position from Memory's dynamic entities), slots on deconstruction, and colonist death and
 incapacitation, which do not exist in `libs/` yet.
@@ -253,7 +255,7 @@ landed cut) takes one handoff, `ActionSystem::headToDeposit`. So:
   left over after a cut, an interruption, or a switch. Tools are equipment and are never offered, and
   the colonist's provisions (below) are offered to no root. The option is sized to the smaller of the
   cargo and the root's available need (remaining need net of other tasks' in-flight), and for a
-  storage root also to the box's room for the item net of others' inbound.
+  storage root also to the storage container's room for the item net of others' inbound.
 
 ### Provisions
 
@@ -339,10 +341,10 @@ wants beyond what is carried; otherwise he delivers. So a trip of ten taking cut
 nine rather than spending a fourth plant on one unit, and no tree is felled for a sliver of its wood.
 A pile leg has the same threshold: room for at least the smaller of what the pile has left for him and
 what the root still wants, so a gatherer with one unit of room does not walk to a remembered pile for
-it. A cut for a storage box, the first of a trip included, also needs the box's room for the item,
+it. A cut for a storage container, the first of a trip included, also needs the storage container's room for the item,
 beside what the colonist already carries toward it and net of others' inbound, to take at least the
-smaller of the source's largest yield and what the box's rules still ask (its named minimum less what
-it holds and what is on its way, whatever its room): a box one unit short of full is not cut for with
+smaller of the source's largest yield and what the storage container's rules still ask (its named minimum less what
+it holds and what is on its way, whatever its room): a storage container one unit short of full is not cut for with
 a plant that gives three, which would leave two carried about.
 A cut can still land more than fits (the first cut of a trip into a small pack), and the surplus drops
 as a pile. A source that is regrowing, unreachable, or reserved is passed over at selection, so the
@@ -354,7 +356,7 @@ selects a Haul past its pickup (`Task::deliveryChosen`), the colonist is no long
 root: no cut or pile toward it ranks as a leg of the trip, and the chosen carry-in ranks above every
 other option in its tier, so a source that regrows or is released on the walk in, or on the arrival
 frame before the deposit starts, does not turn him back. This holds for any delivery past its pickup,
-plain pile-to-storage hauls included: once kept, an `opportunistic_work` haul to a box outranks every
+plain pile-to-storage hauls included: once kept, an `opportunistic_work` haul to a storage container outranks every
 other `opportunistic_work` option until it is deposited. A build-site clear brings nothing toward a need and is never a leg of a
 gathering. While it gathers, the colonist's in-flight toward the root covers what it carries plus the
 cut it has accepted, so another colonist does not cut what those cover, and the cargo moves from task
@@ -364,7 +366,7 @@ gathering keeps the goods as a suspended record (below), which the next cut or t
 ### Fetch from stock (Chain_PickupDeposit)
 
 Loose pile to storage, loose pile to a crafting station store (craft fetch), loose pile to a build
-site, and box to box (storage-to-storage pull, source is a box Entity).
+site, and storage container to storage container (storage-to-storage pull, source is a storage container Entity).
 
 | Step | Claims held |
 |---|---|
@@ -375,10 +377,10 @@ site, and box to box (storage-to-storage pull, source is a box Entity).
 Q for a pile is the smallest of the root's available need less the colonist's cargo for it, what a
 pickup would lift now (`pickupUnitsThatFit`, the rule the pickup itself takes by), and what the pile
 has left once others' source claims are taken out, so a colonist already carrying something claims no
-more of a pile than he takes off it. Q for a box-to-box pull is the smallest of the source box's
+more of a pile than he takes off it. Q for a storage-to-storage pull is the smallest of the source storage container's
 drainable quantity (stock above its own minimum) less others' source claims, the destination's want
 and room, and what a withdraw would lift now; the pull is offered only while that is at least one
-unit. Two pulls cannot drain a box below its minimum together.
+unit. Two pulls cannot drain a storage container below its minimum together.
 
 ### Carry-in from possession
 
@@ -545,36 +547,44 @@ to a stand point beside the wall (`NavigationSystem::standPointsBeside`): one on
 the target to where the colonist's disc clears every built band, both asked of one route each time he
 asks, so the answer is the side he can get to as he now believes, and a wall he learns on the way sends
 him round to the other. The target stays the opening or wall (`Task::obstructedTarget`); he is judged
-there standing at the stand point. With neither side clear, the route fails with no stand point. A built
-door's centre is walkable, so a door ordered demolished is worked from the doorway. An opening on a wall
+there standing at the stand point. With neither side clear, the route fails with no stand point.
+
+A target on the floor against a built wall's face (a loose pile, an item dropped beside it) is not inside
+the band, but his disc does not fit there either. It is routed to the nearest point on its own side where
+the disc clears the wall, within a disc's width, and judged there the same way; a need's source gets that
+point when it is chosen among several. With no such point the route fails with no stand point, and a source
+is no source.
+
+A built door's centre is walkable, so a door ordered demolished is worked from the doorway. An opening on a wall
 still a blueprint is not inside anything solid, so its delivery goes to its own place; once the wall is
 built, the next route asked for it finds the band and its two sides.
 
 ### Need tasks
 
-Eat records Use on a bush or SourceQuantity of one meal on a pile or box; food already in the pack is
+Eat records Use on a bush or SourceQuantity of one meal on a pile or storage container; food already in the pack is
 possessed and takes none, and the gather-food option claims its bush like Eat. Drink takes no claim
-from unbounded water. Planned: sleep and toilet slots come with beds and toilets.
+from unbounded water. Sleep records Use on the bed it walks to and none on the ground. Planned: toilet slots
+come with toilets.
 
 A hungry colonist with no food in its pack searches, nearest reachable first in one search: a ready
-harvestable whose yield is edible, a loose pile of an edible item it remembers, and a storage box the
-colony knows (the `ColonyStorageKnowledge` rule the box-to-box pull uses) that holds an edible item.
-Food already in the pack is eaten first with no search. A box's own minimum does not keep its food
+harvestable whose yield is edible, a loose pile of an edible item it remembers, and a storage container the
+colony knows (the `ColonyStorageKnowledge` rule the storage-to-storage pull uses) that holds an edible item.
+Food already in the pack is eaten first with no search. A storage container's own minimum does not keep its food
 from a hungry colonist; stored food is the buffer between harvests. One meal is what takes the need
 back to its seek threshold at the item's nutrition, at least one unit (with Berry at 0.3 nutrition and
-a seek threshold of 50%, one berry above 20% hunger, two below), capped by what a pile or box has left
+a seek threshold of 50%, one berry above 20% hunger, two below), capped by what a pile or storage container has left
 for this colonist; what the pack holds does not size it. It is sized again whenever the colonist
-re-decides and keeps the task, and its claim on a pile or box follows. A hunger task does not re-decide
+re-decides and keeps the task, and its claim on a pile or storage container follows. A hunger task does not re-decide
 the moment its need turns critical (the crossing-into-critical trigger is skipped while the colonist
 already serves a critical need, and the hunger task he is on now is one); his next decision on the
-0.5 s interval re-sizes the meal. Between two foods in one box at the same distance, the
-lower item id is taken first. A bush is cut whole, because a cut gives what it gives; a pile or box
+0.5 s interval re-sizes the meal. Between two foods in one storage container at the same distance, the
+lower item id is taken first. A bush is cut whole, because a cut gives what it gives; a pile or storage container
 gives the meal and no more, because stored food is the colony's and anything taken past the meal
 would become one colonist's provisions, out of everyone else's reach. The pickup or withdraw ends the
 task and the next decision eats from the pack, the way a harvest does.
 
 A full pack never stops a colonist eating, whatever kind the source is. No room is checked when the
-food is chosen; the take itself (the cut of a bush, the pickup from a pile, the withdraw from a box)
+food is chosen; the take itself (the cut of a bush, the pickup from a pile, the withdraw from a storage container)
 starts by making room, at the source, through one rule (`ecs::makeRoomToEat`, in `FoodServices.h`). Without it a
 cut into a pack with no room takes nothing, the bush stays ready, and the colonist picks it again
 forever. Making room frees what limits the take and no more than the meal needs, and never costs a
@@ -588,7 +598,7 @@ tool (equipment) or food:
 - goods under no claim go before cargo a suspended record carries, which goes only when nothing else
   can.
 
-What goes is put in a box within reach (1.5 m, with no wall between) that takes it, else dropped as a
+What goes is put in a storage container within reach (1.5 m, with no wall between) that takes it, else dropped as a
 pile where the colonist stands (`storeOrDrop`); a record that loses goods this way shrinks to what is
 left before the next index rebuild. A bush's cut still lands whole: the room made covers the meal, and
 the rest of a cut that doesn't fit drops beside the bush as a pile. If every pack slot holds a tool and
@@ -598,8 +608,8 @@ colonist today). Gathering food into the pack is idle work, not a meal: it makes
 offered only while the pack holds no food at all and has room for one unit of the yield (with no room
 it shows NoRoom).
 
-What a pile or box has left for a hungry colonist is its live count less the shares of eaters at
-least as urgent. Work claims on food (a haul of berries to a box, a pull between boxes, a craft fetch)
+What a pile or storage container has left for a hungry colonist is its live count less the shares of eaters at
+least as urgent. Work claims on food (a haul of berries to a storage container, a pull between storage containers, a craft fetch)
 never hold it: the hungry colonist takes it, and a hauler that arrives after finds less or nothing,
 and its empty pickup ends the haul (or, re-deciding first, it sees the pile taken and lets it go).
 Such a held source still comes after a free one, as for bushes.
@@ -607,12 +617,12 @@ Such a held source still comes after a free one, as for bushes.
 The regrowing-food wait (`SourceReachMemo::FoodWait`) covers harvestables only: it is set when the
 search finds nothing and every edible harvestable the colonist knows is regrowing, and while it holds
 those are not searched again, until the first is ready or the colonist remembers or forgets a world
-entity. Piles and boxes are searched at every decision of a hungry colonist, so a box that gains
-berries, or a pile that appears, is found at once. The boxes holding food are worked out once per AI
-update and shared by every hungry colonist, and again when a colonist puts goods away in a box inside
+entity. Piles and storage containers are searched at every decision of a hungry colonist, so a storage container that gains
+berries, or a pile that appears, is found at once. The storage containers holding food are worked out once per AI
+update and shared by every hungry colonist, and again when a colonist puts goods away in a storage container inside
 the update.
 
-A hungry colonist reads a bush, pile, or box share as an eater's only when the holder is a hunger
+A hungry colonist reads a bush, pile, or storage container share as an eater's only when the holder is a hunger
 task (not the idle gather) at least as urgent: a tier no higher a number than its own (lower tier
 wins, equal tiers keep first-come). Such food is taken: the search passes it over, and if nothing else
 is found the Hunger option reads Reserved, naming the holder. Any other holder (a less urgent eater, a
@@ -633,7 +643,7 @@ one harvest.
 
 ## Availability
 
-Every count is in items, except a box's slots. Self-exclusion applies to all of it: when a colonist
+Every count is in items, except a storage container's slots. Self-exclusion applies to all of it: when a colonist
 evaluates, claims whose instance id is its own current task or its suspended record are left out
 (`ClaimExclusion`), so the work it is doing does not read as taken. Without it, every re-evaluation
 would see its own target as claimed and its own in-flight eating the remaining need, the option it is
@@ -648,13 +658,13 @@ executing would vanish, `isSameTask` would fail, and the switch path would clear
   colonists may clear one site, each its own plant.
 - Destination available, station store or blueprint: the store is sized to the bill of materials or
   manifest, so root available is the capacity check.
-- Destination available, storage box (item X) = room in X's own stacks (its existing partial stacks
+- Destination available, storage container (item X) = room in X's own stacks (its existing partial stacks
   plus the slots its own inbound already opens, less inbound X), plus (free slots - slots promised to
-  all inbound) x stackSize(X). Inbound at a box is converted to slots per destination: each inbound
+  all inbound) x stackSize(X). Inbound at a storage container is converted to slots per destination: each inbound
   item first fills its own partial stacks, the rest needs ceil(rest / stackSize) slots. Different
-  items share the box's free slots, so three hauls of three items cannot all count on the same last
+  items share the storage container's free slots, so three hauls of three items cannot all count on the same last
   slot. The tail of a slot promised to X counts as room for more X; only other items lose it.
-- A harvest toward a storage root is offered only while the box has room for at least one unit of the
+- A harvest toward a storage root is offered only while the storage container has room for at least one unit of the
   yield net of others' inbound, though it holds no inbound until its cut lands.
 
 An option's quantity is the minimum of root, source, and destination availability and the
@@ -666,45 +676,45 @@ Remaining need is target minus what has landed at the destination, per item:
 
 | Root | Target | Landed |
 |---|---|---|
-| Storage umbrella | to haul known stock: the item's configured max, or physical room when none is set; to stock by harvesting: the sum of the minimums of every rule naming the item (a category wildcard's minimum never drives cutting) | stored quantity of the item in the box |
+| Storage umbrella | to haul known stock: the item's configured max, or physical room when none is set; to stock by harvesting: the sum of the minimums of every rule naming the item (a category wildcard's minimum never drives cutting) | stored quantity of the item in the storage container |
 | Craft | the station's next job's bill of materials | station store contents |
 | Construction umbrella | the blueprint manifest, for materials that are due | `delivered[]` |
 
-Storage need is bounded per item and by the box's slots through the destination check above, so
-per-item needs cannot sum past what the box holds. Either storage target is also capped by the box's
+Storage need is bounded per item and by the storage container's slots through the destination check above, so
+per-item needs cannot sum past what the storage container holds. Either storage target is also capped by the storage container's
 physical room for the item, and a loose haul stops at the configured max, as does a deposit, which
 keeps the surplus carried. A rule naming the item governs it alone: its max, minimum, and priority
 replace a category wildcard's for that item (`StorageConfiguration::forEachGoverningRule`), and the
 wildcard governs only the items no rule names. The configured max is summed over the governing rules,
 and one with no max makes the item unlimited. The storage dialog and the dev `storage` verb both remove
-a category's wildcard when a named rule for that category is added. A packaged box (crafted and not
+a category's wildcard when a named rule for that category is added. A packaged storage container (crafted and not
 yet placed, or being moved) needs nothing, is no pull source, and has no umbrella. Each goal system
-touches only the goals it owns: `StorageGoalSystem` retires a box's umbrella tree when the box is
-packaged, a packaged box with a spot holds only `BuildGoalSystem`'s PlacePackaged goal, and once the
-box is placed that goal goes and a new umbrella, under a new root id, follows. An installed box keeps
-its umbrella, and so its root id, while it has rules, full or not: a full box simply needs nothing, and
+touches only the goals it owns: `StorageGoalSystem` retires a storage container's umbrella tree when the storage container is
+packaged, a packaged storage container with a spot holds only `BuildGoalSystem`'s PlacePackaged goal, and once the
+storage container is placed that goal goes and a new umbrella, under a new root id, follows. An installed storage container keeps
+its umbrella, and so its root id, while it has rules, full or not: a full storage container simply needs nothing, and
 goods on their way toward it, a suspended record's included, keep counting toward the same root when
 room returns. One helper, `GoalTaskRegistry::remainingNeed(world, root, item, basis)`, reads the
 target and what has landed from the world on every call (the station's next job and store, the
-manifest, the box), so a deposit or a consumed input shows at once with no counter to keep in step;
-its cost is the recipe's inputs, the manifest's entries, or the box's rules and slots, never a walk
+manifest, the storage container), so a deposit or a consumed input shows at once with no counter to keep in step;
+its cost is the recipe's inputs, the manifest's entries, or the storage container's rules and slots, never a walk
 of goals or colonists. The AI, the goal systems, the deposit leg, and the task panel all use it.
 
 The AI asks it per goal, per item, per deciding colonist, so it reads it through a per-update cache
 (`RemainingNeedCache`): each (root, item, basis) is worked out the first time any colonist asks in
 that update and read from the cache after, in reused storage that allocates nothing once warm. Deposits
 and consumed inputs land in ActionSystem and the goal systems, outside it. The one change inside an AI
-update is a colonist dropping a chain for a need, which puts its goods away in a box within reach
-(`storeOrDrop`); the AI then works out again what it cached for that box (`AIDecisionSystem::boxChanged`:
-its root's needs, its room, and the boxes holding food), so later deciders and the colonist's own
-claims read the box as it is. Only the in-flight exclusion and the colonist's own goods are worked out
+update is a colonist dropping a chain for a need, which puts its goods away in a storage container within reach
+(`storeOrDrop`); the AI then works out again what it cached for that storage container (`AIDecisionSystem::storageContainerChanged`:
+its root's needs, its room, and the storage containers holding food), so later deciders and the colonist's own
+claims read the storage container as it is. Only the in-flight exclusion and the colonist's own goods are worked out
 per decision. ActionSystem (the deposit leg's commit, a deposit) never reads the cache: other deposits
 may have landed earlier in the same ActionSystem update, so it reads `remainingNeed` itself.
 
 ### Live source quantity (a deliberate compromise)
 
-A colonist reads the live count of a pile or box it already knows about (a pile's `ResourceStack`,
-a box's inventory), the way the haul path reads destination inventories. Memory gates whether the
+A colonist reads the live count of a pile or storage container it already knows about (a pile's `ResourceStack`,
+a storage container's inventory), the way the haul path reads destination inventories. Memory gates whether the
 colonist knows the source exists; it does not store counts. This is a game compromise, less realistic
 than colonists remembering what they last saw in a pile, chosen because remembered counts cost memory
 and update traffic and the pickup check corrects any error anyway. It may be revisited; it is not the
@@ -728,10 +738,10 @@ instance and the AI reads it.
 The colonist stows or drops carried goods (`AIDecisionSystem::handleChainInterruption`, driven by
 the first action's entry's `hands` and the goods' `handsRequired`; see [Task Chains](../design/game-systems/colonists/task-chains.md)).
 A one-hand item goes to the belt, else the pack; a two-hand armful, or one-hand goods with no belt or
-pack room, go through `storeOrDrop`: into a box within reach that takes them, else onto the ground as a
+pack room, go through `storeOrDrop`: into a storage container within reach that takes them, else onto the ground as a
 pile, when the selected task's first action needs free hands. A carry-in delivers what the colonist
 holds, so it needs none: a switch from one carry-in to another (a site that starts wanting the wood an
-armful bound for a box holds) takes the goods along. Only a strictly higher tier interrupts a task carrying a two-hand armful its root still wants (a
+armful bound for a storage container holds) takes the goods along. Only a strictly higher tier interrupts a task carrying a two-hand armful its root still wants (a
 carry-in of it to that root is offered), and never a cut of the same item: anything else would drop the
 armful, so the delivery is held.
 Once the root wants none of it, or the route to it has failed, nothing is held. A suspended record is
@@ -762,7 +772,7 @@ On later selections:
   holds a goal's in-flight.
 
 Sleep releases the hold. A record keeps its goods and can still be adopted when the colonist wakes,
-but while the colonist sleeps (its task is the Sleep need) the record counts as no in-flight and no
+but while the colonist sleeps (from choosing a chain bound for an `asleep` action, the walk to a bed included, `Task::boundForSleep`) the record counts as no in-flight and no
 inbound for anyone else, so another colonist is offered the fetch or cut those goods would have
 covered. Sleep is long, and a goal should not wait out a night on goods lying in a pack. A record
 kept by eating, drinking, or the toilet keeps counting, and the rule follows the task holding the
@@ -846,19 +856,19 @@ Everything else about multi-colonist stations (station policy, the wider UI) sta
 
 ## Stale memory
 
-Memory can be wrong: the pile was hauled, the tree was felled, a box filled up. Claims are
+Memory can be wrong: the pile was hauled, the tree was felled, a storage container filled up. Claims are
 validated against world truth when the task executes, and finding the thing gone or taken is
 normal re-planning, not an error.
 
 | Point | Checks | On mismatch |
 |---|---|---|
 | Selection | target in this colonist's memory (or colony storage), permission, claims in the index (self excluded) | option not offered, or offered as Reserved in the trace |
-| Action start (arrival) | a cut's target is still in memory, still harvestable, still yields the goal's item, and the colonist holds the tool; a pile pickup's pile is in memory and carryable; a source or destination box, or a food box, exists and is not packaged | forget the memory entry where the thing is gone or no longer what it was, end the task, re-plan |
+| Action start (arrival) | a cut's target is still in memory, still harvestable, still yields the goal's item, and the colonist holds the tool; a pile pickup's pile is in memory and carryable; a source or destination storage container, or a food storage container, exists and is not packaged | forget the memory entry where the thing is gone or no longer what it was, end the task, re-plan |
 | Pickup or withdraw | live source quantity, and what fits | take what is there up to Q, rewrite inbound and in-flight to what was lifted, never take more than claimed; a pickup that lifts nothing ends the haul |
 | Cut completion | the source still stands and is not regrowing | a gone or regrowing source pays nothing and a gone one is forgotten |
-| Deposit | a station's next-job need, a blueprint's manifest, a box's accept rule, max, and room | deposit what fits and is needed, keep the rest, end the task; a destination that no longer exists keeps the goods |
+| Deposit | a station's next-job need, a blueprint's manifest, a storage container's accept rule, max, and room | deposit what fits and is needed, keep the rest, end the task; a destination that no longer exists keeps the goods |
 
-A deposit does not check that the root goal still exists: for a box the configuration's accept rule
+A deposit does not check that the root goal still exists: for a storage container the configuration's accept rule
 and max gate it, and for a station or site the need read from the world does. A colonist whose target
 is evicted from memory while it travels keeps its claim (the claim is on the task, not in memory) and
 re-sees the target on arrival, within sight range. All of these log at debug level; they are expected.
@@ -907,7 +917,7 @@ chain links each instance's entries, so retiring an instance touches exactly its
 
 Queries, each excluding a colonist's own instance ids: units claimed from a source, the top-ranked
 holder of a source, units claimed from a source by holders a filter admits with the top of them
-(eaters at least as urgent), inbound units at a destination, slots inbound goods will take at a box,
+(eaters at least as urgent), inbound units at a destination, slots inbound goods will take at a storage container,
 in-flight toward a root, the top holder of a Use target (all holders, or those a filter admits), the
 top holder of a slot, and a walk of every claim. There is no per-colonist query and no claimant list;
 the index names only the highest-ranked holder of a target.
@@ -952,7 +962,7 @@ so a headless run repeats exactly. Tests assert that exactly one colonist wins, 
 The harvest and haul evaluators emit one option per (goal, item, kind), visiting only the remembered
 entries of the defs that give the goal's item (Memory's per-def lists). The kinds are a cut toward an
 item, a construction clear (its footprint's blockers, whatever they yield), the loose piles of an item
-(a haul to storage, a craft fetch, or a build-site fetch), and the lower-priority boxes a storage goal
+(a haul to storage, a craft fetch, or a build-site fetch), and the lower-priority storage containers a storage goal
 pulls an item from. Everything the arbitration compares except the trip, a cut's hysteresis, and the
 tiebreak id (the goal's id mixed with the source's key) is the same for every source of one group, so the sources are ranked off the trace (`WorkGroup`, a heap of
 `RankedSource`) by the score each would have as its own option, and the option shows the best one
@@ -1009,10 +1019,10 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   (`ClaimIndex::inFlight`, excluding no one), so it is what the AI counts as coming: a sleeping
   colonist's record and the uncarried part of a task whose route failed are not on the way. Needs is
   `remainingNeed` (on the basis its work counts against) less that: with 12 remaining and 4 in flight
-  the row reads "needs 8, 4 on the way", a part left out at zero. A storage haul's need is the box's
-  free room, not a shortfall (a box with no maximum would read "needs 1987"), so it shows only "4 on
+  the row reads "needs 8, 4 on the way", a part left out at zero. A storage haul's need is the storage container's
+  free room, not a shortfall (a storage container with no maximum would read "needs 1987"), so it shows only "4 on
   the way"; a stocking cut, a craft's children, and a site's children show both. A build umbrella, a
-  clear, a craft, and a box taking several items or a category have no one item and show none.
+  clear, a craft, and a storage container taking several items or a category have no one item and show none.
 - Known to: a row nobody works names the colonists whose last decision offered work toward it, "known
   to Alice, Bob", by the same two-then-"+N" rule. Offered means an option for the goal chosen,
   available, held by another colonist, or blocked only by the colonist's own carry. A cut or a haul is
@@ -1026,8 +1036,8 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   with its workers and how much is torn down ("Alice (25%)"), or "Ready to deconstruct" with the
   percent. A site demolished before any build work was done is removed at once and never shows one.
 - The panel lists only goals with something to do (`ColonyGoalWork::hasWork`): a storage umbrella or
-  stocking cut shows only while some colonist was offered work toward it or is working it. A full box, a box that wants
-  an item nobody knows a loose source of, a box with room for a category nobody has any of, and a
+  stocking cut shows only while some colonist was offered work toward it or is working it. A full storage container, a storage container that wants
+  an item nobody knows a loose source of, a storage container with room for a category nobody has any of, and a
   stocking cut whose minimum is met all drop out while their goals stay.
 - "Waiting (all known sources claimed)": some colonist's last decision held a Reserved option for the
   goal, and none held a Selected, Available, NoRoom (a free source exists, his own load is in the
@@ -1048,7 +1058,7 @@ Planned:
 
 A count of available sources per root ("N available") was dropped: Memory stores no yields, and
 counting sources would walk every colonist's memory on each refresh. A "destination full" reason is not
-planned either; a full box leaves the panel.
+planned either; a full storage container leaves the panel.
 
 ---
 
@@ -1082,20 +1092,20 @@ from an idle machine is recorded yet. The tests named here count work, not time.
   round, with no search in the decision; the decision's cost is being reworked (see
   [nav-mesh-variable-resolution.md](./nav-mesh-variable-resolution.md) entry 110).
 - Live pile quantity is one keyed lookup through `LoosePileIndex`, not a scan of piles.
-- Box-pull gating keeps the colony-wide rule without its old cost (a walk of every colonist's
-  memory per box per goal per evaluating colonist, quadratic in colonists). `ColonyStorageKnowledge`
-  is a memo: a box's answer is worked out the first time a pull check asks about it in a pass, one
-  probe of each colonist's memory, and later checks in that pass read it; a box nobody asks about
+- Pull gating between storage containers keeps the colony-wide rule without its old cost (a walk of every colonist's
+  memory per storage container per goal per evaluating colonist, quadratic in colonists). `ColonyStorageKnowledge`
+  is a memo: a storage container's answer is worked out the first time a pull check asks about it in a pass, one
+  probe of each colonist's memory, and later checks in that pass read it; a storage container nobody asks about
   (holding none of the item, or not strictly lower priority) costs nothing. `AIDecisionSystem` keeps
   one for every colonist it decides in an update, and invalidates it at the start of each update
   rather than per goal-system poll, so the answer is never staler than the memories it reads. The
   storage dialog's model keeps another for its known-source affordance, invalidated per refresh and
   shared by every rule it checks. Warm, neither memo allocates.
-- A storage box's room for an item is measured only when it is used: after the amount the box still
-  wants is known to be more than zero, and, for a pull, once a source box qualifies. What the box
-  itself offers (an item's partial-stack headroom and stack size, looked up by id, and the box's free
-  slots) does not depend on who asks and is read from the world once per (box, item) per AI update
-  (`BoxRoomCache`, stamped with the update, allocation-free when warm); each colonist takes its own
+- A storage container's room for an item is measured only when it is used: after the amount the storage container still
+  wants is known to be more than zero, and, for a pull, once a source storage container qualifies. What the storage container
+  itself offers (an item's partial-stack headroom and stack size, looked up by id, and the storage container's free
+  slots) does not depend on who asks and is read from the world once per (storage container, item) per AI update
+  (`StorageContainerRoomCache`, stamped with the update, allocation-free when warm); each colonist takes its own
   claim exclusion out of the index on top.
 - Trace size per colonist is bounded by roots times accepted items (one option per goal, item, and
   kind, and at most one Reserved row each), not by remembered sources.
@@ -1133,15 +1143,15 @@ the goal-system suites. Check for an existing test of the same path before addin
 - Harvest completion converts the task to its deposit leg with in-flight capped at remaining need
   and inbound added; a second colonist does not re-cut during the carry.
 - Two colonists, a recipe needing one more unit, one loose unit known to both: exactly one fetches.
-- Three hauls of three items into a box with one free slot: only one is accepted.
+- Three hauls of three items into a storage container with one free slot: only one is accepted.
 - A large pile split across two colonists up to its quantity, never beyond it.
 - Clearing a task, taking player control, and destroying a colonist each leave no claims for that
   colonist in the rebuilt index; nothing calls a release function.
 - Stow on a need keeps the suspended record through `task.clear()`; carry-in adopts it; Wander
   discards it; a drop leaves no record and the pile is claimable by anyone; sleep releases it.
 - Batching, the top-up rule, piles before cuts, the chosen delivery, and the failed-route rule.
-- Hunger from the pack, bushes, piles, and boxes; eater urgency; making room; stale food.
-- Storage remaining need is item-counted and matches the box's per-item room.
+- Hunger from the pack, bushes, piles, and storage containers; eater urgency; making room; stale food.
+- Storage remaining need is item-counted and matches the storage container's per-item room.
 
 Planned with bumping: critical hunger bumping a storage hauler (its Action cleared, it re-plans and
 keeps its cargo), a mood episode bumping a hauler, a critical need bumping a mood episode, two
@@ -1158,7 +1168,7 @@ on the same task or record; no inactive task holds claims, and no claim lacks an
 not check over-subscription (a hungry colonist's Use legitimately shares a bush with a work claim).
 Planned with the crafter's hold: the assertions in [Interruptable Crafts](./interruptable-crafts.md#data).
 In-flight is not checked against remaining need: the need can drop under goods already on their way by
-means no claim controls (a player lowers a box's max, a dev give fills a site), and the deposit then
+means no claim controls (a player lowers a storage container's max, a dev give fills a site), and the deposit then
 keeps the surplus, so the check would abort on legitimate play. Its working storage lives on the
 scratch index, so a warm check allocates nothing.
 

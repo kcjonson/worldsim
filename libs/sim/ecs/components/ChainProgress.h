@@ -16,23 +16,23 @@
 
 namespace ecs {
 
-	/// One target of a chain: a thing it remembers, a box the colony knows (with one item), a creature, a place, or an
+	/// One target of a chain: a thing it remembers, a storage container the colony knows (with one item), a creature, a place, or an
 	/// entity the option names (a goal's destination, a station, a blueprint, a packaged thing).
 	struct ChainTarget {
-		enum class Kind : uint8_t { None, Thing, Box, Mover, Place, Entity };
+		enum class Kind : uint8_t { None, Thing, StorageContainer, Mover, Place, Entity };
 		Kind kind = Kind::None;
-		/// A thing's memory key, a box's world key; 0 otherwise.
+		/// A thing's memory key, a storage container's world key; 0 otherwise.
 		uint64_t key = 0;
-		/// A box, a creature, or an entity target; kInvalidEntity for a thing or a place.
+		/// A storage container, a creature, or an entity target; kInvalidEntity for a thing or a place.
 		EntityID entity = kInvalidEntity;
 		uint32_t defNameId = 0;
-		/// What it is a source of: a pile's or a box's item, a harvestable's yield.
+		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t  item = 0;
 		glm::vec2 position{0.0F, 0.0F};
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
 		glm::vec2 goal{0.0F, 0.0F};
 		/// The claim a step naming one takes on it (QueryCandidate's claim): use for a thing taken whole, source quantity
-		/// for a pile or a box with the units it takes.
+		/// for a pile or a storage container with the units it takes.
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		/// The claim's key space (ecs::TargetKind) and key.
 		uint8_t	 claimSpace = 0;
@@ -67,9 +67,9 @@ namespace ecs {
 	/// What the player sees a running chain as until whoever started it names it.
 	inline constexpr const char* kRunningChainLabel = "Busy";
 
-	/// The kind of entry a chain's option came from, which the decision's identity rule compares. None for a chain the
-	/// decision does not offer (an order).
-	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle };
+	/// The kind of entry a chain's option came from, which the decision's identity rule compares. None for a chain no
+	/// entry offers.
+	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle, Order };
 
 	struct ChainProgress {
 		/// How deep `run` and unmet `have` steps may nest; deeper is a load error (resolveChainEntries).
@@ -78,9 +78,10 @@ namespace ecs {
 		std::array<ChainFrame, kMaxDepth> frames{};
 		/// Frames in use; 0 while no chain runs.
 		uint8_t depth = 0;
-		/// The entry the chain's option came from: its kind, and for work the work entry.
-		ChainEntryKind						   entryKind = ChainEntryKind::None;
-		assets::EntryHandle<assets::WorkEntry> work;
+		/// The entry the chain's option came from: its kind, for work the work entry, and for an order the order entry.
+		ChainEntryKind							entryKind = ChainEntryKind::None;
+		assets::EntryHandle<assets::WorkEntry>	work;
+		assets::EntryHandle<assets::OrderEntry> order;
 		/// The needs the option serves, a bit per slot of the colonist's need list; none for work, idle, and orders.
 		NeedMask needs = 0;
 		/// The option's targets, which `<go to>` and `<do on>` name.

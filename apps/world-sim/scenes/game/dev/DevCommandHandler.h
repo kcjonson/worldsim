@@ -132,7 +132,8 @@ namespace world_sim {
 		// teleport?colonist=<id>&to=x,y: refused for an entity that does not exist, and on water or a placed
 		// obstacle (moverGroundRefusal); ground no mover has meshed takes him.
 		DevRefusal devTeleport(const app::DevRequest& cmd);
-		void devSelect(const app::DevRequest& cmd);
+		// select?colonist=<id> or at=x,y: a colonist who is no colony member is a 400.
+		DevRefusal devSelect(const app::DevRequest& cmd);
 		// place?def=<asset>: starts placing the def as the build menu does, its ghost at the turn last used for it.
 		// An unknown def is a 400.
 		DevRefusal devPlace(const app::DevRequest& cmd);
@@ -146,6 +147,13 @@ namespace world_sim {
 		// value, or changes a key a running game takes only at an asset load is a 400 naming why, the running config kept.
 		DevRefusal devViewConfig(const app::DevRequest& cmd);
 		void devKill(const app::DevRequest& cmd);
+		// leave-colony?colonist=<id>: ends his colony membership through the path a <leave_colony/> step runs. Refused
+		// for an entity that is no colony member.
+		DevRefusal devLeaveColony(const app::DevRequest& cmd);
+		// order?colonist=<id>&order=<order id>&at=x,y: gives him the player's order on the ground at `at`, where he stands
+		// without one, as issueOrder does. Refused for an entity that does not exist or is no colony member, one under direct
+		// control, an order the library lacks, and an order given on a thing.
+		DevRefusal devOrder(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
 		DevRefusal devFoundation(const app::DevRequest& cmd);
 		// foundation-edit?id=<foundationId>&mode=add|subtract&pts=x0,y0;x1,y1;... runs the
@@ -174,7 +182,7 @@ namespace world_sim {
 		// craft?recipe=<def>&n=&at=x,y: queues at the nearest installed station the recipe names, blocked or not; none is
 		// a 400.
 		DevRefusal	devCraft(const app::DevRequest& cmd);
-		// storage?at=x,y&item=<def>|*&category=&priority=&min=&max=: adds a rule to the nearest box. A
+		// storage?at=x,y&item=<def>|*&category=&priority=&min=&max=: adds a rule to the nearest storage container. A
 		// named item's category comes from its definition (category= may only repeat it); an unknown
 		// item is a 400. category= picks the wildcard's category, RawMaterial by default.
 		app::DevResponse devStorage(const app::DevRequest& cmd);

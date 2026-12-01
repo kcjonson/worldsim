@@ -30,13 +30,13 @@ namespace ecs {
 			return id == 0 ? 1U : id; // never collide with the "no recipe" sentinel
 		}
 
-		// Colony "availability" = the union of colonist memories. Knowledge is per-colonist (no
+		// Colony "availability" = the union of colony members' memories. Knowledge is per-colonist (no
 		// god-view), but a craft goal is colony-level, so we resolve against what ANY colonist knows.
 		// A goal created from this is still only fulfilled by a colonist that actually remembers the
 		// source. Throttled and bounded by the (few) colonists and their capability-indexed memories.
 		bool colonyKnowsStock(World* world, uint32_t itemDefNameId) {
 			const auto carryable = static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable));
-			for (auto [colonist, memory] : world->view<Memory>()) {
+			for (auto [colonist, memory, member] : colonyMemories(*world)) {
 				(void)colonist;
 				for (uint64_t key : memory.worldEntitiesOfDef(itemDefNameId)) {
 					if ((memory.getWorldEntity(key)->capabilityMask & carryable) != 0) {

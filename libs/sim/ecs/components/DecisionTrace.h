@@ -59,8 +59,10 @@ namespace ecs {
 		bool					 targetReachable = false;
 		// Memory key of the remembered source a need option targets; 0 for none (ground, pack, work)
 		std::uint64_t			 sourceKey = 0;
+		// A chain option's first target is a place (`here`, `around`, `grid`), not a thing: the ground
+		bool					 targetIsPlace = false;
 		// Hunger from stored food (Task::needItemDefNameId and the rest): the item, one meal of it, and
-		// the box it comes from, 0 for a loose pile
+		// the storage container it comes from, 0 for a loose pile
 		uint32_t needItemDefNameId = 0;
 		uint32_t needQuantity = 0;
 		uint64_t needSourceStorageId = 0;
@@ -73,9 +75,9 @@ namespace ecs {
 		uint32_t				 haulItemDefNameId = 0;	  // Item to haul
 		uint32_t				 haulQuantity = 1;		  // Quantity to haul
 		std::optional<glm::vec2> haulSourcePosition;	  // Where to pick up from
-		uint64_t				 haulSourceStorageId = 0; // Source box entity ID for a storage->storage pull (0 = loose/inventory source)
+		uint64_t				 haulSourceStorageId = 0; // Source storage container entity ID for a storage->storage pull (0 = loose/inventory source)
 		uint64_t				 haulSourceKey = 0;		  // Memory key of a loose pile source, 0 for any other
-		uint64_t				 haulDestinationId = 0; // Entity the goods go to: a box, a build site, or a station
+		uint64_t				 haulDestinationId = 0; // Entity the goods go to: a storage container, a build site, or a station
 		std::optional<glm::vec2> haulTargetPosition;	  // Where to deposit
 		uint64_t				 haulGoalId = 0;		  // Goal being fulfilled
 		bool					 haulFromInventory = false; // Source is colonist inventory (craft-material haul)
@@ -106,7 +108,7 @@ namespace ecs {
 		// True when this Haul/Harvest exists only to top up a storage container toward its
 		// configured minimum (a Task B "stocking" goal owned by StorageGoalSystem). Stocking is real
 		// work but ranks below work orders: it stays on opportunistic_work, so a colonist
-		// always prefers building/crafting (and provisioning those) over filling a box.
+		// always prefers building/crafting (and provisioning those) over filling a storage container.
 		// Mutually exclusive with servesActiveWorkOrder: a stocking goal is not a work order.
 		bool servesStorageStocking = false;
 
@@ -119,11 +121,12 @@ namespace ecs {
 		// reserved is passed over at selection, so the carry-in wins as soon as none is left.
 		int8_t gatheringRank = 0;
 
-		// Within a tier, the needs below their seek level the option serves, compared first: a chain several needs
-		// name ranks ahead of one serving fewer. A need's own option serves its one need; work and idle serve none.
+		// The needs below their seek level the option serves. Within a tier an option serving any ranks first; how many
+		// breaks a tie of score, so a chain several needs name wins over its sibling chains only where they are otherwise
+		// equal. A need's own option serves its one need; work and idle serve none.
 		uint8_t needsServed = 0;
 
-		// Within a tier, after needsServed: an idle row's place in its creature's order, earlier rows higher, so a
+		// Within a tier, after serving a need: an idle row's place in its creature's order, earlier rows higher, so a
 		// creature's idle rows rank in its order ahead of any score. 0 for everything else.
 		uint8_t orderRank = 0;
 
@@ -152,8 +155,8 @@ namespace ecs {
 		int16_t taskAgeBonus = 0;	   // Old unclaimed tasks rise within their tier (0 to +100)
 		int16_t hysteresisBonus = 0;   // Stickiness margin, applied only to the in-progress option
 
-		// Storage-stocking only (servesStorageStocking): destination box priority rank (0..3) * weight.
-		// Orders stocking hauls WITHIN opportunistic_work so a higher-priority destination box wins even when
+		// Storage-stocking only (servesStorageStocking): destination storage container priority rank (0..3) * weight.
+		// Orders stocking hauls WITHIN opportunistic_work so a higher-priority destination storage container wins even when
 		// farther. Weighted to dominate distanceFactor; 0 for every non-stocking option. Never crosses
 		// a tier (tier is compared first).
 		int16_t storagePriorityBias = 0;
@@ -191,20 +194,22 @@ namespace ecs {
 		}
 
 		/// Lexicographic (tier, score) ordering: returns true if `a` is HIGHER priority than `b`.
-		/// Lower tier wins; within a tier, more needs served first, then the earlier idle row, then the higher gathering
-		/// rank, then higher score; then, between two options serving needs, the one shown by the earlier NeedType, whoever
-		/// meets it (Thirst drinks before a tied wash whatever the two chains' places in the library, and a hand-written need
-		/// and a chain's tie as two hand-written needs do); then a hand-written option before a chain option (the two kinds
-		/// make their ids apart, so their ids do not order one against the other); then tiebreakId ascending (a
-		/// multiplayer-determinism guard, since the goal registry iterates hash-bucket order). This is THE arbitration: tier
-		/// is inviolable, score can never cross a tier boundary.
+		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
+		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
+		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
+		/// then, between two options serving needs, the one shown by the earlier NeedType, whoever meets it (Thirst drinks
+		/// before a tied wash whatever the two chains' places in the library, and a hand-written need and a chain's tie as
+		/// two hand-written needs do); then a hand-written option before a chain option (the two kinds make their ids apart,
+		/// so their ids do not order one against the other); then tiebreakId ascending (a multiplayer-determinism guard,
+		/// since the goal registry iterates hash-bucket order). This is THE arbitration: tier is inviolable, score can never
+		/// cross a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {
 				return a.tier < b.tier;
 			}
-			if (a.needsServed != b.needsServed) {
-				return a.needsServed > b.needsServed;
+			if ((a.needsServed > 0) != (b.needsServed > 0)) {
+				return a.needsServed > 0;
 			}
 			if (a.orderRank != b.orderRank) {
 				return a.orderRank > b.orderRank;
@@ -214,6 +219,9 @@ namespace ecs {
 			}
 			if (a.score != b.score) {
 				return a.score > b.score;
+			}
+			if (a.needsServed != b.needsServed) {
+				return a.needsServed > b.needsServed;
 			}
 			if (a.needsServed > 0 && a.needType != b.needType) {
 				return a.needType < b.needType;

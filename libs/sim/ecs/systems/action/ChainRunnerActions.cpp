@@ -56,7 +56,7 @@ namespace ecs {
 			const bool matches = (on->kind == assets::ActionTarget::Kind::Packaged && packaged != nullptr) ||
 								 (on->kind == assets::ActionTarget::Kind::LooseItem && pile) ||
 								 (on->kind == assets::ActionTarget::Kind::Capability && packaged == nullptr &&
-								  (target.kind == ChainTarget::Kind::Box ? on->capability == assets::CapabilityType::Storage
+								  (target.kind == ChainTarget::Kind::StorageContainer ? on->capability == assets::CapabilityType::Storage
 																		 : registry.hasCapability(target.defNameId, on->capability)));
 			if (matches) {
 				return member.handle;
@@ -129,9 +129,8 @@ namespace ecs {
 		}
 		if (bySleepQuality) {
 			const bool thing = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Entity;
-			started.context.sleepQuality = !thing ? actionEntries.groundSleepQuality
-										   : registry.hasCapability(target.defNameId, assets::CapabilityType::Sleepable) ? 1.0F
-																														 : 0.0F;
+			const assets::AssetDefinition* def = thing ? registry.getDefinitionById(target.defNameId) : nullptr;
+			started.context.sleepQuality = !thing ? actionEntries.groundSleepQuality : def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 		}
 		if (onTarget) {
 			if (target.entity == kInvalidEntity || world->getComponent<NeedsComponent>(target.entity) == nullptr) {
@@ -207,9 +206,9 @@ namespace ecs {
 			return std::max(progress.goal.quantity, 1U);
 		};
 
-		if (target.kind == ChainTarget::Kind::Box) {
+		if (target.kind == ChainTarget::Kind::StorageContainer) {
 			if (world->getComponent<Inventory>(target.entity) == nullptr || world->hasComponent<Packaged>(target.entity)) {
-				LOG_DEBUG(Engine, "[Chain] Box %llu is gone or being moved", static_cast<unsigned long long>(target.entity));
+				LOG_DEBUG(Engine, "[Chain] Storage container %llu is gone or being moved", static_cast<unsigned long long>(target.entity));
 				return DoStart::Refused;
 			}
 			const std::string& item = registry.getDefName(target.item);

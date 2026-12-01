@@ -5,11 +5,12 @@
                       definitions spell it under <capabilities>;
     mover="..."       movers of that asset definition the colonist saw within the recent-sighting
                       window (assets/world/creatures/Human/memory.xml), at the places he last saw them.
-  A kind with neither is declared but nothing answers it, so it reads Unknown and a condition naming it
-  is logged. A mod adds a kind, or replaces one's mapping, with a <Kind> in a file of its own.
+  colonist, with neither, is answered by the engine: humans who are colony members, seen as a mover is.
+  Any other kind with neither is declared but nothing answers it, so it reads Unknown and a condition
+  naming it is logged. A mod adds a kind, or replaces one's mapping, with a <Kind> in a file of its own.
 -->
 <ConditionVocabulary>
-  <Kind name="colonist" mover="Human"/>
+  <Kind name="colonist"/>
   <Kind name="food" capability="edible"/>
   <Kind name="storage" capability="storage"/>
   <Kind name="station" capability="craftable"/>

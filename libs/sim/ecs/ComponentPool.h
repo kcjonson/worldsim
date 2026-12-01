@@ -47,6 +47,8 @@ namespace ecs {
 				sparseArray.resize(index + 1, kInvalidIndex);
 			}
 
+			++revisionCount;
+
 			// Check if entity already has component
 			if (sparseArray[index] != kInvalidIndex) {
 				DenseEntry& existing = denseArray[sparseArray[index]];
@@ -89,6 +91,7 @@ namespace ecs {
 			if (denseIndex == kInvalidIndex) {
 				return;
 			}
+			++revisionCount;
 
 			// Swap with last element for O(1) removal
 			uint32_t lastDenseIndex = static_cast<uint32_t>(denseArray.size() - 1);
@@ -109,6 +112,9 @@ namespace ecs {
 
 		/// Get number of components stored
 		[[nodiscard]] size_t size() const override { return denseArray.size(); }
+
+		/// Moves on every add, replace, and remove; a write through get() does not move it.
+		[[nodiscard]] uint64_t revision() const { return revisionCount; }
 
 		/// Get entity at dense index (for iteration)
 		[[nodiscard]] EntityID getEntity(size_t denseIndex) const {
@@ -153,6 +159,7 @@ namespace ecs {
 		std::vector<uint32_t>	sparseArray; // Entity index -> dense index
 		std::vector<DenseEntry> denseArray;	 // Packed component storage
 		std::optional<T>		refused;
+		uint64_t				revisionCount = 0;
 	};
 
 } // namespace ecs

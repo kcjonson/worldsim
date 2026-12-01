@@ -1,10 +1,10 @@
-# Scenario 24: Box-to-box pull
+# Scenario 24: Pull between storage containers
 
 **Status:** ready  
 **Last verified:** 2026-11-20
 
-A colonist moves stored goods from a box to one that ranks the item at a strictly higher priority,
-up to the higher box's limit, never below the lower box's own minimum, and never sideways or down.
+A colonist moves stored goods from a storage container to one that ranks the item at a strictly higher priority,
+up to the higher storage container's limit, never below the lower storage container's own minimum, and never sideways or down.
 Spec: [storage-system.md](../../design/features/storage-system.md#priority-based-movement).
 
 ---
@@ -15,7 +15,7 @@ Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings` 
 server on 127.0.0.1:8081, or the port given with `--http-port`; `<PORT>` below is that port. Keep time at normal speed. Bob starts with no axe, so nothing here makes
 him cut trees, and the item, Wood, lies nowhere loose on a fresh map.
 
-`/api/dev/storage` sets one rule on the box nearest `at`, replacing that box's rule for the same item.
+`/api/dev/storage` sets one rule on the storage container nearest `at`, replacing that storage container's rule for the same item.
 
 ---
 
@@ -34,7 +34,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/storage?at=<BX+8>,<BY>&item=Wood&prior
 curl.exe "http://127.0.0.1:<PORT>/api/dev/give?material=Wood&n=20&where=storage&at=<BX+4>,<BY>"
 ```
 
-Box A is the one at `BX+4`, box B the one at `BX+8`.
+Storage container A is the one at `BX+4`, storage container B the one at `BX+8`.
 
 ---
 
@@ -53,9 +53,9 @@ Box A is the one at `BX+4`, box B the one at `BX+8`.
 
 ## Pass / fail
 
-**Pass:** wood moves only from the lower-priority box to the higher one, stops at the higher box's
-max, leaves the lower box its minimum, and reverses direction only when the priorities do.
+**Pass:** wood moves only from the lower-priority storage container to the higher one, stops at the higher storage container's
+max, leaves the lower storage container its minimum, and reverses direction only when the priorities do.
 
-**Fail:** wood moves between same-priority boxes; the higher box goes past its max; the lower box
-drops below its minimum; wood goes from the higher box to the lower one; Bob stands idle for 10 s with
+**Fail:** wood moves between same-priority storage containers; the higher storage container goes past its max; the lower storage container
+drops below its minimum; wood goes from the higher storage container to the lower one; Bob stands idle for 10 s with
 a pull open.

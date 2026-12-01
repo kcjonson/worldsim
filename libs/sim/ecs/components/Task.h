@@ -21,7 +21,7 @@ namespace ecs {
 /// What a claim commits to. See /docs/technical/task-claims.md.
 enum class ClaimKind : uint8_t {
 	Use,			// exclusive use of the target, quantity 1
-	SourceQuantity, // units to be taken from a pile or box
+	SourceQuantity, // units to be taken from a pile or storage container
 	Slot,			// one slot of a station, bed, or spot; numbered when slotIndex is set
 	Inbound,		// units to be deposited at a destination
 	InFlight		// units on their way toward a root goal
@@ -270,7 +270,7 @@ struct Task {
 	std::uint64_t needSourceKey = 0;
 	// Hunger: how many units are one meal, which the take makes room for. From stored food, also the
 	// item it takes, from a loose pile (needSourceKey is the pile's) or, when needSourceStorageId is
-	// set, from that storage box; a bush to eat from sets only the meal. All 0 when gathering food,
+	// set, from that storage container; a bush to eat from sets only the meal. All 0 when gathering food,
 	// eating from the pack, and for every other need.
 	std::uint32_t needItemDefNameId = 0;
 	std::uint32_t needQuantity = 0;
@@ -294,14 +294,14 @@ struct Task {
 	/// For Haul tasks: item to haul and storage container target
 	uint32_t	haulItemDefNameId = 0;			   // Item being hauled, interned
 	uint32_t	haulQuantity = 1;				   // Quantity to haul
-	uint64_t	haulSourceStorageId = 0;		   // Entity ID of the source box for a storage->storage pull (0 = loose/inventory source)
-	uint64_t	haulDestinationId = 0;		   // Entity the goods go to: a storage box, a build site, or a crafting station
+	uint64_t	haulSourceStorageId = 0;		   // Entity ID of the source storage container for a storage->storage pull (0 = loose/inventory source)
+	uint64_t	haulDestinationId = 0;		   // Entity the goods go to: a storage container, a build site, or a crafting station
 	uint64_t	haulGoalId = 0;					   // Goal ID being fulfilled (for cleanup on completion)
 	glm::vec2	haulSourcePosition{0.0F, 0.0F};	   // Position of the source item
 	glm::vec2	haulTargetPosition{0.0F, 0.0F};	   // Position of the storage container
 
 	/// A carry-in: the colonist already carries the goods, so the haul skips the pickup and walks
-	/// straight to its destination (a station store, a build site, a box) to deposit them.
+	/// straight to its destination (a station store, a build site, a storage container) to deposit them.
 	bool haulFromInventory = false;
 
 	/// A delivery leg the AI has kept or chosen: the colonist has chosen to carry its goods in, so no
@@ -331,6 +331,10 @@ struct Task {
 
 	/// A Chain task's progress: its chain and step, its targets, and what its takes lifted. Reset by clear().
 	ChainProgress chain;
+
+	/// The chain's next action is an `asleep` one, or one runs: set when such a chain takes the task (the walk to a bed
+	/// included) and cleared with the action, so the suspended record holds nothing for its goods (ClaimIndex).
+	bool boundForSleep = false;
 
 	/// Time since last decision re-evaluation (seconds)
 	float timeSinceEvaluation = 0.0F;
@@ -380,13 +384,13 @@ struct Task {
 	/// What the task works on: the target, wherever he stands to reach it.
 	[[nodiscard]] glm::vec2 workTarget() const { return obstructedTarget.value_or(targetPosition); }
 
-	/// The remembered source a need task is heading for, by its memory or box key: a FulfillNeed task's, or a need
+	/// The remembered source a need task is heading for, by its memory or storage container key: a FulfillNeed task's, or a need
 	/// chain's step target. Every need's search asks it first, so two needs met at one place keep the place he walks to.
 	[[nodiscard]] std::optional<std::uint64_t> needSourceHeadingFor() const {
 		if (type == TaskType::FulfillNeed && needSourceKey != 0) {
 			return needSourceKey;
 		}
-		const bool keyed = chain.stepTarget.kind == ChainTarget::Kind::Thing || chain.stepTarget.kind == ChainTarget::Kind::Box;
+		const bool keyed = chain.stepTarget.kind == ChainTarget::Kind::Thing || chain.stepTarget.kind == ChainTarget::Kind::StorageContainer;
 		if (type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed) {
 			return chain.stepTarget.key;
 		}
@@ -447,6 +451,7 @@ struct Task {
 		placeTargetRotation.reset();
 		chainStep = 0;
 		chain = ChainProgress{};
+		boundForSleep = false;
 		priorityTier = kUnrankedTier;
 		priority = 0.0F;
 		// Note: timeSinceEvaluation NOT reset here - caller handles timer logic

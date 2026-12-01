@@ -3,6 +3,7 @@
 #include "assets/AssetBootstrap.h"
 #include "assets/AssetRegistry.h"
 #include "assets/AssetRegistry.test.h"
+#include "assets/Quality.h"
 #include "assets/RecipeRegistry.h"
 
 #include <gtest/gtest.h>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,8 +52,8 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 
 	EXPECT_TRUE(recipes.problems().empty());
 	const std::map<std::string, float> workAmounts = {
-		{"CraftingArea", 0.0F}, {"StorageBox", 90.0F}, {"Shelf", 120.0F}, {"Workbench", 180.0F}, {"Recipe_AxePrimitive", 500.0F},
-		{"Recipe_AxeAtTestPartsStation", 500.0F}
+		{"CraftingArea", 0.0F}, {"SleepingSpot", 0.0F}, {"StorageBox", 90.0F}, {"Shelf", 120.0F}, {"StrawBed", 150.0F},
+		{"Workbench", 180.0F}, {"Recipe_AxePrimitive", 500.0F}, {"Recipe_AxeAtTestPartsStation", 500.0F}
 	};
 	ASSERT_EQ(recipes.size(), workAmounts.size());
 	for (const auto& [name, workAmount] : workAmounts) {
@@ -65,6 +67,20 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	EXPECT_TRUE(recipes.getRecipe("StorageBox")->innate);
 	EXPECT_EQ(recipes.getRecipe("Shelf")->stationDefName, "Workbench");
 	EXPECT_FALSE(recipes.getRecipe("Recipe_AxePrimitive")->innate);
+	// The Sleeping Spot is placed for nothing, the Straw Bed made at the workbench from wood and fiber, and the bed
+	// sleeps better than the spot.
+	const RecipeDef* spot = recipes.getRecipe("SleepingSpot");
+	EXPECT_TRUE(spot->isStationless() && spot->inputs.empty() && spot->innate);
+	const RecipeDef* bed = recipes.getRecipe("StrawBed");
+	EXPECT_EQ(bed->stationDefName, "Workbench");
+	ASSERT_EQ(bed->inputs.size(), 2U);
+	EXPECT_EQ(bed->inputs[0].defName, "Wood");
+	EXPECT_EQ(bed->inputs[1].defName, "PlantFiber");
+	const std::optional<float> spotQuality = reg.getDefinition("SleepingSpot")->capabilities.qualityOf(CapabilityType::Sleepable);
+	const std::optional<float> bedQuality = reg.getDefinition("StrawBed")->capabilities.qualityOf(CapabilityType::Sleepable);
+	ASSERT_TRUE(spotQuality.has_value() && bedQuality.has_value());
+	EXPECT_EQ(qualityTier(*spotQuality), QualityTier::Normal);
+	EXPECT_EQ(qualityTier(*bedQuality), QualityTier::Good);
 	for (const auto& [name, recipe] : recipes.allRecipes()) {
 		ASSERT_FALSE(recipe.inputs.empty() && recipe.outputs.empty()) << name;
 		for (const RecipeInput& input : recipe.inputs) {

@@ -22,13 +22,13 @@ The look is a rough simulation of a 3D object made of boxes, drawn with flat vec
 
 ## Using an item
 
-A colonist uses an item from a **use area**: a patch of ground in the item's frame that turns and moves with it. An item has one or many. A storage box is used from anywhere round it; a smelter only from a patch in front of its mouth; a long counter could be worked from either of two patches along its front.
+A colonist uses an item from a **use area**: a patch of ground in the item's frame that turns and moves with it. An item has one or many. A storage container is used from anywhere round it; a smelter only from a patch in front of its mouth; a long counter could be worked from either of two patches along its front.
 
 A colonist walks to the nearest point of a use area he can reach and stand on, and works from there. Ground inside the item's body is never a place to stand; the inside corner of an L-shaped counter is, and a use area may be drawn there. An item that names no use area is used from anywhere within 0.7 m of its body, the construction pathing clearance.
 
 A use area is usable when one colonist fits in it: somewhere in it there is room for the largest colonist's body (a disc 0.6 m across), on open walkable ground. One is enough; a use area serves one person at a time. An item whose drawn use area could never fit a colonist fails to load.
 
-An item also has a **clearance**: space round its body that other items' bodies and walls stay out of. A box has none and can sit against another box. A bed might keep a strip clear down one side so it can be got into; a forge might keep space round its hot sides. Clearance is walkable, it is not a wall, and two items' clearances may overlap: two benches facing each other can share one aisle.
+An item also has a **clearance**: space round its body that other items' bodies and walls stay out of. A Storage Box has none and can sit against another. A bed might keep a strip clear down one side so it can be got into; a forge might keep space round its hot sides. Clearance is walkable, it is not a wall, and two items' clearances may overlap: two benches facing each other can share one aisle.
 
 Use areas and clearance follow the item when it moves. Placement checks them, and refuses an item that would leave another item no use area a colonist fits in. If walls later take the room in every use area, the item is blocked: it shows the blocked marker, its info panel says nowhere to stand, and a toast says so once, when it happens. While it is blocked, every order, command, and use of it is blocked in the task list: its rows read "Blocked: nowhere to stand", nothing is offered for it, a new order for it is refused with the toast, and the orders it already has (a station's bills) stay and wait rather than vanish. A colonist on his way to it, or working at it, drops that work at once, whatever else there is for him to do, and goes to other work; a short craft already under way finishes first. When room returns, it clears and the waiting orders go on. A use area in ground nobody has explored yet doesn't make an item blocked; its panel says the use area is unexplored. Which items a colonist knows about, and which he can reach, follow the same rules as everything else he works with.
 
@@ -62,7 +62,7 @@ This section is for whoever draws an item. The worked numbers are for the demo w
 
 An item is a few **parts**. A part is an upright block: a footprint (a rectangle, or a regular polygon given by its side count and its circumradius), a bottom height and a top height in metres, a drawing for its top, and drawings for its sides. Parts are placed inside the item; one part can be placed many times (a stool's four legs are one leg part placed four times, each with its own offset and turn). Parts belong to their item: there is no library of parts shared between items.
 
-A box is one part. That is the simplest item, and every placed item, however plain, is drawn this way.
+A Storage Box is one part. That is the simplest item, and every placed item, however plain, is drawn this way.
 
 Parts stand side by side or stack. Two parts whose footprints overlap must be separated in height (a worktop on its carcass); the higher draws over the lower. Two parts whose footprints don't overlap draw nearer-in-front, whatever their heights. An item whose parts overlap both in plan and in height fails to load.
 

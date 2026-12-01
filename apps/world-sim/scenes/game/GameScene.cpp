@@ -66,6 +66,7 @@
 #include <core/Vec2i64.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SystemSeeds.h>
 #include <ecs/World.h>
@@ -1021,6 +1022,11 @@ namespace {
 				pileSel != nullptr && !ecsWorld->hasComponent<ecs::ResourceStack>(pileSel->entityId)) {
 				m_selectionSystem->clearSelection();
 			}
+			// A colonist who leaves the colony is no longer one the player selects, or controls.
+			if (const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_selectionSystem->current());
+				colonistSel != nullptr && !ecs::isColonyMember(*ecsWorld, colonistSel->entityId)) {
+				m_selectionSystem->clearSelection();
+			}
 
 			// Feed the current selection's room id to the overlay so it can draw the
 			// gold selected highlight; 0 (no room selected) clears it.
@@ -1450,7 +1456,7 @@ namespace {
 			// station via the existing PlacePackaged flow (it must not seat in the colonist's
 			// hands or stack on the station). Resolve a spot >= 1 m away that its footprint can be
 			// set up on (PlacementSystem::installTargetNear, never a ford); the aim rotates by the
-			// golden angle each spawn so a queued run of boxes FANS OUT instead of stacking on one
+			// golden angle each spawn so a queued run of furniture FANS OUT instead of stacking on one
 			// target. With no such spot, the crate is set down from the station as a colonist sets
 			// one down (packageSetDownSpot, at the drain) and the player is told to place it, so
 			// crafting never hard-fails. ENQUEUE only -- fires from inside the ActionSystem view loop.
@@ -1704,8 +1710,9 @@ namespace {
 			ecsWorld->addComponent<ecs::MovementTarget>(entity, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
 			ecsWorld->addComponent<ecs::FacingDirection>(entity, ecs::FacingDirection{}); // Default: Down
 			ecsWorld->addComponent<ecs::AnimationState>(entity, ecs::AnimationState{});	  // Walk-cycle phase
-			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{"Human", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{std::string(ecs::kHumanDefinition), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			ecsWorld->addComponent<ecs::Colonist>(entity, ecs::Colonist{newName});
+			ecs::joinColony(*ecsWorld, entity);
 			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(needLevels));
 			ecsWorld->getSystem<ecs::MoodSystem>().startMood(entity);
 
@@ -1799,9 +1806,9 @@ namespace {
 			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
 		}
 
-		/// Re-package an INSTALLED box so it can be moved, then drive the existing relocation flow.
-		/// Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and immediately
-		/// enters placement mode. The box's Inventory rides along untouched -- contents survive the move
+		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the
+		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
+		/// immediately enters placement mode. A storage container's Inventory rides along untouched -- contents survive the move
 		/// (RimWorld-style). Once the player picks the spot, the standard PlacePackaged pipeline carries
 		/// + installs it (Packaged removed, navmesh reclaims the old footprint via the entity-move path).
 		void handleMoveFurniture() {
@@ -1811,7 +1818,7 @@ namespace {
 				LOG_WARNING(Game, "Cannot move furniture: no furniture selected");
 				return;
 			}
-			// Only installed boxes are movable here; an already-packaged one uses the Place flow.
+			// Only installed furniture is movable here; an already-packaged one uses the Place flow.
 			if (furnitureSel->isPackaged || ecsWorld->hasComponent<ecs::Packaged>(furnitureSel->entityId)) {
 				LOG_WARNING(Game, "Cannot move furniture: entity %u is already packaged", static_cast<uint32_t>(furnitureSel->entityId));
 				return;
@@ -1820,11 +1827,11 @@ namespace {
 			// Re-package in place: nullopt target = awaiting the player's spot pick. Inventory stays put.
 			ecsWorld->addComponent<ecs::Packaged>(furnitureSel->entityId, ecs::Packaged{std::nullopt, false});
 
-			// Reuse the exact relocation pipeline a packaged box's [Place] button uses.
+			// Reuse the exact relocation pipeline a packaged item's [Place] button uses.
 			m_placementSystem->beginRelocation(furnitureSel->entityId, furnitureSel->defName);
 			LOG_INFO(
 				Game,
-				"Re-packaged installed box '%s' (entity %u) for move - awaiting placement",
+				"Re-packaged installed furniture '%s' (entity %u) for move - awaiting placement",
 				furnitureSel->defName.c_str(),
 				static_cast<uint32_t>(furnitureSel->entityId)
 			);
@@ -1979,7 +1986,7 @@ namespace {
 			if (!m_pendingSpawns.empty()) {
 				for (const PendingSpawn& spawn : m_pendingSpawns) {
 					if (spawn.packaged) {
-						// Spawn AT the resolved target (when one is set) so the box never overlaps
+						// Spawn AT the resolved target (when one is set) so the item never overlaps
 						// the station: the colonist walks over and installs it via PlacePackaged.
 						// targetPosition wired here -> BuildGoalSystem raises the place goal at its
 						// next poll (every 30 frames). nullopt -> set it down from the station where a colonist
@@ -2471,7 +2478,7 @@ namespace {
 			float		y = 0.0F;
 			uint32_t	quantity = 0; // resource-pile count; unused for packaged items
 			bool		packaged = false;
-			// Auto-place target for a packaged spawn (a crafted furniture box). When set, the
+			// Auto-place target for a packaged spawn (a crafted furniture item). When set, the
 			// entity spawns AT this point with Packaged.targetPosition wired, so BuildGoalSystem
 			// raises the place goal immediately (no manual [Place]). nullopt -> the player-driven
 			// path (set down from x, y, await a [Place] click) when nothing near the station takes it.
@@ -2481,7 +2488,7 @@ namespace {
 		};
 		std::vector<PendingSpawn> m_pendingSpawns;
 
-		// Monotonic counter rotating the placement aim for crafted furniture so a run of boxes
+		// Monotonic counter rotating the placement aim for crafted furniture so a run of them
 		// from one station fans out (golden-angle stepped) instead of stacking on a single spot.
 		std::uint32_t m_packagedSpawnSeq = 0;
 	};

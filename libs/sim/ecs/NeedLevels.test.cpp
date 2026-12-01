@@ -133,11 +133,10 @@ namespace ecs::test {
 		entries.write(
 			"behaviors/test/living.xml",
 			R"xml(<behavior id="living">
-  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
-    <drains perGameMinute="0.08"><rate when="current_task(work)" multiply="1.5"/></drains>
+  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10">
+    <drains perGameMinute="0.12"><rate when="current_task(work)" multiply="1.5"/></drains>
   </need>
   <need id="mojo" label="Mojo" seek="50" urgent="25" critical="10"><drains perGameMinute="0.1"/></need>
-  <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10"><drains perGameMinute="0.12"/></need>
   <need id="energy" label="Energy" seek="30" urgent="20" critical="10"><drains perGameMinute="0.05"/></need>
   <need id="bladder" label="Bladder" seek="30" urgent="20" critical="10"><drains perGameMinute="0.03"/></need>
   <need id="recreation" label="Recreation" seek="30" urgent="20" critical="10"><drains perGameMinute="0.01"/></need>
@@ -147,14 +146,14 @@ namespace ecs::test {
 		const assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 
-		// A need the hand-written code does not name (mojo), or one it names but does not meet (hygiene, temperature), may
-		// be there or not; a need it meets for every colonist may not be missing.
+		// A need the hand-written code does not name (mojo), or one it names but does not meet (energy, hygiene,
+		// temperature, digestion), may be there or not; a need it meets for every colonist may not be missing.
 		NeedLevels levels;
 		EXPECT_EQ(
 			levels.load(loaded.library, "Beast"),
 			(std::vector<std::string>{
-				"[creatures] Beast: need \"hunger\" <drains> has <rate> rows, which the sim does not evaluate",
-				"[creatures] Beast: has no need \"digestion\", which the hand-written needs code meets for every colonist",
+				"[creatures] Beast: need \"thirst\" <drains> has <rate> rows, which the sim does not evaluate",
+				"[creatures] Beast: has no need \"hunger\", which the hand-written needs code meets for every colonist",
 			})
 		);
 		EXPECT_FALSE(levels.loaded()) << "nothing is kept when there are errors";

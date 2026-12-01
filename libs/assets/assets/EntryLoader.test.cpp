@@ -189,7 +189,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
   </chain>
   <chain id="gather_food"><go query="ripe_food_bush"/><do action="harvest" claims="use"/></chain>
   <query id="food_to_eat">
-    <from yields="edible"/><from pile="edible"/><from box="edible"/>
+    <from yields="edible"/><from pile="edible"/><from container="edible"/>
     <prefer fact="held"/>
     <weigh fact="distance" by="-1"/>
   </query>
@@ -541,7 +541,11 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<query id=\"q\"> row 3 <weigh> fact \"contains\" takes one argument, as contains(tag)"},
 		{R"(<query id="q"><from capability="drinkable" place="here"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from> names more than one source (capability, place); give exactly one of capability, kind, item, "
-		 "yields, pile, box, place, goal"},
+		 "yields, pile, container, place, goal"},
+		{R"(<query id="q"><from box="edible"/><weigh fact="distance" by="-1"/></query>)",
+		 "<query id=\"q\"> row 1 <from> names no source; give exactly one of capability, kind, item, yields, pile, container, place, goal"},
+		{R"(<query id="q"><from container="edible" box="edible"/><weigh fact="distance" by="-1"/></query>)",
+		 "<query id=\"q\"> row 1 <from>: unknown attribute 'box'"},
 		{R"(<query id="q"><from goal="destination"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from> goal \"destination\" reads the goal a work option serves, which only a query in work/ has"},
 		{R"(<query id="q"><from item="Wod"/><weigh fact="distance" by="-1"/></query>)",
@@ -644,7 +648,7 @@ TEST_F(BehaviorLoaderTest, ChainRulesNameTheChainAndTheStep) {
 		{R"(<chain id="a"><do action="drink" amount="meal"/></chain>)",
 		 "<chain id=\"a\"> step 1 <do> amount is for a step whose action takes or puts; \"drink\" does neither"},
 		{R"(<chain id="a"><go query="food"/><do action="take"/></chain>
-  <query id="food"><from yields="edible"/><from pile="edible"/><from box="edible"/><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)",
+  <query id="food"><from yields="edible"/><from pile="edible"/><from container="edible"/><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)",
 		 "<chain id=\"a\"> step 2 <do> action group \"take\" has no member for drinkable, which query \"food\" can return"},
 	};
 	for (const Case& entry : cases) {
@@ -778,9 +782,9 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
   </work>
-  <work id="pull_from_box" goal="haul" category="hauling" rung="opportunistic_work">
-    <source query="box_to_pull_from"/>
-    <chain id="haul_from_box"/>
+  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work">
+    <source query="container_to_pull_from"/>
+    <chain id="haul_from_container"/>
   </work>
   <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true">
     <chain id="carry_in"/>
@@ -798,7 +802,7 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
   </chain>
   <chain id="pick_up_for_goal"><go to="source"/><do action="pickup" claims="source_quantity"/></chain>
-  <chain id="haul_from_box">
+  <chain id="haul_from_container">
     <have item="goal" fetch="withdraw_for_goal"/>
     <go to="destination"/>
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
@@ -808,8 +812,8 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
   <chain id="build_at_spot"><go to="source"/><do action="build" on="destination" claims="slot"/></chain>
   <chain id="milk_a_cow"><go to="destination"/><do action="milk" claims="use"/></chain>
   <query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
-  <query id="box_to_pull_from">
-    <from box="goal"/>
+  <query id="container_to_pull_from">
+    <from container="goal"/>
     <exclude fact="below_destination" below="1"/>
     <weigh fact="distance" by="-1"/>
   </query>
@@ -982,11 +986,60 @@ TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},
+		{R"(<order id="harvest" label="Harvest" chain="harvest_target"/>)", "<order id=\"harvest\"> on is missing"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable"/>)", "<order id=\"harvest\"> chain is missing"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_target" colour="red"/>)",
+		 "<order id=\"harvest\">: unknown attribute 'colour'"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_target"/><order id="harvest" label="Again" on="ground" chain="harvest_target"/>)",
+		 "<order id=\"harvest\"> order \"harvest\" is defined twice, first in [orders] orders.xml"},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
 		write("config/orders/orders.xml", "<orders><chain id=\"harvest_target\"><go to=\"target\"/></chain>" + entry.written + "</orders>");
 		EXPECT_EQ(onlyError(), "[orders] orders.xml: " + entry.expected);
+	}
+}
+
+// An order acts on the target the player gave, so its chain's first walk may not go to a query's pick instead.
+TEST_F(OrderLoaderTest, AnOrderWhoseChainWalksFirstToAQueryIsRefused) {
+	sample(R"(<query id="near"><from capability="toilet"/><weigh fact="distance" by="-1"/></query>)");
+	write("config/orders/orders.xml", R"(<orders>
+  <order id="relieve_near" label="Relieve self" on="ground" chain="walk_to_toilet"/>
+  <chain id="walk_to_toilet"><go query="test/near"/></chain>
+</orders>)");
+	EXPECT_EQ(
+		onlyError(), "[orders] orders.xml: <order id=\"relieve_near\"> chain \"walk_to_toilet\" walks first to query \"test/near\"; an "
+					 "order's chain walks to the target it is given (go to=\"target\")"
+	);
+}
+
+// A `have` met when the order starts skips its fetch, so the `go` after it is the first walk: one asking a query is
+// refused whether or not the fetch walks first to the target.
+TEST_F(OrderLoaderTest, AnOrderWhoseChainWalksToAQueryAfterAMetHaveIsRefused) {
+	sample(R"(<query id="near"><from capability="toilet"/><weigh fact="distance" by="-1"/></query>)");
+	write("config/orders/orders.xml", R"(<orders>
+  <order id="fetch_then_relieve" label="Relieve self" on="ground" chain="fetch_then_walk"/>
+  <chain id="fetch_then_walk"><have capability="edible" fetch="walk_to_target"/><go query="test/near"/></chain>
+  <chain id="walk_to_target"><go to="target"/></chain>
+</orders>)");
+	EXPECT_EQ(
+		onlyError(), "[orders] orders.xml: <order id=\"fetch_then_relieve\"> chain \"fetch_then_walk\" walks first to query \"test/near\"; "
+					 "an order's chain walks to the target it is given (go to=\"target\")"
+	);
+}
+
+// An order naming a chain that runs itself, many times over and never walking, loads at once to the cycle error alone.
+TEST_F(OrderLoaderTest, AnOrderOnAChainThatRunsItselfIsTheCycleErrorAlone) {
+	std::string loop = "<chain id=\"loop\">";
+	for (int step = 0; step < 40; ++step) {
+		loop += "<run chain=\"loop\"/>";
+	}
+	loop += "</chain>";
+	write("config/orders/orders.xml", "<orders><order id=\"spin\" label=\"Spin\" on=\"ground\" chain=\"loop\"/>" + loop + "</orders>");
+	const EntryLoad loaded = load();
+	ASSERT_FALSE(loaded.errors.empty());
+	for (const std::string& error : loaded.errors) {
+		EXPECT_EQ(error, "[orders] orders.xml: <chain id=\"loop\"> runs itself: \"loop\" -> \"loop\"");
 	}
 }
 
@@ -1358,22 +1411,30 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
 
-	// The human's needs in its order, each from the behavior that brings it; thirst, hygiene, and recreation are met by
-	// a chain, drinking and washing at water and enjoying nature, and the rest by the hand-written needs code or nothing.
-	const std::vector<std::pair<std::string, std::string>> chainOf = {
-		{"thirst", "common/drink_at_water"},
-		{"hygiene", "human/wash_at_water"},
-		{"recreation", "human/enjoy_nature"},
+	// The human's needs in its order, each from the behavior that brings it; thirst, energy, hygiene, recreation, bladder,
+	// and digestion are met by chains, drinking and washing at water, sleeping, enjoying nature, and relieving (one for
+	// each need and one for both, while the other need seeks too), and the rest by the hand-written needs code or nothing.
+	const std::vector<std::pair<std::string, std::vector<std::string>>> chainsOf = {
+		{"thirst", {"common/drink_at_water"}},
+		{"energy", {"human/sleep"}},
+		{"hygiene", {"human/wash_at_water"}},
+		{"recreation", {"human/enjoy_nature"}},
+		{"bladder", {"human/relieve_bladder", "human/relieve_both"}},
+		{"digestion", {"human/relieve_bowels", "human/relieve_both"}},
 	};
 	std::vector<std::pair<std::string, std::string>> needs;
 	for (const CreatureNeed& need : creature->needs) {
 		ASSERT_TRUE(need.behavior.valid());
 		needs.emplace_back(loaded.library.needIds[need.id.index], loaded.library.behaviors[need.behavior.index].id);
-		const auto chained = std::ranges::find(chainOf, needs.back().first, &std::pair<std::string, std::string>::first);
-		EXPECT_EQ(need.satisfiedBy.size(), chained != chainOf.end() ? 1U : 0U) << needs.back().first;
+		const auto chained = std::ranges::find(chainsOf, needs.back().first, &std::pair<std::string, std::vector<std::string>>::first);
+		EXPECT_EQ(need.satisfiedBy.size(), chained != chainsOf.end() ? chained->second.size() : 0U) << needs.back().first;
 		EXPECT_TRUE(need.moodCost.has_value()) << needs.back().first;
-		if (chained != chainOf.end() && need.satisfiedBy.size() == 1U && need.satisfiedBy.front().chain.has_value()) {
-			EXPECT_EQ(loaded.library.chains[need.satisfiedBy.front().chain->handle.index].id, chained->second);
+		if (chained != chainsOf.end() && need.satisfiedBy.size() == chained->second.size()) {
+			std::vector<std::string> rows;
+			for (const auto& row : need.satisfiedBy) {
+				rows.push_back(row.chain.has_value() ? loaded.library.chains[row.chain->handle.index].id : std::string());
+			}
+			EXPECT_EQ(rows, chained->second) << needs.back().first;
 		}
 	}
 	EXPECT_EQ(

@@ -64,7 +64,7 @@ The engine mechanisms the data-defined system runs on:
 - The claim kinds, `Task::claims`, `instanceId`, `claimSeq`, `SuspendedWork`, the claim index
   (`ClaimIndex`), and its development-build validator ([Task claims](./task-claims.md)).
 - Supply read from the world: `GoalTaskRegistry::remainingNeed` and its per-update caches
-  (`RemainingNeedCache`, `BoxRoomCache`, `ColonyStorageKnowledge`), and `LoosePileIndex`.
+  (`RemainingNeedCache`, `StorageContainerRoomCache`, `ColonyStorageKnowledge`), and `LoosePileIndex`.
 - The goal systems that say what colony work exists and how much (`StorageGoalSystem`,
   `CraftingGoalSystem`, `BuildGoalSystem`, `ConstructionSystem`'s goals) and `GoalTaskRegistry`. The
   types of goal they create stay a C++ list, `GoalType`, separate from what a creature does.
@@ -435,7 +435,7 @@ set, follows membership. The condition kind `colonist` is a human who is a membe
 
 A deer would include `herbivore/eating` too, with its own drain, and a human's `hunger` comes from
 `human/eating`: the same need id, met in different ways. The care goal's destination is the cow. `milk` restores the target's Milking and puts the milk in the
-milker's hands; the milk is then carried to storage by carry-in from possession when a box takes milk,
+milker's hands; the milk is then carried to storage by carry-in from possession when a storage container takes milk,
 or put down by the idle rule when none does. A cow is a mover, so the claim is on a mobile target: the
 go step follows the cow when it walks off, and the milk step ends with `target_left` if the cow has moved
 more than 0.5 m since it began
@@ -559,7 +559,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   <query id="food_to_eat">
     <from yields="edible"/>
     <from pile="edible"/>
-    <from box="edible"/>
+    <from container="edible"/>
     <prefer fact="held"/>
     <weigh fact="distance" by="-1"/>
   </query>
@@ -602,15 +602,16 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </need>
   <chain id="sleep">
     <go query="place_to_sleep"/>
-    <do action="sleep"/>
+    <do action="sleep" claims="use"><ends on="target_gone"/></do>
   </chain>
   <query id="place_to_sleep">
     <from capability="sleepable"/>
     <from place="here"/>
-    <prefer fact="sleep_quality" below="1"/>
+    <prefer fact="is_place"/>
+    <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>
@@ -649,14 +650,14 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="waste_nearby" by="10"/>
     <weigh fact="food_nearby" by="-20"/>
   </query>
-  <action id="urinate" seconds="2" hands="any" interruptable="false">
+  <action id="urinate" label="Toilet" seconds="2" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
   </action>
-  <action id="defecate" seconds="4" hands="any" interruptable="false">
+  <action id="defecate" label="Toilet" seconds="4" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
   </action>
-  <action id="relieve_both" seconds="5" hands="any" interruptable="false">
+  <action id="relieve_both" label="Toilet" seconds="5" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
@@ -691,17 +692,32 @@ condition term: the number of edible units the creature carries in hands, belt, 
 included. The `eat` action's Digestion effect is why `human/relieving` brings Digestion.
 
 `seeking(need)` is true while that need of the creature is below its seek level. A chain that several
-needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek,
-and among options on one rung the one serving more needs ranks first, ahead of score. So when Bladder
+needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek.
+It ranks ahead of its sibling chains, the chains of the needs it serves: at a decision by winning a
+tie of score (they ask one query, so with none of them running they tie), and on arrival by rule
+([Re-checked on arrival](#re-checked-on-arrival)). It does not rank ahead of anything else on its rung
+by serving more needs, and a running sibling keeps its in-progress bonus against it. So when Bladder
 and Digestion are both below seek, `relieve_both` is offered once and wins over `relieve_bladder` and
-`relieve_bowels` every time; when only one is below seek, `relieve_both` is not offered.
+`relieve_bowels` at a fresh decision; when only one is below seek, `relieve_both` is not offered. It is
+shown by the need that set its rung, a critical one first and then the earliest in the hand-written
+code's need order, so Bladder and Digestion both below seek read as Bladder.
 
 Any known latrine is taken before a spot on the ground, at any distance. With none, the grid's spots
-off the shore are scored as the toilet finder scores them; with no such spot, or one with a route
-verdict, the colonist relieves itself where it stands.
+off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
+for the next one, and with no spot left the colonist relieves itself where it stands.
 
-Sleep takes any known bed before the ground, at any distance, and the ground where the colonist stands
-when it knows none.
+Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
+lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
+is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
+Sleeping Spot (55) up to 15 m farther. A bed is claimed (`claims="use"` on the sleep) from selection until the
+sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
+is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
+gone (vision does not remember a crated item), and the sleep's `target_gone` ends it unpaid; he decides again. A
+sleepable thing must sleep better than the ground, or the game config load fails,
+since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
+with no walk; one walked to a bed is
+[re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
+lie down.
 
 Drinking and washing are separate chains, so a colonist low on both takes the critical one first, else
 the one whose behavior is included first
@@ -728,8 +744,8 @@ whether it needs free hands, whether it may be interrupted, and when it pays.
 |---|---|
 | `<restore need amount>` | moves a need by a signed amount, the creature's own or, with `who="target"`, the target creature's. `amount` is a number, or `from` names a property of what the step consumes (`nutrition`) with `scale`, or `scaleBy` names a fact of the step's target (`sleep_quality`). With `seconds` and `upTo`, it restores `amount` per that many seconds and the action is open-ended, ending when the level reaches `upTo`, where it stops exactly |
 | `<consume capability count>` | uses up held units with the capability, chosen among the units in the creature's pack each time it applies; a `from="nutrition"` restore credits the nutrition of the unit used. An action that consumes is offered only while the creature holds such a unit. With `seconds`, `upTo`, and `need` the action is open-ended and runs in rounds: each `seconds`, the first after `seconds`, one round of every row in the order written; it ends when the need reaches `upTo` or a round takes nothing. The last unit may pass `upTo`, and the need stops at 100 |
-| `<take>` | takes from the target into hands or pack: cuts a harvestable (its yield, its regrowth), picks up from a pile, withdraws from a box, lifts a packaged item. How much is the step's amount ([Amounts](#amounts)); `clears="true"` removes the source whatever it is, and belongs to the site clear's own entry, not the shared `harvest` |
-| `<put>` | puts what the step carries into the target: a box, a station's store, a blueprint's manifest, metered to what the target still needs and has room for |
+| `<take>` | takes from the target into hands or pack: cuts a harvestable (its yield, its regrowth), picks up from a pile, withdraws from a storage container, lifts a packaged item. How much is the step's amount ([Amounts](#amounts)); `clears="true"` removes the source whatever it is, and belongs to the site clear's own entry, not the shared `harvest` |
+| `<put>` | puts what the step carries into the target: a storage container, a station's store, a blueprint's manifest, metered to what the target still needs and has room for |
 | `<work rate direction>` | advances the work saved on the target, a blueprint's `workDone`, up or down, at the rate the named skill gives. The action is open-ended and ends when the work reaches its bound |
 | `<craft>` | makes one unit of the station's current job at the end of a fixed-duration action ([Craft completion](#craft-completion)) |
 | `<spawn def>` | creates a thing where the creature stood when the action started (a bio pile), or with `into="hands"` in its hands; with its hands full it goes where a crafted output does, the belt, then the pack, then stored or dropped. A spawn on the ground takes only a definition that is none of carryable, harvestable, craftable, and storage, since it builds no components for them |
@@ -790,8 +806,8 @@ time, and a colonist pulled away by hunger keeps what it gained.
 ```
 
 A `do` step that names a group performs the member whose `on` matches its target. One food query over
-bushes, piles, and boxes is followed by one take step: the target the query picked is a bush, a pile,
-or a box, and the group carries the action that goes with each. A group whose members do not cover
+bushes, piles, and storage containers is followed by one take step: the target the query picked is a bush, a pile,
+or a storage container, and the group carries the action that goes with each. A group whose members do not cover
 every target its step's query can return is a load error naming the ones left out. `clear` shares
 `on` with `harvest` and is in no group with it; a site clear is its own chain.
 
@@ -853,7 +869,7 @@ generic item query: food is one use of it, not its shape.
 ### Candidates
 
 Candidates come only from what the creature knows: its memory, and the colony's shared knowledge where
-that applies (the storage boxes the colony knows, `ColonyStorageKnowledge`). A query never learns of a
+that applies (the storage containers the colony knows, `ColonyStorageKnowledge`). A query never learns of a
 candidate from the world. It may read the live state of a candidate the creature already knows
 (whether a bush is regrowing, a pile's count, who holds a claim on it), as the decision does through its
 regrowth callback, `LoosePileIndex`, and the claim index.
@@ -867,12 +883,12 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from item="Berry"/>` | remembered things of one asset definition |
 | `<from yields="Wood"/>` or `yields="edible"` | remembered harvestables whose yield is the item, or whose yield has the capability (the registry's `harvestablesYielding`) |
 | `<from pile="Wood"/>` or `pile="edible"` | remembered loose piles of the item, or of any item with the capability |
-| `<from box="Wood"/>` or `box="edible"` | storage boxes the colony knows that hold the item, or any item with the capability; each (box, item) pair is a candidate, so a box with two foods is two |
+| `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it; with no generator nothing is drawn. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="grid" spacing="s" radius="r"/>` | points on a grid of spacing `s` around the creature out to `r`, walkable and joined to it |
-| `<from goal="destination"/>` | the destination of the goal the work serves: a box, a station, a blueprint, a creature |
+| `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the builder spots of the goal's foundation |
 
 In a work entry's queries, an item argument may be `goal`, the item the option is for
@@ -884,7 +900,7 @@ A definition-scoped fact of a harvestable reads the definition of its yield, so 
 Every query also passes over, without rows of its own, what the decision already passes over: a target
 with a route verdict ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
 a source that is regrowing or exhausted, a target not joined to the creature on the nav mesh, a
-packaged box as a source or destination, and a target claims take against the creature
+packaged storage container as a source or destination, and a target claims take against the creature
 ([Claims and the query](#claims-and-the-query)).
 
 ### Facts
@@ -922,8 +938,8 @@ low-mood behavior's roll multiplier can read what its query weighed.
 | `waste_nearby` | item | 0 and up | at a place, the sum, over remembered waste things (bio piles) within the tuned distance `r`, of `1 - d/r` for each at distance `d`; 0 on a thing |
 | `food_nearby` | item | 0 and up | the same sum over remembered edible things within its tuned distance, at a place; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `grid`) rather than a thing |
-| `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, 1 at a sleepable thing, 0 at a thing that is not sleepable |
-| `below_destination` | item | 0 or 1 | for a box candidate, its priority for the goal's item is strictly below the destination's |
+| `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
+| `below_destination` | item | 0 or 1 | for a storage container candidate, its priority for the goal's item is strictly below the destination's |
 | `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
@@ -1009,7 +1025,7 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    goes with it), stamped with what they read (the creature's likes, its meal record, the meal of the hour,
    its traits), and recomputed only when a stamp moves. An exclusion
    on a definition-scoped fact removes every item of that definition before any is visited, and the
-   work gates that depend on a definition (room to carry its yield, the tool to cut it, a box's room
+   work gates that depend on a definition (room to carry its yield, the tool to cut it, a storage container's room
    for it) are answered there, before any of its items is visited.
 2. Walk nearest first and stop early. Candidates are visited nearest first through a spatial index per
    definition over what the creature remembers, kept at the same remember and forget points as
@@ -1038,7 +1054,7 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    whose nearest few are all sealed asks the next few at the next decision.
 6. Wait when everything is passed over. A query whose every candidate was passed over (regrowing,
    verdicts, not joined, taken) records a wait, and is not walked again until something it read changes:
-   the creature's memory, the earliest regrowing source ready, a box or what it holds, the creature's
+   the creature's memory, the earliest regrowing source ready, a storage container or what it holds, the creature's
    verdicts, the request, the colony's claims when a candidate was passed over as taken by one, the mesh's
    connectivity when a candidate was passed over as not joined, and where the creature stands (its exact
    position when the query has place rows or an `exclude` row on distance, else the connectivity component
@@ -1051,12 +1067,16 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    an exclusion on `held` removed a candidate, or when a work gate turned a definition away, since no stamp
    covers those.
 7. Answer once per decision. A source's reach answer is shared by every query and work entry that asks
-   in the same decision; each pile is offered to one goal only per decision; the colony's food boxes
-   are listed once per update.
+   in the same decision; each pile is offered to one goal only per decision; the colony's storage
+   containers are listed once, and listed again only when something the list reads has changed: a
+   storage container built, destroyed, packaged, or placed, what one holds, its rules, where it stands,
+   its room to stand, or what the colony's members remember. Every write to a storage container in
+   place says so (`storageChanged`), the
+   rest show in the component pools' revisions, so a read after a deposit in the same update sees it.
 8. No allocation in the steady state. The walk, the definition cache, and the results use scratch
    buffers the query system owns and reuses across creatures. Results are in a total order: a fallback
    candidate after every other, then the prefer class, then the score, the distance, and the key, where
-   the key is the memory key for a thing, the box's key and then the item for a box, the scan index for a
+   the key is the memory key for a thing, the storage container's key and then the item for a storage container, the scan index for a
    grid point, the draw index for an `around` point, and the index for a spot. Nothing depends on hash or
    view order.
 
@@ -1064,8 +1084,8 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
 
 A query run for a step that names a claim passes over every candidate whose claims take it from this
 creature, the way it passes over a route verdict, with no row of its own: a use target another task
-holds, a pile or box with nothing left once others' source claims are taken out, a station slot or
-builder spot another holds, a box with no room for the item once others' inbound is counted. The
+holds, a pile or storage container with nothing left once others' source claims are taken out, a station slot or
+builder spot another holds, a storage container with no room for the item once others' inbound is counted. The
 creature's own task and suspended record are left out of what it reads (`ClaimExclusion`), so its own
 claim never reads as taken (colony work requirement 3).
 
@@ -1096,7 +1116,7 @@ kinds provided in C++. A leg is a `go` step and the `do` step after it.
 | `<have item="..." fetch="..."/>` or `<have capability="...">` | a goal: met when the creature carries the option's planned amount of the item beyond the cargo it was handed, or for a packaged target, carries that one thing, or the packaged thing is already at its placement target; otherwise it runs the named chain, which gets it |
 | `<think thought="..." to="self"/>` | gives a thought to `self`, `target`, or `witnesses` (every other creature that has thoughts and sees the step) |
 | `<need id="..." change="..."/>` | moves one of the creature's needs by a signed amount |
-| `<drop/>` | sets down what the chain's steps took, by the drop path (a box within reach that takes it, else a pile) |
+| `<drop/>` | sets down what the chain's steps took, by the drop path (a storage container within reach that takes it, else a pile) |
 | `<run chain="..."/>` | runs another chain as this step; chains nest |
 | `<leave_colony/>` | ends the creature's colony membership; the engine walks it to the edge of the simulated area and unloads it there |
 
@@ -1135,7 +1155,8 @@ switch gate applies to it as to any action. The chain's steps stay a straight li
 step or a `when` on one.
 
 Relief meets both needs this way: a colonist sets out on `relieve_bladder`, Digestion crosses seek on the way, and where
-the walk ends `relieve_both` ranks first, since it serves more needs, and acts at the same spot. A need something else
+the walk ends `relieve_both` ranks first, since there the sibling serving more of the needs that seek ranks ahead of the
+arriving chain's in-progress bonus, and acts at the same spot. A need something else
 met on the way is not acted on.
 
 Work and idle chains are not asked again on arrival; the checks on their targets, their claims, and their action's start
@@ -1161,7 +1182,7 @@ A `do` step names the claims it holds with `claims`, from the claim kinds of
 step's target, a slot on the goal's destination (numbered with the builder spot when the option's
 source is one), inbound on the destination, in-flight on the root goal and the item. Use is for a
 target taken whole (a harvestable, a packaged item, a creature) and source quantity for a pile or a
-box, so a step whose query can return either names both, and its target holds the one that fits it.
+storage container, so a step whose query can return either names both, and its target holds the one that fits it.
 
 - Every claim a chain names, in its own steps and in the chains its unmet `have` steps would run, is
   taken when the option is selected, in the same update, through the claim index, so a creature
@@ -1202,10 +1223,10 @@ State survives in two places only, and both belong to the world or the goods rat
 
 - On the thing worked. A blueprint's `workDone` keeps what was built.
 - On the goods carried. A work task carrying cargo toward a root (a haul past its pickup, a cut
-  carrying what earlier cuts of its gathering landed) that is interrupted by a need, with the goods
-  kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
+  carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
+  the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
   and in-flight for the goods held ([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
-  Another need task keeps the record; the carry-in to the record's root, item, and destination, or a
+  Another need task or an order keeps the record; the carry-in to the record's root, item, and destination, or a
   further cut for that root and item, adopts it, taking its instance id and claims; any other selection
   discards it; and while an `asleep` action runs, the record counts for no one else. Resuming is that
   adoption, a new task under the old identity, not a replay of the old chain from its step.
@@ -1241,7 +1262,7 @@ which keeps every hard-won fix that lives there:
 ### How the runner reads a step
 
 - A target is the same spot within 0.5 m. A `go` or `do` step's thing target has gone when the creature
-  no longer remembers it; an entity or box target has gone when it no longer exists or stands more than
+  no longer remembers it; an entity or storage container target has gone when it no longer exists or stands more than
   0.5 m from where it stood when the step began; a creature target has gone when it no longer exists, and
   has left when it stands more than 0.5 m from there.
 - An event that ends a `go` ends the chain, since the action after it cannot run on a target that is not
@@ -1259,7 +1280,7 @@ which keeps every hard-won fix that lives there:
 - A nested chain run by `run` or an unmet `have` that fails ends the whole task, and nothing of what it
   did is undone.
 - A `go` runs its query when it starts, and again on the way only when its target fails, as Evaluation rule 4
-  says: gone (a thing forgotten, a box or entity gone or moved more than 0.5 m from where it stood when the step
+  says: gone (a thing forgotten, a storage container or entity gone or moved more than 0.5 m from where it stood when the step
   began, a creature that no longer exists), under a route verdict, or claimed against it. A target the option
   named that is gone or claimed against on the way ends the chain; one under a route verdict keeps the task,
   which holds only claims on the goods it carries, and the next decision treats it as a fresh pick, as for any
@@ -1316,10 +1337,10 @@ The loader refuses, besides the rules above:
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
-  need, capped at the source's share when the source is a pile or a box: what it has left for the creature
+  need, capped at the source's share when the source is a pile or a storage container: what it has left for the creature
   once others' claims on it are counted, whichever claims the step names. A cut
   plans its expected yield: the harvestable's most per cut, capped at that amount. Any other take is a pickup,
-  capped too at what the creature can lift. A storage root's need is already measured against the box's room,
+  capped too at what the creature can lift. A storage root's need is already measured against the storage container's room,
   so the room is not read again. An option whose planned amount is zero shows as NoRoom.
 - The option's first target is the first `go` the chain reaches, through unmet `have` steps and `run` steps,
   and it is the target that `go` walks to when the chain starts. A chain that acts before it walks acts where
@@ -1350,15 +1371,16 @@ The loader refuses, besides the rules above:
   does not take the running chain's option away. A need's option whose first `go` asks the query that drew the place a
   running need's chain walks to, or acts at, keeps that place too when the two serve a need in common, so a relief for both
   needs goes where the relief for one was going.
-- A running chain no option of the decision names (an order; or a need's, an idle row's, or work's chain whose
+- A running chain no option of the decision names (a need's, an idle row's, or work's chain whose
   option is no longer offered, its need back above seek between legs, its row's `when` false, its goal
   no longer available) keeps its task against
   options on lower rungs and yields to one on its own rung or a higher one. One whose route failed is a fresh
   pick. A need's chain holds this way while the creature walks, and ends where its walk ends
   ([Re-checked on arrival](#re-checked-on-arrival)).
 - A chain that finishes as it starts is done, and the creature's next decision waits for the interval, so a
-  chain whose steps are already met is not started every frame. A chain that does not start leaves a refusal
-  on its chain, goal, and first target for 300 AI updates, which only chain options read: meanwhile that option
+  chain whose steps are already met is not started every frame. A chain that does not start, an order's
+  excepted ([Idle and player orders](#idle-and-player-orders)), leaves a refusal on its chain, goal, and first
+  target for 300 AI updates, which only chain options read: meanwhile that option
   is not offered on that target. A query's refused pick gives way to the next candidate the query already
   ranked that is not refused, with no new query; with every ranked candidate refused, the option has none and
   the decision takes the next option. A place is refused whatever the place, since a drawn place
@@ -1446,7 +1468,7 @@ A `do` step that takes or puts has an amount, given by `amount`:
   metering the rest.
   No goal keeps a counter.
 - `meal`: what takes the need back to its seek level at the item's nutrition, at least one unit,
-  capped by what a pile or box has left for the creature; a bush is cut whole
+  capped by what a pile or storage container has left for the creature; a bush is cut whole
   ([Need tasks](./task-claims.md#need-tasks)). A take toward a meal makes room in a full pack first.
 - `carried`: what the creature carries toward the root.
 
@@ -1454,8 +1476,8 @@ A take asks for its amount and takes what is there up to it; the claims that fol
 rewritten to what it lifted, and a take that lifts nothing ends the task at the source unless it carries
 cargo. A put is
 metered to what the destination still needs and has room for: a station takes exactly the recipe's
-remaining need and the rest stays carried with no claim. What a box or a hand cannot take bounces back
-to the carrier, and a deposit into a full box keeps the goods and does not finish. A cut gives its whole
+remaining need and the rest stays carried with no claim. What a storage container or a hand cannot take bounces back
+to the carrier, and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or just outside the
 footprint for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
 the start. A creature's own food is provisions, never cargo, in every amount above
@@ -1466,7 +1488,7 @@ as NoRoom when the creature's own load is what stands in the way.
 
 An action entry's `hands="free"` is what `needsHands` was. The hands rules run when an option is
 selected, where the creature stands, keyed on the first `do` the selected chain will perform, counting the fetch chain of a `have` that is not met: a one-hand
-item to the belt, else the pack; a two-hand armful, or one-hand goods with no room, into a box within
+item to the belt, else the pack; a two-hand armful, or one-hand goods with no room, into a storage container within
 reach that takes them, else onto the ground; a packaged item set down still packaged. A carry-in
 delivers what the creature holds and needs no free hands. Any option on a strictly higher rung
 interrupts a task carrying a two-hand armful its root still wants, and nothing else does, nor a cut of
@@ -1515,9 +1537,9 @@ target rule ([Evaluation](#evaluation), rule 4). The spots, their stand points, 
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
   </work>
-  <work id="pull_from_box" goal="haul" category="hauling" rung="opportunistic_work">
-    <source query="box_to_pull_from"/>
-    <chain id="haul_from_box"/>
+  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work">
+    <source query="container_to_pull_from"/>
+    <chain id="haul_from_container"/>
   </work>
   <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true">
     <chain id="carry_in"/>
@@ -1532,7 +1554,7 @@ target rule ([Evaluation](#evaluation), rule 4). The spots, their stand points, 
     <go to="source"/>
     <do action="pickup" claims="source_quantity"/>
   </chain>
-  <chain id="haul_from_box">
+  <chain id="haul_from_container">
     <have item="goal" fetch="withdraw_for_goal"/>
     <go to="destination"/>
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
@@ -1550,17 +1572,17 @@ target rule ([Evaluation](#evaluation), rule 4). The spots, their stand points, 
     <from pile="goal"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <query id="box_to_pull_from">
-    <from box="goal"/>
+  <query id="container_to_pull_from">
+    <from container="goal"/>
     <exclude fact="below_destination" below="1"/>
     <weigh fact="distance" by="-1"/>
   </query>
 </colonyWork>
 ```
 
-The haul goal's destination is a storage box for a storage root, a station's store for a craft
-fetch, and a blueprint for a site delivery. A pull only ever moves goods to a box of strictly higher
-priority, never past the destination's maximum, never below the source's minimum, and only from a box
+The haul goal's destination is a storage container for a storage root, a station's store for a craft
+fetch, and a blueprint for a site delivery. A pull only ever moves goods to a storage container of strictly higher
+priority, never past the destination's maximum, never below the source's minimum, and only from a storage container
 the colony knows, so pulls never form a cycle; when two destinations want one source, the higher one
 wins.
 
@@ -1686,9 +1708,9 @@ is the authority for the (rung, score) key and the switch gate.
 `urgent_need` and `own_unfinished_work` are given options by [An urgent-need rung](#an-urgent-need-rung)
 and [Interruptable crafts](#interruptable-crafts) under Changes to behavior. `survival` is reserved for
 the threats of [Interruptable crafts](./interruptable-crafts.md#the-ladder), and no entry names it.
-Within a rung an option serving more of the creature's needs ranks first; then the score is
-arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
-margin, a box's storage priority for stocking, and the colony member's priority for the work's
+Within a rung an option serving a need ranks before one serving none, and among options tied on score the one serving
+more of the creature's needs ranks first. The score is arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
+margin, a storage container's storage priority for stocking, and the colony member's priority for the work's
 category.
 
 ---
@@ -1729,6 +1751,25 @@ order. Moving a
 colonist is direct control: direct control suspends the AI, snaps the click to walkable ground, and returns the creature's
 work to the pool ([Player control](../design/features/player-control.md)). Direct control and player
 orders are unavailable to a colonist in a low-mood episode.
+
+An order given is held on the colonist and offered at each of his decisions on the `player_order` rung, its
+target the one given, so it waits behind anything the ladder ranks above it and runs once nothing does. Its
+option is its running chain by the order and the target, so an order's chain walks first to that target: a chain
+whose first `go`, through `run` and `have` steps, asks a query is a load error. An order takes the target its `on`
+names: a place for an order on the ground, a remembered thing with the capability for one on a capability. Only a
+colony member is given an order. There is no queue of orders: a second order replaces the first, and a running
+order's chain whose order the colonist no longer holds (replaced or dropped) is held against nothing, so it is
+taken off at his next decision once a non-interruptable action finishes, whether or not the second order can be
+done. An order keeps the colonist's suspended work as a need's chain does, so he goes back to that work after it.
+The order is dropped when:
+
+- its chain ends, finished or refused as it starts; a refused order leaves no refusal on its target;
+- once started, its option cannot be done at a decision (no known way to its target, no target), or its route fails;
+- not yet started, its option cannot be done at a decision where nothing on a higher rung is selectable, so it is
+  what he would do; behind a higher rung it waits, since what keeps it from him may pass first;
+- another option takes the colonist from its chain, since orders keep nothing;
+- the colonist leaves the colony, at his next decision; a running order's chain is then taken off as above;
+- the player takes direct control, which wins over an order; a colonist under direct control is given none.
 
 ---
 
@@ -1778,7 +1819,7 @@ the lesson.
     `WanderSequenceFollowsSeed`).
 15. A decision scans no creature's whole memory and reuses its scratch buffers; name lookups, cache
     sizes, and route requests stay bounded as memory and time grow
-    (`NameLookupsPerDecisionDoNotGrowWithMemory`, `BoxRoomCacheStaysSizedToOneUpdate`,
+    (`NameLookupsPerDecisionDoNotGrowWithMemory`, `StorageContainerRoomCacheStaysSizedToOneUpdate`,
     `RouteRequestsStayFewOverTenSecondsOfChurn`).
 16. Every field the runner adds to `Task` says whether it survives `Task::clear()`; the chain, the step,
     its targets, and its start time are all reset by it, so an interrupted chain never resumes from its
@@ -1794,7 +1835,7 @@ the lesson.
 18. A nearest-of route request widens round by round and reaches a source while the route epoch moves
     (`NinthWaterIsReachedWhileTheEpochKeepsMoving`, `WhenTheNearestFewAreSealedTheNextDecisionAsksTheNext`).
 19. A query whose every candidate was passed over is not walked again until something changes
-    (`RegrowingFoodIsNotProbedAgainUntilSomethingChanges`, `ABoxThatGainsFoodEndsTheWaitOnRegrowingBushes`).
+    (`RegrowingFoodIsNotProbedAgainUntilSomethingChanges`, `AStorageContainerThatGainsFoodEndsTheWaitOnRegrowingBushes`).
 20. An idle creature gathers food before it wanders, and a wander point fits the creature's disc
     (`GatherFoodRanksAboveWanderInIdleTier`, `WanderPointsFitHisDisc`).
 21. A relief or a sleep with no better place happens on the ground where the creature stands
@@ -1831,7 +1872,7 @@ whatever code they drive.
 7. In-flight claims keep creatures serving one root from over-gathering
    (`TwoColonistsServingOneGoalNeverOverDeliver`, `TwoColonistsDoNotBothCutWhatOneCutCovers`,
    `ASecondColonistDoesNotCutWhatTheFirstCarriesAndHasAccepted`, `TwoGatherersMeetANeedExactly`).
-8. Inbound claims protect a box's room, item by item and slot by slot
+8. Inbound claims protect a storage container's room, item by item and slot by slot
    (`ThreeHaulsOfThreeItemsShareOneFreeSlot`).
 9. Source claims split a pile up to its quantity and never past it
    (`TwoHaulersSplitAPileUpToItsQuantity`, `AHaulClaimsWhatHeCanLiftNow`).
@@ -1843,7 +1884,7 @@ whatever code they drive.
     further cut adopts, and any other selection discards it
     (`ColonistInterruptedByANeedMidHaulResumesWithTheGoods`,
     `AnySelectionButANeedOrTheCarryInDiscardsTheRecord`, `AdoptionMatchesTheRecordsDestination`,
-    `ARecordKeptByEatingStillHolds`, `CriticalHungerLeavesWorkForABoxAndReturns`).
+    `ARecordKeptByEatingStillHolds`, `CriticalHungerLeavesWorkForAStorageContainerAndReturns`).
 13. A sleeping creature's record counts for no one else, another is offered what it carries, and on
     waking it delivers what is still wanted or drops a record another delivered
     (`AWokenSleeperWhoseGoodsWereFetchedByAnotherDropsHisRecord`,
@@ -1852,10 +1893,10 @@ whatever code they drive.
     `FoodFetchedForACraftIsDeliveredAndTheMealKept`).
 15. Nothing is offered when nothing would fit: no cut for a creature that cannot carry its yield, and no
     leg for less room than it brings (`OverweightColonistOffersNoHarvest`,
-    `NoCutForABoxWithRoomForLessThanItLands`, `APileIsNoLegForTheLastUnitOfRoom`,
+    `NoCutForAStorageContainerWithRoomForLessThanItLands`, `APileIsNoLegForTheLastUnitOfRoom`,
     `AColonistWithNoRoomDeliversInsteadOfCutting`).
-16. An armful bound for a box goes to a site that wants it without being dropped
-    (`AnArmfulBoundForABoxGoesToASiteWithoutBeingDropped`).
+16. An armful bound for a storage container goes to a site that wants it without being dropped
+    (`AnArmfulBoundForAStorageContainerGoesToASiteWithoutBeingDropped`).
 17. An interrupted two-hand armful is dropped once, whole (`InterruptedTwoHandArmfulDropsOnceWithWholeQuantity`).
 18. A two-hand delivery holds against fresh work of its own rung and yields to a higher one
     (`TwoHandPullHoldsAgainstFreshSamePriorityPullMidCarry`, `TwoHandPullYieldsToCriticalNeedMidCarry`).
@@ -1887,12 +1928,12 @@ whatever code they drive.
 28. A site ordered demolished offers no build, and a builder on it stops
     (`ABuilderIsNotOfferedASiteOrderedDemolished`, `BuilderMidActionStopsWhenSiteOrderedDemolished`,
     `WalkingBuilderDoesNotStartOnDemolishedSite`).
-29. Pulls go only to a box of strictly higher priority, from a box the colony knows, never past the
+29. Pulls go only to a storage container of strictly higher priority, from a storage container the colony knows, never past the
     destination's maximum and never below the source's minimum, the higher destination winning a
-    conflict (`NoPullBetweenSamePriorityBoxes`, `NoPullFromHigherPriorityBox`,
+    conflict (`NoPullBetweenSamePriorityStorageContainers`, `NoPullFromHigherPriorityStorageContainer`,
     `PullDoesNotDrainSourceBelowItsMin`, `PullDoesNotOverfillDestinationMax`,
-    `PullConflictHigherDestinationWins`, `PullRequiresColonyToKnowSourceBox`,
-    `StockingFillsToTheMinimumAndHaulingNeverPassesTheMaximum`, `LooseStockGoesToTheHigherPriorityBoxFirst`).
+    `PullConflictHigherDestinationWins`, `PullRequiresColonyToKnowSourceStorageContainer`,
+    `StockingFillsToTheMinimumAndHaulingNeverPassesTheMaximum`, `LooseStockGoesToTheHigherPriorityStorageContainerFirst`).
 30. A goal visits only the remembered entries of the definitions that give its item, answering the
     per-definition gates first (`WorkGatesComeBeforeTheSources`, `HaulGoalsOfferEachPileOnce`,
     `HarvestGoalSeesEveryDefThatYieldsItsItem`, `FindsANeedSourceInALargeMemory`).
@@ -1916,15 +1957,15 @@ whatever code they drive.
     (`CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal`, `CraftWhoseInputsLeftTheStationMakesNothing`,
     `CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged`, `CraftToolOutputStillRoutesToColonistInventory`).
 38. A placement fetches only what it lacks and keeps a held tool
-    (`PlacePackagedWithoutPickupKeepsHeldTool`, `PickupPackagedOfABoxAlreadyCarriedTakesNothing`,
+    (`PlacePackagedWithoutPickupKeepsHeldTool`, `PickupPackagedOfAStorageContainerAlreadyCarriedTakesNothing`,
     `ReselectingAPlacementWhileCarryingGoesStraightToTheSpot`,
     `CarryingOnePackagedItemDoesNotMakeAnotherOneDelivering`).
 39. Construction completes once and pays its refund ([Construction work](#construction-work))
     (`CompletionCallbackFiresOnceWithTwoConcurrentBuilders`, `DemolishOrderInCompletingTickPreventsCompletion`,
     `FreshDeconstructOfHalfBuiltSiteStartsOnce`, `DeconstructSalvagesRefundPercentAtCompletion`).
-40. A box of food is a source item by item, and stops being one when it is packaged or has no
-    appearance (`ABoxWithTwoFoodsHandsOutTheLowerItemId`, `ABoxPackagedOnTheWaySendsHimToOtherFood`,
-    `ABoxWithNoAppearanceIsNoFoodSource`).
+40. A storage container of food is a source item by item, and stops being one when it is packaged or has no
+    appearance (`AStorageContainerWithTwoFoodsHandsOutTheLowerItemId`, `AStorageContainerPackagedOnTheWaySendsHimToOtherFood`,
+    `AStorageContainerWithNoAppearanceIsNoFoodSource`).
 41. The task panel shows work for a goal only while a colonist is offered some
     (`AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome`).
 
@@ -2141,7 +2182,7 @@ The query `human/food_to_eat` weighs what the colonist likes as well as distance
 <query id="food_to_eat">
   <from yields="edible"/>
   <from pile="edible"/>
-  <from box="edible"/>
+  <from container="edible"/>
   <prefer fact="held"/>
   <weigh fact="against_diet" by="-20"/>
   <weigh fact="distance" by="-0.1"/>
@@ -2305,17 +2346,17 @@ Rules from the first build of queries (WOR-1070, Facts and queries):
 - 2026-11-21: `on_shore` counts a place exactly the tuned distance from water (1.5 m) as on the shore, as the
   toilet finder does: a relief spot is kept only when its distance to water is strictly greater.
 - 2026-11-21: The total order in full: a fallback candidate after every other, then the prefer class, the
-  score, the distance, and the key (the memory key for a thing, the box's key then the item for a box, the
+  score, the distance, and the key (the memory key for a thing, the storage container's key then the item for a storage container, the
   scan index for a grid point, the draw index for an `around` point, the index for a spot).
 - 2026-11-21: A wait ends when anything it read changes: the memory, the earliest regrowing source, the
-  boxes, the verdicts, the request (the goal with its destination's position, the claim kinds and tiers and
+  storage containers, the verdicts, the request (the goal with its destination's position, the claim kinds and tiers and
   the creature's own excluded claims, the traits, the kept target, and not the units wanted, which no
   pass-over reads), the claims only when one took a candidate, the connectivity only when a candidate was
   passed over as not joined, and the creature's position when the query has place rows or an `exclude` row
   on distance, else its connectivity component. A mover row, a passed-over live-counted pile, an exclusion
   on `held` that removed a candidate, or a work gate that turned a definition away records no wait.
 - 2026-11-21: The kept target is asked first among the rows that are not fallback rows, as a remembered thing
-  when such a row takes it, else as a box the colony knows under that key, and is taken alone when it
+  when such a row takes it, else as a storage container the colony knows under that key, and is taken alone when it
   survives in the upper prefer class, or when it survives in the lower class and nothing of the upper class
   does, so a creature heading for held food keeps it over other held food.
 - 2026-11-21: A fact nothing answers gives a `weigh` or `scale` row the same 0 for every candidate; an
@@ -2425,7 +2466,7 @@ Rules from the first build of chains in the decision:
 - 2026-11-29: A work entry is offered per available goal of its type, in goal id order.
 - 2026-11-29: A work entry's items are the goal's accepted items, else the goal's yield.
 - 2026-11-29: A `root` work entry is offered per available goal with no parent.
-- 2026-11-29: A work option's planned amount is the root's available need, capped at the source's share when the source is a pile or a box.
+- 2026-11-29: A work option's planned amount is the root's available need, capped at the source's share when the source is a pile or a storage container.
 - 2026-11-29: A cut's expected yield is the harvestable's most per cut, capped at that planned amount, and is what the cut plans.
 - 2026-11-29: Only a pickup's planned amount is capped at what the creature can lift.
 - 2026-11-29: A work option whose planned amount is zero shows as NoRoom.
@@ -2504,6 +2545,41 @@ Rules from the first build of washing:
 Rules from the first build of drinking:
 
 - 2026-11-30: Tied need options rank in the hand-written code's need order, whichever path meets each need.
+
+Rules from the first build of relieving:
+
+- 2026-11-30: A need's chain option whose first target is a place reads `(using ground)` while that place is where the
+  creature stands, as a hand-written need met on the ground reads.
+- 2026-11-30: A chain several needs name ranks ahead of its sibling chains only: by a tie of score at a decision, and by
+  rule where a walk ends; elsewhere on its rung serving more needs changes nothing, replacing "ranks first, ahead of score".
+- 2026-11-30: A chain several needs name is shown by a critical need first, then the earliest in the hand-written code's
+  need order, replacing "the lowest".
+- 2026-11-30: A relief spot with a route verdict is passed over for the next spot (owner ruling).
+
+Rules from the first build of sleeping:
+
+- 2026-11-30: A creature is bound for sleep from the moment a chain whose next action is `asleep` takes its task until
+  that action ends, so its suspended record holds nothing from the decision on, its walk to a bed included.
+- 2026-11-30: A sleep walked to a bed is re-checked on arrival as relief is; with Energy no longer below seek there,
+  the colonist does not lie down (owner ruling, as for relief).
+
+Rules from the first build of colony membership:
+
+- 2026-11-30: A human who is not a member is a mover like any other to the player: drawn only while a member
+  sees him, and not selectable; a selected colonist who leaves is deselected, his details dialog closes, and
+  direct control of him ends.
+- 2026-11-30: The kind `colonist`, in a condition or a query's `<from kind>`, counts a remembered sighting of a
+  human by whether he is a member when it is asked, not when he was seen.
+- 2026-11-30: A human who leaves the colony drops the colony work he is doing at his next decision, as an
+  interruption drops it, whatever the action; a need's task or chain he is running goes on.
+- 2026-11-30: The goals count what the colony knows from its members' memories alone.
+- 2026-11-30: An order given is held on the colonist and offered at each decision on the `player_order` rung until its chain ends; one not started waits behind the rungs above it.
+- 2026-11-30: A second order replaces the first, whether or not it can be done; there is no queue of orders, and a running order's chain whose order is no longer held is taken off at the next decision.
+- 2026-11-30: An order whose chain is refused as it starts, or whose route fails, is dropped, and leaves no refusal on its target; one that cannot be done at a decision is dropped once started, and before that only where nothing on a higher rung is selectable.
+- 2026-11-30: Direct control wins over an order: taking it drops the order, and a colonist under it is given none.
+- 2026-11-30: A human who leaves the colony drops the order he holds at his next decision, and a running order's chain is taken off as for a replaced order.
+- 2026-11-30: An order takes the target its `on` names (a place on the ground, a remembered thing with the capability), and an order's chain whose first `go` asks a query is a load error.
+- 2026-11-30: An order keeps the colonist's suspended work as a need's chain does.
 
 The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
 

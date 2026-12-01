@@ -1,5 +1,6 @@
 #include "StoreOrDrop.h"
 
+#include "StorageChanges.h"
 #include "World.h"
 #include "components/Inventory.h"
 #include "components/Packaged.h"
@@ -38,7 +39,7 @@ namespace ecs {
 
 	uint32_t storeOrDrop(
 		World& world, const std::string& defName, uint32_t quantity, glm::vec2 position, const DropResourceCallback& drop,
-		const std::function<void(EntityID box)>& stored
+		const std::function<void(EntityID container)>& stored
 	) {
 		if (quantity == 0) {
 			return 0;
@@ -52,8 +53,8 @@ namespace ecs {
 				Inventory* inventory = nullptr;
 				uint32_t   room = 0;
 			};
-			// Reach is a straight arm's length, so a built wall between the colonist and the box
-			// rules the box out. Doors and windows are gaps in the occluders, as they are for sight.
+			// Reach is a straight arm's length, so a built wall between the colonist and the storage container
+			// rules the storage container out. Doors and windows are gaps in the occluders, as they are for sight.
 			const geometry::Vec2i64				   fromMm = nav::toMm(position);
 			const auto							   reachMm = static_cast<std::int64_t>(std::ceil(kStoreWithinReachMeters * 1000.0F)) + 1;
 			std::vector<geometry::OccluderSegment> walls;
@@ -63,7 +64,7 @@ namespace ecs {
 
 			std::vector<Candidate> inReach;
 			for (auto [entity, config, inventory, pos] : world.view<StorageConfiguration, Inventory, Position>()) {
-				// A packaged box isn't set down yet and a station's store only takes its recipe's bill.
+				// A packaged storage container isn't set down yet and a station's store only takes its recipe's bill.
 				if (world.hasComponent<Packaged>(entity) || world.hasComponent<WorkQueue>(entity)) {
 					continue;
 				}
@@ -84,17 +85,20 @@ namespace ecs {
 			std::sort(inReach.begin(), inReach.end(), [](const Candidate& a, const Candidate& b) {
 				return a.distSq != b.distSq ? a.distSq < b.distSq : a.entity < b.entity;
 			});
-			for (const Candidate& box : inReach) {
+			for (const Candidate& container : inReach) {
 				if (remaining == 0) {
 					break;
 				}
-				const uint32_t added = box.inventory->addItem(defName, std::min(remaining, box.room));
+				const uint32_t added = container.inventory->addItem(defName, std::min(remaining, container.room));
 				remaining -= added;
-				if (added > 0 && stored) {
-					stored(box.entity);
+				if (added > 0) {
+					storageChanged(world);
+					if (stored) {
+						stored(container.entity);
+					}
 				}
 				LOG_DEBUG(
-					Engine, "[Action] Stored %u x %s in storage %llu within reach", added, defName.c_str(), static_cast<unsigned long long>(box.entity)
+					Engine, "[Action] Stored %u x %s in storage %llu within reach", added, defName.c_str(), static_cast<unsigned long long>(container.entity)
 				);
 			}
 		}

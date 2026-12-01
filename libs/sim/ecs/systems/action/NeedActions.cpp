@@ -30,10 +30,9 @@ namespace ecs {
 	void ActionSystem::startNeedAction(
 		Task&				  task,
 		Action&				  action,
-		const Position&		  position,
-		Memory&				  memory,
-		const NeedsComponent& needs,
-		Inventory&	  inventory
+		const Position& position,
+		Memory&			memory,
+		Inventory&		inventory
 	) {
 		auto& registry = assets::AssetRegistry::Get();
 
@@ -58,16 +57,16 @@ namespace ecs {
 					break;
 				}
 
-				// Priority 2: one meal from the storage box or loose pile the decision chose. The pickup or
+				// Priority 2: one meal from the storage container or loose pile the decision chose. The pickup or
 				// withdraw puts it in the pack, the task ends, and the next decision eats it from there, as
-				// after a harvest. The effect lifts only what is there and what fits; an emptied box or a
+				// after a harvest. The effect lifts only what is there and what fits; an emptied storage container or a
 				// pile gone since it was seen lifts nothing, and the colonist decides again.
 				if (task.needItemDefNameId != 0) {
 					const std::string& food = registry.getDefName(task.needItemDefNameId);
 					if (task.needSourceStorageId != 0) {
-						const auto box = static_cast<EntityID>(task.needSourceStorageId);
-						if (world->getComponent<Inventory>(box) == nullptr || world->hasComponent<Packaged>(box)) {
-							LOG_DEBUG(Engine, "[Action] Food box %llu is gone or being moved", static_cast<unsigned long long>(task.needSourceStorageId));
+						const auto container = static_cast<EntityID>(task.needSourceStorageId);
+						if (world->getComponent<Inventory>(container) == nullptr || world->hasComponent<Packaged>(container)) {
+							LOG_DEBUG(Engine, "[Action] Food storage container %llu is gone or being moved", static_cast<unsigned long long>(task.needSourceStorageId));
 							action.clear();
 							break;
 						}
@@ -95,7 +94,7 @@ namespace ecs {
 						// The decision passes over a regrowing bush, but one another colonist cut while this
 						// one walked over still pays nothing at completion (takeFromSource).
 
-						// An eater makes room for its meal as at a pile or box; a pack that could take none of
+						// An eater makes room for its meal as at a pile or storage container; a pack that could take none of
 						// the yield would leave the bush standing ready and bring him back to it. Gathering
 						// food sizes no meal and makes no room.
 						if (task.needQuantity > 0) {
@@ -148,35 +147,6 @@ namespace ecs {
 					task.targetPosition.y
 				);
 				action.clear();
-				break;
-			}
-
-			case NeedType::Energy: {
-				// Check if at current position (ground fallback) or at a bed
-				bool  isGroundFallback = (task.targetPosition == position.value);
-				float quality = isGroundFallback ? actionEntries.groundSleepQuality : 1.0F;
-				action = Action::Sleep(actionEntries, quality);
-				break;
-			}
-
-			case NeedType::Bladder:
-			case NeedType::Digestion: {
-				// Smart Toilet: check both bladder and digestion needs
-				// If both need attention, handle both efficiently
-				bool needsPee = needs.bladder().needsAttention();
-				bool needsPoop = needs.digestion().needsAttention();
-
-				// Honor the committed task even if need value fluctuated above threshold.
-				// The colonist traveled to this location for a reason; complete the action.
-				// Also opportunistically handle the other need if it also needs attention.
-				if (task.needToFulfill == NeedType::Bladder) {
-					needsPee = true; // Always do what we came for
-				}
-				if (task.needToFulfill == NeedType::Digestion) {
-					needsPoop = true; // Always do what we came for
-				}
-
-				action = Action::Toilet(actionEntries, position.value, needsPee, needsPoop);
 				break;
 			}
 

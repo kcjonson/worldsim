@@ -39,22 +39,22 @@ add_library(sim
     ecs/ClaimIndex.cpp
     ecs/ColliderEntityIndex.cpp
     ecs/ColonistRules.cpp
+    ecs/ColonyMembership.cpp
     ecs/FoodServices.cpp
     ecs/GoalTaskRegistry.cpp
     ecs/NeedLevels.cpp
     ecs/PlacedItemIndex.cpp
+    ecs/StorageChanges.cpp
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
     ecs/WorldSource.cpp
     ecs/components/DecisionTrace.cpp
-    ecs/components/MemoryQueries.cpp
     ecs/components/Mood.cpp
     ecs/components/Needs.cpp
     ecs/components/Thoughts.cpp
     ecs/components/Attributes.cpp
     ecs/components/Traits.cpp
-    ecs/components/ToiletLocationFinder.cpp
     conditions/ColonistTerms.cpp
     conditions/ConditionParser.cpp
     conditions/ConditionVocabulary.cpp

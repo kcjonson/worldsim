@@ -113,7 +113,7 @@ The work categories (their ids, labels, default order, and `canDisable`) are the
 `survival`, and `<Bonuses>`; any other element is an error, and a
 second file in the folder is an error naming both
 (`[arbitration] arbitration: 2 files; one file declares the ladder and the bonuses (...)`). The ladder must
-also have every rung the decision ranks options on (`critical_need`, `committed_work`, `ordinary_need`,
+also have every rung the decision ranks options on (`critical_need`, `player_order`, `committed_work`, `ordinary_need`,
 `opportunistic_work`, `idle`), in that order, with other rungs anywhere among them; `loadWorkConfig` reports
 each one missing
 (`[arbitration] priority-tuning.xml: <ladder> has no rung named "idle", which the decision ranks options on`),
@@ -188,9 +188,8 @@ the creature's order, into its need list: each need's id, label, levels, drain, 
 each need the hand-written needs code names (`NeedType`). `loadGameConfig` returns it beside the library. The
 list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's included, up to 16
 (`ecs::kNeedCapacity`). More than 16, a `<drains>` with `<rate>` rows, and a human without a need the
-hand-written needs code meets (hunger, thirst, energy, bladder, digestion, hygiene) are errors naming the
-creature (`[creatures] Human: has no need "hygiene", which the hand-written needs code meets for every
-colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load logs
+hand-written needs code meets (hunger) are errors naming the creature (`[creatures] Human: has no need "hunger",
+which the hand-written needs code meets for every colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load logs
 that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
 `NeedsComponent` is constructed from the loaded `NeedLevels`, one slot per need of the list with a `Need`
 carrying its thresholds, its `decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought sources,
@@ -207,11 +206,11 @@ row in a fixed-duration action paying along, a second bound in an open-ended act
 amount 0, and a `<spawn>` on the ground of a carryable, harvestable, craftable, or storage definition (`[actions]
 extra.xml: <action id="bash"> effect 1 <damage> lowers a condition, which nothing in the sim has`). The
 loader itself refuses `pays="end"` and a `curve` on an open-ended action. Over those rules, each entry the
-hand-written action factories and the hands rule read (`human/eat`, `human/urinate`, `pickup`, `craft`, and the rest)
+hand-written action factories and the hands rule read (`human/eat`, `pickup`, `craft`, and the rest)
 is checked against the fixed shape its factory reads, listed in that header; an entry missing, or with anything its
-factory does not read, is an error the same way (`[behaviors] human/relieving.xml: <action id="urinate"> pays must be end; the sim's
-Toilet action pays when it completes`; a missing one, `action "human/urinate" is missing; the sim's Toilet action reads
-it from behaviors/human/relieving.xml`). An action's `label` is read as written, what the task list calls
+factory does not read, is an error the same way (`[behaviors] human/eating.xml: <action id="eat"> asleep must be left
+out; the sim's Eat action is not sleep`; a missing one, `action "human/eat" is missing; the sim's Eat action reads
+it from behaviors/human/eating.xml`). An action's `label` is read as written, what the task list calls
 it while it runs; `ecs::resolveChainEntries` refuses a chain whose `do` names an action without one
 (`[behaviors] human/washing.xml: <chain id="wash_at_water"> step 2 <do> performs "human/wash", which has no label;
 the player sees a running action by its label`).
@@ -336,8 +335,8 @@ shipped entry's full id is the duplicate-id error ([Queries and chains](./querie
 `assets::loadWorkConfig(configRoot, human)` (libs/assets/assets/WorkConfig.h) clears the work-config
 registries (PriorityConfig, ConstructionRegistry, MoodConfig,
 MemoryConfig, and ConfigValidator's errors), loads them from `configRoot` in the order above, checks that
-the arbitration file's ladder has `survival` and the five rungs the decision ranks on (`critical_need`,
-`committed_work`, `ordinary_need`, `opportunistic_work`, `idle`), the five in that order, loads construction, then mood and memory
+the arbitration file's ladder has `survival` and the six rungs the decision ranks on (`critical_need`,
+`player_order`, `committed_work`, `ordinary_need`, `opportunistic_work`, `idle`), the six in that order, loads construction, then mood and memory
 from the human's one `<Mood>` and one `<Memory>` file (its caller has already refused none, or more than
 one), and cross-validates. It returns every error as a string; an empty list means the config is loaded. It
 needs no GL and no scene.

@@ -8,6 +8,7 @@
 #include "GoalSystemHelpers.h"
 #include "StorageGoalSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "../components/Inventory.h"
@@ -454,6 +455,7 @@ TEST_F(MultiSystemGoalTest, HarvestableInputCreatesHarvestNotHaul) {
 	// Resolution is memory-driven: a colonist must KNOW a harvestable source for the input to
 	// resolve to a Harvest (otherwise it waits as NoSource). Give one a remembered TestTree.
 	auto  colonist = world->createEntity();
+	joinColony(*world, colonist);
 	auto& mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
@@ -502,6 +504,7 @@ TEST_F(MultiSystemGoalTest, LeftoverInOtherStationStoreDoesNotBlockHarvest) {
 
 	// A colonist who KNOWS a TestTree (so the input CAN resolve to a Harvest).
 	auto	 colonist = world->createEntity();
+	joinColony(*world, colonist);
 	auto&	 mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
@@ -610,6 +613,7 @@ TEST_F(MultiSystemGoalTest, NoSourceReresolvesToHarvestWhenSourceDiscovered) {
 
 	// A colonist discovers a tree.
 	auto  colonist = world->createEntity();
+	joinColony(*world, colonist);
 	auto& mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity({2.0F, 2.0F}, treeId, assetReg.getCapabilityMask(treeId));
@@ -807,6 +811,7 @@ namespace {
 	void giveColonistKnownTree(World& world, glm::vec2 treePos) {
 		auto&	 assetReg = assets::AssetRegistry::Get();
 		auto	 colonist = world.createEntity();
+		joinColony(world, colonist);
 		auto&	 mem = world.addComponent<Memory>(colonist);
 		uint32_t treeId = assetReg.getDefNameId("TestTree");
 		mem.rememberWorldEntity(treePos, treeId, assetReg.getCapabilityMask(treeId));
@@ -829,7 +834,7 @@ namespace {
 	}
 } // namespace
 
-// A specific-item rule whose minAmount exceeds the box's current count emits a stocking Harvest
+// A specific-item rule whose minAmount exceeds the storage container's current count emits a stocking Harvest
 // (yield = that item) when a colonist knows a harvestable source. Net chain start: shortfall -> chop.
 TEST_F(MultiSystemGoalTest, SpecificItemMinAmountDrivesHarvestWhenSourceKnown) {
 	registerWoodAndTree();
@@ -858,7 +863,7 @@ TEST_F(MultiSystemGoalTest, SpecificItemMinAmountDrivesHarvestWhenSourceKnown) {
 	EXPECT_EQ(registry.remainingNeed(*world, umbrella->id, assets::AssetRegistry::Get().getDefNameId("Wood"), NeedBasis::Harvest), 10U);
 }
 
-// No harvestable source known -> no stocking Harvest. The box just waits for items to be hauled in
+// No harvestable source known -> no stocking Harvest. The storage container just waits for items to be hauled in
 // (it still has its normal slot-based Haul umbrella), exactly as before.
 TEST_F(MultiSystemGoalTest, MinAmountDoesNotDriveHarvestWithoutKnownSource) {
 	registerWoodAndTree();
@@ -897,12 +902,12 @@ TEST_F(MultiSystemGoalTest, WildcardRuleDoesNotDriveHarvest) {
 	    << "a category wildcard never drives harvest, even with minAmount";
 }
 
-// Once the box already holds at least minAmount, no stocking Harvest is emitted.
+// Once the storage container already holds at least minAmount, no stocking Harvest is emitted.
 TEST_F(MultiSystemGoalTest, MetMinimumEmitsNoHarvest) {
 	registerWoodAndTree();
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
 	auto storage = createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
-	// Pre-stock the box to its minimum.
+	// Pre-stock the storage container to its minimum.
 	world->getComponent<Inventory>(storage)->addItem("Wood", 10);
 
 	runUpdates(60);
@@ -911,10 +916,10 @@ TEST_F(MultiSystemGoalTest, MetMinimumEmitsNoHarvest) {
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U) << "minimum already met -> no chopping";
 }
 
-// Retire (a): an existing stocking Harvest is REMOVED once the box reaches minAmount by other means
+// Retire (a): an existing stocking Harvest is REMOVED once the storage container reaches minAmount by other means
 // (e.g. material hauled in), and is not re-emitted. Without retirement the stale Harvest would
 // persist and the AI would keep re-selecting it -- a job that never reaches a terminal state.
-TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenBoxReachesMinimum) {
+TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenStorageContainerReachesMinimum) {
 	registerWoodAndTree();
 	giveColonistKnownTree(*world, {5.0F, 5.0F});
 	auto storage = createStorageWithMin(*world, {0.0F, 0.0F}, "Wood", assets::ItemCategory::RawMaterial, 10);
@@ -924,13 +929,13 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenBoxReachesMinimum) {
 	auto& registry = GoalTaskRegistry::Get();
 	ASSERT_EQ(registry.goalCount(GoalType::Harvest), 1U) << "shortfall drives a stocking Harvest";
 
-	// The box fills to its minimum by other means (a hauled-in delivery, simulated directly).
+	// The storage container fills to its minimum by other means (a hauled-in delivery, simulated directly).
 	world->getComponent<Inventory>(storage)->addItem("Wood", 10);
 
 	runUpdates(60); // reconcile pass sees the met minimum
 
 	EXPECT_EQ(registry.goalCount(GoalType::Harvest), 0U)
-	    << "stocking Harvest retired once the box holds >= minAmount";
+	    << "stocking Harvest retired once the storage container holds >= minAmount";
 
 	// Stays retired across further ticks (no re-emit).
 	runUpdates(120);
@@ -939,37 +944,37 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenBoxReachesMinimum) {
 
 // Retire (b): an existing stocking Harvest is REMOVED when no colony-known harvestable source for
 // its yield remains (the source vanished / was forgotten), and is not re-emitted.
-// A box that fills up keeps its umbrella: goods on their way toward it keep counting, and its id is the
+// A storage container that fills up keeps its umbrella: goods on their way toward it keep counting, and its id is the
 // same once room returns.
-TEST_F(MultiSystemGoalTest, AFullBoxKeepsItsUmbrella) {
+TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	auto& registry = GoalTaskRegistry::Get();
-	auto  box = world->createEntity();
-	world->addComponent<Position>(box, Position{{0.0F, 0.0F}});
+	auto  container = world->createEntity();
+	world->addComponent<Position>(container, Position{{0.0F, 0.0F}});
 	auto store = Inventory::createForStorage();
 	store.maxCapacity = 1;
-	world->addComponent<Inventory>(box, std::move(store));
+	world->addComponent<Inventory>(container, std::move(store));
 	StorageConfiguration config;
 	config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
-	world->addComponent<StorageConfiguration>(box, std::move(config));
+	world->addComponent<StorageConfiguration>(container, std::move(config));
 
 	runUpdates(60);
-	const GoalTask* umbrella = registry.getGoalByDestination(box);
+	const GoalTask* umbrella = registry.getGoalByDestination(container);
 	ASSERT_NE(umbrella, nullptr);
 	const uint64_t umbrellaId = umbrella->id;
 
-	auto& inventory = *world->getComponent<Inventory>(box);
+	auto& inventory = *world->getComponent<Inventory>(container);
 	inventory.addItem("Stick", inventory.addableCount("Stick"));
 	ASSERT_EQ(inventory.addableCount("Stick"), 0U);
 	runUpdates(60);
-	ASSERT_NE(registry.getGoalByDestination(box), nullptr) << "full, it keeps its umbrella";
-	EXPECT_EQ(registry.getGoalByDestination(box)->id, umbrellaId);
+	ASSERT_NE(registry.getGoalByDestination(container), nullptr) << "full, it keeps its umbrella";
+	EXPECT_EQ(registry.getGoalByDestination(container)->id, umbrellaId);
 	EXPECT_EQ(registry.remainingNeed(*world, umbrellaId, assets::AssetRegistry::Get().getDefNameId("Stick"), NeedBasis::Stock), 0U)
 		<< "and wants nothing";
 
 	inventory.removeItem("Stick", 5);
 	runUpdates(60);
-	ASSERT_NE(registry.getGoalByDestination(box), nullptr);
-	EXPECT_EQ(registry.getGoalByDestination(box)->id, umbrellaId) << "the same root once room returns";
+	ASSERT_NE(registry.getGoalByDestination(container), nullptr);
+	EXPECT_EQ(registry.getGoalByDestination(container)->id, umbrellaId) << "the same root once room returns";
 }
 
 TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
@@ -978,6 +983,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenSourceVanishes) {
 	// Inline the colonist so we can vanish its knowledge of the tree later.
 	auto&	 assetReg = assets::AssetRegistry::Get();
 	auto	 colonist = world->createEntity();
+	joinColony(*world, colonist);
 	auto&	 mem = world->addComponent<Memory>(colonist);
 	uint32_t treeId = assetReg.getDefNameId("TestTree");
 	mem.rememberWorldEntity({5.0F, 5.0F}, treeId, assetReg.getCapabilityMask(treeId));

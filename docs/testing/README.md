@@ -267,8 +267,8 @@ spec, and the `/perf-nightly` skill runs it.
 
 | # | Name | File |
 |---|------|------|
-| 01 | Craft axe and box | [scenarios/01-craft-axe-and-box.md](./scenarios/01-craft-axe-and-box.md) |
-| 02 | Stock box with wood | [scenarios/02-stock-box-with-wood.md](./scenarios/02-stock-box-with-wood.md) |
+| 01 | Craft axe and Storage Box | [scenarios/01-craft-axe-and-box.md](./scenarios/01-craft-axe-and-box.md) |
+| 02 | Stock a storage container with wood | [scenarios/02-stock-storage-container-with-wood.md](./scenarios/02-stock-storage-container-with-wood.md) |
 | 03 | Build wood foundation | [scenarios/03-build-wood-foundation.md](./scenarios/03-build-wood-foundation.md) |
 | 04 | Build walls | [scenarios/04-build-walls.md](./scenarios/04-build-walls.md) |
 | 05 | ui-sandbox scene menu and gallery | [scenarios/05-ui-sandbox-menu-and-gallery.md](./scenarios/05-ui-sandbox-menu-and-gallery.md) |
@@ -290,7 +290,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 21 | Colonists wash | [scenarios/21-colonists-wash.md](./scenarios/21-colonists-wash.md) |
 | 22 | Colonists sleep | [scenarios/22-colonists-sleep.md](./scenarios/22-colonists-sleep.md) |
 | 23 | Colonists relieve themselves | [scenarios/23-colonists-relieve-themselves.md](./scenarios/23-colonists-relieve-themselves.md) |
-| 24 | Box-to-box pull | [scenarios/24-box-to-box-pull.md](./scenarios/24-box-to-box-pull.md) |
+| 24 | Pull between storage containers | [scenarios/24-pull-between-storage-containers.md](./scenarios/24-pull-between-storage-containers.md) |
 | 25 | Rotatable items | [scenarios/25-rotatable-items.md](./scenarios/25-rotatable-items.md) |
 | 26 | Colonists build openings | [scenarios/26-colonists-build-openings.md](./scenarios/26-colonists-build-openings.md) |
 | 27 | Landing sites | [scenarios/27-landing-sites.md](./scenarios/27-landing-sites.md) |
@@ -403,11 +403,13 @@ nothing, so check the state view after it.
 | `thought` | `colonist=<id>&type=<thought type id>[&subject=<entity id>]` | Gives a colonist a thought the way a source would: the type (`assets/config/thoughts`, e.g. `slept_on_ground`, `talked_with_friend`) picks the feeling from his attributes, the mood effect, and the line. A colonist subject is named in the line (`{subject}`). Answers `{"status":"ok","verb":"thought","created":true,"thought":<id>,"feeling":"<name>","line":"<text>"\|null}`, or `"created":false` when none of the type's feelings applies to him. An unknown colonist, type, or subject is a 400. |
 | `time` | `speed=0..3` or `set=HH:MM` or `skip=Nh\|Nm` | Controls game time. `speed=3` accelerates. |
 | `teleport` | `colonist=<id>&to=x,y` | Teleports a colonist and drops his task, route, and action, so he decides afresh at the next update (one the player controls stays controlled, without his move order). Water or a placed obstacle is a 400 `{"error":"teleport: (x, y) is water or a placed obstacle"}` and he stays put, as is an id that names nothing. Ground no mover has meshed takes him, and he meshes it. |
-| `select` | `colonist=<id>` or `at=x,y` | Selects a colonist for the UI. |
+| `select` | `colonist=<id>` or `at=x,y` | Selects a colonist for the UI. A human who is no colony member is a 400. |
 | `place` | `def=<asset>` | Starts placing the def as the build menu does, the drawing tool off: its ghost follows the pointer at the turn last used for it this game (0 the first time). Then drive it with injected input: moves, `keydown,q` and `keydown,e`, a press and drag to turn a parts item, a left click or release to place, Escape or a right click to leave. `what=placement` reads the ghost back. Injected input can't hold Alt, so Alt's free turn is checked by hand. An unknown def is a 400. |
 | `package` | `def=<parts asset>&at=x,y&target=x,y&turn=<degrees>` | Makes a crate of a parts def standing at `at`, waiting to be installed at `target` turned `turn` (0 when left out), as a crafted crate or a moved item waits: a pending install target, in the placed item index and never in nav. The target is held to the placement rules but the explored one (body, walls, ground, clearance) and refused with the reason. Without `target` the crate waits for the player to place it (its panel offers Place), and a `turn` with no `target` is a 400. A crate spot off the mesh, a def that isn't parts, an `at` that is missing or not two numbers, or a `target` given that is not two numbers is a 400 naming the parameter. Answers the crate's `entity`. A colonist installs it in time, so stop game time (`time?speed=0`) to look at the target. |
 | `view-config` | none | Reads the view config (`rendering/view.xml`, the copy the game loaded, staged beside the executable; building the app target after editing the source restages it) again and runs it ([Rotatable placed items, 10](../technical/rendering/rotatable-placed-items.md#10-where-views-are-built-and-kept)): placed items, their ghosts, and crated items follow, each item drawing its old view until its rebuild is up. Answers `changed`, the keys it changed as `view.xml` writes them (empty for a file the same as the running config), and `revision`. A file that can't be read, has a value out of its range, has an element or attribute `view.xml` doesn't have, or changes a key a running game takes only at an asset load (the outline widths, the depth strip keys, and `aspectTolerance`, `curveToleranceMeters`, and `overflowMeters`; restart the game to take one) is a 400 naming why, the running config kept and none of the file's changes run. |
 | `kill` | `colonist=<id>` | Removes the entity with that id: a colonist, or anything `spawn` answered (the parameter is `colonist` either way). |
+| `leave-colony` | `colonist=<id>` | Ends a colonist's colony membership through the path a chain's `<leave_colony/>` step runs. He stays in the world and meets his own needs, but is offered no colony work, leaves the colonist list and the selection, and his sight no longer reveals the world. `/api/state?what=colonists` still lists him, with `"member":false`. An id that is no colony member is a 400. |
+| `order` | `colonist=<id>&order=<order id>&at=x,y` | Gives a colonist the player's order (an `<order>` entry, e.g. `relieve_here`) on the ground at `at`, or where he stands without it. He takes it at his next decision on the `player_order` rung, runs its chain to its end, and decides for himself again; the info panel, details dialog, task list, and colonist card read the order's label. A critical need comes first. An order that cannot be done or whose chain is refused is dropped (logged as `[AI] ... order ... ends`). A second order replaces the first; direct control drops it. An unknown order, one given on a thing, an id that is no colony member, and a colonist under direct control are a 400. |
 | `complete` | `id=<entity>` | Instantly completes a task/entity. |
 | `craft` | `recipe=<recipe>&n=1&at=x,y` | Queues a recipe at the nearest installed station of the kind the recipe names, one with nowhere to stand included; a 400 when none is installed or the recipe is made at no station. |
 | `storage` | `at=x,y&item=<defName\|*>&category=RawMaterial\|Food\|Tool\|Furniture&priority=Low\|Medium\|High\|Critical&min=0&max=0` | Sets a StorageRule on the nearest container: a rule already there for the same item (same `item` and category) is replaced by the one given, so repeating the call with new `min`/`max`/`priority` leaves one rule, and a rule for another item is added beside it. Answers `{"status":"ok","verb":"storage","replaced":<n>}`, where `n` counts the same-item rules it replaced; the category wildcard a named item removes (as the storage dialog does) is separate and not counted. A named item's category comes from its definition (`category` is only for `item=*`, RawMaterial by default); an unknown item, or a `category` that isn't the item's, answers 400. |
@@ -426,8 +428,8 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 
 | `what=` | Returns |
 |---------|---------|
-| `summary` | `{colonists, foundations, chunks}` |
-| `colonists` | `[{id, name, x, y, traits[], needs{}, mood{value, target, band, cause: {need} or {thought} or null}, attributes{strength, agility, ...}, thoughts{recorded, merged, held:[{id, type, feeling, mood, left, count}], recent:[{id, type, feeling, line, arrivedAt}]}, action, task{reason, standPoint, workTarget, chain, step}, inventory{}, hands{}, belt{}, cargoKg, carryCapacityKg}]`. `task` is there while the colonist has one: `reason` is what the task panel shows, `standPoint` where the task sends him (a stand point beside or in its target, or the target itself) and `workTarget` what it works on there, and `chain` (a chain's id, `human/wash_at_water`) and `step` (its step, counted from 0, in the outermost chain) are there while it runs a chain. `needs` is every need of the colonist's list, 0 to 100, by its id (`hunger`, a mod's need included), and `cause.need` a need's id. `attributes` is every attribute, 0 to 20, by the name conditions use (`social_need`). `thoughts` is there once the colonist has had one: `recorded` is the record's size and `merged` how many of its entries pruning merged; `held` is every thought whose mood effect is running, `mood` its amount (times `count` for a stack), `left` the game hours to go or `"while"` for one that lasts while its condition holds; `recent` is the last five recorded, newest first, `line` the rendered quip or null. |
+| `summary` | `{colonists, foundations, chunks}`, `colonists` counting colony members |
+| `colonists` | `[{id, name, member, x, y, traits[], needs{}, mood{value, target, band, cause: {need} or {thought} or null}, attributes{strength, agility, ...}, thoughts{recorded, merged, held:[{id, type, feeling, mood, left, count}], recent:[{id, type, feeling, line, arrivedAt}]}, action, task{reason, standPoint, workTarget, chain, step}, inventory{}, hands{}, belt{}, cargoKg, carryCapacityKg}]`, every human, `member` false for one who left the colony. `task` is there while the colonist has one: `reason` is what the task panel shows, `standPoint` where the task sends him (a stand point beside or in its target, or the target itself) and `workTarget` what it works on there, and `chain` (a chain's id, `human/wash_at_water`) and `step` (its step, counted from 0, in the outermost chain) are there while it runs a chain. `needs` is every need of the colonist's list, 0 to 100, by its id (`hunger`, a mod's need included), and `cause.need` a need's id. `attributes` is every attribute, 0 to 20, by the name conditions use (`social_need`). `thoughts` is there once the colonist has had one: `recorded` is the record's size and `merged` how many of its entries pruning merged; `held` is every thought whose mood effect is running, `mood` its amount (times `count` for a stack), `left` the game hours to go or `"while"` for one that lasts while its condition holds; `recent` is the last five recorded, newest first, `line` the rendered quip or null. |
 | `thoughttypes` | `{types:[{name, label}]}`, every loaded thought type in load order; `name` is what the `thought` verb takes as `type`. The Dev Tools tab's thought list reads it. |
 | `placement` | `{state, def, x, y, turnDegrees, valid, reason, items:[{id, def, x, y, turnDegrees}]}`: `state` is `none`, `menu`, or `placing`, and `def` to `reason` are the ghost's while placing (its position after the flush slide; `reason`, there only while it is refused, the label it shows: "Overlaps an item", "A wall is in the way", "Not buildable ground", "Unexplored", or "Too close"). `items` is every placed parts item with its turn. |
 | `stations` | `[{id, x, y, turnDegrees, jobs:[{recipe, completed, quantity}], store{}}]`, installed stations only (a station in its crate is in `placement`) |
@@ -608,6 +610,8 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | `StorageBox` | 8 Stick + 3 PlantFiber |
 | `Workbench` | 6 Wood + 4 Stick + 4 PlantFiber |
 | `Shelf` | 10 Stick + 5 PlantFiber, at a `Workbench` |
+| `StrawBed` | 4 Wood + 12 PlantFiber, at a `Workbench` |
+| `SleepingSpot` | nothing; placed from the Production menu, not crafted |
 
 ---
 
@@ -634,9 +638,9 @@ These are **open bugs**, not test failures. Do not flag them as regressions.
 - **Combined flow: reliable as of 2026-06-29.** The phantom harvest-loop and queued-job stall
   are fixed (colonist task arbitration epic). Running all four scenarios back-to-back with one
   colonist now completes end-to-end.
-- **Crafted box placement.** A freshly crafted `StorageBox` lands on the crafting station
-  (cosmetic; the box is still usable). `findValidPositionNear` follow-up in flight.
-- **A box below its minimum waits for a known tree.** The box's stocking cut is open only while
+- **Crafted storage container placement.** A freshly crafted `StorageBox` lands on the crafting station
+  (cosmetic; it is still usable). `findValidPositionNear` follow-up in flight.
+- **A storage container below its minimum waits for a known tree.** Its stocking cut is open only while
   some colonist knows a tree that yields its item; the storage goal system checks that on every
-  poll, so cutting resumes as soon as a colonist discovers another tree. While nobody knows one, the box
-  waits; that is discovery gating, not a stall.
+  poll, so cutting resumes as soon as a colonist discovers another tree. While nobody knows one, the
+  storage container waits; that is discovery gating, not a stall.

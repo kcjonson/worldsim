@@ -19,6 +19,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
@@ -71,7 +72,7 @@ namespace world_sim::testing {
 		constexpr float kOverlapTolerance = 0.5F;
 
 		// What GameScene shows over the world, fed as GameScene feeds it, over a world of one colonist, a crafting
-		// spot, a box and a few structures being torn down. The colonist works on one, carries some gear and
+		// spot, a storage container and a few structures being torn down. The colonist works on one, carries some gear and
 		// remembers what's around, so the dossier's tabs have rows. `open` opens something on it once it's built.
 		// The colonist's thoughts, written here so the layout doesn't hang on the shipped thought ids.
 		constexpr std::string_view kHudThoughts = R"(
@@ -96,7 +97,7 @@ namespace world_sim::testing {
 				ecs::EntityID colonist{0};
 				ecs::EntityID newcomer{0}; // empty-handed, remembering nothing: a shorter dossier
 				ecs::EntityID station{0};
-				ecs::EntityID box{0};
+				ecs::EntityID storageContainer{0};
 			};
 			using Open = std::function<void(HudScene&)>;
 
@@ -158,7 +159,7 @@ namespace world_sim::testing {
 					},
 				});
 				spawned.station = placement->spawnEntity("CraftingArea", {4.0F, 0.0F}, 0);
-				spawned.box = placement->spawnEntity("StorageBox", {-4.0F, 0.0F}, 0);
+				spawned.storageContainer = placement->spawnEntity("StorageBox", {-4.0F, 0.0F}, 0);
 
 				if (open) {
 					open(*this);
@@ -197,6 +198,7 @@ namespace world_sim::testing {
 				spawned.colonist = world.createEntity();
 				world.addComponent<ecs::Position>(spawned.colonist, ecs::Position{{0.0F, 0.0F}});
 				world.addComponent<ecs::Colonist>(spawned.colonist, ecs::Colonist{"Ada Lovelace"});
+				ecs::joinColony(world, spawned.colonist);
 				world.addComponent<ecs::NeedsComponent>(spawned.colonist, ecs::testing::shippedNeeds());
 				world.getSystem<ecs::MoodSystem>().startMood(spawned.colonist);
 
@@ -255,6 +257,7 @@ namespace world_sim::testing {
 				spawned.newcomer = world.createEntity();
 				world.addComponent<ecs::Position>(spawned.newcomer, ecs::Position{{2.0F, 0.0F}});
 				world.addComponent<ecs::Colonist>(spawned.newcomer, ecs::Colonist{"Grace Hopper"});
+				ecs::joinColony(world, spawned.newcomer);
 				world.addComponent<ecs::NeedsComponent>(spawned.newcomer, ecs::testing::shippedNeeds());
 				world.getSystem<ecs::MoodSystem>().startMood(spawned.newcomer);
 				world.addComponent<ecs::Inventory>(spawned.newcomer, ecs::Inventory::createForColonist());
@@ -331,7 +334,7 @@ namespace world_sim::testing {
 
 			DrawingSettings playerDrawing;
 
-			// The HUD over its world, the station and the box spawned, run long enough for its 5 Hz models to fill.
+			// The HUD over its world, the station and the storage container spawned, run long enough for its 5 Hz models to fill.
 			HudScene& openHud(HudScene::Open open = {}, bool wireBarCallbacks = false) {
 				app->scenes().add(kHudScene, [open, wireBarCallbacks] { return std::make_unique<HudScene>(open, wireBarCallbacks); });
 				go(kHudScene);
@@ -340,7 +343,7 @@ namespace world_sim::testing {
 				}
 				auto* scene = static_cast<HudScene*>(app->scenes().top());
 				EXPECT_NE(scene->entities().station, ecs::EntityID{0});
-				EXPECT_NE(scene->entities().box, ecs::EntityID{0});
+				EXPECT_NE(scene->entities().storageContainer, ecs::EntityID{0});
 				return *scene;
 			}
 
@@ -862,7 +865,7 @@ namespace world_sim::testing {
 	}
 
 	TEST_F(SceneLayout, TheStorageDialogHoldsTogether) {
-		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().box, "StorageBox"); });
+		HudScene& scene = openHud([](HudScene& opened) { opened.hud().showStorageConfigDialog(opened.entities().storageContainer, "StorageBox"); });
 		ASSERT_TRUE(scene.hud().isStorageConfigVisible());
 		EXPECT_EQ(lintEverywhere(), "");
 		EXPECT_EQ(unexpectedScrollbars({}), "");

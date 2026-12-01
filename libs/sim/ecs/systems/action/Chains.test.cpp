@@ -6,6 +6,7 @@
 #include "../AIDecisionSystem.h"
 #include "../ActionSystem.h"
 #include "../ChainWiring.test.h"
+#include "../../ColonyMembership.h"
 #include "../FootprintRectangle.test.h"
 #include "../MovementSystem.h"
 #include "../PhysicsSystem.h"
@@ -89,6 +90,7 @@ namespace ecs::test {
   <chain id="fetch_berry"><go to="source"/><do action="pickup" claims="source_quantity"/></chain>
   <chain id="have_berry"><have item="Berry" fetch="fetch_berry"/><do action="snack"/></chain>
   <chain id="run_drink"><run chain="drink"/><need id="hunger" change="5"/></chain>
+  <chain id="sip_then_leave"><do action="sip"/><leave_colony/></chain>
   <chain id="deliver"><go to="source"/><do action="pickup" claims="source_quantity"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
   <chain id="build"><go to="destination"/><do action="build" claims="slot"/></chain>
   <chain id="tear_down"><go to="destination"/><do action="deconstruct"/></chain>
@@ -112,8 +114,8 @@ namespace ecs::test {
   <query id="beds"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
   <action id="doze" label="Doze" seconds="30" interruptable="true"><restore need="energy" amount="10"/></action>
   <chain id="nap"><go query="beds"/><do action="doze" claims="use"/></chain>
-  <query id="stick_boxes"><from box="Stick"/><weigh fact="distance" by="-1"/></query>
-  <chain id="raid"><go query="stick_boxes"/><do action="take" claims="source_quantity"/></chain>
+  <query id="stick_containers"><from container="Stick"/><weigh fact="distance" by="-1"/></query>
+  <chain id="raid"><go query="stick_containers"/><do action="take" claims="source_quantity"/></chain>
   <chain id="go_to_destination"><go to="destination"/><do action="linger"/></chain>
 </behavior>)";
 
@@ -364,10 +366,10 @@ namespace ecs::test {
 				stick.itemProperties->stackSize = 20;
 				stick.capabilities.carryable = assets::CarryableCapability{.quantity = 4};
 				registry.registerTestDefinition(std::move(stick));
-				assets::AssetDefinition box;
-				box.defName = "Box";
-				box.capabilities.storage = assets::StorageCapability{};
-				registry.registerTestDefinition(std::move(box));
+				assets::AssetDefinition container;
+				container.defName = "StorageContainer";
+				container.capabilities.storage = assets::StorageCapability{};
+				registry.registerTestDefinition(std::move(container));
 				assets::AssetDefinition crate;
 				crate.defName = "Crate";
 				registry.registerTestDefinition(std::move(crate));
@@ -404,7 +406,7 @@ namespace ecs::test {
 				registry.registerTestDefinition(std::move(tree));
 				assets::AssetDefinition bed;
 				bed.defName = "Bed";
-				bed.capabilities.sleepable = assets::SleepableCapability{};
+				bed.capabilities.sleepable = assets::SleepableCapability{.quality = 70.0F};
 				registry.registerTestDefinition(std::move(bed));
 			}
 
@@ -428,6 +430,7 @@ namespace ecs::test {
 				world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 				world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
 				world->addComponent<Thoughts>(entity, Thoughts{});
+				joinColony(*world, entity);
 				return entity;
 			}
 
@@ -731,8 +734,9 @@ namespace ecs::test {
 		const uint8_t  ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "linger", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
 		run(0.3F);
-		// A hand-written need met where he stands (the ground), so nothing but the action in progress holds it off.
-		setNeed(colonist, NeedType::Bladder, 5.0F);
+		// A hand-written need met where he stands (food in his pack), so nothing but the action in progress holds it off.
+		inventory(colonist).addItem("Berry", 1);
+		setNeed(colonist, NeedType::Hunger, 5.0F);
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
 
@@ -777,8 +781,9 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, R08_AChainWhoseRouteFailedIsLeftForWhatTheCreatureCanReach) {
 		const EntityID colonist = createColonist();
-		// A hand-written need met where he stands (the ground): a fix he can reach.
-		setNeed(colonist, NeedType::Bladder, 25.0F);
+		// A hand-written need met where he stands (food in his pack): a fix he can reach.
+		inventory(colonist).addItem("Berry", 1);
+		setNeed(colonist, NeedType::Hunger, 40.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({-30.0F, 0.0F}), {.tier = ordinary}));
 		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});
@@ -1054,8 +1059,8 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "rest_alone"));
 		EXPECT_TRUE(ecs::testing::isPerforming(action(colonist), "test/rest"));
 		EXPECT_FALSE(task(colonist).decideAtInterval);
-		// No refusal was left on him: once rest is done and both needs seek again, the next decision still picks the chain
-		// for both rather than passing it over as refused.
+		// No refusal was left on him: once rest is done and both needs seek again, the next decision still offers the chain
+		// for both rather than passing it over as refused (whether it is picked is the ring's draw: it wins only a tie).
 		ASSERT_TRUE(runUntil([&] { return finishedCount("test/rest") == 1; }, 3.0F));
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		task(colonist).timeSinceEvaluation = 1.0F;
@@ -1063,7 +1068,7 @@ namespace ecs::test {
 		const std::vector<EvaluatedOption> offered = chainOptionsOf(colonist);
 		const auto both = std::ranges::find(offered, uint8_t{2}, &EvaluatedOption::needsServed);
 		ASSERT_NE(both, offered.end());
-		EXPECT_EQ(both->status, OptionStatus::Selected) << "not refused where the walk ended";
+		EXPECT_TRUE(both->status == OptionStatus::Selected || both->status == OptionStatus::Available) << "not refused where the walk ended";
 	}
 
 	// Nothing changed on the way: the action starts in the update the walk ends, as it always has.
@@ -1100,21 +1105,24 @@ namespace ecs::test {
 		EXPECT_TRUE(runUntil([&] { return finishedCount("test/scrub") == 1; }, 3.0F));
 	}
 
-	TEST_F(ChainsTest, R04_AnInterruptableChainActionYieldsToAnOptionOnItsOwnRung) {
+	// Temperature seeks too: bask serves both needs, but serving more needs only breaks a tie of score, so the relax in
+	// progress (its distance 0 and its in-progress bonus) holds against the farther bask on the same rung. An option
+	// clearly ahead on its rung takes over (R03); a higher rung interrupts the action (R04, the non-interruptable test).
+	TEST_F(ChainsTest, R04_AnInterruptableChainActionHoldsAgainstAFartherChainForMoreNeedsOnItsRung) {
 		const EntityID colonist = createTester();
 		remember(colonist, {1.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		remember(colonist, {-6.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		ASSERT_TRUE(runUntil([&] { return running(colonist, "unwind") && action(colonist).isActive(); }, 5.0F));
-		// Temperature seeks too: bask serves both needs, so it outranks unwind on the same rung.
 		setNeed(colonist, NeedType::Temperature, 30.0F);
-		EXPECT_TRUE(runUntil([&] { return running(colonist, "bask"); }, 1.0F)) << "the interruptable relax yields to its own rung";
+		EXPECT_FALSE(runUntil([&] { return running(colonist, "bask"); }, 1.0F)) << "the chain for both needs jumped the relax in progress";
 	}
 
+	// Unwind and bask tied on score (the pond and the rock 2 m either side): the chain serving both needs wins the tie.
 	TEST_F(ChainsTest, OneOptionForAChainSeveralNeedsNameRanksByTheNeedsItServes) {
 		const EntityID colonist = createTester();
 		remember(colonist, {2.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
-		remember(colonist, {-10.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		remember(colonist, {-2.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
 		setNeed(colonist, NeedType::Recreation, 25.0F);
 		setNeed(colonist, NeedType::Temperature, 30.0F);
 		world->update(kTick);
@@ -1125,11 +1133,11 @@ namespace ecs::test {
 		EXPECT_FALSE(stroll->targetPosition.has_value()) << "never reached, so its target drew nothing from the generator";
 		const auto basks = std::ranges::count_if(offered, [](const EvaluatedOption& option) { return option.needsServed == 2; });
 		EXPECT_EQ(basks, 1) << "one option serves both needs that name bask";
-		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it ranks ahead of the nearer unwind";
+		EXPECT_TRUE(running(colonist, "bask")) << "serving two needs, it wins its tie with unwind";
 		const NeedsComponent& needs = *world->getComponent<NeedsComponent>(colonist);
 		EXPECT_EQ(task(colonist).chain.needs, needs.bitOf(NeedType::Recreation) | needs.bitOf(NeedType::Temperature));
 		EXPECT_EQ(task(colonist).chain.entryKind, ChainEntryKind::Need);
-		EXPECT_EQ(task(colonist).reason.rfind("Recreation at 25%", 0), 0U) << "the trace names its lowest need: " << task(colonist).reason;
+		EXPECT_EQ(task(colonist).reason.rfind("Recreation at 25%", 0), 0U) << "the trace names its earlier need: " << task(colonist).reason;
 	}
 
 	TEST_F(ChainsTest, AnIdleRowIsOfferedOnTheIdleRungAndRunsItsChain) {
@@ -1656,28 +1664,28 @@ namespace ecs::test {
 		EXPECT_EQ(task(colonist).chain.stepTarget.key, far.key) << "its query asked again and took the free bed";
 	}
 
-	TEST_F(ChainsTest, AWalkingGoToABoxAsksAgainWhenTheBoxIsGoneFromTheColonysList) {
+	TEST_F(ChainsTest, AWalkingGoToAStorageContainerAsksAgainWhenTheStorageContainerIsGoneFromTheColonysList) {
 		const EntityID colonist = createColonist();
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
-		const auto box = [&](glm::vec2 at) {
+		const auto container = [&](glm::vec2 at) {
 			const EntityID entity = world->createEntity();
 			world->addComponent<Position>(entity, Position{at});
-			world->addComponent<Appearance>(entity, Appearance{"Box"});
+			world->addComponent<Appearance>(entity, Appearance{"StorageContainer"});
 			world->addComponent<StorageConfiguration>(entity, StorageConfiguration{});
 			Inventory store;
 			store.addItem("Stick", 3);
 			world->addComponent<Inventory>(entity, store);
-			remember(colonist, at, "Box", assets::CapabilityType::Storage);
+			remember(colonist, at, "StorageContainer", assets::CapabilityType::Storage);
 			return entity;
 		};
-		const EntityID near = box({4.0F, 0.0F});
-		const EntityID far = box({9.0F, 0.0F});
-		world->update(kTick); // the colony's box list, which the runner's query reads, is listed by the decision
+		const EntityID near = container({4.0F, 0.0F});
+		const EntityID far = container({9.0F, 0.0F});
+		world->update(kTick); // the storage container list, which the runner's query reads, is listed by the decision
 		ASSERT_TRUE(startChainAt(colonist, "raid", 0, {}));
-		ASSERT_EQ(task(colonist).chain.stepTarget.entity, near) << "the runner's query read the box list";
+		ASSERT_EQ(task(colonist).chain.stepTarget.entity, near) << "the runner's query read the storage container list";
 		world->destroyEntity(near);
 		run(0.3F);
-		EXPECT_EQ(task(colonist).chain.stepTarget.entity, far) << "the box gone, its query asked again";
+		EXPECT_EQ(task(colonist).chain.stepTarget.entity, far) << "the storage container gone, its query asked again";
 	}
 
 	TEST_F(ChainsTest, AGoToAnEntityTheOptionNamedEndsWhenItIsGoneAndAGoalPointBesideItIsNoMove) {
@@ -1871,6 +1879,54 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hunger), 55.0F);
 	}
 
+	TEST_F(ChainsTest, ALeaveColonyStepEndsMembershipAndTheChainGoesOn) {
+		const EntityID colonist = createColonist();
+		setNeed(colonist, NeedType::Thirst, 30.0F);
+		ASSERT_TRUE(isColonyMember(*world, colonist));
+		ASSERT_TRUE(startChainAt(colonist, "sip_then_leave", 0, {}));
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "sip_then_leave"); }));
+		EXPECT_FALSE(isColonyMember(*world, colonist));
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Thirst), 70.0F);
+		EXPECT_TRUE(world->isAlive(colonist)) << "he leaves the colony, not the world";
+	}
+
+	TEST_F(ChainWorkTest, AHumanWhoIsNotAMemberIsOfferedNoWorkEntry) {
+		const EntityID colonist = createTester();
+		leaveColony(*world, colonist);
+		buildRoot("Stick", 2, {8.0F, 0.0F});
+		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
+		world->update(kTick);
+		EXPECT_FALSE(running(colonist, "haul_from_pile"));
+		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+			EXPECT_NE(option.tier, rungs.committedWork);
+			EXPECT_NE(option.tier, rungs.opportunisticWork);
+		}
+	}
+
+	// A hauler who leaves the colony mid-haul drops it as an interruption does: his claims go, and a member takes it up.
+	TEST_F(ChainWorkTest, AHaulerWhoLeavesTheColonyDropsTheHaulForAMemberToTakeUp) {
+		const EntityID first = createTester({0.0F, 0.0F});
+		const EntityID second = createTester({0.0F, 1.0F});
+		buildRoot("Stick", 2, {8.0F, 0.0F});
+		pileAt(first, {3.0F, 0.0F}, "Stick", 5, 2);
+		remember(second, {3.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		world->update(kTick);
+		const EntityID hauler = running(first, "haul_from_pile") ? first : second;
+		const EntityID other = hauler == first ? second : first;
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		ASSERT_FALSE(running(other, "haul_from_pile")) << "the hauler's claims hold the whole job";
+		run(0.3F);
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		const uint64_t instance = task(hauler).instanceId;
+
+		leaveColony(*world, hauler);
+		world->update(kTick);
+		EXPECT_FALSE(running(hauler, "haul_from_pile"));
+		EXPECT_TRUE(indexedClaims(instance).empty());
+		EXPECT_TRUE(runUntil([&] { return running(other, "haul_from_pile"); }, 10.0F)) << "the job is free for a member";
+	}
+
 	TEST_F(ChainsTest, TheLoadRefusesWhatTheRunnerCannotRun) {
 		entries->write("behaviors/test/faulty.xml", R"(<behavior id="faulty">
   <chain id="leave"><leave_colony/></chain>
@@ -1893,7 +1949,7 @@ namespace ecs::test {
 		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
 		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
 		const std::string		all = ::testing::PrintToString(chains.errors);
-		EXPECT_NE(all.find("<chain id=\\\"leave\\\"> step 1 <leave_colony> ends colony membership"), std::string::npos) << all;
+		EXPECT_EQ(all.find("<chain id=\\\"leave\\\">"), std::string::npos) << "a <leave_colony/> step loads: " << all;
 		EXPECT_NE(all.find("<chain id=\\\"deep_1\\\"> nests chains more than 4 deep"), std::string::npos) << all;
 		EXPECT_EQ(all.find("<chain id=\\\"deep_2\\\"> nests"), std::string::npos) << all;
 		EXPECT_NE(all.find("<chain id=\\\"half\\\"> step 2 <do> names inbound without in_flight"), std::string::npos) << all;
@@ -1936,11 +1992,11 @@ namespace ecs::test {
 	// A need the hand-written needs code meets, named by a <satisfiedBy> row too, would have two owners: an option from
 	// each, or one beside a trace row saying no row applies. The load refuses it; recreation, outside that code, loads.
 	TEST_F(ChainsTest, TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets) {
-		entries->write("behaviors/test/sleeping_too.xml", R"(<behavior id="sleeping_too" label="Sleeping too">
-  <need id="energy" label="Energy" seek="30" urgent="20" critical="10"><drains perGameMinute="0.05"/><satisfiedBy chain="unwind"/></need>
+		entries->write("behaviors/test/eating_too.xml", R"(<behavior id="eating_too" label="Eating too">
+  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10"><drains perGameMinute="0.08"/><satisfiedBy chain="unwind"/></need>
 </behavior>)");
 		entries->write("creatures/Tester/Tester.xml", R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/tending"/><behavior id="test/sleeping_too"/></creature>
+  <creature mood="false"><behavior id="test/tending"/><behavior id="test/eating_too"/></creature>
 </AssetDef></AssetDefinitions>)");
 		const assets::EntryLoad loaded = entries->load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
@@ -1948,7 +2004,7 @@ namespace ecs::test {
 		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
 		EXPECT_EQ(
 			chains.errors,
-			(std::vector<std::string>{"[creatures] Tester: need \"energy\" names a chain in <satisfiedBy>, and the hand-written needs "
+			(std::vector<std::string>{"[creatures] Tester: need \"hunger\" names a chain in <satisfiedBy>, and the hand-written needs "
 									  "code meets it too; a need has one owner"})
 		);
 	}
@@ -2059,15 +2115,15 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<ResourceStack>(heap)->quantity, 3U) << "the pile keeps the rest";
 	}
 
-	TEST_F(ChainsTest, AGroupTakesFromABoxWithItsWithdrawMember) {
+	TEST_F(ChainsTest, AGroupTakesFromAStorageContainerWithItsWithdrawMember) {
 		const EntityID colonist = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{1.0F, 0.0F}});
-		world->addComponent<Appearance>(box, Appearance{"Box"});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
-		world->getComponent<Inventory>(box)->addItem("Berry", 6);
-		ChainTarget target = entityTarget(box, {1.0F, 0.0F});
-		target.kind = ChainTarget::Kind::Box;
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{1.0F, 0.0F}});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
+		world->getComponent<Inventory>(container)->addItem("Berry", 6);
+		ChainTarget target = entityTarget(container, {1.0F, 0.0F});
+		target.kind = ChainTarget::Kind::StorageContainer;
 		target.item = id("Berry");
 		target.claimKind = assets::ClaimKind::SourceQuantity;
 		target.claimQuantity = 4;
@@ -2076,7 +2132,7 @@ namespace ecs::test {
 		EXPECT_STREQ(actionName(action(colonist)), "withdraw");
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "take_target"); }));
 		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 4U);
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Berry"), 2U);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 2U);
 	}
 
 	TEST_F(ChainsTest, ADeliveryTakesThenPutsItsClaimsFollowingTheGoods) {
@@ -2386,28 +2442,28 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, ACarriedPutDeliversTheCargoItsClaimsCoverAndTheDefaultPutTheGoal) {
 		const EntityID colonist = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{1.0F, 0.0F}});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{1.0F, 0.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		inventory(colonist).addItem("Stick", 7);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_carried",
 			0,
 			{},
-			{.destination = entityTarget(box, {1.0F, 0.0F}), .goal = {.rootGoalId = 77, .item = id("Stick"), .quantity = 3}}
+			{.destination = entityTarget(container, {1.0F, 0.0F}), .goal = {.rootGoalId = 77, .item = id("Stick"), .quantity = 3}}
 		));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "deliver_carried"); }));
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Stick"), 3U) << "the inbound it held, not all seven";
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Stick"), 3U) << "the inbound it held, not all seven";
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_for_goal",
 			0,
 			{},
-			{.destination = entityTarget(box, {1.0F, 0.0F}), .goal = {.item = id("Stick"), .quantity = 2}}
+			{.destination = entityTarget(container, {1.0F, 0.0F}), .goal = {.item = id("Stick"), .quantity = 2}}
 		));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "deliver_for_goal"); }));
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Stick"), 5U) << "the goal's two";
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Stick"), 5U) << "the goal's two";
 		EXPECT_EQ(inventory(colonist).getQuantity("Stick"), 2U);
 	}
 
@@ -2452,11 +2508,11 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AGoWhoseTargetIsGoneEndsTheChainAndAGoFollowsACreature) {
 		const EntityID colonist = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{8.0F, 0.0F}});
-		ASSERT_TRUE(startChainAt(colonist, "go_watching", 0, entityTarget(box, {8.0F, 0.0F})));
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{8.0F, 0.0F}});
+		ASSERT_TRUE(startChainAt(colonist, "go_watching", 0, entityTarget(container, {8.0F, 0.0F})));
 		run(0.5F);
-		world->destroyEntity(box);
+		world->destroyEntity(container);
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "go_watching"));
 		EXPECT_EQ(startedCount("test/sip"), 0U) << "nothing to act on";
@@ -2471,20 +2527,20 @@ namespace ecs::test {
 		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(10.0F, 6.0F)) << "it walks on toward where the creature now stands";
 	}
 
-	TEST_F(ChainsTest, ADoOnABoxOrAnEntityEndsWhenItIsGoneOrMoved) {
+	TEST_F(ChainsTest, ADoOnAStorageContainerOrAnEntityEndsWhenItIsGoneOrMoved) {
 		const EntityID colonist = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{0.2F, 0.0F}});
-		ChainTarget boxTarget = entityTarget(box, {0.2F, 0.0F});
-		boxTarget.kind = ChainTarget::Kind::Box;
-		boxTarget.goal = {0.0F, 0.0F};
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{0.2F, 0.0F}});
+		ChainTarget containerTarget = entityTarget(container, {0.2F, 0.0F});
+		containerTarget.kind = ChainTarget::Kind::StorageContainer;
+		containerTarget.goal = {0.0F, 0.0F};
 		setNeed(colonist, NeedType::Hygiene, 50.0F);
-		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, boxTarget));
+		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, containerTarget));
 		run(0.3F);
-		world->destroyEntity(box);
+		world->destroyEntity(container);
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F) << "the box gone ends the step and the chain goes on";
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F) << "the storage container gone ends the step and the chain goes on";
 
 		const EntityID station = world->createEntity();
 		world->addComponent<Position>(station, Position{{0.2F, 0.0F}});
@@ -2504,7 +2560,7 @@ namespace ecs::test {
 		setNeed(colonist, NeedType::Energy, 20.0F);
 		ASSERT_TRUE(startChainAt(colonist, "sleep_in_bed", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "sleep_in_bed"); }));
-		EXPECT_NEAR(need(colonist, NeedType::Energy), 60.0F, 0.01F) << "a bed's quality is 1";
+		EXPECT_NEAR(need(colonist, NeedType::Energy), 48.0F, 0.01F) << "40 at the bed's quality, 70 of 100";
 	}
 
 	TEST_F(ChainsTest, AHaveIsMetByAPackageAlreadyAtItsPlacement) {
@@ -2626,16 +2682,16 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AnEndedChainsClaimsLeaveTheIndexInTheSameUpdate) {
 		const EntityID colonist = createColonist();
 		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{0.2F, 0.0F}});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{0.2F, 0.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		inventory(colonist).addItem("Stick", 3);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_carried",
 			0,
 			{},
-			{.destination = entityTarget(box, {0.2F, 0.0F}), .goal = {.rootGoalId = 77, .item = id("Stick"), .quantity = 3}}
+			{.destination = entityTarget(container, {0.2F, 0.0F}), .goal = {.rootGoalId = 77, .item = id("Stick"), .quantity = 3}}
 		));
 		const uint64_t instance = task(colonist).instanceId;
 		EXPECT_EQ(indexedClaims(instance).size(), 2U) << "filed when taken";

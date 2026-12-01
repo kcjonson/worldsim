@@ -2,6 +2,7 @@
 
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
+#include "../../StorageChanges.h"
 #include "../../StoreOrDrop.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -133,7 +134,7 @@ namespace ecs {
 			return recorded > 0;
 		}
 		if (auto* storageInv = world->getComponent<Inventory>(storageEntity)) {
-			// A box takes what its configuration still wants, never past an item's configured max, and
+			// A storage container takes what its configuration still wants, never past an item's configured max, and
 			// what fits; the colonist keeps the rest.
 			uint32_t takes = removed;
 			if (const auto* config = world->getComponent<StorageConfiguration>(storageEntity)) {
@@ -144,6 +145,9 @@ namespace ecs {
 				);
 			}
 			const uint32_t added = storageInv->addItem(depEff.itemDefName, takes);
+			if (added > 0) {
+				storageChanged(*world);
+			}
 			if (added < removed) {
 				giveBack(removed - added);
 				LOG_DEBUG(Engine, "[Action] Storage took %u of %u x %s; the rest stays carried", added, removed, depEff.itemDefName.c_str());
@@ -213,10 +217,10 @@ namespace ecs {
 		// Get the packaged entity
 		auto packagedEntity = static_cast<EntityID>(placeEff.packagedEntityId);
 
-		// Release the box from the hands only when this colonist actually carried it. A crafted-
-		// furniture box spawns AT its place target (source == target), so startPlacePackagedAction
+		// Release the storage container from the hands only when this colonist actually carried it. A crafted-
+		// furniture storage container spawns AT its place target (source == target), so startPlacePackagedAction
 		// skips the degenerate pickup phase and goes straight to phase 2: the hands never held the
-		// box and may hold something else (the axe just crafted at the same station), which must
+		// storage container and may hold something else (the axe just crafted at the same station), which must
 		// survive the install. carryingPackagedEntity (set only by a real PickupPackaged) is the
 		// authoritative carry state.
 		const bool carried = inventory.carryingPackagedEntity.has_value()
@@ -291,7 +295,7 @@ namespace ecs {
 				haulItem.c_str(),
 				targetIsCraftStation													? "crafting station"
 				: world->hasComponent<StructureBlueprint>(targetEntity) ? "build site"
-																		: "storage box",
+																		: "storage container",
 				static_cast<unsigned long long>(task.haulDestinationId)
 			);
 			return;
@@ -325,17 +329,17 @@ namespace ecs {
 		// Not carrying yet: this is the pickup leg, regardless of also being in range of the
 		// destination. Pick up at the source.
 		if (!carryingHaulItem && atSource) {
-			// Storage-to-storage pull: the source is a BOX, not a loose ground pile. Emit Withdraw
-			// (the box-withdraw variant of Pickup); its effect removes the item from the source box's
+			// Storage-to-storage pull: the source is a STORAGE CONTAINER, not a loose ground pile. Emit Withdraw
+			// (the storage container-withdraw variant of Pickup); its effect removes the item from the source storage container's
 			// Inventory (clamped to the live quantity) and adds it to the colonist. No memory scan: the
-			// source box and quantity are already resolved on the task.
+			// source storage container and quantity are already resolved on the task.
 			if (task.haulSourceStorageId != 0) {
-				const auto sourceBox = static_cast<EntityID>(task.haulSourceStorageId);
-				if (world->hasComponent<Packaged>(sourceBox)) {
-					// Source box is being moved -- abandon and re-resolve rather than withdrawing mid-move.
+				const auto sourceContainer = static_cast<EntityID>(task.haulSourceStorageId);
+				if (world->hasComponent<Packaged>(sourceContainer)) {
+					// Source storage container is being moved -- abandon and re-resolve rather than withdrawing mid-move.
 					LOG_WARNING(
 						Engine,
-						"[Action] Haul pull aborted: source box %llu is packaged (being moved)",
+						"[Action] Haul pull aborted: source storage container %llu is packaged (being moved)",
 						static_cast<unsigned long long>(task.haulSourceStorageId)
 					);
 					task.clear();
@@ -345,7 +349,7 @@ namespace ecs {
 				action = Action::Withdraw(actionEntries, haulItem, task.haulQuantity, task.haulSourceStorageId, task.haulSourcePosition);
 				LOG_DEBUG(
 					Engine,
-					"[Action] Haul phase 1: Withdraw %u x %s from box %llu at (%.1f, %.1f)",
+					"[Action] Haul phase 1: Withdraw %u x %s from storage container %llu at (%.1f, %.1f)",
 					task.haulQuantity,
 					haulItem.c_str(),
 					static_cast<unsigned long long>(task.haulSourceStorageId),
@@ -440,12 +444,12 @@ namespace ecs {
 			// clause needs empty hands, so without this the state falls to the lost-warning below,
 			// clears to None, the AI re-routes back to the source (the storage-stocking option
 			// targets the loose pile), and the colonist deadlocks: spamming "not at source or
-			// target", never filling the box, action stuck at None.
+			// target", never filling the storage container, action stuck at None.
 			//
 			// Redirect to the deposit leg, reading the colonist's ACTUAL carry state HERE at action
 			// time -- not at option-build time, where an over-cap two-hand armful is momentarily
 			// dropped and re-picked each tick (availableQuantity reads 0) and any "am I carrying?"
-			// test on the option is unreliable. The colonist walks to the box and deposits.
+			// test on the option is unreliable. The colonist walks to the storage container and deposits.
 			claimsToDeliveryLeg(task, cargoHeld);
 			headToDeposit(entity, task);
 

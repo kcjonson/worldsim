@@ -147,7 +147,7 @@ namespace ecs {
 					return on.kind == assets::ActionTarget::Kind::Capability && on.capability == assets::CapabilityType::Harvestable;
 				case assets::CandidateSource::Pile:
 					return on.kind == assets::ActionTarget::Kind::LooseItem;
-				case assets::CandidateSource::Box:
+				case assets::CandidateSource::StorageContainer:
 					return on.kind == assets::ActionTarget::Kind::Capability && on.capability == assets::CapabilityType::Storage;
 				default:
 					return true;
@@ -253,8 +253,6 @@ namespace ecs {
 					if (!takesIn(library, actions, chain, index)) {
 						load.errors.push_back(where + " sets down what the chain took, and no step before it takes");
 					}
-				} else if (std::holds_alternative<assets::LeaveColonyStep>(step.step)) {
-					load.errors.push_back(where + " ends colony membership, which the sim does not have");
 				}
 				chains.steps.push_back(values);
 			}

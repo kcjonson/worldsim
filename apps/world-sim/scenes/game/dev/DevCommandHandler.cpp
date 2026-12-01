@@ -36,6 +36,8 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/InventoryMass.h>
+#include <ecs/ColonyMembership.h>
+#include <ecs/StorageChanges.h>
 #include <ecs/World.h>
 #include <ecs/WorldSource.h>
 #include <ecs/components/Action.h>
@@ -171,6 +173,8 @@ namespace world_sim {
 		verb("package", &DevCommandHandler::devPackage);
 		verb("view-config", &DevCommandHandler::devViewConfig);
 		verb("kill", &DevCommandHandler::devKill);
+		verb("leave-colony", &DevCommandHandler::devLeaveColony);
+		verb("order", &DevCommandHandler::devOrder);
 		verb("complete", &DevCommandHandler::devComplete);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
 		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
@@ -424,6 +428,9 @@ namespace world_sim {
 			} else {
 				added = inventory->addItem(material, n);
 			}
+			if (where == "storage" && added > 0) {
+				ecs::storageChanged(*m_ctx.world);
+			}
 			const std::string target = where == "storage" ? "the nearest storage" : "the nearest colonist's " + slot;
 			return answer(added, target, added < n ? giveShortfallReason(*inventory, material, slot) : std::string{});
 		}
@@ -531,7 +538,7 @@ namespace world_sim {
 	ecs::EntityID DevCommandHandler::nearestColonist(Foundation::Vec2 at) {
 		ecs::EntityID best = ecs::kInvalidEntity;
 		float		  bestDistSq = 0.0F;
-		for (auto [entity, colonist, pos] : m_ctx.world->view<ecs::Colonist, ecs::Position>()) {
+		for (auto [entity, member, pos] : m_ctx.world->view<ecs::ColonyMember, ecs::Position>()) {
 			const float dx = pos.value.x - at.x;
 			const float dy = pos.value.y - at.y;
 			const float distSq = dx * dx + dy * dy;
@@ -701,6 +708,9 @@ namespace world_sim {
 			return refuse("teleport: " + refusal);
 		}
 		pos->value = {to.x, to.y};
+		if (m_ctx.world->hasComponent<ecs::StorageConfiguration>(id)) {
+			ecs::storageChanged(*m_ctx.world);
+		}
 		if (auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(id)) {
 			target->active = false;
 		}
@@ -720,7 +730,7 @@ namespace world_sim {
 		return {};
 	}
 
-	void DevCommandHandler::devSelect(const app::DevRequest& cmd) {
+	DevRefusal DevCommandHandler::devSelect(const app::DevRequest& cmd) {
 		ecs::EntityID id = ecs::kInvalidEntity;
 		if (hasParam(cmd, "colonist")) {
 			id = parseEntity(param(cmd, "colonist"));
@@ -728,15 +738,19 @@ namespace world_sim {
 			id = nearestColonist(parsePoint(param(cmd, "at")));
 		} else {
 			LOG_WARNING(Game, "[DevAPI] select: needs colonist=<id> or at=x,y");
-			return;
+			return {};
 		}
 		if (id == ecs::kInvalidEntity || !m_ctx.world->isAlive(id)) {
 			LOG_WARNING(Game, "[DevAPI] select: no colonist to select");
 			m_ctx.ui->pushNotification("Dev", "No colonist to select", ui::ToastSeverity::Warning);
-			return;
+			return {};
+		}
+		if (!ecs::isColonyMember(*m_ctx.world, id)) {
+			return refuse("select: #" + param(cmd, "colonist") + " is no colony member");
 		}
 		m_ctx.selection->selectColonist(id);
 		LOG_INFO(Game, "[DevAPI] select: colonist #%llu", static_cast<unsigned long long>(id));
+		return {};
 	}
 
 	DevRefusal DevCommandHandler::devPlace(const app::DevRequest& cmd) {
@@ -887,6 +901,56 @@ namespace world_sim {
 		ecs::destroyWorldEntity(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] kill: removed #%llu", static_cast<unsigned long long>(id));
 		m_ctx.ui->pushNotification("Dev", "Colonist removed", ui::ToastSeverity::Info);
+	}
+
+	DevRefusal DevCommandHandler::devLeaveColony(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		if (!m_ctx.world->isAlive(id) || !ecs::isColonyMember(*m_ctx.world, id)) {
+			return refuse("leave-colony: #" + param(cmd, "colonist") + " is no colony member");
+		}
+		ecs::leaveColony(*m_ctx.world, id);
+		LOG_INFO(Game, "[DevAPI] leave-colony: #%llu", static_cast<unsigned long long>(id));
+		m_ctx.ui->pushNotification("Dev", "Left the colony", ui::ToastSeverity::Info);
+		return {};
+	}
+
+	DevRefusal DevCommandHandler::devOrder(const app::DevRequest& cmd) {
+		const ecs::EntityID id = parseEntity(param(cmd, "colonist"));
+		const std::string	name = param(cmd, "order");
+		const auto*			position = m_ctx.world->isAlive(id) ? m_ctx.world->getComponent<ecs::Position>(id) : nullptr;
+		if (position == nullptr) {
+			return refuse("order: no entity #" + param(cmd, "colonist"));
+		}
+		const assets::EntryHandle<assets::OrderEntry> order = m_ctx.entries != nullptr ? m_ctx.entries->findOrder(name) : assets::EntryHandle<assets::OrderEntry>{};
+		if (!order.valid()) {
+			return refuse("order: no order named \"" + name + "\"");
+		}
+		glm::vec2 at = position->value;
+		if (hasParam(cmd, "at")) {
+			const std::vector<Foundation::Vec2> points = parsePointList(param(cmd, "at"));
+			if (points.size() != 1 || !std::isfinite(points.front().x) || !std::isfinite(points.front().y)) {
+				return refuse("order: at=x,y is one point");
+			}
+			at = {points.front().x, points.front().y};
+		}
+		ecs::ChainTarget target;
+		target.kind = ecs::ChainTarget::Kind::Place;
+		target.position = at;
+		target.goal = at;
+		switch (m_ctx.world->getSystem<ecs::AIDecisionSystem>().issueOrder(id, order, target)) {
+			case ecs::AIDecisionSystem::OrderRefusal::None:
+				break;
+			case ecs::AIDecisionSystem::OrderRefusal::NotAMember:
+				return refuse("order: #" + param(cmd, "colonist") + " is no colony member");
+			case ecs::AIDecisionSystem::OrderRefusal::UnderDirectControl:
+				return refuse("order: #" + param(cmd, "colonist") + " is under direct control");
+			case ecs::AIDecisionSystem::OrderRefusal::NoSuchOrder:
+				return refuse("order: no order named \"" + name + "\"");
+			case ecs::AIDecisionSystem::OrderRefusal::WrongTarget:
+				return refuse("order: \"" + name + "\" is given on a thing; this verb gives orders on the ground");
+		}
+		LOG_INFO(Game, "[DevAPI] order: #%llu %s at (%.1f, %.1f)", static_cast<unsigned long long>(id), name.c_str(), at.x, at.y);
+		return {};
 	}
 
 	void DevCommandHandler::devComplete(const app::DevRequest& cmd) {
@@ -1427,6 +1491,7 @@ namespace world_sim {
 		rule.minAmount = minAmount;
 		rule.maxAmount = maxAmount;
 		const size_t replaced = storageConfig->setRule(std::move(rule));
+		ecs::storageChanged(*m_ctx.world);
 
 		LOG_INFO(
 			Game,
@@ -1554,7 +1619,7 @@ namespace world_sim {
 			out << (first ? "" : ",");
 			first = false;
 			out << "{\"id\":" << static_cast<unsigned long long>(entity) << ",\"name\":\"" << jsonEscape(colonist.name) << "\""
-				<< ",\"x\":" << pos.value.x << ",\"y\":" << pos.value.y << ",\"traits\":[";
+				<< ",\"member\":" << (ecs::isColonyMember(*m_ctx.world, entity) ? "true" : "false") << ",\"x\":" << pos.value.x << ",\"y\":" << pos.value.y << ",\"traits\":[";
 			if (const auto* traits = m_ctx.world->getComponent<ecs::Traits>(entity)) {
 				for (size_t i = 0; i < traits->ids.size(); ++i) {
 					out << (i > 0 ? "," : "") << "\"" << jsonEscape(traits->ids[i]) << "\"";
@@ -1935,7 +2000,7 @@ namespace world_sim {
 
 	void DevCommandHandler::serializeSummary(std::ostringstream& out) {
 		size_t colonists = 0;
-		for (auto colonistRow : m_ctx.world->view<ecs::Colonist>()) {
+		for (auto colonistRow : m_ctx.world->view<ecs::ColonyMember>()) {
 			(void)colonistRow;
 			++colonists;
 		}
