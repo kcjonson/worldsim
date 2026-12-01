@@ -42,7 +42,7 @@ A use declares:
 - Its snap geometry, and any extra snaps of its own, in its own order (the wall tool's wall endpoints, points along walls, and foundation corners and edges at the wall's inset).
 - Whether it has Subtract, and what a cut may and may not leave.
 - What it refuses, and for each conflict whether the shape is refused (reads red, and the click places nothing) or the conflicting part is left out (drawn as left out, and the rest commits). A foundation overlapping one that refuses the add refuses ([what an add refuses](./building-construction.md#editing-add-and-subtract)); a field over a foundation leaves the foundation out.
-- Its shape rules: the minimum area, whether holes are allowed, and any constraints of its own (a foundation's corner angles and clearances exist for pathing, and a field has none of them).
+- Its shape rules: the minimum area, whether holes are allowed, the most points its outline may have, and any constraints of its own (a foundation's corner angles and clearances exist for pathing, and a field has none of them).
 - What its config strip adds to the shared one: material, crop, readouts.
 - Its own keys, if any (the wall tool's Ctrl+click edge fill, the field tool's Q and E for row direction).
 
@@ -126,7 +126,8 @@ A brush swept over the ground. Paint suits areas that follow the land, like a fi
 - **Commit on release.** Releasing the button commits the stroke. There is no accept step. A stroke that overlaps the use's existing shape adds to it ([Add and subtract](#add-and-subtract)); one that overlaps nothing makes a new shape.
 - **Cancel.** Esc or right-click during a stroke drops that stroke; with no stroke in progress, either leaves the tool.
 - **No snapping.** The brush follows the pointer. Snap geometry, guides, and rounding don't apply, and Alt changes nothing.
-- **Clean outline.** A committed stroke becomes a polygon: the swept brush, simplified so no vertex sits closer than 5 cm to the line through its neighbours, joined with or cut from the existing shape by the rules below. The shape the player sees after the commit is that polygon, never the dabs.
+- **Clean outline.** A committed stroke becomes a polygon: the swept brush, joined with or cut from the existing shape by the rules below, then simplified so no point sits closer to the line through its neighbours than 5 cm or 1% of the brush size, whichever is larger. A circle brush is a 32-sided polygon. The shape the player sees after the commit is that polygon, never the dabs.
+- **Point limit.** An area drawn with Paint holds at most 1,000 points across its whole outline, holes included. While a stroke would take the shape past it, the preview reads red ("Too complex"); releasing drops the stroke, the shape stays as it was, and a toast says why ("Shape too complex: 1,000 points at most").
 
 The config strip shows the area the stroke adds or removes beside the shape's total (`Area 1,180 m²  -46`), and the use's own readout under the brush (a field shows the ground's suitability there).
 
@@ -385,4 +386,6 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **Ctrl and Alt are never read together**, 2026-11-30, chosen in this spec, not by the owner: they make AltGr on many Windows keyboards.
 - **The foundation panels' Add and Subtract actions go** (the built panel's Add, the blueprint panel's Add and Subtract), 2026-11-30, chosen in this spec, not by the owner: drawing over the foundation is the add, with Ctrl the subtract.
 - **A preset sets the mode of every polygon use, Paint included**, 2026-11-30, chosen in this spec, not by the owner; each use's mode and the brush are saved settings.
-- **Snap geometry for fields, zones, and paths includes foundations, stockpiles, and each other**, 2026-11-30, chosen in this spec, not by the owner, so a field can be drawn flush against a building or a path; "Align to existing buildings" governs their guides too.
+- **Snap geometry for fields, zones, and paths includes foundations, stockpiles, and each other**, 2026-11-30, chosen in this spec, not by the owner, so a field can be drawn flush against a building or a path.
+- **Fields, zones, and paths align and snap to buildings in Rectangle and Freeform, not in Paint**, from the owner, 2026-11-30: "alignment guides and snap should account for buildings on rect and poly mode, not paint."
+- **A painted area holds at most 1,000 points; a stroke past it is dropped with a toast**, from the owner, 2026-11-30: "there should be a limit, but it should be high. if hit the shape should cancel and a toast about it being too complex. as painting happens the algo should be careful about how many geometry points its actually leaving. maybe 1000? pick a number." The number 1,000, the red preview before the release, the 32-sided circle, and the simplification tolerance growing with the brush were chosen in this spec.
