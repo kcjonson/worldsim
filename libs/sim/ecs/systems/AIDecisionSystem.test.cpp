@@ -312,7 +312,7 @@ namespace ecs::test {
 		}
 
 		/// Create the ordinary umbrella Haul goal (StorageGoalSystem-owned) that a storage
-		/// storage container raises when it wants items. This is the goal whose evaluation runs the pull scan.
+		/// container raises when it wants items. This is the goal whose evaluation runs the pull scan.
 		uint64_t makeUmbrellaGoal(EntityID destinationContainer, glm::vec2 destPos, uint32_t itemDefNameId) {
 			GoalTask haul;
 			haul.type = GoalType::Haul;

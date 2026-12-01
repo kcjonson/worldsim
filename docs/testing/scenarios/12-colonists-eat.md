@@ -4,7 +4,7 @@
 **Last verified:** 2026-11-17
 
 Two hungry colonists never cut one bush at once, a hungry colonist eats one meal from a storage
-storage container or a loose pile, and only a Good meal gives "Ate a good meal". Spec: [task-claims.md](../../technical/task-claims.md#need-tasks),
+container or a loose pile, and only a Good meal gives "Ate a good meal". Spec: [task-claims.md](../../technical/task-claims.md#need-tasks),
 [mood.md](../../design/game-systems/colonists/mood.md).
 
 ---
