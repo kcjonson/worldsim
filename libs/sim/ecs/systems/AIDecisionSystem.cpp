@@ -4050,6 +4050,8 @@ namespace ecs {
 		if (world->getComponent<PlayerControlled>(entity) == nullptr) {
 			world->addComponent<PlayerControlled>(entity);
 		}
+		// Direct control wins over an order, as over any task: the player drives him now.
+		dropOrder(entity, "the player took direct control");
 		// Abandon the current task and its suspended record. Their claims go with them, so the work
 		// returns to the pool at once; carried items stay with the colonist, uncommitted.
 		if (auto* task = world->getComponent<Task>(entity)) {

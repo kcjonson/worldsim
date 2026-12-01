@@ -5,6 +5,7 @@
 // first, inviolable; score orders within a tier only). An option's tier is the position of its rung
 // in the arbitration ladder (assets::PriorityConfig), highest first. The rungs it ranks on:
 // - critical_need: a need below its critical threshold
+// - player_order: the order the player gave the colonist
 // - committed_work: a queued craft or build and its provisioning chain - STICKY
 // - ordinary_need: a need below its seek threshold
 // - opportunistic_work: loose hauls, stocking, undirected harvest
@@ -310,6 +311,7 @@ struct ChainOffer {
 	assets::EntryHandle<assets::ChainEntry> chain;
 	ChainEntryKind							kind = ChainEntryKind::None;
 	assets::EntryHandle<assets::WorkEntry>	work;
+	assets::EntryHandle<assets::OrderEntry> order;
 	/// The work entry takes its source from what the creature carries toward the root (the carry-in).
 	bool carriesIn = false;
 	/// The needs it serves, a bit per slot of the colonist's need list.
@@ -329,8 +331,8 @@ struct ChainOffer {
 };
 
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
-/// the item, the source and the destination, with a target that has no entity the same within 0.5 m; the step is not
-/// compared. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
+/// the item, the source and the destination, with a target that has no entity the same within 0.5 m, and for an order its
+/// target too; the step is not compared. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
 
 /// The goal a query of work for `goal` and `item` reads: its id, destination, the destination's priority for the item,
@@ -410,6 +412,24 @@ public:
 	/// work for free). Returns the goal actually routed to (post-snap), or nullopt if nothing
 	/// reachable is near the click (no order issued).
 	[[nodiscard]] std::optional<glm::vec2> issuePlayerMoveOrder(EntityID entity, glm::vec2 worldGoal);
+
+	/// Why an order was not given.
+	enum class OrderRefusal : uint8_t {
+		None,
+		/// Only a colony member is the player's to order.
+		NotAMember,
+		/// Direct control wins over an order: the player drives him.
+		UnderDirectControl,
+		/// The order is none of the wired library's.
+		NoSuchOrder,
+	};
+
+	/// Give `colonist` the player's order `order` on `target`, replacing any order he holds; he decides at his next update.
+	/// The order is offered on the player_order rung until its chain ends (queries-and-chains.md, Idle and player orders).
+	[[nodiscard]] OrderRefusal issueOrder(EntityID colonist, assets::EntryHandle<assets::OrderEntry> order, const ChainTarget& target);
+
+	/// The label of the order whose chain `task` runs; none for any other task.
+	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -689,7 +709,8 @@ private:
 	};
 
 	/// Add to `trace` an option for each chain the colonist's needs name (one per chain, serving every need that names
-	/// it), for each work entry, goal, and item the colony's goals offer a colony member, and for each of its idle rows,
+	/// it), for the order a colony member holds, for each work entry, goal, and item the colony's goals offer a colony
+	/// member, and for each of its idle rows,
 	/// each with its claims read and its rung set. Need and work options have their first target resolved here; an idle
 	/// row's is resolved when the selection reaches it (resolveDeferredChain). Fills `decision`'s runner and clock. Costs
 	/// nothing when the library offers no chain.
@@ -711,6 +732,11 @@ private:
 	);
 	void addIdleOptions(const ChainDecision& decision, const CreatureChains& creature, struct DecisionTrace& trace);
 	void addWorkOptions(const ChainDecision& decision, struct DecisionTrace& trace);
+	/// The order the colonist holds, on the player_order rung; an order whose chain has ended, or that cannot be done, is
+	/// dropped instead.
+	void addOrderOption(const ChainDecision& decision, struct DecisionTrace& trace);
+	/// Drop the order `colonist` holds, saying why in the log.
+	void dropOrder(EntityID colonist, const char* why);
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(

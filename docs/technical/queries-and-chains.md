@@ -1363,15 +1363,16 @@ The loader refuses, besides the rules above:
   does not take the running chain's option away. A need's option whose first `go` asks the query that drew the place a
   running need's chain walks to, or acts at, keeps that place too when the two serve a need in common, so a relief for both
   needs goes where the relief for one was going.
-- A running chain no option of the decision names (an order; or a need's, an idle row's, or work's chain whose
+- A running chain no option of the decision names (a need's, an idle row's, or work's chain whose
   option is no longer offered, its need back above seek between legs, its row's `when` false, its goal
   no longer available) keeps its task against
   options on lower rungs and yields to one on its own rung or a higher one. One whose route failed is a fresh
   pick. A need's chain holds this way while the creature walks, and ends where its walk ends
   ([Re-checked on arrival](#re-checked-on-arrival)).
 - A chain that finishes as it starts is done, and the creature's next decision waits for the interval, so a
-  chain whose steps are already met is not started every frame. A chain that does not start leaves a refusal
-  on its chain, goal, and first target for 300 AI updates, which only chain options read: meanwhile that option
+  chain whose steps are already met is not started every frame. A chain that does not start, an order's
+  excepted ([Idle and player orders](#idle-and-player-orders)), leaves a refusal on its chain, goal, and first
+  target for 300 AI updates, which only chain options read: meanwhile that option
   is not offered on that target. A query's refused pick gives way to the next candidate the query already
   ranked that is not refused, with no new query; with every ranked candidate refused, the option has none and
   the decision takes the next option. A place is refused whatever the place, since a drawn place
@@ -1742,6 +1743,17 @@ order. Moving a
 colonist is direct control: direct control suspends the AI, snaps the click to walkable ground, and returns the creature's
 work to the pool ([Player control](../design/features/player-control.md)). Direct control and player
 orders are unavailable to a colonist in a low-mood episode.
+
+An order given is held on the colonist and offered at each of his decisions on the `player_order` rung, its
+target the one given, so it waits behind anything the ladder ranks above it and runs once nothing does. Its
+option is its running chain by the order and the target. Only a colony member is given an order, and one held by
+a human who leaves the colony and has not started is dropped. There is no queue of orders: a second order
+replaces the first. The order is dropped when:
+
+- its chain ends, finished or refused as it starts; a refused order leaves no refusal on its target;
+- its option cannot be done at a decision (no known way to its target, no target), or its route fails;
+- another option takes the colonist from its chain, since orders keep nothing;
+- the player takes direct control, which wins over an order; a colonist under direct control is given none.
 
 ---
 
@@ -2545,6 +2557,11 @@ Rules from the first build of colony membership:
 - 2026-11-30: A human who leaves the colony drops the colony work he is doing at his next decision, as an
   interruption drops it, whatever the action; a need's task or chain he is running goes on.
 - 2026-11-30: The goals count what the colony knows from its members' memories alone.
+- 2026-11-30: An order given is held on the colonist and offered at each decision on the `player_order` rung until its chain ends; one not started waits behind the rungs above it.
+- 2026-11-30: A second order replaces the first; there is no queue of orders.
+- 2026-11-30: An order whose chain is refused as it starts, whose option cannot be done at a decision, or whose route fails is dropped, and leaves no refusal on its target.
+- 2026-11-30: Direct control wins over an order: taking it drops the order, and a colonist under it is given none.
+- 2026-11-30: A human who leaves the colony drops an order he holds and has not started; one whose chain runs goes on to its end.
 
 The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
 

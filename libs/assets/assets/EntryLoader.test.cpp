@@ -982,6 +982,8 @@ TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},
+		{R"(<order id="harvest" label="Harvest" chain="harvest_target"/>)", "<order id=\"harvest\"> on is missing"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable"/>)", "<order id=\"harvest\"> chain is missing"},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
