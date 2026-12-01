@@ -330,6 +330,12 @@ struct ChainOffer {
 	SourceChoices choices;
 };
 
+/// A need's chain or a player's order keeps the colonist's suspended work record, so he goes back to that work after it;
+/// any other chain discards it.
+[[nodiscard]] inline bool keepsSuspendedWork(const ChainOffer& offer) {
+	return offer.needs != 0 || offer.kind == ChainEntryKind::Order;
+}
+
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
 /// the item, the source and the destination, with a target that has no entity the same within 0.5 m, and for an order its
 /// target too; the step is not compared. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
@@ -422,6 +428,9 @@ public:
 		UnderDirectControl,
 		/// The order is none of the wired library's.
 		NoSuchOrder,
+		/// The target is not what the order is given on: a place for an order on the ground, a remembered thing with the
+		/// capability for an order on one.
+		WrongTarget,
 	};
 
 	/// Give `colonist` the player's order `order` on `target`, replacing any order he holds; he decides at his next update.
@@ -737,6 +746,12 @@ private:
 	void addOrderOption(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// Drop the order `colonist` holds, saying why in the log.
 	void dropOrder(EntityID colonist, const char* why);
+	/// Drop the order `colonist` holds and has not started when its option in `trace` cannot be done and nothing above
+	/// its rung was selectable (`selected`, none or on a rung no higher), so it was what he would do; behind a higher
+	/// rung it waits.
+	void settleUnstartedOrder(EntityID colonist, const struct DecisionTrace& trace, const EvaluatedOption* selected);
+	/// `task` runs an order's chain whose order `colonist` no longer holds (replaced or dropped): no hold keeps it.
+	[[nodiscard]] bool runsAnOrderNotHeld(EntityID colonist, const Task& task) const;
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(

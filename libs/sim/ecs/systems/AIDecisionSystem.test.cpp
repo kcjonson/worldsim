@@ -5740,6 +5740,47 @@ namespace ecs::test {
 			}
 		}
 
+		/// `colonist` carries two pebbles a craft station at kSpot needs for a queued job: committed work, its goal a haul
+		/// whose root is the craft.
+		void carryForACraft(EntityID colonist) {
+			auto& registry = assets::AssetRegistry::Get();
+			if (registry.getDefinition("Order_Pebble") == nullptr) {
+				assets::AssetDefinition pebble;
+				pebble.defName = "Order_Pebble";
+				pebble.label = "Pebble";
+				pebble.handsRequired = 1;
+				pebble.category = assets::ItemCategory::RawMaterial;
+				pebble.capabilities.carryable = assets::CarryableCapability{1};
+				pebble.itemProperties = assets::ItemProperties{};
+				pebble.itemProperties->stackSize = 50;
+				pebble.itemProperties->massKg = 0.5F;
+				registry.registerTestDefinition(std::move(pebble));
+			}
+			const uint32_t pebbleId = registry.getDefNameId("Order_Pebble");
+			const auto	   station = world->createEntity();
+			world->addComponent<Position>(station, Position{kSpot});
+			makeStationNeed(station, "Order_Pebble", 2);
+
+			GoalTask craft;
+			craft.type = GoalType::Craft;
+			craft.owner = GoalOwner::CraftingGoalSystem;
+			craft.destinationEntity = station;
+			craft.destinationPosition = kSpot;
+			craft.status = GoalStatus::Blocked;
+			const uint64_t craftId = GoalTaskRegistry::Get().createGoal(std::move(craft));
+			GoalTask haul;
+			haul.type = GoalType::Haul;
+			haul.owner = GoalOwner::CraftingGoalSystem;
+			haul.destinationEntity = station;
+			haul.destinationPosition = kSpot;
+			haul.acceptedDefNameIds = {pebbleId};
+			haul.parentGoalId = craftId;
+			haul.status = GoalStatus::Available;
+			GoalTaskRegistry::Get().createGoal(std::move(haul));
+
+			world->getComponent<Inventory>(colonist)->addItem("Order_Pebble", 2);
+		}
+
 		static constexpr glm::vec2 kStart{-8.0F, 6.0F};
 		static constexpr glm::vec2 kSpot{-14.0F, 6.0F};
 	};
@@ -5778,24 +5819,48 @@ namespace ecs::test {
 		EXPECT_EQ(*label, "Relieve self");
 	}
 
-	// A task held on the committed_work rung yields to an order: the order's rung is above it.
+	// Carrying pebbles a craft station's job needs, he hauls them on the committed_work rung; an order outranks the haul.
 	TEST_F(PlayerOrderTest, AnOrderOutranksCommittedWork) {
 		const auto colonist = createActingColonist(kStart);
-		ASSERT_EQ(
-			ecs::testing::startChainAt(
-				*world, ecs::testing::shippedEntries(), colonist, "human/sleep", 0, {.tier = rungs().committedWork}
-			),
-			ChainRun::Running
-		);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
 		world->update(kTick);
-		ASSERT_TRUE(running(colonist, "human/sleep")) << "the committed task holds against the lower rungs";
+		ASSERT_EQ(getTask(colonist)->type, TaskType::Haul) << "he carries the pebbles to the station";
 
 		ASSERT_EQ(relieveAt(colonist, world->getComponent<Position>(colonist)->value), AIDecisionSystem::OrderRefusal::None);
 		world->update(kTick);
 
-		EXPECT_LT(rungs().playerOrder, rungs().committedWork);
+		const auto& options = getTrace(colonist)->options;
+		const auto	haul = std::ranges::find(options, TaskType::Haul, &EvaluatedOption::taskType);
+		ASSERT_NE(haul, options.end()) << "the haul is still on offer";
+		EXPECT_EQ(haul->tier, rungs().committedWork);
+		ASSERT_NE(orderOption(colonist), nullptr);
+		EXPECT_EQ(orderOption(colonist)->status, OptionStatus::Selected);
+		EXPECT_LT(orderOption(colonist)->tier, haul->tier);
 		EXPECT_TRUE(running(colonist, "relieve_at_target"));
 		EXPECT_TRUE(performing(colonist, "human/urinate"));
+	}
+
+	// An order keeps the work he set down for it, as a need does: his haul's goods stay committed, and once the order
+	// ends he carries them on under the same instance.
+	TEST_F(PlayerOrderTest, AnOrderKeepsTheHaulItInterruptsForAfter) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
+		world->update(kTick);
+		ASSERT_EQ(getTask(colonist)->type, TaskType::Haul);
+		const uint64_t haulInstance = getTask(colonist)->instanceId;
+
+		ASSERT_EQ(relieveAt(colonist, world->getComponent<Position>(colonist)->value), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		ASSERT_TRUE(getTask(colonist)->suspended.has_value()) << "the order keeps the haul as his suspended record";
+		EXPECT_EQ(getTask(colonist)->suspended->instanceId, haulInstance);
+
+		finishAction(colonist);
+		for (int tick = 0; tick < 10 && getTask(colonist)->type != TaskType::Haul; ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_EQ(getTask(colonist)->type, TaskType::Haul) << "he goes back to his haul";
+		EXPECT_EQ(getTask(colonist)->instanceId, haulInstance) << "under the same instance, adopted from the record";
 	}
 
 	// A critical need comes before a held order, as the ladder ranks critical_need (and low_mood) above player_order; the
@@ -5824,6 +5889,67 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_TRUE(running(colonist, "relieve_at_target")) << "the order runs once the need is no longer critical";
+	}
+
+	// An order held behind a critical need survives a decision at which it cannot be done (a route verdict on its spot):
+	// it could not have won there, and once his belief moves the verdict goes and the order runs after the need.
+	TEST_F(PlayerOrderTest, AHeldOrderOutlivesAVerdictWhileAHigherRungRuns) {
+		const auto colonist = createActingColonist(kStart);
+		auto*	   memory = world->getComponent<Memory>(colonist);
+		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory->beliefVersion};
+		// The key mirrors verdictKey(0, spot) in AIDecisionSystem.cpp.
+		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(kSpot, 0), now, aiTick());
+		getNeeds(colonist)->get(NeedType::Energy).value = 5.0F;
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		ASSERT_TRUE(running(colonist, "human/sleep"));
+		ASSERT_NE(orderOption(colonist), nullptr);
+		EXPECT_EQ(orderOption(colonist)->status, OptionStatus::NoSource) << "no known way to the spot at this decision";
+		ASSERT_NE(held(colonist), nullptr) << "behind the critical need the order waits";
+
+		// He learns something while he sleeps: his belief moves, and the verdict made under the old one is forgotten.
+		++memory->beliefVersion;
+		finishAction(colonist);
+		for (int tick = 0; tick < 10 && !running(colonist, "relieve_at_target"); ++tick) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(running(colonist, "relieve_at_target")) << "the order runs once the need lets him go";
+	}
+
+	// A second order replaces the first even when it cannot be done: he stops the first, the second is dropped, and he
+	// decides for himself.
+	TEST_F(PlayerOrderTest, AnOrderThatCannotBeDoneStillReplacesTheRunningOne) {
+		const auto colonist = createActingColonist(kStart);
+		ASSERT_EQ(relieveAt(colonist, kSpot), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "relieve_at_target"));
+		ASSERT_EQ(getTask(colonist)->state, TaskState::Moving);
+
+		ASSERT_EQ(relieveAt(colonist, {5000.0F, 5000.0F}), AIDecisionSystem::OrderRefusal::None);
+		world->update(kTick);
+
+		EXPECT_EQ(held(colonist), nullptr) << "the second order is dropped";
+		EXPECT_FALSE(running(colonist, "relieve_at_target")) << "the first order is not carried on";
+		for (int tick = 0; tick < 20; ++tick) {
+			world->update(kTick);
+			ASSERT_FALSE(running(colonist, "relieve_at_target")) << "tick " << tick;
+		}
+	}
+
+	// An order on the ground takes a place, not a thing.
+	TEST_F(PlayerOrderTest, AnOrderTakesTheKindOfTargetItIsGivenOn) {
+		const auto colonist = createActingColonist(kStart);
+		ChainTarget thing;
+		thing.kind = ChainTarget::Kind::Thing;
+		thing.key = 7;
+		thing.position = kSpot;
+		thing.goal = kSpot;
+		EXPECT_EQ(
+			world->getSystem<AIDecisionSystem>().issueOrder(colonist, ecs::testing::shippedEntries().findOrder("relieve_here"), thing),
+			AIDecisionSystem::OrderRefusal::WrongTarget
+		);
+		EXPECT_EQ(held(colonist), nullptr);
 	}
 
 	// The order's chain runs to its end at the spot he was sent to, though no need of his seeks there (an order is no need

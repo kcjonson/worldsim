@@ -925,9 +925,6 @@ namespace world_sim {
 		if (!order.valid()) {
 			return refuse("order: no order named \"" + name + "\"");
 		}
-		if (m_ctx.entries->orders[order.index].on.kind != assets::OrderTarget::Kind::Ground) {
-			return refuse("order: \"" + name + "\" is given on a thing; this verb gives orders on the ground");
-		}
 		glm::vec2 at = position->value;
 		if (hasParam(cmd, "at")) {
 			const std::vector<Foundation::Vec2> points = parsePointList(param(cmd, "at"));
@@ -949,6 +946,8 @@ namespace world_sim {
 				return refuse("order: #" + param(cmd, "colonist") + " is under direct control");
 			case ecs::AIDecisionSystem::OrderRefusal::NoSuchOrder:
 				return refuse("order: no order named \"" + name + "\"");
+			case ecs::AIDecisionSystem::OrderRefusal::WrongTarget:
+				return refuse("order: \"" + name + "\" is given on a thing; this verb gives orders on the ground");
 		}
 		LOG_INFO(Game, "[DevAPI] order: #%llu %s at (%.1f, %.1f)", static_cast<unsigned long long>(id), name.c_str(), at.x, at.y);
 		return {};

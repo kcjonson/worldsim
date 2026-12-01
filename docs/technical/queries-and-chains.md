@@ -1215,10 +1215,10 @@ State survives in two places only, and both belong to the world or the goods rat
 
 - On the thing worked. A blueprint's `workDone` keeps what was built.
 - On the goods carried. A work task carrying cargo toward a root (a haul past its pickup, a cut
-  carrying what earlier cuts of its gathering landed) that is interrupted by a need, with the goods
-  kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
+  carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
+  the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
   and in-flight for the goods held ([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
-  Another need task keeps the record; the carry-in to the record's root, item, and destination, or a
+  Another need task or an order keeps the record; the carry-in to the record's root, item, and destination, or a
   further cut for that root and item, adopts it, taking its instance id and claims; any other selection
   discards it; and while an `asleep` action runs, the record counts for no one else. Resuming is that
   adoption, a new task under the old identity, not a replay of the old chain from its step.
@@ -1746,13 +1746,21 @@ orders are unavailable to a colonist in a low-mood episode.
 
 An order given is held on the colonist and offered at each of his decisions on the `player_order` rung, its
 target the one given, so it waits behind anything the ladder ranks above it and runs once nothing does. Its
-option is its running chain by the order and the target. Only a colony member is given an order, and one held by
-a human who leaves the colony and has not started is dropped. There is no queue of orders: a second order
-replaces the first. The order is dropped when:
+option is its running chain by the order and the target, so an order's chain walks first to that target: a chain
+whose first `go`, through `run` and `have` steps, asks a query is a load error. An order takes the target its `on`
+names: a place for an order on the ground, a remembered thing with the capability for one on a capability. Only a
+colony member is given an order. There is no queue of orders: a second order replaces the first, and a running
+order's chain whose order the colonist no longer holds (replaced or dropped) is held against nothing, so it is
+taken off at his next decision once a non-interruptable action finishes, whether or not the second order can be
+done. An order keeps the colonist's suspended work as a need's chain does, so he goes back to that work after it.
+The order is dropped when:
 
 - its chain ends, finished or refused as it starts; a refused order leaves no refusal on its target;
-- its option cannot be done at a decision (no known way to its target, no target), or its route fails;
+- once started, its option cannot be done at a decision (no known way to its target, no target), or its route fails;
+- not yet started, its option cannot be done at a decision where nothing on a higher rung is selectable, so it is
+  what he would do; behind a higher rung it waits, since what keeps it from him may pass first;
 - another option takes the colonist from its chain, since orders keep nothing;
+- the colonist leaves the colony, at his next decision; a running order's chain is then taken off as above;
 - the player takes direct control, which wins over an order; a colonist under direct control is given none.
 
 ---
@@ -2558,10 +2566,12 @@ Rules from the first build of colony membership:
   interruption drops it, whatever the action; a need's task or chain he is running goes on.
 - 2026-11-30: The goals count what the colony knows from its members' memories alone.
 - 2026-11-30: An order given is held on the colonist and offered at each decision on the `player_order` rung until its chain ends; one not started waits behind the rungs above it.
-- 2026-11-30: A second order replaces the first; there is no queue of orders.
-- 2026-11-30: An order whose chain is refused as it starts, whose option cannot be done at a decision, or whose route fails is dropped, and leaves no refusal on its target.
+- 2026-11-30: A second order replaces the first, whether or not it can be done; there is no queue of orders, and a running order's chain whose order is no longer held is taken off at the next decision.
+- 2026-11-30: An order whose chain is refused as it starts, or whose route fails, is dropped, and leaves no refusal on its target; one that cannot be done at a decision is dropped once started, and before that only where nothing on a higher rung is selectable.
 - 2026-11-30: Direct control wins over an order: taking it drops the order, and a colonist under it is given none.
-- 2026-11-30: A human who leaves the colony drops an order he holds and has not started; one whose chain runs goes on to its end.
+- 2026-11-30: A human who leaves the colony drops the order he holds at his next decision, and a running order's chain is taken off as for a replaced order.
+- 2026-11-30: An order takes the target its `on` names (a place on the ground, a remembered thing with the capability), and an order's chain whose first `go` asks a query is a load error.
+- 2026-11-30: An order keeps the colonist's suspended work as a need's chain does.
 
 The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
 

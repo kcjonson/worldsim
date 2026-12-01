@@ -79,8 +79,11 @@ All of it is on `main` and on this branch.
   `relieve_at_target`, which performs `human/urinate`). An order given (`AIDecisionSystem::issueOrder`, the dev
   `order` verb) is the `PlayerOrder` component on the colonist, offered on the `player_order` rung
   (`DecisionRungs::playerOrder`) at each decision as a chain option of kind `ChainEntryKind::Order`, and dropped when
-  its chain ends, is refused, or cannot be done, when another option takes him from it, when he takes direct
-  control or leaves the colony, and when the library is rewired. A second order replaces the first.
+  its chain ends, is refused, or cannot be done (before it starts, only when nothing above its rung is
+  selectable), when another option takes him from it, when he takes direct control or leaves the colony, and when
+  the library is rewired. A second order replaces the first, and a running order's chain whose order he no longer
+  holds is taken off. An order keeps his suspended work as a need does; an order's chain whose first `go` asks a
+  query is a load error.
 - Config: `assets/config/work/categories.xml`, the seven work categories as `<category>` entries (ids,
   labels, order, `canDisable`; ticket 37 deleted `legacy/work-types.xml`, `WorkTypeRegistry`, and
   `<WorkCategoryOrder>`, with the work types, which nothing read, and `Skills::canPerformWorkType`), and

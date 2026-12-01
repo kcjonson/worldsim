@@ -207,6 +207,7 @@ namespace assets {
 				resolveCreatures();
 				checkNeedReferences();
 				checkChains();
+				checkOrderChains();
 				checkQueryBounds();
 			}
 			if (!result.errors.empty()) {

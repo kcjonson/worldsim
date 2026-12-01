@@ -711,10 +711,38 @@ namespace ecs {
 			decision, {.chain = entry.chain.handle, .kind = ChainEntryKind::Order, .order = held->order, .target = held->target}, option,
 			entry.chain.handle.index, trace
 		);
-		// One that cannot be done now is not offered again at every decision: the player gives it again.
-		if (trace.options.back().status != OptionStatus::Available) {
+		// A started one that cannot be done now is not offered again at every decision: the player gives it again. One
+		// not started is settled once the selection shows whether it was what he would do (settleUnstartedOrder).
+		if (held->started && trace.options.back().status != OptionStatus::Available) {
 			dropOrder(decision.entity, "it cannot be done");
 		}
+	}
+
+	void AIDecisionSystem::settleUnstartedOrder(EntityID colonist, const DecisionTrace& trace, const EvaluatedOption* selected) {
+		const auto* held = world->getComponent<PlayerOrder>(colonist);
+		if (held == nullptr || held->started) {
+			return;
+		}
+		const auto order = std::ranges::find_if(trace.options, [this](const EvaluatedOption& option) {
+			return option.taskType == TaskType::Chain && option.chainOffer < chainOffers.size() &&
+				   chainOffers[option.chainOffer].kind == ChainEntryKind::Order;
+		});
+		if (order == trace.options.end() || order->status == OptionStatus::Available || order->status == OptionStatus::Selected) {
+			return;
+		}
+		// Behind a higher rung he could not have taken it anyway, and what keeps it from him (a route verdict, where he
+		// stands) may pass by the time that rung lets him go: it waits.
+		if (selected == nullptr || selected->tier >= m_rungs.playerOrder) {
+			dropOrder(colonist, "it cannot be done");
+		}
+	}
+
+	bool AIDecisionSystem::runsAnOrderNotHeld(EntityID colonist, const Task& task) const {
+		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Order) {
+			return false;
+		}
+		const auto* held = world->getComponent<PlayerOrder>(colonist);
+		return held == nullptr || held->order != task.chain.order || !sameChainTarget(held->target, task.chain.target);
 	}
 
 	void AIDecisionSystem::dropOrder(EntityID colonist, const char* why) {
@@ -739,6 +767,15 @@ namespace ecs {
 		}
 		if (world->hasComponent<PlayerControlled>(colonist)) {
 			return OrderRefusal::UnderDirectControl;
+		}
+		// An order on the ground takes a place; one on a capability, a thing he remembers that has it.
+		const assets::OrderTarget& on = library->orders[order.index].on;
+		const bool				   fits = on.kind == assets::OrderTarget::Kind::Ground
+											  ? target.kind == ChainTarget::Kind::Place
+											  : target.kind == ChainTarget::Kind::Thing &&
+							(m_registry.getCapabilityMask(target.defNameId) & (1U << static_cast<unsigned>(on.capability))) != 0;
+		if (!fits) {
+			return OrderRefusal::WrongTarget;
 		}
 		// No queue of player commands: a second order replaces the first.
 		if (auto* held = world->getComponent<PlayerOrder>(colonist)) {
@@ -1152,8 +1189,8 @@ namespace ecs {
 	) {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		// A need keeps the suspended record; any other selection discards it.
-		if (task.suspended && offer.needs == 0) {
+		// A need or an order keeps the suspended record; any other selection discards it.
+		if (task.suspended && !keepsSuspendedWork(offer)) {
 			m_claims.retire(task.suspended->instanceId);
 			task.discardSuspended();
 		}

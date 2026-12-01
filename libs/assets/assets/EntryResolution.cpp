@@ -426,6 +426,38 @@ namespace assets::entry_loading {
 		}
 	}
 
+	void Loader::checkOrderChains() {
+		const EntryLibrary& library = result.library;
+		// The first `go` the chain reaches, through `run` and `have` steps (a `have` counted as unmet); none when it acts
+		// before it walks. Bounded, since a chain that runs itself is checkChains' error.
+		const auto firstGo = [&library](auto& self, EntryHandle<ChainEntry> chain, int depth) -> const GoStep* {
+			if (!chain.valid() || depth > 8) {
+				return nullptr;
+			}
+			for (const ChainStep& step : library.chains[chain.index].steps) {
+				if (const auto* go = std::get_if<GoStep>(&step.step)) {
+					return go;
+				}
+				const EntryHandle<ChainEntry> nested = std::holds_alternative<HaveStep>(step.step) ? std::get<HaveStep>(step.step).fetch.handle
+													   : std::holds_alternative<RunStep>(step.step) ? std::get<RunStep>(step.step).chain.handle
+																									: EntryHandle<ChainEntry>{};
+				if (const GoStep* go = self(self, nested, depth + 1)) {
+					return go;
+				}
+			}
+			return nullptr;
+		};
+		for (const OrderEntry& order : library.orders) {
+			const GoStep* go = firstGo(firstGo, order.chain.handle, 0);
+			if (go != nullptr && go->query.has_value()) {
+				fail(
+					order.file + ": " + entryLabel("order", order.id) + " chain " + inQuotes(order.chain.written) + " walks first to query " +
+					inQuotes(go->query->written) + "; an order's chain walks to the target it is given (go to=\"target\")"
+				);
+			}
+		}
+	}
+
 	void Loader::checkQueryBounds() {
 		const EntryLibrary& library = result.library;
 		std::vector<bool>	ranked(library.queries.size(), false);
