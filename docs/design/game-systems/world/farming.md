@@ -74,7 +74,7 @@ What the shared tools do (snapping, brush shapes and sizes, turning painted stro
 
 - The config strip carries, beside the shared mode picker, Add and Subtract toggle, and brush controls, an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
 - Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field may have holes.
-- A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that overlaps a field adds to it ([Reshaping a placed field](#reshaping-a-placed-field)); where it crosses anything else here, the overlap is left out of the field and shown so.
+- A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that overlaps a field adds to it ([Reshaping a placed field](#reshaping-a-placed-field)); one that overlaps anything else here is an invalid shape, red with its reason, and places nothing.
 - Drawing a field with no crop picked is fine. When the field is finished its panel opens with the crop picker.
 
 ### Row direction and layout
@@ -114,9 +114,9 @@ A readout at the pointer gives the numbers in a line: `Fertility 72%  Loam  Damp
 ### What a field can't hold
 
 - Open water deeper than the field's crops tolerate. Water is what the terrain polygons say it is. A field may run into the wet margin of a river or lake (ground that is saturated, or under standing water no deeper than a wading depth); only a crop that tolerates standing water is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`). Deeper water is left out of the field when it is drawn.
-- Foundations, built or blueprint. Drawing over one leaves it out. A foundation drawn later over part of a field takes that ground from the field: its config strip says so while drawing (`Takes 40 m2 from Field 2`), and the stands there are cleared with the rest of the footprint ([Reshaping a placed field](#reshaping-a-placed-field)).
+- Foundations, built or blueprint. A field overlapping one is an invalid shape, and so is a foundation drawn over a field. A building on field ground goes there after the field is made smaller with a subtract ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Other zones (above).
-- Ground that can't be worked. Water beyond the crop's tolerance and foundations are cut from the field when it is drawn. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
+- Ground that can't be worked. Water beyond the crop's tolerance is cut from the field when it is drawn, and a field can't be drawn over a foundation. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
 
 Trees, rocks, bushes, wild plants, and loose items don't stop a field being drawn. They're cleared.
 
@@ -145,7 +145,7 @@ A field is one polygon the player drew and one keep-clear area for its whole lif
 
 The tilled and sown parts of a field are shapes derived from these states, for drawing and for cutting work strips. They are never objects. Because the state belongs to the ground, merging, splitting, or subtracting a field never loses progress: the reshaped field reads the states where they lie.
 
-Unworkable ground comes three ways. Water beyond the crop's tolerance, and foundations, are cut from the field when it is drawn and are not part of it. Bare rock, or Stoniness above a limit, takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is subtracted from the field as a hole.
+Unworkable ground comes three ways. Water beyond the crop's tolerance is cut from the field when it is drawn and is not part of it. Bare rock, or Stoniness above a limit, takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is subtracted from the field as a hole.
 
 The config strip lists what a finished field will clear before the player commits it, as counts (`Clears 3 trees, 12 berry bushes, 2 rocks`), so nobody loses a berry thicket by surprise.
 
