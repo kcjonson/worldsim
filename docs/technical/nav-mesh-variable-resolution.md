@@ -681,7 +681,12 @@ corners, of two limits or of two blocked rings, is its corner gap.
 ticket and stands in the awaiting-route state until it comes, or, replanning a route he is
 walking, keeps walking it and joins the new one where he stands. A target inside a placed
 obstacle is routed to its stand point; one inside a built wall to both of its stand points in one
-request, every time he asks, so the answer is the side he can get to. A "no known way" answer
+request, every time he asks, so the answer is the side he can get to. A target on open ground
+closer to a built wall, a placed obstacle, water, or the meshed area's edge than his disc fits is
+routed to the nearest point where the disc does stand (the clearance `WallCollisionSystem` holds
+him to), within a disc's width of it and on its side of every wall, or to none when there is no
+such point; open ground his disc fits is its own stand point, and a
+wander point is only ever one of those. A "no known way" answer
 is a verdict on that target for that colonist, remembered until the label epoch or his belief
 moves, and a target with a live verdict is not asked about again. A need's source is chosen by
 one nearest-of route request over the nearest few remembered sources (by straight line) that
