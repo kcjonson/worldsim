@@ -302,9 +302,7 @@ private:
 		struct Inventory& inventory
 	);
 
-	/// Start a need-fulfillment action (Hunger/Energy).
-	/// Extracted from startAction's FulfillNeed switch; handles the inventory-food, harvestable-food,
-	/// and sleep cases.
+	/// Start a need-fulfillment action (Hunger): food from the pack, a pile or box, or a harvestable.
 	void startNeedAction(
 		struct Task& task,
 		struct Action& action,

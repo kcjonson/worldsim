@@ -185,7 +185,13 @@ namespace ecs::test {
 		registry.updateGoal(cut, [&](GoalTask& goal) { goal.acceptedDefNameIds = {stone}; });
 
 		colonist(seeingTo(NeedType::Thirst, root, stone, 4), {});
-		colonist(seeingTo(NeedType::Energy, root, stone, 5), {});
+		// A sleeper is on the sleeping chain, bound for sleep.
+		Task sleeping = seeingTo(NeedType::Energy, root, stone, 5);
+		sleeping.type = TaskType::Chain;
+		sleeping.needToFulfill = NeedType::Count;
+		sleeping.chain.entryKind = ChainEntryKind::Need;
+		sleeping.boundForSleep = true;
+		colonist(sleeping, {});
 		colonist(cutting(cut, root, stone, 2), {});
 		Task stranded = cutting(cut, root, stone, 3);
 		stranded.navState = NavState::CantFindWayTo;

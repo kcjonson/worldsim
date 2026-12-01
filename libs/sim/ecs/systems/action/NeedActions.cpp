@@ -150,14 +150,6 @@ namespace ecs {
 				break;
 			}
 
-			case NeedType::Energy: {
-				// Check if at current position (ground fallback) or at a bed
-				bool  isGroundFallback = (task.targetPosition == position.value);
-				float quality = isGroundFallback ? actionEntries.groundSleepQuality : 1.0F;
-				action = Action::Sleep(actionEntries, quality);
-				break;
-			}
-
 			case NeedType::Count:
 				// Invalid need type - shouldn't happen
 				LOG_ERROR(Engine, "[Action] Invalid need type in task: %d", static_cast<int>(task.needToFulfill));

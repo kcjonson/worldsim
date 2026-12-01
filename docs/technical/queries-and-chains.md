@@ -610,7 +610,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <prefer fact="sleep_quality" below="1"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>
@@ -705,8 +705,11 @@ Any known latrine is taken before a spot on the ground, at any distance. With no
 off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
 for the next one, and with no spot left the colonist relieves itself where it stands.
 
-Sleep takes any known bed before the ground, at any distance, and the ground where the colonist stands
-when it knows none.
+Sleep takes any known bed it can get to before the ground, at any distance, the nearest by straight line, and the
+ground where the colonist stands when it knows none it can get to. A bed is not claimed, so two colonists may lie
+down in one. A sleep on the ground starts where the colonist stands, with no walk; one walked to a bed is
+[re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
+lie down.
 
 Drinking and washing are separate chains, so a colonist low on both takes the critical one first, else
 the one whose behavior is included first
@@ -2524,6 +2527,13 @@ Rules from the first build of relieving:
 - 2026-11-30: A chain several needs name is shown by a critical need first, then the earliest in the hand-written code's
   need order, replacing "the lowest".
 - 2026-11-30: A relief spot with a route verdict is passed over for the next spot (owner ruling).
+
+Rules from the first build of sleeping:
+
+- 2026-11-30: A creature is bound for sleep from the moment a chain whose next action is `asleep` takes its task until
+  that action ends, so its suspended record holds nothing from the decision on, its walk to a bed included.
+- 2026-11-30: A sleep walked to a bed is re-checked on arrival as relief is; with Energy no longer below seek there,
+  the colonist does not lie down (owner ruling, as for relief).
 
 Rules from the first build of colony membership:
 

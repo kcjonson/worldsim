@@ -580,7 +580,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, EnergyNeedUsesGroundFallback) {
-		auto colonist = createColonist({5.0F, 5.0F});
+		auto colonist = createHuman({5.0F, 5.0F});
 
 		// No sleepable entities in memory - Energy should use ground fallback
 		// Use a lower value to ensure it's actionable (different needs may have different thresholds)
@@ -593,8 +593,8 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Energy);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/sleep"));
 
 		// Target should be current position (ground fallback)
 		EXPECT_FLOAT_EQ(task->targetPosition.x, 5.0F);
@@ -602,6 +602,7 @@ namespace ecs::test {
 
 		// Should immediately be in Arrived state (no movement needed)
 		EXPECT_EQ(task->state, TaskState::Arrived);
+		EXPECT_EQ(task->reason, "Energy at 20% (using ground)");
 	}
 
 	TEST_F(AIDecisionSystemTest, BladderNeedUsesGroundFallback) {
@@ -644,7 +645,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, CriticalEnergyUsesGroundFallback) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Critical energy with no bed available
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -656,8 +657,8 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Energy);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/sleep"));
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
 
@@ -1033,10 +1034,11 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, MovementTargetDeactivatedForArrivedTask) {
 		auto colonist = createColonist({5.0F, 5.0F});
 
-		// Energy with no bed - will use ground fallback (already at position)
-		setNeedValue(colonist, NeedType::Hunger, 100.0F);
+		// Hunger with food in the pack - eats where he stands (already at position)
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		setNeedValue(colonist, NeedType::Hunger, 20.0F); // Actionable, eats from the pack
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
-		setNeedValue(colonist, NeedType::Energy, 20.0F); // Actionable, uses ground fallback
+		setNeedValue(colonist, NeedType::Energy, 100.0F);
 		setNeedValue(colonist, NeedType::Bladder, 100.0F);
 
 		world->update(0.016F);
@@ -1727,7 +1729,7 @@ namespace ecs::test {
 		const EvaluatedOption* energyOption = nullptr;
 		const EvaluatedOption* bladderOption = nullptr;
 		for (const auto& option : trace->options) {
-			if (option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Energy) {
+			if (option.taskType == TaskType::Chain && option.needType == NeedType::Energy) {
 				energyOption = &option;
 			} else if (option.taskType == TaskType::Chain && option.needType == NeedType::Bladder) {
 				bladderOption = &option;
@@ -3216,6 +3218,11 @@ namespace ecs::test {
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
 			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, ecs::testing::shippedActions(), kTestRngSeed);
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			shippedChains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			);
+			ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
+			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 		}
 
 		void TearDown() override {
@@ -3252,6 +3259,8 @@ namespace ecs::test {
 		Action*			getAction(EntityID entity) { return world->getComponent<Action>(entity); }
 		NeedsComponent* getNeeds(EntityID entity) { return world->getComponent<NeedsComponent>(entity); }
 
+		// The decision and the actions hold the shipped chains, so they go after the world.
+		ecs::testing::WiredChains shippedChains;
 		std::unique_ptr<World>	  world;
 		static constexpr uint32_t kTestRngSeed = 42;
 	};
@@ -3426,6 +3435,7 @@ namespace ecs::test {
 	/// task assigned → movement → arrival → action → completion → new task
 	TEST_F(AIActionIntegrationTest, FullNeedFulfillmentCycle) {
 		auto colonist = createColonist({0.0F, 0.0F});
+		world->addComponent<Appearance>(colonist, Appearance{"Human"});
 
 		// Use ground fallback (Energy) to simplify - no movement needed
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -3439,11 +3449,11 @@ namespace ecs::test {
 		auto* task = getTask(colonist);
 		auto* action = getAction(colonist);
 
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Energy);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "human/sleep"));
 		EXPECT_EQ(task->state, TaskState::Arrived);
 		EXPECT_TRUE(action->isActive());
-		EXPECT_EQ(action->type, ActionType::Sleep);
+		EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/sleep"));
 
 		// Sleep action takes 8 seconds
 		// Run updates to complete it
@@ -3453,7 +3463,7 @@ namespace ecs::test {
 
 		// After sleep completes, energy should be restored
 		auto* needs = getNeeds(colonist);
-		EXPECT_GT(needs->energy().value, 20.0F) << "Energy should have been restored by sleep action";
+		EXPECT_GT(needs->get(NeedType::Energy).value, 20.0F) << "Energy should have been restored by sleep action";
 
 		// And a new task should be assigned (wander, since all needs satisfied)
 		EXPECT_TRUE(task->isActive());
@@ -3769,7 +3779,7 @@ namespace ecs::test {
 		EXPECT_TRUE(actions.pickup().freeHands) << "Pickup action should need hands";
 		EXPECT_TRUE(actions.craft().freeHands) << "Craft action should need hands";
 		EXPECT_TRUE(actions.harvest().freeHands) << "Harvest action should need hands";
-		EXPECT_FALSE(actions.sleep().freeHands) << "Sleep action should NOT need hands";
+		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/sleep")).freeHands) << "Sleep action should NOT need hands";
 		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/urinate")).freeHands) << "Relieving should NOT need hands";
 		EXPECT_TRUE(actions.eat().freeHands) << "Eat action should need hands";
 	}
@@ -5370,16 +5380,16 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Energy);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
 		ASSERT_TRUE(action->isActive());
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		const glm::vec2 bedSpot = task->targetPosition;
 
 		const Stillness still = stepThroughAction(colonist, bedSpot);
 		EXPECT_FALSE(action->isActive()) << "the sleep never finished";
 		EXPECT_EQ(still.maxSpeed, 0.0F) << "the sleeper kept a walking velocity";
 		EXPECT_LT(still.maxDrift, 1e-4F) << "the sleeper slid away from where it lay down";
-		EXPECT_FLOAT_EQ(getNeeds(colonist)->energy().value, 50.0F) << "ground sleep restores 30, every time";
+		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Energy).value, 50.0F) << "ground sleep restores 30, every time";
 	}
 
 	TEST_F(NeedActionInPlaceTest, ToiletStartedMidStrideLeavesBioPileUnderColonist) {
@@ -5421,10 +5431,10 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Energy);
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		world->update(kTick);
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		getNeeds(colonist)->get(NeedType::Digestion).value = 5.0F;
 		world->update(kTick);
@@ -5435,7 +5445,7 @@ namespace ecs::test {
 		stepThroughAction(colonist, squatSpot);
 		EXPECT_FALSE(action->isActive()) << "the toilet action never finished";
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Digestion).value, 5.0F) << "the toilet task ended undone";
-		EXPECT_LT(getNeeds(colonist)->energy().value, 25.0F) << "the interrupted sleep paid out";
+		EXPECT_LT(getNeeds(colonist)->get(NeedType::Energy).value, 25.0F) << "the interrupted sleep paid out";
 		bool bioPile = false;
 		for (auto [entity, appearance] : world->view<Appearance>()) {
 			bioPile = bioPile || appearance.defName == "Misc_BioPile";
@@ -5453,8 +5463,8 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Energy);
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		getNeeds(colonist)->get(NeedType::Thirst).value = 5.0F;
 		world->update(kTick);
@@ -5464,14 +5474,14 @@ namespace ecs::test {
 
 		for (int i = 0; i < 400 && !performing(colonist, "common/drink"); ++i) {
 			world->update(kTick);
-			EXPECT_NE(action->type, ActionType::Sleep) << "the Sleep came back";
+			EXPECT_FALSE(performing(colonist, "human/sleep")) << "the Sleep came back";
 		}
 		ASSERT_TRUE(performing(colonist, "common/drink")) << "never began drinking on arrival";
 		for (int i = 0; i < 200 && action->isActive(); ++i) {
 			world->update(kTick);
 		}
 		EXPECT_GT(getNeeds(colonist)->get(NeedType::Thirst).value, 5.0F) << "the drink task ended undone";
-		EXPECT_LT(getNeeds(colonist)->energy().value, 25.0F) << "the interrupted sleep paid out";
+		EXPECT_LT(getNeeds(colonist)->get(NeedType::Energy).value, 25.0F) << "the interrupted sleep paid out";
 	}
 
 	TEST_F(NeedActionInPlaceTest, GrubbyColonistWalksToKnownWaterAndWashes) {
@@ -5699,6 +5709,19 @@ namespace ecs::test {
 
 		[[nodiscard]] float need(EntityID colonist, NeedType type) { return getNeeds(colonist)->get(type).value; }
 
+		/// A bed he remembers at kPile, 6 m from where he stands, of a sleepable definition.
+		void rememberBed(EntityID colonist) {
+			auto& registry = assets::AssetRegistry::Get();
+			if (registry.getDefinition("Test_Bed") == nullptr) {
+				assets::AssetDefinition bed;
+				bed.defName = "Test_Bed";
+				bed.capabilities.sleepable = assets::SleepableCapability{};
+				registry.registerTestDefinition(std::move(bed));
+			}
+			const uint32_t bed = registry.getDefNameId("Test_Bed");
+			world->getComponent<Memory>(colonist)->rememberWorldEntity(kPile, bed, registry.getCapabilityMask(bed));
+		}
+
 		[[nodiscard]] int piles() {
 			int count = 0;
 			for (auto [entity, appearance] : world->view<Appearance>()) {
@@ -5786,6 +5809,58 @@ namespace ecs::test {
 		EXPECT_TRUE(started.empty());
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Bladder), 90.0F);
 		EXPECT_EQ(piles(), 0);
+	}
+
+	// A bed 6 m off is taken before the ground he stands on: he walks there, lies down asleep, and the bed's quality pays
+	// the whole 60 at the end.
+	TEST_F(ReliefOnArrivalTest, ATiredColonistWalksToHisBedAndSleepsThereAtItsQuality) {
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		EXPECT_EQ(getTask(colonist)->reason, "Energy at 20% (6m away)");
+		EXPECT_TRUE(getTask(colonist)->boundForSleep) << "bound for sleep from the choice, the walk included";
+
+		walkToTheEnd(colonist);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		EXPECT_TRUE(getTask(colonist)->boundForSleep);
+		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "asleep at the bed";
+		finishAction(colonist);
+		EXPECT_FALSE(getTask(colonist)->boundForSleep) << "awake once the sleep ends";
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Energy), 80.0F) << "a bed's quality is 1";
+		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"});
+	}
+
+	// Two tired colonists and one bed: a bed is not claimed, so both set out for it.
+	TEST_F(ReliefOnArrivalTest, TwoTiredColonistsBothSetOutForOneBed) {
+		const auto first = createActingColonist(kStart);
+		const auto second = createActingColonist(kStart + glm::vec2(0.0F, 1.0F));
+		rememberBed(first);
+		rememberBed(second);
+		getNeeds(first)->get(NeedType::Energy).value = 20.0F;
+		getNeeds(second)->get(NeedType::Energy).value = 20.0F;
+		world->update(kTick);
+		for (const EntityID colonist : {first, second}) {
+			EXPECT_TRUE(running(colonist, "human/sleep"));
+			EXPECT_LT(glm::distance(getTask(colonist)->chain.stepTarget.position, kPile), 0.5F) << "the bed";
+		}
+	}
+
+	// Set out for his bed, Energy restored on the way: he does not lie down where the walk ends. On main he slept whatever
+	// its level; the arrival re-check's difference, as for relief.
+	TEST_F(ReliefOnArrivalTest, SetOutForHisBedWithEnergyRestoredOnTheWayDoesNotLieDown) {
+		const auto colonist = createActingColonist(kStart);
+		rememberBed(colonist);
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
+		getNeeds(colonist)->get(NeedType::Energy).value = 90.0F;
+
+		walkToTheEnd(colonist);
+		EXPECT_FALSE(running(colonist, "human/sleep")) << "the trip ended where the walk did";
+		EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
+		world->update(kTick);
+		EXPECT_TRUE(started.empty());
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Energy), 90.0F);
 	}
 
 	// Set out for the bladder, restored on the way while the bowels crossed seek: that trip ends where the walk does, and
@@ -5878,12 +5953,12 @@ namespace ecs::test {
 		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
 		world->update(kTick);
 		const Action& action = *world->getComponent<Action>(colonist);
-		ASSERT_EQ(action.type, ActionType::Sleep);
+		ASSERT_TRUE(ecs::testing::isPerforming(action, "human/sleep"));
 		getNeeds(colonist)->get(NeedType::Bladder).value = 25.0F;
 		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
 		for (int tick = 0; tick < 40; ++tick) {
 			world->update(kTick);
-			ASSERT_EQ(action.type, ActionType::Sleep) << "woken at tick " << tick;
+			ASSERT_TRUE(ecs::testing::isPerforming(action, "human/sleep")) << "woken at tick " << tick;
 		}
 		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"}) << "no relief started while he slept";
 	}
@@ -5900,9 +5975,9 @@ namespace ecs::test {
 		world->update(kTick);
 		const Task*	  task = getTask(colonist);
 		const Action* action = world->getComponent<Action>(colonist);
-		ASSERT_EQ(task->needToFulfill, NeedType::Energy);
+		ASSERT_TRUE(running(colonist, "human/sleep"));
 		ASSERT_TRUE(action->isActive());
-		ASSERT_EQ(action->type, ActionType::Sleep);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
 
 		int		  decisions = 0;
 		glm::vec2 decidedSpot = task->targetPosition;
@@ -5962,21 +6037,20 @@ namespace ecs::test {
 		}
 
 		// With `need` at 20 (food in his pack keeps gather-food out of the way), the task he takes serves it at
-		// `expected`: Energy the hand-written needs code's, Bladder and Digestion the relief chains' (a Human's).
+		// `expected`: Energy the sleeping chain's, Bladder and Digestion the relief chains' (a Human's).
 		void expectNeedTarget(EntityID colonist, NeedType need, glm::vec2 expected) {
 			world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 			setNeedValue(colonist, need, 20.0F);
 			world->update(kTick);
 			const Task* task = getTask(colonist);
 			ASSERT_NE(task, nullptr);
-			if (need == NeedType::Energy) {
-				EXPECT_EQ(task->type, TaskType::FulfillNeed) << static_cast<int>(need);
-				EXPECT_EQ(task->needToFulfill, need);
-				EXPECT_EQ(task->targetPosition, expected) << static_cast<int>(need);
-				return;
-			}
 			EXPECT_EQ(task->type, TaskType::Chain) << static_cast<int>(need);
-			EXPECT_TRUE(running(colonist, need == NeedType::Bladder ? "human/relieve_bladder" : "human/relieve_bowels"));
+			EXPECT_TRUE(running(
+				colonist,
+				need == NeedType::Energy	  ? "human/sleep"
+				: need == NeedType::Bladder ? "human/relieve_bladder"
+											: "human/relieve_bowels"
+			));
 			EXPECT_EQ(task->chain.stepTarget.position, expected) << static_cast<int>(need);
 		}
 
@@ -6079,11 +6153,9 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 		for (const NeedType need : {NeedType::Energy, NeedType::Bladder}) {
-			// Energy is the hand-written needs code's, Bladder the relief chains'.
-			const TaskType taskType = need == NeedType::Energy ? TaskType::FulfillNeed : TaskType::Chain;
-			const auto*	   option = findOption(*trace, [need, taskType](const EvaluatedOption& o) {
-				   return o.taskType == taskType && o.needType == need;
-			   });
+			// Energy is the sleeping chain's, Bladder the relief chains'.
+			const auto* option =
+				findOption(*trace, [need](const EvaluatedOption& o) { return o.taskType == TaskType::Chain && o.needType == need; });
 			ASSERT_NE(option, nullptr);
 			EXPECT_NE(option->status, OptionStatus::NoSource) << static_cast<int>(need);
 			ASSERT_TRUE(option->targetPosition.has_value());
@@ -6359,34 +6431,22 @@ namespace ecs::test {
 		// The chunk gate: meshed ground in chunks that are not ready has no spot.
 		EXPECT_EQ(bothFrom(kStart, {kStart + glm::vec2(-6.0F, 0.0F)}, {}, unready), std::nullopt);
 
-		// Latrines: the decision takes the nearest it can reach (nearestAdmitted), wherever the water and the piles
-		// are, and so does the query, whose place facts read 0 on a thing. A latrine 0.25 m inside the shore line
+		// Latrines: the query takes the nearest it can reach, wherever the water and the piles are, as the
+		// hand-written finder did, its place facts reading 0 on a thing. A latrine 0.25 m inside the shore line
 		// against one farther on dry ground; then a near latrine against a far one ringed by bio piles.
 		const auto latrineFrom = [&](const std::vector<glm::vec2>& latrines, const std::vector<glm::vec2>& wastes) {
 			const EntityID knower = knowerOf(wastes, {});
 			for (const glm::vec2 latrine : latrines) {
 				addKnownEntity(knower, latrine, kToiletDefId, assets::CapabilityType::Toilet);
 			}
-			const Memory&				 memory = *world->getComponent<Memory>(knower);
-			std::vector<SourceCandidate> scratch;
-			std::vector<SourceCandidate> chosen;
-			collectWithCapability(
-				memory, assets::CapabilityType::Toilet, kStart, [](uint64_t, const KnownWorldEntity&) { return true; }, scratch
-			);
-			nearestAdmitted(
-				scratch,
-				chosen,
-				[&](SourceCandidate& candidate) { return nav->componentAt(candidate.position) == nav->componentAt(kStart); },
-				kNearestOfCount
-			);
 			const queries::QueryResult result = reliefQuery(knower, kStart, ready);
 			EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
-			EXPECT_FALSE(chosen.empty());
-			if (result.target() != nullptr && !chosen.empty()) {
-				EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
-				EXPECT_EQ(result.target()->position, chosen.front().position);
+			EXPECT_NE(result.target(), nullptr);
+			if (result.target() == nullptr) {
+				return kStart;
 			}
-			return chosen.empty() ? kStart : chosen.front().position;
+			EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
+			return result.target()->position;
 		};
 		ASSERT_LT(glm::length(onShore - kStart), 18.0F);
 		EXPECT_EQ(latrineFrom({onShore, {18.0F, 0.0F}}, {}), onShore);
@@ -6477,7 +6537,8 @@ namespace ecs::test {
 
 	// A reachable bed is taken before the ground he stands on, though it is 12 m off and the ground 0.
 	TEST_F(AIDecisionRiverTest, ReachableBedIsTakenBeforeTheGround) {
-		const auto		colonist = makeColonistBetweenRivers();
+		const auto colonist = makeColonistBetweenRivers();
+		makeHuman(colonist);
 		const glm::vec2 bed = kStart + glm::vec2(12.0F, 0.0F);
 		addKnownEntity(colonist, bed, kBedDefId, assets::CapabilityType::Sleepable);
 		expectNeedTarget(colonist, NeedType::Energy, bed);

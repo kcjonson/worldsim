@@ -2404,13 +2404,14 @@ namespace ecs::test {
 		world->addComponent<Position>(pile, Position{pilePos});
 		makeLoosePile(*world, pile, stoneId, pilePos, 5);
 		const EntityID sleeper = createColonist({-3.0F, 0.0F});
+		makeHuman(sleeper);
 		world->getComponent<Inventory>(sleeper)->addItem("Stone", 3);
 		decide(sleeper);
 		ASSERT_EQ(getTask(sleeper)->type, TaskType::Haul);
 		const uint64_t carryIn = getTask(sleeper)->instanceId;
 		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
 		decide(sleeper);
-		ASSERT_EQ(getTask(sleeper)->needToFulfill, NeedType::Energy);
+		ASSERT_TRUE(running(sleeper, "human/sleep"));
 		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
 
 		const EntityID other = createColonist({3.5F, 0.0F});
@@ -2420,7 +2421,7 @@ namespace ecs::test {
 		const auto	energy = [&] { return world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value; };
 		ASSERT_TRUE(run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
-			return energy() > 5.0F && getTask(sleeper)->needToFulfill != NeedType::Energy;
+			return energy() > 5.0F && !running(sleeper, "human/sleep");
 		})) << "he never woke";
 		run([&] {
 			mostStored = std::max(mostStored, store->getQuantity("Stone"));
@@ -3781,6 +3782,7 @@ namespace ecs::test {
 			root = craftRoot(station, stationPos, "Stone", 3);
 			childGoal(GoalType::Haul, root, station, stationPos, stoneId);
 			sleeper = createColonist({0.0F, 0.0F});
+			makeHuman(sleeper);
 			world->getComponent<Inventory>(sleeper)->addItem("Stone", 3);
 		}
 
@@ -3792,7 +3794,7 @@ namespace ecs::test {
 			carryIn = getTask(sleeper)->instanceId;
 			world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
 			decide(sleeper);
-			ASSERT_EQ(getTask(sleeper)->needToFulfill, NeedType::Energy);
+			ASSERT_TRUE(running(sleeper, "human/sleep"));
 			ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
 			ASSERT_EQ(getTask(sleeper)->suspended->instanceId, carryIn);
 		}
@@ -3810,6 +3812,31 @@ namespace ecs::test {
 		uint64_t		root = 0;
 		uint64_t		carryIn = 0;
 	};
+
+	// Bound for a bed metres off, the carrier holds nothing on his walk: another colonist is offered the goods then.
+	TEST_F(SleepReleaseTest, AnotherColonistIsOfferedWhatACarrierWalkingToHisBedCarries) {
+		assets::AssetDefinition bed;
+		bed.defName = "Bed";
+		bed.capabilities.sleepable = assets::SleepableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+		remember(sleeper, {8.0F, 0.0F}, "Bed", assets::CapabilityType::Sleepable);
+		decide(sleeper);
+		ASSERT_EQ(getTask(sleeper)->type, TaskType::Haul);
+		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
+		decide(sleeper);
+		ASSERT_TRUE(running(sleeper, "human/sleep"));
+		ASSERT_EQ(getTask(sleeper)->state, TaskState::Moving) << "walking to the bed";
+		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
+		EXPECT_EQ(indexedClaimsOf(sleeper), 0U) << "bound for sleep, its record holds nothing";
+		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
+
+		const EntityID other = createColonist({0.5F, 0.0F});
+		remember(other, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		decide(other);
+		ASSERT_EQ(getTask(other)->type, TaskType::Haul);
+		EXPECT_EQ(getTask(other)->haulQuantity, 3U) << "the whole need is offered while he walks";
+		EXPECT_EQ(getTask(sleeper)->state, TaskState::Moving) << "still on his walk";
+	}
 
 	TEST_F(SleepReleaseTest, AnotherColonistIsOfferedWhatASleeperCarries) {
 		carryThenSleep();

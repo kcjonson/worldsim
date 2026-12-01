@@ -12,6 +12,7 @@
 #include "../components/Task.h"
 #include "../components/Transform.h"
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 #include "ThoughtSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
@@ -91,6 +92,13 @@ namespace ecs::test {
 				vision->setUpdateInterval(1);
 				ActionSystem& actions = world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), seed);
 				world.registerSystem<ThoughtSourceSystem>(rules.types, seed).listenTo(actions, *vision);
+				shippedChains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				);
+				for (const std::string& error : shippedChains.errors) {
+					ADD_FAILURE() << error;
+				}
+				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), shippedChains);
 				thoughts->addArrivedObserver([this](EntityID who, const Thought& thought, ThoughtArrival arrival) {
 					if (who != colonist) {
 						return;
@@ -122,14 +130,24 @@ namespace ecs::test {
 				world.update(0.0F);
 			}
 
-			/// Sleeps where he stands, about the kind remembered under `sourceKey` (0 for the bare ground).
-			void sleep(uint64_t sourceKey) {
-				Task& task = *world.getComponent<Task>(colonist);
-				task.type = TaskType::FulfillNeed;
-				task.state = TaskState::Arrived;
-				task.needToFulfill = NeedType::Energy;
-				task.targetPosition = world.getComponent<Position>(colonist)->value;
-				task.needSourceKey = sourceKey;
+			/// Sleeps where he stands on the shipped sleeping chain, in the bed of definition `bed` he remembers there (0
+			/// for the bare ground).
+			void sleep(uint32_t bed) {
+				const glm::vec2 at = world.getComponent<Position>(colonist)->value;
+				ChainTarget		target;
+				target.kind = bed == 0 ? ChainTarget::Kind::Place : ChainTarget::Kind::Thing;
+				target.key = bed == 0 ? 0U : hashWorldEntity(at, bed);
+				target.defNameId = bed;
+				target.position = at;
+				target.goal = at;
+				const NeedMask energy = world.getComponent<NeedsComponent>(colonist)->bitOf(NeedType::Energy);
+				ASSERT_EQ(
+					ecs::testing::startChainAt(
+						world, ecs::testing::shippedEntries(), colonist, "human/sleep", 0,
+						{.target = target, .entryKind = ChainEntryKind::Need, .needs = energy}
+					),
+					ChainRun::Running
+				);
 				world.update(100.0F);
 			}
 
@@ -151,6 +169,8 @@ namespace ecs::test {
 			}
 
 			testing::TestThoughtTypes							rules;
+			// The actions hold the shipped chains, so they go after the world.
+			ecs::testing::WiredChains							shippedChains;
 			World												world;
 			TimeSystem*											time = nullptr;
 			ThoughtSystem*										thoughts = nullptr;
@@ -206,7 +226,6 @@ namespace ecs::test {
 		);
 		Harness		   harness(kActionTypes);
 		Memory&		   memory = *harness.world.getComponent<Memory>(harness.colonist);
-		const uint64_t bedKey = hashWorldEntity({0.0F, 0.0F}, bed);
 		memory.rememberWorldEntity({0.0F, 0.0F}, bed, registry.getCapabilityMask(bed));
 
 		harness.sleep(0);
@@ -219,7 +238,7 @@ namespace ecs::test {
 		EXPECT_EQ(harness.count("slept_rough", ThoughtArrival::Repeat), 1) << "a second night on the ground refreshes the first";
 		EXPECT_EQ(harness.count("first_night_there"), 1);
 
-		harness.sleep(bedKey);
+		harness.sleep(bed);
 		EXPECT_EQ(harness.count("slept_well"), 1);
 		EXPECT_EQ(harness.count("first_night_there"), 2) << "the first night in a bed is a first of its own";
 		EXPECT_EQ(harness.count("slept_rough"), 1);

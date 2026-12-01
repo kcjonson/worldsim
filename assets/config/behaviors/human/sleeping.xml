@@ -3,9 +3,22 @@
 <behavior id="sleeping" label="Sleeping">
   <need id="energy" label="Energy" seek="30" urgent="20" critical="10">
     <drains perGameMinute="0.05"/>
+    <satisfiedBy chain="sleep"/>
   </need>
 
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <chain id="sleep">
+    <go query="place_to_sleep"/>
+    <do action="sleep"/>
+  </chain>
+
+  <query id="place_to_sleep">
+    <from capability="sleepable"/>
+    <from place="here"/>
+    <prefer fact="sleep_quality" below="1"/>
+    <weigh fact="distance" by="-1"/>
+  </query>
+
+  <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>

@@ -105,9 +105,8 @@ namespace ecs {
 
 		/// The needs the hand-written needs code meets, which every colonist's creature has (NeedLevels refuses one
 		/// without them); a `<satisfiedBy>` row names the rest (AIDecisionSystem::actsOn).
-		static constexpr std::array<NeedType, 2> kActionableNeeds = {
+		static constexpr std::array<NeedType, 1> kActionableNeeds = {
 			NeedType::Hunger,
-			NeedType::Energy,
 		};
 
 		/// The needs, by slot.
@@ -145,10 +144,8 @@ namespace ecs {
 
 		/// Convenience accessors for the hand-written needs code
 		[[nodiscard]] Need& hunger() { return get(NeedType::Hunger); }
-		[[nodiscard]] Need& energy() { return get(NeedType::Energy); }
 
 		[[nodiscard]] const Need& hunger() const { return get(NeedType::Hunger); }
-		[[nodiscard]] const Need& energy() const { return get(NeedType::Energy); }
 
 		/// The creature's list this was built from, which every colonist of the creature shares: what a system holding
 		/// entries of a library resolves their need ids against once (NeedSlots).
