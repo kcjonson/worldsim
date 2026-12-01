@@ -10,6 +10,9 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/placement/SpatialIndex.h>
+#include <construction/ItemClearance.h>
+#include "nav/NavInputBuilder.h"
 #include <core/Vec2d.h>
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
@@ -103,7 +106,7 @@ namespace ecs {
 	}
 
 	glm::vec2 FootprintBounds::nearestOutside(glm::vec2 position, float margin) const {
-		if (!contains(position)) {
+		if (ring.size() < 3) {
 			return position;
 		}
 		const geometry::Vec2i64 point = geometry::quantize({position.x, position.y});
@@ -123,6 +126,10 @@ namespace ecs {
 		});
 		const auto millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 		const double marginMm = static_cast<double>(margin) * millimetersPerMeter;
+		// Outside by less than the margin is pushed too: a pile dropped there would lie across the edge.
+		if (edges.front().distanceMm >= marginMm && !contains(position)) {
+			return position;
+		}
 		// The ring is counter-clockwise, so the outside lies to the right of each edge.
 		const auto outwardNormal = [&](std::size_t start) {
 			const geometry::Vec2i64& from = ring[start];
@@ -165,20 +172,39 @@ namespace ecs {
 		return pastEdge(edges.front());
 	}
 
-	bool FootprintBounds::overlappedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const {
-		if (contains(position)) {
+	bool FootprintBounds::overlappedBy(const assets::AssetRegistry& registry, const assets::PlacedEntity& placed) const {
+		if (contains(placed.position)) {
 			return true;
 		}
-		const assets::AssetDefinition* def = registry.getDefinitionById(defNameId);
-		const float					   reach = def != nullptr ? def->collisionReachMeters() : 0.0F;
-		if (reach <= 0.0F || ring.empty() || position.x < min.x - reach || position.x > max.x + reach || position.y < min.y - reach ||
-			position.y > max.y + reach) {
+		const float reach = nav::placedObstacleReachMeters(registry);
+		if (ring.size() < 3 || placed.position.x < min.x - reach || placed.position.x > max.x + reach || placed.position.y < min.y - reach ||
+			placed.position.y > max.y + reach) {
 			return false;
 		}
-		const geometry::Vec2i64 point = geometry::quantize({position.x, position.y});
-		const double			reachMm = static_cast<double>(reach) * static_cast<double>(geometry::kMillimetersPerMeter);
-		for (std::size_t index = 0; index < ring.size(); ++index) {
-			if (geometry::closestOnSegment(point, ring[index], ring[(index + 1) % ring.size()]).distanceMm <= reachMm) {
+		const assets::AssetDefinition* def = registry.getDefinition(placed.defName);
+		if (def == nullptr) {
+			return false;
+		}
+		std::vector<glm::vec2> footprint;
+		geometry::Ring		   outline;
+		for (const assets::CollisionShape& collider : nav::placedObstacleColliders(*def, placed.traits.ageClass)) {
+			if (!nav::placedObstacleOutline(placed, collider, outline)) {
+				continue;
+			}
+			if (footprint.empty()) {
+				footprint.reserve(ring.size());
+				for (const geometry::Vec2i64& corner : ring) {
+					const auto meters = geometry::dequantize(corner);
+					footprint.emplace_back(meters.x, meters.y);
+				}
+			}
+			std::vector<glm::vec2> body;
+			body.reserve(outline.size());
+			for (const geometry::Vec2i64& corner : outline) {
+				const auto meters = geometry::dequantize(corner);
+				body.emplace_back(meters.x, meters.y);
+			}
+			if (construction::ringsMeet(body, footprint)) {
 				return true;
 			}
 		}
@@ -186,7 +212,18 @@ namespace ecs {
 	}
 
 	bool FootprintBounds::blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const {
-		return registry.hasCapability(defNameId, assets::CapabilityType::Harvestable) && overlappedBy(registry, defNameId, position);
+		if (!registry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
+			return false;
+		}
+		if (contains(position)) {
+			return true;
+		}
+		// The gate's reachers are the very positions a colonist remembers, so the match is exact up to rounding.
+		constexpr float kSamePlaceMeters = 0.001F;
+		return std::any_of(reachers.begin(), reachers.end(), [&](const Reacher& reacher) {
+			return reacher.defNameId == defNameId && std::abs(reacher.position.x - position.x) <= kSamePlaceMeters &&
+				   std::abs(reacher.position.y - position.y) <= kSamePlaceMeters;
+		});
 	}
 
 	GoalTaskRegistry& GoalTaskRegistry::Get() {

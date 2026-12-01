@@ -12,6 +12,8 @@
 #include "../components/Task.h"
 #include "../components/Transform.h"
 
+#include "nav/NavInputBuilder.h"
+
 #include <construction/BuilderSpots.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
@@ -25,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace ecs {
 
@@ -149,7 +152,11 @@ namespace ecs {
 				gatherSpawnedHarvestables();
 				gatheredSpawned = true;
 			}
-			const bool footprintClear = !checkFootprint || isFootprintClear(graphId);
+			std::optional<FootprintBounds> scanned;
+			if (checkFootprint && m_constructionWorld != nullptr) {
+				scanned = footprintBounds(graphId);
+			}
+			const bool footprintClear = !scanned.has_value() || isFootprintClear(*scanned);
 
 			const ConstructionDecision decision = decideConstructionPhase(blueprint, footprintClear, materialsDone);
 
@@ -173,8 +180,8 @@ namespace ecs {
 			const GoalStatus umbrellaStatus = decision.emitBuildGoal ? GoalStatus::Available : GoalStatus::Blocked;
 			const uint64_t	 umbrellaId = ensureUmbrellaGoal(entity, structure, blueprint, umbrellaStatus);
 
-			if (decision.emitClearGoals) {
-				emitClearGoals(entity, graphId, umbrellaId);
+			if (decision.emitClearGoals && scanned.has_value()) {
+				emitClearGoals(entity, *scanned, umbrellaId);
 			} else if (decision.emitMaterialGoals) {
 				// Footprint is clear: the clear-Harvest child is obsolete, drop it; keep the
 				// per-material Harvest children for what the manifest still lacks.
@@ -218,7 +225,7 @@ namespace ecs {
 			glm::vec2	position;
 		};
 		const auto&			  assetRegistry = assets::AssetRegistry::Get();
-		const float			  reach = assetRegistry.maxCollisionReachMeters();
+		const float			  reach = nav::placedObstacleReachMeters(assetRegistry);
 		std::vector<Standing> standing;
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
 			const glm::vec2				 low = site.min - glm::vec2{reach, reach};
@@ -235,7 +242,7 @@ namespace ecs {
 					// Copied out first: a removal moves the entities the query points at.
 					standing.clear();
 					for (const auto* placed : chunkIndex->queryRect(low.x, low.y, high.x, high.y)) {
-						if (site.overlappedBy(assetRegistry, assetRegistry.getDefNameId(placed->defName), placed->position)) {
+						if (site.overlappedBy(assetRegistry, *placed)) {
 							standing.push_back({placed->defName, placed->position});
 						}
 					}
@@ -363,35 +370,47 @@ namespace ecs {
 		m_spawnedHarvestables.clear();
 		const auto& assetRegistry = assets::AssetRegistry::Get();
 		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
-			(void)entity;
 			const uint32_t defNameId = assetRegistry.getDefNameId(appearance.defName);
-			if (assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
-				m_spawnedHarvestables.push_back({defNameId, position.value});
+			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable)) {
+				continue;
+			}
+			SpawnedHarvestable& spawned = m_spawnedHarvestables.emplace_back();
+			spawned.defNameId = defNameId;
+			spawned.placed.defName = appearance.defName;
+			spawned.placed.position = position.value;
+			spawned.placed.scale = appearance.scale;
+			spawned.placed.traits = appearance.traits;
+			if (const Rotation* rotation = world->getComponent<Rotation>(entity); rotation != nullptr) {
+				spawned.placed.rotation = rotation->radians;
 			}
 		}
 	}
 
-	bool ConstructionSystem::isFootprintClear(uint64_t foundationId) const {
-		if (m_constructionWorld == nullptr) {
-			// No topology wired (unit/headless contexts): there is no footprint to clear.
-			return true;
-		}
-
-		const FootprintBounds bounds = footprintBounds(foundationId);
-		auto&				  assetRegistry = assets::AssetRegistry::Get();
+	bool ConstructionSystem::isFootprintClear(FootprintBounds& bounds) const {
+		auto& assetRegistry = assets::AssetRegistry::Get();
+		bool  clear = true;
+		bounds.reachers.clear();
+		// Inside the ring blocks; outside it, a body reaching over the edge blocks and is listed for the clear goal.
+		const auto check = [&](uint32_t defNameId, const assets::PlacedEntity& placed) {
+			if (!assetRegistry.hasCapability(defNameId, assets::CapabilityType::Harvestable) || !bounds.overlappedBy(assetRegistry, placed)) {
+				return;
+			}
+			clear = false;
+			if (!bounds.contains(placed.position)) {
+				bounds.reachers.push_back({defNameId, placed.position});
+			}
+		};
 
 		for (const SpawnedHarvestable& spawned : m_spawnedHarvestables) {
-			if (bounds.blockedBy(assetRegistry, spawned.defNameId, spawned.position)) {
-				return false;
-			}
+			check(spawned.defNameId, spawned.placed);
 		}
 
 		if (m_placementExecutor == nullptr || m_processedChunks == nullptr) {
-			return true;
+			return clear;
 		}
 
-		// Widened by the farthest any collider reaches: a trunk standing outside may have its foot on the site.
-		const float reach = assetRegistry.maxCollisionReachMeters();
+		// Widened by the farthest any collider's outline reaches: a trunk standing outside may have its foot on the site.
+		const float reach = nav::placedObstacleReachMeters(assetRegistry);
 		const float minX = bounds.min.x - reach;
 		const float minY = bounds.min.y - reach;
 		const float maxX = bounds.max.x + reach;
@@ -409,16 +428,15 @@ namespace ecs {
 				world::ChunkCoordinate coord{cx, cy};
 				const auto* chunkIndex = m_processedChunks->contains(coord) ? m_placementExecutor->getChunkIndex(coord) : nullptr;
 				if (chunkIndex == nullptr) {
-					return false;
+					clear = false;
+					continue;
 				}
 				for (const auto* placed : chunkIndex->queryRect(minX, minY, maxX, maxY)) {
-					if (bounds.blockedBy(assetRegistry, assetRegistry.getDefNameId(placed->defName), placed->position)) {
-						return false;
-					}
+					check(assetRegistry.getDefNameId(placed->defName), *placed);
 				}
 			}
 		}
-		return true;
+		return clear;
 	}
 
 	bool ConstructionSystem::isWallHostBuilt(uint64_t segmentId) const {
@@ -454,27 +472,23 @@ namespace ecs {
 		return segment->state == construction::FoundationState::Built;
 	}
 
-	void ConstructionSystem::emitClearGoals(EntityID blueprintEntity, uint64_t foundationId, uint64_t umbrellaGoalId) {
-		if (m_constructionWorld == nullptr) {
-			return;
-		}
-
+	void ConstructionSystem::emitClearGoals(EntityID blueprintEntity, const FootprintBounds& bounds, uint64_t umbrellaGoalId) {
 		auto& registry = GoalTaskRegistry::Get();
 
-		// One Clear CHILD per blueprint, served by any harvestable a colonist knows inside the
-		// footprint; each such harvest removes its blocker. The goal keeps one identity until the
+		// One Clear CHILD per blueprint, served by any harvestable a colonist knows on the footprint
+		// (blockedBy); each such harvest removes its blocker. The goal keeps one identity until the
 		// footprint is empty (update() then retires it via retireChildGoals), so several colonists
-		// clearing different blockers never see it vanish under them. The yield stays with the
-		// colonist; once materials are due, it carries in any of it the site needs.
+		// clearing different blockers never see it vanish under them; only its list of what reaches
+		// over the edge follows the gate's latest scan. The yield stays with the colonist; once
+		// materials are due, it carries in any of it the site needs.
 		// The child hangs under the umbrella (parentGoalId set) so it is owned/cleaned alongside the
 		// blueprint without fighting the umbrella for the single-top-level-per-destination slot.
 		for (const auto* child : registry.getChildGoals(umbrellaGoalId)) {
 			if (child->type == GoalType::Clear) {
+				registry.updateGoal(child->id, [&bounds](GoalTask& goal) { goal.clearFootprint = bounds; });
 				return;
 			}
 		}
-
-		const FootprintBounds bounds = footprintBounds(foundationId);
 
 		GoalTask clearGoal;
 		clearGoal.type = GoalType::Clear;

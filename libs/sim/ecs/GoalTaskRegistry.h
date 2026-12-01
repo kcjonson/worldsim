@@ -27,7 +27,8 @@
 
 namespace assets {
 	class AssetRegistry;
-}
+	struct PlacedEntity;
+} // namespace assets
 
 namespace ecs {
 
@@ -39,7 +40,7 @@ namespace ecs {
 	enum class NeedBasis : uint8_t { Stock, Harvest };
 
 	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Clear removes
-	/// every harvestable inside a site's footprint (clearFootprint) and a Harvest cuts toward the one item it
+	/// every harvestable on a site's footprint (clearFootprint's blockedBy) and a Harvest cuts toward the one item it
 	/// names; a colonist serves both with a Harvest task.
 	enum class GoalType : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged };
 
@@ -63,35 +64,41 @@ namespace ecs {
 	/// A blueprint's footprint: the foundation's ring (CCW, integer mm, no holes) and its bounding box in
 	/// world meters. contains() is the one definition of "inside the footprint" for a point: the box, the
 	/// same inclusive test SpatialIndex::queryRect applies, then the ring, its boundary counted inside.
-	/// overlappedBy() is the one definition of a placed thing being on it: its body may reach the ring.
+	/// overlappedBy() is the one definition of a placed thing being on it.
 	struct FootprintBounds {
 		explicit FootprintBounds(geometry::Ring footprintRing);
+
+		/// A thing standing outside the ring whose body reaches over it, by kind and position.
+		struct Reacher {
+			uint32_t  defNameId = 0;
+			glm::vec2 position{0.0F, 0.0F};
+		};
 
 		geometry::Ring ring;
 		glm::vec2	   min{0.0F, 0.0F};
 		glm::vec2	   max{0.0F, 0.0F};
+		/// The harvestables outside the ring the build gate found reaching over it, the last time it looked. A
+		/// colonist remembers a thing's kind and position only, so this is how the clear goal knows them.
+		std::vector<Reacher> reachers;
 
 		[[nodiscard]] bool contains(glm::vec2 position) const;
 		/// A point strictly inside the ring (an L's box centre can lie in its notch).
 		[[nodiscard]] glm::vec2 interiorPoint() const;
-		/// `position` itself when it lies outside; else the point `margin` past the ring's nearest edge, along the
-		/// boundary's outward direction at the spot on it nearest `position`: the edge's normal, or at a vertex
-		/// the bisector of the two edges meeting there. When that point lands back inside (a notch narrower
-		/// than the margin), the next nearest edge is tried; when every one does, the nearest edge's point is
-		/// given and the drop's own search for ground takes it from there.
+		/// `position` itself when it lies outside and at least `margin` from the ring; else the point `margin` past
+		/// the ring's nearest edge, along the boundary's outward direction at the spot on it nearest `position`:
+		/// the edge's normal, or at a vertex the bisector of the two edges meeting there. When that point lands
+		/// back inside (a notch narrower than the margin), the next nearest edge is tried; when every one does,
+		/// the nearest edge's point is given and the drop's own search for ground takes it from there.
 		[[nodiscard]] glm::vec2 nearestOutside(glm::vec2 position, float margin) const;
 
-		/// A thing of `defNameId` at `position` is on the footprint: its position is inside, or its collider
-		/// may reach the ring (within AssetDefinition::collisionReachMeters of it). Only the def and the
-		/// position are known wherever this is asked (a colonist remembers no more), so the body is the disc
-		/// that holds the collider at any age class, turn, and scale: a trunk standing outside with its foot
-		/// over the edge is on the footprint, and one that comes near without touching may be taken too.
-		[[nodiscard]] bool overlappedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const;
+		/// The placed thing `placed` is on the footprint: its position is inside, or one of its colliders, as
+		/// the nav mesh cuts it (nav::placedObstacleOutline, pad included), meets the ring
+		/// (construction::ringsMeet). A thing with no collider is on it only when its position is.
+		[[nodiscard]] bool overlappedBy(const assets::AssetRegistry& registry, const assets::PlacedEntity& placed) const;
 
-		/// A thing of `defNameId` at `position` blocks the site: a harvestable on the footprint
-		/// (overlappedBy). The clear goal is served by exactly the blockers a colonist knows, and the build
-		/// gate holds while any blocker stands in the world, so a site is clear exactly when no clear work
-		/// remains.
+		/// A thing of `defNameId` at `position` blocks the site: a harvestable inside the ring, or one of the
+		/// reachers. The clear goal is served by exactly the blockers a colonist knows, and the build gate
+		/// holds while any blocker stands in the world, so a site is clear exactly when no clear work remains.
 		[[nodiscard]] bool blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const;
 	};
 

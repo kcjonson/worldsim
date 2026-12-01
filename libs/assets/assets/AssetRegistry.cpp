@@ -2380,11 +2380,15 @@ namespace assets {
 				shape = CollisionShape{};
 			}
 			std::erase_if(def.partsColliders, [](const CollisionShape& shape) { return !shape.blocks(); });
-			const bool blocks = !def.partsColliders.empty() ||
-								std::any_of(def.collisions.begin(), def.collisions.end(), [](const CollisionShape& shape) { return shape.blocks(); });
-			if (blocks) {
-				raiseTo(largestCollisionReach, def.collisionReachMeters());
+			for (const CollisionShape& shape : def.partsColliders) {
+				raiseTo(largestCollisionReach, shape.reachMeters() * scale);
 				raiseTo(largestCollidingScale, scale);
+			}
+			for (const CollisionShape& shape : def.collisions) {
+				if (shape.blocks()) {
+					raiseTo(largestCollisionReach, shape.reachMeters() * scale);
+					raiseTo(largestCollidingScale, scale);
+				}
 			}
 		}
 	}

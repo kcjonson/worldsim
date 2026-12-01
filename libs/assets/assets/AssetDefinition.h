@@ -544,22 +544,6 @@ namespace assets {
 			return ageClass < collisions.size() ? collisions[ageClass] : kNone;
 		}
 
-		/// How far from its position an instance's collider can reach, whatever its age class and turn: the farthest
-		/// corner or point of any blocking shape, times the largest placement scale (at least 1, the scale a player-
-		/// or dev-placed one stands at). 0 for a def that blocks nothing.
-		[[nodiscard]] float collisionReachMeters() const {
-			const float scale = std::max({1.0F, std::abs(placement.scale.min), std::abs(placement.scale.max)});
-			float		reach = 0.0F;
-			for (const std::vector<CollisionShape>* shapes : {&collisions, &partsColliders}) {
-				for (const CollisionShape& shape : *shapes) {
-					if (shape.blocks()) {
-						reach = std::max(reach, shape.reachMeters() * scale);
-					}
-				}
-			}
-			return reach;
-		}
-
 		/// Sets the footprint of one age class (class 0 for a def without age classes).
 		void setCollision(uint8_t ageClass, CollisionShape shape) {
 			collisions.resize(std::max<size_t>(ageClasses.size(), 1U));

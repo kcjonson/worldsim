@@ -113,6 +113,16 @@ TEST(FootprintBoundsTests, AnLsNotchIsOutsideItsFootprint) {
 	EXPECT_EQ(footprint.nearestOutside({6.0F, 6.0F}, 0.5F), glm::vec2(6.0F, 6.0F)) << "already outside";
 }
 
+// A point just outside the edge, where a felled trunk standing over it lies, is pushed the margin out too: a pile
+// dropped there would otherwise lie across the edge, under a wall along it. One the margin out stays.
+TEST(FootprintBoundsTests, NearestOutsideTakesAPointJustOutsideTheMarginOut) {
+	const FootprintBounds footprint{geometry::Ring{{0, 0}, {8000, 0}, {8000, 8000}, {0, 8000}}};
+	const glm::vec2		  out = footprint.nearestOutside({8.1F, 4.0F}, 0.5F);
+	EXPECT_NEAR(out.x, 8.5F, 1e-3F);
+	EXPECT_NEAR(out.y, 4.0F, 1e-3F);
+	EXPECT_EQ(footprint.nearestOutside({8.6F, 4.0F}, 0.5F), glm::vec2(8.6F, 4.0F));
+}
+
 // Out of a long diagonal strip, a point goes across the strip's near side, not to its bounding box's edge.
 TEST(FootprintBoundsTests, NearestOutsideADiagonalStripCrossesItsNearSide) {
 	const FootprintBounds footprint{geometry::Ring{{0, 0}, {2000, 0}, {22000, 20000}, {20000, 20000}}};
