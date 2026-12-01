@@ -545,12 +545,15 @@ to a stand point beside the wall (`NavigationSystem::standPointsBeside`): one on
 the target to where the colonist's disc clears every built band, both asked of one route each time he
 asks, so the answer is the side he can get to as he now believes, and a wall he learns on the way sends
 him round to the other. The target stays the opening or wall (`Task::obstructedTarget`); he is judged
-there standing at the stand point. With neither side clear, the route fails with no stand point. A target
-on the floor against a built wall's face (a loose pile, an item dropped beside it) is not inside the band,
-but his disc does not fit there either: it is routed to the nearest point on its own side where the disc
-clears the wall, within a disc's width, and judged there the same way; with no such point the route fails
-with no stand point. A built
-door's centre is walkable, so a door ordered demolished is worked from the doorway. An opening on a wall
+there standing at the stand point. With neither side clear, the route fails with no stand point.
+
+A target on the floor against a built wall's face (a loose pile, an item dropped beside it) is not inside
+the band, but his disc does not fit there either. It is routed to the nearest point on its own side where
+the disc clears the wall, within a disc's width, and judged there the same way; a need's source gets that
+point when it is chosen among several. With no such point the route fails with no stand point, and a source
+is no source.
+
+A built door's centre is walkable, so a door ordered demolished is worked from the doorway. An opening on a wall
 still a blueprint is not inside anything solid, so its delivery goes to its own place; once the wall is
 built, the next route asked for it finds the band and its two sides.
 
