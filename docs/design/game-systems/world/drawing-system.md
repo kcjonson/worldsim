@@ -330,12 +330,12 @@ Keys per mode:
 | Rectangle | Click: place two opposite corners (or drag). Backspace / Esc / Right-click: drop the first corner. Esc again: leave the tool. Alt: hold to place the raw cursor (no snapping). |
 | Freeform | Click: place a point. Click point 1: close the shape. Backspace: undo a point. Esc / Right-click: cancel the shape. Esc again: leave the tool. Alt: hold to turn snapping off. |
 | Polyline | Click: place a point. Click point 1: close the loop. Double-click / Enter: end the chain. Right-click: end the chain and leave the tool. Backspace: undo a point. Esc: end the chain. Esc again: leave the tool. Alt: hold to turn snapping off. |
-| Modify | Click the shape's edge, place points outside, click its edge again: add. Ctrl: hold to subtract (points inside). Esc with nothing in progress: stop modifying. |
+| Modify | Click the shape's edge, place points outside, click its edge again: add. Ctrl: hold to subtract (points inside). Backspace: undo a point. Esc / Right-click: cancel the edit. Alt: hold to turn snapping off. Esc with nothing in progress: stop modifying. |
 | Paint | Drag: paint. Click: paint one dab. [ / ]: smaller or larger brush. Esc / Right-click: drop what is being painted. Esc again: leave the tool. |
 
-In Modify the Modify row shows above the Freeform row. A use adds its own rows (the wall tool's Ctrl+click edge fill, the field tool's Q / E to turn rows).
+In Modify the Modify row replaces the Freeform row, and keeps its Backspace, Esc, and Alt keys; Modify has no "Click point 1" close, since the second attach point commits. A use adds its own rows (the wall tool's Ctrl+click edge fill, the field tool's Q / E to turn rows).
 
-The close is taught by the "Click point 1" row, and in Freeform by the strip's "Click origin to close" once three points are placed and the shape is valid; on the ground the close ring and halo are all that mark it.
+The close is taught by the "Click point 1" row, and in Freeform outside Modify by the strip's "Click origin to close" once three points are placed and the shape is valid (in Modify the strip reads "Click the edge to finish" once a point is outside); on the ground the close ring and halo are all that mark it.
 
 Legend lines, in Freeform and Polyline only (Rectangle, Paint, and the opening tool draw no helpers), each with a small glyph painted the way the ground paints it, so it follows the look config:
 

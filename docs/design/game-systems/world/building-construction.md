@@ -55,7 +55,7 @@ V1: **wood** and **stone**. A foundation is one material throughout; no mixed-ma
 
 ### Drawing
 
-Foundations are drawn with the [Drawing system](./drawing-system.md) in Rectangle or Freeform, never Paint, and Rectangle is what a new player meets. Their snap geometry is foundations, blueprints included.
+Foundations are drawn with the [Drawing system](./drawing-system.md) in Rectangle or Freeform, never Paint, and Rectangle is what a new player meets. Their snap geometry is foundations (blueprints included), fields, zones, stockpiles, and paths, as the [uses table](./drawing-system.md#uses) gives it.
 
 Select Foundation in the Build menu: it opens in the foundation's mode from Drawing Settings, Rectangle until the player picks another. The config strip adds material choices and a live cost readout ([Config strip](#config-strip)). Material is picked before drawing, and the ghost renders in that material's blueprint style.
 
