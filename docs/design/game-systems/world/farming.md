@@ -68,7 +68,7 @@ A field is drawn on explored ground. Ground in the unexplored area can't be part
 
 ### Drawing a field
 
-Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rectangle, Freeform, and Paint with a circle or square brush of adjustable size; an existing field changes through Modify. The same family draws foundations, dumping zones, and paths. Paint suits fields best, since good ground rarely comes in rectangles: a player can paint along a river bank where the suitability overlay is green and leave out the stony patch at its edge.
+Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rectangle, Freeform, and Paint with a circle or square brush of adjustable size; an existing field changes through Modify. The same family draws foundations, dumping zones, and paths. Paint suits fields best, since good ground rarely comes in rectangles: a player can paint along a river bank where the suitability overlay is green and stop short of the stony patch at its edge.
 
 What the shared tools do (snapping, brush shapes and sizes, turning what a movement paints into a clean polygon, the shape rules) is that spec's. What's particular to a field:
 
@@ -1029,7 +1029,7 @@ Technology adds to farming at set points. Each is designed here as far as where 
 - [Building and construction](./building-construction.md): foundations, the other main user of area clearing.
 - [Soil](./soil.md): Grain, Organics, Acidity, Fertility, Stoniness, and the ground's history.
 - [Weather](./weather.md): daily temperature, soil temperature, rain, frost, and heat waves at a place and date.
-- [Groundwater](./groundwater.md): the wetness scale, water table, waterlogging, and standing water at field margins.
+- [Groundwater](./groundwater.md): the wetness scale, water table, and waterlogging, at field margins too.
 - [Season system](../../features/season-system.md): the calendar, climate normals, and day length.
 - [Planet parameters](../../features/world-generation/planet-parameters.md): the orbital period that sets the year length.
 - [Wetness](./wetness.md): rain and drying.
