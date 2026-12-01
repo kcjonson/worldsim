@@ -171,7 +171,22 @@ The same rooms drawn as one loop and a divider, which here has the higher id:
 39. `opening?seg=<id of the divider from (28, 2) to (28, 7)>&type=Door&t=0.5&built=1`: a door at (28, 4.5), `Built`.
 40. Run steps 27 to 32 in this game: after step 32, Eve's `x,y` read 28 < x < 31 and 2 < y < 7, inside the second room.
 
-**Pass:** steps 22 to 40 read as written. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (28, 7.4), or `?what=colonists` never shows her inside the second room.
+**Pass:** steps 22 to 40 read as written.
+
+---
+
+## A wall along an edge a trunk reaches over
+
+In a new Quick Start game. A mature maple stands at (22.10, 7.18), its trunk's collider about 0.1 m over the edge x = 22 of the foundation below. Centre the camera with `control?action=camera&x=20&y=7&zoom=3`.
+
+41. Teleport Bob to (14, 8) and give him an axe as in the preconditions; `foundation?pts=16,4;22,4;22,10;16,10&material=Wood&built=0`: a blueprint in `Clearing`, and `ground?pts=22.1,7.18` reads `valid` false (the maple).
+42. Pick Wall, click (21.95, 4.3), and move the pointer to (21.95, 9.7): the points snap to (21.898, 4.102) and (21.898, 9.898) and the segment reads valid (`status.valid` true, `status.message` empty, `wall.hostFoundation` the foundation's id).
+43. Click, then Enter: `?what=construction` lists one wall, `Blueprint`, progress 0.
+44. `time?speed=3`: Bob fells the maple while the foundation is in `Clearing` (`ground?pts=22.1,7.18` reads `valid` true before the foundation's phase reads `UnderConstruction`).
+45. The wall stays `Blueprint` at progress 0 until the foundation is `Built`, then Bob builds it, and it ends `Built`.
+46. `walls?pts=6.5,8;9.5,8&host=0&close=0&built=0` still answers 400 (the creek), and the wall tool held over (7.9, 8) still reads "not on buildable ground".
+
+**Pass:** steps 41 to 46 read as written. **Fail:** step 42 reads "not on buildable ground", or the wall is built with the maple standing. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (28, 7.4), or `?what=colonists` never shows her inside the second room.
 
 ---
 
