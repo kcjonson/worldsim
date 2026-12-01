@@ -2405,11 +2405,6 @@ namespace ecs {
 		return pointOnGround(detailMesh, meters, buildableNowFace);
 	}
 
-	bool NavigationSystem::isLineBuildableNow(const std::vector<glm::vec2>& pointsMeters) const {
-		join();
-		return lineOnFaces(detailMesh, pointsMeters, buildableNowFace);
-	}
-
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<glm::vec2>& polygonMeters) const {
 		join();
 		return areaOnFaces(detailMesh, polygonMeters, buildableNowFace);
@@ -2423,6 +2418,11 @@ namespace ecs {
 	bool NavigationSystem::isPointBuildableOnceCleared(glm::vec2 meters) const {
 		join();
 		return pointOnGround(detailMesh, meters, buildableOnceClearedFace);
+	}
+
+	bool NavigationSystem::isLineBuildableOnceCleared(const std::vector<glm::vec2>& pointsMeters) const {
+		join();
+		return lineOnFaces(detailMesh, pointsMeters, buildableOnceClearedFace);
 	}
 
 	std::optional<glm::vec2> NavigationSystem::nearestTerrainWalkablePoint(glm::vec2 meters) const {

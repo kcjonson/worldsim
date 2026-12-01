@@ -306,26 +306,21 @@ class NavigationSystem : public ISystem {
 	// checks elsewhere.
 	[[nodiscard]] bool isValidPosition(glm::vec2 meters) const;
 
-	// The BuildableNow family (walls and furniture) takes ground as it stands, so a placed obstacle
-	// refuses it; the BuildableOnceCleared family (foundations) reads a placed obstacle as the ground
-	// beneath it, because a foundation's site is cleared before it is built. Both refuse water, a
-	// fordable channel, and ground that isn't meshed.
+	// The BuildableNow family (furniture) takes ground as it stands, so a placed obstacle refuses it;
+	// the BuildableOnceCleared family (foundations, and the walls that stand on them) reads a placed
+	// obstacle as the ground beneath it, because a foundation's site is cleared before anything is
+	// built on it. Both refuse water, a fordable channel, and ground that isn't meshed.
 	//
-	// Ground something can be built on or set up on as it stands, with nothing cleared first: clear
-	// ground as isValidPosition reads it (water and placed obstacles block, any wall face reads open)
-	// that is outside every fordable channel, since nothing is built in a stream a mover could wade.
-	// False off meshed ground. The point is a wall vertex or the wall tool's cursor.
+	// Ground something can be set up on as it stands, with nothing cleared first: clear ground as
+	// isValidPosition reads it (water and placed obstacles block, any wall face reads open) that is
+	// outside every fordable channel, since nothing is built in a stream a mover could wade. False off
+	// meshed ground.
 	[[nodiscard]] bool isPointBuildableNow(glm::vec2 meters) const;
 
-	// isPointBuildableNow for every point of the open polyline, its vertices and every segment
-	// between them, read exactly: every mesh triangle a segment meets is checked, one it only touches
-	// included, and a line that reaches the mesh's edge is off it. One point validates just it; empty
-	// is trivially true. The gate for a wall chain (the wall tool and the /api/dev/walls verb).
-	[[nodiscard]] bool isLineBuildableNow(const std::vector<glm::vec2>& pointsMeters) const;
-
 	// isPointBuildableNow for every part of the closed polygon, vertices, edges, and interior, read
-	// exactly as isLineBuildableNow reads a line. A ring of fewer than 3 points validates it as a
-	// line. The gate for furniture's footprint, a single point included (the placement tool and the
+	// exactly: every mesh triangle it meets is checked, one it only touches included, and a polygon
+	// that reaches the mesh's edge is off it. A ring of fewer than 3 points validates it as a line.
+	// The gate for furniture's footprint, a single point included (the placement tool and the
 	// /api/dev/spawn verb).
 	[[nodiscard]] bool isAreaBuildableNow(const std::vector<glm::vec2>& polygonMeters) const;
 
@@ -338,6 +333,12 @@ class NavigationSystem : public ISystem {
 
 	// Single-point buildability, the per-vertex / live-cursor counterpart of isAreaBuildableOnceCleared.
 	[[nodiscard]] bool isPointBuildableOnceCleared(glm::vec2 meters) const;
+
+	// isPointBuildableOnceCleared for every point of the open polyline, its vertices and every segment
+	// between them, read as isAreaBuildableOnceCleared reads a polygon. One point validates just it;
+	// empty is trivially true. The ground gate for a wall chain (the wall tool and the /api/dev/walls
+	// verb): a wall's band lies on its host foundation, which clears what stands there first.
+	[[nodiscard]] bool isLineBuildableOnceCleared(const std::vector<glm::vec2>& pointsMeters) const;
 
 	// `meters` itself when it is walkable in truth on the nav mesh with its placed obstacles read as
 	// the ground beneath them (water and built walls block, placed obstacles don't), else the nearest

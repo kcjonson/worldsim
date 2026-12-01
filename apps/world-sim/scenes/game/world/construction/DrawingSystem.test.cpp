@@ -1038,6 +1038,35 @@ TEST_F(DrawingFordTest, WallCloseOnTheBankIsAccepted) {
 	EXPECT_EQ(drawing->world().segments().size(), 3U) << lastToast();
 }
 
+// A trunk standing just outside the foundation with its foot over the edge is the foundation's to clear, so a wall
+// along that edge reads valid and is placed: only the terrain refuses a wall (WOR-1243).
+TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
+	constexpr const char* kTrunk = "Test_DrawingWallTrunk";
+	assets::AssetDefinition tree;
+	tree.defName = kTrunk;
+	tree.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+	assets::AssetRegistry::Get().registerTestDefinition(tree);
+	const glm::vec2		trunkAt{16.1F, kCreekY - 8.0F};
+	const ecs::EntityID trunk = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(trunk, ecs::Position{trunkAt});
+	seen.world.addComponent<ecs::Appearance>(trunk, ecs::Appearance{kTrunk});
+	seen.world.update(0.016F);
+	navigation->finishPendingBuilds();
+	ASSERT_FALSE(navigation->isPointBuildableNow({15.9F, trunkAt.y})) << "the trunk's hole reaches the wall's centreline";
+
+	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
+	drawing->activateWallTool();
+	click({15.9F, kCreekY - 13.0F});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	hover({15.9F, kCreekY - 3.0F});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	click({15.9F, kCreekY - 3.0F});
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
+	ASSERT_TRUE(drawing->finishChain());
+	EXPECT_EQ(drawing->world().segments().size(), 1U) << lastToast();
+	assets::AssetRegistry::Get().clearDefinitions();
+}
+
 // A wall's band may not meet a placed item's body or clearance, here a crate's install target, which is in no mesh
 // (rotatable-placed-items 13): the segment reads invalid with the reason, and the click places nothing. Moved clear
 // of the band, the wall goes in.
