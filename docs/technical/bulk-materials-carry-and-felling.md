@@ -190,7 +190,7 @@ first). Not code — engine touch-points are named so the work is concrete.
   straight to the ground.
 - Snap to ground: a drop origin already on the nav mesh is kept as is, so the pile lands at the
   colonist's feet and never across a wall. Only an off-mesh origin (a tree felled on a river
-  bank) is moved, to the nearest walkable point via `findValidPositionNear`.
+  bank) is moved, to the nearest walkable spot on the drop's spiral (`ecs::resourcePileDrops`).
 - Merge on drop: `ecs::resourcePileDrops` tops up same-def piles within `kPileMergeRadius` (1 m)
   of the drop, nearest first, to their stackSize before spawning anything.
 - Footprint spacing: the rest spawns as new stack-capped piles on the first clear spot of a

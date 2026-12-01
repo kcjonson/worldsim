@@ -3332,7 +3332,7 @@ TEST_F(NavigationSystemTest, GroupSpawnPointsNeverLandsInsideBuiltWallBand) {
 //
 // Vertex-only validity is insufficient: a footprint can have every corner on land yet span water,
 // or fully enclose a pond. All use waterPatchSampler()'s pond at (40,40), at most 10.5 m from its
-// center to any shore. A line across water is LineBuildableNowRefusesACreekWaterObstaclesAndUnmeshedGround.
+// center to any shore. A line across water is LineBuildableOnceClearedRefusesACreekWaterAndUnmeshedGroundNotAnObstacle.
 
 TEST_F(NavigationSystemTest, IsAreaBuildableNowTrueWhenWhollyOnLand) {
 	ConstructionWorld cw;
@@ -3743,9 +3743,9 @@ TEST_F(NavigationSystemTest, UnmeshedColonistNotRelocated) {
 	EXPECT_EQ(pos->value, kUnmeshed) << "a colonist off meshed ground must NOT be relocated";
 }
 
-// --- findValidPositionNear: place a thing a short distance off an origin --------
+// --- nearestPathablePoint: where the dev spawn puts a thing asked for at a point ------
 
-TEST_F(NavigationSystemTest, FindValidPositionNearOpenGroundReturnsPointAtDistance) {
+TEST_F(NavigationSystemTest, NearestPathablePointOfClearGroundIsThePointItself) {
 	ConstructionWorld cw;
 	World			  world;
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
@@ -3755,117 +3755,24 @@ TEST_F(NavigationSystemTest, FindValidPositionNearOpenGroundReturnsPointAtDistan
 
 	const glm::vec2 origin{2.0F, 2.0F};
 	ASSERT_TRUE(meshClear(sys, origin));
-
-	const float					   minDist = 1.5F;
-	const std::optional<glm::vec2> result  = sys.findValidPositionNear(origin, minDist);
+	const std::optional<glm::vec2> result = sys.nearestPathablePoint(origin);
 	ASSERT_TRUE(result.has_value());
-	EXPECT_TRUE(meshClear(sys, *result));
-	EXPECT_NE(*result, origin);
-	const float dist = glm::distance(origin, *result);
-	EXPECT_GE(dist, minDist - 0.01F);
-	EXPECT_NEAR(dist, minDist, 0.01F) << "an open-ground hit sits exactly on the minDist ring";
+	EXPECT_EQ(*result, origin);
 }
 
-// Origin in the pond, a 1 m ring wholly in the water: the fallback snaps to the nearest shore,
-// still on mesh and at least minDist away.
-TEST_F(NavigationSystemTest, FindValidPositionNearInPocketFallsBackToNearestWalkable) {
+// A point in the pond: the nearest shore, on the mesh.
+TEST_F(NavigationSystemTest, NearestPathablePointInAPondIsOnTheShore) {
 	ConstructionWorld cw;
 	World			  world;
-	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
+	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
 	wireWaterPatch(world, sys, cw);
 	settle(sys);
 
 	const glm::vec2 origin{40.0F, 40.0F};
-	ASSERT_TRUE(sys.inSimArea(origin));
 	ASSERT_FALSE(meshClear(sys, origin));
-
-	const float					   minDist = 1.0F;
-	const std::optional<glm::vec2> result  = sys.findValidPositionNear(origin, minDist);
+	const std::optional<glm::vec2> result = sys.nearestPathablePoint(origin);
 	ASSERT_TRUE(result.has_value());
 	EXPECT_TRUE(meshClear(sys, *result));
-	EXPECT_GE(glm::distance(origin, *result), minDist - 0.01F);
-}
-
-// The push branch: a 2200 m ring from the pond clears all meshed ground (the farthest corner of
-// the loaded chunks is 2115 m away), so the nearest shore is pushed out to minDist, lands off the
-// mesh, and the shore point itself comes back instead.
-TEST_F(NavigationSystemTest, FindValidPositionNearPushedFallbackStaysOnMesh) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys	 = world.registerSystem<NavigationSystem>();
-	wireWaterPatch(world, sys, cw);
-	settle(sys);
-
-	const glm::vec2 origin{40.0F, 40.0F};
-	const float		minDist = 2200.0F;
-	ASSERT_FALSE(meshClear(sys, origin));
-	const std::optional<glm::vec2> nearest = sys.findValidPositionNear(origin, 0.0F);
-	ASSERT_TRUE(nearest.has_value());
-	ASSERT_LT(glm::distance(origin, *nearest), minDist);
-	ASSERT_FALSE(meshClear(sys, origin + (*nearest - origin) / glm::distance(origin, *nearest) * minDist)) << "the push must land off the mesh";
-
-	const std::optional<glm::vec2> result = sys.findValidPositionNear(origin, minDist);
-	ASSERT_TRUE(result.has_value());
-	EXPECT_TRUE(meshClear(sys, *result)) << "the pushed fallback must be re-validated on mesh";
-}
-
-TEST_F(NavigationSystemTest, FindValidPositionNearIsDeterministic) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	wireArea(world, sys);
-	sys.setConstructionWorld(&cw);
-	settle(sys);
-
-	const glm::vec2				   origin{3.0F, 3.0F};
-	const std::optional<glm::vec2> a = sys.findValidPositionNear(origin, 1.0F, {0.5F, 0.5F});
-	const std::optional<glm::vec2> b = sys.findValidPositionNear(origin, 1.0F, {0.5F, 0.5F});
-	ASSERT_TRUE(a.has_value());
-	ASSERT_TRUE(b.has_value());
-	EXPECT_EQ(*a, *b);
-}
-
-TEST_F(NavigationSystemTest, FindValidPositionNearHonorsPreferredDirOnOpenGround) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	wireArea(world, sys);
-	sys.setConstructionWorld(&cw);
-	settle(sys);
-
-	const glm::vec2				   origin{2.0F, 2.0F};
-	const float					   minDist = 2.0F;
-	const std::optional<glm::vec2> result  = sys.findValidPositionNear(origin, minDist, {1.0F, 0.0F});
-	ASSERT_TRUE(result.has_value());
-	EXPECT_NEAR(result->x, origin.x + minDist, 0.001F);
-	EXPECT_NEAR(result->y, origin.y, 0.001F);
-}
-
-// Every ring candidate refused and only the origin's own spot acceptable: no target, not the origin.
-TEST_F(NavigationSystemTest, FindValidPositionNearWithAcceptNeverAnswersTheOriginItself) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	wireArea(world, sys);
-	sys.setConstructionWorld(&cw);
-	settle(sys);
-
-	const glm::vec2 origin{2.0F, 2.0F};
-	ASSERT_TRUE(meshClear(sys, origin));
-	const auto onlyTheOrigin = [&](glm::vec2 candidate) { return glm::distance(candidate, origin) < 0.5F; };
-	EXPECT_FALSE(sys.findValidPositionNear(origin, 1.0F, {1.0F, 0.0F}, onlyTheOrigin).has_value());
-}
-
-TEST_F(NavigationSystemTest, FindValidPositionNearOffMeshedGroundReturnsNullopt) {
-	ConstructionWorld cw;
-	World			  world;
-	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
-	wireArea(world, sys);
-	sys.setConstructionWorld(&cw);
-	settle(sys);
-
-	ASSERT_FALSE(sys.inSimArea(kUnmeshed));
-	EXPECT_FALSE(sys.findValidPositionNear(kUnmeshed, 1.0F).has_value());
 }
 
 // With nothing pending finishPendingBuilds changes nothing; after an edit it returns with the
@@ -7273,8 +7180,9 @@ TEST_F(NavigationSystemTest, FootprintAcrossACreekNarrowerThanTheSampleStepIsRef
 
 // A wall chain's gate reads every mesh triangle each segment meets, so a creek narrower than any
 // sampling pitch still refuses a line across it or ending in it, while the bank beside it is clear.
-// A placed obstacle, open water, and ground that isn't meshed refuse a line too.
-TEST_F(NavigationSystemTest, LineBuildableNowRefusesACreekWaterObstaclesAndUnmeshedGround) {
+// Open water and ground that isn't meshed refuse a line too. A placed obstacle does not: a wall
+// stands on its host foundation, which clears what is on it before anything is built.
+TEST_F(NavigationSystemTest, LineBuildableOnceClearedRefusesACreekWaterAndUnmeshedGroundNotAnObstacle) {
 	registerObstacle("Test_NavLineObstacle", 0.6F);
 	const glm::vec2 inCreek{100.0F, kThinCreekY};
 	const glm::vec2 obstacleAt{110.0F, 250.0F};
@@ -7285,14 +7193,16 @@ TEST_F(NavigationSystemTest, LineBuildableNowRefusesACreekWaterObstaclesAndUnmes
 	ASSERT_TRUE(onFordFace(rig.nav, inCreek)) << "the creek is a ford in the mesh";
 	ASSERT_FALSE(rig.nav.isValidPosition(obstacleAt)) << "the obstacle is in";
 
-	EXPECT_FALSE(rig.nav.isPointBuildableNow(inCreek));
-	EXPECT_TRUE(rig.nav.isPointBuildableNow({100.0F, 250.0F}));
-	EXPECT_FALSE(rig.nav.isLineBuildableNow({{100.0F, 254.0F}, {100.0F, 258.0F}})) << "across the creek";
-	EXPECT_FALSE(rig.nav.isLineBuildableNow({{97.0F, 252.0F}, {100.0F, 252.0F}, inCreek})) << "ending in it";
-	EXPECT_TRUE(rig.nav.isLineBuildableNow({{96.0F, 255.9F}, {104.0F, 255.9F}, {104.0F, 252.0F}})) << "along its bank";
-	EXPECT_FALSE(rig.nav.isLineBuildableNow({{106.0F, 250.0F}, {114.0F, 250.0F}})) << "through the obstacle";
-	EXPECT_FALSE(rig.nav.isLineBuildableNow({{100.0F, 250.0F}, kUnmeshed})) << "off the mesh";
-	EXPECT_FALSE(rig.nav.isLineBuildableNow({kUnmeshed}));
+	EXPECT_FALSE(rig.nav.isAreaBuildableNow({inCreek}));
+	EXPECT_TRUE(rig.nav.isAreaBuildableNow({glm::vec2{100.0F, 250.0F}}));
+	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({{100.0F, 254.0F}, {100.0F, 258.0F}})) << "across the creek";
+	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({{97.0F, 252.0F}, {100.0F, 252.0F}, inCreek})) << "ending in it";
+	EXPECT_TRUE(rig.nav.isLineBuildableOnceCleared({{96.0F, 255.9F}, {104.0F, 255.9F}, {104.0F, 252.0F}})) << "along its bank";
+	EXPECT_TRUE(rig.nav.isLineBuildableOnceCleared({{106.0F, 250.0F}, {114.0F, 250.0F}})) << "through the obstacle";
+	EXPECT_FALSE(rig.nav.isAreaBuildableNow({{109.0F, 249.0F}, {111.0F, 249.0F}, {111.0F, 251.0F}, {109.0F, 251.0F}}))
+		<< "furniture still takes the ground as it stands";
+	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({{100.0F, 250.0F}, kUnmeshed})) << "off the mesh";
+	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({kUnmeshed}));
 
 	World			  world;
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
@@ -7304,17 +7214,17 @@ TEST_F(NavigationSystemTest, LineBuildableNowRefusesACreekWaterObstaclesAndUnmes
 	const glm::vec2 north{100.0F, 262.0F};
 	ASSERT_TRUE(sys.isValidPosition(south));
 	ASSERT_TRUE(sys.isValidPosition(north));
-	EXPECT_FALSE(sys.isLineBuildableNow({south, north})) << "across open water";
-	EXPECT_TRUE(sys.isLineBuildableNow({south, south + glm::vec2{5.0F, 0.0F}}));
+	EXPECT_FALSE(sys.isLineBuildableOnceCleared({south, north})) << "across open water";
+	EXPECT_TRUE(sys.isLineBuildableOnceCleared({south, south + glm::vec2{5.0F, 0.0F}}));
 }
 
 // The line gate where a line meets the mesh's own sides and vertices exactly, read from the mesh. It
 // checks every triangle a line meets, one it only touches included: so a line along a side or through
 // a vertex amid dry ground is accepted, and one that only touches a ford's edge, or has no length in
-// the ford, is refused. Per NavigationSystem.h it takes ground as isValidPosition reads it with any
+// the ford, is refused. Per NavigationSystem.h it takes the terrain under placed obstacles, with any
 // wall face open, and a foundation puts nothing in the mesh, so a line over a built foundation or
 // across a built wall's face is accepted: a wall meeting a wall is ConstructionValidator's call.
-TEST_F(NavigationSystemTest, LineBuildableNowOnTheMeshesOwnSidesAndVertices) {
+TEST_F(NavigationSystemTest, LineBuildableOnceClearedOnTheMeshesOwnSidesAndVertices) {
 	const glm::vec2 inCreek{100.0F, 256.0F};
 	const glm::vec2 dry{100.0F, 246.0F};
 	WalkRig			rig(inCreek, creekAcrossChunks());
@@ -7331,24 +7241,24 @@ TEST_F(NavigationSystemTest, LineBuildableNowOnTheMeshesOwnSidesAndVertices) {
 
 	const std::optional<std::array<glm::vec2, 2>> side = interiorBuildableEdge(mesh);
 	ASSERT_TRUE(side.has_value()) << "no side inside the mesh amid dry ground";
-	EXPECT_TRUE(rig.nav.isLineBuildableNow({(*side)[0], (*side)[1]})) << "along a side two triangles share";
+	EXPECT_TRUE(rig.nav.isLineBuildableOnceCleared({(*side)[0], (*side)[1]})) << "along a side two triangles share";
 
 	const std::optional<glm::vec2> vertex = firstVertex(mesh, [](const VertexSurround& round) { return round.insideAmidBuildableGround(); });
 	ASSERT_TRUE(vertex.has_value());
 	const glm::vec2 halfStep{0.05F, 0.03F};
-	EXPECT_TRUE(rig.nav.isLineBuildableNow({*vertex - halfStep, *vertex + halfStep})) << "through a vertex";
+	EXPECT_TRUE(rig.nav.isLineBuildableOnceCleared({*vertex - halfStep, *vertex + halfStep})) << "through a vertex";
 
 	const std::optional<glm::vec2> fordEdge = firstVertex(mesh, [](const VertexSurround& round) { return round.insideOnAFordsEdge(); });
 	ASSERT_TRUE(fordEdge.has_value()) << "no vertex inside the mesh on the ford's edge";
 	const glm::vec2 onTheBank = *fordEdge + glm::vec2{0.0F, fordEdge->y < inCreek.y ? -0.05F : 0.05F};
-	ASSERT_TRUE(rig.nav.isPointBuildableNow(onTheBank));
-	EXPECT_FALSE(rig.nav.isLineBuildableNow({onTheBank, *fordEdge})) << "ending on the ford's edge";
+	ASSERT_TRUE(rig.nav.isAreaBuildableNow({onTheBank}));
+	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({onTheBank, *fordEdge})) << "ending on the ford's edge";
 
-	EXPECT_FALSE(rig.nav.isLineBuildableNow({inCreek, inCreek})) << "no length, in the ford";
-	EXPECT_TRUE(rig.nav.isLineBuildableNow({dry, dry})) << "no length, on dry ground";
+	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({inCreek, inCreek})) << "no length, in the ford";
+	EXPECT_TRUE(rig.nav.isLineBuildableOnceCleared({dry, dry})) << "no length, on dry ground";
 
-	EXPECT_TRUE(rig.nav.isLineBuildableNow({{107.0F, 245.0F}, {109.0F, 247.0F}})) << "over a built foundation";
-	EXPECT_TRUE(rig.nav.isLineBuildableNow({{100.0F, 248.0F}, {100.0F, 252.0F}})) << "across a built wall's face";
+	EXPECT_TRUE(rig.nav.isLineBuildableOnceCleared({{107.0F, 245.0F}, {109.0F, 247.0F}})) << "over a built foundation";
+	EXPECT_TRUE(rig.nav.isLineBuildableOnceCleared({{100.0F, 248.0F}, {100.0F, 252.0F}})) << "across a built wall's face";
 }
 
 // The pair that defines the contract: through a gap narrower than a colonist, connected is true (zero
@@ -7492,9 +7402,6 @@ TEST_F(NavigationSystemTest, PositionChecksHoldAfterTheChunkUnloads) {
 	ASSERT_TRUE(nearest.has_value());
 	EXPECT_TRUE(sys.isValidPosition(*nearest));
 	EXPECT_LT(glm::distance(*nearest, obstacleAt), 4.0F);
-	const std::optional<glm::vec2> placed = sys.findValidPositionNear(obstacleAt, 0.0F);
-	ASSERT_TRUE(placed.has_value());
-	EXPECT_TRUE(sys.isValidPosition(*placed));
 	EXPECT_TRUE(sys.isPointBuildableOnceCleared(obstacleAt)) << "a placed obstacle is cleared to build, not built round";
 }
 
@@ -7684,7 +7591,6 @@ TEST_F(NavigationSystemTest, NoMeshedGroundIsNeverValid) {
 		  EXPECT_FALSE(nav.nearestPathablePoint(kUnmeshed).has_value());
 		  EXPECT_FALSE(nav.nearestPathablePoint(kUnmeshed, kAgentRadius).has_value());
 		  EXPECT_FALSE(nav.nearestTerrainWalkablePoint(kUnmeshed).has_value());
-		  EXPECT_FALSE(nav.findValidPositionNear(kUnmeshed).has_value());
 		  EXPECT_FALSE(nav.connected(kUnmeshed, kUnmeshed));
 	};
 	nothingValid(rig.nav);

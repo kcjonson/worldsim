@@ -451,9 +451,14 @@ is work for a colonist and none of it holds the site back. A foundation the dev 
 and bushes included.
 
 The footprint here is the foundation's ring (`FootprintBounds`), as it is for the clear gate, the
-clear goal, the pile move, and the drop planner: a thing is on the footprint when its position is
-inside the ring or on its edge, with the ring's bounding box as the broad phase. Nothing here has a
-body radius, so a tree whose centre stands just outside is left even if its canopy hangs over. For a
+clear goal, the pile move, and the drop planner. A point is on the footprint when it is inside the ring
+or on its edge, with the ring's bounding box as the broad phase. The clear gate and baring the ground
+ask more of a placed thing (`FootprintBounds::overlappedBy`): it is on the footprint when its position
+is, or when one of its colliders, as the nav mesh cuts it with its 50 mm pad, meets the ring, so a
+tree whose centre stands just outside with its trunk over the edge is cleared, and one whose trunk
+stops short of the edge is left, even if its canopy hangs over. A colonist remembers a thing only by
+its kind and position, so the gate lists the harvestables it found reaching over from outside on the
+clear goal (`FootprintBounds::reachers`), and the goal is served by those and by what stands inside. For a
 foundation that is not a rectangle (an L, a diagonal strip), the ground inside its bounding box and
 outside the floor is neither cleared nor bared. "Just outside" is past the ring's nearest edge, which
 for an L can be the inner edge that opens onto the notch.

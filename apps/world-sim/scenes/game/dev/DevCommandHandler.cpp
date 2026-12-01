@@ -476,14 +476,14 @@ namespace world_sim {
 		const float			   scatter = std::strtof(param(cmd, "scatter", "0").c_str(), nullptr);
 
 		// The gate took the CENTER, but each scattered offset is its own point that can land in a
-		// river. Snap every scattered position onto walkable ground with the same primitive the
-		// colonist drops use (minDist 0 keeps a position that is already valid), then skip one the
-		// gate refuses (furniture in a ford, say) or with no mesh anywhere near it.
+		// river. Snap every scattered position to the nearest clear ground (a position already clear
+		// is kept), then skip one the gate refuses (furniture in a ford, say) or with no mesh anywhere
+		// near it.
 		std::vector<ecs::EntityID> spawned;
 		for (long i = 0; i < n; ++i) {
 			const Foundation::Vec2 off = spreadOffset(i, n, scatter);
 			const glm::vec2		   raw{at.x + off.x, at.y + off.y};
-			const std::optional<glm::vec2> placed = m_ctx.navigation->findValidPositionNear(raw, 0.0F);
+			const std::optional<glm::vec2> placed = m_ctx.navigation->nearestPathablePoint(raw);
 			if (!placed.has_value() || !spawnGroundRefusal(*m_ctx.placement, m_ctx.navigation, def, {placed->x, placed->y}, turn).empty()) {
 				continue;
 			}
@@ -1091,7 +1091,7 @@ namespace world_sim {
 			out << (first ? "" : ",") << "{\"x\":" << point.x << ",\"y\":" << point.y << ",\"onMesh\":" << flag(m_ctx.navigation->isOnMesh(meters))
 				<< ",\"valid\":" << flag(m_ctx.navigation->isValidPosition(meters)) << ",\"buildable\":"
 				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(meters)) << ",\"buildableNow\":"
-				<< flag(m_ctx.navigation->isPointBuildableNow(meters));
+				<< flag(m_ctx.navigation->isAreaBuildableNow({meters}));
 			first = false;
 			const world::Chunk* chunk = m_ctx.chunks->getChunk(world::worldToChunk({point.x, point.y}));
 			if (chunk == nullptr || !chunk->isReady()) {
@@ -1282,7 +1282,7 @@ namespace world_sim {
 			pts.push_back(pts.front()); // close the loop so the chain encloses
 		}
 
-		// The WHOLE chain must lie on clear buildable land, every point of every segment. A segment
+		// The WHOLE chain must lie on buildable land, every point of every segment. A segment
 		// that bridges water or a ford between two on-land points refuses the whole placement (stamp
 		// nothing). Checked AFTER the close-loop append so the closing segment (last->first) is
 		// validated too.

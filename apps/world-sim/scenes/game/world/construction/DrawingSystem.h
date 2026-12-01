@@ -181,7 +181,7 @@ namespace world_sim {
 		struct Args {
 			ecs::World*					world;
 			world::WorldCamera*			camera;
-			ecs::NavigationSystem*		navigation; // the ground gates (BuildableOnceCleared for foundations, BuildableNow for walls); the dev verbs' too
+			ecs::NavigationSystem*		navigation; // the ground gates (BuildableOnceCleared, foundations and walls); the dev verbs' too
 			// The preview's colors where a shape can and can't go, and a matched length's
 			// label, from the scene's theme.
 			Foundation::Color validColor{};
@@ -472,12 +472,12 @@ namespace world_sim {
 	  private:
 		// --- Nav-mesh placement validity (shared by foundation + wall + opening) ---
 
-		/// Whether `p` (world meters) is a placeable point for the ACTIVE tool: a FOUNDATION vertex is
-		/// placeable over clearable entities too (NavigationSystem::isPointBuildableOnceCleared, terrain-only), a
-		/// WALL vertex needs clear on-mesh ground out of any ford (isPointBuildableNow). Same split the /api/dev foundation
-		/// vs walls verbs now use; validity stays owned by a nav mesh (no world/terrain/water reads).
-		/// When no nav system is wired (headless/test) validity is owned elsewhere; mirror the dev
-		/// verbs' permissive fallback and treat the point as placeable.
+		/// Whether `p` (world meters) is a placeable point for the active tool, a foundation's or a wall's:
+		/// its terrain is buildable (NavigationSystem::isPointBuildableOnceCleared), clearable entities
+		/// included, since the foundation clears them before anything is built on it. Validity stays
+		/// owned by a nav mesh (no world/terrain/water reads). When no nav system is wired (headless/test)
+		/// validity is owned elsewhere; mirror the dev verbs' permissive fallback and treat the point as
+		/// placeable.
 		[[nodiscard]] bool pointOnBuildableGround(Foundation::Vec2 p) const;
 
 		/// True when the WHOLE `footprint` may be placed (placementRefusal is empty). On
@@ -487,8 +487,8 @@ namespace world_sim {
 
 		/// Why the WHOLE `footprint` may not be placed, or empty when it may. A FOUNDATION
 		/// validates its polygon area against footprintBuildable. A WALL validates its chain
-		/// centerline against isLineBuildableNow (no wall footprint-clearing yet, so it still needs
-		/// clear ground). The SAME shared predicates the /api/dev verbs use.
+		/// centerline against isLineBuildableOnceCleared, the same terrain-only reading. The SAME shared
+		/// predicates the /api/dev verbs use.
 		[[nodiscard]] std::string placementRefusal(const std::vector<Foundation::Vec2>& footprint) const;
 
 		/// Player visibility (player-visibility.md 3.7): the tools build only on ground the colonists have
@@ -805,7 +805,7 @@ namespace world_sim {
 		CloseVerdict pendingClose_;
 
 		// True when the snapped cursor is at a NON-PLACEABLE point for the active tool (foundation:
-		// water, a ford, or off-mesh; wall: those or a placed obstacle; or no active mesh). Recomputed
+		// and wall alike: water, a ford, or off-mesh; or no active mesh). Recomputed
 		// every move for the foundation + wall tools; drives the red invalid preview so the player sees
 		// they can't place there BEFORE committing. The commit gate re-checks every vertex regardless, so
 		// this is feedback only.

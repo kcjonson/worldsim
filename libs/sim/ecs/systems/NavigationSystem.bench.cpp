@@ -997,7 +997,7 @@ namespace {
 	}
 
 	// The build tools' ground checks among obstacles: isAreaBuildableNow over a 4 m square footprint,
-	// which the placement tool runs on its cursor every frame, and isLineBuildableNow over a 20 m wall
+	// which the placement tool runs on its cursor every frame, and isLineBuildableOnceCleared over a 20 m wall
 	// line, which the wall tool runs when a chain is committed, each read from every mesh triangle it
 	// meets, at 200 spots round the colony. Reports the pair's mean and worst time at a spot.
 	void BM_CursorCheck(benchmark::State& state) {
@@ -1020,7 +1020,7 @@ namespace {
 				const std::vector<glm::vec2> wall{at, at + glm::vec2{20.0F, 0.0F}};
 				const Clock::time_point		 start = Clock::now();
 				clear += rig.nav.isAreaBuildableNow(footprint) ? 1 : 0;
-				clear += rig.nav.isLineBuildableNow(wall) ? 1 : 0;
+				clear += rig.nav.isLineBuildableOnceCleared(wall) ? 1 : 0;
 				const double us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
 				totalUs += us;
 				maxUs = std::max(maxUs, us);

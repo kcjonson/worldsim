@@ -86,7 +86,7 @@ Concave shapes are fine. L-shapes, U-shapes, long halls: all valid as long as th
 
 Drawing over trees, rocks, or loose items is allowed. A foundation clears its footprint with [Area clearing](./area-clearing.md), the clear-area behaviour fields, dumping zones, and paths share, through the ordinary task system (chop, mine, haul away). A foundation sets it this way:
 
-- Region: the footprint.
+- Region: the footprint, with anything standing outside whose body, as colonists walk round it, reaches over the edge, such as a trunk over it. A tree whose trunk stops short of the edge stays, whatever its crown hangs over.
 - Release: the whole region. Foundation hauling and building begin only after the footprint is clear.
 - Groundcover: bared. As construction starts, groundcover still on the footprint is removed with nothing to show for it.
 - Yield and kept: the shared policy ([Area clearing](./area-clearing.md#yield)), keeping nothing.
@@ -167,7 +167,7 @@ On a shared edge between two snapped foundations there is no co-ownership. The w
 
 Walls are drawn with the [Drawing system](./drawing-system.md#polyline)'s Polyline mode: a chain of segments that need not close, each placed as it's drawn, ended with Esc, Enter, or a double-click, and ended with the tool left by right-click. Walls have no Rectangle, no Paint, and no subtract.
 
-A segment is placed only where ending the chain would build it. One that crosses water, a tree, or other ground a wall can't stand on, crosses or runs along another wall (blueprint or built), or meets a placed item reads red with its reason, and the click places nothing.
+A segment is placed only where ending the chain would build it. One that crosses water, a stream, or other ground a wall can't stand on (a tree, rock, or loose item on the foundation is not that ground, since the foundation clears it before anything is built on it), crosses or runs along another wall (blueprint or built), or meets a placed item reads red with its reason, and the click places nothing.
 
 The wall tool follows the same Drawing Settings as Freeform: with every helper off it keeps its adjacency snaps (steps 1 to 5 below) and length rounding, which is the basic level for walls, since walls mostly go onto foundations whose corners and edges are already snaps. With helpers on, the same angle steps and guides apply for every chain, along a foundation edge or standing mid-floor. Its snap geometry is walls and foundations, a drawn chain counting as one building, and it takes foundation corners at their outer-face-flush inset, so a guide through a corner lines up with the walls there. Whole priority order, first that applies wins (the helper a step needs is in brackets):
 
@@ -532,3 +532,11 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **The closing wall waits for its builders, for builders of other walls inside, and for anyone inside on the way out**, chosen in the build, not by the owner, over waiting for its own builders only: a free builder going out, or the builder of a partition inside, would otherwise be shut in by the last wall. It does not wait for someone whose task keeps them inside (crafting, eating, or sleeping there), under "no rescue".
 - **A way out is a built door to open ground, room to room**, over any opening: a window does not let a colonist through, and a door blueprint is no door until it is built.
 - **Only a colonist the player controls holds the wall; anyone else steps out of it**, chosen in the build, not by the owner, and narrowing the spec's earlier "no colonist in its footprint": a colonist left to themselves in the band could otherwise hold the wall without end, and one the player placed there is the player's to move.
+
+## Addendum: walls over clearable ground, 2026-11-30
+
+A supplement, not part of the spec. Where it and the spec disagree, the spec is right. Why a wall is no longer refused for a tree, from the owner's playtest on 2026-11-30.
+
+- **A wall has no ground of its own; its foundation answers for it**, from the owner: a wall drawn along a foundation's edge, a tree standing just outside the corner with its trunk over the edge, read red, "shows this is not buildable", then "maybe this tree overlap? too close?". On the cause he said: "the wall is on/within the foundation. walls by the definition need to be within the foundation footprint, never beyond." Read in the build from that correction: a wall segment reads only the terrain under it (water, a stream, unexplored ground), is never refused for what stands there, and never orders clearing itself.
+- **The foundation clears a trunk over its edge**, chosen in the build, not by the owner: the trunk's collider reached about 0.1 m over the edge, so the fault was the foundation's, which took only what stood with its centre on the footprint. A thing outside now counts when its collider, as the nav mesh holds it (its 50 mm pad included, so nothing colonists walk round is left inside the floor), meets the footprint; one that stops short of the edge stays. A wall builds only once its foundation is built, so its band is clear by then.
+- **A built floor is not kept clear**, chosen in the build, not by the owner: a wall blueprint on a built foundation is built through anything that arrives in its band later (a tree or rock the dev tools put there), since keep-clear ends at Built and nothing in the game puts one there today.

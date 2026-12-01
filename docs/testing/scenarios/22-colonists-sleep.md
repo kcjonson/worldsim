@@ -18,7 +18,7 @@ Keep time at normal speed.
 
 Steps 1 to 16 are the ground, with nothing sleepable placed. Steps 17 on use the two sleepable things
 the game ships: the Sleeping Spot (placed for nothing from the Production menu) and the Straw Bed
-(made at a Workbench from 4 Wood and 12 Plant Fiber, comes out crated and is set up beside it).
+(made at a Workbench from 4 Wood and 12 Plant Fiber, comes out crated beside it and stays crated until the player places it).
 
 Read the log with a bounded request, `curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`, soon after
 the step that causes the line (it starts 1000 entries back). An `[AI]` line ends with the target
@@ -54,12 +54,12 @@ Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/gro
 19. Drop 12 Plant Fiber beside it (`material=PlantFiber&n=12`, same `at`).
 20. Queue the bed (`/api/dev/craft?recipe=StrawBed&n=1&at=<BX+4>,<BY>`).
 21. Set `/api/dev/time?speed=3`.
-22. Read the log until "Crafted 1 x StrawBed (packaged for placement near station)".
-23. Read the log until "Completed PlacePackaged action": `what=placement` lists a `StrawBed` beside the bench.
+22. Read the log until "Crafted 1 x StrawBed (crated beside the station, awaiting placement)".
+23. Read `what=placement`: it lists a `StrawBed` beside the bench with no `useAreas` (a crate, not yet set up).
 24. Set `time?speed=1`.
-25. Click the bed in the world: its panel shows Straw Bed and a Move button.
-26. Click Move: `what=placement` reads `placing`, `def` `StrawBed`.
-27. Move the pointer to open ground and click: Bob carries the crate there, and `what=placement` lists the bed at the new spot.
+25. Click the crate in the world: its panel shows Straw Bed, "Packaged (ready to place)", and a Place button.
+26. Click Place: `what=placement` reads `placing`, `def` `StrawBed`.
+27. Move the pointer to open ground and click: Bob carries the crate there and sets it up (the log reads "Completed PlacePackaged action"), and `what=placement` lists the bed at the new spot with `useAreas`.
 28. Open Production and click Sleeping Spot: `what=placement` reads `placing`, `def` `SleepingSpot`.
 29. Click open ground about 20 m from the bed: `what=placement` lists a `SleepingSpot` at once, with no crate and no colonist work.
 30. Teleport Bob to stand 2 m from the bed's front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`).
@@ -89,7 +89,7 @@ Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/gro
 before, records one `slept_on_ground`, and a critical thirst wakes him to drink without paying the
 sleep.
 
-From step 17: the bed is crafted, crated, and set up where the player moves it; the spot is there
+From step 17: the bed is crafted, stays crated, and is set up where the player places it; the spot is there
 the moment it is placed; a sleep pays 42 in the bed, 33 on the spot, and 30 on the ground; the bed
 wins over the spot unless the spot is more than 15 m nearer; one sleeper per bed; and a colonist who
 has seen no bed, or only a crate, sleeps on the ground.

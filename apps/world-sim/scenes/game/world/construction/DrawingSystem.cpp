@@ -248,11 +248,9 @@ namespace world_sim {
 		if (!pointSeen(p)) {
 			return false;
 		}
-		// Per-vertex / cursor placeability for the ACTIVE tool. No nav system wired (headless/test) ->
-		// validity is owned elsewhere; mirror the dev verbs' permissive fallback. A FOUNDATION vertex
-		// may sit over a clearable entity (tree/rock) -- those become clear tasks -- so it uses the
-		// terrain-only buildability check, agreeing with the commit gate (isAreaBuildableOnceCleared). A WALL
-		// vertex needs clear on-mesh ground out of any ford (no wall footprint-clearing yet).
+		// No nav system wired (headless/test): validity is owned elsewhere; mirror the dev verbs' permissive
+		// fallback. A vertex may sit over a clearable entity: a foundation clears its footprint before
+		// anything is built on it, a wall included, so only the terrain is read.
 		if (navigation_ == nullptr) {
 			return true;
 		}
@@ -268,9 +266,7 @@ namespace world_sim {
 				return true;
 			}
 		}
-		const bool foundationTool = activeTool_ == ToolKind::Foundation || activeTool_ == ToolKind::FoundationRectangle ||
-									activeTool_ == ToolKind::FoundationEdit;
-		return foundationTool ? navigation_->isPointBuildableOnceCleared({p.x, p.y}) : navigation_->isPointBuildableNow({p.x, p.y});
+		return navigation_->isPointBuildableOnceCleared({p.x, p.y});
 	}
 
 	bool DrawingSystem::footprintBuildable(const std::vector<Foundation::Vec2>& pts) const {
@@ -278,16 +274,15 @@ namespace world_sim {
 	}
 
 	std::string DrawingSystem::placementRefusal(const std::vector<Foundation::Vec2>& footprint) const {
-		// Placement gate (the SAME check the /api/dev verbs use). A FOUNDATION validates against
-		// BUILDABILITY (terrain + geometry, no flora). Walls have no footprint-clearing yet, so they
-		// still require clear on-mesh ground along the chain centerline. One blocked part refuses the
-		// whole placement (commit nothing).
+		// Placement gate (the SAME check the /api/dev verbs use): terrain only, a foundation's area or a
+		// wall chain's line, since what stands on the ground is cleared from the foundation before
+		// anything is built on it. One blocked part refuses the whole placement (commit nothing).
 		const bool wall = activeTool_ == ToolKind::Wall;
 		if (!(wall ? chainSeen(footprint) : areaSeen(footprint))) {
 			return "the area is unexplored";
 		}
 		if (navigation_ != nullptr &&
-			!(wall ? navigation_->isLineBuildableNow(Foundation::toGlmVec2(footprint)) : footprintBuildable(footprint))) {
+			!(wall ? navigation_->isLineBuildableOnceCleared(Foundation::toGlmVec2(footprint)) : footprintBuildable(footprint))) {
 			return "not on buildable ground";
 		}
 		return {};
@@ -567,8 +562,8 @@ namespace world_sim {
 		}
 
 		// Nav gate: refuse a vertex that lands on genuinely unbuildable ground (water or off-mesh).
-		// A vertex over a clearable entity (tree/rock) is allowed -- pointOnBuildableGround routes foundations
-		// through the terrain-only buildability check. The whole-footprint re-check on commit
+		// A vertex over a clearable entity is allowed (pointOnBuildableGround reads the terrain only).
+		// The whole-footprint re-check on commit
 		// (requirePlaceable) still catches an edge or interior that crosses water between two vertices.
 		if (cursorOffBuildableGround) {
 			if (callbacks_.onToast) {
@@ -1395,7 +1390,7 @@ namespace world_sim {
 		// Live nav feedback for the wall rubber-band: off-mesh cursor reads red (see
 		// renderWallChainPreview). The segment to the cursor is checked too, the way the commit
 		// checks the chain, so a placed segment is one the end of the chain builds: a segment over
-		// a tree or water is refused when it is placed, never with the whole chain when it ends.
+		// water is refused when it is placed, never with the whole chain when it ends.
 		cursorOffBuildableGround = !pointOnBuildableGround(cursor_);
 		wallSegmentRefusal_.clear();
 		if (!cursorOffBuildableGround && !points_.empty()) {

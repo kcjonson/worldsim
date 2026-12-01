@@ -23,8 +23,9 @@ namespace world_sim {
 	/// ground no mover has meshed refuse), the same gate as the foundation tool.
 	std::string foundationGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<Foundation::Vec2>& pts);
 
-	/// The walls verb's: every segment of the chain `pts` is clear ground out of any ford
-	/// (NavigationSystem::isLineBuildableNow), the same gate as the wall tool, hosted or freestanding.
+	/// The walls verb's: every segment of the chain `pts` is buildable ground (NavigationSystem::
+	/// isLineBuildableOnceCleared: what stands on it is the host foundation's to clear; water, a ford, and
+	/// ground no mover has meshed refuse), the same gate as the wall tool, hosted or freestanding.
 	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<Foundation::Vec2>& pts);
 
 	/// The spawn verb's, for `def` at `at` turned `turnQuanta`. A station, storage, or furniture def with no <parts>
