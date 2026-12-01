@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sleeping Spot - Innate recipe known by all colonists from start -->
+<!-- workAmount is required. Left out: an input or output count is 1 (a whole number, 1 or more, when given), innate is false (true or false when given). Each thing, and a station other than none, names a definition. -->
+<RecipeDef>
+    <defName>SleepingSpot</defName>
+    <label>Sleeping Spot</label>
+    <description>A patch of ground cleared and stamped flat for one person to sleep on.</description>
+
+    <!-- No inputs required -->
+    <inputs />
+
+    <!-- No station required - can be placed anywhere -->
+    <station>none</station>
+
+    <outputs>
+        <output thing="SleepingSpot" count="1"/>
+    </outputs>
+
+    <!-- There the moment it is placed -->
+    <workAmount>0</workAmount>
+
+    <!-- All colonists know this from start -->
+    <innate>true</innate>
+</RecipeDef>

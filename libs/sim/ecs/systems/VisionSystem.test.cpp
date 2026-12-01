@@ -8,6 +8,7 @@
 #include "../components/Appearance.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
+#include "../components/Packaged.h"
 #include "../components/Transform.h"
 
 #include "nav/NavCoords.h"
@@ -1230,6 +1231,35 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	EXPECT_FALSE(remembers(world, observer, pilePos)) << "a pile gone from in view is forgotten";
 	EXPECT_TRUE(remembers(world, observer, boxPos));
 	EXPECT_TRUE(remembers(world, observer, placedPos));
+}
+
+// A crated item is used for nothing (a crated bed is no bed), so it is not remembered; one the player
+// re-crates where it stood is forgotten, and remembered again once it is set up.
+TEST_F(VisionSystemTest, CratedItemIsNotRememberedAndRecratingForgetsIt) {
+	AssetRegistry&						reg = AssetRegistry::Get();
+	PlacementExecutor					executor(reg);
+	std::unordered_set<ChunkCoordinate> processed;
+	placeTargets(executor, processed, {{6.0F, 6.0F}}); // a live index for the chunk the item stands in
+
+	World		  world;
+	VisionSystem& sys = world.registerSystem<VisionSystem>();
+	sys.setPlacementData(&executor, &processed);
+
+	const glm::vec2 itemPos{3.0F, 1.0F};
+	const EntityID	item = spawnTarget(world, itemPos);
+	world.addComponent<Packaged>(item, Packaged{});
+	const EntityID observer = spawnObserver(world, {0.5F, 0.5F});
+
+	tick(sys);
+	EXPECT_FALSE(remembers(world, observer, itemPos)) << "a crate is not remembered as what it holds";
+
+	world.removeComponent<Packaged>(item);
+	tick(sys);
+	EXPECT_TRUE(remembers(world, observer, itemPos)) << "set up, it is";
+
+	world.addComponent<Packaged>(item, Packaged{});
+	tick(sys);
+	EXPECT_FALSE(remembers(world, observer, itemPos)) << "re-crated where it stood, it is forgotten";
 }
 
 // Pass 3 (terrain polygons D11): every shore point of a loaded chunk within sight

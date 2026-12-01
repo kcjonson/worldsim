@@ -27,8 +27,11 @@ Each entity type declares its capabilities in its definition:
 - Drinkable (quality: 50, Normal)
 - Washable
 
-**Bed:**
-- Sleepable (quality: 75, Good; recovery: 1.2x)
+**Sleeping Spot** (a patch of ground the player marks out, placed for nothing):
+- Sleepable (quality: 55, Normal)
+
+**Straw Bed** (crafted at the workbench from wood and plant fiber):
+- Sleepable (quality: 70, Good)
 
 **Toilet:**
 - Toilet (hygiene bonus: yes)
@@ -90,7 +93,7 @@ good meal" needs food of the Good tier or better ([mood](../colonists/mood.md)).
 |------------|---------------|----------|
 | Edible | Hunger | Berries, meals, raw meat |
 | Drinkable | Thirst | Pond, well, water bottle |
-| Sleepable | Energy | Ground, bedroll, bed |
+| Sleepable | Energy | Ground, sleeping spot, straw bed |
 | Toilet | Bladder | Latrine, toilet, ground (fallback) |
 | Washable | Hygiene | Pond, bath, shower |
 | Recreational | Recreation | Horseshoe pit, chess table |

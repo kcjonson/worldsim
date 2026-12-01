@@ -609,6 +609,8 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | `StorageBox` | 8 Stick + 3 PlantFiber |
 | `Workbench` | 6 Wood + 4 Stick + 4 PlantFiber |
 | `Shelf` | 10 Stick + 5 PlantFiber, at a `Workbench` |
+| `StrawBed` | 4 Wood + 12 PlantFiber, at a `Workbench` |
+| `SleepingSpot` | nothing; placed from the Production menu, not crafted |
 
 ---
 

@@ -9,6 +9,7 @@
 #include "../components/Knowledge.h"
 #include "../components/Memory.h"
 #include "../components/Movement.h"
+#include "../components/Packaged.h"
 #include "../components/Transform.h"
 
 #include <vision/SeenArea.h>
@@ -806,6 +807,11 @@ namespace ecs {
 						m_sightingTime = simulationSeconds(*world);
 					}
 					memory.rememberDynamicEntity(otherEntity, defNameId, otherPos.value, *m_sightingTime);
+					continue;
+				}
+				// A crated item is used for nothing until it is set up: a crated bed is no bed. Not counted as
+				// seen either, so an item the player re-crates where it stood is forgotten.
+				if (world->hasComponent<Packaged>(otherEntity)) {
 					continue;
 				}
 				if (defNameId != 0) {
