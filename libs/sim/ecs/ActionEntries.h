@@ -118,7 +118,8 @@ namespace ecs {
 		bool		 freeHands = false;
 		assets::Pays pays = assets::Pays::End;
 		float		 curve = 1.0F;
-		/// The creature is asleep while the action runs (Task::asleep), so its suspended record holds nothing.
+		/// The creature is asleep while the action runs, and a chain bound for it holds no suspended record
+		/// (Task::boundForSleep).
 		bool asleep = false;
 		/// The skill whose work rate sets the duration from durability or advances the work; empty otherwise.
 		std::string skill;

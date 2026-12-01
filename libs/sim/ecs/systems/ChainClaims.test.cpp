@@ -3743,19 +3743,13 @@ namespace ecs::test {
 			world->getComponent<Inventory>(sleeper)->addItem("Stone", 3);
 		}
 
-		/// The sleeper takes the carry-in, then falls asleep with the stones: the sleep starts, and he decides again
-		/// asleep.
+		/// The sleeper takes the carry-in, then falls asleep with the stones.
 		void carryThenSleep() {
 			decide(sleeper);
 			ASSERT_EQ(getTask(sleeper)->type, TaskType::Haul);
 			ASSERT_TRUE(getTask(sleeper)->haulFromInventory);
 			carryIn = getTask(sleeper)->instanceId;
 			world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
-			decide(sleeper);
-			ASSERT_TRUE(running(sleeper, "human/sleep"));
-			actions->update(0.1F);
-			ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(sleeper), "human/sleep"));
-			ASSERT_TRUE(getTask(sleeper)->asleep);
 			decide(sleeper);
 			ASSERT_TRUE(running(sleeper, "human/sleep"));
 			ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
@@ -3775,6 +3769,31 @@ namespace ecs::test {
 		uint64_t		root = 0;
 		uint64_t		carryIn = 0;
 	};
+
+	// Bound for a bed metres off, the carrier holds nothing on his walk: another colonist is offered the goods then.
+	TEST_F(SleepReleaseTest, AnotherColonistIsOfferedWhatACarrierWalkingToHisBedCarries) {
+		assets::AssetDefinition bed;
+		bed.defName = "Bed";
+		bed.capabilities.sleepable = assets::SleepableCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(bed));
+		remember(sleeper, {8.0F, 0.0F}, "Bed", assets::CapabilityType::Sleepable);
+		decide(sleeper);
+		ASSERT_EQ(getTask(sleeper)->type, TaskType::Haul);
+		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Energy).value = 5.0F;
+		decide(sleeper);
+		ASSERT_TRUE(running(sleeper, "human/sleep"));
+		ASSERT_EQ(getTask(sleeper)->state, TaskState::Moving) << "walking to the bed";
+		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
+		EXPECT_EQ(indexedClaimsOf(sleeper), 0U) << "bound for sleep, its record holds nothing";
+		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 0U);
+
+		const EntityID other = createColonist({0.5F, 0.0F});
+		remember(other, {3.0F, 0.0F}, "Stone", assets::CapabilityType::Carryable);
+		decide(other);
+		ASSERT_EQ(getTask(other)->type, TaskType::Haul);
+		EXPECT_EQ(getTask(other)->haulQuantity, 3U) << "the whole need is offered while he walks";
+		EXPECT_EQ(getTask(sleeper)->state, TaskState::Moving) << "still on his walk";
+	}
 
 	TEST_F(SleepReleaseTest, AnotherColonistIsOfferedWhatASleeperCarries) {
 		carryThenSleep();

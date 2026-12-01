@@ -48,7 +48,8 @@ All of it is on `main` and on this branch.
   (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
   and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
   ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), and since ticket 22
-  `human/sleep` (labelled Sleep; while it runs `Task::asleep` is set, which `ClaimIndex::addSuspended` reads), runs only as a chain's
+  `human/sleep` (labelled Sleep; from the choice of its chain until it ends `Task::boundForSleep` is set, which
+  `ClaimIndex::addSuspended` reads), runs only as a chain's
   `do`, with no
   factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
   error without one), which the task list's action line shows. The line shows a hand-written action by
@@ -570,8 +571,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `ActionValues::asleep` carries the entry's property to the chain runner. The examples that named energy as a need
       the old loop meets move to hunger (`MovementTargetDeactivatedForArrivedTask`, `ChainsTest.R04` and `R08`, the
       two-owners and missing-need load tests), and the factory-shape cases to `human/eat`.
-    - The flag is set where the action starts, so a sleeper walking to a bed keeps his record holding until he lies
-      down, where the hand-written Energy task released it at selection; no shipped asset is a bed.
+    - The flag is `Task::boundForSleep`, set when a chain whose first reached `do` is an `asleep` action starts, so the
+      record holds nothing from the decision on, the walk to a bed included, as the hand-written Energy task did.
+    - Accepted by the owner: asleep on the ground, a colonist who learns of a bed stays asleep (main woke him to walk
+      to it).
     - On arrival at a bed with Energy no longer below seek he does not sleep (the arrival re-check), where the
       hand-written code always slept; a ground sleep has no walk and no re-check.
     - Depends on: 21.

@@ -5814,14 +5814,14 @@ namespace ecs::test {
 		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
 		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
 		EXPECT_EQ(getTask(colonist)->reason, "Energy at 20% (6m away)");
-		EXPECT_FALSE(getTask(colonist)->asleep) << "not asleep on the walk";
+		EXPECT_TRUE(getTask(colonist)->boundForSleep) << "bound for sleep from the choice, the walk included";
 
 		walkToTheEnd(colonist);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
-		EXPECT_TRUE(getTask(colonist)->asleep);
+		EXPECT_TRUE(getTask(colonist)->boundForSleep);
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "asleep at the bed";
 		finishAction(colonist);
-		EXPECT_FALSE(getTask(colonist)->asleep) << "awake once the sleep ends";
+		EXPECT_FALSE(getTask(colonist)->boundForSleep) << "awake once the sleep ends";
 		EXPECT_FLOAT_EQ(need(colonist, NeedType::Energy), 80.0F) << "a bed's quality is 1";
 		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"});
 	}
@@ -6426,34 +6426,22 @@ namespace ecs::test {
 		// The chunk gate: meshed ground in chunks that are not ready has no spot.
 		EXPECT_EQ(bothFrom(kStart, {kStart + glm::vec2(-6.0F, 0.0F)}, {}, unready), std::nullopt);
 
-		// Latrines: the decision takes the nearest it can reach (nearestAdmitted), wherever the water and the piles
-		// are, and so does the query, whose place facts read 0 on a thing. A latrine 0.25 m inside the shore line
+		// Latrines: the query takes the nearest it can reach, wherever the water and the piles are, as the
+		// hand-written finder did, its place facts reading 0 on a thing. A latrine 0.25 m inside the shore line
 		// against one farther on dry ground; then a near latrine against a far one ringed by bio piles.
 		const auto latrineFrom = [&](const std::vector<glm::vec2>& latrines, const std::vector<glm::vec2>& wastes) {
 			const EntityID knower = knowerOf(wastes, {});
 			for (const glm::vec2 latrine : latrines) {
 				addKnownEntity(knower, latrine, kToiletDefId, assets::CapabilityType::Toilet);
 			}
-			const Memory&				 memory = *world->getComponent<Memory>(knower);
-			std::vector<SourceCandidate> scratch;
-			std::vector<SourceCandidate> chosen;
-			collectWithCapability(
-				memory, assets::CapabilityType::Toilet, kStart, [](uint64_t, const KnownWorldEntity&) { return true; }, scratch
-			);
-			nearestAdmitted(
-				scratch,
-				chosen,
-				[&](SourceCandidate& candidate) { return nav->componentAt(candidate.position) == nav->componentAt(kStart); },
-				kNearestOfCount
-			);
 			const queries::QueryResult result = reliefQuery(knower, kStart, ready);
 			EXPECT_EQ(result.outcome, queries::QueryOutcome::Found);
-			EXPECT_FALSE(chosen.empty());
-			if (result.target() != nullptr && !chosen.empty()) {
-				EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
-				EXPECT_EQ(result.target()->position, chosen.front().position);
+			EXPECT_NE(result.target(), nullptr);
+			if (result.target() == nullptr) {
+				return kStart;
 			}
-			return chosen.empty() ? kStart : chosen.front().position;
+			EXPECT_EQ(result.target()->kind, queries::CandidateKind::Thing);
+			return result.target()->position;
 		};
 		ASSERT_LT(glm::length(onShore - kStart), 18.0F);
 		EXPECT_EQ(latrineFrom({onShore, {18.0F, 0.0F}}, {}), onShore);

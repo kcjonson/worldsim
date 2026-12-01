@@ -2526,8 +2526,8 @@ Rules from the first build of relieving:
 
 Rules from the first build of sleeping:
 
-- 2026-11-30: A creature is asleep from the moment an `asleep` action starts until it ends, so its suspended record
-  holds nothing only while it lies asleep, not on its walk to a bed.
+- 2026-11-30: A creature is bound for sleep from the moment a chain whose next action is `asleep` takes its task until
+  that action ends, so its suspended record holds nothing from the decision on, its walk to a bed included.
 - 2026-11-30: A sleep walked to a bed is re-checked on arrival as relief is; with Energy no longer below seek there,
   the colonist does not lie down (owner ruling, as for relief).
 
