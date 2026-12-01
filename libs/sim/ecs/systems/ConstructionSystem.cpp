@@ -218,10 +218,13 @@ namespace ecs {
 			glm::vec2	position;
 		};
 		const auto&			  assetRegistry = assets::AssetRegistry::Get();
+		const float			  reach = assetRegistry.maxCollisionReachMeters();
 		std::vector<Standing> standing;
 		for (const FootprintBounds& site : m_sitesEnteringConstruction) {
-			const world::ChunkCoordinate first = world::worldToChunk({site.min.x, site.min.y});
-			const world::ChunkCoordinate last = world::worldToChunk({site.max.x, site.max.y});
+			const glm::vec2				 low = site.min - glm::vec2{reach, reach};
+			const glm::vec2				 high = site.max + glm::vec2{reach, reach};
+			const world::ChunkCoordinate first = world::worldToChunk({low.x, low.y});
+			const world::ChunkCoordinate last = world::worldToChunk({high.x, high.y});
 			for (int32_t cy = first.y; cy <= last.y; ++cy) {
 				for (int32_t cx = first.x; cx <= last.x; ++cx) {
 					const world::ChunkCoordinate coord{cx, cy};
@@ -231,8 +234,8 @@ namespace ecs {
 					}
 					// Copied out first: a removal moves the entities the query points at.
 					standing.clear();
-					for (const auto* placed : chunkIndex->queryRect(site.min.x, site.min.y, site.max.x, site.max.y)) {
-						if (site.contains(placed->position)) {
+					for (const auto* placed : chunkIndex->queryRect(low.x, low.y, high.x, high.y)) {
+						if (site.overlappedBy(assetRegistry, assetRegistry.getDefNameId(placed->defName), placed->position)) {
 							standing.push_back({placed->defName, placed->position});
 						}
 					}
@@ -387,10 +390,12 @@ namespace ecs {
 			return true;
 		}
 
-		const float minX = bounds.min.x;
-		const float minY = bounds.min.y;
-		const float maxX = bounds.max.x;
-		const float maxY = bounds.max.y;
+		// Widened by the farthest any collider reaches: a trunk standing outside may have its foot on the site.
+		const float reach = assetRegistry.maxCollisionReachMeters();
+		const float minX = bounds.min.x - reach;
+		const float minY = bounds.min.y - reach;
+		const float maxX = bounds.max.x + reach;
+		const float maxY = bounds.max.y + reach;
 
 		constexpr float kChunkWorldSize = static_cast<float>(world::kChunkSize);
 		const int32_t	chunkMinX = static_cast<int32_t>(std::floor(minX / kChunkWorldSize));

@@ -61,9 +61,9 @@ namespace ecs {
 	};
 
 	/// A blueprint's footprint: the foundation's ring (CCW, integer mm, no holes) and its bounding box in
-	/// world meters. contains() is the one definition of "inside the footprint": the box, the same
-	/// inclusive test SpatialIndex::queryRect applies, then the ring, its boundary counted inside. A thing
-	/// is inside when its position is; nothing here has a body radius.
+	/// world meters. contains() is the one definition of "inside the footprint" for a point: the box, the
+	/// same inclusive test SpatialIndex::queryRect applies, then the ring, its boundary counted inside.
+	/// overlappedBy() is the one definition of a placed thing being on it: its body may reach the ring.
 	struct FootprintBounds {
 		explicit FootprintBounds(geometry::Ring footprintRing);
 
@@ -81,9 +81,17 @@ namespace ecs {
 		/// given and the drop's own search for ground takes it from there.
 		[[nodiscard]] glm::vec2 nearestOutside(glm::vec2 position, float margin) const;
 
-		/// A thing of `defNameId` at `position` blocks the site: a harvestable inside the footprint. The clear
-		/// goal is served by exactly the blockers a colonist knows, and the build gate holds while any
-		/// blocker stands in the world, so a site is clear exactly when no clear work remains.
+		/// A thing of `defNameId` at `position` is on the footprint: its position is inside, or its collider
+		/// may reach the ring (within AssetDefinition::collisionReachMeters of it). Only the def and the
+		/// position are known wherever this is asked (a colonist remembers no more), so the body is the disc
+		/// that holds the collider at any age class, turn, and scale: a trunk standing outside with its foot
+		/// over the edge is on the footprint, and one that comes near without touching may be taken too.
+		[[nodiscard]] bool overlappedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const;
+
+		/// A thing of `defNameId` at `position` blocks the site: a harvestable on the footprint
+		/// (overlappedBy). The clear goal is served by exactly the blockers a colonist knows, and the build
+		/// gate holds while any blocker stands in the world, so a site is clear exactly when no clear work
+		/// remains.
 		[[nodiscard]] bool blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const;
 	};
 

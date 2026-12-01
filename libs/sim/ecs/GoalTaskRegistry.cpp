@@ -165,8 +165,28 @@ namespace ecs {
 		return pastEdge(edges.front());
 	}
 
+	bool FootprintBounds::overlappedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const {
+		if (contains(position)) {
+			return true;
+		}
+		const assets::AssetDefinition* def = registry.getDefinitionById(defNameId);
+		const float					   reach = def != nullptr ? def->collisionReachMeters() : 0.0F;
+		if (reach <= 0.0F || ring.empty() || position.x < min.x - reach || position.x > max.x + reach || position.y < min.y - reach ||
+			position.y > max.y + reach) {
+			return false;
+		}
+		const geometry::Vec2i64 point = geometry::quantize({position.x, position.y});
+		const double			reachMm = static_cast<double>(reach) * static_cast<double>(geometry::kMillimetersPerMeter);
+		for (std::size_t index = 0; index < ring.size(); ++index) {
+			if (geometry::closestOnSegment(point, ring[index], ring[(index + 1) % ring.size()]).distanceMm <= reachMm) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	bool FootprintBounds::blockedBy(const assets::AssetRegistry& registry, uint32_t defNameId, glm::vec2 position) const {
-		return registry.hasCapability(defNameId, assets::CapabilityType::Harvestable) && contains(position);
+		return registry.hasCapability(defNameId, assets::CapabilityType::Harvestable) && overlappedBy(registry, defNameId, position);
 	}
 
 	GoalTaskRegistry& GoalTaskRegistry::Get() {

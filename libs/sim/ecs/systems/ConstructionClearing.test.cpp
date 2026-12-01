@@ -311,6 +311,30 @@ namespace ecs::test {
 		EXPECT_TRUE(blueprint.materialsComplete());
 	}
 
+	// A tree standing just outside the footprint with its trunk over the edge is on the site: it is cleared before
+	// the site leaves Clearing, so nothing built on the foundation, a wall along that edge included, stands in it.
+	// One whose trunk stays clear of the edge is left (WOR-1243).
+	TEST_F(FootprintClearingTest, ATrunkOverTheEdgeIsClearedAndOneClearOfItIsLeft) {
+		const assets::AssetDefinition* tree = assets::AssetRegistry::Get().getDefinition(kTree);
+		ASSERT_NE(tree, nullptr);
+		assets::AssetDefinition trunked = *tree;
+		trunked.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(trunked));
+		const glm::vec2 overTheEdge{8.1F, 4.0F};
+		const glm::vec2 clearOfIt{8.6F, 2.0F};
+		plantTrees({overTheEdge, clearOfIt});
+		// The site's corner is the world origin, so a collider reaching it could stand in the chunks west and south.
+		for (const glm::vec2 neighbour : {glm::vec2{-1.0F, -1.0F}, glm::vec2{-1.0F, 1.0F}, glm::vec2{1.0F, -1.0F}}) {
+			placeBareChunk(neighbour);
+		}
+		createColonist({9.0F, 3.0F}, {overTheEdge, clearOfIt});
+
+		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
+			<< "the trunk over the edge is cleared";
+		EXPECT_FALSE(treeStands(overTheEdge));
+		EXPECT_TRUE(treeStands(clearOfIt)) << "a trunk clear of the edge is not the site's";
+	}
+
 	// The clear goal names no single blocker: when one blocker goes some other way (a craft Harvest
 	// fells it), the goal is served by the next one.
 	TEST_F(FootprintClearingTest, ClearGoalOutlivesABlockerRemovedElsewhere) {
