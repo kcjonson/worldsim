@@ -40,7 +40,7 @@ One policy, used by every user:
 | User | Region | Release | Groundcover | Kept |
 |------|--------|---------|-------------|------|
 | Foundation | Its footprint | Whole region: material hauling and building wait until the footprint is clear | Bared, as construction starts | Nothing |
-| Field | Its polygon, holes included | By position: tilling strips are cut over Cleared ground, so tilling starts while clearing goes on | Left: tilling turns it under | Nothing, wild plants of the field's own crop included |
+| Field | Its polygon | By position: tilling strips are cut over Cleared ground, so tilling starts while clearing goes on | Left: tilling turns it under | Nothing, wild plants of the field's own crop included |
 | Dumping zone | Its polygon | By position: dumping starts on cleared ground | Left | Nothing |
 | Path | Its polygon | By position | Bared | Nothing |
 

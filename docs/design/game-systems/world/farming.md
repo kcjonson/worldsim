@@ -13,7 +13,7 @@ Farming starts small and gets big. A first field at landing is three steps (clea
 5. Good defaults, everything adjustable. Picking a crop fills in a sensible schedule for that field's climate. Every step can be changed, and the schedule repeats on its own.
 6. Shown in the world. A thirsty, weedy, frost-bitten, or rotting crop looks it. The numbers behind it are one click away and never buried.
 7. Defined in data. Crops, families, care profiles, and tending tasks are XML, with an optional named Lua script where a crop needs logic XML can't express.
-8. Vector to the player. A field is a polygon with holes, its rows run at any angle, and everything it holds is placed by position. No grid appears in what the player draws or sees.
+8. Vector to the player. A field is a polygon, its rows run at any angle, and everything it holds is placed by position. No grid appears in what the player draws or sees.
 
 ## Plants as stands, produce by mass
 
@@ -38,7 +38,7 @@ Stands, the weeds among them, and the state of the field's ground (tilled, sown)
 
 | Term | Meaning |
 |------|---------|
-| Field | A drawn polygon (with holes allowed) designated for growing, with a name, a row direction, a priority, and a schedule |
+| Field | A drawn polygon designated for growing, with a name, a row direction, a priority, and a schedule |
 | Crop | A plant species the colony knows how to cultivate, defined by a plant def with a cultivation block |
 | Family | A crop's botanical family, which sets how many years it rests between crops on the same ground |
 | Stand | One entity covering a share of a field, holding its modifiers and its yield so far |
@@ -73,7 +73,7 @@ Fields use the shared drawing tools ([Drawing system](./drawing-system.md)): Rec
 What the shared tools do (snapping, brush shapes and sizes, turning painted strokes into a clean polygon, the shape rules) is that spec's. What's particular to a field:
 
 - The config strip carries, beside the shared mode picker and brush controls (and in Modify the Add and Subtract toggle), an optional crop picker, the overlay picker (below), the row direction readout, and live readouts: area in m2 and, when a crop is picked, the predicted harvest in kg and the seed it needs in kg.
-- Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field may have holes.
+- Fields block nothing, so the shape rules that exist for pathing (corner angles, sliver clearance) don't apply to them. The minimum field area is a config value, default 4 m2, room for a few stands. A field has no holes.
 - A field never overlaps another field, a stockpile, a dumping zone, or a foundation (built or blueprint). A shape that overlaps any of them is an invalid shape, red with its reason, and places nothing; a field grows through Modify ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Drawing a field with no crop picked is fine. When the field is finished its panel opens with the crop picker.
 
@@ -98,7 +98,7 @@ Spacing comes from the stand's asset, never from numbers in the crop's def. The 
 
 Scattered layouts (Broadcast, and wild rice) space stands by the footprint the same way, as a seeded scatter at the density one footprint per stand area allows, with the same aisle rule where the asset blocks. A stand's area is its footprint length times the pitch, so its share of aisle is part of its area, and yield is stated per m2 of field with aisles included: stand yield is that rate times the stand's area, and the stand count of a field follows from its area divided by the stand area.
 
-Row lines are cut by the field's outline and its holes, and a part of a row too short to hold half a stand is left bare. With Broadcast the row direction still sets the direction work moves in (below), and the overlay draws it fainter. Trellises and espalier are layouts technology adds ([Technology extensions](#technology-extensions)).
+Row lines are cut by the field's outline, and a part of a row too short to hold half a stand is left bare. With Broadcast the row direction still sets the direction work moves in (below), and the overlay draws it fainter. Trellises and espalier are layouts technology adds ([Technology extensions](#technology-extensions)).
 
 ### Terrain suitability while drawing
 
@@ -124,11 +124,11 @@ Trees, rocks, bushes, wild plants, and loose items don't stop a field being draw
 
 A field clears its ground with [Area clearing](./area-clearing.md), the one clear-area behaviour foundations, dumping zones, and paths use too. A field sets it this way:
 
-- Region: the field's polygon, holes included.
+- Region: the field's polygon.
 - Release: by position. Any spot of the field with nothing left standing on it takes the Cleared state as soon as it is clear, and tilling strips are cut over Cleared ground, so tilling starts at one end while felling goes on at the other.
 - Groundcover: left. Groundcover (grasses and low cover) stays, and tilling turns it under. Groundcover spreading in later is a weed on Tilled or Sown ground ([Weeds](#weeds)).
 - Yield: the shared policy. Every other wild plant, wild crop stands included, is harvested first if it has ripe yield (berries, or seed the colony knows how to gather), then removed; a felled tree gives its wood, produce is hauled by storage, and items are hauled to the nearest ground outside the field and outside any other zone.
-- Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant subtracts it from the field.
+- Kept: nothing. Every wild plant goes, including wild plants of the field's own crop. A player who wants to keep a particular plant cuts it out of the field's edge with Modify.
 - Checks: cleared ground is not assumed to stay clear. The field is a [keep-clear area](./area-clearing.md#keep-clear-areas) for its whole life, with rules by the state of its ground. On Cleared ground, groundcover spreading in stays (it was left), while any other plant spreading in or an item set down gets a clear order for that one thing. On Tilled ground before sowing, any wild plant on it, groundcover included, is a weed; sowing prepares the seedbed and turns those weeds under as part of the sowing pass, so no clear order is issued for them, and an item set down gets a clear order. On Sown ground, a spreading plant is a weed handled by tending, and an item set down gets a clear order for that item alone. On every state, work that needs the ground waits on a colonist the player controls and steps any other mover out, and movers walk between rows on Sown ground.
 
 ### Ground states
@@ -145,7 +145,7 @@ A field is one polygon the player drew and one keep-clear area for its whole lif
 
 The tilled and sown parts of a field are shapes derived from these states, for drawing and for cutting work strips. They are never objects. Because the state belongs to the ground, merging, splitting, or subtracting a field never loses progress: the reshaped field reads the states where they lie.
 
-Unworkable ground comes three ways. Water beyond the crop's tolerance is cut from the field when it is drawn and is not part of it. Bare rock, or Stoniness above a limit, takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is subtracted from the field as a hole.
+Unworkable ground comes three ways. Water beyond the crop's tolerance is cut from the field when it is drawn and is not part of it. Bare rock, or Stoniness above a limit, takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is cut out of the field from its edge with Modify; a field has no holes.
 
 The config strip lists what a finished field will clear before the player commits it, as counts (`Clears 3 trees, 12 berry bushes, 2 rocks`), so nobody loses a berry thicket by surprise.
 
@@ -623,7 +623,7 @@ Plant, Tend, and Harvest Crops are on by default for colonists whose backstory o
 
 ### Strips
 
-A strip is a band of the field's polygon along its row direction, about one reach wide (the width one colonist works in a pass, given by each piece of work: about 1 m for hand work), cut by the field's outline and holes. Strips are worked out from the polygon and the ground states each time work is offered, and only over ground in the state the step needs (for tilling, Cleared; for sowing, Tilled); they are never stored.
+A strip is a band of the field's polygon along its row direction, about one reach wide (the width one colonist works in a pass, given by each piece of work: about 1 m for hand work), cut by the field's outline. Strips are worked out from the polygon and the ground states each time work is offered, and only over ground in the state the step needs (for tilling, Cleared; for sowing, Tilled); they are never stored.
 
 A colonist takes a strip for one step and walks it along the rows. The job carries how far along the strip they are, as a distance. The tilled shape drawn in the world is the finished strips plus the current strip up to the colonist's position, an exact vector shape following the rows, so the leading edge sits at their feet; neighbouring strips advance side by side. When a strip finishes, its ground is written into the tile data as Tilled (for sowing, Sown with the planting). From then on the drawn shape is the Tilled tiles clipped to the field outline, with furrows laid along the rows, which hide the tile steps at the edges. A colonist who stops leaves a clean edge mid-strip, and whoever resumes picks up at the saved distance. Part-way progress along a strip lives on the job, so it survives a save only if the job does; finished strips live in the ground. Add, Subtract, Split, and Merge never lose part-done work, because the next strips are cut from the new polygon over the states the ground already holds.
 
