@@ -928,6 +928,8 @@ namespace {
 		void TearDown() override {
 			world_sim::UserSettings::Get().drawing = playerSettings;
 			assets::ConstructionRegistry::Get().clear();
+			// A test's own definitions go even when one of its assertions ended it early.
+			assets::AssetRegistry::Get().clearDefinitions();
 		}
 
 		void hostFoundation(float southY, float northY) {
@@ -1039,7 +1041,7 @@ TEST_F(DrawingFordTest, WallCloseOnTheBankIsAccepted) {
 }
 
 // A trunk standing just outside the foundation with its foot over the edge is the foundation's to clear, so a wall
-// along that edge reads valid and is placed: only the terrain refuses a wall (WOR-1243).
+// along that edge reads valid and is placed: only the terrain refuses a wall.
 TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
 	constexpr const char* kTrunk = "Test_DrawingWallTrunk";
 	assets::AssetDefinition tree;
@@ -1052,7 +1054,7 @@ TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
 	seen.world.addComponent<ecs::Appearance>(trunk, ecs::Appearance{kTrunk});
 	seen.world.update(0.016F);
 	navigation->finishPendingBuilds();
-	ASSERT_FALSE(navigation->isPointBuildableNow({15.9F, trunkAt.y})) << "the trunk's hole reaches the wall's centreline";
+	ASSERT_FALSE(navigation->isAreaBuildableNow({glm::vec2{15.9F, trunkAt.y}})) << "the trunk's hole reaches the wall's centreline";
 
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
 	drawing->activateWallTool();
@@ -1064,7 +1066,6 @@ TEST_F(DrawingFordTest, AWallAlongAnEdgeATrunkReachesOverIsPlaced) {
 	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
 	ASSERT_TRUE(drawing->finishChain());
 	EXPECT_EQ(drawing->world().segments().size(), 1U) << lastToast();
-	assets::AssetRegistry::Get().clearDefinitions();
 }
 
 // A wall's band may not meet a placed item's body or clearance, here a crate's install target, which is in no mesh

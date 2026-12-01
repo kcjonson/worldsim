@@ -200,7 +200,7 @@ TEST_F(PlacementFordTest, TargetInTheCreekIsRefusedAndBesideItIsPlaced) {
 
 	// The centre is on the bank, the footprint reaches into the creek.
 	const glm::vec2 overhanging{10.0F, kCreekY + kCreekHalfWidthMeters + kBoxHalfExtent * 0.5F};
-	ASSERT_TRUE(navigation->isPointBuildableNow(overhanging));
+	ASSERT_TRUE(navigation->isAreaBuildableNow({overhanging}));
 	hover(overhanging);
 	EXPECT_FALSE(placement->ghostValid()) << "the footprint is tested, not only its centre";
 
@@ -547,7 +547,7 @@ TEST_F(PlacementFordTest, InstallTargetBesideAStationOnTheBankIsOffTheCreek) {
 	const glm::vec2				   intoTheCreek{0.0F, 1.0F};
 	const std::optional<glm::vec2> anyGround = navigation->findValidPositionNear(station, 1.0F, intoTheCreek);
 	ASSERT_TRUE(anyGround.has_value());
-	ASSERT_FALSE(navigation->isPointBuildableNow(*anyGround)) << "clear ground alone puts it in the creek";
+	ASSERT_FALSE(navigation->isAreaBuildableNow({*anyGround})) << "clear ground alone puts it in the creek";
 
 	const std::optional<glm::vec2> target = placement->installTargetNear(kBox, station, intoTheCreek);
 	ASSERT_TRUE(target.has_value());
@@ -747,7 +747,7 @@ namespace {
 
 TEST_F(PlacementUnbuiltSiteTest, TargetInsideTheSiteIsRefusedAndOutsideItIsPlaced) {
 	const glm::vec2 inside{4.0F, 8.0F};
-	ASSERT_TRUE(navigation->isPointBuildableNow(inside)) << "bare ground: only the site rules it out";
+	ASSERT_TRUE(navigation->isAreaBuildableNow({inside})) << "bare ground: only the site rules it out";
 	hover(inside);
 	EXPECT_FALSE(placement->ghostValid());
 	EXPECT_FALSE(placement->handleRelease());

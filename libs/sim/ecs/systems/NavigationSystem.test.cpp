@@ -7211,7 +7211,7 @@ TEST_F(NavigationSystemTest, FootprintAcrossACreekNarrowerThanTheSampleStepIsRef
 // A wall chain's gate reads every mesh triangle each segment meets, so a creek narrower than any
 // sampling pitch still refuses a line across it or ending in it, while the bank beside it is clear.
 // Open water and ground that isn't meshed refuse a line too. A placed obstacle does not: a wall
-// stands on its host foundation, which clears what is on it before anything is built (WOR-1243).
+// stands on its host foundation, which clears what is on it before anything is built.
 TEST_F(NavigationSystemTest, LineBuildableOnceClearedRefusesACreekWaterAndUnmeshedGroundNotAnObstacle) {
 	registerObstacle("Test_NavLineObstacle", 0.6F);
 	const glm::vec2 inCreek{100.0F, kThinCreekY};
@@ -7223,8 +7223,8 @@ TEST_F(NavigationSystemTest, LineBuildableOnceClearedRefusesACreekWaterAndUnmesh
 	ASSERT_TRUE(onFordFace(rig.nav, inCreek)) << "the creek is a ford in the mesh";
 	ASSERT_FALSE(rig.nav.isValidPosition(obstacleAt)) << "the obstacle is in";
 
-	EXPECT_FALSE(rig.nav.isPointBuildableNow(inCreek));
-	EXPECT_TRUE(rig.nav.isPointBuildableNow({100.0F, 250.0F}));
+	EXPECT_FALSE(rig.nav.isAreaBuildableNow({inCreek}));
+	EXPECT_TRUE(rig.nav.isAreaBuildableNow({glm::vec2{100.0F, 250.0F}}));
 	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({{100.0F, 254.0F}, {100.0F, 258.0F}})) << "across the creek";
 	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({{97.0F, 252.0F}, {100.0F, 252.0F}, inCreek})) << "ending in it";
 	EXPECT_TRUE(rig.nav.isLineBuildableOnceCleared({{96.0F, 255.9F}, {104.0F, 255.9F}, {104.0F, 252.0F}})) << "along its bank";
@@ -7251,7 +7251,7 @@ TEST_F(NavigationSystemTest, LineBuildableOnceClearedRefusesACreekWaterAndUnmesh
 // The line gate where a line meets the mesh's own sides and vertices exactly, read from the mesh. It
 // checks every triangle a line meets, one it only touches included: so a line along a side or through
 // a vertex amid dry ground is accepted, and one that only touches a ford's edge, or has no length in
-// the ford, is refused. Per NavigationSystem.h it takes ground as isValidPosition reads it with any
+// the ford, is refused. Per NavigationSystem.h it takes the terrain under placed obstacles, with any
 // wall face open, and a foundation puts nothing in the mesh, so a line over a built foundation or
 // across a built wall's face is accepted: a wall meeting a wall is ConstructionValidator's call.
 TEST_F(NavigationSystemTest, LineBuildableOnceClearedOnTheMeshesOwnSidesAndVertices) {
@@ -7281,7 +7281,7 @@ TEST_F(NavigationSystemTest, LineBuildableOnceClearedOnTheMeshesOwnSidesAndVerti
 	const std::optional<glm::vec2> fordEdge = firstVertex(mesh, [](const VertexSurround& round) { return round.insideOnAFordsEdge(); });
 	ASSERT_TRUE(fordEdge.has_value()) << "no vertex inside the mesh on the ford's edge";
 	const glm::vec2 onTheBank = *fordEdge + glm::vec2{0.0F, fordEdge->y < inCreek.y ? -0.05F : 0.05F};
-	ASSERT_TRUE(rig.nav.isPointBuildableNow(onTheBank));
+	ASSERT_TRUE(rig.nav.isAreaBuildableNow({onTheBank}));
 	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({onTheBank, *fordEdge})) << "ending on the ford's edge";
 
 	EXPECT_FALSE(rig.nav.isLineBuildableOnceCleared({inCreek, inCreek})) << "no length, in the ford";

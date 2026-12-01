@@ -2400,11 +2400,6 @@ namespace ecs {
 		return std::exchange(landedPatchBoxes, {});
 	}
 
-	bool NavigationSystem::isPointBuildableNow(glm::vec2 meters) const {
-		join();
-		return pointOnGround(detailMesh, meters, buildableNowFace);
-	}
-
 	bool NavigationSystem::isAreaBuildableNow(const std::vector<glm::vec2>& polygonMeters) const {
 		join();
 		return areaOnFaces(detailMesh, polygonMeters, buildableNowFace);

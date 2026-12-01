@@ -805,7 +805,7 @@ namespace world_sim {
 		CloseVerdict pendingClose_;
 
 		// True when the snapped cursor is at a NON-PLACEABLE point for the active tool (foundation:
-		// water, a ford, or off-mesh; wall: those or a placed obstacle; or no active mesh). Recomputed
+		// and wall alike: water, a ford, or off-mesh; or no active mesh). Recomputed
 		// every move for the foundation + wall tools; drives the red invalid preview so the player sees
 		// they can't place there BEFORE committing. The commit gate re-checks every vertex regardless, so
 		// this is feedback only.

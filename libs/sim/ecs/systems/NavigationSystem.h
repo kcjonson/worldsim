@@ -311,17 +311,13 @@ class NavigationSystem : public ISystem {
 	// obstacle as the ground beneath it, because a foundation's site is cleared before anything is
 	// built on it. Both refuse water, a fordable channel, and ground that isn't meshed.
 	//
-	// Ground something can be set up on as it stands, with nothing cleared first: clear ground as
-	// isValidPosition reads it (water and placed obstacles block, any wall face reads open) that is
-	// outside every fordable channel, since nothing is built in a stream a mover could wade. False off
-	// meshed ground.
-	[[nodiscard]] bool isPointBuildableNow(glm::vec2 meters) const;
-
-	// isPointBuildableNow for every part of the closed polygon, vertices, edges, and interior, read
-	// exactly: every mesh triangle it meets is checked, one it only touches included, and a polygon
-	// that reaches the mesh's edge is off it. A ring of fewer than 3 points validates it as a line.
-	// The gate for furniture's footprint, a single point included (the placement tool and the
-	// /api/dev/spawn verb).
+	// Ground something can be set up on as it stands, with nothing cleared first, at every part of the
+	// closed polygon, vertices, edges, and interior: clear ground as isValidPosition reads it (water and
+	// placed obstacles block, any wall face reads open) outside every fordable channel, since nothing
+	// is built in a stream a mover could wade. Read exactly: every mesh triangle it meets is checked,
+	// one it only touches included, and a polygon that reaches the mesh's edge is off it. A ring of
+	// fewer than 3 points validates it as a line, one point as that point. The gate for furniture's
+	// footprint (the placement tool and the /api/dev/spawn verb).
 	[[nodiscard]] bool isAreaBuildableNow(const std::vector<glm::vec2>& polygonMeters) const;
 
 	// Whole-footprint buildability once the site is cleared: isAreaBuildableNow's exact check with
