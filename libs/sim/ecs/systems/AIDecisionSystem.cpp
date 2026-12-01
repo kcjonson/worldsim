@@ -3234,16 +3234,8 @@ namespace ecs {
 				if (!connectedTo(target)) {
 					return false;
 				}
-				// His disc's rim, every 45 degrees.
-				constexpr float kDiagonal = 0.70710678F;
-				for (const glm::vec2 rim : {glm::vec2{1.0F, 0.0F}, glm::vec2{-1.0F, 0.0F}, glm::vec2{0.0F, 1.0F}, glm::vec2{0.0F, -1.0F},
-											glm::vec2{kDiagonal, kDiagonal}, glm::vec2{-kDiagonal, kDiagonal}, glm::vec2{kDiagonal, -kDiagonal},
-											glm::vec2{-kDiagonal, -kDiagonal}}) {
-					if (!m_navSystem->isValidPosition(target + rim * agentRadius)) {
-						return false;
-					}
-				}
-				return true;
+				// His disc stands there as it is, clear of built walls too, so its stand point is the point itself.
+				return m_navSystem->nearestPathablePoint(target, agentRadius) == std::optional<glm::vec2>(target);
 			};
 			glm::vec2 wanderTarget	 = wanderUnderway ? currentTask.targetPosition : generateWanderTarget(position.value);
 			bool	  foundReachable = wanderUnderway || standable(wanderTarget);

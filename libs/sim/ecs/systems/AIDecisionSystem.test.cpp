@@ -21,6 +21,7 @@
 #include "TimeSystem.h"
 #include "UseRoom.h"
 #include "VisionSystem.h"
+#include "WallCollisionSystem.h"
 #include "WallStandPoint.h"
 
 #include "../ActionEntries.h"
@@ -10613,6 +10614,41 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_LE(glm::distance(at, kWater), 1.0F) << "never arrived";
+	}
+
+	// A wander point 6 cm from a built wall's face, closer than the wall lets his disc stand: he walks to
+	// where it does stand, beside the point, and arrives there instead of being held short of it (WOR-1244).
+	TEST_F(AIDecisionWallTest, AWanderPointAgainstAWallFaceIsReachedFromWhereHisDiscFits) {
+		const auto commit =
+			construction.commitSegment({0, 2000}, {6000, 2000}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+		ASSERT_TRUE(commit.ok());
+		for (const auto id : commit.createdSegments) {
+			construction.setSegmentState(id, construction::FoundationState::Built);
+		}
+		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
+		const auto colonist = createColonist({3.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(walkUntilMoving(colonist));
+
+		constexpr float		kWallFace = 2.0F - 0.10F;
+		constexpr glm::vec2 kAgainstFace{3.0F, kWallFace - 0.06F};
+		Task&				task = *getTask(colonist);
+		ASSERT_EQ(task.type, TaskType::Wander);
+		task.targetPosition = kAgainstFace;
+		task.obstructedTarget.reset();
+		getMovementTarget(colonist)->target = kAgainstFace;
+		world->getComponent<NavPath>(colonist)->valid = false;
+
+		bool arrived = false;
+		for (int i = 0; i < 100 && !arrived; ++i) {
+			world->update(kTick);
+			arrived = getTask(colonist)->type == TaskType::Wander && getTask(colonist)->state == TaskState::Arrived;
+		}
+		ASSERT_TRUE(arrived) << "held short of the point, the wander never ended";
+		const glm::vec2 at = world->getComponent<Position>(colonist)->value;
+		EXPECT_LT(glm::distance(at, kAgainstFace), 2.0F * 0.3F) << "beside the point";
+		EXPECT_GE(kWallFace - at.y, 0.3F - 0.01F) << "his disc clear of the wall";
 	}
 
 	// A route to water that found no known way is a verdict, held while nothing changes, and forgotten
