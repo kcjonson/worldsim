@@ -32,7 +32,7 @@ void BuildGoalSystem::update(float /*deltaTime*/) {
 
 	// Query all entities with Packaged + Position
 	for (auto [entity, packaged, position] : world->view<Packaged, Position>()) {
-		// Another system's goal on the entity (a moved box's storage umbrella, which StorageGoalSystem
+		// Another system's goal on the entity (a moved storage container's storage umbrella, which StorageGoalSystem
 		// retires at its next poll) is not ours to remove or overwrite: wait for the destination to come free
 		const auto* existingGoal = registry.getGoalByDestination(entity);
 		if (existingGoal != nullptr && existingGoal->owner != GoalOwner::BuildGoalSystem) {

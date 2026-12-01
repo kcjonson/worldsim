@@ -11,7 +11,7 @@
 // - targetPosition = value   → Awaiting colonist delivery to target location
 // - Component removed        → Item is placed and functional
 //
-// Visual: Packaged items render with a box outline. When targetPosition is set,
+// Visual: Packaged items render with a crate outline. When targetPosition is set,
 //         a ghost is rendered at the target location.
 // UI: When selected and no target, shows "[Place]" button
 // Carrying: Packaged items are typically 2-handed
@@ -24,7 +24,7 @@ namespace ecs {
 
 /// Component for entities in packaged (unplaced) state.
 /// Entities with this component:
-/// - Render with box outline visual
+/// - Render with crate outline visual
 /// - Show "[Place]" button in selection UI (when no target set)
 /// - Can be picked up and carried by colonists (2-handed)
 /// - Are delivered to targetPosition by colonists when set

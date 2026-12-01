@@ -12,7 +12,7 @@ Asset definitions are XML files that describe what assets exist in the game. The
 
 This approach is inspired by RimWorld's Def system, which has proven highly moddable and extensible.
 
-Player-placed items (furniture, stations, storage) are a third type, `parts`, defined in [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema). Every item the player builds and places is a parts def, from a crafting area's flat patch to a box or a shelf (`assets/world/stations/` and `assets/world/storage/`); `simple` and `procedural` defs are the world's own things (flora, rocks, ground, resources lying on the ground, colonists), drawn from one picture that never turns.
+Player-placed items (furniture, stations, storage) are a third type, `parts`, defined in [Rotatable placed items](../rendering/rotatable-placed-items.md#4-asset-schema). Every item the player builds and places is a parts def, from a crafting area's flat patch to a Storage Box or a shelf (`assets/world/stations/` and `assets/world/storage/`); `simple` and `procedural` defs are the world's own things (flora, rocks, ground, resources lying on the ground, colonists), drawn from one picture that never turns.
 
 How display names, `defName`s, and files are named is [Naming](./naming.md).
 

@@ -177,7 +177,7 @@ Mock resources: Wood 142, Stone 88, Food 36, Metal Scrap 21, Plant Fiber 54.
 
 ### Tasks panel
 
-A collapsible header button, "Tasks (N)" with a chevron, N the number of rows. Expanded, a fixed-height box (320px with the header) under it whose rows scroll. One row per goal with something to do (a box to stock, a cut, a craft, a build site, a placement), sorted by kind (cut, craft, haul, build, place), then nearest the camera first.
+A collapsible header button, "Tasks (N)" with a chevron, N the number of rows. Expanded, a fixed-height box (320px with the header) under it whose rows scroll. One row per goal with something to do (a storage container to stock, a cut, a craft, a build site, a placement), sorted by kind (cut, craft, haul, build, place), then nearest the camera first.
 
 Each row is two lines, both wrapping to the row's width:
 - Line 1: the goal ("Haul Wood", "Cut for Wood (for crafting)", "Build structure"), with its position and distance at the right (`(10, 15)  5m`).
@@ -194,7 +194,7 @@ Each row is two lines, both wrapping to the row's width:
 
 **Detail**, its parts joined with "; ":
 - The workers: one or two names, more as the first two then "+N" ("Mara, Idris +2").
-- For a cut or haul of one item, what is on its way (what the colonists' claims count as coming) and what its box, craft, or site still needs beyond that: 12 short with 4 coming reads "needs 8, 4 on the way", either part left out at zero. A haul into a box shows only "4 on the way", since a box's free room is no shortfall.
+- For a cut or haul of one item, what is on its way (what the colonists' claims count as coming) and what its storage container, craft, or site still needs beyond that: 12 short with 4 coming reads "needs 8, 4 on the way", either part left out at zero. A haul into a storage container shows only "4 on the way", since a storage container's free room is no shortfall.
 - While nobody works it, the colonists whose last decision offered them work toward it: "known to Rin, Joon".
 
 So a row can read "Haul Wood / Working - Idris; 4 on the way" or "Cut for Wood / Unassigned - needs 30; known to Rin".

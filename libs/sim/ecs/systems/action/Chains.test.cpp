@@ -114,8 +114,8 @@ namespace ecs::test {
   <query id="beds"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
   <action id="doze" label="Doze" seconds="30" interruptable="true"><restore need="energy" amount="10"/></action>
   <chain id="nap"><go query="beds"/><do action="doze" claims="use"/></chain>
-  <query id="stick_boxes"><from box="Stick"/><weigh fact="distance" by="-1"/></query>
-  <chain id="raid"><go query="stick_boxes"/><do action="take" claims="source_quantity"/></chain>
+  <query id="stick_containers"><from container="Stick"/><weigh fact="distance" by="-1"/></query>
+  <chain id="raid"><go query="stick_containers"/><do action="take" claims="source_quantity"/></chain>
   <chain id="go_to_destination"><go to="destination"/><do action="linger"/></chain>
 </behavior>)";
 
@@ -366,10 +366,10 @@ namespace ecs::test {
 				stick.itemProperties->stackSize = 20;
 				stick.capabilities.carryable = assets::CarryableCapability{.quantity = 4};
 				registry.registerTestDefinition(std::move(stick));
-				assets::AssetDefinition box;
-				box.defName = "Box";
-				box.capabilities.storage = assets::StorageCapability{};
-				registry.registerTestDefinition(std::move(box));
+				assets::AssetDefinition container;
+				container.defName = "StorageContainer";
+				container.capabilities.storage = assets::StorageCapability{};
+				registry.registerTestDefinition(std::move(container));
 				assets::AssetDefinition crate;
 				crate.defName = "Crate";
 				registry.registerTestDefinition(std::move(crate));
@@ -1664,28 +1664,28 @@ namespace ecs::test {
 		EXPECT_EQ(task(colonist).chain.stepTarget.key, far.key) << "its query asked again and took the free bed";
 	}
 
-	TEST_F(ChainsTest, AWalkingGoToABoxAsksAgainWhenTheBoxIsGoneFromTheColonysList) {
+	TEST_F(ChainsTest, AWalkingGoToAStorageContainerAsksAgainWhenTheStorageContainerIsGoneFromTheColonysList) {
 		const EntityID colonist = createColonist();
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
-		const auto box = [&](glm::vec2 at) {
+		const auto container = [&](glm::vec2 at) {
 			const EntityID entity = world->createEntity();
 			world->addComponent<Position>(entity, Position{at});
-			world->addComponent<Appearance>(entity, Appearance{"Box"});
+			world->addComponent<Appearance>(entity, Appearance{"StorageContainer"});
 			world->addComponent<StorageConfiguration>(entity, StorageConfiguration{});
 			Inventory store;
 			store.addItem("Stick", 3);
 			world->addComponent<Inventory>(entity, store);
-			remember(colonist, at, "Box", assets::CapabilityType::Storage);
+			remember(colonist, at, "StorageContainer", assets::CapabilityType::Storage);
 			return entity;
 		};
-		const EntityID near = box({4.0F, 0.0F});
-		const EntityID far = box({9.0F, 0.0F});
+		const EntityID near = container({4.0F, 0.0F});
+		const EntityID far = container({9.0F, 0.0F});
 		world->update(kTick); // the storage container list, which the runner's query reads, is listed by the decision
 		ASSERT_TRUE(startChainAt(colonist, "raid", 0, {}));
-		ASSERT_EQ(task(colonist).chain.stepTarget.entity, near) << "the runner's query read the box list";
+		ASSERT_EQ(task(colonist).chain.stepTarget.entity, near) << "the runner's query read the storage container list";
 		world->destroyEntity(near);
 		run(0.3F);
-		EXPECT_EQ(task(colonist).chain.stepTarget.entity, far) << "the box gone, its query asked again";
+		EXPECT_EQ(task(colonist).chain.stepTarget.entity, far) << "the storage container gone, its query asked again";
 	}
 
 	TEST_F(ChainsTest, AGoToAnEntityTheOptionNamedEndsWhenItIsGoneAndAGoalPointBesideItIsNoMove) {
@@ -2115,15 +2115,15 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<ResourceStack>(heap)->quantity, 3U) << "the pile keeps the rest";
 	}
 
-	TEST_F(ChainsTest, AGroupTakesFromABoxWithItsWithdrawMember) {
+	TEST_F(ChainsTest, AGroupTakesFromAStorageContainerWithItsWithdrawMember) {
 		const EntityID colonist = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{1.0F, 0.0F}});
-		world->addComponent<Appearance>(box, Appearance{"Box"});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
-		world->getComponent<Inventory>(box)->addItem("Berry", 6);
-		ChainTarget target = entityTarget(box, {1.0F, 0.0F});
-		target.kind = ChainTarget::Kind::Box;
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{1.0F, 0.0F}});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
+		world->getComponent<Inventory>(container)->addItem("Berry", 6);
+		ChainTarget target = entityTarget(container, {1.0F, 0.0F});
+		target.kind = ChainTarget::Kind::StorageContainer;
 		target.item = id("Berry");
 		target.claimKind = assets::ClaimKind::SourceQuantity;
 		target.claimQuantity = 4;
@@ -2132,7 +2132,7 @@ namespace ecs::test {
 		EXPECT_STREQ(actionName(action(colonist)), "withdraw");
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "take_target"); }));
 		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 4U);
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Berry"), 2U);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 2U);
 	}
 
 	TEST_F(ChainsTest, ADeliveryTakesThenPutsItsClaimsFollowingTheGoods) {
@@ -2442,28 +2442,28 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, ACarriedPutDeliversTheCargoItsClaimsCoverAndTheDefaultPutTheGoal) {
 		const EntityID colonist = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{1.0F, 0.0F}});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{1.0F, 0.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		inventory(colonist).addItem("Stick", 7);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_carried",
 			0,
 			{},
-			{.destination = entityTarget(box, {1.0F, 0.0F}), .goal = {.rootGoalId = 77, .item = id("Stick"), .quantity = 3}}
+			{.destination = entityTarget(container, {1.0F, 0.0F}), .goal = {.rootGoalId = 77, .item = id("Stick"), .quantity = 3}}
 		));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "deliver_carried"); }));
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Stick"), 3U) << "the inbound it held, not all seven";
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Stick"), 3U) << "the inbound it held, not all seven";
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_for_goal",
 			0,
 			{},
-			{.destination = entityTarget(box, {1.0F, 0.0F}), .goal = {.item = id("Stick"), .quantity = 2}}
+			{.destination = entityTarget(container, {1.0F, 0.0F}), .goal = {.item = id("Stick"), .quantity = 2}}
 		));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "deliver_for_goal"); }));
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Stick"), 5U) << "the goal's two";
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Stick"), 5U) << "the goal's two";
 		EXPECT_EQ(inventory(colonist).getQuantity("Stick"), 2U);
 	}
 
@@ -2508,11 +2508,11 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AGoWhoseTargetIsGoneEndsTheChainAndAGoFollowsACreature) {
 		const EntityID colonist = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{8.0F, 0.0F}});
-		ASSERT_TRUE(startChainAt(colonist, "go_watching", 0, entityTarget(box, {8.0F, 0.0F})));
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{8.0F, 0.0F}});
+		ASSERT_TRUE(startChainAt(colonist, "go_watching", 0, entityTarget(container, {8.0F, 0.0F})));
 		run(0.5F);
-		world->destroyEntity(box);
+		world->destroyEntity(container);
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "go_watching"));
 		EXPECT_EQ(startedCount("test/sip"), 0U) << "nothing to act on";
@@ -2527,20 +2527,20 @@ namespace ecs::test {
 		EXPECT_EQ(task(colonist).targetPosition, glm::vec2(10.0F, 6.0F)) << "it walks on toward where the creature now stands";
 	}
 
-	TEST_F(ChainsTest, ADoOnABoxOrAnEntityEndsWhenItIsGoneOrMoved) {
+	TEST_F(ChainsTest, ADoOnAStorageContainerOrAnEntityEndsWhenItIsGoneOrMoved) {
 		const EntityID colonist = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{0.2F, 0.0F}});
-		ChainTarget boxTarget = entityTarget(box, {0.2F, 0.0F});
-		boxTarget.kind = ChainTarget::Kind::Box;
-		boxTarget.goal = {0.0F, 0.0F};
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{0.2F, 0.0F}});
+		ChainTarget containerTarget = entityTarget(container, {0.2F, 0.0F});
+		containerTarget.kind = ChainTarget::Kind::StorageContainer;
+		containerTarget.goal = {0.0F, 0.0F};
 		setNeed(colonist, NeedType::Hygiene, 50.0F);
-		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, boxTarget));
+		ASSERT_TRUE(startChainAt(colonist, "dawdle_watching", 0, containerTarget));
 		run(0.3F);
-		world->destroyEntity(box);
+		world->destroyEntity(container);
 		run(0.3F);
 		EXPECT_FALSE(running(colonist, "dawdle_watching"));
-		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F) << "the box gone ends the step and the chain goes on";
+		EXPECT_FLOAT_EQ(need(colonist, NeedType::Hygiene), 43.0F) << "the storage container gone ends the step and the chain goes on";
 
 		const EntityID station = world->createEntity();
 		world->addComponent<Position>(station, Position{{0.2F, 0.0F}});
@@ -2682,16 +2682,16 @@ namespace ecs::test {
 	TEST_F(ChainsTest, AnEndedChainsClaimsLeaveTheIndexInTheSameUpdate) {
 		const EntityID colonist = createColonist();
 		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{0.2F, 0.0F}});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{0.2F, 0.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		inventory(colonist).addItem("Stick", 3);
 		ASSERT_TRUE(startChainAt(
 			colonist,
 			"deliver_carried",
 			0,
 			{},
-			{.destination = entityTarget(box, {0.2F, 0.0F}), .goal = {.rootGoalId = 77, .item = id("Stick"), .quantity = 3}}
+			{.destination = entityTarget(container, {0.2F, 0.0F}), .goal = {.rootGoalId = 77, .item = id("Stick"), .quantity = 3}}
 		));
 		const uint64_t instance = task(colonist).instanceId;
 		EXPECT_EQ(indexedClaims(instance).size(), 2U) << "filed when taken";

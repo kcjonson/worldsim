@@ -183,7 +183,7 @@ namespace ecs {
 				push(task, Claim::slot(task.targetStationId));
 				break;
 			case TaskType::FulfillNeed:
-				// Food the colonist walks to: a bush it will cut, or one meal from a pile or box. Food in its
+				// Food the colonist walks to: a bush it will cut, or one meal from a pile or storage container. Food in its
 				// own pack is possessed, and water is unbounded.
 				if (task.needToFulfill != NeedType::Hunger) {
 					break;

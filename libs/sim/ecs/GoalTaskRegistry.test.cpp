@@ -208,22 +208,22 @@ namespace ecs::test {
 
 	TEST_F(RemainingNeedTest, StorageNeedIsItemCountedAgainstMaxOrRoomAndMinimumForHarvest) {
 		auto&		   registry = GoalTaskRegistry::Get();
-		const EntityID box = world.createEntity();
+		const EntityID container = world.createEntity();
 		auto		   inventory = Inventory::createForStorage();
 		inventory.maxCapacity = 3;
 		inventory.addItem("Stone", 12); // two slots: 10 and 2
-		world.addComponent<Inventory>(box, std::move(inventory));
+		world.addComponent<Inventory>(container, std::move(inventory));
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 15, .maxAmount = 20});
 		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
-		world.addComponent<StorageConfiguration>(box, std::move(config));
-		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, box);
+		world.addComponent<StorageConfiguration>(container, std::move(config));
+		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 8U) << "max 20 less the 12 held";
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 3U) << "minimum 15 less the 12 held";
 		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Stock), 10U) << "no max: one free slot of room";
 
-		world.getComponent<Inventory>(box)->addItem("Stone", 4);
+		world.getComponent<Inventory>(container)->addItem("Stone", 4);
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 4U) << "a deposit shows at once";
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U);
 	}
@@ -232,13 +232,13 @@ namespace ecs::test {
 	// item a rule names; stock hauled in is still bounded by the wildcard's room.
 	TEST_F(RemainingNeedTest, AWildcardMinimumDoesNotInflateTheCutNeed) {
 		auto&		   registry = GoalTaskRegistry::Get();
-		const EntityID box = world.createEntity();
-		world.addComponent<Inventory>(box, Inventory::createForStorage());
+		const EntityID container = world.createEntity();
+		world.addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .minAmount = 50});
 		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4});
-		world.addComponent<StorageConfiguration>(box, std::move(config));
-		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, box);
+		world.addComponent<StorageConfiguration>(container, std::move(config));
+		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 
 		EXPECT_EQ(registry.remainingNeed(world, root, stick, NeedBasis::Harvest), 4U) << "the named rule's minimum only";
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U) << "no rule names Stone";
@@ -248,10 +248,10 @@ namespace ecs::test {
 	// max nor its min, nor raises its priority, while every other item of the category goes by the wildcard.
 	TEST_F(RemainingNeedTest, ANamedRuleWinsOverItsCategoryWildcard) {
 		auto&		   registry = GoalTaskRegistry::Get();
-		const EntityID box = world.createEntity();
+		const EntityID container = world.createEntity();
 		auto		   inventory = Inventory::createForStorage();
 		inventory.addItem("Stone", 30);
-		world.addComponent<Inventory>(box, std::move(inventory));
+		world.addComponent<Inventory>(container, std::move(inventory));
 		StorageConfiguration config;
 		config.addRule(
 			StorageRule{
@@ -267,8 +267,8 @@ namespace ecs::test {
 				.maxAmount = 40
 			}
 		);
-		world.addComponent<StorageConfiguration>(box, config);
-		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, box);
+		world.addComponent<StorageConfiguration>(container, config);
+		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 10U) << "max 40 less the 30 held";
 		EXPECT_EQ(config.getMinAmountFor("Stone", assets::ItemCategory::RawMaterial), 5U);
@@ -280,21 +280,21 @@ namespace ecs::test {
 		EXPECT_FALSE(config.acceptsItem("Stick", assets::ItemCategory::Food));
 	}
 
-	// A packaged box is being moved: no haul, carry-in, or cut is aimed at it until it is placed.
-	TEST_F(RemainingNeedTest, APackagedBoxWantsNothing) {
+	// A packaged storage container is being moved: no haul, carry-in, or cut is aimed at it until it is placed.
+	TEST_F(RemainingNeedTest, APackagedStorageContainerWantsNothing) {
 		auto&		   registry = GoalTaskRegistry::Get();
-		const EntityID box = world.createEntity();
-		world.addComponent<Inventory>(box, Inventory::createForStorage());
+		const EntityID container = world.createEntity();
+		world.addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 5});
-		world.addComponent<StorageConfiguration>(box, std::move(config));
-		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, box);
+		world.addComponent<StorageConfiguration>(container, std::move(config));
+		const uint64_t root = make(GoalType::Haul, GoalOwner::StorageGoalSystem, container);
 		ASSERT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
 
-		world.addComponent<Packaged>(box, Packaged{std::nullopt, false});
+		world.addComponent<Packaged>(container, Packaged{std::nullopt, false});
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U);
 		EXPECT_EQ(registry.remainingNeed(world, root, stone, NeedBasis::Harvest), 0U);
-		world.removeComponent<Packaged>(box);
+		world.removeComponent<Packaged>(container);
 		EXPECT_GT(registry.remainingNeed(world, root, stone, NeedBasis::Stock), 0U) << "placed again, it wants stock again";
 	}
 

@@ -29,14 +29,14 @@ namespace {
 
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
-		EntityID createBox(glm::vec2 position) {
-			const EntityID box = world.createEntity();
-			world.addComponent<Position>(box, Position{position});
+		EntityID createStorageContainer(glm::vec2 position) {
+			const EntityID container = world.createEntity();
+			world.addComponent<Position>(container, Position{position});
 			Inventory store;
 			store.maxCapacity = 4;
-			world.addComponent<Inventory>(box, std::move(store));
-			world.addComponent<StorageConfiguration>(box, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
-			return box;
+			world.addComponent<Inventory>(container, std::move(store));
+			world.addComponent<StorageConfiguration>(container, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+			return container;
 		}
 
 		World world;
@@ -44,7 +44,7 @@ namespace {
 
 } // namespace
 
-// A configured max below the physical room is what the box takes; a category it doesn't accept is 0.
+// A configured max below the physical room is what the storage container takes; a category it doesn't accept is 0.
 TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 	StorageConfiguration config;
 	config.addRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .maxAmount = 10});
@@ -57,17 +57,17 @@ TEST_F(StoreOrDropTest, StorageRoomForClampsToConfiguredMax) {
 	EXPECT_EQ(storageRoomFor(config, store, "Wood", assets::ItemCategory::Food), 0U);
 }
 
-// A crafting station in reach only takes its recipe's bill, so store-first passes it for the box.
+// A crafting station in reach only takes its recipe's bill, so store-first passes it for the storage container.
 TEST_F(StoreOrDropTest, SkipsCraftingStationInReach) {
-	const EntityID station = createBox({0.3F, 0.0F});
+	const EntityID station = createStorageContainer({0.3F, 0.0F});
 	world.addComponent<WorkQueue>(station, WorkQueue{});
-	const EntityID box = createBox({1.2F, 0.0F});
+	const EntityID container = createStorageContainer({1.2F, 0.0F});
 
 	int		 dropCalls = 0;
 	uint32_t stored = storeOrDrop(world, "Wood", 5, {0.0F, 0.0F}, [&](const std::string&, float, float, uint32_t, glm::vec2) { ++dropCalls; });
 
 	EXPECT_EQ(stored, 5U);
 	EXPECT_EQ(world.getComponent<Inventory>(station)->getQuantity("Wood"), 0U);
-	EXPECT_EQ(world.getComponent<Inventory>(box)->getQuantity("Wood"), 5U);
+	EXPECT_EQ(world.getComponent<Inventory>(container)->getQuantity("Wood"), 5U);
 	EXPECT_EQ(dropCalls, 0);
 }

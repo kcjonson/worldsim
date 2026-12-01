@@ -23,7 +23,7 @@ namespace world_sim {
 	namespace {
 
 		constexpr const char* kStone = "Test_DialogStone";
-		constexpr const char* kBox = "Test_DialogBox";
+		constexpr const char* kStorageContainer = "Test_DialogStorageContainer";
 
 		class StorageConfigDialogModelTest : public ::testing::Test {
 		  protected:
@@ -37,28 +37,28 @@ namespace world_sim {
 				stone.itemProperties = assets::ItemProperties{};
 				stone.itemProperties->stackSize = 50;
 				registry.registerTestDefinition(std::move(stone));
-				assets::AssetDefinition boxDef;
-				boxDef.defName = kBox;
-				boxDef.label = kBox;
-				boxDef.capabilities.storage = assets::StorageCapability{};
-				registry.registerTestDefinition(std::move(boxDef));
+				assets::AssetDefinition containerDef;
+				containerDef.defName = kStorageContainer;
+				containerDef.label = kStorageContainer;
+				containerDef.capabilities.storage = assets::StorageCapability{};
+				registry.registerTestDefinition(std::move(containerDef));
 
 				world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 7U);
-				box = world.createEntity();
-				world.addComponent<ecs::Position>(box, ecs::Position{{0.0F, 0.0F}});
-				world.addComponent<ecs::Appearance>(box, ecs::Appearance{kBox});
+				container = world.createEntity();
+				world.addComponent<ecs::Position>(container, ecs::Position{{0.0F, 0.0F}});
+				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});
 				ecs::Inventory inventory = ecs::Inventory::createForStorage();
 				inventory.addItem(kStone, 4);
-				world.addComponent<ecs::Inventory>(box, std::move(inventory));
-				world.addComponent<ecs::StorageConfiguration>(box, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+				world.addComponent<ecs::Inventory>(container, std::move(inventory));
+				world.addComponent<ecs::StorageConfiguration>(container, ecs::StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
 
 				const ecs::EntityID colonist = world.createEntity();
 				ecs::Memory			memory;
-				memory.rememberWorldEntity({0.0F, 0.0F}, registry.getDefNameId(kBox), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
+				memory.rememberWorldEntity({0.0F, 0.0F}, registry.getDefNameId(kStorageContainer), static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage)));
 				world.addComponent<ecs::Memory>(colonist, std::move(memory));
 				ecs::joinColony(world, colonist);
 
-				model.setContainer(box, kBox);
+				model.setContainer(container, kStorageContainer);
 				ASSERT_EQ(model.refresh(world, registry), StorageConfigDialogModel::UpdateType::Full);
 				model.selectItem(kStone);
 			}
@@ -68,8 +68,8 @@ namespace world_sim {
 			/// The priority the storage container list gives the storage container's stones.
 			[[nodiscard]] ecs::StoragePriority listedPriority() {
 				uint64_t stamp = 0;
-				for (const queries::KnownBox& known : world.getSystem<ecs::AIDecisionSystem>().storageContainers(stamp)) {
-					if (known.box == box) {
+				for (const queries::KnownStorageContainer& known : world.getSystem<ecs::AIDecisionSystem>().storageContainers(stamp)) {
+					if (known.storageContainer == container) {
 						return static_cast<ecs::StoragePriority>(known.priority);
 					}
 				}
@@ -78,7 +78,7 @@ namespace world_sim {
 			}
 
 			ecs::World				 world;
-			ecs::EntityID			 box = ecs::kInvalidEntity;
+			ecs::EntityID			 container = ecs::kInvalidEntity;
 			StorageConfigDialogModel model;
 		};
 

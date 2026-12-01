@@ -392,36 +392,36 @@ namespace ecs::test {
 		EXPECT_EQ(finished[bob], 2);
 	}
 
-	TEST_F(ActionEffectsTest, TakeAndPutMoveGoodsBetweenABoxAndTheCreature) {
+	TEST_F(ActionEffectsTest, TakeAndPutMoveGoodsBetweenAStorageContainerAndTheCreature) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist();
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{{0.5F, 0.0F}});
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{0.5F, 0.0F}});
 		Inventory store = Inventory::createForStorage();
 		store.addItem("Berry", 5);
-		world->addComponent<Inventory>(box, std::move(store));
+		world->addComponent<Inventory>(container, std::move(store));
 
 		Action			 lift = Action::fromEntry(ActionType::Withdraw, values("lift"));
 		CollectionEffect take;
 		take.itemDefName = "Berry";
 		take.quantity = 2;
-		take.sourceStorageId = box;
+		take.sourceStorageId = container;
 		lift.effect = take;
 		start(bob, lift);
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 2U);
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Berry"), 3U);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 3U);
 
 		Action		  stow = Action::fromEntry(ActionType::Deposit, values("stow"));
 		DepositEffect put;
 		put.itemDefName = "Berry";
 		put.quantity = 2;
-		put.storageEntityId = box;
+		put.storageEntityId = container;
 		stow.effect = put;
 		start(bob, stow);
 		world->update(1.0F);
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 0U);
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Berry"), 5U);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 5U);
 		EXPECT_EQ(finished[bob], 2);
 	}
 

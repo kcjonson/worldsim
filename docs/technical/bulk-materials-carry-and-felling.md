@@ -180,12 +180,12 @@ first). Not code — engine touch-points are named so the work is concrete.
   stowing a tool for an armful, a chain-interrupted carry, crafted output that doesn't fit),
   `ecs::storeOrDrop` (`libs/sim/ecs/StoreOrDrop.h`) first deposits into placed storage within
   `kStoreWithinReachMeters` (1.5 m) of the colonist, nearest first, taking what
-  `ecs::storageRoomFor` allows (the box's rules accept the item; physical room clamped to its
-  configured max, the same rule the storage-to-storage pull uses). Packaged boxes and crafting
-  stations never take it, a box behind a built wall is out of reach (the vision occluders, so
+  `ecs::storageRoomFor` allows (the storage container's rules accept the item; physical room clamped to its
+  configured max, the same rule the storage-to-storage pull uses). Packaged storage containers and crafting
+  stations never take it, a storage container behind a built wall is out of reach (the vision occluders, so
   doors and windows are gaps), and the colonist doesn't walk. Reach and the wall check are
-  measured from where the colonist stands, never from the tree, pile, or box it is working, so a
-  Withdraw's source box can't swallow the axe the colonist stows for the armful. Only the
+  measured from where the colonist stands, never from the tree, pile, or storage container it is working, so a
+  Withdraw's source storage container can't swallow the axe the colonist stows for the armful. Only the
   remainder drops. A fell's leftover wood isn't something the colonist holds, so it still drops
   straight to the ground.
 - Snap to ground: a drop origin already on the nav mesh is kept as is, so the pile lands at the

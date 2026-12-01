@@ -37,7 +37,7 @@ using QueueRecipeCallback = std::function<void(const std::string& recipeDefName,
 /// Items held in any inventory (storage or colonist backpack, plus non-packaged hands), by
 /// defNameId, restricted to inventories for which `accept(entity, inventory)` is true. The
 /// always-true predicate yields the unconditional stock scan crafting depends on; storage passes a
-/// predicate that admits only strictly-lower-priority KNOWN boxes (the engine pull's source set).
+/// predicate that admits only strictly-lower-priority KNOWN storage containers (the engine pull's source set).
 [[nodiscard]] std::unordered_set<uint32_t> collectInventorySources(
 	ecs::World& world, const std::function<bool(ecs::EntityID, const ecs::Inventory&)>& accept
 );
@@ -49,16 +49,16 @@ using QueueRecipeCallback = std::function<void(const std::string& recipeDefName,
 /// check, rather than re-scanning the world per recipe input.
 [[nodiscard]] std::unordered_set<uint32_t> collectObtainableMaterials(ecs::World& world);
 
-/// True iff the colony knows a source the engine pull would actually use to fill `destBox` with
+/// True iff the colony knows a source the engine pull would actually use to fill `destinationContainer` with
 /// `itemDefName`: a loose pile or known harvestable yield in Memory, OR a strictly-lower-priority
-/// storage box that holds the item and that the colony has seen. Mirrors evaluateHaulOptions'
+/// storage container that holds the item and that the colony has seen. Mirrors evaluateHaulOptions'
 /// source gate (strict-< getPriorityFor on the item's category + ColonyStorageKnowledge) so the
 /// affordance never claims a source the pull wouldn't use, or vice versa. `memorySources` is
 /// collectMemorySources(world), and `storageKnowledge` a memo invalidated once per refresh: a caller
 /// asking about several items builds both once and passes them to every call.
 [[nodiscard]] bool isStorageSourceKnown(
 	ecs::World& world, const std::unordered_set<uint32_t>& memorySources, ecs::ColonyStorageKnowledge& storageKnowledge,
-	ecs::EntityID destBox, const std::string& itemDefName
+	ecs::EntityID destinationContainer, const std::string& itemDefName
 );
 
 /// True if itemDefName is in a set produced by collectObtainableMaterials. A queued recipe whose

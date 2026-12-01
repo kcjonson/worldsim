@@ -224,7 +224,7 @@ Also filed against the engine: SAL-186 (appendShapeMesh access-violates on a non
 - [Scenario 25: rotatable items](../../testing/scenarios/25-rotatable-items.md)
 - [Scenario 14: player visibility](../../testing/scenarios/14-player-visibility.md): steps 10 to 25 spawn a BigRock and a TestTallBox, steps 16 to 24 rewritten for the centred box
 - [Scenario 06: asset manager browse](../../testing/scenarios/06-asset-manager-browse.md): the parts section
-- [Scenario 02: stock box with wood](../../testing/scenarios/02-stock-box-with-wood.md)
+- [Scenario 02: stock box with wood](../../testing/scenarios/02-stock-storage-container-with-wood.md)
 
 ## Next steps
 

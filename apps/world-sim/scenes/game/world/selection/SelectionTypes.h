@@ -42,7 +42,7 @@ struct CraftingStationSelection {
 	Foundation::Vec2 position; // World position
 };
 
-/// A furniture item (shelf, box, etc.) is selected
+/// A furniture item (a storage container, a station, etc.) is selected
 /// Furniture can be packaged (needs placement) or placed (can be re-packaged)
 struct FurnitureSelection {
 	ecs::EntityID	 entityId;	  // ECS entity ID

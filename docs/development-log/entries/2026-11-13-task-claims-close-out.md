@@ -106,14 +106,14 @@ Two rounds of review changed the code after the first commit (`11d33ddf`):
 - A craft, build, teardown, or placement option counts as an offer toward its entity's goal, and a colonist's own work stays on its Known work tab.
 - A worked storage goal counts as having work, so the Known work tab never lists a row the panel hides. A teardown shows on neither the panel nor the tab, and the spec says so.
 - `ColonyGoalWork` was moved into its own files, and `TaskRowText` grew the status logic.
-- Scenario 02 (`docs/testing/scenarios/02-stock-box-with-wood.md`) step 4 was wrong about when "on the way" appears, and now notes the panel's and the tab's two refresh timers.
+- Scenario 02 (`docs/testing/scenarios/02-stock-storage-container-with-wood.md`) step 4 was wrong about when "on the way" appears, and now notes the panel's and the tab's two refresh timers.
 
 ### Files
 
 - `libs/sim/ecs/systems/`: `AIDecisionSystem.{h,cpp}`, `ActionSystem.cpp`, `WorkSources.{h,cpp}`, `ColonyGoalWork.{h,cpp}` and tests, `AIDecision.bench.cpp`, `ChainClaims.test.cpp`.
 - `libs/sim/ecs/`: `GoalTaskRegistry.{h,cpp}` and its test, `components/DecisionTrace.h`, `libs/sim/CMakeLists.txt`.
 - `apps/world-sim/scenes/game/ui/`: `adapters/GlobalTaskAdapter.{h,cpp}`, `adapters/TaskRowText.{h,cpp}` and test, `components/GlobalTaskRow.{h,cpp}`, `dialogs/ColonistDetails{Dialog,Model}.{h,cpp}`, `models/GlobalTaskListModel.{h,cpp}`, `GameUI.cpp`.
-- Docs: `docs/technical/task-claims.md`, `docs/design/game-systems/colonists/decision-trace.md`, `docs/design/ui/screens/in-game.md`, `docs/testing/scenarios/02-stock-box-with-wood.md`.
+- Docs: `docs/technical/task-claims.md`, `docs/design/game-systems/colonists/decision-trace.md`, `docs/design/ui/screens/in-game.md`, `docs/testing/scenarios/02-stock-storage-container-with-wood.md`.
 
 ## Related Documentation
 

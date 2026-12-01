@@ -397,7 +397,7 @@ namespace assets::entry_loading {
 						case CandidateSource::Pile:
 							target = ActionTarget{.kind = ActionTarget::Kind::LooseItem};
 							break;
-						case CandidateSource::Box:
+						case CandidateSource::StorageContainer:
 							target = ActionTarget{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Storage};
 							break;
 						case CandidateSource::Capability:

@@ -59,7 +59,7 @@ namespace ecs {
 	/// deterministic). True when `a` ranks above `b`.
 	[[nodiscard]] bool outranks(const ClaimHolder& a, const ClaimHolder& b);
 
-	/// What a destination box offers one inbound item before it needs whole slots: the headroom in
+	/// What a destination storage container offers one inbound item before it needs whole slots: the headroom in
 	/// that item's existing partial stacks, and its stack size (0 or UINT32_MAX: unbounded).
 	struct InboundStackRoom {
 		uint32_t partialRoom = 0;
@@ -121,7 +121,7 @@ namespace ecs {
 		/// Units of `item` other tasks will deposit at `destination`.
 		[[nodiscard]] uint32_t inboundItems(EntityID destination, uint32_t itemDefNameId, ClaimExclusion exclude) const;
 
-		/// Slots other tasks' inbound goods will take at a box: per item, what overflows its partial
+		/// Slots other tasks' inbound goods will take at a storage container: per item, what overflows its partial
 		/// stacks, in whole stacks. `stackRoom(itemDefNameId)` returns an InboundStackRoom.
 		template <typename StackRoomFn>
 		[[nodiscard]] uint32_t inboundSlots(EntityID destination, ClaimExclusion exclude, StackRoomFn&& stackRoom) const;

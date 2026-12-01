@@ -14,7 +14,7 @@ namespace ecs {
 namespace world_sim {
 
 	/// What kept `inventory` from taking more of `material` through `slot` (hands, belt, or anything
-	/// else for the pack or a box), read after the give: the other items in the hands by name, an
+	/// else for the pack or a storage container), read after the give: the other items in the hands by name, an
 	/// armful his carry weight leaves no room for, a full belt, or no room.
 	std::string giveShortfallReason(const ecs::Inventory& inventory, const std::string& material, const std::string& slot);
 

@@ -390,7 +390,7 @@ void StorageConfigDialogModel::updateKnownSources(ecs::World& world) {
 	// out of the toast set (and re-toasts once if added back later while still unsourced).
 	std::unordered_set<std::string> configuredSpecificItems;
 
-	// One memory walk and one box memo serve every item this refresh asks about.
+	// One memory walk and one storage container memo serve every item this refresh asks about.
 	std::optional<std::unordered_set<uint32_t>> memorySources;
 	storageKnowledge.invalidate();
 

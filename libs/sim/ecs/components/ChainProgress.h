@@ -16,23 +16,23 @@
 
 namespace ecs {
 
-	/// One target of a chain: a thing it remembers, a box the colony knows (with one item), a creature, a place, or an
+	/// One target of a chain: a thing it remembers, a storage container the colony knows (with one item), a creature, a place, or an
 	/// entity the option names (a goal's destination, a station, a blueprint, a packaged thing).
 	struct ChainTarget {
-		enum class Kind : uint8_t { None, Thing, Box, Mover, Place, Entity };
+		enum class Kind : uint8_t { None, Thing, StorageContainer, Mover, Place, Entity };
 		Kind kind = Kind::None;
-		/// A thing's memory key, a box's world key; 0 otherwise.
+		/// A thing's memory key, a storage container's world key; 0 otherwise.
 		uint64_t key = 0;
-		/// A box, a creature, or an entity target; kInvalidEntity for a thing or a place.
+		/// A storage container, a creature, or an entity target; kInvalidEntity for a thing or a place.
 		EntityID entity = kInvalidEntity;
 		uint32_t defNameId = 0;
-		/// What it is a source of: a pile's or a box's item, a harvestable's yield.
+		/// What it is a source of: a pile's or a storage container's item, a harvestable's yield.
 		uint32_t  item = 0;
 		glm::vec2 position{0.0F, 0.0F};
 		/// Where a route to it ends: itself, or the stand point beside the obstacle it lies in.
 		glm::vec2 goal{0.0F, 0.0F};
 		/// The claim a step naming one takes on it (QueryCandidate's claim): use for a thing taken whole, source quantity
-		/// for a pile or a box with the units it takes.
+		/// for a pile or a storage container with the units it takes.
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		/// The claim's key space (ecs::TargetKind) and key.
 		uint8_t	 claimSpace = 0;

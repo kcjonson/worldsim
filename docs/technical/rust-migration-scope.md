@@ -477,7 +477,7 @@ precondition for most of the tree. Gameplay logic lives in `libs/engine/ecs/syst
 its 17 systems have gtests (AI decision, actions, crafting, construction, navigation, movement,
 vision, collisions, room detection); `BuildGoalSystem`, `StorageGoalSystem`, `NeedsDecaySystem`,
 `PhysicsSystem`, `TimeSystem`, and `DynamicEntityRenderSystem` don't. The four scenario tests in
-`docs/testing/scenarios/` (craft axe and box, stock box, build foundation, build walls) drive the
+`docs/testing/scenarios/` (craft axe and Storage Box, stock a storage container, build foundation, build walls) drive the
 running game over the dev-tools HTTP API, so they run unchanged against a Rust build and are the
 best end-to-end oracle we have; today they're run by hand or by an agent, not in CI. The real
 gap is the app layer: world-sim's 29.7k lines are mostly game UI (14.8k), world rendering
