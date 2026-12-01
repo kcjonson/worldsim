@@ -811,28 +811,28 @@ namespace ecs::test {
 		const glm::vec2 from{2.0F, 6.0F};
 		const glm::vec2 to{12.0F, 12.0F};
 		construction->setPackagedSetDownCallback([&](glm::vec2) { return to; });
-		assets::AssetDefinition boxDef;
-		boxDef.defName = "Box_ClearTest";
-		boxDef.label = boxDef.defName;
-		boxDef.capabilities.storage = assets::StorageCapability{};
-		assets::AssetRegistry::Get().registerTestDefinition(std::move(boxDef));
-		const EntityID box = world->createEntity();
-		world->addComponent<Position>(box, Position{from});
-		world->addComponent<Appearance>(box, Appearance{"Box_ClearTest"});
+		assets::AssetDefinition containerDef;
+		containerDef.defName = "StorageContainer_ClearTest";
+		containerDef.label = containerDef.defName;
+		containerDef.capabilities.storage = assets::StorageCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(containerDef));
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{from});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer_ClearTest"});
 		Inventory goods = Inventory::createForStorage();
 		goods.addItem("Berry", 3);
-		world->addComponent<Inventory>(box, std::move(goods));
-		world->addComponent<StorageConfiguration>(box, StorageConfiguration{});
-		world->addComponent<Packaged>(box, Packaged{});
+		world->addComponent<Inventory>(container, std::move(goods));
+		world->addComponent<StorageConfiguration>(container, StorageConfiguration{});
+		world->addComponent<Packaged>(container, Packaged{});
 		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
-		const uint32_t boxId = assets::AssetRegistry::Get().getDefNameId("Box_ClearTest");
+		const uint32_t containerId = assets::AssetRegistry::Get().getDefNameId("StorageContainer_ClearTest");
 		const auto	   storageMask = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
-		world->getComponent<Memory>(colonist)->rememberWorldEntity(from, boxId, storageMask);
-		world->getComponent<Memory>(colonist)->rememberWorldEntity(to, boxId, storageMask);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(from, containerId, storageMask);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(to, containerId, storageMask);
 		const auto listedAt = [&]() -> std::optional<glm::vec2> {
 			uint64_t stamp = 0;
-			for (const queries::KnownBox& known : world->getSystem<AIDecisionSystem>().storageContainers(stamp)) {
-				if (known.box == box) {
+			for (const queries::KnownStorageContainer& known : world->getSystem<AIDecisionSystem>().storageContainers(stamp)) {
+				if (known.storageContainer == container) {
 					return known.position;
 				}
 			}
@@ -842,7 +842,7 @@ namespace ecs::test {
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
-		ASSERT_EQ(world->getComponent<Position>(box)->value, to);
+		ASSERT_EQ(world->getComponent<Position>(container)->value, to);
 		EXPECT_EQ(listedAt(), to);
 	}
 

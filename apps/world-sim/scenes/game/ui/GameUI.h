@@ -77,7 +77,7 @@ namespace world_sim {
 			std::function<void()>								   onMainMenu; ///< Called when the pause menu's Main Menu is chosen
 			std::function<void()>								   onQuitGame; ///< Called when the pause menu's Quit Game is chosen
 			std::function<void()> onPlaceFurniture;							   ///< Called when Place button clicked for packaged furniture
-			std::function<void()> onMoveFurniture;							   ///< Called when Move button clicked for an installed box
+			std::function<void()> onMoveFurniture;							   ///< Called when Move button clicked for installed furniture
 			std::function<void()> onDemolishFoundation;		///< Called when Demolish foundation clicked (clear foundation only)
 			std::function<void()> onDemolishBuilding;		///< Called when Demolish building clicked (walls + openings + foundation)
 			std::function<void()> onAddToFoundation;		///< Called when a foundation panel's Add clicked

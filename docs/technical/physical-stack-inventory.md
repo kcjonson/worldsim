@@ -5,13 +5,13 @@
 
 ## Goal
 
-A **stack** is a first-class physical unit: one material, quantity in `[1, material.stackSize]`. The constraint is universal — hands, backpacks, shelves, boxes, build sites, ground piles. There is never more than one stack's worth of a material in a single stack *anywhere*; more than that is more stacks, each taking a slot. What a colonist can carry of one material is the smaller of carry-weight and what fits in their hands/slots — weight or count, whichever comes first.
+A **stack** is a first-class physical unit: one material, quantity in `[1, material.stackSize]`. The constraint is universal — hands, backpacks, shelves, storage containers, build sites, ground piles. There is never more than one stack's worth of a material in a single stack *anywhere*; more than that is more stacks, each taking a slot. What a colonist can carry of one material is the smaller of carry-weight and what fits in their hands/slots — weight or count, whichever comes first.
 
 Produce and seed are counted by mass ([Plants and produce are stands](../design/game-philosophy.md#plants-and-produce-are-stands-not-individuals)). A mass-counted stack stores its mass in kg, held to 1 g, and for a mass-counted item `stackSize` is a mass cap in kg: the most one stack of it holds. Count-based items keep integer quantities.
 
 ## Why it's structural
 
-Today `Inventory.items` is `unordered_map<defName, quantity>` — exactly one total per material — and a single per-container `maxStackSize` clamps that total. The item's own stackSize is parsed but unenforced. That model literally cannot represent "5 stacks of 40 wood in a box," and the naive enforcement (clamp the total at 40) breaks build sites, which hold a whole manifest in one oversized slot (`maxStackSize = 100000`). The map has to become slot-based.
+Today `Inventory.items` is `unordered_map<defName, quantity>` — exactly one total per material — and a single per-container `maxStackSize` clamps that total. The item's own stackSize is parsed but unenforced. That model literally cannot represent "5 stacks of 40 wood in a storage container," and the naive enforcement (clamp the total at 40) breaks build sites, which hold a whole manifest in one oversized slot (`maxStackSize = 100000`). The map has to become slot-based.
 
 ## Stack sizes (per material, from the item def)
 
@@ -81,7 +81,7 @@ Stay as totals. **Superseded:** a later refactor made `delivered[]` the authorit
 ## Implementation phases
 
 0. Inventory slot model + accessor reimplementation, behavior-preserving for single-stack cases; full unit coverage (spill-on-add, drain-across, aggregate-read, slot accounting).
-1. Container capacity as slots (colonist/shelf/box); remove `maxStackSize`; update `StorageGoalSystem`, `CraftingAdapter`, `cargoUnitsThatFit`.
+1. Container capacity as slots (colonist/storage container); remove `maxStackSize`; update `StorageGoalSystem`, `CraftingAdapter`, `cargoUnitsThatFit`.
 2. Build-site delivery sized from manifest; verify a large foundation completes (the regression the chore caused).
 3. Ground-pile cap + multi-pile drop split.
 4. Hand armful stackSize clamp (no-op for wood; correctness for light/future materials).
@@ -90,8 +90,8 @@ Stay as totals. **Superseded:** a later refactor made `delivered[]` the authorit
 
 ## Acceptance
 
-- No stack of any material exceeds its stackSize anywhere — hands, pack, shelf, box, ground.
-- A box holds multiple stacks (50-slot box → up to 50 wood stacks); a colonist's wood armful is `min(weight, 40)` (~14 today).
+- No stack of any material exceeds its stackSize anywhere — hands, pack, shelf, storage container, ground.
+- A storage container holds multiple stacks (50-slot storage container → up to 50 wood stacks); a colonist's wood armful is `min(weight, 40)` (~14 today).
 - A 200-wood foundation accumulates wood across delivery slots and **completes** — no AwaitingMaterials stall.
 - Felling a yield > one stack drops multiple piles, each ≤ stackSize.
 - Deposit spills wood across stacks; haul / craft / build read totals correctly through `getQuantity`.

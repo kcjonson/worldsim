@@ -266,7 +266,7 @@ namespace ecs {
 		/// landed at its destination (task-claims.md, Remaining need). A craft's target is the bill of
 		/// materials of its station's next job against the station store; a construction umbrella's is
 		/// the blueprint manifest against delivered[], while the umbrella accepts the item; a storage
-		/// umbrella's is per `basis` against what the box holds, never past its physical room. Read
+		/// umbrella's is per `basis` against what the storage container holds, never past its physical room. Read
 		/// from the world on each call, so a deposit or a consumed input shows at once. In-flight is
 		/// not subtracted here (ClaimIndex::inFlight is). 0 for anything else.
 		[[nodiscard]] uint32_t remainingNeed(World& world, uint64_t rootGoalId, uint32_t itemDefNameId, NeedBasis basis) const;
@@ -313,8 +313,8 @@ namespace ecs {
 	/// GoalTaskRegistry::remainingNeed answered once per (root, item, basis) for one pass, filled the
 	/// first time each is asked. A pass is one AI update. Deposits and consumed inputs land in
 	/// ActionSystem or a goal system, outside it; the one thing inside it that changes a need is a
-	/// colonist putting goods away in a box within reach as it drops a chain (storeOrDrop), and the AI
-	/// then refreshes that box's root. Callers outside the pass (the deposit leg, a deposit) ask
+	/// colonist putting goods away in a storage container within reach as it drops a chain (storeOrDrop), and the AI
+	/// then refreshes that storage container's root. Callers outside the pass (the deposit leg, a deposit) ask
 	/// remainingNeed itself. The table keeps its storage across passes, so a warm pass allocates nothing.
 	class RemainingNeedCache {
 	  public:

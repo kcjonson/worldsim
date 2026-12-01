@@ -114,7 +114,7 @@ good meal" needs food of the Good tier or better ([mood](../colonists/mood.md)).
 | Carryable | Can be picked up and moved | Resources, items |
 | Storable | Can go in storage containers | Most items |
 | Stackable | Multiple can occupy same slot | Resources |
-| Storage | Can hold other items | Boxes, stockpiles |
+| Storage | Can hold other items | Shelves, bags, stockpiles |
 
 #### Carryable Properties
 

@@ -677,7 +677,7 @@ namespace ecs {
 		// separate cooldown map flips -> keep). Shore entries are synthetic
 		// terrain, not placement entities; they never disappear, so skip them.
 		//
-		// Entries absent from the index are only candidates: piles, boxes, stations and
+		// Entries absent from the index are only candidates: piles, storage containers, stations and
 		// spawned flora live in the ECS alone, so pass 2 strikes off each one it sees,
 		// and what is left after it is forgotten. An unchanged pile in view then costs
 		// no memory write. Forgetting a SET of keys is order-independent (no LRU/

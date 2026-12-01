@@ -209,9 +209,9 @@ namespace ecs {
 		/// The verdict key of what a task is heading for.
 		[[nodiscard]] std::uint64_t verdictKeyOf(const Task& task) {
 			if (task.type == TaskType::Chain) {
-				// As a query reads its candidates' verdicts: a thing's memory key, a box's world key, else the point.
+				// As a query reads its candidates' verdicts: a thing's memory key, a storage container's world key, else the point.
 				const ChainTarget& target = task.chain.stepTarget;
-				const bool		   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Box;
+				const bool		   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
 				return verdictKey(keyed ? target.key : 0U, target.resolved() ? target.position : task.workTarget());
 			}
 			return verdictKey(task.type == TaskType::Harvest ? task.harvestTargetKey : task.needSourceKey, task.workTarget());
@@ -395,8 +395,8 @@ namespace ecs {
 		/// Sets option.tier (classifyTier) and the within-tier score breakdown (distanceFactor,
 		/// taskAgeBonus, hysteresisBonus), then composes option.score. skillBonus is set by the
 		/// evaluators. The chain bonus is GONE: a mid-chain provisioning task is committed_work instead.
-		/// @param world ECS world (to read a stocking haul's destination box priority)
-		/// @param boxes This update's box cache, holding each (box, item)'s priority
+		/// @param world ECS world (to read a stocking haul's destination storage container priority)
+		/// @param containers This update's storage container cache, holding each (container, item)'s priority
 		/// @param option The option to populate (skillBonus already set by its evaluator)
 		/// @param currentTask Current colonist task (for the hysteresis margin)
 		/// @param currentHaulItemId The current task's haul item, interned (0 when not hauling)
@@ -404,7 +404,7 @@ namespace ecs {
 		/// @param rungs The ladder positions of the rungs options are ranked on
 		void populatePriorityBonuses(
 			World&						 world,
-			BoxRoomCache&				 boxes,
+			StorageContainerRoomCache&				 containers,
 			const assets::AssetRegistry& registry,
 			EvaluatedOption&			 option,
 			const Task&					 currentTask,
@@ -445,19 +445,19 @@ namespace ecs {
 			option.hysteresisBonus = hysteresisBonusOf(option, currentTask, currentHaulItemId, offers);
 
 			// Storage-priority within-tier bias: a storage-stocking option (a loose haul, a pull from a
-			// lower-priority box, a stocking carry-in, or a stocking cut) is ordered within opportunistic_work by
-			// its DESTINATION box's priority for the item. Rank the dest box's StoragePriority (Low=0..Critical=3)
-			// and weight it to dominate distance, so a Critical box farther away beats a Low box nearer, and
-			// goods never go first to a box a higher one would pull them from. Tier is compared first, so
+			// lower-priority storage container, a stocking carry-in, or a stocking cut) is ordered within opportunistic_work by
+			// its DESTINATION storage container's priority for the item. Rank the dest storage container's StoragePriority (Low=0..Critical=3)
+			// and weight it to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
+			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
 			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking
 			// option.
 			const GoalTask* stockedBy = option.taskType == TaskType::Harvest && option.servesStorageStocking
 											? GoalTaskRegistry::Get().getGoal(option.harvestGoalId)
 											: nullptr;
-			const uint64_t	destBox = stockedBy != nullptr ? static_cast<uint64_t>(stockedBy->destinationEntity) : option.haulDestinationId;
+			const uint64_t	destinationContainer = stockedBy != nullptr ? static_cast<uint64_t>(stockedBy->destinationEntity) : option.haulDestinationId;
 			const uint32_t	stockedItem = stockedBy != nullptr ? option.harvestYieldDefNameId : option.haulItemDefNameId;
-			if (option.servesStorageStocking && destBox != 0) {
-				if (const auto destPriority = boxes.priority(world, registry, static_cast<EntityID>(destBox), stockedItem)) {
+			if (option.servesStorageStocking && destinationContainer != 0) {
+				if (const auto destPriority = containers.priority(world, registry, static_cast<EntityID>(destinationContainer), stockedItem)) {
 					const auto rank = static_cast<int16_t>(static_cast<uint8_t>(*destPriority)); // 0..3
 					option.storagePriorityBias = static_cast<int16_t>(rank * priorityConfig.getStoragePriorityWeight());
 				}
@@ -494,7 +494,7 @@ namespace ecs {
 		/// populatePriorityBonuses with one deciding colonist's context.
 		struct OptionPriority {
 			World&							   world;
-			BoxRoomCache&					   boxes;
+			StorageContainerRoomCache&					   containers;
 			const assets::AssetRegistry&	   registry;
 			const Task&						   currentTask;
 			uint32_t						   currentHaulItemId = 0;
@@ -504,7 +504,7 @@ namespace ecs {
 			const std::vector<ChainOffer>& offers;
 
 			void operator()(EvaluatedOption& option) const {
-				populatePriorityBonuses(world, boxes, registry, option, currentTask, currentHaulItemId, currentTime, rungs, offers);
+				populatePriorityBonuses(world, containers, registry, option, currentTask, currentHaulItemId, currentTime, rungs, offers);
 			}
 			/// The score `option` would have with a source `trip` metres away: the rank of a work group's
 			/// candidate, set on the option before the candidate is one.
@@ -526,7 +526,7 @@ namespace ecs {
 			return source.distance + glm::distance(source.entity->position, group.destination);
 		}
 
-		/// The trip a fetch makes: `toSource` metres to the pile or box at `source`, then on with the goods to
+		/// The trip a fetch makes: `toSource` metres to the pile or storage container at `source`, then on with the goods to
 		/// where the goal wants them.
 		[[nodiscard]] float fetchTrip(float toSource, glm::vec2 source, const WorkGroup& group) {
 			return toSource + glm::distance(source, group.destination);
@@ -592,7 +592,7 @@ namespace ecs {
 			const Inventory&			 inventory;
 			const assets::AssetRegistry& registry;
 			const LoosePileIndex*		 piles;
-			BoxRoomCache&				 boxRooms;
+			StorageContainerRoomCache&				 containerRooms;
 
 			[[nodiscard]] uint32_t available(uint64_t root, uint32_t item, NeedBasis basis) const {
 				return rootAvailable(needs.get(world, root, item, basis), claims, root, item, self);
@@ -623,7 +623,7 @@ namespace ecs {
 				return cargoToward(task, root, item, held, def != nullptr && def->isEdible());
 			}
 
-			/// What a box's rules still ask of an item to stock it by cutting, whatever room it has: the named
+			/// What a storage container's rules still ask of an item to stock it by cutting, whatever room it has: the named
 			/// minimum less what it holds, net of every other task's in-flight and of what the colonist carries
 			/// toward it.
 			[[nodiscard]] uint32_t stockingAsk(const GoalTask& root, uint32_t item) const {
@@ -652,22 +652,22 @@ namespace ecs {
 				return stock;
 			}
 
-			/// Units of the item a storage box can still take, net of every other task's inbound: the room
+			/// Units of the item a storage container can still take, net of every other task's inbound: the room
 			/// in its own stacks (existing ones, and the stacks its inbound already opens) plus the free
 			/// slots no inbound item has been promised, in stacks of the item. Three hauls of three items
 			/// can't all count on one last slot.
-			[[nodiscard]] uint32_t storageRoom(EntityID box, uint32_t item) const {
-				const auto room = boxRooms.get(world, registry, box, item);
+			[[nodiscard]] uint32_t storageRoom(EntityID container, uint32_t item) const {
+				const auto room = containerRooms.get(world, registry, container, item);
 				if (!room.has_value()) {
 					return 0;
 				}
-				const auto stackRoom = [&](uint32_t id) { return boxRooms.get(world, registry, box, id)->stack; };
+				const auto stackRoom = [&](uint32_t id) { return containerRooms.get(world, registry, container, id)->stack; };
 				const InboundStackRoom own = room->stack;
 				const uint64_t		   stack = own.stackSize == 0 ? UINT32_MAX : own.stackSize;
-				const uint64_t		   inbound = claims.inboundItems(box, item, self);
+				const uint64_t		   inbound = claims.inboundItems(container, item, self);
 				const uint64_t		   ownSlots = inbound > own.partialRoom ? (inbound - own.partialRoom + stack - 1) / stack : 0;
 				const uint64_t		   ownRoom = own.partialRoom + ownSlots * stack - inbound;
-				const uint32_t		   promised = claims.inboundSlots(box, self, stackRoom);
+				const uint32_t		   promised = claims.inboundSlots(container, self, stackRoom);
 				const uint64_t		   free = room->freeSlots > promised ? room->freeSlots - promised : 0U;
 				return static_cast<uint32_t>(std::min<uint64_t>(ownRoom + free * stack, UINT32_MAX));
 			}
@@ -727,11 +727,11 @@ namespace ecs {
 				return pile.stock.get([&] { return supply.pileStock(pile.key, item, pile.entity->position); });
 			}
 
-			/// Units of the item a box still gives above its own minimum: other pulls' claims count against
+			/// Units of the item a storage container still gives above its own minimum: other pulls' claims count against
 			/// it, so two pulls can't drain it below that together.
 			[[nodiscard]] uint32_t pullLeft(const SharedWork::PullSource& source, uint32_t item) const {
 				const uint32_t claimed =
-					supply.claims.sourceClaimed({.kind = TargetKind::Entity, .key = static_cast<uint64_t>(source.box)}, item, supply.self);
+					supply.claims.sourceClaimed({.kind = TargetKind::Entity, .key = static_cast<uint64_t>(source.container)}, item, supply.self);
 				return source.drainable > claimed ? source.drainable - claimed : 0U;
 			}
 
@@ -806,8 +806,8 @@ namespace ecs {
 						option.targetReachable = false;
 						option.haulQuantity = std::min({pullLeft(source, group.item), group.quantity, group.room});
 						option.haulSourcePosition = source.position;
-						option.haulSourceStorageId = static_cast<uint64_t>(source.box);
-						option.tiebreakId = sourceTiebreak(group, static_cast<uint64_t>(source.box));
+						option.haulSourceStorageId = static_cast<uint64_t>(source.container);
+						option.tiebreakId = sourceTiebreak(group, static_cast<uint64_t>(source.container));
 						return;
 					}
 				}
@@ -836,7 +836,7 @@ namespace ecs {
 			}
 		};
 
-		/// Evaluate haul options that go and get goods: loose piles and lower-priority boxes for a
+		/// Evaluate haul options that go and get goods: loose piles and lower-priority storage containers for a
 		/// storage umbrella, and remembered loose stock for a craft's fetch child. Each is sized to
 		/// what the root still wants (RootSupply::toAcquire) and what the colonist can lift now (the
 		/// rule the pickup and withdraw take by). Goods already carried are offered by
@@ -954,8 +954,8 @@ namespace ecs {
 				candidates.groups.push_back(group);
 			};
 
-			// The pull from strictly lower-priority boxes for one item a storage umbrella names, wanting
-			// `destWant()` more of it (storage priority, Phase 2), as one option showing the best ranked box.
+			// The pull from strictly lower-priority storage containers for one item a storage umbrella names, wanting
+			// `destWant()` more of it (storage priority, Phase 2), as one option showing the best ranked container.
 			// The strict-< gate is the load-bearing invariant: items flow monotonically up the 4-level ladder
 			// (Low<Medium<High<Critical), never sideways or down, which makes A->B->A cycles impossible.
 			const auto emitPulls = [&](const GoalTask& goal, const StorageConfiguration& destConfig, uint32_t acceptedId, const auto& destWant) {
@@ -969,14 +969,14 @@ namespace ecs {
 				if (perTrip == 0) {
 					return; // colonist can't carry a single unit of this item
 				}
-				const std::span<const SharedWork::PullSource> boxes =
+				const std::span<const SharedWork::PullSource> containers =
 					candidates.shared.pullSources(*world, registry, storageKnowledge, goal, acceptedId, *itemDef, destPriority);
-				// No room left: every slot the box has is promised to goods already on their way.
-				if (boxes.empty() || destWant() == 0) {
+				// No room left: every slot the storage container has is promised to goods already on their way.
+				if (containers.empty() || destWant() == 0) {
 					return;
 				}
 
-				// The source is the box: walk to it, Withdraw, then the deposit leg stocks the dest.
+				// The source is the storage container: walk to it, Withdraw, then the deposit leg stocks the dest.
 				EvaluatedOption pull;
 				pull.taskType = TaskType::Haul;
 				pull.needType = NeedType::Count;
@@ -987,8 +987,8 @@ namespace ecs {
 				pull.haulDestinationId = static_cast<uint64_t>(goal.destinationEntity);
 				pull.haulTargetPosition = goal.destinationPosition;
 				pull.haulGoalId = goal.id;
-				// A pull tops up a box toward its config: opportunistic stocking (opportunistic_work), ordered
-				// within-tier by the dest box priority (populatePriorityBonuses).
+				// A pull tops up a storage container toward its config: opportunistic stocking (opportunistic_work), ordered
+				// within-tier by the dest storage container priority (populatePriorityBonuses).
 				pull.servesStorageStocking = true;
 				pull.status = OptionStatus::Available;
 				pull.reason = "Pulling {} from lower-priority storage";
@@ -1001,17 +1001,17 @@ namespace ecs {
 				group.destination = goal.destinationPosition;
 				group.begin = static_cast<uint32_t>(candidates.ranked.size());
 				group.quantity = destWant();
-				for (const SharedWork::PullSource& box : boxes) {
-					const auto key = static_cast<uint64_t>(box.box);
+				for (const SharedWork::PullSource& container : containers) {
+					const auto key = static_cast<uint64_t>(container.container);
 					candidates.ranked.push_back(
-						{.score = priority.rankOf(pull, fetchTrip(glm::distance(candidates.position, box.position), box.position, group)),
+						{.score = priority.rankOf(pull, fetchTrip(glm::distance(candidates.position, container.position), container.position, group)),
 						 .tiebreakId = sourceTiebreak(group, key),
 						 .key = key,
-						 .index = candidates.shared.indexOf(box)}
+						 .index = candidates.shared.indexOf(container)}
 					);
 				}
-				// What a withdraw would lift now, asked once a box offers some: with none, one line says so for
-				// every box. The room is the option's, so it is set before the best box sizes it.
+				// What a withdraw would lift now, asked once a storage container offers some: with none, one line says so for
+				// every container. The room is the option's, so it is set before the best storage container sizes it.
 				const WorkCandidates::Shown shown = candidates.show(group, pull);
 				if (shown.offered.has_value()) {
 					group.room = pickupRoom(acceptedId);
@@ -1081,24 +1081,24 @@ namespace ecs {
 					return;
 				}
 
-				// What the box still wants of an item and has room for, net of what is on its way. The want
+				// What the storage container still wants of an item and has room for, net of what is on its way. The want
 				// is asked first; the room only once a source of the item is known, and then once, for its
 				// loose piles and its pulls alike.
 				struct DestWant {
 					const RootSupply& supply;
-					EntityID		  box;
+					EntityID		  container;
 					uint32_t		  item;
 					uint32_t		  want;
 					mutable std::optional<uint32_t> room;
 					uint32_t operator()() const {
 						if (!room.has_value()) {
-							room = std::min(want, supply.storageRoom(box, item));
+							room = std::min(want, supply.storageRoom(container, item));
 						}
 						return *room;
 					}
 				};
 				// Loose piles the colonist remembers of one accepted item. The need and carry gates come
-				// first, so a full box or a full pack visits none of them.
+				// first, so a full storage container or a full pack visits none of them.
 				const auto emitLooseHauls = [&](uint32_t itemDefNameId, const DestWant& destWant) {
 					const uint32_t want = destWant();
 					if (want == 0) {
@@ -1111,7 +1111,7 @@ namespace ecs {
 					pushPileHauls(goal, goal.id, itemDefNameId, want, /*craftFetch=*/false);
 				};
 
-				// The items it names: their loose piles and their pulls from lower-priority boxes.
+				// The items it names: their loose piles and their pulls from lower-priority storage containers.
 				const auto& named = goal.acceptedDefNameIds;
 				for (auto acceptedIt = named.begin(); acceptedIt != named.end(); ++acceptedIt) {
 					if (std::find(named.begin(), acceptedIt, *acceptedIt) != acceptedIt) {
@@ -1170,7 +1170,7 @@ namespace ecs {
 
 		/// Carry-in from possession (task-claims.md): for every root goal that still wants an item the
 		/// colonist carries, offer to deliver it, sized to what the root still wants net of others'
-		/// in-flight. One path for crafts, construction sites, and storage boxes alike, and for goods
+		/// in-flight. One path for crafts, construction sites, and storage containers alike, and for goods
 		/// left over after a cut, an interruption, or a switch. Tools are equipment, and the colonist's
 		/// food is its own provisions, offered to no root, unless its task or suspended record carries it
 		/// toward that root (food it was sent to fetch or cut). Costs nothing unless the colonist carries
@@ -1244,7 +1244,7 @@ namespace ecs {
 						option.gatheringRank = kRankChosenDelivery;
 					}
 					// Craft and construction deliveries provision an active work order (committed_work); filling
-					// a box is stocking, strictly below work orders (opportunistic_work).
+					// a storage container is stocking, strictly below work orders (opportunistic_work).
 					option.servesActiveWorkOrder = !storage;
 					option.servesStorageStocking = storage;
 					option.tiebreakId = root.id ^ (static_cast<uint64_t>(kind.item) << 1);
@@ -1327,19 +1327,19 @@ namespace ecs {
 				if (!clearing && want == 0) {
 					return;
 				}
-				// What the box has room for beside the goods the colonist already carries toward it, net of
+				// What the storage container has room for beside the goods the colonist already carries toward it, net of
 				// what others bring, and what its rules still ask for whatever its room: a cut is taken only if
-				// the box can take what it lands.
-				uint32_t boxRoom = UINT32_MAX;
-				uint32_t boxAsks = 0;
+				// the storage container can take what it lands.
+				uint32_t containerRoom = UINT32_MAX;
+				uint32_t containerAsks = 0;
 				if (!clearing && root->owner == GoalOwner::StorageGoalSystem) {
 					const uint32_t spare = supply.storageRoom(root->destinationEntity, goal->yieldDefNameId);
 					const uint32_t carried = supply.cargo(root->id, goal->yieldDefNameId);
-					boxRoom = spare > carried ? spare - carried : 0U;
-					if (boxRoom == 0) {
+					containerRoom = spare > carried ? spare - carried : 0U;
+					if (containerRoom == 0) {
 						return; // every slot it has left is promised to goods already on their way
 					}
-					boxAsks = supply.stockingAsk(*root, goal->yieldDefNameId);
+					containerAsks = supply.stockingAsk(*root, goal->yieldDefNameId);
 				}
 				const auto pushNoRoom = [&](const char* reason) {
 					EvaluatedOption noRoom;
@@ -1400,18 +1400,18 @@ namespace ecs {
 
 				// A top-up cut lands only what still fits: one is cut only while the room left takes the most
 				// the source gives, or all the root still wants beyond what is carried, so no yield is lost to
-				// a trip with too little room for it. A cut for a box, the first of a trip included, also needs
-				// that much room in the box, or the surplus would only be carried about.
+				// a trip with too little room for it. A cut for a storage container, the first of a trip included, also needs
+				// that much room in the storage container, or the surplus would only be carried about.
 				bool tooLittleRoom = false;
-				bool tooLittleBoxRoom = false;
+				bool tooLittleContainerRoom = false;
 				for (HarvestSource& source : harvestables) {
 					const uint32_t fullCut = std::min(source.def->capabilities.harvestable->amountMax, want);
 					if (gathering && room < fullCut) {
 						tooLittleRoom = true;
 						continue;
 					}
-					if (boxRoom < std::min(source.def->capabilities.harvestable->amountMax, boxAsks)) {
-						tooLittleBoxRoom = true;
+					if (containerRoom < std::min(source.def->capabilities.harvestable->amountMax, containerAsks)) {
+						tooLittleContainerRoom = true;
 						continue;
 					}
 					cut.harvestTargetKey = source.key;
@@ -1425,8 +1425,8 @@ namespace ecs {
 				if (group.begin == candidates.ranked.size()) {
 					if (tooLittleRoom) {
 						pushNoRoom("Cutting for {1} (too little room left for another cut)");
-					} else if (tooLittleBoxRoom) {
-						pushNoRoom("Cutting for {1} (too little room in the box for another cut)");
+					} else if (tooLittleContainerRoom) {
+						pushNoRoom("Cutting for {1} (too little room in the storage container for another cut)");
 					}
 					return;
 				}
@@ -1604,7 +1604,7 @@ namespace ecs {
 
 	} // namespace
 
-	BoxRoomCache::Slot& BoxRoomCache::slotFor(EntityID box, uint32_t item) {
+	StorageContainerRoomCache::Slot& StorageContainerRoomCache::slotFor(EntityID container, uint32_t item) {
 		if ((used + 1) * 2 > slots.size()) {
 			std::vector<Slot> old;
 			old.swap(slots);
@@ -1614,7 +1614,7 @@ namespace ecs {
 				if (slot.pass != pass) {
 					continue;
 				}
-				size_t at = std::hash<uint64_t>{}((static_cast<uint64_t>(slot.box) * 0x9E3779B97F4A7C15ULL) ^ slot.item) & oldMask;
+				size_t at = std::hash<uint64_t>{}((static_cast<uint64_t>(slot.container) * 0x9E3779B97F4A7C15ULL) ^ slot.item) & oldMask;
 				while (slots[at].pass == pass) {
 					at = (at + 1) & oldMask;
 				}
@@ -1622,34 +1622,34 @@ namespace ecs {
 			}
 		}
 		const size_t mask = slots.size() - 1;
-		size_t		 index = std::hash<uint64_t>{}((static_cast<uint64_t>(box) * 0x9E3779B97F4A7C15ULL) ^ item) & mask;
+		size_t		 index = std::hash<uint64_t>{}((static_cast<uint64_t>(container) * 0x9E3779B97F4A7C15ULL) ^ item) & mask;
 		for (; slots[index].pass == pass; index = (index + 1) & mask) {
-			if (slots[index].box == box && slots[index].item == item) {
+			if (slots[index].container == container && slots[index].item == item) {
 				return slots[index];
 			}
 		}
 		Slot& slot = slots[index];
-		slot = {.pass = pass, .box = box, .item = item};
+		slot = {.pass = pass, .container = container, .item = item};
 		++used;
 		return slot;
 	}
 
-	std::optional<BoxRoomCache::Room> BoxRoomCache::get(World& world, const assets::AssetRegistry& registry, EntityID box, uint32_t item) {
-		Slot& slot = slotFor(box, item);
+	std::optional<StorageContainerRoomCache::Room> StorageContainerRoomCache::get(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item) {
+		Slot& slot = slotFor(container, item);
 		if (!slot.roomRead) {
 			read(world, registry, slot);
 		}
 		return slot.hasStore ? std::optional<Room>{slot.room} : std::nullopt;
 	}
 
-	std::optional<StoragePriority> BoxRoomCache::priority(World& world, const assets::AssetRegistry& registry, EntityID box, uint32_t item) {
-		Slot& slot = slotFor(box, item);
+	std::optional<StoragePriority> StorageContainerRoomCache::priority(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item) {
+		Slot& slot = slotFor(container, item);
 		if (!slot.priorityRead) {
 #ifdef DEVELOPMENT_BUILD
 			++priorityReadOut;
 #endif
 			slot.priorityRead = true;
-			const auto* config = world.getComponent<StorageConfiguration>(box);
+			const auto* config = world.getComponent<StorageConfiguration>(container);
 			const auto* itemDef = registry.getDefinitionById(item);
 			if (config != nullptr && itemDef != nullptr) {
 				slot.priority = config->getPriorityFor(itemDef->defName, itemDef->category);
@@ -1658,20 +1658,20 @@ namespace ecs {
 		return slot.priority;
 	}
 
-	void BoxRoomCache::refresh(World& world, const assets::AssetRegistry& registry, EntityID box) {
+	void StorageContainerRoomCache::refresh(World& world, const assets::AssetRegistry& registry, EntityID container) {
 		for (Slot& slot : slots) {
-			if (slot.pass == pass && slot.box == box && slot.roomRead) {
+			if (slot.pass == pass && slot.container == container && slot.roomRead) {
 				read(world, registry, slot);
 			}
 		}
 	}
 
-	void BoxRoomCache::read(World& world, const assets::AssetRegistry& registry, Slot& slot) {
+	void StorageContainerRoomCache::read(World& world, const assets::AssetRegistry& registry, Slot& slot) {
 #ifdef DEVELOPMENT_BUILD
 		++readOut;
 #endif
 		slot.roomRead = true;
-		const auto* store = world.getComponent<Inventory>(slot.box);
+		const auto* store = world.getComponent<Inventory>(slot.container);
 		slot.hasStore = store != nullptr;
 		if (store == nullptr) {
 			return;
@@ -1690,7 +1690,7 @@ namespace ecs {
 		pullList.clear();
 	}
 
-	void SharedWork::boxChanged() {
+	void SharedWork::storageContainerChanged() {
 		stationsBuilt = false;
 		pullEntries.clear();
 		pullList.clear();
@@ -1855,7 +1855,7 @@ namespace ecs {
 		const assets::ItemCategory cat = itemDef.category;
 		const auto				   begin = static_cast<uint32_t>(pullList.size());
 		for (auto [srcEntity, srcConfig, srcInv, srcPos] : world.view<StorageConfiguration, Inventory, Position>()) {
-			// Never from the destination itself, a box being moved, or a box with nowhere to stand (rotatable-placed-items 12).
+			// Never from the destination itself, a storage container being moved, or a storage container with nowhere to stand (rotatable-placed-items 12).
 			if (srcEntity == goal.destinationEntity || world.hasComponent<Packaged>(srcEntity) || nowhereToStand(world, srcEntity)) {
 				continue;
 			}
@@ -1863,15 +1863,15 @@ namespace ecs {
 			if (srcHas == 0) {
 				continue; // source holds none of this item
 			}
-			// Strict-< gate: pull only from a STRICTLY lower-priority box. Never same, never
-			// higher. getPriorityFor returns Low when the source box has no rule for this item, so
-			// an unconfigured box holding it is a valid pull source for any Medium+ dest; Low is
+			// Strict-< gate: pull only from a STRICTLY lower-priority container. Never same, never
+			// higher. getPriorityFor returns Low when the source storage container has no rule for this item, so
+			// an unconfigured storage container holding it is a valid pull source for any Medium+ dest; Low is
 			// the floor, so the gate still never forms a cycle.
 			const StoragePriority srcPriority = srcConfig.getPriorityFor(itemDefName, cat);
 			if (!(static_cast<uint8_t>(srcPriority) < static_cast<uint8_t>(destPriority))) {
 				continue;
 			}
-			// Discovery-gating: the colony must KNOW the source box (no god-view), mirroring how
+			// Discovery-gating: the colony must KNOW the source storage container (no god-view), mirroring how
 			// a loose pickup is gated on the pile being in memory.
 			if (!storageKnowledge.knows(world, registry, srcEntity)) {
 				continue;
@@ -1879,7 +1879,7 @@ namespace ecs {
 			// Don't drain the source below ITS OWN configured minimum for this item.
 			const uint32_t srcMin = srcConfig.getMinAmountFor(itemDefName, cat);
 			if (srcHas > srcMin) {
-				pullList.push_back({.box = srcEntity, .position = srcPos.value, .drainable = srcHas - srcMin});
+				pullList.push_back({.container = srcEntity, .position = srcPos.value, .drainable = srcHas - srcMin});
 			}
 		}
 		pullEntries.push_back({.goalId = goal.id, .item = item, .begin = begin, .end = static_cast<uint32_t>(pullList.size())});
@@ -1940,10 +1940,10 @@ namespace ecs {
 		m_rungs = assets::PriorityConfig::Get().decisionRungs();
 		m_colonyStorage.invalidate();
 		m_needs.invalidate();
-		m_boxRooms.invalidate();
+		m_storageContainerRooms.invalidate();
 		m_sharedWork.invalidate();
 		m_claimsBuilt = false;
-		m_foodBoxesBuilt = false;
+		m_foodStorageContainersBuilt = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
 		std::erase_if(chainRefusals, [this](const ChainRefusal& refusal) { return refusal.until <= m_tick || !world->isAlive(refusal.creature); });
@@ -2284,7 +2284,7 @@ namespace ecs {
 					// Case 2: ANY same-or-lower-priority challenger. A two-hand carry must finish its deposit
 					// before taking on any task that does not outrank it -- idle Wander included. Two
 					// ways this fires: (a) the storage-priority pull, where mid-carry evaluateHaulOptions'
-					// pull-source scan re-emits a fresh withdraw option still pointing at the SOURCE box (it
+					// pull-source scan re-emits a fresh withdraw option still pointing at the SOURCE storage container (it
 					// still has stock) with a high score (distance 0, the colonist is standing on it), whose
 					// targetPosition is the source rather than the in-flight deposit target, so the isSameTask
 					// check above sees a different target and treats it as a switch -- dropping the un-stowable
@@ -2425,49 +2425,49 @@ namespace ecs {
 		}
 	}
 
-	const std::vector<AIDecisionSystem::FoodBox>& AIDecisionSystem::foodBoxes() {
-		if (m_foodBoxesBuilt) {
-			return m_foodBoxes;
+	const std::vector<AIDecisionSystem::FoodStorageContainer>& AIDecisionSystem::foodStorageContainers() {
+		if (m_foodStorageContainersBuilt) {
+			return m_foodStorageContainers;
 		}
-		m_foodBoxesBuilt = true;
-		m_foodBoxes.clear();
+		m_foodStorageContainersBuilt = true;
+		m_foodStorageContainers.clear();
 		const std::vector<uint32_t>& edibleItems = m_registry.edibleItemIds();
-		for (auto [box, config, store, boxPos] : world->view<StorageConfiguration, Inventory, Position>()) {
+		for (auto [container, config, store, containerPos] : world->view<StorageConfiguration, Inventory, Position>()) {
 			(void)config;
-			// A box with nowhere to stand is no source of food (rotatable-placed-items 12).
-			if (world->hasComponent<Packaged>(box) || store.items.empty() || nowhereToStand(*world, box)) {
+			// A storage container with nowhere to stand is no source of food (rotatable-placed-items 12).
+			if (world->hasComponent<Packaged>(container) || store.items.empty() || nowhereToStand(*world, container)) {
 				continue;
 			}
-			const size_t first = m_foodBoxes.size();
+			const size_t first = m_foodStorageContainers.size();
 			for (const ItemStack& stack : store.items) {
 				const uint32_t item = m_registry.getDefNameId(stack.defName);
 				if (!std::binary_search(edibleItems.begin(), edibleItems.end(), item)) {
 					continue;
 				}
-				const auto same = std::find_if(m_foodBoxes.begin() + static_cast<std::ptrdiff_t>(first), m_foodBoxes.end(),
-											   [item](const FoodBox& food) { return food.item == item; });
-				if (same != m_foodBoxes.end()) {
+				const auto same = std::find_if(m_foodStorageContainers.begin() + static_cast<std::ptrdiff_t>(first), m_foodStorageContainers.end(),
+											   [item](const FoodStorageContainer& food) { return food.item == item; });
+				if (same != m_foodStorageContainers.end()) {
 					same->quantity += stack.quantity;
 				} else {
-					m_foodBoxes.push_back({.box = box, .position = boxPos.value, .item = item, .quantity = stack.quantity});
+					m_foodStorageContainers.push_back({.container = container, .position = containerPos.value, .item = item, .quantity = stack.quantity});
 				}
 			}
-			if (m_foodBoxes.size() == first) {
+			if (m_foodStorageContainers.size() == first) {
 				continue;
 			}
-			// Colony-placed storage is common colony knowledge, the rule the box-to-box pull uses. A box with
+			// Colony-placed storage is common colony knowledge, the rule the pull between storage containers uses. A storage container with
 			// no appearance has no world key, so no colonist can know it.
-			const auto* appearance = world->getComponent<Appearance>(box);
-			if (appearance == nullptr || !m_colonyStorage.knows(*world, m_registry, box)) {
-				m_foodBoxes.resize(first);
+			const auto* appearance = world->getComponent<Appearance>(container);
+			if (appearance == nullptr || !m_colonyStorage.knows(*world, m_registry, container)) {
+				m_foodStorageContainers.resize(first);
 				continue;
 			}
-			const uint64_t key = hashWorldEntity(boxPos.value, m_registry.getDefNameId(appearance->defName));
-			for (size_t index = first; index < m_foodBoxes.size(); ++index) {
-				m_foodBoxes[index].key = key;
+			const uint64_t key = hashWorldEntity(containerPos.value, m_registry.getDefNameId(appearance->defName));
+			for (size_t index = first; index < m_foodStorageContainers.size(); ++index) {
+				m_foodStorageContainers[index].key = key;
 			}
 		}
-		return m_foodBoxes;
+		return m_foodStorageContainers;
 	}
 
 	void AIDecisionSystem::acceptClaims(
@@ -2659,17 +2659,17 @@ namespace ecs {
 		// With an empty pack, one search finds both what the Hunger option eats from and the bush the
 		// gather-food option goes to, over every edible source the colonist knows, nearest by straight line
 		// first: a ready harvestable whose yield is edible, a loose pile of an edible item it remembers,
-		// and a storage box the colony knows that holds one. Piles and boxes only feed a colonist that is
+		// and a storage container the colony knows that holds one. Piles and storage containers only feed a colonist that is
 		// hungry; the gather option, on offer whenever the pack is empty, takes bushes only. Candidates
 		// are asked nearest first, only until each option has kNearestOfCount it may be sent to (its route
 		// request picks among them), or the one he is heading for; the nearest connected bush passed over
 		// for regrowing is kept to show why the colonist waits. When every edible harvestable it
 		// knows is regrowing, they aren't searched again until the first is ready or its memory of world
-		// entities changes (SourceReachMemo::FoodWait); piles and boxes are never part of that wait, so a
-		// box that gains berries while it waits is seen at the next decision.
+		// entities changes (SourceReachMemo::FoodWait); piles and storage containers are never part of that wait, so a
+		// storage container that gains berries while it waits is seen at the next decision.
 		//
 		// A source another colonist is going to eat from (its Hunger task holds the Use, or a share of a
-		// pile or box) is passed over like a regrowing one, so two hungry colonists don't converge on one
+		// pile or storage container) is passed over like a regrowing one, so two hungry colonists don't converge on one
 		// meal; the nearest is kept to show who holds it. Only an eater at least as urgent holds it: a
 		// critically hungry colonist ignores a routinely hungry one's claim, and between equal tiers the
 		// first to claim keeps it. Work claims (a cut for a goal, a haul, the idle gather) don't hold food
@@ -2689,7 +2689,7 @@ namespace ecs {
 		const bool seeksFood = !packHasFood && hunger.needsAttention();
 		struct FoodChoice {
 			SourceCandidate source;
-			uint32_t		left = 0; // what a pile or box has left for this colonist
+			uint32_t		left = 0; // what a pile or storage container has left for this colonist
 		};
 		std::optional<FoodChoice>		foodSource;
 		std::optional<FoodChoice>		heldFood;
@@ -2733,7 +2733,7 @@ namespace ecs {
 				}
 			}
 			if (seeksFood) {
-				const std::vector<FoodBox>& boxes = foodBoxes();
+				const std::vector<FoodStorageContainer>& containers = foodStorageContainers();
 				const auto					carryable = static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable));
 				for (uint32_t item : m_registry.edibleItemIds()) {
 					for (uint64_t key : memory.worldEntitiesOfDef(item)) {
@@ -2750,10 +2750,10 @@ namespace ecs {
 						sourceScratch.push_back(candidate);
 					}
 				}
-				for (size_t index = 0; index < boxes.size(); ++index) {
-					SourceCandidate candidate = sourceCandidate(position.value, boxes[index].key, boxes[index].position);
-					candidate.item = boxes[index].item;
-					candidate.storage = boxes[index].box;
+				for (size_t index = 0; index < containers.size(); ++index) {
+					SourceCandidate candidate = sourceCandidate(position.value, containers[index].key, containers[index].position);
+					candidate.item = containers[index].item;
+					candidate.storage = containers[index].container;
 					candidate.storageIndex = static_cast<uint32_t>(index);
 					sourceScratch.push_back(candidate);
 				}
@@ -2833,7 +2833,7 @@ namespace ecs {
 					}
 					return !answered();
 				}
-				// A pile or a box: what it has left once eaters at least as urgent take theirs. A remembered
+				// A pile or a storage container: what it has left once eaters at least as urgent take theirs. A remembered
 				// pile the world can't find has no count; it is offered while no eater claims it, so the
 				// colonist goes to look and its memory is corrected on arrival.
 				const ClaimTarget		target = source.storage != kInvalidEntity
@@ -2841,7 +2841,7 @@ namespace ecs {
 													 : ClaimTarget{.kind = TargetKind::WorldKey, .key = source.key};
 				std::optional<uint32_t> live;
 				if (source.storage != kInvalidEntity) {
-					live = m_foodBoxes[source.storageIndex].quantity;
+					live = m_foodStorageContainers[source.storageIndex].quantity;
 				} else if (const EntityID pile = m_loosePiles != nullptr ? m_loosePiles->find(*world, source.item, source.position) : kInvalidEntity;
 						   pile != kInvalidEntity) {
 					live = world->getComponent<ResourceStack>(pile)->quantity;
@@ -2892,7 +2892,7 @@ namespace ecs {
 			hungerOption.status = hunger.needsAttention() ? OptionStatus::Available : OptionStatus::Satisfied;
 			hungerOption.reason = "from inventory";
 		} else if (foodSource.has_value()) {
-			// A pile or box gives one meal, no more: stored food is the colony's, and what goes into the pack is the
+			// A pile or storage container gives one meal, no more: stored food is the colony's, and what goes into the pack is the
 			// colonist's own.
 			const SourceCandidate& source = foodSource->source;
 			hungerOption.targetPosition = source.position;
@@ -3041,12 +3041,12 @@ namespace ecs {
 		}
 		// Goal-driven work: fetch goods for storage and crafts, carry in what the colonist holds, cut
 		// for what a root still needs (committed_work when serving an active work order, else opportunistic_work).
-		const RootSupply supply{*world, m_needs, m_claims, self, currentTask, inventory, m_registry, m_loosePiles, m_boxRooms};
+		const RootSupply supply{*world, m_needs, m_claims, self, currentTask, inventory, m_registry, m_loosePiles, m_storageContainerRooms};
 		// Goal createdAt is always 0, so a goal's age is m_elapsedTime, monotonic, which is all the
 		// within-tier age term needs.
 		const OptionPriority priority{
 			.world = *world,
-			.boxes = m_boxRooms,
+			.containers = m_storageContainerRooms,
 			.registry = m_registry,
 			.currentTask = currentTask,
 			.currentHaulItemId = currentTask.type == TaskType::Haul ? currentTask.haulItemDefNameId : 0U,
@@ -3306,7 +3306,7 @@ namespace ecs {
 				// off. A foundation's Build has its builder spots and a wall under construction its allowed
 				// sides (above); any other Build, and a Deconstruct, take the nearest walkable point, which for
 				// an opening or a built wall is its centre on the wall's line, since a wall face reads as clear
-				// ground. That centre, like any other target (a pile, a need source, a box, a station), is moved
+				// ground. That centre, like any other target (a pile, a need source, a storage container, a station), is moved
 				// to a stand point when its route is asked (requestRoute): either side of the built wall it lies
 				// in, beside the placed obstacle, or, on floor his disc does not fit (against a wall's face),
 				// where it does on the target's side; with no stand point there, it is no source.
@@ -3749,7 +3749,7 @@ namespace ecs {
 			return choice.quantity == 0 && !chain ? m_claims.useHolder(bush, self).has_value()
 												  : m_claims.useHolderWhere(bush, self, eats).has_value();
 		}
-		// A pile or box: held when what eaters at least as urgent leave of it is short of his meal.
+		// A pile or storage container: held when what eaters at least as urgent leave of it is short of his meal.
 		const ClaimTarget target = choice.storageId != 0 ? ClaimTarget{.kind = TargetKind::Entity, .key = choice.storageId}
 														 : ClaimTarget{.kind = TargetKind::WorldKey, .key = choice.sourceKey};
 		const auto		  eaten	 = m_claims.sourceClaimedWhere(target, choice.itemDefNameId, self, eats);
@@ -3854,7 +3854,7 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
-		populatePriorityBonuses(*world, m_boxRooms, m_registry, option, currentTask, 0U, m_elapsedTime, m_rungs, chainOffers);
+		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, 0U, m_elapsedTime, m_rungs, chainOffers);
 	}
 
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {
@@ -3951,7 +3951,7 @@ namespace ecs {
 					break;
 				}
 				if (dropped->quantity > 0) {
-					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, position.value, onDropResource, [this](EntityID box) { boxChanged(box); });
+					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, position.value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 				}
 			}
 		}
@@ -4020,13 +4020,13 @@ namespace ecs {
 		}
 	}
 
-	void AIDecisionSystem::boxChanged(EntityID box) {
-		m_boxRooms.refresh(*world, m_registry, box);
-		m_sharedWork.boxChanged();
-		if (const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(box)) {
+	void AIDecisionSystem::storageContainerChanged(EntityID container) {
+		m_storageContainerRooms.refresh(*world, m_registry, container);
+		m_sharedWork.storageContainerChanged();
+		if (const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(container)) {
 			m_needs.refresh(*world, root->id);
 		}
-		m_foodBoxesBuilt = false;
+		m_foodStorageContainersBuilt = false;
 	}
 
 	void AIDecisionSystem::enterControl(EntityID entity) {

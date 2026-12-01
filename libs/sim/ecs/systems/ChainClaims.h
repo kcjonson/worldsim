@@ -28,7 +28,7 @@ namespace ecs {
 	[[nodiscard]] uint32_t
 	rootAvailable(uint32_t need, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, ClaimExclusion exclude);
 
-	/// The basis work toward `root` counts against: cutting to stock a box counts toward its minimum,
+	/// The basis work toward `root` counts against: cutting to stock a storage container counts toward its minimum,
 	/// everything else toward its stock target.
 	[[nodiscard]] NeedBasis harvestBasis(const GoalTask& root);
 

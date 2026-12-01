@@ -189,7 +189,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
   </chain>
   <chain id="gather_food"><go query="ripe_food_bush"/><do action="harvest" claims="use"/></chain>
   <query id="food_to_eat">
-    <from yields="edible"/><from pile="edible"/><from box="edible"/>
+    <from yields="edible"/><from pile="edible"/><from container="edible"/>
     <prefer fact="held"/>
     <weigh fact="distance" by="-1"/>
   </query>
@@ -541,7 +541,11 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<query id=\"q\"> row 3 <weigh> fact \"contains\" takes one argument, as contains(tag)"},
 		{R"(<query id="q"><from capability="drinkable" place="here"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from> names more than one source (capability, place); give exactly one of capability, kind, item, "
-		 "yields, pile, box, place, goal"},
+		 "yields, pile, container, place, goal"},
+		{R"(<query id="q"><from box="edible"/><weigh fact="distance" by="-1"/></query>)",
+		 "<query id=\"q\"> row 1 <from> names no source; give exactly one of capability, kind, item, yields, pile, container, place, goal"},
+		{R"(<query id="q"><from container="edible" box="edible"/><weigh fact="distance" by="-1"/></query>)",
+		 "<query id=\"q\"> row 1 <from>: unknown attribute 'box'"},
 		{R"(<query id="q"><from goal="destination"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from> goal \"destination\" reads the goal a work option serves, which only a query in work/ has"},
 		{R"(<query id="q"><from item="Wod"/><weigh fact="distance" by="-1"/></query>)",
@@ -644,7 +648,7 @@ TEST_F(BehaviorLoaderTest, ChainRulesNameTheChainAndTheStep) {
 		{R"(<chain id="a"><do action="drink" amount="meal"/></chain>)",
 		 "<chain id=\"a\"> step 1 <do> amount is for a step whose action takes or puts; \"drink\" does neither"},
 		{R"(<chain id="a"><go query="food"/><do action="take"/></chain>
-  <query id="food"><from yields="edible"/><from pile="edible"/><from box="edible"/><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)",
+  <query id="food"><from yields="edible"/><from pile="edible"/><from container="edible"/><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)",
 		 "<chain id=\"a\"> step 2 <do> action group \"take\" has no member for drinkable, which query \"food\" can return"},
 	};
 	for (const Case& entry : cases) {
@@ -778,9 +782,9 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
   </work>
-  <work id="pull_from_box" goal="haul" category="hauling" rung="opportunistic_work">
-    <source query="box_to_pull_from"/>
-    <chain id="haul_from_box"/>
+  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work">
+    <source query="container_to_pull_from"/>
+    <chain id="haul_from_container"/>
   </work>
   <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true">
     <chain id="carry_in"/>
@@ -798,7 +802,7 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
   </chain>
   <chain id="pick_up_for_goal"><go to="source"/><do action="pickup" claims="source_quantity"/></chain>
-  <chain id="haul_from_box">
+  <chain id="haul_from_container">
     <have item="goal" fetch="withdraw_for_goal"/>
     <go to="destination"/>
     <do action="deposit" claims="inbound in_flight" amount="carried"/>
@@ -808,8 +812,8 @@ TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
   <chain id="build_at_spot"><go to="source"/><do action="build" on="destination" claims="slot"/></chain>
   <chain id="milk_a_cow"><go to="destination"/><do action="milk" claims="use"/></chain>
   <query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
-  <query id="box_to_pull_from">
-    <from box="goal"/>
+  <query id="container_to_pull_from">
+    <from container="goal"/>
     <exclude fact="below_destination" below="1"/>
     <weigh fact="distance" by="-1"/>
   </query>

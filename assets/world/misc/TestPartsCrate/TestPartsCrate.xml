@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Test Parts Crate - a parts storage box for working on use areas
+<!-- Test Parts Crate - a parts storage container for working on use areas
      (/api/dev/spawn?def=TestPartsCrate&turn=<degrees>, then /api/dev/storage to give
      it rules). A crate 0.6 m square and 0.6 m tall used from two areas written in
      the XML: a rectangle off its left side and a circle off its right. Either one

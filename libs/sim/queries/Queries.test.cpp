@@ -331,35 +331,35 @@ namespace queries::test {
 		EXPECT_EQ(pile.claimKind, assets::ClaimKind::SourceQuantity);
 	}
 
-	TEST_F(QueriesTest, BoxRowTakesEveryBoxAndItemTheColonyKnows) {
-		load(R"(<query id="berry_box"><from box="Berry"/><weigh fact="distance" by="-1"/></query>
-			<query id="food_box"><from box="edible"/><weigh fact="distance" by="-1"/></query>)");
-		const std::vector<KnownBox> boxes = {
-			{.box = 50, .key = 500, .position = {5.0F, 0.0F}, .item = berry, .quantity = 3},
-			{.box = 50, .key = 500, .position = {5.0F, 0.0F}, .item = stew, .quantity = 2},
-			{.box = 51, .key = 510, .position = {2.0F, 0.0F}, .item = stew, .quantity = 1},
-			{.box = 52, .key = 520, .position = {1.0F, 0.0F}, .item = berry, .quantity = 4, .packaged = true},
+	TEST_F(QueriesTest, StorageContainerRowTakesEveryStorageContainerAndItemTheColonyKnows) {
+		load(R"(<query id="berry_container"><from container="Berry"/><weigh fact="distance" by="-1"/></query>
+			<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>)");
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 50, .key = 500, .position = {5.0F, 0.0F}, .item = berry, .quantity = 3},
+			{.storageContainer = 50, .key = 500, .position = {5.0F, 0.0F}, .item = stew, .quantity = 2},
+			{.storageContainer = 51, .key = 510, .position = {2.0F, 0.0F}, .item = stew, .quantity = 1},
+			{.storageContainer = 52, .key = 520, .position = {1.0F, 0.0F}, .item = berry, .quantity = 4, .packaged = true},
 		};
-		world.boxes = boxes;
+		world.storageContainers = containers;
 
-		const QueryResult berries = run("berry_box");
-		const QueryCandidate& berryBox = pickOf(berries);
-		EXPECT_EQ(berryBox.entity, 50U) << "a packaged box is no source";
-		EXPECT_EQ(berryBox.item, berry);
-		EXPECT_EQ(berryBox.left, 3U);
+		const QueryResult berries = run("berry_container");
+		const QueryCandidate& berryContainer = pickOf(berries);
+		EXPECT_EQ(berryContainer.entity, 50U) << "a packaged storage container is no source";
+		EXPECT_EQ(berryContainer.item, berry);
+		EXPECT_EQ(berryContainer.left, 3U);
 		EXPECT_EQ(berries.ranked.size(), 1U);
 
-		QueryRequest asked = request("food_box");
+		QueryRequest asked = request("food_container");
 		asked.alternates = 2;
 		const QueryResult food = run(asked);
-		ASSERT_EQ(food.ranked.size(), 3U) << "a box with two foods is two candidates";
+		ASSERT_EQ(food.ranked.size(), 3U) << "a storage container with two foods is two candidates";
 		EXPECT_EQ(food.ranked[0].entity, 51U);
-		EXPECT_EQ(std::make_pair(food.ranked[1].entity, food.ranked[1].item), std::make_pair(boxes[0].box, std::min(berry, stew)));
-		EXPECT_EQ(std::make_pair(food.ranked[2].entity, food.ranked[2].item), std::make_pair(boxes[0].box, std::max(berry, stew)));
+		EXPECT_EQ(std::make_pair(food.ranked[1].entity, food.ranked[1].item), std::make_pair(containers[0].storageContainer, std::min(berry, stew)));
+		EXPECT_EQ(std::make_pair(food.ranked[2].entity, food.ranked[2].item), std::make_pair(containers[0].storageContainer, std::max(berry, stew)));
 
-		const std::vector<KnownBox> onlyPackaged = {boxes[3]};
-		world.boxes = onlyPackaged;
-		const QueryResult packaged = run("berry_box");
+		const std::vector<KnownStorageContainer> onlyPackaged = {containers[3]};
+		world.storageContainers = onlyPackaged;
+		const QueryResult packaged = run("berry_container");
 		EXPECT_EQ(packaged.outcome, QueryOutcome::AllPassedOver);
 		EXPECT_EQ(packaged.waitingOnReason, PassOverReason::Packaged);
 	}
@@ -621,7 +621,7 @@ namespace queries::test {
 			ASSERT_EQ(result.ranked.size(), round);
 			EXPECT_FLOAT_EQ(result.ranked.back().distance, static_cast<float>(round));
 		}
-		// colony_stock reads 0 for every water (no box holds one), so each definition's bound is its own terms.
+		// colony_stock reads 0 for every water (no storage container holds one), so each definition's bound is its own terms.
 		EXPECT_EQ(run("water_by_stock").visits, 1U);
 	}
 
@@ -834,39 +834,39 @@ namespace queries::test {
 	}
 
 	// A meal's units follow the item's nutrition: 70 points short is 3 berries (30 a unit) but 1 piece of meat
-	// (80). Each box holds 2, one of them claimed by a hauler. By the decision's rule (unclaimed < the smaller
+	// (80). Each storage container holds 2, one of them claimed by a hauler. By the decision's rule (unclaimed < the smaller
 	// of the meal and what is left) the berries are held and the meat is free.
 	TEST_F(QueriesTest, AMealIsSizedPerItemAndHeldFollowsIt) {
 		const uint32_t meat = registerEdible(assets::AssetRegistry::Get(), "Meat", 50.0F, 0.8F);
-		load(R"(<query id="food_box"><from box="edible"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
-		const std::vector<KnownBox> boxes = {
-			{.box = 60, .key = 600, .position = {3.0F, 0.0F}, .item = berry, .quantity = 2},
-			{.box = 61, .key = 610, .position = {5.0F, 0.0F}, .item = meat, .quantity = 2},
+		load(R"(<query id="food_container"><from container="edible"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 60, .key = 600, .position = {3.0F, 0.0F}, .item = berry, .quantity = 2},
+			{.storageContainer = 61, .key = 610, .position = {5.0F, 0.0F}, .item = meat, .quantity = 2},
 		};
-		world.boxes = boxes;
+		world.storageContainers = containers;
 		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 60, berry, 1), ecs::TaskType::Haul, "opportunistic_work");
 		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 61, meat, 1), ecs::TaskType::Haul, "opportunistic_work");
 
-		QueryRequest meal = request("food_box");
+		QueryRequest meal = request("food_container");
 		meal.alternates = 1;
 		meal.claims = readingAt(kSourceClaim, "ordinary_need");
 		meal.claims.mealShortfall = 70.0F;
 		const QueryResult	  sized = run(meal);
-		const QueryCandidate& meatBox = pickOf(sized);
-		EXPECT_EQ(meatBox.item, meat);
-		EXPECT_FLOAT_EQ(meatBox.held, 0.0F);
-		EXPECT_EQ(meatBox.wanted, 1U);
-		EXPECT_EQ(meatBox.left, 2U);
-		EXPECT_EQ(meatBox.claimQuantity, 1U);
+		const QueryCandidate& meatContainer = pickOf(sized);
+		EXPECT_EQ(meatContainer.item, meat);
+		EXPECT_FLOAT_EQ(meatContainer.held, 0.0F);
+		EXPECT_EQ(meatContainer.wanted, 1U);
+		EXPECT_EQ(meatContainer.left, 2U);
+		EXPECT_EQ(meatContainer.claimQuantity, 1U);
 		ASSERT_EQ(sized.ranked.size(), 1U) << "the held berries are in the lower class, not an alternate";
 
-		QueryRequest flat = request("food_box");
+		QueryRequest flat = request("food_container");
 		flat.claims = readingAt(kSourceClaim, "ordinary_need");
 		flat.claims.wanted = 3;
-		const QueryCandidate& berryBox = pickOf(run(flat));
-		EXPECT_EQ(berryBox.item, berry) << "with one count for every item both read held, and the nearer wins";
-		EXPECT_FLOAT_EQ(berryBox.held, 1.0F);
-		EXPECT_EQ(berryBox.claimQuantity, 2U);
+		const QueryCandidate& berryContainer = pickOf(run(flat));
+		EXPECT_EQ(berryContainer.item, berry) << "with one count for every item both read held, and the nearer wins";
+		EXPECT_FLOAT_EQ(berryContainer.held, 1.0F);
+		EXPECT_EQ(berryContainer.claimQuantity, 2U);
 	}
 
 	// --- The wait --------------------------------------------------------------------------------------------------
@@ -911,15 +911,15 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(critical).key, keyOf({6.0F, 0.0F}, bush));
 	}
 
-	// Each thing a wait read ends it: the memory, a claim released and a claim added, a box's contents, a verdict,
+	// Each thing a wait read ends it: the memory, a claim released and a claim added, a storage container's contents, a verdict,
 	// and the source turning ready. Moving does not, for a query with no place rows and no distance bound.
 	TEST_F(QueriesTest, EverythingAWaitReadEndsItAndMovingDoesNot) {
-		load(R"(<query id="food"><from yields="Berry"/><from box="Stew"/><weigh fact="distance" by="-1"/></query>)");
+		load(R"(<query id="food"><from yields="Berry"/><from container="Stew"/><weigh fact="distance" by="-1"/></query>)");
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		remember({8.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
-		// A box's one stew is another eater's, so the claims are read and stamped.
-		const std::vector<KnownBox> boxes = {{.box = 55, .key = 550, .position = {20.0F, 0.0F}, .item = stew, .quantity = 1}};
-		world.boxes = boxes;
+		// A storage container's one stew is another eater's, so the claims are read and stamped.
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 55, .key = 550, .position = {20.0F, 0.0F}, .item = stew, .quantity = 1}};
+		world.storageContainers = containers;
 		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 55, stew, 1), ecs::TaskType::FulfillNeed, "critical_need");
 		regrowUntil(100.0);
 		world.now = 10.0;
@@ -947,8 +947,8 @@ namespace queries::test {
 		claims.retire(added);
 		EXPECT_TRUE(walksAgain()) << "a claim was released";
 		ASSERT_TRUE(waits());
-		world.boxesStamp = 1;
-		EXPECT_TRUE(walksAgain()) << "a box's contents changed";
+		world.storageContainersStamp = 1;
+		EXPECT_TRUE(walksAgain()) << "a storage container's contents changed";
 		ASSERT_TRUE(waits());
 		reach.recordVerdict(12345, {.connectivityEpoch = 0, .beliefVersion = memory.beliefVersion}, 0);
 		EXPECT_TRUE(walksAgain()) << "a verdict was found";
@@ -959,7 +959,7 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(ready).key, keyOf({8.0F, 0.0F}, bush)) << "the sources are ready, and from (40, -25) this one is nearer";
 	}
 
-	// A pile's live count is read from the world, and grows with no claim, memory, or box changing, so a pile
+	// A pile's live count is read from the world, and grows with no claim, memory, or storage container changing, so a pile
 	// passed over records no wait.
 	TEST_F(QueriesTest, APilePassedOverOnItsLiveCountRecordsNoWait) {
 		load(R"(<query id="food"><from pile="Berry"/><weigh fact="distance" by="-1"/></query>)");
@@ -1087,19 +1087,19 @@ namespace queries::test {
 		EXPECT_EQ(passedOver.visits, 9U);
 	}
 
-	// A storage box is remembered under the same key the colony files it by: kept, it is still asked as a box.
+	// A storage container is remembered under the same key the colony files it by: kept, it is still asked as a storage container.
 	// A kept bush held by work lands in the lower prefer class, so it is not taken alone and a free bush wins.
-	TEST_F(QueriesTest, AKeptBoxIsAskedAsABoxAndAKeptHeldBushDoesNotEndTheChoice) {
-		constexpr uint32_t kBoxDef = 3010;
-		load(R"(<query id="food_box"><from box="edible"/><weigh fact="distance" by="-1"/></query>
+	TEST_F(QueriesTest, AKeptStorageContainerIsAskedAsAStorageContainerAndAKeptHeldBushDoesNotEndTheChoice) {
+		constexpr uint32_t kStorageContainerDef = 3010;
+		load(R"(<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>
 			<query id="free_food"><from yields="Berry"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
-		const glm::vec2 boxAt{6.0F, 0.0F};
-		remember(boxAt, kBoxDef, assets::CapabilityType::Storage);
-		const std::vector<KnownBox> boxes = {{.box = 50, .key = keyOf(boxAt, kBoxDef), .position = boxAt, .item = berry, .quantity = 3}};
-		world.boxes = boxes;
-		QueryRequest toBox = request("food_box");
-		toBox.keepKey = keyOf(boxAt, kBoxDef);
-		const QueryResult kept = run(toBox);
+		const glm::vec2 containerAt{6.0F, 0.0F};
+		remember(containerAt, kStorageContainerDef, assets::CapabilityType::Storage);
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = keyOf(containerAt, kStorageContainerDef), .position = containerAt, .item = berry, .quantity = 3}};
+		world.storageContainers = containers;
+		QueryRequest toContainer = request("food_container");
+		toContainer.keepKey = keyOf(containerAt, kStorageContainerDef);
+		const QueryResult kept = run(toContainer);
 		EXPECT_EQ(pickOf(kept).entity, 50U);
 		EXPECT_EQ(kept.ranked.size(), 1U);
 
@@ -1194,15 +1194,15 @@ namespace queries::test {
 
 	TEST_F(QueriesTest, NoAllocationOnceWarm) {
 		load(
-			R"(<query id="food"><from pile="edible"/><from box="edible"/><from place="here" fallback="true"/><prefer fact="held"/>
+			R"(<query id="food"><from pile="edible"/><from container="edible"/><from place="here" fallback="true"/><prefer fact="held"/>
 			<weigh fact="distance" by="-1"/><weigh fact="quality" by="2"/></query>
 			<query id="spot"><from place="grid" spacing="3" radius="25"/><weigh fact="distance" by="-1"/><weigh fact="waste_nearby" by="10"/><weigh fact="food_nearby" by="-20"/></query>)"
 		);
 		rememberTenThousand(memory, {berry, stew}, 5, false);
 		remember({4.0F, 4.0F}, kWaste, assets::CapabilityType::Waste);
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 1), ecs::TaskType::Harvest, "opportunistic_work");
-		const std::vector<KnownBox> boxes = {{.box = 50, .key = 500, .position = {3.0F, 3.0F}, .item = berry, .quantity = 2}};
-		world.boxes = boxes;
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {3.0F, 3.0F}, .item = berry, .quantity = 2}};
+		world.storageContainers = containers;
 		QueryRequest food = request("food");
 		food.alternates = ecs::kNearestOfCount - 1;
 		food.claims = readingAt(kSourceClaim, "ordinary_need");
@@ -1508,8 +1508,8 @@ namespace queries::test {
 		EXPECT_EQ(evaluator->count(asked, world).survivors, 2U);
 	}
 
-	// A harvestable's definition facts read its yield's definition; colony_stock reads the boxes the colony knows,
-	// and the cached definition terms are worked out again when the boxes move.
+	// A harvestable's definition facts read its yield's definition; colony_stock reads the storage containers the colony knows,
+	// and the cached definition terms are worked out again when the storage containers move.
 	TEST_F(QueriesTest, DefinitionFactsReadTheYieldAndTheColonysStock) {
 		load(R"(<query id="bush_quality"><from yields="Berry"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="4"/></query>
 			<query id="stocked"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="-1"/></query>)");
@@ -1519,22 +1519,22 @@ namespace queries::test {
 		remember({1.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({3.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
 		EXPECT_EQ(pickOf(run("stocked")).item, berry);
-		const std::vector<KnownBox> boxes = {{.box = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5}};
-		world.boxes = boxes;
-		world.boxesStamp = 1;
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5}};
+		world.storageContainers = containers;
+		world.storageContainersStamp = 1;
 		const QueryCandidate& stocked = pickOf(run("stocked"));
 		EXPECT_EQ(stocked.item, stew) << "berries the colony holds five of score -6, stew at 3 m -3";
 		EXPECT_FLOAT_EQ(stocked.score, -3.0F);
 	}
 
-	// A box with nowhere to stand (rotatable-placed-items 12) is no source, but what it holds is still the colony's stock.
-	TEST_F(QueriesTest, ABoxWithNowhereToStandIsNoSourceButItsStockCounts) {
-		load(R"(<query id="berry_box"><from box="Berry"/><weigh fact="distance" by="-1"/></query>
+	// A storage container with nowhere to stand (rotatable-placed-items 12) is no source, but what it holds is still the colony's stock.
+	TEST_F(QueriesTest, AStorageContainerWithNowhereToStandIsNoSourceButItsStockCounts) {
+		load(R"(<query id="berry_container"><from container="Berry"/><weigh fact="distance" by="-1"/></query>
 			<query id="stocked"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="-1"/></query>)");
-		const std::vector<KnownBox> boxes = {{.box = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5, .nowhereToStand = true}};
-		world.boxes = boxes;
-		world.boxesStamp = 1;
-		EXPECT_EQ(run("berry_box").target(), nullptr) << "nobody is sent to it";
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5, .nowhereToStand = true}};
+		world.storageContainers = containers;
+		world.storageContainersStamp = 1;
+		EXPECT_EQ(run("berry_container").target(), nullptr) << "nobody is sent to it";
 		remember({1.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({3.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
 		const QueryCandidate& stocked = pickOf(run("stocked"));
@@ -1542,21 +1542,21 @@ namespace queries::test {
 		EXPECT_FLOAT_EQ(stocked.score, -3.0F);
 	}
 
-	TEST_F(QueriesTest, BelowDestinationReadsTheBoxsPriorityAgainstTheGoals) {
+	TEST_F(QueriesTest, BelowDestinationReadsTheStorageContainersPriorityAgainstTheGoals) {
 		behaviorQuery = false;
 		load(
 			"",
-			R"(<query id="pull"><from box="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>)"
+			R"(<query id="pull"><from container="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>)"
 		);
-		const std::vector<KnownBox> boxes = {
-			{.box = 50, .key = 500, .position = {2.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 2},
-			{.box = 51, .key = 510, .position = {6.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 0},
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 50, .key = 500, .position = {2.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 2},
+			{.storageContainer = 51, .key = 510, .position = {6.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 0},
 		};
-		world.boxes = boxes;
+		world.storageContainers = containers;
 		const QueryGoal goal{.goalId = 9, .destination = 60, .destinationPosition = {20.0F, 0.0F}, .item = berry, .destinationPriority = 2};
 		QueryRequest	asked = request("pull");
 		asked.goal = &goal;
-		EXPECT_EQ(pickOf(run(asked)).entity, 51U) << "only a box strictly below the destination's priority is pulled from";
+		EXPECT_EQ(pickOf(run(asked)).entity, 51U) << "only a storage container strictly below the destination's priority is pulled from";
 	}
 
 } // namespace queries::test

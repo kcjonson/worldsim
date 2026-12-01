@@ -6,7 +6,7 @@
 
 ## 2026-06-29 session (PR #241 — colonist gameplay stabilization)
 
-Four end-to-end gameplay scenarios driven to completion (craft axe, craft + stock box, build
+Four end-to-end gameplay scenarios driven to completion (craft axe, craft + stock storage container, build
 foundation, build walls). See dev log
 `docs/development-log/entries/2026-06-29-colonist-gameplay-stabilization.md`.
 
@@ -26,7 +26,7 @@ foundation, build walls). See dev log
   into `DrawingSystem` and dev verbs.
 - [x] **Gather-food priority lowered + construction provisioning/build-action floors** — interim
   fix keeping construction work above idle; superseded by the arbitration epic implementation.
-- [x] **StorageRule.minAmount shortfall → harvest goals** — box falling below min level triggers
+- [x] **StorageRule.minAmount shortfall → harvest goals** — storage container falling below min level triggers
   harvest, enabling the chop-and-stock loop.
 - [x] **Forest-by-river quickstart landing + denser forest + fail-fast on missing prebuilt planet.**
 - [x] **Construction readback: walls + delivered/required/progress + phase** in `/api/state`.
@@ -68,7 +68,7 @@ in the approved plan `~/.claude/plans/ok-some-bugs-related-resilient-treasure.md
 ## Open follow-ups / known issues
 - [ ] **Prefer-nearest-source provisioning** (efficiency, not correctness; surfaced by `716e540`) — with natural ground-scatter (SmallStone is everywhere), a craft prefers fetching far scattered stock over cutting an adjacent source, so provisioning takes long round-trips. Completion is guaranteed by the priority floor + re-resolve; it's just not efficient. A "prefer nearest source" pass in the haul/harvest resolution would tighten it.
 - [ ] **Consolidate item-add sites onto `giveItemToColonist`** (One-Path) — craft output now uses the canonical hand→belt→backpack→drop cascade (`InventoryMass.h`), but harvest-yield and pickup still add via `addItem` / `addArmful` directly. Route them all through the one cascade. (Partial: the two-hand armful sites in `HarvestActions.cpp` now run `stowHeldToolsForArmful` first, so a held axe is moved belt→pack→drop before the wood is lifted — see "Belt stow-to-free-hands" below.)
-- [x] **Belt stow-to-free-hands on armful pickup** (combined-flow blocker, bulk-materials spec §4) — a colonist who CRAFTED an axe got it seated in a HAND (`giveItemToColonist` hand-first), then `addArmful` for the two-hand wood needed both hands free, returned 0, and the whole fell yield dropped ("Collected 0 … carry-limited"); wood never reached the hands or the box. Fixed: `ecs::stowHeldToolsToFreeHands` (`InventoryMass.h`) moves a held one-hand tool belt→pack→drop, wired as `ActionSystem::stowHeldToolsForArmful` (`HaulActions.cpp`) and called before both two-hand `addArmful` sites in `HarvestActions.cpp` (fell completion + loose-pile haul). The axe stays valid for the chop tool-check from the belt (`inventoryHoldsToolType` already scans it). Belt is 2 one-hand slots (`Inventory::belt`). Engine-tests 872 green (+6 new); in-game: crafted-axe colonist fells → "Collected 14 of 18 x Wood" into hands, axe stowed to belt, hauls 14 to the box. Colonist state readback now exposes `hands`/`belt` (`DevCommandHandler.cpp`).
+- [x] **Belt stow-to-free-hands on armful pickup** (combined-flow blocker, bulk-materials spec §4) — a colonist who CRAFTED an axe got it seated in a HAND (`giveItemToColonist` hand-first), then `addArmful` for the two-hand wood needed both hands free, returned 0, and the whole fell yield dropped ("Collected 0 … carry-limited"); wood never reached the hands or the storage container. Fixed: `ecs::stowHeldToolsToFreeHands` (`InventoryMass.h`) moves a held one-hand tool belt→pack→drop, wired as `ActionSystem::stowHeldToolsForArmful` (`HaulActions.cpp`) and called before both two-hand `addArmful` sites in `HarvestActions.cpp` (fell completion + loose-pile haul). The axe stays valid for the chop tool-check from the belt (`inventoryHoldsToolType` already scans it). Belt is 2 one-hand slots (`Inventory::belt`). Engine-tests 872 green (+6 new); in-game: crafted-axe colonist fells → "Collected 14 of 18 x Wood" into hands, axe stowed to belt, hauls 14 to the storage container. Colonist state readback now exposes `hands`/`belt` (`DevCommandHandler.cpp`).
 - [ ] **`findValidPositionNear(origin, minDist=1m, maxDist=unbounded)` + unify ground-drops.** Companion to `isValidPosition`: returns the nearest valid nav-mesh position at least `minDist` from the origin (default 1m, so it never drops right on the origin). `maxDist` defaults to unbounded so a drop never fails to place; it self-bounds in practice to the active mesh, since the dropper is already on it. Built on the same nav authority, homed beside `NavigationSystem::nearestPathablePoint` (a drop-spot search, not a recovery snap). The single "where does a dropped thing land" primitive for inventory overflow, generic ground-drops, cancelling a foundation that still holds materials, deconstructing a crafting station that holds contents, and completing a craft with a full pack. No occupancy/collision modeling in the search: entities will take space in the nav mesh itself in future, so the mesh encodes "occupied" as not-walkable and the search just returns a valid nearby position. Unifies the per-system ad-hoc drop logic (e.g. harvest overflow-drop). Build WITH its consumers, not speculatively; the craft-with-full-pack drop is part of "crafting fully working".
   - **Algorithm (not a ring sweep).** `minDist` is a provable lower bound on the answer, so once the circle of radius `minDist` touches walkable mesh, a point on it is optimal and no search is needed. Three tiers, cheap to costly: (1) `locateTriangle(origin)`; (2) one-query shortcut: test the point at `minDist` in the preferred direction with `isValidPosition`, and if it misses, intersect the `minDist` circle with the origin face + adjacency neighbors and pick a point on a walkable arc (exact, distance == `minDist`); (3) rare fallback for an origin pinned in a sub-`minDist` pocket: best-first over mesh adjacency, faces popped by nearest distance, each yielding its closest point at least `minDist` out (closest-point-on-triangle, pushed onto the circle), first hit wins, stop when the frontier lower bound passes it. Exact (continuous circle-vs-triangle, no angular stepping), near-constant in the common case, reuses locate + the adjacency graph + closest-point-on-triangle. Direction pick is a per-consumer parameter: a deterministic seed so drops fan out, plus optional aim (overflow spreads; craft output toward the colonist).
 - [ ] **Phase 2 nav** (approved plan): static **coarse geography mesh** — big impassables only (rivers as polylines, NO assets), built once per chunk, never recalculated — for **long-range routing** across unsimulated space; plus **skip-nav-for-stationary** agents.
@@ -149,15 +149,15 @@ placement is resolved by `NavigationSystem::isAreaWalkable` (PR #241).
 
 - [x] **Foundation blueprint freezes colonist in an infinite loop** — FIXED in PR #241 (harvest-
   target snap to reachable adjacent point; off-area reject; build-action priority floor).
-- [ ] **Crafted box lands on the crafting station, not beside it, and can't be re-packaged** —
-  STILL OPEN. The box appears overlapping the station (hard to select). Needs `findValidPositionNear`
+- [ ] **Crafted storage container lands on the crafting station, not beside it, and can't be re-packaged** —
+  STILL OPEN. The storage container appears overlapping the station (hard to select). Needs `findValidPositionNear`
   as its first real consumer, plus packaged-furniture lifecycle (craft output in PACKAGED state,
-  ready to place; re-packaging an installed box to move it). See `docs/technical/colonist-task-arbitration.md`
+  ready to place; re-packaging an installed storage container to move it). See `docs/technical/colonist-task-arbitration.md`
   note on item drops.
 - [ ] **Items-in-river / `findValidPositionNear`** — STILL OPEN. Dropped items (overflow, craft
   output with a full pack, cancelled foundations) can land in the river because there is no
   valid-position-aware drop. `findValidPositionNear` (designed in #240, not yet built) is the
-  fix; build it with its first consumer (craft-with-full-pack drop / box placement).
+  fix; build it with its first consumer (craft-with-full-pack drop / storage container placement).
 - [ ] **Dev-tools spawn: confusing options** — STILL OPEN. Destination labels aren't explained;
   "colonist" still accepts coordinates. Note: the off-mesh spawn refusal WAS added in #241
   (invalid positions are rejected), and `give where=loose` now drops N units as stack-capped

@@ -184,8 +184,8 @@ namespace ecs {
 		/// clear drops it just outside the footprint, off the ground the site will stand on.
 		std::optional<glm::vec2> dropAt;
 
-		/// Storage-to-storage pull only (ActionType::Withdraw): the SOURCE box entity to take items
-		/// FROM. When non-zero the collection removes `quantity` of `itemDefName` from that box's
+		/// Storage-to-storage pull only (ActionType::Withdraw): the SOURCE storage container entity to take items
+		/// FROM. When non-zero the collection removes `quantity` of `itemDefName` from that storage container's
 		/// Inventory (clamped to the live quantity) instead of touching a ground entity; the pile/pool/
 		/// single-shot ground paths are bypassed. 0 for a ground Pickup or a Harvest.
 		uint64_t sourceStorageId = 0;
@@ -436,12 +436,12 @@ namespace ecs {
 
 		/// Factory: Withdraw action - take items out of a storage container into the colonist's
 		/// inventory (the pickup leg of a storage->storage pull). Mirrors Pickup, but the source is a
-		/// box's Inventory (sourceStorageId), not a ground entity: the effect removes from that box
+		/// storage container's Inventory (sourceStorageId), not a ground entity: the effect removes from that storage container
 		/// (clamped to its live quantity) and never destroys it.
-		/// @param itemDefName Item to take from the source box and add to inventory
+		/// @param itemDefName Item to take from the source storage container and add to inventory
 		/// @param quantity Number of items to withdraw
 		/// @param sourceStorageId Entity ID of the source storage container
-		/// @param sourcePos Position of the source box (the walk-to target)
+		/// @param sourcePos Position of the source storage container (the walk-to target)
 		static Action Withdraw(
 			const ActionEntries& actions,
 			const std::string&	 itemDefName,
@@ -456,8 +456,8 @@ namespace ecs {
 			collEff.itemDefName = itemDefName;
 			collEff.quantity = quantity;
 			collEff.sourcePosition = sourcePos;
-			collEff.sourceDefName = itemDefName; // unused by the box-withdraw path, but kept consistent
-			collEff.destroySource = false; // never destroy the box
+			collEff.sourceDefName = itemDefName; // unused by the storage container-withdraw path, but kept consistent
+			collEff.destroySource = false; // never destroy the storage container
 			collEff.regrowthTime = 0.0F;
 			collEff.sourceStorageId = sourceStorageId;
 			action.effect = collEff;

@@ -27,12 +27,12 @@ namespace ecs {
 
 	namespace {
 
-		uint32_t storageNeed(World& world, EntityID box, uint32_t itemDefNameId, const std::string& item, NeedBasis basis) {
-			const auto* config = world.getComponent<StorageConfiguration>(box);
-			const auto* inventory = world.getComponent<Inventory>(box);
+		uint32_t storageNeed(World& world, EntityID container, uint32_t itemDefNameId, const std::string& item, NeedBasis basis) {
+			const auto* config = world.getComponent<StorageConfiguration>(container);
+			const auto* inventory = world.getComponent<Inventory>(container);
 			const auto* def = assets::AssetRegistry::Get().getDefinitionById(itemDefNameId);
-			// A packaged box is being moved: it takes nothing until it is placed again.
-			if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(box)) {
+			// A packaged storage container is being moved: it takes nothing until it is placed again.
+			if (config == nullptr || inventory == nullptr || def == nullptr || world.hasComponent<Packaged>(container)) {
 				return 0;
 			}
 			if (basis == NeedBasis::Stock) {
