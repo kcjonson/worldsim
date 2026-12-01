@@ -217,8 +217,10 @@ Built, each by a chain that runs today:
   while the Build task lives (Build and Deconstruct, below).
 - Need tasks claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
   box), so two hungry colonists do not converge on the last berries.
+- Sleep claiming its bed (Use on the bed, `claims="use"` on the sleep step), from selection until the sleep
+  or the chain ends, so one sleeper lies in a bed; the ground is a place and is never claimed.
 
-Planned, none of which needs a new kind: bed, toilet, and medical slots (with ownership),
+Planned, none of which needs a new kind: toilet and medical slots, bed ownership,
 Chain_Rescue's patient and medical bed, mobile targets (hunting and taming, an Entity key with a
 last-known position from Memory's dynamic entities), slots on deconstruction, and colonist death and
 incapacitation, which do not exist in `libs/` yet.
@@ -554,7 +556,8 @@ built, the next route asked for it finds the band and its two sides.
 
 Eat records Use on a bush or SourceQuantity of one meal on a pile or box; food already in the pack is
 possessed and takes none, and the gather-food option claims its bush like Eat. Drink takes no claim
-from unbounded water. Planned: sleep and toilet slots come with beds and toilets.
+from unbounded water. Sleep records Use on the bed it walks to and none on the ground. Planned: toilet slots
+come with toilets.
 
 A hungry colonist with no food in its pack searches, nearest reachable first in one search: a ready
 harvestable whose yield is edible, a loose pile of an edible item it remembers, and a storage box the

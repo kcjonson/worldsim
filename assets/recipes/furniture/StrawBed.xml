@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Straw Bed Recipe - Craft a timber bed frame holding a straw mattress -->
+<!-- workAmount is required. Left out: an input or output count is 1 (a whole number, 1 or more, when given), innate is false (true or false when given). Each thing, and a station other than none, names a definition. -->
+<RecipeDef>
+    <defName>StrawBed</defName>
+    <label>Straw Bed</label>
+    <description>A low timber frame lashed with plant fiber, holding a tick stuffed with dried reed and grass fiber.</description>
+
+    <!-- Required materials: the frame's timber, and the fiber that lashes it and fills the mattress -->
+    <inputs>
+        <input thing="Wood" count="4"/>
+        <input thing="PlantFiber" count="12"/>
+    </inputs>
+
+    <!-- Made at a workbench -->
+    <station>Workbench</station>
+
+    <outputs>
+        <output thing="StrawBed" count="1"/>
+    </outputs>
+
+    <!-- Takes some time to build -->
+    <workAmount>150</workAmount>
+
+    <!-- All colonists know this from start -->
+    <innate>true</innate>
+</RecipeDef>

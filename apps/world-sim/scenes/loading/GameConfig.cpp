@@ -14,6 +14,7 @@
 #include <utils/Log.h>
 
 #include <algorithm>
+#include <format>
 #include <system_error>
 #include <utility>
 
@@ -86,6 +87,18 @@ namespace world_sim {
 				ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(load.entries);
 				load.errors = std::move(actions.errors);
 				load.actions = std::move(actions.actions);
+				// place_to_sleep takes any sleepable thing over the ground, so one must sleep better than the ground.
+				for (const std::string& name : definitions.getDefinitionNames()) {
+					const assets::AssetDefinition* def = definitions.getDefinition(name);
+					if (def->capabilities.sleepable.has_value() && def->capabilities.sleepQuality() <= load.actions.groundSleepQuality) {
+						load.errors.push_back(std::format(
+							"[assets] {}: its sleepable quality {:g} sleeps no better than the ground ({:g})",
+							name,
+							def->capabilities.sleepable->quality,
+							load.actions.groundSleepQuality * assets::kQualityHighest
+						));
+					}
+				}
 				// Every colonist's needs are built from the human's.
 				std::vector<std::string> needErrors = load.needLevels.load(load.entries, kHuman);
 				load.errors.insert(load.errors.end(), needErrors.begin(), needErrors.end());

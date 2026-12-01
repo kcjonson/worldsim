@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Sleeping Spot - a patch of ground 2.0 m long and 1.0 m wide picked out for one person to sleep
+     on: an oval of earth cleared of stones and stamped flat, with a shallow hollow worn at the head
+     end, the twigs and leaves swept off it lying in a broken rim round its edge, and four stones set
+     at its corners to mark it. It needs no materials and no work: it is there the moment the player
+     places it. The whole item is one flat part drawn with no part outline, so it has no body:
+     colonists walk over it, and the sleeper lies on it (its use area is the spot itself, which is
+     also its clearance, so nothing is set down on it). Its quality is Normal: a little better than
+     the bare ground where a colonist drops, no better than the ground deserves. -->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>SleepingSpot</defName>
+    <label>Sleeping Spot</label>
+    <assetType>parts</assetType>
+
+    <capabilities>
+      <sleepable quality="55"/>
+    </capabilities>
+
+    <parts>
+      <part name="patch" outline="none">
+        <footprint><rect minX="-1.0" minY="-0.5" maxX="1.0" maxY="0.5"/></footprint>
+        <height bottom="0" top="0"/>
+        <top drawing="patch-top.svg"/>
+      </part>
+    </parts>
+
+    <placements>
+      <place part="patch"/>
+    </placements>
+
+    <useAreas>
+      <rect minX="-1.0" minY="-0.5" maxX="1.0" maxY="0.5"/>
+    </useAreas>
+    <clearance>
+      <rect minX="-1.0" minY="-0.5" maxX="1.0" maxY="0.5"/>
+    </clearance>
+  </AssetDef>
+</AssetDefinitions>
