@@ -376,14 +376,17 @@ class NavigationSystem : public ISystem {
 	//  - a placed obstacle in the mesh stands at the target (its entity's position) or holds it: the spot
 	//    nearest `from`, on a circle the disc's radius out from the obstacle, that is ground walkable in
 	//    truth and in no placed obstacle.
-	//  - the target is ground walkable in truth: the target itself.
+	//  - the target is ground walkable in truth: the nearest point where the disc stands clear
+	//    (nearestPathablePoint's clearance), the target itself when it does, within a disc's width of it and
+	//    reached from it in a straight line through no built wall. A floor target against a wall face is
+	//    worked from where the disc can stand on its side of the wall, never through the wall.
 	//  - the target is inside a built wall's band (a wall's centreline, an opening not yet built in it):
 	//    a spot on each side of the band, straight out from the target to where the disc stands clear of
 	//    every built band and blocked edge (nearestPathablePoint's clearance), each kept only while that
 	//    clears it within a disc's width of the straight-out spot. Both are asked of one route, whose
 	//    answer is the side he can get to.
 	//  - anything else on the mesh: the nearest point walkable in truth.
-	// Empty off meshed ground, and when no spot beside the obstacle or the band stands clear. Never a
+	// Empty off meshed ground, and when no spot beside the obstacle, the band, or the floor target stands clear. Never a
 	// point inside a placed obstacle or a built wall.
 	[[nodiscard]] StandPoints standPointsBeside(glm::vec2 target, glm::vec2 from, float agentRadiusMeters) const;
 

@@ -3613,6 +3613,8 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 		cw.setSegmentState(id, FoundationState::Built);
 	}
 	ASSERT_TRUE(cw.commitSegment({0, -12000}, {4000, -12000}, "Wood", "Standard", kInvalidFoundation, cw.version()).ok());
+	buildWall(cw, {6000, -9000}, {9000, -9000});
+	buildWall(cw, {6000, -9700}, {9000, -9700});
 
 	World			  world;
 	NavigationSystem& sys = world.registerSystem<NavigationSystem>();
@@ -3651,6 +3653,23 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 		ASSERT_EQ(stands.size(), 1U);
 		EXPECT_EQ(stands[0], target) << "ground he can stand on is its own stand point";
 	}
+
+	// Floor 6 cm from the heavy wall's face: his disc does not fit there, so he stands where it does (WOR-1244).
+	const float		  heavyFace = -6.0F + 0.15F;
+	const glm::vec2	  againstFace{1.0F, heavyFace + 0.06F};
+	const StandPoints atFace = sys.standPointsBeside(againstFace, {1.0F, -3.0F}, kAgentRadius);
+	ASSERT_EQ(atFace.size(), 1U);
+	EXPECT_GE(atFace[0].y - heavyFace, kAgentRadius) << "the disc clears the wall's face";
+	EXPECT_LT(glm::distance(atFace[0], againstFace), 2.0F * kAgentRadius) << "beside the target";
+	EXPECT_EQ(sys.nearestPathablePoint(atFace[0], kAgentRadius), std::optional<glm::vec2>(atFace[0])) << "the snap keeps it";
+
+	// Floor in a gap between two walls too narrow for his disc: the nearest place the disc fits is past a
+	// wall, and a floor target is never worked through a wall, so it has no stand point.
+	const glm::vec2				   inGap{7.5F, -9.0F - 0.15F};
+	const std::optional<glm::vec2> pastAWall = sys.nearestPathablePoint(inGap, kAgentRadius);
+	ASSERT_TRUE(pastAWall.has_value());
+	ASSERT_LT(glm::distance(*pastAWall, inGap), 2.0F * kAgentRadius) << "test setup: the disc fits within its width, past the wall";
+	EXPECT_TRUE(sys.standPointsBeside(inGap, {7.5F, -3.0F}, kAgentRadius).empty());
 }
 
 // A colonist off meshed ground is left exactly where it stands.

@@ -437,10 +437,12 @@ namespace ecs {
 			return std::nullopt;
 		}
 
-		// Nearest point to `meters` where a disc of `r` stands clear (pushedClear): per crossable face,
-		// `meters` itself when it lies there, else its nearest point nudged into the face, and the
-		// face's centroid, each pushed clear.
-		std::optional<glm::vec2> nearestStandable(const gnav::PatchableMesh& mesh, glm::vec2 meters, float r, const std::vector<WallBandM>& bands) {
+		// Nearest point to `meters` within sqrt(limitD2) where a disc of `r` stands clear (pushedClear) and
+		// `accept` takes: per crossable face, `meters` itself when it lies there, else its nearest point
+		// nudged into the face, and the face's centroid, each pushed clear.
+		template <typename Accept>
+		std::optional<glm::vec2> nearestStandableWhere(const gnav::PatchableMesh& mesh, glm::vec2 meters, float r, const std::vector<WallBandM>& bands,
+													   float limitD2, Accept accept) {
 			std::optional<glm::vec2> best;
 			float					 bestD2	  = 0.0F;
 			const auto				 consider = [&](std::optional<glm::vec2> p) {
@@ -448,7 +450,8 @@ namespace ecs {
 					  return;
 				  }
 				  const std::optional<glm::vec2> clear = pushedClear(mesh, *p, r, bands);
-				  if (clear.has_value() && (!best.has_value() || dist2(meters, *clear) < bestD2)) {
+				  if (clear.has_value() && dist2(meters, *clear) <= limitD2 && (!best.has_value() || dist2(meters, *clear) < bestD2) &&
+					  accept(*clear)) {
 					  best	 = clear;
 					  bestD2 = dist2(meters, *clear);
 				  }
@@ -461,9 +464,33 @@ namespace ecs {
 								 : intoFace(mesh, t, closestPointOnTriangle(meters, tri.a, tri.b, tri.c).point, centroid));
 					consider(intoFace(mesh, t, centroid, centroid));
 				}
-				return best.has_value() ? bestD2 : std::numeric_limits<float>::infinity();
+				return best.has_value() ? bestD2 : limitD2;
 			});
 			return best;
+		}
+
+		std::optional<glm::vec2> nearestStandable(const gnav::PatchableMesh& mesh, glm::vec2 meters, float r, const std::vector<WallBandM>& bands) {
+			return nearestStandableWhere(mesh, meters, r, bands, std::numeric_limits<float>::infinity(), [](glm::vec2) { return true; });
+		}
+
+		// Whether the straight line from `a` to `b` passes through a built band: across its centreline
+		// outside its door spans.
+		bool crossesBand(glm::vec2 a, glm::vec2 b, const std::vector<WallBandM>& bands) {
+			const glm::vec2 step = b - a;
+			for (const WallBandM& band : bands) {
+				const glm::vec2 along		= band.v1 - band.v0;
+				const float		denominator = step.x * along.y - step.y * along.x;
+				if (std::abs(denominator) < 1e-9F) {
+					continue;
+				}
+				const glm::vec2 offset = band.v0 - a;
+				const float		onLine = (offset.x * along.y - offset.y * along.x) / denominator;
+				const float		onBand = (offset.x * step.y - offset.y * step.x) / denominator;
+				if (onLine >= 0.0F && onLine <= 1.0F && onBand >= 0.0F && onBand <= 1.0F && !inDoorSpan(band, onBand)) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 		// The built band whose solid part holds `point`; null when none does.
@@ -2280,11 +2307,18 @@ namespace ecs {
 		const auto standable = [&](glm::vec2 p) { return truthWalkable(detailMesh, p); };
 		const std::optional<PlacedObstacle> collider = placedObstacleAt(target);
 		if (!collider.has_value()) {
+			const std::vector<WallBandM> bands = resolveBuiltBands(constructionWorld);
 			if (standable(target)) {
-				stands.push(target);
+				// Where his disc fits (nearestPathablePoint's clearance), so WallCollisionSystem never holds him short of
+				// it: within a disc's width, on the target's side of every wall.
+				const std::optional<glm::vec2> clear =
+					nearestStandableWhere(detailMesh, target, agentRadiusMeters, bands, 4.0F * agentRadiusMeters * agentRadiusMeters,
+										  [&](glm::vec2 point) { return !crossesBand(target, point, bands); });
+				if (clear.has_value()) {
+					stands.push(*clear);
+				}
 				return stands;
 			}
-			const std::vector<WallBandM> bands = resolveBuiltBands(constructionWorld);
 			if (const WallBandM* band = bandHolding(target, bands)) {
 				stands = besideBand(detailMesh, *band, target, agentRadiusMeters, bands);
 				if (stands.size() == StandPoints::kCapacity && dist2(stands[1], from) < dist2(stands[0], from)) {
