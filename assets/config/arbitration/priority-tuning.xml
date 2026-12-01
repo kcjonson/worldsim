@@ -57,8 +57,8 @@
     </TaskAge>
 
     <!-- Storage priority: ordering of storage-stocking hauls within opportunistic_work by the
-         destination box's per-item priority (Low..Critical, ranked 0..3). The within-tier score
-         gains rank * weight, so a higher-priority box wins even when farther. Set to the distance
+         destination storage container's per-item priority (Low..Critical, ranked 0..3). The within-tier
+         score gains rank * weight, so a higher-priority storage container wins even when farther. Set to the distance
          factor's max (300) so storage priority DOMINATES distance within that rung. The rung is
          compared first, so this can never preempt an ordinary need or committed work. -->
     <StoragePriority>

@@ -863,10 +863,10 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 }
 
 // Storage-to-storage pull (storage priority): the two-phase Withdraw->Deposit haul. Phase 1
-// (Withdraw) takes the item OUT of the source box's Inventory and into the colonist's; the
-// chain hands off (like Pickup) to phase 2 (Deposit), which lands it in the destination box and
-// credits the umbrella goal. Mirrors the loose-pickup haul test but the source is a box.
-TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceBoxThenDepositsIntoDestBox) {
+// (Withdraw) takes the item OUT of the source storage container's Inventory and into the colonist's; the
+// chain hands off (like Pickup) to phase 2 (Deposit), which lands it in the destination storage container and
+// credits the umbrella goal. Mirrors the loose-pickup haul test but the source is a storage container.
+TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDestinationContainer) {
 	// PlantFiber: a 1-hand carryable that lives in the pack (simpler than two-hand Wood).
 	assets::AssetDefinition fiberDef;
 	fiberDef.defName = "PlantFiber";
@@ -883,28 +883,28 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceBoxThenDepositsIntoDestBox) 
 	const glm::vec2 srcPos{1.0F, 1.0F};
 	const glm::vec2 destPos{20.0F, 20.0F};
 
-	// Source box (lower priority) holding 8 PlantFiber.
-	const EntityID srcBox = world->createEntity();
-	world->addComponent<Position>(srcBox, Position{srcPos});
-	world->addComponent<Inventory>(srcBox, Inventory::createForStorage());
-	world->getComponent<Inventory>(srcBox)->addItem(item, 8);
+	// Source storage container (lower priority) holding 8 PlantFiber.
+	const EntityID sourceContainer = world->createEntity();
+	world->addComponent<Position>(sourceContainer, Position{srcPos});
+	world->addComponent<Inventory>(sourceContainer, Inventory::createForStorage());
+	world->getComponent<Inventory>(sourceContainer)->addItem(item, 8);
 
-	// Destination box (higher priority), empty.
-	const EntityID destBox = world->createEntity();
-	world->addComponent<Position>(destBox, Position{destPos});
-	world->addComponent<Inventory>(destBox, Inventory::createForStorage());
+	// Destination storage container (higher priority), empty.
+	const EntityID destinationContainer = world->createEntity();
+	world->addComponent<Position>(destinationContainer, Position{destPos});
+	world->addComponent<Inventory>(destinationContainer, Inventory::createForStorage());
 
-	// The umbrella Haul goal (StorageGoalSystem) wanting PlantFiber in the dest box.
+	// The umbrella Haul goal (StorageGoalSystem) wanting PlantFiber in the dest storage container.
 	GoalTask haul;
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::StorageGoalSystem;
-	haul.destinationEntity = destBox;
+	haul.destinationEntity = destinationContainer;
 	haul.destinationPosition = destPos;
 	haul.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId(item)};
 	haul.status = GoalStatus::Available;
 	const uint64_t haulId = registry.createGoal(std::move(haul));
 
-	// Colonist standing on the source box, task on its Withdraw (pickup) leg: haulSourceStorageId set.
+	// Colonist standing on the source storage container, task on its Withdraw (pickup) leg: haulSourceStorageId set.
 	auto  colonist = createColonist(srcPos);
 	auto* task = world->getComponent<Task>(colonist);
 	task->type = TaskType::Haul;
@@ -912,15 +912,15 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceBoxThenDepositsIntoDestBox) 
 	task->haulGoalId = haulId;
 	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId(item);
 	task->haulQuantity = 5;
-	task->haulSourceStorageId = static_cast<uint64_t>(srcBox);
+	task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
 	task->haulSourcePosition = srcPos;
-	task->haulDestinationId = static_cast<uint64_t>(destBox);
+	task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
 	task->haulTargetPosition = destPos;
 	task->haulFromInventory = false;
 	task->targetPosition = srcPos;
 	task->chainStep = 0;
 
-	// --- Phase 1: Withdraw removes from the source box and adds to the colonist. ---
+	// --- Phase 1: Withdraw removes from the source storage container and adds to the colonist. ---
 	world->update(0.1F); // startHaulAction: !carrying && atSource && haulSourceStorageId -> Withdraw
 	auto* action = world->getComponent<Action>(colonist);
 	ASSERT_NE(action, nullptr);
@@ -928,19 +928,19 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceBoxThenDepositsIntoDestBox) 
 	world->update(1.0F); // complete the Withdraw (duration 0.5s) -> chain hands off to deposit
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	auto* srcStore = world->getComponent<Inventory>(srcBox);
+	auto* srcStore = world->getComponent<Inventory>(sourceContainer);
 	ASSERT_NE(inventory, nullptr);
 	ASSERT_NE(srcStore, nullptr);
 	EXPECT_EQ(inventory->getQuantity(item), 5U) << "Withdraw moved 5 into the colonist";
-	EXPECT_EQ(srcStore->getQuantity(item), 3U) << "source box drained by exactly the withdrawn 5 (8 - 5)";
+	EXPECT_EQ(srcStore->getQuantity(item), 3U) << "source storage container drained by exactly the withdrawn 5 (8 - 5)";
 
-	// The chain handed off to the deposit leg (same as a Pickup): task re-pointed at the dest box.
+	// The chain handed off to the deposit leg (same as a Pickup): task re-pointed at the dest storage container.
 	EXPECT_EQ(task->state, TaskState::Moving) << "Withdraw triggers the Pickup-style handoff to deposit";
 	EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x);
 	EXPECT_FLOAT_EQ(task->targetPosition.y, destPos.y);
 	EXPECT_EQ(task->chainStep, 1U) << "chain advanced toward the deposit leg";
 
-	// --- Phase 2: arrive at the dest box; the carried item deposits + credits the umbrella. ---
+	// --- Phase 2: arrive at the dest storage container; the carried item deposits + credits the umbrella. ---
 	world->getComponent<Position>(colonist)->value = destPos;
 	task->state = TaskState::Arrived;
 	action->clear();
@@ -948,22 +948,22 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceBoxThenDepositsIntoDestBox) 
 	world->update(0.1F); // start Deposit
 	world->update(2.0F); // complete (Deposit duration 1s)
 
-	auto* destStore = world->getComponent<Inventory>(destBox);
+	auto* destStore = world->getComponent<Inventory>(destinationContainer);
 	ASSERT_NE(destStore, nullptr);
-	EXPECT_EQ(destStore->getQuantity(item), 5U) << "the withdrawn item landed in the destination box";
+	EXPECT_EQ(destStore->getQuantity(item), 5U) << "the withdrawn item landed in the destination storage container";
 	EXPECT_EQ(inventory->getQuantity(item), 0U) << "colonist's pack emptied on deposit";
-	// The umbrella goal stays live while the box
+	// The umbrella goal stays live while the storage container
 	// has free slots; it is NOT removed after a single stack.
-	ASSERT_NE(registry.getGoal(haulId), nullptr) << "umbrella goal persists while the dest box has room";
+	ASSERT_NE(registry.getGoal(haulId), nullptr) << "umbrella goal persists while the dest storage container has room";
 }
 
 // Storage-to-storage pull of a REAL two-hand good (Wood, handsRequired==2). Unlike the one-hand
 // PlantFiber pull above, Wood cannot enter the backpack: the Withdraw must seat it into the HANDS
 // as an armful, or the deposit leg's removeFromHands finds empty hands and strands the good. This
-// is the spec's headline Wood box-to-box case (storage-system.md). Assert: the source box drains by
+// is the spec's headline Wood storage-container-to-storage-container case (storage-system.md). Assert: the source storage container drains by
 // the pulled qty, the good rides in the hands during carry (getQuantity backpack == 0), and the
-// deposit lands it in the dest box with the umbrella credited.
-TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDestBox) {
+// deposit lands it in the dest storage container with the umbrella credited.
+TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDestinationContainer) {
 	// Wood: a two-hand bulk material at 2.5 kg/unit, stackSize 40. handsRequired==2 routes it to the
 	// hands as an armful, never the pack (the 35 kg cap allows 14 units, well above the 5 pulled here).
 	assets::AssetDefinition woodDef;
@@ -981,29 +981,29 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	const glm::vec2 srcPos{1.0F, 1.0F};
 	const glm::vec2 destPos{20.0F, 20.0F};
 
-	// Source box (lower priority) holding 8 Wood. A storage box holds goods in slots regardless of
+	// Source storage container (lower priority) holding 8 Wood. A storage container holds goods in slots regardless of
 	// the colonist hand rule, so seeding two-hand Wood here is fine.
-	const EntityID srcBox = world->createEntity();
-	world->addComponent<Position>(srcBox, Position{srcPos});
-	world->addComponent<Inventory>(srcBox, Inventory::createForStorage());
-	world->getComponent<Inventory>(srcBox)->addItem(item, 8);
+	const EntityID sourceContainer = world->createEntity();
+	world->addComponent<Position>(sourceContainer, Position{srcPos});
+	world->addComponent<Inventory>(sourceContainer, Inventory::createForStorage());
+	world->getComponent<Inventory>(sourceContainer)->addItem(item, 8);
 
-	// Destination box (higher priority), empty.
-	const EntityID destBox = world->createEntity();
-	world->addComponent<Position>(destBox, Position{destPos});
-	world->addComponent<Inventory>(destBox, Inventory::createForStorage());
+	// Destination storage container (higher priority), empty.
+	const EntityID destinationContainer = world->createEntity();
+	world->addComponent<Position>(destinationContainer, Position{destPos});
+	world->addComponent<Inventory>(destinationContainer, Inventory::createForStorage());
 
-	// The umbrella Haul goal (StorageGoalSystem) wanting Wood in the dest box.
+	// The umbrella Haul goal (StorageGoalSystem) wanting Wood in the dest storage container.
 	GoalTask haul;
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::StorageGoalSystem;
-	haul.destinationEntity = destBox;
+	haul.destinationEntity = destinationContainer;
 	haul.destinationPosition = destPos;
 	haul.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId(item)};
 	haul.status = GoalStatus::Available;
 	const uint64_t haulId = registry.createGoal(std::move(haul));
 
-	// Colonist standing on the source box, task on its Withdraw (pickup) leg: haulSourceStorageId set.
+	// Colonist standing on the source storage container, task on its Withdraw (pickup) leg: haulSourceStorageId set.
 	auto  colonist = createColonist(srcPos);
 	auto* task = world->getComponent<Task>(colonist);
 	task->type = TaskType::Haul;
@@ -1011,15 +1011,15 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	task->haulGoalId = haulId;
 	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId(item);
 	task->haulQuantity = 5;
-	task->haulSourceStorageId = static_cast<uint64_t>(srcBox);
+	task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
 	task->haulSourcePosition = srcPos;
-	task->haulDestinationId = static_cast<uint64_t>(destBox);
+	task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
 	task->haulTargetPosition = destPos;
 	task->haulFromInventory = false;
 	task->targetPosition = srcPos;
 	task->chainStep = 0;
 
-	// --- Phase 1: Withdraw removes from the source box and seats the armful into the hands. ---
+	// --- Phase 1: Withdraw removes from the source storage container and seats the armful into the hands. ---
 	world->update(0.1F); // startHaulAction: !carrying && atSource && haulSourceStorageId -> Withdraw
 	auto* action = world->getComponent<Action>(colonist);
 	ASSERT_NE(action, nullptr);
@@ -1027,7 +1027,7 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	world->update(1.0F); // complete the Withdraw (duration 0.5s) -> chain hands off to deposit
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	auto* srcStore = world->getComponent<Inventory>(srcBox);
+	auto* srcStore = world->getComponent<Inventory>(sourceContainer);
 	ASSERT_NE(inventory, nullptr);
 	ASSERT_NE(srcStore, nullptr);
 	// The good rides in the HANDS, not the pack: a two-hand armful. getQuantity counts only the
@@ -1035,15 +1035,15 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	EXPECT_EQ(ecs::handHeldQuantity(*inventory, item), 5U) << "two-hand Wood withdrawn into the hands as an armful";
 	EXPECT_EQ(inventory->getQuantity(item), 0U) << "two-hand Wood never enters the backpack";
 	EXPECT_TRUE(inventory->isHolding(item)) << "the armful occupies the hands during carry";
-	EXPECT_EQ(srcStore->getQuantity(item), 3U) << "source box drained by exactly the withdrawn 5 (8 - 5)";
+	EXPECT_EQ(srcStore->getQuantity(item), 3U) << "source storage container drained by exactly the withdrawn 5 (8 - 5)";
 
-	// The chain handed off to the deposit leg (same as a Pickup): task re-pointed at the dest box.
+	// The chain handed off to the deposit leg (same as a Pickup): task re-pointed at the dest storage container.
 	EXPECT_EQ(task->state, TaskState::Moving) << "Withdraw triggers the Pickup-style handoff to deposit";
 	EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x);
 	EXPECT_FLOAT_EQ(task->targetPosition.y, destPos.y);
 	EXPECT_EQ(task->chainStep, 1U) << "chain advanced toward the deposit leg";
 
-	// --- Phase 2: arrive at the dest box; the hand-carried armful deposits + credits the umbrella. ---
+	// --- Phase 2: arrive at the dest storage container; the hand-carried armful deposits + credits the umbrella. ---
 	world->getComponent<Position>(colonist)->value = destPos;
 	task->state = TaskState::Arrived;
 	action->clear();
@@ -1051,11 +1051,11 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	world->update(0.1F); // start Deposit
 	world->update(2.0F); // complete (Deposit duration 1s)
 
-	auto* destStore = world->getComponent<Inventory>(destBox);
+	auto* destStore = world->getComponent<Inventory>(destinationContainer);
 	ASSERT_NE(destStore, nullptr);
-	EXPECT_EQ(destStore->getQuantity(item), 5U) << "the hand-carried two-hand Wood landed in the destination box";
+	EXPECT_EQ(destStore->getQuantity(item), 5U) << "the hand-carried two-hand Wood landed in the destination storage container";
 	EXPECT_EQ(ecs::handHeldQuantity(*inventory, item), 0U) << "colonist's hands emptied on deposit (removeFromHands)";
-	ASSERT_NE(registry.getGoal(haulId), nullptr) << "umbrella goal persists while the dest box has room";
+	ASSERT_NE(registry.getGoal(haulId), nullptr) << "umbrella goal persists while the dest storage container has room";
 }
 
 // The craft-station deposit is METERED to the recipe's remaining need: a colonist carrying more
@@ -1527,14 +1527,14 @@ TEST_F(ActionSystemGoalTest, LooseFetchPicksUpWhenSourceOverlapsStation) {
 // =============================================================================
 // Regression (loose-pile haul DEADLOCK): a colonist arrives at a loose-item SOURCE pile while
 // ALREADY carrying that same two-hand item (a Wood armful at carry cap, left over from
-// over-chopping for a foundation). The source and the storage box are far apart, so it is
+// over-chopping for a foundation). The source and the storage container are far apart, so it is
 // atSource && !atTarget while carrying. The old phase logic handled only (!carrying && atSource)
 // and (carrying && atTarget); this state fell to the else, logged "Haul started but not at
 // source or target position", cleared the action to None, and the AI re-routed it straight back
-// to the source -- a hard deadlock (action stuck None, box never fills). The fix redirects to the
+// to the source -- a hard deadlock (action stuck None, storage container never fills). The fix redirects to the
 // deposit leg at ACTION time (reading the real carry state, not the option-build-time armful
-// churn): re-point the task at the box, Moving, MovementTarget re-armed, chain advanced. The
-// colonist then walks the carried wood to the box and deposits it.
+// churn): re-point the task at the storage container, Moving, MovementTarget re-armed, chain advanced. The
+// colonist then walks the carried wood to the storage container and deposits it.
 TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock) {
 	// Wood: two-hand bulk material, rides in the hands (never the pack).
 	assets::AssetDefinition woodDef;
@@ -1548,21 +1548,21 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(woodDef));
 
 	auto& registry = GoalTaskRegistry::Get();
-	// Source pile and the storage box are far apart: the colonist is at the source, NOT the box.
+	// Source pile and the storage container are far apart: the colonist is at the source, NOT the storage container.
 	const glm::vec2 sourcePos{1.0F, 1.0F};
-	const glm::vec2 boxPos{20.0F, 20.0F};
+	const glm::vec2 containerPos{20.0F, 20.0F};
 
-	// A storage box: an Inventory store with NO WorkQueue (a plain container, not a station).
-	const EntityID box = world->createEntity();
-	world->addComponent<Position>(box, Position{boxPos});
-	world->addComponent<Inventory>(box, Inventory::createForStorage());
+	// A storage container: an Inventory store with NO WorkQueue (a plain container, not a station).
+	const EntityID container = world->createEntity();
+	world->addComponent<Position>(container, Position{containerPos});
+	world->addComponent<Inventory>(container, Inventory::createForStorage());
 
-	// An ordinary storage Haul goal (StorageGoalSystem) wanting Wood in the box.
+	// An ordinary storage Haul goal (StorageGoalSystem) wanting Wood in the storage container.
 	GoalTask haul;
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::StorageGoalSystem;
-	haul.destinationEntity = box;
-	haul.destinationPosition = boxPos;
+	haul.destinationEntity = container;
+	haul.destinationPosition = containerPos;
 	haul.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId("Wood")};
 	haul.status = GoalStatus::Available;
 	const uint64_t haulId = registry.createGoal(std::move(haul));
@@ -1588,8 +1588,8 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
 	task->haulQuantity = 10;
 	task->haulSourcePosition = sourcePos;
-	task->haulDestinationId = static_cast<uint64_t>(box);
-	task->haulTargetPosition = boxPos;
+	task->haulDestinationId = static_cast<uint64_t>(container);
+	task->haulTargetPosition = containerPos;
 	task->haulFromInventory = false;
 	task->targetPosition = sourcePos; // arrived at the source while carrying
 	task->chainStep = 0;
@@ -1600,38 +1600,38 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	auto* action = world->getComponent<Action>(colonist);
 	ASSERT_NE(action, nullptr);
 	EXPECT_FALSE(action->isActive())
-		<< "No deposit action yet (not at the box), but it must not be a Pickup/Deposit at the source";
+		<< "No deposit action yet (not at the storage container), but it must not be a Pickup/Deposit at the source";
 	EXPECT_NE(action->type, ActionType::Pickup) << "Carrying at cap -- it cannot pick up more, it must deliver";
 
-	// Task re-pointed at the box and re-armed to move there (the chain-leg handoff).
-	EXPECT_EQ(task->state, TaskState::Moving) << "Redirected to drive to the box, not stalled";
-	EXPECT_FLOAT_EQ(task->targetPosition.x, boxPos.x);
-	EXPECT_FLOAT_EQ(task->targetPosition.y, boxPos.y);
+	// Task re-pointed at the storage container and re-armed to move there (the chain-leg handoff).
+	EXPECT_EQ(task->state, TaskState::Moving) << "Redirected to drive to the storage container, not stalled";
+	EXPECT_FLOAT_EQ(task->targetPosition.x, containerPos.x);
+	EXPECT_FLOAT_EQ(task->targetPosition.y, containerPos.y);
 	EXPECT_EQ(task->chainStep, 1U) << "Chain advanced toward the deposit leg";
 
 	auto* movement = world->getComponent<MovementTarget>(colonist);
 	ASSERT_NE(movement, nullptr);
-	EXPECT_TRUE(movement->active) << "Movement re-armed toward the box";
-	EXPECT_FLOAT_EQ(movement->target.x, boxPos.x);
-	EXPECT_FLOAT_EQ(movement->target.y, boxPos.y);
+	EXPECT_TRUE(movement->active) << "Movement re-armed toward the storage container";
+	EXPECT_FLOAT_EQ(movement->target.x, containerPos.x);
+	EXPECT_FLOAT_EQ(movement->target.y, containerPos.y);
 
-	// --- Drive it home: arrive at the box, the carried wood deposits, the box fills. ---
-	world->getComponent<Position>(colonist)->value = boxPos;
+	// --- Drive it home: arrive at the storage container, the carried wood deposits, the storage container fills. ---
+	world->getComponent<Position>(colonist)->value = containerPos;
 	task->state = TaskState::Arrived;
 	action->clear();
 
 	world->update(0.1F); // start Deposit
 	world->update(2.0F); // complete (Deposit duration 1s)
 
-	// The deposit moves haulQuantity (10) of the carried wood into the box -- the deadlock is
-	// resolved and the box fills. The colonist keeps the remainder of its armful (14 - 10 = 4),
-	// which it carries off to deposit on the next trip; the point is that wood reached the box
+	// The deposit moves haulQuantity (10) of the carried wood into the storage container -- the deadlock is
+	// resolved and the storage container fills. The colonist keeps the remainder of its armful (14 - 10 = 4),
+	// which it carries off to deposit on the next trip; the point is that wood reached the storage container
 	// instead of the colonist spinning forever at the source.
-	auto* boxStore = world->getComponent<Inventory>(box);
-	ASSERT_NE(boxStore, nullptr);
-	EXPECT_EQ(boxStore->getQuantity("Wood"), 10U)
-		<< "The carried wood landed in the box (deadlock resolved, box fills)";
-	EXPECT_GT(boxStore->getQuantity("Wood"), 0U) << "Box received wood -- no longer stuck empty";
+	auto* containerStore = world->getComponent<Inventory>(container);
+	ASSERT_NE(containerStore, nullptr);
+	EXPECT_EQ(containerStore->getQuantity("Wood"), 10U)
+		<< "The carried wood landed in the storage container (deadlock resolved, storage container fills)";
+	EXPECT_GT(containerStore->getQuantity("Wood"), 0U) << "Storage containerreceived wood -- no longer stuck empty";
 	EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), carried - 10U)
 		<< "Colonist keeps the armful remainder beyond the haul quantity";
 }
@@ -1640,7 +1640,7 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 // what the furniture-craft path spawns) is auto-picked-up by BuildGoalSystem (raises the goal),
 // then the EXISTING two-phase PlacePackaged pipeline installs it -- the Packaged component is
 // removed and the entity's Position ends at the target. ZERO new carry/place/install code: this
-// drives the same goal + PickupPackaged + PlacePackaged path a player-placed box would.
+// drives the same goal + PickupPackaged + PlacePackaged path a player-placed storage container would.
 TEST_F(ActionSystemGoalTest, PlacePackagedFromCraftInstallsAtTargetAndUnpackages) {
 	auto& registry = GoalTaskRegistry::Get();
 	world->registerSystem<BuildGoalSystem>(); // raises the PlacePackaged goal from the Packaged entity
@@ -1649,34 +1649,34 @@ TEST_F(ActionSystemGoalTest, PlacePackagedFromCraftInstallsAtTargetAndUnpackages
 	// away (what setSpawnPackagedAtCallback wires: spawn AT target, targetPosition set).
 	const glm::vec2 sourcePos{2.0F, 2.0F};
 	const glm::vec2 targetPos{3.0F, 2.0F};
-	EntityID		box = world->createEntity();
-	world->addComponent<Position>(box, Position{sourcePos});
-	world->addComponent<Appearance>(box, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-	world->addComponent<Rotation>(box, Rotation{0.0F});
+	EntityID		container = world->createEntity();
+	world->addComponent<Position>(container, Position{sourcePos});
+	world->addComponent<Appearance>(container, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	world->addComponent<Rotation>(container, Rotation{0.0F});
 	// The turn the player gave it at its target (rotatable-placed-items 14.1) is the turn it is installed at.
 	constexpr float kTargetTurn = 1.25F;
 	ecs::Packaged	packaged;
 	packaged.targetPosition = targetPos;
 	packaged.targetRotation = kTargetTurn;
-	world->addComponent<ecs::Packaged>(box, packaged);
+	world->addComponent<ecs::Packaged>(container, packaged);
 
 	// BuildGoalSystem throttles to every 30 frames; pump past that so it raises the place goal
 	// from the Packaged entity (proving the auto-creation the furniture path relies on).
 	for (int i = 0; i < 35; ++i) {
 		world->update(0.016F);
 	}
-	const auto* placeGoal = registry.getGoalByDestination(box);
+	const auto* placeGoal = registry.getGoalByDestination(container);
 	ASSERT_NE(placeGoal, nullptr) << "BuildGoalSystem must raise a PlacePackaged goal from the Packaged entity";
 	EXPECT_EQ(placeGoal->type, GoalType::PlacePackaged);
 
-	// Drive the existing two-phase pipeline. A colonist standing at the box runs PickupPackaged,
+	// Drive the existing two-phase pipeline. A colonist standing at the storage container runs PickupPackaged,
 	// then (teleported to the target, as the movement layer would deliver it) runs PlacePackaged.
 	// This is the same task the AI would assign from the goal above; we step it deterministically.
 	auto  colonist = createColonist(sourcePos);
 	auto* task = world->getComponent<Task>(colonist);
 	task->type = TaskType::PlacePackaged;
 	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(box);
+	task->placePackagedEntityId = static_cast<uint64_t>(container);
 	task->placeSourcePosition = sourcePos;
 	task->placeTargetPosition = targetPos;
 	task->placeTargetRotation = kTargetTurn;
@@ -1686,12 +1686,12 @@ TEST_F(ActionSystemGoalTest, PlacePackagedFromCraftInstallsAtTargetAndUnpackages
 	world->update(0.1F); // start PickupPackaged
 	world->update(2.0F); // complete it (clears hands, marks beingCarried, advances to phase 2)
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	ASSERT_TRUE(inventory->carryingPackagedEntity.has_value()) << "phase 1 must pick the box up";
-	EXPECT_EQ(inventory->carryingPackagedEntity.value(), static_cast<uint64_t>(box));
+	ASSERT_TRUE(inventory->carryingPackagedEntity.has_value()) << "phase 1 must pick the storage container up";
+	EXPECT_EQ(inventory->carryingPackagedEntity.value(), static_cast<uint64_t>(container));
 
 	// The player re-targets the crate in his arms: he installs it at the target he took, position and turn together.
-	world->getComponent<ecs::Packaged>(box)->targetPosition = glm::vec2{6.0F, 6.0F};
-	world->getComponent<ecs::Packaged>(box)->targetRotation = 2.5F;
+	world->getComponent<ecs::Packaged>(container)->targetPosition = glm::vec2{6.0F, 6.0F};
+	world->getComponent<ecs::Packaged>(container)->targetRotation = 2.5F;
 
 	// --- Phase 2: arrive at the target and PlacePackaged ---
 	world->getComponent<Position>(colonist)->value = targetPos;
@@ -1703,30 +1703,30 @@ TEST_F(ActionSystemGoalTest, PlacePackagedFromCraftInstallsAtTargetAndUnpackages
 	world->update(2.0F); // complete it (installs: moves entity to target, removes Packaged)
 
 	// Installed: the Packaged component is gone and the entity sits at the target.
-	EXPECT_EQ(world->getComponent<ecs::Packaged>(box), nullptr) << "install must remove the Packaged component";
-	const auto* boxPos = world->getComponent<Position>(box);
-	ASSERT_NE(boxPos, nullptr);
-	EXPECT_FLOAT_EQ(boxPos->value.x, targetPos.x) << "the box must end at its install target";
-	EXPECT_FLOAT_EQ(boxPos->value.y, targetPos.y);
-	EXPECT_EQ(world->getComponent<Rotation>(box)->radians, kTargetTurn) << "installed at the turn taken with its position";
-	EXPECT_FALSE(inventory->carryingPackagedEntity.has_value()) << "the carried box leaves the hands on install";
+	EXPECT_EQ(world->getComponent<ecs::Packaged>(container), nullptr) << "install must remove the Packaged component";
+	const auto* containerPos = world->getComponent<Position>(container);
+	ASSERT_NE(containerPos, nullptr);
+	EXPECT_FLOAT_EQ(containerPos->value.x, targetPos.x) << "the storage container must end at its install target";
+	EXPECT_FLOAT_EQ(containerPos->value.y, targetPos.y);
+	EXPECT_EQ(world->getComponent<Rotation>(container)->radians, kTargetTurn) << "installed at the turn taken with its position";
+	EXPECT_FALSE(inventory->carryingPackagedEntity.has_value()) << "the carried storage container leaves the hands on install";
 	EXPECT_FALSE(inventory->leftHand.has_value());
 	EXPECT_FALSE(inventory->rightHand.has_value());
 }
 
-// Regression (WOR-566): a box crafted at a station spawns AT its install target, so the pickup
+// Regression (WOR-566): a storage container crafted at a station spawns AT its install target, so the pickup
 // phase is skipped and the colonist never carries it. Installing it must leave whatever the
 // colonist holds alone -- here the axe crafted just before at the same station.
 TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 	world->registerSystem<BuildGoalSystem>();
 
 	const glm::vec2 targetPos{3.0F, 2.0F};
-	EntityID		box = world->createEntity();
-	world->addComponent<Position>(box, Position{targetPos});
-	world->addComponent<Appearance>(box, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	EntityID		container = world->createEntity();
+	world->addComponent<Position>(container, Position{targetPos});
+	world->addComponent<Appearance>(container, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	ecs::Packaged packaged;
 	packaged.targetPosition = targetPos;
-	world->addComponent<ecs::Packaged>(box, packaged);
+	world->addComponent<ecs::Packaged>(container, packaged);
 	for (int i = 0; i < 35; ++i) {
 		world->update(0.016F);
 	}
@@ -1738,7 +1738,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 	auto* task = world->getComponent<Task>(colonist);
 	task->type = TaskType::PlacePackaged;
 	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(box);
+	task->placePackagedEntityId = static_cast<uint64_t>(container);
 	task->placeSourcePosition = targetPos;
 	task->placeTargetPosition = targetPos;
 	task->targetPosition = targetPos;
@@ -1746,33 +1746,33 @@ TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 	world->update(0.1F); // source == target: starts PlacePackaged directly, no pickup
 	world->update(2.0F); // complete the install
 
-	EXPECT_EQ(world->getComponent<ecs::Packaged>(box), nullptr) << "the box still installs";
-	ASSERT_TRUE(inventory->rightHand.has_value()) << "the held axe must survive installing a box it never carried";
+	EXPECT_EQ(world->getComponent<ecs::Packaged>(container), nullptr) << "the storage container still installs";
+	ASSERT_TRUE(inventory->rightHand.has_value()) << "the held axe must survive installing a storage container it never carried";
 	EXPECT_EQ(inventory->rightHand->defName, "AxePrimitive");
 	EXPECT_FALSE(inventory->leftHand.has_value());
 }
 
 // A package placed by someone else while this colonist carried it is left where it is: the hands
 // are released, the task ends, and the install does not finish.
-TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedBoxLeavesItAndReleasesTheHands) {
+TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedStorageContainerLeavesItAndReleasesTheHands) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
-	const glm::vec2 boxPos{8.0F, 8.0F};
+	const glm::vec2 containerPos{8.0F, 8.0F};
 	const glm::vec2 targetPos{3.0F, 2.0F};
-	EntityID		box = world->createEntity();
-	world->addComponent<Position>(box, Position{boxPos});
-	world->addComponent<Appearance>(box, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	EntityID		container = world->createEntity();
+	world->addComponent<Position>(container, Position{containerPos});
+	world->addComponent<Appearance>(container, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
 	auto  colonist = createColonist(targetPos);
 	auto* inventory = world->getComponent<Inventory>(colonist);
-	inventory->carryingPackagedEntity = static_cast<uint64_t>(box);
+	inventory->carryingPackagedEntity = static_cast<uint64_t>(container);
 	inventory->leftHand = ItemStack{"StorageBox", 1};
 	inventory->rightHand = ItemStack{"StorageBox", 1};
 
 	auto* task = world->getComponent<Task>(colonist);
 	task->type = TaskType::PlacePackaged;
 	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(box);
+	task->placePackagedEntityId = static_cast<uint64_t>(container);
 	task->placeSourcePosition = targetPos;
 	task->placeTargetPosition = targetPos;
 	task->targetPosition = targetPos;
@@ -1780,7 +1780,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedBoxLeavesItAndRelease
 	world->update(0.1F);
 	world->update(2.0F);
 
-	EXPECT_EQ(world->getComponent<Position>(box)->value, boxPos) << "the box stays where it is";
+	EXPECT_EQ(world->getComponent<Position>(container)->value, containerPos) << "the storage container stays where it is";
 	EXPECT_FALSE(inventory->carryingPackagedEntity.has_value());
 	EXPECT_FALSE(inventory->leftHand.has_value());
 	EXPECT_FALSE(inventory->rightHand.has_value());
@@ -1792,17 +1792,17 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedBoxLeavesItAndRelease
 
 // A package another colonist lifted while this one was bending for it is not there to pick up: the
 // task ends, the colonist's hands keep what they held, and the pickup does not finish.
-TEST_F(ActionSystemGoalTest, PickupPackagedOfABoxAlreadyCarriedTakesNothing) {
+TEST_F(ActionSystemGoalTest, PickupPackagedOfAStorageContainerAlreadyCarriedTakesNothing) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	const glm::vec2 sourcePos{2.0F, 2.0F};
 	const glm::vec2 targetPos{3.0F, 2.0F};
-	EntityID		box = world->createEntity();
-	world->addComponent<Position>(box, Position{sourcePos});
-	world->addComponent<Appearance>(box, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	EntityID		container = world->createEntity();
+	world->addComponent<Position>(container, Position{sourcePos});
+	world->addComponent<Appearance>(container, Appearance{"StorageBox", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 	ecs::Packaged packaged;
 	packaged.targetPosition = targetPos;
-	world->addComponent<ecs::Packaged>(box, packaged);
+	world->addComponent<ecs::Packaged>(container, packaged);
 
 	auto  colonist = createColonist(sourcePos);
 	auto* inventory = world->getComponent<Inventory>(colonist);
@@ -1810,18 +1810,18 @@ TEST_F(ActionSystemGoalTest, PickupPackagedOfABoxAlreadyCarriedTakesNothing) {
 	auto* task = world->getComponent<Task>(colonist);
 	task->type = TaskType::PlacePackaged;
 	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(box);
+	task->placePackagedEntityId = static_cast<uint64_t>(container);
 	task->placeSourcePosition = sourcePos;
 	task->placeTargetPosition = targetPos;
 	task->targetPosition = sourcePos;
 
 	world->update(0.1F);
 	ASSERT_EQ(world->getComponent<Action>(colonist)->type, ActionType::PickupPackaged);
-	world->getComponent<ecs::Packaged>(box)->beingCarried = true;
+	world->getComponent<ecs::Packaged>(container)->beingCarried = true;
 	world->update(2.0F);
 
 	EXPECT_FALSE(inventory->carryingPackagedEntity.has_value());
-	ASSERT_TRUE(inventory->rightHand.has_value()) << "nothing cleared the hands for a box not lifted";
+	ASSERT_TRUE(inventory->rightHand.has_value()) << "nothing cleared the hands for a storage container not lifted";
 	EXPECT_EQ(inventory->rightHand->defName, "AxePrimitive");
 	EXPECT_FALSE(task->isActive()) << "the task ends so the colonist decides again";
 	ASSERT_EQ(heard.size(), 1U);
@@ -1943,15 +1943,15 @@ class FellingTest : public ::testing::Test {
 		return packaged;
 	}
 
-	// A placed storage box at `position` taking RawMaterial, with `slots` slots.
-	EntityID createBox(glm::vec2 position, uint32_t slots) {
-		auto box = world->createEntity();
-		world->addComponent<Position>(box, Position{position});
+	// A placed storage container at `position` taking RawMaterial, with `slots` slots.
+	EntityID createStorageContainer(glm::vec2 position, uint32_t slots) {
+		auto container = world->createEntity();
+		world->addComponent<Position>(container, Position{position});
 		Inventory store;
 		store.maxCapacity = slots;
-		world->addComponent<Inventory>(box, std::move(store));
-		world->addComponent<StorageConfiguration>(box, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
-		return box;
+		world->addComponent<Inventory>(container, std::move(store));
+		world->addComponent<StorageConfiguration>(container, StorageConfiguration::createAcceptAll({assets::ItemCategory::RawMaterial}));
+		return container;
 	}
 
 	std::unique_ptr<World> world;
@@ -2093,22 +2093,22 @@ TEST_F(FellingTest, PickupPackagedDropsHeldWoodArmfulOnceNotTwice) {
 	EXPECT_EQ(inventory->carryingPackagedEntity.value(), static_cast<uint64_t>(packaged));
 }
 
-// Store-first: a box within reach with room takes the freed armful; nothing lands on the ground.
-TEST_F(FellingTest, FreedArmfulGoesIntoBoxWithinReach) {
+// Store-first: a storage container within reach with room takes the freed armful; nothing lands on the ground.
+TEST_F(FellingTest, FreedArmfulGoesIntoStorageContainerWithinReach) {
 	auto	 colonist = createColonist({1.0F, 1.0F});
-	EntityID box = createBox({2.0F, 1.0F}, 4);
+	EntityID container = createStorageContainer({2.0F, 1.0F}, 4);
 	pickUpPackagedHoldingWood(colonist);
 
-	EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Wood"), 14U);
+	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 14U);
 	EXPECT_EQ(dropCalls, 0) << "Stored, not dropped";
 }
 
-// A full box, or one whose rules don't take the item, leaves the drop as the only option.
-TEST_F(FellingTest, FullOrNonAcceptingBoxInReachStillDrops) {
+// A full storage container, or one whose rules don't take the item, leaves the drop as the only option.
+TEST_F(FellingTest, FullOrNonAcceptingStorageContainerInReachStillDrops) {
 	auto	 colonist = createColonist({1.0F, 1.0F});
-	EntityID full = createBox({1.5F, 1.0F}, 1);
+	EntityID full = createStorageContainer({1.5F, 1.0F}, 1);
 	world->getComponent<Inventory>(full)->addItem("Wood", 40);
-	EntityID picky = createBox({1.0F, 1.5F}, 4);
+	EntityID picky = createStorageContainer({1.0F, 1.5F}, 4);
 	*world->getComponent<StorageConfiguration>(picky) = StorageConfiguration::createAcceptAll({assets::ItemCategory::Food});
 	pickUpPackagedHoldingWood(colonist);
 
@@ -2148,32 +2148,32 @@ class FellingWallTest : public FellingTest {
 	construction::ConstructionWorld constructionWorld;
 };
 
-// A box within reach but on the far side of a built wall can't be reached, so the armful drops.
-TEST_F(FellingWallTest, BoxBehindWallIsIgnored) {
+// A storage container within reach but on the far side of a built wall can't be reached, so the armful drops.
+TEST_F(FellingWallTest, StorageContainerBehindWallIsIgnored) {
 	buildWall({1500, 0}, {1500, 3000});
 	auto	 colonist = createColonist({1.0F, 1.0F});
-	EntityID box = createBox({2.0F, 1.0F}, 4);
+	EntityID container = createStorageContainer({2.0F, 1.0F}, 4);
 	pickUpPackagedHoldingWood(colonist);
 
-	EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Wood"), 0U);
+	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 0U);
 	EXPECT_EQ(dropCalls, 1);
 	EXPECT_EQ(lastDropQty, 14U);
 }
 
-// A wall nearby that doesn't stand between the colonist and the box leaves the box reachable.
-TEST_F(FellingWallTest, WallNotBetweenColonistAndBoxKeepsBoxReachable) {
+// A wall nearby that doesn't stand between the colonist and the storage container leaves the storage container reachable.
+TEST_F(FellingWallTest, WallNotBetweenColonistAndStorageContainerKeepsItReachable) {
 	buildWall({0, 2000}, {3000, 2000});
 	auto	 colonist = createColonist({1.0F, 1.0F});
-	EntityID box = createBox({2.0F, 1.0F}, 4);
+	EntityID container = createStorageContainer({2.0F, 1.0F}, 4);
 	pickUpPackagedHoldingWood(colonist);
 
-	EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Wood"), 14U);
+	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 14U);
 	EXPECT_EQ(dropCalls, 0);
 }
 
-// Reach for a tool stowed to free the hands starts at the colonist, not at the tree: a box at the
+// Reach for a tool stowed to free the hands starts at the colonist, not at the tree: a storage container at the
 // colonist's feet takes the axe even though the tree stands well out of reach.
-TEST_F(FellingTest, StowedAxeGoesIntoBoxNearColonistNotNearTree) {
+TEST_F(FellingTest, StowedAxeGoesIntoStorageContainerNearColonistNotNearTree) {
 	assets::AssetDefinition axeDef;
 	axeDef.defName = "Axe";
 	axeDef.label = "Axe";
@@ -2191,23 +2191,23 @@ TEST_F(FellingTest, StowedAxeGoesIntoBoxNearColonistNotNearTree) {
 	inventory->belt[0] = ItemStack{"Filler", 1};
 	inventory->belt[1] = ItemStack{"Filler", 1};
 	inventory->maxCapacity = 0; // no pack room: the axe has to be put away or dropped
-	EntityID box = createBox({5.5F, 5.0F}, 4);
-	*world->getComponent<StorageConfiguration>(box) = StorageConfiguration::createAcceptAll({assets::ItemCategory::Tool});
+	EntityID container = createStorageContainer({5.5F, 5.0F}, 4);
+	*world->getComponent<StorageConfiguration>(container) = StorageConfiguration::createAcceptAll({assets::ItemCategory::Tool});
 
 	fell(colonist, 30);
 
-	inventory = world->getComponent<Inventory>(colonist); // the box's Inventory may have moved the storage
-	EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Axe"), 1U) << "Axe put in the box beside the colonist";
+	inventory = world->getComponent<Inventory>(colonist); // the storage container's Inventory may have moved the storage
+	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Axe"), 1U) << "Axe put in the storage container beside the colonist";
 	EXPECT_FALSE(inventory->isHolding("Axe"));
 	EXPECT_EQ(handHeldQuantity(*inventory, "Wood"), 14U);
 	EXPECT_EQ(dropCalls, 1) << "Only the wood remainder drops";
 	EXPECT_EQ(lastDropDef, "Wood");
 }
 
-// A box beyond reach is ignored: the colonist doesn't walk to put the armful away.
-TEST_F(FellingTest, BoxOutOfReachIsIgnored) {
+// A storage container beyond reach is ignored: the colonist doesn't walk to put the armful away.
+TEST_F(FellingTest, StorageContainerOutOfReachIsIgnored) {
 	auto	 colonist = createColonist({1.0F, 1.0F});
-	EntityID far = createBox({1.0F + kStoreWithinReachMeters + 0.5F, 1.0F}, 4);
+	EntityID far = createStorageContainer({1.0F + kStoreWithinReachMeters + 0.5F, 1.0F}, 4);
 	pickUpPackagedHoldingWood(colonist);
 
 	EXPECT_EQ(world->getComponent<Inventory>(far)->getQuantity("Wood"), 0U);
@@ -2215,18 +2215,18 @@ TEST_F(FellingTest, BoxOutOfReachIsIgnored) {
 	EXPECT_EQ(lastDropQty, 14U);
 }
 
-// Partial room splits the armful: the box fills to its stack cap and the rest drops. A packaged
-// box right at the colonist's feet isn't set down yet, so it takes nothing.
-TEST_F(FellingTest, PartialRoomSplitsBetweenBoxAndGround) {
+// Partial room splits the armful: the storage container fills to its stack cap and the rest drops. A packaged
+// storage container right at the colonist's feet isn't set down yet, so it takes nothing.
+TEST_F(FellingTest, PartialRoomSplitsBetweenStorageContainerAndGround) {
 	auto	 colonist = createColonist({1.0F, 1.0F});
-	EntityID box = createBox({1.5F, 1.0F}, 1);
-	world->getComponent<Inventory>(box)->addItem("Wood", 30);
-	EntityID packagedBox = createBox({1.0F, 1.0F}, 4);
-	world->addComponent<Packaged>(packagedBox, Packaged{});
+	EntityID container = createStorageContainer({1.5F, 1.0F}, 1);
+	world->getComponent<Inventory>(container)->addItem("Wood", 30);
+	EntityID packagedContainer = createStorageContainer({1.0F, 1.0F}, 4);
+	world->addComponent<Packaged>(packagedContainer, Packaged{});
 	pickUpPackagedHoldingWood(colonist);
 
-	EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Wood"), 40U) << "Box filled to Wood's 40 cap";
-	EXPECT_EQ(world->getComponent<Inventory>(packagedBox)->getQuantity("Wood"), 0U);
+	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 40U) << "Storage containerfilled to Wood's 40 cap";
+	EXPECT_EQ(world->getComponent<Inventory>(packagedContainer)->getQuantity("Wood"), 0U);
 	EXPECT_EQ(dropCalls, 1);
 	EXPECT_EQ(lastDropQty, 4U) << "14 - 10 stored = 4 dropped";
 }
@@ -2344,14 +2344,14 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	};
 	constexpr uint32_t kArmful = 10; // (35 kg - 10 kg of filler) / 2.5 kg
 
-	// Box-to-box pull leg: the Withdraw.
-	const glm::vec2 boxPos{1.0F, 1.0F};
-	const EntityID	box = world->createEntity();
-	world->addComponent<Position>(box, Position{boxPos});
-	world->addComponent<Inventory>(box, Inventory::createForStorage());
-	world->getComponent<Inventory>(box)->addItem("Wood", 30);
+	// Storage-container-to-storage-container pull leg: the Withdraw.
+	const glm::vec2 containerPos{1.0F, 1.0F};
+	const EntityID	container = world->createEntity();
+	world->addComponent<Position>(container, Position{containerPos});
+	world->addComponent<Inventory>(container, Inventory::createForStorage());
+	world->getComponent<Inventory>(container)->addItem("Wood", 30);
 
-	const EntityID puller = createColonist(boxPos);
+	const EntityID puller = createColonist(containerPos);
 	auto*		   pullerInventory = world->getComponent<Inventory>(puller);
 	fillPack(*pullerInventory);
 	EXPECT_EQ(pickupUnitsThatFit(*pullerInventory, registry, "Wood", carriedCargoMassKg(*pullerInventory, registry)), kArmful)
@@ -2360,13 +2360,13 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	auto* task = world->getComponent<Task>(puller);
 	task->type = TaskType::Harvest;
 	task->state = TaskState::Arrived;
-	task->targetPosition = boxPos;
+	task->targetPosition = containerPos;
 	*world->getComponent<Action>(puller) =
-		Action::Withdraw(ecs::testing::shippedActions(), "Wood", UINT32_MAX, static_cast<uint64_t>(box), boxPos);
+		Action::Withdraw(ecs::testing::shippedActions(), "Wood", UINT32_MAX, static_cast<uint64_t>(container), containerPos);
 	world->update(0.1F);
 	world->update(1.0F);
 	EXPECT_EQ(handHeldQuantity(*pullerInventory, "Wood"), kArmful) << "the Withdraw lifts the armful the gate promised";
-	EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Wood"), 30U - kArmful) << "the box gives up exactly that";
+	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 30U - kArmful) << "the storage container gives up exactly that";
 
 	// Loose-pile haul leg: the ground Pickup.
 	const glm::vec2 pilePos{8.0F, 8.0F};
@@ -2836,7 +2836,7 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 
 // A genuinely full storage accepts nothing more. The last slot here is filled to Wood's 40 cap
 // (5 slots x 40 = 200 already stored), so addItem accepts 0 and the whole armful bounces back.
-// StorageGoalSystem, not the deposit, retires the box's goal.
+// StorageGoalSystem, not the deposit, retires the storage container's goal.
 TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
 	auto& registry = GoalTaskRegistry::Get();
 
@@ -3038,16 +3038,16 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 
 // A crafted FURNITURE output (StorageBox) does NOT seat in the colonist's hands: it routes to the
 // new spawn-packaged callback with the station position, leaving both hands empty. This is what
-// keeps a crafted box from overlapping the station -- it comes out packaged and is installed a
+// keeps a crafted storage container from overlapping the station -- it comes out packaged and is installed a
 // short distance away via the existing PlacePackaged flow.
 TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawnPackaged) {
 	// StorageBox: a furniture output (two-hand, like the real packaged items).
-	assets::AssetDefinition boxDef;
-	boxDef.defName = "StorageBox";
-	boxDef.label = "Storage Box";
-	boxDef.handsRequired = 2;
-	boxDef.category = assets::ItemCategory::Furniture;
-	assets::AssetRegistry::Get().registerTestDefinition(std::move(boxDef));
+	assets::AssetDefinition containerDef;
+	containerDef.defName = "StorageBox";
+	containerDef.label = "Storage Box";
+	containerDef.handsRequired = 2;
+	containerDef.category = assets::ItemCategory::Furniture;
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(containerDef));
 
 	assets::RecipeDef recipe;
 	recipe.defName = "StorageBox";
@@ -3090,9 +3090,9 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	world->update(0.1F); // startCraftAction
 	world->update(1.0F); // complete the 0.5s craft
 
-	// The box is NOT in the colonist's inventory -- it went out packaged via the callback.
-	EXPECT_FALSE(inventory->leftHand.has_value()) << "left hand must stay empty (box is not carried)";
-	EXPECT_FALSE(inventory->rightHand.has_value()) << "right hand must stay empty (box is not carried)";
+	// The storage container is NOT in the colonist's inventory -- it went out packaged via the callback.
+	EXPECT_FALSE(inventory->leftHand.has_value()) << "left hand must stay empty (container is not carried)";
+	EXPECT_FALSE(inventory->rightHand.has_value()) << "right hand must stay empty (container is not carried)";
 	EXPECT_EQ(ecs::availableQuantity(*inventory, "StorageBox"), 0U) << "furniture output must not enter inventory";
 
 	// And the spawn-packaged callback fired once, with the station's position.

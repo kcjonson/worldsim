@@ -89,7 +89,7 @@ struct RootItem {
 };
 
 /// How a work option's sources are told apart: a cut toward an item, a construction clear's blockers
-/// (whatever they yield), the loose piles of an item a fetch takes up, or the lower-priority boxes a
+/// (whatever they yield), the loose piles of an item a fetch takes up, or the lower-priority storage containers a
 /// storage goal pulls an item from.
 enum class WorkKind : std::uint8_t { Cut, Clear, Pile, Pull };
 
@@ -128,22 +128,22 @@ struct WorkGroup {
 	uint32_t  first = 0;	// the first candidate offered
 	uint32_t  current = 0;	// the candidate the option shows
 	std::optional<uint32_t> regrowing; // the best-ranked candidate tried and found regrowing
-	// A fetch's: what the goal still wants (piles) or the box has room for (pulls), what one pickup
+	// A fetch's: what the goal still wants (piles) or the storage container has room for (pulls), what one pickup
 	// lifts now, and whether the colonist gathers for the pile's root.
 	uint32_t quantity = 0;
 	uint32_t room = 0;
 	bool	 gathering = false;
 };
 
-/// What a storage box offers each item before inbound claims are taken out: the headroom in that
-/// item's partial stacks, its stack size, and the box's free slots. None of it depends on who asks, so
-/// each (box, item) is read from the world once per update; every colonist then takes its own claim
-/// exclusion out of the claim index on top. Box contents change outside an AI update, except when a
-/// colonist inside one puts goods away in a box within reach (storeOrDrop); the AI then refreshes that
-/// box. It also holds each (box, item)'s configured StoragePriority, which only the player changes,
+/// What a storage container offers each item before inbound claims are taken out: the headroom in that
+/// item's partial stacks, its stack size, and the storage container's free slots. None of it depends on who asks, so
+/// each (container, item) is read from the world once per update; every colonist then takes its own claim
+/// exclusion out of the claim index on top. Storage container contents change outside an AI update, except when a
+/// colonist inside one puts goods away in a storage container within reach (storeOrDrop); the AI then refreshes that
+/// storage container. It also holds each (container, item)'s configured StoragePriority, which only the player changes,
 /// read the first time an option asks for it. An open table stamped with the update, so a warm cache
 /// allocates nothing.
-class BoxRoomCache {
+class StorageContainerRoomCache {
   public:
 	/// A new update: every slot of the last one reads as empty and none counts toward the load, so the
 	/// table stays sized to one update's reads.
@@ -156,21 +156,21 @@ class BoxRoomCache {
 		InboundStackRoom stack;
 		uint32_t		 freeSlots = 0;
 	};
-	/// The box's room for `item`, or nullopt when the box has no Inventory.
-	[[nodiscard]] std::optional<Room> get(World& world, const assets::AssetRegistry& registry, EntityID box, uint32_t item);
+	/// The storage container's room for `item`, or nullopt when the storage container has no Inventory.
+	[[nodiscard]] std::optional<Room> get(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item);
 
-	/// The box's StoragePriority for `item` (StorageConfiguration::getPriorityFor), or nullopt when the box
+	/// The storage container's StoragePriority for `item` (StorageConfiguration::getPriorityFor), or nullopt when the storage container
 	/// has no StorageConfiguration or the item no definition.
-	[[nodiscard]] std::optional<StoragePriority> priority(World& world, const assets::AssetRegistry& registry, EntityID box, uint32_t item);
+	[[nodiscard]] std::optional<StoragePriority> priority(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item);
 
-	/// Read again, from the world, every item of this update's entries for `box`.
-	void refresh(World& world, const assets::AssetRegistry& registry, EntityID box);
+	/// Read again, from the world, every item of this update's entries for `container`.
+	void refresh(World& world, const assets::AssetRegistry& registry, EntityID container);
 
 #ifdef DEVELOPMENT_BUILD
-	/// (box, item) pairs read from the world since construction; tests read it to show each is read once
+	/// (container, item) pairs read from the world since construction; tests read it to show each is read once
 	/// per update, and an item no source offers not at all.
 	uint64_t readOut = 0;
-	/// (box, item) priorities read from the world since construction.
+	/// (container, item) priorities read from the world since construction.
 	uint64_t priorityReadOut = 0;
 	[[nodiscard]] size_t capacity() const { return slots.size(); }
 #endif
@@ -178,7 +178,7 @@ class BoxRoomCache {
   private:
 	struct Slot {
 		uint64_t pass = 0;
-		EntityID box = kInvalidEntity;
+		EntityID container = kInvalidEntity;
 		uint32_t item = 0;
 		bool	 roomRead = false;
 		bool	 hasStore = false;
@@ -186,8 +186,8 @@ class BoxRoomCache {
 		bool						   priorityRead = false;
 		std::optional<StoragePriority> priority;
 	};
-	/// This update's slot for (box, item), added unread when it has none.
-	Slot& slotFor(EntityID box, uint32_t item);
+	/// This update's slot for (container, item), added unread when it has none.
+	Slot& slotFor(EntityID container, uint32_t item);
 	void  read(World& world, const assets::AssetRegistry& registry, Slot& slot);
 	uint64_t		  pass = 1;
 	uint32_t		  used = 0;
@@ -196,17 +196,17 @@ class BoxRoomCache {
 
 /// What every colonist deciding in one update reads alike of the colony's work: the stations with a
 /// job and whether their stores hold its inputs, the blueprints ready to build or tear down, the
-/// packaged furniture awaiting placement, and the lower-priority boxes a storage goal may pull an item
+/// packaged furniture awaiting placement, and the lower-priority storage containers a storage goal may pull an item
 /// from. Each is worked out the first time a colonist asks in an update; the colonist's own parts
-/// (claims, distance, carry) are applied on top. A colonist inside the update that puts goods in a box
+/// (claims, distance, carry) are applied on top. A colonist inside the update that puts goods in a storage container
 /// (storeOrDrop) or sets furniture down changes what feeds them, and has them worked out again.
 class SharedWork {
   public:
 	/// A new update: nothing worked out yet.
 	void invalidate();
 
-	/// A box's contents changed inside the update.
-	void boxChanged();
+	/// A storage container's contents changed inside the update.
+	void storageContainerChanged();
 
 	/// A packaged item was set down inside the update.
 	void packagesChanged() { packagesBuilt = false; }
@@ -269,11 +269,11 @@ class SharedWork {
 	[[nodiscard]] const std::vector<Package>& packages(World& world);
 
 	struct PullSource {
-		EntityID  box = kInvalidEntity;
+		EntityID  container = kInvalidEntity;
 		glm::vec2 position{0.0F, 0.0F};
 		uint32_t  drainable = 0; // what it holds above its own minimum for the item
 	};
-	/// The boxes `goal` may pull `item` from: another box, not being moved, holding some of it above its
+	/// The storage containers `goal` may pull `item` from: another storage container, not being moved, holding some of it above its
 	/// own minimum, ranked strictly lower for it than `destPriority`, and known to the colony. View order.
 	[[nodiscard]] std::span<const PullSource> pullSources(
 		World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& storageKnowledge, const GoalTask& goal, uint32_t item,
@@ -337,10 +337,10 @@ struct ChainOffer {
 /// and its builder spots.
 [[nodiscard]] queries::QueryGoal queryGoalOf(World& world, const assets::AssetRegistry& registry, const GoalTask& goal, uint32_t item);
 
-/// The storage containers the colony knows, each with one item it holds, as a query's `<from box>` rows read them, into
-/// `boxes`; the number returned moves whenever what they list does.
+/// The storage containers the colony knows, each with one item it holds, as a query's `<from container>` rows read them, into
+/// `containers`; the number returned moves whenever what they list does.
 uint64_t listStorageContainers(
-	World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownBox>& boxes
+	World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownStorageContainer>& containers
 );
 
 namespace test {
@@ -448,8 +448,8 @@ public:
 	[[nodiscard]] bool actsOn(EntityID entity, std::size_t slot) const;
 
 	/// The storage containers the colony knows, each with one item it holds, and the stamp that moves whenever what they
-	/// list does (QueryWorld::boxes, boxesStamp). Listed again only when something it is listed from has changed.
-	[[nodiscard]] std::span<const queries::KnownBox> storageContainers(uint64_t& stamp);
+	/// list does (QueryWorld::storageContainers, storageContainersStamp). Listed again only when something it is listed from has changed.
+	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainers(uint64_t& stamp);
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
@@ -535,7 +535,7 @@ private:
 	[[nodiscard]] bool awaitedGroundDue(const struct Task& task) const;
 
 	/// Another colonist holds `choice` of this need task against him by the rules the decision offers food
-	/// by: an eater at least as urgent holds a bush or a meal's share of a pile or box against a hungry
+	/// by: an eater at least as urgent holds a bush or a meal's share of a pile or storage container against a hungry
 	/// colonist, any holder holds a bush against gathering. Only food is claimed.
 	[[nodiscard]] bool sourceHeldAgainst(EntityID entity, const struct Task& task, const SourceChoice& choice);
 
@@ -606,8 +606,8 @@ private:
 	/// set the item down where it stands, still packaged, for whoever places it next.
 	void setDownUnplacedFurniture(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected);
 
-	/// A colonist put goods away in `box` inside this update: what the caches hold for it is read again.
-	void boxChanged(EntityID box);
+	/// A colonist put goods away in `container` inside this update: what the caches hold for it is read again.
+	void storageContainerChanged(EntityID container);
 
 	/// Switching away from a task that carries its chain's goods (past its pickup, or a cut with cargo):
 	/// a one-hand item is stowed to the belt, then the backpack, else dropped; a two-hand armful is
@@ -824,7 +824,7 @@ private:
 	/// Records the inputs as they stand now in knownStorageContainersFrom; true when the list was built from these same
 	/// ones.
 	[[nodiscard]] bool storageContainersCurrent();
-	std::vector<queries::KnownBox> knownStorageContainers;
+	std::vector<queries::KnownStorageContainer> knownStorageContainers;
 	uint64_t					   knownStorageContainersStamp = 0;
 	bool						   knownStorageContainersBuilt = false;
 	StorageContainerListInputs	   knownStorageContainersFrom;
@@ -888,14 +888,14 @@ private:
 	/// look over the decision's groups.
 	[[nodiscard]] WorkGroup* workGroupOf(const EvaluatedOption& option);
 
-	/// The storage boxes the colony knows, worked out at most once per update
+	/// The storage containers the colony knows, worked out at most once per update
 	ColonyStorageKnowledge m_colonyStorage;
 
 	/// Every root's remaining need, worked out at most once per (root, item, basis) per update
 	RemainingNeedCache m_needs;
 
-	/// Each storage box's room per item, read from the world at most once per update
-	BoxRoomCache m_boxRooms;
+	/// Each storage container's room per item, read from the world at most once per update
+	StorageContainerRoomCache m_storageContainerRooms;
 
 	/// The colony's work every colonist reads alike, worked out at most once per update
 	SharedWork m_sharedWork;
@@ -906,19 +906,19 @@ private:
 	/// The roots and items the deciding colonist was offered a loose pile for, reused across colonists
 	std::vector<RootItem> m_offeredPiles;
 
-	/// One edible item a storage box the colony knows holds, worked out the first time a hungry colonist
+	/// One edible item a storage container the colony knows holds, worked out the first time a hungry colonist
 	/// asks in an update and shared by every one after. Deposits and withdrawals are ActionSystem's; a
-	/// colonist putting goods away inside the update (boxChanged) has it worked out again.
-	struct FoodBox {
-		EntityID  box = kInvalidEntity;
+	/// colonist putting goods away inside the update (storageContainerChanged) has it worked out again.
+	struct FoodStorageContainer {
+		EntityID  container = kInvalidEntity;
 		glm::vec2 position{0.0F, 0.0F};
-		uint64_t  key = 0; // the box's world key, as Memory files it
+		uint64_t  key = 0; // the storage container's world key, as Memory files it
 		uint32_t  item = 0;
 		uint32_t  quantity = 0;
 	};
-	std::vector<FoodBox> m_foodBoxes;
-	bool				 m_foodBoxesBuilt = false;
-	[[nodiscard]] const std::vector<FoodBox>& foodBoxes();
+	std::vector<FoodStorageContainer> m_foodStorageContainers;
+	bool				 m_foodStorageContainersBuilt = false;
+	[[nodiscard]] const std::vector<FoodStorageContainer>& foodStorageContainers();
 
 	/// ActionSystem's piles by world key, for a remembered pile's live count; read once per update,
 	/// null in a world without an ActionSystem (a pile's count is then unknown)

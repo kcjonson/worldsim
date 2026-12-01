@@ -8,7 +8,7 @@
 // Design:
 // - Runs periodically (not every frame)
 // - One umbrella goal per installed storage container with rules, full or not; none while it is packaged
-// - Touches only goals it owns: a packaged box's placement goal is BuildGoalSystem's
+// - Touches only goals it owns: a packaged storage container's placement goal is BuildGoalSystem's
 // - Goal specifies what items the storage accepts (from StorageConfiguration)
 // - Colonists query goals and find fulfillment items in their Memory
 
@@ -43,9 +43,9 @@ namespace ecs {
 
 	  private:
 		/// Emit/maintain stocking Harvest goals for a storage's specific-item rules whose minAmount
-		/// exceeds the count already in the box, when a colonist knows a harvestable source. Each is
+		/// exceeds the count already in the storage container, when a colonist knows a harvestable source. Each is
 		/// a child of the storage's umbrella Haul goal. Each cut carries its yield in to fill
-		/// the box to its configured minimum; lower priority than construction/craft work.
+		/// the storage container to its configured minimum; lower priority than construction/craft work.
 		void reconcileStockingHarvests(
 			GoalTaskRegistry& registry, const assets::AssetRegistry& assetRegistry, const StorageConfiguration& config, uint64_t umbrellaId
 		);

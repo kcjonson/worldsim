@@ -121,19 +121,19 @@ namespace ecs {
 			LOG_INFO(Engine, "[Action] Dropped loose pile of %u x %s at (%.1f, %.1f)", quantity, collEff.itemDefName.c_str(), at.x, at.y);
 		};
 
-		// Storage-to-storage pull (ActionType::Withdraw): take the item OUT of the source box's
-		// Inventory, not a ground entity. removeItem clamps to the box's live quantity, so a concurrent
+		// Storage-to-storage pull (ActionType::Withdraw): take the item OUT of the source storage container's
+		// Inventory, not a ground entity. removeItem clamps to the storage container's live quantity, so a concurrent
 		// second colonist that beat us to it just withdraws less and the AI re-evaluates next tick -- the
 		// same self-correcting race handling the loose pickup relies on. Add exactly what we removed to
 		// the colonist (sized by pickupUnitsThatFit via `wanted`). This intercepts before every ground
 		// path; a Withdraw never touches a pile, pool, or single-shot source.
 		if (collEff.sourceStorageId != 0) {
-			const auto sourceBox = static_cast<EntityID>(collEff.sourceStorageId);
-			auto*	   sourceInv = world != nullptr ? world->getComponent<Inventory>(sourceBox) : nullptr;
+			const auto sourceContainer = static_cast<EntityID>(collEff.sourceStorageId);
+			auto*	   sourceInv = world != nullptr ? world->getComponent<Inventory>(sourceContainer) : nullptr;
 			if (sourceInv == nullptr) {
 				LOG_WARNING(
 					Engine,
-					"[Action] Withdraw failed: source box %llu has no Inventory",
+					"[Action] Withdraw failed: source storage container %llu has no Inventory",
 					static_cast<unsigned long long>(collEff.sourceStorageId)
 				);
 				return false;
@@ -143,7 +143,7 @@ namespace ecs {
 			// weight-limited armful, mirroring the loose-pile and single-shot branches above/below.
 			// Stow any held one-hand tool first so it doesn't block the lift. addItem would silently
 			// violate the two-hand invariant, then the deposit leg's removeFromHands would find empty
-			// hands and strand the good -- breaking the Wood box-to-box case.
+			// hands and strand the good -- breaking the Wood storage-container-to-storage-container case.
 			if (ecs::itemIsTwoHand(harvestRegistry, collEff.itemDefName)) {
 				stowHeldToolsForArmful(inventory, colonistPosition);
 				added = ecs::addArmful(inventory, harvestRegistry, collEff.itemDefName, removed);
@@ -152,7 +152,7 @@ namespace ecs {
 			}
 			if (added < removed) {
 				// Colonist couldn't hold all we pulled (raced carry/slot state, or a two-hand stack/
-				// weight cap): put the remainder back in the source box so nothing is lost.
+				// weight cap): put the remainder back in the source storage container so nothing is lost.
 				sourceInv->addItem(collEff.itemDefName, removed - added);
 			}
 			if (removed > 0) {
@@ -160,7 +160,7 @@ namespace ecs {
 			}
 			LOG_INFO(
 				Engine,
-				"[Action] Withdrew %u x %s from box %llu (now carrying %u)",
+				"[Action] Withdrew %u x %s from storage container %llu (now carrying %u)",
 				added,
 				collEff.itemDefName.c_str(),
 				static_cast<unsigned long long>(collEff.sourceStorageId),

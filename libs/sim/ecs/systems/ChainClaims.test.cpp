@@ -90,11 +90,11 @@ namespace ecs::test {
 			registerItem("Stick", 1, 0.2F);
 			registerHarvestable("BerryBush", "Berry", 2, 3);
 			registerHarvestable("StickBush", "Stick", 2, 3);
-			assets::AssetDefinition box;
-			box.defName = "Box";
-			box.label = "Box";
-			box.capabilities.storage = assets::StorageCapability{};
-			registry.registerTestDefinition(std::move(box));
+			assets::AssetDefinition container;
+			container.defName = "StorageContainer";
+			container.label = "StorageContainer";
+			container.capabilities.storage = assets::StorageCapability{};
+			registry.registerTestDefinition(std::move(container));
 			assets::AssetDefinition crate;
 			crate.defName = "Crate";
 			crate.label = "Crate";
@@ -170,26 +170,26 @@ namespace ecs::test {
 			world->getComponent<Memory>(colonist)->rememberWorldEntity(position, assets::AssetRegistry::Get().getDefNameId(defName), mask);
 		}
 
-		EntityID makeBox(glm::vec2 position, StoragePriority priority, uint32_t stone = 0) {
-			const EntityID box = world->createEntity();
-			world->addComponent<Position>(box, Position{position});
-			world->addComponent<Appearance>(box, Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		EntityID makeStorageContainer(glm::vec2 position, StoragePriority priority, uint32_t stone = 0) {
+			const EntityID container = world->createEntity();
+			world->addComponent<Position>(container, Position{position});
+			world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			auto inventory = Inventory::createForStorage();
 			if (stone > 0) {
 				inventory.addItem("Stone", stone);
 			}
-			world->addComponent<Inventory>(box, std::move(inventory));
+			world->addComponent<Inventory>(container, std::move(inventory));
 			StorageConfiguration config;
 			config.addRule(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .priority = priority});
-			world->addComponent<StorageConfiguration>(box, std::move(config));
-			return box;
+			world->addComponent<StorageConfiguration>(container, std::move(config));
+			return container;
 		}
 
-		uint64_t storageGoal(EntityID box, glm::vec2 position) {
+		uint64_t storageGoal(EntityID container, glm::vec2 position) {
 			GoalTask goal;
 			goal.type = GoalType::Haul;
 			goal.owner = GoalOwner::StorageGoalSystem;
-			goal.destinationEntity = box;
+			goal.destinationEntity = container;
 			goal.destinationPosition = position;
 			goal.acceptedDefNameIds = {stoneId};
 			return GoalTaskRegistry::Get().createGoal(std::move(goal));
@@ -357,10 +357,10 @@ namespace ecs::test {
 	};
 
 	TEST_F(ChainClaimsTest, PileHaulClaimsTheSourceThenCarriesWhatItLifted) {
-		const glm::vec2 boxPos{0.0F, 10.0F};
+		const glm::vec2 containerPos{0.0F, 10.0F};
 		const glm::vec2 pilePos{5.0F, 0.0F};
-		const EntityID	box = makeBox(boxPos, StoragePriority::Medium);
-		const uint64_t	goal = storageGoal(box, boxPos);
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		const uint64_t	goal = storageGoal(container, containerPos);
 		const EntityID	pile = world->createEntity();
 		world->addComponent<Position>(pile, Position{pilePos});
 		makeLoosePile(*world, pile, stoneId, pilePos, 8);
@@ -378,13 +378,13 @@ namespace ecs::test {
 		EXPECT_EQ(source->targetKind(), TargetKind::WorldKey);
 		EXPECT_EQ(source->target(), hashWorldEntity(pilePos, stoneId));
 		EXPECT_EQ(source->quantity(), q);
-		EXPECT_EQ(claimOf(task, ClaimKind::Inbound)->target(), static_cast<uint64_t>(box));
+		EXPECT_EQ(claimOf(task, ClaimKind::Inbound)->target(), static_cast<uint64_t>(container));
 		EXPECT_EQ(claimOf(task, ClaimKind::InFlight)->target(), goal);
 		EXPECT_EQ(ai->claimIndex().sourceClaimed({.kind = TargetKind::WorldKey, .key = hashWorldEntity(pilePos, stoneId)}, stoneId, {}), q);
 
 		// The pickup lifts what was claimed, here the whole pile: the source claim is spent and the rest
 		// follows the goods.
-		ASSERT_EQ(q, 8U) << "the live pile caps the fetch, under the box's room and one trip";
+		ASSERT_EQ(q, 8U) << "the live pile caps the fetch, under the storage container's room and one trip";
 		act(colonist, pilePos);
 		ASSERT_EQ(task.type, TaskType::Haul);
 		ASSERT_EQ(ecs::availableQuantity(*world->getComponent<Inventory>(colonist), "Stone"), 8U);
@@ -392,7 +392,7 @@ namespace ecs::test {
 		EXPECT_EQ(claimOf(task, ClaimKind::Inbound)->quantity(), 8U);
 		EXPECT_EQ(claimOf(task, ClaimKind::InFlight)->quantity(), 8U);
 
-		act(colonist, boxPos);
+		act(colonist, containerPos);
 		EXPECT_FALSE(task.isActive());
 		EXPECT_TRUE(task.claims.empty()) << "the deposit ends the task and its claims";
 		// The next haul from what is left of the pile is a new instance with claims of its own.
@@ -403,15 +403,15 @@ namespace ecs::test {
 		EXPECT_EQ(ai->claimIndex().inFlight(goal, stoneId, {}), next ? next->quantity() : 0U);
 	}
 
-	TEST_F(ChainClaimsTest, BoxToBoxPullClaimsTheSourceBox) {
+	TEST_F(ChainClaimsTest, StorageContainerToStorageContainerPullClaimsTheSourceStorageContainer) {
 		const glm::vec2 lowPos{4.0F, 0.0F};
 		const glm::vec2 highPos{0.0F, 8.0F};
-		const EntityID	low = makeBox(lowPos, StoragePriority::Low, 6);
-		const EntityID	high = makeBox(highPos, StoragePriority::High);
+		const EntityID	low = makeStorageContainer(lowPos, StoragePriority::Low, 6);
+		const EntityID	high = makeStorageContainer(highPos, StoragePriority::High);
 		const uint64_t	goal = storageGoal(high, highPos);
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
-		remember(colonist, lowPos, "Box", assets::CapabilityType::Storage);
-		remember(colonist, highPos, "Box", assets::CapabilityType::Storage);
+		remember(colonist, lowPos, "StorageContainer", assets::CapabilityType::Storage);
+		remember(colonist, highPos, "StorageContainer", assets::CapabilityType::Storage);
 
 		decide(colonist);
 		Task& task = *getTask(colonist);
@@ -657,8 +657,8 @@ namespace ecs::test {
 		world->getComponent<Memory>(colonist)->rememberWorldEntity(stoodAt, shelfId, storageMask);
 		const auto listedAt = [&]() -> std::optional<glm::vec2> {
 			uint64_t stamp = 0;
-			for (const queries::KnownBox& known : ai->storageContainers(stamp)) {
-				if (known.box == shelf) {
+			for (const queries::KnownStorageContainer& known : ai->storageContainers(stamp)) {
+				if (known.storageContainer == shelf) {
 					return known.position;
 				}
 			}
@@ -911,23 +911,23 @@ namespace ecs::test {
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, woodId, {}), 0U);
 	}
 
-	// A colonist interrupted beside a wood box puts its armful away there inside an AI update; a second
-	// colonist deciding later in that update sizes its haul to the room the box has left, not what it had
+	// A colonist interrupted beside a wood storage container puts its armful away there inside an AI update; a second
+	// colonist deciding later in that update sizes its haul to the room the storage container has left, not what it had
 	// when the first colonist decided.
 	TEST_F(ChainClaimsTest, GoodsPutAwayInsideAnUpdateShowInLaterDecisions) {
-		const glm::vec2 boxPos{1.0F, 0.0F};
-		const EntityID	box = world->createEntity();
-		world->addComponent<Position>(box, Position{boxPos});
-		world->addComponent<Appearance>(box, Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const glm::vec2 containerPos{1.0F, 0.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerPos});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium, .maxAmount = 10});
-		world->addComponent<StorageConfiguration>(box, std::move(config));
+		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask umbrella;
 		umbrella.type = GoalType::Haul;
 		umbrella.owner = GoalOwner::StorageGoalSystem;
-		umbrella.destinationEntity = box;
-		umbrella.destinationPosition = boxPos;
+		umbrella.destinationEntity = container;
+		umbrella.destinationPosition = containerPos;
 		umbrella.acceptedDefNameIds = {woodId};
 		GoalTaskRegistry::Get().createGoal(std::move(umbrella));
 
@@ -950,20 +950,20 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(carrier)->get(NeedType::Hunger).value = 5.0F;
 		decideAll({carrier, hauler});
 		ASSERT_EQ(getTask(carrier)->type, TaskType::FulfillNeed);
-		ASSERT_EQ(world->getComponent<Inventory>(box)->getQuantity("Wood"), 8U) << "put away in the box within reach";
-		const EvaluatedOption* toBox = nullptr;
+		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 8U) << "put away in the storage container within reach";
+		const EvaluatedOption* toStorageContainer = nullptr;
 		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(hauler)->options) {
-			if (option.taskType == TaskType::Haul && option.haulDestinationId == static_cast<uint64_t>(box)) {
-				toBox = &option;
+			if (option.taskType == TaskType::Haul && option.haulDestinationId == static_cast<uint64_t>(container)) {
+				toStorageContainer = &option;
 			}
 		}
-		ASSERT_NE(toBox, nullptr);
-		EXPECT_EQ(toBox->haulQuantity, 2U) << "the box takes ten, and holds eight now";
+		ASSERT_NE(toStorageContainer, nullptr);
+		EXPECT_EQ(toStorageContainer->haulQuantity, 2U) << "the storage container takes ten, and holds eight now";
 	}
 
 	// A full armful of wood nobody wants fills the colonist's carry, so every haul reads no room. It puts
 	// the armful down before it wanders, takes the stone haul at its next decision, and the wood pile is
-	// hauled once a box wants wood.
+	// hauled once a storage container wants wood.
 	TEST_F(ChainClaimsTest, AnArmfulNobodyWantsIsPutDown) {
 		struct Drop {
 			glm::vec2 at;
@@ -971,9 +971,9 @@ namespace ecs::test {
 		};
 		std::vector<Drop> drops;
 		ai->setDropResourceCallback([&](const std::string&, float x, float y, uint32_t quantity, glm::vec2) { drops.push_back({{x, y}, quantity}); });
-		const glm::vec2 boxPos{0.0F, 10.0F};
-		const EntityID	box = makeBox(boxPos, StoragePriority::Medium);
-		storageGoal(box, boxPos);
+		const glm::vec2 containerPos{0.0F, 10.0F};
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		storageGoal(container, containerPos);
 		const glm::vec2 stonePos{5.0F, 0.0F};
 		const EntityID	stone = world->createEntity();
 		world->addComponent<Position>(stone, Position{stonePos});
@@ -999,10 +999,10 @@ namespace ecs::test {
 		makeLoosePile(*world, wood, woodId, drops.front().at, drops.front().quantity);
 		const EntityID other = createColonist({0.0F, 1.0F});
 		remember(other, drops.front().at, "Wood", assets::CapabilityType::Carryable);
-		world->getComponent<StorageConfiguration>(box)->addRule(
+		world->getComponent<StorageConfiguration>(container)->addRule(
 			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}
 		);
-		GoalTaskRegistry::Get().updateGoal(GoalTaskRegistry::Get().getGoalByDestination(box)->id, [&](GoalTask& goal) {
+		GoalTaskRegistry::Get().updateGoal(GoalTaskRegistry::Get().getGoalByDestination(container)->id, [&](GoalTask& goal) {
 			goal.acceptedDefNameIds.push_back(woodId);
 		});
 		decide(other);
@@ -1010,18 +1010,18 @@ namespace ecs::test {
 		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(getTask(other)->haulItemDefNameId), "Wood") << "the pile is hauled once a root wants it";
 	}
 
-	// Walking an armful of wood to a box, he is offered a site that wants it (a higher tier). The carry-in
+	// Walking an armful of wood to a storage container, he is offered a site that wants it (a higher tier). The carry-in
 	// to the site delivers what he holds, so it needs no free hands: the wood goes with him, not onto the
 	// ground to be fetched again.
-	TEST_F(ChainClaimsTest, AnArmfulBoundForABoxGoesToASiteWithoutBeingDropped) {
+	TEST_F(ChainClaimsTest, AnArmfulBoundForAStorageContainerGoesToASiteWithoutBeingDropped) {
 		uint32_t dropped = 0;
 		ai->setDropResourceCallback([&](const std::string&, float, float, uint32_t quantity, glm::vec2) { dropped += quantity; });
-		const glm::vec2 boxPos{0.0F, 10.0F};
-		const EntityID	box = makeBox(boxPos, StoragePriority::Medium);
-		world->getComponent<StorageConfiguration>(box)->addRule(
+		const glm::vec2 containerPos{0.0F, 10.0F};
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(container)->addRule(
 			StorageRule{.defName = "Wood", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium}
 		);
-		const uint64_t umbrella = storageGoal(box, boxPos);
+		const uint64_t umbrella = storageGoal(container, containerPos);
 		GoalTaskRegistry::Get().updateGoal(umbrella, [&](GoalTask& goal) { goal.acceptedDefNameIds.push_back(woodId); });
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		auto&		   inventory = *world->getComponent<Inventory>(colonist);
@@ -1048,9 +1048,9 @@ namespace ecs::test {
 	// free for others from the moment he accepts.
 	TEST_F(ChainClaimsTest, AHaulClaimsWhatHeCanLiftNow) {
 		registerItem("Rock", 1, 30.0F);
-		const glm::vec2 boxPos{0.0F, 10.0F};
-		const EntityID	box = makeBox(boxPos, StoragePriority::Medium);
-		storageGoal(box, boxPos);
+		const glm::vec2 containerPos{0.0F, 10.0F};
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		storageGoal(container, containerPos);
 		const glm::vec2 stonePos{5.0F, 0.0F};
 		const EntityID	stone = world->createEntity();
 		world->addComponent<Position>(stone, Position{stonePos});
@@ -1073,13 +1073,13 @@ namespace ecs::test {
 		EXPECT_EQ(source->quantity(), liftNow);
 	}
 
-	// Loose stone lies beside a Low box and far from a High one that also wants it: he carries it to the
-	// High box, so it is never stocked into the Low box only to be pulled out again.
-	TEST_F(ChainClaimsTest, LooseStockGoesToTheHigherPriorityBoxFirst) {
+	// Loose stone lies beside a Low storage container and far from a High one that also wants it: he carries it to the
+	// High storage container, so it is never stocked into the Low storage container only to be pulled out again.
+	TEST_F(ChainClaimsTest, LooseStockGoesToTheHigherPriorityStorageContainerFirst) {
 		const glm::vec2 lowPos{4.0F, 0.0F};
 		const glm::vec2 highPos{-40.0F, 0.0F};
-		const EntityID	low = makeBox(lowPos, StoragePriority::Low);
-		const EntityID	high = makeBox(highPos, StoragePriority::High);
+		const EntityID	low = makeStorageContainer(lowPos, StoragePriority::Low);
+		const EntityID	high = makeStorageContainer(highPos, StoragePriority::High);
 		storageGoal(low, lowPos);
 		storageGoal(high, highPos);
 		const glm::vec2 stonePos{5.0F, 0.0F};
@@ -1094,19 +1094,19 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->haulDestinationId, static_cast<uint64_t>(high));
 	}
 
-	// The task panel lists a storage goal only while a colonist is offered work toward it: a box that
+	// The task panel lists a storage goal only while a colonist is offered work toward it: a storage container that
 	// wants stone when no loose stone is known, or one with room for a category nobody has any of, has
 	// nothing to do.
 	TEST_F(ChainClaimsTest, AStorageGoalHasWorkOnlyWhileAColonistIsOfferedSome) {
-		const glm::vec2 boxPos{0.0F, 10.0F};
-		const EntityID	box = makeBox(boxPos, StoragePriority::Medium);
-		const uint64_t	umbrella = storageGoal(box, boxPos);
-		const EntityID	furnitureBox = makeBox({10.0F, 10.0F}, StoragePriority::Medium);
-		world->getComponent<StorageConfiguration>(furnitureBox)->rules = StorageConfiguration::createAcceptEverything().rules;
+		const glm::vec2 containerPos{0.0F, 10.0F};
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		const uint64_t	umbrella = storageGoal(container, containerPos);
+		const EntityID	furnitureStorageContainer = makeStorageContainer({10.0F, 10.0F}, StoragePriority::Medium);
+		world->getComponent<StorageConfiguration>(furnitureStorageContainer)->rules = StorageConfiguration::createAcceptEverything().rules;
 		GoalTask anyFurniture;
 		anyFurniture.type = GoalType::Haul;
 		anyFurniture.owner = GoalOwner::StorageGoalSystem;
-		anyFurniture.destinationEntity = furnitureBox;
+		anyFurniture.destinationEntity = furnitureStorageContainer;
 		anyFurniture.destinationPosition = {10.0F, 10.0F};
 		anyFurniture.acceptedCategory = assets::ItemCategory::Furniture;
 		const uint64_t furnitureUmbrella = GoalTaskRegistry::Get().createGoal(std::move(anyFurniture));
@@ -1138,10 +1138,10 @@ namespace ecs::test {
 		EXPECT_TRUE(hasWork(umbrella)) << "offered again once released";
 
 		getTask(colonist)->clear();
-		world->getComponent<StorageConfiguration>(box)->rules.front().maxAmount = 3;
-		world->getComponent<Inventory>(box)->addItem("Stone", 3);
+		world->getComponent<StorageConfiguration>(container)->rules.front().maxAmount = 3;
+		world->getComponent<Inventory>(container)->addItem("Stone", 3);
 		decide(colonist);
-		EXPECT_FALSE(hasWork(umbrella)) << "the box is at its max";
+		EXPECT_FALSE(hasWork(umbrella)) << "the storage container is at its max";
 	}
 
 	TEST_F(ChainClaimsTest, PlayerControlAndDestructionLeaveNoClaims) {
@@ -1179,25 +1179,25 @@ namespace ecs::test {
 	// cut. Food it was sent to fetch or cut for a root is that root's cargo, an interruption included.
 	// =============================================================================
 
-	// A hungry colonist's only meal is wanted by a craft and by a box: neither is offered it.
+	// A hungry colonist's only meal is wanted by a craft and by a storage container: neither is offered it.
 	TEST_F(ChainClaimsTest, AColonistsOwnFoodIsNeverDelivered) {
 		const uint32_t	berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		const glm::vec2 stationPos{0.0F, 6.0F};
 		const EntityID	station = world->createEntity();
 		world->addComponent<Position>(station, Position{stationPos});
 		craftRoot(station, stationPos, "Berry", 3);
-		const glm::vec2 boxPos{0.0F, -6.0F};
-		const EntityID	box = world->createEntity();
-		world->addComponent<Position>(box, Position{boxPos});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const glm::vec2 containerPos{0.0F, -6.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerPos});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial});
-		world->addComponent<StorageConfiguration>(box, std::move(config));
+		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask umbrella;
 		umbrella.type = GoalType::Haul;
 		umbrella.owner = GoalOwner::StorageGoalSystem;
-		umbrella.destinationEntity = box;
-		umbrella.destinationPosition = boxPos;
+		umbrella.destinationEntity = container;
+		umbrella.destinationPosition = containerPos;
 		umbrella.acceptedDefNameIds = {berryId};
 		GoalTaskRegistry::Get().createGoal(std::move(umbrella));
 
@@ -1213,9 +1213,9 @@ namespace ecs::test {
 
 	class ProvisionsTest : public ChainClaimsTest {
 	  protected:
-		/// A box stocking berries toward `minimum` by cutting: its umbrella and the stocking Harvest child.
-		struct BerryBox {
-			EntityID box;
+		/// A storage container stocking berries toward `minimum` by cutting: its umbrella and the stocking Harvest child.
+		struct BerryStorageContainer {
+			EntityID container;
 			uint64_t umbrella;
 		};
 
@@ -1225,40 +1225,40 @@ namespace ecs::test {
 			berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
 		}
 
-		BerryBox berryBox(glm::vec2 position, uint32_t minimum) {
-			const EntityID box = world->createEntity();
-			world->addComponent<Position>(box, Position{position});
-			world->addComponent<Inventory>(box, Inventory::createForStorage());
+		BerryStorageContainer berryStorageContainer(glm::vec2 position, uint32_t minimum) {
+			const EntityID container = world->createEntity();
+			world->addComponent<Position>(container, Position{position});
+			world->addComponent<Inventory>(container, Inventory::createForStorage());
 			StorageConfiguration config;
 			config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .minAmount = minimum});
-			world->addComponent<StorageConfiguration>(box, std::move(config));
+			world->addComponent<StorageConfiguration>(container, std::move(config));
 			auto&	 goals = GoalTaskRegistry::Get();
 			GoalTask umbrella;
 			umbrella.type = GoalType::Haul;
 			umbrella.owner = GoalOwner::StorageGoalSystem;
-			umbrella.destinationEntity = box;
+			umbrella.destinationEntity = container;
 			umbrella.destinationPosition = position;
 			umbrella.acceptedDefNameIds = {berryId};
 			const uint64_t umbrellaId = goals.createGoal(std::move(umbrella));
 			GoalTask harvest;
 			harvest.type = GoalType::Harvest;
 			harvest.owner = GoalOwner::StorageGoalSystem;
-			harvest.destinationEntity = box;
+			harvest.destinationEntity = container;
 			harvest.destinationPosition = position;
 			harvest.acceptedDefNameIds = {berryId};
 			harvest.yieldDefNameId = berryId;
 			harvest.parentGoalId = umbrellaId;
 			goals.createGoal(std::move(harvest));
-			return {box, umbrellaId};
+			return {container, umbrellaId};
 		}
 
 		uint32_t berryId = 0;
 	};
 
-	// A colonist with two berries of its own cuts three for a box: the three go in, its two stay.
+	// A colonist with two berries of its own cuts three for a storage container: the three go in, its two stay.
 	TEST_F(ProvisionsTest, ACutCarriesInOnlyWhatItLanded) {
-		const glm::vec2 boxPos{0.0F, 6.0F};
-		const BerryBox	stock = berryBox(boxPos, 10);
+		const glm::vec2 containerPos{0.0F, 6.0F};
+		const BerryStorageContainer	stock = berryStorageContainer(containerPos, 10);
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 2);
 		remember(colonist, {3.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
@@ -1273,16 +1273,16 @@ namespace ecs::test {
 		EXPECT_EQ(task.haulQuantity, 3U);
 		EXPECT_EQ(claimOf(task, ClaimKind::InFlight)->quantity(), 3U);
 
-		act(colonist, boxPos);
-		EXPECT_EQ(world->getComponent<Inventory>(stock.box)->getQuantity("Berry"), 3U);
+		act(colonist, containerPos);
+		EXPECT_EQ(world->getComponent<Inventory>(stock.container)->getQuantity("Berry"), 3U);
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 2U) << "its own two stay with it";
 	}
 
-	// Berries cut for a box are that box's cargo: a need that interrupts their delivery keeps them as
+	// Berries cut for a storage container are that storage container's cargo: a need that interrupts their delivery keeps them as
 	// the suspended record, and the carry-in that follows takes the same instance and delivers them.
-	TEST_F(ProvisionsTest, FoodCutForABoxIsResumedAfterANeed) {
-		const glm::vec2 boxPos{0.0F, 6.0F};
-		const BerryBox	stock = berryBox(boxPos, 3);
+	TEST_F(ProvisionsTest, FoodCutForAStorageContainerIsResumedAfterANeed) {
+		const glm::vec2 containerPos{0.0F, 6.0F};
+		const BerryStorageContainer	stock = berryStorageContainer(containerPos, 3);
 		const EntityID	colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {3.0F, 0.0F}, "FullBerryBush", assets::CapabilityType::Harvestable);
 
@@ -1298,7 +1298,7 @@ namespace ecs::test {
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
 		ASSERT_TRUE(task.suspended.has_value());
-		EXPECT_EQ(ai->claimIndex().inFlight(stock.umbrella, berryId, {}), 3U) << "the berries stay the box's while it sees to the need (sleep would release them)";
+		EXPECT_EQ(ai->claimIndex().inFlight(stock.umbrella, berryId, {}), 3U) << "the berries stay the storage container's while it sees to the need (sleep would release them)";
 
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 100.0F;
 		task.clear();
@@ -1307,8 +1307,8 @@ namespace ecs::test {
 		EXPECT_TRUE(task.haulFromInventory);
 		EXPECT_EQ(task.instanceId, delivery) << "the carry-in adopted the interrupted delivery";
 		EXPECT_EQ(task.haulQuantity, 3U);
-		act(colonist, boxPos);
-		EXPECT_EQ(world->getComponent<Inventory>(stock.box)->getQuantity("Berry"), 3U);
+		act(colonist, containerPos);
+		EXPECT_EQ(world->getComponent<Inventory>(stock.container)->getQuantity("Berry"), 3U);
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 0U);
 	}
 
@@ -1506,25 +1506,25 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 3U);
 	}
 
-	// Stocking cuts toward the box's minimum; known loose stock then fills it to its maximum and never past.
+	// Stocking cuts toward the storage container's minimum; known loose stock then fills it to its maximum and never past.
 	TEST_F(ChainFlowTest, StockingFillsToTheMinimumAndHaulingNeverPassesTheMaximum) {
-		const glm::vec2 boxPos{0.0F, 8.0F};
-		const EntityID	box = world->createEntity();
-		world->addComponent<Position>(box, Position{boxPos});
-		world->addComponent<Appearance>(box, Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const glm::vec2 containerPos{0.0F, 8.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerPos});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial, .minAmount = 4, .maxAmount = 7});
-		world->addComponent<StorageConfiguration>(box, std::move(config));
+		world->addComponent<StorageConfiguration>(container, std::move(config));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		remember(colonist, {-3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
-		const auto stored = [&] { return world->getComponent<Inventory>(box)->getQuantity("Stick"); };
+		const auto stored = [&] { return world->getComponent<Inventory>(container)->getQuantity("Stick"); };
 
 		uint32_t most = 0;
 		ASSERT_TRUE(runUntil([&] {
 			most = std::max(most, stored());
 			return stored() >= 4;
-		})) << "cutting stocks the box to its minimum";
+		})) << "cutting stocks the storage container to its minimum";
 		ASSERT_TRUE(runUntil([&] {
 			most = std::max(most, stored());
 			return GoalTaskRegistry::Get().goalCount(GoalType::Harvest) == 0 && !getTask(colonist)->isActive();
@@ -1536,7 +1536,7 @@ namespace ecs::test {
 		ASSERT_TRUE(runUntil([&] {
 			most = std::max(most, stored());
 			return stored() == 7;
-		})) << "known stock fills the box to its maximum";
+		})) << "known stock fills the storage container to its maximum";
 		runUntil([&] {
 			most = std::max(most, stored());
 			return false;
@@ -2144,19 +2144,19 @@ namespace ecs::test {
 		EXPECT_EQ(dropped, 0U);
 	}
 
-	// The box a colonist gathers for loses its rules between two cuts, and its goal system retires the
+	// The storage container a colonist gathers for loses its rules between two cuts, and its goal system retires the
 	// root on its own poll. The gathering ends: no further cut, no claim toward the gone root, and the
 	// goods he cut stay with him.
 	TEST_F(ChainWalkTest, ARootRemovedBetweenCutsEndsTheGathering) {
 		world->registerSystem<StorageGoalSystem>();
-		const glm::vec2 boxPos{0.0F, 12.0F};
-		const EntityID	box = world->createEntity();
-		world->addComponent<Position>(box, Position{boxPos});
-		world->addComponent<Appearance>(box, Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		world->addComponent<Inventory>(box, Inventory::createForStorage());
+		const glm::vec2 containerPos{0.0F, 12.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerPos});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Fibre", .category = assets::ItemCategory::RawMaterial, .minAmount = 9, .maxAmount = 9});
-		world->addComponent<StorageConfiguration>(box, std::move(config));
+		world->addComponent<StorageConfiguration>(container, std::move(config));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		rememberReeds(colonist, {{2.0F, 0.0F}, {4.0F, 0.0F}, {6.0F, 0.0F}, {8.0F, 0.0F}});
 
@@ -2174,7 +2174,7 @@ namespace ecs::test {
 			landDrops();
 		}
 		ASSERT_NE(root, 0U) << "he never went on to a second cut";
-		world->getComponent<StorageConfiguration>(box)->rules.clear();
+		world->getComponent<StorageConfiguration>(container)->rules.clear();
 		const size_t cutsBefore = cut.size();
 
 		for (int frame = 0; frame < 600; ++frame) {
@@ -2186,36 +2186,36 @@ namespace ecs::test {
 		EXPECT_LE(cut.size(), cutsBefore + 1) << "at most the cut under way finishes";
 		EXPECT_EQ(ai->claimIndex().inFlight(root, fibreId, {}), 0U);
 		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
-		EXPECT_EQ(world->getComponent<Inventory>(box)->getQuantity("Fibre"), 0U);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Fibre"), 0U);
 		EXPECT_EQ(carriedFibre(colonist) + onTheGround(fibreId), 3U * static_cast<uint32_t>(cut.size())) << "nothing cut is lost";
 	}
 
-	// A box one unit short of full asks for many more by its minimum: a reed gives three, so a cut for the
-	// box would leave two carried about. It is not taken, and the trace says why.
-	TEST_F(ChainWalkTest, NoCutForABoxWithRoomForLessThanItLands) {
-		const glm::vec2 boxPos{0.0F, 12.0F};
-		const EntityID	box = world->createEntity();
-		world->addComponent<Position>(box, Position{boxPos});
-		world->addComponent<Appearance>(box, Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	// A storage container one unit short of full asks for many more by its minimum: a reed gives three, so a cut for the
+	// storage container would leave two carried about. It is not taken, and the trace says why.
+	TEST_F(ChainWalkTest, NoCutForAStorageContainerWithRoomForLessThanItLands) {
+		const glm::vec2 containerPos{0.0F, 12.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerPos});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		auto store = Inventory::createForStorage();
 		store.maxCapacity = 1;
 		store.addItem("Fibre", 39);
-		world->addComponent<Inventory>(box, std::move(store));
+		world->addComponent<Inventory>(container, std::move(store));
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Fibre", .category = assets::ItemCategory::RawMaterial, .minAmount = 50});
-		world->addComponent<StorageConfiguration>(box, std::move(config));
+		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask umbrella;
 		umbrella.type = GoalType::Haul;
 		umbrella.owner = GoalOwner::StorageGoalSystem;
-		umbrella.destinationEntity = box;
-		umbrella.destinationPosition = boxPos;
+		umbrella.destinationEntity = container;
+		umbrella.destinationPosition = containerPos;
 		umbrella.acceptedDefNameIds = {fibreId};
 		const uint64_t umbrellaId = GoalTaskRegistry::Get().createGoal(std::move(umbrella));
 		GoalTask cut;
 		cut.type = GoalType::Harvest;
 		cut.owner = GoalOwner::StorageGoalSystem;
-		cut.destinationEntity = box;
-		cut.destinationPosition = boxPos;
+		cut.destinationEntity = container;
+		cut.destinationPosition = containerPos;
 		cut.yieldDefNameId = fibreId;
 		cut.parentGoalId = umbrellaId;
 		GoalTaskRegistry::Get().createGoal(std::move(cut));
@@ -2347,22 +2347,22 @@ namespace ecs::test {
 		EXPECT_FALSE(clearTookTheGoods) << "the clear is its own task, holding no cargo";
 	}
 
-	// Critically hungry in the middle of committed_work, with food only in a box: he leaves the work, takes a
-	// meal from the box, eats, and goes back to finish the work.
-	TEST_F(ChainWalkTest, CriticalHungerLeavesWorkForABoxAndReturns) {
+	// Critically hungry in the middle of committed_work, with food only in a storage container: he leaves the work, takes a
+	// meal from the storage container, eats, and goes back to finish the work.
+	TEST_F(ChainWalkTest, CriticalHungerLeavesWorkForAStorageContainerAndReturns) {
 		const Site		site = fibreSite({0.0F, 12.0F}, 6);
-		const glm::vec2 boxPos{-6.0F, 0.0F};
-		const EntityID	box = world->createEntity();
-		world->addComponent<Position>(box, Position{boxPos});
-		world->addComponent<Appearance>(box, Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		const glm::vec2 containerPos{-6.0F, 0.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerPos});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		auto store = Inventory::createForStorage();
 		store.addItem("Berry", 5);
-		world->addComponent<Inventory>(box, std::move(store));
+		world->addComponent<Inventory>(container, std::move(store));
 		StorageConfiguration config;
 		config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
-		world->addComponent<StorageConfiguration>(box, std::move(config));
+		world->addComponent<StorageConfiguration>(container, std::move(config));
 		const EntityID colonist = createColonist({0.0F, 0.0F});
-		remember(colonist, boxPos, "Box", assets::CapabilityType::Storage);
+		remember(colonist, containerPos, "StorageContainer", assets::CapabilityType::Storage);
 		rememberReeds(colonist, {{2.0F, 0.0F}, {4.0F, 0.0F}});
 		ASSERT_TRUE(walkUntil(site, colonist, [&] {
 			const Task& task = *getTask(colonist);
@@ -2377,14 +2377,14 @@ namespace ecs::test {
 		uint64_t resumedBy = 0;
 		ASSERT_TRUE(walkUntil(site, colonist, [&] {
 			const Task& task = *getTask(colonist);
-			leftTheWork |= task.type == TaskType::FulfillNeed && task.needSourceStorageId == static_cast<uint64_t>(box);
+			leftTheWork |= task.type == TaskType::FulfillNeed && task.needSourceStorageId == static_cast<uint64_t>(container);
 			if (leftTheWork && task.type == TaskType::Harvest) {
 				resumedBy = task.instanceId;
 			}
 			return delivered(site) == 6;
 		})) << "delivered " << delivered(site);
-		EXPECT_TRUE(leftTheWork) << "the critical need took him off committed_work to the box";
-		EXPECT_LT(world->getComponent<Inventory>(box)->getQuantity("Berry"), 5U);
+		EXPECT_TRUE(leftTheWork) << "the critical need took him off committed_work to the storage container";
+		EXPECT_LT(world->getComponent<Inventory>(container)->getQuantity("Berry"), 5U);
 		EXPECT_GE(hunger.value, 10.0F) << "he ate";
 		EXPECT_EQ(resumedBy, gathering) << "the next cut took his gathering back up";
 		EXPECT_EQ(cut.size(), 2U);
@@ -2452,10 +2452,10 @@ namespace ecs::test {
 		const EntityID cutter = createColonist({0.0F, 0.0F});
 		remember(cutter, bushPos, "StickBush", assets::CapabilityType::Harvestable);
 
-		const glm::vec2 boxPos{0.0F, -10.0F};
+		const glm::vec2 containerPos{0.0F, -10.0F};
 		const glm::vec2 pilePos{-4.0F, 0.0F};
-		const EntityID	box = makeBox(boxPos, StoragePriority::Medium);
-		storageGoal(box, boxPos);
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		storageGoal(container, containerPos);
 		const EntityID pile = world->createEntity();
 		world->addComponent<Position>(pile, Position{pilePos});
 		makeLoosePile(*world, pile, stoneId, pilePos, 8);
@@ -2496,10 +2496,10 @@ namespace ecs::test {
 		const uint64_t root = craftRoot(station, stationPos, "Stick", 20);
 		childGoal(GoalType::Harvest, root, station, stationPos, stickId);
 
-		const glm::vec2 boxPos{0.0F, -8.0F};
+		const glm::vec2 containerPos{0.0F, -8.0F};
 		const glm::vec2 pilePos{-3.0F, 0.0F};
-		const EntityID	box = makeBox(boxPos, StoragePriority::Medium);
-		storageGoal(box, boxPos);
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		storageGoal(container, containerPos);
 		const EntityID pile = world->createEntity();
 		world->addComponent<Position>(pile, Position{pilePos});
 		makeLoosePile(*world, pile, stoneId, pilePos, 4);
@@ -2557,28 +2557,28 @@ namespace ecs::test {
 		EXPECT_NE(getTask(other)->type, TaskType::Haul);
 	}
 
-	// Three colonists, three different items, a box with one free slot: inbound slots are shared, so
+	// Three colonists, three different items, a storage container with one free slot: inbound slots are shared, so
 	// only one haul is accepted.
 	TEST_F(ChainClaimsTest, ThreeHaulsOfThreeItemsShareOneFreeSlot) {
 		registerItem("Clay", 1, 0.5F, 5);
 		const uint32_t clayId = assets::AssetRegistry::Get().getDefNameId("Clay");
-		const glm::vec2 boxPos{0.0F, 10.0F};
-		const EntityID	box = world->createEntity();
-		world->addComponent<Position>(box, Position{boxPos});
-		world->addComponent<Appearance>(box, Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		const glm::vec2 containerPos{0.0F, 10.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerPos});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		auto store = Inventory::createForStorage();
 		store.maxCapacity = 1;
-		world->addComponent<Inventory>(box, std::move(store));
+		world->addComponent<Inventory>(container, std::move(store));
 		StorageConfiguration config;
 		for (const char* item : {"Stone", "Stick", "Clay"}) {
 			config.addRule(StorageRule{.defName = item, .category = assets::ItemCategory::RawMaterial});
 		}
-		world->addComponent<StorageConfiguration>(box, std::move(config));
+		world->addComponent<StorageConfiguration>(container, std::move(config));
 		GoalTask goal;
 		goal.type = GoalType::Haul;
 		goal.owner = GoalOwner::StorageGoalSystem;
-		goal.destinationEntity = box;
-		goal.destinationPosition = boxPos;
+		goal.destinationEntity = container;
+		goal.destinationPosition = containerPos;
 		goal.acceptedDefNameIds = {stoneId, stickId, clayId};
 		GoalTaskRegistry::Get().createGoal(std::move(goal));
 
@@ -2600,16 +2600,16 @@ namespace ecs::test {
 			hauling += getTask(colonist)->type == TaskType::Haul ? 1 : 0;
 		}
 		EXPECT_EQ(hauling, 1) << "one free slot takes one item's haul";
-		EXPECT_EQ(ai->claimIndex().inboundSlots(box, {}, [](uint32_t) { return InboundStackRoom{.partialRoom = 0, .stackSize = 40}; }), 1U);
+		EXPECT_EQ(ai->claimIndex().inboundSlots(container, {}, [](uint32_t) { return InboundStackRoom{.partialRoom = 0, .stackSize = 40}; }), 1U);
 	}
 
 	// A pile of 100 and two haulers, each carrying at most 70 a trip: the second's fetch is sized to
 	// what the first left, and together they never claim more than the pile holds.
 	TEST_F(ChainClaimsTest, TwoHaulersSplitAPileUpToItsQuantity) {
-		const glm::vec2 boxPos{0.0F, 10.0F};
+		const glm::vec2 containerPos{0.0F, 10.0F};
 		const glm::vec2 pilePos{4.0F, 0.0F};
-		const EntityID	box = makeBox(boxPos, StoragePriority::Medium);
-		storageGoal(box, boxPos);
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		storageGoal(container, containerPos);
 		const EntityID pile = world->createEntity();
 		world->addComponent<Position>(pile, Position{pilePos});
 		makeLoosePile(*world, pile, stoneId, pilePos, 100);
@@ -3151,23 +3151,23 @@ namespace ecs::test {
 			return walkUntil(done, [] {}, maxFrames);
 		}
 
-		/// A storage box holding `berries`, which every colonist named remembers (colony knowledge).
-		EntityID foodBox(glm::vec2 position, uint32_t berries, std::initializer_list<EntityID> knownBy) {
-			const EntityID box = world->createEntity();
-			world->addComponent<Position>(box, Position{position});
-			world->addComponent<Appearance>(box, Appearance{"Box", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		/// A storage container holding `berries`, which every colonist named remembers (colony knowledge).
+		EntityID foodStorageContainer(glm::vec2 position, uint32_t berries, std::initializer_list<EntityID> knownBy) {
+			const EntityID container = world->createEntity();
+			world->addComponent<Position>(container, Position{position});
+			world->addComponent<Appearance>(container, Appearance{"StorageContainer", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			auto inventory = Inventory::createForStorage();
 			if (berries > 0) {
 				inventory.addItem("Berry", berries);
 			}
-			world->addComponent<Inventory>(box, std::move(inventory));
+			world->addComponent<Inventory>(container, std::move(inventory));
 			StorageConfiguration config;
 			config.addRule(StorageRule{.defName = "Berry", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::Medium});
-			world->addComponent<StorageConfiguration>(box, std::move(config));
+			world->addComponent<StorageConfiguration>(container, std::move(config));
 			for (EntityID colonist : knownBy) {
-				remember(colonist, position, "Box", assets::CapabilityType::Storage);
+				remember(colonist, position, "StorageContainer", assets::CapabilityType::Storage);
 			}
-			return box;
+			return container;
 		}
 
 		EntityID berryPile(glm::vec2 position, uint32_t quantity, std::initializer_list<EntityID> knownBy) {
@@ -3180,7 +3180,7 @@ namespace ecs::test {
 			return pile;
 		}
 
-		uint32_t boxBerries(EntityID box) { return world->getComponent<Inventory>(box)->getQuantity("Berry"); }
+		uint32_t containerBerries(EntityID container) { return world->getComponent<Inventory>(container)->getQuantity("Berry"); }
 
 		uint32_t			   berryId = 0;
 		uint32_t			   bushId = 0;
@@ -3220,19 +3220,19 @@ namespace ecs::test {
 	}
 
 	// =============================================================================
-	// Stored food: a hungry colonist eats from a box the colony knows or a loose pile it remembers,
+	// Stored food: a hungry colonist eats from a storage container the colony knows or a loose pile it remembers,
 	// nearest reachable first among every edible source. The pickup or withdraw puts one meal in its
 	// pack and the next decision eats it.
 	// =============================================================================
 
-	TEST_F(HungerWalkTest, AnEmptyPackEatsFromAKnownBox) {
+	TEST_F(HungerWalkTest, AnEmptyPackEatsFromAKnownStorageContainer) {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
-		const EntityID box = foodBox({4.0F, 0.0F}, 3, {colonist});
+		const EntityID container = foodStorageContainer({4.0F, 0.0F}, 3, {colonist});
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
 		ASSERT_EQ(task.type, TaskType::FulfillNeed);
-		EXPECT_EQ(task.needSourceStorageId, static_cast<uint64_t>(box));
+		EXPECT_EQ(task.needSourceStorageId, static_cast<uint64_t>(container));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::SourceQuantity);
 		EXPECT_EQ(task.claims[0].targetKind(), TargetKind::Entity);
@@ -3240,7 +3240,7 @@ namespace ecs::test {
 		EXPECT_NE(task.reason.find("from storage"), std::string::npos) << task.reason;
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
-		EXPECT_EQ(boxBerries(box), 2U);
+		EXPECT_EQ(containerBerries(container), 2U);
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 0U) << "it took no more than the meal";
 	}
 
@@ -3258,32 +3258,32 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 3U);
 	}
 
-	// Every bush it knows is regrowing, so it waits on them; a box it knows then gains berries, and it
-	// eats from the box instead of waiting out the regrowth.
-	TEST_F(HungerWalkTest, ABoxThatGainsFoodEndsTheWaitOnRegrowingBushes) {
+	// Every bush it knows is regrowing, so it waits on them; a storage container it knows then gains berries, and it
+	// eats from the storage container instead of waiting out the regrowth.
+	TEST_F(HungerWalkTest, AStorageContainerThatGainsFoodEndsTheWaitOnRegrowingBushes) {
 		const glm::vec2 bushPos{3.0F, 0.0F};
 		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		rememberBush(colonist, bushPos);
 		cut.push_back(bushPos);
-		const EntityID box = foodBox({-5.0F, 0.0F}, 0, {colonist});
+		const EntityID container = foodStorageContainer({-5.0F, 0.0F}, 0, {colonist});
 
 		decide(colonist);
 		ASSERT_NE(optionOf(colonist, TaskType::FulfillNeed, OptionStatus::Regrowing), nullptr);
 		ASSERT_TRUE(world->getComponent<SourceReachMemo>(colonist)->foodWait.has_value()) << "it waits on the bush";
 
-		world->getComponent<Inventory>(box)->addItem("Berry", 2);
+		world->getComponent<Inventory>(container)->addItem("Berry", 2);
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
-		EXPECT_EQ(boxBerries(box), 1U);
+		EXPECT_EQ(containerBerries(container), 1U);
 	}
 
-	// One search over every kind, nearest reachable first: the bush, then (once it is cut) the box, then
-	// (once the box is empty) the pile.
+	// One search over every kind, nearest reachable first: the bush, then (once it is cut) the storage container, then
+	// (once the storage container is empty) the pile.
 	TEST_F(HungerWalkTest, TheNearestReachableFoodWinsWhateverItsKind) {
 		const glm::vec2 bushPos{3.0F, 0.0F};
 		const glm::vec2 pilePos{-7.0F, 0.0F};
 		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		rememberBush(colonist, bushPos);
-		const EntityID box = foodBox({0.0F, 5.0F}, 2, {colonist});
+		const EntityID container = foodStorageContainer({0.0F, 5.0F}, 2, {colonist});
 		berryPile(pilePos, 2, {colonist});
 
 		decide(colonist);
@@ -3292,41 +3292,41 @@ namespace ecs::test {
 
 		cut.push_back(bushPos);
 		decide(colonist);
-		EXPECT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(box));
+		EXPECT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(container));
 
-		world->getComponent<Inventory>(box)->removeItem("Berry", 2);
+		world->getComponent<Inventory>(container)->removeItem("Berry", 2);
 		decide(colonist);
 		EXPECT_EQ(getTask(colonist)->needSourceStorageId, 0U);
 		EXPECT_EQ(getTask(colonist)->needItemDefNameId, berryId);
 		EXPECT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(pilePos, berryId));
 	}
 
-	// A colonist walking to a bush to gather idly turns hungry beside a box and a pile: the bush it was
+	// A colonist walking to a bush to gather idly turns hungry beside a storage container and a pile: the bush it was
 	// gathering from is not its meal, so the meal is the nearest food, not that bush.
 	TEST_F(HungerWalkTest, TurningHungryOnTheWayToGatherEatsTheNearerFood) {
 		const glm::vec2 pilePos{0.0F, 21.0F};
-		const EntityID	boxEater = hungryColonist({0.0F, 0.0F}, 90.0F);
+		const EntityID	containerEater = hungryColonist({0.0F, 0.0F}, 90.0F);
 		const EntityID	pileEater = hungryColonist({0.0F, 20.0F}, 90.0F);
-		rememberBush(boxEater, {10.0F, 0.0F});
+		rememberBush(containerEater, {10.0F, 0.0F});
 		rememberBush(pileEater, {10.0F, 20.0F});
-		const EntityID box = foodBox({-1.0F, 0.0F}, 10, {boxEater});
+		const EntityID container = foodStorageContainer({-1.0F, 0.0F}, 10, {containerEater});
 		berryPile(pilePos, 10, {pileEater});
 
-		for (const EntityID colonist : {boxEater, pileEater}) {
+		for (const EntityID colonist : {containerEater, pileEater}) {
 			decide(colonist);
 			ASSERT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
 			ASSERT_EQ(getTask(colonist)->needQuantity, 0U) << "it is gathering, not eating";
 		}
 
-		world->getComponent<NeedsComponent>(boxEater)->get(NeedType::Hunger).value = 40.0F;
-		decide(boxEater);
-		EXPECT_EQ(getTask(boxEater)->needSourceStorageId, static_cast<uint64_t>(box)) << getTask(boxEater)->reason;
+		world->getComponent<NeedsComponent>(containerEater)->get(NeedType::Hunger).value = 40.0F;
+		decide(containerEater);
+		EXPECT_EQ(getTask(containerEater)->needSourceStorageId, static_cast<uint64_t>(container)) << getTask(containerEater)->reason;
 
 		world->getComponent<NeedsComponent>(pileEater)->get(NeedType::Hunger).value = 5.0F;
 		decide(pileEater);
 		EXPECT_EQ(getTask(pileEater)->needSourceKey, hashWorldEntity(pilePos, berryId)) << getTask(pileEater)->reason;
 
-		for (const EntityID colonist : {boxEater, pileEater}) {
+		for (const EntityID colonist : {containerEater, pileEater}) {
 			const uint64_t instanceId = getTask(colonist)->instanceId;
 			const uint64_t storageId = getTask(colonist)->needSourceStorageId;
 			const uint64_t sourceKey = getTask(colonist)->needSourceKey;
@@ -3339,12 +3339,12 @@ namespace ecs::test {
 		}
 	}
 
-	// Not hungry, gathering toward a bush with a box nearer: stored food does not disturb the gather leg.
-	TEST_F(HungerWalkTest, AColonistGatheringKeepsItsBushWithAStoredBoxNearer) {
+	// Not hungry, gathering toward a bush with a storage container nearer: stored food does not disturb the gather leg.
+	TEST_F(HungerWalkTest, AColonistGatheringKeepsItsBushWithAStoredStorageContainerNearer) {
 		const glm::vec2 bushPos{10.0F, 0.0F};
 		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 90.0F);
 		rememberBush(colonist, bushPos);
-		foodBox({-1.0F, 0.0F}, 10, {colonist});
+		foodStorageContainer({-1.0F, 0.0F}, 10, {colonist});
 
 		decide(colonist);
 		ASSERT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
@@ -3360,16 +3360,16 @@ namespace ecs::test {
 		}
 	}
 
-	// One berry left in a box and two routinely hungry colonists: the first to claim it keeps it from the
+	// One berry left in a storage container and two routinely hungry colonists: the first to claim it keeps it from the
 	// other, who looks elsewhere. The second then turns critical: now it is the more urgent and the berry
 	// is its meal. Only one of them eats it.
-	TEST_F(HungerWalkTest, TheLastBerryInABoxGoesToTheMoreUrgentEater) {
+	TEST_F(HungerWalkTest, TheLastBerryInAStorageContainerGoesToTheMoreUrgentEater) {
 		const EntityID first = hungryColonist({10.0F, 0.0F}, 30.0F);
 		const EntityID second = hungryColonist({-10.0F, 0.0F}, 30.0F);
-		const EntityID box = foodBox({0.0F, 0.0F}, 1, {first, second});
+		const EntityID container = foodStorageContainer({0.0F, 0.0F}, 1, {first, second});
 
 		decide(first);
-		ASSERT_EQ(getTask(first)->needSourceStorageId, static_cast<uint64_t>(box));
+		ASSERT_EQ(getTask(first)->needSourceStorageId, static_cast<uint64_t>(container));
 		decide(second);
 		EXPECT_NE(getTask(second)->type, TaskType::FulfillNeed) << "the berry is the first's meal";
 		const EvaluatedOption* reserved = optionOf(second, TaskType::FulfillNeed, OptionStatus::Reserved);
@@ -3378,15 +3378,15 @@ namespace ecs::test {
 
 		world->getComponent<NeedsComponent>(second)->get(NeedType::Hunger).value = 5.0F;
 		decide(second);
-		ASSERT_EQ(getTask(second)->needSourceStorageId, static_cast<uint64_t>(box)) << "the critical eater outranks the routine one";
+		ASSERT_EQ(getTask(second)->needSourceStorageId, static_cast<uint64_t>(container)) << "the critical eater outranks the routine one";
 
-		ASSERT_TRUE(walkUntil([&] { return boxBerries(box) == 0; }));
+		ASSERT_TRUE(walkUntil([&] { return containerBerries(container) == 0; }));
 		walkUntil([] { return false; }, 200);
 		EXPECT_EQ(hunger(first), 30.0F) << "the routine eater gave the berry up";
 		EXPECT_EQ(hunger(second), 35.0F) << "the critical one ate it";
 	}
 
-	// A hauler has claimed a pile of berries for a storage box; a starving colonist takes them anyway (a
+	// A hauler has claimed a pile of berries for a storage container; a starving colonist takes them anyway (a
 	// work claim never holds food against a hungry colonist). The hauler arrives to nothing and its haul
 	// ends.
 	TEST_F(HungerWalkTest, AStarvingColonistTakesBerriesAHaulerClaimed) {
@@ -3440,7 +3440,7 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Stone"), 0U) << "the stone was put away";
 	}
 
-	// Bushes are his only food and his pack has no room for a berry: the cut makes room as a pile or box
+	// Bushes are his only food and his pack has no room for a berry: the cut makes room as a pile or storage container
 	// would, so he eats from the first bush instead of coming back to it while it stands ready.
 	TEST_F(HungerWalkTest, AFullPackStillEatsFromABush) {
 		const glm::vec2 bushPos{4.0F, 0.0F};
@@ -3570,14 +3570,14 @@ namespace ecs::test {
 	}
 
 	// A critically hungry colonist whose only food is regrowing goes on with the work he has, deciding on
-	// the re-decide interval rather than every frame, and doesn't freeze: food that turns up in a box is
+	// the re-decide interval rather than every frame, and doesn't freeze: food that turns up in a storage container is
 	// his meal within one interval. (With no work he wanders, and a walking wander decides every frame.)
 	TEST_F(HungerWalkTest, ACriticalColonistWithNoFoodDecidesOnTheInterval) {
 		const glm::vec2 bushPos{3.0F, 0.0F};
 		const EntityID	colonist = hungryColonist({0.0F, 0.0F}, 5.0F);
 		rememberBush(colonist, bushPos);
 		cut.push_back(bushPos);
-		const EntityID box = foodBox({-5.0F, 0.0F}, 0, {colonist});
+		const EntityID container = foodStorageContainer({-5.0F, 0.0F}, 0, {colonist});
 		const glm::vec2 stationPos{0.0F, 6.0F};
 		const EntityID	station = world->createEntity();
 		world->addComponent<Position>(station, Position{stationPos});
@@ -3605,88 +3605,88 @@ namespace ecs::test {
 		EXPECT_GE(decisions, 5) << "he never freezes";
 		EXPECT_LE(decisions, 7) << "about one decision per 0.5 s interval over 3 s, not one per frame";
 
-		world->getComponent<Inventory>(box)->addItem("Berry", 2);
+		world->getComponent<Inventory>(container)->addItem("Berry", 2);
 		int framesToChoose = 0;
-		while (framesToChoose < 10 * kFramesPerInterval && getTask(colonist)->needSourceStorageId != static_cast<uint64_t>(box)) {
+		while (framesToChoose < 10 * kFramesPerInterval && getTask(colonist)->needSourceStorageId != static_cast<uint64_t>(container)) {
 			world->update(kFrame);
 			++framesToChoose;
 		}
-		EXPECT_LE(framesToChoose, kFramesPerInterval) << "the box's food is his meal within one interval";
+		EXPECT_LE(framesToChoose, kFramesPerInterval) << "the storage container's food is his meal within one interval";
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
 	}
 
-	// A box holding two kinds of food hands out the same one whatever the platform's heap order: ties
-	// between items in one box (which share its key) go to the lower item id.
-	TEST_F(HungerWalkTest, ABoxWithTwoFoodsHandsOutTheLowerItemId) {
+	// A storage container holding two kinds of food hands out the same one whatever the platform's heap order: ties
+	// between items in one storage container (which share its key) go to the lower item id.
+	TEST_F(HungerWalkTest, AStorageContainerWithTwoFoodsHandsOutTheLowerItemId) {
 		registerItem("Nut", 1, 0.1F, 1, /*edible=*/true);
 		const uint32_t nutId = assets::AssetRegistry::Get().getDefNameId("Nut");
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
-		const EntityID box = foodBox({4.0F, 0.0F}, 2, {colonist});
-		world->getComponent<Inventory>(box)->addItem("Nut", 2);
+		const EntityID container = foodStorageContainer({4.0F, 0.0F}, 2, {colonist});
+		world->getComponent<Inventory>(container)->addItem("Nut", 2);
 
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(box));
+		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(container));
 		EXPECT_EQ(getTask(colonist)->needItemDefNameId, std::min(berryId, nutId));
 	}
 
-	// A box with no appearance has no world key, so no colonist knows it, and it is never a food source.
-	TEST_F(HungerWalkTest, ABoxWithNoAppearanceIsNoFoodSource) {
+	// A storage container with no appearance has no world key, so no colonist knows it, and it is never a food source.
+	TEST_F(HungerWalkTest, AStorageContainerWithNoAppearanceIsNoFoodSource) {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
-		const EntityID box = foodBox({4.0F, 0.0F}, 2, {colonist});
-		world->removeComponent<Appearance>(box);
+		const EntityID container = foodStorageContainer({4.0F, 0.0F}, 2, {colonist});
+		world->removeComponent<Appearance>(container);
 
 		decide(colonist);
 		EXPECT_NE(getTask(colonist)->type, TaskType::FulfillNeed);
 		EXPECT_NE(optionOf(colonist, TaskType::FulfillNeed, OptionStatus::NoSource), nullptr);
 	}
 
-	// The box he walks to is packaged to be moved before he gets there: he decides again, eats from the
-	// pile he also knows, and never goes back to the box.
-	TEST_F(HungerWalkTest, ABoxPackagedOnTheWaySendsHimToOtherFood) {
+	// The storage container he walks to is packaged to be moved before he gets there: he decides again, eats from the
+	// pile he also knows, and never goes back to the storage container.
+	TEST_F(HungerWalkTest, AStorageContainerPackagedOnTheWaySendsHimToOtherFood) {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
-		const EntityID box = foodBox({8.0F, 0.0F}, 3, {colonist});
+		const EntityID container = foodStorageContainer({8.0F, 0.0F}, 3, {colonist});
 		const EntityID pile = berryPile({-12.0F, 0.0F}, 2, {colonist});
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(box));
-		world->addComponent<Packaged>(box, Packaged{});
+		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(container));
+		world->addComponent<Packaged>(container, Packaged{});
 
-		std::vector<uint64_t> boxTasks;
+		std::vector<uint64_t> containerTasks;
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, [&] {
 			const Task& task = *getTask(colonist);
-			if (task.isActive() && task.needSourceStorageId == static_cast<uint64_t>(box) &&
-				std::find(boxTasks.begin(), boxTasks.end(), task.instanceId) == boxTasks.end()) {
-				boxTasks.push_back(task.instanceId);
+			if (task.isActive() && task.needSourceStorageId == static_cast<uint64_t>(container) &&
+				std::find(containerTasks.begin(), containerTasks.end(), task.instanceId) == containerTasks.end()) {
+				containerTasks.push_back(task.instanceId);
 			}
 		}));
-		EXPECT_EQ(boxBerries(box), 3U);
+		EXPECT_EQ(containerBerries(container), 3U);
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "he ate from the pile";
-		EXPECT_EQ(boxTasks.size(), 1U) << "no second trip to the packaged box";
+		EXPECT_EQ(containerTasks.size(), 1U) << "no second trip to the packaged storage container";
 	}
 
-	// The last berry in the box he walks to is taken by a more urgent eater before he gets there: he
-	// decides again and eats from the pile, and never loops on the empty box.
-	TEST_F(HungerWalkTest, ABoxEmptiedByAnotherEaterSendsHimToOtherFood) {
+	// The last berry in the storage container he walks to is taken by a more urgent eater before he gets there: he
+	// decides again and eats from the pile, and never loops on the empty storage container.
+	TEST_F(HungerWalkTest, AStorageContainerEmptiedByAnotherEaterSendsHimToOtherFood) {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		const EntityID starving = hungryColonist({9.0F, 0.0F}, 5.0F);
-		const EntityID box = foodBox({8.0F, 0.0F}, 1, {colonist, starving});
+		const EntityID container = foodStorageContainer({8.0F, 0.0F}, 1, {colonist, starving});
 		const EntityID pile = berryPile({-12.0F, 0.0F}, 2, {colonist});
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(box));
+		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(container));
 		decide(starving);
-		ASSERT_EQ(getTask(starving)->needSourceStorageId, static_cast<uint64_t>(box)) << "the more urgent eater outranks him";
+		ASSERT_EQ(getTask(starving)->needSourceStorageId, static_cast<uint64_t>(container)) << "the more urgent eater outranks him";
 
-		std::vector<uint64_t> boxTasks;
+		std::vector<uint64_t> containerTasks;
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, [&] {
 			const Task& task = *getTask(colonist);
-			if (task.isActive() && task.needSourceStorageId == static_cast<uint64_t>(box) &&
-				std::find(boxTasks.begin(), boxTasks.end(), task.instanceId) == boxTasks.end()) {
-				boxTasks.push_back(task.instanceId);
+			if (task.isActive() && task.needSourceStorageId == static_cast<uint64_t>(container) &&
+				std::find(containerTasks.begin(), containerTasks.end(), task.instanceId) == containerTasks.end()) {
+				containerTasks.push_back(task.instanceId);
 			}
 		}));
-		EXPECT_EQ(boxBerries(box), 0U);
+		EXPECT_EQ(containerBerries(container), 0U);
 		EXPECT_GT(hunger(starving), 5.0F) << "the starving one ate the berry";
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "he ate from the pile";
-		EXPECT_EQ(boxTasks.size(), 1U) << "no second trip to the empty box";
+		EXPECT_EQ(containerTasks.size(), 1U) << "no second trip to the empty storage container";
 	}
 
 	// A pile he remembers was taken since he saw it. He goes to look (nobody else claims it), forgets it
@@ -3732,7 +3732,7 @@ namespace ecs::test {
 
 	// The same race decided at the pile: the starving colonist lifts the berries before the hauler gets
 	// there, and the hauler's pickup collects nothing, which ends its haul instead of walking an empty
-	// pack to the box.
+	// pack to the storage container.
 	TEST_F(HungerWalkTest, AHaulerArrivingAfterAHungryColonistAteEndsItsHaul) {
 		const glm::vec2 storePos{0.0F, 12.0F};
 		const glm::vec2 pilePos{3.0F, 0.0F};

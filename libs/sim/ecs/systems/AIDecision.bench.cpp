@@ -5,13 +5,13 @@
 //
 // BM_ClaimIndexRebuild: 200 colonists across 300 goals, each holding a task with claims of the
 // usual shapes, half a harvest carried in (Use on a tree, Inbound at the goal's destination,
-// InFlight toward its root), half a fetch from stock (SourceQuantity on a box, Inbound, InFlight),
+// InFlight toward its root), half a fetch from stock (SourceQuantity on a storage container, Inbound, InFlight),
 // and every fourth with a suspended record (Inbound, InFlight). Times one warm ClaimIndex::rebuild.
 // A warm rebuild allocates only if its entry, group, or table storage moves or grows, so each
 // rebuild compares their data pointers and capacities before and after (storageChanges).
 //
 // BM_WorkDecision: range(0) colonists, each remembering the same range(1) trees that yield wood,
-// with three goals that want wood: a box stocking it by cutting, a craft whose recipe needs it, and
+// with three goals that want wood: a storage container stocking it by cutting, a craft whose recipe needs it, and
 // a build site that needs it. Every timed AIDecisionSystem::update re-decides every colonist (as
 // BM_NeedDecisionRouted does), and fails the run if one did not. Development builds include the claim
 // index validator the update runs. Reports the options in the first colonist's decision trace
@@ -145,7 +145,7 @@ namespace {
 		constexpr uint32_t	kStone	   = 12;
 		constexpr uint64_t	kTreeBase  = 0x7EE00000ULL;
 		constexpr uint64_t	kDestBase  = 50000; // goal g's destination entity
-		constexpr uint64_t	kStockBase = 60000; // the box a fetch takes from
+		constexpr uint64_t	kStockBase = 60000; // the storage container a fetch takes from
 		if (!ecs::loadShippedPriorityConfig()) {
 			state.SkipWithError("priority-tuning.xml did not load");
 			return;
@@ -211,7 +211,7 @@ namespace {
 
 	constexpr const char* kWoodDef = "BenchWork_Wood";
 	constexpr const char* kTreeDef = "BenchWork_Tree";
-	constexpr const char* kBoxDef  = "BenchWork_Box";
+	constexpr const char* kStorageContainerDef  = "BenchWork_StorageContainer";
 	constexpr const char* kRecipe  = "BenchWork_Recipe";
 
 	// The defs and the recipe every BM_WorkDecision run shares, registered once.
@@ -239,11 +239,11 @@ namespace {
 			tree.capabilities.harvestable->durability	= 1.0F;
 			registry.registerTestDefinition(std::move(tree));
 
-			assets::AssetDefinition box;
-			box.defName				 = kBoxDef;
-			box.label				 = kBoxDef;
-			box.capabilities.storage = assets::StorageCapability{};
-			registry.registerTestDefinition(std::move(box));
+			assets::AssetDefinition container;
+			container.defName				   = kStorageContainerDef;
+			container.label				   = kStorageContainerDef;
+			container.capabilities.storage = assets::StorageCapability{};
+			registry.registerTestDefinition(std::move(container));
 
 			assets::RecipeDef recipe;
 			recipe.defName = kRecipe;
@@ -274,23 +274,23 @@ namespace {
 			goals.createGoal(std::move(harvest));
 		};
 
-		// A box stocking wood by cutting, toward a minimum far above what one cut lands.
-		const glm::vec2		boxAt{10.0F, 10.0F};
-		const ecs::EntityID box = world.createEntity();
-		world.addComponent<ecs::Position>(box, ecs::Position{boxAt});
-		world.addComponent<ecs::Appearance>(box, ecs::Appearance{kBoxDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-		world.addComponent<ecs::Inventory>(box, ecs::Inventory::createForStorage());
+		// A storage container stocking wood by cutting, toward a minimum far above what one cut lands.
+		const glm::vec2		containerAt{10.0F, 10.0F};
+		const ecs::EntityID container =world.createEntity();
+		world.addComponent<ecs::Position>(container, ecs::Position{containerAt});
+		world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());
 		ecs::StorageConfiguration config;
 		config.addRule(ecs::StorageRule{.defName = kWoodDef, .category = assets::ItemCategory::RawMaterial, .priority = ecs::StoragePriority::Medium, .minAmount = 400});
-		world.addComponent<ecs::StorageConfiguration>(box, std::move(config));
+		world.addComponent<ecs::StorageConfiguration>(container, std::move(config));
 		ecs::GoalTask umbrella;
 		umbrella.type				 = ecs::GoalType::Haul;
 		umbrella.owner				 = ecs::GoalOwner::StorageGoalSystem;
-		umbrella.destinationEntity	 = box;
-		umbrella.destinationPosition = boxAt;
+		umbrella.destinationEntity	 = container;
+		umbrella.destinationPosition = containerAt;
 		umbrella.acceptedDefNameIds	 = {woodId};
 		umbrella.status				 = ecs::GoalStatus::Available;
-		cut(goals.createGoal(std::move(umbrella)), ecs::GoalOwner::StorageGoalSystem, box, boxAt);
+		cut(goals.createGoal(std::move(umbrella)), ecs::GoalOwner::StorageGoalSystem, container,containerAt);
 
 		// A station whose queued job needs wood.
 		const glm::vec2		stationAt{-10.0F, 10.0F};

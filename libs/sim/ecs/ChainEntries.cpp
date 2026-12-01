@@ -147,7 +147,7 @@ namespace ecs {
 					return on.kind == assets::ActionTarget::Kind::Capability && on.capability == assets::CapabilityType::Harvestable;
 				case assets::CandidateSource::Pile:
 					return on.kind == assets::ActionTarget::Kind::LooseItem;
-				case assets::CandidateSource::Box:
+				case assets::CandidateSource::StorageContainer:
 					return on.kind == assets::ActionTarget::Kind::Capability && on.capability == assets::CapabilityType::Storage;
 				default:
 					return true;

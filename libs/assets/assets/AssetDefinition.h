@@ -83,7 +83,7 @@ namespace assets {
 		RawMaterial, // Sticks, stones, plant fiber
 		Food,		 // Berries, meals
 		Tool,		 // Axes, hammers, weapons
-		Furniture,	 // Shelves, boxes, crafting stations
+		Furniture,	 // Storage containers, crafting stations
 		Count
 	};
 
@@ -143,7 +143,7 @@ namespace assets {
 	};
 
 	/// Storage capability - entity is a storage container
-	/// Used for shelves, boxes, stockpiles that hold items
+	/// Used for shelves, bags, stockpiles, and anything else that holds items
 	struct StorageCapability {
 		std::vector<ItemCategory> acceptedCategories; // Empty = accepts all categories
 		uint32_t				  maxCapacity = 50;	  // Number of stack slots (each holds one stack)

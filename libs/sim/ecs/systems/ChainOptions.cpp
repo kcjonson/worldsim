@@ -73,13 +73,13 @@ namespace ecs {
 			GoalType::Haul, GoalType::Harvest, GoalType::Clear, GoalType::Craft, GoalType::Build, GoalType::Deconstruct, GoalType::PlacePackaged
 		};
 
-		/// A chain target's identity in a refusal (AIDecisionSystem::chainRefusals): a thing's memory key, a box's key
+		/// A chain target's identity in a refusal (AIDecisionSystem::chainRefusals): a thing's memory key, a storage container's key
 		/// and item, a creature or an entity, a place's spot.
 		[[nodiscard]] uint64_t refusalKeyOf(const ChainTarget& target) {
 			switch (target.kind) {
 				case ChainTarget::Kind::Thing:
 					return target.key;
-				case ChainTarget::Kind::Box:
+				case ChainTarget::Kind::StorageContainer:
 					return target.key ^ (uint64_t{target.item} << 32);
 				case ChainTarget::Kind::Mover:
 				case ChainTarget::Kind::Entity:
@@ -136,7 +136,7 @@ namespace ecs {
 			return target;
 		}
 
-		/// Two of a chain's targets are one: both unresolved, the same remembered thing, the same box and item, the same
+		/// Two of a chain's targets are one: both unresolved, the same remembered thing, the same storage container and item, the same
 		/// creature or entity, or a place within 0.5 m (ActionSystem::kSameSpotMeters) that is the same builder spot.
 		[[nodiscard]] bool sameChainTarget(const ChainTarget& first, const ChainTarget& second) {
 			if (!first.resolved() || !second.resolved()) {
@@ -148,7 +148,7 @@ namespace ecs {
 			switch (first.kind) {
 				case ChainTarget::Kind::Thing:
 					return first.key == second.key;
-				case ChainTarget::Kind::Box:
+				case ChainTarget::Kind::StorageContainer:
 					return first.entity == second.entity && first.item == second.item;
 				case ChainTarget::Kind::Mover:
 				case ChainTarget::Kind::Entity:
@@ -218,16 +218,16 @@ namespace ecs {
 			return false;
 		}
 
-		/// A need's nearest-of round: every ranked survivor from `first` on that is a thing or a box and not `refused`,
+		/// A need's nearest-of round: every ranked survivor from `first` on that is a thing or a storage container and not `refused`,
 		/// which a route request may pick among.
 		template <typename Refused>
 		void keepNearestOf(const queries::QueryResult& result, std::size_t first, ChainOffer& offer, const Refused& refused) {
 			offer.choices.clear();
-			if (result.ranked.size() < first + 2 || (offer.target.kind != ChainTarget::Kind::Thing && offer.target.kind != ChainTarget::Kind::Box)) {
+			if (result.ranked.size() < first + 2 || (offer.target.kind != ChainTarget::Kind::Thing && offer.target.kind != ChainTarget::Kind::StorageContainer)) {
 				return;
 			}
 			for (const queries::QueryCandidate& candidate : result.ranked.subspan(first)) {
-				if ((candidate.kind != queries::CandidateKind::Thing && candidate.kind != queries::CandidateKind::Box) || refused(candidate)) {
+				if ((candidate.kind != queries::CandidateKind::Thing && candidate.kind != queries::CandidateKind::StorageContainer) || refused(candidate)) {
 					continue;
 				}
 				const bool fromSource = candidate.claimKind == assets::ClaimKind::SourceQuantity;
@@ -235,7 +235,7 @@ namespace ecs {
 					.target = candidate.position,
 					.goal = candidate.goal,
 					.sourceKey = candidate.key,
-					.storageId = candidate.kind == queries::CandidateKind::Box ? static_cast<uint64_t>(candidate.entity) : 0U,
+					.storageId = candidate.kind == queries::CandidateKind::StorageContainer ? static_cast<uint64_t>(candidate.entity) : 0U,
 					.itemDefNameId = fromSource ? candidate.item : 0U,
 					.quantity = fromSource ? candidate.claimQuantity : 0U,
 				});
@@ -277,32 +277,32 @@ namespace ecs {
 	}
 
 	uint64_t listStorageContainers(
-		World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownBox>& boxes
+		World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownStorageContainer>& containers
 	) {
-		boxes.clear();
+		containers.clear();
 		uint64_t   stamp = 0xCBF29CE484222325ULL;
 		const auto mix = [&stamp](uint64_t value) { stamp = (stamp ^ value) * 0x100000001B3ULL; };
-		for (auto [box, config, store, at, appearance] : world.view<StorageConfiguration, Inventory, Position, Appearance>()) {
-			if (store.items.empty() || !knowledge.knows(world, registry, box)) {
+		for (auto [container, config, store, at, appearance] : world.view<StorageConfiguration, Inventory, Position, Appearance>()) {
+			if (store.items.empty() || !knowledge.knows(world, registry, container)) {
 				continue;
 			}
-			// One name lookup for the box, one for each kind of item it holds.
+			// One name lookup for the storage container, one for each kind of item it holds.
 			const uint64_t key = hashWorldEntity(at.value, registry.getDefNameId(appearance.defName));
-			const bool	   packaged = world.hasComponent<Packaged>(box);
-			const bool	   noRoom = nowhereToStand(world, box);
-			const size_t   first = boxes.size();
+			const bool	   packaged = world.hasComponent<Packaged>(container);
+			const bool	   noRoom = nowhereToStand(world, container);
+			const size_t   first = containers.size();
 			for (const ItemStack& stack : store.items) {
-				const auto same = std::find_if(boxes.begin() + static_cast<std::ptrdiff_t>(first), boxes.end(), [&](const queries::KnownBox& known) {
+				const auto same = std::find_if(containers.begin() + static_cast<std::ptrdiff_t>(first), containers.end(), [&](const queries::KnownStorageContainer& known) {
 					return registry.getDefName(known.item) == stack.defName;
 				});
-				if (same != boxes.end()) {
+				if (same != containers.end()) {
 					same->quantity += stack.quantity;
 					continue;
 				}
 				const uint32_t item = registry.getDefNameId(stack.defName);
 				const auto*	   itemDef = registry.getDefinitionById(item);
-				boxes.push_back({
-					.box = box,
+				containers.push_back({
+					.storageContainer = container,
 					.key = key,
 					.position = at.value,
 					.item = item,
@@ -313,8 +313,8 @@ namespace ecs {
 				});
 			}
 		}
-		for (const queries::KnownBox& known : boxes) {
-			mix(static_cast<uint64_t>(known.box));
+		for (const queries::KnownStorageContainer& known : containers) {
+			mix(static_cast<uint64_t>(known.storageContainer));
 			mix((uint64_t{known.item} << 32) | known.quantity);
 			mix((uint64_t{known.priority} << 2) | (known.packaged ? 1U : 0U) | (known.nowhereToStand ? 2U : 0U));
 		}
@@ -341,7 +341,7 @@ namespace ecs {
 		return current;
 	}
 
-	std::span<const queries::KnownBox> AIDecisionSystem::storageContainers(uint64_t& stamp) {
+	std::span<const queries::KnownStorageContainer> AIDecisionSystem::storageContainers(uint64_t& stamp) {
 		if (!storageContainersCurrent()) {
 			storageContainerKnowledge.invalidate();
 			knownStorageContainersStamp = listStorageContainers(*world, m_registry, storageContainerKnowledge, knownStorageContainers);
@@ -780,7 +780,7 @@ namespace ecs {
 	}
 
 	std::optional<glm::vec2> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
-		const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Box;
+		const bool	   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
 		const uint64_t verdict = keyed ? target.key : hashWorldEntity(target.position, 0);
 		if (decision.haveMesh && decision.sourceReach.hasVerdict(verdict)) {
 			return std::nullopt;
@@ -841,8 +841,8 @@ namespace ecs {
 		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
 			queryWorld.placedItems = &items->items();
 		}
-		if (evaluator->readsBoxes(query)) {
-			queryWorld.boxes = storageContainers(queryWorld.boxesStamp);
+		if (evaluator->readsStorageContainers(query)) {
+			queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
 		}
 		return evaluator->evaluate(request, queryWorld);
 	}
@@ -870,7 +870,7 @@ namespace ecs {
 								 running.frames[0].chain == offer.chain && running.work == offer.work && running.goal.goalId == offer.goal.goalId &&
 								 running.goal.item == offer.goal.item;
 		const auto keptKey = [sameEntry](const ChainTarget& chosen) -> std::optional<uint64_t> {
-			return sameEntry && (chosen.kind == ChainTarget::Kind::Thing || chosen.kind == ChainTarget::Kind::Box) ? std::optional(chosen.key)
+			return sameEntry && (chosen.kind == ChainTarget::Kind::Thing || chosen.kind == ChainTarget::Kind::StorageContainer) ? std::optional(chosen.key)
 																												   : std::nullopt;
 		};
 		// A work entry's source query picks its source.
@@ -962,7 +962,7 @@ namespace ecs {
 		option.targetPosition = first.goal != first.position ? first.goal : *end;
 		option.targetReachable = true;
 		option.targetDefNameId = first.defNameId;
-		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::Box ? first.key : 0U;
+		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::StorageContainer ? first.key : 0U;
 		option.targetIsPlace = first.kind == ChainTarget::Kind::Place;
 		option.distanceToTarget = glm::distance(decision.position.value, first.position);
 	}
@@ -1140,7 +1140,7 @@ namespace ecs {
 		}
 		const SourceChoice& choice = task.sourceChoices[index];
 		ChainTarget			target;
-		target.kind = choice.storageId != 0 ? ChainTarget::Kind::Box : ChainTarget::Kind::Thing;
+		target.kind = choice.storageId != 0 ? ChainTarget::Kind::StorageContainer : ChainTarget::Kind::Thing;
 		target.key = choice.sourceKey;
 		target.entity = static_cast<EntityID>(choice.storageId);
 		target.position = choice.target;
@@ -1153,8 +1153,8 @@ namespace ecs {
 			}
 		}
 		target.claimKind = choice.itemDefNameId != 0 ? assets::ClaimKind::SourceQuantity : assets::ClaimKind::Use;
-		target.claimSpace = static_cast<uint8_t>(target.kind == ChainTarget::Kind::Box ? TargetKind::Entity : TargetKind::WorldKey);
-		target.claimKey = target.kind == ChainTarget::Kind::Box ? choice.storageId : choice.sourceKey;
+		target.claimSpace = static_cast<uint8_t>(target.kind == ChainTarget::Kind::StorageContainer ? TargetKind::Entity : TargetKind::WorldKey);
+		target.claimKey = target.kind == ChainTarget::Kind::StorageContainer ? choice.storageId : choice.sourceKey;
 		target.claimQuantity = choice.quantity;
 		if (!actions->moveGoTarget(entity, target)) {
 			return false;

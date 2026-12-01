@@ -111,7 +111,7 @@ namespace ecs {
 				// A start routine that starts nothing has either handed the task to its next leg (a haul
 				// arriving at its source already carrying the item heads to the deposit, state Moving), or
 				// found it cannot be done (the target gone from memory or no longer what it was, the tool
-				// missing, a box packaged). A handoff drives itself on; anything else ends the task, so the
+				// missing, a storage container packaged). A handoff drives itself on; anything else ends the task, so the
 				// colonist decides again instead of standing on an Arrived task with no action.
 				if (!action.isActive()) {
 					if (task.state != TaskState::Moving) {

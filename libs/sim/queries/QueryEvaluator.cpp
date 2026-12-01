@@ -293,8 +293,8 @@ namespace queries {
 						source.definitions = itemsOf(from.item);
 					}
 					break;
-				case assets::CandidateSource::Box:
-					plan.hasBoxRows = true;
+				case assets::CandidateSource::StorageContainer:
+					plan.hasStorageContainerRows = true;
 					source.itemIsGoal = goalItem;
 					if (!goalItem) {
 						source.items = itemsOf(from.item);
@@ -338,9 +338,9 @@ namespace queries {
 		return (holder.needs & reading.needs) != 0 && holder.tier <= reading.tier;
 	}
 
-	bool QueryEvaluator::readsBoxes(assets::EntryHandle<assets::QueryEntry> query) const {
+	bool QueryEvaluator::readsStorageContainers(assets::EntryHandle<assets::QueryEntry> query) const {
 		const Plan& plan = plans[query.index];
-		return plan.hasBoxRows || plan.usesColonyStock;
+		return plan.hasStorageContainerRows || plan.usesColonyStock;
 	}
 
 	bool isFood(const assets::AssetRegistry& registry, uint32_t defNameId, uint32_t item) {
@@ -518,7 +518,7 @@ namespace queries {
 			for (const std::string& trait : request.traits) {
 				traits = combined(traits, std::hash<std::string_view>{}(trait));
 			}
-			definitionStamp = plan.usesColonyStock ? combined(traits, world.boxesStamp) : traits;
+			definitionStamp = plan.usesColonyStock ? combined(traits, world.storageContainersStamp) : traits;
 			// A place row whose every prefer row reads a fact that is the same at every place has one class
 			// wherever the place is; when that is the lower class, the row is walked only while nothing above
 			// survives.
@@ -603,8 +603,8 @@ namespace queries {
 			}
 			if (factIndex == fact::kColonyStock) {
 				float stock = 0.0F;
-				for (const KnownBox& box : world.boxes) {
-					stock += box.item == subject ? static_cast<float>(box.quantity) : 0.0F;
+				for (const KnownStorageContainer& container : world.storageContainers) {
+					stock += container.item == subject ? static_cast<float>(container.quantity) : 0.0F;
 				}
 				return stock;
 			}
@@ -634,7 +634,7 @@ namespace queries {
 			return record->definitions.emplace(definition, terms).first->second;
 		}
 
-		/// Whether the request's gate (tool, carry room, box room) lets `definition` serve; asked every
+		/// Whether the request's gate (tool, carry room, storage container room) lets `definition` serve; asked every
 		/// evaluation, never cached.
 		[[nodiscard]] bool gateLets(uint32_t definition) {
 			if (request.gate.admits(definition)) {
@@ -750,19 +750,19 @@ namespace queries {
 				return def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 			}
 			if (factIndex == fact::kBelowDestination) {
-				const KnownBox* box = boxOf(candidate);
-				return box != nullptr && request.goal != nullptr && box->priority < request.goal->destinationPriority ? 1.0F : 0.0F;
+				const KnownStorageContainer* container = storageContainerOf(candidate);
+				return container != nullptr && request.goal != nullptr && container->priority < request.goal->destinationPriority ? 1.0F : 0.0F;
 			}
 			return 0.0F;
 		}
 
-		[[nodiscard]] const KnownBox* boxOf(const QueryCandidate& candidate) const {
-			if (candidate.kind != CandidateKind::Box) {
+		[[nodiscard]] const KnownStorageContainer* storageContainerOf(const QueryCandidate& candidate) const {
+			if (candidate.kind != CandidateKind::StorageContainer) {
 				return nullptr;
 			}
-			for (const KnownBox& box : world.boxes) {
-				if (box.box == candidate.entity && box.item == candidate.item) {
-					return &box;
+			for (const KnownStorageContainer& container : world.storageContainers) {
+				if (container.storageContainer == candidate.entity && container.item == candidate.item) {
+					return &container;
 				}
 			}
 			return nullptr;
@@ -832,7 +832,7 @@ namespace queries {
 			return known != nullptr && (known->capabilityMask & capabilityBit(assets::CapabilityType::Carryable)) != 0;
 		}
 
-		/// Reads the claims on `candidate`: whether it is held, what a pile or a box has left, the claim it would
+		/// Reads the claims on `candidate`: whether it is held, what a pile or a storage container has left, the claim it would
 		/// take, and the holder that takes it from this creature when the step names the claim that fits it.
 		[[nodiscard]] PassOverReason readClaims(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
 			const ClaimReading&	   reading = request.claims;
@@ -856,14 +856,14 @@ namespace queries {
 				}
 				return PassOverReason::None;
 			}
-			if (candidate.kind == CandidateKind::Box || isPile(candidate)) {
+			if (candidate.kind == CandidateKind::StorageContainer || isPile(candidate)) {
 				candidate.claimKind = assets::ClaimKind::SourceQuantity;
-				candidate.claimTarget = candidate.kind == CandidateKind::Box
+				candidate.claimTarget = candidate.kind == CandidateKind::StorageContainer
 											? ecs::ClaimTarget{.kind = ecs::TargetKind::Entity, .key = candidate.entity}
 											: ecs::ClaimTarget{.kind = ecs::TargetKind::WorldKey, .key = candidate.key};
 				std::optional<uint32_t> live;
-				if (const KnownBox* box = boxOf(candidate)) {
-					live = box->quantity;
+				if (const KnownStorageContainer* container = storageContainerOf(candidate)) {
+					live = container->quantity;
 				} else if (candidate.kind == CandidateKind::Thing && world.piles != nullptr && world.world != nullptr) {
 					const ecs::EntityID pile = world.piles->find(*world.world, candidate.item, candidate.position);
 					if (pile != ecs::kInvalidEntity) {
@@ -925,7 +925,7 @@ namespace queries {
 			return plan.sources.front();
 		}
 
-		/// The pass-overs in order: a route verdict, a packaged box, not joined, regrowing (so the regrowing
+		/// The pass-overs in order: a route verdict, a packaged storage container, not joined, regrowing (so the regrowing
 		/// source shown is the nearest the creature can reach), and the claims.
 		[[nodiscard]] PassOverReason passOver(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
 			if (candidate.kind == CandidateKind::Place) {
@@ -935,11 +935,11 @@ namespace queries {
 				candidate.goal = candidate.position;
 				return readClaims(candidate, holder);
 			}
-			const uint64_t verdictKey = candidate.kind == CandidateKind::Thing || candidate.kind == CandidateKind::Box ? candidate.key : 0;
+			const uint64_t verdictKey = candidate.kind == CandidateKind::Thing || candidate.kind == CandidateKind::StorageContainer ? candidate.key : 0;
 			if (hasVerdict(verdictKey, candidate.position)) {
 				return PassOverReason::Verdict;
 			}
-			if (const KnownBox* box = boxOf(candidate); box != nullptr && box->packaged) {
+			if (const KnownStorageContainer* container = storageContainerOf(candidate); container != nullptr && container->packaged) {
 				return PassOverReason::Packaged;
 			}
 			const std::optional<glm::vec2> end = routeEnd(candidate.position);
@@ -1050,7 +1050,7 @@ namespace queries {
 		// --- The kept target ---
 
 		/// The target the creature is heading for is asked first, among the rows that are not fallback rows: a
-		/// remembered thing when one of those rows takes it, else a box the colony knows under that key. It is
+		/// remembered thing when one of those rows takes it, else a storage container the colony knows under that key. It is
 		/// taken alone when it survives in the upper prefer class, the best a candidate can reach; otherwise the
 		/// walk goes on and passes it by, so it is asked once, and a kept target in the lower class is still the
 		/// pick when nothing of the upper class survives (run()).
@@ -1077,22 +1077,22 @@ namespace queries {
 					return !evaluator.upperClass.empty();
 				}
 			}
-			bool boxAsked = false;
+			bool storageContainerAsked = false;
 			for (const SourcePlan& source : plan.sources) {
-				if (source.source != assets::CandidateSource::Box || source.fallback) {
+				if (source.source != assets::CandidateSource::StorageContainer || source.fallback) {
 					continue;
 				}
-				for (const KnownBox& box : world.boxes) {
-					if (box.key != keepKey || !boxWanted(source, box) || !evaluator.upperClass.empty()) {
+				for (const KnownStorageContainer& container : world.storageContainers) {
+					if (container.key != keepKey || !storageContainerWanted(source, container) || !evaluator.upperClass.empty()) {
 						continue;
 					}
-					considerBox(source, box, false);
-					boxAsked = true;
+					considerStorageContainer(source, container, false);
+					storageContainerAsked = true;
 				}
 			}
-			if (boxAsked) {
+			if (storageContainerAsked) {
 				keptConsidered = keepKey;
-				keptKind = CandidateKind::Box;
+				keptKind = CandidateKind::StorageContainer;
 			}
 			return !evaluator.upperClass.empty();
 		}
@@ -1474,24 +1474,24 @@ namespace queries {
 			}
 		}
 
-		[[nodiscard]] bool boxWanted(const SourcePlan& source, const KnownBox& box) const {
-			if (box.nowhereToStand) {
+		[[nodiscard]] bool storageContainerWanted(const SourcePlan& source, const KnownStorageContainer& container) const {
+			if (container.nowhereToStand) {
 				return false;
 			}
-			return source.itemIsGoal ? request.goal != nullptr && box.item == request.goal->item
-									 : std::ranges::binary_search(source.items, box.item);
+			return source.itemIsGoal ? request.goal != nullptr && container.item == request.goal->item
+									 : std::ranges::binary_search(source.items, container.item);
 		}
 
-		bool considerBox(const SourcePlan& source, const KnownBox& box, bool fallbackPhase) {
-			QueryCandidate candidate = directCandidate(CandidateKind::Box, source, fallbackPhase, box.position);
-			candidate.key = box.key;
-			candidate.item = box.item;
-			candidate.defNameId = box.item;
-			candidate.entity = box.box;
+		bool considerStorageContainer(const SourcePlan& source, const KnownStorageContainer& container, bool fallbackPhase) {
+			QueryCandidate candidate = directCandidate(CandidateKind::StorageContainer, source, fallbackPhase, container.position);
+			candidate.key = container.key;
+			candidate.item = container.item;
+			candidate.defNameId = container.item;
+			candidate.entity = container.storageContainer;
 			return considerDefined(candidate, fallbackPhase);
 		}
 
-		/// The phase's candidates that are not remembered things: boxes, movers, the goal's, and places (only
+		/// The phase's candidates that are not remembered things: storage containers, movers, the goal's, and places (only
 		/// those of `placesBelow`).
 		void considerDirect(bool fallbackPhase, bool placesBelow) {
 			for (const SourcePlan& source : plan.sources) {
@@ -1499,13 +1499,13 @@ namespace queries {
 					continue;
 				}
 				switch (source.source) {
-					case assets::CandidateSource::Box:
+					case assets::CandidateSource::StorageContainer:
 						if (placesBelow) {
 							break;
 						}
-						for (const KnownBox& box : world.boxes) {
-							if (boxWanted(source, box)) {
-								considerBox(source, box, fallbackPhase);
+						for (const KnownStorageContainer& container : world.storageContainers) {
+							if (storageContainerWanted(source, container)) {
+								considerStorageContainer(source, container, fallbackPhase);
 							}
 						}
 						break;
@@ -1654,7 +1654,7 @@ namespace queries {
 
 		[[nodiscard]] uint64_t claimsNow() const { return world.claims != nullptr ? world.claims->fingerprint() : 0; }
 
-		/// What the walk read that can change: the creature's memory, its verdicts, the boxes, the request, the
+		/// What the walk read that can change: the creature's memory, its verdicts, the storage containers, the request, the
 		/// claims (colony-wide, so only when a candidate was passed over as taken), the mesh's connectivity (only
 		/// when one was passed over as not joined), and where it stands (its exact position when the query has
 		/// places or a distance exclusion, else the component it stands on).
@@ -1663,7 +1663,7 @@ namespace queries {
 				.memoryVersion = memory.worldEntityVersion,
 				.readyAt = firstReadyAt,
 				.verdictGeneration = request.reach != nullptr ? request.reach->verdictsChanged() : 0,
-				.boxesStamp = world.boxesStamp,
+				.storageContainersStamp = world.storageContainersStamp,
 				.requestStamp = requestStamp,
 			};
 			if (passedOverClaimed) {
@@ -1687,7 +1687,7 @@ namespace queries {
 			const bool placeHolds = wait.position.has_value() ? *wait.position == request.position : wait.component == hisLabel;
 			return memory.worldEntityVersion == wait.memoryVersion && world.now < wait.readyAt && claimsHold &&
 				   (request.reach != nullptr ? request.reach->verdictsChanged() : 0) == wait.verdictGeneration &&
-				   world.boxesStamp == wait.boxesStamp && requestStamp == wait.requestStamp && epochHolds && placeHolds;
+				   world.storageContainersStamp == wait.storageContainersStamp && requestStamp == wait.requestStamp && epochHolds && placeHolds;
 		}
 
 		QueryEvaluator&				  evaluator;
