@@ -177,12 +177,12 @@ The same rooms drawn as one loop and a divider, which here has the higher id:
 
 ## A wall along an edge a trunk reaches over
 
-In a new Quick Start game, at speed 1. A mature maple stands at (22.10, 7.18), its trunk about 0.1 m over the edge x = 22 of the foundation below, and another at (22.93, 4.18), its trunk about 0.7 m clear of that edge. Centre the camera with `control?action=camera&x=20&y=7&zoom=3`. Points are world points, turned into the pixels `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)).
+In a new Quick Start game. Time is held at speed 0 from step 41 until the wall is committed in step 43, so Bob cannot fell the maple before the wall meets it (injected input works at speed 0). A mature maple stands at (22.10, 7.18), its trunk about 0.1 m over the edge x = 22 of the foundation below, and another at (22.93, 4.18), its trunk about 0.7 m clear of that edge. Centre the camera with `control?action=camera&x=20&y=7&zoom=3`. Points are world points, turned into the pixels `/api/input` takes with `what=camera` ([the camera view](../README.md#the-camera-view)).
 
-41. Teleport Bob to (14, 8) and give him an axe as in the preconditions; `foundation?pts=16,4;22,4;22,10;16,10&material=Wood&built=0`: `?what=construction` lists it with `phase` `Clearing`, and `ground?pts=22.1,7.18` reads `valid` false (the first maple).
-42. Pick Wall, click (21.95, 4.3), and move the pointer to (21.95, 9.7): `?what=drawing` reads `points` [(21.898, 4.102)] and `snap.point` (21.898, 9.898), and the segment is valid (`status.valid` true, `status.message` empty, `wall.hostFoundation` the foundation's id).
+41. `time?speed=0`, teleport Bob to (14, 8), and give him an axe as in the preconditions; `foundation?pts=16,4;22,4;22,10;16,10&material=Wood&built=0`: `?what=construction` lists it with `phase` `Clearing`, and `ground?pts=22.1,7.18` reads `valid` false (the first maple).
+42. Pick Wall in the Build menu: click `build_dropdown`, then the second `MenuItem` of the open `Menu` in `/api/ui/tree` (its `screenBounds` times `layoutScale`; see [Driving a drawing tool](../README.md#driving-a-drawing-tool)). Click (21.95, 4.3), and move the pointer to (21.95, 9.7): `?what=drawing` reads `points` [(21.898, 4.102)] and `snap.point` (21.898, 9.898), and the segment is valid (`status.valid` true, `status.message` empty, `wall.hostFoundation` the foundation's id).
 43. Click, then Enter: `?what=construction` lists one wall, `Blueprint`, progress 0. Then `give?material=Wood&n=80&where=site`.
-44. `time?speed=3`, and read `?what=construction` every few seconds: once the foundation's `phase` is no longer `Clearing`, `ground?pts=22.1,7.18` reads `valid` true (Bob felled the first maple to clear the site).
+44. `time?speed=3`, and read `?what=construction` and `ground?pts=22.1,7.18` every few seconds: the spot reads `valid` true while the foundation's `phase` still reads `Clearing` (Bob fells the first maple to clear the site).
 45. The wall stays `Blueprint` at progress 0 until the foundation is `Built`, then Bob builds it, and it ends `Built`.
 46. `ground?pts=22.93,4.18` still reads `valid` false: the second maple, its trunk clear of the edge, was not felled for the site.
 
