@@ -120,6 +120,8 @@ namespace world {
 
 namespace ecs {
 
+// The built walls' collision bands, resolved once per ConstructionWorld version (NavigationSystem.cpp).
+struct BuiltWallBands;
 
 /// Holds the nav mesh, patched from live world data, and serves path and placement queries.
 ///
@@ -418,6 +420,10 @@ class NavigationSystem : public ISystem {
 	// nullopt off meshed ground, or when nowhere on the mesh holds the disc. Snaps a stranded colonist,
 	// and a move order clicked on water or a placed obstacle.
 	[[nodiscard]] std::optional<glm::vec2> nearestPathablePoint(glm::vec2 meters, float agentRadiusMeters) const;
+
+	// Whether a mover of radius `agentRadiusMeters` stands at `meters` as it is: nearestPathablePoint would answer
+	// `meters` itself. No search; reads only the walls near it.
+	[[nodiscard]] bool discFitsAt(glm::vec2 meters, float agentRadiusMeters) const;
 
 	// A clear point (isValidPosition) at least `minDistMeters` away from `origin`, used to place a thing a short
 	// distance OFF the spot that produced it. Deterministic: a single candidate at
@@ -744,6 +750,8 @@ class NavigationSystem : public ISystem {
 	std::unordered_set<world::ChunkCoordinate>				readyLastCall; // rederiveChangedWater
 
 	std::uint64_t		  wallsVersion = UINT64_MAX;
+	// Read by the stand-point and clearance queries; resolved again when the construction world or its version moves.
+	mutable std::unique_ptr<BuiltWallBands> builtWallBands;
 	std::vector<WallRing> walls;
 	std::vector<WallDoor> doors;
 

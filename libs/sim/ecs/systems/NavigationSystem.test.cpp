@@ -3602,7 +3602,8 @@ TEST_F(NavigationSystemTest, RecoverySnapClearsWallCollisionBand) {
 
 // A target inside a built wall (a door not yet built in a sealed room's wall, a thick wall's centreline)
 // is stood beside, one spot each side of the wall, nearest the asker first, each clear of the wall as
-// the recovery snap reads it. Open ground and a wall still a blueprint are their own stand point.
+// the recovery snap reads it. Open ground the disc fits, a wall still a blueprint's included, is its own stand
+// point; floor the disc does not fit is stood beside where it does, on its side of every wall.
 TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	ConstructionWorld cw;
 	const SegmentId	  south = buildRoom(cw, /*withOpening=*/false, /*pathableOpening=*/false);
@@ -3612,7 +3613,8 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	for (const SegmentId id : heavy.createdSegments) {
 		cw.setSegmentState(id, FoundationState::Built);
 	}
-	ASSERT_TRUE(cw.commitSegment({0, -12000}, {4000, -12000}, "Wood", "Standard", kInvalidFoundation, cw.version()).ok());
+	const SegmentCommitResult blueprintWall = cw.commitSegment({0, -12000}, {4000, -12000}, "Wood", "Standard", kInvalidFoundation, cw.version());
+	ASSERT_TRUE(blueprintWall.ok());
 	buildWall(cw, {6000, -9000}, {9000, -9000});
 	buildWall(cw, {6000, -9700}, {9000, -9700});
 
@@ -3662,6 +3664,37 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	EXPECT_GE(atFace[0].y - heavyFace, kAgentRadius) << "the disc clears the wall's face";
 	EXPECT_LT(glm::distance(atFace[0], againstFace), 2.0F * kAgentRadius) << "beside the target";
 	EXPECT_EQ(sys.nearestPathablePoint(atFace[0], kAgentRadius), std::optional<glm::vec2>(atFace[0])) << "the snap keeps it";
+	EXPECT_FALSE(sys.discFitsAt(againstFace, kAgentRadius)) << "the disc does not fit against the face";
+	EXPECT_TRUE(sys.discFitsAt(atFace[0], kAgentRadius));
+	EXPECT_TRUE(sys.discFitsAt(open, kAgentRadius));
+
+	// Floor in the room's inner corner, 5 cm from both faces: stood at where the disc clears both walls, inside the room.
+	const glm::vec2	  inCorner{4.0F - 0.15F, 3.0F - 0.15F};
+	const StandPoints atCorner = sys.standPointsBeside(inCorner, {2.0F, 1.5F}, kAgentRadius);
+	ASSERT_EQ(atCorner.size(), 1U);
+	EXPECT_GE(4.0F - 0.10F - atCorner[0].x, kAgentRadius) << "clear of the east wall";
+	EXPECT_GE(3.0F - 0.10F - atCorner[0].y, kAgentRadius) << "clear of the north wall";
+	EXPECT_LT(glm::distance(atCorner[0], inCorner), 2.0F * kAgentRadius) << "beside the target";
+
+	// Floor 5 cm past the heavy wall's free end: stood further out past the end, not round on either face.
+	const glm::vec2	  pastTheEnd{4.0F + 0.15F + 0.05F, -6.0F};
+	const StandPoints atEnd = sys.standPointsBeside(pastTheEnd, {6.0F, -6.0F}, kAgentRadius);
+	ASSERT_EQ(atEnd.size(), 1U);
+	EXPECT_GE(glm::distance(atEnd[0], glm::vec2{4.0F, -6.0F}), 0.15F + kAgentRadius) << "clear of the wall's end";
+	EXPECT_LT(glm::distance(atEnd[0], pastTheEnd), 2.0F * kAgentRadius) << "beside the target";
+	EXPECT_TRUE(sys.discFitsAt(atEnd[0], kAgentRadius));
+
+	// discFitsAt is the no-search form of asking whether nearestPathablePoint keeps a point: the same answer on a grid
+	// round the room's north-east corner and the heavy wall's free end.
+	for (const glm::vec2 centre : {glm::vec2{4.0F, 3.0F}, glm::vec2{4.0F, -6.0F}}) {
+		for (int i = -10; i <= 10; ++i) {
+			for (int j = -10; j <= 10; ++j) {
+				const glm::vec2 point = centre + 0.07F * glm::vec2{static_cast<float>(i), static_cast<float>(j)};
+				EXPECT_EQ(sys.discFitsAt(point, kAgentRadius), sys.nearestPathablePoint(point, kAgentRadius) == std::optional<glm::vec2>(point))
+					<< "at (" << point.x << ", " << point.y << ")";
+			}
+		}
+	}
 
 	// Floor in a gap between two walls too narrow for his disc: the nearest place the disc fits is past a
 	// wall, and a floor target is never worked through a wall, so it has no stand point.
@@ -3670,6 +3703,17 @@ TEST_F(NavigationSystemTest, StandPointsBesideATargetInABuiltWall) {
 	ASSERT_TRUE(pastAWall.has_value());
 	ASSERT_LT(glm::distance(*pastAWall, inGap), 2.0F * kAgentRadius) << "test setup: the disc fits within its width, past the wall";
 	EXPECT_TRUE(sys.standPointsBeside(inGap, {7.5F, -3.0F}, kAgentRadius).empty());
+
+	// The blueprint wall built: floor beside it, its own stand point while the wall was a blueprint, is now stood off it.
+	const glm::vec2 besideBlueprint{1.0F, -12.0F + 0.15F};
+	EXPECT_EQ(sys.standPointsBeside(besideBlueprint, {1.0F, -10.0F}, kAgentRadius).nearest(), std::optional<glm::vec2>(besideBlueprint));
+	for (const SegmentId id : blueprintWall.createdSegments) {
+		cw.setSegmentState(id, FoundationState::Built);
+	}
+	settle(sys);
+	const std::optional<glm::vec2> besideBuilt = sys.standPointsBeside(besideBlueprint, {1.0F, -10.0F}, kAgentRadius).nearest();
+	ASSERT_TRUE(besideBuilt.has_value());
+	EXPECT_GE(besideBuilt->y - (-12.0F + 0.10F), kAgentRadius) << "the walls it reads follow the construction world";
 }
 
 // A colonist off meshed ground is left exactly where it stands.
@@ -7489,6 +7533,26 @@ TEST_F(NavigationSystemTest, StandPointBesideARingedTargetIsNone) {
 	const std::optional<glm::vec2> beside = rig.nav.standPointsBeside(lone, {10.0F, 20.0F}, kAgentRadius).nearest();
 	ASSERT_TRUE(beside.has_value());
 	EXPECT_TRUE(rig.nav.isValidPosition(*beside));
+}
+
+// Floor against a built wall's face with a placed obstacle a little way off it, the gap between them narrower than
+// a mover's disc: pushing the disc clear of the wall pushes it into the obstacle. The target gets no stand point, or
+// one where the disc does stand, on the target's side of the wall; never a point in the wall's clearance or the obstacle.
+TEST_F(NavigationSystemTest, FloorBetweenAWallAndAPlacedObstacleGetsNoStandPointOrAClearOne) {
+	registerObstacle("Test_NavObstacleByAWall", 0.3F);
+	const glm::vec2 target{20.0F, 20.0F + 0.10F + 0.05F};
+	WalkRig			rig(target);
+	buildWall(rig.cw, {17000, 20000}, {23000, 20000});
+	placeObstacles(rig.executor, rig.processed, "Test_NavObstacleByAWall", {{20.0F, 20.75F}});
+	settle(rig.nav);
+	ASSERT_FALSE(rig.nav.isValidPosition({20.0F, 20.75F})) << "the obstacle is in";
+	ASSERT_TRUE(rig.nav.isValidPosition(target)) << "the target is floor";
+	const StandPoints stands = rig.nav.standPointsBeside(target, {20.0F, 25.0F}, kAgentRadius);
+	if (!stands.empty()) {
+		EXPECT_TRUE(rig.nav.discFitsAt(stands[0], kAgentRadius));
+		EXPECT_GE(stands[0].y - 20.0F, 0.10F + kAgentRadius) << "on the target's side, clear of the wall";
+		EXPECT_LT(glm::distance(stands[0], target), 2.0F * kAgentRadius);
+	}
 }
 
 // Where no ground is meshed nothing is valid, before any mesh and off the meshed ground after.

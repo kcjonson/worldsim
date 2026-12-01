@@ -10651,6 +10651,43 @@ namespace ecs::test {
 		EXPECT_GE(kWallFace - at.y, 0.3F - 0.01F) << "his disc clear of the wall";
 	}
 
+	// Built walls a metre apart across the whole wander area leave only a 0.2 m strip between each pair where his
+	// disc fits. Every wander point offered over many decisions is in such a strip (or past the walls' ends), never
+	// inside a wall's clearance, though most points the wander rolls are (WOR-1244).
+	TEST_F(AIDecisionWallTest, WanderPointsAreNeverInsideAWallsClearance) {
+		constexpr int kHalfSpan = 10;
+		for (int y = -kHalfSpan; y <= kHalfSpan; ++y) {
+			const auto commit = construction.commitSegment({-kHalfSpan * 1000, y * 1000}, {kHalfSpan * 1000, y * 1000}, "Wood", "Standard",
+														   construction::kInvalidFoundation, construction.version());
+			ASSERT_TRUE(commit.ok());
+			for (const auto id : commit.createdSegments) {
+				construction.setSegmentState(id, construction::FoundationState::Built);
+			}
+		}
+		constexpr glm::vec2 kStart{0.0F, 0.5F};
+		const auto			colonist = createColonist(kStart);
+		satisfyAllNeeds(*getNeeds(colonist));
+		nav->finishPendingBuilds();
+
+		int offered = 0;
+		for (int decision = 0; decision < 120; ++decision) {
+			getTask(colonist)->clear();
+			world->getComponent<Position>(colonist)->value = kStart;
+			world->update(kTick);
+			const auto* wander = findOption(*getTrace(colonist), [](const EvaluatedOption& o) { return o.taskType == TaskType::Wander; });
+			if (wander == nullptr || !wander->targetPosition.has_value()) {
+				continue;
+			}
+			++offered;
+			const glm::vec2 point = *wander->targetPosition;
+			if (std::abs(point.x) < static_cast<float>(kHalfSpan)) {
+				const float toNearestWall = std::abs(point.y - std::round(point.y));
+				EXPECT_GE(toNearestWall, 0.10F + 0.3F - 1e-4F) << "a wander point inside a wall's clearance at (" << point.x << ", " << point.y << ")";
+			}
+		}
+		EXPECT_GE(offered, 10) << "test setup: too few wander points were offered to judge";
+	}
+
 	// A route to water that found no known way is a verdict, held while nothing changes, and forgotten
 	// once a wall beside the water goes: removing a wall moves the connectivity epoch.
 	TEST_F(AIDecisionWallTest, FailedRouteToAFarTargetClearsWhenAWallBesideItGoes) {
