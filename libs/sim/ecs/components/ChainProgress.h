@@ -67,9 +67,9 @@ namespace ecs {
 	/// What the player sees a running chain as until whoever started it names it.
 	inline constexpr const char* kRunningChainLabel = "Busy";
 
-	/// The kind of entry a chain's option came from, which the decision's identity rule compares. None for a chain the
-	/// decision does not offer (an order).
-	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle };
+	/// The kind of entry a chain's option came from, which the decision's identity rule compares. None for a chain no
+	/// entry offers.
+	enum class ChainEntryKind : uint8_t { None, Need, Work, Idle, Order };
 
 	struct ChainProgress {
 		/// How deep `run` and unmet `have` steps may nest; deeper is a load error (resolveChainEntries).
@@ -78,9 +78,10 @@ namespace ecs {
 		std::array<ChainFrame, kMaxDepth> frames{};
 		/// Frames in use; 0 while no chain runs.
 		uint8_t depth = 0;
-		/// The entry the chain's option came from: its kind, and for work the work entry.
-		ChainEntryKind						   entryKind = ChainEntryKind::None;
-		assets::EntryHandle<assets::WorkEntry> work;
+		/// The entry the chain's option came from: its kind, for work the work entry, and for an order the order entry.
+		ChainEntryKind							entryKind = ChainEntryKind::None;
+		assets::EntryHandle<assets::WorkEntry>	work;
+		assets::EntryHandle<assets::OrderEntry> order;
 		/// The needs the option serves, a bit per slot of the colonist's need list; none for work, idle, and orders.
 		NeedMask needs = 0;
 		/// The option's targets, which `<go to>` and `<do on>` name.
