@@ -1091,7 +1091,7 @@ namespace world_sim {
 			out << (first ? "" : ",") << "{\"x\":" << point.x << ",\"y\":" << point.y << ",\"onMesh\":" << flag(m_ctx.navigation->isOnMesh(meters))
 				<< ",\"valid\":" << flag(m_ctx.navigation->isValidPosition(meters)) << ",\"buildable\":"
 				<< flag(m_ctx.navigation->isPointBuildableOnceCleared(meters)) << ",\"buildableNow\":"
-				<< flag(m_ctx.navigation->isPointBuildableNow(meters));
+				<< flag(m_ctx.navigation->isAreaBuildableNow({meters}));
 			first = false;
 			const world::Chunk* chunk = m_ctx.chunks->getChunk(world::worldToChunk({point.x, point.y}));
 			if (chunk == nullptr || !chunk->isReady()) {
@@ -1282,7 +1282,7 @@ namespace world_sim {
 			pts.push_back(pts.front()); // close the loop so the chain encloses
 		}
 
-		// The WHOLE chain must lie on clear buildable land, every point of every segment. A segment
+		// The WHOLE chain must lie on buildable land, every point of every segment. A segment
 		// that bridges water or a ford between two on-land points refuses the whole placement (stamp
 		// nothing). Checked AFTER the close-loop append so the closing segment (last->first) is
 		// validated too.

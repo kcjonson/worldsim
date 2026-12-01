@@ -17,8 +17,8 @@ Fresh launch (Quick Start). Full launch and environment setup in [../README.md](
 
 ## Setup
 
-Turn reveal on (`/api/dev/reveal?on=1`). The ground near the landing is dotted with trees, and a wall
-loop is refused over one, so stand the loops on a built foundation, 20 x 7 m
+Turn reveal on (`/api/dev/reveal?on=1`). The ground near the landing is dotted with trees, which a
+foundation clears, so stand the loops on a built foundation, 20 x 7 m
 (`/api/dev/foundation?pts=12,-7;32,-7;32,0;12,0&material=Wood&built=1`, no colonist needed), then wait
 two seconds, since a loop stamped the instant it is built is refused. Its inside has room for 5 x 5 m
 twice, 10 m or more apart: the first spot's corner is `X0,Y0` = 14,-6 and the second's `X1,Y1` = 26,-6.

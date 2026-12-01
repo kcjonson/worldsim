@@ -63,6 +63,8 @@
 #include "../SetDownSpotCallback.h"
 #include "../components/StructureBlueprint.h"
 
+#include <assets/placement/SpatialIndex.h>
+
 #include <glm/vec2.hpp>
 
 #include <cstddef>
@@ -189,15 +191,16 @@ namespace ecs {
 		uint32_t creditMaterialToSites(const std::string& defName, uint32_t amount);
 
 	  private:
-		/// The foundation's footprint, its ring: the one definition of "inside the footprint" for the
-		/// clear gate, the clear goal a colonist serves, and baring the ground.
+		/// The foundation's footprint, its ring: what the clear gate, the clear goal a colonist serves, and
+		/// baring the ground all measure against (FootprintBounds::overlappedBy and blockedBy).
 		[[nodiscard]] FootprintBounds footprintBounds(uint64_t foundationId) const;
 
 		/// A runtime-spawned harvestable (an ECS entity, not in the placement index): a colonist
 		/// remembers it like placed flora, so it blocks a site and serves its clear goal the same way.
+		/// `placed` is it as the nav mesh reads it (position, turn, scale, age class).
 		struct SpawnedHarvestable {
-			uint32_t  defNameId = 0;
-			glm::vec2 position{0.0F, 0.0F};
+			uint32_t			 defNameId = 0;
+			assets::PlacedEntity placed;
 		};
 
 		/// Collect every spawned harvestable into m_spawnedHarvestables, once per pass that has a
@@ -205,11 +208,12 @@ namespace ecs {
 		/// those few rather than of every entity.
 		void gatherSpawnedHarvestables();
 
-		/// True while nothing in the world blocks the footprint (FootprintBounds::blockedBy), placed
-		/// flora and spawned harvestables (m_spawnedHarvestables, gathered this pass) alike: the set
-		/// the clear goal is served by. A footprint over a chunk whose flora isn't placed yet is not known
-		/// clear and reads false.
-		[[nodiscard]] bool isFootprintClear(uint64_t foundationId) const;
+		/// True while no harvestable in the world is on the footprint (FootprintBounds::overlappedBy),
+		/// placed flora and spawned harvestables (m_spawnedHarvestables, gathered this pass) alike. Fills
+		/// `bounds.reachers` with those standing outside the ring with a body over it, so the clear goal
+		/// is served by exactly the set this waits on. A footprint over a chunk whose flora isn't placed
+		/// yet is not known clear and reads false.
+		[[nodiscard]] bool isFootprintClear(FootprintBounds& bounds) const;
 
 		/// True once the wall segment's host foundation is Built. Walls draw on a
 		/// foundation blueprint but only BUILD after the foundation finishes (design:
@@ -295,11 +299,11 @@ namespace ecs {
 		/// True (ungated) when there is no ConstructionWorld wired (headless contexts).
 		[[nodiscard]] bool deconstructDependentsCleared(const Structure& structure) const;
 
-		/// Emit the blueprint's one Clear CHILD under the umbrella, unless it already has one.
-		/// Any Harvestable a colonist knows inside the footprint serves it; each served harvest
-		/// removes its blocker but records nothing, so the goal stands until the footprint is clear
-		/// and update() retires it then.
-		void emitClearGoals(EntityID blueprintEntity, uint64_t foundationId, uint64_t umbrellaGoalId);
+		/// Emit the blueprint's one Clear CHILD under the umbrella, or give the one it has `bounds`, the
+		/// gate's latest scan. Any harvestable a colonist knows on the footprint serves it; each served
+		/// harvest removes its blocker but records nothing, so the goal stands until the footprint is
+		/// clear and update() retires it then.
+		void emitClearGoals(EntityID blueprintEntity, const FootprintBounds& bounds, uint64_t umbrellaGoalId);
 
 		/// While materials are due, the umbrella accepts each material the site still lacks (any
 		/// colonist carrying it may deliver it), and one Harvest CHILD per such material marks that

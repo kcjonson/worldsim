@@ -54,6 +54,7 @@ namespace ecs::test {
 		constexpr const char* kBush = "Flora_ClearTestBush";
 		constexpr uint32_t	  kTestRngSeed = 42;
 		constexpr const char* kGrass = "Groundcover_ClearTestGrass";
+		constexpr const char* kRock = "Rock_ClearTestRock";
 
 		/// An 8 m square with its north-east quarter notched out: the floor is x 0-8 by y 0-4 and x 0-4 by y 4-8.
 		geometry::Ring lShapedRing() {
@@ -190,6 +191,45 @@ namespace ecs::test {
 				processed.insert(coord);
 			}
 
+			/// Give the test tree a trunk (a 0.4 m square collider), and register a rock with the same collider that is
+			/// not harvestable.
+			void giveTreesTrunks() {
+				auto&					registry = assets::AssetRegistry::Get();
+				assets::AssetDefinition trunked = *registry.getDefinition(kTree);
+				trunked.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+				registry.registerTestDefinition(std::move(trunked));
+				assets::AssetDefinition rock;
+				rock.defName = kRock;
+				rock.label = "Clear Test Rock";
+				rock.setCollisionAllClasses({.type = assets::CollisionShapeType::Rect, .halfExtentsMeters = {0.2F, 0.2F}});
+				registry.registerTestDefinition(std::move(rock));
+			}
+
+			/// Place `things` in the chunk at the origin, and bare ground in the three chunks west and south of it,
+			/// where a collider reaching a site at the origin could stand.
+			void placeAroundTheOrigin(const std::vector<assets::PlacedEntity>& things) {
+				assets::SpatialIndex index;
+				for (const assets::PlacedEntity& thing : things) {
+					index.insert(thing);
+				}
+				assets::AsyncChunkPlacementResult result;
+				result.coord = world::worldToChunk({1.0F, 1.0F});
+				result.spatialIndex = std::move(index);
+				executor.storeChunkResult(std::move(result));
+				processed.insert(world::worldToChunk({1.0F, 1.0F}));
+				for (const glm::vec2 neighbour : {glm::vec2{-1.0F, -1.0F}, glm::vec2{-1.0F, 1.0F}, glm::vec2{1.0F, -1.0F}}) {
+					placeBareChunk(neighbour);
+				}
+			}
+
+			static assets::PlacedEntity placed(const char* defName, glm::vec2 position, float rotation = 0.0F) {
+				assets::PlacedEntity thing;
+				thing.defName = defName;
+				thing.position = position;
+				thing.rotation = rotation;
+				return thing;
+			}
+
 			/// Place the chunk under `at` with nothing growing in it, as world generation would for bare ground.
 			void placeBareChunk(glm::vec2 at) {
 				assets::AsyncChunkPlacementResult result;
@@ -312,6 +352,71 @@ namespace ecs::test {
 		EXPECT_TRUE(blueprint.materialsComplete());
 	}
 
+	// A tree standing just outside the footprint with its trunk over the edge is on the site: it is cleared before the
+	// site leaves Clearing, so nothing built on the foundation, a wall along that edge included, stands in it. The trunk
+	// is its collider as the nav mesh cuts it, a 0.4 m square padded to 0.5 m, turned as the tree is. One whose padded
+	// trunk, pad and all, stops 2 cm short of the edge is left, though a disc round its farthest corner would reach over it, and the
+	// clear goal a colonist serves names exactly the trees the gate waits on.
+	TEST_F(FootprintClearingTest, ATrunkOverTheEdgeIsClearedAndOneClearOfItIsLeft) {
+		giveTreesTrunks();
+		const glm::vec2 overTheEdge{8.1F, 4.0F};
+		const glm::vec2 clearOfTheEdge{8.27F, 2.0F};
+		const glm::vec2 turnedOverIt{8.3F, 6.0F}; // square on, 5 cm clear; turned 45 degrees, its corner is over
+		const glm::vec2 padOverIt{8.23F, 7.2F};	  // the collider 3 cm clear, its pad 2 cm over
+		placeAroundTheOrigin(
+			{placed(kTree, overTheEdge), placed(kTree, clearOfTheEdge), placed(kTree, turnedOverIt, 0.785398F), placed(kTree, padOverIt)}
+		);
+		createColonist({9.0F, 3.0F}, {overTheEdge, clearOfTheEdge, turnedOverIt, padOverIt});
+
+		ASSERT_TRUE(runUntil([] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty(); }));
+		const GoalTask* clear = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).front();
+		auto&			registry = assets::AssetRegistry::Get();
+		const uint32_t	tree = registry.getDefNameId(kTree);
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, overTheEdge));
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, turnedOverIt));
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, padOverIt)) << "the mesh holds the pad, so it is on the site";
+		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, clearOfTheEdge))
+			<< "the goal offers no tree the gate does not wait on";
+
+		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }))
+			<< "the trunks over the edge are cleared";
+		EXPECT_FALSE(treeStands(overTheEdge));
+		EXPECT_FALSE(treeStands(turnedOverIt));
+		EXPECT_FALSE(treeStands(padOverIt));
+		EXPECT_TRUE(treeStands(clearOfTheEdge)) << "a trunk clear of the edge is not the site's";
+	}
+
+	// The same along an edge at 45 degrees, a diamond footprint: a trunk 0.2 m off the edge reaches over it (the padded
+	// square's half-diagonal is 0.354 m), one 0.4 m off does not.
+	TEST_F(FootprintClearingTest, ATrunkOverAnEdgeAtAnAngleIsClearedAndOneClearOfItIsLeft) {
+		giveTreesTrunks();
+		reshapeSite({{4000, 0}, {8000, 4000}, {4000, 8000}, {0, 4000}});
+		const glm::vec2 onTheEdge{6.0F, 2.0F};
+		const glm::vec2 outward{0.70710678F, -0.70710678F};
+		const glm::vec2 overTheEdge = onTheEdge + outward * 0.2F;
+		const glm::vec2 clearOfTheEdge = onTheEdge - glm::vec2{0.70710678F, 0.70710678F} + outward * 0.4F;
+		placeAroundTheOrigin({placed(kTree, overTheEdge), placed(kTree, clearOfTheEdge)});
+		createColonist({9.0F, 3.0F}, {overTheEdge, clearOfTheEdge});
+
+		EXPECT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::AwaitingMaterials; }));
+		EXPECT_FALSE(treeStands(overTheEdge));
+		EXPECT_TRUE(treeStands(clearOfTheEdge));
+	}
+
+	// Something on the site that is not harvestable is no clear work and does not hold the site, but goes as building
+	// starts when its body reaches over the edge; one clear of the edge stays.
+	TEST_F(FootprintClearingTest, ARockOverTheEdgeGoesAsBuildingStartsAndOneClearOfItStays) {
+		giveTreesTrunks();
+		world->getComponent<StructureBlueprint>(site)->required.clear();
+		const glm::vec2 overTheEdge{8.1F, 4.0F};
+		const glm::vec2 clearOfTheEdge{8.27F, 2.0F};
+		placeAroundTheOrigin({placed(kRock, overTheEdge), placed(kRock, clearOfTheEdge)});
+
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }));
+		EXPECT_FALSE(treeStands(overTheEdge, kRock));
+		EXPECT_TRUE(treeStands(clearOfTheEdge, kRock));
+	}
+
 	// The clear goal names no single blocker: when one blocker goes some other way (a craft Harvest
 	// fells it), the goal is served by the next one.
 	TEST_F(FootprintClearingTest, ClearGoalOutlivesABlockerRemovedElsewhere) {
@@ -340,6 +445,38 @@ namespace ecs::test {
 
 		EXPECT_TRUE(runUntil([&] { return !treeStands(trees[1]); })) << "the known blocker is cleared";
 		EXPECT_TRUE(treeStands(trees[0])) << "the unknown blocker is left for when someone sees it";
+		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
+	}
+
+	// A spawned tree's body is read turned and scaled as the nav mesh reads it: 0.45 m outside the edge, square on and
+	// at scale 1 its padded trunk stops 0.2 m short, but turned 45 degrees at scale 1.5 its corner reaches over, so it
+	// holds the site and the clear goal names it; the plain one beside it does not.
+	TEST_F(FootprintClearingTest, ASpawnedTrunkTurnedAndScaledOverTheEdgeHoldsTheSite) {
+		giveTreesTrunks();
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition grown = *registry.getDefinition(kTree);
+		grown.placement.scale.max = 1.5F; // a tree may stand that large, so the search for what reaches a site looks that far
+		registry.registerTestDefinition(std::move(grown));
+		placeAroundTheOrigin({});
+		const auto spawnTree = [&](glm::vec2 at, float radians, float scale) {
+			const EntityID tree = world->createEntity();
+			world->addComponent<Position>(tree, Position{at});
+			Appearance appearance{kTree};
+			appearance.scale = scale;
+			world->addComponent<Appearance>(tree, std::move(appearance));
+			world->addComponent<Rotation>(tree, Rotation{radians});
+		};
+		const glm::vec2 turnedAndScaled{8.45F, 4.0F};
+		const glm::vec2 plain{8.45F, 6.0F};
+		spawnTree(turnedAndScaled, 0.785398F, 1.5F);
+		spawnTree(plain, 0.0F, 1.0F);
+
+		ASSERT_TRUE(runUntil([] { return !GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).empty(); }))
+			<< "the turned, scaled trunk holds the site";
+		const GoalTask* clear = GoalTaskRegistry::Get().getGoalsOfType(GoalType::Clear).front();
+		const uint32_t	tree = registry.getDefNameId(kTree);
+		EXPECT_TRUE(clear->clearFootprint->blockedBy(registry, tree, turnedAndScaled));
+		EXPECT_FALSE(clear->clearFootprint->blockedBy(registry, tree, plain));
 		EXPECT_EQ(phase(), StructureBlueprint::BuildPhase::Clearing);
 	}
 

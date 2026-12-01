@@ -201,7 +201,7 @@ TEST_F(PlacementFordTest, TargetInTheCreekIsRefusedAndBesideItIsPlaced) {
 
 	// The centre is on the bank, the footprint reaches into the creek.
 	const glm::vec2 overhanging{10.0F, kCreekY + kCreekHalfWidthMeters + kBoxHalfExtent * 0.5F};
-	ASSERT_TRUE(navigation->isPointBuildableNow(overhanging));
+	ASSERT_TRUE(navigation->isAreaBuildableNow({overhanging}));
 	hover(overhanging);
 	EXPECT_FALSE(placement->ghostValid()) << "the footprint is tested, not only its centre";
 
@@ -704,7 +704,7 @@ namespace {
 
 TEST_F(PlacementUnbuiltSiteTest, TargetInsideTheSiteIsRefusedAndOutsideItIsPlaced) {
 	const glm::vec2 inside{4.0F, 8.0F};
-	ASSERT_TRUE(navigation->isPointBuildableNow(inside)) << "bare ground: only the site rules it out";
+	ASSERT_TRUE(navigation->isAreaBuildableNow({inside})) << "bare ground: only the site rules it out";
 	hover(inside);
 	EXPECT_FALSE(placement->ghostValid());
 	EXPECT_FALSE(placement->handleRelease());
@@ -888,7 +888,7 @@ TEST_F(PlacementFordTest, ACrateBesideAStationOnTheBankIsOffTheCreek) {
 	seen.world.update(0.016F);
 	const glm::vec2 crafterAt{stationAt.x, stationAt.y + 0.75F};
 	ASSERT_TRUE(navigation->isValidPosition({crafterAt.x, kCreekY})) << "the creek is a ford, walkable ground";
-	ASSERT_FALSE(navigation->isPointBuildableNow({crafterAt.x, kCreekY}));
+	ASSERT_FALSE(navigation->isAreaBuildableNow({glm::vec2{crafterAt.x, kCreekY}}));
 
 	const glm::vec2 crafted = worldview::packagedFootprintCenter(placement->crateSetDownSpot(crafterAt, {}));
 	EXPECT_TRUE(navigation->isAreaBuildableNow(construction::takenIn(crateBox(crafted))))

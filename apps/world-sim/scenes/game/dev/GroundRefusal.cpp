@@ -15,10 +15,10 @@ namespace world_sim {
 	}
 
 	std::string wallChainGroundRefusal(const ecs::NavigationSystem* navigation, const std::vector<Foundation::Vec2>& pts) {
-		if (navigation == nullptr || navigation->isLineBuildableNow(Foundation::toGlmVec2(pts))) {
+		if (navigation == nullptr || navigation->isLineBuildableOnceCleared(Foundation::toGlmVec2(pts))) {
 			return {};
 		}
-		return "walls: chain not on clear buildable ground (water, a fordable stream, a placed obstacle, or ground no mover has meshed)";
+		return "walls: chain not on buildable ground (water, a fordable stream, or ground no mover has meshed)";
 	}
 
 	std::string spawnGroundRefusal(
