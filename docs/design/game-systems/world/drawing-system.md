@@ -5,7 +5,7 @@ One set of drawing tools for everything the player draws on the ground, such as 
 ## Design pillars
 
 1. **No grid, anywhere.** The world is deliberately not gridded. Nothing snaps to a grid and no tool offers one; a point lands on existing geometry when existing geometry is near, and otherwise where the pointer is.
-2. **Three levels of drawing.** A new player meets the simplest tool first, a two-click rectangle, and freeform drawing with every helper on is one choice away. A first colony shouldn't die, and a first-time player shouldn't leave, because the tools asked too much at once.
+2. **Three levels of drawing.** A new player meets the simplest tool first, a two-click rectangle. A brush is the next step up, for areas that follow the land, and freeform drawing, point by point, is the most control. A first colony shouldn't die, and a first-time player shouldn't leave, because the tools asked too much at once.
 3. **Adjacency kept, style escapable.** Landing on an existing corner or edge is adjacency, and in Freeform and Polyline it holds under Alt. Everything else that moves the pointer (guides, angle steps, common lengths, rounding) is style, and holding Alt drops it. Rectangle under Alt takes the raw pointer, adjacency included, and Paint has no snapping at all.
 4. **What the preview shows is what the commit makes.** A part the commit would refuse reads red with its reason as it's drawn, and the click places nothing. Nothing is refused after the fact.
 5. **One model for every use.** The same modes, keys, snaps, and Modify work the same way wherever they appear. A use picks which modes it offers; it never redefines one.
@@ -53,8 +53,10 @@ A use declares:
 ## Levels of drawing
 
 1. **Basic: Rectangle.** Two clicks, or a drag, make an axis-aligned rectangle. Each corner lands on existing snap geometry when it's near, and otherwise where the pointer is; the sides come out round.
-2. **Freeform, helpers off.** Any polygon, point by point. It still lands on existing corners and edges, closes on its first point, and rounds segment lengths; nothing else pulls the pointer.
-3. **Freeform with helpers**, what Freeform starts with. Each helper in [Drawing Settings](#drawing-settings) switches on one kind of snapping together with what it draws. They are independent: a player can take one, several, or all.
+2. **Paint**, where the use offers it. A brush follows the pointer and the area is what it passes over: one movement, nothing to place point by point, and nothing snaps.
+3. **Freeform.** Any polygon, point by point, the most control. It starts with every helper in [Drawing Settings](#drawing-settings) on, each switching on one kind of snapping together with what it draws. They are independent: a player can take one, several, or all. With every helper off it still lands on existing corners and edges, closes on its first point, and rounds segment lengths; nothing else pulls the pointer.
+
+A use without Paint, a foundation for one, goes from Rectangle straight to Freeform.
 
 Polyline follows the same helper settings as Freeform, and with every helper off keeps its adjacency snaps and length rounding, which is its basic level. Paint has no helpers.
 
@@ -281,7 +283,7 @@ One rule: solid means geometry, dotted and part transparent means alignment, sma
 
 A horizontal strip docked above the gameplay bar while a drawing tool is active. The shared parts, in order:
 
-- **Mode picker**, for a use with more than one mode: Rectangle ("Two corners"), Freeform ("Point by point"), Paint ("Brush"). The pick is the use's mode in Drawing Settings, so the use opens in it next time, in this game and the next.
+- **Mode picker**, for a use with more than one mode: Rectangle ("Two corners"), Paint ("Brush"), Freeform ("Point by point"), in that order. The pick is the use's mode in Drawing Settings, so the use opens in it next time, in this game and the next.
 - **Add and Subtract toggle**, in Modify.
 - **Brush**, in Paint: the shape (circle or square) and the size readout with smaller and larger buttons.
 - **The use's own controls and readouts**: material and cost for a foundation, thickness for a wall, crop and predicted harvest for a field. Freeform adds the point count, which Rectangle and Paint leave out.
@@ -293,7 +295,7 @@ A Drawing Settings pane in the game's Settings holds the player's choices about 
 
 ### Presets
 
-Three buttons lead the pane, under its heading and above the first switch, for the three levels of drawing:
+Three buttons lead the pane, under its heading and above the first switch, each setting the tool and its helpers in one press:
 
 - **Basic**: Rectangle, every helper off.
 - **Freeform**: Freeform, every helper off.
@@ -402,3 +404,4 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **An addition attaches to the shape at two points, a closed polygon one of whose sides is the existing shape**, from the owner, 2026-11-30: "note that adding must attach in two points to the current shape, must be a closed polygon where one segment is the existing shape." This replaces an addition that overlaps the target.
 - **No holes; a cut attaches at two points too**, from the owner, 2026-11-30: "and since we don't allow holes, I guess that logic applies to remove/cut as well." This removes holes from fields and from every other use, and a cut that would split a shape.
 - **Modify shrinks foundations too, blueprint and built, taking the walls and objects on the removed part with it**, from the owner, 2026-11-30: "modify should be able to shrink foundations (and blueprint foundations) and should demolish the walls that overlap the removed part and uninstall any objects that were installed in that part." This replaces "Built foundations never shrink" and a blueprint cut refused once materials are delivered or under a hosted wall. Chosen in this spec, not by the owner: whole wall segments go when their footprint overlaps the removed part, with their openings; the order objects, openings, walls, floor; the refund and the dropped materials as for demolition and cancellation; one pending change at a time; the strip's list of what a cut takes.
+- **Paint is the second level of drawing and Freeform the third**, from the owner, 2026-11-30: "arguably paint is level 2 of complecity and poly is level 3". The mode picker lists Rectangle, Paint, Freeform in that order, chosen in this spec; the presets keep setting Rectangle or Freeform and the helpers.
