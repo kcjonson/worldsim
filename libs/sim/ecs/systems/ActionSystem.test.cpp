@@ -1631,7 +1631,7 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	ASSERT_NE(containerStore, nullptr);
 	EXPECT_EQ(containerStore->getQuantity("Wood"), 10U)
 		<< "The carried wood landed in the storage container (deadlock resolved, storage container fills)";
-	EXPECT_GT(containerStore->getQuantity("Wood"), 0U) << "Storage containerreceived wood -- no longer stuck empty";
+	EXPECT_GT(containerStore->getQuantity("Wood"), 0U) << "Storage container received wood -- no longer stuck empty";
 	EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), carried - 10U)
 		<< "Colonist keeps the armful remainder beyond the haul quantity";
 }
@@ -2225,7 +2225,7 @@ TEST_F(FellingTest, PartialRoomSplitsBetweenStorageContainerAndGround) {
 	world->addComponent<Packaged>(packagedContainer, Packaged{});
 	pickUpPackagedHoldingWood(colonist);
 
-	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 40U) << "Storage containerfilled to Wood's 40 cap";
+	EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 40U) << "Storage container filled to Wood's 40 cap";
 	EXPECT_EQ(world->getComponent<Inventory>(packagedContainer)->getQuantity("Wood"), 0U);
 	EXPECT_EQ(dropCalls, 1);
 	EXPECT_EQ(lastDropQty, 4U) << "14 - 10 stored = 4 dropped";

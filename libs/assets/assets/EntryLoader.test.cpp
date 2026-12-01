@@ -542,6 +542,10 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<query id="q"><from capability="drinkable" place="here"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from> names more than one source (capability, place); give exactly one of capability, kind, item, "
 		 "yields, pile, container, place, goal"},
+		{R"(<query id="q"><from box="edible"/><weigh fact="distance" by="-1"/></query>)",
+		 "<query id=\"q\"> row 1 <from> names no source; give exactly one of capability, kind, item, yields, pile, container, place, goal"},
+		{R"(<query id="q"><from container="edible" box="edible"/><weigh fact="distance" by="-1"/></query>)",
+		 "<query id=\"q\"> row 1 <from>: unknown attribute 'box'"},
 		{R"(<query id="q"><from goal="destination"/><weigh fact="distance" by="-1"/></query>)",
 		 "<query id=\"q\"> row 1 <from> goal \"destination\" reads the goal a work option serves, which only a query in work/ has"},
 		{R"(<query id="q"><from item="Wod"/><weigh fact="distance" by="-1"/></query>)",

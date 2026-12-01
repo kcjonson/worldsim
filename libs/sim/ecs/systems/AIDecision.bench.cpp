@@ -276,7 +276,7 @@ namespace {
 
 		// A storage container stocking wood by cutting, toward a minimum far above what one cut lands.
 		const glm::vec2		containerAt{10.0F, 10.0F};
-		const ecs::EntityID container =world.createEntity();
+		const ecs::EntityID container = world.createEntity();
 		world.addComponent<ecs::Position>(container, ecs::Position{containerAt});
 		world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainerDef, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world.addComponent<ecs::Inventory>(container, ecs::Inventory::createForStorage());

@@ -312,11 +312,11 @@ namespace ecs::test {
 
 		/// Create the ordinary umbrella Haul goal (StorageGoalSystem-owned) that a storage
 		/// storage container raises when it wants items. This is the goal whose evaluation runs the pull scan.
-		uint64_t makeUmbrellaGoal(EntityID destStorageContainer, glm::vec2 destPos, uint32_t itemDefNameId) {
+		uint64_t makeUmbrellaGoal(EntityID destinationContainer, glm::vec2 destPos, uint32_t itemDefNameId) {
 			GoalTask haul;
 			haul.type = GoalType::Haul;
 			haul.owner = GoalOwner::StorageGoalSystem;
-			haul.destinationEntity = destStorageContainer;
+			haul.destinationEntity = destinationContainer;
 			haul.destinationPosition = destPos;
 			haul.acceptedDefNameIds = {itemDefNameId};
 			haul.status = GoalStatus::Available;
@@ -2501,8 +2501,8 @@ namespace ecs::test {
 		// Dest B (High) wants Wood. Repro mirrors the in-game report (A Low 30, B High min 20).
 		const glm::vec2 srcPos{2.0F, 0.0F};
 		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID srcStorageContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/30);
-		const EntityID destStorageContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/20);
+		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/30);
+		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/20);
 
 		// Colonist standing ON the source storage container, mid-carry: a two-hand Wood armful in hands, task on its
 		// deposit leg (phase 2) heading to the dest storage container. priorityTier opportunistic_work = the stocking
@@ -2512,7 +2512,7 @@ namespace ecs::test {
 		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
 		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
 
-		const uint64_t haulId = makeUmbrellaGoal(destStorageContainer, destPos, woodId);
+		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
 
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
@@ -2528,9 +2528,9 @@ namespace ecs::test {
 		task->haulGoalId = haulId;
 		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
 		task->haulQuantity = 14;
-		task->haulSourceStorageId = static_cast<uint64_t>(srcStorageContainer);
+		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
 		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destStorageContainer);
+		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
 		task->haulTargetPosition = destPos;
 		task->haulFromInventory = false;
 		task->targetPosition = destPos; // the deposit leg targets B; the fresh pull option targets A
@@ -2551,7 +2551,7 @@ namespace ecs::test {
 		// The colonist must HOLD the in-flight delivery: still hauling the same Wood to storage container B, with the
 		// armful still in hands. No switch, no drop loop.
 		EXPECT_EQ(task->type, TaskType::Haul) << "stays on the haul (did not switch tasks)";
-		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destStorageContainer)) << "still delivering to the dest storage container";
+		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destinationContainer)) << "still delivering to the dest storage container";
 		EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x) << "still targeting the deposit leg, not re-pointed at A";
 		EXPECT_TRUE(inventory->isHolding("Wood")) << "the two-hand armful stayed in hands (not dropped)";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "the full armful is intact -- nothing dropped";
@@ -2583,9 +2583,9 @@ namespace ecs::test {
 		// Source A (Low) is at its OWN min (held == minAmount == 8) -> 0 drainable -> NO pull offered.
 		const glm::vec2 srcPos{2.0F, 0.0F};
 		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID srcStorageContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
+		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
 		// Dest B (High) holds 13 and takes up to 20: it still wants 7 of the 14 carried.
-		const EntityID destStorageContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20, /*max=*/20);
+		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20, /*max=*/20);
 
 		// Colonist mid-carry: a two-hand Wood armful in hands, task on its deposit leg (phase 2) to B.
 		auto colonist = createColonist(srcPos);
@@ -2593,7 +2593,7 @@ namespace ecs::test {
 		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
 		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
 
-		const uint64_t haulId = makeUmbrellaGoal(destStorageContainer, destPos, woodId);
+		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
 
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
@@ -2609,9 +2609,9 @@ namespace ecs::test {
 		task->haulGoalId = haulId;
 		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
 		task->haulQuantity = 14;
-		task->haulSourceStorageId = static_cast<uint64_t>(srcStorageContainer);
+		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
 		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destStorageContainer);
+		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
 		task->haulTargetPosition = destPos;
 		task->haulFromInventory = false;
 		task->targetPosition = destPos;
@@ -2628,14 +2628,14 @@ namespace ecs::test {
 		ASSERT_NE(selected, nullptr);
 		EXPECT_EQ(selected->taskType, TaskType::Haul) << "the armful's carry-in to B outranks Wander";
 		EXPECT_TRUE(selected->haulFromInventory);
-		EXPECT_EQ(selected->haulDestinationId, static_cast<uint64_t>(destStorageContainer));
+		EXPECT_EQ(selected->haulDestinationId, static_cast<uint64_t>(destinationContainer));
 		EXPECT_EQ(selected->haulQuantity, 7U) << "sized to what B still takes";
 
 		// It is the delivery the colonist is already on: kept as it is, not cleared and re-selected.
 		EXPECT_EQ(task->type, TaskType::Haul);
 		EXPECT_FALSE(task->haulFromInventory) << "the deposit leg was kept, not replaced by a fresh carry-in";
 		EXPECT_EQ(task->chainStep, 1);
-		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destStorageContainer)) << "still delivering to the dest storage container";
+		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destinationContainer)) << "still delivering to the dest storage container";
 		EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x) << "still targeting the deposit leg (container B)";
 		EXPECT_TRUE(inventory->isHolding("Wood")) << "the two-hand armful stayed in hands (not stranded by a wander)";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "the full armful is intact -- nothing dropped";
@@ -2648,7 +2648,7 @@ namespace ecs::test {
 		for (int frame = 0; frame < 20 && task->type == TaskType::Haul; ++frame) {
 			world->update(0.25F);
 		}
-		EXPECT_EQ(world->getComponent<Inventory>(destStorageContainer)->getQuantity("Wood"), 20U) << "never past the configured max";
+		EXPECT_EQ(world->getComponent<Inventory>(destinationContainer)->getQuantity("Wood"), 20U) << "never past the configured max";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 7U) << "the surplus stays carried";
 	}
 
@@ -2674,8 +2674,8 @@ namespace ecs::test {
 
 		const glm::vec2 srcPos{2.0F, 0.0F};
 		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID srcStorageContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
-		const EntityID destStorageContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20);
+		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
+		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20);
 
 		auto colonist = createColonist(srcPos);
 		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
@@ -2688,7 +2688,7 @@ namespace ecs::test {
 		needsForPreempt->get(NeedType::Digestion).value = 100.0F;
 		needsForPreempt->get(NeedType::Hunger).value = 5.0F; // critical -> critical_need
 
-		const uint64_t haulId = makeUmbrellaGoal(destStorageContainer, destPos, woodId);
+		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
 
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		ASSERT_NE(inventory, nullptr);
@@ -2705,9 +2705,9 @@ namespace ecs::test {
 		task->haulGoalId = haulId;
 		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
 		task->haulQuantity = carried;
-		task->haulSourceStorageId = static_cast<uint64_t>(srcStorageContainer);
+		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
 		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destStorageContainer);
+		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
 		task->haulTargetPosition = destPos;
 		task->haulFromInventory = false;
 		task->targetPosition = destPos;
@@ -4384,7 +4384,7 @@ namespace ecs::test {
 			addKnownEntity(colonist, {-2.0F - static_cast<float>(i), 0.0F}, trinketId, assets::CapabilityType::Carryable);
 		}
 
-		const auto makeStorageContainer = [&](glm::vec2 at, std::vector<StorageRule> rules) {
+		const auto makeStorageContainerWithRules = [&](glm::vec2 at, std::vector<StorageRule> rules) {
 			auto container = world->createEntity();
 			world->addComponent<Position>(container, Position{at});
 			world->addComponent<Inventory>(container, Inventory::createForStorage());
@@ -4400,7 +4400,7 @@ namespace ecs::test {
 		GoalTask category;
 		category.type = GoalType::Haul;
 		category.owner = GoalOwner::StorageGoalSystem;
-		category.destinationEntity = makeStorageContainer(categoryAt, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial},
+		category.destinationEntity = makeStorageContainerWithRules(categoryAt, {StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial},
 														  StorageRule{.defName = "Bread", .category = assets::ItemCategory::Food}});
 		category.destinationPosition = categoryAt;
 		category.acceptedCategory = assets::ItemCategory::RawMaterial;
@@ -4410,7 +4410,7 @@ namespace ecs::test {
 		GoalTask named;
 		named.type = GoalType::Haul;
 		named.owner = GoalOwner::StorageGoalSystem;
-		named.destinationEntity = makeStorageContainer(namedAt, {StorageRule{.defName = "Pellet", .category = assets::ItemCategory::RawMaterial}});
+		named.destinationEntity = makeStorageContainerWithRules(namedAt, {StorageRule{.defName = "Pellet", .category = assets::ItemCategory::RawMaterial}});
 		named.destinationPosition = namedAt;
 		named.acceptedDefNameIds = {pelletId, pelletId};
 		named.status = GoalStatus::Available;

@@ -268,7 +268,7 @@ spec, and the `/perf-nightly` skill runs it.
 | # | Name | File |
 |---|------|------|
 | 01 | Craft axe and Storage Box | [scenarios/01-craft-axe-and-box.md](./scenarios/01-craft-axe-and-box.md) |
-| 02 | Stock a storage container with wood | [scenarios/02-stock-box-with-wood.md](./scenarios/02-stock-box-with-wood.md) |
+| 02 | Stock a storage container with wood | [scenarios/02-stock-storage-container-with-wood.md](./scenarios/02-stock-storage-container-with-wood.md) |
 | 03 | Build wood foundation | [scenarios/03-build-wood-foundation.md](./scenarios/03-build-wood-foundation.md) |
 | 04 | Build walls | [scenarios/04-build-walls.md](./scenarios/04-build-walls.md) |
 | 05 | ui-sandbox scene menu and gallery | [scenarios/05-ui-sandbox-menu-and-gallery.md](./scenarios/05-ui-sandbox-menu-and-gallery.md) |
@@ -290,7 +290,7 @@ spec, and the `/perf-nightly` skill runs it.
 | 21 | Colonists wash | [scenarios/21-colonists-wash.md](./scenarios/21-colonists-wash.md) |
 | 22 | Colonists sleep | [scenarios/22-colonists-sleep.md](./scenarios/22-colonists-sleep.md) |
 | 23 | Colonists relieve themselves | [scenarios/23-colonists-relieve-themselves.md](./scenarios/23-colonists-relieve-themselves.md) |
-| 24 | Pull between storage containers | [scenarios/24-box-to-box-pull.md](./scenarios/24-box-to-box-pull.md) |
+| 24 | Pull between storage containers | [scenarios/24-pull-between-storage-containers.md](./scenarios/24-pull-between-storage-containers.md) |
 | 25 | Rotatable items | [scenarios/25-rotatable-items.md](./scenarios/25-rotatable-items.md) |
 | 26 | Colonists build openings | [scenarios/26-colonists-build-openings.md](./scenarios/26-colonists-build-openings.md) |
 | 27 | Landing sites | [scenarios/27-landing-sites.md](./scenarios/27-landing-sites.md) |

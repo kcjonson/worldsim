@@ -159,7 +159,7 @@ namespace world_sim::testing {
 					},
 				});
 				spawned.station = placement->spawnEntity("CraftingArea", {4.0F, 0.0F}, 0);
-				spawned.storageContainer =placement->spawnEntity("StorageBox", {-4.0F, 0.0F}, 0);
+				spawned.storageContainer = placement->spawnEntity("StorageBox", {-4.0F, 0.0F}, 0);
 
 				if (open) {
 					open(*this);

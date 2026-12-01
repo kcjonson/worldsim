@@ -64,7 +64,7 @@ namespace ecs {
 				if (task.needItemDefNameId != 0) {
 					const std::string& food = registry.getDefName(task.needItemDefNameId);
 					if (task.needSourceStorageId != 0) {
-						const auto container =static_cast<EntityID>(task.needSourceStorageId);
+						const auto container = static_cast<EntityID>(task.needSourceStorageId);
 						if (world->getComponent<Inventory>(container) == nullptr || world->hasComponent<Packaged>(container)) {
 							LOG_DEBUG(Engine, "[Action] Food storage container %llu is gone or being moved", static_cast<unsigned long long>(task.needSourceStorageId));
 							action.clear();

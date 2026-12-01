@@ -78,7 +78,7 @@ namespace world_sim {
 			}
 
 			ecs::World				 world;
-			ecs::EntityID			 container =ecs::kInvalidEntity;
+			ecs::EntityID			 container = ecs::kInvalidEntity;
 			StorageConfigDialogModel model;
 		};
 

@@ -334,11 +334,11 @@ namespace queries::test {
 	TEST_F(QueriesTest, StorageContainerRowTakesEveryStorageContainerAndItemTheColonyKnows) {
 		load(R"(<query id="berry_container"><from container="Berry"/><weigh fact="distance" by="-1"/></query>
 			<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>)");
-		const std::vector<KnownStorageContainer> containers ={
-			{.storageContainer =50, .key = 500, .position = {5.0F, 0.0F}, .item = berry, .quantity = 3},
-			{.storageContainer =50, .key = 500, .position = {5.0F, 0.0F}, .item = stew, .quantity = 2},
-			{.storageContainer =51, .key = 510, .position = {2.0F, 0.0F}, .item = stew, .quantity = 1},
-			{.storageContainer =52, .key = 520, .position = {1.0F, 0.0F}, .item = berry, .quantity = 4, .packaged = true},
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 50, .key = 500, .position = {5.0F, 0.0F}, .item = berry, .quantity = 3},
+			{.storageContainer = 50, .key = 500, .position = {5.0F, 0.0F}, .item = stew, .quantity = 2},
+			{.storageContainer = 51, .key = 510, .position = {2.0F, 0.0F}, .item = stew, .quantity = 1},
+			{.storageContainer = 52, .key = 520, .position = {1.0F, 0.0F}, .item = berry, .quantity = 4, .packaged = true},
 		};
 		world.storageContainers = containers;
 
@@ -839,9 +839,9 @@ namespace queries::test {
 	TEST_F(QueriesTest, AMealIsSizedPerItemAndHeldFollowsIt) {
 		const uint32_t meat = registerEdible(assets::AssetRegistry::Get(), "Meat", 50.0F, 0.8F);
 		load(R"(<query id="food_container"><from container="edible"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
-		const std::vector<KnownStorageContainer> containers ={
-			{.storageContainer =60, .key = 600, .position = {3.0F, 0.0F}, .item = berry, .quantity = 2},
-			{.storageContainer =61, .key = 610, .position = {5.0F, 0.0F}, .item = meat, .quantity = 2},
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 60, .key = 600, .position = {3.0F, 0.0F}, .item = berry, .quantity = 2},
+			{.storageContainer = 61, .key = 610, .position = {5.0F, 0.0F}, .item = meat, .quantity = 2},
 		};
 		world.storageContainers = containers;
 		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 60, berry, 1), ecs::TaskType::Haul, "opportunistic_work");
@@ -918,7 +918,7 @@ namespace queries::test {
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		remember({8.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		// A storage container's one stew is another eater's, so the claims are read and stamped.
-		const std::vector<KnownStorageContainer> containers ={{.storageContainer =55, .key = 550, .position = {20.0F, 0.0F}, .item = stew, .quantity = 1}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 55, .key = 550, .position = {20.0F, 0.0F}, .item = stew, .quantity = 1}};
 		world.storageContainers = containers;
 		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 55, stew, 1), ecs::TaskType::FulfillNeed, "critical_need");
 		regrowUntil(100.0);
@@ -1095,7 +1095,7 @@ namespace queries::test {
 			<query id="free_food"><from yields="Berry"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
 		const glm::vec2 containerAt{6.0F, 0.0F};
 		remember(containerAt, kStorageContainerDef, assets::CapabilityType::Storage);
-		const std::vector<KnownStorageContainer> containers ={{.storageContainer =50, .key = keyOf(containerAt, kStorageContainerDef), .position = containerAt, .item = berry, .quantity = 3}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = keyOf(containerAt, kStorageContainerDef), .position = containerAt, .item = berry, .quantity = 3}};
 		world.storageContainers = containers;
 		QueryRequest toContainer = request("food_container");
 		toContainer.keepKey = keyOf(containerAt, kStorageContainerDef);
@@ -1201,7 +1201,7 @@ namespace queries::test {
 		rememberTenThousand(memory, {berry, stew}, 5, false);
 		remember({4.0F, 4.0F}, kWaste, assets::CapabilityType::Waste);
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 1), ecs::TaskType::Harvest, "opportunistic_work");
-		const std::vector<KnownStorageContainer> containers ={{.storageContainer =50, .key = 500, .position = {3.0F, 3.0F}, .item = berry, .quantity = 2}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {3.0F, 3.0F}, .item = berry, .quantity = 2}};
 		world.storageContainers = containers;
 		QueryRequest food = request("food");
 		food.alternates = ecs::kNearestOfCount - 1;
@@ -1519,7 +1519,7 @@ namespace queries::test {
 		remember({1.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({3.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
 		EXPECT_EQ(pickOf(run("stocked")).item, berry);
-		const std::vector<KnownStorageContainer> containers ={{.storageContainer =50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5}};
 		world.storageContainers = containers;
 		world.storageContainersStamp = 1;
 		const QueryCandidate& stocked = pickOf(run("stocked"));
@@ -1531,7 +1531,7 @@ namespace queries::test {
 	TEST_F(QueriesTest, AStorageContainerWithNowhereToStandIsNoSourceButItsStockCounts) {
 		load(R"(<query id="berry_container"><from container="Berry"/><weigh fact="distance" by="-1"/></query>
 			<query id="stocked"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="colony_stock" by="-1"/></query>)");
-		const std::vector<KnownStorageContainer> containers ={{.storageContainer =50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5, .nowhereToStand = true}};
+		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {9.0F, 0.0F}, .item = berry, .quantity = 5, .nowhereToStand = true}};
 		world.storageContainers = containers;
 		world.storageContainersStamp = 1;
 		EXPECT_EQ(run("berry_container").target(), nullptr) << "nobody is sent to it";
@@ -1548,9 +1548,9 @@ namespace queries::test {
 			"",
 			R"(<query id="pull"><from container="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>)"
 		);
-		const std::vector<KnownStorageContainer> containers ={
-			{.storageContainer =50, .key = 500, .position = {2.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 2},
-			{.storageContainer =51, .key = 510, .position = {6.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 0},
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 50, .key = 500, .position = {2.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 2},
+			{.storageContainer = 51, .key = 510, .position = {6.0F, 0.0F}, .item = berry, .quantity = 4, .priority = 0},
 		};
 		world.storageContainers = containers;
 		const QueryGoal goal{.goalId = 9, .destination = 60, .destinationPosition = {20.0F, 0.0F}, .item = berry, .destinationPriority = 2};

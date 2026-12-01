@@ -948,7 +948,7 @@ TEST_F(MultiSystemGoalTest, StockingHarvestRetiresWhenStorageContainerReachesMin
 // same once room returns.
 TEST_F(MultiSystemGoalTest, AFullStorageContainerKeepsItsUmbrella) {
 	auto& registry = GoalTaskRegistry::Get();
-	auto  container =world->createEntity();
+	auto  container = world->createEntity();
 	world->addComponent<Position>(container, Position{{0.0F, 0.0F}});
 	auto store = Inventory::createForStorage();
 	store.maxCapacity = 1;

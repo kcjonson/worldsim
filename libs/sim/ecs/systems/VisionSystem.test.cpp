@@ -1200,7 +1200,7 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	PlacementExecutor					executor(reg);
 	std::unordered_set<ChunkCoordinate> processed;
 	const glm::vec2						placedPos{6.0F, 6.0F};
-	placeTargets(executor, processed, {placedPos}); // a live index for the chunk the pile and storage containerstand in
+	placeTargets(executor, processed, {placedPos}); // a live index for the chunk the pile and storage container stand in
 
 	World		  world;
 	VisionSystem& sys = world.registerSystem<VisionSystem>();
@@ -1222,7 +1222,7 @@ TEST_F(VisionSystemTest, EcsEntitiesInViewAreKeptWithoutChurn) {
 	for (int i = 0; i < 4; ++i) {
 		tick(sys);
 	}
-	EXPECT_EQ(mem->worldEntityVersion, version) << "an unchanged pile and storage containerin view write nothing to memory";
+	EXPECT_EQ(mem->worldEntityVersion, version) << "an unchanged pile and storage container in view write nothing to memory";
 	EXPECT_TRUE(remembers(world, observer, pilePos));
 	EXPECT_TRUE(remembers(world, observer, containerPos));
 
