@@ -2,7 +2,7 @@
 
 #include <ecs/World.h>
 #include <ecs/components/AgentRadius.h>
-#include <ecs/components/Colonist.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/FacingDirection.h>
@@ -40,7 +40,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
         // A thing that moves by itself shows only while a colonist can see it (player-visibility.md 3.6);
         // colonists always draw.
         if (visibility != nullptr && world->getComponent<ecs::AgentRadius>(entity) != nullptr &&
-            world->getComponent<ecs::Colonist>(entity) == nullptr && !visibility->isVisible(pos.value)) {
+            !ecs::isColonyMember(*world, entity) && !visibility->isVisible(pos.value)) {
             continue;
         }
 

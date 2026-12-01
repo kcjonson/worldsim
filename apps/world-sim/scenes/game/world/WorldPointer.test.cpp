@@ -79,10 +79,10 @@ TEST(WorldPointer, ReleasesGoToTheToolOnOrPassOn) {
 	EXPECT_EQ(release(MouseButton::Left, PointerTarget::OutsideWindow, ToolKind::FoundationRectangle), PointerAction::CancelPress);
 	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationEdit, ToolKind::Wall, ToolKind::Opening}) {
 		EXPECT_EQ(release(MouseButton::Left, PointerTarget::World, tool), PointerAction::DeliverClick) << static_cast<int>(tool);
-		EXPECT_EQ(release(MouseButton::Right, PointerTarget::World, tool), PointerAction::CancelTool) << static_cast<int>(tool);
+		EXPECT_EQ(release(MouseButton::Right, PointerTarget::World, tool), PointerAction::RightClick) << static_cast<int>(tool);
 		EXPECT_EQ(release(MouseButton::Middle, PointerTarget::World, tool), PointerAction::Ignore) << static_cast<int>(tool);
 	}
-	EXPECT_EQ(release(MouseButton::Right, PointerTarget::World, ToolKind::FoundationRectangle), PointerAction::CancelTool);
+	EXPECT_EQ(release(MouseButton::Right, PointerTarget::World, ToolKind::FoundationRectangle), PointerAction::RightClick);
 	EXPECT_EQ(release(MouseButton::Left, PointerTarget::World, std::nullopt), PointerAction::PassOn);
 	EXPECT_EQ(release(MouseButton::Right, PointerTarget::World, std::nullopt), PointerAction::PassOn);
 }
@@ -135,7 +135,7 @@ TEST(WorldPointer, AReleaseOffTheWorldOrAwayFromTheToolPlacesNothing) {
 		EXPECT_EQ(action(PointerInput::Release, MouseButton::Left, PointerTarget::Interface, true, tool), PointerAction::Ignore);
 		EXPECT_EQ(action(PointerInput::Release, MouseButton::Left, PointerTarget::OutsideWindow, true, tool), PointerAction::Ignore);
 		EXPECT_EQ(action(PointerInput::Release, MouseButton::Left, PointerTarget::World, false, tool), PointerAction::Ignore);
-		EXPECT_EQ(action(PointerInput::Release, MouseButton::Right, PointerTarget::World, false, tool), PointerAction::CancelTool);
+		EXPECT_EQ(action(PointerInput::Release, MouseButton::Right, PointerTarget::World, false, tool), PointerAction::RightClick);
 	}
 	EXPECT_EQ(
 		action(PointerInput::Release, MouseButton::Left, PointerTarget::World, false, ToolKind::FoundationRectangle), PointerAction::CancelPress

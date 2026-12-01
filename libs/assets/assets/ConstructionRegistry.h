@@ -2,11 +2,13 @@
 
 // Construction Registry
 // Loads and exposes construction configuration: materials, shape constraints,
-// and snapping parameters. Follows the WorkTypeRegistry singleton pattern.
+// and snapping parameters. A singleton, as PriorityConfig is.
 //
 // See /docs/technical/building-construction-architecture.md section D10 for design.
 // See /docs/design/game-systems/world/building-construction.md for the Config Surface.
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -190,20 +192,19 @@ namespace assets {
 	enum class FoundationTool { Rectangle, Freeform };
 
 	/// Starting value of each player-facing Drawing Setting, one field per setting: what a
-	/// new player meets, every helper off, Round lengths and Show key guide on, a 1 m grid,
+	/// new player meets, every helper on, Round lengths and Show key guide on,
 	/// and the Rectangle tool behind Build > Foundation.
 	struct DrawingSettingsDefaults {
-		bool		   angleSteps = false;
-		bool		   guidesFromShape = false;
-		bool		   alignToExistingBuildings = false;
-		bool		   guidesFromWorldAxes = false;
-		bool		   guideCrossings = false;
-		bool		   commonLengths = false;
-		bool		   guideDistances = false;
-		bool		   angleReadout = false;
+		bool		   angleSteps = true;
+		bool		   guidesFromShape = true;
+		bool		   alignToExistingBuildings = true;
+		bool		   guidesFromWorldAxes = true;
+		bool		   guideCrossings = true;
+		bool		   commonLengths = true;
+		bool		   guideDistances = true;
+		bool		   angleReadout = true;
 		bool		   roundLengths = true;
 		bool		   showKeyGuide = true;
-		float		   rectangleGridSpacingMeters = 1.0F;
 		FoundationTool foundationTool = FoundationTool::Rectangle;
 	};
 
@@ -212,20 +213,45 @@ namespace assets {
 	/// commonLengthMaxCount.
 	inline constexpr int kMaxCommonLengthCount = 16;
 
-	/// Snapping parameters for the drawing tools.
-	/// Float members are in meters/degrees.
-	/// Int64 members are pre-quantized to millimeters.
+	/// The screen scale the catch distances were tuned at: the prototype's default view. A catch
+	/// distance in screen pixels is its tuned metre value times this, so at this scale the snap
+	/// engine receives exactly the prototype's metres.
+	inline constexpr float kSnapTuningPixelsPerMeter = 40.0F;
+
+	/// The most length rounding bands the config may list.
+	inline constexpr std::size_t kMaxLengthIncrementBands = 8;
+
+	/// One length rounding band: lengths round to incrementMeters while the screen shows at least
+	/// fromPixelsPerMeter (and less than the next band's).
+	struct LengthIncrementBand {
+		float incrementMeters = 0.1F;
+		float fromPixelsPerMeter = 0.0F;
+	};
+
+	/// Snapping parameters for the drawing tools and the placement tool.
+	/// The catch distances (each "is the pointer close enough to take this") are in window logical
+	/// pixels, the same on screen at every zoom; snappingAtScale turns them into the metre fields
+	/// the snap engine reads, and picks the length increment from the rounding bands. Every other
+	/// float member is in meters or degrees, the same at every zoom.
 	struct SnappingConfig {
 		float angleIncrementDegrees = 15.0F;
 
-		float	vertexSnapRadiusMeters = 0.4F;
-		int64_t vertexSnapRadiusMm = 400;
+		// Catch distances, window logical pixels.
+		float vertexSnapRadiusPx = 16.0F;
+		float edgeSnapRadiusPx = 12.0F;
+		float originCloseRadiusPx = 20.0F;
+		float guideTolerancePx = 12.0F;
+		float guideCrossingRadiusPx = 40.0F;
+		float commonLengthCatchPx = 12.0F;
 
-		float	edgeSnapRadiusMeters = 0.3F;
-		int64_t edgeSnapRadiusMm = 300;
+		// The same catch distances in meters at one screen scale, what the snap engine reads:
+		// snappingAtScale sets them. The defaults are the pixels at kSnapTuningPixelsPerMeter, the
+		// prototype's values, which the engine's own tests use.
+		float vertexSnapRadiusMeters = 0.4F;
+		float edgeSnapRadiusMeters = 0.3F;
 
 		// How far from a placed item's pivot the nearest wall face or foundation edge turns it square to
-		// itself (rotatable-placed-items 14.3).
+		// itself (rotatable-placed-items 14.3), a world range.
 		float itemAlignRangeMeters = 2.0F;
 
 		// The reach of every guide from committed structures: a corner (a foundation
@@ -235,24 +261,27 @@ namespace assets {
 		float guideRangeMeters = 8.0F;
 
 		// Perpendicular tolerance for a guide lock: the cursor snaps onto a guide
-		// line when it is within this distance of it.
+		// line when it is within this distance of it. Two near-parallel guides closer than
+		// this at the cursor count as one, as in the prototype.
 		float guideToleranceMeters = 0.3F;
 
 		float guideCrossingRadiusMeters = 1.0F;
+		float commonLengthCatchMeters = 0.3F;
+		float originCloseRadiusMeters = 0.5F;
+		// The length increment at one screen scale, from the rounding bands.
+		float lengthIncrementMeters = 0.1F;
+
 		float guideDirectionToleranceDegrees = 1.0F;
 		int	  nearbyGuideDirectionLimit = 4;
 		int	  guideCornerLimit = 16;
 
 		// Each tied value follows another key while its tie flag is set (window =
-		// angle step / 2, crossing minimum = angle step, merge distance = guide
-		// tolerance) and is the explicit value otherwise. Read the effective*()
-		// accessors, not the explicit fields.
+		// angle step / 2, crossing minimum = angle step) and is the explicit value
+		// otherwise. Read the effective*() accessors, not the explicit fields.
 		bool  tieAngleWindowToStep = true;
 		float guideAngleWindowDegrees = 7.5F;
 		bool  tieCrossingAngleToStep = true;
 		float guideCrossingMinAngleDegrees = 15.0F;
-		bool  tieMergeDistanceToTolerance = true;
-		float guideMergeDistanceMeters = 0.3F;
 
 		GuidePriorityRule priorityRule = GuidePriorityRule::SourceFirst;
 
@@ -260,7 +289,6 @@ namespace assets {
 		bool  commonLengthSourceShape = true;
 		float commonLengthRangeMeters = 30.0F;
 		bool  commonLengthAllBuildings = false;
-		float commonLengthCatchMeters = 0.3F;
 		float commonLengthMergeMeters = 0.05F;
 		int	  commonLengthMaxCount = 6;
 		float commonLengthMinimumMeters = 0.5F;
@@ -268,10 +296,17 @@ namespace assets {
 		bool  commonLengthBeatsCrossing = false;
 		bool  commonLengthWallsReadInsetFoundation = true;
 
-		float		  lengthIncrementMeters = 0.1F;
+		// The length rounding bands, coarsest first: from fromPixelsPerMeter on screen up to the next
+		// band's, a length rounds to incrementMeters. The first band starts at 0; the last, the closest
+		// zooms', is the finest the game rounds to.
+		std::array<LengthIncrementBand, kMaxLengthIncrementBands> lengthIncrementBands{{
+			{.incrementMeters = 5.0F, .fromPixelsPerMeter = 0.0F},
+			{.incrementMeters = 1.0F, .fromPixelsPerMeter = 6.0F},
+			{.incrementMeters = 0.5F, .fromPixelsPerMeter = 16.0F},
+			{.incrementMeters = 0.1F, .fromPixelsPerMeter = 48.0F},
+		}};
+		std::size_t												  lengthIncrementBandCount = 4;
 		GuideRounding lengthRoundingOnGuides = GuideRounding::GuideDistance;
-
-		bool rectangleAdjacencySnaps = true;
 
 		// Two left releases on the world this close in time are a double-click: with the wall
 		// tool, the second ends the chain.
@@ -283,19 +318,21 @@ namespace assets {
 
 		DrawingSettingsDefaults drawingSettingsDefaults;
 
-		float	originCloseRadiusMeters = 0.5F;
-		int64_t originCloseRadiusMm = 500;
-
 		[[nodiscard]] float effectiveGuideAngleWindowDegrees() const {
 			return tieAngleWindowToStep ? angleIncrementDegrees / 2.0F : guideAngleWindowDegrees;
 		}
 		[[nodiscard]] float effectiveGuideCrossingMinAngleDegrees() const {
 			return tieCrossingAngleToStep ? angleIncrementDegrees : guideCrossingMinAngleDegrees;
 		}
-		[[nodiscard]] float effectiveGuideMergeDistanceMeters() const {
-			return tieMergeDistanceToTolerance ? guideToleranceMeters : guideMergeDistanceMeters;
-		}
 	};
+
+	/// The length increment for a screen showing `pixelsPerMeter`: the band whose fromPixelsPerMeter is the
+	/// largest at or below it. Discrete: it changes only where the scale crosses a band's start.
+	[[nodiscard]] float lengthIncrementAt(const SnappingConfig& snapping, float pixelsPerMeter);
+
+	/// `snapping` for a screen showing `pixelsPerMeter`: each catch distance's meters set from its pixels, and
+	/// the length increment from the bands. The one conversion; everything else is left as it is.
+	[[nodiscard]] SnappingConfig snappingAtScale(const SnappingConfig& snapping, float pixelsPerMeter);
 
 	// ---------------------------------------------------------------------------
 	// Rendering style
@@ -400,13 +437,14 @@ namespace assets {
 		StyleColor originHaloColor{0.7F, 0.85F, 1.0F, 0.6F};
 		StyleColor snapVertexColor{1.0F, 0.85F, 0.3F, 0.9F};
 		StyleColor snapEdgeColor{0.4F, 0.85F, 1.0F, 0.9F};
+		StyleColor rawPointerColor{1.0F, 0.604F, 0.302F, 1.0F}; // the raw-pointer ring and the pull line to the snapped point
+		StyleColor drawingColor{0.549F, 0.769F, 1.0F, 1.0F};	   // placed edges and a valid segment to the snapped point
 		float	   fillPreviewAlpha = 0.15F;
 		float	   bandPreviewAlpha = 0.2F;
 		float	   lineWidth = 2.0F;
 		float	   guideWidth = 1.5F;
 		float	   vertexRadiusPx = 4.0F;
 		float	   invalidVertexRadiusPx = 7.0F;
-		float	   originHaloMinRadiusPx = 8.0F;
 
 		GuideLineStyle guideLineStyle = GuideLineStyle::Dotted;
 		float		   guideDashPx = 1.0F;

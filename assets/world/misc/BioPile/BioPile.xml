@@ -21,8 +21,8 @@
       <waste/>
     </capabilities>
 
-    <!-- Bio Pile placement is handled by hard-coded AI rules in ToiletLocationFinder.cpp -->
-    <!-- Rules: not water, not shore, prefer clustering near existing piles, avoid food -->
+    <!-- Where a pile lands is the human/place_to_relieve query's (config/behaviors/human/relieving.xml): -->
+    <!-- not water, not shore, prefer clustering near existing piles, avoid food -->
 
     <variantCount>1</variantCount>
   </AssetDef>

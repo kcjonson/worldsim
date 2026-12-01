@@ -12,6 +12,7 @@
 #include "primitives/Primitives.h"
 
 #include <ecs/World.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
@@ -76,6 +77,7 @@ namespace {
 			const ecs::EntityID colonist = world.createEntity();
 			world.addComponent<ecs::Position>(colonist, ecs::Position{at});
 			world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Test"});
+			ecs::joinColony(world, colonist);
 			world.addComponent<ecs::Memory>(colonist, ecs::Memory{});
 			world.getComponent<ecs::Memory>(colonist)->owner = colonist;
 			return colonist;

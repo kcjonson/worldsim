@@ -332,6 +332,10 @@ struct Task {
 	/// A Chain task's progress: its chain and step, its targets, and what its takes lifted. Reset by clear().
 	ChainProgress chain;
 
+	/// The chain's next action is an `asleep` one, or one runs: set when such a chain takes the task (the walk to a bed
+	/// included) and cleared with the action, so the suspended record holds nothing for its goods (ClaimIndex).
+	bool boundForSleep = false;
+
 	/// Time since last decision re-evaluation (seconds)
 	float timeSinceEvaluation = 0.0F;
 
@@ -379,6 +383,19 @@ struct Task {
 
 	/// What the task works on: the target, wherever he stands to reach it.
 	[[nodiscard]] glm::vec2 workTarget() const { return obstructedTarget.value_or(targetPosition); }
+
+	/// The remembered source a need task is heading for, by its memory or box key: a FulfillNeed task's, or a need
+	/// chain's step target. Every need's search asks it first, so two needs met at one place keep the place he walks to.
+	[[nodiscard]] std::optional<std::uint64_t> needSourceHeadingFor() const {
+		if (type == TaskType::FulfillNeed && needSourceKey != 0) {
+			return needSourceKey;
+		}
+		const bool keyed = chain.stepTarget.kind == ChainTarget::Kind::Thing || chain.stepTarget.kind == ChainTarget::Kind::Box;
+		if (type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed) {
+			return chain.stepTarget.key;
+		}
+		return std::nullopt;
+	}
 
 	/// Standing at `position`, he is within `tolerance` of `point`, or `point` is the target in a placed
 	/// obstacle or a built wall and he is within it of the stand point beside it.
@@ -434,6 +451,7 @@ struct Task {
 		placeTargetRotation.reset();
 		chainStep = 0;
 		chain = ChainProgress{};
+		boundForSleep = false;
 		priorityTier = kUnrankedTier;
 		priority = 0.0F;
 		// Note: timeSinceEvaluation NOT reset here - caller handles timer logic

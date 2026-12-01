@@ -2,6 +2,7 @@
 
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
+#include "../../StorageChanges.h"
 #include "../../StoreOrDrop.h"
 #include "../../World.h"
 #include "../../components/Action.h"
@@ -144,6 +145,9 @@ namespace ecs {
 				);
 			}
 			const uint32_t added = storageInv->addItem(depEff.itemDefName, takes);
+			if (added > 0) {
+				storageChanged(*world);
+			}
 			if (added < removed) {
 				giveBack(removed - added);
 				LOG_DEBUG(Engine, "[Action] Storage took %u of %u x %s; the rest stays carried", added, removed, depEff.itemDefName.c_str());

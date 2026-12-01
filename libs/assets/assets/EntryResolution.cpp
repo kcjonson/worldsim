@@ -426,6 +426,59 @@ namespace assets::entry_loading {
 		}
 	}
 
+	void Loader::checkOrderChains() {
+		const EntryLibrary& library = result.library;
+		// Every `go` that can be the first a chain reaches, through `run` steps and `have` steps both met (skipped) and
+		// unmet (its fetch run): the first of them asking a query, and whether every path walks. Each chain is walked
+		// once; checkChains has refused any chain that runs itself.
+		struct FirstWalk {
+			const GoStep* queried = nullptr;
+			bool		  alwaysWalks = false;
+		};
+		std::vector<std::optional<FirstWalk>> walks(library.chains.size());
+		const auto							  firstWalk = [&](auto& self, EntryHandle<ChainEntry> chain) -> FirstWalk {
+			  if (!chain.valid()) {
+				  return {};
+			  }
+			  if (walks[chain.index]) {
+				  return *walks[chain.index];
+			  }
+			  FirstWalk found;
+			  const auto take = [&found](const FirstWalk& nested) {
+				  found.queried = found.queried != nullptr ? found.queried : nested.queried;
+			  };
+			  for (const ChainStep& step : library.chains[chain.index].steps) {
+				  if (const auto* go = std::get_if<GoStep>(&step.step)) {
+					  take({.queried = go->query.has_value() ? go : nullptr});
+					  found.alwaysWalks = true;
+					  break;
+				  }
+				  if (const auto* run = std::get_if<RunStep>(&step.step)) {
+					  const FirstWalk nested = self(self, run->chain.handle);
+					  take(nested);
+					  if (nested.alwaysWalks) {
+						  found.alwaysWalks = true;
+						  break;
+					  }
+				  } else if (const auto* have = std::get_if<HaveStep>(&step.step)) {
+					  // Met, the fetch is skipped and the steps after it may walk first.
+					  take(self(self, have->fetch.handle));
+				  }
+			  }
+			  walks[chain.index] = found;
+			  return found;
+		};
+		for (const OrderEntry& order : library.orders) {
+			const GoStep* go = firstWalk(firstWalk, order.chain.handle).queried;
+			if (go != nullptr) {
+				fail(
+					order.file + ": " + entryLabel("order", order.id) + " chain " + inQuotes(order.chain.written) + " walks first to query " +
+					inQuotes(go->query->written) + "; an order's chain walks to the target it is given (go to=\"target\")"
+				);
+			}
+		}
+	}
+
 	void Loader::checkQueryBounds() {
 		const EntryLibrary& library = result.library;
 		std::vector<bool>	ranked(library.queries.size(), false);

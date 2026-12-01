@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The player's orders. See /docs/technical/queries-and-chains.md (Idle and player orders). -->
+<orders>
+  <order id="relieve_here" label="Relieve self" on="ground" chain="relieve_at_target"/>
+
+  <chain id="relieve_at_target">
+    <go to="target"/>
+    <do action="human/urinate"/>
+  </chain>
+</orders>

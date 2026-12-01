@@ -4,6 +4,7 @@
 
 #include "../ActionSystem.h"
 
+#include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../World.h"
@@ -128,9 +129,8 @@ namespace ecs {
 		}
 		if (bySleepQuality) {
 			const bool thing = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::Entity;
-			started.context.sleepQuality = !thing ? actionEntries.groundSleepQuality
-										   : registry.hasCapability(target.defNameId, assets::CapabilityType::Sleepable) ? 1.0F
-																														 : 0.0F;
+			const assets::AssetDefinition* def = thing ? registry.getDefinitionById(target.defNameId) : nullptr;
+			started.context.sleepQuality = !thing ? actionEntries.groundSleepQuality : def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 		}
 		if (onTarget) {
 			if (target.entity == kInvalidEntity || world->getComponent<NeedsComponent>(target.entity) == nullptr) {
@@ -214,7 +214,7 @@ namespace ecs {
 			const std::string& item = registry.getDefName(target.item);
 			const uint32_t	   quantity = amountOf(target.item);
 			if (step.amount == assets::StepAmount::Meal) {
-				makeRoomToEat(actor.inventory, task, item, quantity, actor.position.value);
+				makeRoomToEat(*world, actor.inventory, task, item, quantity, actor.position.value, m_onDropResource);
 			}
 			CollectionEffect withdraw;
 			withdraw.itemDefName = item;
@@ -254,7 +254,15 @@ namespace ecs {
 				yield = roll(m_rng);
 			}
 			if (step.amount == assets::StepAmount::Meal) {
-				makeRoomToEat(actor.inventory, task, harvestable.yieldDefName, std::max(target.claimQuantity, 1U), actor.position.value);
+				makeRoomToEat(
+					*world,
+					actor.inventory,
+					task,
+					harvestable.yieldDefName,
+					std::max(target.claimQuantity, 1U),
+					actor.position.value,
+					m_onDropResource
+				);
 			}
 			collection.itemDefName = harvestable.yieldDefName;
 			collection.quantity = yield;
@@ -277,7 +285,7 @@ namespace ecs {
 		} else {
 			const uint32_t quantity = amountOf(known->defNameId);
 			if (step.amount == assets::StepAmount::Meal) {
-				makeRoomToEat(actor.inventory, task, def->defName, quantity, actor.position.value);
+				makeRoomToEat(*world, actor.inventory, task, def->defName, quantity, actor.position.value, m_onDropResource);
 			}
 			collection.itemDefName = def->defName;
 			collection.quantity = quantity;

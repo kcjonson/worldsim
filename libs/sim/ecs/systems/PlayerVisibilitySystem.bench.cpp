@@ -10,6 +10,7 @@
 
 #include "VisionSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/Colonist.h"
 #include "../components/Memory.h"
@@ -81,6 +82,7 @@ namespace {
 				const float angle = 2.0F * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(colonists);
 				world.addComponent<Position>(walker.colonist, Position{glm::vec2{std::cos(angle), std::sin(angle)} * 3.0F});
 				world.addComponent<Colonist>(walker.colonist, Colonist{"Walker"});
+				joinColony(world, walker.colonist);
 				world.addComponent<Memory>(walker.colonist, Memory{});
 				walker.heading = angle;
 				walkers.push_back(walker);
@@ -267,6 +269,7 @@ namespace {
 				resident.row	  = static_cast<std::size_t>(i) % rooms / (kColumnsAt.size() - 1);
 				world.addComponent<Position>(resident.colonist, Position{roomCentre(resident.column, resident.row)});
 				world.addComponent<Colonist>(resident.colonist, Colonist{"Resident"});
+				joinColony(world, resident.colonist);
 				world.addComponent<Memory>(resident.colonist, Memory{});
 				residents.push_back(std::move(resident));
 			}

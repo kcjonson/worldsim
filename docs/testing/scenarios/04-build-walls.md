@@ -1,7 +1,7 @@
 # Scenario 04: Build walls on foundation
 
 **Status:** ready  
-**Last verified:** 2026-11-20: the steps now numbered 22 to 33, and the loop-and-divider layout of 34 to 40 as one step with the second door on the divider, on 4d104363; steps 34 to 40 as now written not rerun; the earlier wording of the two-rooms steps, 5, 7, and 8 in part, and a variant of 1 to 4, on ab0f3eec
+**Last verified:** 2026-11-30: steps 9 to 21 by injected input with every helper on and the 0.5 m step at zoom 3 (step 19's arc and degrees read from the screen). 2026-11-20: the steps now numbered 22 to 33, and the loop-and-divider layout of 34 to 40 as one step with the second door on the divider, on 4d104363; steps 34 to 40 as now written not rerun; the earlier wording of the two-rooms steps, 5, 7, and 8 in part, and a variant of 1 to 4, on ab0f3eec
 
 Verifies that a colonist builds all four wall segments on an existing foundation to completion,
 unaided.
@@ -170,8 +170,9 @@ The same rooms drawn as one loop and a divider, which here has the higher id:
 38. `opening?seg=<id of the north piece from (25, 2) to (28, 2)>&type=Door&t=0.5&built=1`: a door at (26.5, 2), `Built`.
 39. `opening?seg=<id of the divider from (28, 2) to (28, 7)>&type=Door&t=0.5&built=1`: a door at (28, 4.5), `Built`.
 40. Run steps 27 to 32 in this game: after step 32, Eve's `x,y` read 28 < x < 31 and 2 < y < 7, inside the second room.
+41. Right-click (29.5, 6.85), 5 cm in from the south wall's inner face: Eve walks to it and her `x,y` stop changing with y between about 6.47 and 6.59 (she stops within 0.1 m of the point where her disc clears the wall, 0.42 m from its centre line).
 
-**Pass:** steps 22 to 40 read as written. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (28, 7.4), or `?what=colonists` never shows her inside the second room.
+**Pass:** steps 22 to 41 read as written. **Fail:** Eve stops anywhere else after step 32 or 40, for instance against the outside of the south wall near (28, 7.4), or `?what=colonists` never shows her inside the second room; or after step 41 she stands at y 6.600 exactly, pressed against the wall's clearance short of the point and never arriving.
 
 ---
 

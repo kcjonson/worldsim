@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -322,8 +323,10 @@ namespace {
 			);
 			addDrawingSwitch(
 				"drawing_round_lengths",
-				"Round lengths to " + formatNumber(snapping.lengthIncrementMeters) + " m",
-				"Segment lengths come out round.",
+				"Round lengths",
+				"Segment lengths come out round: to " +
+					formatNumber(assets::lengthIncrementAt(snapping, std::numeric_limits<float>::infinity())) +
+					" m up close, in coarser steps as the view zooms out.",
 				drawing.roundLengths
 			);
 			addDrawingSwitch(
@@ -332,32 +335,6 @@ namespace {
 				"A small panel with the keys and what the lines mean.",
 				drawing.showKeyGuide
 			);
-
-			ui::Ref<ui::Component> grid = list.addChild<ui::Component>({
-				.id = "drawing_grid",
-				.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = space2},
-			});
-			grid.addChild<ui::Text>({
-				.id = "drawing_grid_label",
-				.style = world_sim::text(theme, {.size = tokens::fontSize::fsBase, .color = tokens::color::text}),
-				.text = "Grid spacing (rectangle tool)",
-			});
-			grid.addChild<ui::SegmentedControl>({
-				.id = "drawing_grid_spacing",
-				.options = {"1 meter", "0.5 meters"},
-				.selected = drawing.rectangleGridSpacingMeters < 1.0F ? 1 : 0,
-				.onChange = [this, &drawing](int index) {
-					drawing.rectangleGridSpacingMeters = index == 1 ? 0.5F : 1.0F;
-					LOG_INFO(Game, "Setting: rectangle grid spacing -> %g m", drawing.rectangleGridSpacingMeters);
-					saveSettings();
-				},
-			});
-			grid.addChild<ui::Text>({
-				.id = "drawing_grid_line",
-				.style = description,
-				.text = "Rectangle corners snap to this grid.",
-				.wrap = true,
-			});
 
 			column.addChild<ui::Button>({
 				.id = "settings_back",

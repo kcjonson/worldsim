@@ -242,7 +242,7 @@ namespace assets {
 					}
 					case ThoughtTrigger::ActionStarts:
 					case ThoughtTrigger::ActionFinishes: {
-						valid = onlyAttributes(node, {"trigger", "action", "on", "first"}, what, source, result.errors);
+						valid = onlyAttributes(node, {"trigger", "action", "on", "first", "qualityAtLeast"}, what, source, result.errors);
 						parsed.action = node.attribute("action").as_string();
 						if (parsed.action.empty()) {
 							fail(source, what + " has no action=\"<action>\"");
@@ -260,6 +260,27 @@ namespace assets {
 								valid = false;
 							}
 							parsed.first = value == "true";
+						}
+						if (const pugi::xml_attribute floor = node.attribute("qualityAtLeast")) {
+							const std::string_view value = floor.as_string();
+							parsed.qualityAtLeast = qualityTierNamed(value);
+							if (!parsed.qualityAtLeast.has_value()) {
+								fail(
+									source,
+									what + ": qualityAtLeast=\"" + std::string(value) +
+										"\" is not terrible, poor, normal, good, or excellent"
+								);
+								valid = false;
+							}
+							const std::optional<CapabilityType> capability = capabilityFromName(parsed.thing);
+							if (!capability.has_value() || !EntityCapabilities::hasQuality(*capability)) {
+								fail(
+									source,
+									what + ": qualityAtLeast reads the quality of the capability on names, so on is edible, drinkable, or "
+										   "sleepable"
+								);
+								valid = false;
+							}
 						}
 						break;
 					}

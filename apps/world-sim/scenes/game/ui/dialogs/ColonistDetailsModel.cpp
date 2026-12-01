@@ -23,6 +23,7 @@
 #include <ecs/InventoryMass.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <optional>
 #include <string>
@@ -31,10 +32,17 @@
 namespace world_sim {
 
 	namespace {
-		/// The label of the need a need task serves, from the colonist's need list; none when it names none.
+		/// The label of the need a task serves: a FulfillNeed task's, or the first a need chain serves; none for any other.
 		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
-			if (needs == nullptr || task.needToFulfill == ecs::NeedType::Count) {
+			if (needs == nullptr) {
+				return std::nullopt;
+			}
+			if (task.type == ecs::TaskType::Chain && task.chain.needs != 0) {
+				const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
+				return slot < needs->all().size() ? std::optional<std::string>(needs->labelOf(slot)) : std::nullopt;
+			}
+			if (task.needToFulfill == ecs::NeedType::Count) {
 				return std::nullopt;
 			}
 			const std::optional<std::size_t> slot = needs->slotOf(task.needToFulfill);
@@ -173,7 +181,8 @@ namespace world_sim {
 		bioData.moodLabel = assets::MoodConfig::Get().bandFor(bioData.mood).name;
 
 		// Get current task
-		const auto* task = world.getComponent<ecs::Task>(colonistId);
+		const auto*		   task = world.getComponent<ecs::Task>(colonistId);
+		const std::string* order = task != nullptr ? world.getSystem<ecs::AIDecisionSystem>().orderLabelOf(*task) : nullptr;
 		if (task != nullptr && task->isActive()) {
 			// For moving tasks, prefer the nav-state vocabulary so the player understands
 			// belief-driven navigation ("Re-routing", "Can't find a way") as intent, not bug.
@@ -200,6 +209,11 @@ namespace world_sim {
 						break;
 					case ecs::NavState::Traveling:
 					default: {
+						// An order reads as the player gave it, on the way as at its spot.
+						if (order != nullptr) {
+							bioData.currentTask = *order;
+							break;
+						}
 						// Build a destination label from the task type
 						std::string dest;
 						switch (task->type) {
@@ -225,7 +239,7 @@ namespace world_sim {
 								dest = "resource";
 								break;
 							case ecs::TaskType::Chain:
-								dest = "target";
+								dest = servedNeedLabel(world, colonistId, *task).value_or("target");
 								break;
 							default:
 								dest = "target";
@@ -263,8 +277,15 @@ namespace world_sim {
 						bioData.currentTask = "Wandering";
 						break;
 					case ecs::TaskType::Chain:
-						// The option it was started from, as the decision named it.
-						bioData.currentTask = task->reason.empty() ? std::string(ecs::kRunningChainLabel) : task->reason;
+						// A need chain as a hand-written need reads, an order by its label; any other, the option it was
+						// started from, as the decision named it.
+						if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
+							bioData.currentTask = "Fulfilling " + *need;
+						} else if (order != nullptr) {
+							bioData.currentTask = *order;
+						} else {
+							bioData.currentTask = task->reason.empty() ? std::string(ecs::kRunningChainLabel) : task->reason;
+						}
 						break;
 					default:
 						bioData.currentTask = "Idle";

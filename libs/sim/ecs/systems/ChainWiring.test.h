@@ -1,0 +1,96 @@
+#pragma once
+
+// A behavior library's chains resolved and wired into a test world's decision and actions, as GameScene wires them, and
+// what a test asks of the chain a creature runs.
+
+#include "AIDecisionSystem.h"
+#include "ActionSystem.h"
+
+#include "../ActionEntries.h"
+#include "../ChainEntries.h"
+#include "../World.h"
+#include "../components/Action.h"
+#include "../components/Task.h"
+
+#include <conditions/ConditionVocabulary.h>
+#include <conditions/RowConditions.h>
+#include <queries/QueryEvaluator.h>
+
+#include <assets/AssetRegistry.h>
+#include <assets/Entries.h>
+
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ecs::testing {
+
+	/// What the decision and the actions read of a library's chains. Both hold it, so it outlives the world it is wired into.
+	struct WiredChains {
+		ChainEntries chains;
+		// On the heap, so the evaluator's reference to them survives a move of this.
+		std::unique_ptr<conditions::RowConditions> rowConditions = std::make_unique<conditions::RowConditions>();
+		std::unique_ptr<queries::QueryEvaluator>   evaluator;
+		std::vector<std::string>				   errors;
+
+		/// `library`'s chains resolved against `actions` (and `thoughts`, which a `<think>` step names), its row conditions
+		/// compiled against `vocabulary`, and the query evaluator over them; `errors` holds what refused to resolve.
+		[[nodiscard]] static WiredChains of(
+			const assets::EntryLibrary&				library,
+			const ActionEntries&					actions,
+			const ThoughtTypes*						thoughts,
+			const conditions::ConditionVocabulary& vocabulary
+		) {
+			WiredChains		 wired;
+			ChainEntriesLoad chains = resolveChainEntries(library, actions, thoughts);
+			wired.errors = std::move(chains.errors);
+			wired.chains = std::move(chains.chains);
+			conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, vocabulary);
+			wired.errors.insert(wired.errors.end(), compiled.errors.begin(), compiled.errors.end());
+			*wired.rowConditions = std::move(compiled.conditions);
+			wired.evaluator = std::make_unique<queries::QueryEvaluator>(
+				library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, *wired.rowConditions
+			);
+			return wired;
+		}
+	};
+
+	/// `wired` into the world's AIDecisionSystem and its ActionSystem, each when one is registered.
+	inline void wireChains(World& world, const assets::EntryLibrary& library, WiredChains& wired, queries::RegrowthQuery regrowth = {}) {
+		auto* ai = world.tryGetSystem<AIDecisionSystem>();
+		if (auto* actions = world.tryGetSystem<ActionSystem>()) {
+			ChainWiring wiring{.library = &library, .chains = &wired.chains, .evaluator = wired.evaluator.get(), .regrowth = std::move(regrowth)};
+			if (ai != nullptr) {
+				wiring.appendClaims = [ai](EntityID creature, const Task& task) { ai->appendClaims(creature, task); };
+			}
+			actions->setChains(std::move(wiring));
+		}
+		if (ai != nullptr) {
+			ai->setChains(library, *wired.evaluator, *wired.rowConditions);
+		}
+	}
+
+	/// The one way a test starts a chain (behavior-data-migration.md, Porting tests): the chain `chain` (its id in
+	/// `library`) on `creature` at `step`, through the world's ActionSystem, with the rest of the option as `option` gives
+	/// it. A chain the library lacks fails to start.
+	inline ChainRun
+	startChainAt(World& world, const assets::EntryLibrary& library, EntityID creature, std::string_view chain, uint8_t step, ChainStart option = {}) {
+		option.chain = library.findChain(std::string(chain));
+		option.step = step;
+		return world.getSystem<ActionSystem>().startChain(creature, option);
+	}
+
+	/// The task runs the chain `chain` (its id in `library`) as its outermost chain.
+	[[nodiscard]] inline bool isRunning(const assets::EntryLibrary& library, const Task& task, std::string_view chain) {
+		return task.type == TaskType::Chain && task.chain.active() && library.chains[task.chain.frames[0].chain.index].id == chain;
+	}
+
+	/// The action performing is the action entry `action`.
+	[[nodiscard]] inline bool isPerforming(const Action& action, std::string_view entry) {
+		return action.isActive() && action.values != nullptr && action.values->id == entry;
+	}
+
+} // namespace ecs::testing

@@ -12,10 +12,15 @@ old code for a path in the same change that moves it.
 All of it is on `main` and on this branch.
 
 - Needs: `NeedType` (eight values, the old loop's handle), `NeedsComponent` and
-  `kActionableNeeds` (six, Wash included). Since ticket 16 each need is a `<need>` entry of a behavior
-  the human includes, with its levels and its drain; since ticket 17 Recreation's has the one
-  `<satisfiedBy>` (`human/enjoy_nature`), and a need both a `<satisfiedBy>` row and `kActionableNeeds`
-  name is a load error (`resolveChainEntries`); each mood cost is a
+  `kActionableNeeds` (Hunger alone since tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and
+  Energy out). Since ticket 16 each need is a
+  `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
+  has a `<satisfiedBy>` (`human/enjoy_nature`), since ticket 19 Hygiene's (`human/wash_at_water`), since
+  ticket 20 Thirst's (`common/drink_at_water`), since ticket 21 Bladder's and Digestion's (`human/relieve_bladder`
+  and `human/relieve_bowels`, and `human/relieve_both` under each while the other seeks too), and since ticket 22
+  Energy's (`human/sleep`, a bed before the ground), and a
+  need both a `<satisfiedBy>` row and `kActionableNeeds` name is a load error (`resolveChainEntries`);
+  each mood cost is a
   `<moodCost>` row of the human's `<creature>` block. Since ticket 18 `NeedLevels` reads the human's needs
   into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
   thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
@@ -29,21 +34,33 @@ All of it is on `main` and on this branch.
 - The human: the asset folder `assets/world/creatures/Human/` (`Human.xml` with the `Human`,
   `Human_up` and the other facing definitions, `biped.motion.xml`, the SVGs), and its config beside them,
   found by root element (`mood.xml`, `memory.xml`, `traits.xml`, `attributes.xml`). Code names
-  the definition `"Human"` in `GameScene.cpp` (the spawned `Appearance`), in `kinds.xml`
-  (`<Kind name="colonist" mover="Human"/>`), and in the facing variants.
-- Options: `AIDecisionSystem.cpp` (about 4,000 lines). The needs loop with its hunger special case
-  (about lines 2,560 to 2,956, with the gather-food option built inside it), `needToCapability`,
-  `firstAction`, `taskFirstActionNeedsHands`, `findToiletLocation`
-  (`components/ToiletLocationFinder.cpp`, a 3 m grid out to 25 m, with no unit test),
-  `evaluateHaulOptions`, `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
+  the definition `"Human"` in `ColonyMembership.h` (`kHumanDefinition`, the spawned `Appearance` and the
+  `colonist` kind), in `GameConfig.cpp`, and in the facing variants.
+- Options: `AIDecisionSystem.cpp` (about 4,000 lines). The Hunger option and its food search (about lines 2,560 to
+  2,930, with the gather-food option built beside it; ticket 22 deleted the needs loop's other needs and
+  `needToCapability`), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted `findToiletLocation`, whose grid
+  and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`, `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
   `evaluateDeconstructOptions`, `evaluatePlacePackagedOptions`, the craft station options, wander,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
   `putDownUnwantedArmful`, `setDownUnplacedFurniture`.
 - Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
-  (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, `makeRoomToEat`, the `apply*Effect`
-  functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
-  and `human/enjoy_nature` pays along.
+  (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
+  and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
+  ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), and since ticket 22
+  `human/sleep` (labelled Sleep; from the choice of its chain until it ends `Task::boundForSleep` is set, which
+  `ClaimIndex::addSuspended` reads), runs only as a chain's
+  `do`, with no
+  factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
+  error without one), which the task list's action line shows. The line shows a hand-written action by
+  `actionTypeName` and a chain-run action by its entry's label, so each path's move labels its entries with
+  the type name the line reads today, and the type names retire as the paths move.
+- Food services: since ticket 23, `FoodServices.{h,cpp}` holds `mealUnits` (the meal amount),
+  `sourceAvailability` (what a pile or box has left for one taker, and the free-before-held line), and
+  `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback), and
+  `components/MemoryQueries.h` holds `NearestOfRound` (a need's nearest-of request filled with the
+  survivors of its search). The hunger code calls all four, the query evaluator the first two, and the
+  chain runner's meal takes `makeRoomToEat`.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -51,10 +68,27 @@ All of it is on `main` and on this branch.
 - Thought sources: `ThoughtTypes.cpp` resolves `actionStarts` and `actionFinishes` through
   `actionTypeFromName`, and `ThoughtSourceSystem` holds an `ActionType`. The thought data names
   actions by entry id since ticket 11 and needs by need id (`need="hunger"`) since ticket 16.
-- Colony membership does not exist: `kinds.xml` maps `colonist` to every mover of the definition.
-- Config: `assets/config/legacy/work-types.xml` (`WorkTypeRegistry`, read by nothing but `ConfigValidator`), and
+- Colony membership: since ticket 32, `ColonyMembership.{h,cpp}` holds the `ColonyMember` tag, granted when the
+  colony spawns a human (`joinColony`) and removed by a `<leave_colony/>` step or the dev `leave-colony` verb
+  (`leaveColony`). Colony work (the hand-written builders, the craft options, and the `<work>` entries), player
+  sight, the colonist list, selection, the details dialog, and drawing unseen movers read it; needs, mood, thoughts,
+  traits, claims, and the human's own memory and vision do not. The kind `colonist` (`ecs::kColonistKind`), in a
+  condition or a query's `<from kind>`, is answered by the engine: a recently seen human who is a member. A human
+  who leaves drops the colony work he is doing at his next decision, and the goals count members' memories only.
+- Orders: since ticket 31, `assets/config/orders/orders.xml` ships `relieve_here` (on the ground, running
+  `relieve_at_target`, which performs `human/urinate`). An order given (`AIDecisionSystem::issueOrder`, the dev
+  `order` verb) is the `PlayerOrder` component on the colonist, offered on the `player_order` rung
+  (`DecisionRungs::playerOrder`) at each decision as a chain option of kind `ChainEntryKind::Order`, and dropped when
+  its chain ends, is refused, or cannot be done (before it starts, only when nothing above its rung is
+  selectable), when another option takes him from it, when he takes direct control or leaves the colony, and when
+  the library is rewired. A second order replaces the first, and a running order's chain whose order he no longer
+  holds is taken off. An order keeps his suspended work as a need does; an order's chain whose first `go` asks a
+  query is a load error.
+- Config: `assets/config/work/categories.xml`, the seven work categories as `<category>` entries (ids,
+  labels, order, `canDisable`; ticket 37 deleted `legacy/work-types.xml`, `WorkTypeRegistry`, and
+  `<WorkCategoryOrder>`, with the work types, which nothing read, and `Skills::canPerformWorkType`), and
   `assets/config/arbitration/priority-tuning.xml` (the `<ladder>`, read by `PriorityConfig::decisionRungs`
-  and the work entries' `rung`; `<WorkCategoryOrder>` parsed and unused; `<TaskTiers>` deleted by ticket 10). Ticket 9 deleted `task-chains.xml` and `TaskChainRegistry`.
+  and the work entries' `rung`; `<TaskTiers>` deleted by ticket 10). Ticket 9 deleted `task-chains.xml` and `TaskChainRegistry`.
 - `TaskType` is used in 22 non-test files (`AIDecisionSystem.cpp` 117 references, `GlobalTaskAdapter`
   40, `ColonyGoalWork` 26, `ChainClaims` 18, `ColonistDetailsModel` 15, the conditions 12,
   `DecisionTrace` 11), and the condition vocabulary's `<TaskGroup name="work">` lists task type names.
@@ -64,7 +98,7 @@ All of it is on `main` and on this branch.
   `GoalTaskRegistry.test.cpp`, `StoreOrDrop.test.cpp`, the goal-system suites, and the benches in
   `AIDecision.bench.cpp`. The tests hold about 310 `== TaskType::X` asserts and 104 hand assignments of
   `task.type`. `BM_WorkDecision` sets every need to 100, so no bench covers the needs path.
-- Scenarios: none covers sleep, relieving (and the bio pile), or the box-to-box pull. Scenario 19
+- Scenarios: 22 covers sleep, 23 relieving (and the bio pile), and 24 the box-to-box pull. Scenario 19
   breaks the need entries in `assets/config/behaviors/` and the human's `<creature>` block; scenario 21
   expects Recreation under Needs with the six acted on and Temperature alone dimmed under Comfort;
   scenario 28 covers enjoying nature.
@@ -78,17 +112,15 @@ give them: eating one unit a decision until hunger is above seek, carried food e
 strict free-before-held food rule, relief at 2, 4, and 5 s with the toilet finder's grid and weights
 and its ground fallback, Wash and Eat needing free hands, Sleep paying at its end with any bed taken
 before the ground, Craft fixed-duration and Craft, Build, and Deconstruct non-interruptable, no urgent
-rung and a decision at once only on critical, and wander pinned below gathering. Two things differ from
-the start, and both are in the spec's [Changes to behavior](./queries-and-chains.md#changes-to-behavior):
-relief decides at selection whether it covers both needs, which the code decides on arrival (no
-entry without logic can wait for arrival); and enjoying nature, which is new, owner-requested as
-WOR-1054.
+rung and a decision at once only on critical, and wander pinned below gathering. Relief decides on
+arrival whether it covers both needs, as the code does, through the engine's re-check where a need
+chain's walk ends. Two things differ from the start, and both are in the spec's
+[Changes to behavior](./queries-and-chains.md#changes-to-behavior): a need not below seek on arrival is
+not met, where the code always meets the need it set out for; and enjoying nature, which is new,
+owner-requested as WOR-1054.
 
 Every other section of Changes to behavior is its own ticket after its path has moved. It lands only
 with the owner's sign-off and lists the test expectations it changes.
-
-Until the colony-membership ticket lands, the condition kind `colonist` and every rule the spec gives
-to colony members mean every Human.
 
 ### Seams
 
@@ -457,8 +489,20 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Built: `human/washing`'s chain and action, its `<satisfiedBy>`.
     - Deleted: the Hygiene cases, `Action::Wash`.
     - A chain's action names its entry id in the log and the dev API (`Started human/wash action`), so
-      scenario 21 steps 6 and 7 change; this ticket edits `docs/testing/scenarios/21-colonists-wash.md` to
+      scenario 21's log steps (12 and 13) change; this ticket edits `docs/testing/scenarios/21-colonists-wash.md` to
       match.
+    - Also: `ActionType::Wash`, `FactoryAction::Wash` with its factory row in `ActionEntries`,
+      `ActionEntries::wash`, and `NeedsComponent::hygiene` go with the factory. The examples that named
+      hygiene as a need the old loop meets move to another it still meets: scenario 19 steps 38 and 39 and
+      the load tests to thirst or digestion, the factory-shape cases and `config-loading.md`'s example to
+      `common/drink`.
+    - Also, for parity with the hand-written path: a need chain's query asks first the source a running need
+      task heads for, and the hand-written needs read a need chain's step target as theirs
+      (`ThirstOnTheWayToWashDrinksAfterAtTheSameShore`); a hand-written option ranks before a tied chain
+      option whatever the ids (`ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary`); a met need a chain
+      meets has a satisfied trace row; a need chain's option reads as a hand-written need's; the details tabs
+      name a need chain's need; and an `<action>` has a `label`, which the task list shows and every action a
+      chain runs has.
     - Must pass: `GrubbyColonistWithNoKnownWaterDoesNothingAboutIt`,
       `GrubbyColonistWalksToKnownWaterAndWashes`, `ThirstyAndGrubbyColonistDrinksThenWashes`,
       `EquallyLowThirstAndHygieneAtOneShoreTieBreakToThirst`,
@@ -469,23 +513,53 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: the Thirst cases, `Action::Drink`.
     - The log and dev API name the entry id, so scenario 23 step 14 changes; this ticket edits
       `docs/testing/scenarios/23-colonists-relieve-themselves.md` to match.
+    - `common/drink` gets `label="Drink"`, so the task list's action line reads as it does today.
+    - Also: `ActionType::Drink`, `FactoryAction::Drink` with its factory row in `ActionEntries`,
+      `ActionEntries::drink`, and `NeedsComponent::thirst` go with the factory. The examples that named
+      thirst as a need the old loop meets move to energy (scenario 19 steps 38 and 39, the load tests), the
+      factory-shape cases and `config-loading.md`'s example to `human/urinate`. Scenario 21 step 20 and
+      scenario 22 step 13 name `common/drink` too.
+    - Also, for parity with the hand-written path: tied need options rank in NeedType order, a chain's need
+      among them, so Thirst wins a tie with Hygiene and ties with the remaining hand-written needs as on
+      main whatever the chains' places in the library (`ThirstWinsAShoreTieWithTheWashingChainFirstInTheLibrary`).
     - Must pass: `ThreeThirstyColonistsAllDrinkAtOneShorePoint`, `StartsDrinkActionOnArrival`,
       `DrinkFillsBladder`, `HungerClaimsTheBushItWalksToAndThirstClaimsNothing`.
     - Depends on: 19.
 21. Relieving.
     - Built: `human/relieving` with the relief query (latrines, the grid, the fallback, `is_place`, the
-      proximity sums), `seeking(need)`, and the three actions through the spawn primitive.
+      proximity sums), its rows using `seeking(need)` (which exists, with the arrival re-check that settles
+      bladder, bowels, or both where the walk ends), and the three actions through the spawn primitive.
     - Deleted: the Bladder and Digestion cases, `Action::Toilet` and its three entries' factory rows in
       `ActionEntries` (`FactoryAction::Urinate`, `Defecate`, `RelieveBoth`), `findToiletLocation`.
     - Must pass: the `ToiletActionCreation_*` tests ported to the entries, `StartsToiletActionOnArrival`,
       `ToiletFullyRelievesBladder`, `PoopingSpawnsBioPile`, `PeeingDoesNotSpawnBioPile`,
       `BladderNeedUsesGroundFallback`, `UnreachableBedAndToiletFallBackToGround`, the relief-spot
-      test, the relieving scenario. A test that depends on the on-arrival choice of both needs is
-      ported to the choice at setting off, as the spec's Relief decided before setting off states, and
-      its changed expectation is listed in the PR.
+      test, the relieving scenario. Relief decides on arrival as the hand-written code does. The one
+      deliberate difference, the spec's Relief decided on arrival: a need not below seek on arrival is not
+      relieved. A test that restores the need he came for before he arrives changes its expectation, and
+      is listed in the PR; the other on-arrival tests keep theirs.
+    - For the arrival re-check to carry relief: the three chains' first `go` asks one shared query (the
+      place he walked to is kept for another chain only when its `go` asks the query that drew it), the
+      first target is of the same kind across the three, and `relieve_both` has a row under Bladder and
+      one under Digestion, each with `when="seeking(<the other>)"`. On arrival: set out for one and the
+      other crossed seek, both in one stop; set out for both and one was restored, the one still needed
+      only; set out for one and it was restored, nothing, and if the other crossed seek on that same walk,
+      the trip ends and the next decision sets out for it.
     - The log names the entry id (`Started human/urinate action (2.0s duration)`), so scenario 23 steps 4,
       6, 12, and 17 change; this ticket edits `docs/testing/scenarios/23-colonists-relieve-themselves.md`
       to match.
+    - `human/urinate`, `human/defecate`, and `human/relieve_both` each get `label="Toilet"`, so the task
+      list's action line reads as it does today.
+    - Also: `NeedsComponent::bladder` and `digestion`, `SourceReachMemo::lastToiletSpot`, and
+      `findKnownWithCapability` go with the finder; no factory spawns, so the factory shapes' spawn rules go too. The
+      factory-shape cases and `config-loading.md`'s example move to `human/eat` and `human/sleep`, and the tests that
+      used a Toilet as their hand-written action to Eat. A need chain's option whose first target is a place reads
+      `(using ground)` where he stands, as the hand-written relief did.
+    - Accepted by the owner: on `main` a route verdict on the finder's best spot relieved him where he stood; the query
+      passes that spot over and takes the next one (`SpotWhoseRouteFailedIsPassedOverForTheNextSpot`).
+    - A chain several needs name wins only a tie of score with its siblings at a decision, and ranks first by rule where
+      a walk ends, so `relieve_both` neither jumps a nearer meal or a sleep on its rung nor replaces a running relief
+      mid-walk; it is shown by need order (Bladder before Digestion), as `main`'s tied options were.
     - Depends on: 2, 15a, 20.
 22. Sleep (pays at its end).
     - Built: `human/sleeping` with the bed-before-ground prefer row, `sleep_quality`, the `asleep`
@@ -500,8 +574,20 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       Energy check.
     - The log names the entry id, so scenario 22 steps 5, 7, and 13 change; this ticket edits
       `docs/testing/scenarios/22-colonists-sleep.md` to match.
+    - `human/sleep` gets `label="Sleep"`, so the task list's action line reads as it does today.
+    - Also: `ActionType::Sleep`, `FactoryAction::Sleep` with its factory row, `ActionEntries::sleep`, the factory shapes'
+      sleep-quality restore form and asleep rule, `NeedsComponent::energy`, and `needToCapability` go with the factory;
+      `ActionValues::asleep` carries the entry's property to the chain runner. The examples that named energy as a need
+      the old loop meets move to hunger (`MovementTargetDeactivatedForArrivedTask`, `ChainsTest.R04` and `R08`, the
+      two-owners and missing-need load tests), and the factory-shape cases to `human/eat`.
+    - The flag is `Task::boundForSleep`, set when a chain whose first reached `do` is an `asleep` action starts, so the
+      record holds nothing from the decision on, the walk to a bed included, as the hand-written Energy task did.
+    - Accepted by the owner: asleep on the ground, a colonist who learns of a bed stays asleep (main woke him to walk
+      to it).
+    - On arrival at a bed with Energy no longer below seek he does not sleep (the arrival re-check), where the
+      hand-written code always slept; a ground sleep has no walk and no re-check.
     - Depends on: 21.
-23. Food services extracted (refactor).
+23. Food services extracted (refactor, WOR-1081, PR 569).
     - Built: the meal amount, the free-before-held line, the nearest-of request among survivors, and
       `makeRoomToEat` as services the old hunger code calls.
     - Deleted: the inline copies of those services in the hunger code.
@@ -512,7 +598,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `gather_food` as an idle row), the condition term `carried_food`, the meal resized at each
       decision. The consumed unit and its nutrition come from the `<consume>` row and the effect
       context, as the primitive sets them. The meal travels in `ChainStart` (the target's source-quantity
-      claim), is resized at each decision that keeps the task, and its source claim follows.
+      claim), is resized at each decision that keeps the task, and its source claim follows. `human/eat`
+      gets `label="Eat"`, so the task list's action line reads as it does today.
     - Deleted: the needs loop, `needToCapability`, `firstAction` for needs,
       `startNeedAction`, `kActionableNeeds`, `NeedType`, `Task::need*`, `Action::Eat` and the eat
       factory row, the gather option and its sentinel in `classifyTier`, the both-owners load check in
@@ -579,19 +666,23 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnArmfulNobodyWantsIsPutDown`, `AnArmfulNobodyWantsIsPutDownToGatherFood`; scenario 13;
       `BM_IdleDecision`.
     - Depends on: 24.
-31. Orders.
+31. Orders (WOR-1089, PR 582).
     - Built: `<order>` entries and a dev verb that issues one. There is no "move here" order; moving
-      a colonist is direct control, which stays as it is.
+      a colonist is direct control, which stays as it is. Shipped: `relieve_here` in
+      `assets/config/orders/orders.xml`. `player_order` is a rung the decision ranks on.
     - Deleted: none.
     - Must pass: new tests for an order's chain and rung.
     - Depends on: 15, 21 (`relieve_here` performs `human/urinate`).
-32. Colony membership.
+32. Colony membership (WOR-1090).
     - Built: membership as engine state, granted when the colony spawns a human and removed by
       `<leave_colony/>`: this ticket lifts its load refusal in `ChainEntries.cpp` and runs it; the condition kind `colonist` as a human who is a member; colony work, the
       colonist UI, and sight counted for members. A human who is not a member keeps its mood,
       thoughts, and traits; only what the player sees follows membership.
+    - Also: the dev `leave-colony` verb, which runs the step's path; `what=colonists` lists every human with
+      `member`. The step ends membership and nothing more: the walk to the edge and the unload are WOR-1057's.
     - Deleted: `kinds.xml`'s mover mapping for `colonist`.
-    - Must pass: suite, scenario 18, a test that a human who is not a member is offered no colony work.
+    - Must pass: suite, scenario 18, `AIDecisionSystemTest.AHumanWhoIsNotAMemberIsOfferedNoColonyWork`,
+      `ChainWorkTest.AHumanWhoIsNotAMemberIsOfferedNoWorkEntry`.
     - Depends on: 7, 15.
 
 ### Phase 5
@@ -628,7 +719,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: the inline copies of those services in the builders.
     - Must pass: suite unchanged, the bench.
     - Depends on: 30. Parallel with 33 to 35, in different regions of one file.
-37. Work categories.
+37. Work categories (WOR-1095, PR 573).
     - Built: `<category>` entries.
     - Deleted: `legacy/work-types.xml`, `WorkTypeRegistry`, `<WorkCategoryOrder>`.
     - Must pass: assets-tests.

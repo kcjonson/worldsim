@@ -12,9 +12,6 @@ hungry colonist leaves its work and a slightly hungry one does not, and gives th
 the station that lasts while it is away. It also covers what a cancelled part-done job gives back,
 how sleep pays out when it is cut short, and what the player sees.
 
-**MVP Status:** See [MVP Scope](../design/mvp-scope.md). Core colonist plumbing; the player-facing
-part is the paused-craft status and the bench's work-in-progress look.
-
 ---
 
 ## What is built today
@@ -47,9 +44,9 @@ Read from the code on `main` at 0b12648a.
   the Build action has no duration and adds work each tick. A builder who stops loses nothing and
   anyone may continue. The Build and Deconstruct actions are still non-interruptable, so a builder
   on a large blueprint cannot leave it even for a critical need.
-- **Sleep pays at the end.** 8 s, restoring `60 * quality` energy on completion. Quality is an
-  inline choice in `NeedActions.cpp`: 0.5 when the colonist sleeps where it stands, 1.0 at any
-  other target. A sleeper woken early gets nothing.
+- **Sleep pays at the end.** 8 s, restoring `60 * quality` energy on completion. Quality is the
+  `sleep_quality` fact of where the `human/sleep` chain lies down: 0.5 on the ground where the colonist
+  stands, 1.0 at a sleepable thing. A sleeper woken early gets nothing.
 - **A Craft option is never tested for reach.** Hauls and harvests ask whether their source can be
   reached; the Craft option in `buildDecisionTrace` does not ask about its station.
 - **Cancelling a job** (`WorkQueue::removeJob`) leaves whatever was delivered sitting in the

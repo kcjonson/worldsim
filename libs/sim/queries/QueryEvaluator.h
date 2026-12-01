@@ -92,8 +92,7 @@ namespace queries {
 		/// Units the step wants of any item, when it is not a meal.
 		uint32_t wanted = 1;
 		/// For a meal: the need points short of the need's seek level. The units wanted of an item are then
-		/// what takes the need back to seek at the item's nutrition (x 100), at least one, as the meal amount
-		/// is sized.
+		/// the meal amount (ecs::mealUnits).
 		std::optional<float> mealShortfall;
 		ecs::ClaimExclusion	 self{};
 	};
@@ -301,7 +300,7 @@ namespace queries {
 		/// nothing here (the loader refuses them in a counted query).
 		[[nodiscard]] QueryCount count(const QueryRequest& request, const QueryWorld& world);
 
-		/// Whether `query` reads the colony's boxes (a `<from box>` row, or `colony_stock`), so a caller lists them only
+		/// Whether `query` reads the colony's storage containers (a `<from box>` row, or `colony_stock`), so a caller lists them only
 		/// for a query that does.
 		[[nodiscard]] bool readsBoxes(assets::EntryHandle<assets::QueryEntry> query) const;
 
@@ -332,8 +331,9 @@ namespace queries {
 			bool					fallback = false;
 			/// The capability a remembered thing of the row must carry; none for `<from item>`.
 			std::optional<assets::CapabilityType> required;
-			/// `<from kind>` naming a mover: its definition.
+			/// `<from kind>` naming a mover: its definition, and whether only colony members of it are candidates.
 			uint32_t mover = 0;
+			bool	 members = false;
 			/// The definitions a row's remembered things are of, sorted; empty when they come from the
 			/// capability (Capability, Kind) or from the goal.
 			std::vector<uint32_t> definitions;
@@ -453,11 +453,13 @@ namespace queries {
 		const assets::EntryLibrary&		 library;
 		const assets::AssetRegistry&	 registry;
 		const conditions::RowConditions& rowConditions;
-		/// Each `<Kind>`: its capability, or its mover's definition id.
+		/// Each `<Kind>`: its capability, or its mover's definition id; the colonist kind the files map to nothing is
+		/// the human movers who are colony members (ecs::kColonistKind).
 		struct ResolvedKind {
 			std::string							  name;
 			std::optional<assets::CapabilityType> capability;
 			uint32_t							  mover = 0;
+			bool								  members = false;
 		};
 		std::vector<ResolvedKind> kinds;
 		std::vector<Plan>		  plans;

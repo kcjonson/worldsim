@@ -22,12 +22,6 @@
 
 namespace ecs {
 
-/// Find all known world entities with a specific capability type
-/// @param memory The colonist's memory to search
-/// @param capability The capability type to search for
-/// @returns Vector of known entities with the capability
-[[nodiscard]] std::vector<KnownWorldEntity> findKnownWithCapability(const Memory& memory, assets::CapabilityType capability);
-
 /// How many sources one need decision asks a route for at once: its nearest-of request names this many
 /// goals, the nearest by straight line that pass its filter, and the task holds them (SourceChoices).
 /// A round that finds no known way widens the next (SourceReachMemo::roundWidening) up to kWidestRound.
@@ -89,60 +83,22 @@ template <typename Visit> bool visitNearestFirst(std::vector<SourceCandidate>& s
 	return true;
 }
 
-/// Into `chosen`, up to `limit` of `scratch`'s candidates that `admit(candidate)` takes (it may set the
-/// candidate's goal), nearest by straight line first. The candidate keyed `keepKey` is asked first, and
-/// when it is taken it is chosen alone: a colonist heading for a source keeps it while it stands.
-template <typename Admit>
-void nearestAdmitted(
-	std::vector<SourceCandidate>& scratch, std::vector<SourceCandidate>& chosen, Admit&& admit, std::size_t limit,
-	std::optional<uint64_t> keepKey = std::nullopt
-) {
-	chosen.clear();
-	putKeptFirst(scratch, keepKey);
-	visitNearestFirst(scratch, [&](SourceCandidate& candidate) {
-		if (!admit(candidate)) {
-			return true;
-		}
-		chosen.push_back(candidate);
-		return keepKey != candidate.key && chosen.size() < limit;
-	});
-}
+/// A need's nearest-of route request, filled with the survivors of its search nearest first: complete at `size`
+/// sources, or at the source the creature heads for (`keptKey`) when that comes first, which is then named alone.
+class NearestOfRound {
+  public:
+	NearestOfRound(SourceChoices& newChoices, std::size_t newSize, std::optional<uint64_t> newKeptKey)
+		: choices(newChoices),
+		  size(newSize),
+		  keptKey(newKeptKey) {}
 
-/// Every known world entity with `capability` that `accept(memoryKey, entity)` admits, as candidates seen
-/// from `fromPosition`, into `scratch` (caller-owned and reused, so no allocation once it has grown).
-template <typename Accept>
-void collectWithCapability(
-	const Memory& memory, assets::CapabilityType capability, const glm::vec2& fromPosition, Accept&& accept, std::vector<SourceCandidate>& scratch
-) {
-	scratch.clear();
-	for (uint64_t key : memory.getEntitiesWithCapability(capability)) {
-		const auto* entity = memory.getWorldEntity(key);
-		if (entity != nullptr && accept(key, *entity)) {
-			SourceCandidate candidate = sourceCandidate(fromPosition, key, entity->position);
-			candidate.entity = entity;
-			scratch.push_back(candidate);
-		}
-	}
-}
+	[[nodiscard]] bool complete() const { return choices.size() >= size || (choices.size() == 1 && keptKey == choices[0].sourceKey); }
+	void			   push(const SourceChoice& choice) { choices.push(choice); }
 
-/// The nearest known world entity with `capability` by straight line, ties broken by memory key, in one
-/// pass with no candidate list.
-[[nodiscard]] inline std::optional<KnownWorldEntity>
-findNearestWithCapability(const Memory& memory, assets::CapabilityType capability, const glm::vec2& fromPosition) {
-	const KnownWorldEntity* best = nullptr;
-	SourceCandidate			bestAt{};
-	for (uint64_t key : memory.getEntitiesWithCapability(capability)) {
-		const auto* entity = memory.getWorldEntity(key);
-		if (entity == nullptr) {
-			continue;
-		}
-		const SourceCandidate candidate = sourceCandidate(fromPosition, key, entity->position);
-		if (best == nullptr || std::tie(candidate.distSq, candidate.key) < std::tie(bestAt.distSq, bestAt.key)) {
-			best = entity;
-			bestAt = candidate;
-		}
-	}
-	return best != nullptr ? std::optional<KnownWorldEntity>{*best} : std::nullopt;
-}
+  private:
+	SourceChoices&			choices;
+	std::size_t				size;
+	std::optional<uint64_t> keptKey;
+};
 
 } // namespace ecs

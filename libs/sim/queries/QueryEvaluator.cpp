@@ -1,5 +1,7 @@
 #include "QueryEvaluator.h"
 
+#include <ecs/ColonyMembership.h>
+#include <ecs/FoodServices.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
@@ -199,6 +201,9 @@ namespace queries {
 			ResolvedKind resolved{.name = kind.name, .capability = kind.capability};
 			if (!kind.mover.empty()) {
 				resolved.mover = registry.getDefNameId(kind.mover);
+			} else if (!kind.capability.has_value() && kind.name == ecs::kColonistKind) {
+				resolved.mover = registry.getDefNameId(std::string(ecs::kHumanDefinition));
+				resolved.members = true;
 			}
 			kinds.push_back(std::move(resolved));
 		}
@@ -256,6 +261,7 @@ namespace queries {
 						if (kind.name == from.kind) {
 							source.required = kind.capability;
 							source.mover = kind.mover;
+							source.members = kind.members;
 						}
 					}
 					plan.hasMoverRows = plan.hasMoverRows || source.mover != 0;
@@ -592,7 +598,8 @@ namespace queries {
 				if (def == nullptr || !def->itemProperties.has_value() || !def->itemProperties->edible.has_value()) {
 					return 0.0F;
 				}
-				return static_cast<float>(static_cast<int>(def->itemProperties->edible->quality)) * 0.25F;
+				// Facts weigh on 0 to 1; the asset's quality is on the 0 to 100 scale designers write.
+				return def->itemProperties->edible->quality / assets::kQualityHighest;
 			}
 			if (factIndex == fact::kColonyStock) {
 				float stock = 0.0F;
@@ -643,12 +650,7 @@ namespace queries {
 			if (!reading.mealShortfall.has_value()) {
 				return reading.wanted;
 			}
-			const assets::AssetDefinition* def = evaluator.registry.getDefinitionById(item);
-			const float restore = def != nullptr && def->itemProperties.has_value() && def->itemProperties->edible.has_value()
-									  ? def->itemProperties->edible->nutrition * 100.0F
-									  : 0.0F;
-			const float shortfall = *reading.mealShortfall;
-			return restore > 0.0F && shortfall > restore ? static_cast<uint32_t>(std::ceil(shortfall / restore)) : 1U;
+			return ecs::mealUnits(evaluator.registry, item, *reading.mealShortfall);
 		}
 
 		// --- Item facts ---
@@ -744,7 +746,8 @@ namespace queries {
 				}
 				const ecs::KnownWorldEntity* known =
 					candidate.kind == CandidateKind::Thing ? memory.getWorldEntity(candidate.key) : nullptr;
-				return known != nullptr && (known->capabilityMask & capabilityBit(assets::CapabilityType::Sleepable)) != 0 ? 1.0F : 0.0F;
+				const assets::AssetDefinition* def = known != nullptr ? evaluator.registry.getDefinitionById(known->defNameId) : nullptr;
+				return def != nullptr ? def->capabilities.sleepQuality() : 0.0F;
 			}
 			if (factIndex == fact::kBelowDestination) {
 				const KnownBox* box = boxOf(candidate);
@@ -774,10 +777,8 @@ namespace queries {
 			return hisLabel != geometry::nav::kNoComponent && world.navigation->componentAt(point) == hisLabel;
 		}
 
-		/// Where a route to `target` ends when the creature is joined to it: the target, or the stand point beside
-		/// the placed obstacle it lies in. Ground with a label is clear; a target with none is in water, off the
-		/// mesh, or in a placed obstacle, and only the last has a stand point. With no mesh nothing is known
-		/// unreachable.
+		/// Where a route to `target` ends when the creature is joined to it (ecs::routeEndAt): the stand point beside
+		/// it, the target itself on ground his disc fits. With no mesh nothing is known unreachable.
 		[[nodiscard]] std::optional<glm::vec2> routeEnd(glm::vec2 target) const {
 			if (!haveMesh) {
 				return target;
@@ -797,20 +798,9 @@ namespace queries {
 
 		[[nodiscard]] std::optional<glm::vec2> askRouteEnd(glm::vec2 target) const {
 			// An item used from its use areas is reached at its stand point on his own component (rotatable-placed-items 12).
-			if (const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
-				item != nullptr && !item->world.useAreas.empty()) {
-				return hisLabel != geometry::nav::kNoComponent ? ecs::standPointIn(*world.navigation, item->standing, request.position, hisLabel) : std::nullopt;
-			}
-			const geometry::nav::ComponentLabel label = world.navigation->componentAt(target);
-			if (label != geometry::nav::kNoComponent) {
-				return label == hisLabel ? std::optional<glm::vec2>(target) : std::nullopt;
-			}
-			if (hisLabel != geometry::nav::kNoComponent && world.navigation->isOnMesh(target)) {
-				const std::optional<glm::vec2> stand =
-					world.navigation->standPointsBeside(target, request.position, request.agentRadius).nearest();
-				return stand.has_value() && joined(*stand) ? stand : std::nullopt;
-			}
-			return std::nullopt;
+			const ecs::PlacedItemIndex::Entry* item = world.placedItems != nullptr ? world.placedItems->installedAt(target) : nullptr;
+			const ecs::PlacedItemIndex::Entry* usedItem = item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
+			return ecs::routeEndAt(*world.navigation, usedItem, request.position, hisLabel, request.agentRadius, target);
 		}
 
 		[[nodiscard]] bool hasVerdict(uint64_t sourceKey, glm::vec2 target) const {
@@ -877,12 +867,10 @@ namespace queries {
 					});
 					claimed = claims->sourceClaimed(candidate.claimTarget, candidate.item, reading.self);
 				}
-				const uint32_t wanted = candidate.wanted;
-				const uint32_t have = live.value_or(taken.quantity > 0 ? 0U : wanted);
-				candidate.left = have > taken.quantity ? have - taken.quantity : 0U;
-				const uint32_t unclaimed = live.has_value() ? (have > claimed ? have - claimed : 0U) : (claimed > 0 ? 0U : wanted);
-				candidate.held = unclaimed < std::min(wanted, candidate.left) ? 1.0F : 0.0F;
-				candidate.claimQuantity = std::min(wanted, candidate.left);
+				const ecs::SourceAvailability availability = ecs::sourceAvailability(live, taken.quantity, claimed, candidate.wanted);
+				candidate.left = availability.left;
+				candidate.held = availability.held ? 1.0F : 0.0F;
+				candidate.claimQuantity = std::min(candidate.wanted, candidate.left);
 				if (live.has_value() && *live == 0) {
 					return PassOverReason::Exhausted;
 				}
@@ -1514,6 +1502,9 @@ namespace queries {
 						}
 						memory.forEachDynamicEntitySeenWithin(
 							source.mover, world.now, world.recentSightingGameMinutes, [&](const ecs::KnownDynamicEntity& known) {
+								if (source.members && (world.world == nullptr || !ecs::isColonyMember(*world.world, known.entityId))) {
+									return true;
+								}
 								QueryCandidate candidate =
 									directCandidate(CandidateKind::Mover, source, fallbackPhase, known.lastKnownPosition);
 								candidate.key = known.entityId;

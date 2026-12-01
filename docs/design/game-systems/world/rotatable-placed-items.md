@@ -48,7 +48,7 @@ Placing works the way the drawing tools do: it snaps by default, and holding **A
 5. Hold **Alt** to turn freely: no square-to-a-wall, no angle step, and Q and E turn by 1 degree. The flush slide stays, as the wall tools keep their snaps to existing corners and edges under Alt, so a freely turned item that happens to be parallel to a wall still backs onto it. The ground rules still apply.
 6. A click (or a release) where the item can't go places nothing; the ghost reads red and says why, in a word or two beside it: the ground isn't buildable or hasn't been seen, it overlaps another item or a spot a crate is waiting to be installed on, it is too close to an item or a wall for one of their clearances, no use area has room for a colonist (or its use areas are unexplored), or it would leave another item with no use area a colonist fits in.
 
-The turn snaps by default even though the drawing tools' angle-step helper starts off. A building drawn with the helpers off still lands square, because the rectangle tool's grid does that job; an item has no grid, and an item at a stray 3 degrees reads as a mistake, so the turn step does the grid's job here and applies whatever the helper setting.
+The turn snaps whatever the drawing tools' Angle steps setting says: an item at a stray 3 degrees reads as a mistake, and an item has no rectangle tool to square it.
 
 **Esc** or right-click leaves placement. While placing, the key guide panel lists Q/E, drag to turn, and Alt.
 

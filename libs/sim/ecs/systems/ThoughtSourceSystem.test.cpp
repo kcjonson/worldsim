@@ -12,6 +12,7 @@
 #include "../components/Task.h"
 #include "../components/Transform.h"
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 #include "ThoughtSystem.h"
 #include "TimeSystem.h"
 #include "VisionSystem.h"
@@ -91,6 +92,13 @@ namespace ecs::test {
 				vision->setUpdateInterval(1);
 				ActionSystem& actions = world.registerSystem<ActionSystem>(ecs::testing::shippedActions(), seed);
 				world.registerSystem<ThoughtSourceSystem>(rules.types, seed).listenTo(actions, *vision);
+				shippedChains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				);
+				for (const std::string& error : shippedChains.errors) {
+					ADD_FAILURE() << error;
+				}
+				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), shippedChains);
 				thoughts->addArrivedObserver([this](EntityID who, const Thought& thought, ThoughtArrival arrival) {
 					if (who != colonist) {
 						return;
@@ -122,15 +130,38 @@ namespace ecs::test {
 				world.update(0.0F);
 			}
 
-			/// Sleeps where he stands, about the kind remembered under `sourceKey` (0 for the bare ground).
-			void sleep(uint64_t sourceKey) {
+			/// Sleeps where he stands on the shipped sleeping chain, in the bed of definition `bed` he remembers there (0
+			/// for the bare ground).
+			void sleep(uint32_t bed) {
+				const glm::vec2 at = world.getComponent<Position>(colonist)->value;
+				ChainTarget		target;
+				target.kind = bed == 0 ? ChainTarget::Kind::Place : ChainTarget::Kind::Thing;
+				target.key = bed == 0 ? 0U : hashWorldEntity(at, bed);
+				target.defNameId = bed;
+				target.position = at;
+				target.goal = at;
+				const NeedMask energy = world.getComponent<NeedsComponent>(colonist)->bitOf(NeedType::Energy);
+				ASSERT_EQ(
+					ecs::testing::startChainAt(
+						world, ecs::testing::shippedEntries(), colonist, "human/sleep", 0,
+						{.target = target, .entryKind = ChainEntryKind::Need, .needs = energy}
+					),
+					ChainRun::Running
+				);
+				world.update(100.0F);
+			}
+
+			/// Eats one unit of the food he holds where he stands, start to finish.
+			void eat() {
 				Task& task = *world.getComponent<Task>(colonist);
 				task.type = TaskType::FulfillNeed;
 				task.state = TaskState::Arrived;
-				task.needToFulfill = NeedType::Energy;
+				task.needToFulfill = NeedType::Hunger;
 				task.targetPosition = world.getComponent<Position>(colonist)->value;
-				task.needSourceKey = sourceKey;
-				world.update(100.0F);
+				setHunger(20.0F);
+				world.update(0.1F);
+				world.update(2.0F);
+				world.update(0.0F);
 			}
 
 			[[nodiscard]] long count(std::string_view type, ThoughtArrival arrival = ThoughtArrival::New) const {
@@ -138,6 +169,8 @@ namespace ecs::test {
 			}
 
 			testing::TestThoughtTypes							rules;
+			// The actions hold the shipped chains, so they go after the world.
+			ecs::testing::WiredChains							shippedChains;
 			World												world;
 			TimeSystem*											time = nullptr;
 			ThoughtSystem*										thoughts = nullptr;
@@ -193,7 +226,6 @@ namespace ecs::test {
 		);
 		Harness		   harness(kActionTypes);
 		Memory&		   memory = *harness.world.getComponent<Memory>(harness.colonist);
-		const uint64_t bedKey = hashWorldEntity({0.0F, 0.0F}, bed);
 		memory.rememberWorldEntity({0.0F, 0.0F}, bed, registry.getCapabilityMask(bed));
 
 		harness.sleep(0);
@@ -206,10 +238,53 @@ namespace ecs::test {
 		EXPECT_EQ(harness.count("slept_rough", ThoughtArrival::Repeat), 1) << "a second night on the ground refreshes the first";
 		EXPECT_EQ(harness.count("first_night_there"), 1);
 
-		harness.sleep(bedKey);
+		harness.sleep(bed);
 		EXPECT_EQ(harness.count("slept_well"), 1);
 		EXPECT_EQ(harness.count("first_night_there"), 2) << "the first night in a bed is a first of its own";
 		EXPECT_EQ(harness.count("slept_rough"), 1);
+
+		registry.clearDefinitions();
+	}
+
+	// The shipped "ate a good meal" source: the food eaten must be Good or better.
+	TEST(ThoughtSources, AGoodMealNeedsGoodFoodAndCountsOncePerFinishedEat) {
+		auto& registry = assets::AssetRegistry::Get();
+		registry.clearDefinitions();
+		const auto registerFood = [&registry](const char* name, float quality) {
+			assets::AssetDefinition food;
+			food.defName = name;
+			food.label = name;
+			food.itemProperties = assets::ItemProperties{};
+			food.itemProperties->stackSize = 20;
+			food.itemProperties->edible = assets::EdibleCapability{.nutrition = 0.1F, .quality = quality};
+			food.capabilities.edible = food.itemProperties->edible;
+			registry.registerTestDefinition(std::move(food));
+		};
+		registerFood("Berry", 50.0F);
+		registerFood("Stew", 75.0F);
+
+		Harness	   harness(R"(
+  <thought id="ate_good_meal" label="Ate a good meal" importance="normal">
+    <source trigger="actionFinishes" action="human/eat" on="edible" qualityAtLeast="good"/>
+    <feeling is="content" mood="+5" hours="6"/>
+  </thought>
+)");
+		Inventory& inventory = *harness.world.getComponent<Inventory>(harness.colonist);
+
+		inventory.addItem("Berry", 1);
+		harness.eat();
+		ASSERT_EQ(inventory.getQuantity("Berry"), 0U) << "the berry was eaten";
+		EXPECT_EQ(harness.count("ate_good_meal"), 0) << "a Normal meal is no good meal";
+
+		inventory.addItem("Stew", 2);
+		harness.eat();
+		ASSERT_EQ(inventory.getQuantity("Stew"), 1U) << "one eat is one unit";
+		EXPECT_EQ(harness.count("ate_good_meal"), 1);
+		EXPECT_EQ(harness.count("ate_good_meal", ThoughtArrival::Repeat), 0);
+
+		harness.eat();
+		EXPECT_EQ(harness.count("ate_good_meal"), 1);
+		EXPECT_EQ(harness.count("ate_good_meal", ThoughtArrival::Repeat), 1) << "the second unit's eat is a second finish";
 
 		registry.clearDefinitions();
 	}

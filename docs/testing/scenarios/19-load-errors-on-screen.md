@@ -48,8 +48,8 @@ Edit only the staged copies beside the exe, the human's folder `build/apps/world
 35. In the staged `Human.xml`, delete the row `<moodCost need="hunger" cost="25"/>`.
 36. Launch as in step 16: exactly one message, `[creatures] Human/Human.xml: <creature> need "hunger" has no <moodCost>; a creature with mood gives every need a cost`.
 37. `/api/control?action=exit`, then copy the source `Human.xml` over the staged `Human.xml`.
-38. In the staged `Human.xml`, delete the rows `<behavior id="human/washing"/>` and `<moodCost need="hygiene" cost="15"/>`.
-39. Launch as in step 16: exactly one message, `[creatures] Human: has no need "hygiene", which the hand-written needs code meets for every colonist`.
+38. In the staged `Human.xml`, delete the rows `<behavior id="human/eating"/>` and `<moodCost need="hunger" cost="25"/>`.
+39. Launch as in step 16: exactly one message, `[creatures] Human: has no need "hunger", which the hand-written needs code meets for every colonist`.
 40. `/api/control?action=exit`, then copy the source `Human.xml` over the staged `Human.xml`.
 41. In the staged `config/thoughts/needs.xml`, change the first `need="hunger"` to `need="Hunger"`.
 42. Launch as in step 16: exactly one message, `[thoughts] needs.xml: thought 'getting_peckish' source 1: no need is called 'Hunger'; a need is named by its id (for example hunger)`.

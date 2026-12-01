@@ -66,6 +66,7 @@
 #include <core/Vec2i64.h>
 #include <ecs/ChainEntries.h>
 #include <ecs/ColonistRules.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/SystemSeeds.h>
 #include <ecs/World.h>
@@ -805,10 +806,10 @@ namespace {
 				case world_sim::PointerAction::CancelPress:
 					m_drawingSystem->cancelPress();
 					return true;
-				case world_sim::PointerAction::CancelTool:
-					// Foundation: cancel the shape. Wall: end (commit) the chain.
+				case world_sim::PointerAction::RightClick:
+					// Foundation: cancel the shape. Wall: end (commit) the chain and leave the tool.
 					wallDoubleClick.forget();
-					m_drawingSystem->cancel();
+					m_drawingSystem->rightClick();
 					return true;
 				case world_sim::PointerAction::Ignore:
 					return false;
@@ -1019,6 +1020,11 @@ namespace {
 			// selection goes with it.
 			if (const auto* pileSel = std::get_if<world_sim::ResourcePileSelection>(&m_selectionSystem->current());
 				pileSel != nullptr && !ecsWorld->hasComponent<ecs::ResourceStack>(pileSel->entityId)) {
+				m_selectionSystem->clearSelection();
+			}
+			// A colonist who leaves the colony is no longer one the player selects, or controls.
+			if (const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_selectionSystem->current());
+				colonistSel != nullptr && !ecs::isColonyMember(*ecsWorld, colonistSel->entityId)) {
 				m_selectionSystem->clearSelection();
 			}
 
@@ -1688,8 +1694,9 @@ namespace {
 			ecsWorld->addComponent<ecs::MovementTarget>(entity, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
 			ecsWorld->addComponent<ecs::FacingDirection>(entity, ecs::FacingDirection{}); // Default: Down
 			ecsWorld->addComponent<ecs::AnimationState>(entity, ecs::AnimationState{});	  // Walk-cycle phase
-			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{"Human", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			ecsWorld->addComponent<ecs::Appearance>(entity, ecs::Appearance{std::string(ecs::kHumanDefinition), 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 			ecsWorld->addComponent<ecs::Colonist>(entity, ecs::Colonist{newName});
+			ecs::joinColony(*ecsWorld, entity);
 			ecsWorld->addComponent<ecs::NeedsComponent>(entity, ecs::NeedsComponent(needLevels));
 			ecsWorld->getSystem<ecs::MoodSystem>().startMood(entity);
 

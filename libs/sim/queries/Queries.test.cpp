@@ -1,7 +1,7 @@
 // Query evaluation (/docs/technical/queries-and-chains.md, Queries): each source, each row, both picks, the
 // walk's horizon and the alternates that widen it, fallback rows, claims, the wait and everything that ends it,
 // the Reserved row, meals sized per item, work gates, the kept target, the cost at 10,000 remembered things, no
-// allocation once warm, determinism, and the nearest source against nearestAdmitted. Entries are read by the
+// allocation once warm, determinism, and the nearest sources over a large memory. Entries are read by the
 // real loader (QueryEntries.test.h). No nav system is wired here, so everything is reachable and every place
 // walkable; the relief query against the toilet finder on real terrain, and the wait's component and epoch
 // stamps, are in AIDecisionSystem.test.cpp.
@@ -13,6 +13,7 @@
 #include <conditions/RowConditions.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/ColonistRules.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
@@ -105,8 +106,8 @@ namespace queries::test {
 			// The ladder the claim holders' rungs and the eater rule read.
 			ASSERT_TRUE(ecs::loadShippedPriorityConfig());
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			berry = registerEdible(registry, "Berry", assets::CapabilityQuality::Normal, 0.3F);
-			stew = registerEdible(registry, "Stew", assets::CapabilityQuality::Good, 0.3F);
+			berry = registerEdible(registry, "Berry", 50.0F, 0.3F);
+			stew = registerEdible(registry, "Stew", 75.0F, 0.3F);
 			assets::AssetDefinition bushDef;
 			bushDef.defName = "BerryBush";
 			bushDef.label = "Berry bush";
@@ -123,8 +124,15 @@ namespace queries::test {
 
 		void TearDown() override { assets::AssetRegistry::Get().clearDefinitions(); }
 
-		static uint32_t
-		registerEdible(assets::AssetRegistry& registry, const char* name, assets::CapabilityQuality quality, float nutrition) {
+		static uint32_t registerSleepable(const char* name, float quality) {
+			assets::AssetDefinition def;
+			def.defName = name;
+			def.capabilities.sleepable = assets::SleepableCapability{.quality = quality};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(def));
+			return assets::AssetRegistry::Get().getDefNameId(name);
+		}
+
+		static uint32_t registerEdible(assets::AssetRegistry& registry, const char* name, float quality, float nutrition) {
 			assets::AssetDefinition def;
 			def.defName = name;
 			def.label = name;
@@ -213,8 +221,19 @@ namespace queries::test {
 		QueryWorld							  world;
 		std::vector<assets::ConditionKindDef> kinds{
 			{.name = "bed", .capability = assets::CapabilityType::Sleepable},
-			{.name = "colonist", .mover = "Human"}
+			{.name = "colonist"}
 		};
+
+		/// A human in `conditionWorld` the creature saw at `at` at `seenAt`, a colony member or not.
+		ecs::EntityID humanSeenAt(glm::vec2 at, double seenAt, bool member = true) {
+			const ecs::EntityID seen = conditionWorld.createEntity();
+			if (member) {
+				ecs::joinColony(conditionWorld, seen);
+			}
+			memory.rememberDynamicEntity(seen, human, at, seenAt);
+			world.world = &conditionWorld;
+			return seen;
+		}
 		ecs::World				   claimWorld;
 		ecs::ClaimIndex			   claims;
 		std::vector<ecs::EntityID> holders;
@@ -250,15 +269,25 @@ namespace queries::test {
 		load(R"(<query id="bed"><from kind="bed"/><weigh fact="distance" by="-1"/></query>
 			<query id="someone"><from kind="colonist"/><weigh fact="distance" by="-1"/></query>)");
 		remember({4.0F, 0.0F}, kBed, assets::CapabilityType::Sleepable);
-		memory.rememberDynamicEntity(7, human, {2.0F, 0.0F}, 100.0);
-		memory.rememberDynamicEntity(8, human, {1.0F, 0.0F}, 10.0);
+		const ecs::EntityID recent = humanSeenAt({2.0F, 0.0F}, 100.0);
+		humanSeenAt({1.0F, 0.0F}, 10.0);
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
 
 		EXPECT_EQ(pickOf(run("bed")).key, keyOf({4.0F, 0.0F}, kBed));
 		const QueryCandidate& someone = pickOf(run("someone"));
 		EXPECT_EQ(someone.kind, CandidateKind::Mover);
-		EXPECT_EQ(someone.entity, 7U) << "the nearer mover was seen too long ago to count";
+		EXPECT_EQ(someone.entity, recent) << "the nearer mover was seen too long ago to count";
+	}
+
+	// The engine answers the kind colonist: a recently seen human who is a colony member.
+	TEST_F(QueriesTest, AHumanWhoIsNotAColonyMemberIsNoColonistCandidate) {
+		load(R"(<query id="someone"><from kind="colonist"/><weigh fact="distance" by="-1"/></query>)");
+		const ecs::EntityID member = humanSeenAt({3.0F, 0.0F}, 100.0);
+		humanSeenAt({1.0F, 0.0F}, 100.0, false);
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		EXPECT_EQ(pickOf(run("someone")).entity, member) << "the nearer human left the colony";
 	}
 
 	TEST_F(QueriesTest, ItemRowTakesOneDefinition) {
@@ -438,6 +467,13 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run("food")).key, keyOf({10.0F, 0.0F}, stew)) << "stew at 10 m scores 2";
 	}
 
+	TEST_F(QueriesTest, TheQualityFactIsTheAssetsQualityOnZeroToOne) {
+		const uint32_t porridge = registerEdible(assets::AssetRegistry::Get(), "Porridge", 62.0F, 0.3F);
+		load(R"(<query id="food"><from pile="edible"/><weigh fact="quality" by="1"/></query>)");
+		remember({1.0F, 0.0F}, porridge, assets::CapabilityType::Carryable);
+		EXPECT_FLOAT_EQ(pickOf(run("food")).score, 0.62F) << "quality 62 of 100";
+	}
+
 	TEST_F(QueriesTest, ExcludeRemovesWhatIsBeyondItsLine) {
 		load(R"(<query id="near"><from capability="drinkable"/><exclude fact="distance" above="8"/><weigh fact="distance" by="-1"/></query>
 			<query id="good_food"><from pile="edible"/><exclude fact="quality" below="0.6"/><weigh fact="distance" by="-1"/></query>)");
@@ -459,7 +495,7 @@ namespace queries::test {
 	// Prefer by an item fact at a place (sleep), above a line (distance), and by a definition fact (quality).
 	TEST_F(QueriesTest, PreferRanksWhatItWouldExcludeBelowEverythingItKeeps) {
 		load(
-			R"(<query id="sleep"><from capability="sleepable"/><from place="here"/><prefer fact="sleep_quality" below="1"/><weigh fact="distance" by="-1"/></query>
+			R"(<query id="sleep"><from capability="sleepable"/><from place="here"/><prefer fact="is_place"/><weigh fact="sleep_quality" by="100"/><weigh fact="distance" by="-1"/></query>
 			<query id="near_first"><from pile="edible"/><prefer fact="distance" above="10"/><weigh fact="quality" by="4"/></query>
 			<query id="good_first"><from pile="edible"/><prefer fact="quality" below="0.6"/><weigh fact="distance" by="-1"/></query>)"
 		);
@@ -467,15 +503,31 @@ namespace queries::test {
 		EXPECT_EQ(ground.kind, CandidateKind::Place);
 		EXPECT_EQ(ground.preferClass, 1U);
 
-		remember({30.0F, 0.0F}, kBed, assets::CapabilityType::Sleepable);
+		const uint32_t lowBed = registerSleepable("LowBed", 40.0F);
+		remember({30.0F, 0.0F}, lowBed, assets::CapabilityType::Sleepable);
 		const QueryResult bed = run("sleep");
-		EXPECT_EQ(pickOf(bed).key, keyOf({30.0F, 0.0F}, kBed)) << "any bed before the ground, at any distance";
+		EXPECT_EQ(pickOf(bed).key, keyOf({30.0F, 0.0F}, lowBed)) << "any bed before the ground, at any distance, at any quality";
 		EXPECT_EQ(bed.visits, 1U) << "the ground, the lower class, is not walked once a bed survives";
 
 		remember({6.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({12.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
 		EXPECT_EQ(pickOf(run("near_first")).item, berry) << "the better stew is past the line";
 		EXPECT_EQ(pickOf(run("good_first")).item, stew) << "the nearer berries are below the quality line";
+	}
+
+	// Among sleepable things a quality point is worth a metre (place_to_sleep): a bed at 70 beats a spot at 55 up to 15 m
+	// farther.
+	TEST_F(QueriesTest, SleepTradesAPlacesQualityAgainstDistance) {
+		load(
+			R"(<query id="sleep"><from capability="sleepable"/><from place="here"/><prefer fact="is_place"/><weigh fact="sleep_quality" by="100"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		const uint32_t bed = registerSleepable("Bed", 70.0F);
+		const uint32_t spot = registerSleepable("Spot", 55.0F);
+		remember({5.0F, 0.0F}, spot, assets::CapabilityType::Sleepable);
+		remember({21.0F, 0.0F}, bed, assets::CapabilityType::Sleepable);
+		EXPECT_EQ(pickOf(run("sleep")).key, keyOf({5.0F, 0.0F}, spot)) << "55 - 5 against 70 - 21";
+		remember({0.0F, 19.0F}, bed, assets::CapabilityType::Sleepable);
+		EXPECT_EQ(pickOf(run("sleep")).key, keyOf({0.0F, 19.0F}, bed)) << "70 - 19 against 55 - 5";
 	}
 
 	TEST_F(QueriesTest, ScaleMultipliesAFactsWeightForACreatureWithTheTrait) {
@@ -785,7 +837,7 @@ namespace queries::test {
 	// (80). Each box holds 2, one of them claimed by a hauler. By the decision's rule (unclaimed < the smaller
 	// of the meal and what is left) the berries are held and the meat is free.
 	TEST_F(QueriesTest, AMealIsSizedPerItemAndHeldFollowsIt) {
-		const uint32_t meat = registerEdible(assets::AssetRegistry::Get(), "Meat", assets::CapabilityQuality::Normal, 0.8F);
+		const uint32_t meat = registerEdible(assets::AssetRegistry::Get(), "Meat", 50.0F, 0.8F);
 		load(R"(<query id="food_box"><from box="edible"/><prefer fact="held"/><weigh fact="distance" by="-1"/></query>)");
 		const std::vector<KnownBox> boxes = {
 			{.box = 60, .key = 600, .position = {3.0F, 0.0F}, .item = berry, .quantity = 2},
@@ -958,10 +1010,10 @@ namespace queries::test {
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 99), ecs::TaskType::Haul, "opportunistic_work");
 		EXPECT_TRUE(run("food").fromWait) << "no claim took a bush, so the claims were not stamped";
 
-		memory.rememberDynamicEntity(7, human, {2.0F, 0.0F}, 100.0);
+		const ecs::EntityID seen = humanSeenAt({2.0F, 0.0F}, 100.0);
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
-		holdClaim(ecs::Claim::use(ecs::TargetKind::Entity, 7), ecs::TaskType::FulfillNeed, "critical_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::Entity, static_cast<uint64_t>(seen)), ecs::TaskType::FulfillNeed, "critical_need");
 		QueryRequest toSomeone = request("someone");
 		toSomeone.claims = readingAt(kUseClaim, "ordinary_need");
 		EXPECT_EQ(run(toSomeone).outcome, QueryOutcome::AllPassedOver);
@@ -1008,59 +1060,30 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(asked)).key, keyOf({1.0F, 0.0F}, bush));
 	}
 
-	// The target the creature heads for is asked first: taken alone while it survives (one visit, as
-	// nearestAdmitted's keepKey), and when it is passed over the round goes on to the nearest 8 with 9 visits.
-	TEST_F(QueriesTest, TheKeptTargetIsAskedFirstAsNearestAdmittedAsksIt) {
+	// The target the creature heads for is asked first: taken alone while it survives, in one visit, however many are
+	// nearer, and when it is passed over the round goes on to the nearest 8, in 9 visits (the kept one and the eight).
+	TEST_F(QueriesTest, TheKeptTargetIsAskedFirstAndTakenAloneWhileItSurvives) {
 		load(R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)");
 		for (uint32_t i = 0; i < 50; ++i) {
 			remember({static_cast<float>(i + 1), 0.0F}, kWater + 100 + i, assets::CapabilityType::Drinkable);
 		}
 		const uint64_t kept = keyOf({20.0F, 0.0F}, kWater + 119);
-		const auto	   mainRound = [&](bool keptAdmitted, uint64_t& admitted) {
-			std::vector<ecs::SourceCandidate> scratch;
-			std::vector<ecs::SourceCandidate> chosen;
-			ecs::collectWithCapability(
-				memory,
-				assets::CapabilityType::Drinkable,
-				{0.0F, 0.0F},
-				[](uint64_t, const ecs::KnownWorldEntity&) { return true; },
-				scratch
-			);
-			ecs::nearestAdmitted(
-				scratch,
-				chosen,
-				[&](ecs::SourceCandidate& candidate) {
-					++admitted;
-					return keptAdmitted || candidate.key != kept;
-				},
-				ecs::kNearestOfCount,
-				kept
-			);
-			return chosen;
-		};
-		QueryRequest asked = request("water");
+		QueryRequest   asked = request("water");
 		asked.alternates = ecs::kNearestOfCount - 1;
 		asked.keepKey = kept;
 		asked.claims = readingAt(kUseClaim, "ordinary_need");
 
-		uint64_t		  admitted = 0;
-		const auto		  chosenKept = mainRound(true, admitted);
 		const QueryResult keptResult = run(asked);
 		ASSERT_EQ(keptResult.ranked.size(), 1U);
 		EXPECT_EQ(keptResult.ranked[0].key, kept);
-		EXPECT_EQ(chosenKept.size(), 1U);
-		EXPECT_EQ(keptResult.visits, admitted);
 		EXPECT_EQ(keptResult.visits, 1U);
 
 		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, kept), ecs::TaskType::FulfillNeed, "critical_need");
-		admitted = 0;
-		const auto		  chosenWithout = mainRound(false, admitted);
 		const QueryResult passedOver = run(asked);
-		ASSERT_EQ(passedOver.ranked.size(), chosenWithout.size());
-		for (std::size_t index = 0; index < chosenWithout.size(); ++index) {
-			EXPECT_EQ(passedOver.ranked[index].key, chosenWithout[index].key) << index;
+		ASSERT_EQ(passedOver.ranked.size(), ecs::kNearestOfCount);
+		for (uint32_t index = 0; index < ecs::kNearestOfCount; ++index) {
+			EXPECT_EQ(passedOver.ranked[index].key, keyOf({static_cast<float>(index + 1), 0.0F}, kWater + 100 + index)) << index;
 		}
-		EXPECT_EQ(passedOver.visits, admitted);
 		EXPECT_EQ(passedOver.visits, 9U);
 	}
 
@@ -1140,7 +1163,7 @@ namespace queries::test {
 	} // namespace
 
 	TEST_F(QueriesTest, TenThousandRememberedThingsVisitOnlyTheNearest) {
-		const uint32_t cabbage = registerEdible(assets::AssetRegistry::Get(), "Cabbage", assets::CapabilityQuality::Poor, 0.3F);
+		const uint32_t cabbage = registerEdible(assets::AssetRegistry::Get(), "Cabbage", 25.0F, 0.3F);
 		load(R"(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/></query>)");
 		rememberTenThousand(memory, {berry, stew, cabbage}, 11, false);
 		ASSERT_EQ(memory.worldEntityCount(), ecs::Memory::kMaxWorldEntities);
@@ -1267,10 +1290,9 @@ namespace queries::test {
 	// --- Equivalence ---------------------------------------------------------------------------------------------
 
 	// FindsANeedSourceInALargeMemory's thirsty colonist: 9,990 waters, each its own definition, beside piles and
-	// trees, and no mesh. The need search's nearest-of round (nearestAdmitted over collectWithCapability) and a
-	// nearest-water query keeping kNearestOfCount ranked pick the same sources in the same order, each asking
-	// about 8 of them.
-	TEST_F(QueriesTest, ANearestSourceQueryMatchesNearestAdmittedOverALargeMemory) {
+	// trees, and no mesh. A nearest-water query keeping kNearestOfCount ranked picks the 8 nearest waters, nearest
+	// first, asking about those 8 alone.
+	TEST_F(QueriesTest, ANearestSourceQueryPicksTheNearestEightOverALargeMemory) {
 		load(R"(<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>)");
 		for (int i = 0; i < 3; ++i) {
 			remember({3.0F + static_cast<float>(i), 0.0F}, berry, assets::CapabilityType::Carryable);
@@ -1284,30 +1306,14 @@ namespace queries::test {
 			);
 		}
 
-		std::vector<ecs::SourceCandidate> scratch;
-		std::vector<ecs::SourceCandidate> chosen;
-		uint64_t						  admitted = 0;
-		ecs::collectWithCapability(
-			memory, assets::CapabilityType::Drinkable, {0.0F, 0.0F}, [](uint64_t, const ecs::KnownWorldEntity&) { return true; }, scratch
-		);
-		ecs::nearestAdmitted(
-			scratch,
-			chosen,
-			[&](ecs::SourceCandidate&) {
-				++admitted;
-				return true;
-			},
-			ecs::kNearestOfCount
-		);
-
 		QueryRequest asked = request("water");
 		asked.alternates = ecs::kNearestOfCount - 1;
 		const QueryResult result = run(asked);
-		ASSERT_EQ(result.ranked.size(), chosen.size());
-		for (std::size_t index = 0; index < chosen.size(); ++index) {
-			EXPECT_EQ(result.ranked[index].key, chosen[index].key) << index;
+		ASSERT_EQ(result.ranked.size(), ecs::kNearestOfCount);
+		for (uint32_t index = 0; index < ecs::kNearestOfCount; ++index) {
+			const auto at = static_cast<float>(index);
+			EXPECT_EQ(result.ranked[index].key, keyOf({at, at}, kWater + 1000 + index)) << index;
 		}
-		EXPECT_EQ(admitted, 8U);
 		EXPECT_EQ(result.visits, 8U);
 	}
 

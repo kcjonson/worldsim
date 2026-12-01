@@ -3,9 +3,20 @@
 <behavior id="drinking_at_water" label="Drinking at water">
   <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10">
     <drains perGameMinute="0.12"/>
+    <satisfiedBy chain="drink_at_water"/>
   </need>
 
-  <action id="drink" seconds="1.5" hands="free" interruptable="false">
+  <chain id="drink_at_water">
+    <go query="water_nearby"/>
+    <do action="drink"/>
+  </chain>
+
+  <query id="water_nearby">
+    <from capability="drinkable"/>
+    <weigh fact="distance" by="-1"/>
+  </query>
+
+  <action id="drink" label="Drink" seconds="1.5" hands="free" interruptable="false">
     <restore need="thirst" amount="100"/>
     <restore need="bladder" amount="-15"/>
   </action>

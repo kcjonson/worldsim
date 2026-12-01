@@ -1,0 +1,66 @@
+#pragma once
+
+// The engine services a meal is served through, asked by whoever offers or takes food (the decision's hunger
+// search, the query evaluator, the actions that take toward a meal): the meal amount, what a pile or box has left
+// for one taker and whether others hold it, and making room in the pack for a meal. See
+// /docs/technical/task-claims.md (Need tasks).
+
+#include "DropResourceCallback.h"
+
+#include <glm/vec2.hpp>
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <string>
+
+namespace assets {
+	class AssetRegistry;
+}
+
+namespace ecs {
+
+	class World;
+	struct Inventory;
+	struct Task;
+
+	/// The meal amount: the units of `item` that take a need `shortfall` points below its seek level back to it at
+	/// the item's nutrition (x 100), at least one.
+	[[nodiscard]] uint32_t mealUnits(const assets::AssetRegistry& registry, uint32_t item, float shortfall);
+
+	/// What a pile or a box has for one taker.
+	struct SourceAvailability {
+		/// What is left once the holders that take it from this taker have theirs.
+		uint32_t left = 0;
+		/// The free-before-held line: what nobody claims is short of what the taker wants of `left`, so it comes after
+		/// a source nobody holds.
+		bool held = false;
+	};
+
+	/// `live` is its count, none for a remembered pile the world can't find, which reads as `wanted` while no holder
+	/// claims it, so the taker goes to look; `taken` is what the holders that take it claim, `claimed` what every holder
+	/// claims, and `wanted` what the taker wants.
+	[[nodiscard]] inline SourceAvailability
+	sourceAvailability(std::optional<uint32_t> live, uint32_t taken, uint32_t claimed, uint32_t wanted) {
+		const uint32_t have = live.value_or(taken > 0 ? 0U : wanted);
+		const uint32_t left = have > taken ? have - taken : 0U;
+		const uint32_t unclaimed = live.has_value() ? (have > claimed ? have - claimed : 0U) : (claimed > 0 ? 0U : wanted);
+		return {.left = left, .held = unclaimed < std::min(wanted, left)};
+	}
+
+	/// A creature standing at `position` about to take `meal` units of `food` from a bush, pile, or box makes room for
+	/// them, freeing only what limits it and no more than the meal needs. A slot: the pack's last stack that is neither
+	/// a tool nor food goes whole, or failing that a pack tool moves to the belt or a free hand. Weight: just enough
+	/// units of such goods, pack (last stack first) then hands. Goods the task's suspended record carries go only once
+	/// nothing else can. What goes is put away by the store-or-drop rule, dropping through `drop`; tools never go.
+	void makeRoomToEat(
+		World&						world,
+		Inventory&					inventory,
+		const Task&					task,
+		const std::string&			food,
+		uint32_t					meal,
+		glm::vec2					position,
+		const DropResourceCallback& drop
+	);
+
+} // namespace ecs

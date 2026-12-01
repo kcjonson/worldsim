@@ -98,4 +98,21 @@ namespace ecs {
 		return best;
 	}
 
+	std::optional<glm::vec2> routeEndAt(const NavigationSystem& navigation, const PlacedItemIndex::Entry* usedItem, glm::vec2 from,
+										geometry::nav::ComponentLabel his, float radius, glm::vec2 target) {
+		if (usedItem != nullptr) {
+			return his != geometry::nav::kNoComponent ? standPointIn(navigation, usedItem->standing, from, his) : std::nullopt;
+		}
+		if (his == geometry::nav::kNoComponent) {
+			return std::nullopt;
+		}
+		// Ground labelled for another component is no known way; with no label it may still be stood beside.
+		const geometry::nav::ComponentLabel label = navigation.componentAt(target);
+		if ((label != geometry::nav::kNoComponent && label != his) || !navigation.isOnMesh(target)) {
+			return std::nullopt;
+		}
+		const std::optional<glm::vec2> stand = navigation.standPointsBeside(target, from, radius).nearest();
+		return stand.has_value() && navigation.componentAt(*stand) == his ? stand : std::nullopt;
+	}
+
 } // namespace ecs

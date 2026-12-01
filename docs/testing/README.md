@@ -403,11 +403,13 @@ nothing, so check the state view after it.
 | `thought` | `colonist=<id>&type=<thought type id>[&subject=<entity id>]` | Gives a colonist a thought the way a source would: the type (`assets/config/thoughts`, e.g. `slept_on_ground`, `talked_with_friend`) picks the feeling from his attributes, the mood effect, and the line. A colonist subject is named in the line (`{subject}`). Answers `{"status":"ok","verb":"thought","created":true,"thought":<id>,"feeling":"<name>","line":"<text>"\|null}`, or `"created":false` when none of the type's feelings applies to him. An unknown colonist, type, or subject is a 400. |
 | `time` | `speed=0..3` or `set=HH:MM` or `skip=Nh\|Nm` | Controls game time. `speed=3` accelerates. |
 | `teleport` | `colonist=<id>&to=x,y` | Teleports a colonist and drops his task, route, and action, so he decides afresh at the next update (one the player controls stays controlled, without his move order). Water or a placed obstacle is a 400 `{"error":"teleport: (x, y) is water or a placed obstacle"}` and he stays put, as is an id that names nothing. Ground no mover has meshed takes him, and he meshes it. |
-| `select` | `colonist=<id>` or `at=x,y` | Selects a colonist for the UI. |
+| `select` | `colonist=<id>` or `at=x,y` | Selects a colonist for the UI. A human who is no colony member is a 400. |
 | `place` | `def=<asset>` | Starts placing the def as the build menu does, the drawing tool off: its ghost follows the pointer at the turn last used for it this game (0 the first time). Then drive it with injected input: moves, `keydown,q` and `keydown,e`, a press and drag to turn a parts item, a left click or release to place, Escape or a right click to leave. `what=placement` reads the ghost back. Injected input can't hold Alt, so Alt's free turn is checked by hand. An unknown def is a 400. |
 | `package` | `def=<parts asset>&at=x,y&target=x,y&turn=<degrees>` | Makes a crate of a parts def standing at `at`, waiting to be installed at `target` turned `turn` (0 when left out), as a crate the player has placed or a moved item waits: a pending install target, in the placed item index and never in nav. The target is held to the placement rules but the explored one (body, walls, ground, clearance) and refused with the reason. Without `target` the crate waits for the player to place it (its panel offers Place), and a `turn` with no `target` is a 400. A crate spot off the mesh, a def that isn't parts, an `at` that is missing or not two numbers, or a `target` given that is not two numbers is a 400 naming the parameter. Answers the crate's `entity`. A colonist installs it in time, so stop game time (`time?speed=0`) to look at the target. |
 | `view-config` | none | Reads the view config (`rendering/view.xml`, the copy the game loaded, staged beside the executable; building the app target after editing the source restages it) again and runs it ([Rotatable placed items, 10](../technical/rendering/rotatable-placed-items.md#10-where-views-are-built-and-kept)): placed items, their ghosts, and crated items follow, each item drawing its old view until its rebuild is up. Answers `changed`, the keys it changed as `view.xml` writes them (empty for a file the same as the running config), and `revision`. A file that can't be read, has a value out of its range, has an element or attribute `view.xml` doesn't have, or changes a key a running game takes only at an asset load (the outline widths, the depth strip keys, and `aspectTolerance`, `curveToleranceMeters`, and `overflowMeters`; restart the game to take one) is a 400 naming why, the running config kept and none of the file's changes run. |
 | `kill` | `colonist=<id>` | Removes the entity with that id: a colonist, or anything `spawn` answered (the parameter is `colonist` either way). |
+| `leave-colony` | `colonist=<id>` | Ends a colonist's colony membership through the path a chain's `<leave_colony/>` step runs. He stays in the world and meets his own needs, but is offered no colony work, leaves the colonist list and the selection, and his sight no longer reveals the world. `/api/state?what=colonists` still lists him, with `"member":false`. An id that is no colony member is a 400. |
+| `order` | `colonist=<id>&order=<order id>&at=x,y` | Gives a colonist the player's order (an `<order>` entry, e.g. `relieve_here`) on the ground at `at`, or where he stands without it. He takes it at his next decision on the `player_order` rung, runs its chain to its end, and decides for himself again; the info panel, details dialog, task list, and colonist card read the order's label. A critical need comes first. An order that cannot be done or whose chain is refused is dropped (logged as `[AI] ... order ... ends`). A second order replaces the first; direct control drops it. An unknown order, one given on a thing, an id that is no colony member, and a colonist under direct control are a 400. |
 | `complete` | `id=<entity>` | Instantly completes a task/entity. |
 | `craft` | `recipe=<recipe>&n=1&at=x,y` | Queues a recipe at the nearest installed station of the kind the recipe names, one with nowhere to stand included; a 400 when none is installed or the recipe is made at no station. |
 | `storage` | `at=x,y&item=<defName\|*>&category=RawMaterial\|Food\|Tool\|Furniture&priority=Low\|Medium\|High\|Critical&min=0&max=0` | Sets a StorageRule on the nearest container: a rule already there for the same item (same `item` and category) is replaced by the one given, so repeating the call with new `min`/`max`/`priority` leaves one rule, and a rule for another item is added beside it. Answers `{"status":"ok","verb":"storage","replaced":<n>}`, where `n` counts the same-item rules it replaced; the category wildcard a named item removes (as the storage dialog does) is separate and not counted. A named item's category comes from its definition (`category` is only for `item=*`, RawMaterial by default); an unknown item, or a `category` that isn't the item's, answers 400. |
@@ -426,8 +428,8 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 
 | `what=` | Returns |
 |---------|---------|
-| `summary` | `{colonists, foundations, chunks}` |
-| `colonists` | `[{id, name, x, y, traits[], needs{}, mood{value, target, band, cause: {need} or {thought} or null}, attributes{strength, agility, ...}, thoughts{recorded, merged, held:[{id, type, feeling, mood, left, count}], recent:[{id, type, feeling, line, arrivedAt}]}, action, task{reason, standPoint, workTarget, chain, step}, inventory{}, hands{}, belt{}, cargoKg, carryCapacityKg}]`. `task` is there while the colonist has one: `reason` is what the task panel shows, `standPoint` where the task sends him (a stand point beside or in its target, or the target itself) and `workTarget` what it works on there, and `chain` (a chain's id, `human/wash`) and `step` (its step, counted from 0, in the outermost chain) are there while it runs a chain. `needs` is every need of the colonist's list, 0 to 100, by its id (`hunger`, a mod's need included), and `cause.need` a need's id. `attributes` is every attribute, 0 to 20, by the name conditions use (`social_need`). `thoughts` is there once the colonist has had one: `recorded` is the record's size and `merged` how many of its entries pruning merged; `held` is every thought whose mood effect is running, `mood` its amount (times `count` for a stack), `left` the game hours to go or `"while"` for one that lasts while its condition holds; `recent` is the last five recorded, newest first, `line` the rendered quip or null. |
+| `summary` | `{colonists, foundations, chunks}`, `colonists` counting colony members |
+| `colonists` | `[{id, name, member, x, y, traits[], needs{}, mood{value, target, band, cause: {need} or {thought} or null}, attributes{strength, agility, ...}, thoughts{recorded, merged, held:[{id, type, feeling, mood, left, count}], recent:[{id, type, feeling, line, arrivedAt}]}, action, task{reason, standPoint, workTarget, chain, step}, inventory{}, hands{}, belt{}, cargoKg, carryCapacityKg}]`, every human, `member` false for one who left the colony. `task` is there while the colonist has one: `reason` is what the task panel shows, `standPoint` where the task sends him (a stand point beside or in its target, or the target itself) and `workTarget` what it works on there, and `chain` (a chain's id, `human/wash_at_water`) and `step` (its step, counted from 0, in the outermost chain) are there while it runs a chain. `needs` is every need of the colonist's list, 0 to 100, by its id (`hunger`, a mod's need included), and `cause.need` a need's id. `attributes` is every attribute, 0 to 20, by the name conditions use (`social_need`). `thoughts` is there once the colonist has had one: `recorded` is the record's size and `merged` how many of its entries pruning merged; `held` is every thought whose mood effect is running, `mood` its amount (times `count` for a stack), `left` the game hours to go or `"while"` for one that lasts while its condition holds; `recent` is the last five recorded, newest first, `line` the rendered quip or null. |
 | `thoughttypes` | `{types:[{name, label}]}`, every loaded thought type in load order; `name` is what the `thought` verb takes as `type`. The Dev Tools tab's thought list reads it. |
 | `placement` | `{state, def, x, y, turnDegrees, valid, reason, items:[{id, def, x, y, turnDegrees}]}`: `state` is `none`, `menu`, or `placing`, and `def` to `reason` are the ghost's while placing (its position after the flush slide; `reason`, there only while it is refused, the label it shows: "Overlaps an item", "A wall is in the way", "Not buildable ground", "Unexplored", or "Too close"). `items` is every placed parts item with its turn. |
 | `stations` | `[{id, x, y, turnDegrees, jobs:[{recipe, completed, quantity}], store{}}]`, installed stations only (a station in its crate is in `placement`) |
@@ -450,6 +452,7 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 
 `what=drawing` answers what the drawing tools hold, so a check reads it instead of the screen. It is built when asked for and costs nothing between requests. The game scene answers it; any other scene answers 404. Every number is printed to three decimals, lengths and areas are in meters and square meters, points are `{x, y}` in world meters, and the enum names are the engine's own. Under the dev server's `control?action=pause` the view still answers, but injected input waits, so it shows the state before the pause.
 
+- `lengthIncrementMeters`: what Round lengths rounds to at the camera's zoom, from the rounding bands: 0.1 m from 48 px per metre (zoom 6 and closer), 0.5 m from 16 (zoom 2 to 4, the default zoom 3 among them), 1 m from 6 (zoom 0.75 to 1.5), 5 m below.
 - `tool`: `none`, `foundationRectangle`, `foundationFreeform`, `foundationEdit`, `wall` or `opening`. The foundation tool the Build menu's Foundation entry opens is `settings.foundationTool`. With `none` the view holds nothing of the last tool: `snap`, `pointer` and the per-tool keys are null or absent, and `status` is `active` false and the material.
 - `followingPointer`: false while the tool is paused (the pointer is outside the window, or the window is unfocused) and before its first move. Then `snap` and `pointer` are null and `verdict.proposed` is false, and the placed `points` stay.
 - `pointer`: the pointer's world position as the tool last saw it, before any snap, or null when the tool is not following the pointer. A move over a HUD panel (the top bar, the zoom buttons, the strip, the key guide) leaves `pointer` and `snap` at their last values, and a click there is taken by the ui.
@@ -459,9 +462,10 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
 - `wall`: `hostFoundation`, the foundation the chain is on, 0 until the first point is placed; a pointer over a foundation does not set it.
   - Before the first point, `verdict.proposed` is true with the pointer on a foundation and false off every one (a click there places nothing), and `status.valid` is true with the hint `Click a foundation to start` either way.
   - A refusal for the ground outranks both: over ground that cannot be built on, `verdict.valid` is false, `proposed` is true and `reason` says why.
+  - Past the first point, a segment to the pointer that the end of the chain would not build (it crosses or runs along another wall, or meets a placed item) reads `verdict.valid` false with that reason, and a click there places nothing.
 - `opening`: `type`, and `snap` or null when no wall is in range. The snap is `wall` (the segment id), `fractionAlongWall` (how far along that wall the opening sits: 0 at the wall's first vertex, 1 at its second) and `point`, which is on the wall's line.
 - `snap`: the snapped point, `kind`, `guides`, the length step, and `closesShape` (the next click closes the shape; in the Rectangle tool, commits it). Null while paused, and for the opening tool, whose snap is under `opening`.
-  - `kind` is a `SnapKind`: `None`, `Angle`, `Vertex`, `Edge`, `Origin`, `WallEndpoint`, `WallSegment`, `GuideLine` or `GuideCrossing`. In the Rectangle tool it is a `RectangleSnapKind`: `None`, `Vertex`, `Edge` or `Grid`. A close the rescue makes, with the pointer near the first point but not on it, has `kind` `None` and `closesShape` true.
+  - `kind` is a `SnapKind`: `None`, `Angle`, `Vertex`, `Edge`, `Origin`, `WallEndpoint`, `WallSegment`, `GuideLine` or `GuideCrossing`. In the Rectangle tool it is a `RectangleSnapKind`: `None` (the pointer as it is), `Vertex`, `Edge` or `Rounded` (the second corner, its sides from the first corner rounded to `lengthIncrementMeters`). A close the rescue makes, with the pointer near the first point but not on it, has `kind` `None` and `closesShape` true.
   - Each guide has `source` (`DrawnShape`, `NearbyStructure` or `WorldAxes`), `relation` (`Parallel`, `Perpendicular` or `AngleStep`), `from` (the node it runs from) and `distanceFromNodeMeters`.
   - `lengthSnap` is `None`, `Rounded`, `RoundedAlongGuide` or `CommonLength`; `lengthMeters` is the length the step set, and 0 when it set nothing. `segmentLengthMeters` is the distance from the last placed point to the snapped point whatever set it, or null with no placed point, so at a guide crossing `lengthMeters` can be 0 while the segment is 4.000. `matchedEdgeCount` and `commonLengthsMeters` are the common-length matches.
 - `verdict`: what the next click would get, read from the same check the strip and the preview read, for every tool the opening tool included: `valid`, `proposed` (false when the click would place nothing), and `reason` when refused. While paused, `verdict.valid` is true and, for the opening tool only, `status.valid` false.
@@ -486,10 +490,10 @@ Synchronous JSON, read after the frame renders. The game scene registers these v
     - The view reports text only; the strip's colour for the line is not in it.
   - A scenario that checks a refusal asserts `status.valid` false and `status.message`.
 
-A Freeform shape with two points placed and the pointer on a third:
+A Freeform shape with two points placed and the pointer on a third, after the Freeform preset turned the helpers off:
 
 ```json
-{"tool":"foundationFreeform","followingPointer":true,
+{"tool":"foundationFreeform","lengthIncrementMeters":0.100,"followingPointer":true,
  "pointer":{"x":26.248,"y":-2.304},
  "points":[{"x":16.875,"y":-8.625},{"x":26.275,"y":-8.625}],
  "snap":{"point":{"x":26.250,"y":-2.325},"kind":"None","guides":[],"lengthSnap":"Rounded",
@@ -497,7 +501,7 @@ A Freeform shape with two points placed and the pointer on a third:
  "verdict":{"valid":true,"proposed":true,"reason":""},
  "status":{"active":true,"material":"Wood","pointCount":2,"areaSquareMeters":0.000,"valid":true,"message":"","hint":"Keep placing points"},
  "settings":{"angleSteps":false,"guidesFromShape":false,"alignToExistingBuildings":false,"guidesFromWorldAxes":false,"guideCrossings":false,
-             "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,"rectangleGridSpacingMeters":1.000,
+             "commonLengths":false,"guideDistances":false,"angleReadout":false,"roundLengths":true,"showKeyGuide":true,
              "foundationTool":"Freeform"},
  "keyGuide":{"shown":true,"collapsed":false},"dialogOpen":false}
 ```
@@ -510,20 +514,19 @@ The defaults are `<DrawingSettingsDefaults>` in `assets/config/construction/snap
 
 | Key | Default | Settings label |
 |-----|---------|----------------|
-| `angleSteps` | false | Angle steps |
-| `guidesFromShape` | false | Guides from the shape |
-| `alignToExistingBuildings` | false | Align to existing buildings |
-| `guidesFromWorldAxes` | false | Guides from the world axes |
-| `guideCrossings` | false | Crossings |
-| `commonLengths` | false | Common lengths |
-| `guideDistances` | false | Guide distances |
-| `angleReadout` | false | Angle readout |
-| `roundLengths` | true | Round lengths to 0.1 m |
+| `angleSteps` | true | Angle steps |
+| `guidesFromShape` | true | Guides from the shape |
+| `alignToExistingBuildings` | true | Align to existing buildings |
+| `guidesFromWorldAxes` | true | Guides from the world axes |
+| `guideCrossings` | true | Crossings |
+| `commonLengths` | true | Common lengths |
+| `guideDistances` | true | Guide distances |
+| `angleReadout` | true | Angle readout |
+| `roundLengths` | true | Round lengths |
 | `showKeyGuide` | true | Show key guide while drawing |
-| `rectangleGridSpacingMeters` | 1.000 | Grid spacing (rectangle tool): 1 meter or 0.5 meters |
 | `foundationTool` | Rectangle | No row: the presets and the config strip's tool picker set it |
 
-Every key but the last two is true or false. `rectangleGridSpacingMeters` is 1.000 or 0.500, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`.
+Every key but the last is true or false, and `foundationTool` is `Rectangle` or `Freeform`, the tool Build > Foundation opens. The settings file holds each under `drawing.<key>`.
 
 ### The camera view
 
@@ -559,7 +562,7 @@ For a scenario author. Everything goes through `/api/input`, the way a player's 
    - Subtract is offered only for an editable blueprint. It starts the Subtract tool.
    - Demolish starts the demolition; the wall and opening panels' only button is "Demolish".
    - A foundation that hosts walls offers "Demolish building" instead of "Demolish".
-4. The menus' and Settings' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash; `menu_quick_start` and `menu_settings` on the main menu; `top_bar_menu` and, in the pause menu, `pause_menu_settings`, `pause_menu_resume` and `pause_menu_main_menu`; in Settings `settings_back`, one `drawing_<name>_toggle` per switch (`drawing_align_existing_toggle`, `drawing_key_guide_toggle`) and `drawing_grid_spacing` (its segments are found by their text), and the three Drawing Settings presets, `drawing_preset_basic`, `drawing_preset_freeform` and `drawing_preset_helpers`. A click on a Settings switch at the row's left switches it. A click or a menu pick can take a frame to show in a state view, so a read sent right after it can still show the state from before; read again after a moment.
+4. The menus' and Settings' controls have ids in `/api/ui/tree`: `btn_enter_expedition` on the splash; `menu_quick_start` and `menu_settings` on the main menu; `top_bar_menu` and, in the pause menu, `pause_menu_settings`, `pause_menu_resume` and `pause_menu_main_menu`; in Settings `settings_back`, one `drawing_<name>_toggle` per switch (`drawing_align_existing_toggle`, `drawing_key_guide_toggle`), and the three Drawing Settings presets, `drawing_preset_basic`, `drawing_preset_freeform` and `drawing_preset_helpers`. A click on a Settings switch at the row's left switches it. A click or a menu pick can take a frame to show in a state view, so a read sent right after it can still show the state from before; read again after a moment.
 5. Place points with `ev=click,x,y`, the pixel from the camera formulas above. A point that is buildable at the Quick Start landing is (30, 10); the Rectangle from (30, 10) to (34, 13) places there, while (10, 10) is water.
 6. Read `what=construction` to see what was committed. The drawing view does not say that a shape was committed; it shows the tool's state, not the shapes it built.
 
@@ -607,6 +610,8 @@ The `?` key is a typed character: inject `char,63` (a `keydown` of `?` answers 4
 | `StorageBox` | 8 Stick + 3 PlantFiber |
 | `Workbench` | 6 Wood + 4 Stick + 4 PlantFiber |
 | `Shelf` | 10 Stick + 5 PlantFiber, at a `Workbench` |
+| `StrawBed` | 4 Wood + 12 PlantFiber, at a `Workbench` |
+| `SleepingSpot` | nothing; placed from the Production menu, not crafted |
 
 ---
 

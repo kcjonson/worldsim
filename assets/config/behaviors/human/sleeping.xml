@@ -3,9 +3,27 @@
 <behavior id="sleeping" label="Sleeping">
   <need id="energy" label="Energy" seek="30" urgent="20" critical="10">
     <drains perGameMinute="0.05"/>
+    <satisfiedBy chain="sleep"/>
   </need>
 
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <chain id="sleep">
+    <go query="place_to_sleep"/>
+    <!-- A bed crated, torn down, or destroyed under him is forgotten when he sees it gone, which ends the sleep
+         unpaid, and he decides again. -->
+    <do action="sleep" claims="use"><ends on="target_gone"/></do>
+  </chain>
+
+  <!-- Any bed he can get to before the ground, at any distance; among beds a quality point is worth a
+       metre, so a Straw Bed (70) beats a Sleeping Spot (55) up to 15 m farther. -->
+  <query id="place_to_sleep">
+    <from capability="sleepable"/>
+    <from place="here"/>
+    <prefer fact="is_place"/>
+    <weigh fact="sleep_quality" by="100"/>
+    <weigh fact="distance" by="-1"/>
+  </query>
+
+  <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>

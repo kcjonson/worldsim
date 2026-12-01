@@ -120,6 +120,8 @@ namespace world {
 
 namespace ecs {
 
+// The built walls' collision bands, resolved once per ConstructionWorld version (NavigationSystem.cpp).
+struct BuiltWallBands;
 
 /// Holds the nav mesh, patched from live world data, and serves path and placement queries.
 ///
@@ -376,14 +378,18 @@ class NavigationSystem : public ISystem {
 	//  - a placed obstacle in the mesh stands at the target (its entity's position) or holds it: the spot
 	//    nearest `from`, on a circle the disc's radius out from the obstacle, that is ground walkable in
 	//    truth and in no placed obstacle.
-	//  - the target is ground walkable in truth: the target itself.
+	//  - the target is ground walkable in truth: the nearest point where the disc stands clear
+	//    (nearestPathablePoint's clearance), the target itself when it does, within a disc's width of it and
+	//    reached from it in a straight line that meets no built wall's body (its full thickness, round past a
+	//    free end, open across a built door). A floor target against a wall face is
+	//    worked from where the disc can stand on its side of the wall, never through the wall.
 	//  - the target is inside a built wall's band (a wall's centreline, an opening not yet built in it):
 	//    a spot on each side of the band, straight out from the target to where the disc stands clear of
 	//    every built band and blocked edge (nearestPathablePoint's clearance), each kept only while that
 	//    clears it within a disc's width of the straight-out spot. Both are asked of one route, whose
 	//    answer is the side he can get to.
 	//  - anything else on the mesh: the nearest point walkable in truth.
-	// Empty off meshed ground, and when no spot beside the obstacle or the band stands clear. Never a
+	// Empty off meshed ground, and when no spot beside the obstacle, the band, or the floor target stands clear. Never a
 	// point inside a placed obstacle or a built wall.
 	[[nodiscard]] StandPoints standPointsBeside(glm::vec2 target, glm::vec2 from, float agentRadiusMeters) const;
 
@@ -415,6 +421,10 @@ class NavigationSystem : public ISystem {
 	// nullopt off meshed ground, or when nowhere on the mesh holds the disc. Snaps a stranded colonist,
 	// and a move order clicked on water or a placed obstacle.
 	[[nodiscard]] std::optional<glm::vec2> nearestPathablePoint(glm::vec2 meters, float agentRadiusMeters) const;
+
+	// Whether a mover of radius `agentRadiusMeters` stands at `meters` as it is: nearestPathablePoint would answer
+	// `meters` itself. No search; reads only the walls near it.
+	[[nodiscard]] bool discFitsAt(glm::vec2 meters, float agentRadiusMeters) const;
 
 	// True when `entity`, placed in `chunk`, is a detail ring in the nav mesh queries see. Collision
 	// pushes out of a placed obstacle only then, so the forward snap has had its turn first and the
@@ -728,6 +738,8 @@ class NavigationSystem : public ISystem {
 	std::unordered_set<world::ChunkCoordinate>				readyLastCall; // rederiveChangedWater
 
 	std::uint64_t		  wallsVersion = UINT64_MAX;
+	// Read by the stand-point and clearance queries; resolved again when the construction world or its version moves.
+	mutable std::unique_ptr<BuiltWallBands> builtWallBands;
 	std::vector<WallRing> walls;
 	std::vector<WallDoor> doors;
 

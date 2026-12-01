@@ -9,8 +9,8 @@
 // update, though a log call still formats its message. Each scenario builds its own World and clears the
 // goal registry, so scenarios are independent of each other and of --benchmark_filter.
 //
-// BM_NeedDecision: range(0) colonists, hungry and thirsty (40 and 35, under both seek thresholds and
-// neither urgent), each remembering the same full memory within 100 m of the colony: 8,500 berry bushes
+// BM_NeedDecision: range(0) colonists, hungry (40, under the seek threshold and not urgent; the bench wires no
+// chains, so Thirst, met by one, asks nothing), each remembering the same full memory within 100 m of the colony: 8,500 berry bushes
 // and 1,000 loose piles of berries (9,500 edible sources), and 500 water points. Memory holds 10,000 world
 // entities (Memory::kMaxWorldEntities). No goal exists, so the decision is the needs path and the idle
 // options. After an untimed first decision, every timed update re-decides every colonist (as
@@ -18,18 +18,18 @@
 // - 0, kept: he is heading for a bush for Hunger, so Hunger asks to admit only that one, and the decision
 //   keeps his task. Collecting the candidates still walks every remembered edible source and water; only
 //   the admits are short. The run fails if a task's instance changed, or (development builds) if the
-//   update's need-source admits are not one per colonist for Hunger and kNearestOfCount for Thirst.
+//   update's need-source admits are not one per colonist.
 // - 1, fresh: his task is cleared before each update (untimed), the state ActionSystem leaves when an
-//   action completes, so every need walks its nearest sources from scratch and he takes a new task, which
+//   action completes, so Hunger walks its nearest sources from scratch and he takes a new task, which
 //   adds building its reason string and recording its claims. The run fails if a task's instance did not change,
-//   or (development builds) if the admits are fewer than kNearestOfCount for each need of each colonist.
+//   or (development builds) if the admits are fewer than kNearestOfCount for each colonist.
 // Either fails if a colonist did not decide, is not serving the need he served at the first decision, or
 // has no source.
 //
 // BM_IdleDecision: range(0) colonists with every need met and nothing to do, each remembering range(1)
 // world entities: trees no goal wants and a tenth as many water points. The needs read their sources by
-// capability or by def and none is a tree, so only the waters, a tenth of memory, are scanned, twice: the
-// water is drinkable and washable, so Thirst and Hygiene each scan it. After a first decision every
+// capability or by def and none is a tree or water (the bench wires no chains, so Thirst and Hygiene ask
+// nothing). After a first decision every
 // colonist wanders, and a wander that is walking decides every frame (shouldReEvaluate), so no decision
 // is asked for: the run fails if a timed update left one undecided or one stopped wandering. Nothing moves
 // him, so each decision keeps the wander's point and probes none. The wander is offered headless only
@@ -41,6 +41,7 @@
 #include "AIDecisionSystem.h"
 #include "ShippedPriorityConfig.test.h"
 
+#include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
@@ -160,7 +161,7 @@ namespace {
 			berry.itemProperties = assets::ItemProperties{};
 			berry.itemProperties->stackSize = 20;
 			berry.itemProperties->massKg = 0.05F;
-			berry.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+			berry.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 			registry.registerTestDefinition(std::move(berry));
 
 			assets::AssetDefinition bush;
@@ -176,7 +177,6 @@ namespace {
 			water.defName = kWaterDef;
 			water.label = kWaterDef;
 			water.capabilities.drinkable = assets::DrinkableCapability{};
-			water.capabilities.washable = assets::WashableCapability{};
 			registry.registerTestDefinition(std::move(water));
 
 			assets::AssetDefinition wood;
@@ -236,6 +236,7 @@ namespace {
 		world.addComponent<ecs::DecisionTrace>(colonist, ecs::DecisionTrace{});
 		world.addComponent<ecs::SourceReachMemo>(colonist, ecs::SourceReachMemo{});
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bencher"});
+		ecs::joinColony(world, colonist);
 		world.addComponent<ecs::AgentRadius>(colonist, ecs::AgentRadius{0.3F, 1.0F});
 		return colonist;
 	}
@@ -305,7 +306,6 @@ namespace {
 				const ecs::EntityID colonist = addColonist(world, home, 100.0F, remembered);
 				auto&				needs = *world.getComponent<ecs::NeedsComponent>(colonist);
 				needs.get(ecs::NeedType::Hunger).value = 40.0F;
-				needs.get(ecs::NeedType::Thirst).value = 35.0F;
 				colonists.push_back(colonist);
 				homes.push_back(home);
 			}
@@ -348,15 +348,14 @@ namespace {
 						instances[index] = task.instanceId;
 					}
 #ifdef DEVELOPMENT_BUILD
-					// Kept: each colonist serves Hunger and asks only about the bush he heads for, and
-					// Thirst, not served, walks its nearest kNearestOfCount waters. Fresh: both needs walk
-					// at least their nearest kNearestOfCount (Hunger more, past bushes other colonists hold).
+					// Kept: each colonist serves Hunger and asks only about the bush he heads for. Fresh: Hunger
+					// walks at least its nearest kNearestOfCount (more, past bushes other colonists hold).
 					const std::uint64_t visits = NeedVisits::read(decisions) - visitsBefore;
 					const auto			walk = static_cast<std::uint64_t>(ecs::kNearestOfCount);
 					const auto			deciders = static_cast<std::uint64_t>(colonists.size());
 					const bool			allHunger =
 						std::all_of(served.begin(), served.end(), [](ecs::NeedType need) { return need == ecs::NeedType::Hunger; });
-					pathHeld = pathHeld && (freshPick ? visits >= deciders * 2 * walk : allHunger && visits == deciders * (1 + walk));
+					pathHeld = pathHeld && (freshPick ? visits >= deciders * walk : allHunger && visits == deciders);
 					needVisits.push_back(static_cast<double>(visits));
 #endif
 					return pathHeld;

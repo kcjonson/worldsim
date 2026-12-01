@@ -6,10 +6,11 @@
 #include "assets/MemoryConfig.h"
 #include "assets/MoodConfig.h"
 #include "assets/PriorityConfig.h"
-#include "assets/WorkTypeRegistry.h"
 
 #include <utils/Log.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 
@@ -17,30 +18,8 @@ namespace assets {
 
 std::vector<ValidationError> ConfigValidator::errors;
 
-bool ConfigValidator::validateWorkTypes() {
-    const auto& workTypeRegistry = WorkTypeRegistry::Get();
-
-    bool valid = true;
-
-    for (const auto& workTypeDefName : workTypeRegistry.getWorkTypeNames()) {
-        const auto* workType = workTypeRegistry.getWorkType(workTypeDefName);
-        if (!workType) continue;
-
-        // Check trigger capability is specified
-        if (workType->triggerCapability.empty()) {
-            LOG_WARNING(Engine,
-                "WorkType '%s' has no triggerCapability - it won't generate any tasks",
-                workTypeDefName.c_str());
-            // Not an error, just a warning
-        }
-    }
-
-    return valid;
-}
-
 bool ConfigValidator::validatePriorityConfig() {
     const auto& priorityConfig = PriorityConfig::Get();
-    const auto& workTypeRegistry = WorkTypeRegistry::Get();
 
     bool valid = true;
 
@@ -53,22 +32,6 @@ bool ConfigValidator::validatePriorityConfig() {
     if (std::isfinite(maxDistance) && maxDistance <= 0.0F) {
         addError("PriorityConfig", "DistanceFactor maxDistance must be a positive number", "got " + std::to_string(maxDistance));
         valid = false;
-    }
-
-    // Check that category order references valid categories
-    for (const auto& categoryName : priorityConfig.getCategoryOrder()) {
-        if (!workTypeRegistry.hasCategory(categoryName)) {
-            std::string availableCategories;
-            for (const auto& name : workTypeRegistry.getCategoryNames()) {
-                if (!availableCategories.empty()) availableCategories += ", ";
-                availableCategories += name;
-            }
-
-            addError("PriorityConfig",
-                    "WorkCategoryOrder references unknown category '" + categoryName + "'",
-                    "Available categories: " + availableCategories);
-            valid = false;
-        }
     }
 
     return valid;
@@ -425,30 +388,6 @@ bool ConfigValidator::validateConstruction() {
 
     const auto& s = reg.snapping();
 
-    if (s.vertexSnapRadiusMeters <= 0.0F) {
-        addError("ConstructionSnapping",
-                 "vertexSnapRadiusMeters must be positive, got " +
-                     std::to_string(s.vertexSnapRadiusMeters),
-                 "");
-        valid = false;
-    }
-
-    if (s.edgeSnapRadiusMeters <= 0.0F) {
-        addError("ConstructionSnapping",
-                 "edgeSnapRadiusMeters must be positive, got " +
-                     std::to_string(s.edgeSnapRadiusMeters),
-                 "");
-        valid = false;
-    }
-
-    if (s.originCloseRadiusMeters <= 0.0F) {
-        addError("ConstructionSnapping",
-                 "originCloseRadiusMeters must be positive, got " +
-                     std::to_string(s.originCloseRadiusMeters),
-                 "");
-        valid = false;
-    }
-
     const char* const snappingSource = "ConstructionSnapping";
     const char* const renderingSource = "ConstructionRendering";
 
@@ -472,16 +411,17 @@ bool ConfigValidator::validateConstruction() {
 
     require(snappingSource, s.angleIncrementDegrees > 0.0F && s.angleIncrementDegrees <= 90.0F, "angleIncrementDegrees",
             s.angleIncrementDegrees, "in (0, 90]");
+    require(snappingSource, s.vertexSnapRadiusPx > 0.0F, "vertexSnapRadiusPx", s.vertexSnapRadiusPx, "positive");
+    require(snappingSource, s.edgeSnapRadiusPx > 0.0F, "edgeSnapRadiusPx", s.edgeSnapRadiusPx, "positive");
+    require(snappingSource, s.originCloseRadiusPx > 0.0F, "originCloseRadiusPx", s.originCloseRadiusPx, "positive");
     require(snappingSource, s.guideRangeMeters > 0.0F, "guideRangeMeters", s.guideRangeMeters, "positive");
     require(snappingSource, s.itemAlignRangeMeters >= 0.0F, "itemAlignRangeMeters", s.itemAlignRangeMeters, "non-negative");
-    require(snappingSource, s.guideToleranceMeters > 0.0F, "guideToleranceMeters", s.guideToleranceMeters, "positive");
+    require(snappingSource, s.guideTolerancePx > 0.0F, "guideTolerancePx", s.guideTolerancePx, "positive");
     require(snappingSource, angleWindow >= 0.0F && angleWindow < 90.0F, "the angle catch window", angleWindow, "in [0, 90)");
     require(snappingSource, crossingMinimum > s.guideDirectionToleranceDegrees && crossingMinimum <= 90.0F,
             "the crossing minimum angle", crossingMinimum, "above the direction tolerance and at most 90");
-    require(snappingSource, s.effectiveGuideMergeDistanceMeters() >= 0.0F, "the guide merge distance",
-            s.effectiveGuideMergeDistanceMeters(), "non-negative");
-    require(snappingSource, s.guideCrossingRadiusMeters >= s.guideToleranceMeters, "guideCrossingRadiusMeters",
-            s.guideCrossingRadiusMeters, "at least guideToleranceMeters");
+    require(snappingSource, s.guideCrossingRadiusPx >= s.guideTolerancePx, "guideCrossingRadiusPx", s.guideCrossingRadiusPx,
+            "at least guideTolerancePx");
     require(snappingSource, s.guideDirectionToleranceDegrees > 0.0F && s.guideDirectionToleranceDegrees < angleWindow,
             "guideDirectionToleranceDegrees", s.guideDirectionToleranceDegrees,
             "positive and below the angle catch window");
@@ -490,7 +430,7 @@ bool ConfigValidator::validateConstruction() {
     require(snappingSource, s.guideCornerLimit >= 0, "guideCornerLimit", static_cast<float>(s.guideCornerLimit), "non-negative");
 
     require(snappingSource, s.commonLengthRangeMeters >= 0.0F, "commonLengthRangeMeters", s.commonLengthRangeMeters, "non-negative");
-    require(snappingSource, s.commonLengthCatchMeters >= 0.0F, "commonLengthCatchMeters", s.commonLengthCatchMeters, "non-negative");
+    require(snappingSource, s.commonLengthCatchPx >= 0.0F, "commonLengthCatchPx", s.commonLengthCatchPx, "non-negative");
     require(snappingSource, s.commonLengthMergeMeters >= 0.0F && s.commonLengthMergeMeters < s.commonLengthMinimumMeters,
             "commonLengthMergeMeters", s.commonLengthMergeMeters, "non-negative and below commonLengthMinimumMeters");
     const std::string maxCountBound =
@@ -499,12 +439,32 @@ bool ConfigValidator::validateConstruction() {
             static_cast<float>(s.commonLengthMaxCount), maxCountBound.c_str());
     require(snappingSource, s.commonLengthMinimumMeters >= 0.0F, "commonLengthMinimumMeters", s.commonLengthMinimumMeters,
             "non-negative");
-    require(snappingSource, s.lengthIncrementMeters >= 0.0F, "lengthIncrementMeters", s.lengthIncrementMeters, "non-negative");
+    // The rounding bands: at least one, the first from 0 px per metre, each starting above the one before
+    // with a finer increment from the allowed set, and the last, the closest zooms', at the finest, 0.1 m.
+    {
+        constexpr std::array<float, 7> kAllowedIncrements{0.1F, 0.2F, 0.5F, 1.0F, 2.0F, 5.0F, 10.0F};
+        const auto allowed = [&](float increment) {
+            return std::find(kAllowedIncrements.begin(), kAllowedIncrements.end(), increment) != kAllowedIncrements.end();
+        };
+        const std::size_t count = s.lengthIncrementBandCount;
+        bool              bandsValid = count > 0 && s.lengthIncrementBands[0].fromPixelsPerMeter == 0.0F &&
+                          s.lengthIncrementBands[count - 1].incrementMeters == kAllowedIncrements.front();
+        for (std::size_t index = 0; bandsValid && index < count; ++index) {
+            const LengthIncrementBand& band = s.lengthIncrementBands[index];
+            bandsValid = allowed(band.incrementMeters) &&
+                         (index == 0 || (band.fromPixelsPerMeter > s.lengthIncrementBands[index - 1].fromPixelsPerMeter &&
+                                         band.incrementMeters < s.lengthIncrementBands[index - 1].incrementMeters));
+        }
+        if (!bandsValid) {
+            addError(snappingSource,
+                     "lengthIncrementBands must start from 0 px per metre, rise in fromPixelsPerMeter with each band finer than "
+                     "the last, use increments of 0.1, 0.2, 0.5, 1, 2, 5 or 10 m, and end on 0.1 m",
+                     "");
+            valid = false;
+        }
+    }
     require(snappingSource, s.doubleClickSeconds > 0.0F, "doubleClickSeconds", s.doubleClickSeconds, "positive");
     require(snappingSource, s.doubleClickDistancePx >= 0.0F, "doubleClickDistancePx", s.doubleClickDistancePx, "non-negative");
-
-    const float grid = s.drawingSettingsDefaults.rectangleGridSpacingMeters;
-    require(snappingSource, grid == 1.0F || grid == 0.5F, "rectangleGridSpacingMeters", grid, "1.0 or 0.5");
 
     const auto& p = reg.rendering().preview;
 
@@ -537,12 +497,6 @@ bool ConfigValidator::validateAll() {
     clearErrors();
 
     bool valid = true;
-
-    // Validate in dependency order
-    if (!validateWorkTypes()) {
-        LOG_ERROR(Engine, "WorkTypes validation failed");
-        valid = false;
-    }
 
     if (!validatePriorityConfig()) {
         LOG_ERROR(Engine, "PriorityConfig validation failed");

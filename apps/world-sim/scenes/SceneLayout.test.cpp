@@ -19,6 +19,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <assets/TraitRegistry.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
@@ -197,6 +198,7 @@ namespace world_sim::testing {
 				spawned.colonist = world.createEntity();
 				world.addComponent<ecs::Position>(spawned.colonist, ecs::Position{{0.0F, 0.0F}});
 				world.addComponent<ecs::Colonist>(spawned.colonist, ecs::Colonist{"Ada Lovelace"});
+				ecs::joinColony(world, spawned.colonist);
 				world.addComponent<ecs::NeedsComponent>(spawned.colonist, ecs::testing::shippedNeeds());
 				world.getSystem<ecs::MoodSystem>().startMood(spawned.colonist);
 
@@ -255,6 +257,7 @@ namespace world_sim::testing {
 				spawned.newcomer = world.createEntity();
 				world.addComponent<ecs::Position>(spawned.newcomer, ecs::Position{{2.0F, 0.0F}});
 				world.addComponent<ecs::Colonist>(spawned.newcomer, ecs::Colonist{"Grace Hopper"});
+				ecs::joinColony(world, spawned.newcomer);
 				world.addComponent<ecs::NeedsComponent>(spawned.newcomer, ecs::testing::shippedNeeds());
 				world.getSystem<ecs::MoodSystem>().startMood(spawned.newcomer);
 				world.addComponent<ecs::Inventory>(spawned.newcomer, ecs::Inventory::createForColonist());
@@ -460,7 +463,7 @@ namespace world_sim::testing {
 
 		// The Settings list's content is taller than the reference canvas, so it scrolls there; it fits without
 		// scrolling from this canvas height at the default interface size.
-		constexpr float kSettingsListFitsFromCanvasHeight = 1180.0F;
+		constexpr float kSettingsListFitsFromCanvasHeight = 1080.0F;
 
 		// The prototype modal's cap, which the dossier's panel keeps to.
 		constexpr float kDossierMaxWidthShare = 0.92F;

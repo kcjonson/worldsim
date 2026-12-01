@@ -8,6 +8,7 @@
 #include "ConstructionSystem.h"
 #include "TimeSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
@@ -22,6 +23,7 @@
 #include "../components/Needs.h"
 #include "../components/Packaged.h"
 #include "../components/SourceReachMemo.h"
+#include "../components/StorageConfiguration.h"
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
@@ -112,7 +114,7 @@ namespace ecs::test {
 				berry.itemProperties = assets::ItemProperties{};
 				berry.itemProperties->stackSize = 200;
 				berry.itemProperties->massKg = 0.15F;
-				berry.itemProperties->edible = assets::EdibleCapability{0.3F, assets::CapabilityQuality::Normal, true};
+				berry.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
 				registry.registerTestDefinition(std::move(berry));
 
 				assets::AssetDefinition bush;
@@ -207,6 +209,7 @@ namespace ecs::test {
 				world->addComponent<Action>(entity, Action{});
 				world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 				world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+				joinColony(*world, entity);
 				Memory memory;
 				for (const glm::vec2& pos : knownTrees) {
 					remember(memory, pos);
@@ -661,6 +664,49 @@ namespace ecs::test {
 		EXPECT_EQ(at(carried), glm::vec2(2.0F, 2.0F));
 		EXPECT_EQ(at(placedHere), glm::vec2(6.0F, 2.0F));
 		EXPECT_EQ(at(fetched), glm::vec2(3.0F, 1.0F));
+	}
+
+	// A packaged storage container with goods in it, set down off the site as building starts, is listed where it now
+	// lies in the storage container list.
+	TEST_F(FootprintClearingTest, APackagedStorageContainerSetDownOffTheSiteIsListedWhereItNowLies) {
+		reshapeSite(lShapedRing());
+		placeBareChunk({4.0F, 4.0F});
+		const glm::vec2 from{2.0F, 6.0F};
+		const glm::vec2 to{12.0F, 12.0F};
+		construction->setPackagedSetDownCallback([&](glm::vec2) { return to; });
+		assets::AssetDefinition boxDef;
+		boxDef.defName = "Box_ClearTest";
+		boxDef.label = boxDef.defName;
+		boxDef.capabilities.storage = assets::StorageCapability{};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(boxDef));
+		const EntityID box = world->createEntity();
+		world->addComponent<Position>(box, Position{from});
+		world->addComponent<Appearance>(box, Appearance{"Box_ClearTest"});
+		Inventory goods = Inventory::createForStorage();
+		goods.addItem("Berry", 3);
+		world->addComponent<Inventory>(box, std::move(goods));
+		world->addComponent<StorageConfiguration>(box, StorageConfiguration{});
+		world->addComponent<Packaged>(box, Packaged{});
+		const EntityID colonist = createColonist({1.0F, 1.0F}, {});
+		const uint32_t boxId = assets::AssetRegistry::Get().getDefNameId("Box_ClearTest");
+		const auto	   storageMask = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(from, boxId, storageMask);
+		world->getComponent<Memory>(colonist)->rememberWorldEntity(to, boxId, storageMask);
+		const auto listedAt = [&]() -> std::optional<glm::vec2> {
+			uint64_t stamp = 0;
+			for (const queries::KnownBox& known : world->getSystem<AIDecisionSystem>().storageContainers(stamp)) {
+				if (known.box == box) {
+					return known.position;
+				}
+			}
+			return std::nullopt;
+		};
+		ASSERT_EQ(listedAt(), from);
+		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
+
+		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300));
+		ASSERT_EQ(world->getComponent<Position>(box)->value, to);
+		EXPECT_EQ(listedAt(), to);
 	}
 
 	// A long diagonal strip's bounding box is many times its area: only what stands on the strip is cleared.

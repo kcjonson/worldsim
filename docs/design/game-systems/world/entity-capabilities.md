@@ -2,7 +2,6 @@
 
 **Status:** Design  
 **Created:** 2024-12-04  
-**MVP Status:** See [MVP Scope](../mvp-scope.md) — Edible, Drinkable, Sleepable, Toilet in Phase 1
 
 ---
 
@@ -25,11 +24,14 @@ Each entity type declares its capabilities in its definition:
 - Harvestable (yield: berries, skill: none)
 
 **Pond:**
-- Drinkable (quality: clean)
+- Drinkable (quality: 50, Normal)
 - Washable
 
-**Bed:**
-- Sleepable (quality: good, recovery: 1.2x)
+**Sleeping Spot** (a patch of ground the player marks out, placed for nothing):
+- Sleepable (quality: 55, Normal)
+
+**Straw Bed** (crafted at the workbench from wood and plant fiber):
+- Sleepable (quality: 70, Good)
 
 **Toilet:**
 - Toilet (hygiene bonus: yes)
@@ -62,6 +64,25 @@ Capabilities can have properties that affect how well they fulfill needs:
 **Drinkable:**
 - `quality` — Clean water vs dirty water (health effects)
 
+### Quality
+
+Quality is a number from 0 to 100, the scale needs and mood use, written as the capability's
+`quality` attribute (`<edible nutrition="0.3" quality="50"/>`). Left out, it is 50. A value that is
+not a number, or is below 0 or above 100, is a load error naming the asset, and the capability is
+dropped. The player sees quality as a tier, a named range of the number:
+
+| Tier | Quality |
+|---|---|
+| Terrible | 0 to below 20 |
+| Poor | 20 to below 40 |
+| Normal | 40 to below 60 |
+| Good | 60 to below 80 |
+| Excellent | 80 to 100 |
+
+Config that names a level of quality names a tier (`qualityAtLeast="good"` on a thought source), so
+the thresholds live in this one table. Berries are 50, Normal; a Mushroom Stew is 75, Good. "Ate a
+good meal" needs food of the Good tier or better ([mood](../colonists/mood.md)).
+
 ---
 
 ## Standard Capabilities
@@ -72,7 +93,7 @@ Capabilities can have properties that affect how well they fulfill needs:
 |------------|---------------|----------|
 | Edible | Hunger | Berries, meals, raw meat |
 | Drinkable | Thirst | Pond, well, water bottle |
-| Sleepable | Energy | Ground, bedroll, bed |
+| Sleepable | Energy | Ground, sleeping spot, straw bed |
 | Toilet | Bladder | Latrine, toilet, ground (fallback) |
 | Washable | Hygiene | Pond, bath, shower |
 | Recreational | Recreation | Horseshoe pit, chess table |
@@ -210,4 +231,3 @@ The original file had:
 **Phase 3:** Washable, Recreational, work-related capabilities.
 ```
 
-This is now consolidated in [MVP Scope](../mvp-scope.md).

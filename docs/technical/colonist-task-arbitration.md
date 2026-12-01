@@ -24,9 +24,6 @@ The gameplay intent is already documented in
 [Decision Trace](../design/game-systems/colonists/decision-trace.md); this doc scopes the
 engine changes and records the locked design decisions.
 
-**MVP Status:** See [MVP Scope](../design/mvp-scope.md). This epic is core plumbing;
-it lands no new gameplay features but fixes several colonist reliability bugs.
-
 ---
 
 ## Summary
@@ -117,7 +114,7 @@ behavior and nothing ranks on them:
 |------|---------|--------|
 | `survival` | Active threat, flee | Reserved, not this epic |
 | `critical_need` | Any need past its own critical threshold (its `<need>` entry under `assets/config/behaviors/`) | Implemented |
-| `player_order` | Player queues a direct command | Reserved, separate epic |
+| `player_order` | The order the player gave the colonist (an `<order>` entry) | Implemented |
 | `committed_work` | A queued craft/build and its provisioning chain | Implemented, sticky |
 | `ordinary_need` | A need past the comfort threshold | Implemented |
 | `opportunistic_work` | Haul loose items, stock storage, undirected harvest | Implemented |
@@ -125,7 +122,7 @@ behavior and nothing ranks on them:
 
 A higher rung always wins; `survival`, at the top, always wins. The load fails, naming the rung,
 when the ladder lacks `survival` or any rung the decision ranks on, or has those rungs out of order:
-`critical_need` above `committed_work` above `ordinary_need` above `opportunistic_work` above `idle`.
+`critical_need` above `player_order` above `committed_work` above `ordinary_need` above `opportunistic_work` above `idle`.
 
 ### 3. Needs vs. work ordering (LOCKED)
 

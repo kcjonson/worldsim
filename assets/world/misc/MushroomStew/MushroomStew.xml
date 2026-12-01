@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Mushroom Stew - One serving of a slow-simmered stew of forest mushrooms and root vegetables,
+     in a carved wooden bowl. A good meal: its quality (75 of 100) is in the Good tier, so eating it
+     gives "Ate a good meal".
+     Unified entity: exists in world (when dropped) or inventory (when carried)
+     Source: none in play; spawn it with the dev tools (/api/dev/give?material=MushroomStew)
+-->
+<AssetDefinitions>
+  <AssetDef>
+    <defName>MushroomStew</defName>
+    <label>Mushroom Stew</label>
+    <assetType>simple</assetType>
+    <svgPath>mushroom_stew.svg</svgPath>
+    <worldHeight>0.18</worldHeight>
+
+    <rendering>
+      <complexity>simple</complexity>
+    </rendering>
+
+    <!-- Item category: food -->
+    <category>Food</category>
+
+    <!-- Item properties (when in inventory) -->
+    <item>
+      <stackSize>10</stackSize>
+      <mass>0.6</mass>
+      <edible nutrition="0.8" quality="75" spoilable="true"/>
+    </item>
+
+    <!-- Entity capabilities -->
+    <capabilities>
+      <carryable quantity="1"/>
+      <edible nutrition="0.8" quality="75"/>
+    </capabilities>
+  </AssetDef>
+</AssetDefinitions>

@@ -2,7 +2,6 @@
 
 **Related Specs:**
 - [Task Generation Architecture](./task-generation-architecture.md) — Load order, validation
-- [Work Types Config](../design/game-systems/colonists/work-types-config.md) — Work type definitions
 
 ---
 
@@ -14,7 +13,7 @@ This document specifies **when** and **how** work configuration files are loaded
 
 Config numbers and true-or-false values go through the strict parsers (`parseConfigNumber` and `parseConfigInteger`, read by `ConfigReader`, in `libs/assets/assets/ConfigNumber.h`). A leading `+` is accepted; empty text, trailing characters ("30abc"), `nan`, `inf`, and values too large for the type are refused rather than read as a number. A true-or-false value (`ConfigReader`'s boolean readers) is exactly `true` or `false`; `1`, `yes`, and `ture` are refused rather than read as true or false. Text inside an element is trimmed first. Attribute text is not trimmed, so `gameMinutes=" 30"` is refused. A missing, malformed, or out-of-range value (a field stored in 16 bits or 8 bits is checked against its range, never truncated) is a config error naming the file, the element by its instance (its `name` or `defName` attribute, or its `<defName>` child, as in `<Band name="Content"> from` or `<RecipeDef defName="Recipe_AxePrimitive"> workAmount`; an entry of the behavior library by its `id`, as in `<need id="hunger"> seek`), and the attribute, in the shape `<file>: <element> <attribute> must be <what is allowed>, got "<text>"` or `... is missing`. A loader that names a nested element itself (the thoughts' `thought 'ate' feeling 1 mood`) uses the same shape. The errors are shown on the loading scene ([where load errors surface](#where-load-errors-surface)). Base tuning lives in XML, so there is no C++ default for it.
 
-A file is named by its path relative to the folder its load was given, with forward slashes on every platform: `loadWorkConfig`'s files relative to the config root (`legacy/work-types.xml`), the arbitration file relative to its folder after `[arbitration]` (`[arbitration] priority-tuning.xml`), the human's config files relative to its folder (`mood.xml`, and after the colonist rules' stage prefix `[traits] traits.xml`), the condition and thought files relative to their folder after their prefix, the behavior library's files relative to their folder after its prefix (`[behaviors] human/eating.xml`, `[actions] shared.xml`), a creature's files relative to the creatures folder after `[creatures]` (`[creatures] Human/Human.xml`), and the recipes relative to `assets/recipes` after `[recipes]` (`[recipes] tools/AxePrimitive.xml`).
+A file is named by its path relative to the folder its load was given, with forward slashes on every platform: `loadWorkConfig`'s files relative to the config root (`construction`), the arbitration file relative to its folder after `[arbitration]` (`[arbitration] priority-tuning.xml`), the human's config files relative to its folder (`mood.xml`, and after the colonist rules' stage prefix `[traits] traits.xml`), the condition and thought files relative to their folder after their prefix, the behavior library's files relative to their folder after its prefix (`[behaviors] human/eating.xml`, `[actions] shared.xml`), a creature's files relative to the creatures folder after `[creatures]` (`[creatures] Human/Human.xml`), and the recipes relative to `assets/recipes` after `[recipes]` (`[recipes] tools/AxePrimitive.xml`).
 
 Any problem in a file (a bad number, an unknown element or attribute, a missing name, a name declared twice) means the load fails: the registry holds nothing from it and its errors reach the loading failure view.
 
@@ -24,20 +23,15 @@ Everything not listed here must be given. Leaving one of these out has the state
 
 | Loader | File | Attribute | Left out means |
 |--------|------|-----------|----------------|
-| WorkTypeRegistry | `legacy/work-types.xml` | `<Category canDisable>` | the player can disable the category |
-| WorkTypeRegistry | `legacy/work-types.xml` | `<WorkType><minSkillLevel>` | no minimum skill level (0); when given, a number, 0 or more |
-| WorkTypeRegistry | `legacy/work-types.xml` | `<filter>` elements `<looseItem>`, `<indoor>`, `<neededByRecipe>`, `<neededByBlueprint>`, `<hasPlacementTarget>` | no condition on that property; when given, `true` or `false` |
-| WorkTypeRegistry | `legacy/work-types.xml` | `<label>`, `<description>`, `<triggerCapability>`, `<targetCapability>`, `<skillRequired>`, `<filter>`, `<entityGroup>`, `<stationType>` | the label is the defName; the rest are absent (no skill needed, no filter condition) |
 | RecipeRegistry | `assets/recipes/**/*.xml` | `<input count>`, `<output count>` | one of the thing; when given, a whole number, 1 or more |
 | RecipeRegistry | `assets/recipes/**/*.xml` | `<innate>` | colonists learn the recipe (false) |
 | RecipeRegistry | `assets/recipes/**/*.xml` | `<label>`, `<description>`, `<station>`, `<skill>`, `<inputs>`, `<outputs>` | the label is the defName; no station (as is `<station>none</station>`), no skill, no inputs or outputs |
-| PriorityConfig | `arbitration/priority-tuning.xml` | `<WorkCategoryOrder>` | no category order from this file |
 | ThoughtConfig | `thoughts/*.xml` | a feeling's `mood` | the feeling has no mood effect |
 | ThoughtConfig | `thoughts/*.xml` | `stacks`, an action source's `first` | false |
 
-The `<Category canDisable>` and `<innate>` values above are `true` or `false` when given. What the behavior library's entries may leave out is in [Queries and chains](./queries-and-chains.md); the loader is [below](#the-behavior-library-and-the-creatures).
+The `<innate>` value above is `true` or `false` when given. What the behavior library's entries may leave out is in [Queries and chains](./queries-and-chains.md); the loader is [below](#the-behavior-library-and-the-creatures).
 
-Required tuning includes a work category's `tier` (a number, 0 or more), the arbitration file's `<ladder>` of `<rung name>` entries, a recipe's `<workAmount>` (work ticks, 0 or more), and `<RecentSighting gameMinutes>` in the human's `memory.xml`, beside the priority, mood, needs, attribute, trait, condition, and thought numbers. A recipe is one `<RecipeDef>` root per file whose `<input>` and `<output>` lines name their item with `thing`. Each `thing`, and a `<station>` other than `none`, must name a loaded asset definition. A name the definition index holds with no definition behind it (a harvest yield no definition defines, or a synthetic terrain name such as the shore's `Terrain_Shore`) is not one; neither is crafted, hauled, or used as a station. One that names no definition is a problem in the file, as in `[recipes] tools/AxePrimitive.xml: <RecipeDef defName="Recipe_AxePrimitive"> input thing "Wod" names no definition`. The asset manager's Reload loads the recipes the same way and shows their problems: counted in its header's errors and listed in full at the top of its asset tree, cleared and read again on every Reload.
+Required tuning includes the arbitration file's `<ladder>` of `<rung name>` entries, a recipe's `<workAmount>` (work ticks, 0 or more), and `<RecentSighting gameMinutes>` in the human's `memory.xml`, beside the priority, mood, needs, attribute, trait, condition, and thought numbers. A recipe is one `<RecipeDef>` root per file whose `<input>` and `<output>` lines name their item with `thing`. Each `thing`, and a `<station>` other than `none`, must name a loaded asset definition. A name the definition index holds with no definition behind it (a harvest yield no definition defines, or a synthetic terrain name such as the shore's `Terrain_Shore`) is not one; neither is crafted, hauled, or used as a station. One that names no definition is a problem in the file, as in `[recipes] tools/AxePrimitive.xml: <RecipeDef defName="Recipe_AxePrimitive"> input thing "Wod" names no definition`. The asset manager's Reload loads the recipes the same way and shows their problems: counted in its header's errors and listed in full at the top of its asset tree, cleared and read again on every Reload.
 
 ---
 
@@ -83,21 +77,20 @@ Loading at app startup (Main.cpp) would require a full restart to change mods. B
 Configs load in dependency order:
 
 ```
-1. WorkTypeRegistry      ← No dependencies (legacy/work-types.xml)
-2. PriorityConfig        ← References WorkTypes (arbitration/: the ladder and the bonuses)
-3. ConstructionRegistry, MoodConfig, MemoryConfig
-4. ConfigValidator       ← Validates cross-references
-5. The behavior library and the creatures   ← References the ladder's rungs and the asset definitions;
+1. PriorityConfig        ← No dependencies (arbitration/: the ladder and the bonuses)
+2. ConstructionRegistry, MoodConfig, MemoryConfig
+3. ConfigValidator       ← Validates cross-references
+4. The behavior library and the creatures   ← References the ladder's rungs and the asset definitions;
                                               the action factories' entries and the human's need
-                                              levels are resolved from it
-6. The colonist rules    ← traits, attributes, conditions, thoughts; the thought sources'
+                                              levels are resolved from it; the work categories are
+                                              its <category> entries
+5. The colonist rules    ← traits, attributes, conditions, thoughts; the thought sources'
                            actions are resolved against the behavior library
 ```
 
 ### Base Game Paths
 
 ```
-assets/config/legacy/work-types.xml
 assets/config/arbitration/priority-tuning.xml
 assets/config/behaviors/<folder>/*.xml
 assets/config/actions/*.xml
@@ -114,13 +107,13 @@ assets/world/creatures/Human/traits.xml
 assets/world/creatures/Human/attributes.xml
 ```
 
-`legacy/` holds `work-types.xml`, which a later ticket of the behavior data migration replaces with entries, so
-no folder the entry loaders own holds a root they do not own. The arbitration folder holds one file, whose root is
+The work categories (their ids, labels, default order, and `canDisable`) are the `<category>` entries of
+`assets/config/work/categories.xml`. The arbitration folder holds one file, whose root is
 `<arbitration>`: its `<ladder>` of `<rung name>` entries, given once, at most 255 rungs and one of them
-`survival`, and `<WorkCategoryOrder>` and `<Bonuses>`; any other element is an error, and a
+`survival`, and `<Bonuses>`; any other element is an error, and a
 second file in the folder is an error naming both
 (`[arbitration] arbitration: 2 files; one file declares the ladder and the bonuses (...)`). The ladder must
-also have every rung the decision ranks options on (`critical_need`, `committed_work`, `ordinary_need`,
+also have every rung the decision ranks options on (`critical_need`, `player_order`, `committed_work`, `ordinary_need`,
 `opportunistic_work`, `idle`), in that order, with other rungs anywhere among them; `loadWorkConfig` reports
 each one missing
 (`[arbitration] priority-tuning.xml: <ladder> has no rung named "idle", which the decision ranks options on`),
@@ -195,9 +188,8 @@ the creature's order, into its need list: each need's id, label, levels, drain, 
 each need the hand-written needs code names (`NeedType`). `loadGameConfig` returns it beside the library. The
 list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's included, up to 16
 (`ecs::kNeedCapacity`). More than 16, a `<drains>` with `<rate>` rows, and a human without a need the
-hand-written needs code meets (hunger, thirst, energy, bladder, digestion, hygiene) are errors naming the
-creature (`[creatures] Human: has no need "hygiene", which the hand-written needs code meets for every
-colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load logs
+hand-written needs code meets (hunger) are errors naming the creature (`[creatures] Human: has no need "hunger",
+which the hand-written needs code meets for every colonist`). A need set by a provider the sim does not answer does not drain and holds at full; the load logs
 that once at info level. There is no C++ default for a level, a drain, or a cost: every colonist's
 `NeedsComponent` is constructed from the loaded `NeedLevels`, one slot per need of the list with a `Need`
 carrying its thresholds, its `decayRate`, and its `moodCost`, so the needs' decay, the AI, the thought sources,
@@ -214,11 +206,14 @@ row in a fixed-duration action paying along, a second bound in an open-ended act
 amount 0, and a `<spawn>` on the ground of a carryable, harvestable, craftable, or storage definition (`[actions]
 extra.xml: <action id="bash"> effect 1 <damage> lowers a condition, which nothing in the sim has`). The
 loader itself refuses `pays="end"` and a `curve` on an open-ended action. Over those rules, each entry the
-hand-written action factories and the hands rule read (`human/eat`, `common/drink`, `pickup`, `craft`, and the rest)
+hand-written action factories and the hands rule read (`human/eat`, `pickup`, `craft`, and the rest)
 is checked against the fixed shape its factory reads, listed in that header; an entry missing, or with anything its
-factory does not read, is an error the same way (`[behaviors] human/washing.xml: <action id="wash"> effect 2 <consume> is not an effect the sim's Wash
-action performs`; a missing one, `action "human/wash" is missing; the sim's Wash action reads it from
-behaviors/human/washing.xml`).
+factory does not read, is an error the same way (`[behaviors] human/eating.xml: <action id="eat"> asleep must be left
+out; the sim's Eat action is not sleep`; a missing one, `action "human/eat" is missing; the sim's Eat action reads
+it from behaviors/human/eating.xml`). An action's `label` is read as written, what the task list calls
+it while it runs; `ecs::resolveChainEntries` refuses a chain whose `do` names an action without one
+(`[behaviors] human/washing.xml: <chain id="wash_at_water"> step 2 <do> performs "human/wash", which has no label;
+the player sees a running action by its label`).
 `GameScene` holds the resolved `ecs::ActionEntries` and hands it to `ActionSystem` and `AIDecisionSystem`.
 
 | Folder | Root | Prefix |
@@ -338,10 +333,10 @@ shipped entry's full id is the duplicate-id error ([Queries and chains](./querie
 ### Loading the work config
 
 `assets::loadWorkConfig(configRoot, human)` (libs/assets/assets/WorkConfig.h) clears the work-config
-registries (WorkTypeRegistry, PriorityConfig, ConstructionRegistry, MoodConfig,
+registries (PriorityConfig, ConstructionRegistry, MoodConfig,
 MemoryConfig, and ConfigValidator's errors), loads them from `configRoot` in the order above, checks that
-the arbitration file's ladder has `survival` and the five rungs the decision ranks on (`critical_need`,
-`committed_work`, `ordinary_need`, `opportunistic_work`, `idle`), the five in that order, loads construction, then mood and memory
+the arbitration file's ladder has `survival` and the six rungs the decision ranks on (`critical_need`,
+`player_order`, `committed_work`, `ordinary_need`, `opportunistic_work`, `idle`), the six in that order, loads construction, then mood and memory
 from the human's one `<Mood>` and one `<Memory>` file (its caller has already refused none, or more than
 one), and cross-validates. It returns every error as a string; an empty list means the config is loaded. It
 needs no GL and no scene.

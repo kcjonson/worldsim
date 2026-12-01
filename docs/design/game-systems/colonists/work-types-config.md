@@ -2,7 +2,6 @@
 
 **Status:** Design
 **Created:** 2025-01-02
-**MVP Status:** Phase 2+ (basic work types), Phase 3+ (full categories)
 
 ---
 

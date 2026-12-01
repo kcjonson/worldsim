@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 60">
+  <rect x="0" y="0" width="90" height="60" fill="#8b5a2b"/>
+  <rect x="8" y="4" width="74" height="16" fill="#8b5a2b"/>
+  <rect x="8" y="20" width="74" height="16" fill="#966233"/>
+  <rect x="8" y="36" width="74" height="16" fill="#85552a"/>
+  <line fill="none" x1="8" y1="20" x2="82" y2="20" stroke="#5e3b1e" stroke-width="1.5"/>
+  <line fill="none" x1="8" y1="36" x2="82" y2="36" stroke="#5e3b1e" stroke-width="1.5"/>
+  <rect x="0" y="0" width="8" height="60" fill="#6b4423"/>
+  <rect x="82" y="0" width="8" height="60" fill="#6b4423"/>
+  <line fill="none" x1="8" y1="0" x2="8" y2="60" stroke="#33241a" stroke-width="1.5"/>
+  <line fill="none" x1="82" y1="0" x2="82" y2="60" stroke="#33241a" stroke-width="1.5"/>
+  <g data-lod="24">
+    <rect x="9" y="8" width="5" height="40" fill="#c4a86b"/>
+    <rect x="76" y="8" width="5" height="40" fill="#c4a86b"/>
+  </g>
+  <g data-lod="60">
+    <path fill="none" d="M22 10 L40 9.6 M54 14 L70 14.4 M24 27 L38 27.5 M50 30 L68 29.6 M20 44 L36 43.6 M52 46 L72 46.5" stroke="#6e4522" stroke-width="1"/>
+    <path fill="none" d="M9 13 L14 10 M9 20 L14 17 M9 27 L14 24 M9 34 L14 31 M9 41 L14 38 M76 13 L81 10 M76 20 L81 17 M76 27 L81 24 M76 34 L81 31 M76 41 L81 38" stroke="#8a7444" stroke-width="1"/>
+  </g>
+</svg>

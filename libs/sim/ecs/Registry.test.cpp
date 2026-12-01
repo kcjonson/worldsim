@@ -109,4 +109,44 @@ namespace {
 		EXPECT_EQ(seen, std::vector<EntityID>{reuser});
 	}
 
+	struct Unused {};
+
+	// A pool's revision moves on every add, replace, and remove, a destroyed entity's included, and on nothing else.
+	TEST(ComponentRevisionTest, MovesOnAddReplaceRemoveAndDestroyOnly) {
+		World world;
+		EXPECT_EQ(world.revisionOf<Unused>(), 0U) << "a pool never created";
+
+		const EntityID first = world.createEntity();
+		const EntityID second = world.createEntity();
+		uint64_t	   last = world.revisionOf<Marker>();
+		const auto	   moved = [&] {
+			const uint64_t now = world.revisionOf<Marker>();
+			const bool	   changed = now != last;
+			last = now;
+			return changed;
+		};
+
+		world.addComponent<Marker>(first, Marker{1});
+		EXPECT_TRUE(moved()) << "add";
+		world.addComponent<Marker>(second, Marker{2});
+		EXPECT_TRUE(moved()) << "a second add";
+		world.addComponent<Marker>(first, Marker{3});
+		EXPECT_TRUE(moved()) << "replace";
+
+		EXPECT_EQ(world.getComponent<Marker>(first)->value, 3);
+		world.getComponent<Marker>(first)->value = 4;
+		EXPECT_FALSE(moved()) << "a read and a write through the reference";
+		EXPECT_NE(world.createEntity(), kInvalidEntity);
+		EXPECT_FALSE(moved()) << "another entity made";
+
+		world.removeComponent<Marker>(first);
+		EXPECT_TRUE(moved()) << "remove";
+		world.removeComponent<Marker>(first);
+		EXPECT_FALSE(moved()) << "removing what is not there";
+
+		world.destroyEntity(second);
+		EXPECT_TRUE(moved()) << "the entity holding one destroyed";
+		EXPECT_EQ(world.revisionOf<Unused>(), 0U);
+	}
+
 } // namespace

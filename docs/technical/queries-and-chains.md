@@ -243,7 +243,7 @@ creature gets by including it.
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="drink" seconds="1.5" hands="free" interruptable="false">
+  <action id="drink" label="Drink" seconds="1.5" hands="free" interruptable="false">
     <restore need="thirst" amount="100"/>
     <restore need="bladder" amount="-15"/>
   </action>
@@ -529,7 +529,7 @@ need is not restored, and an open-ended action bound by it ends at once.
 ## The human behaviors
 
 The behaviors in this section reproduce the hand-written behavior value for value, with the one
-difference [Relief decided before setting off](#relief-decided-before-setting-off) states.
+difference [Relief decided on arrival](#relief-decided-on-arrival) states.
 [Changes to behavior](#changes-to-behavior) gives what some of them become, and the human behaviors
 with no hand-written predecessor, enjoying nature among them. Each block below is one file under
 `assets/config/behaviors/`.
@@ -589,7 +589,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <from capability="washable"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="wash" seconds="3" hands="free" interruptable="false">
+  <action id="wash" label="Wash" seconds="3" hands="free" interruptable="false">
     <restore need="hygiene" amount="100"/>
   </action>
 </behavior>
@@ -602,15 +602,16 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </need>
   <chain id="sleep">
     <go query="place_to_sleep"/>
-    <do action="sleep"/>
+    <do action="sleep" claims="use"><ends on="target_gone"/></do>
   </chain>
   <query id="place_to_sleep">
     <from capability="sleepable"/>
     <from place="here"/>
-    <prefer fact="sleep_quality" below="1"/>
+    <prefer fact="is_place"/>
+    <weigh fact="sleep_quality" by="100"/>
     <weigh fact="distance" by="-1"/>
   </query>
-  <action id="sleep" seconds="8" hands="any" interruptable="true" asleep="true">
+  <action id="sleep" label="Sleep" seconds="8" hands="any" interruptable="true" asleep="true">
     <restore need="energy" amount="60" scaleBy="sleep_quality"/>
   </action>
 </behavior>
@@ -649,14 +650,14 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="waste_nearby" by="10"/>
     <weigh fact="food_nearby" by="-20"/>
   </query>
-  <action id="urinate" seconds="2" hands="any" interruptable="false">
+  <action id="urinate" label="Toilet" seconds="2" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
   </action>
-  <action id="defecate" seconds="4" hands="any" interruptable="false">
+  <action id="defecate" label="Toilet" seconds="4" hands="any" interruptable="false">
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
   </action>
-  <action id="relieve_both" seconds="5" hands="any" interruptable="false">
+  <action id="relieve_both" label="Toilet" seconds="5" hands="any" interruptable="false">
     <restore need="bladder" amount="100"/>
     <restore need="digestion" amount="100"/>
     <spawn def="Misc_BioPile"/>
@@ -691,17 +692,32 @@ condition term: the number of edible units the creature carries in hands, belt, 
 included. The `eat` action's Digestion effect is why `human/relieving` brings Digestion.
 
 `seeking(need)` is true while that need of the creature is below its seek level. A chain that several
-needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek,
-and among options on one rung the one serving more needs ranks first, ahead of score. So when Bladder
+needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek.
+It ranks ahead of its sibling chains, the chains of the needs it serves: at a decision by winning a
+tie of score (they ask one query, so with none of them running they tie), and on arrival by rule
+([Re-checked on arrival](#re-checked-on-arrival)). It does not rank ahead of anything else on its rung
+by serving more needs, and a running sibling keeps its in-progress bonus against it. So when Bladder
 and Digestion are both below seek, `relieve_both` is offered once and wins over `relieve_bladder` and
-`relieve_bowels` every time; when only one is below seek, `relieve_both` is not offered.
+`relieve_bowels` at a fresh decision; when only one is below seek, `relieve_both` is not offered. It is
+shown by the need that set its rung, a critical one first and then the earliest in the hand-written
+code's need order, so Bladder and Digestion both below seek read as Bladder.
 
 Any known latrine is taken before a spot on the ground, at any distance. With none, the grid's spots
-off the shore are scored as the toilet finder scores them; with no such spot, or one with a route
-verdict, the colonist relieves itself where it stands.
+off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
+for the next one, and with no spot left the colonist relieves itself where it stands.
 
-Sleep takes any known bed before the ground, at any distance, and the ground where the colonist stands
-when it knows none.
+Sleep takes any known bed it can get to before the ground, at any distance (`prefer is_place` puts the ground in the
+lower class), and the ground where the colonist stands when it knows none it can get to. Among beds a quality point
+is worth a metre (`sleep_quality` weighed by 100 against distance by -1), so a Straw Bed (70) is taken over a
+Sleeping Spot (55) up to 15 m farther. A bed is claimed (`claims="use"` on the sleep) from selection until the
+sleep ends or the chain does, so a second tired colonist passes it over for the next bed or the ground; the ground
+is a place and is never claimed. A bed crated, torn down, or destroyed under a sleeper is forgotten when he sees it
+gone (vision does not remember a crated item), and the sleep's `target_gone` ends it unpaid; he decides again. A
+sleepable thing must sleep better than the ground, or the game config load fails,
+since the query would send a colonist to it over the ground. A sleep on the ground starts where the colonist stands,
+with no walk; one walked to a bed is
+[re-checked on arrival](#re-checked-on-arrival), so a colonist whose Energy is no longer below seek there does not
+lie down.
 
 Drinking and washing are separate chains, so a colonist low on both takes the critical one first, else
 the one whose behavior is included first
@@ -748,6 +764,9 @@ finish.
 
 ### An action entry
 
+- `label` is what the player sees the running action called, in the task list's action line (`Wash`). An
+  action a chain's `do` names, each member of a group included, has one; one without is a load error naming
+  the chain, the step, and the action.
 - Duration is one of `seconds`, a fixed time; `workFrom="durability" skill="Harvesting"`, the target's
   durability over the work rate that skill gives; `workFrom="job"`, the station's current job's work amount
   at the fixed rate of 100 work ticks a second, with no `skill`; or nothing, with an open-ended effect
@@ -919,9 +938,9 @@ low-mood behavior's roll multiplier can read what its query weighed.
 | `waste_nearby` | item | 0 and up | at a place, the sum, over remembered waste things (bio piles) within the tuned distance `r`, of `1 - d/r` for each at distance `d`; 0 on a thing |
 | `food_nearby` | item | 0 and up | the same sum over remembered edible things within its tuned distance, at a place; 0 on a thing |
 | `is_place` | item | 0 or 1 | the candidate is a place (`here`, `around`, `grid`) rather than a thing |
-| `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, 1 at a sleepable thing, 0 at a thing that is not sleepable |
+| `sleep_quality` | item | 0 to 1 | how well the creature sleeps there: the tuned ground value on the ground, the sleepable capability's `quality` over 100 at a sleepable thing (a Straw Bed's 70 reads 0.7), 0 at a thing that is not sleepable |
 | `below_destination` | item | 0 or 1 | for a box candidate, its priority for the goal's item is strictly below the destination's |
-| `quality` | definition | 0 to 1 | the edible capability's `quality`, Terrible 0 to Excellent 1 in steps of 0.25; 0 for a definition with no edible capability |
+| `quality` | definition | 0 to 1 | the edible capability's `quality` normalized: the asset writes it from 0 to 100 ([Quality](../design/game-systems/world/entity-capabilities.md#quality)) and the fact is that over 100 (a berry's 50 reads 0.5); 0 for a definition with no edible capability |
 | `liking` | definition | -1 to 1 | the creature's like or dislike of this kind of thing ([Thoughts](../design/game-systems/colonists/thoughts.md#recalling-old-thoughts)) |
 | `against_diet` | definition | 0 or 1 | the thing holds something against the creature's diet (a vegetarian and meat), by ingredient tags on definitions; it is weighed, never excluded on |
 | `contains(tag)` | definition | 0 or 1 | the definition carries the ingredient tag |
@@ -1048,8 +1067,12 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    an exclusion on `held` removed a candidate, or when a work gate turned a definition away, since no stamp
    covers those.
 7. Answer once per decision. A source's reach answer is shared by every query and work entry that asks
-   in the same decision; each pile is offered to one goal only per decision; the colony's food boxes
-   are listed once per update.
+   in the same decision; each pile is offered to one goal only per decision; the colony's storage
+   containers are listed once, and listed again only when something the list reads has changed: a
+   storage container built, destroyed, packaged, or placed, what one holds, its rules, where it stands,
+   its room to stand, or what the colony's members remember. Every write to a storage container in
+   place says so (`storageChanged`), the
+   rest show in the component pools' revisions, so a read after a deposit in the same update sees it.
 8. No allocation in the steady state. The walk, the definition cache, and the results use scratch
    buffers the query system owns and reuses across creatures. Results are in a total order: a fallback
    candidate after every other, then the prefer class, then the score, the distance, and the key, where
@@ -1106,11 +1129,38 @@ the chain goes on to its deposit leg.
 
 ### Ending a step
 
-A `go` ends on arrival. A `do` ends when its action completes, or, for an open-ended action, when the
+A `go` ends on arrival, and a need's chain asks again there what started the trip before its next action
+starts ([Re-checked on arrival](#re-checked-on-arrival)). A `do` ends when its action completes, or, for an open-ended action, when the
 action's bound is reached. A step also ends on the events the engine reports for it, written as
 `<ends on="..."/>`: `held_gone` (what the creature holds for the step is used up), `target_gone` (the
 target no longer exists or is no longer where it was), or `target_left` (a creature target walked
 away). A step never ends on a condition.
+
+### Re-checked on arrival
+
+When a need's chain ends a walk (a `go` finishes where the creature walked to), and before the action after it
+starts, the engine asks what started the trip again. It offers the options of that chain and of the chains of the needs
+it serves, ranked as the decision ranks them, with the target the creature walked to kept:
+
+- Still needed. When the chain's option is not offered, since no need it serves is below seek with a row that
+  applies, the chain ends there, its action does not start, and the creature decides again at once.
+- Which row fits. When another chain of a need it serves ranks first and its first `go` takes where the creature
+  stands (the thing it walked to, or the place, when that `go` asks the query that drew it), that chain starts in its
+  place and acts there in the same update, with no second walk. One that cannot start leaves him his own chain as it
+  was, acting in that update, with no refusal on the spot he stands at.
+
+Otherwise the action starts in the update the walk ends. Nothing else is offered at that moment, so no option takes the
+creature at arrival that a decision a moment earlier would not have given it; once the action starts, the next decision's
+switch gate applies to it as to any action. The chain's steps stay a straight list: the re-check is the engine's, never a
+step or a `when` on one.
+
+Relief meets both needs this way: a colonist sets out on `relieve_bladder`, Digestion crosses seek on the way, and where
+the walk ends `relieve_both` ranks first, since there the sibling serving more of the needs that seek ranks ahead of the
+arriving chain's in-progress bonus, and acts at the same spot. A need something else
+met on the way is not acted on.
+
+Work and idle chains are not asked again on arrival; the checks on their targets, their claims, and their action's start
+answer what changes on the way ([How the runner reads a step](#how-the-runner-reads-a-step)).
 
 ### When a target is resolved
 
@@ -1173,10 +1223,10 @@ State survives in two places only, and both belong to the world or the goods rat
 
 - On the thing worked. A blueprint's `workDone` keeps what was built.
 - On the goods carried. A work task carrying cargo toward a root (a haul past its pickup, a cut
-  carrying what earlier cuts of its gathering landed) that is interrupted by a need, with the goods
-  kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
+  carrying what earlier cuts of its gathering landed) that is interrupted by a need or a player's order, with
+  the goods kept, becomes the task's suspended record: its instance id, claim sequence, root, item, and inbound
   and in-flight for the goods held ([Task claims](./task-claims.md#interruption-by-the-colonists-own-needs)).
-  Another need task keeps the record; the carry-in to the record's root, item, and destination, or a
+  Another need task or an order keeps the record; the carry-in to the record's root, item, and destination, or a
   further cut for that root and item, adopts it, taking its instance id and claims; any other selection
   discards it; and while an `asleep` action runs, the record counts for no one else. Resuming is that
   adoption, a new task under the old identity, not a replay of the old chain from its step.
@@ -1282,7 +1332,8 @@ The loader refuses, besides the rules above:
   not apply leaves the order of the other idle rows as written. A need with a `<satisfiedBy>` row is the
   chains' to meet whether or not a row applies at the decision, so its decision on critical is not delayed by
   a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace lists
-  it as having no row that applies.
+  it as having no row that applies. A need at or above seek is listed as satisfied, as a hand-written need is,
+  and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
@@ -1297,27 +1348,39 @@ The loader refuses, besides the rules above:
 - A need option's query names a nearest-of round, kept per creature by that query: the query of the first
   `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
   doubles the next, and a round that is routed starts it over.
-- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's.
+- An option's label is its entry's: the need's, the work's category's, the idle row's behavior's. A need's
+  option reads as a hand-written need's does, its level and how far its target is, and names no target; any
+  other option names its target by the target definition's label, and names none whose definition has no
+  label.
 - A creature's idle rows that apply are always offered, ranked by their order, and each is given its target only when the
   selection reaches it, after every option above it has been tested, so a higher option winning draws nothing
   from the sim's seeded generator.
 - A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
+- A need option's query asks first the remembered source the creature's running need task heads for, another
+  need's included (a hand-written need's source, or a need chain's step target), and takes it alone while it
+  survives; the hand-written needs read a need chain's step target the same way. So two needs met at one
+  place keep the place the creature walks to: walking to a shore to drink, a wash goes to that shore, and the
+  reverse.
 - A running chain's option whose first `go` asks a query and whose target is a place keeps that place while
   the chain is at that `go` or the `do` acting after it: the query is not asked again, since a place query
   draws afresh, and the place is only reach-tested. On a later leg the option's first target is drawn again.
   A `go` whose place has no known way asks its query again and walks to the new place. The option
   is scored at its distance to that place, 0 while the creature acts there, and a draw that would find nothing
-  does not take the running chain's option away.
-- A running chain no option of the decision names (an order; or a need's, an idle row's, or work's chain whose
+  does not take the running chain's option away. A need's option whose first `go` asks the query that drew the place a
+  running need's chain walks to, or acts at, keeps that place too when the two serve a need in common, so a relief for both
+  needs goes where the relief for one was going.
+- A running chain no option of the decision names (a need's, an idle row's, or work's chain whose
   option is no longer offered, its need back above seek between legs, its row's `when` false, its goal
   no longer available) keeps its task against
   options on lower rungs and yields to one on its own rung or a higher one. One whose route failed is a fresh
-  pick.
+  pick. A need's chain holds this way while the creature walks, and ends where its walk ends
+  ([Re-checked on arrival](#re-checked-on-arrival)).
 - A chain that finishes as it starts is done, and the creature's next decision waits for the interval, so a
-  chain whose steps are already met is not started every frame. A chain that does not start leaves a refusal
-  on its chain, goal, and first target for 300 AI updates, which only chain options read: meanwhile that option
+  chain whose steps are already met is not started every frame. A chain that does not start, an order's
+  excepted ([Idle and player orders](#idle-and-player-orders)), leaves a refusal on its chain, goal, and first
+  target for 300 AI updates, which only chain options read: meanwhile that option
   is not offered on that target. A query's refused pick gives way to the next candidate the query already
   ranked that is not refused, with no new query; with every ranked candidate refused, the option has none and
   the decision takes the next option. A place is refused whatever the place, since a drawn place
@@ -1325,11 +1388,14 @@ The loader refuses, besides the rules above:
   interval. The refusal is no route verdict, since why a start fails (a claim on another step,
   a step with no target) need not be about that target, and the hand-written options and the queries read
   verdicts.
-- A hand-written option and a chain option tied on every term of the ranking and on their tie-break id rank
-  the hand-written one first, since the two kinds make their ids apart.
+- Two options serving needs, tied on every term of the ranking before the tie-break id, rank by the need each
+  is shown by, in the hand-written code's need order (hunger, thirst, energy, bladder, digestion, hygiene,
+  recreation, temperature, then the needs it does not name), whichever path meets each. Otherwise a
+  hand-written option and a chain option tied on those terms rank the hand-written one first, whatever their
+  ids, since the two kinds make their ids apart.
 - A creature decides at once when any need it acts on crosses into critical, the needs its chains meet
   included (requirement 5).
-- `current_task(...)` takes a chain id as written (`human/wash`): a name's parts are joined by `/`.
+- `current_task(...)` takes a chain id as written (`human/wash_at_water`): a name's parts are joined by `/`.
 
 ---
 
@@ -1642,8 +1708,8 @@ is the authority for the (rung, score) key and the switch gate.
 `urgent_need` and `own_unfinished_work` are given options by [An urgent-need rung](#an-urgent-need-rung)
 and [Interruptable crafts](#interruptable-crafts) under Changes to behavior. `survival` is reserved for
 the threats of [Interruptable crafts](./interruptable-crafts.md#the-ladder), and no entry names it.
-Within a rung an option serving more of the creature's needs ranks first; then the score is
-arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
+Within a rung an option serving a need ranks before one serving none, and among options tied on score the one serving
+more of the creature's needs ranks first. The score is arbitration's, in this order of terms: distance, the gathering rank, skill, task age, the hysteresis
 margin, a box's storage priority for stocking, and the colony member's priority for the work's
 category.
 
@@ -1685,6 +1751,25 @@ order. Moving a
 colonist is direct control: direct control suspends the AI, snaps the click to walkable ground, and returns the creature's
 work to the pool ([Player control](../design/features/player-control.md)). Direct control and player
 orders are unavailable to a colonist in a low-mood episode.
+
+An order given is held on the colonist and offered at each of his decisions on the `player_order` rung, its
+target the one given, so it waits behind anything the ladder ranks above it and runs once nothing does. Its
+option is its running chain by the order and the target, so an order's chain walks first to that target: a chain
+whose first `go`, through `run` and `have` steps, asks a query is a load error. An order takes the target its `on`
+names: a place for an order on the ground, a remembered thing with the capability for one on a capability. Only a
+colony member is given an order. There is no queue of orders: a second order replaces the first, and a running
+order's chain whose order the colonist no longer holds (replaced or dropped) is held against nothing, so it is
+taken off at his next decision once a non-interruptable action finishes, whether or not the second order can be
+done. An order keeps the colonist's suspended work as a need's chain does, so he goes back to that work after it.
+The order is dropped when:
+
+- its chain ends, finished or refused as it starts; a refused order leaves no refusal on its target;
+- once started, its option cannot be done at a decision (no known way to its target, no target), or its route fails;
+- not yet started, its option cannot be done at a decision where nothing on a higher rung is selectable, so it is
+  what he would do; behind a higher rung it waits, since what keeps it from him may pass first;
+- another option takes the colonist from its chain, since orders keep nothing;
+- the colonist leaves the colony, at his next decision; a running order's chain is then taken off as above;
+- the player takes direct control, which wins over an order; a colonist under direct control is given none.
 
 ---
 
@@ -1987,15 +2072,13 @@ What some human behaviors become, and the human behaviors with no hand-written p
 section is the end state of that behavior; the entries under [The human behaviors](#the-human-behaviors)
 are what it is before it.
 
-### Relief decided before setting off
+### Relief decided on arrival
 
-Which relief a colonist takes (bladder, bowels, or both) is decided when it sets off, not on arrival.
-The hand-written code decides on arrival whether a relief covers both needs, from the levels it finds
-then, and always relieves the need it set out for. The data entries decide it when the option is
-selected: `relieve_both` is chosen while both needs are below seek, and a colonist on its way to
-relieve one need switches to `relieve_both` at a later decision if the other crosses seek on the way,
-since that option then ranks first. A need that crosses seek in the last moments before arrival waits
-for the next relief.
+Which relief a colonist takes (bladder, bowels, or both) is settled where its walk ends, as the
+hand-written code settles it: a need that crosses seek on the way is relieved with the one it set out
+for ([Re-checked on arrival](#re-checked-on-arrival)). The one difference: the hand-written code always
+relieves the need it set out for, and the chains relieve a need only while it is below seek when the
+colonist arrives.
 
 ### Enjoying nature
 
@@ -2018,7 +2101,7 @@ restores a little Recreation over a long time, keeping what it gained when somet
     <exclude fact="distance" above="30"/>
     <weigh fact="distance" by="-0.1"/>
   </query>
-  <action id="enjoy_nature" seconds="120" hands="any" interruptable="true" pays="along">
+  <action id="enjoy_nature" label="Enjoy nature" seconds="120" hands="any" interruptable="true" pays="along">
     <restore need="recreation" amount="10"/>
   </action>
 </behavior>
@@ -2234,7 +2317,6 @@ The following he settled with "Yes to all" when they were put to him:
   order. The mood rung is `low_mood`.
 - 2026-11-17: Ids are unique per entry type, the referring attribute naming the type, so a chain and an
   action may share an id.
-- 2026-11-17: Relief (bladder, bowels, or both) is decided when the colonist sets off, not on arrival.
 - 2026-11-17: Temperature's mood cost is 60, up from 40.
 - 2026-11-20: A mood episode bumps another colonist's claim on its target held on a lower rung (the `low_mood` rung is a bumping rung).
 - 2026-11-20: A player's order bumps another colonist's claim on its target held on a lower rung (the `player_order` rung is a bumping rung).
@@ -2375,7 +2457,7 @@ Rules from the first build of chains in the decision:
 - 2026-11-29: That option is shown and labelled by the need that set its rung.
 - 2026-11-29: A need's chain option reads the level the creature's need holds.
 - 2026-11-29: A need's or an idle row's option is identified by its chain alone; its target is not compared, so a nearer source for the same chain does not displace the chosen one.
-- 2026-11-29: A running chain no option names (an order, or a chain whose option is no longer offered) keeps its task against lower rungs.
+- 2026-11-29: A running chain no option names (an order, or a chain whose option is no longer offered) keeps its task against lower rungs; a need's chain holds while the creature walks and ends where the walk ends (2026-11-30).
 - 2026-11-29: A running chain no option names yields to an option on its own rung or a higher one.
 - 2026-11-29: The claim holder carries the needs its option serves, which the food rule reads.
 - 2026-11-29: For food, an option serving a need reads only holders of the same needs on a rung no lower as taking.
@@ -2452,6 +2534,57 @@ Rules from the first build of the creature's need list:
 - 2026-11-30: A need option's nearest-of round widens with the rounds of the query of the `go` it first reaches, through `run` and unmet `have` steps; a routed round starts it over.
 - 2026-11-30: An action's `<restore>` and `<consume>` take any need a behavior or creature brings; a creature without it is not restored.
 - 2026-11-30: The dev tools name a creature's needs by their ids; the dev `need` verb takes an id, else a label, in any case.
+
+Rules from the first build of washing:
+
+- 2026-11-30: A need option's query asks first the source the creature's running need task heads for, another need's included, as the hand-written needs do.
+- 2026-11-30: A hand-written option ranks before a chain option tied with it on everything before the tie-break id, whatever their ids.
+- 2026-11-30: An action a chain runs has a `label`, the name the player sees it by; one without is a load error.
+- 2026-11-30: A need met by a chain reads in the decision trace as a hand-written need's option does, a satisfied row included.
+
+Rules from the first build of drinking:
+
+- 2026-11-30: Tied need options rank in the hand-written code's need order, whichever path meets each need.
+
+Rules from the first build of relieving:
+
+- 2026-11-30: A need's chain option whose first target is a place reads `(using ground)` while that place is where the
+  creature stands, as a hand-written need met on the ground reads.
+- 2026-11-30: A chain several needs name ranks ahead of its sibling chains only: by a tie of score at a decision, and by
+  rule where a walk ends; elsewhere on its rung serving more needs changes nothing, replacing "ranks first, ahead of score".
+- 2026-11-30: A chain several needs name is shown by a critical need first, then the earliest in the hand-written code's
+  need order, replacing "the lowest".
+- 2026-11-30: A relief spot with a route verdict is passed over for the next spot (owner ruling).
+
+Rules from the first build of sleeping:
+
+- 2026-11-30: A creature is bound for sleep from the moment a chain whose next action is `asleep` takes its task until
+  that action ends, so its suspended record holds nothing from the decision on, its walk to a bed included.
+- 2026-11-30: A sleep walked to a bed is re-checked on arrival as relief is; with Energy no longer below seek there,
+  the colonist does not lie down (owner ruling, as for relief).
+
+Rules from the first build of colony membership:
+
+- 2026-11-30: A human who is not a member is a mover like any other to the player: drawn only while a member
+  sees him, and not selectable; a selected colonist who leaves is deselected, his details dialog closes, and
+  direct control of him ends.
+- 2026-11-30: The kind `colonist`, in a condition or a query's `<from kind>`, counts a remembered sighting of a
+  human by whether he is a member when it is asked, not when he was seen.
+- 2026-11-30: A human who leaves the colony drops the colony work he is doing at his next decision, as an
+  interruption drops it, whatever the action; a need's task or chain he is running goes on.
+- 2026-11-30: The goals count what the colony knows from its members' memories alone.
+- 2026-11-30: An order given is held on the colonist and offered at each decision on the `player_order` rung until its chain ends; one not started waits behind the rungs above it.
+- 2026-11-30: A second order replaces the first, whether or not it can be done; there is no queue of orders, and a running order's chain whose order is no longer held is taken off at the next decision.
+- 2026-11-30: An order whose chain is refused as it starts, or whose route fails, is dropped, and leaves no refusal on its target; one that cannot be done at a decision is dropped once started, and before that only where nothing on a higher rung is selectable.
+- 2026-11-30: Direct control wins over an order: taking it drops the order, and a colonist under it is given none.
+- 2026-11-30: A human who leaves the colony drops the order he holds at his next decision, and a running order's chain is taken off as for a replaced order.
+- 2026-11-30: An order takes the target its `on` names (a place on the ground, a remembered thing with the capability), and an order's chain whose first `go` asks a query is a load error.
+- 2026-11-30: An order keeps the colonist's suspended work as a need's chain does.
+
+The owner, replacing the 2026-11-17 line that relief is decided when the colonist sets off:
+
+- 2026-11-30: A need's chain asks again where its walk ends whether its trip is still needed and which of its needs'
+  rows fits, so relief (bladder, bowels, or both) is decided on arrival, and a need not below seek on arrival is not met.
 
 Choices made in writing this document, not put to the owner:
 

@@ -239,8 +239,10 @@ namespace assets {
 	/// An action, or an action group (`members` set, every other field unused). Actions and groups share one id
 	/// space.
 	struct ActionEntry {
-		std::string	   id;
-		std::string	   file;
+		std::string id;
+		std::string file;
+		/// What the player sees a running action called (`label`); empty when left out.
+		std::string	   label;
 		ActionDuration duration = ActionDuration::Seconds;
 		float		   seconds = 0.0F;
 		/// The skill whose work rate a duration from the target's durability uses.

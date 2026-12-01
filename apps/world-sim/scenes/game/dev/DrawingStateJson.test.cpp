@@ -82,12 +82,13 @@ TEST(DrawingStateJson, TheRectangleToolReportsItsCornersUnderTheRectangleKey) {
 	shot.points = {{2.0F, 1.0F}};
 	shot.rectangleCorners = {{2.0F, 1.0F}, {6.0F, 1.0F}, {6.0F, 4.0F}, {2.0F, 4.0F}};
 	shot.rectangleLabel = "4 x 3 m";
-	shot.snap = DrawingSnapshot::Snap{.point = {6.0F, 4.0F}, .rectangleKind = construction::RectangleSnapKind::Grid, .closesShape = true};
+	shot.snap =
+		DrawingSnapshot::Snap{.point = {6.0F, 4.0F}, .rectangleKind = construction::RectangleSnapKind::Rounded, .closesShape = true};
 	const std::string json = render(shot);
 	EXPECT_TRUE(contains(json, "\"tool\":\"foundationRectangle\"")) << json;
 	EXPECT_TRUE(contains(json, "\"rectangle\":{\"pressPending\":true,\"firstCorner\":{\"x\":2.000,\"y\":1.000},\"corners\":[")) << json;
 	EXPECT_TRUE(contains(json, "\"sizeLabel\":\"4 x 3 m\"")) << json;
-	EXPECT_TRUE(contains(json, "\"kind\":\"Grid\"")) << json;
+	EXPECT_TRUE(contains(json, "\"kind\":\"Rounded\"")) << json;
 	EXPECT_TRUE(contains(json, "\"segmentLengthMeters\":null")) << json;
 }
 
@@ -104,17 +105,15 @@ TEST(DrawingStateJson, TheOpeningToolNamesTheWallAndHowFarAlongItTheOpeningIs) {
 TEST(DrawingStateJson, SettingsKeyGuideAndDialogAreThereWithOrWithoutATool) {
 	DrawingStateContext context;
 	context.settings.angleSteps = true;
-	context.settings.rectangleGridSpacingMeters = 0.5F;
 	context.dialogOpen = true;
 	DrawingSnapshot withTool;
 	withTool.tool = world_sim::ToolKind::Wall;
 	for (const DrawingSnapshot& shot : {DrawingSnapshot{}, withTool}) {
 		const auto parsed = nlohmann::json::parse(render(shot, context));
 		const auto& settings = parsed.at("settings");
-		EXPECT_EQ(settings.size(), 12U);
+		EXPECT_EQ(settings.size(), 11U);
 		EXPECT_TRUE(settings.at("angleSteps").get<bool>());
 		EXPECT_FALSE(settings.at("guidesFromShape").get<bool>());
-		EXPECT_DOUBLE_EQ(settings.at("rectangleGridSpacingMeters").get<double>(), 0.5);
 		EXPECT_TRUE(parsed.at("dialogOpen").get<bool>());
 		EXPECT_TRUE(parsed.at("keyGuide").contains("shown"));
 	}
@@ -149,7 +148,7 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 		return nlohmann::json::parse(render(DrawingSnapshot{}, context)).at("settings");
 	};
 	const auto baseline = settingsOf(DrawingSettings{});
-	EXPECT_EQ(baseline.size(), flags.size() + 2);
+	EXPECT_EQ(baseline.size(), flags.size() + 1);
 	for (const Flag& flag : flags) {
 		DrawingSettings changed;
 		changed.*flag.member = true;
@@ -157,21 +156,11 @@ TEST(DrawingStateJson, EachSettingAloneChangesItsOwnKeyAndNoOther) {
 		expected[flag.key] = true;
 		EXPECT_EQ(settingsOf(changed), expected) << flag.key;
 	}
-	DrawingSettings finer;
-	finer.rectangleGridSpacingMeters = 0.5F;
-	auto expected = baseline;
-	expected["rectangleGridSpacingMeters"] = 0.5;
-	EXPECT_EQ(settingsOf(finer), expected);
 	DrawingSettings freeform;
 	freeform.foundationTool = assets::FoundationTool::Freeform;
-	expected = baseline;
+	auto expected = baseline;
 	expected["foundationTool"] = "Freeform";
 	EXPECT_EQ(settingsOf(freeform), expected);
-
-	DrawingStateContext context;
-	EXPECT_TRUE(contains(render(DrawingSnapshot{}, context), "\"rectangleGridSpacingMeters\":1.000"));
-	context.settings.rectangleGridSpacingMeters = 0.5F;
-	EXPECT_TRUE(contains(render(DrawingSnapshot{}, context), "\"rectangleGridSpacingMeters\":0.500"));
 }
 
 TEST(DrawingStateJson, TheKeyGuideIsShownWhenAToolIsActiveAndTheSettingIsOn) {

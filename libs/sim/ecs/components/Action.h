@@ -45,11 +45,7 @@ namespace ecs {
 		None = 0,
 
 		// Need Fulfillment Actions
-		Eat,	// Consuming food item from inventory
-		Drink,	// Drinking from water tile (Pond)
-		Wash,	// Washing at water (shore)
-		Sleep,	// Sleeping on ground or bed
-		Toilet, // Using toilet or ground relief
+		Eat, // Consuming food item from inventory
 
 		// Resource Collection Actions
 		Pickup,	  // Pick up ground item directly into inventory
@@ -305,9 +301,7 @@ namespace ecs {
 		/// Where the creature stood when the action started, which a `<spawn>` puts its thing at.
 		glm::vec2 startPosition{0.0F, 0.0F};
 
-		/// Whether this action can be interrupted by higher-priority tasks.
-		/// Biological needs (Eat, Drink, Toilet) are NOT interruptable.
-		/// Sleep can be interrupted for critical needs.
+		/// Whether this action can be interrupted by higher-priority tasks, as its entry says.
 		bool interruptable = true;
 
 		// --- Effect data (variant - contains type-specific data) ---
@@ -410,32 +404,6 @@ namespace ecs {
 			Action action = fromEntry(ActionType::Eat, actions.eat());
 			action.context.consumedDefNameId = foodDefNameId;
 			action.context.nutrition = nutrition;
-			return action;
-		}
-
-		/// Factory: Drink action at water, which is inexhaustible.
-		static Action Drink(const ActionEntries& actions) { return fromEntry(ActionType::Drink, actions.drink()); }
-
-		/// Factory: Wash action at water.
-		static Action Wash(const ActionEntries& actions) { return fromEntry(ActionType::Wash, actions.wash()); }
-
-		/// Factory: Sleep action - restores energy by its entry's amount times the sleep quality.
-		/// @param quality The place's sleep quality (the ground's from ActionEntries, 1.0 for a bed)
-		static Action Sleep(const ActionEntries& actions, float quality) {
-			Action action = fromEntry(ActionType::Sleep, actions.sleep());
-			action.context.sleepQuality = quality;
-			return action;
-		}
-
-		/// Factory: Toilet action - relieves the bladder, the bowels, or both, from the matching entry; only a relief
-		/// whose entry spawns (the bowels) leaves a bio pile.
-		/// @param position Where the colonist relieves himself
-		/// @param doPee Whether to relieve bladder; at least one of doPee and doPoop is true
-		/// @param doPoop Whether to relieve digestion
-		static Action Toilet(const ActionEntries& actions, glm::vec2 position, bool doPee, bool doPoop) {
-			const ActionValues& values = doPee && doPoop ? actions.relieveBoth() : (doPoop ? actions.defecate() : actions.urinate());
-			Action				action = fromEntry(ActionType::Toilet, values);
-			action.targetPosition = position;
 			return action;
 		}
 
@@ -668,13 +636,9 @@ namespace ecs {
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 16> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 12> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Eat, "Eat"},
-		{ActionType::Drink, "Drink"},
-		{ActionType::Wash, "Wash"},
-		{ActionType::Sleep, "Sleep"},
-		{ActionType::Toilet, "Toilet"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
 		{ActionType::Withdraw, "Withdraw"},

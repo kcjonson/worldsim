@@ -11,7 +11,6 @@ namespace world_sim {
 
 	namespace {
 
-		constexpr const char* kGridSpacingKey = "drawing.rectangleGridSpacingMeters";
 		constexpr const char* kFoundationToolKey = "drawing.foundationTool";
 
 		const std::array<std::pair<const char*, bool DrawingSettings::*>, 10> kSwitches{{
@@ -45,11 +44,6 @@ namespace world_sim {
 
 		const std::array<assets::FoundationTool, 2> kFoundationTools{assets::FoundationTool::Rectangle, assets::FoundationTool::Freeform};
 
-		// The spacings the Settings scene offers; anything else in the file is ignored.
-		bool offeredGridSpacing(float meters) {
-			return meters == 1.0F || meters == 0.5F;
-		}
-
 	} // namespace
 
 	DrawingSettings withPreset(DrawingSettings settings, DrawingPreset preset) {
@@ -71,10 +65,6 @@ namespace world_sim {
 		for (const auto& [key, field] : kSwitches) {
 			drawing.*field = file.get(key, drawing.*field);
 		}
-		const float spacing = file.get(kGridSpacingKey, drawing.rectangleGridSpacingMeters);
-		if (offeredGridSpacing(spacing)) {
-			drawing.rectangleGridSpacingMeters = spacing;
-		}
 		const std::string tool = file.get(kFoundationToolKey, foundationToolName(drawing.foundationTool));
 		for (const assets::FoundationTool offered : kFoundationTools) {
 			if (tool == foundationToolName(offered)) {
@@ -91,7 +81,6 @@ namespace world_sim {
 		for (const auto& [key, field] : kSwitches) {
 			file.set(key, drawing.*field);
 		}
-		file.set(kGridSpacingKey, drawing.rectangleGridSpacingMeters);
 		file.set(kFoundationToolKey, std::string(foundationToolName(drawing.foundationTool)));
 		for (const auto& [key, field] : kLandingSwitches) {
 			file.set(key, landing.*field);

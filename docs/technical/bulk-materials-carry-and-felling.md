@@ -9,10 +9,6 @@ Implementation spec for an epic. The *gameplay model* it implements already exis
 slice we build now and the concrete engine changes. It revises the prior carry loop (dev log
 `2026-06-20-carry-weight-axe-gated-harvest.md`) and the harvest-durability change (PR #216).
 
-**MVP Status:** See [MVP Scope](../design/mvp-scope.md). The full equipment system
-(equipment.md: worn apparel slots, encumbrance) stays post-MVP; this epic implements only the
-bulk-carry + felling slice the wood loop needs.
-
 ## Summary
 
 Bulk materials (wood first) become **two-hand "bulky" items** carried as a **weight-limited

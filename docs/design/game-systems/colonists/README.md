@@ -1,7 +1,6 @@
 # Colonist Systems
 
 **Status:** Design  
-**MVP Status:** See [MVP Scope](../mvp-scope.md)
 
 ---
 
@@ -62,7 +61,6 @@ For the first playable prototype:
 - **Included:** Hunger, Thirst, Energy, Bladder needs; the ordinary_need, opportunistic_work, and idle rungs; basic task queue
 - **Deferred:** Panic/Breakdown, player control modes, skills
 
-See [MVP Scope](../mvp-scope.md) for complete details.
 
 ---
 

@@ -2,8 +2,7 @@
 
 // Priority Configuration
 // The arbitration file (assets/config/arbitration/, root <arbitration>): the ladder of named rungs, and the
-// tunable weights for task priority calculations. Last in the work config's load order; depends on
-// WorkTypeRegistry.
+// tunable weights for task priority calculations. First in the work config's load order.
 //
 // The AI arbitrates by a lexicographic (tier, score) key: an option's tier is the position of its rung in
 // the ladder, and the <Bonuses> weights make up the within-tier score.
@@ -63,6 +62,7 @@ namespace assets {
 	/// handle a work entry's rung is too: a lower position outranks a higher one.
 	struct DecisionRungs {
 		uint8_t criticalNeed = 0;
+		uint8_t playerOrder = 0;
 		uint8_t committedWork = 0;
 		uint8_t ordinaryNeed = 0;
 		uint8_t opportunisticWork = 0;
@@ -127,11 +127,6 @@ namespace assets {
 		[[nodiscard]] const StoragePriorityConfig& getStoragePriorityConfig() const { return storagePriorityConfig; }
 		[[nodiscard]] const TaskAgeBonusConfig&	   getTaskAgeConfig() const { return taskAgeConfig; }
 
-		// --- Work Category Order ---
-
-		/// Get all category names sorted by tier order
-		[[nodiscard]] const std::vector<std::string>& getCategoryOrder() const { return categoryOrder; }
-
 	  private:
 		PriorityConfig() = default;
 
@@ -143,9 +138,6 @@ namespace assets {
 
 		/// Parse bonuses from XML node
 		void parseBonuses(const void* node, ConfigReader& reader);
-
-		/// Parse work category order from XML node
-		void parseCategoryOrder(const void* node, ConfigReader& reader);
 
 		// --- Storage ---
 
@@ -162,9 +154,6 @@ namespace assets {
 		TaskAgeBonusConfig	  taskAgeConfig;
 
 		std::vector<std::string> problemList;
-
-		/// Work category order (sorted by tier)
-		std::vector<std::string> categoryOrder;
 	};
 
 } // namespace assets

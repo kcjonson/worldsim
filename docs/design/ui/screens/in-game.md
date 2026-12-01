@@ -232,7 +232,7 @@ Four command category buttons, each with an icon + label + chevron-up caret. Cli
 
 **Categories:**
 - Orders (bolt): Mine, Chop Wood, Harvest, Haul, Cancel
-- Zones (layers): Stockpile, Growing, Dumping
+- Zones (layers): Stockpile, Field, Dumping, Fields list
 - Build (hammer): Foundation, Wall, Door, Floor
 - Production (box): Campfire, Crafting Area, Shelf
 

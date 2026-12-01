@@ -2,6 +2,7 @@
 
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
+#include "../../StorageChanges.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Inventory.h"
@@ -153,6 +154,9 @@ namespace ecs {
 				// Colonist couldn't hold all we pulled (raced carry/slot state, or a two-hand stack/
 				// weight cap): put the remainder back in the source box so nothing is lost.
 				sourceInv->addItem(collEff.itemDefName, removed - added);
+			}
+			if (removed > 0) {
+				storageChanged(*world);
 			}
 			LOG_INFO(
 				Engine,

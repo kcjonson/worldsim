@@ -64,6 +64,8 @@ Development log entries are **immutable history**. Don't update old entries — 
 
 #### November 2026
 
+- [2026-11-30 - Wall look: walls with height](./entries/2026-11-30-wall-height-look.md)
+- [2026-11-30 - Farming spec: fields, crops as stands, seeds, the scheduler, and the soil, water, and weather stubs](./entries/2026-11-30-farming-spec.md)
 - [2026-11-29 - Rotatable placed items: height at any angle, and the placed assets converted](./entries/2026-11-29-rotatable-placed-items.md)
 - [2026-11-20 - Landing sites: suggested spots on the globe, and a landing beside its water](./entries/2026-11-20-landing-sites.md)
 - [2026-11-19 - Sight softening: soft edges, faint trunk shadows, forest depth](./entries/2026-11-19-sight-softening.md)

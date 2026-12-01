@@ -51,18 +51,13 @@ For new game features or systems:
    - Player-facing features → `docs/design/game-systems/` or `docs/design/features/`
    - Technical implementation → `docs/technical/`
 
-2. **Check MVP scope:**
-   - Reference `docs/design/mvp-scope.md`
-   - Don't create "MVP Scope" sections in individual docs
-   - Instead write: "**MVP Status:** See [MVP Scope](../mvp-scope.md) — This feature: Phase X"
-
-3. **Use consistent structure:**
+2. **Use consistent structure:**
    - Overview / Purpose
    - Details / Mechanics
    - Related Documents (links)
    - Historical Addendum (if consolidating/superseding other docs)
 
-4. **Update indexes:**
+3. **Update indexes:**
    - Add to `docs/design/INDEX.md` or `docs/technical/INDEX.md`
    - Add cross-references in related documents
 
@@ -271,6 +266,5 @@ Full protocol: `/docs/technical/debugging-strategy.md`
 | Run tests | `ctest --test-dir build` |
 | Run ui-sandbox | `./build/apps/ui-sandbox/ui-sandbox` (`--background` from an agent: behind the other windows, unfocused) |
 | View dev log | `docs/development-log/README.md` |
-| Check MVP scope | `docs/design/mvp-scope.md` |
 | Library decisions | `docs/technical/library-decisions.md` |
 | Project status | Specboard (board: Worldsim) |

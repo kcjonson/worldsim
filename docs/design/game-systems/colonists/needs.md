@@ -2,7 +2,6 @@
 
 **Status:** Design  
 **Created:** 2024-12-04  
-**MVP Status:** See [MVP Scope](../../mvp-scope.md) — Hunger, Thirst, Energy, Bladder included in Phase 1
 
 ---
 
@@ -123,7 +122,6 @@ Temperature is a need: a colonist needs to be neither freezing nor too hot. It d
 
 Highest priority. See Panic in [AI Behavior](./ai-behavior.md).
 
-**MVP Status:** Deferred (no threats in MVP)
 
 ---
 
@@ -175,7 +173,7 @@ See [Colonist Mood](./mood.md): the roll curve, the behavior list, refusing work
 |------|---------------------|------------------|
 | Hunger | Edible | Berry Bush, Meals, Raw Meat |
 | Thirst | Drinkable | Pond, Well, Water Bottle |
-| Energy | Sleepable | Ground, Bedroll, Bed |
+| Energy | Sleepable | Ground, Sleeping Spot, Straw Bed |
 | Bladder | Toilet | Latrine, Toilet, Ground (fallback) |
 | Hygiene | Washable | Pond, Bath, Shower |
 | Recreation | None | Enjoying nature, at a spot nearby |
@@ -189,7 +187,6 @@ See [Entity Capabilities](../world/entity-capabilities.md) for full capability d
 - [AI Behavior](./ai-behavior.md) — How needs trigger behavior rungs
 - [Colonist Attributes](./attributes.md) — Static personality traits
 - [Entity Capabilities](../world/entity-capabilities.md) — How entities fulfill needs
-- [MVP Scope](../../mvp-scope.md) — What's included when
 
 ---
 
@@ -229,7 +226,6 @@ The original needs-system.md had its own "MVP Scope" section:
 **Phase 3:** Full mood system with all contributors. Breakdown behaviors.
 ```
 
-This has been consolidated into the central [MVP Scope](../../mvp-scope.md) document.
 
 ### Consolidation Date
 - **2024-12-04:** Merged mechanics/colonists.md (needs sections) + systems/needs-system.md → game-systems/colonists/needs.md

@@ -13,7 +13,7 @@
 #include <core/Vec2i64.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
-#include <ecs/components/Colonist.h>
+#include <ecs/ColonyMembership.h>
 #include <ecs/components/FacingDirection.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
@@ -347,7 +347,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	// while it is in sight, and everything else only where its position is seen. Colonists always.
 	const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*ecsWorld);
 	const auto						   selectableAt = [this, visibility](ecs::EntityID entity, glm::vec2 position) {
-		  if (visibility == nullptr || ecsWorld->getComponent<ecs::Colonist>(entity) != nullptr) {
+		  if (visibility == nullptr || ecs::isColonyMember(*ecsWorld, entity)) {
 			  return true;
 		  }
 		  return ecsWorld->getComponent<ecs::AgentRadius>(entity) != nullptr ? visibility->isVisible(position) : visibility->isSeen(position);
@@ -360,7 +360,7 @@ std::vector<Selection> SelectionSystem::gatherCandidates(glm::vec2 worldPos) {
 	float		  closestColonistDist = kSelectionRadius;
 	ecs::EntityID closestColonist = 0;
 
-	for (auto [entity, pos, colonist] : ecsWorld->view<ecs::Position, ecs::Colonist>()) {
+	for (auto [entity, pos, member] : ecsWorld->view<ecs::Position, ecs::ColonyMember>()) {
 		float dx = pos.value.x - worldPos.x;
 		float dy = pos.value.y - worldPos.y;
 		float dist = std::sqrt(dx * dx + dy * dy);

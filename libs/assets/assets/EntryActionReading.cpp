@@ -113,10 +113,10 @@ namespace assets::entry_loading {
 		const std::string shortId = declaredId(node, "action");
 		const std::string label = entryLabel("action", shortId);
 		attributesOnly(
-			node, {"id", "seconds", "workFrom", "skill", "hands", "interruptable", "pays", "curve", "asleep", "on", "script"}, label
+			node, {"id", "label", "seconds", "workFrom", "skill", "hands", "interruptable", "pays", "curve", "asleep", "on", "script"}, label
 		);
 		reserveScript(node, label);
-		ActionEntry entry{.id = fullId(shortId), .file = source};
+		ActionEntry entry{.id = fullId(shortId), .file = source, .label = node.attribute("label").value()};
 		std::size_t index = 0;
 		bool		unknownEffect = false;
 		for (const pugi::xml_node effectNode : node.children()) {

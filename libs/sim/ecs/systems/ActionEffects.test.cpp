@@ -139,7 +139,7 @@ namespace ecs::test {
 				food.label = name;
 				food.itemProperties = assets::ItemProperties{};
 				food.itemProperties->stackSize = 20;
-				food.itemProperties->edible = assets::EdibleCapability{nutrition, assets::CapabilityQuality::Normal, true};
+				food.itemProperties->edible = assets::EdibleCapability{nutrition, 50.0F, true};
 				assets::AssetRegistry::Get().registerTestDefinition(std::move(food));
 			}
 
@@ -319,7 +319,7 @@ namespace ecs::test {
 		EXPECT_EQ(finished[bob], 0) << "having eaten nothing, as one already at its bound";
 		othersUnmoved(std::nullopt);
 
-		start(bob, Action::fromEntry(ActionType::Wash, values("warm")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("warm")));
 		world->update(2.0F);
 		EXPECT_EQ(finished[bob], 1) << "the restore of a need it lacks ends the action like any other";
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 60.0F) << "the need it has, by its id, moves";
@@ -333,7 +333,7 @@ namespace ecs::test {
 		// A plain amount: a rise stops at 100, a fall at 0.
 		setNeed(bob, NeedType::Hygiene, 30.0F);
 		setNeed(bob, NeedType::Thirst, 5.0F);
-		start(bob, Action::fromEntry(ActionType::Wash, values("soak")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("soak")));
 		world->update(2.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 70.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Thirst), 0.0F);
@@ -347,7 +347,7 @@ namespace ecs::test {
 
 		// Scaled by the target's sleep quality.
 		setNeed(bob, NeedType::Energy, 10.0F);
-		Action snooze = Action::fromEntry(ActionType::Sleep, values("snooze"));
+		Action snooze = Action::fromEntry(ActionType::Chain, values("snooze"));
 		snooze.context.sleepQuality = 0.5F;
 		start(bob, snooze);
 		world->update(4.0F);
@@ -357,7 +357,7 @@ namespace ecs::test {
 		const EntityID eve = createColonist({1.0F, 0.0F});
 		setNeed(eve, NeedType::Hygiene, 50.0F);
 		setNeed(bob, NeedType::Hygiene, 50.0F);
-		Action soothe = Action::fromEntry(ActionType::Wash, values("soothe"));
+		Action soothe = Action::fromEntry(ActionType::Chain, values("soothe"));
 		soothe.context.targetCreature = eve;
 		start(bob, soothe);
 		world->update(1.0F);
@@ -555,7 +555,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, SpawnMakesItsDefinitionWhereTheCreatureStandsOrInItsHands) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
-		start(bob, Action::fromEntry(ActionType::Toilet, values("leave_mark")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("leave_mark")));
 		world->update(1.0F);
 		int piles = 0;
 		for (auto [entity, position, appearance] : world->view<Position, Appearance>()) {
@@ -567,7 +567,7 @@ namespace ecs::test {
 		}
 		EXPECT_EQ(piles, 1);
 
-		start(bob, Action::fromEntry(ActionType::Toilet, values("pick_berry")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("pick_berry")));
 		world->update(1.0F);
 		ASSERT_TRUE(inventory(bob).rightHand.has_value());
 		EXPECT_EQ(inventory(bob).rightHand->defName, "Berry");
@@ -575,7 +575,7 @@ namespace ecs::test {
 		// With both hands full it goes where a crafted output does: belt, pack, then stored or dropped.
 		inventory(bob).leftHand = ItemStack{"Stick", 1};
 		inventory(bob).rightHand = ItemStack{"Stick", 1};
-		start(bob, Action::fromEntry(ActionType::Toilet, values("pick_berry")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("pick_berry")));
 		world->update(1.0F);
 		ASSERT_TRUE(inventory(bob).rightHand.has_value());
 		EXPECT_EQ(inventory(bob).rightHand->defName, "Stick");
@@ -586,7 +586,7 @@ namespace ecs::test {
 	TEST_F(ActionEffectsTest, ASpawnLandsWhereTheCreatureStoodWhenTheActionStarted) {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
-		start(bob, Action::Toilet(ecs::testing::shippedActions(), {3.0F, 4.0F}, false, true));
+		start(bob, Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("human/defecate"))));
 		world->update(1.0F);
 		// Something moves him mid-action without clearing it (a wall finishing over him steps him out).
 		world->getComponent<Position>(bob)->value = {6.0F, 4.0F};
@@ -635,9 +635,9 @@ namespace ecs::test {
 		for (const EntityID colonist : {nap, rest, doze}) {
 			setNeed(colonist, NeedType::Energy, 10.0F);
 		}
-		start(nap, Action::fromEntry(ActionType::Sleep, values("nap")));
-		start(rest, Action::fromEntry(ActionType::Sleep, values("rest")));
-		start(doze, Action::fromEntry(ActionType::Sleep, values("doze")));
+		start(nap, Action::fromEntry(ActionType::Chain, values("nap")));
+		start(rest, Action::fromEntry(ActionType::Chain, values("rest")));
+		start(doze, Action::fromEntry(ActionType::Chain, values("doze")));
 
 		world->update(2.0F);
 		EXPECT_FLOAT_EQ(need(nap, NeedType::Energy), 10.0F) << "paying at its end, nothing yet";
@@ -653,8 +653,8 @@ namespace ecs::test {
 		for (const EntityID colonist : {nap, doze}) {
 			setNeed(colonist, NeedType::Energy, 10.0F);
 		}
-		start(nap, Action::fromEntry(ActionType::Sleep, values("nap")));
-		start(doze, Action::fromEntry(ActionType::Sleep, values("doze")));
+		start(nap, Action::fromEntry(ActionType::Chain, values("nap")));
+		start(doze, Action::fromEntry(ActionType::Chain, values("doze")));
 		world->update(2.0F);
 		const int finishedBefore = finished[nap] + finished[doze];
 		takeControl(nap);
@@ -670,7 +670,7 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(load());
 		const EntityID bob = createColonist({3.0F, 4.0F});
 		setNeed(bob, NeedType::Energy, 10.0F);
-		start(bob, Action::fromEntry(ActionType::Sleep, values("glow")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("glow")));
 		const auto piles = [this] {
 			int count = 0;
 			for (auto [entity, appearance] : world->view<Appearance>()) {
@@ -692,7 +692,7 @@ namespace ecs::test {
 		const EntityID bob = createColonist();
 		setNeed(bob, NeedType::Recreation, 80.0F);
 		setNeed(bob, NeedType::Hygiene, 50.0F);
-		start(bob, Action::fromEntry(ActionType::Wash, values("unwind")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("unwind")));
 		world->update(60.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Recreation), 82.0F);
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Hygiene), 50.0F) << "the row beside the bound waits for the end";
@@ -705,7 +705,7 @@ namespace ecs::test {
 
 		// Already at its bound: nothing happens and nothing finishes.
 		setNeed(bob, NeedType::Recreation, 95.0F);
-		start(bob, Action::fromEntry(ActionType::Wash, values("unwind")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("unwind")));
 		world->update(1.0F);
 		EXPECT_FALSE(action(bob).isActive());
 		EXPECT_FLOAT_EQ(need(bob, NeedType::Recreation), 95.0F);

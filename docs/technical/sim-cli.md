@@ -16,8 +16,6 @@ The plan was to build the tool before the [task claims](./task-claims.md) implem
 claims against it. That order did not hold: claims are built (tested by the `libs/sim` unit and flow
 tests) and the tool is not. Phase 1 is the smallest tool that supports multi-colonist testing.
 
-**MVP Status:** See [MVP Scope](../design/mvp-scope.md). Developer tooling; no player-facing feature.
-
 ---
 
 ## Goals and non-goals

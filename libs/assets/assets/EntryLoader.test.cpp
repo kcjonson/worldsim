@@ -902,6 +902,51 @@ TEST_F(WorkLoaderTest, WorkMistakesNameTheEntryAndTheAttribute) {
 	}
 }
 
+TEST_F(WorkLoaderTest, ACategoryHoldsItsLabelOrderAndCanDisableAndTheWorkNamingIt) {
+	write("config/actions/shared.xml", kSharedActions);
+	write("config/work/hauling.xml", R"(<colonyWork>
+  <category id="hauling" label="Hauling" order="6" canDisable="true"/>
+  <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work"><chain id="carry_in"/></work>
+  <chain id="carry_in"><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+</colonyWork>)");
+
+	const EntryLibrary library = clean().library;
+	EXPECT_EQ(library.categories.size(), 1U);
+	EXPECT_EQ(library.work.size(), 1U);
+	const EntryHandle<CategoryEntry> hauling = library.findCategory("hauling");
+	ASSERT_TRUE(hauling.valid());
+	const CategoryEntry& category = library.categories[hauling.index];
+	EXPECT_EQ(category.label, "Hauling");
+	EXPECT_EQ(category.order, 6);
+	EXPECT_TRUE(category.canDisable);
+	EXPECT_EQ(std::ranges::count_if(library.work, [&](const WorkEntry& work) { return work.category.handle == hauling; }), 1);
+}
+
+TEST_F(WorkLoaderTest, CategoryMistakesNameTheCategoryAndTheAttribute) {
+	const std::vector<Case> cases = {
+		{R"(<category id="medical" label="Medical"/>)", "<category id=\"medical\"> order is missing"},
+		{R"(<category id="medical" label="Medical" order="second"/>)",
+		 "<category id=\"medical\"> order must be a whole number from 0 to 2147483647, got \"second\""},
+		{R"(<category id="medical" label="Medical" order="-1"/>)",
+		 "<category id=\"medical\"> order must be a whole number from 0 to 2147483647, got \"-1\""},
+		{R"(<category id="medical" order="2"/>)", "<category id=\"medical\"> label is missing"},
+		{R"(<category label="Medical" order="2"/>)", "<category> id is missing"},
+		{R"(<category id="medical" label="Medical" order="2" tier="2"/>)", "<category id=\"medical\">: unknown attribute 'tier'"},
+		{R"(<category id="medical" label="Medical" order="2" canDisable="no"/>)",
+		 "<category id=\"medical\"> canDisable must be true or false, got \"no\""},
+		{R"(<category id="medical" label="Medical" order="2" canDisable="ture"/>)",
+		 "<category id=\"medical\"> canDisable must be true or false, got \"ture\""},
+		{R"(<category id="medical" label="Medical" order="2"><work/></category>)", "<category id=\"medical\">: unknown element <work>"},
+		{R"(<category id="farming" label="Farming again" order="4"/>)",
+		 "<category id=\"farming\"> category \"farming\" is defined twice, first in [work] w.xml"},
+	};
+	for (const Case& entry : cases) {
+		SCOPED_TRACE(entry.written);
+		write("config/work/w.xml", "<colonyWork><category id=\"farming\" label=\"Farming\" order=\"3\"/>" + entry.written + "</colonyWork>");
+		EXPECT_EQ(onlyError(), "[work] w.xml: " + entry.expected);
+	}
+}
+
 // --- Orders ----------------------------------------------------------------------------------------------
 
 TEST_F(OrderLoaderTest, TheSpecsOrdersLoadAndReachIntoABehaviorsFolderByFullId) {
@@ -937,11 +982,60 @@ TEST_F(OrderLoaderTest, OrderMistakesNameTheOrder) {
 		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_targt"/>)",
 		 "<order id=\"harvest\"> chain \"harvest_targt\" names no chain"},
 		{R"(<order id="harvest" on="harvestable" chain="harvest_target"/>)", "<order id=\"harvest\"> label is missing"},
+		{R"(<order id="harvest" label="Harvest" chain="harvest_target"/>)", "<order id=\"harvest\"> on is missing"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable"/>)", "<order id=\"harvest\"> chain is missing"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_target" colour="red"/>)",
+		 "<order id=\"harvest\">: unknown attribute 'colour'"},
+		{R"(<order id="harvest" label="Harvest" on="harvestable" chain="harvest_target"/><order id="harvest" label="Again" on="ground" chain="harvest_target"/>)",
+		 "<order id=\"harvest\"> order \"harvest\" is defined twice, first in [orders] orders.xml"},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
 		write("config/orders/orders.xml", "<orders><chain id=\"harvest_target\"><go to=\"target\"/></chain>" + entry.written + "</orders>");
 		EXPECT_EQ(onlyError(), "[orders] orders.xml: " + entry.expected);
+	}
+}
+
+// An order acts on the target the player gave, so its chain's first walk may not go to a query's pick instead.
+TEST_F(OrderLoaderTest, AnOrderWhoseChainWalksFirstToAQueryIsRefused) {
+	sample(R"(<query id="near"><from capability="toilet"/><weigh fact="distance" by="-1"/></query>)");
+	write("config/orders/orders.xml", R"(<orders>
+  <order id="relieve_near" label="Relieve self" on="ground" chain="walk_to_toilet"/>
+  <chain id="walk_to_toilet"><go query="test/near"/></chain>
+</orders>)");
+	EXPECT_EQ(
+		onlyError(), "[orders] orders.xml: <order id=\"relieve_near\"> chain \"walk_to_toilet\" walks first to query \"test/near\"; an "
+					 "order's chain walks to the target it is given (go to=\"target\")"
+	);
+}
+
+// A `have` met when the order starts skips its fetch, so the `go` after it is the first walk: one asking a query is
+// refused whether or not the fetch walks first to the target.
+TEST_F(OrderLoaderTest, AnOrderWhoseChainWalksToAQueryAfterAMetHaveIsRefused) {
+	sample(R"(<query id="near"><from capability="toilet"/><weigh fact="distance" by="-1"/></query>)");
+	write("config/orders/orders.xml", R"(<orders>
+  <order id="fetch_then_relieve" label="Relieve self" on="ground" chain="fetch_then_walk"/>
+  <chain id="fetch_then_walk"><have capability="edible" fetch="walk_to_target"/><go query="test/near"/></chain>
+  <chain id="walk_to_target"><go to="target"/></chain>
+</orders>)");
+	EXPECT_EQ(
+		onlyError(), "[orders] orders.xml: <order id=\"fetch_then_relieve\"> chain \"fetch_then_walk\" walks first to query \"test/near\"; "
+					 "an order's chain walks to the target it is given (go to=\"target\")"
+	);
+}
+
+// An order naming a chain that runs itself, many times over and never walking, loads at once to the cycle error alone.
+TEST_F(OrderLoaderTest, AnOrderOnAChainThatRunsItselfIsTheCycleErrorAlone) {
+	std::string loop = "<chain id=\"loop\">";
+	for (int step = 0; step < 40; ++step) {
+		loop += "<run chain=\"loop\"/>";
+	}
+	loop += "</chain>";
+	write("config/orders/orders.xml", "<orders><order id=\"spin\" label=\"Spin\" on=\"ground\" chain=\"loop\"/>" + loop + "</orders>");
+	const EntryLoad loaded = load();
+	ASSERT_FALSE(loaded.errors.empty());
+	for (const std::string& error : loaded.errors) {
+		EXPECT_EQ(error, "[orders] orders.xml: <chain id=\"loop\"> runs itself: \"loop\" -> \"loop\"");
 	}
 }
 
@@ -1313,17 +1407,30 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
 
-	// The human's needs in its order, each from the behavior that brings it; recreation alone is met by a chain,
-	// enjoying nature, and the rest by the hand-written needs code or nothing.
+	// The human's needs in its order, each from the behavior that brings it; thirst, energy, hygiene, recreation, bladder,
+	// and digestion are met by chains, drinking and washing at water, sleeping, enjoying nature, and relieving (one for
+	// each need and one for both, while the other need seeks too), and the rest by the hand-written needs code or nothing.
+	const std::vector<std::pair<std::string, std::vector<std::string>>> chainsOf = {
+		{"thirst", {"common/drink_at_water"}},
+		{"energy", {"human/sleep"}},
+		{"hygiene", {"human/wash_at_water"}},
+		{"recreation", {"human/enjoy_nature"}},
+		{"bladder", {"human/relieve_bladder", "human/relieve_both"}},
+		{"digestion", {"human/relieve_bowels", "human/relieve_both"}},
+	};
 	std::vector<std::pair<std::string, std::string>> needs;
 	for (const CreatureNeed& need : creature->needs) {
 		ASSERT_TRUE(need.behavior.valid());
 		needs.emplace_back(loaded.library.needIds[need.id.index], loaded.library.behaviors[need.behavior.index].id);
-		const bool chained = needs.back().first == "recreation";
-		EXPECT_EQ(need.satisfiedBy.size(), chained ? 1U : 0U) << needs.back().first;
+		const auto chained = std::ranges::find(chainsOf, needs.back().first, &std::pair<std::string, std::vector<std::string>>::first);
+		EXPECT_EQ(need.satisfiedBy.size(), chained != chainsOf.end() ? chained->second.size() : 0U) << needs.back().first;
 		EXPECT_TRUE(need.moodCost.has_value()) << needs.back().first;
-		if (chained && need.satisfiedBy.size() == 1U && need.satisfiedBy.front().chain.has_value()) {
-			EXPECT_EQ(loaded.library.chains[need.satisfiedBy.front().chain->handle.index].id, "human/enjoy_nature");
+		if (chained != chainsOf.end() && need.satisfiedBy.size() == chained->second.size()) {
+			std::vector<std::string> rows;
+			for (const auto& row : need.satisfiedBy) {
+				rows.push_back(row.chain.has_value() ? loaded.library.chains[row.chain->handle.index].id : std::string());
+			}
+			EXPECT_EQ(rows, chained->second) << needs.back().first;
 		}
 	}
 	EXPECT_EQ(
@@ -1339,4 +1446,42 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 			{"temperature", "human/temperature"},
 		})
 	);
+}
+
+TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichCanBeTurnedOff) {
+	const std::filesystem::path config = repoRoot() / "assets" / "config";
+	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
+	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
+	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+
+	struct Shipped {
+		std::string id;
+		std::string label;
+		int			order;
+	};
+	const std::vector<Shipped> shipped = {
+		{"emergency", "Emergency", 1},
+		{"medical", "Medical", 2},
+		{"farming", "Farming", 3},
+		{"crafting", "Crafting", 4},
+		{"construction", "Construction", 5},
+		{"hauling", "Hauling", 6},
+		{"cleaning", "Cleaning", 7},
+	};
+	ASSERT_EQ(loaded.library.categories.size(), shipped.size());
+	for (const Shipped& expected : shipped) {
+		const EntryHandle<CategoryEntry> found = loaded.library.findCategory(expected.id);
+		ASSERT_TRUE(found.valid()) << expected.id;
+		EXPECT_EQ(loaded.library.categories[found.index].label, expected.label) << expected.id;
+		EXPECT_EQ(loaded.library.categories[found.index].order, expected.order) << expected.id;
+	}
+	EXPECT_FALSE(loaded.library.categories[loaded.library.findCategory("emergency").index].canDisable);
+	EXPECT_TRUE(loaded.library.categories[loaded.library.findCategory("hauling").index].canDisable)
+		<< "canDisable left out means it can be turned off";
+
+	std::vector<CategoryEntry> byOrder = loaded.library.categories;
+	std::ranges::sort(byOrder, {}, &CategoryEntry::order);
+	EXPECT_EQ(byOrder.front().id, "emergency");
+	EXPECT_EQ(byOrder[5].id, "hauling");
+	EXPECT_EQ(byOrder.back().id, "cleaning");
 }

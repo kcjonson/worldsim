@@ -71,7 +71,7 @@ namespace world_sim {
 					return PointerAction::PassOn;
 				}
 				if (button == foundation::MouseButton::Right) {
-					return PointerAction::CancelTool;
+					return PointerAction::RightClick;
 				}
 				if (button != foundation::MouseButton::Left) {
 					return PointerAction::Ignore;

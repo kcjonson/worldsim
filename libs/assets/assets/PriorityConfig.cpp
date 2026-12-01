@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string_view>
@@ -29,8 +28,9 @@ namespace assets {
 			std::string_view name;
 			uint8_t DecisionRungs::* position;
 		};
-		constexpr std::array<DecisionRungName, 5> kDecisionRungNames = {{
+		constexpr std::array<DecisionRungName, 6> kDecisionRungNames = {{
 			{"critical_need", &DecisionRungs::criticalNeed},
+			{"player_order", &DecisionRungs::playerOrder},
 			{"committed_work", &DecisionRungs::committedWork},
 			{"ordinary_need", &DecisionRungs::ordinaryNeed},
 			{"opportunistic_work", &DecisionRungs::opportunisticWork},
@@ -58,7 +58,7 @@ namespace assets {
 		onlyAttributes(root, {}, "<arbitration>", source, structure);
 		for (const pugi::xml_node child : root.children()) {
 			const std::string_view element = child.name();
-			if (child.type() == pugi::node_element && element != "ladder" && element != "WorkCategoryOrder" && element != "Bonuses") {
+			if (child.type() == pugi::node_element && element != "ladder" && element != "Bonuses") {
 				structure.push_back(source + ": <arbitration>: unknown element <" + std::string(element) + ">");
 			}
 		}
@@ -67,10 +67,6 @@ namespace assets {
 
 		const pugi::xml_node bonusesNode = root.child("Bonuses");
 		parseBonuses(&bonusesNode, reader);
-
-		if (auto orderNode = root.child("WorkCategoryOrder")) {
-			parseCategoryOrder(&orderNode, reader);
-		}
 
 		std::vector<std::string> problems = std::move(structure);
 		std::vector<std::string> numbers = reader.takeProblems();
@@ -95,7 +91,6 @@ namespace assets {
 		inProgressConfig = InProgressBonusConfig{};
 		storagePriorityConfig = StoragePriorityConfig{};
 		taskAgeConfig = TaskAgeBonusConfig{};
-		categoryOrder.clear();
 		problemList.clear();
 	}
 
@@ -208,38 +203,12 @@ namespace assets {
 			if (decisionRungPositions.*higher.position > decisionRungPositions.*lower.position) {
 				decisionRungProblemList.push_back(
 					source + ": <ladder> has \"" + std::string(lower.name) + "\" above \"" + std::string(higher.name) +
-					"\"; the decision ranks options on critical_need, committed_work, ordinary_need, opportunistic_work, and idle, in "
+					"\"; the decision ranks options on critical_need, player_order, committed_work, ordinary_need, opportunistic_work, and "
+					"idle, in "
 					"that order"
 				);
 				return;
 			}
-		}
-	}
-
-	void PriorityConfig::parseCategoryOrder(const void* nodePtr, ConfigReader& reader) {
-		const pugi::xml_node& node = *static_cast<const pugi::xml_node*>(nodePtr);
-
-		struct CategoryTier {
-			std::string name;
-			float		tier;
-		};
-		std::vector<CategoryTier> categories;
-
-		for (pugi::xml_node catNode : node.children("Category")) {
-			std::string name = catNode.attribute("name").as_string();
-			const float tier = reader.attributeNumber(catNode, "Category", "tier");
-
-			if (!name.empty() && std::isfinite(tier)) {
-				categories.push_back({name, tier});
-			}
-		}
-
-		// Sort by tier
-		std::sort(categories.begin(), categories.end(), [](const CategoryTier& a, const CategoryTier& b) { return a.tier < b.tier; });
-
-		categoryOrder.clear();
-		for (const auto& cat : categories) {
-			categoryOrder.push_back(cat.name);
 		}
 	}
 

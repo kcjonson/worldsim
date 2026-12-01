@@ -127,7 +127,7 @@ namespace world_sim {
 						"current_action",
 						std::format(
 							"{} ({}%)",
-							action->type == ecs::ActionType::Chain ? ecs::kRunningChainLabel : ecs::actionTypeName(action->type),
+							action->type == ecs::ActionType::Chain ? action->values->label : std::string(ecs::actionTypeName(action->type)),
 							progress
 						),
 						LineStatus::Pending

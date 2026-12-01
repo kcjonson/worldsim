@@ -375,6 +375,9 @@ namespace assets::entry_loading {
 		/// so this runs once the creatures' own needs are known.
 		void checkNeedReferences();
 		void checkChains();
+		/// An order's chain walks first to the target the player gave: a first `go` (through `run` and `have` steps) that
+		/// asks a query is a load error.
+		void checkOrderChains();
 		/// A query a go step, a work source, or a low-mood target names ranks its candidates, so it must weigh
 		/// distance by a negative number or exclude it above a bound; one nothing names is only counted
 		/// (count_of), ranks nothing, and is exempt, but may not draw random points (`place="around"`).
