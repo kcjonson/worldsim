@@ -113,10 +113,12 @@ A readout at the pointer gives the numbers in a line: `Fertility 72%  Loam  Damp
 
 ### What a field can't hold
 
-- Open water deeper than the field's crops tolerate. Water is what the terrain polygons say it is. A field may run into the wet margin of a river or lake (ground that is saturated, or under standing water no deeper than a wading depth); only a crop that tolerates standing water is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`). Deeper water is left out of the field when it is drawn.
+A field is placed by a foundation's rules ([Building & Construction](./building-construction.md#shape-constraints), the terrain row): a shape over ground it can't hold is invalid, reads red with its reason, and places nothing. Nothing is trimmed off to make it fit.
+
+- Water of any depth, a pond or a stream shallow enough to wade included. Water is what the terrain polygons say it is. The waterlogged margin of a river or lake is ground, not water, and a field may run up to the water's edge; only a crop that tolerates waterlogging is planted there, and with any other crop that part of the field stays unplanted and its panel says why (`22 m2 too wet for Barley`).
 - Foundations, built or blueprint. A field overlapping one is an invalid shape, and so is a foundation drawn over a field. A building on field ground goes there after the field is made smaller with Modify ([Reshaping a placed field](#reshaping-a-placed-field)).
 - Other zones (above).
-- Ground that can't be worked. Water beyond the crop's tolerance is cut from the field when it is drawn, and a field can't be drawn over a foundation. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
+- Ground that can't be worked. Bare rock, or Stoniness above the working limit, stays in the field with the Unworkable state ([Ground states](#ground-states)).
 
 Trees, rocks, bushes, wild plants, and loose items don't stop a field being drawn. They're cleared.
 
@@ -145,7 +147,7 @@ A field is one polygon the player drew and one keep-clear area for its whole lif
 
 The tilled and sown parts of a field are shapes derived from these states, for drawing and for cutting work strips. They are never objects. Because the state belongs to the ground, merging, splitting, or subtracting a field never loses progress: the reshaped field reads the states where they lie.
 
-Unworkable ground comes three ways. Water beyond the crop's tolerance is cut from the field when it is drawn and is not part of it. Bare rock, or Stoniness above a limit, takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is cut out of the field from its edge with Modify; a field has no holes.
+Unworkable ground is bare rock, or Stoniness above a limit: takes the Unworkable state; the overlay shows it and sowing skips it. A thing the player wants kept (a tree, a boulder, a shrine) is cut out of the field from its edge with Modify; a field has no holes.
 
 The config strip lists what a finished field will clear before the player commits it, as counts (`Clears 3 trees, 12 berry bushes, 2 rocks`), so nobody loses a berry thicket by surprise.
 
@@ -255,7 +257,7 @@ Heat costs yield where the real plant is sensitive. Each crop gives a threshold 
 
 Too much water hurts most crops. Ground that stays wetter than field capacity drowns roots, and each crop's care profile gives a waterlogging tolerance: potatoes and beans tolerate little, barley some. A wet year on low ground shows as yellowing stands and lower yields, and the Wetness overlay warns of it while drawing.
 
-A few crops want wet feet. Wild rice grows in standing water from about 0.15 to 0.6 m deep at a lake or slow river margin and needs no watering; its fields run into the margin itself. Such crops are, beside damp floodplain soil, the second way a colony with no means to water can farm.
+A few crops want wet feet. Wild rice grows on the waterlogged ground at a lake or slow river margin and needs no watering; its fields run right up to the water's edge. Such crops are, beside damp floodplain soil, the second way a colony with no means to water can farm.
 
 ### Yield
 
@@ -425,7 +427,7 @@ Example profiles, with example crops in each.
 | Brassica | 3 | Medium | High | High | Heavy | Weed | Cabbage |
 | Tender warm crop | 2 | Medium, then shades out | Medium | High | Heavy | Weed, Mulch | Maize, squash |
 | Fibre | 3 | Very high | Medium | Low | Light | Weed | Flax |
-| Water-loving | 2 | Low (water keeps weeds out) | Standing water | Low | Neutral | None | Wild rice |
+| Water-loving | 2 | Low (water keeps weeds out) | Waterlogged ground | Low | Neutral | None | Wild rice |
 | Perennial bush | 1 | Low once established | Medium | Medium | Neutral | Prune, Mulch | Berry bush |
 
 Watering is a step every crop's schedule has (below), so profiles don't list it.
@@ -1099,3 +1101,4 @@ Calls made in review, 2026-11-30:
 - 2026-11-30: the scheduler is a follow-up ticket (WOR-1234), outside the first implementation; the spec says so at the top of the scheduler section. Owner: "note in the spec that the crop scheduler is a followup ticket. not part of the initial implementation."
 - 2026-11-30: a crop gives one or more products, each its own item def, each saying when it is taken and whether taking it ends the stand. Owner, asked about a plant that produces "a Flower and a Fruit? Or a tuber and a stalk?": "add".
 - 2026-11-30: the colonists' own waste is the existing Bio Pile item, used as a fertilizer; no separate night soil item. Owner: "what is NightSoil? you mean bio mass? don't colonists poop already?"
+- 2026-11-30: a field is valid or refused, never trimmed, and takes a foundation's placement rules, so no water of any depth is in a field and water-loving crops grow on the waterlogged margin. Owner: "A pond cannot be in a farm. A shape must be valid. Same placement rules as a foundation."

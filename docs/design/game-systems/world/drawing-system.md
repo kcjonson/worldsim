@@ -32,7 +32,7 @@ The uses below are examples, not the whole list; any new thing drawn on the grou
 |-----|-------|---------------|--------|------------|------|
 | Foundation | Rectangle, Freeform | Foundations (blueprints included), fields, zones, stockpiles, and paths | Yes, by the foundation's rules | Refuses | [Building & Construction](./building-construction.md#foundations) |
 | Wall | Polyline | Foundations (at the wall's inset) and walls | No | Refuses | [Building & Construction](./building-construction.md#walls) |
-| Field | Rectangle, Freeform, Paint | Fields, stockpiles, zones, paths, and foundations | Yes | Refuses; deep water is left out ([Farming](./farming.md#what-a-field-cant-hold)) | [Farming](./farming.md#drawing-a-field) |
+| Field | Rectangle, Freeform, Paint | Fields, stockpiles, zones, paths, and foundations | Yes | Refuses | [Farming](./farming.md#drawing-a-field) |
 | Dumping zone | Rectangle, Freeform, Paint | Zones, stockpiles, fields, paths, and foundations | Yes | Refuses | This spec |
 | Path | Rectangle, Freeform, Paint | Paths, zones, stockpiles, fields, and foundations | Yes | Refuses | This spec |
 
@@ -45,7 +45,7 @@ A use declares:
 - Which modes it offers, and which one a new player meets first (Rectangle wherever it is offered; the wall's only mode is Polyline).
 - Its snap geometry, and any extra snaps of its own, in its own order (the wall tool's wall endpoints, points along walls, and foundation corners and edges at the wall's inset).
 - Whether it has Modify, and what a cut may and may not leave.
-- What it refuses, and for each conflict whether the shape is refused (reads red, and the click places nothing) or the conflicting part is left out (drawn as left out, and the rest commits). Overlapping another area always refuses; leaving out is for the ground itself (a field leaves out water deeper than its crops tolerate).
+- What it refuses: other areas, and ground it can't stand on (water, for a foundation or a field). Every conflict refuses: the shape reads red with its reason and the click places nothing. Nothing is ever left out of a shape to make it valid.
 - Its shape rules: the minimum area, the most points its outline may have, and any constraints of its own (a foundation's corner angles and clearances exist for pathing, and a field has none of them).
 - What its config strip adds to the shared one: material, crop, readouts.
 - Its own keys, if any (the wall tool's Ctrl+click edge fill, the field tool's Q and E for row direction).
@@ -268,7 +268,7 @@ One rule: solid means geometry, dotted and part transparent means alignment, sma
 - **Guides** are one muted teal; colour by source (shape, nearby shape, world, common length) is the config alternative. Colours are written with an alpha of FF, and their opacity comes from the guide and marker opacity keys. Sizes are screen pixels and never scale with zoom; label text follows the Interface size.
 - **Guide distances** (helper). Each guide drawn carries its distance from its own point to the snapped pointer, to two decimals, beside the guide's middle on the side away from the segment, nudged along so labels don't overlap. A guide from the previous point is not labelled, since that distance is the segment's own length and its label says it; at a crossing both guides are labelled (unless one runs from the previous point). A label reads `=` when the distance matches a kept common length. A guide under 40 px on screen goes without.
 - **Angle readout** (helper). The corner at the previous point (and, from three points on with the pointer within twice the close catch of the first point, the closing corner there) shows its angle: a polygon reads its interior angle so far, an open chain the angle between its two segments. A corner within 0.05 degrees of square gets the right-angle marker; any other gets an arc and its angle to one decimal (`75.0` and a degree sign). Nothing shows on the first segment, or under Alt.
-- **Modify and left out.** In Modify the target draws highlighted, an addition previews in blueprint blue and a cut in the subtract colour. A part the use leaves out (a field over deep water) draws in a hatched, dimmed fill that reads as not included.
+- **Modify.** The target draws highlighted, an addition previews in blueprint blue, and a cut in the subtract colour.
 
 ### Feedback while drawing
 
@@ -406,3 +406,4 @@ A supplement, not part of the spec. Where it and the spec disagree, the spec is 
 - **Paint is one movement**, from the owner, 2026-11-30: "paint is a single movement, hold to start release to end. there are no "strokes" ...". The outline is simplified as the drag goes, read from his earlier "as painting happens the algo should be careful about how many geometry points its actually leaving."
 - **Squaring on an edge and merging near guides use the 12 px catches**, 2026-11-30, chosen in this spec to match the code, over the 0.3 m the first draft carried over from the 40 px per metre tuning.
 - **Every area use snaps to every other area use; corner-only touches by use; no shape encloses ground it doesn't cover; "Overlaps Field 2"; a smaller-part Freeform cut; a foundation blueprint's Edit shape kept beside Modify**, 2026-11-30, chosen in this spec, not by the owner.
+- **A shape is valid or refused, never trimmed; a field takes a foundation's placement rules**, from the owner, 2026-11-30, asked whether deep water inside a field's outline should be refused or kept as unworkable ground: "A pond cannot be in a farm. A shape must be valid. Same placement rules as a foundation." This removes the left-out conflict rule and its hatched fill.
