@@ -102,7 +102,10 @@ All of it is on `main` and on this branch.
   cargo toward a root, and `carriedAmount`, what a carry-in delivers), the gathering rank (`gathersFor`,
   `deliveringTo`, and `gatheringRank` over `GatheringLeg` and `GatheringStanding`), and the destination reach test
   (`destinationReachable`). The haul, carry-in, and harvest builders, the selection's deposit gate, and
-  `startHaulAction`'s leg test call them.
+  `startHaulAction`'s leg test call them, and since ticket 39's first stage so do the work entries' options
+  (`offerWork`, `sizeWorkOption`, the destination gate in `resolveChainTarget`) and the chain runner's carried count
+  (`ActionSystem::carriedForChain`). A storage container's room net of others' inbound is
+  `StorageContainerRoomCache::roomNetOfInbound`, which both paths ask.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -177,9 +180,9 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone, since ticket 34 the
   Deconstruct goal the `deconstruct` entry's, since ticket 35 the Build goal the `build` entry's, and since ticket 38
   the Clear goal the `clear_site` entry's; the harvest builder offers the Harvest goal alone. The hand-written builders
-  size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), which each path's work entries call
-  for `amount="for_goal"`, `amount="carried"`, `gathers`, and the destination gate when it moves, so the two paths
-  share one rule for each.
+  size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), and the work entries size and
+  reach-test through them too (ticket 39's first stage), so the two paths share one rule for the `for_goal` and
+  `carried` amounts and the destination gate; `gathers` and the gathering rank join when the gathering's entries ship.
 - Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
   through one start path, and every other type to the old routines until they are deleted.
 - `TaskType::Chain` is the one task type every chain runs under until phase 7. Its consumers are
@@ -202,8 +205,9 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   hand-written factories take their durations, interruptability, and hands from the entries, and supply
   only the targets and context the rows act on. Each path's ticket deletes its factory; ticket 44 deletes
   the rest with the factories.
-- No cargo handoff spans two runners: gather food moves with Eat, and the pull between storage containers moves after
-  the gathering.
+- No cargo handoff spans two runners: gather food moves with Eat, and the pull between storage containers moves in the
+  same change as the gathering's carry-in, which keeps the pull's deposit leg and adopts its suspended record (ticket
+  39, Staged).
 
 ### Porting tests
 
@@ -853,11 +857,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Settled: the builders' differences are kept as the services' inputs. A storage container's pile haul and pull
       bound the need by its room (`destination`) without netting his cargo out of the room; a stocking cut nets it
       out of the room (`netOfOwnCargo`) and gates on it instead of bounding the cut. A craft fetch and a build site's
-      pile have no destination bound. A carry-in bounds by a storage container's room alone. The work entries' own
-      sizing (`offerWork`, `sizeWorkOption`) and destination gate (`chainRouteEnd` within `kSameSpotMeters`) differ
-      from the builders' (the entries' need is not net of his cargo, their `carried` has no room bound, and the
-      builders skip the gate only at the very spot), and move onto the services with ticket 39, each difference
-      listed there.
+      pile have no destination bound. A carry-in bounds by a storage container's room alone. Since ticket 39's first
+      stage the work entries size (`offerWork`, `sizeWorkOption`) and reach-test (`destinationReachable`) through the
+      same services; what still differs is ticket 39's Remaining differences.
 37. Work categories (WOR-1095, PR 573).
     - Built: `<category>` entries.
     - Deleted: `legacy/work-types.xml`, `WorkTypeRegistry`, `<WorkCategoryOrder>`.
@@ -901,27 +903,62 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       (`requestDecision`); the work gates (the tool to cut, room to carry the yield, a storage container's
       room) as the query request's definition gate.
     - Deleted: `evaluateHarvestOptions`, the pile part of `evaluateHaulOptions`,
-      `evaluateCarryInOptions`, `headToDeposit`, `carryHarvestIn`, `startHarvestAction`, the pile part
-      of `startHaulAction`, `chainStep`, the haul and harvest fields.
+      `evaluateCarryInOptions`, `carryHarvestIn`, `startHarvestAction`, the pile part
+      of `startHaulAction`, the harvest fields.
     - Must pass: every gathering, haul, carry-in, provisions, suspended-record, and failed-route test
       in `ChainClaims.test.cpp`, the haul and harvest tests in `ActionSystem.test.cpp`,
       `HaulWhoseDepositIsNotConnectedIsNotPicked`, `OverweightColonistOffersNoHarvest`,
       `InterruptedTwoHandArmfulDropsOnceWithWholeQuantity`, `WorkGatesComeBeforeTheSources`,
       `HaulGoalsOfferEachPileOnce`, `HarvestGoalSeesEveryDefThatYieldsItsItem`; scenario 02; the bench.
-    - Also: moves the data path onto the work services and settles each difference between the two paths: the
-      root's need not net of his cargo in `offerWork` and `sizeWorkOption`, no storage container room cap on
-      `carried`, and the destination test skipped within `kSameSpotMeters` where the builders skip it only at the
-      same point. `offerWork`'s carried branch and `ChainRunnerActions.cpp`'s carried count are `carriedToward`'s
-      rule spelled out by hand, and switch to it here.
     - Depends on: 38.
+    - Staged: (1) the work entries onto the work services, no shipped entry moved; (2) the gathering's engine pieces
+      (`gathers`, the chain cargo handoff and `requestDecision`, the work gates, the gathering rank, the option text),
+      proven on test entries; (3) `cut_for_goal`, `haul_pile`, and `carry_in` shipped together, the hand-written cut,
+      pile haul, and carry-in deleted. Stage 3 lands with ticket 40, in one change: a hand-written pull's deposit leg is
+      kept only because the hand-written carry-in's option matches it. The withdraw ends in `headToDeposit`, the same
+      Haul task heading for the destination, and its next decision keeps it only when the option selected is a Haul at
+      that destination (`isSameTask`; the in-progress margin by item and destination), which the carry-in is, the pull's
+      own option pointing at its source. With the carry-in a chain, no Haul option names the destination, so his first
+      decision on the way switches the pull to the chain `carry_in` and the pull's cargo passes from the hand-written task
+      to a chain. A need on the way does the same through the suspended record (`handleChainInterruption`,
+      `suspendableWork`, then `adoptsSuspended` at the carry-in). Both are a cargo handoff across the two runners, which
+      Seams forbids.
+    - Settled (stage 1, WOR-1097): a work entry's need is the root's available need net of his goods toward it
+      (`netOfOwnCargo` over `carriedToward`), and work that fetches or cuts is not offered once his goods cover it, the
+      way the work services size the builders' options, and `offerWork`'s carried branch and the runner's carried count
+      are `carriedToward`. A pickup toward a storage root is bounded by the storage container's room net of others'
+      inbound (the pile haul's `destination` bound), and the take asks for and claims the planned amount rather than the
+      share its query gave; nothing is fetched or cut for a storage container with no room, before any source is asked.
+      A carry-in's `carried` is `carriedAmount`, capped at that room toward a storage root. The destination is
+      reach-tested unless it is at the very point of the first target (`destinationReachable`). The room is
+      `StorageContainerRoomCache::roomNetOfInbound`, moved out of the builders' `RootSupply`. No shipped entry asks the
+      amounts (each offers for an item-less goal); the one destination case that differs, a packaged thing within half a
+      metre of its spot, is not reached, since such a thing already counts as had.
+    - Remaining differences, closed by the next stage:
+      - A cut toward a storage root nets his own goods toward it out of the room (`netOfOwnCargo(room, cargo)`) and is
+        not offered at 0; the entries ask the room not net of his goods (room 3 with 3 carried: the builder offers
+        nothing, the entry offers the cut).
+      - A cut toward a storage root skips each source whose cut the room cannot take (room below
+        `min(stockingAsk, mostPerCut)`), with the NoRoom row "Cutting for {yield} (too little room in the storage
+        container for another cut)" when every source is skipped; the entries test no source (room 1, a cut of 4, an ask
+        of 4: the builder shows the row, the entry offers the cut).
+      - A top-up cut while gathering is offered only while his carry room takes `min(want, mostPerCut)`, with the NoRoom
+        row "Cutting for {yield} (too little room left for another cut)"; and a cut with no room to carry the yield
+        shows "Cutting for {yield} (no room to carry it)" before any source; the entries have neither.
+      - A pile haul with no carry room shows its NoRoom row before any source ("Hauling to storage ({item}: no room to
+        carry it)", "Fetching for crafting ({item}: no room to carry it)", "Fetching {item} for a build site (no room
+        to carry it)"); the entries ask the source and show "(no room to carry)".
+      - The entries ask the storage container's room before any source is known; the builders ask it once, after a
+        source is (cost only).
 40. Pull between storage containers.
     - Built: `pull_from_container`, `below_destination`.
-    - Deleted: the rest of the haul builder and start.
+    - Deleted: the rest of the haul builder and start; `headToDeposit`, `chainStep`, and the haul fields, which the pull
+      uses (its withdraw heads for its deposit through them).
     - Must pass: the `Pull*` and `TwoHandPull*` tests, `StorageContainerToStorageContainerPullClaimsTheSourceStorageContainer`,
       `WithdrawPullsFromSourceContainerThenDepositsIntoDestinationContainer`,
       `WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDestinationContainer`, `NoPullBetweenSamePriorityStorageContainers`,
       `NoPullFromHigherPriorityStorageContainer`; the pull scenario.
-    - Depends on: 39.
+    - Depends on: 39's first two stages; lands with its third (ticket 39, Staged).
 41. Craft.
     - Built: the craft work entry, the fixed-duration `craft` action with the `<craft>` effect, the
       slot claim.

@@ -16,6 +16,7 @@
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
+#include "../WorkServices.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
@@ -1173,14 +1174,21 @@ namespace ecs {
 	) {
 		const assets::WorkEntry& work = library->work[workIndex];
 		const NeedBasis			 basis = goal.type == GoalType::Harvest ? harvestBasis(root) : NeedBasis::Stock;
-		const uint32_t			 rootLeft =
-			item != 0 ? rootAvailable(m_needs.get(*world, root.id, item, basis), m_claims, root.id, item, ClaimExclusion::of(decision.currentTask))
-								  : std::numeric_limits<uint32_t>::max();
+		const ClaimExclusion	 self = ClaimExclusion::of(decision.currentTask);
+		const uint32_t rootLeft = item != 0 ? rootAvailable(m_needs.get(*world, root.id, item, basis), m_claims, root.id, item, self)
+											: std::numeric_limits<uint32_t>::max();
 		if (rootLeft == 0) {
 			return;
 		}
+		// His goods toward the root (carriedToward), asked only while the root wants some of the item.
+		const uint32_t cargo = item != 0 ? carriedToward(decision.currentTask, decision.inventory, m_registry, root.id, item) : 0U;
+		// Work that fetches or cuts goes for what the root still wants beyond his goods on their way; a carry-in delivers
+		// them.
+		if (!work.sourceCarried && netOfOwnCargo(rootLeft, cargo) == 0) {
+			return;
+		}
 		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
-		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? rootLeft : 1U};
+		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U};
 		offer.ages = work.ages;
 		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
 		// and turn the player gave it, as they stand at this decision, as its destination. A thing another colonist
@@ -1202,16 +1210,25 @@ namespace ecs {
 		} else {
 			offer.destination = destinationOf(goal);
 		}
-		// The goods it carries toward the root: all it holds of anything but food and tools; of those only what its
-		// own task's claims carry.
+		// A storage container's room net of others' inbound, asked only toward a storage root and only while it wants some.
+		const bool	   toContainer = root.owner == GoalOwner::StorageGoalSystem && item != 0;
+		const auto	   containerRoom = [&] { return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item); };
+		uint32_t	   room = std::numeric_limits<uint32_t>::max();
+		// A carry-in delivers the `carried` amount: his goods toward the root, no more than it still wants, and no more than a
+		// storage container has room for.
 		if (work.sourceCarried) {
-			const uint32_t held = item != 0 ? availableQuantity(decision.inventory, m_registry.getDefName(item)) : 0U;
-			const uint32_t carried = cargoToward(decision.currentTask, root.id, item, held, carriedAsOwn(m_registry.getDefinitionById(item)));
+			const uint32_t carried = carriedAmount(cargo, rootLeft, toContainer, containerRoom);
 			if (carried == 0) {
 				return;
 			}
-			offer.goal.quantity = std::min(offer.goal.quantity, carried);
+			offer.goal.quantity = carried;
 			offer.goal.carried = true;
+		} else if (toContainer) {
+			// Nothing is fetched or cut for a storage container with no room left, before any source is asked.
+			room = containerRoom();
+			if (room == 0) {
+				return;
+			}
 		}
 		const WorkChains&		  resolved = workChains[workIndex];
 		const assets::WorkEffect* works = workOf(*library, resolved.acting);
@@ -1250,7 +1267,7 @@ namespace ecs {
 			return;
 		}
 		if (item != 0 && !work.sourceCarried) {
-			sizeWorkOption(decision, item, trace.options.back(), chainOffers.back());
+			sizeWorkOption(decision, item, room, trace.options.back(), chainOffers.back());
 		}
 		if (const ChainOffer& offered = chainOffers.back(); offered.heldAhead.has_value()) {
 			EvaluatedOption held = trace.options.back();
@@ -1267,22 +1284,34 @@ namespace ecs {
 		}
 	}
 
-	void AIDecisionSystem::sizeWorkOption(const ChainDecision& decision, uint32_t item, EvaluatedOption& option, ChainOffer& offer) {
+	void AIDecisionSystem::sizeWorkOption(
+		const ChainDecision& decision, uint32_t item, uint32_t containerRoom, EvaluatedOption& option, ChainOffer& offer
+	) {
 		if (option.status != OptionStatus::Available || !offer.source.resolved()) {
 			return;
 		}
-		// The planned amount: the root's need, what the source has left, and what the creature can lift. A cut's expected
-		// yield sizes its in-flight.
-		uint32_t planned = offer.goal.quantity;
+		// The planned amount (`for_goal`): the root's need net of his cargo, what the source has left, and, for a pickup,
+		// a storage container's room net of others' inbound and what the creature can lift. A cut's expected yield, the
+		// most it gives, sizes its in-flight; a cut lands its whole yield, so no room bounds it.
+		ForGoalBounds bounds{.need = offer.goal.quantity};
 		if (offer.source.claimKind == assets::ClaimKind::SourceQuantity) {
-			planned = std::min(planned, offer.source.claimQuantity);
+			bounds.source = offer.source.claimQuantity;
 		}
 		const auto* sourceDef = m_registry.getDefinitionById(offer.source.defNameId);
-		if (sourceDef != nullptr && sourceDef->capabilities.harvestable.has_value() && m_registry.harvestYieldId(offer.source.defNameId) == item) {
-			offer.goal.expectedYield = std::min(planned, sourceDef->capabilities.harvestable->amountMax);
+		const bool	cut = sourceDef != nullptr && sourceDef->capabilities.harvestable.has_value() && m_registry.harvestYieldId(offer.source.defNameId) == item;
+		uint32_t	planned = 0;
+		if (cut) {
+			bounds.source = std::min(bounds.source, sourceDef->capabilities.harvestable->amountMax);
+			offer.goal.expectedYield = forGoalAmount(bounds);
 			planned = offer.goal.expectedYield;
 		} else {
-			planned = std::min(planned, pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry)));
+			bounds.destination = containerRoom;
+			bounds.carry = pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry));
+			planned = forGoalAmount(bounds);
+			// The share its query gave is what the take asks for and claims: no more than the plan.
+			if (offer.source.claimKind == assets::ClaimKind::SourceQuantity && planned > 0) {
+				offer.source.claimQuantity = planned;
+			}
 		}
 		if (planned == 0) {
 			option.status = OptionStatus::NoRoom;
@@ -1564,8 +1593,9 @@ namespace ecs {
 		// A destination nothing walks to (a structure worked from a spot beside it) is not tested.
 		const bool walksToDestination = !offer.work.valid() || workChains[offer.work.index].walksToDestination;
 		if (walksToDestination && offer.destination.resolved() &&
-			glm::distance(offer.destination.position, first.position) > ActionSystem::kSameSpotMeters &&
-			!chainRouteEnd(decision, offer.destination).has_value()) {
+			!destinationReachable(offer.destination.position, first.position, [&](glm::vec2) {
+				return chainRouteEnd(decision, offer.destination).has_value();
+			})) {
 			return;
 		}
 		offer.first = first;

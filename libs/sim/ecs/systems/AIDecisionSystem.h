@@ -163,6 +163,13 @@ class StorageContainerRoomCache {
 	/// The storage container's room for `item`, or nullopt when the storage container has no Inventory.
 	[[nodiscard]] std::optional<Room> get(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item);
 
+	/// Units of `item` the storage container can still take, net of every inbound claim `self` does not exclude: the room in
+	/// its own stacks (existing ones, and the stacks its inbound already opens) plus the free slots no inbound item has
+	/// been promised, in stacks of the item. Three hauls of three items can't all count on one last slot. 0 with no
+	/// Inventory.
+	[[nodiscard]] uint32_t
+	roomNetOfInbound(World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item);
+
 	/// The storage container's StoragePriority for `item` (StorageConfiguration::getPriorityFor), or nullopt when the storage container
 	/// has no StorageConfiguration or the item no definition.
 	[[nodiscard]] std::optional<StoragePriority> priority(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item);
@@ -808,8 +815,9 @@ private:
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, struct DecisionTrace& trace
 	);
 
-	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero.
-	void sizeWorkOption(const ChainDecision& decision, uint32_t item, EvaluatedOption& option, ChainOffer& offer);
+	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
+	/// storage root's room net of others' inbound, unbounded toward any other root.
+	void sizeWorkOption(const ChainDecision& decision, uint32_t item, uint32_t containerRoom, EvaluatedOption& option, ChainOffer& offer);
 
 	/// File `offer` as the decision's next chain offer, `option` its trace row with its first target resolved.
 	void offerChain(

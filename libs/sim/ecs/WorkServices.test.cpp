@@ -121,9 +121,10 @@ TEST(WorkServicesAmountsTest, DestinationReachTest) {
 	};
 	EXPECT_TRUE(destinationReachable({4.0F, 0.0F}, glm::vec2{4.0F, 0.0F}, unconnected));
 	EXPECT_EQ(asked, 0) << "a destination at the source was tested";
+	EXPECT_FALSE(destinationReachable({4.0F, 0.0F}, glm::vec2{4.3F, 0.0F}, unconnected)) << "one a step from the source is tested";
 	EXPECT_FALSE(destinationReachable({3000.0F, 0.0F}, glm::vec2{10.0F, 0.0F}, unconnected));
 	EXPECT_FALSE(destinationReachable({3000.0F, 0.0F}, std::nullopt, unconnected)) << "an option with no first target";
-	EXPECT_EQ(asked, 2);
+	EXPECT_EQ(asked, 3);
 	EXPECT_TRUE(destinationReachable({3000.0F, 0.0F}, glm::vec2{10.0F, 0.0F}, [](glm::vec2) { return true; }));
 }
 
