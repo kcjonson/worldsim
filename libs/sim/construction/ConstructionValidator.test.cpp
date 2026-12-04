@@ -9,6 +9,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <core/Vec2i64.h>
 #include <offset/WallOffset.h>
+#include <polygon/ChainSplice.h>
 
 #include <cmath>
 #include <filesystem>
@@ -1492,6 +1493,60 @@ TEST_F(FoundationModifyValidation, AnEndBesideACornerIsRefusedByTheCorner) {
 		modify({{10.0F, 0.3F}, {14.0F, 0.3F}, {14.0F, 8.0F}, {10.0F, 8.0F}}, false).validation.code, ValidationCode::ModifyAttachNearCorner
 	);
 	EXPECT_EQ(validationReason(ValidationCode::ModifyAttachNearCorner), "too close to the foundation's corner");
+}
+
+// 40 km from the origin a float's step is about 4 mm, so an end the tool landed on a slanted edge comes
+// back from float metres off the line by more than the 1 mm tolerance; the validator finds the
+// millimetre it was landed on again.
+TEST_F(FoundationModifyValidation, AChainFortyKilometresOutAttachesWhereTheToolLandedIt) {
+	const auto far = world.commitFoundation(
+		std::vector<Vec2>{{40000.0F, 40000.0F}, {40010.0F, 40003.0F}, {40010.0F, 40010.0F}, {40000.0F, 40010.0F}}, "Wood"
+	);
+	ASSERT_TRUE(far.ok());
+	const geometry::Ring ring = world.get(far.id)->ring;
+	const auto			 landed = [&ring](double xMm) {
+		  const std::optional<geometry::Vec2i64> attach =
+			  geometry::attachPoint(ring, geometry::Vec2d{xMm, 40000000.0 + 0.3 * (xMm - 40000000.0)}, 500.0, 300.0);
+		  return geometry::dequantize(*attach);
+	};
+	const ConstructionValidator validator(cfg, world);
+	int							refused = 0;
+	for (int step = 0; step < 40; ++step) {
+		const double startMm = 40001000.0 + 37.0 * step;
+		const double endMm = startMm + 3000.0;
+		const Vec2	 start = landed(startMm);
+		const Vec2	 end = landed(endMm);
+		const auto	 result =
+			validator.validateModify(far.id, {start, {start.x, start.y - 2.0F}, {end.x, start.y - 2.0F}, end}, false, &blueprint);
+		refused += result.ok() ? 0 : 1;
+		EXPECT_TRUE(validator.validateModifyPoint(far.id, {}, start).ok()) << step;
+	}
+	EXPECT_EQ(refused, 0);
+}
+
+// An end the tool landed just beyond the corner catch is never refused as beside the corner: both
+// judge the rounded point.
+TEST_F(FoundationModifyValidation, AnEndJustBeyondTheCornerCatchIsNotRefusedAsBesideIt) {
+	const auto slanted = world.commitFoundation(std::vector<Vec2>{{30.0F, 0.0F}, {40.0F, 5.0F}, {40.0F, 10.0F}, {30.0F, 10.0F}}, "Wood");
+	ASSERT_TRUE(slanted.ok());
+	const geometry::Ring		ring = world.get(slanted.id)->ring;
+	const ConstructionValidator validator(cfg, world);
+	for (int tenth = 0; tenth < 200; ++tenth) {
+		const double along = 499.0 + 0.015 * tenth;
+		const double x = along / std::sqrt(1.25);
+		const auto	 attach = geometry::attachPoint(ring, geometry::Vec2d{30000.0 + x, 0.5 * x}, cfg.minVertexSpacingMm, 300.0);
+		ASSERT_TRUE(attach.has_value());
+		EXPECT_NE(validator.validateModifyPoint(slanted.id, {}, geometry::dequantize(*attach)).code, ValidationCode::ModifyAttachNearCorner)
+			<< along;
+	}
+}
+
+// A chain that runs along the outline encloses nothing: it attaches at two points and adds nothing.
+TEST_F(FoundationModifyValidation, AChainAlongTheOutlineAddsOrRemovesNothing) {
+	EXPECT_EQ(modify({{10.0F, 2.0F}, {10.0F, 6.0F}}, false).validation.code, ValidationCode::ModifyNothingToAdd);
+	EXPECT_EQ(modify({{10.0F, 2.0F}, {10.0F, 6.0F}}, true).validation.code, ValidationCode::ModifyNothingToRemove);
+	EXPECT_EQ(validationReason(ValidationCode::ModifyNothingToAdd), "nothing to add");
+	EXPECT_EQ(validationReason(ValidationCode::ModifyNothingToRemove), "nothing to remove");
 }
 
 TEST_F(FoundationModifyValidation, TheSideTheChainRunsOnMustMatchTheMode) {

@@ -118,7 +118,7 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 76. Click: `status.pointCount` stays 3 and BLUE_ID still reads `"area":56`. Press Esc.
 77. Click (44, 36) and (44, 38), then move to (42, 34), inside: `verdict.valid` is false and `status.hint` reads "crosses the foundation's edge". Press Esc.
 78. Click (44, 30) on the south edge, then (44, 27), (37, 27), (37, 39), (54, 39), (54, 27) and (45, 27), round the whole foundation, then move to (45, 30): the reason reads "must attach to the foundation at two points" (the addition would wrap around the foundation). Press Esc.
-79. Zoom in (`control?action=camera&x=48&y=36&zoom=8`), where the corner catch alone is 0.25 m, and move to (48, 35.7), on the east edge 0.3 m from the corner (48, 36): `snap.point` is (48, 36), the corner. Zoom back (`control?action=camera&x=44&y=36&zoom=3`).
+79. Zoom in (`control?action=camera&x=48&y=36&zoom=8`), where the corner catch alone is 0.25 m, and read `?what=camera` until `zoom` reads 8.000 and `center` (48, 36), since the pixel for the next move comes from it. Move to (48, 35.7), on the east edge 0.3 m from the corner (48, 36): `snap.point` is (48, 36), the corner. Zoom back (`control?action=camera&x=44&y=36&zoom=3`).
 80. Pick the Subtract card, then click (46, 30) on the south edge, (46, 33), then (46, 36) on the north edge, a cut straight across through a middle point: a toast reads "Foundation reshaped: area removed", and BLUE_ID's `corners` hold (46, 30) and (46, 36) but not (46, 33).
 81. Press Esc twice: `tool` is `none` and the panel still shows the foundation.
 82. Make a built foundation (`/api/dev/foundation?pts=40,40;46,40;46,46;40,46&material=Wood&built=1`), note its id, BUILT_ID, and its `corners` (four).

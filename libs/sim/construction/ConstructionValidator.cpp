@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
 
@@ -327,6 +328,10 @@ namespace construction {
 				return "crosses the foundation's edge";
 			case ValidationCode::ModifyAttachNearCorner:
 				return "too close to the foundation's corner";
+			case ValidationCode::ModifyNothingToAdd:
+				return "nothing to add";
+			case ValidationCode::ModifyNothingToRemove:
+				return "nothing to remove";
 			case ValidationCode::ModifyAttachAtTwoPoints:
 				return "must attach to the foundation at two points";
 			case ValidationCode::ModifyAddFromInside:
@@ -527,6 +532,19 @@ namespace construction {
 
 	// --- Foundation Modify ----------------------------------------------------
 
+	std::optional<geometry::Vec2i64> chainEndOnOutline(const geometry::Ring& ring, ::Foundation::Vec2 point) {
+		// A float holds a millimetre only to within its own step, which passes a millimetre at 16 km
+		// from the origin; an end the tool landed on the ring is found again within that step.
+		const float	 magnitude = std::max(std::abs(point.x), std::abs(point.y));
+		const double stepMm = static_cast<double>(std::nextafter(magnitude, std::numeric_limits<float>::infinity()) - magnitude) *
+							  static_cast<double>(geometry::kMillimetersPerMeter);
+		const double catchMm = static_cast<double>(geometry::kChainAttachToleranceMm) + stepMm;
+		const double mmPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+		return geometry::attachPoint(
+			ring, {static_cast<double>(point.x) * mmPerMeter, static_cast<double>(point.y) * mmPerMeter}, catchMm, catchMm
+		);
+	}
+
 	bool ConstructionValidator::attachNearCorner(const geometry::Ring& ring, const geometry::Vec2i64& point) const {
 		const geometry::Int128 onCorner = geometry::Int128::product(geometry::kChainAttachToleranceMm, geometry::kChainAttachToleranceMm);
 		const geometry::Int128 spacing = geometry::Int128::product(constraints_->minVertexSpacingMm, constraints_->minVertexSpacingMm);
@@ -577,12 +595,12 @@ namespace construction {
 		if (target == nullptr) {
 			return {ValidationCode::FoundationNotFound, 0, 0, 0.0};
 		}
-		const geometry::Vec2i64 candidateMm = geometry::quantize(candidate);
+		const std::optional<geometry::Vec2i64> candidateEnd = chainEndOnOutline(target->ring, candidate);
 		if (points.empty()) {
-			if (!geometry::pointOnOutline(target->ring, candidateMm)) {
+			if (!candidateEnd) {
 				return {ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
 			}
-			if (attachNearCorner(target->ring, candidateMm)) {
+			if (attachNearCorner(target->ring, *candidateEnd)) {
 				return {ValidationCode::ModifyAttachNearCorner, 0, 0, 0.0};
 			}
 			return {};
@@ -593,14 +611,17 @@ namespace construction {
 		if (static_cast<int>(chain.size()) > constraints_->maxPoints) {
 			return {ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())};
 		}
-		const geometry::Ring   ring = quantizeRing(chain);
+		geometry::Ring ring = quantizeRing(chain);
+		if (const std::optional<geometry::Vec2i64> start = chainEndOnOutline(target->ring, chain.front())) {
+			ring.front() = *start;
+		}
 		const ValidationResult spacing = checkSpacing(ring, /*closed=*/false);
 		if (!spacing.ok()) {
 			return spacing;
 		}
 		// A chain back on its first point attaches at one point, which validateModify names.
-		if (geometry::pointOnOutline(target->ring, candidateMm)) {
-			if (attachNearCorner(target->ring, candidateMm)) {
+		if (candidateEnd) {
+			if (attachNearCorner(target->ring, *candidateEnd)) {
 				return {ValidationCode::ModifyAttachNearCorner, chain.size() - 1, 0, 0.0};
 			}
 			return {};
@@ -644,17 +665,26 @@ namespace construction {
 			return reject({ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())});
 		}
 
-		const Foundation*			target = world_->get(targetId);
-		const geometry::ChainSplice splice = geometry::spliceChain(target->ring, quantizeRing(chain));
+		const Foundation* target = world_->get(targetId);
+		geometry::Ring	  chainMm = quantizeRing(chain);
+		if (const std::optional<geometry::Vec2i64> start = chainEndOnOutline(target->ring, chain.front())) {
+			chainMm.front() = *start;
+		}
+		if (const std::optional<geometry::Vec2i64> end = chainEndOnOutline(target->ring, chain.back())) {
+			chainMm.back() = *end;
+		}
+		const geometry::ChainSplice splice = geometry::spliceChain(target->ring, chainMm);
 		if (splice.status == geometry::ChainSpliceStatus::StartOffOutline) {
 			return rejectCode(ValidationCode::ModifyStartOffEdge);
 		}
 		if (splice.status == geometry::ChainSpliceStatus::CrossesOutline) {
 			return rejectCode(ValidationCode::ModifyCrossesEdge);
 		}
-		if (attachNearCorner(target->ring, geometry::quantize(chain.front())) ||
-			attachNearCorner(target->ring, geometry::quantize(chain.back()))) {
+		if (attachNearCorner(target->ring, chainMm.front()) || attachNearCorner(target->ring, chainMm.back())) {
 			return rejectCode(ValidationCode::ModifyAttachNearCorner);
+		}
+		if (splice.status == geometry::ChainSpliceStatus::LiesOnOutline) {
+			return rejectCode(subtract ? ValidationCode::ModifyNothingToRemove : ValidationCode::ModifyNothingToAdd);
 		}
 		if (!splice.ok()) {
 			return rejectCode(ValidationCode::ModifyAttachAtTwoPoints);

@@ -1292,7 +1292,7 @@ namespace world_sim {
 			return;
 		}
 		const auto* target = constructionWorld_.get(modifyTarget_);
-		if (points_.empty() || !lastValidation_.ok() || !geometry::pointOnOutline(target->ring, geometry::quantize(cursor_))) {
+		if (points_.empty() || !lastValidation_.ok() || !construction::chainEndOnOutline(target->ring, cursor_)) {
 			return;
 		}
 		std::vector<Foundation::Vec2> chain = points_;

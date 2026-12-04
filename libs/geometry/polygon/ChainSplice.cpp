@@ -152,6 +152,25 @@ namespace geometry {
 			return {.side = middle == PointInPolygon::Inside ? ChainSide::Inside : ChainSide::Outside};
 		}
 
+		// Whether every point of `chain` and the middle of every segment lie on the ring: the chain runs
+		// along the outline and encloses nothing.
+		bool liesOnOutline(const Ring& ring, std::span<const Vec2i64> chain) {
+			Ring doubled;
+			doubled.reserve(ring.size());
+			for (const Vec2i64& corner : ring) {
+				doubled.push_back(corner * 2);
+			}
+			for (std::size_t index = 0; index < chain.size(); ++index) {
+				if (pointInPolygon(chain[index], ring) != PointInPolygon::OnBoundary) {
+					return false;
+				}
+				if (index + 1 < chain.size() && pointInPolygon(chain[index] + chain[index + 1], doubled) != PointInPolygon::OnBoundary) {
+					return false;
+				}
+			}
+			return true;
+		}
+
 		ChainSpliceStatus statusOf(Contact contact) {
 			return contact == Contact::Crosses ? ChainSpliceStatus::CrossesOutline : ChainSpliceStatus::TouchesOutline;
 		}
@@ -191,20 +210,23 @@ namespace geometry {
 		if (!nearestFoot) {
 			return std::nullopt;
 		}
+		// The corner is judged from the rounded foot, the point the outline would hold, so a foot that
+		// rounds to just under the catch takes the corner.
+		const Vec2i64			   foot{std::llround(nearestFoot->x), std::llround(nearestFoot->y)};
 		std::optional<std::size_t> nearestCorner;
-		double					   nearestCornerDistance = cornerCatchMm;
+		double					   nearestCornerSquared = cornerCatchMm * cornerCatchMm;
 		for (std::size_t index = 0; index < count; ++index) {
-			const double distance =
-				std::hypot(static_cast<double>(ring[index].x) - nearestFoot->x, static_cast<double>(ring[index].y) - nearestFoot->y);
-			if (distance <= nearestCornerDistance) {
-				nearestCornerDistance = distance;
+			const Vec2i64 offset = ring[index] - foot;
+			const double  squared = dot(offset, offset).toDouble();
+			if (squared < nearestCornerSquared) {
+				nearestCornerSquared = squared;
 				nearestCorner = index;
 			}
 		}
 		if (nearestCorner) {
 			return ring[*nearestCorner];
 		}
-		return Vec2i64{std::llround(nearestFoot->x), std::llround(nearestFoot->y)};
+		return foot;
 	}
 
 	Ring withPointsOnOutline(const Ring& ring, std::span<const Vec2i64> points) {
@@ -273,6 +295,10 @@ namespace geometry {
 		std::vector<Vec2i64> attached(chain.begin(), chain.end());
 		attached.front() = start->point;
 		attached.back() = end->point;
+		if (liesOnOutline(spliced, attached)) {
+			splice.status = ChainSpliceStatus::LiesOnOutline;
+			return splice;
+		}
 		if (const Contact contact = chainMeetsRing(spliced, attached, startIndex, endIndex); contact != Contact::None) {
 			splice.status = statusOf(contact);
 			return splice;

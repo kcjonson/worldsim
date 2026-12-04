@@ -37,6 +37,7 @@
 #include <math/Types.h>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -97,6 +98,8 @@ namespace construction {
 		ModifyStartOffEdge,		  // the chain's first point is off the target's outline
 		ModifyAttachAtTwoPoints,  // the chain touches the outline but at its two ends, attaches at one point, or wraps round it
 		ModifyCrossesEdge,		  // a segment of the chain crosses the outline to its other side
+		ModifyNothingToAdd,		  // an addition whose chain runs along the outline, enclosing nothing
+		ModifyNothingToRemove,	  // a cut whose chain runs along the outline, enclosing nothing
 		ModifyAttachNearCorner,	  // an end lands on an edge closer than the vertex spacing to a corner
 		ModifyAddFromInside,	  // an addition drawn inside the target
 		ModifyCutFromOutside,	  // a cut drawn outside the target
@@ -148,6 +151,11 @@ namespace construction {
 	// first point (equal in integer mm) and the chain has at least
 	// kMinClosingWallChainPoints points. The wall tool ends the chain there.
 	[[nodiscard]] bool closesWallChain(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate);
+
+	// Where an end of a Modify chain, held as float metres, lies on `ring` in millimetres: the point the
+	// tool landed it on (geometry::attachPoint), found again within the float's own step, so the
+	// millimetre is exact at any distance from the origin. Nothing when it is off the ring.
+	[[nodiscard]] std::optional<geometry::Vec2i64> chainEndOnOutline(const geometry::Ring& ring, ::Foundation::Vec2 point);
 
 	class ConstructionValidator {
 	  public:

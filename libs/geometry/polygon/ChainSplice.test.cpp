@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -46,6 +47,10 @@ TEST(ChainSplice, AnAdditionFromCornerToCornerGrowsTheOutline) {
 	EXPECT_EQ(result.ring, kSquare) << "corners need no inserting";
 	EXPECT_EQ(doubledArea(result.outline), doubled(140'000'000));
 	EXPECT_EQ(doubledArea(result.piece), doubled(40'000'000));
+	EXPECT_EQ(result.outline.size(), 4U) << "the corners the chain continues the edges through are left on straight lines";
+	EXPECT_EQ(splice(kSquare, {{10000, 0}, {10000, -4000}, {0, -4000}, {0, 0}}).outline.size(), 4U) << "drawn the other way";
+	EXPECT_EQ(splice(kSquare, {{0, 10000}, {0, 14000}, {10000, 14000}, {10000, 10000}}).outline.size(), 4U) << "off the top";
+	EXPECT_EQ(splice(kSquare, {{10000, 10000}, {10000, 14000}, {0, 14000}, {0, 10000}}).outline.size(), 4U) << "off the top, the other way";
 	EXPECT_GT(geometry::signedAreaDoubled(result.outline).sign(), 0);
 	EXPECT_GT(geometry::signedAreaDoubled(result.piece).sign(), 0);
 }
@@ -111,8 +116,9 @@ TEST(ChainSplice, ASegmentThroughTheOutlineBetweenTwoPointsOutsideCrossesIt) {
 	);
 }
 
-TEST(ChainSplice, AChainAlongAnEdgeTouchesIt) {
-	EXPECT_EQ(splice(kSquare, {{2000, 0}, {8000, 0}}).status, ChainSpliceStatus::TouchesOutline);
+TEST(ChainSplice, AChainAlongAnEdgeLiesOnTheOutline) {
+	EXPECT_EQ(splice(kSquare, {{2000, 0}, {8000, 0}}).status, ChainSpliceStatus::LiesOnOutline);
+	EXPECT_EQ(splice(kSquare, {{2000, 0}, {10000, 0}, {10000, 3000}}).status, ChainSpliceStatus::LiesOnOutline) << "round a corner";
 }
 
 TEST(ChainSplice, EndsOffTheOutlineAreRefusedInOrder) {
@@ -183,20 +189,31 @@ TEST(ChainSplice, AnAdditionFillingAConcaveNotch) {
 	EXPECT_EQ(doubledArea(lower.outline), doubled(63'000'000 + 9'000'000));
 }
 
-// At 16 km from the origin a float's step is about a millimetre. Found in doubles and rounded to the
-// millimetre, the attach comes back from the float metres the tools hold to the same millimetre,
-// within the tolerance of the slanted edge.
-TEST(ChainSplice, AnAttachOnASlantedEdgeSixteenKilometresOutStaysOnTheOutline) {
-	const Ring far{{16000000, 16000000}, {16010000, 16003000}, {16010000, 16010000}, {16000000, 16010000}};
+// Found in doubles and rounded to the millimetre, an attach on a slanted edge 40 km from the origin is
+// on the outline; the float metres the tools then hold it in are the validator's to recover.
+TEST(ChainSplice, AnAttachOnASlantedEdgeFortyKilometresOutIsOnTheOutline) {
+	const Ring far{{40000000, 40000000}, {40010000, 40003000}, {40010000, 40010000}, {40000000, 40010000}};
 	for (int step = 1; step < 100; ++step) {
-		const double		   x = 16000000.0 + 100.0 * step + 0.37 * step;
-		const Foundation::Vec2 pointer{static_cast<float>(x / 1000.0), static_cast<float>((16000000.0 + 0.3 * (x - 16000000.0)) / 1000.0)};
-		const std::optional<Vec2i64> attach = geometry::attachPoint(
-			far, geometry::Vec2d{static_cast<double>(pointer.x) * 1000.0, static_cast<double>(pointer.y) * 1000.0}, 500.0, 300.0
-		);
+		const double				 x = 40000000.0 + 100.0 * step + 0.37 * step;
+		const std::optional<Vec2i64> attach =
+			geometry::attachPoint(far, geometry::Vec2d{x, 40000000.0 + 0.3 * (x - 40000000.0) + 0.4}, 500.0, 300.0);
 		ASSERT_TRUE(attach.has_value()) << step;
-		const Vec2i64 roundTrip = geometry::quantize(geometry::dequantize(*attach));
-		EXPECT_TRUE(geometry::pointOnOutline(far, roundTrip)) << step << ": " << roundTrip.x << ", " << roundTrip.y;
+		EXPECT_TRUE(geometry::pointOnOutline(far, *attach)) << step << ": " << attach->x << ", " << attach->y;
+	}
+}
+
+// The corner is judged from the rounded foot, the point the outline holds: a foot just over the catch
+// that rounds to under it takes the corner, so no end the tool lands is closer than the catch.
+TEST(ChainSplice, AnAttachJudgesTheCornerFromTheRoundedFoot) {
+	const Ring slanted{{0, 0}, {10000, 5000}, {10000, 10000}, {0, 10000}};
+	for (int tenth = 0; tenth < 200; ++tenth) {
+		const double				 along = 499.0 + 0.015 * tenth; // the foot's distance from the corner (0, 0)
+		const double				 x = along / std::sqrt(1.25);
+		const std::optional<Vec2i64> attach = geometry::attachPoint(slanted, geometry::Vec2d{x, 0.5 * x}, 500.0, 300.0);
+		ASSERT_TRUE(attach.has_value());
+		if (*attach != Vec2i64{0, 0}) {
+			EXPECT_GE(attach->x * attach->x + attach->y * attach->y, 500 * 500) << along;
+		}
 	}
 }
 

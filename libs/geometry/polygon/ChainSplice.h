@@ -33,6 +33,7 @@ namespace geometry {
 		TouchesOutline,		// a point or segment between the ends touches the outline, or the chain has fewer than two points
 		CrossesOutline,		// a segment between the ends crosses the outline to its other side
 		WrapsAround,		// outside, the chain goes round the whole outline: none of its corners would be left
+		LiesOnOutline,		// every point and segment of the chain lies on the outline: it adds or cuts nothing
 	};
 
 	struct ChainSplice {
@@ -55,8 +56,8 @@ namespace geometry {
 	[[nodiscard]] bool pointOnOutline(const Ring& ring, const Vec2i64& point);
 
 	// Where a point meant as an end of a chain lands on `ring` (`pointMm` in millimetres, off the
-	// lattice allowed): when it is within `edgeCatchMm` of the ring, the ring's corner nearest that foot
-	// if one is within `cornerCatchMm`, else the foot itself rounded to the millimetre. Computed in
+	// lattice allowed): when it is within `edgeCatchMm` of the ring, its foot rounded to the millimetre,
+	// or the ring's corner nearest that rounded foot when one is closer than `cornerCatchMm`. Computed in
 	// doubles, so the result is within kChainAttachToleranceMm of the ring at any distance from the
 	// origin. Nothing when the point is farther than `edgeCatchMm` from the ring.
 	[[nodiscard]] std::optional<Vec2i64> attachPoint(const Ring& ring, const Vec2d& pointMm, double cornerCatchMm, double edgeCatchMm);
