@@ -10241,6 +10241,69 @@ namespace ecs::test {
 		EXPECT_GE(getNeeds(colonist)->get(NeedType::Hunger).value, 50.0F) << "the food inside the boulder was never eaten";
 	}
 
+	// A structure whose own place is inside a placed obstacle is torn down from the walkable point nearest that place,
+	// which is the target his route and its reach are asked for; one with no walkable point near it is no source.
+	TEST_F(AIDecisionHarvestStandTest, ATeardownWhosePlaceIsInsideAnObstacleIsWorkedFromTheNearestWalkablePoint) {
+		constexpr glm::vec2 kPlace{100.0F, 100.0F};
+		constexpr glm::vec2 kOffTheMesh{5000.0F, 5000.0F};
+		placeTrees({{registerBoulder(1.0F), kPlace}});
+		const auto teardownAt = [&](glm::vec2 at) {
+			const EntityID structure = world->createEntity();
+			world->addComponent<Position>(structure, Position{at});
+			world->addComponent<Structure>(structure, Structure{StructureKind::Foundation, /*graphId=*/0});
+			StructureBlueprint blueprint;
+			blueprint.phase		  = StructureBlueprint::BuildPhase::Complete;
+			blueprint.workTotal	  = 20.0F;
+			blueprint.workDone	  = 20.0F;
+			blueprint.demolishing = true;
+			world->addComponent<StructureBlueprint>(structure, std::move(blueprint));
+			GoalTask goal;
+			goal.type				 = GoalType::Deconstruct;
+			goal.owner				 = GoalOwner::ConstructionGoalSystem;
+			goal.destinationEntity	 = structure;
+			goal.destinationPosition = at;
+			goal.status				 = GoalStatus::Available;
+			return std::pair{structure, GoalTaskRegistry::Get().createGoal(std::move(goal))};
+		};
+		const EntityID structure = teardownAt(kPlace).first;
+		const uint64_t farGoal	 = teardownAt(kOffTheMesh).second;
+		int			   tornDown	 = 0;
+		world->getSystem<ActionSystem>().setStructureDeconstructedCallback([&](EntityID entity) { tornDown += entity == structure ? 1 : 0; });
+		const EntityID colonist = createHuman({92.0F, 100.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1); // no gather-food option in the way
+		nav->finishPendingBuilds();
+		ASSERT_FALSE(nav->isValidPosition(kPlace)) << "test setup: the structure's place is inside the boulder";
+		const std::optional<glm::vec2> stand = nav->nearestPathablePoint(kPlace);
+		ASSERT_TRUE(stand.has_value());
+
+		for (int i = 0; i < 60 && !running(colonist, "deconstruct"); ++i) {
+			world->update(kTick);
+		}
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		const ChainTarget& destination = getTask(colonist)->chain.destination;
+		EXPECT_EQ(destination.entity, structure);
+		EXPECT_EQ(destination.position, *stand) << "the stand point is the target";
+		EXPECT_EQ(destination.goal, *stand);
+		EXPECT_EQ(getTask(colonist)->workTarget(), *stand) << "the route is asked for the stand point, not the structure's place";
+		const auto& options = getTrace(colonist)->options;
+		const auto	unreachable = std::ranges::find(options, farGoal, &EvaluatedOption::chainGoalId);
+		ASSERT_NE(unreachable, options.end());
+		EXPECT_EQ(unreachable->status, OptionStatus::NoSource) << "no walkable point near it";
+
+		std::optional<glm::vec2> workedFrom;
+		for (int i = 0; i < 1200 && tornDown == 0; ++i) {
+			world->update(kTick);
+			if (ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "deconstruct")) {
+				workedFrom = world->getComponent<Position>(colonist)->value;
+			}
+		}
+		EXPECT_EQ(tornDown, 1);
+		ASSERT_TRUE(workedFrom.has_value());
+		EXPECT_LT(glm::distance(*workedFrom, *stand), 1.0F) << "worked from beside the stand point";
+		EXPECT_TRUE(nav->isValidPosition(*workedFrom));
+	}
+
 	// Walking east over ground walked before, walls go up across his route ahead of him, each seen as it
 	// goes up, and each makes it stale. He walks on while every replacement is out: no tick finds him
 	// standing with a route out, each replacement takes him on from where he stands (never back west),

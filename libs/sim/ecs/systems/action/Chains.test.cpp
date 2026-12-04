@@ -2037,6 +2037,32 @@ namespace ecs::test {
 		EXPECT_NE(all.find("<chain id=\\\"held_walk\\\"> step 1 <go> ends on held_gone"), std::string::npos) << all;
 	}
 
+	// A work entry whose <work> acts on no target its option names is refused, naming the entry and the action: the
+	// decision could not read the work's guards before offering it, so a refused start would be offered again at every
+	// decision. One acting on its destination loads.
+	TEST_F(ChainsTest, TheLoadRefusesAWorkEntryWhoseWorkActsOnNoTargetItsOptionNames) {
+		entries->write("work/test_teardowns.xml", R"(<colonyWork>
+  <category id="tearing" label="Tearing" order="5"/>
+  <work id="tear_at_pick" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_pick"/></work>
+  <work id="tear_at_source" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_source"/></work>
+  <work id="tear_at_destination" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_destination"/></work>
+  <query id="any_water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
+  <chain id="tear_at_pick"><go query="any_water"/><do action="deconstruct"/></chain>
+  <chain id="tear_at_source"><go to="destination"/><do action="deconstruct" on="source"/></chain>
+  <chain id="tear_at_destination"><go to="destination"/><do action="deconstruct"/></chain>
+</colonyWork>)");
+		const assets::EntryLoad loaded = entries->load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
+		const std::string		all = ::testing::PrintToString(chains.errors);
+		const std::string		refusal = "\\\"> performs \\\"deconstruct\\\", a <work>, on no target its option names";
+		EXPECT_NE(all.find("<work id=\\\"tear_at_pick" + refusal), std::string::npos) << all;
+		EXPECT_NE(all.find("<work id=\\\"tear_at_source" + refusal), std::string::npos) << all;
+		EXPECT_EQ(all.find("<work id=\\\"tear_at_destination\\\">"), std::string::npos) << all;
+		EXPECT_EQ(chains.errors.size(), 2U) << all;
+	}
+
 	// An action a chain runs is shown to the player by its label, so one without is refused, naming the chain, the step,
 	// and the action.
 	TEST_F(ChainsTest, TheLoadRefusesAChainRunningAnActionWithNoLabel) {

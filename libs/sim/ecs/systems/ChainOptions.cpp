@@ -12,6 +12,7 @@
 #include "TimeSystem.h"
 
 #include "../ActionEntries.h"
+#include "../ChainEntries.h"
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
@@ -147,39 +148,6 @@ namespace ecs {
 				const auto* run = std::get_if<assets::RunStep>(&step.step);
 				return run != nullptr && installsIn(library, run->chain.handle, static_cast<uint8_t>(depth + 1));
 			});
-		}
-
-		/// The first `do` of a chain, or of a chain it runs or fetches with, that names one action, and the option target it
-		/// acts on: its `on`, else what the `go` before it in its own chain walks to.
-		struct ActingStep {
-			assets::EntryHandle<assets::ActionEntry> action;
-			std::optional<assets::StepTarget>		 on;
-		};
-		[[nodiscard]] std::optional<ActingStep> actingStepOf(
-			const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth
-		) {
-			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
-				return std::nullopt;
-			}
-			std::optional<assets::StepTarget> walked;
-			for (const assets::ChainStep& step : library.chains[chain.index].steps) {
-				std::optional<ActingStep> found;
-				if (const auto* go = std::get_if<assets::GoStep>(&step.step)) {
-					walked = go->to;
-				} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
-					if (!library.actions[doStep->action.handle.index].group) {
-						found = ActingStep{.action = doStep->action.handle, .on = doStep->on ? doStep->on : walked};
-					}
-				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step)) {
-					found = actingStepOf(library, have->fetch.handle, static_cast<uint8_t>(depth + 1));
-				} else if (const auto* run = std::get_if<assets::RunStep>(&step.step)) {
-					found = actingStepOf(library, run->chain.handle, static_cast<uint8_t>(depth + 1));
-				}
-				if (found.has_value()) {
-					return found;
-				}
-			}
-			return std::nullopt;
 		}
 
 		/// The chain's first step is a `do` whose action consumes, which it performs where the creature stands.
@@ -556,7 +524,7 @@ namespace ecs {
 		for (const assets::WorkEntry& work : entries.work) {
 			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
 			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
-			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle, 0);
+			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle);
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
@@ -1349,21 +1317,25 @@ namespace ecs {
 		}
 		// A structure is worked from the nearest point a creature stands on, its own place where that is walkable (a
 		// built wall's line reads as clear ground, and the route asked for it ends beside the wall); with none, it is no
-		// source. Its distance is its own place's.
+		// source. That point is the target from here on: reach-tested, its route verdict kept, and its route asked, as
+		// any target there. Its distance is its own place's.
 		const bool structure = first.kind == ChainTarget::Kind::Entity && first.entity != kInvalidEntity && world->isAlive(first.entity) &&
 							   world->hasComponent<StructureBlueprint>(first.entity);
+		std::optional<glm::vec2> structurePlace;
 		if (structure && decision.haveMesh) {
+			structurePlace = first.position;
 			option.targetPosition = first.position;
 			option.distanceToTarget = glm::distance(decision.position.value, first.position);
 			const std::optional<glm::vec2> stand = m_navSystem->nearestPathablePoint(first.position);
 			if (!stand.has_value()) {
 				return;
 			}
+			first.position = *stand;
 			first.goal = *stand;
-			option.targetPosition = *stand;
 			ChainTarget& walked = reached.go == nullptr || !reached.go->to || *reached.go->to == assets::StepTarget::Target ? offer.target
 								  : *reached.go->to == assets::StepTarget::Destination									  ? offer.destination
 																														  : offer.source;
+			walked.position = *stand;
 			walked.goal = *stand;
 		}
 		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
@@ -1402,12 +1374,12 @@ namespace ecs {
 		}
 		offer.first = first;
 		option.status = OptionStatus::Available;
-		option.targetPosition = first.goal != first.position ? first.goal : *end;
+		option.targetPosition = structurePlace.has_value() || first.goal != first.position ? first.goal : *end;
 		option.targetReachable = true;
 		option.targetDefNameId = first.defNameId;
 		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::StorageContainer ? first.key : 0U;
 		option.targetIsPlace = first.kind == ChainTarget::Kind::Place;
-		option.distanceToTarget = glm::distance(decision.position.value, first.position);
+		option.distanceToTarget = glm::distance(decision.position.value, structurePlace.value_or(first.position));
 	}
 
 	AIDecisionSystem::Arrival AIDecisionSystem::reconsiderOnArrival(EntityID entity) {

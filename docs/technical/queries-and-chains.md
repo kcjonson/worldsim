@@ -2734,7 +2734,8 @@ Made in building the teardown chain, each matching what colonists did before:
 
 - 2026-12-04: The teardown entry is in the `construction` category, on `committed_work`, takes no claim, does not rise with its goal's age (`ages="false"`), and reads "Deconstructing structure" and, on the card, "Deconstructing".
 - 2026-12-04: A work option scores with the colonist's level in the skill of the first action its chain performs (a `<work rate>` or a duration's `skill`); none when that action names no skill.
-- 2026-12-04: A structure a chain walks to is worked from the nearest walkable point to its place, its distance its own place's; with none it is no source.
+- 2026-12-04: A structure a chain walks to is worked from the nearest walkable point to its place, which is its target from then on (reach-tested, its route verdict kept, its route asked there), its distance its own place's; with none it is no source.
+- 2026-12-04: A work entry whose acting `<work>` acts on no `target` or `destination` its option names is a load error, since its guards could not be read before it is offered.
 - 2026-12-04: A `<work>` is offered only on a target its guards let it start on, and one its guards refuse at its start ends the chain with no refusal, so the creature decides again at once.
 - 2026-12-04: The colonist card's meter for a `<work>` reads its target's work, counted down for a teardown, whichever path started it.
 
@@ -2742,6 +2743,7 @@ Made in building the teardown chain, where colonists differ from before:
 
 - 2026-12-04: A teardowner's details dialog reads the decision's text ("Deconstructing structure") on the walk as at the structure, as every chain serving no need does; the hand-written teardown read "Going to structure" and "Deconstructing".
 - 2026-12-04: A teardown tied with a hand-written option on every term of the ranking ranks after it; before, the tie went by the goal's id against the other option's id. Two teardowns still tie by their goals.
+- 2026-12-04: A colonist walking to a teardown that stops being offered while its structure stands keeps walking against lower rungs and works it on arrival, by the rule that a work chain whose goal is no longer offered keeps its task against lower rungs; before, he dropped it at the next decision.
 
 Choices made in writing this document, not put to the owner:
 
