@@ -12,9 +12,11 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
-#include <filesystem>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace assets;
@@ -24,16 +26,6 @@ using namespace assets;
 // ---------------------------------------------------------------------------
 
 namespace {
-
-	// <root>/libs/assets/assets/AssetRenderer.test.cpp -> walk up to <root>.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p
-			.parent_path()	// libs/assets/assets
-			.parent_path()	// libs/assets
-			.parent_path()	// libs
-			.parent_path(); // project root
-	}
 
 	// Brings up a hidden GL context + the renderer primitives for the duration of
 	// a test. `ok` is false when no context is available (headless CI).
@@ -79,8 +71,8 @@ namespace {
 
 	void loadAssets() {
 		AssetRegistry::Get().clear();
-		AssetRegistry::Get().setSharedScriptsPath(projectRoot() / "assets" / "shared" / "scripts");
-		AssetRegistry::Get().loadDefinitionsFromFolder((projectRoot() / "assets" / "world").string(), assets::AssetChecks::Game);
+		AssetRegistry::Get().setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
+		AssetRegistry::Get().loadDefinitionsFromFolder((test_support::repoRoot() / "assets" / "world").string(), assets::AssetChecks::Game);
 	}
 
 	std::string firstOfType(AssetType type) {

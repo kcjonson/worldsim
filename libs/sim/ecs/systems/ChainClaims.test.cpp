@@ -32,6 +32,7 @@
 #include "../components/WorkQueue.h"
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
+#include "BuildGoalSystem.h"
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
 #include "ColonyGoalWork.h"
@@ -56,12 +57,17 @@
 #include <world/chunk/SyntheticWorldSampler.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ecs::test {
@@ -109,6 +115,7 @@ namespace ecs::test {
 
 			ai = &world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), kSeed);
 			actions = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kSeed);
+			placements = &world->registerSystem<BuildGoalSystem>();
 		}
 
 		void TearDown() override {
@@ -279,9 +286,10 @@ namespace ecs::test {
 			return GoalTaskRegistry::Get().createGoal(std::move(child));
 		}
 
-		/// One AI update, forcing `colonist` to decide now.
+		/// One AI update, forcing `colonist` to decide now, after the placement goals are kept up as each frame keeps them.
 		void decide(EntityID colonist) {
 			getTask(colonist)->timeSinceEvaluation = 1.0F;
+			placements->update(0.016F);
 			ai->update(0.016F);
 		}
 
@@ -300,6 +308,7 @@ namespace ecs::test {
 			for (EntityID colonist : colonists) {
 				getTask(colonist)->timeSinceEvaluation = 1.0F;
 			}
+			placements->update(0.016F);
 			ai->update(0.016F);
 		}
 
@@ -344,6 +353,19 @@ namespace ecs::test {
 		/// He runs the shipped chain `chain`.
 		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
+		}
+
+		/// The leg of the placing chain he is on: 0 while he fetches the packaged thing, 1 once he has it (walking to its
+		/// spot, or installing it there).
+		[[nodiscard]] uint32_t placingLeg(EntityID colonist) {
+			const ChainProgress& chain = getTask(colonist)->chain;
+			return running(colonist, "place_packaged") && chain.depth == 1 && chain.frames[0].step > 0 ? 1U : 0U;
+		}
+
+		/// The placement goal of the packaged `thing`; 0 while it has none.
+		[[nodiscard]] static uint64_t placementOf(EntityID thing) {
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(thing);
+			return goal != nullptr && goal->type == GoalType::PlacePackaged ? goal->id : 0U;
 		}
 
 		/// The remembered thing or storage container his food chain walks to, by its key; 0 for none.
@@ -399,6 +421,7 @@ namespace ecs::test {
 		std::unique_ptr<World> world;
 		AIDecisionSystem*	   ai = nullptr;
 		ActionSystem*		   actions = nullptr;
+		BuildGoalSystem*	   placements = nullptr;
 		uint32_t			   stoneId = 0;
 		uint32_t			   woodId = 0;
 		uint32_t			   stickId = 0;
@@ -617,13 +640,13 @@ namespace ecs::test {
 
 		decide(colonist);
 		Task& task = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::PlacePackaged);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].targetKind(), TargetKind::Entity);
 		EXPECT_EQ(task.claims[0].target(), static_cast<uint64_t>(packaged));
 
 		act(colonist, itemPos);
-		ASSERT_EQ(task.chainStep, 1);
+		ASSERT_EQ(placingLeg(colonist), 1);
 		EXPECT_TRUE(task.claims.empty()) << "a carried item is possessed";
 	}
 
@@ -659,7 +682,7 @@ namespace ecs::test {
 		world->addComponent<Packaged>(shelf, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
 		act(colonist, itemPos);
 		auto& inventory = *world->getComponent<Inventory>(colonist);
 		ASSERT_EQ(inventory.carryingPackagedEntity, static_cast<uint64_t>(shelf));
@@ -679,8 +702,8 @@ namespace ecs::test {
 
 		world->getComponent<Packaged>(shelf)->targetPosition = glm::vec2{8.0F, 0.0F};
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
-		EXPECT_EQ(getTask(colonist)->placeSourcePosition, stoodAt) << "picked up where it was set down";
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(getTask(colonist)->chain.target.position, stoodAt) << "picked up where it was set down";
 	}
 
 	// A packaged storage container with goods in it, set down where its carrier stands, is listed there in the storage
@@ -715,7 +738,7 @@ namespace ecs::test {
 		ASSERT_EQ(listedAt(), itemPos);
 
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
 		act(colonist, itemPos);
 		ASSERT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(shelf));
 		world->getComponent<Position>(colonist)->value = stoodAt;
@@ -775,9 +798,9 @@ namespace ecs::test {
 		getTask(colonist)->clear();
 		world->getComponent<Position>(colonist)->value = {5.0F, 4.0F};
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_EQ(getTask(colonist)->targetPosition, spot);
-		EXPECT_EQ(getTask(colonist)->chainStep, 1U);
+		EXPECT_EQ(placingLeg(colonist), 1U);
 		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, spot);
 
 		act(colonist, spot);
@@ -799,7 +822,7 @@ namespace ecs::test {
 		const EntityID other = makePackaged({3.0F, 0.0F}, {8.0F, 0.0F});
 		const EntityID holder = createColonist({4.0F, 0.0F});
 		decide(holder);
-		ASSERT_EQ(getTask(holder)->placePackagedEntityId, static_cast<uint64_t>(other));
+		ASSERT_EQ(getTask(holder)->chain.target.entity, other);
 
 		const EntityID carrier = createColonist({0.0F, 0.0F});
 		world->getComponent<Packaged>(carried)->beingCarried = true;
@@ -807,7 +830,7 @@ namespace ecs::test {
 		decide(carrier);
 		bool sawOther = false;
 		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(carrier)->options) {
-			if (option.taskType == TaskType::PlacePackaged && option.placePackagedEntityId == static_cast<uint64_t>(other)) {
+			if (option.taskType == TaskType::Chain && option.chainGoalId == placementOf(other)) {
 				sawOther = true;
 				EXPECT_EQ(option.status, OptionStatus::Reserved);
 				EXPECT_EQ(option.reservedBy, holder);
@@ -815,6 +838,149 @@ namespace ecs::test {
 			}
 		}
 		EXPECT_TRUE(sawOther);
+	}
+
+	// A crate already standing at its spot is installed where it stands, with no lift: the install holds its use, so a
+	// second colonist reads it Reserved and does not walk over too.
+	TEST_F(ChainClaimsTest, ACrateAtItsSpotIsInstalledByOneColonist) {
+		const glm::vec2 spot{3.0F, 0.0F};
+		const EntityID	crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{spot});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+		const EntityID installer = createColonist({0.0F, 0.0F});
+		decide(installer);
+		ASSERT_TRUE(running(installer, "place_packaged"));
+		ASSERT_EQ(placingLeg(installer), 1U) << "nothing to fetch";
+		ASSERT_EQ(getTask(installer)->claims.size(), 1U);
+		EXPECT_EQ(getTask(installer)->claims[0].target(), static_cast<uint64_t>(crate));
+
+		const EntityID other = createColonist({6.0F, 0.0F});
+		decide(other);
+		EXPECT_FALSE(running(other, "place_packaged"));
+		const auto& options = world->getComponent<DecisionTrace>(other)->options;
+		const auto	placement = std::ranges::find(options, placementOf(crate), &EvaluatedOption::chainGoalId);
+		ASSERT_NE(placement, options.end());
+		EXPECT_EQ(placement->status, OptionStatus::Reserved);
+		EXPECT_EQ(placement->reservedBy, installer);
+	}
+
+	// Carrying the thing, the option reads "Delivering", and the card reads the entry's "Placing" throughout.
+	TEST_F(ChainClaimsTest, AColonistCarryingAPlacementReadsDeliveringAndHisCardPlacing) {
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const EntityID	crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{itemPos});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		EXPECT_EQ(describeOption(*world, *world->getComponent<DecisionTrace>(colonist)->getSelected()), "Placing Crate");
+		const std::string* card = ai->workCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Placing");
+		act(colonist, itemPos);
+		decide(colonist);
+		EXPECT_EQ(describeOption(*world, *world->getComponent<DecisionTrace>(colonist)->getSelected()), "Delivering Crate");
+	}
+
+	// A placement cancelled before the lift is let go of at the next decision, its claim with it.
+	TEST_F(ChainClaimsTest, APlacementCancelledBeforeTheLiftIsLetGo) {
+		const EntityID crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{{3.0F, 0.0F}});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		world->getComponent<Packaged>(crate)->targetPosition.reset();
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged"));
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+	}
+
+	// A placement whose crate is destroyed, or installed by another, before he lifts it is let go at the next decision: he
+	// does not walk on to it or to its spot.
+	TEST_F(ChainClaimsTest, APlacementWhoseCrateIsGoneOrInstalledBeforeTheLiftIsLetGo) {
+		const auto crateAt = [&](glm::vec2 at) {
+			const EntityID crate = world->createEntity();
+			world->addComponent<Position>(crate, Position{at});
+			world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+			return crate;
+		};
+		const EntityID destroyed = crateAt({3.0F, 0.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		world->destroyEntity(destroyed);
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged")) << "its crate destroyed";
+
+		const EntityID installed = crateAt({3.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		world->removeComponent<Packaged>(installed);
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged")) << "its crate installed by another";
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+	}
+
+	// A crate given another spot while he carries it is installed at the new spot, a move of a quarter metre included; a
+	// move of several metres sends him there too, never to the spot he set out for.
+	TEST_F(ChainClaimsTest, ACrateGivenAnotherSpotWhileCarriedIsInstalledAtTheNewSpot) {
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const auto		carried = [&](glm::vec2 spot) {
+			 const EntityID crate = world->createEntity();
+			 world->addComponent<Position>(crate, Position{itemPos});
+			 world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			 world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+			 return crate;
+		};
+		const EntityID nudged = carried({8.0F, 0.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		act(colonist, itemPos);
+		ASSERT_EQ(placingLeg(colonist), 1U);
+		const glm::vec2 nudgedSpot{8.25F, 0.0F};
+		world->getComponent<Packaged>(nudged)->targetPosition = nudgedSpot;
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.position, nudgedSpot);
+		act(colonist, nudgedSpot);
+		EXPECT_FALSE(world->hasComponent<Packaged>(nudged));
+		EXPECT_EQ(world->getComponent<Position>(nudged)->value, nudgedSpot) << "installed at the new spot, not a quarter metre off";
+
+		world->getComponent<Position>(colonist)->value = {0.0F, 0.0F};
+		const EntityID moved = carried({8.0F, 0.0F});
+		decide(colonist);
+		act(colonist, itemPos);
+		ASSERT_EQ(placingLeg(colonist), 1U);
+		world->getComponent<Packaged>(moved)->targetPosition = glm::vec2{8.0F, 5.0F};
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.position, glm::vec2(8.0F, 5.0F));
+		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, glm::vec2(8.0F, 5.0F));
+	}
+
+	// A placement's goal follows the spot the player gives its thing, and its option does not rise with the goal's age.
+	TEST_F(ChainClaimsTest, APlacementFollowsItsThingsSpotAndDoesNotAge) {
+		const EntityID crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{{3.0F, 0.0F}});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+		placements->update(0.016F);
+		ASSERT_NE(placementOf(crate), 0U);
+		world->getComponent<Packaged>(crate)->targetPosition = glm::vec2{5.0F, 6.0F};
+		placements->update(0.016F);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(placementOf(crate))->destinationPosition, glm::vec2(5.0F, 6.0F));
+
+		ai->update(600.0F); // ten minutes of the decision's clock, which a goal's age is read from
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+		ASSERT_NE(selected, nullptr);
+		ASSERT_EQ(selected->chainGoalId, placementOf(crate));
+		EXPECT_EQ(selected->taskAgeBonus, 0);
 	}
 
 	// The switch path rewrites a live instance into a smaller record and accepts the need in one
@@ -4044,6 +4210,78 @@ namespace ecs::test {
 		EXPECT_EQ(spotHolder(demolished.blueprint, 0), kInvalidEntity);
 	}
 
+	// A structure ordered demolished with `workDone` of its work left to undo, and its Available Deconstruct goal (what
+	// ConstructionSystem emits once nothing stands on it).
+	EntityID teardownSite(glm::vec2 centre, float workDone, World& world) {
+		const EntityID blueprint = world.createEntity();
+		world.addComponent<Position>(blueprint, Position{centre});
+		StructureBlueprint structure;
+		structure.phase = StructureBlueprint::BuildPhase::Complete;
+		structure.workTotal = 50.0F;
+		structure.workDone = workDone;
+		structure.demolishing = true;
+		world.addComponent<StructureBlueprint>(blueprint, std::move(structure));
+		GoalTask teardown;
+		teardown.type = GoalType::Deconstruct;
+		teardown.owner = GoalOwner::ConstructionGoalSystem;
+		teardown.destinationEntity = blueprint;
+		teardown.destinationPosition = centre;
+		teardown.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(teardown));
+		return blueprint;
+	}
+
+	// A teardown is committed work scored with the colonist's Construction skill and not raised by its goal's age, read
+	// as "Deconstructing structure" with the card "Deconstructing", and takes no claim, so a second colonist takes the
+	// same structure down beside him.
+	TEST_F(ChainClaimsTest, ATeardownIsCommittedWorkScoredBySkillNotAgeAndTakesNoClaim) {
+		ai->update(600.0F); // the goals made next are ten minutes old to the decision
+		ASSERT_GT(assets::PriorityConfig::Get().calculateTaskAgeBonus(600.0F), 0) << "test setup: an aging option would rise";
+		const EntityID structure = teardownSite({0.0F, 6.0F}, 50.0F, *world);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Skills		   skills;
+		skills.setLevel("Construction", 5.0F);
+		world->addComponent<Skills>(colonist, skills);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity, structure);
+		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+		ASSERT_NE(selected, nullptr);
+		EXPECT_EQ(selected->tier, assets::PriorityConfig::Get().decisionRungs().committedWork);
+		EXPECT_FLOAT_EQ(selected->skillLevel, 5.0F);
+		EXPECT_EQ(selected->skillBonus, 50);
+		EXPECT_EQ(selected->taskAgeBonus, 0);
+		EXPECT_EQ(describeOption(*world, *selected), "Deconstructing structure");
+		const std::string* card = ai->workCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Deconstructing");
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+
+		const EntityID second = createColonist({1.0F, 0.0F});
+		decide(second);
+		EXPECT_TRUE(running(second, "deconstruct")) << "nothing holds the structure";
+	}
+
+	// A structure with no work left to undo is offered nobody; a colonist arriving at one whose teardown another finished
+	// ends his chain and decides again at once, with no refusal.
+	TEST_F(ChainClaimsTest, ATeardownWithNoWorkLeftIsNotOfferedAndOneFinishedMeanwhileEndsAtOnce) {
+		const EntityID done = teardownSite({0.0F, 6.0F}, 0.0F, *world);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		const auto&	   options = world->getComponent<DecisionTrace>(colonist)->options;
+		const auto	   teardown = ecs::testing::shippedEntries().findChain("deconstruct");
+		EXPECT_TRUE(std::ranges::none_of(options, [&](const EvaluatedOption& option) { return option.chain == teardown; }));
+		EXPECT_FALSE(running(colonist, "deconstruct"));
+		world->getComponent<StructureBlueprint>(done)->workDone = 20.0F;
+
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		world->getComponent<StructureBlueprint>(done)->workDone = 0.0F;
+		act(colonist, {0.0F, 6.0F});
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
+	}
+
 	// A hungry colonist's food is held only by someone who will eat it. A bush a worker is cutting for a
 	// craft is still its food (no worse off than before claims); a bush another hungry colonist is
 	// walking to is Reserved, and it looks for other food.
@@ -5046,8 +5284,7 @@ namespace ecs::test {
 
 		void SetUp() override {
 			assets::ConstructionRegistry::Get().clear();
-			const std::filesystem::path root =
-				std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
+			const std::filesystem::path root = test_support::repoRoot();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 			ChainClaimsTest::SetUp();
 			world->registerSystem<TimeSystem>();

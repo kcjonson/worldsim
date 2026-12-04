@@ -228,9 +228,7 @@ enum class TaskType : uint8_t {
 	Harvest,	   // Harvesting resources: committed_work if serving a work order, else opportunistic_work
 	Craft,		   // Crafting at a station: committed_work
 	Haul,		   // Moving loose items to storage: committed_work if serving a work order, else opportunistic_work
-	PlacePackaged, // Carrying packaged items to placement: committed_work if serving/carrying, else opportunistic_work
 	Build,		   // Advancing construction on a blueprint: committed_work
-	Deconstruct,   // Tearing down a structure: committed_work
 	Chain		   // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
 };
 
@@ -330,8 +328,8 @@ struct Task {
 	/// just became is not chosen until the decision that follows keeps it.
 	bool deliveryChosen = false;
 
-	/// For Build/Deconstruct tasks: the blueprint entity whose StructureBlueprint is
-	/// advanced. The target position (build work slot) is carried in targetPosition.
+	/// For Build tasks: the blueprint entity whose StructureBlueprint is advanced. The target
+	/// position (build work slot) is carried in targetPosition.
 	uint64_t buildBlueprintEntityId = 0;
 
 	/// For a Build task on a foundation: the index of the builder spot it holds (GoalTask::builderSpots),
@@ -339,14 +337,7 @@ struct Task {
 	/// no spots (a wall, an opening) and for every other task.
 	uint16_t builderSlot = kAnySlot;
 
-	/// For PlacePackaged tasks: packaged entity to carry and placement target
-	uint64_t  placePackagedEntityId = 0;		   // Entity ID of the packaged item to carry
-	glm::vec2 placeSourcePosition{0.0F, 0.0F};	   // Where the packaged item currently is
-	glm::vec2 placeTargetPosition{0.0F, 0.0F};	   // Where to place it (from Packaged.targetPosition)
-	std::optional<float> placeTargetRotation;	   // The turn to place it at, taken with the position (Packaged.targetRotation)
-
-	/// Step within a two-leg chain (Haul pickup then deposit, PlacePackaged pickup then place): 0 on
-	/// the first leg, 1 once the goods are in hand. A mid-chain provisioning task is classified on
+	/// Step within a haul's two legs (pickup then deposit): 0 on the first leg, 1 once the goods are in hand. A mid-chain provisioning task is classified on
 	/// committed_work in the (tier, score) arbitration (see colonist-task-arbitration.md).
 	uint8_t chainStep = 0;
 
@@ -520,10 +511,6 @@ struct Task {
 		deliveryChosen = false;
 		buildBlueprintEntityId = 0;
 		builderSlot = kAnySlot;
-		placePackagedEntityId = 0;
-		placeSourcePosition = glm::vec2{0.0F, 0.0F};
-		placeTargetPosition = glm::vec2{0.0F, 0.0F};
-		placeTargetRotation.reset();
 		chainStep = 0;
 		chain = ChainProgress{};
 		boundForSleep = false;

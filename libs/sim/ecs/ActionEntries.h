@@ -16,15 +16,12 @@
 // while the sim does another: anything else in a factory's entry is a load error naming the file, the entry, and the
 // element. Every entry's `interruptable` and `hands` (left out, any) are read as written. Besides those, each reads:
 //
-// - pickup, withdraw, pickup_packaged (Pickup, Withdraw, PickupPackaged): `seconds`; one `<take>` without `clears`;
-//   `on` of loose_item, storage, and packaged.
+// - pickup, withdraw (Pickup, Withdraw): `seconds`; one `<take>` without `clears`; `on` of loose_item and storage.
 // - harvest (Harvest): `workFrom="durability"` with `skill`; one `<take>` without `clears` (the site clear's own entry
 //   carries it); `on="harvestable"`.
 // - craft (Craft): `workFrom="job"`; one `<craft>`.
 // - deposit (Deposit): `seconds`; one `<put>`.
-// - place_packaged (PlacePackaged): `seconds`; one `<install>`.
-// - build, deconstruct (Build, Deconstruct): open-ended; one `<work rate direction>`, up and down, the rate the skill
-//   whose level sets the work rate.
+// - build (Build): open-ended; one `<work rate direction>`, up, the rate the skill whose level sets the work rate.
 //
 // Every other entry, the ones chains run, is checked by the engine's rules only and read as written. Any other effect,
 // attribute, or value is refused.
@@ -144,9 +141,6 @@ namespace ecs {
 		Craft,
 		Deposit,
 		Build,
-		Deconstruct,
-		PickupPackaged,
-		PlacePackaged,
 		Count
 	};
 
@@ -173,9 +167,6 @@ namespace ecs {
 		[[nodiscard]] const ActionValues& craft() const { return of(FactoryAction::Craft); }
 		[[nodiscard]] const ActionValues& deposit() const { return of(FactoryAction::Deposit); }
 		[[nodiscard]] const ActionValues& build() const { return of(FactoryAction::Build); }
-		[[nodiscard]] const ActionValues& deconstruct() const { return of(FactoryAction::Deconstruct); }
-		[[nodiscard]] const ActionValues& pickupPackaged() const { return of(FactoryAction::PickupPackaged); }
-		[[nodiscard]] const ActionValues& placePackaged() const { return of(FactoryAction::PlacePackaged); }
 	};
 
 	struct ActionEntriesLoad {

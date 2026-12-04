@@ -199,12 +199,21 @@ class StorageContainerRoomCache {
 	std::vector<Slot> slots;
 };
 
+/// A colonist's level in one skill and the bonus it gives a work option's score (priority-config.md).
+struct SkillBonus {
+	float	level = 0.0F;
+	int16_t bonus = 0;
+
+	/// The level `skills` holds in `skillName` and its bonus; none with no skills.
+	[[nodiscard]] static SkillBonus of(const struct Skills* skills, const std::string& skillName);
+};
+
 /// What every colonist deciding in one update reads alike of the colony's work: the stations with a
-/// job and whether their stores hold its inputs, the blueprints ready to build or tear down, the
-/// packaged furniture awaiting placement, and the lower-priority storage containers a storage goal may pull an item
-/// from. Each is worked out the first time a colonist asks in an update; the colonist's own parts
-/// (claims, distance, carry) are applied on top. A colonist inside the update that puts goods in a storage container
-/// (storeOrDrop) or sets furniture down changes what feeds them, and has them worked out again.
+/// job and whether their stores hold its inputs, the blueprints ready to build, and the
+/// lower-priority storage containers a storage goal may pull an item from. Each is worked out the first time a
+/// colonist asks in an update; the colonist's own parts (claims, distance, carry) are applied on top. A colonist inside
+/// the update that puts goods in a storage container (storeOrDrop) changes what feeds them, and has them worked out
+/// again.
 class SharedWork {
   public:
 	/// A new update: nothing worked out yet.
@@ -212,9 +221,6 @@ class SharedWork {
 
 	/// A storage container's contents changed inside the update.
 	void storageContainerChanged();
-
-	/// A packaged item was set down inside the update.
-	void packagesChanged() { packagesBuilt = false; }
 
 	struct Station {
 		EntityID	entity = kInvalidEntity;
@@ -229,8 +235,8 @@ class SharedWork {
 		uint64_t			   goalId = 0;
 		EntityID			   blueprint = kInvalidEntity;
 		glm::vec2			   position{0.0F, 0.0F};
-		std::vector<glm::vec2> builderSpots; // the Build goal's (GoalTask::builderSpots); none on a teardown site
-		std::vector<construction::WallStand> wallStands; // the Build goal's (GoalTask::wallStands); none on a teardown site
+		std::vector<glm::vec2> builderSpots; // the Build goal's (GoalTask::builderSpots)
+		std::vector<construction::WallStand> wallStands; // the Build goal's (GoalTask::wallStands)
 
 		// Worked out by builderSpotStand, a spot at a time as colonists ask.
 		struct SpotStand {
@@ -258,19 +264,6 @@ class SharedWork {
 	[[nodiscard]] std::optional<glm::vec2> wallStandPoint(
 		std::size_t site, std::size_t side, float agentRadius, const NavigationSystem& nav
 	);
-	/// Available Deconstruct goals whose blueprint has work to undo, in goal order.
-	[[nodiscard]] const std::vector<Site>& teardownSites(World& world);
-
-	struct Package {
-		EntityID  entity = kInvalidEntity;
-		glm::vec2 position{0.0F, 0.0F};
-		glm::vec2			 target{0.0F, 0.0F};
-		std::optional<float> targetRotation; // Packaged::targetRotation, taken with the target
-		bool				 beingCarried = false;
-	};
-	/// Packaged items with a placement target, in view order.
-	[[nodiscard]] const std::vector<Package>& packages(World& world);
-
 	struct PullSource {
 		EntityID  container = kInvalidEntity;
 		glm::vec2 position{0.0F, 0.0F};
@@ -289,12 +282,8 @@ class SharedWork {
   private:
 	std::vector<Station> stationList;
 	std::vector<Site>	 buildList;
-	std::vector<Site>	 teardownList;
-	std::vector<Package> packageList;
 	bool				 stationsBuilt = false;
 	bool				 buildSitesBuilt = false;
-	bool				 teardownSitesBuilt = false;
-	bool				 packagesBuilt = false;
 
 	struct PullEntry {
 		uint64_t goalId = 0;
@@ -316,6 +305,11 @@ struct ChainOffer {
 	assets::EntryHandle<assets::OrderEntry> order;
 	/// The work entry takes its source from what the creature carries toward the root (the carry-in).
 	bool carriesIn = false;
+	/// A work option rises within its rung with its goal's age; a work entry with `ages="false"` does not.
+	bool ages = true;
+	/// Its destination is the spot a player gave a packaged thing: the running chain is this option only while it
+	/// walks to that very spot, so a spot moved by any distance is another trip.
+	bool exactDestination = false;
 	/// The needs it serves, a bit per slot of the colonist's need list.
 	NeedMask needs = 0;
 	/// The first step's target the decision resolved, and a work option's source and destination.
@@ -467,6 +461,12 @@ public:
 
 	/// The card text of the idle row whose chain `task` runs; none for any other task, or a row that gives none.
 	[[nodiscard]] const std::string* idleCardOf(const Task& task) const;
+
+	/// The card text of the work entry whose chain `task` runs; none for any other task, or an entry that gives none.
+	[[nodiscard]] const std::string* workCardOf(const Task& task) const;
+
+	/// `task` runs a work entry whose chain installs (a placement).
+	[[nodiscard]] bool installsWork(const Task& task) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -649,9 +649,10 @@ private:
 	/// more than was abandoned, and never what his claims still carry (task-claims.md, Cargo whose delivery ends).
 	void setDownAbandonedCargo(EntityID entity, struct Task& task, struct Inventory& inventory);
 
-	/// Switching to anything but placing the packaged item it carries, or a need its hands are free for:
-	/// set the item down where it stands, still packaged, for whoever places it next.
-	void setDownUnplacedFurniture(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected);
+	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
+	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on
+	/// the nearest valid ground off a site, for whoever places it next.
+	void setDownCarriedPackage(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected);
 
 	/// A colonist put goods away in `container` inside this update: what the caches hold for it is read again.
 	void storageContainerChanged(EntityID container);
@@ -717,8 +718,23 @@ private:
 		/// The goal type it offers itself for; none for a care goal, which the sim does not make.
 		std::optional<GoalType> goalType;
 		/// The claim kinds the step acting on its source names, as bits of assets::ClaimKind.
-		uint8_t		claimsOnSource = 0;
+		uint8_t claimsOnSource = 0;
+		/// The claim kinds the steps acting on the option's target name, as bits of assets::ClaimKind.
+		uint8_t claimsOnTarget = 0;
+		/// A step of its chain, or of a chain it runs, installs: it places a packaged thing.
+		bool installs = false;
+		/// The action of the first `do` its chain performs (through `have` and `run` steps) that names one action, whose
+		/// skill its option scores with; and the option target that `do` acts on (its `on`, else what the `go` before it
+		/// walks to), on which a `<work>` is offered only where its guards let it start. Unset when there is none.
+		assets::EntryHandle<assets::ActionEntry> acting;
+		std::optional<assets::StepTarget>		 actingOn;
+		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
+		/// thing), else its category's label.
 		const char* label = "";
+		const char* carrying = "";
+		/// The option reads as its text whole, the entry giving it: `label`, and `carrying` while he carries the thing.
+		bool wholeLabel = false;
+		bool wholeCarrying = false;
 	};
 
 	/// One chain a deciding colonist's seeking needs name, and the needs that name it.

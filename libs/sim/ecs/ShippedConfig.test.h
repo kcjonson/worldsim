@@ -11,9 +11,11 @@
 
 #include <conditions/ConditionVocabulary.h>
 #include <conditions/RowConditions.h>
+#include <test-support/RepoRoot.h>
 
 #include <assets/CreatureConfigFiles.h>
 #include <assets/EntryLoader.h>
+#include <assets/PriorityConfig.h>
 #include <assets/ShippedEntries.test.h>
 #include <assets/TraitRegistry.h>
 
@@ -29,10 +31,7 @@
 namespace ecs::testing {
 
 	inline std::filesystem::path repoConfig() {
-		// <root>/libs/sim/ecs/ShippedConfig.test.h -> <root>/assets/config. Normalized first: included as
-		// "../ShippedConfig.test.h", __FILE__ can keep the "..".
-		return std::filesystem::path(__FILE__).lexically_normal().parent_path().parent_path().parent_path().parent_path() / "assets" /
-			   "config";
+		return test_support::repoRoot() / "assets" / "config";
 	}
 
 	inline std::filesystem::path repoHuman() {
@@ -66,14 +65,23 @@ namespace ecs::testing {
 
 	inline const assets::EntryLibrary& shippedEntries();
 
-	/// The shipped condition vocabulary with no chain ids and the shipped library's need ids, built once for the binary.
+	/// The shipped library's chain ids, by index, which current_task() and the task groups name.
+	inline std::vector<std::string> shippedChainIds() {
+		std::vector<std::string> ids;
+		for (const assets::ChainEntry& chain : shippedEntries().chains) {
+			ids.push_back(chain.id);
+		}
+		return ids;
+	}
+
+	/// The shipped condition vocabulary with the shipped library's chain ids and need ids, built once for the binary.
 	inline const conditions::ConditionVocabulary& shippedVocabulary() {
 		static const std::unique_ptr<conditions::ConditionVocabulary> vocabulary = [] {
 			auto								  built = std::make_unique<conditions::ConditionVocabulary>();
 			std::vector<assets::ConditionKindDef> kinds;
 			stopOnErrors(
 				"condition vocabulary",
-				loadConditionVocabulary(*built, kinds, repoConfig() / "conditions", shippedTraits(), {}, shippedEntries().needIds)
+				loadConditionVocabulary(*built, kinds, repoConfig() / "conditions", shippedTraits(), shippedChainIds(), shippedEntries().needIds)
 			);
 			return built;
 		}();
@@ -105,11 +113,14 @@ namespace ecs::testing {
 		return attributes;
 	}
 
-	/// The shipped behavior library, loaded once. It is given no ladder: the shipped entries hold no work entry, the
-	/// one reader of the rungs.
+	/// The shipped behavior library, loaded once, its work entries' rungs read against the shipped ladder (which is
+	/// loaded into PriorityConfig for it).
 	inline const assets::EntryLibrary& shippedEntries() {
 		static const assets::EntryLibrary library = [] {
-			const assets::testing::ShippedEntrySources shipped = assets::testing::shippedEntrySources({});
+			if (!assets::PriorityConfig::Get().loadFromFile(repoConfig() / "arbitration", "priority-tuning.xml")) {
+				stopOnErrors("arbitration", assets::PriorityConfig::Get().problems());
+			}
+			const assets::testing::ShippedEntrySources shipped = assets::testing::shippedEntrySources(assets::PriorityConfig::Get().rungs());
 			stopOnErrors("creature folders", shipped.errors);
 			assets::EntryLoad load = assets::loadEntries(shipped.sources);
 			stopOnErrors("entries", load.errors);

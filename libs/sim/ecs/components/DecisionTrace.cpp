@@ -1,5 +1,6 @@
 #include "DecisionTrace.h"
 
+#include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "Appearance.h"
 #include "Colonist.h"
@@ -51,6 +52,20 @@ namespace ecs {
 			return text;
 		}
 
+		/// An entry's own text for its option, its `{}` naming the thing the option's goal works on (a packaged thing, by
+		/// its label), or "item" when that thing has no appearance.
+		std::string entryText(const World& world, const assets::AssetRegistry& registry, const EvaluatedOption& option) {
+			std::string		  text = option.reason;
+			const std::size_t at = text.find("{}");
+			if (at == std::string::npos) {
+				return text;
+			}
+			const GoalTask* goal = option.chainGoalId != 0 ? GoalTaskRegistry::Get().getGoal(option.chainGoalId) : nullptr;
+			const auto*		appearance = goal != nullptr ? world.getComponent<Appearance>(goal->destinationEntity) : nullptr;
+			text.replace(at, 2, appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item"));
+			return text;
+		}
+
 		/// A chain option names its entry by the entry's label (the need, the work's category, the idle row's behavior). A
 		/// need's reads as describeNeed words it; any other names its target when the target's definition has a label.
 		std::string describeChain(const World& world, const assets::AssetRegistry& registry, const EvaluatedOption& option) {
@@ -59,7 +74,7 @@ namespace ecs {
 				return describeNeed(world, option, option.reason);
 			}
 			if (option.wholeReason) {
-				return option.reason;
+				return entryText(world, registry, option);
 			}
 			std::string text = option.reason;
 			if (option.needsServed > 0) {
@@ -118,13 +133,7 @@ namespace ecs {
 					const std::string label = assets::RecipeRegistry::Get().labelOf(option.craftRecipeDefName);
 					return std::vformat(option.reason, std::make_format_args(label));
 				}
-				case TaskType::PlacePackaged: {
-					const auto*		   appearance = world.getComponent<Appearance>(static_cast<EntityID>(option.placePackagedEntityId));
-					const std::string name = appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item");
-					return std::vformat(option.reason, std::make_format_args(name));
-				}
 				case TaskType::Build:
-				case TaskType::Deconstruct:
 				case TaskType::None:
 					break;
 				case TaskType::Chain:

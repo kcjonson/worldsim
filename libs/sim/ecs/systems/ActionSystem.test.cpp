@@ -39,13 +39,50 @@
 
 #include <construction/ConstructionWorld.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 namespace ecs::test {
 
 constexpr uint32_t kTestRngSeed = 42;
+
+/// The shipped placing chain started on `colonist` for the packaged `thing`, as the decision's placement option starts
+/// it: the thing where it lies is the target, `spot` and `turn` the destination. `chains` is wired into the world's
+/// ActionSystem the first time.
+ChainRun startPlacing(
+	World& world, ecs::testing::WiredChains& chains, EntityID colonist, EntityID thing, glm::vec2 spot, std::optional<float> turn = std::nullopt
+) {
+	if (chains.evaluator == nullptr) {
+		chains = ecs::testing::WiredChains::of(ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary());
+		EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+		ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
+	}
+	const glm::vec2 at = world.getComponent<Position>(thing)->value;
+	ChainTarget		target;
+	target.kind = ChainTarget::Kind::Entity;
+	target.entity = thing;
+	target.position = at;
+	target.goal = at;
+	ChainTarget destination;
+	destination.kind = ChainTarget::Kind::Place;
+	destination.position = spot;
+	destination.goal = spot;
+	destination.turn = turn;
+	return ecs::testing::startChainAt(
+		world, ecs::testing::shippedEntries(), colonist, "place_packaged", 0,
+		{.target = target, .destination = destination, .entryKind = ChainEntryKind::Work}
+	);
+}
 
 // =============================================================================
 // harvestWorkRate (pure helper)
@@ -779,7 +816,8 @@ class ActionSystemGoalTest : public ::testing::Test {
 		return entity;
 	}
 
-	std::unique_ptr<World> world;
+	ecs::testing::WiredChains placing;
+	std::unique_ptr<World>	  world;
 };
 
 // A cut toward a root becomes its own deposit leg the moment it lands: the Harvest task turns into a
@@ -1653,9 +1691,8 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 		<< "Colonist keeps the armful remainder beyond the haul quantity";
 }
 
-// End-to-end PlacePackaged: a crate the player has placed (its targetPosition set) gets a goal
-// from BuildGoalSystem, then the two-phase PlacePackaged pipeline installs it -- the Packaged
-// component is removed and the entity's Position ends at the target.
+// End-to-end placing: a crate the player has placed (its targetPosition set) gets a goal from BuildGoalSystem, then the
+// placing chain lifts and installs it -- the Packaged component is removed and the entity's Position ends at the target.
 TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	auto& registry = GoalTaskRegistry::Get();
 	world->registerSystem<BuildGoalSystem>(); // raises the PlacePackaged goal from the Packaged entity
@@ -1674,8 +1711,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	packaged.targetRotation = kTargetTurn;
 	world->addComponent<ecs::Packaged>(container, packaged);
 
-	// BuildGoalSystem throttles to every 30 frames; pump past that so it raises the place goal
-	// from the placed crate.
+	// Pump a few frames, as the game runs, so BuildGoalSystem raises the place goal from the placed crate.
 	for (int i = 0; i < 35; ++i) {
 		world->update(0.016F);
 	}
@@ -1683,22 +1719,16 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	ASSERT_NE(placeGoal, nullptr) << "BuildGoalSystem must raise a PlacePackaged goal from the Packaged entity";
 	EXPECT_EQ(placeGoal->type, GoalType::PlacePackaged);
 
-	// Drive the existing two-phase pipeline. A colonist standing at the storage container runs PickupPackaged,
-	// then (teleported to the target, as the movement layer would deliver it) runs PlacePackaged.
-	// This is the same task the AI would assign from the goal above; we step it deterministically.
+	// Drive the placing chain. A colonist standing at the storage container lifts it, then (teleported to the target,
+	// as the movement layer would deliver it) installs it. This is the chain the AI would start from the goal above; we
+	// step it deterministically.
 	auto  colonist = createColonist(sourcePos);
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::PlacePackaged;
-	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(container);
-	task->placeSourcePosition = sourcePos;
-	task->placeTargetPosition = targetPos;
-	task->placeTargetRotation = kTargetTurn;
-	task->targetPosition = sourcePos; // phase 1: at the source
+	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos, kTargetTurn), ChainRun::Running);
 
-	// --- Phase 1: PickupPackaged ---
-	world->update(0.1F); // start PickupPackaged
-	world->update(2.0F); // complete it (clears hands, marks beingCarried, advances to phase 2)
+	// --- The lift ---
+	world->update(0.1F); // start the lift
+	world->update(2.0F); // complete it (clears hands, marks beingCarried, walks on to the spot)
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	ASSERT_TRUE(inventory->carryingPackagedEntity.has_value()) << "phase 1 must pick the storage container up";
 	EXPECT_EQ(inventory->carryingPackagedEntity.value(), static_cast<uint64_t>(container));
@@ -1707,13 +1737,13 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	world->getComponent<ecs::Packaged>(container)->targetPosition = glm::vec2{6.0F, 6.0F};
 	world->getComponent<ecs::Packaged>(container)->targetRotation = 2.5F;
 
-	// --- Phase 2: arrive at the target and PlacePackaged ---
+	// --- Arrive at the target and install ---
 	world->getComponent<Position>(colonist)->value = targetPos;
 	task->state = TaskState::Arrived;
 	task->targetPosition = targetPos;
 	world->getComponent<Action>(colonist)->clear();
 
-	world->update(0.1F); // start PlacePackaged
+	world->update(0.1F); // start the install
 	world->update(2.0F); // complete it (installs: moves entity to target, removes Packaged)
 
 	// Installed: the Packaged component is gone and the entity sits at the target.
@@ -1749,15 +1779,9 @@ TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->rightHand = ItemStack{"AxePrimitive", 1};
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::PlacePackaged;
-	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(container);
-	task->placeSourcePosition = targetPos;
-	task->placeTargetPosition = targetPos;
-	task->targetPosition = targetPos;
+	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
 
-	world->update(0.1F); // source == target: starts PlacePackaged directly, no pickup
+	world->update(0.1F); // source == target: starts the install directly, no lift
 	world->update(2.0F); // complete the install
 
 	EXPECT_EQ(world->getComponent<ecs::Packaged>(container), nullptr) << "the storage container still installs";
@@ -1784,12 +1808,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedStorageContainerLeave
 	inventory->rightHand = ItemStack{"StorageBox", 1};
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::PlacePackaged;
-	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(container);
-	task->placeSourcePosition = targetPos;
-	task->placeTargetPosition = targetPos;
-	task->targetPosition = targetPos;
+	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -1822,15 +1841,10 @@ TEST_F(ActionSystemGoalTest, PickupPackagedOfAStorageContainerAlreadyCarriedTake
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->rightHand = ItemStack{"AxePrimitive", 1};
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::PlacePackaged;
-	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(container);
-	task->placeSourcePosition = sourcePos;
-	task->placeTargetPosition = targetPos;
-	task->targetPosition = sourcePos;
+	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
 
 	world->update(0.1F);
-	ASSERT_EQ(world->getComponent<Action>(colonist)->type, ActionType::PickupPackaged);
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "pickup_packaged"));
 	world->getComponent<ecs::Packaged>(container)->beingCarried = true;
 	world->update(2.0F);
 
@@ -1930,7 +1944,7 @@ class FellingTest : public ::testing::Test {
 	}
 
 	// Seat a 14-unit Wood armful (mirrored across both hands) on the colonist at (1, 1), then run
-	// a PickupPackaged of a shelf there, which has to free both hands of the wood. Returns the shelf.
+	// the placing chain's lift of a shelf there, which has to free both hands of the wood. Returns the shelf.
 	EntityID pickUpPackagedHoldingWood(EntityID colonist) {
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		inventory->leftHand = ItemStack{"Wood", 14};
@@ -1941,19 +1955,10 @@ class FellingTest : public ::testing::Test {
 		world->addComponent<Appearance>(packaged, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world->addComponent<Packaged>(packaged, Packaged{glm::vec2{5.0F, 5.0F}, false});
 
-		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::PlacePackaged;
-		task->state = TaskState::Arrived;
-		task->placePackagedEntityId = static_cast<uint64_t>(packaged);
-		task->placeSourcePosition = {1.0F, 1.0F};
-		task->placeTargetPosition = {5.0F, 5.0F};
-		task->targetPosition = {1.0F, 1.0F};
-
-		auto* action = world->getComponent<Action>(colonist);
-		*action = Action::PickupPackaged(ecs::testing::shippedActions(), static_cast<uint64_t>(packaged), {1.0F, 1.0F});
+		EXPECT_EQ(startPlacing(*world, placing, colonist, packaged, {5.0F, 5.0F}), ChainRun::Running);
 
 		world->update(0.1F); // start
-		world->update(2.0F); // complete (PickupPackaged duration 1.5s) -> clears hands, picks up shelf
+		world->update(2.0F); // complete (the lift's 1.5s) -> clears hands, picks up shelf
 		return packaged;
 	}
 
@@ -1968,7 +1973,8 @@ class FellingTest : public ::testing::Test {
 		return container;
 	}
 
-	std::unique_ptr<World> world;
+	ecs::testing::WiredChains placing;
+	std::unique_ptr<World>	  world;
 	int					   dropCalls = 0;
 	int					   removeCalls = 0;
 	uint32_t			   lastDropQty = 0;
@@ -2087,7 +2093,7 @@ TEST_F(FellingTest, HeldAxeFallsBackToPackWhenBeltFull) {
 	EXPECT_EQ(removeCalls, 1) << "Tree felled";
 }
 
-// Regression: a wood-carrying colonist tasked with a PlacePackaged (no empty-hands
+// Regression: a wood-carrying colonist placing a packaged thing (no empty-hands
 // precondition) must not duplicate the armful. A 14-Wood armful is one stack mirrored across
 // both hands, so clearing each hand on its own would get rid of 28. The armful is put away or,
 // with no storage in reach (as here), dropped ONCE, as one loose pile of exactly 14.
@@ -2138,8 +2144,7 @@ class FellingWallTest : public FellingTest {
   protected:
 	void SetUp() override {
 		FellingTest::SetUp();
-		const std::filesystem::path root =
-			std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
+		const std::filesystem::path root = test_support::repoRoot();
 		assets::ConstructionRegistry::Get().clear();
 		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 		world->registerSystem<VisionSystem>().setConstructionWorld(&constructionWorld);

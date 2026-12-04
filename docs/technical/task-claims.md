@@ -453,12 +453,15 @@ packaged item is never put down as a pile (Chain_PlaceItem, below).
 
 ### Chain_PlaceItem
 
-Accept records Use(packaged entity), unless the colonist already carries it. Pickup drops it (the item
-is now possessed). The placement target is fixed on the packaged item, so no slot is needed.
+The placing chain (`place_packaged`) names Use(packaged entity) on its lift, which its `have` runs only while the
+colonist neither carries the item nor finds it already at its spot, and on its install. Both are one claim, taken at
+selection unless he carries the item; the lift completing releases it, since a carried item is possessed, and an item
+already at its spot is held from selection to the install's end. The placement target is fixed on the packaged item, so
+no slot is needed.
 
 A carrier whose decision picks anything but placing the item it carries, or a need whose action leaves
 the hands free (sleep), sets the item down where it stands, still packaged and no longer carried
-(`AIDecisionSystem::setDownUnplacedFurniture`): its placement was cancelled, its target became
+(the set-down hands rule, `AIDecisionSystem::setDownCarriedPackage`): its placement was cancelled, its target became
 unreachable, or other work outranks it. Once a placement is offered again, a colonist picks it up from
 there. The pickup is offered only while the placement target is reachable, so a carrier with no way to
 the target does not pick the item up again only to set it down.
@@ -498,7 +501,7 @@ footprint), its placement, if it has one, unchanged. The move decides "on the fo
 position, while the app's set-down rule tests the packaged footprint centre (the position less 0.375 m
 in y), so an item whose position lies up to 0.375 m outside an edge on the +y side is left in place.
 Three are left where they are: one a colonist
-carries (its position is where it was picked up), one a colonist's PlacePackaged task is on its way to
+carries (its position is where it was picked up), one a colonist's placing chain is on its way to
 fetch (moving it would leave his pickup at the old spot; he carries it off, and once he is carrying it he
 sets it down off the site if he drops the job, but if he drops the job before picking it up it stays
 on the site and is built over), and one whose placement is on the footprint (it is installed there). None of that
@@ -1088,10 +1091,10 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
 - Workers: the task panel's "Working" status names every colonist whose current task serves the row,
   in view order, one or two names joined with ", " and more as the first two then "+N" ("Alice, Bob
   +2"). A cut or a haul serves the goal it was picked through (a carry-in and a cut's deposit leg name
-  their root); a build, teardown, craft, or placement serves the goal of its own type whose
-  destination it works, so the Build umbrella names its builders, a Deconstruct row those tearing
-  its structure down, a Craft row its crafter, and a clear row its clearers. A suspended record is
-  not current work.
+  their root); a build or craft serves the goal of its own type whose destination it works, and a
+  work chain (a teardown, a placement) the goal it was offered for, so the Build umbrella names its
+  builders, a Deconstruct row those tearing its structure down, a Craft row its crafter, and a clear
+  row its clearers. A suspended record is not current work.
 - Quantities: a cut or haul row toward one item adds what is on its way toward its root and what the
   root still needs beyond that. On the way is the claim index's in-flight for the root and item
   (`ClaimIndex::inFlight`, excluding no one), so it is what the AI counts as coming: a sleeping
@@ -1104,9 +1107,9 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
 - Known to: a row nobody works names the colonists whose last decision offered work toward it, "known
   to Alice, Bob", by the same two-then-"+N" rule. Offered means an option for the goal chosen,
   available, held by another colonist, or blocked only by the colonist's own carry. A cut or a haul is
-  for the goal it was picked through; a build, craft, or placement is for the goal of its type whose
-  destination it works, the goal the Working status names it under. A teardown is counted the same way
-  toward the Deconstruct goal on its structure.
+  for the goal it was picked through; a build or craft is for the goal of its type whose destination it
+  works, and a work chain's option (a teardown's, a placement's) for the goal it was offered for, the
+  goal the Working status names it under.
 - Teardown: a structure ordered torn down shows one "Deconstruct structure" row, its Deconstruct goal,
   from the next ConstructionSystem pass after the order (it creates and retires the goal) until the
   work is done; a Deconstruct goal whose blueprint is gone or has no work left is not listed, even

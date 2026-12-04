@@ -12,6 +12,7 @@
 #include "TimeSystem.h"
 
 #include "../ActionEntries.h"
+#include "../ChainEntries.h"
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
@@ -25,8 +26,10 @@
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/PlayerOrder.h"
+#include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/StructureBlueprint.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
 
@@ -94,9 +97,11 @@ namespace ecs {
 			return hashWorldEntity(target.position, 0);
 		}
 
-		/// The claim kinds the step acting on a work entry's source names: the `do` after a `go to="source"` with no `on`,
-		/// or a `do on="source"`, in the chain and the chains it runs.
-		[[nodiscard]] uint8_t claimsOnSource(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
+		/// The claim kinds the steps acting on the option's target `which` name: the `do` after a `go to` it with no `on`,
+		/// or a `do on` it, in the chain and the chains it runs.
+		[[nodiscard]] uint8_t claimsOn(
+			const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, assets::StepTarget which, uint8_t depth
+		) {
 			uint8_t claims = 0;
 			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
 				return claims;
@@ -104,15 +109,15 @@ namespace ecs {
 			const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
 			for (std::size_t index = 0; index < steps.size(); ++index) {
 				const assets::ChainStep& step = steps[index];
-				if (const auto* go = std::get_if<assets::GoStep>(&step.step); go != nullptr && go->to == assets::StepTarget::Source) {
+				if (const auto* go = std::get_if<assets::GoStep>(&step.step); go != nullptr && go->to == which) {
 					const auto* next = index + 1 < steps.size() ? std::get_if<assets::DoStep>(&steps[index + 1].step) : nullptr;
 					claims |= next != nullptr && !next->on ? next->claims : uint8_t{0};
-				} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step); doStep != nullptr && doStep->on == assets::StepTarget::Source) {
+				} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step); doStep != nullptr && doStep->on == which) {
 					claims |= doStep->claims;
 				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step)) {
-					claims |= claimsOnSource(library, have->fetch.handle, static_cast<uint8_t>(depth + 1));
+					claims |= claimsOn(library, have->fetch.handle, which, static_cast<uint8_t>(depth + 1));
 				} else if (const auto* run = std::get_if<assets::RunStep>(&step.step)) {
-					claims |= claimsOnSource(library, run->chain.handle, static_cast<uint8_t>(depth + 1));
+					claims |= claimsOn(library, run->chain.handle, which, static_cast<uint8_t>(depth + 1));
 				}
 			}
 			return claims;
@@ -126,6 +131,23 @@ namespace ecs {
 				return std::ranges::any_of(entry.members, [&](const auto& member) { return performs<Effect>(library, member.handle); });
 			}
 			return std::ranges::any_of(entry.effects, [](const assets::EffectRow& row) { return std::holds_alternative<Effect>(row); });
+		}
+
+		/// A `do` of the chain, or of a chain it runs or fetches with, performs an action that installs.
+		[[nodiscard]] bool installsIn(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
+			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
+				return false;
+			}
+			return std::ranges::any_of(library.chains[chain.index].steps, [&](const assets::ChainStep& step) {
+				if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
+					return performs<assets::InstallEffect>(library, doStep->action.handle);
+				}
+				if (const auto* have = std::get_if<assets::HaveStep>(&step.step)) {
+					return installsIn(library, have->fetch.handle, static_cast<uint8_t>(depth + 1));
+				}
+				const auto* run = std::get_if<assets::RunStep>(&step.step);
+				return run != nullptr && installsIn(library, run->chain.handle, static_cast<uint8_t>(depth + 1));
+			});
 		}
 
 		/// The chain's first step is a `do` whose action consumes, which it performs where the creature stands.
@@ -310,6 +332,10 @@ namespace ecs {
 		const auto keyed = [](const ChainTarget& target) {
 			return target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
 		};
+		// A packaged thing's spot is the player's exact pick: moved at all, the trip is another one (a turn alone is not).
+		if (offer.exactDestination && progress.destination.position != offer.destination.position) {
+			return false;
+		}
 		const bool needTargetMoved = offer.kind == ChainEntryKind::Need && !offer.onLaterLeg && keyed(offer.first) &&
 									 keyed(progress.stepTarget) && !sameChainTarget(offer.first, progress.stepTarget);
 		if (sameEntry && !needTargetMoved && progress.goal.goalId == offer.goal.goalId && progress.goal.item == offer.goal.item &&
@@ -497,10 +523,19 @@ namespace ecs {
 		workChains.clear();
 		for (const assets::WorkEntry& work : entries.work) {
 			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
+			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
+			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle);
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
-				.claimsOnSource = claimsOnSource(entries, work.chain.handle, 0),
-				.label = category.label.empty() ? category.id.c_str() : category.label.c_str(),
+				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
+				.claimsOnTarget = claimsOn(entries, work.chain.handle, assets::StepTarget::Target, 0),
+				.installs = installsIn(entries, work.chain.handle, 0),
+				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
+				.actingOn = acting.has_value() ? acting->on : std::nullopt,
+				.label = label,
+				.carrying = work.carrying.empty() ? label : work.carrying.c_str(),
+				.wholeLabel = !work.label.empty(),
+				.wholeCarrying = !work.carrying.empty() || !work.label.empty(),
 			});
 		}
 		offersChains = !workChains.empty() || !entries.orders.empty() || std::ranges::any_of(creatureChains, [](const CreatureChains& chains) {
@@ -943,6 +978,21 @@ namespace ecs {
 		return &row->card;
 	}
 
+	bool AIDecisionSystem::installsWork(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < workChains.size() &&
+			   workChains[work.index].installs;
+	}
+
+	const std::string* AIDecisionSystem::workCardOf(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
+			!work.valid() || work.index >= library->work.size() || library->work[work.index].card.empty()) {
+			return nullptr;
+		}
+		return &library->work[work.index].card;
+	}
+
 	void AIDecisionSystem::addWorkOptions(const ChainDecision& decision, DecisionTrace& trace) {
 		// Each work entry once per goal of its type and, for goals that take items, per item the goal still wants, in goal
 		// id order.
@@ -995,13 +1045,24 @@ namespace ecs {
 		}
 		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? rootLeft : 1U};
-		// A placement carries its packaged thing (the goal's destination entity) to the goal's spot.
-		if (goal.type == GoalType::PlacePackaged) {
+		offer.ages = work.ages;
+		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
+		// and turn the player gave it, as they stand at this decision, as its destination. A thing another colonist
+		// carries, or one with no spot, is no work of his. By design this holds for any work goal whose destination is a
+		// packaged thing, not for one goal type.
+		const auto* package = world->isAlive(goal.destinationEntity) ? world->getComponent<Packaged>(goal.destinationEntity) : nullptr;
+		const bool	carriesThing = package != nullptr && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
+		if (package != nullptr) {
+			if (!package->targetPosition.has_value() || (package->beingCarried && !carriesThing)) {
+				return;
+			}
 			const auto* at = world->getComponent<Position>(goal.destinationEntity);
 			offer.target = destinationOf(goal);
-			offer.target.position = at != nullptr ? at->value : goal.destinationPosition;
+			offer.target.position = at != nullptr ? at->value : *package->targetPosition;
 			offer.target.goal = offer.target.position;
-			offer.destination = placeAt(goal.destinationPosition);
+			offer.destination = placeAt(*package->targetPosition);
+			offer.destination.turn = package->targetRotation;
+			offer.exactDestination = true;
 		} else {
 			offer.destination = destinationOf(goal);
 		}
@@ -1016,13 +1077,38 @@ namespace ecs {
 			offer.goal.quantity = std::min(offer.goal.quantity, carried);
 			offer.goal.carried = true;
 		}
+		const WorkChains&		   resolved = workChains[workIndex];
+		const assets::ActionEntry* acting = resolved.acting.valid() ? &library->actions[resolved.acting.index] : nullptr;
+		const assets::WorkEffect*  works = nullptr;
+		if (acting != nullptr) {
+			for (const assets::EffectRow& row : acting->effects) {
+				works = works != nullptr ? works : std::get_if<assets::WorkEffect>(&row);
+			}
+		}
+		// A `<work>` is offered only on a target its guards let it start on, so no option is made of work its start would
+		// end at once (a teardown with no work left to undo).
+		if (works != nullptr && resolved.actingOn.has_value() && *resolved.actingOn != assets::StepTarget::Source) {
+			const ChainTarget& worked = *resolved.actingOn == assets::StepTarget::Destination ? offer.destination : offer.target;
+			const bool		   alive = worked.entity != kInvalidEntity && world->isAlive(worked.entity);
+			const auto*		   blueprint = alive ? world->getComponent<StructureBlueprint>(worked.entity) : nullptr;
+			const WorkRow	   guarded{.skill = works->rate, .down = works->direction == assets::WorkDirection::Down};
+			if (blueprint == nullptr || !ActionSystem::workMayStart(guarded, *blueprint)) {
+				return;
+			}
+		}
 		EvaluatedOption option;
+		// Scored with the colonist's level in the skill its acting action works at: its `<work>`'s, else its duration's.
+		const std::string* skillName = works != nullptr ? &works->rate : acting != nullptr ? &acting->skill : nullptr;
+		if (skillName != nullptr && !skillName->empty()) {
+			const SkillBonus skill = SkillBonus::of(world->getComponent<Skills>(decision.entity), *skillName);
+			option.skillLevel = skill.level;
+			option.skillBonus = skill.bonus;
+		}
 		option.chainGoalId = goal.id;
-		option.reason = workChains[workIndex].label;
-		// Work whose root is a craft or a build, and a placement being carried, is committed.
-		const bool carryingPlacement =
-			goal.type == GoalType::PlacePackaged && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
-		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carryingPlacement ? m_rungs.committedWork : work.rung;
+		option.reason = carriesThing ? resolved.carrying : resolved.label;
+		option.wholeReason = carriesThing ? resolved.wholeCarrying : resolved.wholeLabel;
+		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
+		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
 		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, trace.options.back(), chainOffers.back());
@@ -1229,10 +1315,51 @@ namespace ecs {
 		if (!first.resolved()) {
 			return;
 		}
+		// A structure is worked from the nearest point a creature stands on, its own place where that is walkable (a
+		// built wall's line reads as clear ground, and the route asked for it ends beside the wall); with none, it is no
+		// source. That point is the target from here on: reach-tested, its route verdict kept, and its route asked, as
+		// any target there. Its distance is its own place's.
+		const bool structure = first.kind == ChainTarget::Kind::Entity && first.entity != kInvalidEntity && world->isAlive(first.entity) &&
+							   world->hasComponent<StructureBlueprint>(first.entity);
+		std::optional<glm::vec2> structurePlace;
+		if (structure && decision.haveMesh) {
+			structurePlace = first.position;
+			option.targetPosition = first.position;
+			option.distanceToTarget = glm::distance(decision.position.value, first.position);
+			const std::optional<glm::vec2> stand = m_navSystem->nearestPathablePoint(first.position);
+			if (!stand.has_value()) {
+				return;
+			}
+			first.position = *stand;
+			first.goal = *stand;
+			ChainTarget& walked = reached.go == nullptr || !reached.go->to || *reached.go->to == assets::StepTarget::Target ? offer.target
+								  : *reached.go->to == assets::StepTarget::Destination									  ? offer.destination
+																														  : offer.source;
+			walked.position = *stand;
+			walked.goal = *stand;
+		}
 		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
 		if (!keepsPlace && chainRefused(decision.entity, offer, first)) {
 			option.targetDefNameId = first.defNameId;
 			return;
+		}
+		// The target work names itself, where no query passed over what claims take, is reserved while another holds the
+		// use a step of its chain would take on it, wherever it lies; a thing he carries is his.
+		const ChainTarget& named = offer.target;
+		const bool		   takesUse = offer.work.valid() &&
+								 (workChains[offer.work.index].claimsOnTarget & (1U << static_cast<unsigned>(assets::ClaimKind::Use))) != 0;
+		const bool carried = named.entity != kInvalidEntity && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(named.entity);
+		if (offer.kind == ChainEntryKind::Work && takesUse && named.resolved() && !carried) {
+			const ClaimTarget held = named.kind == ChainTarget::Kind::Thing ? ClaimTarget{.kind = TargetKind::WorldKey, .key = named.key}
+																			: ClaimTarget{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(named.entity)};
+			if (const auto holder = m_claims.useHolder(held, ClaimExclusion::of(decision.currentTask))) {
+				option.status = OptionStatus::Reserved;
+				option.reservedBy = holder->colonist;
+				option.targetPosition = first.position;
+				option.targetDefNameId = first.defNameId;
+				option.distanceToTarget = glm::distance(decision.position.value, first.position);
+				return;
+			}
 		}
 		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands. A
 		// drawn place he walks to has its route already and was tested when it was drawn, so a walking wander's decision,
@@ -1247,12 +1374,12 @@ namespace ecs {
 		}
 		offer.first = first;
 		option.status = OptionStatus::Available;
-		option.targetPosition = first.goal != first.position ? first.goal : *end;
+		option.targetPosition = structurePlace.has_value() || first.goal != first.position ? first.goal : *end;
 		option.targetReachable = true;
 		option.targetDefNameId = first.defNameId;
 		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::StorageContainer ? first.key : 0U;
 		option.targetIsPlace = first.kind == ChainTarget::Kind::Place;
-		option.distanceToTarget = glm::distance(decision.position.value, first.position);
+		option.distanceToTarget = glm::distance(decision.position.value, structurePlace.value_or(first.position));
 	}
 
 	AIDecisionSystem::Arrival AIDecisionSystem::reconsiderOnArrival(EntityID entity) {
@@ -1323,7 +1450,7 @@ namespace ecs {
 			const Task		  arrived = *task;
 			const std::size_t refusals = chainRefusals.size();
 			// Set down before the attempt, as any selection does; a failed one leaves it down, which only loses a carry.
-			setDownUnplacedFurniture(entity, *inventory, *position, *best);
+			setDownCarriedPackage(entity, *inventory, *position, *best);
 			m_claims.retire(task->instanceId);
 			startChainOption(entity, *task, *movementTarget, *best, *position, *memory);
 			if (chainRefusals.size() > refusals) {

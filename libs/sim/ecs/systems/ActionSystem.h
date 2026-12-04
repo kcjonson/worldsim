@@ -270,6 +270,10 @@ public:
 	/// further has left, and a leg's source or target is reached within it.
 	static constexpr float kSameSpotMeters = 0.5F;
 
+	/// The `<work>` guards a start passes: a build needs the blueprint under construction with no demolish order; a
+	/// teardown needs work done above 0. The decision offers a `<work>` only where they pass.
+	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
+
 private:
 	/// Within this of its task's target a colonist acts. Colonists bound for one point (a station, a shore point) push
 	/// one another apart, so no more than one could ever reach the point itself. Inside the haul and placement legs'
@@ -370,6 +374,9 @@ private:
 		AlreadyHeld,
 		/// Nothing to start: the target gone or no longer what it was, a tool missing, nothing to act on.
 		Refused,
+		/// A `<work>` its guards do not let start (its target built, torn down, gone, or ordered demolished): the chain
+		/// ends and the creature decides again at once, as a builder arriving after completion is cleared; no refusal.
+		Ended,
 	};
 
 	/// What a take lifted: units of an item.
@@ -451,7 +458,8 @@ private:
 	DoStart
 		 buildTake(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started, ChainLift& alreadyHeld);
 	bool buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
-	bool buildWork(const ChainActor& actor, const ChainTarget& target, Action& started);
+	/// `<work>`: Started on a blueprint its guards let it start on, else Ended.
+	DoStart buildWork(const ChainActor& actor, const ChainTarget& target, Action& started);
 	bool buildCraft(const ChainTarget& target, Action& started);
 	bool buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
 
@@ -633,18 +641,14 @@ private:
 	/// Start a crafting action on the task's recipe, as craftReady lets it.
 	void startCraftAction(struct Task& task, struct Action& action);
 
-	/// Start a Build or Deconstruct action on the task's blueprint, once the `<work>` guards let it start and, for a
-	/// foundation's Build, the builder spot the task holds is still on its goal within reach of where he works.
+	/// Start a Build action on the task's blueprint, once the `<work>` guards let it start and, for a foundation,
+	/// he stands where the builder spot his task holds is worked from (construction::standServesBuilderSpot).
 	/// Reads the builder's level in the work row's skill to scale the work rate. @param entity is the builder.
 	void startBuildAction(
 		EntityID entity,
 		struct Task& task,
 		struct Action& action
 	);
-
-	/// The `<work>` guards a start passes: a build needs the blueprint under construction with no demolish order; a
-	/// teardown needs work done above 0.
-	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
 
 	/// `<work>` paying along: advance the work on the action's blueprint by the rate of the skill level it started
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the
@@ -692,16 +696,6 @@ private:
 		struct Action& action,
 		const struct Position& position,
 		struct Memory& memory,
-		const struct Inventory& inventory
-	);
-
-	/// Start a place packaged action (pickup packaged item, then place at target)
-	/// Two-phase task like Haul: Phase 1 = PickupPackaged at source, Phase 2 = PlacePackaged at target
-	/// Uses both position and inventory state to determine which phase to execute
-	void startPlacePackagedAction(
-		struct Task& task,
-		struct Action& action,
-		const struct Position& position,
 		const struct Inventory& inventory
 	);
 

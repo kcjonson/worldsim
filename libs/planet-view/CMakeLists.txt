@@ -73,7 +73,7 @@ if(BUILD_TESTING)
         else()
             target_compile_options(planet-view-tests PRIVATE -O0 -g)
         endif()
-        add_test(NAME planet-view-tests COMMAND planet-view-tests)
+        worldsim_add_test(planet-view-tests planet-view-tests)
         # The PlanetColorizerBake tests run full PlanetGenerator pipelines whose
         # internal pool is hardware_concurrency - 1. Declare that footprint so
         # parallel ctest doesn't co-schedule other pool-spawning exes and starve
@@ -101,6 +101,6 @@ if(BUILD_TESTING)
         if(NOT MSVC)
             target_compile_options(planet-view-benchmarks PRIVATE -O3)
         endif()
-        add_test(NAME planet-view-benchmarks COMMAND planet-view-benchmarks)
+        worldsim_add_test(planet-view-benchmarks planet-view-benchmarks)
     endif()
 endif()

@@ -1,20 +1,23 @@
 #pragma once
 
+#include "../EntityID.h"
 #include "../ISystem.h"
 
 #include <cstddef>
+#include <unordered_set>
 
 namespace ecs {
 
 class World;
 
-/// BuildGoalSystem creates PlacePackaged goals from Packaged entities awaiting delivery.
-///
-/// When a player places a blueprint for furniture/structures, the game creates a
-/// Packaged entity with a targetPosition set. This system:
+/// BuildGoalSystem keeps one PlacePackaged goal per Packaged entity the player has given a spot, which the
+/// placing work entry is offered for (queries-and-chains.md, The other work). Every frame, before the decision:
 /// 1. Scans for Packaged entities with targetPosition (awaiting placement)
-/// 2. Creates/updates PlacePackaged goals in GoalTaskRegistry
+/// 2. Creates their PlacePackaged goals in GoalTaskRegistry, and moves a goal to the spot its thing was given since
 /// 3. Removes goals when placement is complete or the target is cleared
+///
+/// So the work is offered at the decision the player's spot is first seen by, and taken back at the one it is
+/// cancelled by.
 ///
 /// It touches only goals it owns. A moved storage container's storage goal is StorageGoalSystem's to retire, and the
 /// placement goal waits for the destination to come free.
@@ -35,10 +38,8 @@ class BuildGoalSystem : public ISystem {
 
   private:
 	size_t activeGoalCount = 0;
-
-	// Throttling: only update every N frames
-	int frameCounter = 0;
-	static constexpr int updateFrameInterval = 30; // ~0.5s at 60fps
+	/// The packaged things this system's goals name, kept between frames so its storage is reused.
+	std::unordered_set<EntityID> packagesWithGoals;
 };
 
 } // namespace ecs

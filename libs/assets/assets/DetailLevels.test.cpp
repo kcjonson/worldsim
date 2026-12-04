@@ -10,9 +10,11 @@
 
 #include <gtest/gtest.h>
 #include <pugixml.hpp>
+#include <test-support/RepoRoot.h>
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <vector>
 
 using namespace assets;
@@ -28,10 +30,10 @@ namespace {
 		return readDetailLevels(doc.child("AssetDef"), issues);
 	}
 
-	// Loads the oak from its one file, or skips when the repo's assets aren't beside the source.
+	// Loads the oak from its one file; null when the file is not there.
 	const AssetDefinition* loadOak() {
 		namespace fs = std::filesystem;
-		const fs::path root = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+		const fs::path root = test_support::repoRoot();
 		const fs::path oak = root / "assets" / "world" / "flora" / "OakTree" / "OakTree.xml";
 		if (!fs::exists(oak)) {
 			return nullptr;

@@ -120,6 +120,16 @@ Local before/after timings: see Results below.
   a fresh worktree's first build is mostly cache replay. Caveat: replayed objects embed the
   original worktree's paths in debug records; the debugger opens a sibling worktree's file
   with identical content. Harmless for iteration.
+- **A shared object carries no checkout path that code reads.** The cache key covers the command
+  line with `base_dir` paths made relative, the source, and the headers' content, not where the
+  checkout is, so whatever the compiler bakes in about the location goes to every worktree.
+  `__FILE__` is the case that bites: relative to the build folder in a source file (ccache hands
+  the compiler the relative path), and absolute in a header MSVC finds beside the file that
+  includes it, naming whichever worktree compiled the object. Code that needs the checkout finds
+  it at run time; tests and benchmarks use `test_support::repoRoot()`
+  ([testing/README.md](../testing/README.md#where-tests-find-the-repo)). A checkout path in a
+  compile definition is hashed, so it is right where it lands, but no object of a target that
+  gets one is shared between worktrees.
 - **`depend_mode=true` is load-bearing, not an optimization** (found 2026-07-03 as a stale
   scene table after editing `SceneTypes.h` in one of two parallel worktrees). Classic direct
   mode stores the include-file list in its manifests as absolute paths; `base_dir` rewrites

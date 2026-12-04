@@ -11,10 +11,11 @@
 #include <conditions/ConditionVocabulary.h>
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
-#include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,16 +44,12 @@ namespace ecs::testing {
 			: types(vocabulary) {
 			std::vector<assets::ConditionKindDef> kinds;
 			for (const std::string& error :
-				 loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), {}, shippedEntries().needIds)) {
+				 loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), shippedChainIds(), shippedEntries().needIds)) {
 				ADD_FAILURE() << error;
 			}
 
-			static std::atomic<int>		nextFolder{0};
-			const std::filesystem::path folder =
-				std::filesystem::temp_directory_path() /
-				("worldsim-thoughts-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" +
-				 std::to_string(nextFolder++));
-			std::filesystem::remove_all(folder);
+			const test_support::TempFolder temporary("thoughts");
+			const std::filesystem::path&   folder = temporary.path();
 			std::filesystem::create_directories(folder / "mods");
 			{
 				std::ofstream file(folder / "thoughts.xml");
@@ -66,7 +63,6 @@ namespace ecs::testing {
 			if (errors.empty()) {
 				errors = types.resolveEntries(shippedEntries());
 			}
-			std::filesystem::remove_all(folder);
 		}
 
 		[[nodiscard]] ThoughtEventTypeId type(std::string_view name) const {

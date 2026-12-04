@@ -5,6 +5,7 @@
 #include <assets/ConfigFiles.h>
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -12,27 +13,22 @@
 #include <random>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace ecs;
 
 namespace {
 
-	/// A registry loaded from `body`, the inside of a <Traits> file, through a folder of this test's own:
-	/// other worktrees run sim-tests at the same time.
+	/// A registry loaded from `body`, the inside of a <Traits> file.
 	assets::TraitRegistry registryOf(const std::string& body) {
-		static const std::string	processToken = std::to_string(std::random_device{}());
-		const std::filesystem::path folder =
-			std::filesystem::temp_directory_path() /
-			("worldsim-roll-traits-" + processToken + "-" + ::testing::UnitTest::GetInstance()->current_test_info()->name());
-		std::filesystem::remove_all(folder);
-		std::filesystem::create_directories(folder);
+		const test_support::TempFolder temporary("roll-traits");
+		const std::filesystem::path&   folder = temporary.path();
 		{
 			std::ofstream file(folder / "traits.xml");
 			file << "<Traits>" << body << "</Traits>";
 		}
 		assets::TraitRegistry		   registry;
 		const std::vector<std::string> errors = registry.loadFromFiles(assets::configFilesIn(folder).files, folder);
-		std::filesystem::remove_all(folder);
 		EXPECT_TRUE(errors.empty()) << (errors.empty() ? "" : errors.front());
 		return registry;
 	}

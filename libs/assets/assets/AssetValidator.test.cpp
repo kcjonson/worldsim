@@ -3,9 +3,10 @@
 #include "assets/AssetValidator.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -23,22 +24,8 @@ namespace {
 
 	// A throwaway asset tree under the temp dir, cleaned up on destruction.
 	struct TempAssets {
-		fs::path root;
-
-		TempAssets() {
-			static std::atomic<int> counter{0};
-			const std::string		token = std::to_string(reinterpret_cast<uintptr_t>(&counter)) + "_" + std::to_string(counter++);
-			root = fs::temp_directory_path() / ("assetval_" + token);
-			fs::create_directories(root);
-		}
-
-		~TempAssets() {
-			std::error_code ec;
-			fs::remove_all(root, ec);
-		}
-
-		TempAssets(const TempAssets&) = delete;
-		TempAssets& operator=(const TempAssets&) = delete;
+		test_support::TempFolder temporary{"asset-validator"};
+		fs::path				 root = temporary.path();
 
 		// Write <folder>/<xmlName>.xml (xmlName defaults to the folder name).
 		void writeXml(const std::string& folder, const std::string& body, const std::string& xmlName = "") {
@@ -627,7 +614,7 @@ TEST(AssetValidatorTest, AgeClassesAndPlacementScaleFollowTheSchema) {
 // Guards the shipped library against validation errors, and prints any issues
 // (warnings included) so regressions are visible in test output.
 TEST(AssetValidatorTest, RealAssetLibraryHasNoErrors) {
-	const fs::path root = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	const fs::path root = test_support::repoRoot();
 	const fs::path assetsWorld = root / "assets" / "world";
 	const fs::path shared = root / "assets" / "shared" / "scripts";
 	if (!fs::exists(assetsWorld)) {

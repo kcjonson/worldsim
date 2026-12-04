@@ -10,14 +10,19 @@
 #include <assets/ShippedEntries.test.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <random>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace ecs::test {
@@ -27,19 +32,17 @@ namespace ecs::test {
 		/// The shipped behaviors, actions, and facts copied under a fresh temp root, for a case to change one thing in.
 		class ActionEntriesTest : public ::testing::Test {
 		  protected:
+			/// A test that tries several changes calls this again for each, and gets a fresh root each time.
 			void SetUp() override {
-				root = std::filesystem::temp_directory_path() / ("worldsim-action-entries-" + std::to_string(std::random_device{}()) + "-" +
-																 ::testing::UnitTest::GetInstance()->current_test_info()->name());
-				const std::filesystem::path shipped = assets::testing::shippedRepoRoot() / "assets" / "config";
-				std::filesystem::create_directories(root);
+				temporary.emplace("action-entries");
+				root = temporary->path();
+				const std::filesystem::path shipped = test_support::repoRoot() / "assets" / "config";
 				for (const char* folder : {"behaviors", "actions", "facts"}) {
 					std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
 				}
 				std::filesystem::create_directories(root / "work");
 				std::filesystem::create_directories(root / "orders");
 			}
-
-			void TearDown() override { std::filesystem::remove_all(root); }
 
 			void write(const std::string& relative, const std::string& body) const {
 				std::filesystem::create_directories((root / relative).parent_path());
@@ -72,7 +75,8 @@ namespace ecs::test {
 			/// The resolver's load over the library in the temp root.
 			[[nodiscard]] ActionEntriesLoad resolved() const { return resolveActionEntries(loaded()); }
 
-			std::filesystem::path root;
+			std::optional<test_support::TempFolder> temporary;
+			std::filesystem::path					root;
 		};
 
 		/// One field-by-field expectation of an action's resolved values, its rows as `describe` writes them.
@@ -178,39 +182,6 @@ namespace ecs::test {
 			 ActionBound::Work,
 			 kNone,
 			 {"work Construction up"}},
-			{"deconstruct",
-			 FactoryAction::Deconstruct,
-			 OpenEnded,
-			 0.0F,
-			 false,
-			 true,
-			 Pays::Along,
-			 "Construction",
-			 ActionBound::Work,
-			 kNone,
-			 {"work Construction down"}},
-			{"pickup_packaged",
-			 FactoryAction::PickupPackaged,
-			 Seconds,
-			 1.5F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 kNone,
-			 {"take"}},
-			{"place_packaged",
-			 FactoryAction::PlacePackaged,
-			 Seconds,
-			 2.0F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 kNone,
-			 {"install"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
@@ -323,6 +294,43 @@ namespace ecs::test {
 			EXPECT_EQ(primaryNeed(values, load.actions.needIds), relief.primary);
 			EXPECT_EQ(values.label, "Toilet");
 		}
+
+		// The placing chain's lift and install, held by their handles, with the values the PickupPackaged and PlacePackaged
+		// factories had.
+		struct Placing {
+			const char*				 id;
+			float					 seconds;
+			std::vector<std::string> rows;
+		};
+		for (const Placing& placing : {Placing{"pickup_packaged", 1.5F, {"take"}}, Placing{"place_packaged", 2.0F, {"install"}}}) {
+			SCOPED_TRACE(placing.id);
+			const ActionValues& values = load.actions.of(loaded().findAction(placing.id));
+			EXPECT_EQ(values.duration, Seconds);
+			EXPECT_FLOAT_EQ(values.seconds, placing.seconds);
+			EXPECT_FALSE(values.interruptable);
+			EXPECT_TRUE(values.freeHands);
+			EXPECT_EQ(values.pays, Pays::End);
+			EXPECT_FLOAT_EQ(values.curve, 1.0F);
+			EXPECT_EQ(values.skill, "");
+			EXPECT_EQ(values.bound, ActionBound::None);
+			EXPECT_EQ(describe(values, load.actions.needIds), placing.rows);
+			EXPECT_EQ(primaryNeed(values, load.actions.needIds), kNone);
+		}
+
+		// The deconstruct chain's action, held by its handle, with the values the Deconstruct factory had.
+		const ActionValues& deconstruct = load.actions.of(loaded().findAction("deconstruct"));
+		EXPECT_TRUE(deconstruct.entry.valid());
+		EXPECT_EQ(deconstruct.duration, OpenEnded);
+		EXPECT_FLOAT_EQ(deconstruct.seconds, 0.0F);
+		EXPECT_FALSE(deconstruct.interruptable);
+		EXPECT_TRUE(deconstruct.freeHands);
+		EXPECT_EQ(deconstruct.pays, Pays::Along);
+		EXPECT_FLOAT_EQ(deconstruct.curve, 1.0F);
+		EXPECT_EQ(deconstruct.skill, "Construction");
+		EXPECT_EQ(deconstruct.bound, ActionBound::Work);
+		EXPECT_EQ(deconstruct.effects.size(), 1U);
+		EXPECT_EQ(describe(deconstruct, load.actions.needIds), std::vector<std::string>{"work Construction down"});
+		EXPECT_EQ(primaryNeed(deconstruct, load.actions.needIds), kNone);
 	}
 
 	TEST_F(ActionEntriesTest, TheNeedAnActionServesIsItsPrimaryRestoreWhereverItIsWritten) {
@@ -381,10 +389,6 @@ namespace ecs::test {
 			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
 			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false" asleep="true">)",
 			 "[actions] carrying.xml: <action id=\"pickup\"> asleep must be left out; the sim's Pickup action is not sleep"},
-			{making,
-			 R"(on="packaged")",
-			 R"(on="storage")",
-			 "[actions] making.xml: <action id=\"pickup_packaged\"> on must be packaged, what the sim's PickupPackaged action works on"},
 			{carrying,
 			 R"(<action id="deposit")",
 			 R"(<action id="deposit" on="storage")",
@@ -435,7 +439,6 @@ namespace ecs::test {
 		};
 		for (const Case& tried : cases) {
 			SCOPED_TRACE(tried.file + ": " + tried.from + " -> " + tried.to);
-			TearDown();
 			SetUp();
 			write(
 				"behaviors/test/mojo.xml",
@@ -446,7 +449,6 @@ namespace ecs::test {
 		}
 
 		// A restore may move any need a behavior brings, one NeedType does not name included.
-		TearDown();
 		SetUp();
 		write(
 			"behaviors/test/mojo.xml",

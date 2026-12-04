@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Taking down a structure the player ordered demolished: worked from its nearest walkable point, its work counted
+  down to 0, when it is removed and its salvage dropped. Its goal is offered only once what stands on it is gone, and
+  only while work is left to undo. No claim: any number of colonists take one down together. See
+  /docs/technical/queries-and-chains.md (The other work).
+-->
+<colonyWork>
+  <work id="deconstruct" goal="deconstruct" category="construction" rung="committed_work"
+        label="Deconstructing structure" card="Deconstructing" ages="false">
+    <chain id="deconstruct"/>
+  </work>
+
+  <chain id="deconstruct">
+    <go to="destination"/>
+    <do action="deconstruct"/>
+  </chain>
+</colonyWork>

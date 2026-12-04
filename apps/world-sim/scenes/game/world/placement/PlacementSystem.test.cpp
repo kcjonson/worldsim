@@ -27,11 +27,15 @@
 #include <world/rendering/PackagedLayout.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -235,12 +239,7 @@ TEST_F(PlacementFordTest, MovingAnInstalledItemIntoTheCreekIsRefused) {
 
 // The shipped box is set up by its body: refused where its front reaches the ford, accepted wholly on the bank.
 TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAccepted) {
-	// <root>/apps/world-sim/scenes/game/world/placement/PlacementSystem.test.cpp -> <root>.
-	std::filesystem::path root = std::filesystem::path(__FILE__);
-	for (int up = 0; up < 7; ++up) {
-		root = root.parent_path();
-	}
-	const std::filesystem::path boxXml = root / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
+	const std::filesystem::path boxXml = test_support::repoRoot() / "assets" / "world" / "storage" / "StorageBox" / "StorageBox.xml";
 	ASSERT_TRUE(std::filesystem::exists(boxXml)) << "the shipped StorageBox is not at " << boxXml.string();
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 	ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(boxXml.string(), assets::AssetChecks::Game));
@@ -256,12 +255,7 @@ namespace {
 
 	// The shipped TestPartsBox, a parts item 1.2 m by 0.6 m (rotatable-placed-items 14).
 	void loadTestPartsBox() {
-		// <root>/apps/world-sim/scenes/game/world/placement/PlacementSystem.test.cpp -> <root>.
-		std::filesystem::path root = std::filesystem::path(__FILE__);
-		for (int up = 0; up < 7; ++up) {
-			root = root.parent_path();
-		}
-		const std::filesystem::path xml = root / "assets" / "world" / "misc" / "TestPartsBox" / "TestPartsBox.xml";
+		const std::filesystem::path xml = test_support::repoRoot() / "assets" / "world" / "misc" / "TestPartsBox" / "TestPartsBox.xml";
 		ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
 		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions(xml.string(), assets::AssetChecks::Game));
 		ASSERT_TRUE(world_sim::PlacementSystem::isPartsDef("TestPartsBox"));
@@ -269,11 +263,7 @@ namespace {
 
 	// The shipped construction config, which the wall tests need; call it through ASSERT_NO_FATAL_FAILURE.
 	void loadConstructionConfig() {
-		std::filesystem::path root = std::filesystem::path(__FILE__);
-		for (int up = 0; up < 7; ++up) {
-			root = root.parent_path();
-		}
-		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
+		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	}
 
 	const ecs::Rotation* placedRotation(ecs::World& world, const char* defName) {
@@ -342,11 +332,7 @@ TEST_F(PlacementFordTest, AWallBuiltBesideAStillGhostSlidesItOnTheNextUpdate) {
 // 0.5 m off is past the catch at 40 px per metre (0.3 m) and inside it at 8 (1.5 m).
 TEST_F(PlacementFordTest, AZoomUnderAStillPointerSettlesTheFlushSlideAgain) {
 	loadTestPartsBox();
-	std::filesystem::path root = std::filesystem::path(__FILE__);
-	for (int up = 0; up < 7; ++up) {
-		root = root.parent_path();
-	}
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	placement->setConstructionWorld(&walls);
 	placement->cancel();
@@ -738,12 +724,13 @@ namespace {
 
 	// The shipped test station: a bench 1.2 m by 0.6 m worked only from a drawn strip 0.3 m to 1.1 m in front of it.
 	void loadTestPartsStation() {
-		std::filesystem::path root = std::filesystem::path(__FILE__);
-		for (int up = 0; up < 7; ++up) {
-			root = root.parent_path();
-		}
 		ASSERT_TRUE(assets::loadTestViewConfig());
-		ASSERT_TRUE(assets::AssetRegistry::Get().loadDefinitions((root / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string(), assets::AssetChecks::Game));
+		ASSERT_TRUE(
+			assets::AssetRegistry::Get().loadDefinitions(
+				(test_support::repoRoot() / "assets" / "world" / "misc" / "TestPartsStation" / "TestPartsStation.xml").string(),
+				assets::AssetChecks::Game
+			)
+		);
 		ASSERT_NE(assets::AssetRegistry::Get().getDefinition("TestPartsStation"), nullptr);
 	}
 

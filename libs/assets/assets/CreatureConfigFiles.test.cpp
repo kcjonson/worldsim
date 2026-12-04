@@ -3,6 +3,7 @@
 #include "assets/CreatureConfigFiles.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <filesystem>
 #include <fstream>
@@ -16,10 +17,6 @@ namespace {
 	class CreatureConfigFilesTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			root = std::filesystem::temp_directory_path() /
-				   ("worldsim-creature-config-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-			folder = root / "creatures" / "Cow";
-			std::filesystem::remove_all(root);
 			std::filesystem::create_directories(folder);
 			write(
 				"Cow.xml",
@@ -31,8 +28,6 @@ namespace {
 			write("traits.xml", "<Traits/>");
 			write("attributes.xml", "<Attributes/>");
 		}
-
-		void TearDown() override { std::filesystem::remove_all(root); }
 
 		void write(const std::string& name, const std::string& body) const { std::ofstream(folder / name) << body; }
 
@@ -51,8 +46,9 @@ namespace {
 			return named;
 		}
 
-		std::filesystem::path root;
-		std::filesystem::path folder;
+		test_support::TempFolder temporary{"creature-config"};
+		std::filesystem::path	 root = temporary.path();
+		std::filesystem::path	 folder = root / "creatures" / "Cow";
 	};
 
 	constexpr const char* kRoots = "(<Mood>, <Memory>, <Traits>, <Attributes>, <creature>, <behavior>)";

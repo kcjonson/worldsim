@@ -17,8 +17,8 @@ namespace ecs {
 		const auto addWorker = [](std::unordered_map<uint64_t, std::vector<EntityID>>& byKey, uint64_t key, EntityID colonist) {
 			byKey[key].push_back(colonist);
 		};
-		// A task or an option that works an entity (a station, a site, a package, a structure being torn
-		// down) serves the goal of its own type whose destination that is: its worker, or an offer toward it.
+		// A task or an option that works an entity (a station, a site) serves the goal of its own type whose
+		// destination that is: its worker, or an offer toward it.
 		const auto goalWorking = [](uint64_t entity, GoalType type) -> uint64_t {
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(static_cast<EntityID>(entity));
 			return goal != nullptr && goal->type == type ? goal->id : 0U;
@@ -34,14 +34,8 @@ namespace ecs {
 				case TaskType::Build:
 					addWorker(workersByGoal, goalWorking(task.buildBlueprintEntityId, GoalType::Build), colonist);
 					break;
-				case TaskType::Deconstruct:
-					addWorker(workersByGoal, goalWorking(task.buildBlueprintEntityId, GoalType::Deconstruct), colonist);
-					break;
 				case TaskType::Craft:
 					addWorker(workersByGoal, goalWorking(task.targetStationId, GoalType::Craft), colonist);
-					break;
-				case TaskType::PlacePackaged:
-					addWorker(workersByGoal, goalWorking(task.placePackagedEntityId, GoalType::PlacePackaged), colonist);
 					break;
 				case TaskType::Chain:
 					// A work chain works for the goal it was offered for, as a haul or a cut does.
@@ -75,14 +69,8 @@ namespace ecs {
 					case TaskType::Build:
 						goal = goalWorking(option.buildBlueprintEntityId, GoalType::Build);
 						break;
-					case TaskType::Deconstruct:
-						goal = goalWorking(option.buildBlueprintEntityId, GoalType::Deconstruct);
-						break;
 					case TaskType::Craft:
 						goal = goalWorking(option.stationEntityId, GoalType::Craft);
-						break;
-					case TaskType::PlacePackaged:
-						goal = goalWorking(option.placePackagedEntityId, GoalType::PlacePackaged);
 						break;
 					case TaskType::None:
 						break;

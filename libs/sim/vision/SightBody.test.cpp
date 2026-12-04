@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <numbers>
@@ -23,6 +24,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 using geometry::Vec2i64;
 using vision::BodyKind;
@@ -266,7 +268,7 @@ TEST(SightHeight, APartsItemReachesTheEyeByItsTallestPart) {
 
 // The shipped defs: a BigRock and a Shelf are low, a TestTallBox and an oak reach the eye.
 TEST(SightHeight, ShippedBodies) {
-	const std::filesystem::path repo	 = SIM_TEST_REPO_DIR;
+	const std::filesystem::path repo = test_support::repoRoot();
 	assets::AssetRegistry&		registry = assets::AssetRegistry::Get();
 	ASSERT_TRUE(assets::GameViewConfig::Get().loadFromFile(repo / "assets" / "config", assets::kViewConfigFile)) << "parts defs are read under it";
 	registry.clearDefinitions();

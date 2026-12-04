@@ -24,11 +24,11 @@
 #include <utils/ResourcePath.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <filesystem>
 #include <format>
 #include <initializer_list>
 #include <limits>
@@ -39,11 +39,6 @@
 #include <vector>
 
 namespace world_sim::testing {
-
-	// <root>/apps/world-sim/scenes/SceneTesting.test.h
-	inline std::filesystem::path projectRoot() {
-		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
-	}
 
 	struct WindowSize {
 		int width = 0;
@@ -76,12 +71,16 @@ namespace world_sim::testing {
 	class SceneTest : public ::testing::Test {
 	  protected:
 		static void SetUpTestSuite() {
-			Foundation::setResourceRoots({projectRoot()});
+			Foundation::setResourceRoots({test_support::repoRoot()});
 			assets::initializeAssetSystem(false, assets::AssetChecks::Game);
 			ASSERT_NE(assets::AssetRegistry::Get().getDefinition("CraftingArea"), nullptr);
 			ASSERT_GT(assets::RecipeRegistry::Get().size(), 0U);
-			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
-			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(projectRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml"));
+			ASSERT_TRUE(
+				assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string())
+			);
+			ASSERT_TRUE(
+				assets::MoodConfig::Get().loadFromFile(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human", "mood.xml")
+			);
 		}
 
 		static void TearDownTestSuite() {
@@ -102,7 +101,7 @@ namespace world_sim::testing {
 				 .baseShader = base_shader::source(),
 				 .fontAtlases = theme::kFontAtlases,
 				 .defaultFont = theme::fontDefault,
-				 .resourceRoots = {projectRoot()}},
+				 .resourceRoots = {test_support::repoRoot()}},
 				std::move(headless)
 			);
 			ASSERT_NE(app, nullptr);

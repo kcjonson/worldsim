@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 using namespace construction;
 using assets::ConstructionRegistry;
@@ -29,8 +30,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			ConstructionRegistry::Get().clear();
-			std::filesystem::path folder = __FILE__; // libs/sim/construction/WallStand.test.cpp
-			folder = folder.parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "construction";
+			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
 			ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
 		}
 		void TearDown() override { ConstructionRegistry::Get().clear(); }

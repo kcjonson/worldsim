@@ -127,6 +127,7 @@ if(BUILD_TESTING)
             PRIVATE
                 sim
                 assets-test-support
+                test-support
                 benchmark::benchmark
                 benchmark::benchmark_main
         )
@@ -144,18 +145,17 @@ if(BUILD_TESTING)
             PRIVATE
                 sim
                 assets-test-support
+                test-support
                 GTest::gtest
                 GTest::gtest_main
         )
-        # Where the shipped asset defs are, whatever the working directory.
-        target_compile_definitions(sim-tests PRIVATE SIM_TEST_REPO_DIR="${CMAKE_SOURCE_DIR}")
         if(MSVC)
             # /bigobj: AIDecisionSystem.test.cpp's fixtures and tests outgrow the default section count.
             target_compile_options(sim-tests PRIVATE /Od /bigobj)
         else()
             target_compile_options(sim-tests PRIVATE -O0 -g)
         endif()
-        add_test(NAME sim-tests COMMAND sim-tests)
+        worldsim_add_test(sim-tests sim-tests)
         worldsim_test_data(sim-tests assets/config)
         # TIMEOUT is the only hang guard: the navigation waits block in
         # NavigationSystem::finishPendingBuilds until every build lands, with no

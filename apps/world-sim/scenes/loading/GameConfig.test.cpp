@@ -10,21 +10,16 @@
 #include <assets/PriorityConfig.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
-namespace {
-
-	std::filesystem::path repoRoot() {
-		// <root>/apps/world-sim/scenes/loading/GameConfig.test.cpp -> <root>
-		return std::filesystem::path(__FILE__).lexically_normal().parent_path().parent_path().parent_path().parent_path().parent_path();
-	}
-
-} // namespace
+namespace {} // namespace
 
 namespace {
 
@@ -32,7 +27,6 @@ namespace {
 	class GameConfigTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			root = std::filesystem::temp_directory_path() / ("worldsim-game-config-" + std::to_string(std::random_device{}()));
 			human = root / "creatures" / "Human";
 			std::filesystem::create_directories(human);
 			std::filesystem::copy(shippedHuman(), human, std::filesystem::copy_options::recursive);
@@ -41,19 +35,17 @@ namespace {
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(shippedHuman(), "mood.xml"));
 		}
 
-		void TearDown() override {
-			std::filesystem::remove_all(root);
-			assets::MoodConfig::Get().clear();
-		}
+		void TearDown() override { assets::MoodConfig::Get().clear(); }
 
-		static std::filesystem::path shippedHuman() { return repoRoot() / "assets" / "world" / "creatures" / "Human"; }
+		static std::filesystem::path shippedHuman() { return test_support::repoRoot() / "assets" / "world" / "creatures" / "Human"; }
 
 		/// The load with a config root that does not exist: any loader that runs adds an error of its own.
 		[[nodiscard]] world_sim::GameConfigLoad load() const {
 			return world_sim::loadGameConfig(root / "no-such-config", root / "creatures");
 		}
 
-		std::filesystem::path root;
+		test_support::TempFolder temporary{"game-config"};
+		std::filesystem::path	 root = temporary.path();
 		std::filesystem::path human;
 	};
 
@@ -98,7 +90,9 @@ namespace {
 	  protected:
 		void SetUp() override {
 			GameConfigTest::SetUp();
-			std::filesystem::copy(repoRoot() / "assets" / "config", root / "config", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(
+				test_support::repoRoot() / "assets" / "config", root / "config", std::filesystem::copy_options::recursive
+			);
 			assets::AssetDefinition bioPile;
 			bioPile.defName = "Misc_BioPile";
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(bioPile));

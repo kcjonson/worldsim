@@ -90,6 +90,13 @@ namespace ecs {
 				return DoStart::Refused;
 			}
 		}
+		// An action that works on a packaged thing starts on nothing else, so a chain naming it never takes a plain item.
+		const std::optional<assets::ActionTarget>& worksOn = chainWiring.library->actions[handle.index].on;
+		if (worksOn.has_value() && worksOn->kind == assets::ActionTarget::Kind::Packaged &&
+			(target.entity == kInvalidEntity || !world->hasComponent<Packaged>(target.entity))) {
+			LOG_DEBUG(Engine, "[Chain] %s works on a packaged thing, and its target is none", chainWiring.library->actions[handle.index].id.c_str());
+			return DoStart::Refused;
+		}
 		const ActionValues& values = actionEntries.of(handle);
 		Action				started = Action::fromEntry(ActionType::Chain, values);
 		started.targetPosition = target.resolved() ? target.position : actor.position.value;
@@ -148,7 +155,10 @@ namespace ecs {
 		} else if (puts) {
 			built = buildPut(actor, step, target, started);
 		} else if (works) {
-			built = buildWork(actor, target, started);
+			const DoStart work = buildWork(actor, target, started);
+			if (work != DoStart::Started) {
+				return work;
+			}
 		} else if (crafts) {
 			built = buildCraft(target, started);
 		} else if (installs) {
@@ -319,12 +329,13 @@ namespace ecs {
 		return true;
 	}
 
-	bool ActionSystem::buildWork(const ChainActor& actor, const ChainTarget& target, Action& started) {
-		const auto* blueprint = target.entity != kInvalidEntity ? world->getComponent<StructureBlueprint>(target.entity) : nullptr;
+	ActionSystem::DoStart ActionSystem::buildWork(const ChainActor& actor, const ChainTarget& target, Action& started) {
+		const bool	alive = target.entity != kInvalidEntity && world->isAlive(target.entity);
+		const auto* blueprint = alive ? world->getComponent<StructureBlueprint>(target.entity) : nullptr;
 		const auto& work = std::get<WorkRow>(started.values->effects[started.values->boundRow]);
 		if (blueprint == nullptr || !workMayStart(work, *blueprint)) {
 			LOG_DEBUG(Engine, "[Chain] Its work's target is no blueprint it may work");
-			return false;
+			return DoStart::Ended;
 		}
 		ProgressEffect progressEffect;
 		progressEffect.targetEntityId = static_cast<uint64_t>(target.entity);
@@ -332,7 +343,7 @@ namespace ecs {
 			progressEffect.skillLevel = skills->getLevel(work.skill);
 		}
 		started.effect = progressEffect;
-		return true;
+		return DoStart::Started;
 	}
 
 	bool ActionSystem::buildCraft(const ChainTarget& target, Action& started) {
@@ -350,7 +361,8 @@ namespace ecs {
 	}
 
 	bool ActionSystem::buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started) {
-		// The packaged thing it carries, else the option's target when that is a packaged thing, else the step's own.
+		// The packaged thing it carries, else the option's target when that is a packaged thing, else the step's own. One
+		// it carries is put down even when it is no longer packaged, so its hands are let go of it (applyInstall).
 		const auto packagedAt = [this](EntityID entity) {
 			return entity != kInvalidEntity && world->hasComponent<Packaged>(entity);
 		};
@@ -363,14 +375,17 @@ namespace ecs {
 		} else if (packagedAt(target.entity)) {
 			placing = target.entity;
 		}
-		const auto* package = placing != kInvalidEntity ? world->getComponent<Packaged>(placing) : nullptr;
-		if (package == nullptr || !package->targetPosition.has_value()) {
-			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing with a placement");
+		// At the placement the option took (its destination), position and turn together, so a thing given another spot
+		// since is installed at one of them, never half of each.
+		const ChainTarget& destination = actor.task.chain.destination;
+		if (placing == kInvalidEntity || !destination.resolved()) {
+			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing, or no placement to put it at");
 			return false;
 		}
 		PlacePackagedEffect place;
 		place.packagedEntityId = static_cast<uint64_t>(placing);
-		place.targetPosition = *package->targetPosition;
+		place.targetPosition = destination.position;
+		place.targetRotation = destination.turn;
 		started.targetPosition = place.targetPosition;
 		started.effect = place;
 		return true;

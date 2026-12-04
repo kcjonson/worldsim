@@ -60,7 +60,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -68,12 +68,16 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <span>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 using namespace ecs;
 using construction::ConstructionWorld;
@@ -100,14 +104,8 @@ namespace {
 		return drawn != nullptr ? std::optional(drawn->outline) : std::nullopt;
 	}
 
-	// Project root from __FILE__: this file lives at <root>/libs/sim/ecs/systems/.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p.parent_path().parent_path().parent_path().parent_path().parent_path();
-	}
-
 	std::string constructionConfigFolder() {
-		return (projectRoot() / "assets" / "config" / "construction").string();
+		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
 	}
 
 	// Build a built wall segment (every created sub-segment marked Built).

@@ -265,6 +265,7 @@ namespace ecs::test {
   <query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
   <query id="cut_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
   <work id="carry_sticks_in" goal="root" source="carried" category="hauling" rung="opportunistic_work"><chain id="test/deliver_carried"/></work>
+  <work id="bring_package" goal="place_packaged" category="hauling" rung="opportunistic_work" carrying="Bringing {}"><chain id="place"/></work>
 </colonyWork>)";
 
 		constexpr std::string_view kThoughts = R"(
@@ -1652,6 +1653,27 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "stroll")) << "the idle row below it was offered, reached, and taken";
 	}
 
+	// An entry giving its carrying text and no label reads that text whole while the thing is carried, its `{}` filled.
+	TEST_F(ChainWorkTest, ACarryingTextWithNoLabelReadsWholeWhileCarried) {
+		const EntityID colonist = createTester();
+		const EntityID crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{{0.0F, 0.0F}});
+		world->addComponent<Appearance>(crate, Appearance{"Crate"});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{6.0F, 0.0F}, .beingCarried = true});
+		inventory(colonist).carryingPackagedEntity = static_cast<uint64_t>(crate);
+		GoalTask placement;
+		placement.type = GoalType::PlacePackaged;
+		placement.owner = GoalOwner::BuildGoalSystem;
+		placement.destinationEntity = crate;
+		placement.destinationPosition = {6.0F, 0.0F};
+		const uint64_t goal = GoalTaskRegistry::Get().createGoal(std::move(placement));
+		world->update(kTick);
+		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
+		const auto	bring = std::ranges::find(options, goal, &EvaluatedOption::chainGoalId);
+		ASSERT_NE(bring, options.end());
+		EXPECT_EQ(describeOption(*world, *bring), "Bringing Crate");
+	}
+
 #ifdef DEVELOPMENT_BUILD
 	TEST_F(ChainWorkTest, AGoalRemovedLeavesNoEvaluatorRecordForIt) {
 		const EntityID colonist = createTester();
@@ -2013,6 +2035,39 @@ namespace ecs::test {
 			std::string::npos
 		) << all;
 		EXPECT_NE(all.find("<chain id=\\\"held_walk\\\"> step 1 <go> ends on held_gone"), std::string::npos) << all;
+	}
+
+	// A work entry whose <work> acts on no target its option names is refused, naming the entry and the action: the
+	// decision could not read the work's guards before offering it, so a refused start would be offered again at every
+	// decision. One acting on its destination loads.
+	TEST_F(ChainsTest, TheLoadRefusesAWorkEntryWhoseWorkActsOnNoTargetItsOptionNames) {
+		entries->write("work/test_teardowns.xml", R"(<colonyWork>
+  <category id="tearing" label="Tearing" order="5"/>
+  <work id="tear_at_pick" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_pick"/></work>
+  <work id="tear_at_source" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_source"/></work>
+  <work id="tear_at_destination" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_destination"/></work>
+  <work id="tear_after_a_detour" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_after_a_detour"/></work>
+  <work id="tear_named_after_a_detour" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_named_after_a_detour"/></work>
+  <query id="any_water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
+  <chain id="to_water"><go query="any_water"/></chain>
+  <chain id="tear_after_a_detour"><go to="destination"/><run chain="to_water"/><do action="deconstruct"/></chain>
+  <chain id="tear_named_after_a_detour"><go to="destination"/><run chain="to_water"/><go to="destination"/><do action="deconstruct" on="destination"/></chain>
+  <chain id="tear_at_pick"><go query="any_water"/><do action="deconstruct"/></chain>
+  <chain id="tear_at_source"><go to="destination"/><do action="deconstruct" on="source"/></chain>
+  <chain id="tear_at_destination"><go to="destination"/><do action="deconstruct"/></chain>
+</colonyWork>)");
+		const assets::EntryLoad loaded = entries->load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
+		const std::string		all = ::testing::PrintToString(chains.errors);
+		const std::string		refusal = "\\\"> performs \\\"deconstruct\\\", a <work>, on no target its option names";
+		EXPECT_NE(all.find("<work id=\\\"tear_at_pick" + refusal), std::string::npos) << all;
+		EXPECT_NE(all.find("<work id=\\\"tear_at_source" + refusal), std::string::npos) << all;
+		EXPECT_NE(all.find("<work id=\\\"tear_after_a_detour" + refusal), std::string::npos) << "a chain it runs walks elsewhere: " << all;
+		EXPECT_EQ(all.find("<work id=\\\"tear_at_destination\\\">"), std::string::npos) << all;
+		EXPECT_EQ(all.find("<work id=\\\"tear_named_after_a_detour\\\">"), std::string::npos) << all;
+		EXPECT_EQ(chains.errors.size(), 3U) << all;
 	}
 
 	// An action a chain runs is shown to the player by its label, so one without is refused, naming the chain, the step,
@@ -2585,6 +2640,16 @@ namespace ecs::test {
 		ASSERT_TRUE(startChainAt(colonist, "sleep_in_bed", 0, {}));
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "sleep_in_bed"); }));
 		EXPECT_NEAR(need(colonist, NeedType::Energy), 48.0F, 0.01F) << "40 at the bed's quality, 70 of 100";
+	}
+
+	// The lift works on a packaged thing: a chain sending it to a plain pile takes nothing from it.
+	TEST_F(ChainsTest, ALiftOfAThingThatIsNotPackagedTakesNothing) {
+		const EntityID	  colonist = createColonist();
+		const ChainTarget pile = pileAt(colonist, {2.0F, 0.0F}, "Stick", 4, 4);
+		ASSERT_TRUE(startChainAt(colonist, "lift_package", 0, pile));
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "lift_package"); }));
+		EXPECT_EQ(startedCount("pickup_packaged"), 0U);
+		EXPECT_EQ(inventory(colonist).getQuantity("Stick"), 0U);
 	}
 
 	TEST_F(ChainsTest, AHaveIsMetByAPackageAlreadyAtItsPlacement) {

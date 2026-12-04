@@ -8,17 +8,19 @@
 #include <visibility/Visibility.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
-#include <random>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 using ecs::GeometryIndex;
 using assets::ConstructionRegistry;
@@ -37,14 +39,8 @@ namespace {
 	// Far past every wall in these tests, so the sight radius never decides a ray.
 	constexpr std::int64_t kFarSightMm = 100000;
 
-	// Project root from __FILE__: this file lives at <root>/libs/sim/vision/.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p.parent_path().parent_path().parent_path().parent_path();
-	}
-
 	std::string constructionConfigFolder() {
-		return (projectRoot() / "assets" / "config" / "construction").string();
+		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
 	}
 
 	// Build a single built wall segment (every created sub-segment marked Built).
@@ -426,13 +422,12 @@ TEST_F(GeometryIndexTest, OpaqueOpeningLeavesTheWallSolid) {
       <workUnits>40.0</workUnits>
     </Type>
   )");
-	const std::filesystem::path path =
-		std::filesystem::temp_directory_path() / ("geometry-index-opaque-opening-" + std::to_string(std::random_device{}()) + ".xml");
+	const test_support::TempFolder temporary("geometry-index");
+	const std::filesystem::path	   path = temporary.path() / "materials.xml";
 	std::ofstream(path) << materials;
 	ConstructionRegistry& registry = ConstructionRegistry::Get();
 	registry.clear();
 	const bool loaded = registry.loadMaterials(path.string());
-	std::filesystem::remove(path);
 	ASSERT_TRUE(loaded);
 	ASSERT_NE(registry.getOpeningType("Shutter"), nullptr);
 	ASSERT_FALSE(registry.getOpeningType("Shutter")->transparentToSight);

@@ -641,6 +641,9 @@ namespace ecs {
 				case DoStart::Refused:
 					refuseChain(actor, "its do step started nothing");
 					return;
+				case DoStart::Ended:
+					endChain(actor, "its work may not start");
+					return;
 				case DoStart::AlreadyHeld:
 					if (doStepDone(actor, *doStep, alreadyHeld, true)) {
 						nextStep(task);
@@ -872,8 +875,9 @@ namespace ecs {
 		const ChainGoal&	 goal = progress.goal;
 		const bool			 use = (step.claims & bit(assets::ClaimKind::Use)) != 0;
 		const bool			 sourceQuantity = (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0;
-		// A place (the ground where he stands) is nobody's to take.
-		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place) {
+		// A place (the ground where he stands) is nobody's to take, and a thing he carries is his already.
+		const bool carried = target.entity != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(target.entity);
+		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place && !carried) {
 			// A step naming both holds the one its target fits.
 			const bool fromSource =
 				sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity || target.kind == ChainTarget::Kind::StorageContainer);
@@ -1090,13 +1094,17 @@ namespace ecs {
 	}
 
 	bool haveMet(World& world, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step) {
+		// A packaged target is had while it is carried, whether or not another has placed it since, or while it stands at
+		// its placement.
 		const EntityID packagedEntity = target.entity;
 		if (packagedEntity != kInvalidEntity) {
+			if (inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity)) {
+				return true;
+			}
 			if (const auto* packaged = world.getComponent<Packaged>(packagedEntity)) {
 				const auto* at = world.getComponent<Position>(packagedEntity);
-				return inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity) ||
-					   (packaged->targetPosition.has_value() && at != nullptr &&
-						glm::distance(at->value, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters);
+				return packaged->targetPosition.has_value() && at != nullptr &&
+					   glm::distance(at->value, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters;
 			}
 		}
 		const auto& registry = assets::AssetRegistry::Get();

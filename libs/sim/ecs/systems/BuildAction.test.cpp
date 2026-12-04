@@ -3,6 +3,7 @@
 // bound, phase transition to Complete, progress() reflection, and the completion callbacks.
 
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 
 #include "../ColonyMembership.h"
 #include "../ShippedConfig.test.h"
@@ -25,8 +26,14 @@
 #include <construction/WallSides.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <filesystem>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 namespace ecs::test {
 
@@ -76,17 +83,6 @@ namespace ecs::test {
 		EXPECT_EQ(eff.targetEntityId, 42U);
 		EXPECT_FLOAT_EQ(eff.skillLevel, 5.0F);
 		EXPECT_FALSE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
-	}
-
-	TEST(BuildActionFactoryTest, DeconstructActionCreation) {
-		auto action = Action::Deconstruct(ecs::testing::shippedActions(), 7, {1.0F, 2.0F}, 12.0F);
-
-		EXPECT_EQ(action.type, ActionType::Deconstruct);
-		ASSERT_TRUE(action.hasProgressEffect());
-		const auto& eff = action.progressEffect();
-		EXPECT_EQ(eff.targetEntityId, 7U);
-		EXPECT_FLOAT_EQ(eff.skillLevel, 12.0F);
-		EXPECT_TRUE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
 	}
 
 	// =============================================================================
@@ -140,17 +136,52 @@ namespace ecs::test {
 			task->targetPosition = {0.0F, 0.0F};
 		}
 
-		void assignDeconstructTask(EntityID builder, EntityID blueprint) {
-			auto* task = world->getComponent<Task>(builder);
-			task->type = TaskType::Deconstruct;
-			task->state = TaskState::Arrived;
-			task->buildBlueprintEntityId = blueprint;
-			task->targetPosition = {0.0F, 0.0F};
+		/// Start the shipped deconstruct chain on a builder standing at the blueprint, as the decision's teardown
+		/// option starts it: the structure is the option's destination.
+		void startDeconstruct(EntityID builder, EntityID blueprint) {
+			if (chains.evaluator == nullptr) {
+				chains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				);
+				ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+				ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
+			}
+			ChainTarget structure;
+			structure.kind = ChainTarget::Kind::Entity;
+			structure.entity = blueprint;
+			structure.position = world->getComponent<Position>(blueprint)->value;
+			structure.goal = structure.position;
+			ASSERT_EQ(
+				ecs::testing::startChainAt(
+					*world, ecs::testing::shippedEntries(), builder, "deconstruct", 0,
+					{.destination = structure, .entryKind = ChainEntryKind::Work, .work = ecs::testing::shippedEntries().findWork("deconstruct")}
+				),
+				ChainRun::Running
+			);
 		}
 
-		std::unique_ptr<World> world;
-		ActionSystem*		   actionSystem = nullptr;
+		ecs::testing::WiredChains chains;
+		std::unique_ptr<World>	  world;
+		ActionSystem*			  actionSystem = nullptr;
 	};
+
+	// The deconstruct action a chain starts is the shipped entry's, counting the work of its structure down at the
+	// builder's skill.
+	TEST_F(BuildActionSystemTest, DeconstructActionCreation) {
+		auto builder = createBuilder(12.0F);
+		auto blueprint = createBlueprint(100.0F);
+		world->getComponent<StructureBlueprint>(blueprint)->workDone = 50.0F;
+		startDeconstruct(builder, blueprint);
+		world->update(0.0F);
+
+		const auto& action = *world->getComponent<Action>(builder);
+		EXPECT_TRUE(ecs::testing::isPerforming(action, "deconstruct"));
+		ASSERT_TRUE(action.hasProgressEffect());
+		const auto& eff = action.progressEffect();
+		EXPECT_EQ(eff.targetEntityId, blueprint);
+		EXPECT_FLOAT_EQ(eff.skillLevel, 12.0F);
+		EXPECT_TRUE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
+	}
 
 	TEST_F(BuildActionSystemTest, StartsBuildActionOnArrival) {
 		auto builder = createBuilder(0.0F);
@@ -372,7 +403,7 @@ namespace ecs::test {
 		auto* bp = world->getComponent<StructureBlueprint>(blueprint);
 		bp->phase = StructureBlueprint::BuildPhase::Complete;
 		bp->workDone = 20.0F; // a fully built structure being torn down
-		assignDeconstructTask(builder, blueprint);
+		startDeconstruct(builder, blueprint);
 
 		world->update(1.0F); // 10 units removed
 		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(blueprint)->workDone, 10.0F);
@@ -393,15 +424,15 @@ namespace ecs::test {
 		auto* halfBuilt = world->getComponent<StructureBlueprint>(blueprint);
 		halfBuilt->workDone = 50.0F;
 		halfBuilt->demolishing = true;
-		assignDeconstructTask(builder, blueprint);
+		startDeconstruct(builder, blueprint);
 
 		world->update(1.0F);
 		ASSERT_EQ(heard.size(), 1U);
-		EXPECT_EQ(heard[0].type, ActionType::Deconstruct);
+		EXPECT_EQ(heard[0].action, ecs::testing::shippedEntries().findAction("deconstruct"));
 		EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 
 		world->getComponent<Action>(builder)->clear();
-		assignDeconstructTask(builder, blueprint);
+		startDeconstruct(builder, blueprint);
 		world->update(1.0F);
 		EXPECT_EQ(heard.size(), 1U) << "resuming the teardown is no new start";
 
@@ -442,7 +473,7 @@ namespace ecs::test {
 		bp->phase = StructureBlueprint::BuildPhase::Complete;
 		bp->workDone = 20.0F;				// a fully built structure being torn down
 		bp->delivered = {{"Wood", 30}};		// built: delivered == required, the salvage source
-		assignDeconstructTask(builder, blueprint);
+		startDeconstruct(builder, blueprint);
 
 		world->update(1.0F); // 10 of 20 removed: mid-teardown, NOT complete
 		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(blueprint)->workDone, 10.0F);
@@ -467,8 +498,7 @@ namespace ecs::test {
 		void SetUp() override {
 			BuildActionSystemTest::SetUp();
 			assets::ConstructionRegistry::Get().clear();
-			std::filesystem::path folder = __FILE__; // libs/sim/ecs/systems/BuildAction.test.cpp
-			folder = folder.parent_path().parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "construction";
+			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(folder.string()));
 			actionSystem->setConstructionWorld(&construction);
 		}
