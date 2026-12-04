@@ -37,6 +37,7 @@ namespace world {
 }
 namespace assets {
 	class PlacementExecutor;
+	struct AssetDefinition;
 	struct EntryLibrary;
 }
 namespace construction {
@@ -205,8 +206,9 @@ namespace world_sim {
 		// --- entity lookup helpers ---
 		ecs::EntityID	nearestColonist(Foundation::Vec2 at);
 		ecs::Inventory* nearestColonistInventory(Foundation::Vec2 at);
-		ecs::Inventory* nearestStorageInventory(Foundation::Vec2 at);
 		ecs::EntityID	nearestStorageEntity(Foundation::Vec2 at);
+		/// The definition a storage entity was placed from; null when it has none.
+		const assets::AssetDefinition* storageDefinition(ecs::EntityID storage) const;
 
 		// --- state serialization ---
 		void serializeColonists(std::ostringstream& out);

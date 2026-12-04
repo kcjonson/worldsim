@@ -402,9 +402,20 @@ namespace world_sim {
 
 		if (where == "colonist" || where == "storage") {
 			const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
-			ecs::Inventory*		   inventory = (where == "colonist") ? nearestColonistInventory(at) : nearestStorageInventory(at);
+			const ecs::EntityID	   storage = where == "storage" ? nearestStorageEntity(at) : ecs::kInvalidEntity;
+			ecs::Inventory*		   inventory =
+				   where == "colonist" ? nearestColonistInventory(at)
+										   : (storage != ecs::kInvalidEntity ? m_ctx.world->getComponent<ecs::Inventory>(storage) : nullptr);
 			if (inventory == nullptr) {
 				return reject("no " + where + " to give to");
+			}
+			// A storage container is given only what its definition holds, the storage verb's rule for a rule: nothing
+			// a colonist could not have carried in.
+			if (where == "storage") {
+				if (const std::string refusal = storageHoldsRefusal(storageDefinition(storage), material, def->category);
+					!refusal.empty()) {
+					return reject(refusal);
+				}
 			}
 
 			// where=colonist takes slot=pack|hands|belt (default pack) so every gear
@@ -554,9 +565,9 @@ namespace world_sim {
 		return id == ecs::kInvalidEntity ? nullptr : m_ctx.world->getComponent<ecs::Inventory>(id);
 	}
 
-	ecs::Inventory* DevCommandHandler::nearestStorageInventory(Foundation::Vec2 at) {
-		const ecs::EntityID id = nearestStorageEntity(at);
-		return id == ecs::kInvalidEntity ? nullptr : m_ctx.world->getComponent<ecs::Inventory>(id);
+	const assets::AssetDefinition* DevCommandHandler::storageDefinition(ecs::EntityID storage) const {
+		const auto* appearance = m_ctx.world->getComponent<ecs::Appearance>(storage);
+		return appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
 	}
 
 	ecs::EntityID DevCommandHandler::nearestStorageEntity(Foundation::Vec2 at) {
@@ -1460,15 +1471,8 @@ namespace world_sim {
 			category = def->category;
 		}
 		// The storage dialog's test for the items it offers: a rule names only a category the definition holds.
-		const auto* appearance = m_ctx.world->getComponent<ecs::Appearance>(id);
-		const auto* containerDef = appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
-		if (containerDef == nullptr) {
-			return reject("entity #" + std::to_string(id) + " has no storage container definition");
-		}
-		if (!containerDef->capabilities.storageHolds(category)) {
-			const std::string asked =
-				defName != "*" ? "item '" + defName + "'" : std::string("category ") + assets::itemCategoryName(category);
-			return reject(asked + " is not something a " + containerDef->defName + " holds");
+		if (const std::string refusal = storageHoldsRefusal(storageDefinition(id), defName, category); !refusal.empty()) {
+			return reject(refusal);
 		}
 
 		ecs::StoragePriority priority = ecs::StoragePriority::Medium;

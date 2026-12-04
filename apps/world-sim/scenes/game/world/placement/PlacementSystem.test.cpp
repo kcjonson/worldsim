@@ -254,7 +254,7 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 }
 
 // A storage container's rules start as the categories its definition lists, set up or still in its crate: the
-// shipped Shelf takes an axe and no wood, the shipped Storage Box wood and no axe.
+// shipped Shelf takes an axe and neither wood nor berries, the shipped Storage Box wood and berries and no axe.
 TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefinitionLists) {
 	// <root>/apps/world-sim/scenes/game/world/placement/PlacementSystem.test.cpp -> <root>.
 	std::filesystem::path root = std::filesystem::path(__FILE__);
@@ -269,22 +269,30 @@ TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefi
 		)) << name;
 	}
 
-	const auto startsWith = [this](ecs::EntityID container, assets::ItemCategory held, const char* what) {
+	using Categories = std::vector<assets::ItemCategory>;
+	const auto startsWith = [this](ecs::EntityID container, const Categories& held, const char* what) {
 		const ecs::StorageConfiguration* config = seen.world.getComponent<ecs::StorageConfiguration>(container);
 		ASSERT_NE(config, nullptr) << what;
-		ASSERT_EQ(config->rules.size(), 1U) << what;
-		EXPECT_TRUE(config->rules.front().isWildcard()) << what;
-		EXPECT_EQ(config->rules.front().category, held) << what;
-		EXPECT_EQ(config->acceptsItem("AxePrimitive", assets::ItemCategory::Tool), held == assets::ItemCategory::Tool) << what;
-		EXPECT_EQ(config->acceptsItem("Wood", assets::ItemCategory::RawMaterial), held == assets::ItemCategory::RawMaterial) << what;
+		Categories wildcards;
+		for (const ecs::StorageRule& rule : config->rules) {
+			EXPECT_TRUE(rule.isWildcard()) << what;
+			wildcards.push_back(rule.category);
+		}
+		EXPECT_EQ(wildcards, held) << what;
+		const auto holds = [&held](assets::ItemCategory category) {
+			return std::ranges::find(held, category) != held.end();
+		};
+		EXPECT_EQ(config->acceptsItem("AxePrimitive", assets::ItemCategory::Tool), holds(assets::ItemCategory::Tool)) << what;
+		EXPECT_EQ(config->acceptsItem("Wood", assets::ItemCategory::RawMaterial), holds(assets::ItemCategory::RawMaterial)) << what;
+		EXPECT_EQ(config->acceptsItem("Berry", assets::ItemCategory::Food), holds(assets::ItemCategory::Food)) << what;
 	};
+	const Categories	   shelf{assets::ItemCategory::Tool};
+	const Categories	   storageBox{assets::ItemCategory::RawMaterial, assets::ItemCategory::Food};
 	const Foundation::Vec2 bank{10.0F, kCreekY + 5.0F};
-	startsWith(placement->spawnEntity("Shelf", bank, 0), assets::ItemCategory::Tool, "a Shelf set up");
-	startsWith(placement->spawnCrate("Shelf", {bank.x, bank.y}, {}), assets::ItemCategory::Tool, "a Shelf in its crate");
-	startsWith(placement->spawnEntity("StorageBox", {bank.x + 4.0F, bank.y}, 0), assets::ItemCategory::RawMaterial, "a Storage Box set up");
-	startsWith(
-		placement->spawnCrate("StorageBox", {bank.x + 4.0F, bank.y}, {}), assets::ItemCategory::RawMaterial, "a Storage Box in its crate"
-	);
+	startsWith(placement->spawnEntity("Shelf", bank, 0), shelf, "a Shelf set up");
+	startsWith(placement->spawnCrate("Shelf", {bank.x, bank.y}, {}), shelf, "a Shelf in its crate");
+	startsWith(placement->spawnEntity("StorageBox", {bank.x + 4.0F, bank.y}, 0), storageBox, "a Storage Box set up");
+	startsWith(placement->spawnCrate("StorageBox", {bank.x + 4.0F, bank.y}, {}), storageBox, "a Storage Box in its crate");
 }
 
 namespace {

@@ -21,7 +21,7 @@ Each container maintains a list of allowed items with individual settings:
 
 Produce in a container is measured by mass in kilograms, and an entry of Berries stands for however many berries make that mass. See [Plants and produce are stands](../game-philosophy.md#plants-and-produce-are-stands-not-individuals).
 
-**Default Behavior:** When a container is placed, it allows everything it CAN hold, at Medium priority, with unlimited amounts. Player then customizes. What a container can hold is the item categories its definition lists (a Shelf holds tools, a Storage Box raw materials); a definition that lists none holds every category. A crafted container still in its crate has the same rules as one set up.
+**Default Behavior:** When a container is placed, it allows everything it CAN hold, at Medium priority, with unlimited amounts. Player then customizes. What a container can hold is the item categories its definition lists (a Shelf holds tools, a Storage Box raw materials and food); a definition that lists none holds every category. A crafted container still in its crate has the same rules as one set up.
 
 ## Priority Levels
 

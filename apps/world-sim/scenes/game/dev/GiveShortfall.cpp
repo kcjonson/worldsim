@@ -39,4 +39,15 @@ namespace world_sim {
 		return {};
 	}
 
+	std::string storageHoldsRefusal(const assets::AssetDefinition* container, const std::string& item, assets::ItemCategory category) {
+		if (container == nullptr) {
+			return "the storage container has no definition";
+		}
+		if (container->capabilities.storageHolds(category)) {
+			return {};
+		}
+		const std::string asked = item != "*" ? "item '" + item + "'" : std::string("category ") + assets::itemCategoryName(category);
+		return asked + " is not something a " + container->defName + " holds";
+	}
+
 } // namespace world_sim

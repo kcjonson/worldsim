@@ -44,6 +44,28 @@ TEST(GiveShortfallTest, OnlyAnItemIsGiven) {
 	EXPECT_TRUE(world_sim::giveMaterialRefusal(&definition, "Wood").empty());
 }
 
+// A storage container takes a unit or a rule only for a category its definition holds, and the refusal names the
+// item, or the category when the rule is for all of one.
+TEST(GiveShortfallTest, AStorageContainerTakesOnlyWhatItsDefinitionHolds) {
+	assets::AssetDefinition shelf;
+	shelf.defName = "Shelf";
+	shelf.capabilities.storage = assets::StorageCapability{.acceptedCategories = {assets::ItemCategory::Tool}};
+	EXPECT_TRUE(world_sim::storageHoldsRefusal(&shelf, "AxePrimitive", assets::ItemCategory::Tool).empty());
+	EXPECT_EQ(
+		world_sim::storageHoldsRefusal(&shelf, "Wood", assets::ItemCategory::RawMaterial), "item 'Wood' is not something a Shelf holds"
+	);
+	EXPECT_EQ(world_sim::storageHoldsRefusal(&shelf, "*", assets::ItemCategory::Food), "category Food is not something a Shelf holds");
+
+	assets::AssetDefinition bench;
+	bench.defName = "Workbench";
+	EXPECT_EQ(
+		world_sim::storageHoldsRefusal(&bench, "Wood", assets::ItemCategory::RawMaterial), "item 'Wood' is not something a Workbench holds"
+	);
+	EXPECT_EQ(
+		world_sim::storageHoldsRefusal(nullptr, "Wood", assets::ItemCategory::RawMaterial), "the storage container has no definition"
+	);
+}
+
 TEST(GiveShortfallTest, BeltAndPackGiveTheirOwnReason) {
 	const ecs::Inventory inventory;
 	EXPECT_EQ(world_sim::giveShortfallReason(inventory, "AxePrimitive", "belt"), "the belt has no free slot");
