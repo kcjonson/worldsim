@@ -284,9 +284,10 @@ class ActionSystemTest : public ::testing::Test {
 		return entity;
 	}
 
-	/// A colonist arrived at water he remembers, where he stands, on the shipped drinking chain: its walk ends at once.
-	void setupArrivedToDrink(EntityID entity) {
-		const glm::vec2 at = world->getComponent<Position>(entity)->value;
+	/// A colonist on the shipped drinking chain toward water he remembers at `waterAt`, where he stands when none is
+	/// given: there its walk ends at once.
+	void setupOnDrinkingChain(EntityID entity, std::optional<glm::vec2> waterAt = std::nullopt) {
+		const glm::vec2 at = waterAt.value_or(world->getComponent<Position>(entity)->value);
 		const auto		drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
 		world->getComponent<Memory>(entity)->rememberWorldEntity(at, kWaterDefId, drinkable);
 		ChainTarget water;
@@ -364,13 +365,15 @@ class ActionSystemTest : public ::testing::Test {
 TEST_F(ActionSystemTest, DoesNotProcessNonArrivedEntities) {
 	auto colonist = createColonist();
 
-	// Task is not in Arrived state
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::FulfillNeed;
-	task->state = TaskState::Moving;
-	task->needToFulfill = NeedType::Hunger;
+	// On the drinking chain, walking to water 30 m off: he has not arrived.
+	setupOnDrinkingChain(colonist, glm::vec2{30.0F, 0.0F});
+	const Task& task = *world->getComponent<Task>(colonist);
+	ASSERT_EQ(task.state, TaskState::Moving);
 
 	world->update(1.0F);
+
+	EXPECT_EQ(task.type, TaskType::Chain) << "the chain is still running";
+	EXPECT_EQ(task.state, TaskState::Moving);
 
 	auto* action = world->getComponent<Action>(colonist);
 	EXPECT_FALSE(action->isActive()); // No action started
@@ -408,7 +411,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 
 	world->update(2.0F);
 	EXPECT_EQ(inventory->getQuantity("Berry"), 2U);
-	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->hunger().value, 20.0F);
+	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value, 20.0F);
 	ASSERT_EQ(heard.size(), 2U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 	EXPECT_EQ(heard[1].moment, ActionMoment::Finished);
@@ -432,7 +435,7 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	world->update(2.0F);
 
 	const auto* needs = world->getComponent<NeedsComponent>(colonist);
-	EXPECT_LE(needs->hunger().value, 20.0F) << "no hunger restored";
+	EXPECT_LE(needs->get(NeedType::Hunger).value, 20.0F) << "no hunger restored";
 	EXPECT_FLOAT_EQ(needs->get(NeedType::Digestion).value, 80.0F) << "nothing reached the gut";
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	ASSERT_EQ(heard.size(), 1U);
@@ -475,7 +478,7 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 
 TEST_F(ActionSystemTest, StartsDrinkActionOnArrival) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 
 	world->update(0.1F);
 
@@ -508,7 +511,7 @@ TEST_F(ActionSystemTest, StartsToiletActionOnArrival) {
 
 TEST_F(ActionSystemTest, ActionProgressesOverTime) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 
 	// Start the action
 	world->update(0.1F);
@@ -525,7 +528,7 @@ TEST_F(ActionSystemTest, ActionProgressesOverTime) {
 
 TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 
 	// Start and complete the action (Drink is 1.5s)
@@ -542,7 +545,7 @@ TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 
 TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 
 	// Complete the drink action
@@ -557,7 +560,7 @@ TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 
 TEST_F(ActionSystemTest, DrinkFillsBladder) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 	setNeedValue(colonist, NeedType::Bladder, 80.0F);
 
@@ -573,7 +576,7 @@ TEST_F(ActionSystemTest, DrinkFillsBladder) {
 
 TEST_F(ActionSystemTest, BladderDoesNotGoBelowZero) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Bladder, 5.0F); // Low bladder
 
 	// Complete the drink action
@@ -3256,7 +3259,7 @@ TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
 	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 	EXPECT_FLOAT_EQ(action->elapsed, 0.0F) << "Paused scaledDt is 0, so no progress accrues";
 	EXPECT_LT(action->progress(), 1.0F);
-	EXPECT_FLOAT_EQ(needs->hunger().value, 30.0F) << "Need not restored - action never completed";
+	EXPECT_FLOAT_EQ(needs->get(NeedType::Hunger).value, 30.0F) << "Need not restored - action never completed";
 }
 
 // Resuming from pause lets a frozen action progress again.

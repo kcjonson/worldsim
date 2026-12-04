@@ -17,7 +17,6 @@ namespace world_sim::adapters {
 		// dossier carries the richer, nav-aware phrasing.
 		std::string taskLabel(const ecs::World& world, const ecs::Task& task) {
 			switch (task.type) {
-				case ecs::TaskType::FulfillNeed:   return "Tending need";
 				case ecs::TaskType::Craft:         return "Crafting";
 				case ecs::TaskType::Haul:          return "Hauling";
 				case ecs::TaskType::PlacePackaged: return "Placing";

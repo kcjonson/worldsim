@@ -2,6 +2,7 @@
 
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
+#include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
@@ -89,11 +90,12 @@ namespace ecs::test {
 			return task;
 		}
 
-		/// Seeing to `need` with a record of goods toward `root` set aside.
+		/// Seeing to `need` on a need chain, with a record of goods toward `root` set aside.
 		static Task seeingTo(NeedType need, uint64_t root, uint32_t item, uint32_t carried) {
 			Task task;
-			task.type = TaskType::FulfillNeed;
-			task.needToFulfill = need;
+			task.type = TaskType::Chain;
+			task.chain.entryKind = ChainEntryKind::Need;
+			task.chain.needs = testing::shippedNeeds().bitOf(need);
 			task.suspended = SuspendedWork{.rootGoalId = root, .itemDefNameId = item};
 			EXPECT_TRUE(task.suspended->claims.push(Claim::inFlight(root, item, carried)));
 			return task;
@@ -187,9 +189,6 @@ namespace ecs::test {
 		colonist(seeingTo(NeedType::Thirst, root, stone, 4), {});
 		// A sleeper is on the sleeping chain, bound for sleep.
 		Task sleeping = seeingTo(NeedType::Energy, root, stone, 5);
-		sleeping.type = TaskType::Chain;
-		sleeping.needToFulfill = NeedType::Count;
-		sleeping.chain.entryKind = ChainEntryKind::Need;
 		sleeping.boundForSleep = true;
 		colonist(sleeping, {});
 		colonist(cutting(cut, root, stone, 2), {});

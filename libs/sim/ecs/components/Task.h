@@ -225,7 +225,6 @@ inline constexpr uint8_t kUnrankedTier = std::numeric_limits<uint8_t>::max();
 /// see colonist-task-arbitration.md.
 enum class TaskType : uint8_t {
 	None = 0,
-	FulfillNeed,   // Need fulfillment: critical_need, ordinary_need, or idle (gathering food)
 	Harvest,	   // Harvesting resources: committed_work if serving a work order, else opportunistic_work
 	Craft,		   // Crafting at a station: committed_work
 	Haul,		   // Moving loose items to storage: committed_work if serving a work order, else opportunistic_work
@@ -301,22 +300,9 @@ struct Task {
 	// The sources a need's route was asked for at once, until its answer picks one (the task holds the
 	// first meanwhile); empty once routed, and for every task with one target.
 	SourceChoices sourceChoices;
-	// Memory key of the remembered source a FulfillNeed task is heading for; 0 for none (ground, pack).
-	// Copied from the selected EvaluatedOption::sourceKey, kept on the task so a failed route can name it.
-	std::uint64_t needSourceKey = 0;
-	// Hunger: how many units are one meal, which the take makes room for. From stored food, also the
-	// item it takes, from a loose pile (needSourceKey is the pile's) or, when needSourceStorageId is
-	// set, from that storage container; a bush to eat from sets only the meal. All 0 when gathering food,
-	// eating from the pack, and for every other need.
-	std::uint32_t needItemDefNameId = 0;
-	std::uint32_t needQuantity = 0;
-	std::uint64_t needSourceStorageId = 0;
 
 	/// Target position to move to
 	glm::vec2 targetPosition{0.0F, 0.0F};
-
-	/// For FulfillNeed tasks: which need is being addressed
-	NeedType needToFulfill = NeedType::Count;
 
 	/// For Harvest tasks: target to harvest and goal context
 	uint64_t harvestTargetKey = 0;	   // Memory key of the harvestable (tree, bush), not an ECS id
@@ -518,12 +504,7 @@ struct Task {
 		awaitingSnap = false;
 		obstructedTarget.reset();
 		standsInUseArea = false;
-		needSourceKey = 0;
 		targetPosition = glm::vec2{0.0F, 0.0F};
-		needToFulfill = NeedType::Count;
-		needItemDefNameId = 0;
-		needQuantity = 0;
-		needSourceStorageId = 0;
 		harvestTargetKey = 0;
 		harvestGoalId = 0;
 		harvestYieldDefNameId = 0;

@@ -146,7 +146,7 @@ namespace ecs::test {
 		const assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 
-		// Any need may be there or not, hunger included: no hand-written code meets one for every colonist.
+		// Any need may be there or not, hunger included: the load requires no need of a creature.
 		NeedLevels levels;
 		EXPECT_EQ(
 			levels.load(loaded.library, "Beast"),
@@ -215,8 +215,8 @@ namespace ecs::test {
 		EXPECT_TRUE(needs.at(last).isCritical()) << "written through the need type, read through the slot";
 
 		Task& relieving = world.addComponent<Task>(beast);
-		relieving.type = TaskType::FulfillNeed;
-		relieving.needToFulfill = NeedType::Digestion;
+		relieving.type = TaskType::Chain;
+		relieving.chain.needs = needs.bitOf(NeedType::Digestion);
 		relieving.instanceId = 1;
 		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;
 		relieving.priorityTier = static_cast<uint8_t>(idle == 0 ? 1 : 0);
@@ -228,7 +228,7 @@ namespace ecs::test {
 		EXPECT_EQ(holder->needs, NeedMask{0x8000}) << "the last slot is the mask's top bit";
 	}
 
-	// A need the hand-written needs code names but does not meet may be missing.
+	// A need NeedType names may be missing.
 	TEST(NeedLevels, ACreatureWithoutTemperatureLoads) {
 		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
 		std::string						 living(kEveryNeed);
@@ -297,7 +297,7 @@ namespace ecs::test {
 		const NeedLevel& wonder = list.back();
 		EXPECT_EQ(wonder.name, "wonder");
 		EXPECT_EQ(wonder.label, "Wonder");
-		EXPECT_EQ(wonder.type, NeedType::Count) << "the hand-written needs code names no mod's need";
+		EXPECT_EQ(wonder.type, NeedType::Count) << "NeedType names no mod's need";
 		EXPECT_EQ(wonder.thresholds, (NeedLevels::Thresholds{40.0F, 20.0F, 5.0F}));
 		EXPECT_EQ(wonder.drain, 0.02F);
 		EXPECT_EQ(wonder.moodCost, 12.0F);

@@ -98,7 +98,7 @@ namespace {
 
 			colonist = spawnColonist({0.0F, 0.0F});
 			ecs::NeedsComponent& needs = world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
-			needs.hunger().value = 15.0F;
+			needs.get(ecs::NeedType::Hunger).value = 15.0F;
 			ecs::Attributes attributes = ecs::testing::attributesAt(10.0F, {{&ecs::Attributes::sanity, 17.0F}});
 			world.addComponent<ecs::Attributes>(colonist, attributes);
 			world.addComponent<ecs::Task>(colonist, ecs::Task{});
@@ -201,7 +201,7 @@ TEST_F(SimTermsTest, NeedReadsTheNeedsValue) {
 TEST_F(SimTermsTest, SeekingIsTrueWhileTheNeedIsBelowItsSeekLevel) {
 	EXPECT_EQ(evaluate("seeking(hunger)"), Truth::True);
 	EXPECT_EQ(evaluate("seeking(thirst)"), Truth::False);
-	ecs::Need& hunger = world.getComponent<ecs::NeedsComponent>(colonist)->hunger();
+	ecs::Need& hunger = world.getComponent<ecs::NeedsComponent>(colonist)->get(ecs::NeedType::Hunger);
 	hunger.value = hunger.seekThreshold;
 	EXPECT_EQ(evaluate("seeking(hunger)"), Truth::False) << "at the seek level is not below it";
 	EXPECT_EQ(evaluate("seeking(hunger)", world.createEntity()), Truth::Unknown) << "a creature without needs";
@@ -220,9 +220,9 @@ TEST_F(SimTermsTest, CurrentTaskMatchesATypeOrATaskGroup) {
 	EXPECT_EQ(evaluate("current_task(work)"), Truth::True);
 	EXPECT_EQ(evaluate("current_task(wander)"), Truth::False);
 
-	task().type = ecs::TaskType::FulfillNeed;
+	task().type = ecs::TaskType::Wander;
 	EXPECT_EQ(evaluate("current_task(work)"), Truth::False);
-	EXPECT_EQ(evaluate("current_task(fulfill_need)"), Truth::True);
+	EXPECT_EQ(evaluate("current_task(wander)"), Truth::True);
 }
 
 // current_task takes a chain id, a name whose parts are joined by `/`, and a task group may list it beside task types; a

@@ -639,7 +639,9 @@ namespace ecs::test {
 		world->addComponent<Task>(idle, Task{});
 		const EntityID eatingInside = colonistAt({3.0F, 3.0F}, false);
 		Task eat;
-		eat.type = TaskType::FulfillNeed;
+		eat.type = TaskType::Chain;
+		eat.chain.entryKind = ChainEntryKind::Need;
+		eat.chain.needs = ecs::testing::shippedNeeds().bitOf(NeedType::Hunger);
 		eat.state = TaskState::Arrived;
 		eat.targetPosition = {3.0F, 3.0F};
 		world->addComponent<Task>(eatingInside, eat);

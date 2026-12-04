@@ -1,9 +1,9 @@
 #pragma once
 
-// The engine services a meal is served through, asked by whoever offers or takes food (the decision's hunger
-// search, the query evaluator, the actions that take toward a meal): the meal amount, what a pile or storage container has left
-// for one taker and whether others hold it, and making room in the pack for a meal. See
-// /docs/technical/task-claims.md (Need tasks).
+// The engine services a meal is served through, asked by whoever sizes, offers, or takes food (the decision's meal
+// resize, the query evaluator, the actions that take toward a meal): the meal amount, what a pile or storage container
+// has left for one taker and whether others hold it, and making room in the pack for a meal. See
+// /docs/technical/task-claims.md (Need chains).
 
 #include "DropResourceCallback.h"
 

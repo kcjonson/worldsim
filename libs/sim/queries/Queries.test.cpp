@@ -189,14 +189,13 @@ namespace queries::test {
 			return ClaimReading{.kinds = kinds, .needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger), .tier = ecs::rungNamed(rung)};
 		}
 
-		/// A task in `claimWorld` holding `claim`, on the ladder's rung `rung`, doing `type` (a need task serves hunger);
-		/// returns its instance id.
+		/// A task in `claimWorld` holding `claim`, on the ladder's rung `rung`, doing `type` (a chain serves hunger, as a
+		/// need chain's option does); returns its instance id.
 		uint64_t holdClaim(const ecs::Claim& claim, ecs::TaskType type, std::string_view rung) {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
 			task.type = type;
-			task.needToFulfill = type == ecs::TaskType::FulfillNeed ? ecs::NeedType::Hunger : ecs::NeedType::Count;
-			claimWorld.addComponent<ecs::NeedsComponent>(holder, ecs::testing::shippedNeeds());
+			task.chain.needs = type == ecs::TaskType::Chain ? ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger) : ecs::NeedMask{0};
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
 			task.priorityTier = ecs::rungNamed(rung);
@@ -720,11 +719,11 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(preferFree)).key, keyOf(farBush, bush)) << "free food before held food";
 
 		claimWorld.destroyEntity(holders.back());
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush)), ecs::TaskType::FulfillNeed, "ordinary_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush)), ecs::TaskType::Chain, "ordinary_need");
 		EXPECT_EQ(pickOf(run(asked)).key, keyOf(farBush, bush));
 
 		const uint64_t farEater =
-			holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(farBush, bush)), ecs::TaskType::FulfillNeed, "critical_need");
+			holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(farBush, bush)), ecs::TaskType::Chain, "critical_need");
 		const QueryResult waiting = run(asked);
 		EXPECT_EQ(waiting.outcome, QueryOutcome::AllPassedOver);
 		ASSERT_TRUE(waiting.waitingOn.has_value());
@@ -764,9 +763,8 @@ namespace queries::test {
 		claimWorld.destroyEntity(holders.back());
 		const ecs::EntityID thirsty = claimWorld.createEntity();
 		ecs::Task&			drinking = claimWorld.addComponent<ecs::Task>(thirsty);
-		drinking.type = ecs::TaskType::FulfillNeed;
-		drinking.needToFulfill = ecs::NeedType::Thirst;
-		claimWorld.addComponent<ecs::NeedsComponent>(thirsty, ecs::testing::shippedNeeds());
+		drinking.type = ecs::TaskType::Chain;
+		drinking.chain.needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Thirst);
 		drinking.instanceId = 500;
 		drinking.claimSeq = 500;
 		drinking.priorityTier = ecs::rungNamed("ordinary_need");
@@ -817,7 +815,7 @@ namespace queries::test {
 		remember(farPile, berry, assets::CapabilityType::Carryable);
 		holdClaim(
 			ecs::Claim::sourceQuantity(ecs::TargetKind::WorldKey, keyOf(nearPile, berry), berry, 1),
-			ecs::TaskType::FulfillNeed,
+			ecs::TaskType::Chain,
 			"ordinary_need"
 		);
 		QueryRequest asked = request("food");
@@ -900,7 +898,7 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(stewResult).item, stew);
 
 		remember({6.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({6.0F, 0.0F}, bush)), ecs::TaskType::FulfillNeed, "ordinary_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({6.0F, 0.0F}, bush)), ecs::TaskType::Chain, "ordinary_need");
 		QueryRequest eat = request("test/food");
 		eat.claims = readingAt(kUseClaim, "ordinary_need");
 		EXPECT_EQ(run(eat).outcome, QueryOutcome::AllPassedOver);
@@ -920,7 +918,7 @@ namespace queries::test {
 		// A storage container's one stew is another eater's, so the claims are read and stamped.
 		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 55, .key = 550, .position = {20.0F, 0.0F}, .item = stew, .quantity = 1}};
 		world.storageContainers = containers;
-		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 55, stew, 1), ecs::TaskType::FulfillNeed, "critical_need");
+		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 55, stew, 1), ecs::TaskType::Chain, "critical_need");
 		regrowUntil(100.0);
 		world.now = 10.0;
 		ecs::SourceReachMemo reach;
@@ -974,7 +972,7 @@ namespace queries::test {
 		world.piles = &piles;
 		holdClaim(
 			ecs::Claim::sourceQuantity(ecs::TargetKind::WorldKey, keyOf(pileAt, berry), berry, 1),
-			ecs::TaskType::FulfillNeed,
+			ecs::TaskType::Chain,
 			"critical_need"
 		);
 		QueryRequest asked = request("food");
@@ -1013,7 +1011,7 @@ namespace queries::test {
 		const ecs::EntityID seen = humanSeenAt({2.0F, 0.0F}, 100.0);
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
-		holdClaim(ecs::Claim::use(ecs::TargetKind::Entity, static_cast<uint64_t>(seen)), ecs::TaskType::FulfillNeed, "critical_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::Entity, static_cast<uint64_t>(seen)), ecs::TaskType::Chain, "critical_need");
 		QueryRequest toSomeone = request("someone");
 		toSomeone.claims = readingAt(kUseClaim, "ordinary_need");
 		EXPECT_EQ(run(toSomeone).outcome, QueryOutcome::AllPassedOver);
@@ -1028,7 +1026,7 @@ namespace queries::test {
 		);
 		holdClaim(
 			ecs::Claim::sourceQuantity(ecs::TargetKind::WorldKey, keyOf({5.0F, 1.0F}, berry), berry, 1),
-			ecs::TaskType::FulfillNeed,
+			ecs::TaskType::Chain,
 			"critical_need"
 		);
 		QueryRequest toPile = request("free_pile");
@@ -1078,7 +1076,7 @@ namespace queries::test {
 		EXPECT_EQ(keptResult.ranked[0].key, kept);
 		EXPECT_EQ(keptResult.visits, 1U);
 
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, kept), ecs::TaskType::FulfillNeed, "critical_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, kept), ecs::TaskType::Chain, "critical_need");
 		const QueryResult passedOver = run(asked);
 		ASSERT_EQ(passedOver.ranked.size(), ecs::kNearestOfCount);
 		for (uint32_t index = 0; index < ecs::kNearestOfCount; ++index) {
