@@ -13,13 +13,16 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace ecs::test {

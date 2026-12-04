@@ -14,7 +14,9 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace assets;

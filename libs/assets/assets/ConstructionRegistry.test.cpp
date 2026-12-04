@@ -9,10 +9,13 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <string>
+#include <utility>
 
 using namespace assets;
 

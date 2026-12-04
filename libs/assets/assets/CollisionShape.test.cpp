@@ -9,6 +9,7 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>

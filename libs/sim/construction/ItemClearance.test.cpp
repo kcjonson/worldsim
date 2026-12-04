@@ -15,11 +15,14 @@
 
 #include <glm/geometric.hpp>
 
+#include <cmath>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <test-support/RepoRoot.h>
+#include <utility>
 #include <vector>
 
 using namespace construction;

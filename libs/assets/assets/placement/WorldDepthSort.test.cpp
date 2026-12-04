@@ -18,8 +18,11 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace assets {

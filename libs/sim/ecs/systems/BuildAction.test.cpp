@@ -28,6 +28,11 @@
 #include <test-support/RepoRoot.h>
 
 #include <filesystem>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 namespace ecs::test {
 

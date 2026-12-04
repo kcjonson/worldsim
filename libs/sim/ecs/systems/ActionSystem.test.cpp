@@ -39,7 +39,15 @@
 
 #include <construction/ConstructionWorld.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>

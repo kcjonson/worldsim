@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <ios>
+#include <memory>
 #include <string>
 #include <thread>
 

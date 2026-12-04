@@ -8,6 +8,8 @@
 #include <visibility/Visibility.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>

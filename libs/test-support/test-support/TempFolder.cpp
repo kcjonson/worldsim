@@ -1,8 +1,10 @@
 #include "test-support/TempFolder.h"
 
 #include <atomic>
+#include <filesystem>
 #include <random>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #ifdef _WIN32

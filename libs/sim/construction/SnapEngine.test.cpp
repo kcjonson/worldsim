@@ -9,6 +9,7 @@
 #include <offset/WallOffset.h>
 
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <numbers>

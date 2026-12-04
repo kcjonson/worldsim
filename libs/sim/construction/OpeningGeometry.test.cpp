@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <test-support/RepoRoot.h>
 #include <utility>

@@ -30,9 +30,12 @@
 #include <test-support/RepoRoot.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace {
 
