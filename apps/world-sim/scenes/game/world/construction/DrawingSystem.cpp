@@ -885,7 +885,7 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::FoundationModify) {
 			// While the click commits, the move validated the chain it finishes into
 			// modifyPreview_; it reads the target's blueprint, so it is not kept with the snap.
-			if (const std::string refusal = modifyRefusal(modifyPreview_); !refusal.empty()) {
+			if (const std::string refusal = modifyRefusal(modifyTarget_, modifyPreview_); !refusal.empty()) {
 				return refusedClose("Can't modify foundation", refusal);
 			}
 			return {};
@@ -1122,7 +1122,7 @@ namespace world_sim {
 		if (blueprint == nullptr) {
 			return;
 		}
-		auto& construction = ecsWorld_->getSystem<ecs::ConstructionSystem>();
+		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
 
 		const float			   areaAfter = constructionWorld_.areaSquareMeters(id);
 		const FoundationSizing sizing = sizeFoundation(areaAfter, foundation->material);
@@ -1134,9 +1134,9 @@ namespace world_sim {
 		if (result.subtract) {
 			// The excess lands on the ground the cut freed, not on a floor that may be under construction.
 			const geometry::Vec2d freed = geometry::interiorPoint(result.piece);
-			const double		  mmPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-			construction.dropDeliveredBeyondRequired(
-				foundation->entity, {static_cast<float>(freed.x / mmPerMeter), static_cast<float>(freed.y / mmPerMeter)}
+			const double		  millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+			constructionSystem.dropDeliveredBeyondRequired(
+				foundation->entity, {static_cast<float>(freed.x / millimetersPerMeter), static_cast<float>(freed.y / millimetersPerMeter)}
 			);
 			// Work is spread over the floor, so what was done on the removed part goes with it.
 			if (areaBefore > 0.0F) {
@@ -1155,20 +1155,17 @@ namespace world_sim {
 			position->value = {site.x, site.y};
 		}
 
-		// The goal tree was sized and placed for the old footprint (its builder spots among it, and a
-		// clear goal already in it would keep a new one from emitting); the next construction tick
-		// rebuilds it from the new one.
-		construction.resetBlueprintGoals(foundation->entity);
+		constructionSystem.followReshapedFoundation(foundation->entity);
 	}
 
 	void DrawingSystem::cancelTakenWalls(const construction::FoundationModifyResult& result) {
 		if (ecsWorld_ == nullptr) {
 			return;
 		}
-		auto& construction = ecsWorld_->getSystem<ecs::ConstructionSystem>();
+		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
 		for (const ec::SegmentId wall : result.takenWalls) {
 			if (const ec::WallSegment* segment = constructionWorld_.getSegment(wall); segment != nullptr) {
-				construction.cancelBlueprint(segment->entity);
+				constructionSystem.cancelBlueprint(segment->entity);
 			}
 		}
 	}
@@ -1201,7 +1198,7 @@ namespace world_sim {
 	) {
 		FoundationModifyOutcome outcome;
 		outcome.target = target;
-		if (std::string refusal = modifyRefusal(result); !refusal.empty()) {
+		if (std::string refusal = modifyRefusal(target, result); !refusal.empty()) {
 			outcome.reason = std::move(refusal);
 			return outcome;
 		}
@@ -1363,9 +1360,17 @@ namespace world_sim {
 		willClose_ = true;
 	}
 
-	std::string DrawingSystem::modifyRefusal(const construction::FoundationModifyResult& result) const {
+	std::string DrawingSystem::modifyRefusal(construction::FoundationId target, const construction::FoundationModifyResult& result) const {
 		if (!result.ok()) {
 			return construction::validationReason(result.validation.code);
+		}
+		// The target's state is judged again at the commit, so a result judged on a blueprint that has
+		// since been built (or supplied, for an addition) never lands on the state it now has.
+		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
+		if (const construction::ValidationResult state =
+				validator.validateModifyTarget(target, result.subtract, foundationBlueprint(target));
+			!state.ok()) {
+			return construction::validationReason(state.code);
 		}
 		if (!result.subtract) {
 			const std::vector<Foundation::Vec2> piece = dequantizeRing(result.piece);

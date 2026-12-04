@@ -3729,6 +3729,46 @@ namespace ecs::test {
 		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity);
 	}
 
+	// Three builders on a foundation's three spots, then a cut leaves a smaller floor whose umbrella, kept,
+	// takes two spots on what is left (ConstructionSystem::followReshapedFoundation), the old east spot on
+	// the part cut away. At their next decisions no spot has two builders, each builder works from a spot
+	// of the new ring, the one whose index the ring no longer has holds no spot and sees the Build taken,
+	// and nobody is left working toward the ground the cut took.
+	TEST_F(ChainClaimsTest, BuildersOfAFoundationCutSmallerEachTakeASpotOfWhatIsLeft) {
+		const std::vector<glm::vec2>  spots{{-2.0F, 6.0F}, {0.0F, 6.0F}, {4.0F, 6.0F}};
+		const Site					  site = buildSite({0.0F, 6.0F}, spots);
+		const std::array<EntityID, 3> builders{createColonist({-2.0F, 0.0F}), createColonist({0.0F, 0.0F}), createColonist({4.0F, 0.0F})};
+		decideAll({builders[0], builders[1], builders[2]});
+		for (const EntityID builder : builders) {
+			ASSERT_EQ(getTask(builder)->type, TaskType::Build);
+		}
+		ASSERT_EQ(getTask(builders[2])->builderSlot, 2U) << "on the east spot, which the cut takes";
+
+		const std::vector<glm::vec2> left{{-2.5F, 6.0F}, {0.5F, 6.0F}};
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = left;
+		for (int round = 0; round < 3; ++round) {
+			decideAll({builders[0], builders[1], builders[2]});
+		}
+
+		std::array<EntityID, 2> holders{kInvalidEntity, kInvalidEntity};
+		int						building = 0;
+		for (const EntityID builder : builders) {
+			const Task& task = *getTask(builder);
+			if (task.type != TaskType::Build) {
+				EXPECT_EQ(indexedClaimsOf(builder), 0U) << "a builder with no spot holds no claim";
+				continue;
+			}
+			++building;
+			ASSERT_LT(task.builderSlot, left.size()) << "builder " << builder;
+			EXPECT_EQ(holders[task.builderSlot], kInvalidEntity) << "two builders on spot " << task.builderSlot;
+			holders[task.builderSlot] = builder;
+			EXPECT_EQ(task.targetPosition, left[task.builderSlot]) << "he works from the spot's new place";
+			EXPECT_EQ(spotHolder(site.blueprint, task.builderSlot), builder);
+		}
+		EXPECT_EQ(building, 2);
+		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity) << "no claim is left on the spot the cut took";
+	}
+
 	// A foundation ordered demolished while its builder works it, before ConstructionSystem's pass removes
 	// its Build goal (no ConstructionSystem runs here, so the goal stays Available throughout): no decision
 	// after the order offers the builder that Build, his task ends with its action and lets go of his spot,

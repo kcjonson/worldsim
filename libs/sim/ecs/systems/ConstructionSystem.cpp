@@ -356,6 +356,39 @@ namespace ecs {
 		}
 	}
 
+	void ConstructionSystem::followReshapedFoundation(EntityID blueprintEntity) {
+		auto&		registry = GoalTaskRegistry::Get();
+		const auto* structure = world->getComponent<Structure>(blueprintEntity);
+		const auto* position = world->getComponent<Position>(blueprintEntity);
+		const auto* umbrella = registry.getGoalByDestination(blueprintEntity);
+		if (structure == nullptr || position == nullptr || umbrella == nullptr || umbrella->type != GoalType::Build ||
+			m_constructionWorld == nullptr) {
+			return;
+		}
+		const glm::vec2				 site = position->value;
+		const uint64_t				 umbrellaId = umbrella->id;
+		const std::vector<glm::vec2> spots = umbrella->builderSpots.empty() ? std::vector<glm::vec2>{} : foundationBuilderSpots(*structure);
+		registry.updateGoal(umbrellaId, [&site, &spots](GoalTask& goal) {
+			goal.destinationPosition = site;
+			goal.builderSpots = spots;
+		});
+		const FootprintBounds footprint = footprintBounds(structure->graphId);
+		std::vector<uint64_t> children;
+		for (const auto* child : registry.getChildGoals(umbrellaId)) {
+			children.push_back(child->id);
+		}
+		for (const uint64_t child : children) {
+			registry.updateGoal(child, [&site, &footprint](GoalTask& goal) {
+				if (goal.type == GoalType::Clear) {
+					goal.clearFootprint = footprint;
+					goal.destinationPosition = footprint.interiorPoint();
+				} else {
+					goal.destinationPosition = site;
+				}
+			});
+		}
+	}
+
 	std::vector<FootprintBounds> unbuiltFootprints(const construction::ConstructionWorld& world) {
 		std::vector<FootprintBounds> sites;
 		for (const auto& foundation : world.foundations()) {
@@ -717,8 +750,8 @@ namespace ecs {
 	}
 
 	void ConstructionSystem::dumpDeliveredToGround(EntityID blueprintEntity, StructureBlueprint& blueprint) {
-		// Every staged material in full: the only caller is the no-work cancel, so nothing was built and all
-		// of it returns to the ground, no longer staged on this (about-to-be-removed) blueprint.
+		// Every staged material in full, for a cancel (removeCancelled): all of it returns to the ground, no
+		// longer staged on this about-to-be-removed blueprint, whatever work was done on it.
 		const auto* position = world->getComponent<Position>(blueprintEntity);
 		dropDelivered(blueprint, position != nullptr ? position->value : glm::vec2{0.0F, 0.0F}, /*keepRequired=*/false);
 	}
@@ -791,8 +824,10 @@ namespace ecs {
 			case StructureKind::Opening:
 				return m_constructionWorld->getOpening(structure.graphId) != nullptr;
 			case StructureKind::Foundation:
-			case StructureKind::Room:
 				return m_constructionWorld->get(structure.graphId) != nullptr;
+			case StructureKind::Room:
+				// A room is detected from walls, not kept in the topology, and is never a blueprint to cancel.
+				return true;
 		}
 		return true;
 	}
@@ -810,7 +845,7 @@ namespace ecs {
 			// so warn once per entity instead of per tick.
 			LOG_WARNING(
 				Engine,
-				"[Construction] Demolishing blueprint %u has no work to undo but no deconstructed callback set - not removed",
+				"[Construction] Cancelled blueprint %u has no deconstructed callback set - not removed",
 				static_cast<uint32_t>(blueprintEntity)
 			);
 		}

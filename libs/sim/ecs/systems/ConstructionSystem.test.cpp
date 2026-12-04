@@ -1072,6 +1072,8 @@ TEST_F(OpeningHostGateTest, CancelBlueprintRemovesAWallAndItsOpeningsAtOnce) {
 	refresh();
 	EXPECT_EQ(removed.size(), 1U) << "nothing is removed twice";
 	EXPECT_EQ(drops.size(), 2U) << "nothing is dropped twice";
+	EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(wallEntity), nullptr) << "the worked wall gets no teardown goal";
+	EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(openingEntity), nullptr);
 }
 
 // A blueprint keeps what it still needs and drops the rest where it is told, through the cancel's drop.
@@ -1217,7 +1219,7 @@ TEST_F(BuilderSpotEmissionTest, AFoundationsSpotsDoNotChangeWhileItsUmbrellaStay
 	EXPECT_EQ(later->builderSpots, spots);
 }
 
-TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryGivesTheNewUmbrellaSpotsForTheNewRing) {
+TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryKeepsTheUmbrellaAndItsSpotsFollowTheNewRing) {
 	const cw::FoundationId foundationId = commitTwentySquareMeterFoundation();
 	auto				   blueprint = createBlueprint(StructureKind::Foundation, foundationId);
 	auto&				   registry = GoalTaskRegistry::Get();
@@ -1229,16 +1231,16 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryGivesTheNewUmbrellaSpotsFo
 	const uint64_t blockedId = blocked->id;
 
 	// The edit the game makes while nothing is delivered: the ring grows to 4 m x 10 m and the
-	// blueprint's goals are reset, as DrawingSystem's resize does.
+	// blueprint's goals follow it, as DrawingSystem's resize has them do.
 	ASSERT_TRUE(world->getComponent<StructureBlueprint>(blueprint)->shapeEditable());
 	ASSERT_EQ(topology.reshapeFoundation(foundationId, {{0, 0}, {4000, 0}, {4000, 10000}, {0, 10000}}), cw::CommitStatus::Ok);
-	construction->resetBlueprintGoals(blueprint);
+	construction->followReshapedFoundation(blueprint);
 	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
 	refresh();
 
 	const auto* available = registry.getGoalByDestination(blueprint);
 	ASSERT_NE(available, nullptr);
-	EXPECT_NE(available->id, blockedId) << "the reset gives a new umbrella";
+	EXPECT_EQ(available->id, blockedId) << "the umbrella keeps its identity";
 	ASSERT_EQ(available->status, GoalStatus::Available);
 	ASSERT_EQ(available->builderSpots.size(), 5U) << "40 m2: base 1 + floor(40 * 0.1)";
 	const FootprintBounds footprint{topology.get(foundationId)->ring};
@@ -1248,6 +1250,39 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryGivesTheNewUmbrellaSpotsFo
 		anyOnTheAddedHalf = anyOnTheAddedHalf || spot.y > 5.0F;
 	}
 	EXPECT_TRUE(anyOnTheAddedHalf) << "the spots are placed round the new ring";
+}
+
+// A cut on a foundation being built, its umbrella Available with three spots on 20 m2: the umbrella keeps
+// its identity, moves to the new site, and takes the spots of the 10 m2 ring left, all on it; the spots
+// do not move again while it stays Available.
+TEST_F(BuilderSpotEmissionTest, ACutWhileBuildingMovesTheSpotsOntoWhatIsLeft) {
+	const cw::FoundationId foundationId = commitTwentySquareMeterFoundation();
+	auto				   blueprint = createBlueprint(StructureKind::Foundation, foundationId);
+	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
+	auto& registry = GoalTaskRegistry::Get();
+	refresh();
+	const auto* goal = registry.getGoalByDestination(blueprint);
+	ASSERT_NE(goal, nullptr);
+	ASSERT_EQ(goal->status, GoalStatus::Available);
+	ASSERT_EQ(goal->builderSpots.size(), 3U);
+	const uint64_t goalId = goal->id;
+
+	ASSERT_EQ(topology.reshapeFoundation(foundationId, {{0, 0}, {4000, 0}, {4000, 2500}, {0, 2500}}), cw::CommitStatus::Ok);
+	world->getComponent<Position>(blueprint)->value = {2.0F, 1.25F};
+	construction->followReshapedFoundation(blueprint);
+
+	const auto* followed = registry.getGoalByDestination(blueprint);
+	ASSERT_NE(followed, nullptr);
+	EXPECT_EQ(followed->id, goalId);
+	EXPECT_EQ(followed->destinationPosition, glm::vec2(2.0F, 1.25F));
+	ASSERT_EQ(followed->builderSpots.size(), 2U) << "10 m2: base 1 + floor(10 * 0.1)";
+	const FootprintBounds footprint{topology.get(foundationId)->ring};
+	for (const glm::vec2 spot : followed->builderSpots) {
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << spot.x << ", " << spot.y << ") is off what is left";
+	}
+	const std::vector<glm::vec2> spots = followed->builderSpots;
+	refresh();
+	EXPECT_EQ(registry.getGoalByDestination(blueprint)->builderSpots, spots);
 }
 
 TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaHasNoSpots) {
