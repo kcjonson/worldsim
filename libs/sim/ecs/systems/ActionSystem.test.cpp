@@ -3582,7 +3582,8 @@ TEST_F(ActionSystemHarvestLocateTest, VanishedTargetIdClearsActionWithoutGrabbin
 // =============================================================================
 // Construction clear harvest
 // =============================================================================
-// A Harvest for a construction Clear goal, of a regrowing bush (a berry bush inside a foundation footprint).
+// The site clear chain for a construction Clear goal, of a regrowing bush (a berry bush inside a foundation footprint),
+// beside a hand-written cut of the same bush for a goal's materials.
 class ClearHarvestTest : public ::testing::Test {
   protected:
 	void SetUp() override {

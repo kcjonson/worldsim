@@ -1798,8 +1798,8 @@ namespace ecs {
 				// offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
 				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, an order's
 				// whose order he no longer holds (a new order ends the old one's claim on him), work its guards
-				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker no
-				// longer stands on its site or whose site is gone: no work is left to hold it to.
+				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker
+				// stands off its site, or whose site is gone: no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
@@ -1853,9 +1853,10 @@ namespace ecs {
 				};
 				if (shouldSwitch && !leftColonyWork && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
 					rootStillWants()) {
-					// Case 1: a Harvest of the same yield (e.g. a construction material Harvest for Wood). Held regardless of tier -- the chop->drop->chop loop it forms is the
-					// original two-hand-drop bug this guard was built for.
-					const bool sameYieldHarvest = selected->taskType == TaskType::Harvest && selected->harvestYieldDefNameId == chainGoods;
+					// Case 1: a cut of the same yield (e.g. a construction material Harvest for Wood, or a site clear of a
+					// tree). Held regardless of tier -- the chop->drop->chop loop it forms is the original two-hand-drop bug
+					// this guard was built for.
+					const bool sameYieldHarvest = cutsYield(*selected, chainGoods);
 					// Case 2: ANY same-or-lower-priority challenger. A two-hand carry must finish its deposit
 					// before taking on any task that does not outrank it -- an idle wander included. Two
 					// ways this fires: (a) the storage-priority pull, where mid-carry evaluateHaulOptions'

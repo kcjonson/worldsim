@@ -1091,7 +1091,21 @@ namespace ecs {
 		}
 		const GoalTask*	   goal = GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId);
 		const ChainTarget& source = task.chain.source;
-		return goal == nullptr || !goal->clearFootprint.has_value() || !goal->clearFootprint->blockedBy(m_registry, source.defNameId, source.position);
+		return goal == nullptr || !goal->clearFootprint.has_value() ||
+			   !goal->clearFootprint->blockedBy(m_registry, source.defNameId, source.position);
+	}
+
+	bool AIDecisionSystem::cutsYield(const EvaluatedOption& option, uint32_t item) const {
+		if (option.taskType == TaskType::Harvest) {
+			return option.harvestYieldDefNameId == item;
+		}
+		if (option.chainOffer >= chainOffers.size()) {
+			return false;
+		}
+		const ChainOffer&  offer = chainOffers[option.chainOffer];
+		const ChainTarget& cut = offer.first;
+		return offer.kind == ChainEntryKind::Work && offer.takes && cut.kind == ChainTarget::Kind::Thing && cut.item == item &&
+			   m_registry.hasCapability(cut.defNameId, assets::CapabilityType::Harvestable);
 	}
 
 	const std::string* AIDecisionSystem::workCardOf(const Task& task) const {
@@ -1392,8 +1406,8 @@ namespace ecs {
 			if (!takeQueryPick(picked, offer.source, option)) {
 				return;
 			}
-			// A remembered thing another holds ahead of the pick is shown, as a hand-written work group shows it; a builder
-			// spot reads Reserved only while every one is held.
+			// A remembered thing another holds ahead of the pick is shown as its own Reserved row, so the player sees why the
+			// nearer one is not taken; a builder spot reads Reserved only while every one is held.
 			if (picked.reserved.has_value() && picked.reserved->kind == queries::CandidateKind::Thing) {
 				offer.heldAhead = picked.reserved;
 				offer.heldAheadBy = picked.reservedBy;

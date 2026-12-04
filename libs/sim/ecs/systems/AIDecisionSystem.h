@@ -306,8 +306,8 @@ struct ChainOffer {
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
 	/// A work entry whose take cuts its source found no source its query knows of (it remembers none, or every one is
-	/// excluded or needs a tool he does not hold): no option, as a hand-written cut offers none for a goal with no source
-	/// it could cut.
+	/// excluded or needs a tool he does not hold): no option and no row, since a goal he could never cut for is no work of
+	/// his and would fill every colonist's trace with a row for each site.
 	bool knowsNoSource = false;
 	/// The source its query passed over because another's claim takes it, ranking ahead of the source it picked, and its
 	/// holder: shown beside the option as its own Reserved row.
@@ -449,10 +449,15 @@ public:
 	/// has lost (ActionSystem::builderSpotLeft). No work is left to hold the chain to.
 	[[nodiscard]] bool workRefused(const Task& task) const;
 
-	/// `task` runs a work entry whose source is one of its goal's blockers (`<from goal="blockers"/>`), and that source no
-	/// longer stands on the goal's footprint (cut smaller) or the goal is gone (the site cancelled): nothing is left to
-	/// clear there.
+	/// `task` runs a work entry whose source is one of its goal's blockers (`<from goal="blockers"/>`), and that source
+	/// stands off the goal's footprint (cut smaller) or the goal is gone (the site cancelled or ordered demolished): nothing
+	/// is left to clear there. A blocker gone from his memory needs no rule here: the runner ends a walk to a thing he has
+	/// forgotten at once.
 	[[nodiscard]] bool blockerGone(const Task& task) const;
+
+	/// `option`, of this decision, cuts a source whose yield is `item`: a hand-written cut toward it, or a work chain
+	/// whose take cuts a remembered harvestable yielding it.
+	[[nodiscard]] bool cutsYield(const EvaluatedOption& option, uint32_t item) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.

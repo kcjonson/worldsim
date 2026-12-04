@@ -1042,8 +1042,7 @@ namespace queries {
 			}
 			candidate.goal = *end;
 			// A blocker is removed whatever it would give, so one regrowing is no less a blocker.
-			const bool blocker = sourceOf(candidate).source == assets::CandidateSource::GoalBlockers;
-			if (candidate.kind == CandidateKind::Thing && !blocker && world.regrowth != nullptr && *world.regrowth) {
+			if (candidate.kind == CandidateKind::Thing && !candidate.blocker && world.regrowth != nullptr && *world.regrowth) {
 				const ecs::KnownWorldEntity* known = memory.getWorldEntity(candidate.key);
 				if ((known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0) {
 					if (const std::optional<double> readyAt = (*world.regrowth)(candidate.defNameId, candidate.position, world.now)) {
@@ -1666,6 +1665,7 @@ namespace queries {
 			candidate.position = known.position;
 			candidate.goal = known.position;
 			candidate.distance = glm::length(known.position - request.position);
+			candidate.blocker = true;
 			considerDefined(candidate, fallbackPhase);
 		}
 
@@ -1706,13 +1706,16 @@ namespace queries {
 				// A reacher's cell outside the box, once for every reacher of this definition there.
 				for (std::size_t index = 0; index < footprint.reachers.size(); ++index) {
 					const ecs::FootprintBounds::Reacher& reacher = footprint.reachers[index];
-					const int32_t						 cellX = ecs::memoryCellCoordinate(reacher.position.x);
-					const int32_t						 cellY = ecs::memoryCellCoordinate(reacher.position.y);
+					if (reacher.defNameId != definition) {
+						continue;
+					}
+					const int32_t cellX = ecs::memoryCellCoordinate(reacher.position.x);
+					const int32_t cellY = ecs::memoryCellCoordinate(reacher.position.y);
 					const bool opened = inBox(cellX, cellY) || std::any_of(footprint.reachers.begin(), footprint.reachers.begin() + static_cast<std::ptrdiff_t>(index), [&](const auto& earlier) {
 											return earlier.defNameId == definition && ecs::memoryCellCoordinate(earlier.position.x) == cellX &&
 												   ecs::memoryCellCoordinate(earlier.position.y) == cellY;
 										});
-					if (reacher.defNameId == definition && !opened) {
+					if (!opened) {
 						considerCell(remembered, cellX, cellY);
 					}
 				}

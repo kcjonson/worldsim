@@ -863,7 +863,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: `legacy/work-types.xml`, `WorkTypeRegistry`, `<WorkCategoryOrder>`.
     - Must pass: assets-tests.
     - Depends on: 9.
-38. Site clear.
+38. Site clear (WOR-1096, PR 601).
     - Built: `clear_site`.
     - Deleted: the clear branch in the harvest builder.
     - Must pass: `ABuildSiteClearIsNeverTheNextLegOfAGathering`, the `ClearHarvestTest` and
@@ -879,13 +879,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       memory cells under the footprint's box and each reacher's, a regrowing one not passed over; the fact
       `destination_distance`, so the blockers rank by the whole trip to the blocker and on to the goal's interior point, and
       a work option whose source query weighs it and whose chain walks first to that source is as far as that trip
-      (`cutTrip`); a work
-      entry's `skill`, so the clear scores with Farming, as the harvest builder did, while its cut is timed at Harvesting;
+      (`cutTrip`); a work entry's `skill`, so the clear scores with Farming, as the harvest builder did, while its cut is
+      timed at Harvesting;
       the tool the cut needs as the query request's definition gate; no option and no row for a work entry whose take cuts
       its source when its query knows of none he could cut; a Reserved row of its own for a remembered thing another holds
       ahead of the pick; `{}` naming the picked source; `AIDecisionSystem::blockerGone`, so a clearer walking to a tree
-      the outline was cut back from, or whose site is gone, lets it go at his next decision, as he did; and a take toward a
-      goal that wants no item never finds its yield already held, so a clearer with full arms still cuts. A clear is never a
+      the outline was cut back from, or whose site is cancelled or ordered demolished, lets it go at his next decision, as
+      he did (a walk to a tree he learns is gone ends at once, the runner's rule for a forgotten thing); `AIDecisionSystem::cutsYield`, so the two-hand guard holds a delivery of Wood against
+      a clear of trees as against a cut for Wood; and a take toward a goal that wants no item never finds its yield already
+      held, so a clearer with full arms still cuts. A clear is never a
       gathering's next leg because `nextGatheringLeg` and `adoptsSuspended` read no chain option, which ticket 39 changes
       with the entries' `gathers`. Where colonists differ: the details dialog reads the decision's text, a clear tied with a
       hand-written option on every term ranks after it, the log and dev tools name the action `clear`, the blocker he walks

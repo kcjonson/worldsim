@@ -1774,12 +1774,13 @@ The site clear ships in `assets/config/work/clearing.xml`, in the `construction`
 The blockers rank by the whole trip, to the blocker and on to the clear goal's destination, a point inside the
 footprint, and a work option whose source query weighs `destination_distance` and whose chain walks first to that source
 is as far as that whole trip. A source a take cuts is gated on the tool its cut names (the query request's definition gate), so a
-colonist without the axe is offered no clear of a tree, and a work entry whose source query knows of no source, none
-remembered or every one gated out, offers no option and leaves no row. A remembered thing another holds that ranks ahead
+colonist without the axe is offered no clear of a tree, and a work entry whose take cuts its source, and whose source
+query knows of no source, none remembered or every one gated out, offers no option and leaves no row; any other work
+entry with no source shows its no-source row. A remembered thing another holds that ranks ahead
 of the pick shows beside the option as a Reserved row of its own; a builder spot does not. The label's `{}` names the
-source the query picked, for an entry with a source query. A clear whose blocker no longer stands on the goal's footprint,
-or whose goal is gone, is not held against lower rungs by the rule that keeps a running chain no option names: nothing is
-left to clear there. The cut's yield lands as any cut's does, and what he cannot carry drops just outside the footprint;
+source the query picked, for an entry with a source query. A clear whose blocker stands off the goal's footprint, or whose
+goal is gone, is not held against lower rungs by the rule that keeps a running chain no option names: nothing is left to
+clear there. A walk to a blocker the creature has forgotten ends at once, as any walk to a remembered thing does. The cut's yield lands as any cut's does, and what he cannot carry drops just outside the footprint;
 a take toward a goal that wants no item finds nothing it carries already taken.
 
 A structure the chain walks to is worked from the nearest point a creature stands on: its own place where that is walkable
@@ -2840,7 +2841,9 @@ Made in building the site clear chain, each matching what colonists did before:
 - 2026-12-04: The source a work entry's take cuts is gated on the tool its cut names; a work entry whose take cuts its source, and whose source query knows of none he could cut, offers no option and leaves no row.
 - 2026-12-04: A remembered thing another holds that ranks ahead of a work option's pick shows beside the option as a Reserved row of its own.
 - 2026-12-04: A work entry with a source query names the source it picked in its label's `{}`.
-- 2026-12-04: A clear whose blocker no longer stands on its goal's footprint, or whose goal is gone, is not held against lower rungs, so a clearer walking to a tree the outline was cut back from, or whose site was cancelled, lets it go at his next decision.
+- 2026-12-04: A clear whose blocker stands off its goal's footprint, or whose goal is gone, is not held against lower rungs, so a clearer walking to a tree the outline was cut back from, or to a site cancelled or ordered demolished, lets it go at his next decision; one walking to a tree he learns is gone ends the walk at once.
+- 2026-12-04: A footprint cut smaller while he walks moves the clear goal's destination point to the new footprint's interior; the walk he is on stays his while its tree still stands on the site (the destination is the blueprint, compared by its entity), and his next pick ranks the blockers by trips to the new point.
+- 2026-12-04: A work chain whose take cuts a remembered harvestable yielding the item a colonist carries in both hands toward a delivery still wanted is the same-yield cut the two-hand guard holds the delivery against, on any rung, so a colonist carrying Wood to a storage container delivers it before he clears a site of trees.
 - 2026-12-04: A take toward a goal that wants no item finds nothing it carries already taken, so a clearer whose arms are full of an earlier clear's wood still cuts.
 
 Made in building the site clear chain, where colonists differ from before:
@@ -2850,7 +2853,6 @@ Made in building the site clear chain, where colonists differ from before:
 - 2026-12-04: The log and the dev tools name the running action by its entry id, `clear`; before, `Harvest`.
 - 2026-12-04: The blocker a clearer walks to is kept while it survives; before, it held only the in-progress margin over another blocker of the site he came to know nearer.
 - 2026-12-04: A clear whose start is refused at the tree (the tree gone from his memory, the tool lost) decides again at the interval; before, he decided again at once.
-
 Choices made in writing this document, not put to the owner:
 
 - Creature loading: the asset registry reads only the primary file's asset definitions; a creature

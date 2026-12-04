@@ -246,6 +246,8 @@ namespace queries {
 		/// The first `<from>` row that names it, by its position among the query's rows.
 		uint16_t sourceRow = 0;
 		bool	 fallback = false;
+		/// Found by a `<from goal="blockers"/>` row: removed whatever it would give, so never passed over for regrowing.
+		bool blocker = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
 		uint8_t preferClass = 0;
 		/// A thing's memory key, a storage container's world key, a mover's entity id, a grid point's scan index, an `around`

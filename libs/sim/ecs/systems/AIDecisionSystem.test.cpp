@@ -4627,12 +4627,16 @@ namespace ecs::test {
 		bushDef.capabilities.harvestable->yieldDefName = "Berry";
 		bushDef.capabilities.harvestable->destructive = false;
 		bushDef.capabilities.harvestable->regrowthTime = 60.0F;
+		bushDef.capabilities.harvestable->amountMin = 2;
+		bushDef.capabilities.harvestable->amountMax = 2;
+		bushDef.capabilities.harvestable->durability = 10.0F;
 		registry.registerTestDefinition(std::move(bushDef));
 		const uint32_t bushId = registry.getDefNameId("Flora_TestBush");
 		world->registerSystem<TimeSystem>(); // the bush regrows on the game clock
 		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([](uint32_t, glm::vec2, double) -> std::optional<double> { return 1.0e9; });
 
-		auto colonist = createHuman({0.0F, 0.0F});
+		// He stands at the bush, so the clear starts where he is.
+		auto colonist = createHuman({20.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		const glm::vec2 inside{20.0F, 0.0F};
 		addKnownEntity(colonist, inside, bushId, assets::CapabilityType::Harvestable);
@@ -4648,6 +4652,11 @@ namespace ecs::test {
 
 		ASSERT_TRUE(running(colonist, "clear_site")) << "a regrowing bush was passed over";
 		EXPECT_EQ(getTask(colonist)->chain.source.key, hashWorldEntity(inside, bushId));
+		for (int tick = 0; tick < 40 && running(colonist, "clear_site"); ++tick) {
+			world->update(0.1F);
+		}
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 2U) << "the clear's cut landed";
+		EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsWorldEntity(inside, bushId)) << "the cleared bush is forgotten";
 	}
 
 	// Two defs that yield the same item both serve a harvest goal for it, and a third that yields
