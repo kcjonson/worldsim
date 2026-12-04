@@ -684,7 +684,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 ### Phase 4
 
-30. Wander and the idle put-down.
+30. Wander and the idle put-down (WOR-1088, PR 594).
     - Built: `common/wandering` (the ring, the disc fit, every-frame decisions while walking, the hold
       with no option, no wander without a mesh, idle rows ranked in order); `putDownUnwantedArmful` as
       the idle hands rule. `BM_IdleDecision` runs headless on the no-nav-system exception in
