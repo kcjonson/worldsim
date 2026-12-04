@@ -2781,7 +2781,8 @@ Made in building the build chain, each matching what colonists did before:
 - 2026-12-04: Stand points of spots and sides are worked out once per goal, place, and radius in an update and shared by every creature deciding in it, and the spots query records no wait.
 - 2026-12-04: A work option whose `<work>` acts on a structure is at the distance of the structure's own place, wherever it is worked from.
 - 2026-12-04: A destination no step of a work chain walks to is not reach-tested at selection.
-- 2026-12-04: A work chain is held against lower rungs while it is not offered only while its `<work>`'s guards would still let it start on the structure it acts on (a teardown while work is left to undo, a build while its site is under construction and not ordered demolished); once they would refuse it, it is let go, so a builder walking to a site ordered demolished lets it go at his next decision.
+- 2026-12-04: A work chain is held against lower rungs while it is not offered only while its `<work>`'s guards would still let it start on the structure it acts on (a teardown while work is left to undo, a build while its site is under construction and not ordered demolished); once they would refuse it, it is let go, so a builder walking to a site ordered demolished lets it go at his next decision. So is a build whose builder spot a cut took or moved off where he would stand for it (`ActionSystem::builderSpotLeft`, the test his work is held to).
+- 2026-12-04: A builder spot that moved half a metre (`ActionSystem::kSameSpotMeters`) or more is another walk, to where the spot lies after the move; any other place within that distance is the same.
 - 2026-12-04: A refusal on a builder spot refuses that spot alone, and the work entry's source query then takes the next candidate it ranks that is not refused; a refusal on any other place still refuses the chain every place.
 - 2026-12-04: A builder of a wall, for its closing check, is a colonist whose work chain's `<work>` counts up on it, at work or on the way.
 
@@ -2792,7 +2793,7 @@ Made in building the build chain, where colonists differ from before:
 - 2026-12-04: The in-progress margin goes to the option for the builder spot he holds alone; before, any spot of the site he was building had it.
 - 2026-12-04: The log and the dev tools name the running action by its entry id, `build`; before, `Build`.
 - 2026-12-04: A build option's spot is chosen when the option is offered, so a build the selection never reaches reads no source when no spot serves the colonist; before, a spot was chosen only for the option the selection reached, and one it did not reach read available.
-- 2026-12-04: A builder walking to his spot whose stand point stops serving him, with no other spot of the site serving him, keeps walking against lower rungs by the rule that keeps a running chain no option names, and works the site from where that walk ends; before, he let the site go at his next decision.
+- 2026-12-04: A builder walking to his spot whose stand point the mesh stops giving or he stops reaching, the spot itself unmoved, with no other spot of the site serving him, keeps walking against lower rungs by the rule that keeps a running chain no option names, and works the site from where that walk ends; before, he let the site go at his next decision.
 
 Choices made in writing this document, not put to the owner:
 

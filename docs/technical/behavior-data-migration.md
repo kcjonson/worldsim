@@ -832,7 +832,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       destination no step walks to is not reach-tested (`WorkChains::walksToDestination`); and a work chain whose
       `<work>` its guards refuse is not held against lower rungs (`AIDecisionSystem::workRefused`), so a builder walking
       to a site ordered demolished lets it go at his next decision, the demolish stop with the offer gate and
-      `DoStart::Ended` from ticket 34. The wall closing check finds a wall's builders by `ActionSystem::raisedBy` (a work
+      `DoStart::Ended` from ticket 34; so does one whose spot a cut took or moved off where he would stand
+      (`ActionSystem::builderSpotLeft`), and a spot moved half a metre or more is another walk. The wall closing check finds a wall's builders by `ActionSystem::raisedBy` (a work
       chain whose `<work>` counts up, on its acting target). Where colonists differ: the details dialog reads the
       decision's text, a build tied with a hand-written option on every term ranks after it, the in-progress margin
       goes to his own spot's option alone, and the log and dev tools name the action `build`; the spec's addendum lists

@@ -438,8 +438,8 @@ public:
 	[[nodiscard]] bool installsWork(const Task& task) const;
 
 	/// `task` runs a work entry whose `<work>` its guards would refuse to start on the structure it acts on: built,
-	/// ordered demolished, back to waiting on its clearing or materials, torn down, or gone. No work is left to hold the
-	/// chain to.
+	/// ordered demolished, back to waiting on its clearing or materials, torn down, or gone; or whose builder spot it
+	/// has lost (ActionSystem::builderSpotLeft). No work is left to hold the chain to.
 	[[nodiscard]] bool workRefused(const Task& task) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside

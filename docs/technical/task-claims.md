@@ -541,13 +541,15 @@ with, so its stand point must lie on the floor or no further off its edge than h
 `builderSpotMinSpacingMeters`; at the shipped values (one spot, plus one per whole 10 m2) every foundation
 under 10 m2 has exactly one spot, so that is a common case. A lone spot with no stand point that passes is
 never offered, and its site waits. The same test holds a running build (`ActionSystem::builderSpotLeft`),
-so the query never takes a spot the build would end. The stand point depends on the spot and the colonist's radius, not on who asks, so
+so the query never takes a spot the build would end, and a builder walking to a spot that fails it is
+not held to it (`AIDecisionSystem::workRefused`). The stand point depends on the spot and the colonist's radius, not on who asks, so
 it is worked out the first time a colonist of that radius needs it in an update and shared with every
 colonist of that radius deciding later in the same update (`queries::BuilderStands`); whether he can get to
 it stays his own test. The chain's source is the spot (its key the spot's index), walked to at its stand
 point, and the build step's `slot` claim holds `Claim::slot(blueprint, index)`. With no mesh yet, the spot
 itself is the target and no test is asked. A builder deciding again keeps the task only for the same spot
-(the running chain is the option only while its source is the same spot), and his own spot comes first only
+(the running chain is the option only while its source is the same spot, less than half a metre from where it
+lay), and his own spot comes first only
 while its index is one the goal has now, so a stored index the goal no longer has (it left Available and
 came back with fewer spots) is never read and the decision is a fresh pick.
 

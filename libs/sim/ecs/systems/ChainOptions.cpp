@@ -250,7 +250,8 @@ namespace ecs {
 		}
 
 		/// Two of a chain's targets are one: both unresolved, the same remembered thing, the same storage container and item, the same
-		/// creature or entity, or a place within 0.5 m (ActionSystem::kSameSpotMeters) that is the same builder spot.
+		/// creature or entity, or a place within 0.5 m (ActionSystem::kSameSpotMeters) that is the same builder spot. A
+		/// builder spot that moved that far (a cut reshaped its floor) is another walk, to where it lies.
 		[[nodiscard]] bool sameChainTarget(const ChainTarget& first, const ChainTarget& second) {
 			if (!first.resolved() || !second.resolved()) {
 				return first.resolved() == second.resolved();
@@ -266,9 +267,14 @@ namespace ecs {
 				case ChainTarget::Kind::Mover:
 				case ChainTarget::Kind::Entity:
 					return first.entity == second.entity;
-				case ChainTarget::Kind::Place:
-					return first.claimKind == second.claimKind && (first.claimKind != assets::ClaimKind::Slot || first.key == second.key) &&
-						   glm::distance(first.position, second.position) <= ActionSystem::kSameSpotMeters;
+				case ChainTarget::Kind::Place: {
+					const float apart = glm::distance(first.position, second.position);
+					if (first.claimKind != second.claimKind) {
+						return false;
+					}
+					return first.claimKind == assets::ClaimKind::Slot ? first.key == second.key && apart < ActionSystem::kSameSpotMeters
+																	  : apart <= ActionSystem::kSameSpotMeters;
+				}
 				case ChainTarget::Kind::None:
 					break;
 			}
@@ -1055,7 +1061,8 @@ namespace ecs {
 		const ChainTarget& worked = *resolved.actingOn == assets::StepTarget::Destination ? task.chain.destination : task.chain.target;
 		const bool		   alive = worked.entity != kInvalidEntity && world->isAlive(worked.entity);
 		const auto*		   blueprint = alive ? world->getComponent<StructureBlueprint>(worked.entity) : nullptr;
-		return blueprint == nullptr || !ActionSystem::workMayStart(guardOf(*works), *blueprint);
+		return blueprint == nullptr || !ActionSystem::workMayStart(guardOf(*works), *blueprint) ||
+			   ActionSystem::builderSpotLeft(*world, m_constructionWorld, task);
 	}
 
 	const std::string* AIDecisionSystem::workCardOf(const Task& task) const {

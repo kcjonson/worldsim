@@ -60,7 +60,7 @@ namespace ecs {
 		return true;
 	}
 
-	bool ActionSystem::builderSpotLeft(const Task& task) const {
+	bool ActionSystem::builderSpotLeft(World& world, const construction::ConstructionWorld* topology, const Task& task) {
 		const ChainTarget& spot = task.chain.source;
 		if (task.type != TaskType::Chain || !task.chain.active() || spot.kind != ChainTarget::Kind::Place ||
 			spot.claimKind != assets::ClaimKind::Slot) {
@@ -71,8 +71,8 @@ namespace ecs {
 			return false;
 		}
 		const EntityID blueprint = task.chain.destination.entity;
-		const auto*	   structure = blueprint != kInvalidEntity && world->isAlive(blueprint) ? world->getComponent<Structure>(blueprint) : nullptr;
-		const auto*	   foundation = constructionWorld != nullptr && structure != nullptr ? constructionWorld->get(structure->graphId) : nullptr;
+		const auto*	   structure = blueprint != kInvalidEntity && world.isAlive(blueprint) ? world.getComponent<Structure>(blueprint) : nullptr;
+		const auto*	   foundation = topology != nullptr && structure != nullptr ? topology->get(structure->graphId) : nullptr;
 		return !construction::standServesBuilderSpot(
 			goal->builderSpots,
 			static_cast<std::size_t>(spot.key),
@@ -134,7 +134,7 @@ namespace ecs {
 			}
 			// The spot he works from has left where he stands (a cut made the floor smaller): the start refuses it
 			// next tick, ending his chain, and he decides again.
-			if (const auto* task = world->getComponent<Task>(worker); task != nullptr && builderSpotLeft(*task)) {
+			if (const auto* task = world->getComponent<Task>(worker); task != nullptr && builderSpotLeft(*world, constructionWorld, *task)) {
 				action.clear();
 				return false;
 			}

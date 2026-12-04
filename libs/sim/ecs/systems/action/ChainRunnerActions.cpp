@@ -337,7 +337,7 @@ namespace ecs {
 			LOG_DEBUG(Engine, "[Chain] Its work's target is no blueprint it may work");
 			return DoStart::Ended;
 		}
-		if (builderSpotLeft(actor.task)) {
+		if (builderSpotLeft(*world, constructionWorld, actor.task)) {
 			LOG_DEBUG(Engine, "[Chain] The builder spot it works from has left where it stands");
 			return DoStart::Ended;
 		}

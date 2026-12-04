@@ -274,6 +274,12 @@ public:
 	/// teardown needs work done above 0. The decision offers a `<work>` only where they pass.
 	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
 
+	/// Whether `task`, a work chain whose source is a foundation's builder spot, has lost that spot: the goal no longer
+	/// has its index, or where he stands for it no longer serves it by the rule the query accepted it by
+	/// (construction::standServesBuilderSpot), `topology` holding the foundation's outline. A cut made the floor
+	/// smaller: his work ends, the decision holds no walk to it, and he takes a spot on what is left.
+	[[nodiscard]] static bool builderSpotLeft(World& world, const construction::ConstructionWorld* topology, const struct Task& task);
+
 private:
 	/// Within this of its task's target a colonist acts. Colonists bound for one point (a station, a shore point) push
 	/// one another apart, so no more than one could ever reach the point itself. Inside the haul and placement legs'
@@ -666,10 +672,6 @@ private:
 	/// The structure `task` raises, at work or on the way: a work chain whose acting `<work>` counts up, the target
 	/// that step acts on; none for any other task.
 	[[nodiscard]] EntityID raisedBy(const struct Task& task) const;
-	/// Whether `task`, a work chain whose source is a foundation's builder spot, no longer stands where that spot is
-	/// worked from by the rule the selection accepted it by (construction::standServesBuilderSpot): a cut made the floor
-	/// smaller. His work ends, so he decides again and takes a spot on what is left.
-	[[nodiscard]] bool builderSpotLeft(const struct Task& task) const;
 	/// Whether `task` raises a wall.
 	[[nodiscard]] bool raisesAWall(const struct Task& task) const;
 	/// Drop what is kept for a wall: its hold toast and its closure. Done as it completes, and in update for
