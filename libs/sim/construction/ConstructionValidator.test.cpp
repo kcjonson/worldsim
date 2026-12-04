@@ -17,6 +17,7 @@
 #include <limits>
 #include <numbers>
 #include <string>
+#include <test-support/RepoRoot.h>
 #include <utility>
 #include <vector>
 
@@ -255,8 +256,7 @@ namespace {
 	// Tests that exercise overlap/clearance against EXISTING walls need the registry
 	// loaded so the validator can resolve the committed segment's half-thickness.
 	std::filesystem::path constructionConfigFolder() {
-		std::filesystem::path p = __FILE__; // libs/sim/construction/...test.cpp
-		return p.parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "construction";
+		return test_support::repoRoot() / "assets" / "config" / "construction";
 	}
 
 } // namespace

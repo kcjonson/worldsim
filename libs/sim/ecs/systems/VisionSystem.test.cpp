@@ -41,13 +41,16 @@
 #include <glm/vec2.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <random>
+#include <optional>
 #include <string>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 using namespace ecs;
 using assets::AssetRegistry;
@@ -68,14 +71,8 @@ using geometry::Vec2i64;
 
 namespace {
 
-	// Project root from __FILE__: this file lives at <root>/libs/sim/ecs/systems/.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p.parent_path().parent_path().parent_path().parent_path().parent_path();
-	}
-
 	std::string constructionConfigFolder() {
-		return (projectRoot() / "assets" / "config" / "construction").string();
+		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
 	}
 
 	// Build a built wall segment (every created sub-segment marked Built).
@@ -92,8 +89,8 @@ namespace {
 	// neither movement nor sight: the config folder copied with the type added to its materials.
 	bool loadWithAShutter() {
 		const std::filesystem::path shipped = constructionConfigFolder();
-		const std::filesystem::path folder =
-			std::filesystem::temp_directory_path() / ("vision-system-shutter-" + std::to_string(std::random_device{}()));
+		const test_support::TempFolder temporary("vision-shutter");
+		const std::filesystem::path	   folder = temporary.path() / "construction";
 		std::filesystem::copy(shipped, folder);
 		std::ifstream real(shipped / "materials.xml");
 		std::string	  materials((std::istreambuf_iterator<char>(real)), std::istreambuf_iterator<char>());
@@ -113,7 +110,6 @@ namespace {
 		std::ofstream(folder / "materials.xml", std::ios::trunc) << materials;
 		ConstructionRegistry::Get().clear();
 		const bool loaded = ConstructionRegistry::Get().load(folder.string());
-		std::filesystem::remove_all(folder);
 		return loaded && ConstructionRegistry::Get().getOpeningType("Shutter") != nullptr;
 	}
 

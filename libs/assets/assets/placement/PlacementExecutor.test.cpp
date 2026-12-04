@@ -9,10 +9,14 @@
 #include <world/chunk/Chunk.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 using namespace assets;
 
@@ -488,7 +492,7 @@ TEST(PlacementExecutorTests, SpacedRespectsMinDistance) {
 // tightening it at most to (1 - kThicketTighten), so no two trunks ever overlap.
 TEST(PlacementExecutorTests, CrownSpacedTreesKeepTheirCrownsApart) {
 	namespace fs = std::filesystem;
-	const fs::path root = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
+	const fs::path root = test_support::repoRoot();
 	const fs::path flora = root / "assets" / "world" / "flora";
 	if (!fs::exists(flora / "OakTree" / "OakTree.xml")) {
 		GTEST_SKIP() << "assets/world not found";

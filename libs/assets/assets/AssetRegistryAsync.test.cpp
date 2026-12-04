@@ -7,6 +7,7 @@
 #include "assets/RecipeRegistry.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 #include <utils/ResourcePath.h>
 
 #include <algorithm>
@@ -18,15 +19,7 @@
 
 using namespace assets;
 
-namespace {
-
-	// <root>/libs/assets/assets/AssetRegistryAsync.test.cpp -> walk up to <root>.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p.parent_path().parent_path().parent_path().parent_path();
-	}
-
-} // namespace
+namespace {} // namespace
 
 // The game's normal start: initializeAssetSystem(async) loads definitions on the worker, and the
 // recipes it loads must name their items by the ids of the finished index.
@@ -36,10 +29,11 @@ TEST(AssetRegistryAsyncTest, AsyncBootstrapLoadsDefinitionsThenRecipes) {
 	reg.clear();
 	recipes.clear();
 
-	if (!std::filesystem::exists(projectRoot() / "assets" / "world") || !std::filesystem::exists(projectRoot() / "assets" / "recipes")) {
+	if (!std::filesystem::exists(test_support::repoRoot() / "assets" / "world") ||
+		!std::filesystem::exists(test_support::repoRoot() / "assets" / "recipes")) {
 		GTEST_SKIP() << "assets/world or assets/recipes not found";
 	}
-	Foundation::setResourceRoots({projectRoot()});
+	Foundation::setResourceRoots({test_support::repoRoot()});
 
 	EXPECT_FALSE(reg.loadProgress().started.load());
 	initializeAssetSystem(true, assets::AssetChecks::Game);
@@ -433,11 +427,11 @@ namespace {
 TEST(AssetRegistryYieldIndexTest, MatchesDefinitionsAcrossReload) {
 	auto& reg = AssetRegistry::Get();
 	reg.clear();
-	const std::filesystem::path world = projectRoot() / "assets" / "world";
+	const std::filesystem::path world = test_support::repoRoot() / "assets" / "world";
 	if (!std::filesystem::exists(world)) {
 		GTEST_SKIP() << "assets/world not found";
 	}
-	reg.setSharedScriptsPath(projectRoot() / "assets" / "shared" / "scripts");
+	reg.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
 
 	ASSERT_GT(reg.loadDefinitionsFromFolder(world.string(), assets::AssetChecks::Game), 0U);
 	expectYieldIndexMatchesScan(reg);

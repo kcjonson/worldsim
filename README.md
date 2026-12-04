@@ -144,6 +144,7 @@ This hook automatically formats staged C++ files before each commit.
 ```
 world-sim/
 ├── libs/              # Modular libraries (dependency layers)
+│   ├── test-support/  # What tests and benchmarks share: the checkout's root, scratch folders
 │   ├── geometry/      # Exact integer-mm 2D geometry
 │   ├── theme/         # Worldsim's design system on salal's ui
 │   ├── worldgen/      # Planet generation (the worldgen pipeline)

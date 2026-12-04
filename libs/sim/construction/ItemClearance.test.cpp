@@ -15,10 +15,14 @@
 
 #include <glm/geometric.hpp>
 
+#include <cmath>
 #include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
 #include <numbers>
+#include <optional>
+#include <test-support/RepoRoot.h>
+#include <utility>
 #include <vector>
 
 using namespace construction;
@@ -60,8 +64,7 @@ namespace {
 			registerParts(kBox, rect(-0.3F, -0.3F, 0.3F, 0.3F), {});
 			registerParts(kLetterL, {{-0.5F, -0.5F}, {0.5F, -0.5F}, {0.5F, -0.1F}, {-0.1F, -0.1F}, {-0.1F, 0.5F}, {-0.5F, 0.5F}}, {});
 			assets::ConstructionRegistry::Get().clear();
-			std::filesystem::path folder = __FILE__;
-			folder = folder.parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "construction";
+			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(folder.string()));
 		}
 		void TearDown() override {

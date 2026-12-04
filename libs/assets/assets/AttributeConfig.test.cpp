@@ -4,12 +4,16 @@
 #include "assets/ConfigFiles.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 using namespace assets;
 
@@ -19,15 +23,6 @@ namespace {
 
 	class AttributeConfigTest : public ::testing::Test {
 	  protected:
-		void SetUp() override {
-			folder = std::filesystem::temp_directory_path() /
-					 ("worldsim-attributes-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-			std::filesystem::remove_all(folder);
-			std::filesystem::create_directories(folder);
-		}
-
-		void TearDown() override { std::filesystem::remove_all(folder); }
-
 		void write(const std::string& name, const std::string& body) {
 			std::ofstream file(folder / name);
 			file << "<Attributes>" << body << "</Attributes>";
@@ -39,7 +34,8 @@ namespace {
 			return std::ranges::any_of(load.errors, [&](const std::string& error) { return error.find(text) != std::string::npos; });
 		}
 
-		std::filesystem::path folder;
+		test_support::TempFolder temporary{"attribute-config"};
+		std::filesystem::path	 folder = temporary.path();
 	};
 
 	constexpr const char* kBoth = R"(<Attribute name="strength" min="6" max="14"/><Attribute name="work_ethic" min="2" max="18"/>)";

@@ -12,6 +12,9 @@
 #include <cmath>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <optional>
+#include <test-support/RepoRoot.h>
+#include <utility>
 #include <vector>
 
 using namespace construction;
@@ -35,8 +38,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			ConstructionRegistry::Get().clear();
-			std::filesystem::path folder = __FILE__;
-			folder = folder.parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "construction";
+			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
 			ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
 			const Vec2 end = polar({0.0F, 0.0F}, kWallDegrees, 6.0);
 			ASSERT_TRUE(

@@ -23,6 +23,7 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <array>
@@ -100,7 +101,7 @@ namespace {
 	}
 
 	std::filesystem::path landInclude() {
-		return std::filesystem::path(WORLD_VIEW_SHADER_DIR) / "includes" / "land.glsl";
+		return test_support::repoRoot() / "libs" / "world-view" / "world" / "rendering" / "shaders" / "includes" / "land.glsl";
 	}
 
 	constexpr const char* kVertexSource = R"(#version 410 core
