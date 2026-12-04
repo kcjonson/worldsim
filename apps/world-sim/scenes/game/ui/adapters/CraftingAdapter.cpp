@@ -2,49 +2,70 @@
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/WorkQueue.h>
 
+#include <algorithm>
 #include <sstream>
 #include <utility>
 
 namespace world_sim {
 
-std::unordered_set<uint32_t> collectMemorySources(ecs::World& world) {
-	auto&						 registry = assets::AssetRegistry::Get();
-	std::unordered_set<uint32_t> obtainable;
+namespace {
 
-	// Known sources in any colonist's Memory: a discovered loose carryable of a type, or a
-	// discovered harvestable whose yield is that type. Iterate the per-capability index sets
-	// (small) rather than every remembered entity (up to kMaxWorldEntities each) - the union
-	// across all colonists is what the colony "knows".
-	for (auto [entity, memory] : world.view<ecs::Memory>()) {
-		(void)entity;
-		for (uint64_t key : memory.getEntitiesWithCapability(assets::CapabilityType::Carryable)) {
-			auto it = memory.knownWorldEntities.find(key);
-			if (it != memory.knownWorldEntities.end()) {
-				obtainable.insert(it->second.defNameId);
-			}
-		}
-		for (uint64_t key : memory.getEntitiesWithCapability(assets::CapabilityType::Harvestable)) {
-			auto it = memory.knownWorldEntities.find(key);
-			if (it == memory.knownWorldEntities.end()) {
-				continue;
-			}
-			const auto& defName = registry.getDefName(it->second.defNameId);
-			const auto* def = registry.getDefinition(defName);
-			if (def != nullptr && def->capabilities.harvestable.has_value()) {
-				const uint32_t yieldId = registry.getDefNameId(def->capabilities.harvestable->yieldDefName);
-				if (yieldId != 0) {
-					obtainable.insert(yieldId);
-				}
+	// Every harvestable definition with a yield that one colonist remembers a thing of, as
+	// visit(yield's defNameId, its harvestable capability). Memory keeps the definitions per
+	// capability, so no remembered entity is visited.
+	template <typename Visit> void forEachRememberedYield(const ecs::Memory& memory, const Visit& visit) {
+		const auto& registry = assets::AssetRegistry::Get();
+		for (uint32_t harvestable : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
+			const auto*	   def = registry.getDefinitionById(harvestable);
+			const uint32_t yieldId = registry.harvestYieldId(harvestable);
+			if (def != nullptr && def->capabilities.harvestable.has_value() && yieldId != 0) {
+				visit(yieldId, *def->capabilities.harvestable);
 			}
 		}
 	}
 
-	return obtainable;
+	// Whether one colonist holds a tool of each type, worked out once per type: inventoryHoldsToolType,
+	// the test WorkSources puts to the colonist deciding a cut (hand, belt, or pack).
+	class HeldTools {
+	  public:
+		HeldTools(const ecs::Inventory* colonistInventory, const assets::AssetRegistry& assetRegistry)
+			: inventory(colonistInventory),
+			  registry(assetRegistry) {}
+
+		[[nodiscard]] bool holds(const std::string& toolType) {
+			for (const auto& [type, answer] : answers) {
+				if (*type == toolType) {
+					return answer;
+				}
+			}
+			const bool held = inventory != nullptr && ecs::inventoryHoldsToolType(*inventory, registry, toolType);
+			answers.emplace_back(&toolType, held);
+			return held;
+		}
+
+	  private:
+		const ecs::Inventory*							  inventory;
+		const assets::AssetRegistry&					  registry;
+		std::vector<std::pair<const std::string*, bool>> answers;
+	};
+
+} // namespace
+
+std::unordered_set<uint32_t> collectMemorySources(ecs::World& world) {
+	std::unordered_set<uint32_t> sources;
+	for (auto [colonist, memory, member] : ecs::colonyMemories(world)) {
+		(void)colonist;
+		const auto carryables = memory.definitionsWith(assets::CapabilityType::Carryable);
+		sources.insert(carryables.begin(), carryables.end());
+		forEachRememberedYield(memory, [&](uint32_t yieldId, const assets::HarvestableCapability&) { sources.insert(yieldId); });
+	}
+	return sources;
 }
 
 std::unordered_set<uint32_t> collectInventorySources(
@@ -85,11 +106,38 @@ std::unordered_set<uint32_t> collectInventorySources(
 	return obtainable;
 }
 
-std::unordered_set<uint32_t> collectObtainableMaterials(ecs::World& world) {
-	std::unordered_set<uint32_t> obtainable = collectMemorySources(world);
+ObtainableMaterials collectObtainableMaterials(ecs::World& world) {
+	const auto&			registry = assets::AssetRegistry::Get();
+	ObtainableMaterials materials;
 	const auto inventory = collectInventorySources(world, [](ecs::EntityID, const ecs::Inventory&) { return true; });
-	obtainable.insert(inventory.begin(), inventory.end());
-	return obtainable;
+	materials.obtainable.insert(inventory.begin(), inventory.end());
+
+	// A known harvestable is a source only through a colonist who both remembers it and holds the
+	// tool its cut needs: WorkSources reads one colonist's memory and inventory, so a tree one
+	// colonist knows and an axe another holds cut nothing, and the Harvest goal would wait for good.
+	std::vector<std::pair<uint32_t, const std::string*>> needingTool;
+	for (auto [colonist, memory, member] : ecs::colonyMemories(world)) {
+		const auto carryables = memory.definitionsWith(assets::CapabilityType::Carryable);
+		materials.obtainable.insert(carryables.begin(), carryables.end());
+		HeldTools tools(world.getComponent<ecs::Inventory>(colonist), registry);
+		forEachRememberedYield(memory, [&](uint32_t yieldId, const assets::HarvestableCapability& harvestable) {
+			if (tools.holds(harvestable.requiredToolType)) {
+				materials.obtainable.insert(yieldId);
+			} else {
+				needingTool.emplace_back(yieldId, &harvestable.requiredToolType);
+			}
+		});
+	}
+	// The same tool for an item every refresh, whatever order the memories were read in.
+	std::sort(needingTool.begin(), needingTool.end(), [](const auto& left, const auto& right) {
+		return left.first != right.first ? left.first < right.first : *left.second < *right.second;
+	});
+	for (const auto& [yieldId, toolType] : needingTool) {
+		if (materials.obtainable.count(yieldId) == 0) {
+			materials.missingTool.try_emplace(yieldId, *toolType);
+		}
+	}
+	return materials;
 }
 
 bool isStorageSourceKnown(
@@ -151,21 +199,35 @@ bool isStorageSourceKnown(
 	return known.count(itemId) > 0;
 }
 
-bool isMaterialObtainable(const std::unordered_set<uint32_t>& obtainable, const std::string& itemDefName) {
+bool isMaterialObtainable(const ObtainableMaterials& materials, const std::string& itemDefName) {
 	const uint32_t id = assets::AssetRegistry::Get().getDefNameId(itemDefName);
-	return id != 0 && obtainable.count(id) > 0;
+	return id != 0 && materials.obtainable.count(id) > 0;
 }
 
-std::vector<std::string> unobtainableInputs(
-	const std::unordered_set<uint32_t>& obtainable, const assets::RecipeDef& recipe
-) {
-	std::vector<std::string> missing;
+const std::string& missingToolFor(const ObtainableMaterials& materials, const std::string& itemDefName) {
+	static const std::string kNone;
+	const auto				 found = materials.missingTool.find(assets::AssetRegistry::Get().getDefNameId(itemDefName));
+	return found != materials.missingTool.end() ? found->second : kNone;
+}
+
+std::vector<UnobtainableInput> unobtainableInputs(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) {
+	std::vector<UnobtainableInput> missing;
 	for (const auto& input : recipe.inputs) {
-		if (!isMaterialObtainable(obtainable, input.defName)) {
-			missing.push_back(input.defName);
+		if (!isMaterialObtainable(materials, input.defName)) {
+			missing.push_back({.defName = input.defName, .missingTool = missingToolFor(materials, input.defName)});
 		}
 	}
 	return missing;
+}
+
+std::string blockedReason(const std::vector<UnobtainableInput>& missing) {
+	if (missing.empty()) {
+		return {};
+	}
+	const bool unknownSource = std::any_of(missing.begin(), missing.end(), [](const UnobtainableInput& input) {
+		return input.missingTool.empty();
+	});
+	return unknownSource ? "no materials found nearby" : "needs a tool";
 }
 
 PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, const std::string& stationDefName) {
@@ -230,29 +292,44 @@ PanelContent adaptCraftingStatus(ecs::World& world, ecs::EntityID entityId, cons
 		}
 	}
 
-	// Warn when the current job can't be worked because its materials have no known source.
-	// Without this the order silently sits at 0/N while colonists wander, since they only act
-	// on materials they've discovered.
+	// Warn when the current job can't be worked because its materials have no known source, or
+	// only sources that need a tool no colonist holds. Without this the order silently sits at
+	// 0/N while colonists wander, since they only act on materials they've discovered and can cut.
 	if (const auto* currentJob = workQueue->getNextJob(); currentJob != nullptr) {
 		const auto* recipe = assets::RecipeRegistry::Get().getRecipe(currentJob->recipeDefName);
 		if (recipe != nullptr) {
-			const auto missing = unobtainableInputs(collectObtainableMaterials(world), *recipe);
-			if (!missing.empty()) {
-				std::vector<std::string> labels;
-				labels.reserve(missing.size());
-				for (const auto& defName : missing) {
-					labels.push_back(assets::AssetRegistry::Get().labelOf(defName));
+			const auto				 missing = unobtainableInputs(collectObtainableMaterials(world), *recipe);
+			std::vector<std::string> unknown;
+			std::vector<std::string> needingTool;
+			for (const auto& input : missing) {
+				const std::string label = assets::AssetRegistry::Get().labelOf(input.defName);
+				if (input.missingTool.empty()) {
+					unknown.push_back(label);
+				} else {
+					needingTool.push_back(label + ": " + input.missingTool);
 				}
+			}
+			if (!missing.empty()) {
 				content.slots.push_back(
 					TextSlot{
 						.label = "Blocked",
-						.value = "No materials found nearby",
+						.value = blockedReason(missing),
 					}
 				);
+			}
+			if (!unknown.empty()) {
 				content.slots.push_back(
 					TextListSlot{
-						.header = "No known source for:",
-						.items = std::move(labels),
+						.header = "No known source for",
+						.items = std::move(unknown),
+					}
+				);
+			}
+			if (!needingTool.empty()) {
+				content.slots.push_back(
+					TextListSlot{
+						.header = "Needs a tool nobody is carrying",
+						.items = std::move(needingTool),
 					}
 				);
 			}

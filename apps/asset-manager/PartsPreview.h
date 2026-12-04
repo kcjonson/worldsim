@@ -5,6 +5,10 @@
 // ui-sandbox's turntable and the placement ghost's overlays take: the use areas and clearance on the ground under
 // the item, the footprints, collider, and depth strips over it. The scale fits the item and its areas at every
 // turn, so a sheet of turns shares one scale and nothing jumps as the turn changes.
+//
+// The placements picked in the pane's parts list are marked over the item, each where it draws
+// (assets::placementRegion), through whatever stands in front of it: washed in the footprint overlay's colour and
+// edged with a line heavier than that overlay's, so a mark reads apart from the footprint outlines.
 
 #include <assets/ItemOverlays.h>
 #include <assets/ItemView.h>
@@ -14,6 +18,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace asset_manager {
 
@@ -28,6 +33,10 @@ namespace asset_manager {
 
 	class PartsPreview : public ui::Component {
 	  public:
+		/// Which of the pane's views it is: the large one names its use areas and edges a mark heaviest; a cell of the
+		/// sheet of turns has no names and a lighter edge.
+		enum class Kind : uint8_t { Large, SheetCell };
+
 		struct Args {
 			UI_COMMON_ARGS
 			std::string	  defName;
@@ -35,13 +44,15 @@ namespace asset_manager {
 			PartsOverlays overlays;
 			/// A detail level by index; unset is the finest, everything the art has.
 			std::optional<uint8_t> level;
-			bool				   labels = true; ///< use area names
+			Kind				   kind = Kind::Large;
+			std::vector<uint32_t>  marked; ///< the placements marked, into PartsAsset::placements
 		};
 
 		explicit PartsPreview(const Args& args);
 
 		void setTurn(uint32_t turnQuanta);
 		void setOverlays(const PartsOverlays& overlays);
+		void setMarked(std::vector<uint32_t> placements);
 
 		[[nodiscard]] const char* typeName() const override { return "PartsPreview"; }
 
@@ -49,24 +60,30 @@ namespace asset_manager {
 		void render() override;
 
 	  private:
-		/// Builds the view and overlays when the turn, level, or registry changed; the def, or null when there is nothing
-		/// to draw.
+		/// Builds the view and overlays when the turn, level, or registry changed, and the marked regions when those or
+		/// the marks did; the def, or null when there is nothing to draw.
 		const assets::AssetDefinition* refresh();
 
 		/// A short note over a preview whose view the build refused, so it isn't left blank with no word.
 		void drawRefusedNote(Foundation::Vec2 size);
 
-		std::string					defName;
-		uint32_t					turnQuanta;
-		PartsOverlays				overlays;
-		std::optional<uint8_t>		fixedLevel;
-		bool						labels;
+		void drawMarked(const worldview::ItemScreenFrame& frame);
+
+		std::string			   defName;
+		uint32_t			   turnQuanta;
+		PartsOverlays		   overlays;
+		std::optional<uint8_t> fixedLevel;
+		Kind				   kind;
+		std::vector<uint32_t>  marked;
 
 		assets::ItemView	 built;
 		assets::ItemOverlays geometry;
 		bool				 hasView = false;
 		uint64_t			 builtGeneration = 0;
 		float				 fitRadiusMeters = 1.0F;
+		/// Each marked placement's region at the view's turn.
+		std::vector<std::vector<glm::vec2>> markedRegions;
+		bool								markedStale = true;
 	};
 
 	/// How far from the pivot a parts def's view and its areas reach at any turn, in metres.

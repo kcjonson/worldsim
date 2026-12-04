@@ -1011,21 +1011,36 @@ namespace assets {
 		return text.data();
 	}
 
+	namespace {
+		/// A piece of a part's turned footprint lifted as the view lifts it, from the part's bottom to its top, as one convex
+		/// polygon.
+		std::vector<glm::vec2> liftedRegion(const std::vector<glm::vec2>& ring, const PartDefinition& part, const ViewConfig& config) {
+			std::vector<glm::vec2> lifted;
+			lifted.reserve(ring.size() * 2);
+			for (const glm::vec2& point : ring) {
+				lifted.emplace_back(point.x, point.y - part.bottomMeters * config.heightRatio);
+				lifted.emplace_back(point.x, point.y - part.topMeters * config.heightRatio);
+			}
+			return convexHull(std::move(lifted));
+		}
+	} // namespace
+
 	std::vector<std::vector<std::vector<glm::vec2>>> stripRegions(const PartsAsset& parts, const StripLayout& layout, float turnRadians, const ViewConfig& config) {
 		std::vector<std::vector<std::vector<glm::vec2>>> regions(layout.strips.size());
 		for (size_t strip = 0; strip < layout.strips.size(); ++strip) {
 			for (const StripPiece& piece : layout.strips[strip].pieces) {
-				const PartDefinition&		 part = parts.parts[parts.placements[piece.placement].part];
-				const std::vector<glm::vec2> slice = clippedToColumn(turnedFootprint(parts, piece.placement, turnRadians), piece.minX, piece.maxX);
-				std::vector<glm::vec2>		 lifted;
-				for (const glm::vec2& point : slice) {
-					lifted.emplace_back(point.x, point.y - part.bottomMeters * config.heightRatio);
-					lifted.emplace_back(point.x, point.y - part.topMeters * config.heightRatio);
-				}
-				regions[strip].push_back(convexHull(std::move(lifted)));
+				const PartDefinition& part = parts.parts[parts.placements[piece.placement].part];
+				regions[strip].push_back(liftedRegion(clippedToColumn(turnedFootprint(parts, piece.placement, turnRadians), piece.minX, piece.maxX), part, config));
 			}
 		}
 		return regions;
+	}
+
+	std::vector<glm::vec2> placementRegion(const PartsAsset& parts, size_t placement, float turnRadians, const ViewConfig& config) {
+		if (placement >= parts.placements.size() || placement >= parts.placedFootprints.size() || parts.placedFootprints[placement].empty()) {
+			return {};
+		}
+		return liftedRegion(turnedFootprint(parts, placement, turnRadians), parts.parts[parts.placements[placement].part], config);
 	}
 
 	float distanceOutsideStrip(const std::vector<std::vector<glm::vec2>>& region, glm::vec2 point) {

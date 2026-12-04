@@ -345,7 +345,7 @@ namespace ecs {
 			LOG_DEBUG(Engine, "[Chain] Its craft's station has no job it can make now");
 			return false;
 		}
-		started.duration = ready->workAmount / assets::kJobWorkTicksPerSecond;
+		started.duration = assets::jobWorkSeconds(ready->workAmount);
 		started.effect = std::move(ready->effect);
 		return true;
 	}
