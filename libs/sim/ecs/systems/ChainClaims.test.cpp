@@ -3419,6 +3419,9 @@ namespace ecs::test {
 		rememberBush(colonist, {10.0F, 0.0F});
 		decide(colonist);
 		ASSERT_TRUE(running(colonist, "human/gather_food"));
+		const std::string* card = ai->idleCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Gathering food") << "the card is the running row's own";
 
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		decide(colonist);

@@ -280,6 +280,7 @@ namespace ecs {
 					.storageId = candidate.kind == queries::CandidateKind::StorageContainer ? static_cast<uint64_t>(candidate.entity) : 0U,
 					.itemDefNameId = fromSource ? candidate.item : 0U,
 					.quantity = candidate.claimQuantity,
+					.left = fromSource ? candidate.left : 0U,
 				});
 			}
 		}
@@ -300,8 +301,8 @@ namespace ecs {
 		const auto keyed = [](const ChainTarget& target) {
 			return target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
 		};
-		const bool needTargetMoved = offer.kind == ChainEntryKind::Need && keyed(offer.first) && keyed(progress.stepTarget) &&
-									 !sameChainTarget(offer.first, progress.stepTarget);
+		const bool needTargetMoved = offer.kind == ChainEntryKind::Need && !offer.onLaterLeg && keyed(offer.first) &&
+									 keyed(progress.stepTarget) && !sameChainTarget(offer.first, progress.stepTarget);
 		if (sameEntry && !needTargetMoved && progress.goal.goalId == offer.goal.goalId && progress.goal.item == offer.goal.item &&
 			sameChainTarget(progress.source, offer.source) && sameChainTarget(progress.destination, offer.destination)) {
 			return true;
@@ -919,18 +920,12 @@ namespace ecs {
 	}
 
 	const std::string* AIDecisionSystem::idleCardOf(const Task& task) const {
-		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Idle || library == nullptr) {
+		const assets::IdleRow* row = task.chain.idleRow;
+		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Idle || row == nullptr ||
+			row->card.empty()) {
 			return nullptr;
 		}
-		const assets::EntryHandle<assets::ChainEntry> chain = task.chain.frames[0].chain;
-		for (const assets::BehaviorEntry& behavior : library->behaviors) {
-			for (const assets::IdleRow& row : behavior.idle) {
-				if (row.chain.handle == chain && !row.card.empty()) {
-					return &row.card;
-				}
-			}
-		}
-		return nullptr;
+		return &row->card;
 	}
 
 	void AIDecisionSystem::addWorkOptions(const ChainDecision& decision, DecisionTrace& trace) {
@@ -1170,8 +1165,10 @@ namespace ecs {
 			// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round. A need's
 			// query also asks first the source another need's task heads for, as the hand-written needs do, so two needs
 			// met at one place keep the place he walks to.
-			std::optional<uint64_t> keep = keptKey(running.stepTarget);
-			if (!keep.has_value() && offer.kind == ChainEntryKind::Need) {
+			// On a later leg of this chain the target walked to is that leg's, not one this query picked: nothing is kept.
+			offer.onLaterLeg = sameEntry && running.depth == 1 && !atFirstGo(*library, running, offer.chain, reached);
+			std::optional<uint64_t> keep = offer.onLaterLeg ? std::nullopt : keptKey(running.stepTarget);
+			if (!keep.has_value() && !offer.onLaterLeg && offer.kind == ChainEntryKind::Need) {
 				// A kept target is taken alone, so one this chain refuses would leave the option nothing: it is not kept.
 				const ChainTarget* heading = decision.currentTask.needSourceHeadingFor();
 				if (heading != nullptr && !chainRefused(decision.entity, offer, *heading)) {
@@ -1344,6 +1341,7 @@ namespace ecs {
 			.work = offer.work,
 			.order = offer.order,
 			.needs = offer.needs,
+			.idleRow = offer.idleRow,
 		};
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		if (task.suspended) {
@@ -1439,12 +1437,32 @@ namespace ecs {
 		target.claimSpace = static_cast<uint8_t>(target.kind == ChainTarget::Kind::StorageContainer ? TargetKind::Entity : TargetKind::WorldKey);
 		target.claimKey = target.kind == ChainTarget::Kind::StorageContainer ? choice.storageId : choice.sourceKey;
 		target.claimQuantity = choice.quantity;
+		// A meal is sized to the needs at this moment, as each decision sizes the walked one (resizeMeal): the round's
+		// quantities are as of the decision that asked it.
+		const auto* needs = world->getComponent<NeedsComponent>(entity);
+		if (needs != nullptr && task.chain.needs != 0 && walksToMeal(task)) {
+			const uint32_t meal = mealUnits(m_registry, target.item, mealShortfall(*needs, task.chain.needs));
+			target.claimQuantity = choice.itemDefNameId != 0 ? std::min(meal, choice.left) : meal;
+		}
 		if (!actions->moveGoTarget(entity, target)) {
 			return false;
 		}
 		task.targetPosition = choice.goal;
 		task.obstructedTarget = choice.goal != choice.target ? std::optional<glm::vec2>(choice.target) : std::nullopt;
 		return true;
+	}
+
+	bool AIDecisionSystem::walksToMeal(const Task& task) const {
+		if (library == nullptr || task.type != TaskType::Chain || !task.chain.active()) {
+			return false;
+		}
+		const ChainFrame&					  frame = task.chain.frame();
+		const std::vector<assets::ChainStep>& steps = library->chains[frame.chain.index].steps;
+		if (frame.step + 1U >= steps.size() || !std::holds_alternative<assets::GoStep>(steps[frame.step].step)) {
+			return false;
+		}
+		const auto* acting = std::get_if<assets::DoStep>(&steps[frame.step + 1U].step);
+		return acting != nullptr && !acting->on && acting->amount == assets::StepAmount::Meal;
 	}
 
 	void AIDecisionSystem::resizeMeal(EntityID entity, Task& task, const ChainOffer& offer) {

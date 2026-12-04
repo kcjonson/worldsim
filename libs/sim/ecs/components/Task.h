@@ -155,6 +155,9 @@ struct SourceChoice {
 	std::uint64_t storageId = 0;
 	std::uint32_t itemDefNameId = 0;
 	std::uint32_t quantity = 0;
+	/// What a pile or storage container had left for him when the round was asked (SourceAvailability::left), which a
+	/// meal sized again at the route's answer is capped by; 0 for a cut.
+	std::uint32_t left = 0;
 };
 
 /// The sources a need's nearest-of route request names, nearest by straight line first; the route's

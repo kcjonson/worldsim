@@ -23,6 +23,7 @@
 #include "../NeedLevels.h"
 #include "../SetDownSpotCallback.h"
 #include "../components/DecisionTrace.h"
+#include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
 #include "../components/Needs.h"
 #include "../components/SourceReachMemo.h"
@@ -44,6 +45,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -335,6 +337,9 @@ struct ChainOffer {
 	bool takes = false;
 	bool takesMealAmount = false;
 	bool consumesInPlace = false;
+	/// The creature runs this option's chain past its first `go` and the acting `do` after it: the running leg's target
+	/// is not the option's first target, so neither keeps nor moves it.
+	bool onLaterLeg = false;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
 };
@@ -810,8 +815,11 @@ private:
 	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
 
 	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.
-	/// False when they cannot.
+	/// False when they cannot. A meal is sized again for the needs at that moment and the choice's own item.
 	bool moveChainTarget(EntityID entity, Task& task, std::uint8_t index);
+
+	/// The chain task is at a `go` whose acting `do` takes a meal.
+	[[nodiscard]] bool walksToMeal(const Task& task) const;
 
 	/// The decision kept `task`, which `offer` matches: a meal it walks to is sized again to the needs it serves, and its
 	/// share of a pile or storage container follows.
@@ -1008,23 +1016,16 @@ private:
 	[[nodiscard]] std::optional<double> sourceRegrowingUntil(uint32_t defNameId, glm::vec2 position) const;
 
 	/// What the deciding colonist's queries were told of a source's regrowth in this decision, so two queries over one
-	/// bush (the need's and the idle row's) ask the world once. Cleared with m_routeEnds.
-	struct RegrowthAnswer {
-		uint32_t			  defNameId = 0;
-		glm::vec2			  position{0.0F, 0.0F};
-		std::optional<double> readyAt;
-	};
-	std::vector<RegrowthAnswer> regrowthAnswers;
+	/// bush (the need's and the idle row's) ask the world once, by the source's world key (hashWorldEntity). Cleared with
+	/// m_routeEnds.
+	std::unordered_map<uint64_t, std::optional<double>> regrowthAnswers;
 	/// onSourceRegrowth through regrowthAnswers: what the decision's queries ask.
 	queries::RegrowthQuery decisionRegrowth = [this](uint32_t defNameId, glm::vec2 position, double now) {
-		for (const RegrowthAnswer& answer : regrowthAnswers) {
-			if (answer.defNameId == defNameId && answer.position == position) {
-				return answer.readyAt;
-			}
+		const auto [answer, asked] = regrowthAnswers.try_emplace(hashWorldEntity(position, defNameId));
+		if (asked) {
+			answer->second = onSourceRegrowth(defNameId, position, now);
 		}
-		const std::optional<double> readyAt = onSourceRegrowth(defNameId, position, now);
-		regrowthAnswers.push_back({.defNameId = defNameId, .position = position, .readyAt = readyAt});
-		return readyAt;
+		return answer->second;
 	};
 };
 

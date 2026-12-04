@@ -241,6 +241,17 @@ namespace ecs::test {
   <creature mood="false"><behavior id="test/pairing_doomed"/></creature>
 </AssetDef></AssetDefinitions>)";
 
+		/// A need whose one chain walks twice, each leg to a target its own query picks: a sip at the pond, then a rest at
+		/// a rock.
+		constexpr const char* kTwoLegs = R"(<behavior id="two_legs" label="Two legs">
+  <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="pond_then_rock"/></need>
+  <chain id="pond_then_rock"><go query="pond"/><do action="sip"/><go query="rocks"/><do action="relax"/></chain>
+</behavior>)";
+
+		constexpr const char* kTwoLegger = R"(<AssetDefinitions><AssetDef><defName>TwoLegger</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="test/two_legs"/></creature>
+</AssetDef></AssetDefinitions>)";
+
 		/// Work the colony's goals offer as chain options: sticks fetched from a pile to a site that wants them.
 		constexpr const char* kSupplyWork = R"(<colonyWork>
   <category id="hauling" label="Hauling" order="1"/>
@@ -271,7 +282,7 @@ namespace ecs::test {
 					ecs::testing::SyntheticEntryOptions{
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.shippedFolders = {"behaviors", "actions"},
-						.creatures = {"Tester", "Eater", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer"},
+						.creatures = {"Tester", "Eater", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer", "TwoLegger"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
@@ -292,6 +303,8 @@ namespace ecs::test {
 				entries->write("creatures/Pairer/Pairer.xml", kPairer);
 				entries->write("behaviors/test/pairing_doomed.xml", kPairingDoomed);
 				entries->write("creatures/DoomedPairer/DoomedPairer.xml", kDoomedPairer);
+				entries->write("behaviors/test/two_legs.xml", kTwoLegs);
+				entries->write("creatures/TwoLegger/TwoLegger.xml", kTwoLegger);
 				entries->write("work/test_work.xml", kWork);
 				if (supplyWork) {
 					entries->write("work/test_supply.xml", kSupplyWork);
@@ -980,6 +993,25 @@ namespace ecs::test {
 
 	// A need met by something else on the way: where the walk ends the trip is no longer needed, so its action does not
 	// start, the chain ends, and he decides again at once.
+	// A need's chain on its second leg is still its option: the decision's pick for the first `go` is not the target the
+	// second leg walks to, so it neither keeps it nor sends him back to the first leg.
+	TEST_F(ChainsTest, ANeedChainOnItsSecondLegKeepsItsWalk) {
+		const EntityID colonist = createTester({0.0F, 0.0F}, "TwoLegger");
+		remember(colonist, {3.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
+		const ChainTarget rock = remember(colonist, {12.0F, 0.0F}, "Rock", assets::CapabilityType::Carryable);
+		setNeed(colonist, NeedType::Recreation, 20.0F);
+		ASSERT_TRUE(runUntil(
+			[&] { return running(colonist, "pond_then_rock") && task(colonist).chain.frames[0].step == 2 && task(colonist).state == TaskState::Moving; }, 10.0F
+		));
+		EXPECT_EQ(task(colonist).chain.stepTarget.key, rock.key);
+		run(2.0F);
+		ASSERT_TRUE(running(colonist, "pond_then_rock"));
+		EXPECT_GE(task(colonist).chain.frames[0].step, 2U) << "still on the second leg";
+		EXPECT_EQ(task(colonist).chain.stepTarget.key, rock.key);
+		EXPECT_TRUE(runUntil([&] { return startedCount("test/relax") > 0; }, 15.0F)) << "he rests at the rock";
+		EXPECT_EQ(startedCount("test/sip"), 1U) << "one trip to the pond";
+	}
+
 	TEST_F(ChainsTest, ANeedMetOnTheWayIsNotActedOnWhereTheWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
 		setNeed(colonist, NeedType::Recreation, 25.0F);

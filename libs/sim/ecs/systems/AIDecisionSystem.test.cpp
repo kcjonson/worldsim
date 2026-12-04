@@ -26,6 +26,7 @@
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
+#include "../FoodServices.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
@@ -397,6 +398,11 @@ namespace ecs::test {
 			const EntityID colonist = createColonist(position);
 			makeHuman(colonist);
 			return colonist;
+		}
+
+		/// A route answer picked his task's source choice `index`, as the answer's handling moves to it.
+		bool moveToSourceChoice(EntityID colonist, std::uint8_t index) {
+			return world->getSystem<AIDecisionSystem>().moveChainTarget(colonist, *getTask(colonist), index);
 		}
 
 		/// He runs the shipped chain `chain`.
@@ -4985,6 +4991,57 @@ namespace ecs::test {
 		task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		EXPECT_FALSE(task->isActive());
+	}
+
+	// He sets off for a meal of one berry from the nearest of two piles and turns critical before the route answers. The
+	// answer picks the other pile: its meal is sized for his hunger then, not the one the round was asked at.
+	TEST_F(AIDecisionSystemTest, AnAlternateTheRouteAnswerPicksTakesTheMealOfHisNeedsThen) {
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		setNeedValue(colonist, NeedType::Hunger, 40.0F);
+		const uint32_t	berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		const glm::vec2 nearPile{3.0F, 0.0F};
+		const glm::vec2 farPile{6.0F, 0.0F};
+		addKnownEntity(colonist, nearPile, berry, assets::CapabilityType::Carryable);
+		addKnownEntity(colonist, farPile, berry, assets::CapabilityType::Carryable);
+		const auto pileTarget = [berry](glm::vec2 at, uint32_t meal) {
+			ChainTarget target;
+			target.kind = ChainTarget::Kind::Thing;
+			target.key = hashWorldEntity(at, berry);
+			target.defNameId = berry;
+			target.item = berry;
+			target.position = at;
+			target.goal = at;
+			target.claimKind = assets::ClaimKind::SourceQuantity;
+			target.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
+			target.claimKey = target.key;
+			target.claimQuantity = meal;
+			return target;
+		};
+		const NeedMask hunger = getNeeds(colonist)->bitOf(NeedType::Hunger);
+		ASSERT_EQ(
+			ecs::testing::startChainAt(
+				*world, ecs::testing::shippedEntries(), colonist, "human/fetch_food", 0,
+				{.target = pileTarget(nearPile, 1), .entryKind = ChainEntryKind::Need, .needs = hunger}
+			),
+			ChainRun::Running
+		);
+		Task& task = *getTask(colonist);
+		task.sourceChoices.clear();
+		for (const glm::vec2 at : {nearPile, farPile}) {
+			task.sourceChoices.push({.target = at, .goal = at, .sourceKey = hashWorldEntity(at, berry), .itemDefNameId = berry, .quantity = 1, .left = 5});
+		}
+
+		setNeedValue(colonist, NeedType::Hunger, 5.0F);
+		const uint32_t meal = mealUnits(assets::AssetRegistry::Get(), berry, mealShortfall(*getNeeds(colonist), hunger));
+		ASSERT_GT(meal, 1U) << "test setup: a critical meal is larger than the one the round sized";
+		ASSERT_TRUE(moveToSourceChoice(colonist, 1));
+		EXPECT_EQ(task.chain.stepTarget.key, hashWorldEntity(farPile, berry));
+		EXPECT_EQ(task.chain.stepTarget.claimQuantity, meal);
+		uint32_t claimed = 0;
+		for (const Claim& claim : task.claims) {
+			claimed += claim.kind() == ClaimKind::SourceQuantity ? claim.quantity() : 0U;
+		}
+		EXPECT_EQ(claimed, meal) << "the claim on the other pile follows the meal";
 	}
 
 	// =============================================================================

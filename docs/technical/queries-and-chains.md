@@ -2613,13 +2613,14 @@ Made in building the eating chains, each matching what colonists did before:
 - 2026-12-03: A gatherer whose idle row no longer applies on the way yields to an idle option on its rung.
 - 2026-12-03: The source a need's chain heads for is asked first by another need's query only when this chain does not refuse it, read with its kind and item.
 - 2026-12-03: A kept storage container is asked for every item it lists, and the rank order picks among them as a fresh pick does.
-- 2026-12-03: No need is required of a creature: with no hand-written code meeting a need, the load refuses none for its absence, and a `<satisfiedBy>` row may name any need.
+- 2026-12-03: A need's chain past its first `go` and the acting `do` after it is its option whatever the first `go`'s query picks: that leg's target is neither kept by the query nor compared with its pick.- 2026-12-03: No need is required of a creature: with no hand-written code meeting a need, the load refuses none for its absence, and a `<satisfiedBy>` row may name any need.
 
 Made in building the eating chains, where colonists differ from before:
 
 - 2026-12-03: The runner checks a walker's claimed-against target every frame, so a need chain whose target another takes gives it up at once, not at the next decision.
 - 2026-12-03: An idle row may give the colonist card's text while its chain runs (`card`); a chain serving no need reads the decision's text for it in the details dialog, on the walk as at its spot. Gathering food reads "Gathering food" on the card and its row's text in the dialog.
 - 2026-12-03: The loose-item take reads "Pick up" in the task list, as hauls did; the hand-written action line read "Pickup".
+- 2026-12-03: A meal's alternate that a nearest-of route answer picks is sized for the needs at the answer, capped by what the source had left when the round was asked; the hand-written code took the round's size.
 
 Choices made in writing this document, not put to the owner:
 

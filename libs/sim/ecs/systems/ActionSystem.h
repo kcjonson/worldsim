@@ -97,6 +97,8 @@ struct ChainStart {
 	assets::EntryHandle<assets::WorkEntry>	work;
 	assets::EntryHandle<assets::OrderEntry> order;
 	NeedMask								needs = 0;
+	/// The idle row its option came from; none for every other entry.
+	const assets::IdleRow* idleRow = nullptr;
 };
 
 /// How running a chain's steps left it.
