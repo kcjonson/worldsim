@@ -31,8 +31,7 @@ Added to colonists alongside Task component. Updated each time AIDecisionSystem 
 ```cpp
 struct EvaluatedOption {
     TaskType taskType;
-    NeedType needType;              // For FulfillNeed tasks: the hand-written needs code's handle
-    std::string needLabel;          // For FulfillNeed tasks: the need's label from the creature's list
+    NeedType needType;              // A need option's need, the one it is shown by
     float needValue;                // Current need value (0-100)
     float threshold;                // Seek threshold for this need
 
@@ -118,47 +117,10 @@ void AIDecisionSystem::buildDecisionTrace(
     trace.options.clear();
     trace.lastEvaluationTime = currentGameTime();
 
-    // Evaluate each need the hand-written needs code meets; a need its creature's chains meet is a chain option
-    for (const NeedType needType : NeedsComponent::kActionableNeeds) {
-        const auto& need = needs.get(needType);
-
-        EvaluatedOption option;
-        option.taskType = TaskType::FulfillNeed;
-        option.needType = needType;
-        option.needLabel = needs.labelOf(*needs.slotOf(needType));
-        option.needValue = need.value;
-        option.threshold = need.seekThreshold;
-
-        // Check memory for fulfillment source
-        auto capability = needToCapability(needType);
-        // Nearest known source the colonist can reach (see Query Pattern below)
-        auto nearest = findNearestReachableWithCapability(
-            memory, capability, position.value, anySource, reachable, m_sourceScratch);
-
-        if (nearest.has_value()) {
-            option.targetPosition = nearest->position;
-            option.targetDefNameId = nearest->defNameId;
-            option.distanceToTarget = glm::distance(position.value, nearest->position);
-
-            if (need.needsAttention()) {
-                option.status = EvaluatedOption::Status::Available;
-            } else {
-                option.status = EvaluatedOption::Status::Satisfied;
-            }
-        } else if (needType == NeedType::Energy || needType == NeedType::Bladder) {
-            // Ground fallback
-            option.targetPosition = position.value;
-            option.distanceToTarget = 0.0f;
-            option.status = need.needsAttention()
-                ? EvaluatedOption::Status::Available
-                : EvaluatedOption::Status::Satisfied;
-        } else {
-            option.status = EvaluatedOption::Status::NoSource;
-        }
-
-        option.reason = formatOptionReason(option);
-        trace.options.push_back(option);
-    }
+    // Every need is met by chains: each chain the creature's <satisfiedBy> rows name for a need below seek is one
+    // option, its first `go`'s query picking the target (addNeedOptions); a need at or above seek is a Satisfied row.
+    // The creature's <idle> rows are options on the idle rung (addIdleOptions).
+    addChainOptions(decision, trace);
 
     // Add wander option
     EvaluatedOption wanderOption;
@@ -208,29 +170,9 @@ The DecisionTrace respects the memory constraint:
 
 ### Query Pattern
 
-```cpp
-// A candidate is filtered by the nav mesh's component labels (are the two places joined by meshed ground);
-// the nearest few connected ones go to one nearest-of route request that answers for his width and belief.
+A need's or an idle row's target is picked by the query its chain's first `go` asks (`queries::QueryEvaluator`, [Queries and chains](../../../technical/queries-and-chains.md)). A candidate is filtered by the nav mesh's component labels (are the two places joined by meshed ground), and a need's nearest few connected ones go to one nearest-of route request that answers for his width and belief; a verdict is remembered per source (`SourceReachMemo`).
 
-// Both tests take the source's Memory key, so a verdict can be remembered per source (SourceReachMemo)
-auto accept = [&](uint64_t sourceKey, const KnownWorldEntity& known) {
-    return notKnownUnreachable(sourceKey, known);  // Hunger also requires an edible yield
-};
-auto reachable = [&](uint64_t sourceKey, const glm::vec2& sourcePosition) {
-    return canReachSource(sourceKey, sourcePosition);  // remembered verdict, or asked of the route request the first time
-};
-
-std::optional<KnownWorldEntity> nearest = findNearestReachableWithCapability(
-    memory,          // Colonist's personal memory
-    capability,      // Harvestable, Drinkable, etc.
-    position.value,  // Colonist position
-    accept,          // A satisfied need passes always-true tests: it only shows its nearest
-    reachable,
-    sourceScratch    // Reused candidate storage (std::vector<SourceCandidate>)
-);
-```
-
-A known source the colonist can't reach (across a river, say) is skipped for the next nearest, and every known source is tried before the option is `NoSource`, so a colonist goes without only when nothing it knows of is reachable. With no food in its pack, one nearest-first search answers both food options. The Hunger option takes the nearest reachable known source of any kind: a ready harvestable whose yield is edible, a loose pile of an edible item, or a storage container the colony knows that holds one (piles and storage containers only while the colonist is hungry). The gather-food option takes the nearest free ready bush. A bush on its regrowth cooldown pays nothing, so it is passed over for the next nearest; when nothing else edible is known, both options read `Regrowing` and the colonist takes its next option (other work, a wander) until the bush is ready. Readiness is the live state of a source the colonist already remembers, the game time it is ready again (or none), asked through `AIDecisionSystem::setSourceRegrowthCallback` by interned def id only of candidates on their way to winning, nearest first. When the search finds nothing and every edible harvestable the colonist knows is regrowing, the harvestables are not searched again until the earliest of them is ready or the colonist remembers or forgets a world entity (`SourceReachMemo::FoodWait`), so an idle colonist waiting on food costs one compare a decision. A work Harvest is checked the same way when it comes up for selection; a construction clear is not, since it removes the bush whatever its state. A bed or toilet that can't be reached falls back to the ground, as when none is known.
+A known source the colonist can't reach (across a river, say) is skipped for the next nearest, and every known source is tried before the option is `NoSource`, so a colonist goes without only when nothing it knows of is reachable. The Hunger option's query (`food_to_eat`) takes the nearest reachable known source of any kind: a ready harvestable whose yield is edible, a loose pile of an edible item, or a storage container the colony knows that holds one. The gather-food row's query (`ripe_food_bush`) takes the nearest free ready bush. A bush on its regrowth cooldown pays nothing, so it is passed over for the next nearest; when nothing else edible is known, both options read `Regrowing` and the colonist takes its next option (other work, a wander) until the bush is ready. Readiness is the live state of a source the colonist already remembers, the game time it is ready again (or none), asked through `AIDecisionSystem::setSourceRegrowthCallback` by interned def id only of candidates on their way to winning, nearest first, once per bush a decision. When a query finds nothing and every candidate it passed over is regrowing, it is not asked again until the earliest of them is ready or what it read changes (the query's wait), so an idle colonist waiting on food costs one compare a decision. A work Harvest is checked the same way when it comes up for selection; a construction clear is not, since it removes the bush whatever its state. A bed or toilet that can't be reached falls back to the ground, as when none is known.
 
 "Can't reach" means two things. The pre-check: the source is in a different component of the nav mesh than the colonist. And a route request that came back "no known way": the colonist remembers a verdict on that target until his belief moves, or the label epoch moves and the verdict is at least `kVerdictMinTicks` old, then tries it again; a target with a live verdict is not asked about again. The same holds for a toilet spot or a work target, remembered by its point rather than a Memory key; a toilet spot that failed gives way to the ground where the colonist stands.
 

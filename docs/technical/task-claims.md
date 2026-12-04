@@ -571,9 +571,10 @@ possessed and takes none, and the gather-food option claims its bush like Eat. D
 from unbounded water. Sleep records Use on the bed it walks to and none on the ground. Planned: toilet slots
 come with toilets.
 
-A hungry colonist with no food in its pack searches, nearest reachable first in one search: a ready
-harvestable whose yield is edible, a loose pile of an edible item it remembers, and a storage container the
-colony knows (the `ColonyStorageKnowledge` rule the storage-to-storage pull uses) that holds an edible item.
+A hungry colonist with no food in its pack asks one query (`human/food_to_eat`, the `human/fetch_food` chain's),
+nearest reachable first: a ready harvestable whose yield is edible, a loose pile of an edible item it remembers,
+and a storage container the colony knows (the `ColonyStorageKnowledge` rule the storage-to-storage pull uses) that
+holds an edible item; a packaged storage container is no source.
 Food already in the pack is eaten first with no search. A storage container's own minimum does not keep its food
 from a hungry colonist; stored food is the buffer between harvests. One meal is what takes the need
 back to its seek threshold at the item's nutrition, at least one unit (with Berry at 0.3 nutrition and
@@ -619,13 +620,13 @@ never hold it: the hungry colonist takes it, and a hauler that arrives after fin
 and its empty pickup ends the haul (or, re-deciding first, it sees the pile taken and lets it go).
 Such a held source still comes after a free one, as for bushes.
 
-The regrowing-food wait (`SourceReachMemo::FoodWait`) covers harvestables only: it is set when the
-search finds nothing and every edible harvestable the colonist knows is regrowing, and while it holds
-those are not searched again, until the first is ready or the colonist remembers or forgets a world
-entity. Piles and storage containers are searched at every decision of a hungry colonist, so a storage container that gains
-berries, or a pile that appears, is found at once. The storage containers holding food are worked out once per AI
-update and shared by every hungry colonist, and again when a colonist puts goods away in a storage container inside
-the update.
+The regrowing-food wait is the food query's wait (`QueryEvaluator`): when the query passes every food it
+knows over (every bush regrowing, every pile or storage container taken), it is not walked again until the first
+bush is ready or what it read changes: the colonist remembers or forgets a world entity, a route verdict comes or
+goes, a storage container changes, or (when a source was passed over as taken) the claims do. A storage container
+that gains berries, or a pile that appears, is found at once. The decision answers a bush's regrowth once a
+decision for the need's query and the gather-food row's alike. The colony's storage containers are listed once and
+listed again only when one changes (`AIDecisionSystem::storageContainers`, told by `ecs::storageChanged`).
 
 A hungry colonist reads a bush, pile, or storage container share as an eater's only when the holder is a hunger
 task (not the idle gather) at least as urgent: a tier no higher a number than its own (lower tier

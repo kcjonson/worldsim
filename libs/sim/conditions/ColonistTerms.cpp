@@ -7,10 +7,12 @@
 #include <ecs/NeedLevels.h>
 #include <ecs/World.h>
 #include <ecs/components/Attributes.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
 
+#include <assets/AssetRegistry.h>
 #include <assets/TraitRegistry.h>
 #include <assets/WorkConfig.h>
 
@@ -244,6 +246,21 @@ namespace conditions {
 			}));
 		}
 
+		/// The edible units in the pack, where an action that consumes takes them from (ecs::ActionSystem::heldEdibleUnit).
+		void provideCarriedFood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("carried_food", ValueType::Number, {}, [](const TermCall& call) {
+				const ecs::Inventory* inventory = call.context.world.getComponent<ecs::Inventory>(call.context.colonist);
+				if (inventory == nullptr) {
+					return TermValue::unknown();
+				}
+				uint64_t units = 0;
+				for (const std::string& food : assets::AssetRegistry::Get().edibleItemNames()) {
+					units += inventory->getQuantity(food);
+				}
+				return TermValue::fromNumber(static_cast<float>(units));
+			}));
+		}
+
 	} // namespace
 
 	std::string conditionName(std::string_view engineName) {
@@ -273,6 +290,7 @@ namespace conditions {
 		provideTrait(vocabulary, traits, errors);
 		provideCurrentTask(vocabulary, config, chainIds, errors);
 		provideMidCraft(vocabulary, errors);
+		provideCarriedFood(vocabulary, errors);
 	}
 
 } // namespace conditions

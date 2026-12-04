@@ -14,9 +14,7 @@
 // - a `<do>` step's action (each member of a group) has a label, which the player sees it by while it runs;
 // - a `<do>` whose action acts on a target has `on` or a `<go>` before it, and an action naming what it acts on is not
 //   used on what its `<go>`'s query never returns (a harvest after a query of piles);
-// - a `<drop>` has a take before it, and `held_gone` ends only a `<do>`;
-// - a creature's need whose `<satisfiedBy>` names a chain is none of NeedsComponent::kActionableNeeds, which the
-//   hand-written needs code meets (one owner a need).
+// - a `<drop>` has a take before it, and `held_gone` ends only a `<do>`.
 //
 // See /docs/technical/queries-and-chains.md (Chains, The runner).
 

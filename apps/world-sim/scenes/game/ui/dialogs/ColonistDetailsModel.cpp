@@ -216,6 +216,7 @@ namespace world_sim {
 						}
 						// Build a destination label from the task type
 						std::string dest;
+						std::string wholeText;
 						switch (task->type) {
 							case ecs::TaskType::FulfillNeed:
 								dest = servedNeedLabel(world, colonistId, *task).value_or("need");
@@ -239,13 +240,20 @@ namespace world_sim {
 								dest = "resource";
 								break;
 							case ecs::TaskType::Chain:
-								dest = servedNeedLabel(world, colonistId, *task).value_or("target");
+								// A chain serving no need reads as the decision named it, as it does at its spot.
+								if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
+									dest = *need;
+								} else if (!task->reason.empty()) {
+									wholeText = task->reason;
+								} else {
+									dest = "target";
+								}
 								break;
 							default:
 								dest = "target";
 								break;
 						}
-						bioData.currentTask = "Going to " + dest;
+						bioData.currentTask = wholeText.empty() ? "Going to " + dest : wholeText;
 						break;
 					}
 				}

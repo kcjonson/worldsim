@@ -26,6 +26,7 @@
 
 #include "../ActionEntries.h"
 #include "../ChainEntries.h"
+#include "../FoodServices.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
@@ -123,6 +124,18 @@ namespace ecs::test {
 			ADD_FAILURE() << "no answer in " << kRouteAnswerTicks << " ticks";
 			navSystem.cancelRoute(ticket);
 			return false;
+		}
+
+		// The Hunger option the eating chains are offered by, not the gather-food row.
+		[[nodiscard]] bool isHungerNeedOption(const EvaluatedOption& option) {
+			return option.taskType == TaskType::Chain && option.needType == NeedType::Hunger;
+		}
+
+		// The gather-food option: the eating behavior's idle row, by its chain.
+		[[nodiscard]] bool isGatherFoodOption(const EvaluatedOption& option) {
+			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+			return option.taskType == TaskType::Chain && option.chain.valid() && option.chain.index < library.chains.size() &&
+				   library.chains[option.chain.index].id == "human/gather_food";
 		}
 	} // namespace
 
@@ -387,6 +400,11 @@ namespace ecs::test {
 			return colonist;
 		}
 
+		/// A route answer picked his task's source choice `index`, as the answer's handling moves to it.
+		bool moveToSourceChoice(EntityID colonist, std::uint8_t index) {
+			return world->getSystem<AIDecisionSystem>().moveChainTarget(colonist, *getTask(colonist), index);
+		}
+
 		/// He runs the shipped chain `chain`.
 		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
@@ -525,8 +543,8 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Hunger); // Should prioritize critical hunger
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack")); // Should prioritize critical hunger
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
 
@@ -727,7 +745,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, ReEvaluatesWhenCriticalNeedEmerges) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Give colonist berries so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
@@ -751,8 +769,8 @@ namespace ecs::test {
 		// Next update should interrupt wander for critical need
 		world->update(0.016F);
 
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
-		EXPECT_EQ(task->needToFulfill, NeedType::Hunger);
+		EXPECT_EQ(task->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_TRUE(task->reason.find("critical") != std::string::npos);
 	}
 
@@ -774,7 +792,7 @@ namespace ecs::test {
 
 		setNeedValue(colonist, NeedType::Hunger, 5.0F);
 		world->update(0.016F);
-		EXPECT_EQ(task->needToFulfill, NeedType::Hunger);
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_EQ(task->priorityTier, rungNamed("critical_need"));
 	}
 
@@ -795,11 +813,10 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
+		EXPECT_EQ(task->type, TaskType::Chain);
 
-		// Store original need being fulfilled
-		NeedType originalNeed = task->needToFulfill;
-		EXPECT_EQ(originalNeed, NeedType::Hunger);
+		// The need being fulfilled
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
 
 		// Make another need critical
 		setNeedValue(colonist, NeedType::Thirst, 5.0F);
@@ -808,7 +825,7 @@ namespace ecs::test {
 		world->update(0.016F);
 
 		// Should still be handling the same need
-		EXPECT_EQ(task->needToFulfill, NeedType::Hunger);
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
 	}
 
 	TEST_F(AIDecisionSystemTest, TimerIncrementsWhenNotReEvaluating) {
@@ -1034,7 +1051,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, MovementTargetDeactivatedForArrivedTask) {
-		auto colonist = createColonist({5.0F, 5.0F});
+		auto colonist = createHuman({5.0F, 5.0F});
 
 		// Hunger with food in the pack - eats where he stands (already at position)
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
@@ -1244,10 +1261,7 @@ namespace ecs::test {
 		}
 		for (int i = 0; i < kColonists; ++i) {
 			const EntityID colonist = createColonist({static_cast<float>(i), 0.0F});
-			for (auto need : NeedsComponent::kActionableNeeds) {
-				getNeeds(colonist)->get(need).value = 100.0F;
-			}
-			auto& inventory = *world->getComponent<Inventory>(colonist);
+			auto&		   inventory = *world->getComponent<Inventory>(colonist);
 			inventory.addItem("Clay", 1);
 			inventory.addItem("Flint", 1);
 			addKnownEntity(colonist, {-5.0F, 0.0F}, ore, assets::CapabilityType::Carryable);
@@ -1475,7 +1489,7 @@ namespace ecs::test {
 		for (const auto& option : trace->options) {
 			if (option.taskType == TaskType::Wander) {
 				hasWander = true;
-			} else if (option.taskType == TaskType::FulfillNeed || option.taskType == TaskType::Chain) {
+			} else if (option.taskType == TaskType::Chain) {
 				switch (option.needType) {
 					case NeedType::Hunger:
 						hasHunger = true;
@@ -1753,7 +1767,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceOptionsSortedByPriority) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Give colonist food to suppress Gather Food option
 		auto* inventory = world->getComponent<Inventory>(colonist);
@@ -1820,7 +1834,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceShowsNoSourceWhenNotInMemory) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Hunger needs attention, but NO food in memory
 		setNeedValue(colonist, NeedType::Hunger, 40.0F);
@@ -1836,7 +1850,7 @@ namespace ecs::test {
 		// Find the hunger option
 		const EvaluatedOption* hungerOption = nullptr;
 		for (const auto& option : trace->options) {
-			if (option.taskType == TaskType::FulfillNeed && option.needType == NeedType::Hunger) {
+			if (isHungerNeedOption(option)) {
 				hungerOption = &option;
 				break;
 			}
@@ -1848,7 +1862,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceShowsSatisfiedForHighNeeds) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Give colonist food to suppress Gather Food option
 		auto* inventory = world->getComponent<Inventory>(colonist);
@@ -1868,7 +1882,7 @@ namespace ecs::test {
 
 		// All need options should be Satisfied
 		for (const auto& option : trace->options) {
-			if (option.taskType == TaskType::FulfillNeed) {
+			if (option.taskType == TaskType::Chain && option.needType != NeedType::Count) {
 				EXPECT_EQ(option.status, OptionStatus::Satisfied)
 					<< "Need type " << static_cast<int>(option.needType) << " should be Satisfied";
 			}
@@ -1921,11 +1935,19 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceTaskMatchesSelectedOption) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto& registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition berryBush;
+		berryBush.defName = "Flora_BerryBush";
+		berryBush.label = "Berry Bush";
+		berryBush.capabilities.harvestable = assets::HarvestableCapability{};
+		berryBush.capabilities.harvestable->yieldDefName = "Berry";
+		berryBush.capabilities.harvestable->requiredToolType = "";
+		registry.registerTestDefinition(std::move(berryBush));
+		auto colonist = createHuman({0.0F, 0.0F});
 
-		// Add berry bush - uses Harvestable
+		// A berry bush yielding edible Berry, the food the Hunger option walks to
 		glm::vec2 berryPosition = {8.0F, 3.0F};
-		addKnownEntity(colonist, berryPosition, kBerryBushDefId, assets::CapabilityType::Harvestable);
+		addKnownEntity(colonist, berryPosition, registry.getDefNameId("Flora_BerryBush"), assets::CapabilityType::Harvestable);
 
 		// Hunger needs attention
 		setNeedValue(colonist, NeedType::Hunger, 40.0F);
@@ -1946,7 +1968,8 @@ namespace ecs::test {
 
 		// Task should match selected option
 		EXPECT_EQ(task->type, selected->taskType);
-		EXPECT_EQ(task->needToFulfill, selected->needType);
+		EXPECT_EQ(task->reason, describeOption(*world, *selected));
+		EXPECT_NE(task->chain.needs & getNeeds(colonist)->bitOf(NeedType::Hunger), 0) << "the task serves Hunger";
 		if (selected->targetPosition.has_value()) {
 			EXPECT_FLOAT_EQ(task->targetPosition.x, selected->targetPosition->x);
 			EXPECT_FLOAT_EQ(task->targetPosition.y, selected->targetPosition->y);
@@ -2034,8 +2057,9 @@ namespace ecs::test {
 		farWorkOrder.score = farWorkOrder.computeScore();
 
 		EvaluatedOption nearNeed;
-		nearNeed.taskType = TaskType::FulfillNeed;
+		nearNeed.taskType = TaskType::Chain;
 		nearNeed.needType = NeedType::Hunger;
+		nearNeed.needsServed = 1;
 		nearNeed.status = OptionStatus::Available;
 		nearNeed.tier = rungNamed("ordinary_need");
 		nearNeed.distanceFactor = distanceFactorAt(0.0F); // 300: right here
@@ -2162,37 +2186,6 @@ namespace ecs::test {
 		EXPECT_FALSE(EvaluatedOption::higherPriority(b, a));
 	}
 
-	// Within the idle rung, a reachable gather-food option must outrank wander. Wander never sets
-	// distanceToTarget, so before the fix its distance factor computed to the MAX (~300) and it beat
-	// gather-food; the fix pins wander's within-tier score to 0 (the idle floor). A gather-food
-	// option with a nearby reachable source carries a positive
-	// distance factor plus any Farming skill, so it wins the (tier, score) key.
-	TEST_F(AIDecisionSystemTest, GatherFoodRanksAboveWanderInIdleTier) {
-		// Wander after the fix: idle, score 0 (no distance/skill/age/hysteresis).
-		EvaluatedOption wander;
-		wander.taskType = TaskType::Wander;
-		wander.status = OptionStatus::Available;
-		wander.tier = rungNamed("idle");
-		wander.score = 0.0F; // the idle floor
-
-		// Gather food: idle, a nearby (5 m) reachable food source plus modest Farming skill.
-		EvaluatedOption gatherFood;
-		gatherFood.taskType = TaskType::FulfillNeed;
-		gatherFood.needType = NeedType::Hunger;
-		gatherFood.gathersFood = true;
-		gatherFood.status = OptionStatus::Available;
-		gatherFood.tier = rungNamed("idle");
-		gatherFood.distanceToTarget = 5.0F;
-		gatherFood.distanceFactor = distanceFactorAt(5.0F); // ~275
-		gatherFood.skillBonus = 20;							// some Farming skill
-		gatherFood.score = gatherFood.computeScore();
-
-		EXPECT_GT(gatherFood.score, wander.score) << "reachable gather-food scores above the wander floor";
-		EXPECT_TRUE(EvaluatedOption::higherPriority(gatherFood, wander))
-			<< "gather-food wins the (tier, score) key over wander within idle";
-		EXPECT_FALSE(EvaluatedOption::higherPriority(wander, gatherFood));
-	}
-
 	TEST_F(AIDecisionSystemTest, TraceCriticalNeedHasHighestPriority) {
 		auto colonist = createHuman({0.0F, 0.0F});
 
@@ -2217,7 +2210,7 @@ namespace ecs::test {
 
 		// First option (highest priority) should be the critical hunger, classified on critical_need.
 		const auto& first = trace->options[0];
-		EXPECT_EQ(first.taskType, TaskType::FulfillNeed);
+		EXPECT_EQ(first.taskType, TaskType::Chain);
 		EXPECT_EQ(first.needType, NeedType::Hunger);
 		EXPECT_EQ(first.status, OptionStatus::Selected);
 		EXPECT_EQ(first.tier, rungNamed("critical_need")) << "a critical need is on critical_need";
@@ -2842,7 +2835,7 @@ namespace ecs::test {
 		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
 		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20);
 
-		auto colonist = createColonist(srcPos);
+		auto colonist = createHuman(srcPos);
 		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
 		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
 		// A critical hunger (5%) with a valid eat-from-inventory path -> critical_need, strictly above the haul.
@@ -2885,8 +2878,8 @@ namespace ecs::test {
 		// A critical need outranks the stocking haul: the guard must NOT hold here. The colonist switches
 		// off the haul to the need (dropping the armful is the accepted emergency cost).
 		EXPECT_NE(task->type, TaskType::Haul) << "a critical need preempts the held opportunistic_work haul";
-		EXPECT_EQ(task->type, TaskType::FulfillNeed) << "switched to fulfilling the critical need";
-		EXPECT_EQ(task->needToFulfill, NeedType::Hunger) << "the critical hunger is the new task";
+		EXPECT_EQ(task->type, TaskType::Chain) << "switched to fulfilling the critical need";
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack")) << "the critical hunger is the new task";
 	}
 
 	// Runtime hysteresis, driven through world->update() (the static comparator test above only pins
@@ -2950,7 +2943,7 @@ namespace ecs::test {
 		registry.registerTestDefinition(std::move(berryBush));
 		const uint32_t berryBushId = registry.getDefNameId("Flora_BerryBush");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist)); // all needs met -> idle tier; no food in inventory
 		// A nearby edible harvestable: drives the gather-food option (and a reachable food source).
 		addKnownEntity(colonist, {3.0F, 0.0F}, berryBushId, assets::CapabilityType::Harvestable);
@@ -2960,7 +2953,7 @@ namespace ecs::test {
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 
-		const auto* gatherFood = findOption(*trace, [](const EvaluatedOption& o) { return o.gathersFood; });
+		const auto* gatherFood = findOption(*trace, isGatherFoodOption);
 		const auto* wander = findOption(*trace, [](const EvaluatedOption& o) { return o.taskType == TaskType::Wander; });
 		ASSERT_NE(gatherFood, nullptr) << "an empty-inventory colonist with a known edible source gathers food";
 		ASSERT_NE(wander, nullptr) << "wander is always offered as the idle floor";
@@ -2973,9 +2966,41 @@ namespace ecs::test {
 			<< "gather-food wins the (tier, score) key over wander";
 	}
 
+	// Within the idle rung, the gather-food row outranks wander by its place in the creature's idle rows, which ranks
+	// ahead of the score: a wander scoring above it still comes after it.
+	TEST_F(AIDecisionSystemTest, GatherFoodRanksAboveWanderInIdleTier) {
+		auto& registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition berryBush;
+		berryBush.defName = "Flora_BerryBush";
+		berryBush.label = "Berry Bush";
+		berryBush.capabilities.harvestable = assets::HarvestableCapability{};
+		berryBush.capabilities.harvestable->yieldDefName = "Berry";
+		berryBush.capabilities.harvestable->requiredToolType = "";
+		registry.registerTestDefinition(std::move(berryBush));
+
+		auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addKnownEntity(colonist, {3.0F, 0.0F}, registry.getDefNameId("Flora_BerryBush"), assets::CapabilityType::Harvestable);
+		world->update(0.016F);
+
+		const auto* trace = getTrace(colonist);
+		ASSERT_NE(trace, nullptr);
+		const auto* gatherFood = findOption(*trace, isGatherFoodOption);
+		const auto* offeredWander = findOption(*trace, [](const EvaluatedOption& option) { return option.taskType == TaskType::Wander; });
+		ASSERT_NE(gatherFood, nullptr);
+		ASSERT_NE(offeredWander, nullptr);
+		ASSERT_EQ(gatherFood->tier, offeredWander->tier) << "both are idle";
+		EXPECT_GT(gatherFood->orderRank, offeredWander->orderRank) << "an idle row ranks by its place in the creature's rows";
+
+		EvaluatedOption wander = *offeredWander;
+		wander.score = gatherFood->score + 1000.0F;
+		EXPECT_TRUE(EvaluatedOption::higherPriority(*gatherFood, wander)) << "the row's place ranks ahead of the score";
+		EXPECT_FALSE(EvaluatedOption::higherPriority(wander, *gatherFood));
+	}
+
 	// A need is critical below its own threshold from config, not a fixed line.
 	TEST_F(AIDecisionSystemTest, NeedIsCriticalBelowItsOwnThreshold) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
 
 		setNeedValue(colonist, NeedType::Hunger, 12.0F);
@@ -2986,9 +3011,7 @@ namespace ecs::test {
 		const auto hungerOption = [this, colonist] {
 			world->update(0.016F);
 			const auto* trace = getTrace(colonist);
-			return trace == nullptr ? nullptr : findOption(*trace, [](const EvaluatedOption& o) {
-				return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Hunger;
-			});
+			return trace == nullptr ? nullptr : findOption(*trace, isHungerNeedOption);
 		};
 
 		const auto* atShippedLevels = hungerOption();
@@ -3005,7 +3028,7 @@ namespace ecs::test {
 
 	// A critical need (below its critical threshold) classifies on critical_need (above every rung the decision ranks on).
 	TEST_F(AIDecisionSystemTest, CriticalNeedClassifiesCriticalNeed) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		inventory->addItem("Berry", 3); // a valid hunger fulfillment path (eat from inventory)
 
@@ -3018,9 +3041,7 @@ namespace ecs::test {
 
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
-		const auto* hunger = findOption(*trace, [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Hunger;
-		});
+		const auto* hunger = findOption(*trace, isHungerNeedOption);
 		ASSERT_NE(hunger, nullptr);
 		EXPECT_EQ(hunger->tier, rungNamed("critical_need")) << "a need below its critical threshold classifies on critical_need";
 	}
@@ -3064,10 +3085,6 @@ namespace ecs::test {
 			return registry.getDefNameId("Flora_BerryBush");
 		}
 
-		// The real Hunger option, not the gather-food option that shares its need type.
-		[[nodiscard]] bool isHungerNeedOption(const EvaluatedOption& o) {
-			return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Hunger && !o.gathersFood;
-		}
 	} // namespace
 
 	// Hungry with an empty pack and a work order on offer: the nearest known harvestable yields sticks,
@@ -3089,7 +3106,7 @@ namespace ecs::test {
 		const uint32_t	berryBushId = registerBerryBush(registry);
 		const glm::vec2 berryPos{4.0F, 0.0F};
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		setNeedValue(colonist, NeedType::Hunger, level.hunger);
 		addKnownEntity(colonist, {2.0F, 0.0F}, stickBushId, assets::CapabilityType::Harvestable);
@@ -3148,7 +3165,7 @@ namespace ecs::test {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t stickBushId = registerHarvestableYielding(registry, "Flora_StickBush", "Stick").harvestableId;
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		setNeedValue(colonist, NeedType::Hunger, 5.0F);
 		addKnownEntity(colonist, {2.0F, 0.0F}, stickBushId, assets::CapabilityType::Harvestable);
@@ -3160,9 +3177,7 @@ namespace ecs::test {
 		const auto* hunger = findOption(*trace, isHungerNeedOption);
 		ASSERT_NE(hunger, nullptr);
 		EXPECT_EQ(hunger->status, OptionStatus::NoSource);
-		const auto* gather = findOption(*trace, [](const EvaluatedOption& o) {
-			return o.gathersFood;
-		});
+		const auto* gather = findOption(*trace, isGatherFoodOption);
 		ASSERT_NE(gather, nullptr);
 		EXPECT_EQ(gather->status, OptionStatus::NoSource);
 	}
@@ -3184,7 +3199,7 @@ namespace ecs::test {
 			return at == regrowingBerries || at == regrowingSticks ? std::optional<double>{1000.0} : std::nullopt;
 		});
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		setNeedValue(colonist, NeedType::Hunger, 40.0F);
 		addKnownEntity(colonist, regrowingBerries, berryBushId, assets::CapabilityType::Harvestable);
@@ -3250,7 +3265,7 @@ namespace ecs::test {
 			return std::optional<double>{};
 		});
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		setNeedValue(colonist, NeedType::Hunger, 40.0F);
 		addKnownEntity(colonist, near, berryBushId, assets::CapabilityType::Harvestable);
@@ -3330,7 +3345,7 @@ namespace ecs::test {
 			world->addComponent<Position>(entity, Position{at});
 			world->addComponent<Appearance>(entity, Appearance{defName, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		}
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		setNeedValue(colonist, NeedType::Hunger, 40.0F);
 		const auto decide = [&] {
@@ -3410,6 +3425,7 @@ namespace ecs::test {
 			world->addComponent<Action>(entity, Action{});				 // Required for ActionSystem
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{}); // Required for priority-based switching
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			world->addComponent<Appearance>(entity, Appearance{"Human"}); // Offered the shipped chains
 			joinColony(*world, entity);
 			return entity;
 		}
@@ -3418,6 +3434,20 @@ namespace ecs::test {
 			auto* needs = world->getComponent<NeedsComponent>(entity);
 			ASSERT_NE(needs, nullptr);
 			needs->get(need).value = value;
+		}
+
+		/// He runs the shipped chain `chain`.
+		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
+			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
+		}
+
+		/// The shipped chains wired again, so their queries read the definitions a test registered since SetUp (a query
+		/// reads the registry's definitions when it is wired, as the game wires its queries after loading them).
+		void rewireChains() {
+			shippedChains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			);
+			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 		}
 
 		Task*			getTask(EntityID entity) { return world->getComponent<Task>(entity); }
@@ -3454,9 +3484,9 @@ namespace ecs::test {
 
 		// Verify action started
 		EXPECT_TRUE(action->isActive()) << "Action should have started";
-		EXPECT_EQ(action->type, ActionType::Eat);
+		EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 		EXPECT_EQ(task->state, TaskState::Arrived);
-		EXPECT_EQ(task->type, TaskType::FulfillNeed);
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
 
 		// Frame 2-N: Continue processing
 		// The action duration is 2 seconds (Eat action)
@@ -3533,6 +3563,7 @@ namespace ecs::test {
 		bush.capabilities.harvestable->regrowthTime = 60.0F;
 		registry.registerTestDefinition(std::move(bush));
 		const uint32_t bushId = registry.getDefNameId("Flora_BerryBush");
+		rewireChains();
 
 		const glm::vec2		  bushAt{0.0F, 0.0F};
 		assets::PlacementExecutor executor(registry);
@@ -3571,18 +3602,18 @@ namespace ecs::test {
 		// 0.1 s frames at 10x: one game second a frame.
 		for (int frame = 0; frame < 55; ++frame) {
 			world->update(0.1F);
-			ASSERT_NE(getAction(colonist)->type, ActionType::Harvest) << "no harvest of a regrowing bush, frame " << frame;
+			ASSERT_FALSE(ecs::testing::isPerforming(*getAction(colonist), "harvest")) << "no harvest of a regrowing bush, frame " << frame;
 		}
 		EXPECT_TRUE(getTask(colonist)->isActive()) << "it took another option rather than standing idle";
 		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 		EXPECT_TRUE(std::ranges::any_of(options, [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::FulfillNeed && o.needType == NeedType::Hunger && o.status == OptionStatus::Regrowing;
+			return isHungerNeedOption(o) && o.status == OptionStatus::Regrowing;
 		})) << "the trace shows the food it is waiting on";
 
 		bool harvested = false;
 		for (int frame = 0; frame < 20 && !harvested; ++frame) {
 			world->update(0.1F);
-			harvested = getAction(colonist)->type == ActionType::Harvest;
+			harvested = ecs::testing::isPerforming(*getAction(colonist), "harvest");
 		}
 		ASSERT_TRUE(harvested) << "the bush is harvested once it is ready";
 		EXPECT_GE(time.simulationSeconds(), 60.0) << "and not before its regrowth time";
@@ -3946,7 +3977,7 @@ namespace ecs::test {
 		EXPECT_TRUE(actions.harvest().freeHands) << "Harvest action should need hands";
 		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/sleep")).freeHands) << "Sleep action should NOT need hands";
 		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/urinate")).freeHands) << "Relieving should NOT need hands";
-		EXPECT_TRUE(actions.eat().freeHands) << "Eat action should need hands";
+		EXPECT_TRUE(actions.of(ecs::testing::shippedEntries().findAction("human/eat")).freeHands) << "Eat action should need hands";
 	}
 
 	// =============================================================================
@@ -4933,17 +4964,23 @@ namespace ecs::test {
 	// mismatched effect. Uses a non-interruptable Eat -- the case the normal task-switch path is
 	// structurally forbidden from abandoning, which taking control abandons unconditionally.
 	TEST_F(AIDecisionSystemTest, EnterControlClearsInProgressAction) {
-		auto colonist = createColonist({0.0F, 0.0F});
-		Action eating;
-		eating.type = ActionType::Eat;
-		eating.state = ActionState::InProgress;
-		eating.interruptable = false;
-		world->addComponent<Action>(colonist, eating);
+		auto colonist = createHuman({0.0F, 0.0F});
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		setNeedValue(colonist, NeedType::Hunger, 20.0F);
+		ChainTarget here;
+		here.kind = ChainTarget::Kind::Place;
+		ASSERT_EQ(
+			ecs::testing::startChainAt(
+				*world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
+				{.target = here, .entryKind = ChainEntryKind::Need, .needs = getNeeds(colonist)->bitOf(NeedType::Hunger)}
+			),
+			ChainRun::Running
+		);
+		world->getSystem<ActionSystem>().update(0.016F);
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		task->type = TaskType::FulfillNeed;
-		task->state = TaskState::Arrived;
+		ASSERT_TRUE(performing(colonist, "human/eat")) << "a non-interruptable eat is under way";
 
 		world->getSystem<AIDecisionSystem>().enterControl(colonist);
 
@@ -4954,6 +4991,57 @@ namespace ecs::test {
 		task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		EXPECT_FALSE(task->isActive());
+	}
+
+	// He sets off for a meal of one berry from the nearest of two piles and turns critical before the route answers. The
+	// answer picks the other pile: its meal is sized for his hunger then, not the one the round was asked at.
+	TEST_F(AIDecisionSystemTest, AnAlternateTheRouteAnswerPicksTakesTheMealOfHisNeedsThen) {
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		setNeedValue(colonist, NeedType::Hunger, 40.0F);
+		const uint32_t	berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		const glm::vec2 nearPile{3.0F, 0.0F};
+		const glm::vec2 farPile{6.0F, 0.0F};
+		addKnownEntity(colonist, nearPile, berry, assets::CapabilityType::Carryable);
+		addKnownEntity(colonist, farPile, berry, assets::CapabilityType::Carryable);
+		const auto pileTarget = [berry](glm::vec2 at, uint32_t meal) {
+			ChainTarget target;
+			target.kind = ChainTarget::Kind::Thing;
+			target.key = hashWorldEntity(at, berry);
+			target.defNameId = berry;
+			target.item = berry;
+			target.position = at;
+			target.goal = at;
+			target.claimKind = assets::ClaimKind::SourceQuantity;
+			target.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
+			target.claimKey = target.key;
+			target.claimQuantity = meal;
+			return target;
+		};
+		const NeedMask hunger = getNeeds(colonist)->bitOf(NeedType::Hunger);
+		ASSERT_EQ(
+			ecs::testing::startChainAt(
+				*world, ecs::testing::shippedEntries(), colonist, "human/fetch_food", 0,
+				{.target = pileTarget(nearPile, 1), .entryKind = ChainEntryKind::Need, .needs = hunger}
+			),
+			ChainRun::Running
+		);
+		Task& task = *getTask(colonist);
+		task.sourceChoices.clear();
+		for (const glm::vec2 at : {nearPile, farPile}) {
+			task.sourceChoices.push({.target = at, .goal = at, .sourceKey = hashWorldEntity(at, berry), .itemDefNameId = berry, .quantity = 1, .left = 5});
+		}
+
+		setNeedValue(colonist, NeedType::Hunger, 5.0F);
+		const uint32_t meal = mealUnits(assets::AssetRegistry::Get(), berry, mealShortfall(*getNeeds(colonist), hunger));
+		ASSERT_GT(meal, 1U) << "test setup: a critical meal is larger than the one the round sized";
+		ASSERT_TRUE(moveToSourceChoice(colonist, 1));
+		EXPECT_EQ(task.chain.stepTarget.key, hashWorldEntity(farPile, berry));
+		EXPECT_EQ(task.chain.stepTarget.claimQuantity, meal);
+		uint32_t claimed = 0;
+		for (const Claim& claim : task.claims) {
+			claimed += claim.kind() == ClaimKind::SourceQuantity ? claim.quantity() : 0U;
+		}
+		EXPECT_EQ(claimed, meal) << "the claim on the other pile follows the meal";
 	}
 
 	// =============================================================================
@@ -5187,7 +5275,7 @@ namespace ecs::test {
 		for (int k = 0; k < kLookouts; ++k) {
 			lookouts.push_back(addLookout({100.0F + kSpacing * static_cast<float>(k), 20.0F}, kDefaultSightRadius));
 		}
-		const auto colonist = createColonist(start);
+		const auto colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, start + glm::vec2{6.0F, 2.0F}, registry.getDefNameId("Flora_BerryBush"), assets::CapabilityType::Harvestable);
 		world->update(kTick);
@@ -5236,7 +5324,7 @@ namespace ecs::test {
 
 		const glm::vec2 start{0.0F, 0.0F};
 		const glm::vec2 bush{6.0F, 2.0F};
-		const auto colonist = createColonist(start);
+		const auto colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist)); // idle with an empty inventory: gathering food is the pick
 		addKnownEntity(colonist, bush, registry.getDefNameId("Flora_BerryBush"), assets::CapabilityType::Harvestable);
 		withholdChunks();
@@ -5810,7 +5898,8 @@ namespace ecs::test {
 		getNeeds(colonist)->get(NeedType::Thirst).value = 30.0F;
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "common/drink_at_water"));
-		ASSERT_EQ(getTask(colonist)->needSourceHeadingFor(), hashWorldEntity(drinkShore, kWaterDefId)) << "the nearer shore is the drink's";
+		ASSERT_NE(getTask(colonist)->needSourceHeadingFor(), nullptr);
+		ASSERT_EQ(getTask(colonist)->needSourceHeadingFor()->key, hashWorldEntity(drinkShore, kWaterDefId)) << "the nearer shore is the drink's";
 		refuseShippedChain(colonist, "human/wash_at_water", hashWorldEntity(drinkShore, kWaterDefId));
 
 		getNeeds(colonist)->get(NeedType::Hygiene).value = 30.0F;
@@ -6553,9 +6642,9 @@ namespace ecs::test {
 		getNeeds(colonist)->get(NeedType::Bladder).value = 20.0F;
 		getNeeds(colonist)->get(NeedType::Digestion).value = 25.0F;
 		world->update(kTick);
-		EXPECT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
-		EXPECT_EQ(getTask(colonist)->needToFulfill, NeedType::Hunger);
-		EXPECT_EQ(world->getComponent<Action>(colonist)->type, ActionType::Eat);
+		EXPECT_EQ(getTask(colonist)->type, TaskType::Chain);
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack"));
+		EXPECT_TRUE(performing(colonist, "human/eat"));
 	}
 
 	// Asleep on the ground (an interruptable sleep, ordinary), both relief needs cross ordinary seek: the sleep keeps its
@@ -6613,7 +6702,7 @@ namespace ecs::test {
 		// A colonist between the rivers with the mesh built, neither bank connected to him and kReachable
 		// routed to, so a failure is the AI's choice and not the fixture.
 		EntityID makeColonistBetweenRivers() {
-			const auto colonist = createColonist(kStart);
+			const auto colonist = createHuman(kStart);
 			satisfyAllNeeds(*getNeeds(colonist));
 			nav->finishPendingBuilds();
 			EXPECT_TRUE(nav->hasMesh()) << "navmesh never built";
@@ -6627,9 +6716,7 @@ namespace ecs::test {
 		[[nodiscard]] static glm::vec2 southBank(float x) { return {x, -kRiverY - 4.0F}; }
 
 		[[nodiscard]] static const EvaluatedOption* gatherFoodOption(const DecisionTrace& trace) {
-			return findOption(trace, [](const EvaluatedOption& o) {
-				return o.gathersFood;
-			});
+			return findOption(trace, isGatherFoodOption);
 		}
 
 		// Hunger and gather-food both target kReachable, Hunger being the chosen task.
@@ -7344,14 +7431,16 @@ namespace ecs::test {
 				EXPECT_TRUE(construction.setOpeningState(door, construction::FoundationState::Built));
 			}
 
-			const auto colonist = createColonist(kStart);
+			// The bush's definition is registered before the Human wires the chains, whose queries read it then.
+			const uint32_t bush		= registerBerryBush(assets::AssetRegistry::Get());
+			const auto	   colonist = createHuman(kStart);
 			satisfyAllNeeds(*getNeeds(colonist));
 			setNeedValue(colonist, NeedType::Hunger, 40.0F);
 			auto* memory = world->getComponent<Memory>(colonist);
 			for (const auto id : walls) {
 				memory->rememberSegment(static_cast<std::uint64_t>(id));
 			}
-			addKnownEntity(colonist, kBush, registerBerryBush(assets::AssetRegistry::Get()), assets::CapabilityType::Harvestable);
+			addKnownEntity(colonist, kBush, bush, assets::CapabilityType::Harvestable);
 
 			nav->finishPendingBuilds();
 			EXPECT_TRUE(nav->hasMesh()) << "navmesh never built";
@@ -7925,7 +8014,7 @@ namespace ecs::test {
 
 		EntityID hungryColonistKnowing(std::initializer_list<glm::vec2> bushes) {
 			const uint32_t berryBushId = registerBerryBush(assets::AssetRegistry::Get());
-			const auto	   colonist	   = createColonist(kStart);
+			const auto	   colonist	   = createHuman(kStart);
 			satisfyAllNeeds(*getNeeds(colonist));
 			setNeedValue(colonist, NeedType::Hunger, 40.0F);
 			for (const glm::vec2 bush : bushes) {
@@ -7949,7 +8038,7 @@ namespace ecs::test {
 				world->update(kTick);
 			}
 			const Task& task = *getTask(colonist);
-			if (task.type != TaskType::FulfillNeed || task.needToFulfill != NeedType::Hunger || !followingRoute(colonist)) {
+			if (!running(colonist, "human/fetch_food") || !followingRoute(colonist)) {
 				return std::nullopt;
 			}
 			return task.workTarget();
@@ -7969,7 +8058,7 @@ namespace ecs::test {
 				world->update(kTick);
 				const Task& task = *getTask(colonist);
 				ASSERT_NE(task.navState, NavState::AwaitingMesh) << "tick " << i;
-				ASSERT_FALSE(task.type == TaskType::FulfillNeed && task.needToFulfill == NeedType::Hunger) << "tick " << i << ": set off for the food";
+				ASSERT_FALSE(running(colonist, "human/fetch_food")) << "tick " << i << ": set off for the food";
 				const auto* hunger = findOption(*getTrace(colonist), isHungerNeedOption);
 				ASSERT_NE(hunger, nullptr);
 				ASSERT_NE(hunger->status, OptionStatus::Selected) << "tick " << i;
@@ -8225,6 +8314,9 @@ namespace ecs::test {
 		const EntityID holding = addLookout({4.0F, kWallY});
 		world->addComponent<PlayerControlled>(holding, PlayerControlled{});
 		const EntityID builder = idleColonist({4.0F, -1.0F});
+		// The bush's definition is registered before the Human wires the chains, whose queries read it then.
+		const uint32_t berryBush = registerBerryBush(assets::AssetRegistry::Get());
+		makeHuman(builder);
 		nav->finishPendingBuilds();
 
 		const auto* site = world->getComponent<StructureBlueprint>(wallEntity);
@@ -8235,12 +8327,12 @@ namespace ecs::test {
 		ASSERT_FALSE(built(wallEntity)) << "the wall must be held";
 		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
 
-		addKnownEntity(builder, {0.0F, -3.0F}, registerBerryBush(assets::AssetRegistry::Get()), assets::CapabilityType::Harvestable);
+		addKnownEntity(builder, {0.0F, -3.0F}, berryBush, assets::CapabilityType::Harvestable);
 		setNeedValue(builder, NeedType::Hunger, 5.0F);
 		bool left = false;
 		for (int tick = 0; tick < 20 && !left; ++tick) {
 			world->update(kTick);
-			left = getTask(builder)->type == TaskType::FulfillNeed;
+			left = running(builder, "human/fetch_food");
 		}
 		EXPECT_TRUE(left) << "still on " << static_cast<int>(getTask(builder)->type);
 		EXPECT_FALSE(built(wallEntity));
@@ -9359,12 +9451,12 @@ namespace ecs::test {
 		EXPECT_LE(std::abs(local.x), 0.6F);
 	}
 
-	// The shipped human/enjoying_nature on the chain mesh world, included alone by the Tester creature: the first need a
-	// shipped behavior meets end to end by data.
+	// The shipped human/enjoying_nature on the chain mesh world, included by the Tester creature with the human's eating,
+	// which pulls him away: the first need a shipped behavior meets end to end by data.
 	class EnjoyNatureTest : public ChainMeshTest {
 	  protected:
 		static constexpr const char* kNatureLover = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="human/enjoying_nature"/></creature>
+  <creature mood="false"><behavior id="human/enjoying_nature"/><behavior id="human/eating"/></creature>
 </AssetDef></AssetDefinitions>)";
 		static constexpr glm::vec2	 kStart{8.0F, 20.0F};
 		static constexpr int		 kHalfGameHourTicks = 300;
@@ -9491,8 +9583,8 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		EXPECT_FALSE(enjoyingNature(colonist)) << "above seek, hunger never took him";
-		EXPECT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
-		EXPECT_EQ(getTask(colonist)->needToFulfill, NeedType::Hunger);
+		EXPECT_EQ(getTask(colonist)->type, TaskType::Chain);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "human/fetch_food"));
 	}
 
 	// Critical hunger with a berry in his pack pulls him away mid-way; the Recreation he gained stays, and he eats.
@@ -9513,8 +9605,8 @@ namespace ecs::test {
 			world->update(kTick);
 		}
 		ASSERT_FALSE(enjoyingNature(colonist)) << "hunger never pulled him away";
-		EXPECT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
-		EXPECT_EQ(getTask(colonist)->needToFulfill, NeedType::Hunger);
+		EXPECT_EQ(getTask(colonist)->type, TaskType::Chain);
+		EXPECT_TRUE(ecs::testing::isRunning(library, *getTask(colonist), "human/eat_from_pack"));
 		EXPECT_GE(recreation(colonist), gained - 0.05F) << "lost the Recreation he gained";
 		EXPECT_LE(recreation(colonist), gained + 0.01F) << "went on gaining once pulled away";
 
@@ -9550,9 +9642,9 @@ namespace ecs::test {
 		[[nodiscard]] bool goingOut(EntityID colonist) { return ecs::testing::isRunning(library, *getTask(colonist), "test/go_out"); }
 	};
 
-	// The shipped human acts on Hunger through the hand-written needs code and on Recreation through enjoying nature, and
-	// only tracks Temperature; a creature whose definition no library creature names acts on Recreation not at all.
-	TEST_F(AIDecisionSystemTest, ActsOnTheNeedsTheHandWrittenCodeOrASatisfiedByRowMeets) {
+	// The shipped human acts on Hunger through eating and on Recreation through enjoying nature, each a `<satisfiedBy>` row,
+	// and only tracks Temperature; a creature whose definition no library creature names acts on Recreation not at all.
+	TEST_F(AIDecisionSystemTest, ActsOnTheNeedsItsCreaturesSatisfiedByRowsMeet) {
 		wireShippedChains();
 		auto&		   ai = world->getSystem<AIDecisionSystem>();
 		const EntityID human = createColonist({0.0F, 0.0F});
@@ -9817,9 +9909,8 @@ namespace ecs::test {
 		std::vector<std::pair<std::string, glm::vec2>> placed;
 		appendTrunkRingWithGap(placed, kRinged);
 		placeTrees(placed);
-		std::array<EntityID, 2> colonists{createColonist({8.0F, 20.0F}), createColonist({8.0F, 21.0F})};
+		std::array<EntityID, 2> colonists{createHuman({8.0F, 20.0F}), createHuman({8.0F, 21.0F})};
 		for (const EntityID colonist : colonists) {
-			world->addComponent<Action>(colonist, Action{});
 			satisfyAllNeeds(*getNeeds(colonist));
 			setNeedValue(colonist, NeedType::Hunger, 30.0F);
 			for (const glm::vec2 at : {kRinged, kNext, kAfter}) {
@@ -9998,8 +10089,11 @@ namespace ecs::test {
 	TEST_F(AIDecisionHarvestStandTest, FoodOnlyInsideAPlacedObstacleIsEaten) {
 		constexpr glm::vec2 kRock{100.0F, 100.0F};
 		placeTrees({{registerBoulder(1.0F), kRock}});
-		const EntityID colonist = createColonist({88.0F, 100.0F});
-		world->addComponent<Action>(colonist, Action{});
+		// Berries a pile is picked up from are carryable, as every shipped item is; the eat's take picks up a pile by it.
+		assets::AssetDefinition berry = *assets::AssetRegistry::Get().getDefinition("Berry");
+		berry.capabilities.carryable = assets::CarryableCapability{1};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(berry));
+		const EntityID colonist = createHuman({88.0F, 100.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		setNeedValue(colonist, NeedType::Hunger, 5.0F);
 		const uint32_t berryId = assets::AssetRegistry::Get().getDefNameId("Berry");
@@ -10979,7 +11073,7 @@ namespace ecs::test {
 
 		EntityID hungryColonistAcrossFromTheBush() {
 			const uint32_t bush		= registerBerryBush(assets::AssetRegistry::Get());
-			const auto	   colonist = createColonist(kAt);
+			const auto	   colonist = createHuman(kAt);
 			satisfyAllNeeds(*getNeeds(colonist));
 			setNeedValue(colonist, NeedType::Hunger, 40.0F);
 			addKnownEntity(colonist, kBush, bush, assets::CapabilityType::Harvestable);
@@ -11996,6 +12090,8 @@ namespace ecs::test {
 			GoalTaskRegistry::Get().clear();
 			world = std::make_unique<World>();
 			world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), kTestRngSeed);
+			// The fresh world's systems are wired with the chains afresh, as the first Human made in it asks.
+			shippedChains = ecs::testing::WiredChains{};
 
 			makeStockingHarvest({0.0F, 8.0F}, "Wood");
 			const glm::vec2 highPos{8.0F, 0.0F};

@@ -30,7 +30,11 @@ namespace world_sim::adapters {
 					switch (task.chain.entryKind) {
 						case ecs::ChainEntryKind::Need: return "Tending need";
 						case ecs::ChainEntryKind::Work: return "Working";
-						case ecs::ChainEntryKind::Idle: return "Idling";
+						case ecs::ChainEntryKind::Idle:
+							if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().idleCardOf(task)) {
+								return *card;
+							}
+							return "Idling";
 						case ecs::ChainEntryKind::Order:
 							if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().orderLabelOf(task)) {
 								return *label;

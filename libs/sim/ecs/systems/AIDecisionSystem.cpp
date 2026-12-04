@@ -106,15 +106,10 @@ namespace ecs {
 			return item != nullptr && !item->world.useAreas.empty() ? item : nullptr;
 		}
 
-		/// The actionable needs, and the needs `chained` names (those the creature's chains meet), that are critical now, a
-		/// bit per slot (Task::criticalNeedsAtDecision).
+		/// The needs `chained` names (those the creature's chains meet) that are critical now, a bit per slot
+		/// (Task::criticalNeedsAtDecision).
 		[[nodiscard]] NeedMask criticalNeedMask(const NeedsComponent& needs, NeedMask chained) {
 			NeedMask mask = 0;
-			for (const NeedType needType : NeedsComponent::kActionableNeeds) {
-				if (needs.get(needType).isCritical()) {
-					mask = static_cast<NeedMask>(mask | needs.bitOf(needType));
-				}
-			}
 			for (std::size_t slot = 0; chained != 0 && slot < needs.all().size(); ++slot) {
 				if ((chained & slotBit(slot)) != 0 && needs.at(slot).isCritical()) {
 					mask = static_cast<NeedMask>(mask | slotBit(slot));
@@ -124,8 +119,8 @@ namespace ecs {
 		}
 
 		/// The entry of the action a task performs first, for the hands rule; none for a wander, which performs no
-		/// action, and for a task or need with no action.
-		[[nodiscard]] const ActionValues* firstAction(const ActionEntries& actions, TaskType taskType, NeedType needType) {
+		/// action, and for a task with no action.
+		[[nodiscard]] const ActionValues* firstAction(const ActionEntries& actions, TaskType taskType) {
 			switch (taskType) {
 				case TaskType::Haul:
 					return &actions.pickup();
@@ -140,20 +135,6 @@ namespace ecs {
 				case TaskType::Deconstruct:
 					return &actions.deconstruct();
 				case TaskType::FulfillNeed:
-					switch (needType) {
-						case NeedType::Hunger:
-							return &actions.eat();
-						case NeedType::Energy:
-						case NeedType::Thirst:
-						case NeedType::Bladder:
-						case NeedType::Digestion:
-						case NeedType::Hygiene:
-						case NeedType::Recreation:
-						case NeedType::Temperature:
-						case NeedType::Count:
-							return nullptr; // Needs the hand-written code does not meet
-					}
-					return nullptr; // Unreachable but satisfies compiler
 				case TaskType::Wander:
 				case TaskType::None:
 					return nullptr;
@@ -165,37 +146,18 @@ namespace ecs {
 		}
 
 		/// Whether a task's first action needs free hands, as its action entry says (task-chains.md).
-		[[nodiscard]] bool taskFirstActionNeedsHands(const ActionEntries& actions, TaskType taskType, NeedType needType) {
-			const ActionValues* action = firstAction(actions, taskType, needType);
+		[[nodiscard]] bool taskFirstActionNeedsHands(const ActionEntries& actions, TaskType taskType) {
+			const ActionValues* action = firstAction(actions, taskType);
 			if (action == nullptr) {
 				// A wander performs no action. Any other task with none may be a missing case in firstAction.
 				if (taskType != TaskType::Wander) {
 					LOG_WARNING(
-						Engine,
-						"taskFirstActionNeedsHands: no first action for TaskType %d, NeedType %d; assuming no hands needed",
-						static_cast<int>(taskType),
-						static_cast<int>(needType)
+						Engine, "taskFirstActionNeedsHands: no first action for TaskType %d; assuming no hands needed", static_cast<int>(taskType)
 					);
 				}
 				return false;
 			}
 			return action->freeHands;
-		}
-
-		/// Check if inventory contains any edible food item
-		[[nodiscard]] bool hasEdibleFood(const assets::AssetRegistry& registry, const Inventory& inventory) {
-			for (const auto& edibleItemName : registry.edibleItemNames()) {
-				if (inventory.hasItem(edibleItemName)) {
-					return true;
-				}
-			}
-			return false;
-		}
-
-		/// The item a harvestable gives when it is food, by id; 0 for anything else. Not every harvestable
-		/// is food (WoodyBush yields Stick, Reed yields PlantFiber).
-		[[nodiscard]] uint32_t edibleYieldOf(const assets::AssetRegistry& registry, uint32_t defNameId) {
-			return registry.yieldsEdible(defNameId) ? registry.harvestYieldId(defNameId) : 0U;
 		}
 
 		/// The key a route's verdict is held under in SourceReachMemo: a harvest's source by its Memory key,
@@ -214,7 +176,7 @@ namespace ecs {
 				const bool		   keyed = target.kind == ChainTarget::Kind::Thing || target.kind == ChainTarget::Kind::StorageContainer;
 				return verdictKey(keyed ? target.key : 0U, target.resolved() ? target.position : task.workTarget());
 			}
-			return verdictKey(task.type == TaskType::Harvest ? task.harvestTargetKey : task.needSourceKey, task.workTarget());
+			return verdictKey(task.type == TaskType::Harvest ? task.harvestTargetKey : 0U, task.workTarget());
 		}
 
 
@@ -262,31 +224,14 @@ namespace ecs {
 
 		/// Classify an option's rung, as its ladder position (the option's tier; a lower one outranks a higher):
 		///
-		///   FulfillNeed: past critical threshold -> critical_need
-		///                gather food, satisfied  -> idle
-		///                else                    -> ordinary_need
 		///   Haul/Harvest: servesActiveWorkOrder  -> committed_work (incl. mid-chain provisioning)
 		///                 else                   -> opportunistic_work (stocking and opportunistic)
 		///   PlacePackaged: serving a work order OR already carrying (in-transit) -> committed_work
 		///                  else                  -> opportunistic_work
 		///   Craft/Build/Deconstruct              -> committed_work
 		///   Wander                               -> idle
-		/// A need's own option serves its need: not gathering food, and the need not satisfied. The one test both its rung
-		/// (classifyTier) and the needs it serves (EvaluatedOption::needsServed) read, so they never disagree.
-		[[nodiscard]] bool servesItsNeed(const EvaluatedOption& option) {
-			return option.taskType == TaskType::FulfillNeed && !option.gathersFood && option.status != OptionStatus::Satisfied;
-		}
-
 		[[nodiscard]] uint8_t classifyTier(const EvaluatedOption& option, const assets::DecisionRungs& rungs) {
 			switch (option.taskType) {
-				case TaskType::FulfillNeed:
-					// Gathering food for the pack is idle filler. A satisfied need needs no action; sort it to
-					// idle so it can't outrank real work in the trace (it's filtered from selection anyway by
-					// its status).
-					if (!servesItsNeed(option)) {
-						return rungs.idle;
-					}
-					return option.critical ? rungs.criticalNeed : rungs.ordinaryNeed;
 				case TaskType::Haul:
 				case TaskType::Harvest:
 					return option.servesActiveWorkOrder ? rungs.committedWork : rungs.opportunisticWork;
@@ -298,6 +243,7 @@ namespace ecs {
 				case TaskType::Build:
 				case TaskType::Deconstruct:
 					return rungs.committedWork;
+				case TaskType::FulfillNeed:
 				case TaskType::Wander:
 				case TaskType::None:
 					return rungs.idle;
@@ -306,15 +252,6 @@ namespace ecs {
 					return option.tier;
 			}
 			return rungs.idle;
-		}
-
-		/// The rung a need's option takes (classifyTier's FulfillNeed rule): critical, ordinary, or idle
-		/// while the need is met.
-		[[nodiscard]] uint8_t needTier(const Need& need, const assets::DecisionRungs& rungs) {
-			if (!need.needsAttention()) {
-				return rungs.idle;
-			}
-			return need.isCritical() ? rungs.criticalNeed : rungs.ordinaryNeed;
 		}
 
 		/// Check if an option matches the current task (for the hysteresis margin)
@@ -329,8 +266,6 @@ namespace ecs {
 			}
 
 			switch (option.taskType) {
-				case TaskType::FulfillNeed:
-					return option.needType == currentTask.needToFulfill;
 				case TaskType::Craft:
 					return option.craftRecipeDefName == currentTask.craftRecipeDefName &&
 						   option.stationEntityId == currentTask.targetStationId;
@@ -417,15 +352,10 @@ namespace ecs {
 
 			// Categorical tier first: it is compared before any score term.
 			option.tier = classifyTier(option, rungs);
-			// A need's own option serves its one need while it is below seek; a chain option counted its needs when offered.
-			if (option.taskType == TaskType::FulfillNeed) {
-				option.needsServed = servesItsNeed(option) ? 1 : 0;
-			}
 
-			// Wander is the idle floor; no nearest-source preference applies. It never sets
-			// distanceToTarget, so the distance factor would otherwise compute to its MAX (~300) and
-			// make wander outrank a same-tier gather-food option. Pin its whole within-tier score to 0
-			// (no distance, skill, age, or hysteresis) so any reachable gather-food ranks above it.
+			// Wander is the idle floor; no nearest-source preference applies. It never sets distanceToTarget, so the
+			// distance factor would otherwise compute to its MAX (~300). Pin its whole within-tier score to 0 (no
+			// distance, skill, age, or hysteresis).
 			if (option.taskType == TaskType::Wander) {
 				option.distanceFactor = 0.0F;
 				option.skillBonus = 0;
@@ -1943,7 +1873,6 @@ namespace ecs {
 		m_storageContainerRooms.invalidate();
 		m_sharedWork.invalidate();
 		m_claimsBuilt = false;
-		m_foodStorageContainersBuilt = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
 		std::erase_if(chainRefusals, [this](const ChainRefusal& refusal) { return refusal.until <= m_tick || !world->isAlive(refusal.creature); });
@@ -2212,12 +2141,10 @@ namespace ecs {
 						// offered again only once the verdict is forgotten (SourceReachMemo::keep), and keeping
 						// it then would leave him stopped with a stale failure and no new route request.
 						const bool failed = task.navState == NavState::CantFindWayTo;
-						// Needs met in place share the colonist's spot as their target.
-						const bool sameNeed = task.type != TaskType::FulfillNeed || selected->needType == task.needToFulfill;
 						// Another builder spot is another claim, however near its stand point; a stored spot the goal
 						// no longer has is never chosen, so it reads as a fresh pick.
 						const bool sameBuilderSpot = selected->taskType != TaskType::Build || selected->builderSlot == task.builderSlot;
-						isSameTask = sameType && sameTarget && samePlaceTarget && sameNeed && sameBuilderSpot && !failed;
+						isSameTask = sameType && sameTarget && samePlaceTarget && sameBuilderSpot && !failed;
 					}
 				}
 
@@ -2310,15 +2237,8 @@ namespace ecs {
 					task.priority = newScore;
 					// A meal is sized to the hunger at each decision: one who turns critical on the way takes
 					// the larger meal, and the source share it claims follows.
-					if (task.type == TaskType::FulfillNeed && task.needToFulfill == NeedType::Hunger &&
-						task.needQuantity != selected->needQuantity) {
-						task.needQuantity = selected->needQuantity;
-						for (Claim& claim : task.claims) {
-							if (claim.kind() == ClaimKind::SourceQuantity) {
-								claim.setQuantity(task.needQuantity);
-							}
-						}
-						m_claims.append(entity, task);
+					if (task.type == TaskType::Chain) {
+						resizeMeal(entity, task, chainOffers[selected->chainOffer]);
 					}
 				}
 
@@ -2378,8 +2298,7 @@ namespace ecs {
 						task.deliveryChosen = task.type == TaskType::Haul && task.chainStep == 1;
 					}
 					// Every idle outcome (a wander, gathering food, an idle chain) lets go of an armful nobody wants.
-					if (task.type == TaskType::Wander || (selected != nullptr && selected->gathersFood) ||
-						(idles && selected != nullptr && selected->chainOffer != EvaluatedOption::kNoChainOffer)) {
+					if (task.type == TaskType::Wander || (idles && selected != nullptr && selected->chainOffer != EvaluatedOption::kNoChainOffer)) {
 						putDownUnwantedArmful(inventory, position, *trace);
 					}
 
@@ -2425,51 +2344,6 @@ namespace ecs {
 		}
 	}
 
-	const std::vector<AIDecisionSystem::FoodStorageContainer>& AIDecisionSystem::foodStorageContainers() {
-		if (m_foodStorageContainersBuilt) {
-			return m_foodStorageContainers;
-		}
-		m_foodStorageContainersBuilt = true;
-		m_foodStorageContainers.clear();
-		const std::vector<uint32_t>& edibleItems = m_registry.edibleItemIds();
-		for (auto [container, config, store, containerPos] : world->view<StorageConfiguration, Inventory, Position>()) {
-			(void)config;
-			// A storage container with nowhere to stand is no source of food (rotatable-placed-items 12).
-			if (world->hasComponent<Packaged>(container) || store.items.empty() || nowhereToStand(*world, container)) {
-				continue;
-			}
-			const size_t first = m_foodStorageContainers.size();
-			for (const ItemStack& stack : store.items) {
-				const uint32_t item = m_registry.getDefNameId(stack.defName);
-				if (!std::binary_search(edibleItems.begin(), edibleItems.end(), item)) {
-					continue;
-				}
-				const auto same = std::find_if(m_foodStorageContainers.begin() + static_cast<std::ptrdiff_t>(first), m_foodStorageContainers.end(),
-											   [item](const FoodStorageContainer& food) { return food.item == item; });
-				if (same != m_foodStorageContainers.end()) {
-					same->quantity += stack.quantity;
-				} else {
-					m_foodStorageContainers.push_back({.container = container, .position = containerPos.value, .item = item, .quantity = stack.quantity});
-				}
-			}
-			if (m_foodStorageContainers.size() == first) {
-				continue;
-			}
-			// Colony-placed storage is common colony knowledge, the rule the pull between storage containers uses. A storage container with
-			// no appearance has no world key, so no colonist can know it.
-			const auto* appearance = world->getComponent<Appearance>(container);
-			if (appearance == nullptr || !m_colonyStorage.knows(*world, m_registry, container)) {
-				m_foodStorageContainers.resize(first);
-				continue;
-			}
-			const uint64_t key = hashWorldEntity(containerPos.value, m_registry.getDefNameId(appearance->defName));
-			for (size_t index = first; index < m_foodStorageContainers.size(); ++index) {
-				m_foodStorageContainers[index].key = key;
-			}
-		}
-		return m_foodStorageContainers;
-	}
-
 	void AIDecisionSystem::acceptClaims(
 		EntityID entity, Task& task, const Memory& memory, const Inventory& inventory, const std::optional<SuspendedWork>& handedCargo
 	) {
@@ -2483,7 +2357,7 @@ namespace ecs {
 
 		// The record's claims are already indexed under its own instance id, so adopting or discarding
 		// it goes through the index rather than appending it again.
-		if (task.suspended && task.type != TaskType::FulfillNeed) {
+		if (task.suspended) {
 			const uint64_t recordId = task.suspended->instanceId;
 			if (!handedCargo && adoptsSuspended(task)) {
 				takeOverCargo(task, *task.suspended);
@@ -2491,11 +2365,6 @@ namespace ecs {
 				m_claims.retire(recordId);
 			}
 			task.discardSuspended();
-		}
-		// A record kept by a need is indexed again: it holds nothing while the colonist sleeps, and holds
-		// again once a need other than sleep keeps it.
-		if (task.suspended) {
-			m_claims.suspend(entity, task);
 		}
 		recordChainClaims(*world, m_needs, m_claims, m_registry, memory, inventory, task);
 		m_claims.append(entity, task);
@@ -2540,8 +2409,7 @@ namespace ecs {
 			const NeedMask critical = criticalNeedMask(needs, chainedNeedsOf(needs));
 			const auto	   newlyCritical = static_cast<NeedMask>(critical & ~task.criticalNeedsAtDecision);
 			if (newlyCritical != 0) {
-				const bool servingCriticalNeed = (task.type == TaskType::FulfillNeed && needs.get(task.needToFulfill).isCritical()) ||
-												 (task.type == TaskType::Chain && (task.chain.needs & critical) != 0);
+				const bool servingCriticalNeed = task.type == TaskType::Chain && (task.chain.needs & critical) != 0;
 				if (!servingCriticalNeed) {
 					return true;
 				}
@@ -2620,368 +2488,12 @@ namespace ecs {
 			return haveMesh ? askRouteEnd(position.value, hisLabel, agentRadius, target) : std::optional<glm::vec2>(target);
 		};
 		m_routeEnds.clear();
+		regrowthAnswers.clear();
 		const auto routeEnd = [&](const glm::vec2& target) -> std::optional<glm::vec2> {
 			return haveMesh ? routeEndFor(position.value, hisLabel, agentRadius, target) : std::optional<glm::vec2>(target);
 		};
 		const auto canGetTo = [&](const glm::vec2& target) { return routeEnd(target).has_value(); };
-		// A remembered source he may be sent to: no verdict, and connected to where a route to it ends,
-		// which becomes its goal.
-		const auto admitSource = [&](SourceCandidate& candidate) {
-#ifdef DEVELOPMENT_BUILD
-			++needSourceVisits;
-#endif
-			if (hasVerdict(candidate.key, candidate.position)) {
-				return false;
-			}
-			const std::optional<glm::vec2> end = routeEnd(candidate.position);
-			if (!end.has_value()) {
-				return false;
-			}
-			candidate.goal = *end;
-			return true;
-		};
-
-		// A need asks one route for the nearest kNearestOfCount sources by straight line he may be sent to,
-		// and the answer picks among them (requestRoute), so a sealed nearer source loses to the next in the
-		// same request. The source he is heading for, for this need or another (a need chain's included), is kept while he
-		// may still be sent to it.
-		const std::optional<std::uint64_t> headingFor = currentTask.needSourceHeadingFor();
-		for (SourceChoices& choices : m_needChoices) {
-			choices.clear();
-		}
-		const auto choiceOf = [](const SourceCandidate& source) {
-			return SourceChoice{.target = source.position, .goal = source.goal, .sourceKey = source.key};
-		};
-		// How many sources a need option's round names: kNearestOfCount, doubled for each round of it in a
-		// row that found no known way.
-		const auto roundSize = [&](std::size_t slot) -> std::size_t { return kNearestOfCount << sourceReach.roundWidening[slot]; };
-
-		// With an empty pack, one search finds both what the Hunger option eats from and the bush the
-		// gather-food option goes to, over every edible source the colonist knows, nearest by straight line
-		// first: a ready harvestable whose yield is edible, a loose pile of an edible item it remembers,
-		// and a storage container the colony knows that holds one. Piles and storage containers only feed a colonist that is
-		// hungry; the gather option, on offer whenever the pack is empty, takes bushes only. Candidates
-		// are asked nearest first, only until each option has kNearestOfCount it may be sent to (its route
-		// request picks among them), or the one he is heading for; the nearest connected bush passed over
-		// for regrowing is kept to show why the colonist waits. When every edible harvestable it
-		// knows is regrowing, they aren't searched again until the first is ready or its memory of world
-		// entities changes (SourceReachMemo::FoodWait); piles and storage containers are never part of that wait, so a
-		// storage container that gains berries while it waits is seen at the next decision.
-		//
-		// A source another colonist is going to eat from (its Hunger task holds the Use, or a share of a
-		// pile or storage container) is passed over like a regrowing one, so two hungry colonists don't converge on one
-		// meal; the nearest is kept to show who holds it. Only an eater at least as urgent holds it: a
-		// critically hungry colonist ignores a routinely hungry one's claim, and between equal tiers the
-		// first to claim keeps it. Work claims (a cut for a goal, a haul, the idle gather) don't hold food
-		// against a hungry colonist: a need's claim is one meal it will eat, and nothing else may starve
-		// it. Still, a source nobody holds is preferred to one held by such a claim when one is known,
-		// connected, and ready, so the search goes on past a held one and comes back to it only when
-		// nothing free is left. The gather option is idle work and gives way to any holder: it takes the
-		// nearest free bush.
 		const ClaimExclusion self = ClaimExclusion::of(currentTask);
-		const Need&			 hunger = needs.get(NeedType::Hunger);
-		const uint8_t		 hungerTier = needTier(hunger, m_rungs);
-		const NeedMask		 hungerBit = needs.bitOf(NeedType::Hunger);
-		const auto			 eats = [hungerTier, hungerBit](const ClaimHolder& holder) {
-			return (holder.needs & hungerBit) != 0 && holder.tier <= hungerTier;
-		};
-		const bool packHasFood = hasEdibleFood(m_registry, inventory);
-		const bool seeksFood = !packHasFood && hunger.needsAttention();
-		struct FoodChoice {
-			SourceCandidate source;
-			uint32_t		left = 0; // what a pile or storage container has left for this colonist
-		};
-		std::optional<FoodChoice>		foodSource;
-		std::optional<FoodChoice>		heldFood;
-		std::optional<SourceCandidate>	gatherSource;
-		std::optional<SourceCandidate>	heldBush;
-		EntityID						heldBushHolder = kInvalidEntity;
-		std::optional<KnownWorldEntity> regrowingFood;
-		std::optional<SourceCandidate>	reservedFood;
-		EntityID						reservedFoodHolder = kInvalidEntity;
-		bool							searchExhausted = true;
-		const auto						isBush = [](const SourceCandidate& source) { return source.item == 0; };
-		const float						mealShortfall = hunger.seekThreshold - hunger.value;
-		if (!packHasFood) {
-			const double now = m_simulationNow;
-			const auto*	 wait = sourceReach.waitingForFood(memory.worldEntityVersion, now);
-			bool		 everyBushRegrowing = true;
-			double		 firstReadyAt = std::numeric_limits<double>::infinity();
-			sourceScratch.clear();
-			if (wait != nullptr) {
-				regrowingFood = wait->nearest;
-			} else {
-				// Only the defs whose yield is edible: the candidates, and so the heap's pick, are every
-				// remembered harvestable that is food.
-				const auto harvestable = static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Harvestable));
-				for (uint32_t food : m_registry.edibleItemIds()) {
-					for (uint32_t bush : m_registry.harvestablesYielding(food)) {
-						for (uint64_t key : memory.worldEntitiesOfDef(bush)) {
-							const KnownWorldEntity* known = memory.getWorldEntity(key);
-							if ((known->capabilityMask & harvestable) == 0) {
-								continue;
-							}
-							if (hasVerdict(key, known->position)) {
-								everyBushRegrowing = false; // never asked, so it may be ready
-								continue;
-							}
-							SourceCandidate candidate = sourceCandidate(position.value, key, known->position);
-							candidate.entity = known;
-							sourceScratch.push_back(candidate);
-						}
-					}
-				}
-			}
-			if (seeksFood) {
-				const std::vector<FoodStorageContainer>& containers = foodStorageContainers();
-				const auto					carryable = static_cast<uint16_t>(1U << static_cast<size_t>(assets::CapabilityType::Carryable));
-				for (uint32_t item : m_registry.edibleItemIds()) {
-					for (uint64_t key : memory.worldEntitiesOfDef(item)) {
-						const KnownWorldEntity* known = memory.getWorldEntity(key);
-						if (known == nullptr || (known->capabilityMask & carryable) == 0) {
-							continue;
-						}
-						if (hasVerdict(key, known->position)) {
-							continue;
-						}
-						SourceCandidate candidate = sourceCandidate(position.value, key, known->position);
-						candidate.entity = known;
-						candidate.item = item;
-						sourceScratch.push_back(candidate);
-					}
-				}
-				for (size_t index = 0; index < containers.size(); ++index) {
-					SourceCandidate candidate = sourceCandidate(position.value, containers[index].key, containers[index].position);
-					candidate.item = containers[index].item;
-					candidate.storage = containers[index].container;
-					candidate.storageIndex = static_cast<uint32_t>(index);
-					sourceScratch.push_back(candidate);
-				}
-			}
-			// The sources each option's route request names, nearest first: a meal for the Hunger option, a
-			// bush for the gather option. Either is complete at kNearestOfCount, or at the one he is heading
-			// for when it comes first (it comes off first when it is a candidate). That one is kept only when
-			// he heads for it for the option this search answers: a bush he walks to for idle gathering is
-			// not his meal, so turning hungry on the way looks for the nearest food.
-			const bool keepsHeading =
-				currentTask.type == TaskType::FulfillNeed && needSlotOf(currentTask) == needChoiceSlot(NeedType::Hunger, !seeksFood);
-			const std::optional<std::uint64_t> keptFood = keepsHeading ? headingFor : std::nullopt;
-			NearestOfRound					   foodRound(
-				m_needChoices[needChoiceSlot(NeedType::Hunger, false)], roundSize(needChoiceSlot(NeedType::Hunger, false)), keptFood
-			);
-			NearestOfRound gatherRound(
-				m_needChoices[needChoiceSlot(NeedType::Hunger, true)], roundSize(needChoiceSlot(NeedType::Hunger, true)), keptFood
-			);
-			const auto mealChoice = [&](const SourceCandidate& source, uint32_t left) {
-				SourceChoice choice = choiceOf(source);
-				if (isBush(source)) {
-					choice.quantity = mealUnits(m_registry, edibleYieldOf(m_registry, source.entity->defNameId), mealShortfall);
-				} else {
-					choice.itemDefNameId = source.item;
-					choice.quantity = std::min(mealUnits(m_registry, source.item, mealShortfall), left);
-					choice.storageId = static_cast<uint64_t>(source.storage);
-				}
-				return choice;
-			};
-			const auto offerFood = [&](const SourceCandidate& source, uint32_t left) {
-				if (!foodSource.has_value()) {
-					foodSource = FoodChoice{source, left};
-				}
-				foodRound.push(mealChoice(source, left));
-			};
-			const auto answered = [&] {
-				return seeksFood ? foodRound.complete() : gatherRound.complete();
-			};
-			putKeptFirst(sourceScratch, keptFood);
-			searchExhausted = visitNearestFirst(sourceScratch, [&](SourceCandidate& source) {
-				if (isBush(source)) {
-					if (const auto readyAt = sourceRegrowingUntil(source.entity->defNameId, source.position)) {
-						firstReadyAt = std::min(firstReadyAt, *readyAt);
-						if (!regrowingFood.has_value() && admitSource(source)) {
-							regrowingFood = *source.entity;
-						}
-						return true;
-					}
-					everyBushRegrowing = false;
-				}
-				if (!admitSource(source)) {
-					return true;
-				}
-				if (isBush(source)) {
-					const ClaimTarget bush{.kind = TargetKind::WorldKey, .key = source.key};
-					const auto		  holder = m_claims.useHolder(bush, self);
-					if (!holder.has_value()) {
-						gatherSource = gatherSource.value_or(source);
-						if (!gatherRound.complete()) {
-							gatherRound.push(choiceOf(source));
-						}
-					} else if (!heldBush.has_value()) {
-						heldBush = source;
-						heldBushHolder = holder->colonist;
-					}
-					if (seeksFood && !foodRound.complete()) {
-						if (const auto eater = m_claims.useHolderWhere(bush, self, eats)) {
-							if (!reservedFood.has_value()) {
-								reservedFood = source;
-								reservedFoodHolder = eater->colonist;
-							}
-						} else if (holder.has_value()) {
-							heldFood = heldFood.value_or(FoodChoice{source});
-						} else {
-							offerFood(source, 0);
-						}
-					}
-					return !answered();
-				}
-				// A pile or a storage container: what it has left once eaters at least as urgent take theirs. A remembered
-				// pile the world can't find has no count; it is offered while no eater claims it, so the
-				// colonist goes to look and its memory is corrected on arrival.
-				const ClaimTarget		target = source.storage != kInvalidEntity
-													 ? ClaimTarget{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(source.storage)}
-													 : ClaimTarget{.kind = TargetKind::WorldKey, .key = source.key};
-				std::optional<uint32_t> live;
-				if (source.storage != kInvalidEntity) {
-					live = m_foodStorageContainers[source.storageIndex].quantity;
-				} else if (const EntityID pile = m_loosePiles != nullptr ? m_loosePiles->find(*world, source.item, source.position) : kInvalidEntity;
-						   pile != kInvalidEntity) {
-					live = world->getComponent<ResourceStack>(pile)->quantity;
-				}
-				const auto				 eaten = m_claims.sourceClaimedWhere(target, source.item, self, eats);
-				const uint32_t			 claimed = m_claims.sourceClaimed(target, source.item, self);
-				const SourceAvailability availability =
-					sourceAvailability(live, eaten.quantity, claimed, mealUnits(m_registry, source.item, mealShortfall));
-				if (availability.left == 0) {
-					if (!reservedFood.has_value() && eaten.holder.has_value()) {
-						reservedFood = source;
-						reservedFoodHolder = eaten.holder->colonist;
-					}
-					return true;
-				}
-				if (availability.held) {
-					heldFood = heldFood.value_or(FoodChoice{source, availability.left});
-					return true;
-				}
-				offerFood(source, availability.left);
-				return !answered();
-			});
-			if (seeksFood && !foodSource.has_value() && heldFood.has_value()) {
-				offerFood(heldFood->source, heldFood->left);
-			}
-			if (wait == nullptr) {
-				sourceReach.foodWait.reset();
-				if (searchExhausted && everyBushRegrowing && firstReadyAt > now && firstReadyAt < std::numeric_limits<double>::infinity()) {
-					sourceReach.foodWait = SourceReachMemo::FoodWait{memory.worldEntityVersion, firstReadyAt, regrowingFood};
-				}
-			}
-		}
-
-		// The Hunger option, the one need the hand-written code meets: food in the pack first, then the known food source
-		// by kind; met, waiting on food another eater holds or that is regrowing, or no source known.
-		EvaluatedOption hungerOption;
-		hungerOption.taskType = TaskType::FulfillNeed;
-		hungerOption.needType = NeedType::Hunger;
-		hungerOption.needLabel = needs.labelOf(*needs.slotOf(NeedType::Hunger));
-		hungerOption.needValue = hunger.value;
-		hungerOption.threshold = hunger.seekThreshold;
-		hungerOption.critical = hunger.isCritical();
-		// Needs tied on rung and score are taken in NeedType order, a chain's need among them (higherPriority).
-		hungerOption.tiebreakId = static_cast<uint64_t>(NeedType::Hunger);
-		if (packHasFood) {
-			hungerOption.targetPosition = position.value;
-			hungerOption.distanceToTarget = 0.0F;
-			hungerOption.status = hunger.needsAttention() ? OptionStatus::Available : OptionStatus::Satisfied;
-			hungerOption.reason = "from inventory";
-		} else if (foodSource.has_value()) {
-			// A pile or storage container gives one meal, no more: stored food is the colony's, and what goes into the pack is the
-			// colonist's own.
-			const SourceCandidate& source = foodSource->source;
-			hungerOption.targetPosition = source.position;
-			hungerOption.targetDefNameId = isBush(source) ? source.entity->defNameId : source.item;
-			hungerOption.distanceToTarget = glm::distance(position.value, source.position);
-			hungerOption.targetReachable = true;
-			hungerOption.sourceKey = source.key;
-			hungerOption.status = OptionStatus::Available;
-			hungerOption.reason = isBush(source) ? "harvest" : source.storage != kInvalidEntity ? "from storage" : "from a pile";
-			// The meal is sized whatever the pack holds: a full pack still eats, because the take
-			// starts by making room for the meal (makeRoomToEat), for every kind of source.
-			if (isBush(source)) {
-				hungerOption.needQuantity = mealUnits(m_registry, edibleYieldOf(m_registry, source.entity->defNameId), mealShortfall);
-			} else {
-				hungerOption.needItemDefNameId = source.item;
-				hungerOption.needQuantity = std::min(mealUnits(m_registry, source.item, mealShortfall), foodSource->left);
-				hungerOption.needSourceStorageId = static_cast<uint64_t>(source.storage);
-			}
-		} else if (!hunger.needsAttention()) {
-			// Met: nothing to walk to; the nearest free bush is shown as where it would go
-			if (gatherSource.has_value()) {
-				hungerOption.targetPosition = gatherSource->position;
-				hungerOption.targetDefNameId = gatherSource->entity->defNameId;
-				hungerOption.distanceToTarget = glm::distance(position.value, gatherSource->position);
-			}
-			hungerOption.status = OptionStatus::Satisfied;
-		} else if (reservedFood.has_value()) {
-			// The food it knows is someone else's next meal: wait for it, taking other options meanwhile
-			hungerOption.targetPosition = reservedFood->position;
-			hungerOption.targetDefNameId = isBush(*reservedFood) ? reservedFood->entity->defNameId : reservedFood->item;
-			hungerOption.distanceToTarget = glm::distance(position.value, reservedFood->position);
-			hungerOption.status = OptionStatus::Reserved;
-			hungerOption.reservedBy = reservedFoodHolder;
-		} else if (regrowingFood.has_value()) {
-			// The only reachable food known is regrowing: wait on it, taking other options meanwhile
-			hungerOption.targetPosition = regrowingFood->position;
-			hungerOption.targetDefNameId = regrowingFood->defNameId;
-			hungerOption.distanceToTarget = glm::distance(position.value, regrowingFood->position);
-			hungerOption.status = OptionStatus::Regrowing;
-		} else {
-			hungerOption.status = OptionStatus::NoSource;
-		}
-		trace.options.push_back(hungerOption);
-
-		// Add "Gather Food" work option (idle): the nearest free bush, while the pack has no food. Not
-		// known when the search stopped at stored food a hungry colonist will eat first; it is not shown then.
-		if (!packHasFood && (gatherSource.has_value() || !seeksFood || searchExhausted)) {
-			EvaluatedOption gatherOption;
-			gatherOption.taskType = TaskType::FulfillNeed; // a Hunger task: cut the bush into the pack
-			gatherOption.needType = NeedType::Hunger;
-			gatherOption.gathersFood = true;
-
-			// Harvesting uses Farming skill
-			applySkill(gatherOption, workSkills.farming);
-
-			// Gathering is idle work, not a meal: it makes no room, so a pack with none for the yield
-			// would cut nothing and come back to the same bush.
-			const auto gatherHasRoom = [&] { return pickupRoom(edibleYieldOf(m_registry, gatherSource->entity->defNameId)) > 0; };
-			if (gatherSource.has_value()) {
-				gatherOption.targetPosition = gatherSource->position;
-				gatherOption.distanceToTarget = glm::distance(position.value, gatherSource->position);
-				gatherOption.targetReachable = true;
-				gatherOption.sourceKey = gatherSource->key;
-				if (gatherHasRoom()) {
-					gatherOption.status = OptionStatus::Available;
-					gatherOption.reason = "Gathering food (inventory empty)";
-				} else {
-					gatherOption.status = OptionStatus::NoRoom;
-					gatherOption.reason = "Gathering food (no room to carry it)";
-				}
-			} else if (heldBush.has_value()) {
-				gatherOption.targetPosition = heldBush->position;
-				gatherOption.distanceToTarget = glm::distance(position.value, heldBush->position);
-				gatherOption.status = OptionStatus::Reserved;
-				gatherOption.reservedBy = heldBushHolder;
-				gatherOption.reason = "Food source";
-			} else if (regrowingFood.has_value()) {
-				gatherOption.targetPosition = regrowingFood->position;
-				gatherOption.distanceToTarget = glm::distance(position.value, regrowingFood->position);
-				gatherOption.status = OptionStatus::Regrowing;
-				gatherOption.reason = "Food source regrowing";
-			} else {
-				gatherOption.status = OptionStatus::NoSource;
-				gatherOption.reason = "No food source known";
-			}
-
-			trace.options.push_back(gatherOption);
-		}
-
 		// Colony work is offered to colony members alone.
 		const bool member = isColonyMember(*world, entity);
 
@@ -3410,22 +2922,8 @@ namespace ecs {
 		}
 
 		task.type = selected->taskType;
-		task.needToFulfill = selected->needType;
 		task.targetPosition = selected->targetPosition.value_or(position.value);
 		task.reason = describeOption(*world, *selected);
-		task.needSourceKey = selected->sourceKey;
-		task.needItemDefNameId = selected->needItemDefNameId;
-		task.needQuantity = selected->needQuantity;
-		task.needSourceStorageId = selected->needSourceStorageId;
-		// A need with several sources it may be sent to asks one route for all of them; the task holds the
-		// nearest by straight line until the answer picks one.
-		if (selected->taskType == TaskType::FulfillNeed) {
-			const SourceChoices& choices = m_needChoices[needChoiceSlot(selected->needType, selected->gathersFood)];
-			if (choices.size() > 1 && choices[0].target == task.targetPosition) {
-				task.sourceChoices = choices;
-				takeSourceChoice(task, 0);
-			}
-		}
 
 		// Copy crafting-specific fields for Craft tasks
 		if (selected->taskType == TaskType::Craft) {
@@ -3602,23 +3100,15 @@ namespace ecs {
 						return;
 					}
 					if (answer->goalIndex > 0 && answer->goalIndex < static_cast<std::int32_t>(task.sourceChoices.size())) {
-						const auto reached = static_cast<std::uint8_t>(answer->goalIndex);
-						if (task.type == TaskType::Chain) {
-							if (!moveChainTarget(entity, task, reached)) {
-								if (navPath != nullptr) {
-									navPath->valid = false;
-								}
-								movementTarget.active = false;
-								m_claims.retire(task.instanceId);
-								task.clear();
-								return;
+						// Only a need chain's option names several sources.
+						if (!moveChainTarget(entity, task, static_cast<std::uint8_t>(answer->goalIndex))) {
+							if (navPath != nullptr) {
+								navPath->valid = false;
 							}
-						} else {
-							takeSourceChoice(task, reached);
-							task.claims.clear();
-							if (auto* inventory = world->getComponent<Inventory>(entity)) {
-								recordChainClaims(*world, m_needs, m_claims, m_registry, memory, *inventory, task);
-							}
+							movementTarget.active = false;
+							m_claims.retire(task.instanceId);
+							task.clear();
+							return;
 						}
 						movementTarget.target = task.targetPosition;
 						if (m_claimsBuilt) {
@@ -3722,32 +3212,28 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::sourceHeldAgainst(EntityID entity, const Task& task, const SourceChoice& choice) {
-		const auto* needs = world->getComponent<NeedsComponent>(entity);
-		const bool	chain = task.type == TaskType::Chain;
-		if (needs == nullptr || (chain ? task.chain.needs == 0 : task.needToFulfill != NeedType::Hunger)) {
+		if (task.type != TaskType::Chain || task.chain.needs == 0) {
 			return false;
 		}
 		// A chain whose step names no claim on its target is held by nobody.
-		if (chain && std::none_of(task.claims.begin(), task.claims.end(), [](const Claim& claim) {
+		if (std::none_of(task.claims.begin(), task.claims.end(), [](const Claim& claim) {
 				return claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity;
 			})) {
 			return false;
 		}
 		ensureClaimIndex();
 		const ClaimExclusion self	= ClaimExclusion::of(task);
-		const uint8_t		 tier	= chain ? task.rankedTier(m_rungs.idle) : needTier(needs->get(NeedType::Hunger), m_rungs);
-		const NeedMask		 served = chain ? task.chain.needs : needs->bitOf(NeedType::Hunger);
+		const uint8_t		 tier	= task.rankedTier(m_rungs.idle);
+		const NeedMask		 served = task.chain.needs;
 		// Only food is read by holder: anything else any other holder takes.
 		const auto*			 memory = world->getComponent<Memory>(entity);
 		const auto*			 known = memory != nullptr ? memory->getWorldEntity(choice.sourceKey) : nullptr;
-		const bool			 food = !chain || queries::isFood(m_registry, known != nullptr ? known->defNameId : 0U, choice.itemDefNameId);
+		const bool			 food = queries::isFood(m_registry, known != nullptr ? known->defNameId : 0U, choice.itemDefNameId);
 		const auto			 eats = [tier, served, food](const ClaimHolder& holder) {
 			  return !food || ((holder.needs & served) != 0 && holder.tier <= tier);
 		};
 		if (choice.itemDefNameId == 0) {
-			const ClaimTarget bush{.kind = TargetKind::WorldKey, .key = choice.sourceKey};
-			return choice.quantity == 0 && !chain ? m_claims.useHolder(bush, self).has_value()
-												  : m_claims.useHolderWhere(bush, self, eats).has_value();
+			return m_claims.useHolderWhere({.kind = TargetKind::WorldKey, .key = choice.sourceKey}, self, eats).has_value();
 		}
 		// A pile or storage container: held when what eaters at least as urgent leave of it is short of his meal.
 		const ClaimTarget target = choice.storageId != 0 ? ClaimTarget{.kind = TargetKind::Entity, .key = choice.storageId}
@@ -3767,16 +3253,6 @@ namespace ecs {
 		}
 		const uint32_t have = live.value_or(0U);
 		return have < eaten.quantity + choice.quantity;
-	}
-
-	void AIDecisionSystem::takeSourceChoice(Task& task, std::uint8_t index) {
-		const SourceChoice& choice = task.sourceChoices[index];
-		task.targetPosition		   = choice.goal;
-		task.obstructedTarget	   = choice.goal != choice.target ? std::optional<glm::vec2>(choice.target) : std::nullopt;
-		task.needSourceKey		   = choice.sourceKey;
-		task.needItemDefNameId	   = choice.itemDefNameId;
-		task.needQuantity		   = choice.quantity;
-		task.needSourceStorageId   = choice.storageId;
 	}
 
 	void AIDecisionSystem::failRoute(EntityID entity, Task& task, const Memory& memory, MovementTarget& movementTarget, RouteFailure why) {
@@ -3859,7 +3335,7 @@ namespace ecs {
 
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {
 		if (option.chainOffer == EvaluatedOption::kNoChainOffer) {
-			return taskFirstActionNeedsHands(actionEntries, option.taskType, option.needType);
+			return taskFirstActionNeedsHands(actionEntries, option.taskType);
 		}
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[option.chainOffer];
@@ -3884,8 +3360,7 @@ namespace ecs {
 		// record, so the goods stay committed to where they were going. Called on every path that keeps
 		// them; a drop keeps none, and the pile it leaves is an ordinary source with no claims.
 		const auto keepGoods = [&]() {
-			const bool keeps = selected.chainOffer != EvaluatedOption::kNoChainOffer ? keepsSuspendedWork(chainOffers[selected.chainOffer])
-																					 : selected.taskType == TaskType::FulfillNeed;
+			const bool keeps = selected.chainOffer != EvaluatedOption::kNoChainOffer && keepsSuspendedWork(chainOffers[selected.chainOffer]);
 			if (!keeps) {
 				return;
 			}
@@ -3970,8 +3445,7 @@ namespace ecs {
 			return;
 		}
 		// Sleep and other hands-free needs keep it, and the placement resumes after.
-		const bool servesNeed = selected.chainOffer != EvaluatedOption::kNoChainOffer ? chainOffers[selected.chainOffer].needs != 0
-																					  : selected.taskType == TaskType::FulfillNeed && !selected.gathersFood;
+		const bool servesNeed = selected.chainOffer != EvaluatedOption::kNoChainOffer && chainOffers[selected.chainOffer].needs != 0;
 		if (servesNeed && !needsFreeHands(entity, selected)) {
 			return;
 		}
@@ -4026,7 +3500,6 @@ namespace ecs {
 		if (const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(container)) {
 			m_needs.refresh(*world, root->id);
 		}
-		m_foodStorageContainersBuilt = false;
 	}
 
 	void AIDecisionSystem::enterControl(EntityID entity) {

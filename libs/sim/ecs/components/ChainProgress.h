@@ -82,6 +82,8 @@ namespace ecs {
 		ChainEntryKind							entryKind = ChainEntryKind::None;
 		assets::EntryHandle<assets::WorkEntry>	work;
 		assets::EntryHandle<assets::OrderEntry> order;
+		/// For an idle row's chain, the row as the wired library holds it (its card text); none for every other entry.
+		const assets::IdleRow* idleRow = nullptr;
 		/// The needs the option serves, a bit per slot of the colonist's need list; none for work, idle, and orders.
 		NeedMask needs = 0;
 		/// The option's targets, which `<go to>` and `<do on>` name.

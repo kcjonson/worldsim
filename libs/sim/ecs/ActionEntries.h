@@ -16,8 +16,6 @@
 // while the sim does another: anything else in a factory's entry is a load error naming the file, the entry, and the
 // element. Every entry's `interruptable` and `hands` (left out, any) are read as written. Besides those, each reads:
 //
-// - human/eat (Eat): `seconds`; one `<consume count>`; a `<restore need="hunger" from="nutrition" scale>` above 0, and
-//   at most one other `<restore from="nutrition">`, its side effect.
 // - pickup, withdraw, pickup_packaged (Pickup, Withdraw, PickupPackaged): `seconds`; one `<take>` without `clears`;
 //   `on` of loose_item, storage, and packaged.
 // - harvest (Harvest): `workFrom="durability"` with `skill`; one `<take>` without `clears` (the site clear's own entry
@@ -140,7 +138,6 @@ namespace ecs {
 
 	/// The actions a hand-written factory, or the hands rule, starts.
 	enum class FactoryAction : uint8_t {
-		Eat,
 		Pickup,
 		Withdraw,
 		Harvest,
@@ -170,7 +167,6 @@ namespace ecs {
 		}
 		[[nodiscard]] const ActionValues& of(FactoryAction action) const { return of(factories[static_cast<std::size_t>(action)]); }
 
-		[[nodiscard]] const ActionValues& eat() const { return of(FactoryAction::Eat); }
 		[[nodiscard]] const ActionValues& pickup() const { return of(FactoryAction::Pickup); }
 		[[nodiscard]] const ActionValues& withdraw() const { return of(FactoryAction::Withdraw); }
 		[[nodiscard]] const ActionValues& harvest() const { return of(FactoryAction::Harvest); }
@@ -186,10 +182,6 @@ namespace ecs {
 		ActionEntries			 actions;
 		std::vector<std::string> errors;
 	};
-
-	/// The hand-written code's handle for a need id of `library`; none for a need it does not name. Resolved at load,
-	/// never per tick.
-	[[nodiscard]] std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id);
 
 	/// The action `action` of `library` as the engine runs it, with one error for each thing in it the engine's rules
 	/// (above) refuse.

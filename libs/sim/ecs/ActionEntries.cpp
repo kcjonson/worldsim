@@ -14,9 +14,6 @@ namespace ecs {
 		/// The one effect besides `<restore>` an action's factory performs, required exactly once.
 		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, WorkUp, WorkDown };
 
-		/// How the action's `<restore>` rows are written.
-		enum class RestoreForm : uint8_t { None, Nutrition };
-
 		using assets::ActionDuration;
 		using assets::ActionTarget;
 		using assets::CapabilityType;
@@ -32,9 +29,6 @@ namespace ecs {
 			Pays						pays = Pays::End;
 			std::optional<ActionTarget> on;
 			Performs					performs = Performs::Nothing;
-			RestoreForm					restoreForm = RestoreForm::None;
-			/// The need the action serves, restored by its primary row; Count for none.
-			NeedType primary = NeedType::Count;
 		};
 
 		constexpr ActionTarget kLooseItem{.kind = ActionTarget::Kind::LooseItem};
@@ -43,13 +37,6 @@ namespace ecs {
 		constexpr ActionTarget kHarvestable{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Harvestable};
 
 		constexpr std::array<Expected, static_cast<std::size_t>(FactoryAction::Count)> kExpected = {{
-			{.id = "human/eat",
-			 .factory = "Eat",
-			 .file = "behaviors/human/eating.xml",
-			 .action = FactoryAction::Eat,
-			 .performs = Performs::Consume,
-			 .restoreForm = RestoreForm::Nutrition,
-			 .primary = NeedType::Hunger},
 			{.id = "pickup",
 			 .factory = "Pickup",
 			 .file = "actions/carrying.xml",
@@ -424,14 +411,6 @@ namespace ecs {
 			}
 
 		  private:
-			/// What the effects of one entry have shown so far.
-			struct EffectTally {
-				std::size_t performed = 0;
-				std::size_t sideRows = 0;
-				/// A row names the need the action serves.
-				bool primarySeen = false;
-			};
-
 			void refuse(const std::string& problem) { errors.push_back(where + " " + problem); }
 
 			void readEntry(const assets::ActionEntry& entry, const Expected& expected) {
@@ -455,7 +434,7 @@ namespace ecs {
 			}
 
 			void readEffects(const assets::ActionEntry& entry, const Expected& expected) {
-				EffectTally tally;
+				std::size_t performed = 0;
 				bool		paying = false;
 				for (std::size_t index = 0; index < entry.effects.size(); ++index) {
 					const assets::EffectRow& row = entry.effects[index];
@@ -464,13 +443,7 @@ namespace ecs {
 					const bool				 engineRefusesOrder = canFail(row) && paying;
 					paying =
 						paying || std::holds_alternative<assets::RestoreEffect>(row) || std::holds_alternative<assets::SpawnEffect>(row);
-					if (const auto* restore = std::get_if<assets::RestoreEffect>(&row)) {
-						if (expected.restoreForm == RestoreForm::None) {
-							refuse(effect + " is not an effect the sim's " + factory + " action performs");
-						} else {
-							readRestore(*restore, expected, effect, tally);
-						}
-					} else if (std::holds_alternative<assets::SpawnEffect>(row)) {
+					if (std::holds_alternative<assets::RestoreEffect>(row) || std::holds_alternative<assets::SpawnEffect>(row)) {
 						refuse(effect + " is not an effect the sim's " + factory + " action performs");
 					} else if (std::holds_alternative<assets::DamageEffect>(row)) {
 						continue;
@@ -479,68 +452,23 @@ namespace ecs {
 						if (!engineRefusesOrder) {
 							refuse(effect + " is not an effect the sim's " + factory + " action performs");
 						}
-					} else if (++tally.performed > 1) {
+					} else if (++performed > 1) {
 						refuse(effect + " is a second <" + performedElement(performs) + ">; the sim's " + factory + " action performs one");
 					} else {
 						readPerformed(row, effect);
 					}
 				}
-				if (expected.performs != Performs::Nothing && tally.performed == 0) {
+				if (expected.performs != Performs::Nothing && performed == 0) {
 					refuse(
 						"has no <" + std::string(performedElement(expected.performs)) + "> effect; the sim's " + factory +
 						" action performs one"
 					);
 				}
-				if (expected.primary != NeedType::Count && !tally.primarySeen) {
-					refuse("has no <restore> of " + needIdOf(expected.primary) + ", the need the sim's " + factory + " action serves");
-				}
 			}
 
 			void readPerformed(const assets::EffectRow& row, const std::string& effect) {
-				if (const auto* consume = std::get_if<assets::ConsumeEffect>(&row); consume != nullptr && consume->upTo) {
-					refuse(
-						effect + " must consume capability=\"edible\" with no seconds, upTo, or need; the sim's " + factory +
-						" action eats one food at a time"
-					);
-				} else if (const auto* take = std::get_if<assets::TakeEffect>(&row); take != nullptr && take->clears) {
+				if (const auto* take = std::get_if<assets::TakeEffect>(&row); take != nullptr && take->clears) {
 					refuse(effect + " clears must be left out; the sim's " + factory + " action takes without clearing");
-				}
-			}
-
-			void
-			readRestore(const assets::RestoreEffect& restore, const Expected& expected, const std::string& effect, EffectTally& tally) {
-				const std::string& needId = library.needIds[restore.need.index];
-				const bool		   primary = expected.primary != NeedType::Count && needId == needIdOf(expected.primary);
-				if (primary && tally.primarySeen) {
-					refuse(effect + " restores " + needId + " a second time; the sim's " + factory + " action restores it once");
-					return;
-				}
-				tally.primarySeen = tally.primarySeen || primary;
-				if (!primary && tally.sideRows > 0) {
-					refuse(
-						effect + " restores " + needId + "; the sim's " + factory + " action restores " + needIdOf(expected.primary) +
-						" and at most one side effect"
-					);
-					return;
-				}
-				if (restore.onTarget || restore.upTo || !restore.from.has_value() || restore.scaleBy.has_value()) {
-					refuse(
-						effect +
-						" must restore from=\"nutrition\" with a scale, the creature's own, with no seconds or upTo; that is what the sim's " +
-						factory + " action applies"
-					);
-					return;
-				}
-				const float amount = restore.scale;
-				if (primary && amount <= 0.0F) {
-					refuse(
-						effect + " restores " + needId + ", the need the sim's " + factory +
-						" action serves, so its amount must be above 0; only its side effect may lower a need"
-					);
-					return;
-				}
-				if (!primary) {
-					++tally.sideRows;
 				}
 			}
 
@@ -551,10 +479,6 @@ namespace ecs {
 		};
 
 	} // namespace
-
-	std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id) {
-		return trackedNeed(library.needIds[id.index]);
-	}
 
 	ActionValuesLoad resolveAction(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {
 		ActionValuesLoad		   load;
@@ -584,20 +508,7 @@ namespace ecs {
 		}
 		Resolver resolver(library, load.errors);
 		for (const Expected& expected : kExpected) {
-			const assets::EntryHandle<assets::ActionEntry> handle = resolver.check(expected);
-			load.actions.factories[static_cast<std::size_t>(expected.action)] = handle;
-			if (!handle.valid() || expected.primary == NeedType::Count) {
-				continue;
-			}
-			// The factory's action serves its need wherever the entry writes that row.
-			ActionValues&						values = load.actions.entries[handle.index];
-			const std::optional<assets::NeedId> primary = library.findNeed(needIdOf(expected.primary));
-			for (std::size_t index = 0; index < values.effects.size(); ++index) {
-				if (const auto* restore = std::get_if<RestoreRow>(&values.effects[index]);
-					restore != nullptr && primary && restore->need == *primary) {
-					values.primaryRow = static_cast<uint8_t>(index);
-				}
-			}
+			load.actions.factories[static_cast<std::size_t>(expected.action)] = resolver.check(expected);
 		}
 		load.actions.groundSleepQuality = library.factTuning[kSleepQualityFact];
 		load.actions.needIds = library.needIds;

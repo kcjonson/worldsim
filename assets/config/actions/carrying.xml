@@ -10,6 +10,8 @@
   <action id="withdraw" label="Withdraw" on="storage" seconds="0.5" hands="free" interruptable="false">
     <take/>
   </action>
+  <!-- One take from whatever the query picked: a bush is cut, a pile picked up, a storage container drawn from. -->
+  <actionGroup id="take">harvest pickup withdraw</actionGroup>
   <action id="deposit" label="Deposit" seconds="1" hands="any" interruptable="false">
     <put/>
   </action>
