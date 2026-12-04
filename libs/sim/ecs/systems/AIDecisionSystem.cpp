@@ -57,6 +57,7 @@
 #include <limits>
 #include <numbers>
 #include <span>
+#include <utility>
 
 namespace ecs {
 
@@ -543,14 +544,13 @@ namespace ecs {
 				return task.deliveryChosen && task.type == TaskType::Haul && GoalTaskRegistry::Get().rootOf(task.haulGoalId) == root &&
 					   task.haulItemDefNameId == item;
 			}
-			/// What the colonist carries of the item that it would deliver to this root; its own food is not.
+			/// What the colonist carries of the item that it would deliver to this root; its own food and tools are not.
 			[[nodiscard]] uint32_t cargo(uint64_t root, uint32_t item) const {
 				const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(item));
 				if (held == 0) {
 					return 0;
 				}
-				const auto* def = registry.getDefinitionById(item);
-				return cargoToward(task, root, item, held, def != nullptr && def->isEdible());
+				return cargoToward(task, root, item, held, carriedAsOwn(registry.getDefinitionById(item)));
 			}
 
 			/// What a storage container's rules still ask of an item to stock it by cutting, whatever room it has: the named
@@ -1101,10 +1101,10 @@ namespace ecs {
 		/// Carry-in from possession (task-claims.md): for every root goal that still wants an item the
 		/// colonist carries, offer to deliver it, sized to what the root still wants net of others'
 		/// in-flight. One path for crafts, construction sites, and storage containers alike, and for goods
-		/// left over after a cut, an interruption, or a switch. Tools are equipment, and the colonist's
-		/// food is its own provisions, offered to no root, unless its task or suspended record carries it
-		/// toward that root (food it was sent to fetch or cut). Costs nothing unless the colonist carries
-		/// cargo; what it carries is read once, into `carried`, reused storage.
+		/// left over after a cut, an interruption, or a switch. The colonist's tools are its equipment and
+		/// its food its provisions, offered to no root, unless its task or suspended record carries them
+		/// toward that root (a tool or food it was sent to fetch or cut). Costs nothing unless the colonist
+		/// holds goods in a hand or the pack; what it carries is read once, into `carried`, reused storage.
 		void evaluateCarryInOptions(const RootSupply& supply, std::vector<CarriedKind>& carried, const glm::vec2& position, DecisionTrace& trace) {
 			const Inventory&			 inventory = supply.inventory;
 			const assets::AssetRegistry& registry = supply.registry;
@@ -1127,11 +1127,11 @@ namespace ecs {
 			);
 			std::erase_if(carried, [&](CarriedKind& kind) {
 				const auto* def = registry.getDefinitionById(kind.item);
-				if (kind.item == 0 || def == nullptr || def->category == assets::ItemCategory::Tool) {
+				if (kind.item == 0 || def == nullptr) {
 					return true;
 				}
 				kind.quantity = ecs::availableQuantity(inventory, registry.getDefName(kind.item));
-				kind.edible = def->isEdible();
+				kind.asOwn = carriedAsOwn(def);
 				return kind.quantity == 0;
 			});
 			if (carried.empty()) {
@@ -1144,7 +1144,7 @@ namespace ecs {
 				}
 				const bool storage = root.owner == GoalOwner::StorageGoalSystem;
 				for (const CarriedKind& kind : carried) {
-					const uint32_t cargo = cargoToward(supply.task, root.id, kind.item, kind.quantity, kind.edible);
+					const uint32_t cargo = cargoToward(supply.task, root.id, kind.item, kind.quantity, kind.asOwn);
 					if (cargo == 0) {
 						continue;
 					}
@@ -1889,11 +1889,12 @@ namespace ecs {
 		}
 
 		// A suspended record holds goods the colonist may since have eaten, used, or dropped, or toward a
-		// goal that is gone; true it up before this update's index is built from it. Only colonists
-		// interrupted by a need hold one.
+		// goal that is gone or wants no more of them; true it up before this update's index is built from
+		// it. Only colonists interrupted by a need hold one. Then cargo whose claims ended since the last
+		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
-			(void)entity;
-			refreshSuspended(m_registry, inventory, task);
+			refreshSuspended(*world, m_needs, m_registry, inventory, task);
+			setDownAbandonedCargo(entity, task, inventory);
 		}
 
 		// Process all entities with the required components
@@ -2355,18 +2356,22 @@ namespace ecs {
 			task.claimSeq = seq;
 		}
 
-		// The record's claims are already indexed under its own instance id, so adopting or discarding
+		// The record's claims are already indexed under its own instance id, so adopting or abandoning
 		// it goes through the index rather than appending it again.
 		if (task.suspended) {
 			const uint64_t recordId = task.suspended->instanceId;
 			if (!handedCargo && adoptsSuspended(task)) {
+				// The record's cargo is noted as abandoned and what the new task's claims carry of it is netted out
+				// below, so cargo the root no longer wants enough of is settled, not dropped from the count.
 				takeOverCargo(task, *task.suspended);
+				task.abandonSuspended();
 			} else {
 				m_claims.retire(recordId);
+				task.abandonSuspended();
 			}
-			task.discardSuspended();
 		}
 		recordChainClaims(*world, m_needs, m_claims, m_registry, memory, inventory, task);
+		carryAbandonedOn(task);
 		m_claims.append(entity, task);
 	}
 
@@ -3368,8 +3373,11 @@ namespace ecs {
 			if (!record) {
 				return;
 			}
+			// A record the interrupted task was keeping (an order's chain carrying goods of its own) ends here: one
+			// record is kept, so its cargo is abandoned, not overwritten.
 			if (task.suspended) {
 				m_claims.retire(task.suspended->instanceId);
+				task.abandonSuspended();
 			}
 			task.suspended = std::move(record);
 			m_claims.suspend(entity, task);
@@ -3399,9 +3407,15 @@ namespace ecs {
 
 			if (handsRequired == 1) {
 				// 1-handed item, one unit per hand: for each unit try the belt (quick-draw slot) first,
-				// then the backpack. A belt stow seats a copy on the belt and clears the hand.
+				// then the backpack. A belt stow seats a copy on the belt and clears the hand. A tool the task
+				// carries for a root skips the belt: carried goods are counted in the hands and the pack
+				// (availableQuantity), so there it would be lost to its record and pass for his own. A tool
+				// beyond the task's cargo is his own, and takes the belt.
+				const bool	   tool = assetDef != nullptr && assetDef->category == assets::ItemCategory::Tool;
+				const uint32_t cargo = taskCargo(task);
 				while (inventory.isHolding(item)) {
-					if (inventory.stowToBelt(item)) {
+					const bool cargoTool = tool && ecs::availableQuantity(inventory, item) <= cargo;
+					if (!cargoTool && inventory.stowToBelt(item)) {
 						inventory.putDown(item);
 						LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to belt", entityId, item.c_str());
 					} else if (inventory.stowToBackpack(item)) {
@@ -3427,8 +3441,48 @@ namespace ecs {
 				}
 				if (dropped->quantity > 0) {
 					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, position.value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+					// Units of an item are alike, so what went to the ground counts as the task's cargo first, up to
+					// the cargo its claims carry and no further: the claims shrink by that much, so the task's end
+					// does not note those units as abandoned and set down as many again from what was his own, and
+					// what the task has still to lift stays claimed.
+					cargoGone(task, itemId, std::min(dropped->quantity, taskCargo(task)));
 				}
 			}
+		}
+	}
+
+	void AIDecisionSystem::setDownAbandonedCargo(EntityID entity, Task& task, Inventory& inventory) {
+		if (task.abandoned.empty()) {
+			return;
+		}
+		// With nowhere to set goods down the notes stay on the task.
+		const auto* standing = world->getComponent<Position>(entity);
+		if (standing == nullptr) {
+			return;
+		}
+		const glm::vec2 position = standing->value;
+		// The list is taken off the task before it is walked: setting goods down calls out, and nothing it does may
+		// touch the list being walked.
+		const std::vector<AbandonedCargo> abandoned = std::exchange(task.abandoned, {});
+		for (const AbandonedCargo& cargo : abandoned) {
+			// Only a tool is set down. Food stays his, as provisions, and anything else stays carried: the carry-in
+			// offers it to whichever root wants it.
+			if (!setDownWhenAbandoned(m_registry.getDefinitionById(cargo.itemDefNameId))) {
+				continue;
+			}
+			// Only the abandoned count goes: what his claims still carry stays, and so does what was his before.
+			const std::string& item = m_registry.getDefName(cargo.itemDefNameId);
+			const uint32_t	   held = ecs::availableQuantity(inventory, item);
+			const uint32_t	   claimed = cargoClaimed(task, cargo.itemDefNameId);
+			const uint32_t	   setDown = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
+			if (setDown == 0) {
+				continue;
+			}
+			ecs::storeOrDrop(*world, item, setDown, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+			LOG_INFO(
+				Engine, "[AI] Entity %llu: set down %u x %s whose delivery ended", static_cast<unsigned long long>(entity), setDown,
+				item.c_str()
+			);
 		}
 	}
 
@@ -3509,13 +3563,13 @@ namespace ecs {
 		// Direct control wins over an order, as over any task: the player drives him now.
 		dropOrder(entity, "the player took direct control");
 		// Abandon the current task and its suspended record. Their claims go with them, so the work
-		// returns to the pool at once; carried items stay with the colonist, uncommitted.
+		// returns to the pool at once; the cargo they carried is settled like any abandoned cargo.
 		if (auto* task = world->getComponent<Task>(entity)) {
 			m_claims.retire(task->instanceId);
 			if (task->suspended) {
 				m_claims.retire(task->suspended->instanceId);
 			}
-			task->discardSuspended();
+			task->abandonSuspended();
 			dropRoute(*task);
 			task->clear();
 			task->timeSinceEvaluation = 0.0F;

@@ -413,6 +413,35 @@ TEST_F(HandsTest, OneHandPair_RemoveFromHandsTakesOneUnitAtATime) {
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
 
+TEST_F(HandsTest, RemoveAvailableTakesThePackBeforeTheHands) {
+	Inventory inv;
+	inv.rightHand = ItemStack{"Stick", 1};
+	inv.addItem("Stick", 2);
+	EXPECT_EQ(removeAvailable(inv, "Stick", 2), 2U);
+	EXPECT_EQ(inv.getQuantity("Stick"), 0U);
+	EXPECT_EQ(handHeldQuantity(inv, "Stick"), 1U) << "the unit in the hand goes last";
+	EXPECT_EQ(removeAvailable(inv, "Stick", 0), 0U);
+	EXPECT_EQ(handHeldQuantity(inv, "Stick"), 1U);
+	EXPECT_EQ(removeAvailable(inv, "Stick", 5), 1U);
+	EXPECT_EQ(availableQuantity(inv, "Stick"), 0U);
+
+	// A two-hand armful is one stack mirrored across both hands, and comes off both together.
+	inv.leftHand = ItemStack{"Log", 3};
+	inv.rightHand = ItemStack{"Log", 3};
+	EXPECT_EQ(removeAvailable(inv, "Log", 0), 0U);
+	EXPECT_EQ(removeAvailable(inv, "Log", 2), 2U);
+	ASSERT_TRUE(inv.leftHand.has_value());
+	ASSERT_TRUE(inv.rightHand.has_value());
+	EXPECT_EQ(inv.leftHand->quantity, 1U);
+	EXPECT_EQ(inv.rightHand->quantity, 1U);
+	EXPECT_EQ(availableQuantity(inv, "Log"), 1U);
+	// One in the pack all the same (addItem does not check the hand class) is counted, and goes first.
+	inv.addItem("Log", 1);
+	EXPECT_EQ(removeAvailable(inv, "Log", 1), 1U);
+	EXPECT_EQ(inv.getQuantity("Log"), 0U);
+	EXPECT_EQ(handHeldQuantity(inv, "Log"), 1U);
+}
+
 TEST_F(HandsTest, TwoHandMirrorStillCountsAndWeighsOnce) {
 	Inventory inv;
 	inv.leftHand = ItemStack{"Log", 3};

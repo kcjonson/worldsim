@@ -161,7 +161,9 @@ namespace ecs {
 			}
 			task->routeTicket = 0;
 		}
-		// The task it replaces leaves its claims behind, from the index too.
+		// The task it replaces leaves its claims behind, from the index too; the cargo they carried is noted first,
+		// as clear() would note it.
+		task->abandonCargo();
 		task->claims.clear();
 		fileClaims(actor);
 		task->clear();
@@ -359,6 +361,9 @@ namespace ecs {
 		);
 		actor.action.clear();
 		// The claims go with the task, from the index too, so a creature reading it later this update sees them free.
+		// The cargo they carried is noted first, as clear() would note it: a chain that ends holding goods it lifted
+		// for a root settles them the way a chain the decision replaces does.
+		actor.task.abandonCargo();
 		actor.task.claims.clear();
 		fileClaims(actor);
 		actor.task.clear();
@@ -1163,15 +1168,7 @@ namespace ecs {
 		auto&			   registry = assets::AssetRegistry::Get();
 		const std::string& name = registry.getDefName(progress.takenItem);
 		const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
-		uint32_t		   removed = 0;
-		if (ecs::itemIsTwoHand(registry, name)) {
-			removed = ecs::removeFromHands(actor.inventory, name, quantity);
-		} else {
-			removed = actor.inventory.removeItem(name, quantity);
-			if (removed < quantity) {
-				removed += ecs::removeFromHands(actor.inventory, name, quantity - removed);
-			}
-		}
+		const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
 		if (removed > 0) {
 			ecs::storeOrDrop(*world, name, removed, actor.position.value, m_onDropResource);
 		}

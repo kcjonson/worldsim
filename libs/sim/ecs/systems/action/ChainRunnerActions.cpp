@@ -67,10 +67,9 @@ namespace ecs {
 
 	uint32_t ActionSystem::carriedForChain(const ChainActor& actor, uint32_t item) const {
 		const auto&	   registry = assets::AssetRegistry::Get();
-		const auto*	   def = registry.getDefinitionById(item);
 		const uint32_t held = ecs::availableQuantity(actor.inventory, registry.getDefName(item));
 		const uint64_t root = actor.task.chain.goal.rootGoalId;
-		return root != 0 ? cargoToward(actor.task, root, item, held, def != nullptr && def->isEdible()) : held;
+		return root != 0 ? cargoToward(actor.task, root, item, held, carriedAsOwn(registry.getDefinitionById(item))) : held;
 	}
 
 	ActionSystem::DoStart ActionSystem::startChainAction(const ChainActor& actor, const assets::DoStep& step, ChainLift& alreadyHeld) {
