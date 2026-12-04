@@ -1475,6 +1475,49 @@ TEST_F(FoundationModifyValidation, ANeighbourAlreadyFlushAgainstThePartMayStillC
 	}
 }
 
+// The touch is judged as stretches along each outer edge of the part, not sampled points: a neighbour that grows along
+// the edge past where it touched before is refused even when its ends and the edge's middle were touched already, at
+// either end; one that keeps its touch or shrinks it may change.
+TEST_F(FoundationModifyValidation, ANeighbourMayNotLengthenItsTouchOfThePart) {
+	ecs::StructureBlueprint built;
+	built.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const auto setUp = [&](ConstructionWorld& local, const std::vector<Vec2>& cutChain, const std::vector<Vec2>& neighbour) {
+		const FoundationId square = local.commitFoundation(rect(0.0F, 0.0F, 10.0F, 10.0F), "Wood").id;
+		const FoundationId beside = local.commitFoundation(neighbour, "Wood").id;
+		local.setState(square, FoundationState::Built);
+		local.setState(beside, FoundationState::Built);
+		const auto cut = ConstructionValidator(cfg, local).validateModify(square, millimetres(cutChain), true, &built);
+		EXPECT_TRUE(cut.ok()) << validationReason(cut.validation.code);
+		EXPECT_TRUE(local.commitRemoval(square, cut.piece, cut.outline).ok());
+		return beside;
+	};
+	{
+		SCOPED_TRACE("the reviewer's triangle: touching 3 to 5, grown to 7");
+		ConstructionWorld  local;
+		const FoundationId beside = setUp(local, {{3.0F, 0.0F}, {5.0F, 2.0F}, {7.0F, 0.0F}}, rect(-2.0F, -4.0F, 5.0F, 0.0F));
+		const auto		   grown =
+			ConstructionValidator(cfg, local)
+				.validateModify(beside, millimetres({{5.0F, -3.0F}, {7.0F, -3.0F}, {7.0F, 0.0F}, {5.0F, 0.0F}}), false, &built);
+		EXPECT_EQ(grown.validation.code, ValidationCode::BeingRemoved);
+	}
+	{
+		SCOPED_TRACE("a rectangular notch, touched 4 to 6");
+		ConstructionWorld  local;
+		const FoundationId beside = setUp(local, {{1.0F, 0.0F}, {1.0F, 3.0F}, {9.0F, 3.0F}, {9.0F, 0.0F}}, rect(4.0F, -6.0F, 6.0F, 0.0F));
+		const ConstructionValidator validator(cfg, local);
+		const auto					past =
+			validator.validateModify(beside, millimetres({{6.0F, -4.0F}, {7.5F, -4.0F}, {7.5F, 0.0F}, {6.0F, 0.0F}}), false, &built);
+		EXPECT_EQ(past.validation.code, ValidationCode::BeingRemoved) << "past its far end";
+		const auto before =
+			validator.validateModify(beside, millimetres({{4.0F, -4.0F}, {2.5F, -4.0F}, {2.5F, 0.0F}, {4.0F, 0.0F}}), false, &built);
+		EXPECT_EQ(before.validation.code, ValidationCode::BeingRemoved) << "past its near end";
+		const auto elsewhere = validator.validateModify(beside, millimetres({{6.0F, -5.0F}, {5.0F, -5.0F}, {5.0F, -6.0F}}), true, &built);
+		EXPECT_TRUE(elsewhere.ok()) << "its touch kept: " << validationReason(elsewhere.validation.code);
+		const auto shrunk = validator.validateModify(beside, millimetres({{5.0F, 0.0F}, {5.0F, -1.5F}, {6.0F, -1.5F}}), true, &built);
+		EXPECT_TRUE(shrunk.ok()) << "its touch shrunk: " << validationReason(shrunk.validation.code);
+	}
+}
+
 // A wall placed past the tools onto a part already taken off stands off its foundation: re-adding a smaller part does not
 // cover its end, so any later cut takes it, as a wall off its host. One placed by the tool on the re-added part stays.
 TEST_F(FoundationModifyValidation, AWallOffItsFoundationAfterARemovalIsTakenByAnyCut) {

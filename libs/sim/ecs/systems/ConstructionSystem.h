@@ -408,6 +408,8 @@ namespace ecs {
 		/// Set the piles and packaged items lying on each part of a floor whose removal work opened this
 		/// pass down just outside it, as bareSites does for a site (a built floor holds no other static).
 		void clearRemovedParts();
+		/// Queue removal order `structure`'s part for clearRemovedParts, as its floor work opens. Nothing with no topology wired.
+		void queuePartForClearing(const Structure& structure);
 		void removeStaticsFromSites();
 		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
 		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);

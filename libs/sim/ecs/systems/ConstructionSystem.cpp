@@ -219,6 +219,14 @@ namespace ecs {
 		m_sitesEnteringConstruction.clear();
 	}
 
+	void ConstructionSystem::queuePartForClearing(const Structure& structure) {
+		// Headless (no topology wired) there is no part to clear, as there is no footprint to bare.
+		const auto* removal = m_constructionWorld != nullptr ? m_constructionWorld->getRemoval(structure.graphId) : nullptr;
+		if (removal != nullptr) {
+			partsOpeningForRemoval.emplace_back(removal->piece);
+		}
+	}
+
 	void ConstructionSystem::clearRemovedParts() {
 		if (partsOpeningForRemoval.empty()) {
 			return;
@@ -890,7 +898,7 @@ namespace ecs {
 		if (structure.kind == StructureKind::FloorRemoval && blueprint.workDone <= 0.0F) {
 			if (deconstructDependentsCleared(structure)) {
 				resetBlueprintGoals(blueprintEntity);
-				partsOpeningForRemoval.emplace_back(m_constructionWorld->getRemoval(structure.graphId)->piece);
+				queuePartForClearing(structure);
 				if (m_onStructureDeconstructed) {
 					m_onStructureDeconstructed(blueprintEntity);
 				}
@@ -937,8 +945,8 @@ namespace ecs {
 		// A part of a floor is worked bare, like a site about to be built: what lies on it is set down off it as
 		// its work opens.
 		const bool opening = status == GoalStatus::Available && (existing == nullptr || existing->status != GoalStatus::Available);
-		if (opening && structure.kind == StructureKind::FloorRemoval && m_constructionWorld != nullptr) {
-			partsOpeningForRemoval.emplace_back(m_constructionWorld->getRemoval(structure.graphId)->piece);
+		if (opening && structure.kind == StructureKind::FloorRemoval) {
+			queuePartForClearing(structure);
 		}
 
 		if (existing != nullptr) {

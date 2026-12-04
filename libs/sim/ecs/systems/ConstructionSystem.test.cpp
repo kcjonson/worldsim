@@ -1235,6 +1235,29 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWithNoWorkStillWaitsOnItsWall) {
 	EXPECT_EQ(drops, 0U) << "its share is salvaged by the callback, not dumped whole";
 }
 
+// With no topology wired (headless), a zero-work removal order passes as every structure does there and completes
+// through the callback, with no part to clear and nothing read from a world that isn't there.
+TEST(ConstructionSystemTests, AZeroWorkRemovalOrderCompletesHeadless) {
+	GoalTaskRegistry::Get().clear();
+	World				  world;
+	auto&				  construction = world.registerSystem<ConstructionSystem>();
+	std::vector<EntityID> completed;
+	construction.setStructureDeconstructedCallback([&](EntityID entity) { completed.push_back(entity); });
+	const EntityID order = world.createEntity();
+	world.addComponent<Position>(order, Position{{1.0F, 1.0F}});
+	world.addComponent<Structure>(order, Structure{StructureKind::FloorRemoval, 1});
+	StructureBlueprint blueprint;
+	blueprint.phase = StructureBlueprint::BuildPhase::Complete;
+	blueprint.demolishing = true;
+	world.addComponent<StructureBlueprint>(order, blueprint);
+	for (int frame = 0; frame < 30; ++frame) {
+		world.update(0.016F);
+	}
+	ASSERT_EQ(completed.size(), 1U);
+	EXPECT_EQ(completed.front(), order);
+	GoalTaskRegistry::Get().clear();
+}
+
 // An order whose record is gone (its foundation removed under it) keeps no goal, so nothing can work or finish it.
 TEST_F(OpeningHostGateTest, AnOrderWithNoRecordKeepsNoGoal) {
 	const cw::CommitResult target = topology.commitFoundation(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, "wood");

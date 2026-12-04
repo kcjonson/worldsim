@@ -143,12 +143,95 @@ namespace construction {
 			return sliverFrom(a, b) || sliverFrom(b, a);
 		}
 
+		// A stretch of an edge, in millimetres along it from its start (a point when the two are equal).
+		struct EdgeStretch {
+			double from = 0.0;
+			double to = 0.0;
+		};
+
+		// Where `ring` touches the edge from `start` to `end`: each edge of `ring` lying along it (both ends within the touch
+		// tolerance of its line) as the stretch they share, each corner of `ring` on it, and each of its ends on `ring`, as a
+		// point. A point at an end that stays on the cut's outline is the cut's own end, not a touch of the part, and is left out.
+		std::vector<EdgeStretch> contactAlong(
+			const geometry::Ring&	 ring,
+			const geometry::Vec2i64& start,
+			const geometry::Vec2i64& end,
+			bool					 startStays,
+			bool					 endStays
+		) {
+			const double dx = static_cast<double>(end.x - start.x);
+			const double dy = static_cast<double>(end.y - start.y);
+			const double length = std::sqrt(dx * dx + dy * dy);
+			if (length <= 0.0) {
+				return {};
+			}
+			const double tolerance = static_cast<double>(kFoundationTouchToleranceMm);
+			const auto	 along = [&](const geometry::Vec2i64& point) {
+				  return (static_cast<double>(point.x - start.x) * dx + static_cast<double>(point.y - start.y) * dy) / length;
+			};
+			const auto offLine = [&](const geometry::Vec2i64& point) {
+				return std::abs(static_cast<double>(point.y - start.y) * dx - static_cast<double>(point.x - start.x) * dy) / length;
+			};
+			std::vector<EdgeStretch> stretches;
+			const std::size_t		 corners = ring.size();
+			for (std::size_t k = 0; k < corners; ++k) {
+				const geometry::Vec2i64& from = ring[k];
+				const geometry::Vec2i64& to = ring[(k + 1) % corners];
+				if (offLine(from) <= tolerance && offLine(to) <= tolerance) {
+					const double low = std::min(along(from), along(to));
+					const double high = std::max(along(from), along(to));
+					if (high >= 0.0 && low <= length) {
+						stretches.push_back({std::max(low, 0.0), std::min(high, length)});
+					}
+				}
+				if (geometry::withinDistanceOfSegment(from, start, end, kFoundationTouchToleranceMm)) {
+					const double at = std::clamp(along(from), 0.0, length);
+					stretches.push_back({at, at});
+				}
+			}
+			for (const geometry::Vec2i64& point : {start, end}) {
+				for (std::size_t k = 0; k < corners; ++k) {
+					if (geometry::withinDistanceOfSegment(point, ring[k], ring[(k + 1) % corners], kFoundationTouchToleranceMm)) {
+						const double at = point == start ? 0.0 : length;
+						stretches.push_back({at, at});
+						break;
+					}
+				}
+			}
+			std::erase_if(stretches, [&](const EdgeStretch& stretch) {
+				const bool point = stretch.to - stretch.from <= tolerance;
+				return point && ((startStays && stretch.to <= tolerance) || (endStays && stretch.from >= length - tolerance));
+			});
+			return stretches;
+		}
+
+		// Whether `stretch` lies within `covering`, a union of stretches, up to the touch tolerance.
+		bool coveredBy(const EdgeStretch& stretch, std::vector<EdgeStretch> covering) {
+			const double tolerance = static_cast<double>(kFoundationTouchToleranceMm);
+			std::sort(covering.begin(), covering.end(), [](const EdgeStretch& first, const EdgeStretch& second) {
+				return first.from < second.from;
+			});
+			double reached = stretch.from;
+			for (const EdgeStretch& part : covering) {
+				if (part.to + tolerance < reached) {
+					continue;
+				}
+				if (part.from - tolerance > reached) {
+					return false;
+				}
+				reached = std::max(reached, part.to + tolerance);
+				if (reached >= stretch.to) {
+					return true;
+				}
+			}
+			return false;
+		}
+
 		// Whether foundation outline `ring`, outside `removal`'s target, touches the edge of the part being removed that
-		// faces out of the target: the stretch of the target's ring the piece takes, away from the cut's two ends on the
-		// outline that stays. Once that floor is gone a foundation there would stand by open ground the clearance rule
-		// never judged. A shared stretch puts a vertex of `ring` on the edge, or covers the edge's midpoint. Only a new
-		// touch counts: one where `before`, the foundation's ring as it stands when it is being changed, touches too is
-		// one it already had (null for a new foundation).
+		// faces out of the target (the stretches of the piece's ring on the target's ring) anywhere `before`, the
+		// foundation's ring as it stands when it is being changed, does not (null for a new foundation). Once that floor
+		// is gone a foundation there would stand by open ground the clearance rule never judged; a touch it already had
+		// may stay, or shrink.
 		bool touchesRemovedPart(
 			const geometry::Ring& ring,
 			const geometry::Ring* before,
@@ -156,23 +239,6 @@ namespace construction {
 			const geometry::Ring& targetRing
 		) {
 			const std::size_t pieceCorners = removal.piece.size();
-			const std::size_t ringCorners = ring.size();
-			const auto		  touching = [](const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
-				   const geometry::Vec2i64 offset = first - second;
-				   return geometry::dot(offset, offset) <= geometry::Int128::product(kFoundationTouchToleranceMm, kFoundationTouchToleranceMm);
-			};
-			const auto touchedBefore = [before](const geometry::Vec2i64& point) {
-				if (before == nullptr) {
-					return false;
-				}
-				const std::size_t corners = before->size();
-				for (std::size_t k = 0; k < corners; ++k) {
-					if (geometry::withinDistanceOfSegment(point, (*before)[k], (*before)[(k + 1) % corners], kFoundationTouchToleranceMm)) {
-						return true;
-					}
-				}
-				return false;
-			};
 			for (std::size_t i = 0; i < pieceCorners; ++i) {
 				const geometry::Vec2i64& start = removal.piece[i];
 				const geometry::Vec2i64& end = removal.piece[(i + 1) % pieceCorners];
@@ -182,29 +248,12 @@ namespace construction {
 				}
 				const bool startStays = geometry::pointOnOutline(removal.outline, start);
 				const bool endStays = geometry::pointOnOutline(removal.outline, end);
-				for (const geometry::Vec2i64& corner : ring) {
-					const bool atStayingEnd = (startStays && touching(corner, start)) || (endStays && touching(corner, end));
-					if (!atStayingEnd && geometry::withinDistanceOfSegment(corner, start, end, kFoundationTouchToleranceMm) &&
-						!touchedBefore(corner)) {
+				const std::vector<EdgeStretch> now = contactAlong(ring, start, end, startStays, endStays);
+				const std::vector<EdgeStretch> had =
+					before != nullptr ? contactAlong(*before, start, end, startStays, endStays) : std::vector<EdgeStretch>{};
+				for (const EdgeStretch& stretch : now) {
+					if (!coveredBy(stretch, had)) {
 						return true;
-					}
-				}
-				for (std::size_t k = 0; k < ringCorners; ++k) {
-					if (geometry::withinDistanceOfSegment(middle, ring[k], ring[(k + 1) % ringCorners], kFoundationTouchToleranceMm) &&
-						!touchedBefore(middle)) {
-						return true;
-					}
-				}
-				// A corner of the removed part that does not stay, with an edge of `ring` running past it.
-				for (const geometry::Vec2i64& corner : {start, end}) {
-					if (geometry::pointOnOutline(removal.outline, corner)) {
-						continue;
-					}
-					for (std::size_t k = 0; k < ringCorners; ++k) {
-						if (geometry::withinDistanceOfSegment(corner, ring[k], ring[(k + 1) % ringCorners], kFoundationTouchToleranceMm) &&
-							!touchedBefore(corner)) {
-							return true;
-						}
 					}
 				}
 			}
