@@ -1,7 +1,7 @@
 #pragma once
 
 // World-space geometry + state-derived styling for COMMITTED construction
-// (foundation fills, wall bands/junctions, opening footprints), cached against
+// (foundation fills, parts pending removal, wall bands/junctions, opening footprints), cached against
 // ConstructionWorld::version(). The interim renderer used to re-run
 // resolveWallBands over the whole wall graph and re-triangulate every ring
 // every frame with no visibility culling, so committed construction cost grew
@@ -46,6 +46,14 @@ namespace world_sim {
 		ecs::EntityID				  entity = ecs::kInvalidEntity; // per-frame progress source
 	};
 
+	/// The part a pending removal is taking off a built foundation, drawn over its floor.
+	struct RemovalGeom {
+		std::vector<Foundation::Vec2> ring; // world meters, CCW
+		std::vector<Foundation::Vec2> fillVertices;
+		std::vector<uint16_t>		  fillIndices;
+		Foundation::Rect			  aabb;
+	};
+
 	struct WallBandGeom {
 		// The segment's trimmed band cut at its opening gaps, plus the junction
 		// polygons it owns. They tile with the other walls' rings, no overlap.
@@ -74,6 +82,7 @@ namespace world_sim {
 		void refresh(const construction::ConstructionWorld& world);
 
 		[[nodiscard]] const std::vector<FoundationGeom>& foundations() const { return foundations_; }
+		[[nodiscard]] const std::vector<RemovalGeom>&	 removals() const { return removals_; }
 		[[nodiscard]] const std::vector<WallBandGeom>&	 walls() const { return walls_; }
 		[[nodiscard]] const std::vector<OpeningGeom>&	 openings() const { return openings_; }
 
@@ -87,6 +96,7 @@ namespace world_sim {
 		void rebuild(const construction::ConstructionWorld& world);
 
 		std::vector<FoundationGeom>					 foundations_;
+		std::vector<RemovalGeom>					 removals_;
 		std::vector<WallBandGeom>					 walls_;
 		std::vector<OpeningGeom>					 openings_;
 		std::vector<std::array<Foundation::Vec2, 2>> fallbackCenterlines_;

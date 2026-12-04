@@ -31,7 +31,7 @@ TEST(ConstructionStateJson, AFoundationsCornersKeepTheRingsOrderWithoutRepeating
 	construction::ConstructionWorld world;
 	const construction::CommitResult floor = world.commitFoundation(std::vector<Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}, {0.0F, 3.0F}}, "Wood");
 	ASSERT_TRUE(floor.ok());
-	const std::string json = world_sim::foundationCornersJson(*world.get(floor.id));
+	const std::string json = world_sim::cornersJson(world.get(floor.id)->ring);
 	EXPECT_EQ(json, "[{\"x\":0.000,\"y\":0.000},{\"x\":4.000,\"y\":0.000},{\"x\":4.000,\"y\":3.000},{\"x\":0.000,\"y\":3.000}]");
 }
 

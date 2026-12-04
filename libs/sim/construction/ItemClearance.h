@@ -29,6 +29,7 @@ namespace construction {
 	enum class PlacementRefusal : std::uint8_t {
 		OverlapsItem,
 		WallInTheWay,
+		BeingRemoved,
 		NotBuildableGround,
 		Unexplored,
 		TooClose,
@@ -79,7 +80,7 @@ namespace construction {
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore
 	);
 
-	/// Rule 5: TooClose when another item's collider meets `held`'s reserved region, `held`'s collider meets another's
+	/// Rule 6: TooClose when another item's collider meets `held`'s reserved region, `held`'s collider meets another's
 	/// reserved region, or a wall meets `held`'s reserved region.
 	[[nodiscard]] std::optional<PlacementRefusal> clearanceRefusal(
 		const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wallRings, const ecs::ItemOutlines& held, ecs::EntityID ignore
@@ -88,5 +89,13 @@ namespace construction {
 	/// Whether the wall outline `wall` (rings in metres, drawnWallOutline's) meets the reserved region or a flat footprint of any
 	/// item `items` holds.
 	[[nodiscard]] bool wallMeetsItems(const ecs::PlacedItemIndex& items, const std::vector<std::vector<glm::vec2>>& wall);
+
+	/// Whether the collider or a flat footprint of any item `items` holds, installed or pending, meets `area` (a ring in
+	/// metres): a cut on a built foundation over it is refused until uninstalling exists.
+	[[nodiscard]] bool itemMeetsArea(const ecs::PlacedItemIndex& items, const std::vector<glm::vec2>& area);
+
+	/// The "Being removed" rule of 14.2: whether `held`'s collider or a flat footprint meets the part a pending removal
+	/// in `world` is taking off a foundation.
+	[[nodiscard]] bool bodyMeetsRemoval(const ConstructionWorld& world, const ecs::ItemOutlines& held);
 
 } // namespace construction

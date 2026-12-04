@@ -17,6 +17,7 @@
 #include "nav/NavInputBuilder.h"
 
 #include <construction/BuilderSpots.h>
+#include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
 
@@ -91,9 +92,8 @@ namespace ecs {
 		bool gatheredSpawned = false;
 
 		for (auto [entity, structure, blueprint] : world->view<Structure, StructureBlueprint>()) {
-			// Foundations, walls, and openings all flow through; rooms are not blueprints yet.
-			if (structure.kind != StructureKind::Foundation && structure.kind != StructureKind::Wall &&
-				structure.kind != StructureKind::Opening) {
+			// Foundations, walls, openings, and floor removals all flow through; rooms are not blueprints.
+			if (structure.kind == StructureKind::Room) {
 				continue;
 			}
 			const bool isWall = (structure.kind == StructureKind::Wall);
@@ -206,6 +206,7 @@ namespace ecs {
 		}
 
 		bareSites();
+		clearRemovedParts();
 	}
 
 	void ConstructionSystem::bareSites() {
@@ -213,9 +214,26 @@ namespace ecs {
 			return;
 		}
 		removeStaticsFromSites();
-		movePilesOffSites();
-		movePackagedOffSites();
+		movePilesOffSites(m_sitesEnteringConstruction);
+		movePackagedOffSites(m_sitesEnteringConstruction);
 		m_sitesEnteringConstruction.clear();
+	}
+
+	void ConstructionSystem::queuePartForClearing(const Structure& structure) {
+		// Headless (no topology wired) there is no part to clear, as there is no footprint to bare.
+		const auto* removal = m_constructionWorld != nullptr ? m_constructionWorld->getRemoval(structure.graphId) : nullptr;
+		if (removal != nullptr) {
+			partsOpeningForRemoval.emplace_back(removal->piece);
+		}
+	}
+
+	void ConstructionSystem::clearRemovedParts() {
+		if (partsOpeningForRemoval.empty()) {
+			return;
+		}
+		movePilesOffSites(partsOpeningForRemoval);
+		movePackagedOffSites(partsOpeningForRemoval);
+		partsOpeningForRemoval.clear();
 	}
 
 	void ConstructionSystem::removeStaticsFromSites() {
@@ -265,7 +283,7 @@ namespace ecs {
 		}
 	}
 
-	void ConstructionSystem::movePilesOffSites() {
+	void ConstructionSystem::movePilesOffSites(const std::vector<FootprintBounds>& sites) {
 		// With nowhere to drop them (no drop path wired), the piles stay where they are.
 		if (!m_onDropResource) {
 			return;
@@ -279,7 +297,7 @@ namespace ecs {
 		};
 		std::vector<Moved> moved;
 		for (auto [pile, stack, position, appearance] : world->view<ResourceStack, Position, Appearance>()) {
-			for (const FootprintBounds& site : m_sitesEnteringConstruction) {
+			for (const FootprintBounds& site : sites) {
 				if (stack.quantity > 0 && site.contains(position.value)) {
 					moved.push_back(
 						{pile, appearance.defName, stack.quantity, site.nearestOutside(position.value, kPileMoveMargin), position.value}
@@ -300,7 +318,7 @@ namespace ecs {
 		}
 	}
 
-	void ConstructionSystem::movePackagedOffSites() {
+	void ConstructionSystem::movePackagedOffSites(const std::vector<FootprintBounds>& sites) {
 		if (!m_packagedSetDown) {
 			return;
 		}
@@ -326,7 +344,7 @@ namespace ecs {
 			if (packaged.beingCarried || fetched.contains(static_cast<uint64_t>(item))) {
 				continue;
 			}
-			for (const FootprintBounds& site : m_sitesEnteringConstruction) {
+			for (const FootprintBounds& site : sites) {
 				// One whose placement is on the footprint is installed there; moving it off gains nothing.
 				const bool placedOnSite = packaged.targetPosition.has_value() && site.contains(*packaged.targetPosition);
 				if (site.contains(position.value) && !placedOnSite) {
@@ -391,12 +409,15 @@ namespace ecs {
 		}
 	}
 
-	std::vector<FootprintBounds> unbuiltFootprints(const construction::ConstructionWorld& world) {
+	std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world) {
 		std::vector<FootprintBounds> sites;
 		for (const auto& foundation : world.foundations()) {
 			if (foundation.state != construction::FoundationState::Built) {
 				sites.emplace_back(foundation.ring);
 			}
+		}
+		for (const auto& removal : world.removals()) {
+			sites.emplace_back(removal.piece);
 		}
 		return sites;
 	}
@@ -743,6 +764,13 @@ namespace ecs {
 				}
 				return true;
 			}
+			case StructureKind::FloorRemoval: {
+				// The floor goes once no wall hosted on its foundation reaches over the part: the walls the
+				// cut took are demolished or cancelled first.
+				const auto* removal = m_constructionWorld->getRemoval(structure.graphId);
+				return removal == nullptr ||
+					   construction::wallsOutsideOutline(*m_constructionWorld, removal->target, removal->outline).empty();
+			}
 			case StructureKind::Opening:
 			case StructureKind::Room:
 				// Openings (and the non-blueprint Room) have no structural dependents.
@@ -827,6 +855,8 @@ namespace ecs {
 				return m_constructionWorld->getOpening(structure.graphId) != nullptr;
 			case StructureKind::Foundation:
 				return m_constructionWorld->get(structure.graphId) != nullptr;
+			case StructureKind::FloorRemoval:
+				return m_constructionWorld->getRemoval(structure.graphId) != nullptr;
 			case StructureKind::Room:
 				// A room is detected from walls, not kept in the topology, and is never a blueprint to cancel.
 				return true;
@@ -856,19 +886,32 @@ namespace ecs {
 	void ConstructionSystem::decideDeconstruct(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint) {
 		auto& registry = GoalTaskRegistry::Get();
 
-		// Cancelled outside a tick (cancelBlueprint): already out of the topology, its entity destroyed later this frame.
+		// Cancelled outside a tick (cancelBlueprint, a removal's cancel): already out of the topology, its entity destroyed
+		// later. A goal left on it would be offered with nothing behind it.
 		if (!hasTopologyRecord(structure)) {
+			resetBlueprintGoals(blueprintEntity);
 			return;
 		}
 
-		// A demolishing structure with no work to undo can't be work-deconstructed (the `<work>` guards
-		// refuse workDone <= 0). Remove it immediately through the SAME removal callback a worked
-		// deconstruct fires, and retire any goals it owned. This is the cancel-a-blueprint case
-		// (Clearing/AwaitingMaterials, workDone == 0): nothing was built, so ALL staged delivered[]
-		// material is returned to the ground (fraction 1.0) at order-time, since the site is removed
-		// promptly. A worked/built structure takes the path below; its salvage cut is dropped later,
-		// when the tear-down work completes (the deconstructed-completion callback in GameScene).
-		if (blueprint.workDone <= 0.0F) {
+		// A floor removal with no work to undo still waits on its walls, then completes as worked teardown does: its share
+		// is the floor's, salvaged by the deconstructed callback, never dumped whole as a cancelled site's deliveries are.
+		if (structure.kind == StructureKind::FloorRemoval && blueprint.workDone <= 0.0F) {
+			if (deconstructDependentsCleared(structure)) {
+				resetBlueprintGoals(blueprintEntity);
+				queuePartForClearing(structure);
+				if (m_onStructureDeconstructed) {
+					m_onStructureDeconstructed(blueprintEntity);
+				}
+				return;
+			}
+		} else if (blueprint.workDone <= 0.0F) {
+			// A demolishing structure with no work to undo can't be work-deconstructed (the `<work>` guards
+			// refuse workDone <= 0). Remove it immediately through the SAME removal callback a worked
+			// deconstruct fires, and retire any goals it owned. This is the cancel-a-blueprint case
+			// (Clearing/AwaitingMaterials, workDone == 0): nothing was built, so ALL staged delivered[]
+			// material is returned to the ground (fraction 1.0) at order-time, since the site is removed
+			// promptly. A worked/built structure takes the path below; its salvage cut is dropped later,
+			// when the tear-down work completes (the deconstructed-completion callback in GameScene).
 			removeCancelled(blueprintEntity, structure, blueprint);
 			return;
 		}
@@ -897,6 +940,13 @@ namespace ecs {
 		if (existing != nullptr && existing->type != GoalType::Deconstruct) {
 			registry.removeGoalWithChildren(existing->id);
 			existing = nullptr;
+		}
+
+		// A part of a floor is worked bare, like a site about to be built: what lies on it is set down off it as
+		// its work opens.
+		const bool opening = status == GoalStatus::Available && (existing == nullptr || existing->status != GoalStatus::Available);
+		if (opening && structure.kind == StructureKind::FloorRemoval) {
+			queuePartForClearing(structure);
 		}
 
 		if (existing != nullptr) {

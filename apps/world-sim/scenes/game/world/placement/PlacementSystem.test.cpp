@@ -437,6 +437,50 @@ TEST_F(PlacementFordTest, AGhostAcrossAWallIsRefused) {
 	assets::ConstructionRegistry::Get().clear();
 }
 
+// A body on the part of a built floor a pending removal is taking off reads "Being removed", ahead of the ground rule;
+// one standing on the floor that stays is fine.
+TEST_F(PlacementFordTest, AGhostOnAPartBeingRemovedIsRefused) {
+	loadTestPartsBox();
+	ASSERT_NO_FATAL_FAILURE(loadConstructionConfig());
+	construction::ConstructionWorld floors;
+	placement->setConstructionWorld(&floors);
+	const glm::vec2 corner{6.0F, kCreekY + 2.0F};
+	const auto		millimetres = [&](float x, float y) {
+		 return geometry::quantize({corner.x + x, corner.y + y});
+	};
+	const auto floor =
+		floors.commitFoundation(geometry::Ring{millimetres(0, 0), millimetres(8, 0), millimetres(8, 8), millimetres(0, 8)}, "Wood");
+	ASSERT_TRUE(floor.ok());
+	ASSERT_TRUE(floors.setState(floor.id, construction::FoundationState::Built));
+	ASSERT_TRUE(floors
+					.commitRemoval(
+						floor.id,
+						geometry::Ring{millimetres(4, 4), millimetres(8, 4), millimetres(8, 8), millimetres(4, 8)},
+						geometry::Ring{
+							millimetres(0, 0), millimetres(8, 0), millimetres(8, 4), millimetres(4, 4), millimetres(4, 8), millimetres(0, 8)
+						}
+					)
+					.ok());
+	placement->cancel();
+	placement->selectBuildItem("TestPartsBox");
+	hover({corner.x + 6.0F, corner.y + 6.0F});
+	EXPECT_FALSE(placement->ghostValid());
+	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::BeingRemoved);
+	hover({corner.x + 2.0F, corner.y + 2.0F});
+	EXPECT_TRUE(placement->ghostValid()) << "on the floor that stays";
+
+	// An item standing on the kept floor, moved onto the part, is refused the same way.
+	const ecs::EntityID standing = placement->spawnEntity("TestPartsBox", {corner.x + 2.0F, corner.y + 2.0F}, 0);
+	EXPECT_EQ(
+		placement->refusalAt(
+			"TestPartsBox", {corner.x + 6.0F, corner.y + 6.0F}, 0, standing, world_sim::PlacementSystem::PlacementRules::Player
+		),
+		construction::PlacementRefusal::BeingRemoved
+	);
+	placement->setConstructionWorld(nullptr);
+	assets::ConstructionRegistry::Get().clear();
+}
+
 // The flush slide is not taken when it would move a ghost from a spot it can stand on to one it can't: a wall in the
 // creek with its face 0.1 m out from the bank would slide the box's back edge into the water.
 TEST_F(PlacementFordTest, AFlushSlideOntoRefusedGroundIsNotTaken) {
@@ -532,7 +576,7 @@ namespace {
 
 } // namespace
 
-// A flat item's ground is its flat footprint (rotatable-placed-items 14.2 rule 3): half in the creek it is refused,
+// A flat item's ground is its flat footprint (rotatable-placed-items 14.2 rule 4): half in the creek it is refused,
 // beside it taken; over a world obstacle's collider (a trunk) it is refused as not buildable ground.
 TEST_F(PlacementFordTest, AFlatFootprintIsTestedForGroundLikeABody) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
@@ -666,7 +710,7 @@ namespace {
 				.navigation = navigation,
 				.worldSeed = 7,
 				.callbacks = {},
-				.unbuiltSites = [this] { return unbuiltSites; }
+				.constructionSites = [this] { return constructionSites; }
 			});
 			placement->selectBuildItem(kBox);
 		}
@@ -681,9 +725,9 @@ namespace {
 		ecs::EmptyPlacement							emptyPlacement;
 		ecs::NavigationSystem*						navigation = nullptr;
 		std::unique_ptr<world_sim::PlacementSystem> placement;
-		std::vector<ecs::FootprintBounds>			unbuiltSites{
-			   ecs::FootprintBounds{geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {6000, 10000}, {6000, 14000}, {2000, 14000}}}
-		};
+		std::vector<ecs::FootprintBounds>			constructionSites{
+			  ecs::FootprintBounds{geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {6000, 10000}, {6000, 14000}, {2000, 14000}}}
+		  };
 	};
 
 } // namespace
@@ -704,7 +748,7 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInsideTheSiteIsRefusedAndOutsideItIsPlace
 // The site is its polygon: the notch of the L is inside its bounding box and takes furniture.
 TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 	const glm::vec2 inNotch{8.0F, 12.0F};
-	const auto&		site = unbuiltSites.front();
+	const auto&		site = constructionSites.front();
 	ASSERT_TRUE(inNotch.x > site.min.x && inNotch.x < site.max.x && inNotch.y > site.min.y && inNotch.y < site.max.y);
 	ASSERT_FALSE(site.contains(inNotch));
 	hover(inNotch);
@@ -715,7 +759,7 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInTheNotchOfTheLIsPlaced) {
 TEST_F(PlacementUnbuiltSiteTest, ACrateSetDownKeepsOffTheSite) {
 	const glm::vec2 inside{4.0F, 8.0F};
 	const glm::vec2 spot = placement->crateSetDownSpot(inside, {});
-	EXPECT_FALSE(unbuiltSites.front().contains(worldview::packagedFootprintCenter(spot)));
+	EXPECT_FALSE(constructionSites.front().contains(worldview::packagedFootprintCenter(spot)));
 	EXPECT_TRUE(navigation->isValidPosition(worldview::packagedFootprintCenter(spot)));
 	EXPECT_FALSE(placement->footprintBuildableNow(kBox, {inside.x, inside.y}, 0));
 }
@@ -738,7 +782,7 @@ namespace {
 
 } // namespace
 
-// Rules 6 and 7 (rotatable-placed-items 14.2): a station whose strip a box already fills has no room to use it, and a box
+// Rules 7 and 8 (rotatable-placed-items 14.2): a station whose strip a box already fills has no room to use it, and a box
 // set down in an installed station's strip would block it. Beside it, each is placeable.
 TEST_F(PlacementFordTest, NoRoomToUseItAndBlocksAnotherItem) {
 	loadTestPartsBox();
@@ -1065,14 +1109,14 @@ TEST_F(CrateInARoomTest, ACrateSetDownInADoorwayLandsOnReachableBuildableGround)
 	EXPECT_FALSE(meetsAny(crateBox(spot), construction::wallOutlines(walls)));
 }
 
-// A flat item half on unseen ground reads "Unexplored" (14.2 rule 4), not "Use area unexplored".
+// A flat item half on unseen ground reads "Unexplored" (14.2 rule 5), not "Use area unexplored".
 TEST_F(PlacementVisibilityTest, AFlatFootprintHalfOnUnseenGroundIsUnexplored) {
 	assets::AssetRegistry::Get().registerTestDefinition(flatSquare(kPatch, 0.75F));
 	const Foundation::Vec2 edge{world_sim::testing::kSeenRadiusMeters - 0.2F, 0.0F};
 	EXPECT_EQ(placement->refusalAt(kPatch, edge, 0, ecs::kInvalidEntity, kPlayer), construction::PlacementRefusal::Unexplored);
 }
 
-// Rule 6 on the edge of what is seen: a station on seen ground whose strip lies on unseen ground reads "Use area
+// Rule 7 on the edge of what is seen: a station on seen ground whose strip lies on unseen ground reads "Use area
 // unexplored"; the dev verbs' rules take it.
 TEST_F(PlacementVisibilityTest, AUseAreaOnUnseenGroundIsUnexplored) {
 	loadTestPartsStation();
@@ -1144,7 +1188,7 @@ TEST_F(PlacementVisibilityTest, AUseAreaAcrossTheSeenEdgeStandsOnlyOnSeenGround)
 }
 
 // An item moved a short way reads the ground under its own old body as open: a station slid back so its strip lies where
-// its body stood has room (rule 6), and the same spot is refused to any other item.
+// its body stood has room (rule 7), and the same spot is refused to any other item.
 TEST_F(PlacementFordTest, AStationMovedBackOverItsOwnSpotHasRoom) {
 	loadTestPartsStation();
 	placement->cancel();

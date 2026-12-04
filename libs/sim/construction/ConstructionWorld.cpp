@@ -147,6 +147,9 @@ namespace construction {
 		if (pendingExtensionOf(target) != kInvalidFoundation) {
 			return {CommitStatus::ExtensionPending, kInvalidFoundation};
 		}
+		if (pendingRemovalOf(target) != kInvalidRemoval) {
+			return {CommitStatus::RemovalPending, kInvalidFoundation};
+		}
 
 		const CommitStatus status = validateStructure(ring, target);
 		if (status != CommitStatus::Ok) {
@@ -236,8 +239,111 @@ namespace construction {
 				f.mergeTarget = kInvalidFoundation;
 			}
 		}
+		std::erase_if(removals_, [id](const FloorRemoval& removal) { return removal.target == id; });
 		++version_;
 		return true;
+	}
+
+	RemovalCommitResult ConstructionWorld::commitRemoval(FoundationId target, geometry::Ring piece, geometry::Ring outline) {
+		const Foundation* host = find(target);
+		if (host == nullptr) {
+			return {CommitStatus::UnknownFoundation, kInvalidRemoval};
+		}
+		if (host->state != FoundationState::Built) {
+			return {CommitStatus::TargetNotBuilt, kInvalidRemoval};
+		}
+		if (pendingExtensionOf(target) != kInvalidFoundation) {
+			return {CommitStatus::ExtensionPending, kInvalidRemoval};
+		}
+		if (pendingRemovalOf(target) != kInvalidRemoval) {
+			return {CommitStatus::RemovalPending, kInvalidRemoval};
+		}
+		// The piece lies on the target's own ground, so both are judged against the other foundations only.
+		if (const CommitStatus status = validateStructure(piece, target); status != CommitStatus::Ok) {
+			return {status, kInvalidRemoval};
+		}
+		if (const CommitStatus status = validateStructure(outline, target); status != CommitStatus::Ok) {
+			return {status, kInvalidRemoval};
+		}
+
+		FloorRemoval removal;
+		removal.id = nextRemovalId_++;
+		removal.target = target;
+		removal.piece = std::move(piece);
+		removal.outline = std::move(outline);
+		const RemovalId id = removal.id;
+		removals_.push_back(std::move(removal));
+		++version_;
+		return {CommitStatus::Ok, id};
+	}
+
+	CommitStatus ConstructionWorld::completeRemoval(RemovalId id) {
+		const auto it = std::find_if(removals_.begin(), removals_.end(), [id](const FloorRemoval& removal) { return removal.id == id; });
+		if (it == removals_.end()) {
+			return CommitStatus::UnknownRemoval;
+		}
+		const CommitStatus status = reshapeFoundation(it->target, it->outline);
+		if (status != CommitStatus::Ok) {
+			return status;
+		}
+		removals_.erase(it);
+		++version_;
+		return CommitStatus::Ok;
+	}
+
+	bool ConstructionWorld::removeRemoval(RemovalId id) {
+		const auto it = std::find_if(removals_.begin(), removals_.end(), [id](const FloorRemoval& removal) { return removal.id == id; });
+		if (it == removals_.end()) {
+			return false;
+		}
+		removals_.erase(it);
+		++version_;
+		return true;
+	}
+
+	RemovalId ConstructionWorld::pendingRemovalOf(FoundationId target) const {
+		if (target == kInvalidFoundation) {
+			return kInvalidRemoval;
+		}
+		for (const FloorRemoval& removal : removals_) {
+			if (removal.target == target) {
+				return removal.id;
+			}
+		}
+		return kInvalidRemoval;
+	}
+
+	const FloorRemoval* ConstructionWorld::getRemoval(RemovalId id) const {
+		const auto it = std::find_if(removals_.begin(), removals_.end(), [id](const FloorRemoval& removal) { return removal.id == id; });
+		return it == removals_.end() ? nullptr : &*it;
+	}
+
+	bool ConstructionWorld::setRemovalEntity(RemovalId id, ecs::EntityID entity) {
+		const auto it = std::find_if(removals_.begin(), removals_.end(), [id](const FloorRemoval& removal) { return removal.id == id; });
+		if (it == removals_.end()) {
+			return false;
+		}
+		it->entity = entity;
+		++version_;
+		return true;
+	}
+
+	RemovalId ConstructionWorld::removalAt(const geometry::Vec2i64& point) const {
+		for (const FloorRemoval& removal : removals_) {
+			if (geometry::pointInPolygon(point, removal.piece) == geometry::PointInPolygon::Inside) {
+				return removal.id;
+			}
+		}
+		return kInvalidRemoval;
+	}
+
+	RemovalId ConstructionWorld::removalMeeting(const geometry::Ring& ring) const {
+		for (const FloorRemoval& removal : removals_) {
+			if (geometry::ringsInteriorOverlap(ring, removal.piece)) {
+				return removal.id;
+			}
+		}
+		return kInvalidRemoval;
 	}
 
 	// ========================================================================

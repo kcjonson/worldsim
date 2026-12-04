@@ -441,6 +441,7 @@ namespace assets {
 		StyleColor drawingColor{0.549F, 0.769F, 1.0F, 1.0F};	   // placed edges and a valid segment to the snapped point
 		StyleColor subtractColor{0.706F, 0.549F, 1.0F, 1.0F};	   // the same for a Modify cut, and the outline it would leave
 		float	   fillPreviewAlpha = 0.15F;
+		float	   removalFillAlpha = 0.45F; // a part a pending removal is taking off: subtractColor at this alpha over the floor
 		float	   bandPreviewAlpha = 0.2F;
 		float	   lineWidth = 2.0F;
 		float	   guideWidth = 1.5F;

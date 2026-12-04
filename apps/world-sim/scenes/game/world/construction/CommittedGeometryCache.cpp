@@ -102,6 +102,7 @@ namespace world_sim {
 
 	void CommittedGeometryCache::rebuild(const construction::ConstructionWorld& world) {
 		foundations_.clear();
+		removals_.clear();
 		walls_.clear();
 		openings_.clear();
 		fallbackCenterlines_.clear();
@@ -132,6 +133,18 @@ namespace world_sim {
 			g.built = (f.state == ec::FoundationState::Built);
 			g.entity = f.entity;
 			foundations_.push_back(std::move(g));
+		}
+		for (const auto& removal : world.removals()) {
+			RemovalGeom part;
+			part.ring = dequantizeRing(removal.piece);
+			if (!tessellator.Tessellate(renderer::VectorPath{part.ring, true}, mesh) || mesh.indices.size() < 3) {
+				LOG_WARNING(Game, "Removal #%llu failed to tessellate, not rendered", static_cast<unsigned long long>(removal.id));
+				continue;
+			}
+			part.fillVertices = std::move(mesh.vertices);
+			part.fillIndices = std::move(mesh.indices);
+			part.aabb = boundsOf(part.ring);
+			removals_.push_back(std::move(part));
 		}
 
 		// --- Openings: oriented footprint + type-derived styling inputs -----
