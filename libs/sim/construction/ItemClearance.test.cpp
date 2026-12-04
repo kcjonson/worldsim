@@ -1,5 +1,6 @@
 #include "ItemClearance.h"
 
+#include "ConstructionValidator.h"
 #include "ConstructionWorld.h"
 #include "SnapTestFixtures.h"
 
@@ -260,4 +261,44 @@ TEST_F(ItemClearanceTest, TheToleranceIsTheSameInEitherOrder) {
 	EXPECT_TRUE(ringsMeet(square, turnedBoxDown(0.0025F)));
 	EXPECT_FALSE(ringsMeet(turnedBoxDown(0.0023F), square));
 	EXPECT_FALSE(ringsMeet(square, turnedBoxDown(0.0023F)));
+}
+
+// A cut on a built foundation is refused while an installed item or a pending install target meets the part it removes
+// (until uninstalling exists), and accepted once the item stands clear of it. While a removal is pending, an item whose
+// body would stand on the part reads "Being removed".
+TEST_F(ItemClearanceTest, AnItemOnTheCutRefusesItAndThePartBeingRemovedRefusesAnItem) {
+	const CommitResult floor =
+		walls.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}}, "Wood");
+	ASSERT_TRUE(floor.ok());
+	ASSERT_TRUE(walls.setState(floor.id, FoundationState::Built));
+	const geometry::Ring		cornerCut{millimeters(7.0F, 0.0F), millimeters(7.0F, 4.0F), millimeters(10.0F, 4.0F)};
+	const ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), walls, &items);
+
+	const ecs::EntityID box = install(kBox, {8.5F, 2.0F});
+	EXPECT_EQ(validator.validateModify(floor.id, cornerCut, true, nullptr).validation.code, ValidationCode::ItemInstalledThere);
+	EXPECT_EQ(validationReason(ValidationCode::ItemInstalledThere), "an item is installed there");
+	EXPECT_TRUE(
+		ConstructionValidator(assets::ConstructionRegistry::Get().constraints(), walls)
+			.validateModify(floor.id, cornerCut, true, nullptr)
+			.ok()
+	) << "with no item index nothing refuses it";
+
+	world.getComponent<ecs::Position>(box)->value = {3.0F, 3.0F};
+	refresh();
+	const FoundationModifyResult cut = validator.validateModify(floor.id, cornerCut, true, nullptr);
+	ASSERT_TRUE(cut.ok()) << validationReason(cut.validation.code);
+
+	const ecs::EntityID crate = world.createEntity();
+	world.addComponent<ecs::Position>(crate, ecs::Position{{1.0F, 1.0F}});
+	world.addComponent<ecs::Appearance>(crate, ecs::Appearance{kBox});
+	world.addComponent<ecs::Packaged>(crate, ecs::Packaged{glm::vec2{9.0F, 3.0F}});
+	refresh();
+	EXPECT_EQ(validator.validateModify(floor.id, cornerCut, true, nullptr).validation.code, ValidationCode::ItemInstalledThere)
+		<< "a pending install target too";
+
+	ASSERT_TRUE(walls.commitRemoval(floor.id, cut.piece, cut.outline).ok());
+	EXPECT_TRUE(bodyMeetsRemoval(walls, held(kBox, {8.5F, 2.0F})));
+	EXPECT_TRUE(bodyMeetsRemoval(walls, held(kBox, {7.0F, 2.0F}))) << "half on it";
+	EXPECT_FALSE(bodyMeetsRemoval(walls, held(kBox, {6.7F, 2.0F}))) << "flush against the cut line";
+	EXPECT_EQ(placementRefusalLabel(PlacementRefusal::BeingRemoved), "Being removed");
 }

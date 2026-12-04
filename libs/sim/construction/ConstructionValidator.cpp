@@ -1,6 +1,7 @@
 #include "ConstructionValidator.h"
 
 #include "ConstructionWorld.h"
+#include "ItemClearance.h"
 #include "OpeningGeometry.h"
 
 #include "../ecs/components/StructureBlueprint.h"
@@ -140,6 +141,52 @@ namespace construction {
 				return false;
 			};
 			return sliverFrom(a, b) || sliverFrom(b, a);
+		}
+
+		// Whether foundation outline `ring`, outside `removal`'s target, touches the edge of the part being removed that
+		// faces out of the target: the stretch of the target's ring the piece takes, away from the cut's two ends on the
+		// outline that stays. Once that floor is gone a foundation there would stand by open ground the clearance rule
+		// never judged. A shared stretch puts a vertex of `ring` on the edge, or covers the edge's midpoint.
+		bool touchesRemovedPart(const geometry::Ring& ring, const FloorRemoval& removal, const geometry::Ring& targetRing) {
+			const std::size_t pieceCorners = removal.piece.size();
+			const std::size_t ringCorners = ring.size();
+			const auto		  touching = [](const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
+				   const geometry::Vec2i64 offset = first - second;
+				   return geometry::dot(offset, offset) <= geometry::Int128::product(kFoundationTouchToleranceMm, kFoundationTouchToleranceMm);
+			};
+			for (std::size_t i = 0; i < pieceCorners; ++i) {
+				const geometry::Vec2i64& start = removal.piece[i];
+				const geometry::Vec2i64& end = removal.piece[(i + 1) % pieceCorners];
+				const geometry::Vec2i64	 middle{(start.x + end.x) / 2, (start.y + end.y) / 2};
+				if (!geometry::pointOnOutline(targetRing, middle)) {
+					continue; // a stretch of the cut chain, inside the target
+				}
+				const bool startStays = geometry::pointOnOutline(removal.outline, start);
+				const bool endStays = geometry::pointOnOutline(removal.outline, end);
+				for (const geometry::Vec2i64& corner : ring) {
+					const bool atStayingEnd = (startStays && touching(corner, start)) || (endStays && touching(corner, end));
+					if (!atStayingEnd && geometry::withinDistanceOfSegment(corner, start, end, kFoundationTouchToleranceMm)) {
+						return true;
+					}
+				}
+				for (std::size_t k = 0; k < ringCorners; ++k) {
+					if (geometry::withinDistanceOfSegment(middle, ring[k], ring[(k + 1) % ringCorners], kFoundationTouchToleranceMm)) {
+						return true;
+					}
+				}
+				// A corner of the removed part that does not stay, with an edge of `ring` running past it.
+				for (const geometry::Vec2i64& corner : {start, end}) {
+					if (geometry::pointOnOutline(removal.outline, corner)) {
+						continue;
+					}
+					for (std::size_t k = 0; k < ringCorners; ++k) {
+						if (geometry::withinDistanceOfSegment(corner, ring[k], ring[(k + 1) % ringCorners], kFoundationTouchToleranceMm)) {
+							return true;
+						}
+					}
+				}
+			}
+			return false;
 		}
 
 		// A span meeting an opening's wall at a sine below this is never far: a shallow wedge trims a band much
@@ -319,10 +366,12 @@ namespace construction {
 				return "no foundation";
 			case ValidationCode::ModifyMaterialsDelivered:
 				return "materials already delivered";
-			case ValidationCode::BuiltCannotBeCutYet:
-				return "built foundations can't be cut yet";
 			case ValidationCode::ExtensionPending:
 				return "finish the pending extension first";
+			case ValidationCode::RemovalPending:
+				return "finish the pending removal first";
+			case ValidationCode::ItemInstalledThere:
+				return "an item is installed there";
 			case ValidationCode::ExtensionNotEditable:
 				return "cancel the extension to reshape it";
 			case ValidationCode::ModifyStartOffEdge:
@@ -343,8 +392,25 @@ namespace construction {
 				return "must attach to the foundation from inside";
 			case ValidationCode::BeingDemolished:
 				return "being demolished";
+			case ValidationCode::BeingRemoved:
+				return "being removed";
 		}
 		return {};
+	}
+
+	std::vector<SegmentId> wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const geometry::Ring& outline) {
+		std::vector<SegmentId> walls;
+		for (const WallSegment& wall : world.segments()) {
+			if (wall.hostFoundation != host) {
+				continue;
+			}
+			const Vertex* start = world.getVertex(wall.v0);
+			const Vertex* end = world.getVertex(wall.v1);
+			if (start != nullptr && end != nullptr && !bandContainedInRing(start->pos, end->pos, halfThicknessMm(wall), outline)) {
+				walls.push_back(wall.id);
+			}
+		}
+		return walls;
 	}
 
 	ValidationResult ConstructionValidator::checkShape(const std::vector<geometry::Vec2i64>& ring, bool closed) const {
@@ -527,6 +593,12 @@ namespace construction {
 				return {ValidationCode::TooCloseToFoundation, 0, 0, 0.0};
 			}
 		}
+		for (const FloorRemoval& removal : world_->removals()) {
+			const Foundation* target = world_->get(removal.target);
+			if (removal.target != ignore && target != nullptr && touchesRemovedPart(ring, removal, target->ring)) {
+				return {ValidationCode::BeingRemoved, 0, 0, 0.0};
+			}
+		}
 
 		return {};
 	}
@@ -562,11 +634,11 @@ namespace construction {
 			return {ValidationCode::BeingDemolished, 0, 0, 0.0};
 		}
 		if (target->state == FoundationState::Built) {
-			if (subtract) {
-				return {ValidationCode::BuiltCannotBeCutYet, 0, 0, 0.0};
-			}
 			if (world_->pendingExtensionOf(targetId) != kInvalidFoundation) {
 				return {ValidationCode::ExtensionPending, 0, 0, 0.0};
+			}
+			if (world_->pendingRemovalOf(targetId) != kInvalidRemoval) {
+				return {ValidationCode::RemovalPending, 0, 0, 0.0};
 			}
 		} else if (!subtract && (targetBlueprint == nullptr || !targetBlueprint->shapeEditable())) {
 			return {ValidationCode::ModifyMaterialsDelivered, 0, 0, 0.0};
@@ -677,18 +749,21 @@ namespace construction {
 			return reject(result.validation);
 		}
 
+		if (subtract && target->state == FoundationState::Built && items_ != nullptr) {
+			std::vector<glm::vec2> piece;
+			piece.reserve(splice.piece.size());
+			for (const geometry::Vec2i64& point : splice.piece) {
+				const ::Foundation::Vec2 meters = geometry::dequantize(point);
+				piece.emplace_back(meters.x, meters.y);
+			}
+			if (itemMeetsArea(*items_, piece)) {
+				return rejectCode(ValidationCode::ItemInstalledThere);
+			}
+		}
+
 		// The exact complement of a wall still on its host, so no wall is left outside the outline.
 		if (subtract) {
-			for (const WallSegment& wall : world_->segments()) {
-				if (wall.hostFoundation != targetId) {
-					continue;
-				}
-				const Vertex* v0 = world_->getVertex(wall.v0);
-				const Vertex* v1 = world_->getVertex(wall.v1);
-				if (v0 != nullptr && v1 != nullptr && !bandContainedInRing(v0->pos, v1->pos, halfThicknessMm(wall), splice.outline)) {
-					result.takenWalls.push_back(wall.id);
-				}
-			}
+			result.takenWalls = wallsOutsideOutline(*world_, targetId, splice.outline);
 			for (const Opening& opening : world_->openings()) {
 				if (std::find(result.takenWalls.begin(), result.takenWalls.end(), opening.segment) != result.takenWalls.end()) {
 					result.takenOpenings.push_back(opening.id);
@@ -702,6 +777,15 @@ namespace construction {
 	}
 
 	// --- Walls --------------------------------------------------------------
+
+	bool ConstructionValidator::bandMeetsRemoval(
+		const geometry::Vec2i64& a,
+		const geometry::Vec2i64& b,
+		std::int64_t			 halfThicknessMillimeters
+	) const {
+		const geometry::Ring band = halfThicknessMillimeters > 0 ? geometry::band(a, b, halfThicknessMillimeters) : geometry::Ring{a, b};
+		return world_->removalMeeting(band) != kInvalidRemoval;
+	}
 
 	bool ConstructionValidator::bandContainedInFoundation(
 		const geometry::Vec2i64& a,
@@ -729,6 +813,9 @@ namespace construction {
 		// First point: no direction yet, so only the lower bound applies (matches foundation
 		// validatePoint otherwise: always placeable).
 		if (points.empty()) {
+			if (world_->removalAt(geometry::quantize(candidate)) != kInvalidRemoval) {
+				return {ValidationCode::BeingRemoved, 0, 0, 0.0};
+			}
 			if (const ValidationResult onOpening = checkPointClearOfOpenings(candidate); !onOpening.ok()) {
 				return {onOpening.code, 0, 0, onOpening.measuredValue};
 			}
@@ -793,6 +880,9 @@ namespace construction {
 		if (!bandContainedInFoundation(prev, cand, thickness.halfThicknessMm, host)) {
 			return {ValidationCode::NotContainedInHostFoundation, candIndex, 0, 0.0};
 		}
+		if (bandMeetsRemoval(prev, cand, thickness.halfThicknessMm)) {
+			return {ValidationCode::BeingRemoved, candIndex, 0, 0.0};
+		}
 
 		// The segment prev->candidate must leave every opening it touches its clearance.
 		if (const ValidationResult onOpening = checkSpanClearOfOpenings(points.back(), candidate, thickness, host); !onOpening.ok()) {
@@ -823,6 +913,9 @@ namespace construction {
 		// Host containment.
 		if (!bandContainedInFoundation(qa, qb, thickness.halfThicknessMm, host)) {
 			return {ValidationCode::NotContainedInHostFoundation, 0, 0, 0.0};
+		}
+		if (bandMeetsRemoval(qa, qb, thickness.halfThicknessMm)) {
+			return {ValidationCode::BeingRemoved, 0, 0, 0.0};
 		}
 
 		// The candidate footprint, built once.

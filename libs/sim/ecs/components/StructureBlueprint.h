@@ -146,6 +146,19 @@ namespace ecs {
 			return std::none_of(delivered.begin(), delivered.end(), [](const auto& entry) { return entry.second > 0; });
 		}
 
+		/// What tearing the structure down returns once the work is done: `refundPercent` of each delivered
+		/// quantity, rounded down, leaving out what rounds to nothing.
+		[[nodiscard]] std::vector<std::pair<std::string, uint32_t>> salvage(float refundPercent) const {
+			std::vector<std::pair<std::string, uint32_t>> returned;
+			for (const auto& [defName, qty] : delivered) {
+				const auto share = static_cast<uint32_t>(static_cast<float>(qty) * refundPercent / 100.0F);
+				if (share > 0) {
+					returned.emplace_back(defName, share);
+				}
+			}
+			return returned;
+		}
+
 		/// Build progress in [0, 1]. Returns 0 when workTotal == 0 (blueprint
 		/// freshly created; total has not been computed yet).
 		[[nodiscard]] float progress() const {

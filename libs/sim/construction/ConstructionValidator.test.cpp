@@ -1381,12 +1381,69 @@ TEST_F(FoundationModifyValidation, AFoundationMarkedForDemolitionIsRefused) {
 	EXPECT_TRUE(modify(kRightBump, false).ok());
 }
 
-TEST_F(FoundationModifyValidation, ABuiltCutIsRefusedForNow) {
+// A cut on a built foundation is judged like a blueprint's, and the wall over the part is listed.
+TEST_F(FoundationModifyValidation, ABuiltCutIsAcceptedWithTheWallsItTakes) {
 	world.setState(target, FoundationState::Built);
-	EXPECT_EQ(modify(kCornerCut, true).validation.code, ValidationCode::BuiltCannotBeCutYet);
-	EXPECT_EQ(validationReason(ValidationCode::BuiltCannotBeCutYet), "built foundations can't be cut yet");
-	EXPECT_EQ(ConstructionValidator(cfg, world).validateModifyTarget(target, true, &blueprint).code, ValidationCode::BuiltCannotBeCutYet)
-		<< "the state alone refuses it, before any chain";
+	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const SegmentId over =
+		world.commitSegment(geometry::quantize({1.0F, 2.0F}), geometry::quantize({9.0F, 2.0F}), "Wood", "Standard", target, world.version())
+			.id;
+	const SegmentId clear =
+		world.commitSegment(geometry::quantize({1.0F, 8.0F}), geometry::quantize({9.0F, 8.0F}), "Wood", "Standard", target, world.version())
+			.id;
+	ASSERT_NE(clear, kInvalidSegment);
+	EXPECT_TRUE(ConstructionValidator(cfg, world).validateModifyTarget(target, true, &blueprint).ok());
+	const auto result = modify(kCornerCut, true);
+	ASSERT_TRUE(result.ok()) << validationReason(result.validation.code);
+	EXPECT_EQ(result.takenWalls, std::vector<SegmentId>{over}) << "the whole segment, the stretch on the kept floor too";
+	EXPECT_EQ(wallsOutsideOutline(world, target, result.outline), result.takenWalls) << "the one rule the gate reads";
+}
+
+// One change at a time on a built foundation: a pending removal refuses an addition and a second cut, and a pending
+// extension refuses a cut, from the state alone.
+TEST_F(FoundationModifyValidation, APendingChangeRefusesTheNext) {
+	world.setState(target, FoundationState::Built);
+	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const auto cut = modify(kCornerCut, true);
+	ASSERT_TRUE(cut.ok());
+	const RemovalCommitResult removal = world.commitRemoval(target, cut.piece, cut.outline);
+	ASSERT_TRUE(removal.ok());
+	EXPECT_EQ(modify({{0.0F, 6.0F}, {3.0F, 6.0F}, {3.0F, 10.0F}}, true).validation.code, ValidationCode::RemovalPending);
+	EXPECT_EQ(modify(kRightBump, false).validation.code, ValidationCode::RemovalPending);
+	EXPECT_EQ(validationReason(ValidationCode::RemovalPending), "finish the pending removal first");
+
+	ASSERT_TRUE(world.removeRemoval(removal.id));
+	const auto addition = modify(kRightBump, false);
+	ASSERT_TRUE(addition.ok());
+	ASSERT_TRUE(world.commitExtension(target, addition.piece).ok());
+	EXPECT_EQ(modify(kCornerCut, true).validation.code, ValidationCode::ExtensionPending);
+	EXPECT_EQ(ConstructionValidator(cfg, world).validateModifyTarget(target, true, &blueprint).code, ValidationCode::ExtensionPending);
+}
+
+// While the floor of the corner is pending removal, nothing new is drawn on it: a wall's first point there, a segment whose
+// band reaches into it, and a new foundation flush against its outer edge read "being removed". A wall along the cut line on
+// the kept floor and a foundation flush against the kept part are fine.
+TEST_F(FoundationModifyValidation, APartBeingRemovedTakesNothingNew) {
+	world.setState(target, FoundationState::Built);
+	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const auto cut = modify(kCornerCut, true);
+	ASSERT_TRUE(cut.ok());
+	ASSERT_TRUE(world.commitRemoval(target, cut.piece, cut.outline).ok());
+	const assets::ThicknessPreset* standard = ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	ASSERT_NE(standard, nullptr);
+	const ConstructionValidator validator(cfg, world);
+
+	EXPECT_EQ(validator.validateWallPoint({}, {8.5F, 1.0F}, *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_TRUE(validator.validateWallPoint({}, {5.0F, 1.0F}, *standard, target).ok());
+	EXPECT_EQ(validator.validateWallPoint({{5.0F, 1.0F}}, {9.0F, 1.0F}, *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_EQ(validator.validateWallSegment({1.0F, 2.0F}, {9.0F, 2.0F}, *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_TRUE(validator.validateWallSegment({6.9F, 0.5F}, {6.9F, 3.5F}, *standard, target).ok()) << "its face on the cut line";
+	EXPECT_EQ(validationReason(ValidationCode::BeingRemoved), "being removed");
+
+	EXPECT_EQ(validator.validateRing(rect(10.0F, 0.0F, 13.0F, 3.0F)).code, ValidationCode::BeingRemoved) << "against the part's side";
+	EXPECT_EQ(validator.validateRing(rect(7.0F, -3.0F, 10.0F, 0.0F)).code, ValidationCode::BeingRemoved) << "below the part";
+	EXPECT_TRUE(validator.validateRing(rect(10.0F, 4.0F, 13.0F, 7.0F)).ok()) << "against the kept part, touching the cut's end";
+	EXPECT_TRUE(validator.validateRing(rect(0.0F, -3.0F, 7.0F, 0.0F)).ok()) << "below the kept part, touching the cut's other end";
 }
 
 // The extension is the piece alone and the built target is never touched for it: cancelled, the

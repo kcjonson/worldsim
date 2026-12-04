@@ -4,13 +4,15 @@
 
 namespace ecs {
 
-	/// The kind of structural element this entity represents.
-	/// Only Foundation is used in Epic C; Wall/Opening/Room are forward-looking.
+	/// The kind of structural element this entity represents. A FloorRemoval is the order taking a
+	/// part off a built foundation (construction::FloorRemoval, its graphId a RemovalId): demolition
+	/// work with no structure of its own.
 	enum class StructureKind {
 		Foundation,
 		Wall,
 		Opening,
 		Room,
+		FloorRemoval,
 	};
 
 	/// Links an ECS entity to its corresponding node in the ConstructionWorld
