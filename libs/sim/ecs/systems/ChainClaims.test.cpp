@@ -321,13 +321,35 @@ namespace ecs::test {
 			return nullptr;
 		}
 
-		/// Whether the colonist's trace holds a Build option of any status on `blueprint`.
+		/// The first build option (the shipped `build` work entry's) in the colonist's trace of this status, or nullptr.
+		const EvaluatedOption* buildOptionOf(EntityID colonist, OptionStatus status) const {
+			const auto build = ecs::testing::shippedEntries().findChain("build");
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				if (option.taskType == TaskType::Chain && option.chain == build && option.status == status) {
+					return &option;
+				}
+			}
+			return nullptr;
+		}
+
+		/// Whether the colonist's trace holds a build option of any status on `blueprint`.
 		bool offersBuildOf(EntityID colonist, EntityID blueprint) const {
+			const auto	build = ecs::testing::shippedEntries().findChain("build");
 			const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 			return std::any_of(options.begin(), options.end(), [&](const EvaluatedOption& option) {
-				return option.taskType == TaskType::Build && option.buildBlueprintEntityId == blueprint;
+				const GoalTask* goal = option.chainGoalId != 0 ? GoalTaskRegistry::Get().getGoal(option.chainGoalId) : nullptr;
+				return option.taskType == TaskType::Chain && option.chain == build && goal != nullptr && goal->destinationEntity == blueprint;
 			});
 		}
+
+		/// The builder spot the colonist's build holds, by its index; kAnySlot for a build that holds none, or no build.
+		uint16_t spotOf(EntityID colonist) {
+			const ChainTarget& source = getTask(colonist)->chain.source;
+			return running(colonist, "build") && source.claimKind == assets::ClaimKind::Slot ? static_cast<uint16_t>(source.key) : kAnySlot;
+		}
+
+		/// The blueprint the colonist's build works on; kInvalidEntity for no build.
+		EntityID buildingOf(EntityID colonist) { return running(colonist, "build") ? getTask(colonist)->chain.destination.entity : kInvalidEntity; }
 
 		size_t indexedClaimsOf(EntityID colonist) const {
 			size_t count = 0;
@@ -3799,17 +3821,17 @@ namespace ecs::test {
 		std::array<EntityID, 3> holders{kInvalidEntity, kInvalidEntity, kInvalidEntity};
 		for (const EntityID colonist : {colonists[0], colonists[1], colonists[2]}) {
 			const Task& task = *getTask(colonist);
-			ASSERT_EQ(task.type, TaskType::Build) << "colonist " << colonist;
-			ASSERT_LT(task.builderSlot, spots.size());
-			EXPECT_EQ(holders[task.builderSlot], kInvalidEntity) << "two builders on spot " << task.builderSlot;
-			holders[task.builderSlot] = colonist;
-			EXPECT_EQ(task.targetPosition, spots[task.builderSlot]) << "no mesh: he works from the spot itself";
-			EXPECT_EQ(spotHolder(site.blueprint, task.builderSlot), colonist);
+			ASSERT_TRUE(running(colonist, "build")) << "colonist " << colonist;
+			ASSERT_LT(spotOf(colonist), spots.size());
+			EXPECT_EQ(holders[spotOf(colonist)], kInvalidEntity) << "two builders on spot " << spotOf(colonist);
+			holders[spotOf(colonist)] = colonist;
+			EXPECT_EQ(task.targetPosition, spots[spotOf(colonist)]) << "no mesh: he works from the spot itself";
+			EXPECT_EQ(spotHolder(site.blueprint, spotOf(colonist)), colonist);
 		}
-		EXPECT_EQ(getTask(colonists[0])->builderSlot, 1U) << "the nearest spot to the first to decide";
+		EXPECT_EQ(spotOf(colonists[0]), 1U) << "the nearest spot to the first to decide";
 
-		EXPECT_NE(getTask(colonists[3])->type, TaskType::Build);
-		const EvaluatedOption* reserved = optionOf(colonists[3], TaskType::Build, OptionStatus::Reserved);
+		EXPECT_FALSE(running(colonists[3], "build"));
+		const EvaluatedOption* reserved = buildOptionOf(colonists[3], OptionStatus::Reserved);
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_NE(std::find(holders.begin(), holders.end(), reserved->reservedBy), holders.end());
 	}
@@ -3821,13 +3843,13 @@ namespace ecs::test {
 		const Site					 site = buildSite({0.0F, 6.0F}, spots);
 		const EntityID				 builder = createColonist({-1.0F, 0.0F});
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
-		ASSERT_EQ(getTask(builder)->builderSlot, 0U);
+		ASSERT_TRUE(running(builder, "build"));
+		ASSERT_EQ(spotOf(builder), 0U);
 		const uint64_t instance = getTask(builder)->instanceId;
 
 		world->getComponent<Position>(builder)->value = {2.0F, 5.0F};
 		decide(builder);
-		EXPECT_EQ(getTask(builder)->builderSlot, 0U);
+		EXPECT_EQ(spotOf(builder), 0U);
 		EXPECT_EQ(getTask(builder)->instanceId, instance) << "kept as the same task";
 		EXPECT_EQ(getTask(builder)->targetPosition, spots[0]);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), builder);
@@ -3842,9 +3864,9 @@ namespace ecs::test {
 		const EntityID	builder = createColonist({0.0F, 0.0F});
 		const EntityID	waiting = createColonist({0.5F, 0.0F});
 		decideAll({builder, waiting});
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
-		ASSERT_NE(getTask(waiting)->type, TaskType::Build);
-		const EvaluatedOption* reserved = optionOf(waiting, TaskType::Build, OptionStatus::Reserved);
+		ASSERT_TRUE(running(builder, "build"));
+		ASSERT_FALSE(running(waiting, "build"));
+		const EvaluatedOption* reserved = buildOptionOf(waiting, OptionStatus::Reserved);
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_EQ(reserved->reservedBy, builder);
 
@@ -3853,8 +3875,8 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(builder)->get(NeedType::Hunger).value = 5.0F;
 		decideAll({builder, waiting});
 		ASSERT_TRUE(running(builder, "human/fetch_food"));
-		ASSERT_EQ(getTask(waiting)->type, TaskType::Build);
-		EXPECT_EQ(getTask(waiting)->builderSlot, 0U);
+		ASSERT_TRUE(running(waiting, "build"));
+		EXPECT_EQ(spotOf(waiting), 0U);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), waiting);
 	}
 
@@ -3867,8 +3889,8 @@ namespace ecs::test {
 		const EntityID second = createColonist({0.5F, 0.0F});
 		decideAll({first, second});
 		for (const EntityID colonist : {first, second}) {
-			ASSERT_EQ(getTask(colonist)->type, TaskType::Build);
-			EXPECT_EQ(getTask(colonist)->builderSlot, kAnySlot);
+			ASSERT_TRUE(running(colonist, "build"));
+			EXPECT_EQ(spotOf(colonist), kAnySlot);
 			EXPECT_EQ(getTask(colonist)->targetPosition, centre);
 			EXPECT_EQ(indexedClaimsOf(colonist), 0U);
 		}
@@ -3882,13 +3904,13 @@ namespace ecs::test {
 		const Site					 site = buildSite({0.0F, 6.0F}, spots);
 		const EntityID				 builder = createColonist({4.0F, 0.0F});
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->builderSlot, 2U);
+		ASSERT_EQ(spotOf(builder), 2U);
 		const uint64_t instance = getTask(builder)->instanceId;
 
 		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = {{4.2F, 6.0F}};
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
-		EXPECT_EQ(getTask(builder)->builderSlot, 0U);
+		ASSERT_TRUE(running(builder, "build"));
+		EXPECT_EQ(spotOf(builder), 0U);
 		EXPECT_NE(getTask(builder)->instanceId, instance) << "a fresh pick, not the same task";
 		EXPECT_EQ(getTask(builder)->targetPosition, glm::vec2(4.2F, 6.0F));
 		EXPECT_EQ(spotHolder(site.blueprint, 0), builder);
@@ -3904,14 +3926,14 @@ namespace ecs::test {
 		const Site		site = buildSite({0.0F, 7.0F}, {spot});
 		const EntityID	builder = createColonist({0.0F, 0.0F});
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
+		ASSERT_TRUE(running(builder, "build"));
 		ASSERT_EQ(spotHolder(site.blueprint, 0), builder);
 		world->getComponent<Position>(builder)->value = spot;
 		getTask(builder)->state = TaskState::Arrived;
 		actions->update(0.25F);
 		actions->update(0.25F);
 		auto* blueprint = world->getComponent<StructureBlueprint>(site.blueprint);
-		ASSERT_EQ(world->getComponent<Action>(builder)->type, ActionType::Build);
+		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(builder), "build"));
 		ASSERT_GT(blueprint->workDone, 0.0F);
 
 		blueprint->demolishing = true;
@@ -3925,7 +3947,7 @@ namespace ecs::test {
 			world->update(0.016F);
 			EXPECT_FALSE(offersBuildOf(builder, site.blueprint)) << "update " << update;
 			const Task& task = *getTask(builder);
-			if (task.type == TaskType::Build) {
+			if (running(builder, "build")) {
 				EXPECT_EQ(buildEndedAt, -1) << "Build selected again at update " << update;
 				EXPECT_EQ(task.instanceId, buildInstance) << "update " << update;
 			} else {
@@ -3950,9 +3972,71 @@ namespace ecs::test {
 		decide(colonist);
 		EXPECT_FALSE(offersBuildOf(colonist, demolished.blueprint));
 		EXPECT_TRUE(offersBuildOf(colonist, standing.blueprint));
-		ASSERT_EQ(getTask(colonist)->type, TaskType::Build);
-		EXPECT_EQ(getTask(colonist)->buildBlueprintEntityId, standing.blueprint);
+		ASSERT_TRUE(running(colonist, "build"));
+		EXPECT_EQ(buildingOf(colonist), standing.blueprint);
 		EXPECT_EQ(spotHolder(demolished.blueprint, 0), kInvalidEntity);
+	}
+
+	// A builder still walking to a site when it is ordered demolished lets it go at his next decision, though its Build
+	// goal is still Available: no work is left to hold him to it, and his spot is free.
+	TEST_F(ChainClaimsTest, AWalkingBuilderLetsGoOfASiteOrderedDemolishedAtHisNextDecision) {
+		const Site	   site = buildSite({0.0F, 21.0F}, {{0.0F, 20.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		decide(builder);
+		ASSERT_TRUE(running(builder, "build"));
+		ASSERT_EQ(getTask(builder)->state, TaskState::Moving);
+		ASSERT_EQ(spotHolder(site.blueprint, 0), builder);
+
+		world->getComponent<StructureBlueprint>(site.blueprint)->demolishing = true;
+		decide(builder);
+		ASSERT_EQ(GoalTaskRegistry::Get().getGoal(site.umbrella)->status, GoalStatus::Available) << "still in the gap";
+		EXPECT_FALSE(running(builder, "build"));
+		EXPECT_EQ(spotHolder(site.blueprint, 0), kInvalidEntity);
+	}
+
+	// A build is committed work scored with the colonist's Construction skill and not raised by its goal's age, at the
+	// distance of the structure's own place, not of the spot he works it from; it reads "Building structure", and its
+	// card "Building".
+	TEST_F(ChainClaimsTest, ABuildIsCommittedWorkScoredBySkillNotAgeAtItsStructuresDistance) {
+		ai->update(600.0F); // the goals made next are ten minutes old to the decision
+		ASSERT_GT(assets::PriorityConfig::Get().calculateTaskAgeBonus(600.0F), 0) << "test setup: an aging option would rise";
+		buildSite({0.0F, 6.0F}, {{-2.0F, 6.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Skills		   skills;
+		skills.setLevel("Construction", 5.0F);
+		world->addComponent<Skills>(colonist, skills);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "build"));
+		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+		ASSERT_NE(selected, nullptr);
+		EXPECT_EQ(selected->tier, assets::PriorityConfig::Get().decisionRungs().committedWork);
+		EXPECT_FLOAT_EQ(selected->skillLevel, 5.0F);
+		EXPECT_EQ(selected->skillBonus, 50);
+		EXPECT_EQ(selected->taskAgeBonus, 0);
+		EXPECT_FLOAT_EQ(selected->distanceToTarget, 6.0F) << "the structure's place, 6 m off, not the spot's 6.3 m";
+		EXPECT_EQ(describeOption(*world, *selected), "Building structure");
+		const std::string* card = ai->workCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Building");
+	}
+
+	// A foundation's spots read Reserved only while others hold every one of them, and the row names the holder of the
+	// first spot, not of the one nearest the colonist.
+	TEST_F(ChainClaimsTest, AFoundationsSpotsAllHeldReadReservedNamingTheFirstSpotsHolder) {
+		const std::vector<glm::vec2>  spots{{-2.0F, 6.0F}, {0.0F, 6.0F}, {2.0F, 6.0F}};
+		const Site					  site = buildSite({0.0F, 6.0F}, spots);
+		const std::array<EntityID, 3> builders{createColonist({0.0F, 0.0F}), createColonist({0.5F, 0.0F}), createColonist({-0.5F, 0.0F})};
+		decideAll({builders[0], builders[1], builders[2]});
+		ASSERT_EQ(spotHolder(site.blueprint, 1), builders[0]);
+		ASSERT_EQ(spotHolder(site.blueprint, 2), builders[1]);
+		ASSERT_EQ(spotHolder(site.blueprint, 0), builders[2]);
+
+		// As near the first's spot (1) as the second's (2): either could be named, and the first spot's holder is.
+		const EntityID late = createColonist({1.0F, 0.0F});
+		decide(late);
+		const EvaluatedOption* reserved = buildOptionOf(late, OptionStatus::Reserved);
+		ASSERT_NE(reserved, nullptr);
+		EXPECT_EQ(reserved->reservedBy, builders[2]);
 	}
 
 	// A structure ordered demolished with `workDone` of its work left to undo, and its Available Deconstruct goal (what
@@ -5386,8 +5470,8 @@ namespace ecs::test {
 
 		const Site site = buildSite({1.0F, 2.0F}, spots);
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
-		EXPECT_EQ(getTask(builder)->builderSlot, 1U);
+		ASSERT_TRUE(running(builder, "build"));
+		EXPECT_EQ(spotOf(builder), 1U);
 		EXPECT_EQ(getTask(builder)->targetPosition, *standPoint);
 		EXPECT_EQ(spotHolder(site.blueprint, 1), builder);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), kInvalidEntity);
@@ -5429,15 +5513,61 @@ namespace ecs::test {
 		const Site site = buildSite({1.0F, 2.0F}, spots);
 		decideAll({first, second, narrow});
 		for (const EntityID colonist : {first, second, narrow}) {
-			ASSERT_EQ(getTask(colonist)->type, TaskType::Build) << "colonist " << colonist;
+			ASSERT_TRUE(running(colonist, "build")) << "colonist " << colonist;
 		}
-		EXPECT_EQ(getTask(first)->builderSlot, 1U);
+		EXPECT_EQ(spotOf(first), 1U);
 		EXPECT_EQ(getTask(first)->targetPosition, *nextStand);
-		EXPECT_EQ(getTask(second)->builderSlot, 2U);
+		EXPECT_EQ(spotOf(second), 2U);
 		EXPECT_EQ(getTask(second)->targetPosition, *farStand);
-		EXPECT_EQ(getTask(narrow)->builderSlot, 0U);
+		EXPECT_EQ(spotOf(narrow), 0U);
 		EXPECT_EQ(getTask(narrow)->targetPosition, *narrowStand);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), narrow);
+	}
+
+	// The site above with its first spot on the wall: once a builder holds the other, a second of his radius finds one
+	// spot free but not serving him and the other held. That is no source for him, not Reserved: Reserved is every spot
+	// held by others.
+	TEST_F(ClaimsOnRealRoutesTest, AFreeSpotThatDoesNotServeHimMakesTheBuildNoSourceNotReserved) {
+		const auto wall =
+			construction.commitSegment({1000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+		ASSERT_TRUE(wall.ok());
+		for (const auto id : wall.createdSegments) {
+			construction.setSegmentState(id, construction::FoundationState::Built);
+		}
+		const EntityID first = createColonist({0.0F, -3.0F});
+		const EntityID second = createColonist({-0.5F, -3.0F});
+		nav->finishPendingBuilds();
+		world->update(kTick);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+
+		const Site site = buildSite({1.0F, 2.0F}, {{2.0F, 0.0F}, {2.0F, 0.7F}});
+		decideAll({first, second});
+		ASSERT_EQ(spotHolder(site.blueprint, 1), first);
+		EXPECT_FALSE(running(second, "build"));
+		EXPECT_NE(buildOptionOf(second, OptionStatus::NoSource), nullptr);
+		EXPECT_EQ(buildOptionOf(second, OptionStatus::Reserved), nullptr);
+	}
+
+	// A foundation whose own place holds a route verdict of his, its one spot clear of any: he works it from the spot.
+	// The place itself is never walked to, so it is not tested.
+	TEST_F(ClaimsOnRealRoutesTest, ASiteWhosePlaceHeCannotReachIsBuiltFromASpotHeCan) {
+		const EntityID builder = createColonist({0.0F, -3.0F});
+		nav->finishPendingBuilds();
+		world->update(kTick);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const glm::vec2 centre{6.0F, 0.0F};
+		world->getComponent<SourceReachMemo>(builder)->recordVerdict(
+			hashWorldEntity(centre, 0),
+			{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(builder)->beliefVersion}, 0
+		);
+
+		const Site site = buildSite(centre, {{4.0F, 0.0F}});
+		decide(builder);
+		ASSERT_TRUE(running(builder, "build"));
+		EXPECT_EQ(spotOf(builder), 0U);
+		EXPECT_EQ(spotHolder(site.blueprint, 0), builder);
 	}
 
 	// A hungry colonist in a walled room knows three berry piles; the nearest lies in the room's inner corner, closer

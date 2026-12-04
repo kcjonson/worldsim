@@ -154,7 +154,6 @@ context and target the rows act on:
 
 ```cpp
 // Good - factory with meaningful name and clear parameters
-auto action = Action::Build(actionEntries, blueprintEntityId, blueprintPos, skillLevel);
 auto action = Action::Craft(actionEntries, recipeDefName, stationId, stationPos, workAmount, inputs, outputs);
 
 // Avoid - constructor with many parameters (no longer valid)

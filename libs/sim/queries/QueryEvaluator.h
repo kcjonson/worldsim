@@ -10,6 +10,7 @@
 
 #include <conditions/RowConditions.h>
 
+#include <construction/WallStand.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
 
@@ -72,9 +73,40 @@ namespace queries {
 		glm::vec2				   destinationPosition{0.0F, 0.0F};
 		uint32_t				   item = 0;
 		uint8_t					   destinationPriority = 0;
+		/// A foundation's builder spots, each a numbered slot on the destination.
 		std::span<const glm::vec2> builderSpots;
+		/// The sides of a wall its builders may stand on, when it has no builder spots.
+		std::span<const construction::WallStand> wallStands;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
+	};
+
+	/// Where builders stand to work a goal's spots and a wall's sides. The stand point depends on the place and the
+	/// builder's radius, not on who asks, so the mesh is asked once per goal, spot or side, and radius while it is kept
+	/// (one update), the first time a creature needs it. A spot's is the mesh's nearest point its disc fits, when that
+	/// lies less than half the way to the goal's nearest other spot (a lone spot has no limit), so two spots never share
+	/// one; a side's is ecs::wallStandPoint. None when the place cannot be served.
+	class BuilderStands {
+	  public:
+		void clear() { asked.clear(); }
+		[[nodiscard]] std::optional<glm::vec2>
+		spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
+		[[nodiscard]] std::optional<glm::vec2>
+		side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
+
+		/// A spot's stand point, asked of the mesh with nothing kept.
+		[[nodiscard]] static std::optional<glm::vec2>
+		spotStand(std::span<const glm::vec2> spots, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
+
+	  private:
+		struct Asked {
+			uint64_t				 goalId = 0;
+			bool					 side = false;
+			std::size_t				 index = 0;
+			float					 agentRadius = 0.0F;
+			std::optional<glm::vec2> point;
+		};
+		std::vector<Asked> asked;
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
@@ -154,6 +186,9 @@ namespace queries {
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
 		std::optional<uint64_t> keepKey;
+		/// The goal's builder spot the creature holds, by its index: asked first and taken alone when it survives, as the
+		/// kept target is.
+		std::optional<uint16_t> keepSpot;
 		DefinitionGate			gate{};
 	};
 
@@ -191,6 +226,9 @@ namespace queries {
 		/// The deciding creature's route ends, read and filled by every query of one decision; none asks each
 		/// evaluation afresh. Valid only while every request it serves stands at one position with one radius.
 		RouteEnds* routeEnds = nullptr;
+		/// The stand points of the goals' spots and sides, kept for every creature deciding in one update; none asks the
+		/// mesh at each evaluation.
+		BuilderStands* builderStands = nullptr;
 	};
 
 	enum class CandidateKind : uint8_t { Thing, StorageContainer, Mover, Place, Destination, Spot };

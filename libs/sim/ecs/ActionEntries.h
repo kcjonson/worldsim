@@ -21,7 +21,6 @@
 //   carries it); `on="harvestable"`.
 // - craft (Craft): `workFrom="job"`; one `<craft>`.
 // - deposit (Deposit): `seconds`; one `<put>`.
-// - build (Build): open-ended; one `<work rate direction>`, up, the rate the skill whose level sets the work rate.
 //
 // Every other entry, the ones chains run, is checked by the engine's rules only and read as written. Any other effect,
 // attribute, or value is refused.
@@ -140,7 +139,6 @@ namespace ecs {
 		Harvest,
 		Craft,
 		Deposit,
-		Build,
 		Count
 	};
 
@@ -166,7 +164,6 @@ namespace ecs {
 		[[nodiscard]] const ActionValues& harvest() const { return of(FactoryAction::Harvest); }
 		[[nodiscard]] const ActionValues& craft() const { return of(FactoryAction::Craft); }
 		[[nodiscard]] const ActionValues& deposit() const { return of(FactoryAction::Deposit); }
-		[[nodiscard]] const ActionValues& build() const { return of(FactoryAction::Build); }
 	};
 
 	struct ActionEntriesLoad {

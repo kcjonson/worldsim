@@ -641,14 +641,6 @@ private:
 	/// Start a crafting action on the task's recipe, as craftReady lets it.
 	void startCraftAction(struct Task& task, struct Action& action);
 
-	/// Start a Build action on the task's blueprint, once the `<work>` guards let it start.
-	/// Reads the builder's level in the work row's skill to scale the work rate. @param entity is the builder.
-	void startBuildAction(
-		EntityID entity,
-		struct Task& task,
-		struct Action& action
-	);
-
 	/// `<work>` paying along: advance the work on the action's blueprint by the rate of the skill level it started
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the
 	/// construction guards each tick: a builder arriving after completion, or at a site ordered demolished, or at a
@@ -667,8 +659,11 @@ private:
 
 	/// What completing the wall `blueprintEntity` closes, worked out again when the topology has changed.
 	const construction::WallClosure& wallClosure(EntityID blueprintEntity, construction::SegmentId segment);
-	/// Whether `task` is a Build on a wall blueprint.
-	[[nodiscard]] bool buildsAWall(const struct Task& task) const;
+	/// The structure `task` raises, at work or on the way: a work chain whose acting `<work>` counts up, the target
+	/// that step acts on; none for any other task.
+	[[nodiscard]] EntityID raisedBy(const struct Task& task) const;
+	/// Whether `task` raises a wall.
+	[[nodiscard]] bool raisesAWall(const struct Task& task) const;
 	/// Drop what is kept for a wall: its hold toast and its closure. Done as it completes, and in update for
 	/// walls that are gone or complete.
 	void forgetWall(EntityID blueprintEntity);

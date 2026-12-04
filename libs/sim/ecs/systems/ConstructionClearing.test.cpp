@@ -340,6 +340,9 @@ namespace ecs::test {
 	// colonist then builds it.
 	TEST_F(FootprintClearingTest, SiteIsClearedSuppliedWithTwoMaterialsAndBuilt) {
 		world->registerSystem<TimeSystem>(); // the bush regrows on the game clock
+		// The build is the shipped work entry's.
+		chains = ecs::testing::WiredChains::of(ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary());
+		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
 		auto& blueprint = *world->getComponent<StructureBlueprint>(site);
 		blueprint.required = {{"Wood", 10}, {"Berry", 3}};
 		const glm::vec2 blocker{2.0F, 2.0F};

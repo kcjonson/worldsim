@@ -266,8 +266,8 @@ namespace ecs {
 		/// Build umbrella+children for the entity are dropped first (it's being torn down, not
 		/// built). Returns void; it drives the Deconstruct goal as a side effect.
 		///
-		/// Edge case: a blueprint with workDone <= 0 has no work to undo (startBuildAction would
-		/// reject it), so there is nothing for a colonist to deconstruct. Such a structure is
+		/// Edge case: a blueprint with workDone <= 0 has no work to undo (the `<work>` guards would
+		/// refuse it), so there is nothing for a colonist to deconstruct. Such a structure is
 		/// removed immediately via the deconstructed-completion callback (the SAME removal path a
 		/// worked deconstruct fires on completion), instead of emitting an un-actionable goal. Its
 		/// staged materials are dumped here at order-time (100%, delivered[] cleared) rather than at

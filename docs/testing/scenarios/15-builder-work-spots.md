@@ -1,7 +1,7 @@
 # Scenario 15: Builder work spots
 
 **Status:** draft  
-**Last verified:** 2026-11-20
+**Last verified:** 2026-12-04, steps 1 to 3 on 4 m x 5 m footprints at the landing (-16, -24) to (-12, -19) and its neighbours in place of the Setup's, five colonists, game time stopped with `time?speed=0` in place of pausing (three built from three points just inside the edge, the others read the build Reserved; one removed, a waiting colonist took his spot). 2026-11-20
 
 A foundation has 1 builder spot plus 1 per 10 m2 of area; each builder stands at its own spot just
 inside the edge, and the colonists past the last spot do other work. When a builder is removed, a
@@ -33,9 +33,9 @@ one).
 
 1. Blueprint the foundation (`/api/dev/foundation?pts=<FX0>,<FY0>;<FX1>,<FY0>;<FX1>,<FY1>;<FX0>,<FY1>&material=Wood&built=0`), give the site its wood (`/api/dev/give?material=Wood&n=40&where=site`), and resume (`/api/control?action=resume`): `what=construction` shows `phase` `Clearing` at first (for longer if a tree stands on the footprint), then `UnderConstruction`.
 
-2. Poll `what=colonists` about twice a second: three colonists reach `action` Build, each at a different point just inside the foundation's edge (x, y); the other two are not building. A builder is any colonist whose `action` is Build; note their ids.
+2. Poll `what=colonists` about twice a second: three colonists reach `action` `build`, each at a different point just inside the foundation's edge (x, y); the other two are not building. A builder is any colonist whose `action` is `build`; note their ids.
 
-3. Within a few seconds of three building (the whole build takes about ten), pause, then remove one builder (`/api/dev/kill?colonist=<id>`) and resume: within a few seconds one of the waiting colonists shows Build at a point just inside the edge, near the freed one and distinct from the other two, so there are three builders again, never four, until the foundation is `Complete`. If it completes before you can pause, start over.
+3. Within a few seconds of three building (the whole build takes about ten), pause, then remove one builder (`/api/dev/kill?colonist=<id>`) and resume: within a few seconds one of the waiting colonists shows `build` at a point just inside the edge, near the freed one and distinct from the other two, so there are three builders again, never four, until the foundation is `Complete`. If it completes before you can pause, start over.
 
 ---
 
@@ -43,7 +43,7 @@ one).
 
 ```
 GET /api/state?what=colonists
-  -> exactly three have action Build while the foundation is UnderConstruction
+  -> exactly three have action build while the foundation is UnderConstruction
   -> their x, y are three distinct points, each just inside the foundation's edge
 ```
 

@@ -1,7 +1,6 @@
 #include "AIDecisionSystem.h"
 
 #include "GoalSystemHelpers.h"
-#include "WallStandPoint.h"
 
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
@@ -63,14 +62,12 @@ namespace ecs {
 
 	namespace {
 
-		/// Whether `task` is colony work: a work chain, or a hand-written craft, build, harvest, or haul (a carry-in
-		/// included).
+		/// Whether `task` is colony work: a work chain, or a hand-written craft, harvest, or haul (a carry-in included).
 		[[nodiscard]] bool isColonyWork(const Task& task) {
 			switch (task.type) {
 				case TaskType::Harvest:
 				case TaskType::Craft:
 				case TaskType::Haul:
-				case TaskType::Build:
 					return true;
 				case TaskType::Chain:
 					return task.chain.entryKind == ChainEntryKind::Work;
@@ -138,8 +135,6 @@ namespace ecs {
 					return &actions.craft();
 				case TaskType::Harvest:
 					return &actions.harvest();
-				case TaskType::Build:
-					return &actions.build();
 				case TaskType::None:
 					return nullptr;
 				case TaskType::Chain:
@@ -185,19 +180,16 @@ namespace ecs {
 		/// Skill names for work types
 		constexpr const char* kSkillFarming = "Farming";
 		constexpr const char* kSkillCrafting = "Crafting";
-		constexpr const char* kSkillConstruction = "Construction";
 
-		/// The bonus of each skill a work option scores with, looked up once per decision.
+		/// The bonus of each skill a hand-written work option scores with, looked up once per decision.
 		struct WorkSkills {
 			SkillBonus farming;
 			SkillBonus crafting;
-			SkillBonus construction;
 
 			[[nodiscard]] static WorkSkills of(const Skills* skills) {
 				static const std::string kFarming = kSkillFarming;
 				static const std::string kCrafting = kSkillCrafting;
-				static const std::string kConstruction = kSkillConstruction;
-				return {SkillBonus::of(skills, kFarming), SkillBonus::of(skills, kCrafting), SkillBonus::of(skills, kConstruction)};
+				return {SkillBonus::of(skills, kFarming), SkillBonus::of(skills, kCrafting)};
 			}
 		};
 
@@ -210,14 +202,13 @@ namespace ecs {
 		///
 		///   Haul/Harvest: servesActiveWorkOrder  -> committed_work (incl. mid-chain provisioning)
 		///                 else                   -> opportunistic_work (stocking and opportunistic)
-		///   Craft/Build                          -> committed_work
+		///   Craft                                -> committed_work
 		[[nodiscard]] uint8_t classifyTier(const EvaluatedOption& option, const assets::DecisionRungs& rungs) {
 			switch (option.taskType) {
 				case TaskType::Haul:
 				case TaskType::Harvest:
 					return option.servesActiveWorkOrder ? rungs.committedWork : rungs.opportunisticWork;
 				case TaskType::Craft:
-				case TaskType::Build:
 					return rungs.committedWork;
 				case TaskType::None:
 					return rungs.idle;
@@ -249,8 +240,6 @@ namespace ecs {
 				case TaskType::Harvest:
 					return option.harvestTargetKey == currentTask.harvestTargetKey &&
 						   option.harvestGoalId == currentTask.harvestGoalId;
-				case TaskType::Build:
-					return option.buildBlueprintEntityId == currentTask.buildBlueprintEntityId;
 				case TaskType::Chain:
 					return option.chainOffer < offers.size() && chainMatches(offers[option.chainOffer], currentTask);
 				default:
@@ -1328,69 +1317,6 @@ namespace ecs {
 			goalRegistry.forEachGoalOfType(GoalType::Clear, offerCut);
 		}
 
-		/// How far a builder spot's stand point may sit from the spot: half the way to the nearest other spot,
-		/// so two spots never snap to one stand point. A lone spot has no other and no limit.
-		[[nodiscard]] float builderSpotSlack(std::span<const glm::vec2> spots, std::size_t spot) {
-			float nearest = std::numeric_limits<float>::max();
-			for (std::size_t other = 0; other < spots.size(); ++other) {
-				if (other != spot) {
-					nearest = std::min(nearest, glm::distance(spots[spot], spots[other]));
-				}
-			}
-			return spots.size() < 2 ? nearest : 0.5F * nearest;
-		}
-
-		/// Evaluate build options by querying Build goals from GoalTaskRegistry.
-		/// Goal-driven: ConstructionSystem emits a Build goal once a blueprint's materials are
-		/// staged. We surface it only while the blueprint is actually UnderConstruction (the
-		/// phase ActionSystem's Build action requires), targeting the goal's work slot.
-		void evaluateBuildOptions(
-			std::span<const SharedWork::Site> sites, const glm::vec2& position, const WorkSkills& skills, const ClaimIndex& claims,
-			ClaimExclusion self, DecisionTrace& trace
-		) {
-			for (const SharedWork::Site& site : sites) {
-				EvaluatedOption buildOption;
-				buildOption.taskType = TaskType::Build;
-				buildOption.needType = NeedType::Count;
-				buildOption.needValue = 100.0F;
-				buildOption.threshold = 0.0F;
-				buildOption.targetPosition = site.position;
-				buildOption.distanceToTarget = glm::distance(position, site.position);
-				buildOption.buildBlueprintEntityId = site.blueprint;
-				buildOption.tiebreakId = site.goalId;
-				// A blueprint reaches this option only when fully provisioned and UnderConstruction:
-				// the build is committed work. Floor its priority above an idle wander so a far site's
-				// distance penalty can't drop it below the wander and strand the ready foundation
-				// (the abandonment bug: provision 18/18 wood, then wander off and never build).
-				buildOption.servesActiveWorkOrder = true;
-				buildOption.status = OptionStatus::Available;
-				// A foundation takes one builder a spot. With every spot held by others it is taken, as a station
-				// is; which free spot this colonist works from is settled at selection, where the mesh is asked.
-				if (!site.builderSpots.empty()) {
-					std::optional<ClaimHolder> firstHolder;
-					bool					   anyFree = false;
-					for (std::size_t spot = 0; spot < site.builderSpots.size() && !anyFree; ++spot) {
-						const auto holder = claims.slotHolder(
-							{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(site.blueprint)}, static_cast<uint16_t>(spot), self
-						);
-						anyFree = !holder.has_value();
-						if (holder.has_value() && !firstHolder.has_value()) {
-							firstHolder = holder;
-						}
-					}
-					if (!anyFree) {
-						buildOption.status = OptionStatus::Reserved;
-						buildOption.reservedBy = firstHolder->colonist;
-					}
-				}
-
-				applySkill(buildOption, skills.construction);
-				buildOption.reason = "Building structure";
-
-				trace.options.push_back(std::move(buildOption));
-			}
-		}
-
 	} // namespace
 
 	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
@@ -1483,7 +1409,6 @@ namespace ecs {
 
 	void SharedWork::invalidate() {
 		stationsBuilt = false;
-		buildSitesBuilt = false;
 		pullEntries.clear();
 		pullList.clear();
 	}
@@ -1528,77 +1453,6 @@ namespace ecs {
 			stationList.push_back({.entity = stationEntity, .position = stationPos.value, .recipeDefName = nextJob->recipeDefName, .hasAllInputs = hasAllInputs});
 		}
 		return stationList;
-	}
-
-	const std::vector<SharedWork::Site>& SharedWork::buildSites(World& world) {
-		if (buildSitesBuilt) {
-			return buildList;
-		}
-		buildSitesBuilt = true;
-		buildList.clear();
-		// Surfaced only while the blueprint is UnderConstruction and not ordered demolished, what the Build
-		// action requires. The order leaves the goal Available until ConstructionSystem's next pass removes it.
-		GoalTaskRegistry::Get().forEachGoalOfType(GoalType::Build, [&](const GoalTask& goal) {
-			if (goal.status != GoalStatus::Available) {
-				return;
-			}
-			const auto* blueprint = world.getComponent<StructureBlueprint>(goal.destinationEntity);
-			if (blueprint == nullptr || blueprint->phase != StructureBlueprint::BuildPhase::UnderConstruction || blueprint->demolishing) {
-				return; // not ready to build (cleared/awaiting materials/complete) or ordered demolished
-			}
-			buildList.push_back({.goalId = goal.id,
-								 .blueprint = goal.destinationEntity,
-								 .position = goal.destinationPosition,
-								 .builderSpots = goal.builderSpots,
-								 .wallStands = goal.wallStands,
-								 .spotSlack = std::vector<float>(goal.builderSpots.size(), -1.0F)});
-		});
-		return buildList;
-	}
-
-	namespace {
-		// A site's stands for builders of `agentRadius`, `count` of them, made the first time that radius asks.
-		std::vector<SharedWork::Site::SpotStand>& standsAtRadius(std::vector<SharedWork::Site::StandsAtRadius>& byRadius, float agentRadius, std::size_t count) {
-			const auto sameRadius = [&](const SharedWork::Site::StandsAtRadius& memo) { return memo.agentRadius == agentRadius; };
-			auto	   atRadius = std::find_if(byRadius.begin(), byRadius.end(), sameRadius);
-			if (atRadius == byRadius.end()) {
-				byRadius.push_back({.agentRadius = agentRadius, .stands = std::vector<SharedWork::Site::SpotStand>(count)});
-				atRadius = std::prev(byRadius.end());
-			}
-			return atRadius->stands;
-		}
-	} // namespace
-
-	std::optional<glm::vec2> SharedWork::builderSpotStand(
-		std::size_t site, std::size_t spot, float agentRadius, const NavigationSystem& nav
-	) {
-		Site&			 buildSite = buildList[site];
-		Site::SpotStand& stand = standsAtRadius(buildSite.standsByRadius, agentRadius, buildSite.builderSpots.size())[spot];
-		if (!stand.asked) {
-			stand.asked = true;
-			const glm::vec2				   point = buildSite.builderSpots[spot];
-			const std::optional<glm::vec2> snapped = nav.nearestPathablePoint(point, agentRadius);
-			if (snapped.has_value()) {
-				float& slack = buildSite.spotSlack[spot];
-				if (slack < 0.0F) {
-					slack = builderSpotSlack(buildSite.builderSpots, spot);
-				}
-				if (glm::distance(*snapped, point) < slack) {
-					stand.point = snapped;
-				}
-			}
-		}
-		return stand.point;
-	}
-
-	std::optional<glm::vec2> SharedWork::wallStandPoint(std::size_t site, std::size_t side, float agentRadius, const NavigationSystem& nav) {
-		Site&			 buildSite = buildList[site];
-		Site::SpotStand& stand = standsAtRadius(buildSite.wallStandsByRadius, agentRadius, buildSite.wallStands.size())[side];
-		if (!stand.asked) {
-			stand.asked = true;
-			stand.point = ecs::wallStandPoint(buildSite.wallStands[side], agentRadius, nav);
-		}
-		return stand.point;
 	}
 
 	std::span<const SharedWork::PullSource> SharedWork::pullSources(
@@ -1701,6 +1555,7 @@ namespace ecs {
 		m_needs.invalidate();
 		m_storageContainerRooms.invalidate();
 		m_sharedWork.invalidate();
+		builderStands.clear();
 		m_claimsBuilt = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
 		m_loosePiles = actionSystem != nullptr ? &actionSystem->loosePiles() : nullptr;
@@ -1947,22 +1802,20 @@ namespace ecs {
 					// offered again only once the verdict is forgotten (SourceReachMemo::keep), and keeping
 					// it then would leave him stopped with a stale failure and no new route request.
 					const bool failed = task.navState == NavState::CantFindWayTo;
-					// Another builder spot is another claim, however near its stand point; a stored spot the goal
-					// no longer has is never chosen, so it reads as a fresh pick.
-					const bool sameBuilderSpot = selected->taskType != TaskType::Build || selected->builderSlot == task.builderSlot;
-					isSameTask = sameType && sameTarget && sameBuilderSpot && !failed;
+					isSameTask = sameType && sameTarget && !failed;
 				}
 
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
 				// offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
-				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, and an order's
-				// whose order he no longer holds: a new order ends the old one's claim on him.
+				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, an order's
+				// whose order he no longer holds (a new order ends the old one's claim on him), and work its guards
+				// would refuse on the structure it acts on (a site ordered demolished): no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool unofferedChainHolds =
 					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) &&
+					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
@@ -2385,9 +2238,6 @@ namespace ecs {
 			evaluateHaulOptions(world, m_registry, m_colonyStorage, supply, pickupRoom, inventory, priority, candidates, m_offeredPiles, trace);
 			evaluateCarryInOptions(supply, m_carried, position.value, trace);
 			evaluateHarvestOptions(supply, pickupRoom, workSkills, m_offeredPiles, priority, candidates, trace);
-
-			// Build staged construction blueprints (goal-driven)
-			evaluateBuildOptions(m_sharedWork.buildSites(*world), position.value, workSkills, m_claims, self, trace);
 		}
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
@@ -2452,68 +2302,6 @@ namespace ecs {
 		// -> the test passes, so startup / outdoor beelining is unaffected. A cut's or a pile's source answers
 		// each test once a decision, whichever group asks.
 		const auto canTake = [&](std::uint64_t sourceKey, const glm::vec2& target) { return !hasVerdict(sourceKey, target) && canGetTo(target); };
-		// A foundation's Build is for one of its builder spots: the one the colonist already holds there first,
-		// so a builder never hops, then the nearest free one. A spot serves when the mesh gives a stand point
-		// for it no further off than half the way to the nearest other spot, so two spots never share one,
-		// and he can get to that point; one that doesn't is passed over for the next. Nearest first, stopping
-		// at the first that serves. The stand point is the site's, shared by every colonist of his radius
-		// deciding in this update (SharedWork::builderSpotStand).
-		const auto chooseBuilderSpot = [&](EvaluatedOption& option, std::size_t siteIndex, std::span<const glm::vec2> spots) {
-			const ClaimTarget blueprint{.kind = TargetKind::Entity, .key = option.buildBlueprintEntityId};
-			const bool		  holdsSpot = currentTask.type == TaskType::Build &&
-								   currentTask.buildBlueprintEntityId == option.buildBlueprintEntityId &&
-								   currentTask.builderSlot < spots.size();
-			builderSpotOrder.clear();
-			for (std::size_t spot = 0; spot < spots.size(); ++spot) {
-				const auto slot = static_cast<uint16_t>(spot);
-				if (m_claims.slotHolder(blueprint, slot, self).has_value()) {
-					continue;
-				}
-				const float distance = holdsSpot && slot == currentTask.builderSlot ? -1.0F : glm::distance(position.value, spots[spot]);
-				builderSpotOrder.emplace_back(distance, slot);
-			}
-			std::sort(builderSpotOrder.begin(), builderSpotOrder.end());
-			for (const auto& [distance, slot] : builderSpotOrder) {
-				glm::vec2 stand = spots[slot];
-				if (haveMesh) {
-					const std::optional<glm::vec2> served = m_sharedWork.builderSpotStand(siteIndex, slot, agentRadius, *m_navSystem);
-					if (!served.has_value()) {
-						continue;
-					}
-					stand = *served;
-					if (stand != position.value && !canTake(option.sourceKey, stand)) {
-						continue;
-					}
-				}
-				option.targetPosition = stand;
-				option.targetReachable = true;
-				option.builderSlot = slot;
-				return OptionStatus::Selected;
-			}
-			return OptionStatus::NoSource;
-		};
-		// A wall's Build stands beside it, on one of the sides its goal allows (construction::wallStands),
-		// the nearest he can get to, at the mesh's stand point for that side when it serves the side
-		// (SharedWork::wallStandPoint).
-		const auto chooseWallStand = [&](EvaluatedOption& option, std::size_t siteIndex, std::span<const construction::WallStand> stands) {
-			std::optional<glm::vec2> chosen;
-			for (std::size_t side = 0; side < stands.size(); ++side) {
-				const std::optional<glm::vec2> point =
-					haveMesh ? m_sharedWork.wallStandPoint(siteIndex, side, agentRadius, *m_navSystem) : stands[side].standPoint(agentRadius);
-				if (!point.has_value() || (haveMesh && *point != position.value && !canTake(option.sourceKey, *point))) {
-					continue;
-				}
-				if (!chosen.has_value() || glm::distance(position.value, *point) < glm::distance(position.value, *chosen)) {
-					chosen = point;
-				}
-			}
-			if (!chosen.has_value()) {
-				return OptionStatus::NoSource;
-			}
-			option.targetPosition = chosen;
-			option.targetReachable = true;
-			return OptionStatus::Selected;
-		};
 		std::size_t at = 0;
 		while (at < trace.options.size()) {
 			EvaluatedOption& option = trace.options[at];
@@ -2549,31 +2337,15 @@ namespace ecs {
 					})) {
 					return OptionStatus::Regrowing;
 				}
-				if (option.taskType == TaskType::Build) {
-					const auto& sites = m_sharedWork.buildSites(*world);
-					const auto	site = std::find_if(sites.begin(), sites.end(), [&](const SharedWork::Site& candidate) {
-						 return static_cast<uint64_t>(candidate.blueprint) == option.buildBlueprintEntityId;
-					 });
-					if (site != sites.end() && !site->builderSpots.empty()) {
-						return chooseBuilderSpot(option, static_cast<std::size_t>(site - sites.begin()), site->builderSpots);
-					}
-					if (site != sites.end() && !site->wallStands.empty()) {
-						return chooseWallStand(option, static_cast<std::size_t>(site - sites.begin()), site->wallStands);
-					}
-				}
-				// Snap only the task types whose action looks its target up by entity/footprint and so
-				// is satisfied by arriving ADJACENT: Harvest (incl. footprint clearing) and Build. Their
-				// stored target is a CENTER that can sit inside a tree's collider or a wall, which no route
-				// ends in. A harvest stands just outside the target's collider on the colonist's side, read
-				// from the placement data so it is the same spot on camera and off. A foundation's Build has
-				// its builder spots and a wall under construction its allowed sides (above); any other Build
-				// takes the nearest walkable point, which for an opening is its centre on the wall's line,
-				// since a wall face reads as clear ground. That centre, like any other target (a pile, a need
-				// source, a storage container, a station), is moved to a stand point when its route is asked
-				// (requestRoute): either side of the built wall it lies in, beside the placed obstacle, or, on
-				// floor his disc does not fit (against a wall's face), where it does on the target's side; with
-				// no stand point there, it is no source.
-				const bool snapEligible = option.taskType == TaskType::Harvest || option.taskType == TaskType::Build;
+				// Snap only the task type whose action looks its target up by its memory key and so is
+				// satisfied by arriving ADJACENT: Harvest (incl. footprint clearing). Its stored target is a
+				// CENTER that can sit inside a tree's collider, which no route ends in. A harvest stands just
+				// outside the target's collider on the colonist's side, read from the placement data so it is
+				// the same spot on camera and off. Any other target (a pile, a need source, a storage
+				// container, a station) is moved to a stand point when its route is asked (requestRoute):
+				// beside the placed obstacle it lies in, or, on floor his disc does not fit (against a wall's
+				// face), where it does on the target's side; with no stand point there, it is no source.
+				const bool snapEligible = option.taskType == TaskType::Harvest;
 				if (haveMesh && needsTarget && snapEligible) {
 					// nullopt means the target is off meshed ground, or every spot round it is water or a
 					// wall: the colonist prefers a reachable nearby source and never commits to a target it
@@ -2677,14 +2449,6 @@ namespace ecs {
 			task.harvestTargetKey = selected->harvestTargetKey;
 			task.harvestGoalId = selected->harvestGoalId;
 			task.harvestYieldDefNameId = selected->harvestYieldDefNameId;
-		}
-
-		// Copy build-specific fields for Build tasks. ActionSystem reads the blueprint entity from the
-		// task and advances its workDone; targetPosition is the work slot: a foundation's builder spot's
-		// stand point, else the centre's.
-		if (selected->taskType == TaskType::Build) {
-			task.buildBlueprintEntityId = selected->buildBlueprintEntityId;
-			task.builderSlot = selected->builderSlot;
 		}
 
 		// Copy hauling-specific fields for Haul tasks

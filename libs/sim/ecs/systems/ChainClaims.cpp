@@ -101,7 +101,6 @@ namespace ecs {
 				return task.chain.goal.item;
 			case TaskType::None:
 			case TaskType::Craft:
-			case TaskType::Build:
 				return 0;
 		}
 		return 0;
@@ -174,12 +173,6 @@ namespace ecs {
 			}
 			case TaskType::Craft:
 				push(task, Claim::slot(task.targetStationId));
-				break;
-			case TaskType::Build:
-				// A foundation's builder spot; a structure with no spots caps no builders.
-				if (task.builderSlot != kAnySlot) {
-					push(task, Claim::slot(task.buildBlueprintEntityId, task.builderSlot));
-				}
 				break;
 			case TaskType::None:
 				break;

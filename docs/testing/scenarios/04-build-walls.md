@@ -1,7 +1,7 @@
 # Scenario 04: Build walls on foundation
 
 **Status:** ready  
-**Last verified:** 2026-11-30: steps 42 to 47 by dev verbs and injected input. 2026-11-30: steps 9 to 21 by injected input with every helper on and the 0.5 m step at zoom 3 (step 19's arc and degrees read from the screen). 2026-11-20: the steps now numbered 22 to 33, and the loop-and-divider layout of 34 to 40 as one step with the second door on the divider, on 4d104363; steps 34 to 40 as now written not rerun; the earlier wording of the two-rooms steps, 5, 7, and 8 in part, and a variant of 1 to 4, on ab0f3eec
+**Last verified:** 2026-12-04: steps 1, 2 and 4 on a built 4 m x 5 m foundation at the landing, the walls' Wood given to their sites (`give?where=site`), two colonists put inside the room first (both built the closing wall from outside and nobody ended inside), and a door blueprint on the south wall supplied and built from outside. 2026-11-30: steps 42 to 47 by dev verbs and injected input. 2026-11-30: steps 9 to 21 by injected input with every helper on and the 0.5 m step at zoom 3 (step 19's arc and degrees read from the screen). 2026-11-20: the steps now numbered 22 to 33, and the loop-and-divider layout of 34 to 40 as one step with the second door on the divider, on 4d104363; steps 34 to 40 as now written not rerun; the earlier wording of the two-rooms steps, 5, 7, and 8 in part, and a variant of 1 to 4, on ab0f3eec
 
 Verifies that a colonist builds all four wall segments on an existing foundation to completion,
 unaided.

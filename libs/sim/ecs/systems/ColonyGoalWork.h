@@ -33,17 +33,17 @@ namespace ecs {
 
 		/// Colonists whose current task serves the goal, in view order. A cut or a haul serves the goal it
 		/// was picked through (a carry-in and a cut's deposit leg name their root), and a work chain the goal
-		/// it was offered for (a teardown its Deconstruct goal); a build or a craft serves the goal whose
-		/// destination it works. One lookup by goal id, so a Build or Craft goal lists those working its entity
-		/// with a task of its type together with those delivering toward it. A suspended record is not current work, so a
+		/// it was offered for (a build its Build goal, a teardown its Deconstruct goal); a craft serves the goal
+		/// whose destination is its station. One lookup by goal id, so a Build or Craft goal lists those working
+		/// its entity together with those delivering toward it. A suspended record is not current work, so a
 		/// colonist seeing to a need serves nothing.
 		[[nodiscard]] std::span<const EntityID> workersOf(const GoalTask& goal) const;
 
 		/// Colonists whose last decision offered work toward the goal, in view order: an option for it
 		/// chosen, available, blocked only by the colonist's own carry (NoRoom), or held by another
 		/// colonist (Reserved). A cut or a haul is for the goal it was picked through, and a work chain's for
-		/// the goal it was offered for (a teardown's, the Deconstruct goal on the structure it tears down); a
-		/// build or a craft is for the goal of that type whose destination it works.
+		/// the goal it was offered for (a build's, the Build goal on its site; a teardown's, the Deconstruct goal
+		/// on the structure it tears down); a craft is for the Craft goal on its station.
 		[[nodiscard]] std::span<const EntityID> offeredTo(uint64_t goalId) const;
 
 		/// Some colonist's last decision found the goal's source held by another (Reserved), and none had

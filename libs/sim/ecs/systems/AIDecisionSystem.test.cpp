@@ -268,6 +268,23 @@ namespace ecs::test {
 			world->getSystem<AIDecisionSystem>().handleChainInterruption(entity, task, inventory, position, selected);
 		}
 
+		/// The same for a switch to the shipped work entry `work` on `destination`, offered as the decision offers it.
+		void callHandleChainInterruptionForWork(
+			EntityID entity, Task& task, Inventory& inventory, const Position& position, std::string_view work, const ChainTarget& destination
+		) {
+			auto&							   ai = world->getSystem<AIDecisionSystem>();
+			const assets::EntryLibrary&		   entries = ecs::testing::shippedEntries();
+			const assets::EntryHandle<assets::WorkEntry> entry = entries.findWork(std::string(work));
+			ai.chainOffers.clear();
+			ai.chainOffers.push_back(
+				{.chain = entries.work[entry.index].chain.handle, .kind = ChainEntryKind::Work, .work = entry, .destination = destination}
+			);
+			EvaluatedOption selected;
+			selected.taskType = TaskType::Chain;
+			selected.chainOffer = 0;
+			ai.handleChainInterruption(entity, task, inventory, position, selected);
+		}
+
 		/// Read the AI system's colony-origin fallback target. The fixture is a friend of
 		/// AIDecisionSystem (derived TEST_F classes are not), so the seam lives here.
 		std::optional<glm::vec2> getColonyOrigin() {
@@ -2084,7 +2101,7 @@ namespace ecs::test {
 	// compared first, with no floor constant.
 	TEST_F(AIDecisionSystemTest, TierDominanceWorkOrderBeatsNearerNeed) {
 		EvaluatedOption farWorkOrder;
-		farWorkOrder.taskType = TaskType::Build;
+		farWorkOrder.taskType = TaskType::Craft;
 		farWorkOrder.status = OptionStatus::Available;
 		farWorkOrder.tier = rungNamed("committed_work");
 		farWorkOrder.distanceFactor = distanceFactorAt(59.0F); // ~5: nearly out of range
@@ -3842,14 +3859,22 @@ namespace ecs::test {
 		}
 	};
 
-	// A switch to Build reads Build's own action, which needs the hands: the carried item is stowed as for
-	// any other hands-on work, not kept in hand on an unknown action.
+	// A switch to the build work reads the first action its chain performs, `build`, which needs the hands: the
+	// carried item is stowed as for any other hands-on work, not kept in hand on an unknown action.
 	TEST_F(ChainInterruptionFixture, ASwitchToBuildFreesTheHands) {
 		auto  colonist = createColonist({5.0F, 5.0F});
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		inventory->pickUp("Axe", 1);
 		auto* task = armMidHaulCarryingAxe(colonist);
-		callHandleChainInterruption(colonist, *task, *inventory, *world->getComponent<Position>(colonist), TaskType::Build, NeedType::Count);
+		makeHuman(colonist);
+		const EntityID site = world->createEntity();
+		world->addComponent<Position>(site, Position{{8.0F, 5.0F}});
+		ChainTarget blueprint;
+		blueprint.kind = ChainTarget::Kind::Entity;
+		blueprint.entity = site;
+		blueprint.position = {8.0F, 5.0F};
+		blueprint.goal = blueprint.position;
+		callHandleChainInterruptionForWork(colonist, *task, *inventory, *world->getComponent<Position>(colonist), "build", blueprint);
 		EXPECT_FALSE(inventory->isHolding("Axe"));
 		EXPECT_TRUE(inventory->belt[0].has_value());
 	}
@@ -4137,16 +4162,18 @@ namespace ecs::test {
 		const auto offers = [&](EntityID colonist, TaskType type) {
 			return std::ranges::any_of(getTrace(colonist)->options, [type](const EvaluatedOption& option) { return option.taskType == type; });
 		};
-		// The teardown is the shipped deconstruct work entry's chain.
-		const auto offersTeardown = [&](EntityID colonist) {
-			const auto teardown = ecs::testing::shippedEntries().findChain("deconstruct");
-			return std::ranges::any_of(getTrace(colonist)->options, [teardown](const EvaluatedOption& option) {
-				return option.taskType == TaskType::Chain && option.chain == teardown;
+		// The teardown and the build are the shipped deconstruct and build work entries' chains.
+		const auto offersChain = [&](EntityID colonist, std::string_view id) {
+			const auto chain = ecs::testing::shippedEntries().findChain(std::string(id));
+			return std::ranges::any_of(getTrace(colonist)->options, [chain](const EvaluatedOption& option) {
+				return option.taskType == TaskType::Chain && option.chain == chain;
 			});
 		};
-		EXPECT_TRUE(offersTeardown(member)) << "the member is offered the teardown";
-		EXPECT_FALSE(offersTeardown(leaver)) << "the leaver is offered the teardown";
-		for (const TaskType type : {TaskType::Haul, TaskType::Craft, TaskType::Build}) {
+		EXPECT_TRUE(offersChain(member, "deconstruct")) << "the member is offered the teardown";
+		EXPECT_FALSE(offersChain(leaver, "deconstruct")) << "the leaver is offered the teardown";
+		EXPECT_TRUE(offersChain(member, "build")) << "the member is offered the build";
+		EXPECT_FALSE(offersChain(leaver, "build")) << "the leaver is offered the build";
+		for (const TaskType type : {TaskType::Haul, TaskType::Craft}) {
 			EXPECT_TRUE(offers(member, type)) << "the member is offered task type " << static_cast<int>(type);
 			EXPECT_FALSE(offers(leaver, type)) << "the leaver is offered task type " << static_cast<int>(type);
 		}
@@ -7633,9 +7660,10 @@ namespace ecs::test {
 
 		// An opening of `type` not yet built at the middle of `segment`, with its site entity where the drawing
 		// tool puts it, the opening's centre on the wall's centreline, waiting on 3 Wood; the construction pass
-		// and actions running. The site.
+		// and actions running, and the shipped work entries offered. The site.
 		EntityID addOpeningSite(construction::SegmentId segment, glm::vec2 at, const char* type = "Door") {
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			wireShippedChains();
 			world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
 			assets::AssetDefinition wood;
 			wood.defName				   = "Wood";
@@ -8293,12 +8321,22 @@ namespace ecs::test {
 			});
 		}
 
+		// A colony member with every need met, offered the shipped work entries, whose chains the ActionSystem runs.
 		EntityID idleColonist(glm::vec2 at) {
+			if (world->tryGetSystem<ActionSystem>() == nullptr) {
+				world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+			}
+			if (shippedChains.evaluator == nullptr) {
+				wireShippedChains();
+			}
 			const EntityID colonist = createColonist(at);
 			satisfyAllNeeds(*getNeeds(colonist));
 			world->addComponent<Action>(colonist, Action{});
 			return colonist;
 		}
+
+		// He runs the shipped build work.
+		[[nodiscard]] bool building(EntityID colonist) { return running(colonist, "build"); }
 
 		// Where each colonist's first decision sends him, with the mesh built round them.
 		std::vector<glm::vec2> buildTargets(std::initializer_list<EntityID> colonists) {
@@ -8307,14 +8345,17 @@ namespace ecs::test {
 			world->update(kTick);
 			std::vector<glm::vec2> targets;
 			for (const EntityID colonist : colonists) {
-				EXPECT_EQ(getTask(colonist)->type, TaskType::Build);
+				EXPECT_TRUE(building(colonist));
 				targets.push_back(getTask(colonist)->targetPosition);
 			}
 			return targets;
 		}
 
 		[[nodiscard]] const EvaluatedOption* buildOption(EntityID colonist) {
-			return findOption(*getTrace(colonist), [](const EvaluatedOption& option) { return option.taskType == TaskType::Build; });
+			const auto build = ecs::testing::shippedEntries().findChain("build");
+			return findOption(*getTrace(colonist), [build](const EvaluatedOption& option) {
+				return option.taskType == TaskType::Chain && option.chain == build;
+			});
 		}
 
 		// Whether the wall's panel says it has no ground to build from (ecs::noGroundToBuildFrom).
@@ -8346,8 +8387,8 @@ namespace ecs::test {
 			for (int tick = 0; tick < 600 && !(built(west) && built(south)); ++tick) {
 				world->update(kTick);
 				if (sameTick && !bothWorking) {
-					bothWorking = world->getComponent<Action>(westBuilder)->type == ActionType::Build &&
-								  world->getComponent<Action>(southBuilder)->type == ActionType::Build;
+					bothWorking = ecs::testing::isPerforming(*world->getComponent<Action>(westBuilder), "build") &&
+								  ecs::testing::isPerforming(*world->getComponent<Action>(southBuilder), "build");
 					if (bothWorking) {
 						for (const EntityID blueprint : {west, south}) {
 							ASSERT_FALSE(built(blueprint)) << "a wall finished before both builders were at work";
@@ -8428,7 +8469,7 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 
 		world->update(kTick);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
+		ASSERT_TRUE(building(builder));
 		ASSERT_GT(getTask(builder)->targetPosition.y, kWallY) << "the wall closes nothing yet: he takes the inside, his side";
 		ASSERT_EQ(getTask(builder)->state, TaskState::Moving);
 
@@ -8436,7 +8477,7 @@ namespace ecs::test {
 		bool turned = false;
 		for (int tick = 0; tick < 20 && !turned; ++tick) {
 			world->update(kTick);
-			turned = getTask(builder)->type == TaskType::Build && getTask(builder)->targetPosition.y < kWallY - kClear;
+			turned = building(builder) && getTask(builder)->targetPosition.y < kWallY - kClear;
 		}
 		EXPECT_TRUE(turned) << "still bound for (" << getTask(builder)->targetPosition.x << ", " << getTask(builder)->targetPosition.y << ")";
 	}
@@ -8448,9 +8489,9 @@ namespace ecs::test {
 		const EntityID wallEntity = wallSite(wall({2.0F, kWallY}, {6.0F, kWallY}, false), {4.0F, kWallY}, 2.0F);
 		const EntityID holding = addLookout({4.0F, kWallY});
 		world->addComponent<PlayerControlled>(holding, PlayerControlled{});
-		const EntityID builder = idleColonist({4.0F, -1.0F});
-		// The bush's definition is registered before the Human wires the chains, whose queries read it then.
+		// The bush's definition is registered before the chains are wired, whose queries read it then.
 		const uint32_t berryBush = registerBerryBush(assets::AssetRegistry::Get());
+		const EntityID builder = idleColonist({4.0F, -1.0F});
 		makeHuman(builder);
 		nav->finishPendingBuilds();
 
@@ -8460,7 +8501,7 @@ namespace ecs::test {
 		}
 		ASSERT_GE(site->workDone, site->workTotal) << "the work never finished";
 		ASSERT_FALSE(built(wallEntity)) << "the wall must be held";
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
+		ASSERT_TRUE(building(builder));
 
 		addKnownEntity(builder, {0.0F, -3.0F}, berryBush, assets::CapabilityType::Harvestable);
 		setNeedValue(builder, NeedType::Hunger, 5.0F);
@@ -8589,7 +8630,7 @@ namespace ecs::test {
 		const EvaluatedOption* option = buildOption(builder);
 		ASSERT_NE(option, nullptr);
 		EXPECT_EQ(option->status, OptionStatus::NoSource);
-		EXPECT_NE(getTask(builder)->type, TaskType::Build);
+		EXPECT_FALSE(building(builder));
 		EXPECT_TRUE(noGround(blueprint)) << "what the wall's panel shows";
 	}
 

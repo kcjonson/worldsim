@@ -44,9 +44,15 @@ All of it is on `main` and on this branch.
 - Options: `AIDecisionSystem.cpp` (about 3,800 lines; ticket 24 deleted the Hunger option, its food search, and the
   gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
   `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
-  `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`, the craft station options,
+  `evaluateCarryInOptions`, `evaluateHarvestOptions`, the craft station options,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 34 moved taking down a structure to the `deconstruct` work
+  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 35 moved raising a structure to the `build` work entry
+  (`assets/config/work/building.xml`), whose source query `builder_spot` (`<from goal="spots"/>`) picks the place a
+  builder works from: a foundation's builder spot, held as its numbered slot; a wall's allowed side; or the
+  structure's nearest walkable point. It deleted `evaluateBuildOptions`, `startBuildAction`, `SharedWork::buildSites`
+  with its stand points (now `queries::BuilderStands`), `TaskType::Build` with `Task::builderSlot` and
+  `Task::buildBlueprintEntityId`, `ActionType::Build`, and the `Build` factory with its factory row; the `work` task
+  group's `build` names the chain. Ticket 34 moved taking down a structure to the `deconstruct` work
   entry (`assets/config/work/deconstructing.xml`), whose option `offerWork` makes from `ConstructionSystem`'s
   Deconstruct goals; it deleted `evaluateDeconstructOptions`, `SharedWork::teardownSites`, the Deconstruct half of
   `startBuildAction`, `TaskType::Deconstruct`, `ActionType::Deconstruct`, and the `Deconstruct` factory with its factory
@@ -163,8 +169,8 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - Idle: the human's `<idle>` rows against the old wander and gather-food builders, until ticket 24 moved gathering
   food and ticket 30 wandering; every idle option is an `<idle>` row since.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
-  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone, and since ticket 34 the
-  Deconstruct goal the `deconstruct` entry's. The hand-written builders
+  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone, since ticket 34 the
+  Deconstruct goal the `deconstruct` entry's, and since ticket 35 the Build goal the `build` entry's. The hand-written builders
   size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), which each path's work entries call
   for `amount="for_goal"`, `amount="carried"`, `gathers`, and the destination gate when it moves, so the two paths
   share one rule for each.
@@ -810,6 +816,26 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnIdleColonistIsOfferedOnlyTheSiteNotOrderedDemolished`, every test in `BuildAction.test.cpp`,
       `ASwitchToBuildFreesTheHands`; scenarios 03, 04, 15; the bench.
     - Depends on: 34.
+    - Settled: `assets/config/work/building.xml` ships `build` (the work entry and its chain `build`: go to the source,
+      `build` on the destination with `claims="slot"`) and the `builder_spot` query (`<from goal="spots"/>`, nearest
+      first), in the `construction` category on `committed_work`, `ages="false"`, its option reading "Building structure"
+      and its card "Building", as before. The builder-spot query is the query engine's `<from goal="spots"/>` source: a
+      foundation's spots, each a numbered slot, passed over when another holds it, then when the mesh gives no stand
+      point within half the way to the next spot, then on a route verdict or not joined at that stand point; a wall's
+      allowed sides at their stand points; else the structure's nearest walkable point (`queries::BuilderStands` keeps
+      the stand points per goal, place, and radius for an update, as `SharedWork` did). The spot he holds is asked first
+      (`QueryRequest::keepSpot`), and the spots read Reserved only while others hold every one, naming the first
+      spot's holder. The slot claim is the chain runner's (`takeStepClaims`, numbered by the source), read by the source
+      query because any step's `slot` is the source's (`claimsOn`). Three engine pieces the hand-written option had and
+      the work path lacked: a `<work>` on a structure is at the structure's own distance (`ChainOffer::workedAt`); a
+      destination no step walks to is not reach-tested (`WorkChains::walksToDestination`); and a work chain whose
+      `<work>` its guards refuse is not held against lower rungs (`AIDecisionSystem::workRefused`), so a builder walking
+      to a site ordered demolished lets it go at his next decision, the demolish stop with the offer gate and
+      `DoStart::Ended` from ticket 34. The wall closing check finds a wall's builders by `ActionSystem::raisedBy` (a work
+      chain whose `<work>` counts up, on its acting target). Where colonists differ: the details dialog reads the
+      decision's text, a build tied with a hand-written option on every term ranks after it, the in-progress margin
+      goes to his own spot's option alone, and the log and dev tools name the action `build`; the spec's addendum lists
+      them.
 36. Work services extracted (refactor, WOR-1094, PR 596).
     - Built: the `for_goal` and `carried` amounts, the gathering rank, and the destination reach test,
       as services the old builders call.

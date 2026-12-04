@@ -437,7 +437,7 @@ namespace ecs::test {
 			world->update(1.0F);
 			EXPECT_FALSE(action(bob).isActive());
 		}
-		start(bob, Action::fromEntry(ActionType::Build, values("raise")));
+		start(bob, Action::fromEntry(ActionType::Chain, values("raise")));
 		world->update(1.0F);
 		EXPECT_FALSE(action(bob).isActive()) << "work with no blueprint ends";
 		EXPECT_EQ(finished[bob], 0);
@@ -459,7 +459,7 @@ namespace ecs::test {
 			return entity;
 		};
 		const auto working = [](const ActionValues& values, EntityID blueprint) {
-			Action		   action = Action::fromEntry(ActionType::Build, values);
+			Action		   action = Action::fromEntry(ActionType::Chain, values);
 			ProgressEffect progress;
 			progress.targetEntityId = blueprint;
 			action.effect = progress;
