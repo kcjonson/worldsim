@@ -13,6 +13,9 @@
 #include <ecs/systems/WallStandPoint.h>
 
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
+
+#include <construction/BuilderSpots.h>
 
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
@@ -336,30 +339,15 @@ namespace queries {
 		return *records.insert(found, Record{.creature = creature, .query = query, .goal = goal});
 	}
 
-	std::optional<glm::vec2>
-	BuilderStands::spotStand(std::span<const glm::vec2> spots, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
-		const glm::vec2				   spot = spots[index];
-		const std::optional<glm::vec2> stand = navigation.nearestPathablePoint(spot, agentRadius);
-		if (!stand.has_value()) {
-			return std::nullopt;
-		}
-		float nearest = std::numeric_limits<float>::max();
-		for (std::size_t other = 0; other < spots.size(); ++other) {
-			if (other != index) {
-				nearest = std::min(nearest, glm::distance(spot, spots[other]));
-			}
-		}
-		const float slack = spots.size() < 2 ? nearest : 0.5F * nearest;
-		return glm::distance(*stand, spot) < slack ? stand : std::nullopt;
-	}
-
 	std::optional<glm::vec2> BuilderStands::spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
 		for (const Asked& known : asked) {
 			if (known.goalId == goal.goalId && !known.side && known.index == index && known.agentRadius == agentRadius) {
 				return known.point;
 			}
 		}
-		asked.push_back({.goalId = goal.goalId, .index = index, .agentRadius = agentRadius, .point = spotStand(goal.builderSpots, index, agentRadius, navigation)});
+		asked.push_back(
+			{.goalId = goal.goalId, .index = index, .agentRadius = agentRadius, .point = navigation.nearestPathablePoint(goal.builderSpots[index], agentRadius)}
+		);
 		return asked.back().point;
 	}
 
@@ -975,19 +963,23 @@ namespace queries {
 		}
 
 		/// A place a goal is worked from: a builder spot another holds is passed over before anything is asked of it; one
-		/// the mesh gives no stand point for within its share of the ground is passed over, and the stand point is where
-		/// it is walked to. Where he does not stand already, it is tested there: a route verdict, then whether he is
-		/// joined to it.
+		/// whose stand point (the mesh's, else the spot itself) does not serve it (construction::standServesBuilderSpot:
+		/// within its share of the ground, and a lone spot's on or just off the floor) is passed over, and the stand point
+		/// is where it is walked to. Where he does not stand already, it is tested there: a route verdict, then whether he
+		/// is joined to it.
 		[[nodiscard]] PassOverReason passOverSpot(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
 			const PassOverReason claimed = readClaims(candidate, holder);
 			if (claimed != PassOverReason::None) {
 				return claimed;
 			}
 			const bool numbered = candidate.claimKind == assets::ClaimKind::Slot;
-			if (numbered && haveMesh) {
+			if (numbered) {
+				const QueryGoal&			   goal = *request.goal;
 				const std::size_t			   index = static_cast<std::size_t>(candidate.key);
-				const std::optional<glm::vec2> stand = standsOf().spot(*request.goal, index, request.agentRadius, *world.navigation);
-				if (!stand.has_value()) {
+				const std::optional<glm::vec2> stand =
+					haveMesh ? standsOf().spot(goal, index, request.agentRadius, *world.navigation) : std::optional(goal.builderSpots[index]);
+				const float minimumSpacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
+				if (!stand.has_value() || !construction::standServesBuilderSpot(goal.builderSpots, index, *stand, goal.outline, minimumSpacing)) {
 					spotFreeButPassedOver = true;
 					return PassOverReason::Unreachable;
 				}

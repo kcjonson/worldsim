@@ -1543,7 +1543,9 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
 
 A station has one unnumbered slot, held by the creature whose craft step names `slot`. A foundation's
 builder spots are candidates of `<from goal="spots"/>`: the query passes over a spot another holds before
-anything else is asked of it, then a spot whose stand point does not serve, and then one with a route
+anything else is asked of it, then a spot whose stand point does not serve
+(`construction::standServesBuilderSpot`, given the foundation's outline as `QueryGoal::outline`, the
+test a running build is held to), and then one with a route
 verdict on its stand point or not joined to the creature there; a builder deciding again keeps its own spot
 by the chosen target rule ([Evaluation](#evaluation), rule 4), asked first and taken alone while it serves.
 The spot is walked to at its stand point, and the query ranks the spots by each one's distance to the spot

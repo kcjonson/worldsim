@@ -142,33 +142,6 @@ namespace construction {
 			return sliverFrom(a, b) || sliverFrom(b, a);
 		}
 
-		// Is the full-thickness band of centerline a->b entirely inside `ring`? A
-		// zero half-thickness degenerates the band to the centerline. A band corner
-		// inside-or-on the ring plus no band edge crossing a ring edge means the
-		// convex band lies within the (possibly non-convex) ring: corners alone miss
-		// a band bulging over a concave notch, the edge-cross check catches it.
-		bool bandContainedInRing(const geometry::Vec2i64& a, const geometry::Vec2i64& b, std::int64_t halfThickMm, const geometry::Ring& ring) {
-			const geometry::Ring band = halfThickMm > 0 ? geometry::band(a, b, halfThickMm) : geometry::Ring{a, b};
-			for (const auto& c : band) {
-				if (geometry::pointInPolygon(c, ring) == geometry::PointInPolygon::Outside) {
-					return false;
-				}
-			}
-			const std::size_t nb = band.size();
-			const std::size_t nr = ring.size();
-			for (std::size_t i = 0; i < nb; ++i) {
-				const auto& a0 = band[i];
-				const auto& a1 = band[(i + 1) % nb];
-				for (std::size_t k = 0; k < nr; ++k) {
-					if (geometry::intersectSegments(a0, a1, ring[k], ring[(k + 1) % nr]).relation ==
-						geometry::SegmentRelation::ProperCrossing) {
-						return false;
-					}
-				}
-			}
-			return true;
-		}
-
 		// A span meeting an opening's wall at a sine below this is never far: a shallow wedge trims a band much
 		// further than a square one, so the cheap exit is not taken and the trial split decides.
 		constexpr double kFarExitMinSine = 0.2;
@@ -259,6 +232,37 @@ namespace construction {
 
 	} // namespace
 
+	// A band corner inside-or-on the ring plus no band edge crossing a ring edge means the convex band lies
+	// within the (possibly non-convex) ring: corners alone miss a band bulging over a concave notch, the
+	// edge-cross check catches it.
+	bool bandContainedInRing(
+		const geometry::Vec2i64& start,
+		const geometry::Vec2i64& end,
+		std::int64_t			 halfThicknessMillimeters,
+		const geometry::Ring&	 ring
+	) {
+		const geometry::Ring band =
+			halfThicknessMillimeters > 0 ? geometry::band(start, end, halfThicknessMillimeters) : geometry::Ring{start, end};
+		for (const auto& corner : band) {
+			if (geometry::pointInPolygon(corner, ring) == geometry::PointInPolygon::Outside) {
+				return false;
+			}
+		}
+		const std::size_t bandCorners = band.size();
+		const std::size_t ringCorners = ring.size();
+		for (std::size_t i = 0; i < bandCorners; ++i) {
+			const auto& edgeStart = band[i];
+			const auto& edgeEnd = band[(i + 1) % bandCorners];
+			for (std::size_t k = 0; k < ringCorners; ++k) {
+				if (geometry::intersectSegments(edgeStart, edgeEnd, ring[k], ring[(k + 1) % ringCorners]).relation ==
+					geometry::SegmentRelation::ProperCrossing) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	std::string validationReason(ValidationCode code) {
 		switch (code) {
 			case ValidationCode::Ok:
@@ -337,8 +341,6 @@ namespace construction {
 				return "must attach to the foundation from outside";
 			case ValidationCode::ModifyCutFromOutside:
 				return "must attach to the foundation from inside";
-			case ValidationCode::ModifyUnderWall:
-				return "would cut under a wall";
 			case ValidationCode::BeingDemolished:
 				return "being demolished";
 		}
@@ -566,7 +568,7 @@ namespace construction {
 			if (world_->pendingExtensionOf(targetId) != kInvalidFoundation) {
 				return {ValidationCode::ExtensionPending, 0, 0, 0.0};
 			}
-		} else if (targetBlueprint == nullptr || !targetBlueprint->shapeEditable()) {
+		} else if (!subtract && (targetBlueprint == nullptr || !targetBlueprint->shapeEditable())) {
 			return {ValidationCode::ModifyMaterialsDelivered, 0, 0, 0.0};
 		}
 		return {};
@@ -675,21 +677,21 @@ namespace construction {
 			return reject(result.validation);
 		}
 
+		// The exact complement of a wall still on its host, so no wall is left outside the outline.
 		if (subtract) {
-			const auto& registry = assets::ConstructionRegistry::Get();
-			for (const WallSegment& s : world_->segments()) {
-				if (s.hostFoundation != targetId) {
+			for (const WallSegment& wall : world_->segments()) {
+				if (wall.hostFoundation != targetId) {
 					continue;
 				}
-				const Vertex* v0 = world_->getVertex(s.v0);
-				const Vertex* v1 = world_->getVertex(s.v1);
-				if (v0 == nullptr || v1 == nullptr) {
-					continue;
+				const Vertex* v0 = world_->getVertex(wall.v0);
+				const Vertex* v1 = world_->getVertex(wall.v1);
+				if (v0 != nullptr && v1 != nullptr && !bandContainedInRing(v0->pos, v1->pos, halfThicknessMm(wall), splice.outline)) {
+					result.takenWalls.push_back(wall.id);
 				}
-				const auto*		   preset = registry.getThicknessPreset(s.material, s.thicknessPreset);
-				const std::int64_t half = preset != nullptr ? preset->halfThicknessMm : 0;
-				if (!bandContainedInRing(v0->pos, v1->pos, half, splice.outline)) {
-					return rejectCode(ValidationCode::ModifyUnderWall);
+			}
+			for (const Opening& opening : world_->openings()) {
+				if (std::find(result.takenWalls.begin(), result.takenWalls.end(), opening.segment) != result.takenWalls.end()) {
+					result.takenOpenings.push_back(opening.id);
 				}
 			}
 		}
@@ -704,14 +706,14 @@ namespace construction {
 	bool ConstructionValidator::bandContainedInFoundation(
 		const geometry::Vec2i64& a,
 		const geometry::Vec2i64& b,
-		std::int64_t			 halfThickMm,
+		std::int64_t			 halfThicknessMillimeters,
 		FoundationId			 host
 	) const {
 		if (host == kInvalidFoundation) {
 			return true; // no host to contain the wall (freestanding, future tool)
 		}
 		const Foundation* f = world_->get(host);
-		return f != nullptr && bandContainedInRing(a, b, halfThickMm, f->ring);
+		return f != nullptr && bandContainedInRing(a, b, halfThicknessMillimeters, f->ring);
 	}
 
 	bool closesWallChain(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate) {

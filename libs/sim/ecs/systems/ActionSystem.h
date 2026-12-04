@@ -647,9 +647,11 @@ private:
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the
 	/// construction guards each tick: a builder arriving after completion, or at a site ordered demolished, or at a
 	/// teardown already at 0, is cleared without adding work or completing; completion fires once, whatever the
-	/// number of builders; a teardown begins once; a wall waits while it would shut someone in.
+	/// number of builders; a teardown begins once; a wall waits while it would shut someone in; a builder whose
+	/// foundation spot has left where he stands (a cut made the floor smaller) is cleared, and the start then
+	/// ends his chain so he decides again (builderSpotLeft). @param worker is the colonist doing the work.
 	/// @return true if the action reached completion this tick.
-	bool advanceWork(float deltaTime, const WorkRow& row, struct Action& action);
+	bool advanceWork(float deltaTime, const WorkRow& row, struct Action& action, EntityID worker);
 
 	/// Readies the wall `blueprintEntity` to complete, true when it may. It is held, moving nobody, while it
 	/// would shut in one of its builders (construction::WallClosure::shutsIn; his action ends, so he decides
@@ -664,6 +666,10 @@ private:
 	/// The structure `task` raises, at work or on the way: a work chain whose acting `<work>` counts up, the target
 	/// that step acts on; none for any other task.
 	[[nodiscard]] EntityID raisedBy(const struct Task& task) const;
+	/// Whether `task`, a work chain whose source is a foundation's builder spot, no longer stands where that spot is
+	/// worked from by the rule the selection accepted it by (construction::standServesBuilderSpot): a cut made the floor
+	/// smaller. His work ends, so he decides again and takes a spot on what is left.
+	[[nodiscard]] bool builderSpotLeft(const struct Task& task) const;
 	/// Whether `task` raises a wall.
 	[[nodiscard]] bool raisesAWall(const struct Task& task) const;
 	/// Drop what is kept for a wall: its hold toast and its closure. Done as it completes, and in update for

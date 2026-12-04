@@ -11,6 +11,10 @@
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
 
+#include "../../GoalTaskRegistry.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <construction/BuilderSpots.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
 
@@ -56,6 +60,28 @@ namespace ecs {
 		return true;
 	}
 
+	bool ActionSystem::builderSpotLeft(const Task& task) const {
+		const ChainTarget& spot = task.chain.source;
+		if (task.type != TaskType::Chain || !task.chain.active() || spot.kind != ChainTarget::Kind::Place ||
+			spot.claimKind != assets::ClaimKind::Slot) {
+			return false;
+		}
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId);
+		if (goal == nullptr || goal->builderSpots.empty()) {
+			return false;
+		}
+		const EntityID blueprint = task.chain.destination.entity;
+		const auto*	   structure = blueprint != kInvalidEntity && world->isAlive(blueprint) ? world->getComponent<Structure>(blueprint) : nullptr;
+		const auto*	   foundation = constructionWorld != nullptr && structure != nullptr ? constructionWorld->get(structure->graphId) : nullptr;
+		return !construction::standServesBuilderSpot(
+			goal->builderSpots,
+			static_cast<std::size_t>(spot.key),
+			spot.goal,
+			foundation != nullptr ? &foundation->ring : nullptr,
+			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters
+		);
+	}
+
 	bool ActionSystem::workMayStart(const WorkRow& row, const StructureBlueprint& blueprint) {
 		if (row.down) {
 			return blueprint.workDone > 0.0F;
@@ -63,7 +89,7 @@ namespace ecs {
 		return blueprint.phase == StructureBlueprint::BuildPhase::UnderConstruction && !blueprint.demolishing;
 	}
 
-	bool ActionSystem::advanceWork(float deltaTime, const WorkRow& row, Action& action) {
+	bool ActionSystem::advanceWork(float deltaTime, const WorkRow& row, Action& action, EntityID worker) {
 		// Transition Starting -> InProgress on the first tick, mirroring processAction.
 		if (action.state == ActionState::Starting) {
 			action.state = ActionState::InProgress;
@@ -103,6 +129,12 @@ namespace ecs {
 			}
 		} else {
 			if (blueprint->phase == StructureBlueprint::BuildPhase::Complete || blueprint->demolishing) {
+				action.clear();
+				return false;
+			}
+			// The spot he works from has left where he stands (a cut made the floor smaller): the start refuses it
+			// next tick, ending his chain, and he decides again.
+			if (const auto* task = world->getComponent<Task>(worker); task != nullptr && builderSpotLeft(*task)) {
 				action.clear();
 				return false;
 			}

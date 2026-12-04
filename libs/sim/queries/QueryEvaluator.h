@@ -11,6 +11,7 @@
 #include <conditions/RowConditions.h>
 
 #include <construction/WallStand.h>
+#include <polygon/Polygon.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
 
@@ -75,6 +76,8 @@ namespace queries {
 		uint8_t					   destinationPriority = 0;
 		/// A foundation's builder spots, each a numbered slot on the destination.
 		std::span<const glm::vec2> builderSpots;
+		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.
+		const geometry::Ring* outline = nullptr;
 		/// The sides of a wall its builders may stand on, when it has no builder spots.
 		std::span<const construction::WallStand> wallStands;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
@@ -83,9 +86,9 @@ namespace queries {
 
 	/// Where builders stand to work a goal's spots and a wall's sides. The stand point depends on the place and the
 	/// builder's radius, not on who asks, so the mesh is asked once per goal, spot or side, and radius while it is kept
-	/// (one update), the first time a creature needs it. A spot's is the mesh's nearest point its disc fits, when that
-	/// lies less than half the way to the goal's nearest other spot (a lone spot has no limit), so two spots never share
-	/// one; a side's is ecs::wallStandPoint. None when the place cannot be served.
+	/// (one update), the first time a creature needs it. A spot's is the mesh's nearest point its disc fits, whether it
+	/// serves the spot being the query's (construction::standServesBuilderSpot); a side's is ecs::wallStandPoint. None when
+	/// the mesh has none.
 	class BuilderStands {
 	  public:
 		void clear() { asked.clear(); }
@@ -95,9 +98,6 @@ namespace queries {
 		side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
 
 	  private:
-		[[nodiscard]] static std::optional<glm::vec2>
-		spotStand(std::span<const glm::vec2> spots, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
-
 		struct Asked {
 			uint64_t				 goalId = 0;
 			bool					 side = false;

@@ -1,5 +1,8 @@
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 
+#include <cctype>
+#include <map>
+
 namespace world_sim {
 
 	StatusHint statusHint(const DrawingStatus& status) {
@@ -43,6 +46,9 @@ namespace world_sim {
 			if (!status.valid && !status.message.empty()) {
 				hint.tone = StatusHintTone::Crit;
 				hint.text = status.message;
+			} else if (!status.modifyTakes.empty()) {
+				hint.tone = StatusHintTone::Warn;
+				hint.text = status.modifyTakes;
 			}
 		} else {
 			if (status.pointCount > 0 && status.pointCount < 3) {
@@ -58,6 +64,48 @@ namespace world_sim {
 			}
 		}
 		return hint;
+	}
+
+	namespace {
+		// The opening type's name as the panel shows it ("Door", "SlidingDoor", "XLDoor"), in lower-case words
+		// for a count in a sentence ("door", "sliding door", "xl door"). A word starts at a capital that follows
+		// a lower-case letter or comes before one.
+		std::string openingTypeWords(const std::string& typeName) {
+			const auto isUpper = [&typeName](std::size_t index) {
+				return index < typeName.size() && std::isupper(static_cast<unsigned char>(typeName[index])) != 0;
+			};
+			const auto isLower = [&typeName](std::size_t index) {
+				return index < typeName.size() && std::islower(static_cast<unsigned char>(typeName[index])) != 0;
+			};
+			std::string words;
+			for (std::size_t index = 0; index < typeName.size(); ++index) {
+				if (index > 0 && isUpper(index) && (isLower(index - 1) || (isUpper(index - 1) && isLower(index + 1)))) {
+					words += ' ';
+				}
+				words += static_cast<char>(std::tolower(static_cast<unsigned char>(typeName[index])));
+			}
+			return words;
+		}
+	} // namespace
+
+	std::string cutTakesText(const construction::FoundationModifyResult& result, const construction::ConstructionWorld& world) {
+		if (!result.subtract || result.takenWalls.empty()) {
+			return {};
+		}
+		const auto counted = [](std::size_t count, const std::string& noun) {
+			return std::to_string(count) + " " + noun + (count == 1 ? "" : "s");
+		};
+		std::string						   text = "Cancels " + counted(result.takenWalls.size(), "wall blueprint");
+		std::map<std::string, std::size_t> openingsByType;
+		for (const construction::OpeningId id : result.takenOpenings) {
+			if (const construction::Opening* opening = world.getOpening(id)) {
+				++openingsByType[openingTypeWords(opening->type)];
+			}
+		}
+		for (const auto& [type, count] : openingsByType) {
+			text += ", " + counted(count, type);
+		}
+		return text;
 	}
 
 } // namespace world_sim

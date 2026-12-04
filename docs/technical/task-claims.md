@@ -532,12 +532,16 @@ Available and kept until it stops being Available, so an index names one spot fo
 The `build` work entry's option on such a goal is for one spot, its source, picked by the `builder_spot`
 query (`<from goal="spots"/>`) at each decision: the spot the colonist already holds on that goal first, so
 a builder mid-walk or mid-work never hops, then the free spots (no other task holds their slot) nearest
-first. A spot serves when `nearestPathablePoint(spot, agentRadius)` gives a stand point less than half the
-distance to the nearest other spot away from it, so two spots never share one, and the colonist can get
-to that point; one that doesn't serve is passed over for the next, in the same decision, and the first
-that serves is taken. A lone spot has no other spot, so its stand point may lie any distance off; at the
-shipped values (one spot, plus one per whole 10 m2) every foundation under 10 m2 has exactly one spot, so
-that is a common case. The stand point depends on the spot and the colonist's radius, not on who asks, so
+first. A spot serves when `nearestPathablePoint(spot, agentRadius)` gives a stand point that
+`construction::standServesBuilderSpot` accepts, and the colonist can get to that point; one that doesn't
+serve is passed over for the next, in the same decision, and the first that serves is taken. With more than
+one spot, the stand point lies within `construction::builderSpotSlack` of its spot (less than half the
+distance to the nearest other spot), so two spots never share one. A lone spot has no other spot to share
+with, so its stand point must lie on the floor or no further off its edge than half
+`builderSpotMinSpacingMeters`; at the shipped values (one spot, plus one per whole 10 m2) every foundation
+under 10 m2 has exactly one spot, so that is a common case. A lone spot with no stand point that passes is
+never offered, and its site waits. The same test holds a running build (`ActionSystem::builderSpotLeft`),
+so the query never takes a spot the build would end. The stand point depends on the spot and the colonist's radius, not on who asks, so
 it is worked out the first time a colonist of that radius needs it in an update and shared with every
 colonist of that radius deciding later in the same update (`queries::BuilderStands`); whether he can get to
 it stays his own test. The chain's source is the spot (its key the spot's index), walked to at its stand

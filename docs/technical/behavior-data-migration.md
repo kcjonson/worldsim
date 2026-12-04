@@ -821,7 +821,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       first), in the `construction` category on `committed_work`, `ages="false"`, its option reading "Building structure"
       and its card "Building", as before. The builder-spot query is the query engine's `<from goal="spots"/>` source: a
       foundation's spots, each a numbered slot, passed over when another holds it, then when the mesh gives no stand
-      point within half the way to the next spot, then on a route verdict or not joined at that stand point; a wall's
+      point that serves it (`construction::standServesBuilderSpot`, the test a running build is held to by
+      `ActionSystem::builderSpotLeft`), then on a route verdict or not joined at that stand point; a wall's
       allowed sides at their stand points; else the structure's nearest walkable point (`queries::BuilderStands` keeps
       the stand points per goal, place, and radius for an update, as `SharedWork` did). The spot he holds is asked first
       (`QueryRequest::keepSpot`), and the spots read Reserved only while others hold every one, naming the first

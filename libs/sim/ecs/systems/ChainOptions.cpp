@@ -29,6 +29,7 @@
 #include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
@@ -395,17 +396,23 @@ namespace ecs {
 			   sameChainTarget(progress.destination, offer.destination);
 	}
 
-	queries::QueryGoal queryGoalOf(World& world, const assets::AssetRegistry& registry, const GoalTask& goal, uint32_t item) {
+	queries::QueryGoal queryGoalOf(
+		World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+	) {
+		const bool	alive = world.isAlive(goal.destinationEntity);
+		const auto* structure = alive && !goal.builderSpots.empty() ? world.getComponent<Structure>(goal.destinationEntity) : nullptr;
+		const auto* foundation = topology != nullptr && structure != nullptr ? topology->get(structure->graphId) : nullptr;
 		queries::QueryGoal query{
 			.goalId = goal.id,
 			.destination = goal.destinationEntity,
 			.destinationPosition = goal.destinationPosition,
 			.item = item,
 			.builderSpots = goal.builderSpots,
+			.outline = foundation != nullptr ? &foundation->ring : nullptr,
 			.wallStands = goal.wallStands,
 			.nowhereToStand = GoalTaskRegistry::Get().nowhereToStand(goal.id),
 		};
-		const auto* config = world.isAlive(goal.destinationEntity) ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
+		const auto* config = alive ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
 		const auto* itemDef = registry.getDefinitionById(item);
 		if (config != nullptr && itemDef != nullptr) {
 			query.destinationPriority = static_cast<uint8_t>(config->getPriorityFor(itemDef->defName, itemDef->category));
@@ -1252,7 +1259,7 @@ namespace ecs {
 		const GoalTask*	   goal = offer.goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(offer.goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
 		if (goal != nullptr) {
-			queryGoal = queryGoalOf(*world, m_registry, *goal, offer.goal.item);
+			queryGoal = queryGoalOf(*world, m_registry, m_constructionWorld, *goal, offer.goal.item);
 			request.goal = &queryGoal;
 		}
 		request.keepKey = keep;

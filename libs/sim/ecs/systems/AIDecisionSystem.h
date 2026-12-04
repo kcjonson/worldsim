@@ -34,6 +34,7 @@
 
 #include <assets/Entries.h>
 #include <assets/PriorityConfig.h>
+#include <construction/ConstructionWorld.h>
 #include <nav/MeshComponents.h>
 #include <queries/QueryEvaluator.h>
 
@@ -323,8 +324,10 @@ struct ChainOffer {
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
 /// The goal a query of work for `goal` and `item` reads: its id, destination, the destination's priority for the item,
-/// and its builder spots.
-[[nodiscard]] queries::QueryGoal queryGoalOf(World& world, const assets::AssetRegistry& registry, const GoalTask& goal, uint32_t item);
+/// its builder spots, and its foundation's outline in `topology` (none when that is null or holds no foundation for it).
+[[nodiscard]] queries::QueryGoal queryGoalOf(
+	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+);
 
 /// The storage containers the colony knows, each with one item it holds, as a query's `<from container>` rows read them, into
 /// `containers`; the number returned moves whenever what they list does.
@@ -358,6 +361,10 @@ public:
 	/// The running game always wires this; null is only for headless tests, where movement is a
 	/// direct MovementTarget follow (no mesh exists to path over).
 	void setNavigationSystem(NavigationSystem* navSystem) { m_navSystem = navSystem; }
+
+	/// Set the topology a foundation's outline is read from, to judge a lone builder spot's stand point
+	/// (construction::standServesBuilderSpot). Null leaves a lone spot's stand point unjudged.
+	void setConstructionWorld(const construction::ConstructionWorld* topology) { m_constructionWorld = topology; }
 
 	/// Set the colony origin: the validated, entity-cleared walkable clearing the colonist spawned
 	/// into (the home anchor, owned by GameWorldState::Colony and pushed here because the engine
@@ -916,6 +923,9 @@ private:
 
 	/// NavigationSystem for navmesh path queries (null only in headless tests: direct movement)
 	NavigationSystem* m_navSystem = nullptr;
+
+	/// Foundation outlines for the lone builder spot rule (null in tests that have none)
+	const construction::ConstructionWorld* m_constructionWorld = nullptr;
 
 	/// Colony origin: the validated walkable clearing the colonist spawned into, read from the
 	/// single source (GameWorldState::Colony) via setColonyOrigin. Last-resort snap target for the
