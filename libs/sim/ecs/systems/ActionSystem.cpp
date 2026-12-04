@@ -435,8 +435,20 @@ namespace ecs {
 											: 0U;
 		// Goods a pile pickup took over from earlier legs of a gathering ride along with what it lifts.
 		const uint32_t carriedBefore = haulLifts ? std::min(taskCargo(task), heldBefore) : 0U;
+		// What a deposit delivers is what it takes off the colonist, what bounced back to him not counted.
+		const std::string* depositing = action.hasDepositEffect() ? &action.depositEffect().itemDefName : nullptr;
+		const uint32_t	   heldBeforeDeposit = depositing != nullptr ? ecs::availableQuantity(inventory, *depositing) : 0U;
 
 		const bool took = finishAction(entity, position, action, needs, task, inventory, memory);
+
+		// The claims a deposit leaves name cargo it did not deliver, which ends with the task (Task::abandoned).
+		if (depositing != nullptr) {
+			const uint32_t heldAfterDeposit = ecs::availableQuantity(inventory, *depositing);
+			cargoDelivered(
+				task, assets::AssetRegistry::Get().getDefNameId(*depositing),
+				heldBeforeDeposit > heldAfterDeposit ? heldBeforeDeposit - heldAfterDeposit : 0U
+			);
+		}
 
 		// Special handling for Haul tasks - may need to continue to deposit phase
 		// NOTE: This intentionally returns early WITHOUT clearing the task. Haul is a

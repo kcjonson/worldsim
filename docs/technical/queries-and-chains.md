@@ -1890,7 +1890,10 @@ whatever code they drive.
     (`AWokenSleeperWhoseGoodsWereFetchedByAnotherDropsHisRecord`,
     `AnotherColonistIsOfferedWhatASleeperCarries`, `AWokenColonistDeliversWhatIsStillWanted`).
 14. A creature's own food and tools are never cargo (`AColonistsOwnFoodIsNeverDelivered`,
-    `FoodFetchedForACraftIsDeliveredAndTheMealKept`, `ALooseToolIsHauledInAndTheHaulersOwnKept`).
+    `FoodFetchedForACraftIsDeliveredAndTheMealKept`, `ALooseToolIsHauledInAndTheHaulersOwnKept`), and food
+    or a tool lifted for a root is set down when its delivery ends, never kept as the creature's own
+    (`ACancelledToolDeliveryIsSetDownAndHauledAgain`, `AToolDeliveryItsContainerNoLongerWantsIsSetDown`,
+    `WorkThatNeedsFreeHandsDoesNotLoseAToolDelivery`).
 15. Nothing is offered when nothing would fit: no cut for a creature that cannot carry its yield, and no
     leg for less room than it brings (`OverweightColonistOffersNoHarvest`,
     `NoCutForAStorageContainerWithRoomForLessThanItLands`, `APileIsNoLegForTheLastUnitOfRoom`,

@@ -300,19 +300,11 @@ namespace ecs {
 			return;
 		}
 
-		// Standard haul is a two-phase task:
-		// Phase 1: At source position → Pickup the item
-		// Phase 2: At storage position → Deposit the item
-		//
-		// Phase is carry-state-first, position-second. A haul deposits only once it actually
-		// carries the item; until then it must pick up. Position alone is ambiguous when the
-		// source pile and the destination sit within arrival tolerance of each other (a loose
-		// stack right beside the crafting station): the colonist is then atSource AND atTarget,
-		// and a position-only check would Deposit an empty pack, fail, and re-issue the same
-		// fetch every tick -- an infinite "deposit nothing -> refetch" loop that strands the
-		// craft half-provisioned.
-		// A tool or food the colonist already holds is his own (carriedAsOwn), never this haul's cargo: he still
-		// picks up, and delivers what he lifted.
+		// A haul has two legs: pick up at the source, then deposit at the destination. Which leg it is on
+		// is read from what the colonist carries as this haul's cargo, and only then from where he stands:
+		// he deposits once he carries cargo and picks up until then. Position cannot decide it, since a
+		// pile beside its destination puts him at both. A tool or food he already holds is his own
+		// (carriedAsOwn), not cargo, so holding one never stands for the pickup.
 		const uint32_t cargoHeld = cargoToward(task, GoalTaskRegistry::Get().rootOf(task.haulGoalId), task.haulItemDefNameId,
 											   ecs::availableQuantity(inventory, haulItem),
 											   carriedAsOwn(registry.getDefinitionById(task.haulItemDefNameId)));

@@ -33,30 +33,6 @@ namespace ecs {
 	/// everything else toward its stock target.
 	[[nodiscard]] NeedBasis harvestBasis(const GoalTask& root);
 
-	/// Units of `itemDefNameId` a claim list carries toward `rootGoalId`, when its InFlight names that
-	/// root: its Inbound less what it has still to take from a source. A haul on its way to its pile
-	/// carries none of what it will lift there; a delivery leg, a cut carrying what earlier cuts landed,
-	/// or a pile pickup that took a gathering over carry what their Inbound names beyond that.
-	template <uint8_t Capacity>
-	[[nodiscard]] uint32_t cargoOnClaims(const BasicClaimList<Capacity>& claims, uint64_t rootGoalId, uint32_t itemDefNameId) {
-		uint32_t inbound = 0;
-		uint32_t toTake = 0;
-		bool	 towardRoot = false;
-		for (const Claim& claim : claims) {
-			if (claim.itemDefNameId() != itemDefNameId) {
-				continue;
-			}
-			if (claim.kind() == ClaimKind::SourceQuantity) {
-				toTake += claim.quantity();
-			} else if (claim.kind() == ClaimKind::Inbound) {
-				inbound += claim.quantity();
-			} else if (claim.kind() == ClaimKind::InFlight && claim.target() == rootGoalId) {
-				towardRoot = true;
-			}
-		}
-		return towardRoot && inbound > toTake ? inbound - toTake : 0U;
-	}
-
 	/// The goods `task`, a haul or a cut, carries toward the root its own InFlight names
 	/// (cargoOnClaims). 0 for any other task.
 	[[nodiscard]] uint32_t taskCargo(const Task& task);
@@ -105,10 +81,22 @@ namespace ecs {
 	/// reached its source yet, or nothing is held.
 	[[nodiscard]] std::optional<SuspendedWork> suspendableWork(const Task& task, uint32_t held);
 
-	/// Keep `task`'s suspended record true to what the colonist still holds: gone when its root goal is
-	/// gone or none of the goods are left (eaten, used, dropped), else its claims capped at what is held.
-	/// Called before the claim index is rebuilt, so the index never counts goods that are not there.
-	void refreshSuspended(const assets::AssetRegistry& registry, const Inventory& inventory, Task& task);
+	/// Keep `task`'s suspended record true to what the colonist still holds and to its root: gone when none
+	/// of the goods are left (eaten, used, dropped); abandoned, its cargo with it (Task::abandoned), when its
+	/// root goal is gone or wants no more of the item; else its claims capped at what is held. Called before
+	/// the claim index is rebuilt, so the index never counts goods that are not there or not wanted.
+	void refreshSuspended(World& world, RemainingNeedCache& needs, const assets::AssetRegistry& registry, const Inventory& inventory, Task& task);
+
+	/// A deposit put `quantity` of the item where it was going: the task's Inbound and InFlight for it shrink
+	/// by that, so what they still name is cargo the deposit did not deliver.
+	void cargoDelivered(Task& task, uint32_t itemDefNameId, uint32_t quantity);
+
+	/// The units of the item the task's claims and its suspended record carry toward their roots.
+	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);
+
+	/// `task`, just accepted, carries on what its claims name of the cargo the task before it abandoned (a
+	/// handed-over gathering, an adopted record): that much is abandoned no longer.
+	void carryAbandonedOn(Task& task);
 
 	/// Does `task`, just accepted, take the goods of its suspended record on (same root, item, and
 	/// destination): their carry-in, or a further cut that carries them along?

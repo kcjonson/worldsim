@@ -57,6 +57,7 @@
 #include <limits>
 #include <numbers>
 #include <span>
+#include <utility>
 
 namespace ecs {
 
@@ -1959,11 +1960,12 @@ namespace ecs {
 		}
 
 		// A suspended record holds goods the colonist may since have eaten, used, or dropped, or toward a
-		// goal that is gone; true it up before this update's index is built from it. Only colonists
-		// interrupted by a need hold one.
+		// goal that is gone or wants no more of them; true it up before this update's index is built from
+		// it. Only colonists interrupted by a need hold one. Then cargo whose claims ended since the last
+		// update, here or as an action finished, is settled before anyone decides.
 		for (auto [entity, task, inventory] : world->view<Task, Inventory>()) {
-			(void)entity;
-			refreshSuspended(m_registry, inventory, task);
+			refreshSuspended(*world, m_needs, m_registry, inventory, task);
+			setDownAbandonedCargo(entity, task, inventory);
 		}
 
 		// Process all entities with the required components
@@ -2480,16 +2482,17 @@ namespace ecs {
 			task.claimSeq = seq;
 		}
 
-		// The record's claims are already indexed under its own instance id, so adopting or discarding
+		// The record's claims are already indexed under its own instance id, so adopting or abandoning
 		// it goes through the index rather than appending it again.
 		if (task.suspended && task.type != TaskType::FulfillNeed) {
 			const uint64_t recordId = task.suspended->instanceId;
 			if (!handedCargo && adoptsSuspended(task)) {
 				takeOverCargo(task, *task.suspended);
+				task.discardSuspended();
 			} else {
 				m_claims.retire(recordId);
+				task.abandonSuspended();
 			}
-			task.discardSuspended();
 		}
 		// A record kept by a need is indexed again: it holds nothing while the colonist sleeps, and holds
 		// again once a need other than sleep keeps it.
@@ -2497,6 +2500,7 @@ namespace ecs {
 			m_claims.suspend(entity, task);
 		}
 		recordChainClaims(*world, m_needs, m_claims, m_registry, memory, inventory, task);
+		carryAbandonedOn(task);
 		m_claims.append(entity, task);
 	}
 
@@ -3923,9 +3927,12 @@ namespace ecs {
 
 			if (handsRequired == 1) {
 				// 1-handed item, one unit per hand: for each unit try the belt (quick-draw slot) first,
-				// then the backpack. A belt stow seats a copy on the belt and clears the hand.
+				// then the backpack. A belt stow seats a copy on the belt and clears the hand. Only a unit
+				// beyond the task's cargo goes to the belt: what he carries for a root is counted in the
+				// hands and the pack (availableQuantity), so cargo on the belt would be lost to its record.
+				const uint32_t cargo = taskCargo(task);
 				while (inventory.isHolding(item)) {
-					if (inventory.stowToBelt(item)) {
+					if (ecs::availableQuantity(inventory, item) > cargo && inventory.stowToBelt(item)) {
 						inventory.putDown(item);
 						LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to belt", entityId, item.c_str());
 					} else if (inventory.stowToBackpack(item)) {
@@ -3954,6 +3961,30 @@ namespace ecs {
 				}
 			}
 		}
+	}
+
+	void AIDecisionSystem::setDownAbandonedCargo(EntityID entity, Task& task, Inventory& inventory) {
+		const AbandonedCargo cargo = std::exchange(task.abandoned, AbandonedCargo{});
+		// Anything but his own kind of goods stays carried: the carry-in offers it to whichever root wants it.
+		if (cargo.quantity == 0 || !carriedAsOwn(m_registry.getDefinitionById(cargo.itemDefNameId))) {
+			return;
+		}
+		const auto* position = world->getComponent<Position>(entity);
+		if (position == nullptr) {
+			return;
+		}
+		// Only the abandoned count goes: what his claims still carry stays, and so does what was his before.
+		const std::string& item = m_registry.getDefName(cargo.itemDefNameId);
+		const uint32_t	   held = ecs::availableQuantity(inventory, item);
+		const uint32_t	   claimed = cargoClaimed(task, cargo.itemDefNameId);
+		const uint32_t	   setDown = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
+		if (setDown == 0) {
+			return;
+		}
+		ecs::storeOrDrop(*world, item, setDown, position->value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+		LOG_INFO(
+			Engine, "[AI] Entity %llu: set down %u x %s whose delivery ended", static_cast<unsigned long long>(entity), setDown, item.c_str()
+		);
 	}
 
 	void AIDecisionSystem::setDownUnplacedFurniture(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected) {
@@ -4035,13 +4066,13 @@ namespace ecs {
 		// Direct control wins over an order, as over any task: the player drives him now.
 		dropOrder(entity, "the player took direct control");
 		// Abandon the current task and its suspended record. Their claims go with them, so the work
-		// returns to the pool at once; carried items stay with the colonist, uncommitted.
+		// returns to the pool at once; the cargo they carried is settled like any abandoned cargo.
 		if (auto* task = world->getComponent<Task>(entity)) {
 			m_claims.retire(task->instanceId);
 			if (task->suspended) {
 				m_claims.retire(task->suspended->instanceId);
 			}
-			task->discardSuspended();
+			task->abandonSuspended();
 			dropRoute(*task);
 			task->clear();
 			task->timeSinceEvaluation = 0.0F;

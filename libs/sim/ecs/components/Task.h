@@ -135,6 +135,30 @@ class BasicClaimList {
 /// A task's claims. The longest chain (fetch from stock) holds three.
 using ClaimList = BasicClaimList<4>;
 
+/// Units of `itemDefNameId` a claim list carries toward `rootGoalId`, when its InFlight names that
+/// root: its Inbound less what it has still to take from a source. A haul on its way to its pile
+/// carries none of what it will lift there; a delivery leg, a cut carrying what earlier cuts landed,
+/// or a pile pickup that took a gathering over carry what their Inbound names beyond that.
+template <uint8_t Capacity>
+[[nodiscard]] uint32_t cargoOnClaims(const BasicClaimList<Capacity>& claims, uint64_t rootGoalId, uint32_t itemDefNameId) {
+	uint32_t inbound = 0;
+	uint32_t toTake = 0;
+	bool	 towardRoot = false;
+	for (const Claim& claim : claims) {
+		if (claim.itemDefNameId() != itemDefNameId) {
+			continue;
+		}
+		if (claim.kind() == ClaimKind::SourceQuantity) {
+			toTake += claim.quantity();
+		} else if (claim.kind() == ClaimKind::Inbound) {
+			inbound += claim.quantity();
+		} else if (claim.kind() == ClaimKind::InFlight && claim.target() == rootGoalId) {
+			towardRoot = true;
+		}
+	}
+	return towardRoot && inbound > toTake ? inbound - toTake : 0U;
+}
+
 /// One interrupted work task, kept across a need so its claims on the goods still held stay its own.
 /// A record only ever holds that item's Inbound and InFlight.
 struct SuspendedWork {
@@ -143,6 +167,13 @@ struct SuspendedWork {
 	uint64_t		  rootGoalId = 0;
 	uint32_t		  itemDefNameId = 0;
 	BasicClaimList<2> claims;
+};
+
+/// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
+/// ended: the item and how many units (Task::abandoned).
+struct AbandonedCargo {
+	uint32_t itemDefNameId = 0;
+	uint32_t quantity = 0;
 };
 
 /// One source a need's route request names: where the source is, where a route to it ends (beside the
@@ -377,6 +408,11 @@ struct Task {
 	ClaimList claims;
 	/// Survives clear(): the switch path clears the task after handleChainInterruption builds it.
 	std::optional<SuspendedWork> suspended;
+	/// The cargo whose claims ended with nothing delivering it: what clear() found on the task's claims
+	/// and abandonSuspended() on the record's. Survives clear(). The AI settles it at the start of its
+	/// next update: food or a tool is set down, so it never passes for the colonist's own, and anything
+	/// else stays carried, cargo for any root (task-claims.md, Provisions and equipment).
+	AbandonedCargo abandoned;
 
 	/// Check if a task is currently assigned
 	[[nodiscard]] bool isActive() const { return type != TaskType::None; }
@@ -407,7 +443,36 @@ struct Task {
 		return near(point) || (obstructedTarget == point && near(targetPosition));
 	}
 
+	/// The record goes with nothing left to settle: another task took its cargo on, or the goods are gone.
 	void discardSuspended() { suspended.reset(); }
+
+	/// The record's delivery has ended with its goods still held: the record goes and its cargo is abandoned.
+	void abandonSuspended() {
+		if (suspended) {
+			abandon(suspended->claims);
+		}
+		suspended.reset();
+	}
+
+	/// Note the cargo `ended` carried as abandoned. One item is noted at a time: the AI settles it every update,
+	/// and a colonist carries one item's cargo.
+	template <uint8_t Capacity>
+	void abandon(const BasicClaimList<Capacity>& ended) {
+		for (const Claim& claim : ended) {
+			if (claim.kind() != ClaimKind::InFlight) {
+				continue;
+			}
+			const uint32_t cargo = cargoOnClaims(ended, claim.target(), claim.itemDefNameId());
+			if (cargo == 0) {
+				continue;
+			}
+			if (abandoned.itemDefNameId != claim.itemDefNameId()) {
+				abandoned = {.itemDefNameId = claim.itemDefNameId(), .quantity = 0};
+			}
+			abandoned.quantity += cargo;
+			return;
+		}
+	}
 
 	/// Reset task to default state (caller responsible for resetting timeSinceEvaluation)
 	void clear() {
@@ -456,6 +521,10 @@ struct Task {
 		priority = 0.0F;
 		// Note: timeSinceEvaluation NOT reset here - caller handles timer logic
 		reason.clear();
+		// Cargo the task's claims still carry is abandoned, unless the record of this same work keeps it.
+		if (!suspended || suspended->instanceId != instanceId) {
+			abandon(claims);
+		}
 		instanceId = 0;
 		claimSeq = 0;
 		claims.clear();

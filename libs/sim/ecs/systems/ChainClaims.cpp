@@ -261,19 +261,62 @@ namespace ecs {
 		return record;
 	}
 
-	void refreshSuspended(const assets::AssetRegistry& registry, const Inventory& inventory, Task& task) {
+	void refreshSuspended(World& world, RemainingNeedCache& needs, const assets::AssetRegistry& registry, const Inventory& inventory, Task& task) {
 		if (!task.suspended) {
 			return;
 		}
 		SuspendedWork& record = *task.suspended;
 		const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(record.itemDefNameId));
-		if (held == 0 || GoalTaskRegistry::Get().getGoal(record.rootGoalId) == nullptr) {
+		if (held == 0) {
 			task.discardSuspended();
+			return;
+		}
+		// The need read is the root's own, whatever is on its way: the record's goods are part of what would meet it.
+		if (GoalTaskRegistry::Get().getGoal(record.rootGoalId) == nullptr ||
+			needs.get(world, record.rootGoalId, record.itemDefNameId, NeedBasis::Stock) == 0) {
+			task.abandonSuspended();
 			return;
 		}
 		for (Claim& claim : record.claims) {
 			claim.setQuantity(std::min(claim.quantity(), held));
 		}
+	}
+
+	void cargoDelivered(Task& task, uint32_t itemDefNameId, uint32_t quantity) {
+		for (Claim& claim : task.claims) {
+			if ((claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.itemDefNameId() == itemDefNameId) {
+				claim.setQuantity(claim.quantity() - std::min(claim.quantity(), quantity));
+			}
+		}
+		task.claims.eraseIf([](const Claim& claim) {
+			return (claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.quantity() == 0;
+		});
+	}
+
+	uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId) {
+		uint32_t cargo = 0;
+		for (const Claim& claim : task.claims) {
+			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == itemDefNameId) {
+				cargo += cargoOnClaims(task.claims, claim.target(), itemDefNameId);
+			}
+		}
+		if (task.suspended && task.suspended->itemDefNameId == itemDefNameId) {
+			cargo += cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemDefNameId);
+		}
+		return cargo;
+	}
+
+	void carryAbandonedOn(Task& task) {
+		if (task.abandoned.quantity == 0) {
+			return;
+		}
+		uint32_t carried = 0;
+		for (const Claim& claim : task.claims) {
+			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == task.abandoned.itemDefNameId) {
+				carried += cargoOnClaims(task.claims, claim.target(), claim.itemDefNameId());
+			}
+		}
+		task.abandoned.quantity -= std::min(task.abandoned.quantity, carried);
 	}
 
 	bool adoptsSuspended(const Task& task) {

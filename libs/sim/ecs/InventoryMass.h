@@ -183,8 +183,9 @@ namespace ecs {
 	}
 
 	/// Remove up to `quantity` of `defName` from what availableQuantity counts: the pack first, then the
-	/// hands, so a unit held ready is the last to go. A two-hand good is only ever in the hands. Returns
-	/// the amount removed.
+	/// hands, so a unit held ready is the last to go. A two-hand armful comes off both hands as one stack
+	/// (removeFromHands); Inventory::addItem does not refuse a two-hand good, so one a caller put in the pack
+	/// is counted and removed like any other. Returns the amount removed.
 	inline uint32_t removeAvailable(Inventory& inv, const std::string& defName, uint32_t quantity) {
 		const uint32_t fromPack = inv.removeItem(defName, quantity);
 		return fromPack < quantity ? fromPack + removeFromHands(inv, defName, quantity - fromPack) : fromPack;

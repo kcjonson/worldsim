@@ -1191,10 +1191,10 @@ namespace ecs {
 	) {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		// A need or an order keeps the suspended record; any other selection discards it.
+		// A need or an order keeps the suspended record; any other selection abandons it.
 		if (task.suspended && !keepsSuspendedWork(offer)) {
 			m_claims.retire(task.suspended->instanceId);
-			task.discardSuspended();
+			task.abandonSuspended();
 		}
 		const ChainStart start{
 			.chain = offer.chain,

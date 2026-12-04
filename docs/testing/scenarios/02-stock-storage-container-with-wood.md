@@ -1,7 +1,7 @@
 # Scenario 02: Stock a storage container with wood
 
 **Status:** ready  
-**Last verified:** 2026-11-02
+**Last verified:** 2026-12-03, steps 15 to 20, with Bob's axe in his hand and no Storage Box placed. Steps 1 to 14 and 21 rely on the 2026-11-02 run.
 
 Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `StorageBox` to a
 target quantity via a storage rule.
@@ -124,9 +124,19 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 14. Add a berry rule with a cap to the storage container (`/api/dev/storage?at=<BX+8>,<BY>&item=Berry&min=0&max=5`) and drop 20 berries 3 m from it (`/api/dev/give?material=Berry&n=20&where=loose&at=<BX+11>,<BY>`): a colonist carries berries in, `what=storage` shows the storage container's `Berry` reach 5 and stay there, and the heap keeps the other 15.
 
-15. With Bob's axe in his hand or on his belt, add an axe rule to the storage container (`/api/dev/storage?at=<BX+8>,<BY>&item=AxePrimitive&min=1&max=0`) and drop an axe 20 m from it (`/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<BX+28>,<BY>`; teleport Bob beside it if he has not seen it): he carries the loose axe in, `what=storage` shows `AxePrimitive` 1, his own axe is still in `colonists[0].hands` or `belt`, and the log has no `Deposit failed` line.
+15. Spawn a Shelf, which holds tools, 4 m from the storage container (`/api/dev/spawn?def=Shelf&at=<BX+8>,<BY+4>&n=1&scatter=0`) and name axes on it (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=0`): `what=storage` lists the Shelf with an `AxePrimitive` rule, min 1, and an empty `inventory`.
 
-16. Open the Tasks panel, then fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the storage container's "Haul Wood" row leaves the panel, though the storage container still has its rules.
+16. Drop an axe 20 m from the Shelf (`/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<BX+28>,<BY+4>`) and teleport Bob, his own axe in `hands` or on `belt`, beside it (`/api/dev/teleport?colonist=<BOB_ID>&to=<BX+27>,<BY+4>`): his task reads "Hauling Primitive Axe to storage".
+
+17. Read `what=storage` once he has walked to the Shelf: its `inventory.AxePrimitive` is 1.
+
+18. Read `what=colonists`: Bob carries the one axe he had, in `hands` or on `belt`.
+
+19. Read the log (`curl.exe -m 3 http://127.0.0.1:<PORT>/stream/logs`): it reads "Deposited 1 x AxePrimitive into storage" and has no `Deposit failed` line.
+
+20. Drop a second axe at the same spot and teleport Bob beside it again; once `what=colonists` shows he has picked it up, cap the rule at what the Shelf holds (`/api/dev/storage?at=<BX+8>,<BY+4>&item=AxePrimitive&min=1&max=1`): he sets that axe down where he stands (the log reads "set down 1 x AxePrimitive whose delivery ended"), keeps his own, and the Shelf stays at 1.
+
+21. Open the Tasks panel, then fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the storage container's "Haul Wood" row leaves the panel, though the storage container still has its rules.
 
 ---
 
