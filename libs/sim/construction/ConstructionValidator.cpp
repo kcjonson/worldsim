@@ -146,13 +146,32 @@ namespace construction {
 		// Whether foundation outline `ring`, outside `removal`'s target, touches the edge of the part being removed that
 		// faces out of the target: the stretch of the target's ring the piece takes, away from the cut's two ends on the
 		// outline that stays. Once that floor is gone a foundation there would stand by open ground the clearance rule
-		// never judged. A shared stretch puts a vertex of `ring` on the edge, or covers the edge's midpoint.
-		bool touchesRemovedPart(const geometry::Ring& ring, const FloorRemoval& removal, const geometry::Ring& targetRing) {
+		// never judged. A shared stretch puts a vertex of `ring` on the edge, or covers the edge's midpoint. Only a new
+		// touch counts: one where `before`, the foundation's ring as it stands when it is being changed, touches too is
+		// one it already had (null for a new foundation).
+		bool touchesRemovedPart(
+			const geometry::Ring& ring,
+			const geometry::Ring* before,
+			const FloorRemoval&	  removal,
+			const geometry::Ring& targetRing
+		) {
 			const std::size_t pieceCorners = removal.piece.size();
 			const std::size_t ringCorners = ring.size();
 			const auto		  touching = [](const geometry::Vec2i64& first, const geometry::Vec2i64& second) {
 				   const geometry::Vec2i64 offset = first - second;
 				   return geometry::dot(offset, offset) <= geometry::Int128::product(kFoundationTouchToleranceMm, kFoundationTouchToleranceMm);
+			};
+			const auto touchedBefore = [before](const geometry::Vec2i64& point) {
+				if (before == nullptr) {
+					return false;
+				}
+				const std::size_t corners = before->size();
+				for (std::size_t k = 0; k < corners; ++k) {
+					if (geometry::withinDistanceOfSegment(point, (*before)[k], (*before)[(k + 1) % corners], kFoundationTouchToleranceMm)) {
+						return true;
+					}
+				}
+				return false;
 			};
 			for (std::size_t i = 0; i < pieceCorners; ++i) {
 				const geometry::Vec2i64& start = removal.piece[i];
@@ -165,12 +184,14 @@ namespace construction {
 				const bool endStays = geometry::pointOnOutline(removal.outline, end);
 				for (const geometry::Vec2i64& corner : ring) {
 					const bool atStayingEnd = (startStays && touching(corner, start)) || (endStays && touching(corner, end));
-					if (!atStayingEnd && geometry::withinDistanceOfSegment(corner, start, end, kFoundationTouchToleranceMm)) {
+					if (!atStayingEnd && geometry::withinDistanceOfSegment(corner, start, end, kFoundationTouchToleranceMm) &&
+						!touchedBefore(corner)) {
 						return true;
 					}
 				}
 				for (std::size_t k = 0; k < ringCorners; ++k) {
-					if (geometry::withinDistanceOfSegment(middle, ring[k], ring[(k + 1) % ringCorners], kFoundationTouchToleranceMm)) {
+					if (geometry::withinDistanceOfSegment(middle, ring[k], ring[(k + 1) % ringCorners], kFoundationTouchToleranceMm) &&
+						!touchedBefore(middle)) {
 						return true;
 					}
 				}
@@ -180,7 +201,8 @@ namespace construction {
 						continue;
 					}
 					for (std::size_t k = 0; k < ringCorners; ++k) {
-						if (geometry::withinDistanceOfSegment(corner, ring[k], ring[(k + 1) % ringCorners], kFoundationTouchToleranceMm)) {
+						if (geometry::withinDistanceOfSegment(corner, ring[k], ring[(k + 1) % ringCorners], kFoundationTouchToleranceMm) &&
+							!touchedBefore(corner)) {
 							return true;
 						}
 					}
@@ -593,13 +615,18 @@ namespace construction {
 				return {ValidationCode::TooCloseToFoundation, 0, 0, 0.0};
 			}
 		}
+		return checkClearOfRemovals(ring, ignore);
+	}
+
+	ValidationResult ConstructionValidator::checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const {
+		const Foundation* edited = world_->get(changing);
 		for (const FloorRemoval& removal : world_->removals()) {
 			const Foundation* target = world_->get(removal.target);
-			if (removal.target != ignore && target != nullptr && touchesRemovedPart(ring, removal, target->ring)) {
+			if (removal.target != changing && target != nullptr &&
+				touchesRemovedPart(ring, edited != nullptr ? &edited->ring : nullptr, removal, target->ring)) {
 				return {ValidationCode::BeingRemoved, 0, 0, 0.0};
 			}
 		}
-
 		return {};
 	}
 

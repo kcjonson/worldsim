@@ -483,8 +483,8 @@ bool ConfigValidator::validateConstruction() {
     requirePositivePixels("guideGapPx", p.guideGapPx);
     requireOpacity("guideOpacity", p.guideOpacity);
     requireOpacity("markerOpacity", p.markerOpacity);
-	requireOpacity("removalFillAlpha", p.removalFillAlpha);
-	requireDecimals("guideDistanceDecimals", p.guideDistanceDecimals);
+    requireOpacity("removalFillAlpha", p.removalFillAlpha);
+    requireDecimals("guideDistanceDecimals", p.guideDistanceDecimals);
     requireDecimals("angleReadoutDecimals", p.angleReadoutDecimals);
     requirePositivePixels("guideLabelPx", p.guideLabelPx);
     requirePositivePixels("rightAngleMarkerPx", p.rightAngleMarkerPx);

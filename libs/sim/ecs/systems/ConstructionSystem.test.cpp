@@ -1200,6 +1200,62 @@ TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt)
 	EXPECT_EQ(drops.size(), 1U) << "not again while it stays open";
 }
 
+// A floor with no work to undo (a material with no work rate) still waits on the wall over its part, paused or not,
+// and is never dumped as a cancelled site: it completes through the deconstructed callback once the wall is gone.
+TEST_F(OpeningHostGateTest, AFloorRemovalWithNoWorkStillWaitsOnItsWall) {
+	const cw::CommitResult target = topology.commitFoundation(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, "wood");
+	ASSERT_TRUE(target.ok());
+	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
+	const cw::SegmentId over = topology.commitSegment({8000, 1000}, {8000, 3000}, "wood", "thin", target.id, topology.version()).id;
+	const cw::RemovalCommitResult removal = topology.commitRemoval(
+		target.id,
+		{{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}},
+		{{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}}
+	);
+	ASSERT_TRUE(removal.ok());
+	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {8.5F, 2.0F});
+	auto*		   orderSite = world->getComponent<StructureBlueprint>(order);
+	orderSite->workDone = 0.0F;
+	orderSite->workTotal = 0.0F;
+	std::vector<EntityID> completed;
+	std::size_t			  drops = 0;
+	construction->setStructureDeconstructedCallback([&](EntityID entity) { completed.push_back(entity); });
+	construction->setDropResourceCallback([&](const std::string&, float, float, uint32_t, glm::vec2) { ++drops; });
+
+	refresh();
+	EXPECT_TRUE(completed.empty()) << "the wall over the part goes first";
+	const auto* goal = GoalTaskRegistry::Get().getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->status, GoalStatus::Blocked);
+
+	topology.removeSegment(over);
+	refresh();
+	ASSERT_EQ(completed.size(), 1U);
+	EXPECT_EQ(completed.front(), order);
+	EXPECT_EQ(drops, 0U) << "its share is salvaged by the callback, not dumped whole";
+}
+
+// An order whose record is gone (its foundation removed under it) keeps no goal, so nothing can work or finish it.
+TEST_F(OpeningHostGateTest, AnOrderWithNoRecordKeepsNoGoal) {
+	const cw::CommitResult target = topology.commitFoundation(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, "wood");
+	ASSERT_TRUE(target.ok());
+	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
+	const cw::RemovalCommitResult removal = topology.commitRemoval(
+		target.id,
+		{{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}},
+		{{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}}
+	);
+	ASSERT_TRUE(removal.ok());
+	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {8.5F, 2.0F});
+	refresh();
+	ASSERT_NE(GoalTaskRegistry::Get().getGoalByDestination(order), nullptr);
+	ASSERT_EQ(GoalTaskRegistry::Get().getGoalByDestination(order)->status, GoalStatus::Available);
+
+	ASSERT_TRUE(topology.removeFoundation(target.id));
+	refresh();
+	EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(order), nullptr);
+}
+
 // A cut that takes no wall is open to work at once.
 TEST_F(OpeningHostGateTest, AFloorRemovalThatTakesNoWallIsAvailableAtOnce) {
 	const cw::CommitResult target = topology.commitFoundation(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, "wood");

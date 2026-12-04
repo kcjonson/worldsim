@@ -429,6 +429,7 @@ namespace world_sim {
 		struct DevWallCommit {
 			int committed = 0;
 			int skippedOnOpening = 0;
+			int skippedOnRemoval = 0; // spans on a part being removed, or splitting a wall marked for demolition
 		};
 
 		/// Commit a wall chain straight to the topology, bypassing the draw tool and
@@ -476,17 +477,24 @@ namespace world_sim {
 		/// caller to despawn (deferred), or kInvalidEntity when the merge is refused.
 		ecs::EntityID mergeExtension(construction::FoundationId extension);
 
-		/// A removal order's floor work is done: the target's outline becomes the one the
-		/// cut left, and the target entity keeps the manifest, work, and HP of what is left
-		/// (the order took the rest) and re-centers on it. The caller has dropped the order's
-		/// salvage and despawns its entity (deferred). False when the removal is unknown.
-		bool completeRemoval(construction::RemovalId removal);
+		/// Materials by defName and quantity.
+		using Manifest = std::vector<std::pair<std::string, uint32_t>>;
+
+		/// A removal order's floor work is done: the target's outline becomes the one the cut left,
+		/// and the target entity keeps the manifest, work, and HP of what is left (the order took the
+		/// rest) and re-centers on it. Returns the salvage for the caller to drop, the whole floor's
+		/// salvage less what is left's, so the two refunds sum to the whole's; the caller then
+		/// despawns the order (deferred). Nothing, with the record untouched, when the removal is
+		/// unknown or a wall stands over the part again, which sends the order back to waiting with its
+		/// work to do again; the caller then keeps the order.
+		std::optional<Manifest> completeRemoval(construction::RemovalId removal);
 
 		/// Cancel the removal pending on `target` outright, with its foundation left whole: the
-		/// record dropped and the order's goals with it. Not a cancelled blueprint: the order holds
-		/// a share of the target's materials, not deliveries of its own, so nothing drops and the
-		/// target keeps its whole manifest. Returns the order's entity for the caller to despawn
-		/// (deferred), or kInvalidEntity when none is pending.
+		/// record dropped and the order's goals with it, and the order emptied of its share and its
+		/// work so nothing finishes or salvages it before it is destroyed. Not a cancelled blueprint:
+		/// the order holds a share of the target's materials, not deliveries of its own, so nothing
+		/// drops and the target keeps its whole manifest. Returns the order's entity for the caller to
+		/// despawn (deferred), or kInvalidEntity when none is pending.
 		ecs::EntityID cancelRemoval(construction::FoundationId target);
 
 		/// Foundation `id`'s ECS mirror blueprint (deliveries, work, demolish order),
@@ -732,7 +740,7 @@ namespace world_sim {
 		/// leave a wall outside its host until then.
 		void takeDownWalls(const construction::FoundationModifyResult& result);
 
-		/// Spawn the entity of removal `removal` on Built foundation `target`: at a point inside the
+		/// Spawn the entity of removal `removal` on its Built foundation: at a point inside the
 		/// part, demolishing, Complete, its work and materials the target's less what the outline the
 		/// cut leaves would need (sizeFoundation), so the remainder keeps exactly its own share.
 		ecs::EntityID spawnRemovalOrder(construction::RemovalId removal);

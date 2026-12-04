@@ -12,6 +12,7 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/RoomDetection.h>
+#include <construction/SnapEngine.h>
 #include <construction/WallHostInvariant.test.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/Appearance.h>
@@ -21,6 +22,7 @@
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/StructureHealth.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/ActionSystem.h>
 #include <ecs/systems/ConstructionSystem.h>
 
 #include <glm/geometric.hpp>
@@ -2005,6 +2007,7 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 
 	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Removal placed: the part goes once its walls are down");
+	EXPECT_FALSE(drawing->activeTool().has_value()) << "nothing more can change the foundation until the removal is done";
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F) << "the outline is whole until the floor goes";
 	const construction::RemovalId removal = drawing->world().pendingRemovalOf(target);
 	ASSERT_NE(removal, construction::kInvalidRemoval);
@@ -2056,8 +2059,10 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	EXPECT_EQ(goal->status, ecs::GoalStatus::Available) << "the wall on the kept floor does not hold it";
 
 	const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
-	const auto	orderSalvage = orderSite.salvage(refundPercent);
-	ASSERT_TRUE(drawing->completeRemoval(removal));
+	const auto	wholeSalvage = site().salvage(refundPercent);
+	const auto	partSalvage = drawing->completeRemoval(removal);
+	ASSERT_TRUE(partSalvage.has_value());
+	EXPECT_FALSE(drawing->completeRemoval(removal).has_value()) << "it completes once; the scene drops and destroys only then";
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
 	EXPECT_EQ(drawing->world().pendingRemovalOf(target), construction::kInvalidRemoval);
 	EXPECT_EQ(site().required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(48.0F)}}));
@@ -2073,11 +2078,140 @@ TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor)
 	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
 
 	const auto floorSalvage = site().salvage(refundPercent);
-	ASSERT_EQ(orderSalvage.size(), 1U);
+	ASSERT_EQ(partSalvage->size(), 1U);
 	ASSERT_EQ(floorSalvage.size(), 1U);
-	EXPECT_EQ(orderSalvage.front().second, static_cast<uint32_t>(static_cast<float>(share) * refundPercent / 100.0F));
-	EXPECT_EQ(floorSalvage.front().second, static_cast<uint32_t>(static_cast<float>(requiredFor(48.0F)) * refundPercent / 100.0F))
-		<< "the part's share refunds with the order, the rest with the floor, each once";
+	ASSERT_EQ(wholeSalvage.size(), 1U);
+	EXPECT_EQ(floorSalvage.front().second, static_cast<uint32_t>(static_cast<float>(requiredFor(48.0F)) * refundPercent / 100.0F));
+	EXPECT_EQ(partSalvage->front().second + floorSalvage.front().second, wholeSalvage.front().second)
+		<< "the part's refund and the rest's sum to the whole floor's, no unit lost to rounding";
+}
+
+// A floor removal never completes while a wall stands over its part, however it got there: nothing is refunded, the floor
+// keeps its outline and manifest, and the order waits again with its work to do. With the wall gone it completes.
+TEST_F(DrawingCutTest, ARemovalDoesNotCompleteUnderAWall) {
+	const construction::FoundationId target = builtSite();
+	const auto						 outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	auto* order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
+	order->workDone = 0.0F;
+	// A wall over the part, committed past the tools as only a dev verb or an older save could.
+	const auto wall =
+		drawing->world().commitSegment(geometry::quantize({5.0F, 1.0F}), geometry::quantize({7.0F, 1.0F}), "Wood", "Standard", target, 0);
+	ASSERT_TRUE(wall.ok());
+	EXPECT_FALSE(drawing->completeRemoval(outcome.removal).has_value());
+	EXPECT_NE(drawing->world().getRemoval(outcome.removal), nullptr);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
+	EXPECT_EQ(order->workDone, order->workTotal) << "back to waiting, its work to do again";
+	EXPECT_EQ(siteOf(target).required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
+	ASSERT_TRUE(drawing->world().removeSegment(wall.id));
+	EXPECT_TRUE(drawing->completeRemoval(outcome.removal).has_value());
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+}
+
+// Demolish lands in the tick the order's work could finish: the cancel empties the order, so a colonist mid-action has
+// nothing to finish, its salvage reads empty, and completing it fails; the floor's own teardown refunds the whole once.
+TEST_F(DrawingCutTest, ACancelledOrderHasNothingLeftToFinishOrSalvage) {
+	const construction::FoundationId target = builtSite();
+	const auto						 outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	auto* order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
+	order->workDone = order->workTotal / 2.0F;
+	order->teardownBegun = true;
+
+	EXPECT_EQ(drawing->cancelRemoval(target), outcome.entity);
+	order = seen.world.getComponent<ecs::StructureBlueprint>(outcome.entity);
+	const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+	EXPECT_TRUE(order->salvage(refundPercent).empty());
+	EXPECT_FALSE(ecs::ActionSystem::workMayStart(ecs::WorkRow{.down = true}, *order)) << "a worker's next tick ends";
+	EXPECT_FALSE(drawing->completeRemoval(outcome.removal).has_value()) << "nothing to complete, nothing to drop or destroy twice";
+	const auto floorSalvage = siteOf(target).salvage(refundPercent);
+	ASSERT_EQ(floorSalvage.size(), 1U);
+	EXPECT_EQ(floorSalvage.front().second, static_cast<uint32_t>(static_cast<float>(requiredFor(64.0F)) * refundPercent / 100.0F))
+		<< "the whole floor, once, with the foundation's teardown";
+}
+
+// A target with no blueprint entity to share its manifest with: the cut is refused before any wall is taken, and no
+// record is left behind. A refused commit says why.
+TEST_F(DrawingCutTest, ARemovalWithNoSiteToWorkIsRefusedBeforeItsWallsGo) {
+	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	const auto						 wall =
+		drawing->world().commitSegment(geometry::quantize({5.0F, 1.0F}), geometry::quantize({7.0F, 1.0F}), "Wood", "Standard", target, 0);
+	ASSERT_TRUE(wall.ok());
+	const auto outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	EXPECT_FALSE(outcome.ok);
+	EXPECT_EQ(outcome.reason, "the foundation has no site to work");
+	EXPECT_TRUE(drawing->world().removals().empty());
+	EXPECT_NE(drawing->world().getSegment(wall.id), nullptr);
+}
+
+// A cut hovered as valid, then the foundation takes another change before the click: the click commits nothing, and says
+// why in the validator's words.
+TEST_F(DrawingCutTest, ACutHoveredBeforeAnotherChangeWentPendingPlacesNothing) {
+	const construction::FoundationId target = builtSite();
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
+	hover({8.0F, 4.0F});
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	ASSERT_TRUE(drawing->world().commitExtension(target, {{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}}).ok());
+	click({8.0F, 4.0F});
+	EXPECT_EQ(lastToast(), "Can't modify foundation: finish the pending extension first");
+	EXPECT_TRUE(drawing->world().removals().empty());
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+}
+
+// Dev verbs keep the rules the tools keep for a part being removed: no wall on it, no wall splitting a wall marked for
+// demolition, no opening on such a wall.
+TEST_F(DrawingCutTest, TheDevVerbsKeepOffAPartBeingRemoved) {
+	const construction::FoundationId target = builtSite();
+	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 6.0F}, {7.0F, 6.0F}}, "Wood", "Standard", target, true).committed, 1);
+	const construction::SegmentId bar = drawing->world().segments().back().id;
+	const auto					  outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->demolishing = true;
+
+	const auto onPart = drawing->devCommitWalls({{5.0F, 1.0F}, {7.0F, 1.0F}}, "Wood", "Standard", target, false);
+	EXPECT_EQ(onPart.committed, 0);
+	EXPECT_EQ(onPart.skippedOnRemoval, 1);
+	const auto join = drawing->devCommitWalls({{3.0F, 2.0F}, {3.0F, 6.0F}}, "Wood", "Standard", target, false);
+	EXPECT_EQ(join.committed, 0);
+	EXPECT_EQ(join.skippedOnRemoval, 1) << "it would split the wall being demolished";
+	EXPECT_EQ(drawing->devCommitOpening(bar, 0.5F, "Door", false), construction::kInvalidOpening);
+	const auto kept = drawing->devCommitWalls({{1.0F, 2.0F}, {3.0F, 2.0F}}, "Wood", "Standard", target, false);
+	EXPECT_EQ(kept.committed, 1) << "the floor that stays takes a wall";
+}
+
+// Edge fill keeps the same rules: along an edge whose band reaches the part, or ending in the middle of a wall being
+// demolished, it is refused.
+TEST_F(DrawingCutTest, EdgeFillKeepsOffAPartBeingRemovedAndAWallBeingDemolished) {
+	const construction::FoundationId target = builtSite();
+	const auto						 outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	drawing->activateWallTool();
+	clickHolding({6.0F, 0.05F}, true);
+	EXPECT_EQ(lastToast(), "Edge fill rejected: being removed");
+
+	// An L whose reflex corner sits on the middle of a wall marked for demolition.
+	const auto l = drawing->world().commitFoundation(
+		std::vector<Foundation::Vec2>{{20.0F, 0.0F}, {30.0F, 0.0F}, {30.0F, 4.0F}, {24.0F, 4.0F}, {24.0F, 10.0F}, {20.0F, 10.0F}}, "Wood"
+	);
+	ASSERT_TRUE(l.ok());
+	ASSERT_TRUE(drawing->world().setState(l.id, construction::FoundationState::Built));
+	const geometry::Ring& lRing = drawing->world().get(l.id)->ring;
+	const auto			  reflex = std::find(lRing.begin(), lRing.end(), geometry::Vec2i64{24000, 4000});
+	ASSERT_NE(reflex, lRing.end());
+	const Foundation::Vec2 fillEnd = construction::outerFaceFlushCorner(
+		lRing,
+		static_cast<std::size_t>(reflex - lRing.begin()),
+		assets::ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard")->halfThicknessMm
+	);
+	ASSERT_EQ(drawing->devCommitWalls({{fillEnd.x, 1.0F}, {fillEnd.x, 8.0F}}, "Wood", "Standard", l.id, true).committed, 1);
+	const construction::SegmentId stem = drawing->world().segments().back().id;
+	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(stem)->entity)->demolishing = true;
+	clickHolding({27.0F, 3.95F}, true);
+	EXPECT_EQ(lastToast(), "Edge fill rejected: the wall is being demolished");
+	ASSERT_NE(drawing->world().getSegment(stem), nullptr) << "not split";
 }
 
 // Demolishing the foundation, or the building, cancels its pending removal outright: the order is dropped with its goals

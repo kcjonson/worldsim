@@ -31,7 +31,8 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 5. Doors: `/api/dev/opening?type=Door&seg=4&t=0.5&built=1` (the way in) and `/api/dev/opening?type=Door&seg=5&t=0.6&built=1`.
 6. A wall blueprint: `/api/dev/walls?pts=-33,-25.8;-31.4,-25.8&material=Wood&thickness=Standard&host=1&built=0&close=0` (wall 6).
 7. A wall on B: `/api/dev/walls?pts=-39,-9;-35,-9&material=Wood&thickness=Standard&host=2&built=1&close=0`.
-8. `/api/control?action=camera&x=-35&y=-20&zoom=4`.
+8. A workbench to be installed on the floor that stays: `/api/dev/package?def=Workbench&at=-26,-24&target=-37,-23`; the colonists set it up there once time runs (step 14).
+9. `/api/control?action=camera&x=-35&y=-20&zoom=4`.
 
 ---
 
@@ -40,11 +41,11 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 1. Click A at (-38, -22), pick Modify, then the Subtract card: the strip shows Add and Subtract with Subtract lit.
 2. Click (-34, -30) on the south edge, then (-34, -25): `status.pointCount` is 2.
 3. Move to (-30, -25) on the east edge: `status.hint` reads "Demolishes 3 wall segments, 1 door; cancels 1 wall blueprint", in amber, with `areaDeltaSquareMeters` -20; `/api/ui/lint` reads `"count":0`.
-4. Click: a toast reads "Removal placed"; `what=construction` lists one removal on target 1 with `"area":20`, `"wallsLeft":3`, `"state":"waitingOnWalls"`, `"required":{"Wood":40}` and `"workTotal":240`; A still reads `"area":100` and `"pendingRemoval":1`.
+4. Click: a toast reads "Removal placed", the Modify tool closes (`what=drawing` reads `"tool":"none"`) and A stays selected; `what=construction` lists one removal on target 1 with `"area":20`, `"wallsLeft":3`, `"state":"waitingOnWalls"`, `"required":{"Wood":40}` and `"workTotal":240`; A still reads `"area":100` and `"pendingRemoval":1`.
 5. Walls 1, 2 and 5 read `"demolishing":true`, walls 3 and 4 false, and wall 6 is gone.
 6. The part shows over the wood floor in the cut's lilac, its edge in the same colour.
-7. Press Esc twice: A's panel reads "Removal: part being demolished", "Area: 100.0 m²", and has no Modify button.
-8. `/api/dev/foundation-modify?id=1&pts=-40,-24;-37,-24;-37,-20&subtract=1`: refused, "finish the pending removal first"; with `subtract=0` and an addition on the east edge, the same.
+7. A's panel reads "Removal: part being demolished", "Area: 100.0 m²", and has no Modify button.
+8. `/api/dev/foundation-modify?id=1&pts=-40,-24;-37,-24;-37,-20&subtract=1` answers 200 with `"status":"rejected"` and `"reason":"finish the pending removal first"`; `/api/dev/foundation-modify?id=1&pts=-30,-22;-27,-22;-27,-21;-30,-21&subtract=0`, an addition on the east edge, answers the same.
 9. `/api/dev/package?def=Workbench&at=-26,-24&target=-32,-28`: refused, "the target is refused: Being removed".
 10. Pick Build, Wall, and move to (-32, -27), on the part: `verdict.reason` reads "being removed"; a click places no point.
 11. Click (-37, -26) and move to (-32, -26): "being removed". Press Esc.
@@ -52,13 +53,13 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 13. Pick Build, Foundation (Rectangle), click (-30, -30) and move to (-27, -27), against the part's east side: "being removed". Press Esc, click (-30, -24) and move to (-27, -21), against the kept floor: valid. Press Esc twice.
 14. Set `time?speed=3`: the door on wall 5 goes before wall 5; walls 1, 2 and 5 leave `what=construction`, each dropping its salvage.
 15. The removal reads `"wallsLeft":0` then leaves the list, after the walls: the log has "Removal #1 done: foundation #1 now 80.0 m^2" and "Dropped 20 x 'Wood'" at a point inside the part.
-16. A reads `"area":80` with six corners, `"required":{"Wood":160}`, `"delivered":{"Wood":160}` and `"workTotal":960`; walls 3 and 4 and the west door stand, and with the loop open the Rooms overlay (`R`) shows no room on A.
+16. A reads `"area":80` with six corners, `"required":{"Wood":160}`, `"delivered":{"Wood":160}` and `"workTotal":960`; walls 3 and 4 and the west door stand, and with the loop open the Rooms overlay (`R`, or the Rooms button in the bottom bar) shows no room on A.
 17. Set `time?speed=0`. Select B, pick Modify and Subtract, and cut its south-east corner (`/api/dev/foundation-modify?id=2&pts=-37,-4;-37,-7;-34,-7&subtract=1` does the same): a removal of `"area":9` and `"required":{"Wood":18}`, `"state":"removing"`.
 18. `/api/dev/place?def=Workbench&at=-35.5,-5.5` starts placing a workbench; move the ghost to (-35.5, -5.5): `what=placement` reads `"reason":"Being removed"`; move it to (-38, -8): valid. Press Esc.
 19. Click B at (-39, -6) and pick Demolish building: `removals` is empty at once.
 20. Set `time?speed=3`: wall 7 then B are deconstructed; the log drops "36 x 'Wood'" for B (half its 72), once, and no 9 for the cancelled order.
-21. Set Interface size to 70%, select A, pick Modify and Subtract, click (-38, -20) and (-38, -22), and move to (-40, -22): `status.hint` reads "Demolishes 2 wall segments, 1 door" and `/api/ui/lint` reads `"count":0`.
-22. Press Esc, then click (-36, -20), (-36, -24) and move to (-40, -24), over the workbench installed at (-37, -23): "an item is installed there".
+21. Set Interface size to 70% (Menu, Settings, the `70%` choice of `interface_size_choice`, `settings_back`, `pause_menu_resume`), select A, pick Modify and Subtract, click (-38, -20) and (-38, -22), and move to (-40, -22): `status.hint` reads "Demolishes 2 wall segments, 1 door" and `/api/ui/lint` reads `"count":0`.
+22. Press Esc, then click (-36, -20), (-36, -24) and move to (-40, -24), over the workbench set up at (-37, -23) in step 14: "an item is installed there".
 23. Exit (`/api/control?action=exit`).
 
 ---
@@ -67,3 +68,7 @@ landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift ever
 
 **Pass:** every step reads as written; the floor goes only after its walls, the outline shrinks only when the removal
 leaves the list, each share of Wood is dropped once, and nothing new lands on the part while it is pending.
+
+**Fail:** a removal leaves the list while a wall still reaches over its part, the outline shrinks before the floor work is
+done, Wood is dropped twice for one share or for a cancelled order, or anything is committed onto the part while it is
+pending.

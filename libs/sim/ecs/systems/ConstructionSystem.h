@@ -291,8 +291,11 @@ namespace ecs {
 		/// staged materials are dumped here at order-time (100%, delivered[] cleared) rather than at
 		/// the callback, since the site vanishes at once.
 		///
+		/// A floor removal with no work to undo still waits on its gate, then fires the deconstructed callback (which
+		/// salvages its share) rather than being dumped as a cancelled site.
+		///
 		/// A structure whose topology record is already gone (cancelled outside a tick by
-		/// cancelBlueprint, its entity waiting for the deferred destroy) is left alone.
+		/// cancelBlueprint or a removal's cancel, its entity waiting for the deferred destroy) keeps no goal.
 		void decideDeconstruct(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint);
 
 		/// Remove a demolishing blueprint at once: a wall's openings cancelled with their deliveries returned,
@@ -394,7 +397,7 @@ namespace ecs {
 		static constexpr float		 kPileMoveMargin = 0.5F;
 
 		/// Parts of floors whose removal work opened this pass, cleared by clearRemovedParts
-		std::vector<FootprintBounds> m_partsOpeningForRemoval;
+		std::vector<FootprintBounds> partsOpeningForRemoval;
 
 		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables
 		/// are gone by then (they hold the site in Clearing). Something to carry, a loose pile or a

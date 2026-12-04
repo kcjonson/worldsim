@@ -468,6 +468,15 @@ TEST_F(PlacementFordTest, AGhostOnAPartBeingRemovedIsRefused) {
 	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::BeingRemoved);
 	hover({corner.x + 2.0F, corner.y + 2.0F});
 	EXPECT_TRUE(placement->ghostValid()) << "on the floor that stays";
+
+	// An item standing on the kept floor, moved onto the part, is refused the same way.
+	const ecs::EntityID standing = placement->spawnEntity("TestPartsBox", {corner.x + 2.0F, corner.y + 2.0F}, 0);
+	EXPECT_EQ(
+		placement->refusalAt(
+			"TestPartsBox", {corner.x + 6.0F, corner.y + 6.0F}, 0, standing, world_sim::PlacementSystem::PlacementRules::Player
+		),
+		construction::PlacementRefusal::BeingRemoved
+	);
 	placement->setConstructionWorld(nullptr);
 	assets::ConstructionRegistry::Get().clear();
 }

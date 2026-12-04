@@ -220,12 +220,12 @@ namespace ecs {
 	}
 
 	void ConstructionSystem::clearRemovedParts() {
-		if (m_partsOpeningForRemoval.empty()) {
+		if (partsOpeningForRemoval.empty()) {
 			return;
 		}
-		movePilesOffSites(m_partsOpeningForRemoval);
-		movePackagedOffSites(m_partsOpeningForRemoval);
-		m_partsOpeningForRemoval.clear();
+		movePilesOffSites(partsOpeningForRemoval);
+		movePackagedOffSites(partsOpeningForRemoval);
+		partsOpeningForRemoval.clear();
 	}
 
 	void ConstructionSystem::removeStaticsFromSites() {
@@ -878,19 +878,32 @@ namespace ecs {
 	void ConstructionSystem::decideDeconstruct(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint) {
 		auto& registry = GoalTaskRegistry::Get();
 
-		// Cancelled outside a tick (cancelBlueprint): already out of the topology, its entity destroyed later this frame.
+		// Cancelled outside a tick (cancelBlueprint, a removal's cancel): already out of the topology, its entity destroyed
+		// later. A goal left on it would be offered with nothing behind it.
 		if (!hasTopologyRecord(structure)) {
+			resetBlueprintGoals(blueprintEntity);
 			return;
 		}
 
-		// A demolishing structure with no work to undo can't be work-deconstructed (the `<work>` guards
-		// refuse workDone <= 0). Remove it immediately through the SAME removal callback a worked
-		// deconstruct fires, and retire any goals it owned. This is the cancel-a-blueprint case
-		// (Clearing/AwaitingMaterials, workDone == 0): nothing was built, so ALL staged delivered[]
-		// material is returned to the ground (fraction 1.0) at order-time, since the site is removed
-		// promptly. A worked/built structure takes the path below; its salvage cut is dropped later,
-		// when the tear-down work completes (the deconstructed-completion callback in GameScene).
-		if (blueprint.workDone <= 0.0F) {
+		// A floor removal with no work to undo still waits on its walls, then completes as worked teardown does: its share
+		// is the floor's, salvaged by the deconstructed callback, never dumped whole as a cancelled site's deliveries are.
+		if (structure.kind == StructureKind::FloorRemoval && blueprint.workDone <= 0.0F) {
+			if (deconstructDependentsCleared(structure)) {
+				resetBlueprintGoals(blueprintEntity);
+				partsOpeningForRemoval.emplace_back(m_constructionWorld->getRemoval(structure.graphId)->piece);
+				if (m_onStructureDeconstructed) {
+					m_onStructureDeconstructed(blueprintEntity);
+				}
+				return;
+			}
+		} else if (blueprint.workDone <= 0.0F) {
+			// A demolishing structure with no work to undo can't be work-deconstructed (the `<work>` guards
+			// refuse workDone <= 0). Remove it immediately through the SAME removal callback a worked
+			// deconstruct fires, and retire any goals it owned. This is the cancel-a-blueprint case
+			// (Clearing/AwaitingMaterials, workDone == 0): nothing was built, so ALL staged delivered[]
+			// material is returned to the ground (fraction 1.0) at order-time, since the site is removed
+			// promptly. A worked/built structure takes the path below; its salvage cut is dropped later,
+			// when the tear-down work completes (the deconstructed-completion callback in GameScene).
 			removeCancelled(blueprintEntity, structure, blueprint);
 			return;
 		}
@@ -925,7 +938,7 @@ namespace ecs {
 		// its work opens.
 		const bool opening = status == GoalStatus::Available && (existing == nullptr || existing->status != GoalStatus::Available);
 		if (opening && structure.kind == StructureKind::FloorRemoval && m_constructionWorld != nullptr) {
-			m_partsOpeningForRemoval.emplace_back(m_constructionWorld->getRemoval(structure.graphId)->piece);
+			partsOpeningForRemoval.emplace_back(m_constructionWorld->getRemoval(structure.graphId)->piece);
 		}
 
 		if (existing != nullptr) {

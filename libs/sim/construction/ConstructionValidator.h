@@ -317,6 +317,20 @@ namespace construction {
 			SegmentId segment, float t, const std::string& type, const std::string& material, OpeningId ignore = kInvalidOpening
 		) const;
 
+		// --- Parts being removed ---------------------------------------------
+		// The tools judge these through the validators above; the dev verbs, which skip the shape rules, call them
+		// directly, so nothing is committed onto a part being removed by any caller.
+
+		// Whether the full-thickness band of centerline a->b (integer mm) shares area with a part a pending
+		// removal is taking off a foundation.
+		[[nodiscard]] bool
+		bandMeetsRemoval(const geometry::Vec2i64& a, const geometry::Vec2i64& b, std::int64_t halfThicknessMillimeters) const;
+
+		// BeingRemoved when foundation outline `ring` (CCW integer mm) newly touches the outer edge of a part another
+		// foundation's pending removal is taking off. `changing` is the foundation `ring` would replace (its touches
+		// already made do not count), kInvalidFoundation for a new one.
+		[[nodiscard]] ValidationResult checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const;
+
 	  private:
 		// Shared ring-shape checks (spacing, angle, simplicity, clearance) over a
 		// quantized ring. `closed` selects whether the implicit closing edge and
@@ -334,11 +348,6 @@ namespace construction {
 		// validateRing and validateModify so a drawn foundation and a modified one obey
 		// one rule.
 		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, FoundationId ignore) const;
-
-		// Whether the full-thickness band of centerline a->b (integer mm) shares area with a part a pending
-		// removal is taking off a foundation.
-		[[nodiscard]] bool
-		bandMeetsRemoval(const geometry::Vec2i64& a, const geometry::Vec2i64& b, std::int64_t halfThicknessMillimeters) const;
 
 		// Whether `point`, an end of a Modify chain on `ring`, is off every corner but closer than the
 		// minimum vertex spacing to one: the outline it makes would refuse it as points too close.

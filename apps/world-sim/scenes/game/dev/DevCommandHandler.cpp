@@ -980,7 +980,18 @@ namespace world_sim {
 		}
 		const std::string material = param(cmd, "material", "Wood");
 
-		auto&	   constructionWorld = m_ctx.drawing->world();
+		auto& constructionWorld = m_ctx.drawing->world();
+		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
+		geometry::Ring ring;
+		for (const Foundation::Vec2 point : pts) {
+			ring.push_back(geometry::quantize(point));
+		}
+		geometry::ensureCounterClockwise(ring);
+		const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), constructionWorld);
+		if (const construction::ValidationResult clear = validator.checkClearOfRemovals(ring, construction::kInvalidFoundation);
+			!clear.ok()) {
+			return refuse("foundation: " + construction::validationReason(clear.code));
+		}
 		const auto commit = constructionWorld.commitFoundation(pts, material);
 		if (!commit.ok()) {
 			return refuse("foundation: commit rejected (status " + std::to_string(static_cast<int>(commit.status)) + ")");
@@ -1300,11 +1311,15 @@ namespace world_sim {
 		if (n == 0) {
 			return refuse(
 				"walls: no wall segment was committed (every span was rejected, for example one that duplicates an existing wall; " +
-				std::to_string(outcome.skippedOnOpening) + " ended on a door or window)"
+				std::to_string(outcome.skippedOnOpening) + " ended on a door or window, " + std::to_string(outcome.skippedOnRemoval) +
+				" were on a part being removed or split a wall being demolished)"
 			);
 		}
 		m_ctx.ui->pushNotification("Dev", std::to_string(n) + (built ? " built wall(s)" : " wall blueprint(s)"), ui::ToastSeverity::Info);
-		return {.okFields = ",\"committed\":" + std::to_string(n) + ",\"skippedOnOpening\":" + std::to_string(outcome.skippedOnOpening)};
+		return {
+			.okFields = ",\"committed\":" + std::to_string(n) + ",\"skippedOnOpening\":" + std::to_string(outcome.skippedOnOpening) +
+						",\"skippedOnRemoval\":" + std::to_string(outcome.skippedOnRemoval)
+		};
 	}
 
 	DevRefusal DevCommandHandler::devOpening(const app::DevRequest& cmd) {
@@ -1363,7 +1378,10 @@ namespace world_sim {
 
 		const construction::OpeningId id = m_ctx.drawing->devCommitOpening(segment, t, type, built);
 		if (id == construction::kInvalidOpening) {
-			return refuse("opening: commit rejected (segment #" + std::to_string(segment) + ", type " + type + ")");
+			return refuse(
+				"opening: commit rejected (segment #" + std::to_string(segment) + ", type " + type +
+				"; a wall being demolished takes no opening)"
+			);
 		}
 
 		LOG_INFO(

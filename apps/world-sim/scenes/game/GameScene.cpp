@@ -488,6 +488,26 @@ namespace {
 				// dumps 100% at order-time inside ConstructionSystem and clears delivered[] (so the salvage
 				// below reads empty for it).
 				auto structureDeconstructed = [this](ecs::EntityID blueprintEntity) {
+					const auto*		structure = ecsWorld->getComponent<ecs::Structure>(blueprintEntity);
+					const auto*		position = ecsWorld->getComponent<ecs::Position>(blueprintEntity);
+					const glm::vec2 dropPos = position != nullptr ? position->value : glm::vec2{0.0F, 0.0F};
+
+					// A removal order completes only with no wall over its part. Its salvage, the part's share, drops only
+					// then, and the order is destroyed only then: refused, it stays and waits again.
+					if (structure != nullptr && structure->kind == ecs::StructureKind::FloorRemoval) {
+						const std::optional<world_sim::DrawingSystem::Manifest> salvage =
+							m_drawingSystem->completeRemoval(structure->graphId);
+						if (!salvage.has_value()) {
+							return;
+						}
+						for (const auto& [defName, salvageQty] : *salvage) {
+							m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, dropPos});
+						}
+						gameUI->pushNotification("Demolition complete", "Part of the foundation removed", ui::ToastSeverity::Info);
+						m_pendingEntityRemoval.push_back(blueprintEntity);
+						return;
+					}
+
 					// Salvage refundPercent% of a BUILT structure's delivered[] manifest as loose piles queued
 					// HERE, at tear-down completion (the structure is gone), not at the demolish-order tick when it
 					// was still standing. The entity is still alive (destruction is deferred to the queue), so
@@ -496,15 +516,12 @@ namespace {
 					// nothing -- no double-dump.
 					if (const auto* blueprint = ecsWorld->getComponent<ecs::StructureBlueprint>(blueprintEntity);
 						blueprint != nullptr && !blueprint->delivered.empty()) {
-						const float		refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
-						const auto*		position = ecsWorld->getComponent<ecs::Position>(blueprintEntity);
-						const glm::vec2 dropPos = position != nullptr ? position->value : glm::vec2{0.0F, 0.0F};
+						const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 						for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
 							m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, dropPos});
 						}
 					}
 
-					const auto* structure = ecsWorld->getComponent<ecs::Structure>(blueprintEntity);
 					if (structure != nullptr && structure->graphId != 0) {
 						auto& constructionWorld = m_drawingSystem->world();
 						switch (structure->kind) {
@@ -545,12 +562,7 @@ namespace {
 								);
 								break;
 							case ecs::StructureKind::FloorRemoval:
-								// The salvage above was the removed part's share; the foundation keeps the rest.
-								if (m_drawingSystem->completeRemoval(structure->graphId)) {
-									gameUI->pushNotification(
-										"Demolition complete", "Part of the foundation removed", ui::ToastSeverity::Info
-									);
-								}
+								// Completed above, before any salvage.
 								break;
 						}
 					}

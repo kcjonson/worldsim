@@ -177,6 +177,26 @@ namespace world_sim {
 			}
 		}
 
+		// Why commitRemoval refused, in the validator's words where it has them.
+		std::string removalRefusal(ec::CommitStatus status) {
+			switch (status) {
+				case ec::CommitStatus::ExtensionPending:
+					return construction::validationReason(construction::ValidationCode::ExtensionPending);
+				case ec::CommitStatus::RemovalPending:
+					return construction::validationReason(construction::ValidationCode::RemovalPending);
+				case ec::CommitStatus::UnknownFoundation:
+					return construction::validationReason(construction::ValidationCode::FoundationNotFound);
+				case ec::CommitStatus::TargetNotBuilt:
+					return "the foundation is not built";
+				case ec::CommitStatus::OverlapsExisting:
+					return construction::validationReason(construction::ValidationCode::OverlapsExisting);
+				case ec::CommitStatus::NotSimple:
+					return construction::validationReason(construction::ValidationCode::SelfIntersects);
+				default:
+					return "not a valid shape";
+			}
+		}
+
 		// Take `from`'s quantities out of `into`, per defName, none below zero; an entry left at zero goes.
 		void
 		subtractManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
@@ -1228,13 +1248,23 @@ namespace world_sim {
 		return entity;
 	}
 
-	bool DrawingSystem::completeRemoval(ec::RemovalId removalId) {
+	std::optional<DrawingSystem::Manifest> DrawingSystem::completeRemoval(ec::RemovalId removalId) {
 		const ec::FloorRemoval* removal = constructionWorld_.getRemoval(removalId);
 		if (removal == nullptr) {
-			return false;
+			return std::nullopt;
 		}
 		const ec::FoundationId targetId = removal->target;
 		const ecs::EntityID	   orderEntity = removal->entity;
+		auto*				   order = ecsWorld_ != nullptr ? ecsWorld_->getComponent<ecs::StructureBlueprint>(orderEntity) : nullptr;
+		// A wall may stand over the part again since the work opened (one only a dev verb or an older save could put
+		// there): the floor stays, and the order waits for it from the start, its work to do again.
+		if (!construction::wallsOutsideOutline(constructionWorld_, targetId, removal->outline).empty()) {
+			if (order != nullptr) {
+				order->workDone = order->workTotal;
+			}
+			LOG_WARNING(Game, "Removal #%llu not done: a wall stands over its part", static_cast<unsigned long long>(removalId));
+			return std::nullopt;
+		}
 		const ec::CommitStatus status = constructionWorld_.completeRemoval(removalId);
 		if (status != ec::CommitStatus::Ok) {
 			LOG_ERROR(
@@ -1244,15 +1274,19 @@ namespace world_sim {
 				static_cast<unsigned long long>(targetId),
 				static_cast<int>(status)
 			);
-			return false;
+			return std::nullopt;
 		}
+		Manifest			  salvage;
 		const ec::Foundation* target = constructionWorld_.get(targetId);
 		if (ecsWorld_ != nullptr && target != nullptr) {
-			auto*		targetBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(target->entity);
-			const auto* order = ecsWorld_->getComponent<ecs::StructureBlueprint>(orderEntity);
+			auto* targetBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(target->entity);
 			if (targetBlueprint != nullptr && order != nullptr) {
+				// The part's salvage is the whole floor's less what is left's, so the two refunds sum to the whole's.
+				const float refundPercent = ConstructionRegistry::Get().constraints().refundPercent;
+				salvage = targetBlueprint->salvage(refundPercent);
 				subtractManifest(targetBlueprint->required, order->required);
 				subtractManifest(targetBlueprint->delivered, order->required);
+				subtractManifest(salvage, targetBlueprint->salvage(refundPercent));
 				targetBlueprint->workTotal = std::max(targetBlueprint->workTotal - order->workTotal, 0.0F);
 				targetBlueprint->workDone = std::min(targetBlueprint->workDone, targetBlueprint->workTotal);
 			}
@@ -1273,7 +1307,7 @@ namespace world_sim {
 			static_cast<unsigned long long>(targetId),
 			static_cast<double>(constructionWorld_.areaSquareMeters(targetId))
 		);
-		return true;
+		return salvage;
 	}
 
 	ecs::EntityID DrawingSystem::cancelRemoval(ec::FoundationId target) {
@@ -1284,6 +1318,13 @@ namespace world_sim {
 		const ecs::EntityID entity = constructionWorld_.getRemoval(removalId)->entity;
 		if (ecsWorld_ != nullptr && entity != ecs::kInvalidEntity) {
 			ecsWorld_->getSystem<ecs::ConstructionSystem>().resetBlueprintGoals(entity);
+			// Until the deferred destroy, a colonist mid-action on it must have nothing to finish and nothing to salvage.
+			if (auto* order = ecsWorld_->getComponent<ecs::StructureBlueprint>(entity)) {
+				order->required.clear();
+				order->delivered.clear();
+				order->workDone = 0.0F;
+				order->workTotal = 0.0F;
+			}
 		}
 		constructionWorld_.removeRemoval(removalId);
 		LOG_INFO(
@@ -1333,11 +1374,16 @@ namespace world_sim {
 			// The built outline stays as it is until the order's floor work is done.
 			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, result.piece, result.outline);
 			if (!removal.ok()) {
-				outcome.reason = "removal rejected";
+				outcome.reason = removalRefusal(removal.status);
+				return outcome;
+			}
+			outcome.entity = spawnRemovalOrder(removal.id);
+			if (outcome.entity == ecs::kInvalidEntity) {
+				constructionWorld_.removeRemoval(removal.id);
+				outcome.reason = "the foundation has no site to work";
 				return outcome;
 			}
 			outcome.removal = removal.id;
-			outcome.entity = spawnRemovalOrder(removal.id);
 			takeDownWalls(result);
 		} else if (foundation->state == ec::FoundationState::Built) {
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
@@ -1540,6 +1586,12 @@ namespace world_sim {
 			}
 		}
 
+		// The foundation takes no other change until its removal is done, so the tool goes and the foundation stays selected.
+		if (outcome.removal != ec::kInvalidRemoval) {
+			deactivate();
+			modifyPreview_ = {};
+			return;
+		}
 		// Stay on the target, ready for the next change.
 		points_.clear();
 		lastValidation_ = {};
@@ -1887,6 +1939,11 @@ namespace world_sim {
 			const construction::ConstructionValidator devValidator(ConstructionRegistry::Get().constraints(), constructionWorld_);
 			if (!devValidator.checkSpanClearOfOpenings(pts[i], pts[i + 1], devPreset, host).ok()) {
 				++outcome.skippedOnOpening;
+				continue;
+			}
+			if (devValidator.bandMeetsRemoval(qa, qb, devPreset.halfThicknessMm) ||
+				spanSplitsDemolishingWall(constructionWorld_, pts[i], pts[i + 1])) {
+				++outcome.skippedOnRemoval;
 				continue;
 			}
 			const auto				result = constructionWorld_.commitSegment(qa, qb, material, thicknessPreset, host, placementOrder);
@@ -2258,7 +2315,8 @@ namespace world_sim {
 
 	ec::OpeningId DrawingSystem::devCommitOpening(ec::SegmentId segment, float t, const std::string& openingType, bool built) {
 		const auto* type = ConstructionRegistry::Get().getOpeningType(openingType);
-		if (type == nullptr || constructionWorld_.getSegment(segment) == nullptr) {
+		// As the opening tool refuses it: no new opening on a wall marked for demolition.
+		if (type == nullptr || constructionWorld_.getSegment(segment) == nullptr || wallIsDemolishing(segment)) {
 			return ec::kInvalidOpening;
 		}
 
@@ -2614,27 +2672,27 @@ namespace world_sim {
 		const auto&				removalStyle = ConstructionRegistry::Get().rendering().preview;
 		const Foundation::Color removalFill = toColor(removalStyle.subtractColor, removalStyle.removalFillAlpha);
 		const Foundation::Color removalEdge = toColor(removalStyle.subtractColor);
-		for (const auto& g : committedCache_.removals()) {
-			if (!g.aabb.intersects(visibleWorld)) {
+		for (const auto& part : committedCache_.removals()) {
+			if (!part.aabb.intersects(visibleWorld)) {
 				continue;
 			}
 			fill.clear();
-			for (const auto& v : g.fillVertices) {
-				fill.push_back(toScreen(v));
+			for (const auto& vertex : part.fillVertices) {
+				fill.push_back(toScreen(vertex));
 			}
 			Renderer::Primitives::drawTriangles({
 				.vertices = fill.data(),
-				.indices = g.fillIndices.data(),
+				.indices = part.fillIndices.data(),
 				.vertexCount = fill.size(),
-				.indexCount = g.fillIndices.size(),
+				.indexCount = part.fillIndices.size(),
 				.color = removalFill,
 				.id = "committed_removal_fill",
 				.key = 53,
 			});
-			for (std::size_t i = 0; i < g.ring.size(); ++i) {
+			for (std::size_t i = 0; i < part.ring.size(); ++i) {
 				Renderer::Primitives::drawLine({
-					.start = toScreen(g.ring[i]),
-					.end = toScreen(g.ring[(i + 1) % g.ring.size()]),
+					.start = toScreen(part.ring[i]),
+					.end = toScreen(part.ring[(i + 1) % part.ring.size()]),
 					.style = {.color = removalEdge, .width = removalStyle.lineWidth},
 					.id = "committed_removal_edge",
 					.key = 54,

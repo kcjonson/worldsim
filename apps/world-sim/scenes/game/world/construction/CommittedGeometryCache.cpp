@@ -135,16 +135,16 @@ namespace world_sim {
 			foundations_.push_back(std::move(g));
 		}
 		for (const auto& removal : world.removals()) {
-			RemovalGeom g;
-			g.ring = dequantizeRing(removal.piece);
-			if (!tessellator.Tessellate(renderer::VectorPath{g.ring, true}, mesh) || mesh.indices.size() < 3) {
+			RemovalGeom part;
+			part.ring = dequantizeRing(removal.piece);
+			if (!tessellator.Tessellate(renderer::VectorPath{part.ring, true}, mesh) || mesh.indices.size() < 3) {
 				LOG_WARNING(Game, "Removal #%llu failed to tessellate, not rendered", static_cast<unsigned long long>(removal.id));
 				continue;
 			}
-			g.fillVertices = std::move(mesh.vertices);
-			g.fillIndices = std::move(mesh.indices);
-			g.aabb = boundsOf(g.ring);
-			removals_.push_back(std::move(g));
+			part.fillVertices = std::move(mesh.vertices);
+			part.fillIndices = std::move(mesh.indices);
+			part.aabb = boundsOf(part.ring);
+			removals_.push_back(std::move(part));
 		}
 
 		// --- Openings: oriented footprint + type-derived styling inputs -----
