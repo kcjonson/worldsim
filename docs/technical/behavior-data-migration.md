@@ -780,7 +780,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `PlacePackaged` went with their action types; the entries keep their values. Where colonists differ: a thing given
       another spot, before or after it is lifted, goes to the new spot, the action line reads "Pick up" and "Place", the details
       dialog reads the decision's text, and ties between placements go by goal; the spec's addendum lists them.
-34. Deconstruct (WOR-1092).
+34. Deconstruct (WOR-1092, PR 598).
     - Built: `<work>` going down, with the guards.
     - Deleted: `evaluateDeconstructOptions`, Deconstruct in `startBuildAction`.
     - Must pass: the deconstruct tests in `BuildAction.test.cpp`, scenario 03 step 10.
