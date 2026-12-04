@@ -175,7 +175,7 @@ namespace ecs {
 
 			// One umbrella Build goal per blueprint owns the destination slot and parents every
 			// phase goal. It is Available only once materials are staged (UnderConstruction),
-			// matching evaluateBuildOptions' gate; otherwise Blocked so builders aren't dispatched
+			// matching the build work entry's gate; otherwise Blocked so builders aren't dispatched
 			// while the site still needs clearing or materials. The umbrella persists across phases
 			// so the child Harvest goals never collide on the single-top-level-per-destination
 			// guard.

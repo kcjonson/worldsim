@@ -213,8 +213,8 @@ Built, each by a chain that runs today:
 - Inbound at storage containers, crafting station stores, and blueprint manifests.
 - In-flight toward storage, craft, and construction root goals.
 - The craft station slot, from Craft selection, held while the Craft task lives.
-- A foundation's builder spots, one numbered slot on the blueprint each, from Build selection, held
-  while the Build task lives (Build and Deconstruct, below).
+- A foundation's builder spots, one numbered slot on the blueprint each, from the build option's selection,
+  held while its chain lives (Build and Deconstruct, below).
 - Need chains claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
   storage container), so two hungry colonists do not converge on the last berries.
 - Sleep claiming its bed (Use on the bed, `claims="use"` on the sleep step), from selection until the sleep
@@ -529,26 +529,32 @@ on the ring where that would not be inside; `construction/BuilderSpots.h`; the c
 `builderCapBase`, `builderCapPerSquareMeter`, and `builderSpotMinSpacingMeters`), set as the goal turns
 Available and kept until it stops being Available, so an index names one spot for that whole time.
 
-A Build option on such a goal is for one spot, chosen at selection: the spot the colonist already holds
-on that blueprint first, so a builder mid-walk or mid-work never hops, then the free spots (no other
-task holds their slot) nearest first. A spot serves when `nearestPathablePoint(spot, agentRadius)`
-gives a stand point less than half the distance to the nearest other spot away from it, so two spots
-never share one, and the colonist can get to that point; one that doesn't serve is passed over for the
-next, in the same decision, and the first that serves is taken. A lone spot has no other spot, so its
-stand point may lie any distance off; at the shipped values (one spot, plus one per whole 10 m2)
-every foundation under 10 m2 has exactly one spot, so that is a common case. The stand point depends
-on the spot and the colonist's radius, not on who asks, so it is worked out the first time a colonist
-of that radius needs it in an update and shared with every colonist of that radius deciding later in
-the same update (`SharedWork::builderSpotStand`); whether he can get to it stays his own test. The
-task carries the spot's index (`Task::builderSlot`), its target is the stand point, and its claims
-hold `Claim::slot(blueprint, builderSlot)`. With no mesh yet, the spot itself is the target and no
-test is asked. A builder deciding again keeps the task only for the same spot (`isSameTask` compares the
-index), and his own spot comes first only while its index is one the goal has now, so a stored index
-the goal no longer has (it left Available and came back with fewer spots) is never read and the
-decision is a fresh pick.
+The `build` work entry's option on such a goal is for one spot, its source, picked by the `builder_spot`
+query (`<from goal="spots"/>`) at each decision: the spot the colonist already holds on that goal first, so
+a builder mid-walk or mid-work never hops, then the free spots (no other task holds their slot) nearest
+first. A spot serves when `nearestPathablePoint(spot, agentRadius)` gives a stand point that
+`construction::standServesBuilderSpot` accepts, and the colonist can get to that point; one that doesn't
+serve is passed over for the next, in the same decision, and the first that serves is taken. With more than
+one spot, the stand point lies within `construction::builderSpotSlack` of its spot (less than half the
+distance to the nearest other spot), so two spots never share one. A lone spot has no other spot to share
+with, so its stand point must lie on the floor or no further off its edge than half
+`builderSpotMinSpacingMeters`; at the shipped values (one spot, plus one per whole 10 m2) every foundation
+under 10 m2 has exactly one spot, so that is a common case. A lone spot with no stand point that passes is
+never offered, and its site waits. The same test holds a running build (`ActionSystem::builderSpotLeft`),
+so the query never takes a spot the build would end, and a builder walking to a spot that fails it is
+not held to it (`AIDecisionSystem::workRefused`). The stand point depends on the spot and the colonist's radius, not on who asks, so
+it is worked out the first time a colonist of that radius needs it in an update and shared with every
+colonist of that radius deciding later in the same update (`queries::BuilderStands`); whether he can get to
+it stays his own test. The chain's source is the spot (its key the spot's index), walked to at its stand
+point, and the build step's `slot` claim holds `Claim::slot(blueprint, index)`. With no mesh yet, the spot
+itself is the target and no test is asked. A builder deciding again keeps the task only for the same spot
+(the running chain is the option only while its source is the same spot, less than half a metre from where it
+lay), and his own spot comes first only
+while its index is one the goal has now, so a stored index the goal no longer has (it left Available and
+came back with fewer spots) is never read and the decision is a fresh pick.
 
-With every spot held by others the option reads Reserved and names a holder, as a taken station does,
-and the colonist takes other work. With spots free but none serving him it is NoSource. The slot is
+With every spot held by others the option reads Reserved and names the holder of the first of them, as a
+taken station does, and the colonist takes other work. With spots free but none serving him it is NoSource. The slot is
 released only by the task going away (finished, replaced by a need or other work, or its route failing,
 which leaves only carried goods indexed); no construction code releases it.
 
@@ -567,7 +573,8 @@ first and then toward each end, held a stand offset short of either end; the sid
 for the first of them it serves: on that side, no farther from that stand point than that offset, and
 level with the segment, never across its line or past its end, and not in the room the wall would shut in (`construction::WallStand::serves`,
 `ecs::wallStandPoint`; worked out once per site, side, and radius in an update,
-`SharedWork::wallStandPoint`). With none, the option is NoSource, and when no allowed side can be stood
+`queries::BuilderStands`). The sides are the `builder_spot` query's candidates for a wall's goal, and a
+side is no slot. With none, the option is NoSource, and when no allowed side can be stood
 on at all by a builder of the default radius, the selected wall's panel, which asks the mesh itself,
 reads "No ground to build from" (`ecs::noGroundToBuildFrom`).
 With no mesh yet the stand point itself is the target. A wall's goal with no construction world wired
@@ -579,9 +586,9 @@ A wall whose work reaches its total completes only on a tick in which time passe
 (`ActionSystem::clearWallToComplete`; what it would close is worked out once per topology change,
 `construction::WallClosure`). Four things hold it, and while any does nobody is moved. In the region it
 would shut in (`WallClosure::shutsIn`: the side with no way out, when the other side has one; another
-sealed room elsewhere is not its): a builder of it (a colonist whose Build task is on it, at work or
-walking there), whose action ends so that he decides again and goes to a side it allows; a colonist not
-under the player's control whose Build task is on another wall, his work left going (waited for until that work ends, his route
+sealed room elsewhere is not its): a builder of it (a colonist whose build chain raises it, at work or
+walking there; `ActionSystem::raisedBy`), whose action ends so that he decides again and goes to a side it
+allows; a colonist not under the player's control whose build chain raises another wall, his work left going (waited for until that work ends, his route
 not found wanting); and anyone else not under the player's control who is on the way out. And a
 colonist under the player's control in its band (the band `WallCollisionSystem` pushes out of once it is
 built), which raises one "Wall waiting" toast naming them as the hold begins, and again only after a
@@ -596,13 +603,15 @@ a same-tier option that wins its hysteresis margin. Once nothing holds it, any o
 steps out of it as it completes, to the allowed side he is on, or to the allowed side when he is on the
 other. The dev tools' free build and forced completion do not wait.
 
-A site ordered demolished takes no more build work: a Build action on it ends on the next tick it
+A site ordered demolished takes no more build work: a build action on it ends on the next tick it
 would add work, before it could complete, and a builder still walking there starts nothing on arrival.
-Either way the Build task ends and the colonist decides again (`ActionSystem::advanceWork`
-and `startBuildAction`, the same path a blueprint removed mid-build takes). From the next decision it is
-no longer offered as build work, though its Build goal stays Available until `ConstructionSystem`'s next
-pass removes it (`SharedWork::buildSites`), so no colonist selects it again and no builder spot on it is
-taken. A builder carries nothing for a Build, so nothing is stowed or dropped.
+Either way the build chain ends and the colonist decides again (`ActionSystem::advanceWork`, and the
+`<work>` start's guards ending the chain with no refusal, the same path a blueprint removed mid-build
+takes). From the next decision it is no longer offered as build work, though its Build goal stays
+Available until `ConstructionSystem`'s next pass removes it (the offer gate: a `<work>` is offered only
+where its guards let it start), so no colonist selects it again and no builder spot on it is taken; a
+builder walking there is not held to it against lower rungs either (`AIDecisionSystem::workRefused`). A
+builder carries nothing for a build, so nothing is stowed or dropped.
 
 An opening's place, and a built wall's own, is on the wall's centreline. In a built wall that is inside
 the band, where no route ends: its delivery, its Build, and a Deconstruct of it or of the wall are routed

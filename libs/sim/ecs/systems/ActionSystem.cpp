@@ -30,7 +30,7 @@ namespace ecs {
 
 	namespace {
 		bool actsOnArrival(TaskType type) {
-			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::Harvest || type == TaskType::Build;
+			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::Harvest;
 		}
 	} // namespace
 
@@ -44,6 +44,7 @@ namespace ecs {
 		}
 		const float scaledDt = deltaTime * timeScale;
 		forgetGoneWalls();
+		builderStands.clear();
 
 		// Process all colonists with the required components.
 		//
@@ -95,11 +96,7 @@ namespace ecs {
 
 			// Start action if not already active
 			if (!action.isActive()) {
-				if (task.type == TaskType::Build) {
-					startBuildAction(entity, task, action);
-				} else {
-					startAction(entity, task, action, position, memory, inventory);
-				}
+				startAction(entity, task, action, position, memory, inventory);
 
 				// Only a genuine start counts. A start routine may decline to start an action (no reachable pickup,
 				// or a chain handoff that re-points the task), leaving it None.

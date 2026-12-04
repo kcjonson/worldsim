@@ -513,7 +513,8 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 position is snapped to an adjacent nav point for harvest and build targets. Each kind uses its own
 field: `harvestTargetKey` (a Memory world-entity key, the hash of position and def, not an ECS
 id; the name table keeps index entities by the same key), `targetStationId`, `haulSourceStorageId`,
-`haulDestinationId`, and `buildBlueprintEntityId` (all on `Task`, Task.h).
+and `haulDestinationId` (all on `Task`, Task.h), and a work chain's target, source, and destination
+(`Task::chain`, a build's blueprint its destination).
 
 Phase-1 event kinds: `colonist-spawned`, `entity-spawned`, `entity-removed`, `task-started`,
 `task-ended` (with outcome), `need-seek` and `need-critical` (threshold crossings, both directions),
@@ -632,7 +633,7 @@ hex of its bits, never as a decimal JSON number. It covers:
 - per colonist: position; every need's value; `Task` fields `type`, `state`,
   `targetPosition`, `harvestTargetKey`, `targetStationId`, `craftRecipeDefName`,
   `haulItemDefNameId` (written as its def name), `haulQuantity`, `haulSourceStorageId`, `haulDestinationId`, `haulFromInventory`,
-  `buildBlueprintEntityId`, `chainStep`, `priorityTier`, `navState`; `Action`
+  `chainStep`, `priorityTier`, `navState`; `Action`
   type; inventory (hands, belt, pack); Memory entry count; `Knowledge` defs;
 - every ECS entity's def and position, and each pile's `ResourceStack` quantity;
 - every storage and station inventory and work queue;

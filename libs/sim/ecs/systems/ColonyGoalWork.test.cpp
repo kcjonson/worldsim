@@ -21,6 +21,8 @@
 #include <gtest/gtest.h>
 
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace ecs::test {
@@ -119,6 +121,12 @@ namespace ecs::test {
 		/// A colonist with `options`, tearing `structure` down for `goal` on the shipped deconstruct chain, started as its
 		/// option starts it.
 		EntityID tearingDown(EntityID structure, uint64_t goal, std::vector<EvaluatedOption> options) {
+			return working("deconstruct", structure, goal, std::move(options));
+		}
+
+		/// A colonist with `options`, on the shipped work entry `work` (whose chain has its id) on `structure` for `goal`,
+		/// started at its first step as its option starts it.
+		EntityID working(std::string_view work, EntityID structure, uint64_t goal, std::vector<EvaluatedOption> options) {
 			if (world.tryGetSystem<ActionSystem>() == nullptr) {
 				world.registerSystem<ActionSystem>(testing::shippedActions(), 42);
 				chains = testing::WiredChains::of(testing::shippedEntries(), testing::shippedActions(), nullptr, testing::shippedVocabulary());
@@ -136,28 +144,37 @@ namespace ecs::test {
 			target.entity = structure;
 			target.position = {5.0F, 0.0F};
 			target.goal = target.position;
+			// The place a build is worked from: one of no foundation's spots, which no claim holds.
+			ChainTarget place;
+			place.kind = ChainTarget::Kind::Place;
+			place.position = target.position;
+			place.goal = place.position;
 			EXPECT_EQ(
 				testing::startChainAt(
-					world, testing::shippedEntries(), entity, "deconstruct", 0,
-					{.destination = target,
+					world, testing::shippedEntries(), entity, work, 0,
+					{.source = place,
+					 .destination = target,
 					 .goal = {.goalId = goal},
 					 .entryKind = ChainEntryKind::Work,
-					 .work = testing::shippedEntries().findWork("deconstruct")}
+					 .work = testing::shippedEntries().findWork(std::string(work))}
 				),
 				ChainRun::Running
 			);
 			return entity;
 		}
 
-		/// The shipped teardown's option, offered for `goal`.
-		static EvaluatedOption teardownOption(uint64_t goal, OptionStatus status) {
+		/// The option of the shipped work entry `work` (whose chain has its id), offered for `goal`.
+		static EvaluatedOption workOption(std::string_view work, uint64_t goal, OptionStatus status) {
 			EvaluatedOption option;
 			option.taskType = TaskType::Chain;
-			option.chain = testing::shippedEntries().findChain("deconstruct");
+			option.chain = testing::shippedEntries().findChain(std::string(work));
 			option.chainGoalId = goal;
 			option.status = status;
 			return option;
 		}
+
+		/// The shipped teardown's option, offered for `goal`.
+		static EvaluatedOption teardownOption(uint64_t goal, OptionStatus status) { return workOption("deconstruct", goal, status); }
 
 		testing::WiredChains chains;
 		World				 world;
@@ -275,25 +292,24 @@ namespace ecs::test {
 		EXPECT_FALSE(ColonyGoalWork(world, claims).allSourcesClaimed(goal)) << "one colonist can take a source";
 	}
 
-	// A craft or a build works an entity, not a goal: it is an offer toward the goal that entity is the
-	// destination of, the root and not its fetch child.
+	// A craft works an entity, not a goal: it is an offer toward the goal that entity is the destination of, the root and
+	// not its fetch child. A build is an offer toward the goal it was offered for, its site's.
 	TEST_F(ColonyGoalWorkTest, ACraftOrBuildOptionIsAnOfferTowardItsEntitysGoal) {
 		const EntityID station = world.createEntity();
 		const EntityID site = world.createEntity();
 		const uint64_t craft = make(GoalType::Craft, GoalOwner::CraftingGoalSystem, station);
 		const uint64_t fetch = make(GoalType::Haul, GoalOwner::CraftingGoalSystem, station, craft);
 		const uint64_t build = make(GoalType::Build, GoalOwner::ConstructionGoalSystem, site);
-		const auto	   entityOption = [](TaskType type, EntityID entity, OptionStatus status) {
+		const auto	   craftOption = [](EntityID entity, OptionStatus status) {
 			EvaluatedOption option;
-			option.taskType = type;
-			option.stationEntityId = type == TaskType::Craft ? static_cast<uint64_t>(entity) : 0U;
-			option.buildBlueprintEntityId = type == TaskType::Build ? static_cast<uint64_t>(entity) : 0U;
+			option.taskType = TaskType::Craft;
+			option.stationEntityId = static_cast<uint64_t>(entity);
 			option.status = status;
 			return option;
 		};
-		const EntityID crafter = colonist(Task{}, {entityOption(TaskType::Craft, station, OptionStatus::Selected)});
-		const EntityID builder = colonist(Task{}, {entityOption(TaskType::Build, site, OptionStatus::Reserved)});
-		colonist(Task{}, {entityOption(TaskType::Craft, station, OptionStatus::NoSource)});
+		const EntityID crafter = colonist(Task{}, {craftOption(station, OptionStatus::Selected)});
+		const EntityID builder = colonist(Task{}, {workOption("build", build, OptionStatus::Reserved)});
+		colonist(Task{}, {craftOption(station, OptionStatus::NoSource)});
 
 		const ColonyGoalWork work(world, claims);
 		EXPECT_EQ(listed(work.offeredTo(craft)), (std::vector<EntityID>{crafter})) << "awaiting materials is no offer";
@@ -327,12 +343,10 @@ namespace ecs::test {
 	TEST_F(ColonyGoalWorkTest, AWorkerServesOnlyTheGoalOfItsOwnTaskType) {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID structure = world.createEntity();
+		const uint64_t build = make(GoalType::Build, GoalOwner::ConstructionGoalSystem, structure);
+		working("build", structure, build, {});
+		registry.removeGoal(build);
 		const uint64_t teardown = make(GoalType::Deconstruct, GoalOwner::ConstructionGoalSystem, structure);
-
-		Task building;
-		building.type = TaskType::Build;
-		building.buildBlueprintEntityId = static_cast<uint64_t>(structure);
-		colonist(building, {});
 		EXPECT_TRUE(ColonyGoalWork(world, claims).workersOf(*registry.getGoal(teardown)).empty()) << "a builder is not tearing it down";
 
 		const EntityID demolisher = tearingDown(structure, teardown, {});

@@ -903,7 +903,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="grid" spacing="s" radius="r"/>` | points on a grid of spacing `s` around the creature out to `r`, walkable and joined to it |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
-| `<from goal="spots"/>` | the builder spots of the goal's foundation |
+| `<from goal="spots"/>` | the places the goal is worked from: the builder spots of its foundation, each at its stand point; else the sides of a wall its builders may stand on, each at its stand point; else its destination's nearest walkable point ([Builder spots and station slots](#builder-spots-and-station-slots)) |
 
 In a work entry's queries, an item argument may be `goal`, the item the option is for
 ([A work entry](#a-work-entry)).
@@ -1542,9 +1542,25 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
 #### Builder spots and station slots
 
 A station has one unnumbered slot, held by the creature whose craft step names `slot`. A foundation's
-builder spots are candidates of `<from goal="spots"/>`: the query passes over a spot another holds and
-a spot whose stand point does not serve, and a builder deciding again keeps its own spot by the chosen
-target rule ([Evaluation](#evaluation), rule 4). The spots, their stand points, and their spacing are
+builder spots are candidates of `<from goal="spots"/>`: the query passes over a spot another holds before
+anything else is asked of it, then a spot whose stand point does not serve
+(`construction::standServesBuilderSpot`, given the foundation's outline as `QueryGoal::outline`, the
+test a running build is held to), and then one with a route
+verdict on its stand point or not joined to the creature there; a builder deciding again keeps its own spot
+by the chosen target rule ([Evaluation](#evaluation), rule 4), asked first and taken alone while it serves.
+The spot is walked to at its stand point, and the query ranks the spots by each one's distance to the spot
+itself; the build option's own distance is the structure's ([The build](#the-build)). A step naming `slot` holds
+the numbered slot of the spot its option's source is, so the source query reads slot claims whatever the
+step acts on. The spots read Reserved only while others hold every one of them, naming the holder of the
+first; with one free that does not serve him there is no source.
+
+A wall's goal has no builder spots: its candidates are the sides its builders may stand on, each at the
+mesh's stand point for that side (with no mesh, the side's own stand point), nearest first, none a slot. A
+goal with neither (an opening, or a site with no construction world) has one candidate, its destination's
+nearest walkable point, and no slot. The stand points depend on the place and the builder's radius, not on
+who asks, so they are worked out once per goal, spot or side, and radius in an update and shared by every
+creature deciding in it (`queries::BuilderStands`). No wait is recorded for the query: where the mesh lets a
+builder stand changes with nothing a wait stamps. The spots, their stand points, and their spacing are
 [Task claims, Build and Deconstruct](./task-claims.md#build-and-deconstruct).
 
 ### The haul
@@ -1652,13 +1668,16 @@ the craft option is offered only for a station the creature can reach.
 
 ### The build
 
+The build ships in `assets/config/work/building.xml`, in the `construction` category:
+
 ```xml
 <colonyWork>
-  <work id="build" goal="build" category="construction" rung="committed_work">
+  <work id="build" goal="build" category="construction" rung="committed_work"
+        label="Building structure" card="Building" ages="false">
     <source query="builder_spot"/>
-    <chain id="build_at_spot"/>
+    <chain id="build"/>
   </work>
-  <chain id="build_at_spot">
+  <chain id="build">
     <go to="source"/>
     <do action="build" on="destination" claims="slot"/>
   </chain>
@@ -1676,6 +1695,13 @@ takes no claim; a wall's builders stand on a side its goal allows ([task claims]
 before it adds work, the build action's open-ended work checking its site each tick
 ([Construction work](#construction-work)). Materials reach the site through the build goal's due
 materials and the same haul, cut, and carry-in entries.
+
+The option's distance is the structure's own place's, wherever the builder stands to work it, as is any work
+option's whose `<work>` acts on a structure. A destination no step of the chain walks to is not reach-tested
+at selection, so the blueprint itself is never asked a route. A work chain whose `<work>` its guards would
+refuse on the structure it acts on (built, ordered demolished, back to its clearing or its materials, or
+gone) is not held against lower rungs by the rule that keeps a running chain no option names: no work is
+left to hold it to. The chain's id is the work entry's, `build`, the name the `work` task group gives it.
 
 ### The other work
 
@@ -2744,6 +2770,30 @@ Made in building the teardown chain, where colonists differ from before:
 - 2026-12-04: A teardowner's details dialog reads the decision's text ("Deconstructing structure") on the walk as at the structure, as every chain serving no need does; the hand-written teardown read "Going to structure" and "Deconstructing".
 - 2026-12-04: A teardown tied with a hand-written option on every term of the ranking ranks after it; before, the tie went by the goal's id against the other option's id. Two teardowns still tie by their goals.
 - 2026-12-04: A colonist walking to a teardown that stops being offered while its structure stands keeps walking against lower rungs and works it on arrival, by the rule that a work chain whose goal is no longer offered keeps its task against lower rungs; before, he dropped it at the next decision.
+
+Made in building the build chain, each matching what colonists did before:
+
+- 2026-12-04: The build entry is in the `construction` category, on `committed_work`, does not rise with its goal's age (`ages="false"`), and reads "Building structure" and, on the card, "Building"; its chain's id is `build`, where the example had `build_at_spot`, so the `work` task group's `build` names it.
+- 2026-12-04: `<from goal="spots"/>` gives the places a goal is worked from: a foundation's builder spots, each a numbered slot walked to at its stand point; else a wall's allowed sides at their stand points; else the destination's nearest walkable point. Only a builder spot is a slot.
+- 2026-12-04: A builder spot another holds is passed over before its stand point or reach is asked; the spots read Reserved only while others hold every one, naming the first spot's holder, and with one free that does not serve him there is no source.
+- 2026-12-04: The goal's spot the creature holds is asked first and taken alone while it serves, as the kept target is.
+- 2026-12-04: A slot any `do` names is read by the work entry's source query, since a slot is numbered by the source whatever the step acts on.
+- 2026-12-04: Stand points of spots and sides are worked out once per goal, place, and radius in an update and shared by every creature deciding in it, and the spots query records no wait.
+- 2026-12-04: A work option whose `<work>` acts on a structure is at the distance of the structure's own place, wherever it is worked from.
+- 2026-12-04: A destination no step of a work chain walks to is not reach-tested at selection.
+- 2026-12-04: A work chain is held against lower rungs while it is not offered only while its `<work>`'s guards would still let it start on the structure it acts on (a teardown while work is left to undo, a build while its site is under construction and not ordered demolished); once they would refuse it, it is let go, so a builder walking to a site ordered demolished lets it go at his next decision. So is a build whose builder spot a cut took or moved off where he would stand for it (`ActionSystem::builderSpotLeft`, the test his work is held to).
+- 2026-12-04: A builder spot that moved half a metre (`ActionSystem::kSameSpotMeters`) or more is another walk, to where the spot lies after the move; any other place within that distance is the same.
+- 2026-12-04: A refusal on a builder spot refuses that spot alone, and the work entry's source query then takes the next candidate it ranks that is not refused; a refusal on any other place still refuses the chain every place.
+- 2026-12-04: A builder of a wall, for its closing check, is a colonist whose work chain's `<work>` counts up on it, at work or on the way.
+
+Made in building the build chain, where colonists differ from before:
+
+- 2026-12-04: A builder's details dialog reads the decision's text ("Building structure") on the walk as at the site, as every chain serving no need does; the hand-written build read "Going to build site" and "Building".
+- 2026-12-04: A build tied with a hand-written option on every term of the ranking ranks after it; before, the tie went by the goal's id against the other option's id. Two builds still tie by their goals.
+- 2026-12-04: The in-progress margin goes to the option for the builder spot he holds alone; before, any spot of the site he was building had it.
+- 2026-12-04: The log and the dev tools name the running action by its entry id, `build`; before, `Build`.
+- 2026-12-04: A build option's spot is chosen when the option is offered, so a build the selection never reaches reads no source when no spot serves the colonist; before, a spot was chosen only for the option the selection reached, and one it did not reach read available.
+- 2026-12-04: A builder walking to his spot whose stand point the mesh stops giving or he stops reaching, the spot itself unmoved, with no other spot of the site serving him, keeps walking against lower rungs by the rule that keeps a running chain no option names, and works the site from where that walk ends; before, he let the site go at his next decision.
 
 Choices made in writing this document, not put to the owner:
 
