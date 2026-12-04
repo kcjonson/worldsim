@@ -6,14 +6,16 @@
 -->
 <colonyWork>
   <work id="place_packaged" goal="place_packaged" category="hauling" rung="opportunistic_work"
-        label="Placing {}" carrying="Delivering {}" card="Placing">
+        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
     <chain id="place_packaged"/>
   </work>
 
+  <!-- The install holds the thing's use, so a thing already at its spot is installed by one colonist; a thing he
+       carries is his, and claims nothing. -->
   <chain id="place_packaged">
     <have item="goal" fetch="lift_packaged"/>
     <go to="destination"/>
-    <do action="place_packaged"/>
+    <do action="place_packaged" on="target" claims="use"/>
   </chain>
   <chain id="lift_packaged">
     <go to="target"/>

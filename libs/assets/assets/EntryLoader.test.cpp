@@ -791,7 +791,7 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	write("config/work/placing.xml", R"(<colonyWork>
   <category id="hauling" label="Hauling" order="6"/>
-  <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing">
+  <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
     <chain id="walk"/>
   </work>
   <work id="plain" goal="place_packaged" category="hauling" rung="opportunistic_work"><chain id="walk"/></work>
@@ -804,8 +804,10 @@ TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	EXPECT_EQ(place.label, "Placing {}");
 	EXPECT_EQ(place.carrying, "Delivering {}");
 	EXPECT_EQ(place.card, "Placing");
+	EXPECT_FALSE(place.ages);
 	const WorkEntry& plain = library.work[library.findWork("plain").index];
 	EXPECT_TRUE(plain.label.empty() && plain.carrying.empty() && plain.card.empty());
+	EXPECT_TRUE(plain.ages);
 }
 
 TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {

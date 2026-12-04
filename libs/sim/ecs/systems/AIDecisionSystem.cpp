@@ -98,16 +98,15 @@ namespace ecs {
 				   atItem(task.haulDestinationId);
 		}
 
-		/// Whether `task` places a packaged thing that no longer waits for its placement (the player cancelled it, or it
-		/// was installed): no work is left to hold the chain to.
-		[[nodiscard]] bool placementWithdrawn(World& world, const assets::EntryLibrary* library, const Task& task) {
-			if (library == nullptr || task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work || !task.chain.work.valid() ||
-				library->work[task.chain.work.index].goal != assets::WorkGoal::PlacePackaged) {
+		/// Whether `task` is work on a packaged thing the player has taken its spot from: no work is left to hold the chain
+		/// to.
+		[[nodiscard]] bool placementWithdrawn(World& world, const Task& task) {
+			if (task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work) {
 				return false;
 			}
 			const EntityID thing = task.chain.target.entity;
 			const auto*	   packaged = thing != kInvalidEntity && world.isAlive(thing) ? world.getComponent<Packaged>(thing) : nullptr;
-			return packaged == nullptr || !packaged->targetPosition.has_value();
+			return packaged != nullptr && !packaged->targetPosition.has_value();
 		}
 
 		/// The installed item a task aiming at `target` uses from its use areas (a parts item stands exactly there); null
@@ -398,10 +397,10 @@ namespace ecs {
 					option.taskAgeBonus = priorityConfig.calculateTaskAgeBonus(goalAge);
 				}
 			}
-			// And for a chain option of work, by the goal it serves. A placement waits on the player's spot, not on the
-			// colony's hands, so it does not rise with age.
-			if (option.taskType == TaskType::Chain && option.status == OptionStatus::Available && option.chainGoalId != 0) {
-				if (const auto* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId); goal != nullptr && goal->type != GoalType::PlacePackaged) {
+			// And for a chain option of work, by the goal it serves, unless its entry says it does not age.
+			const bool ages = option.chainOffer < offers.size() && offers[option.chainOffer].ages;
+			if (option.taskType == TaskType::Chain && option.status == OptionStatus::Available && option.chainGoalId != 0 && ages) {
+				if (const auto* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId)) {
 					option.taskAgeBonus = priorityConfig.calculateTaskAgeBonus(currentTime - goal->createdAt);
 				}
 			}
@@ -2025,7 +2024,7 @@ namespace ecs {
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool unofferedChainHolds =
 					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, library, task) &&
+					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {

@@ -302,6 +302,8 @@ struct ChainOffer {
 	assets::EntryHandle<assets::OrderEntry> order;
 	/// The work entry takes its source from what the creature carries toward the root (the carry-in).
 	bool carriesIn = false;
+	/// A work option rises within its rung with its goal's age; a work entry with `ages="false"` does not.
+	bool ages = true;
 	/// The needs it serves, a bit per slot of the colonist's need list.
 	NeedMask needs = 0;
 	/// The first step's target the decision resolved, and a work option's source and destination.
@@ -704,6 +706,8 @@ private:
 		std::optional<GoalType> goalType;
 		/// The claim kinds the step acting on its source names, as bits of assets::ClaimKind.
 		uint8_t claimsOnSource = 0;
+		/// The claim kinds the steps acting on the option's target name, as bits of assets::ClaimKind.
+		uint8_t claimsOnTarget = 0;
 		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
 		/// thing), else its category's label.
 		const char* label = "";

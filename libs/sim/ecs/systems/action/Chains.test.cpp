@@ -2587,6 +2587,16 @@ namespace ecs::test {
 		EXPECT_NEAR(need(colonist, NeedType::Energy), 48.0F, 0.01F) << "40 at the bed's quality, 70 of 100";
 	}
 
+	// The lift works on a packaged thing: a chain sending it to a plain pile takes nothing from it.
+	TEST_F(ChainsTest, ALiftOfAThingThatIsNotPackagedTakesNothing) {
+		const EntityID	  colonist = createColonist();
+		const ChainTarget pile = pileAt(colonist, {2.0F, 0.0F}, "Stick", 4, 4);
+		ASSERT_TRUE(startChainAt(colonist, "lift_package", 0, pile));
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "lift_package"); }));
+		EXPECT_EQ(startedCount("pickup_packaged"), 0U);
+		EXPECT_EQ(inventory(colonist).getQuantity("Stick"), 0U);
+	}
+
 	TEST_F(ChainsTest, AHaveIsMetByAPackageAlreadyAtItsPlacement) {
 		const EntityID colonist = createColonist();
 		const EntityID crate = world->createEntity();

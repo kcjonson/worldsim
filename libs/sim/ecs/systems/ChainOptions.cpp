@@ -94,9 +94,11 @@ namespace ecs {
 			return hashWorldEntity(target.position, 0);
 		}
 
-		/// The claim kinds the step acting on a work entry's source names: the `do` after a `go to="source"` with no `on`,
-		/// or a `do on="source"`, in the chain and the chains it runs.
-		[[nodiscard]] uint8_t claimsOnSource(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
+		/// The claim kinds the steps acting on the option's target `which` name: the `do` after a `go to` it with no `on`,
+		/// or a `do on` it, in the chain and the chains it runs.
+		[[nodiscard]] uint8_t claimsOn(
+			const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, assets::StepTarget which, uint8_t depth
+		) {
 			uint8_t claims = 0;
 			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
 				return claims;
@@ -104,15 +106,15 @@ namespace ecs {
 			const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
 			for (std::size_t index = 0; index < steps.size(); ++index) {
 				const assets::ChainStep& step = steps[index];
-				if (const auto* go = std::get_if<assets::GoStep>(&step.step); go != nullptr && go->to == assets::StepTarget::Source) {
+				if (const auto* go = std::get_if<assets::GoStep>(&step.step); go != nullptr && go->to == which) {
 					const auto* next = index + 1 < steps.size() ? std::get_if<assets::DoStep>(&steps[index + 1].step) : nullptr;
 					claims |= next != nullptr && !next->on ? next->claims : uint8_t{0};
-				} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step); doStep != nullptr && doStep->on == assets::StepTarget::Source) {
+				} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step); doStep != nullptr && doStep->on == which) {
 					claims |= doStep->claims;
 				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step)) {
-					claims |= claimsOnSource(library, have->fetch.handle, static_cast<uint8_t>(depth + 1));
+					claims |= claimsOn(library, have->fetch.handle, which, static_cast<uint8_t>(depth + 1));
 				} else if (const auto* run = std::get_if<assets::RunStep>(&step.step)) {
-					claims |= claimsOnSource(library, run->chain.handle, static_cast<uint8_t>(depth + 1));
+					claims |= claimsOn(library, run->chain.handle, which, static_cast<uint8_t>(depth + 1));
 				}
 			}
 			return claims;
@@ -500,7 +502,8 @@ namespace ecs {
 			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
-				.claimsOnSource = claimsOnSource(entries, work.chain.handle, 0),
+				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
+				.claimsOnTarget = claimsOn(entries, work.chain.handle, assets::StepTarget::Target, 0),
 				.label = label,
 				.carrying = work.carrying.empty() ? label : work.carrying.c_str(),
 				.wholeLabel = !work.label.empty(),
@@ -1007,14 +1010,14 @@ namespace ecs {
 		}
 		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? rootLeft : 1U};
-		// A placement carries its packaged thing (the goal's destination entity) to the spot and turn the player gave it,
-		// as they stand at this decision. A thing another colonist carries, or one no longer waiting for its spot, is no
-		// work of his.
-		const bool carriesPlacement =
-			goal.type == GoalType::PlacePackaged && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
-		if (goal.type == GoalType::PlacePackaged) {
-			const auto* package = world->isAlive(goal.destinationEntity) ? world->getComponent<Packaged>(goal.destinationEntity) : nullptr;
-			if (package == nullptr || !package->targetPosition.has_value() || (package->beingCarried && !carriesPlacement)) {
+		offer.ages = work.ages;
+		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
+		// and turn the player gave it, as they stand at this decision, as its destination. A thing another colonist
+		// carries, or one with no spot, is no work of his.
+		const auto* package = world->isAlive(goal.destinationEntity) ? world->getComponent<Packaged>(goal.destinationEntity) : nullptr;
+		const bool	carriesThing = package != nullptr && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
+		if (package != nullptr) {
+			if (!package->targetPosition.has_value() || (package->beingCarried && !carriesThing)) {
 				return;
 			}
 			const auto* at = world->getComponent<Position>(goal.destinationEntity);
@@ -1040,10 +1043,10 @@ namespace ecs {
 		EvaluatedOption	  option;
 		const WorkChains& resolved = workChains[workIndex];
 		option.chainGoalId = goal.id;
-		option.reason = carriesPlacement ? resolved.carrying : resolved.label;
+		option.reason = carriesThing ? resolved.carrying : resolved.label;
 		option.wholeReason = resolved.wholeLabel;
-		// Work whose root is a craft or a build, and a placement being carried, is committed.
-		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesPlacement ? m_rungs.committedWork : work.rung;
+		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
+		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
 		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, trace.options.back(), chainOffers.back());
@@ -1255,13 +1258,15 @@ namespace ecs {
 			option.targetDefNameId = first.defNameId;
 			return;
 		}
-		// A first target work names itself, where no query passed over what claims take, is reserved while another holds
-		// the use its step would take, wherever it lies.
-		const bool named = reached.go != nullptr && reached.go->to.has_value() && *reached.go->to != assets::StepTarget::Source;
-		const bool takesUse = reached.acting != nullptr && (reached.acting->claims & (1U << static_cast<unsigned>(assets::ClaimKind::Use))) != 0;
-		if (offer.kind == ChainEntryKind::Work && named && takesUse) {
-			const ClaimTarget held = first.kind == ChainTarget::Kind::Thing ? ClaimTarget{.kind = TargetKind::WorldKey, .key = first.key}
-																			: ClaimTarget{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(first.entity)};
+		// The target work names itself, where no query passed over what claims take, is reserved while another holds the
+		// use a step of its chain would take on it, wherever it lies; a thing he carries is his.
+		const ChainTarget& named = offer.target;
+		const bool		   takesUse = offer.work.valid() &&
+								 (workChains[offer.work.index].claimsOnTarget & (1U << static_cast<unsigned>(assets::ClaimKind::Use))) != 0;
+		const bool carried = named.entity != kInvalidEntity && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(named.entity);
+		if (offer.kind == ChainEntryKind::Work && takesUse && named.resolved() && !carried) {
+			const ClaimTarget held = named.kind == ChainTarget::Kind::Thing ? ClaimTarget{.kind = TargetKind::WorldKey, .key = named.key}
+																			: ClaimTarget{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(named.entity)};
 			if (const auto holder = m_claims.useHolder(held, ClaimExclusion::of(decision.currentTask))) {
 				option.status = OptionStatus::Reserved;
 				option.reservedBy = holder->colonist;

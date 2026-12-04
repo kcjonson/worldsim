@@ -834,6 +834,85 @@ namespace ecs::test {
 		EXPECT_TRUE(sawOther);
 	}
 
+	// A crate already standing at its spot is installed where it stands, with no lift: the install holds its use, so a
+	// second colonist reads it Reserved and does not walk over too.
+	TEST_F(ChainClaimsTest, ACrateAtItsSpotIsInstalledByOneColonist) {
+		const glm::vec2 spot{3.0F, 0.0F};
+		const EntityID	crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{spot});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+		const EntityID installer = createColonist({0.0F, 0.0F});
+		decide(installer);
+		ASSERT_TRUE(running(installer, "place_packaged"));
+		ASSERT_EQ(placingLeg(installer), 1U) << "nothing to fetch";
+		ASSERT_EQ(getTask(installer)->claims.size(), 1U);
+		EXPECT_EQ(getTask(installer)->claims[0].target(), static_cast<uint64_t>(crate));
+
+		const EntityID other = createColonist({6.0F, 0.0F});
+		decide(other);
+		EXPECT_FALSE(running(other, "place_packaged"));
+		const auto& options = world->getComponent<DecisionTrace>(other)->options;
+		const auto	placement = std::ranges::find(options, placementOf(crate), &EvaluatedOption::chainGoalId);
+		ASSERT_NE(placement, options.end());
+		EXPECT_EQ(placement->status, OptionStatus::Reserved);
+		EXPECT_EQ(placement->reservedBy, installer);
+	}
+
+	// Carrying the thing, the option reads "Delivering", and the card reads the entry's "Placing" throughout.
+	TEST_F(ChainClaimsTest, AColonistCarryingAPlacementReadsDeliveringAndHisCardPlacing) {
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const EntityID	crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{itemPos});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		EXPECT_EQ(describeOption(*world, *world->getComponent<DecisionTrace>(colonist)->getSelected()), "Placing Crate");
+		const std::string* card = ai->workCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Placing");
+		act(colonist, itemPos);
+		decide(colonist);
+		EXPECT_EQ(describeOption(*world, *world->getComponent<DecisionTrace>(colonist)->getSelected()), "Delivering Crate");
+	}
+
+	// A placement cancelled before the lift is let go of at the next decision, its claim with it.
+	TEST_F(ChainClaimsTest, APlacementCancelledBeforeTheLiftIsLetGo) {
+		const EntityID crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{{3.0F, 0.0F}});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		world->getComponent<Packaged>(crate)->targetPosition.reset();
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged"));
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+	}
+
+	// A placement's goal follows the spot the player gives its thing, and its option does not rise with the goal's age.
+	TEST_F(ChainClaimsTest, APlacementFollowsItsThingsSpotAndDoesNotAge) {
+		const EntityID crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{{3.0F, 0.0F}});
+		world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+		placements->update(0.016F);
+		ASSERT_NE(placementOf(crate), 0U);
+		world->getComponent<Packaged>(crate)->targetPosition = glm::vec2{5.0F, 6.0F};
+		placements->update(0.016F);
+		EXPECT_EQ(GoalTaskRegistry::Get().getGoal(placementOf(crate))->destinationPosition, glm::vec2(5.0F, 6.0F));
+
+		ai->update(600.0F); // ten minutes of the decision's clock, which a goal's age is read from
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+		ASSERT_NE(selected, nullptr);
+		ASSERT_EQ(selected->chainGoalId, placementOf(crate));
+		EXPECT_EQ(selected->taskAgeBonus, 0);
+	}
+
 	// The switch path rewrites a live instance into a smaller record and accepts the need in one
 	// update; the record survives task.clear() and the validator holds through it.
 	TEST_F(ChainClaimsTest, NeedKeepsAStowedHaulAsItsSuspendedRecordAndCarryInAdoptsIt) {

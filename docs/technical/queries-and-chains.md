@@ -1447,6 +1447,7 @@ per goal, item, and work entry to every colony member.
   works on (a packaged thing by its label); `carrying` is its text while the creature carries the goal's packaged
   thing; `card` is the colonist card's text while its chain runs. Left out, the option reads as its category's label
   and its target, and the card as any work chain's.
+- `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
 - `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's
   work settings name categories and work entries.
 
@@ -1689,13 +1690,13 @@ The placement ships in `assets/config/work/placing.xml`, in the `hauling` catego
 ```xml
 <colonyWork>
   <work id="place_packaged" goal="place_packaged" category="hauling" rung="opportunistic_work"
-        label="Placing {}" carrying="Delivering {}" card="Placing">
+        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
     <chain id="place_packaged"/>
   </work>
   <chain id="place_packaged">
     <have item="goal" fetch="lift_packaged"/>
     <go to="destination"/>
-    <do action="place_packaged"/>
+    <do action="place_packaged" on="target" claims="use"/>
   </chain>
   <chain id="lift_packaged">
     <go to="target"/>
@@ -1704,13 +1705,14 @@ The placement ships in `assets/config/work/placing.xml`, in the `hauling` catego
 </colonyWork>
 ```
 
-A placement goal is offered with the packaged thing as its option's `target`, where it lies, and the spot and turn the
-player gave it, as they stand at that decision, as its `destination`; a thing another colonist carries, or one no
-longer waiting for its spot, offers nothing. The install puts it down at that destination, position and turn together,
-so a thing given another spot since is installed at one of them. A placement chain whose thing no longer waits for its
-spot (the player cancelled it, or it was installed) is not held by the rule that keeps a running chain no option names.
-A first target an option of work names itself, with no query to pass over what claims take, shows Reserved while
-another colonist holds the use its step would take.
+A goal whose destination is a packaged thing is offered with the thing as its option's `target`, where it lies, and the
+spot and turn the player gave it, as they stand at that decision, as its `destination`; a thing another colonist
+carries, or one with no spot, offers nothing, and a thing the creature carries puts the option on `committed_work` and
+reads its entry's `carrying` text. The install puts it down at that destination, position and turn together. A work
+chain on a packaged thing whose spot the player took away is not held by the rule that keeps a running chain no option
+names. The target an option of work names itself, with no query to pass over what claims take, shows Reserved while
+another colonist holds the use a step of its chain would take on it; a use on a thing the creature carries is not taken,
+since it is his. `ages="false"` on a work entry keeps its option from rising with its goal's age.
 
 ---
 
@@ -2691,14 +2693,15 @@ Made in building the placing chain, each matching what colonists did before:
 - 2026-12-04: A placement goal is kept up at every frame, before the decision, so its work is offered at the decision the player's spot is first seen by and taken back at the one it is cancelled by.
 - 2026-12-04: A placement's option reads the spot and turn from the packaged thing at each decision, and offers nothing for a thing another colonist carries or one with no spot.
 - 2026-12-04: The install puts the thing down at the spot and turn its option took, position and turn together.
-- 2026-12-04: A placement does not rise with the age of its goal.
-- 2026-12-04: A first target a work option names itself shows Reserved while another holds the use its step would take.
-- 2026-12-04: A placement chain whose thing no longer waits for its spot is not held against lower rungs, so a cancelled placement is set down at the decision that sees it.
+- 2026-12-04: A placement does not rise with the age of its goal (`ages="false"` on its entry).
+- 2026-12-04: The target a work option names itself shows Reserved while another holds the use a step of its chain would take on it; the install holds the thing's use, so a thing already at its spot is installed by one colonist, and a thing the creature carries is claimed by nobody.
+- 2026-12-04: A work chain on a packaged thing whose spot the player took away is not held against lower rungs, so a cancelled placement is set down at the decision that sees it.
+- 2026-12-04: An action whose `on` is `packaged` starts only on a packaged thing.
 - 2026-12-04: A `have` of a packaged thing is met while the creature carries it, whether or not another has placed it since, so the install lets go of it.
 
 Made in building the placing chain, where colonists differ from before:
 
-- 2026-12-04: A placement given another spot before it is lifted is carried to the new spot; before, the colonist carried it to the spot he had set out for.
+- 2026-12-04: A placement given another spot, before or after it is lifted, is carried to the new spot; before, the colonist carried it to the spot he had set out for. A change of turn alone at the same spot keeps the turn his option took.
 - 2026-12-04: The action line reads the lift and the install by their labels, "Pick up" and "Place"; the hand-written action line read "PickupPackaged" and "PlacePackaged".
 - 2026-12-04: A placer's details dialog reads the decision's text ("Placing Storage Box") on the walk as at the spot, as every chain serving no need does; the hand-written placement read "Going to placement" and "Placing item".
 - 2026-12-04: Two placements tied on every term of the ranking order by their goals, and a placement tied with a hand-written option ranks after it; before, the tie went by the packaged thing's entity id.

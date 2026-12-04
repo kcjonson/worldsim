@@ -453,6 +453,8 @@ namespace assets {
 		std::string carrying;
 		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any work chain.
 		std::string card;
+		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
+		bool ages = true;
 	};
 
 	struct OrderTarget {

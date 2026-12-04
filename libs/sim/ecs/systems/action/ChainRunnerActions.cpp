@@ -90,6 +90,13 @@ namespace ecs {
 				return DoStart::Refused;
 			}
 		}
+		// An action that works on a packaged thing starts on nothing else, so a chain naming it never takes a plain item.
+		const std::optional<assets::ActionTarget>& on = chainWiring.library->actions[handle.index].on;
+		if (on.has_value() && on->kind == assets::ActionTarget::Kind::Packaged &&
+			(target.entity == kInvalidEntity || !world->hasComponent<Packaged>(target.entity))) {
+			LOG_DEBUG(Engine, "[Chain] %s works on a packaged thing, and its target is none", chainWiring.library->actions[handle.index].id.c_str());
+			return DoStart::Refused;
+		}
 		const ActionValues& values = actionEntries.of(handle);
 		Action				started = Action::fromEntry(ActionType::Chain, values);
 		started.targetPosition = target.resolved() ? target.position : actor.position.value;
@@ -364,24 +371,17 @@ namespace ecs {
 		} else if (packagedAt(target.entity)) {
 			placing = target.entity;
 		}
-		// At the placement the option took, position and turn together, so a thing given another spot since is installed at
-		// one of them, never half of each; a chain naming no destination places it at its own target.
+		// At the placement the option took (its destination), position and turn together, so a thing given another spot
+		// since is installed at one of them, never half of each.
 		const ChainTarget& destination = actor.task.chain.destination;
-		const auto*		   package = placing != kInvalidEntity ? world->getComponent<Packaged>(placing) : nullptr;
-		std::optional<glm::vec2> at = destination.resolved() ? std::optional(destination.position) : std::nullopt;
-		std::optional<float>	 turn = destination.turn;
-		if (!at.has_value() && package != nullptr) {
-			at = package->targetPosition;
-			turn = package->targetRotation;
-		}
-		if (placing == kInvalidEntity || !at.has_value()) {
-			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing with a placement");
+		if (placing == kInvalidEntity || !destination.resolved()) {
+			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing, or no placement to put it at");
 			return false;
 		}
 		PlacePackagedEffect place;
 		place.packagedEntityId = static_cast<uint64_t>(placing);
-		place.targetPosition = *at;
-		place.targetRotation = turn;
+		place.targetPosition = destination.position;
+		place.targetRotation = destination.turn;
 		started.targetPosition = place.targetPosition;
 		started.effect = place;
 		return true;

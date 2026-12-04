@@ -454,8 +454,10 @@ packaged item is never put down as a pile (Chain_PlaceItem, below).
 ### Chain_PlaceItem
 
 The placing chain (`place_packaged`) names Use(packaged entity) on its lift, which its `have` runs only while the
-colonist neither carries the item nor finds it already at its spot. The lift completing releases it (the item is now
-possessed). The placement target is fixed on the packaged item, so no slot is needed.
+colonist neither carries the item nor finds it already at its spot, and on its install. Both are one claim, taken at
+selection unless he carries the item; the lift completing releases it, since a carried item is possessed, and an item
+already at its spot is held from selection to the install's end. The placement target is fixed on the packaged item, so
+no slot is needed.
 
 A carrier whose decision picks anything but placing the item it carries, or a need whose action leaves
 the hands free (sleep), sets the item down where it stands, still packaged and no longer carried

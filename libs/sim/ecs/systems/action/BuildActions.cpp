@@ -3,6 +3,7 @@
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
+#include "../../components/Packaged.h"
 #include "../../components/PlayerControlled.h"
 #include "../../components/Skills.h"
 #include "../../components/Structure.h"
@@ -205,7 +206,7 @@ namespace ecs {
 		// Whether `task` is taking a colonist out of the room `closure` would close: it is under way (its
 		// route not found wanting), and the point it walks to, or a later leg's (a haul's deposit, a
 		// placement's spot), is not shut in.
-		bool leaving(const Task& task, const construction::WallClosure& closure) {
+		bool leaving(const World& world, const Task& task, const construction::WallClosure& closure) {
 			if (!task.isActive() || task.navState == NavState::CantFindWayTo) {
 				return false;
 			}
@@ -215,7 +216,10 @@ namespace ecs {
 			if (task.type == TaskType::Haul) {
 				return !closure.shutsIn(task.haulTargetPosition);
 			}
-			if (task.type == TaskType::Chain && task.chain.destination.resolved()) {
+			// A placement: work on a packaged thing, whose destination is its spot.
+			const EntityID thing = task.chain.target.entity;
+			if (task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && thing != kInvalidEntity &&
+				world.hasComponent<Packaged>(thing) && task.chain.destination.resolved()) {
 				return !closure.shutsIn(task.chain.destination.position);
 			}
 			return false;
@@ -284,7 +288,7 @@ namespace ecs {
 					work->clear();
 				}
 			} else if (world->getComponent<PlayerControlled>(colonist) == nullptr &&
-					   ((task.navState != NavState::CantFindWayTo && buildsAWall(task)) || leaving(task, closure))) {
+					   ((task.navState != NavState::CantFindWayTo && buildsAWall(task)) || leaving(*world, task, closure))) {
 				shutsInSomeone = true;
 			}
 		}

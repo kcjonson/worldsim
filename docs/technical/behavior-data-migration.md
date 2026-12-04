@@ -51,8 +51,8 @@ All of it is on `main` and on this branch.
   work entry (`assets/config/work/placing.xml`, the first `<work>` entry shipped), whose option `offerWork` makes from
   `BuildGoalSystem`'s placement goals, now kept up every frame; it deleted `evaluatePlacePackagedOptions`,
   `startPlacePackagedAction`, `TaskType::PlacePackaged` with its `place*` fields and `chainStep` use, the
-  `PickupPackaged` and `PlacePackaged` factories and action types, and `SharedWork::packages`.
-  `setDownUnplacedFurniture` is the set-down hands rule, `setDownCarriedPackage`, run at any selection; the `work`
+  `PickupPackaged` and `PlacePackaged` factories and action types, `SharedWork::packages`, and
+  `setDownUnplacedFurniture`, whose place the set-down hands rule `setDownCarriedPackage` takes, run at any selection; the `work`
   task group's `place_packaged` names the chain. Ticket 30 deleted the wander option, `generateWanderTarget`, and
   `TaskType::Wander` (with its `current_task` name `wander`): wandering is `common/wandering`'s idle row, which the
   human includes last, so it ranks below gathering food. An idle row whose chain walks first to a place its query draws
@@ -765,14 +765,16 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       as an idle row may, so the option reads "Placing Storage Box" and "Delivering Storage Box" and the card "Placing",
       as before. `BuildGoalSystem` runs every frame, so a placement is offered at the decision that first sees its spot,
       as the hand-written option read the packaged things directly; the option takes the spot and turn from the thing at
-      each decision, offers nothing for a thing another colonist carries, does not age, and shows Reserved while another
-      holds the thing's use (`ChainClaimsTest.CarryingOnePackagedItemDoesNotMakeAnotherOneDelivering`). The install puts
-      the thing down at the spot and turn its option took (`PlacePackagedInstallsAtTargetAndUnpackages`). A placement
-      whose thing no longer waits for its spot is not held against lower rungs, so a cancelled one is set down at the next
+      each decision, offers nothing for a thing another colonist carries, does not age (`ages="false"`), and shows Reserved
+      while another holds the thing's use, which the lift and the install both name, so a thing already at its spot is
+      installed by one colonist (`ChainClaimsTest.CarryingOnePackagedItemDoesNotMakeAnotherOneDelivering`,
+      `ACrateAtItsSpotIsInstalledByOneColonist`). The install puts the thing down at the spot and turn its option took
+      (`PlacePackagedInstallsAtTargetAndUnpackages`). Work on a packaged thing whose spot the player took away is not held
+      against lower rungs, so a cancelled one is set down at the next
       decision (`FurnitureWhosePlacementIsCancelledIsSetDownPackaged`), where the haul's removed goal holds
       (`AWorkChainWhoseGoalIsNoLongerAvailableKeepsItsTaskAgainstLowerRungs`). The factories `PickupPackaged` and
       `PlacePackaged` went with their action types; the entries keep their values. Where colonists differ: a thing given
-      another spot before it is lifted goes to the new spot, the action line reads "Pick up" and "Place", the details
+      another spot, before or after it is lifted, goes to the new spot, the action line reads "Pick up" and "Place", the details
       dialog reads the decision's text, and ties between placements go by goal; the spec's addendum lists them.
 34. Deconstruct.
     - Built: `<work>` going down, with the guards.

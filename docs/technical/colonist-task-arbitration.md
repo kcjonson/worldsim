@@ -226,7 +226,7 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 | Harvest (servesStorageStocking) | 35 (floored at 15) | `opportunistic_work` | |
 | Haul (opportunistic) | 37 | `opportunistic_work` | |
 | Harvest (opportunistic) | 36 | `opportunistic_work` | |
-| PlacePackaged | 38 | `committed_work` when serving a work order or carried, else `opportunistic_work` | |
+| Placing a packaged thing (the `place_packaged` work entry) | 38 | `committed_work` while carried, else `opportunistic_work` | |
 | An idle row's chain (gathering food) | 12 (flat) | `idle` | ranks by its place in the creature's idle rows ahead of the score |
 | Wander | 10 (flat) | `idle` | |
 

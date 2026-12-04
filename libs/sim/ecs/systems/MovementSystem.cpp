@@ -48,11 +48,6 @@ void MovementSystem::update(float deltaTime) {
     const bool  fastForward = scaledDt > deltaTime;
     const NavigationSystem* nav = world->tryGetSystem<NavigationSystem>();
 
-    // kArrivalMeters, the final-waypoint arrival threshold, gates arrival whether the colonist is
-    // following a NavPath (the in-game route) or moving directly (only the headless
-    // no-NavigationSystem case), so ActionSystem's arrival hand-offs fire at the same distance
-    // either way.
-
     // Intermediate-waypoint advance radius: a colonist need only get near a corner
     // before turning toward the next one, so this is looser than the final arrival.
     constexpr float kWaypointAdvance = 0.15f;
@@ -78,6 +73,8 @@ void MovementSystem::update(float deltaTime) {
             const std::vector<glm::vec2>& waypoints = navPath->waypoints;
             const auto isFinal = [&] { return navPath->current + 1 >= waypoints.size(); };
 
+            // The same arrival distance as the direct movement below (the headless no-NavigationSystem case), so
+            // ActionSystem's arrival hand-offs fire at the same distance either way.
             if (isFinal() && glm::distance(pos.value, waypoints[navPath->current]) < kArrivalMeters) {
                 // Reached the goal: same arrival hand-off the direct-movement block performs.
                 ++navPath->current;

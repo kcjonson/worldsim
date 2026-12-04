@@ -872,8 +872,9 @@ namespace ecs {
 		const ChainGoal&	 goal = progress.goal;
 		const bool			 use = (step.claims & bit(assets::ClaimKind::Use)) != 0;
 		const bool			 sourceQuantity = (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0;
-		// A place (the ground where he stands) is nobody's to take.
-		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place) {
+		// A place (the ground where he stands) is nobody's to take, and a thing he carries is his already.
+		const bool carried = target.entity != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(target.entity);
+		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place && !carried) {
 			// A step naming both holds the one its target fits.
 			const bool fromSource =
 				sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity || target.kind == ChainTarget::Kind::StorageContainer);
