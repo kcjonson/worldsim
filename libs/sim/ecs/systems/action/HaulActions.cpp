@@ -79,8 +79,7 @@ namespace ecs {
 					static_cast<unsigned long long>(stationEntity), depEff.itemDefName.c_str());
 				return false;
 			}
-			uint32_t removed = twoHand ? ecs::removeFromHands(inventory, depEff.itemDefName, toDeposit)
-									   : inventory.removeItem(depEff.itemDefName, toDeposit);
+			const uint32_t removed = ecs::removeAvailable(inventory, depEff.itemDefName, toDeposit);
 			if (removed == 0) {
 				LOG_WARNING(Engine, "[Action] Craft deposit failed: %s not in inventory", depEff.itemDefName.c_str());
 				return false;
@@ -105,9 +104,9 @@ namespace ecs {
 			return added > 0;
 		}
 
-		// Remove item from the colonist: two-hand goods come out of the hands, the rest the pack.
-		const uint32_t removed = twoHand ? ecs::removeFromHands(inventory, depEff.itemDefName, depEff.quantity)
-										 : inventory.removeItem(depEff.itemDefName, depEff.quantity);
+		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that
+		// sized this deposit counted both (availableQuantity).
+		const uint32_t removed = ecs::removeAvailable(inventory, depEff.itemDefName, depEff.quantity);
 		if (removed == 0) {
 			LOG_WARNING(Engine, "[Action] Deposit failed: %s not in inventory", depEff.itemDefName.c_str());
 			return false;
@@ -312,9 +311,11 @@ namespace ecs {
 		// and a position-only check would Deposit an empty pack, fail, and re-issue the same
 		// fetch every tick -- an infinite "deposit nothing -> refetch" loop that strands the
 		// craft half-provisioned.
-		const auto*	   haulItemDef = registry.getDefinitionById(task.haulItemDefNameId);
+		// A tool or food the colonist already holds is his own (carriedAsOwn), never this haul's cargo: he still
+		// picks up, and delivers what he lifted.
 		const uint32_t cargoHeld = cargoToward(task, GoalTaskRegistry::Get().rootOf(task.haulGoalId), task.haulItemDefNameId,
-											   ecs::availableQuantity(inventory, haulItem), haulItemDef != nullptr && haulItemDef->isEdible());
+											   ecs::availableQuantity(inventory, haulItem),
+											   carriedAsOwn(registry.getDefinitionById(task.haulItemDefNameId)));
 		// A pile pickup that took a gathering over still lifts its own share beside the goods its claims
 		// already carry; only goods beyond those mean the pickup is skipped.
 		const auto sourceClaim = std::find_if(task.claims.begin(), task.claims.end(), [](const Claim& claim) {

@@ -1341,6 +1341,147 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 1U) << "its meal stays with it";
 	}
 
+	/// Where a hauler carries an axe of his own.
+	enum class OwnTool : uint8_t { Belt, Hand, Pack };
+
+	class EquipmentTest : public ChainClaimsTest, public ::testing::WithParamInterface<OwnTool> {
+	  protected:
+		void SetUp() override {
+			ChainClaimsTest::SetUp();
+			assets::AssetDefinition axe;
+			axe.defName = "Axe";
+			axe.label = "Axe";
+			axe.handsRequired = 1;
+			axe.category = assets::ItemCategory::Tool;
+			axe.capabilities.carryable = assets::CarryableCapability{1};
+			axe.itemProperties = assets::ItemProperties{};
+			axe.itemProperties->stackSize = 1;
+			axe.itemProperties->massKg = 1.5F;
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+			axeId = assets::AssetRegistry::Get().getDefNameId("Axe");
+		}
+
+		/// A storage container that asks for axes, and its umbrella.
+		EntityID axeStorageContainer(glm::vec2 position) {
+			const EntityID container = world->createEntity();
+			world->addComponent<Position>(container, Position{position});
+			world->addComponent<Inventory>(container, Inventory::createForStorage());
+			StorageConfiguration config;
+			config.addRule(StorageRule{.defName = "Axe", .category = assets::ItemCategory::Tool, .minAmount = 1});
+			world->addComponent<StorageConfiguration>(container, std::move(config));
+			GoalTask umbrella;
+			umbrella.type = GoalType::Haul;
+			umbrella.owner = GoalOwner::StorageGoalSystem;
+			umbrella.destinationEntity = container;
+			umbrella.destinationPosition = position;
+			umbrella.acceptedDefNameIds = {axeId};
+			GoalTaskRegistry::Get().createGoal(std::move(umbrella));
+			return container;
+		}
+
+		static void giveOwnAxe(Inventory& inventory, OwnTool where) {
+			switch (where) {
+				case OwnTool::Belt:
+					ASSERT_TRUE(inventory.stowToBelt("Axe"));
+					break;
+				case OwnTool::Hand:
+					ASSERT_TRUE(inventory.pickUp("Axe"));
+					break;
+				case OwnTool::Pack:
+					ASSERT_EQ(inventory.addItem("Axe", 1), 1U);
+					break;
+			}
+		}
+
+		/// The axes he carries anywhere: belt, hands, and pack.
+		static uint32_t axesCarried(const Inventory& inventory) {
+			const auto onBelt = std::count_if(inventory.belt.begin(), inventory.belt.end(), [](const std::optional<ItemStack>& slot) {
+				return slot.has_value() && slot->defName == "Axe";
+			});
+			return static_cast<uint32_t>(onBelt) + ecs::availableQuantity(inventory, "Axe");
+		}
+
+		uint32_t axeId = 0;
+	};
+
+	// A colonist's own axe is his equipment wherever he carries it: sent for a loose axe a storage container asks
+	// for, he picks that one up, keeps the delivery through a decision on the way, puts it in, and keeps his own.
+	TEST_P(EquipmentTest, ALooseToolIsHauledInAndTheHaulersOwnKept) {
+		const glm::vec2 containerPos{0.0F, 10.0F};
+		const glm::vec2 pilePos{5.0F, 0.0F};
+		const EntityID	container = axeStorageContainer(containerPos);
+		const EntityID	pile = world->createEntity();
+		world->addComponent<Position>(pile, Position{pilePos});
+		makeLoosePile(*world, pile, axeId, pilePos, 1);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Inventory&	   inventory = *world->getComponent<Inventory>(colonist);
+		giveOwnAxe(inventory, GetParam());
+		remember(colonist, pilePos, "Axe", assets::CapabilityType::Carryable);
+
+		decide(colonist);
+		Task& task = *getTask(colonist);
+		ASSERT_EQ(task.type, TaskType::Haul);
+		ASSERT_FALSE(task.haulFromInventory) << "his own axe is not the storage container's";
+		EXPECT_EQ(task.haulQuantity, 1U);
+		const uint64_t haul = task.instanceId;
+
+		act(colonist, pilePos);
+		ASSERT_EQ(task.type, TaskType::Haul) << "the pickup becomes the delivery";
+		EXPECT_EQ(axesCarried(inventory), 2U) << "he lifted the loose axe beside his own";
+		ASSERT_TRUE(claimOf(task, ClaimKind::Inbound).has_value());
+		EXPECT_EQ(claimOf(task, ClaimKind::Inbound)->quantity(), 1U);
+
+		task.state = TaskState::Moving;
+		decide(colonist);
+		ASSERT_EQ(task.type, TaskType::Haul) << "a decision on the way keeps the delivery";
+		EXPECT_EQ(task.instanceId, haul);
+
+		act(colonist, containerPos);
+		EXPECT_FALSE(task.isActive());
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Axe"), 1U);
+		EXPECT_EQ(axesCarried(inventory), 1U) << "his own axe stays with him";
+
+		decide(colonist);
+		EXPECT_NE(task.type, TaskType::Haul) << "his own axe is offered to no storage container";
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Axe"), 1U);
+		EXPECT_EQ(axesCarried(inventory), 1U);
+	}
+
+	INSTANTIATE_TEST_SUITE_P(
+		OwnToolCarried,
+		EquipmentTest,
+		::testing::Values(OwnTool::Belt, OwnTool::Hand, OwnTool::Pack),
+		[](const ::testing::TestParamInfo<OwnTool>& info) {
+			switch (info.param) {
+				case OwnTool::Belt:
+					return "OnHisBelt";
+				case OwnTool::Hand:
+					return "InAHand";
+				case OwnTool::Pack:
+					return "InHisPack";
+			}
+			return "Unknown";
+		}
+	);
+
+	// Goods a colonist holds in a hand are counted as carried, so a deposit takes them from there.
+	TEST_F(ChainClaimsTest, AOneHandGoodHeldInAHandIsDeposited) {
+		const glm::vec2 containerPos{0.0F, 6.0F};
+		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
+		storageGoal(container, containerPos);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Inventory&	   inventory = *world->getComponent<Inventory>(colonist);
+		ASSERT_TRUE(inventory.pickUp("Stone"));
+
+		decide(colonist);
+		Task& task = *getTask(colonist);
+		ASSERT_EQ(task.type, TaskType::Haul);
+		ASSERT_TRUE(task.haulFromInventory);
+		act(colonist, containerPos);
+		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Stone"), 1U);
+		EXPECT_FALSE(inventory.isHolding("Stone"));
+	}
+
 	// A colonist holding a full armful of wood, standing at a ready tree, skilled at cutting, with a
 	// site that wants far more: the cut would land nothing, so it carries in what it holds instead of
 	// cutting in place forever. Real positions and skill scoring, no arrival shortcut.

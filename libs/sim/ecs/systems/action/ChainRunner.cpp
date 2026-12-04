@@ -1159,15 +1159,7 @@ namespace ecs {
 		auto&			   registry = assets::AssetRegistry::Get();
 		const std::string& name = registry.getDefName(progress.takenItem);
 		const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
-		uint32_t		   removed = 0;
-		if (ecs::itemIsTwoHand(registry, name)) {
-			removed = ecs::removeFromHands(actor.inventory, name, quantity);
-		} else {
-			removed = actor.inventory.removeItem(name, quantity);
-			if (removed < quantity) {
-				removed += ecs::removeFromHands(actor.inventory, name, quantity - removed);
-			}
-		}
+		const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
 		if (removed > 0) {
 			ecs::storeOrDrop(*world, name, removed, actor.position.value, m_onDropResource);
 		}

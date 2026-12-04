@@ -458,8 +458,8 @@ private:
 	bool buildCraft(const ChainTarget& target, Action& started);
 	bool buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
 
-	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food, of food only
-	/// what its claims carry; all it holds when the chain has no root.
+	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food and tools, of
+	/// those only what its claims carry; all it holds when the chain has no root.
 	[[nodiscard]] uint32_t carriedForChain(const ChainActor& actor, uint32_t item) const;
 
 	/// A `do` step completed with its effect taken: its own claims drop, and after a take the claims that follow the

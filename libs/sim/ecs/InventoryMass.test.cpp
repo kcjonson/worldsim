@@ -413,6 +413,17 @@ TEST_F(HandsTest, OneHandPair_RemoveFromHandsTakesOneUnitAtATime) {
 	EXPECT_FALSE(inv.rightHand.has_value());
 }
 
+TEST_F(HandsTest, RemoveAvailableTakesThePackBeforeTheHands) {
+	Inventory inv;
+	inv.rightHand = ItemStack{"Stick", 1};
+	inv.addItem("Stick", 2);
+	EXPECT_EQ(removeAvailable(inv, "Stick", 2), 2U);
+	EXPECT_EQ(inv.getQuantity("Stick"), 0U);
+	EXPECT_EQ(handHeldQuantity(inv, "Stick"), 1U) << "the unit in the hand goes last";
+	EXPECT_EQ(removeAvailable(inv, "Stick", 5), 1U);
+	EXPECT_EQ(availableQuantity(inv, "Stick"), 0U);
+}
+
 TEST_F(HandsTest, TwoHandMirrorStillCountsAndWeighsOnce) {
 	Inventory inv;
 	inv.leftHand = ItemStack{"Log", 3};

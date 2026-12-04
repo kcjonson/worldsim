@@ -444,13 +444,13 @@ namespace ecs {
 		// The action is cleared but the task persists. This differs from single-phase
 		// tasks that clear both action and task at the end of this function.
 		if (haulLifts) {
-			// Of food, only what this pickup lifted is cargo; what the colonist already had is its own
-			// provisions. Anything else it holds of the item rides along.
+			// Of food or a tool, only what this pickup lifted is cargo; what the colonist already had is its own
+			// provisions and equipment. Anything else it holds of the item rides along.
 			const auto&	   registry = assets::AssetRegistry::Get();
 			const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(task.haulItemDefNameId));
-			const auto*	   itemDef = registry.getDefinitionById(task.haulItemDefNameId);
-			const uint32_t cargo =
-				itemDef != nullptr && itemDef->isEdible() ? (held > heldBefore ? held - heldBefore : 0U) + carriedBefore : held;
+			const uint32_t cargo = carriedAsOwn(registry.getDefinitionById(task.haulItemDefNameId))
+									   ? (held > heldBefore ? held - heldBefore : 0U) + carriedBefore
+									   : held;
 			// Nothing came off the source (gone, emptied by another hauler, or no room to take it):
 			// there is nothing to deliver, so the haul ends here instead of walking to storage empty.
 			if (cargo == 0) {

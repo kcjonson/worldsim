@@ -866,12 +866,11 @@ namespace ecs {
 		} else {
 			offer.destination = destinationOf(goal);
 		}
-		// The goods it carries toward the root: all it holds of anything but food; of food only what its own task's
-		// claims carry.
+		// The goods it carries toward the root: all it holds of anything but food and tools; of those only what its
+		// own task's claims carry.
 		if (work.sourceCarried) {
-			const auto*	   def = m_registry.getDefinitionById(item);
 			const uint32_t held = item != 0 ? availableQuantity(decision.inventory, m_registry.getDefName(item)) : 0U;
-			const uint32_t carried = cargoToward(decision.currentTask, root.id, item, held, def != nullptr && def->isEdible());
+			const uint32_t carried = cargoToward(decision.currentTask, root.id, item, held, carriedAsOwn(m_registry.getDefinitionById(item)));
 			if (carried == 0) {
 				return;
 			}

@@ -80,7 +80,8 @@ inline void requestDecision(Task& task) {
 struct CarriedKind {
 	uint32_t item = 0;
 	uint32_t quantity = 0;
-	bool	 edible = false;
+	/// The colonist's own food or tool (carriedAsOwn), cargo only under a claim.
+	bool	 asOwn = false;
 };
 
 /// A root goal and one item it wants.

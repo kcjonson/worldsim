@@ -613,14 +613,13 @@ namespace ecs {
 				return task.deliveryChosen && task.type == TaskType::Haul && GoalTaskRegistry::Get().rootOf(task.haulGoalId) == root &&
 					   task.haulItemDefNameId == item;
 			}
-			/// What the colonist carries of the item that it would deliver to this root; its own food is not.
+			/// What the colonist carries of the item that it would deliver to this root; its own food and tools are not.
 			[[nodiscard]] uint32_t cargo(uint64_t root, uint32_t item) const {
 				const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(item));
 				if (held == 0) {
 					return 0;
 				}
-				const auto* def = registry.getDefinitionById(item);
-				return cargoToward(task, root, item, held, def != nullptr && def->isEdible());
+				return cargoToward(task, root, item, held, carriedAsOwn(registry.getDefinitionById(item)));
 			}
 
 			/// What a storage container's rules still ask of an item to stock it by cutting, whatever room it has: the named
@@ -1171,10 +1170,10 @@ namespace ecs {
 		/// Carry-in from possession (task-claims.md): for every root goal that still wants an item the
 		/// colonist carries, offer to deliver it, sized to what the root still wants net of others'
 		/// in-flight. One path for crafts, construction sites, and storage containers alike, and for goods
-		/// left over after a cut, an interruption, or a switch. Tools are equipment, and the colonist's
-		/// food is its own provisions, offered to no root, unless its task or suspended record carries it
-		/// toward that root (food it was sent to fetch or cut). Costs nothing unless the colonist carries
-		/// cargo; what it carries is read once, into `carried`, reused storage.
+		/// left over after a cut, an interruption, or a switch. The colonist's tools are its equipment and
+		/// its food its provisions, offered to no root, unless its task or suspended record carries them
+		/// toward that root (a tool or food it was sent to fetch or cut). Costs nothing unless the colonist
+		/// holds goods in a hand or the pack; what it carries is read once, into `carried`, reused storage.
 		void evaluateCarryInOptions(const RootSupply& supply, std::vector<CarriedKind>& carried, const glm::vec2& position, DecisionTrace& trace) {
 			const Inventory&			 inventory = supply.inventory;
 			const assets::AssetRegistry& registry = supply.registry;
@@ -1197,11 +1196,11 @@ namespace ecs {
 			);
 			std::erase_if(carried, [&](CarriedKind& kind) {
 				const auto* def = registry.getDefinitionById(kind.item);
-				if (kind.item == 0 || def == nullptr || def->category == assets::ItemCategory::Tool) {
+				if (kind.item == 0 || def == nullptr) {
 					return true;
 				}
 				kind.quantity = ecs::availableQuantity(inventory, registry.getDefName(kind.item));
-				kind.edible = def->isEdible();
+				kind.asOwn = carriedAsOwn(def);
 				return kind.quantity == 0;
 			});
 			if (carried.empty()) {
@@ -1214,7 +1213,7 @@ namespace ecs {
 				}
 				const bool storage = root.owner == GoalOwner::StorageGoalSystem;
 				for (const CarriedKind& kind : carried) {
-					const uint32_t cargo = cargoToward(supply.task, root.id, kind.item, kind.quantity, kind.edible);
+					const uint32_t cargo = cargoToward(supply.task, root.id, kind.item, kind.quantity, kind.asOwn);
 					if (cargo == 0) {
 						continue;
 					}

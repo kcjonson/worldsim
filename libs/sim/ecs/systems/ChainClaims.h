@@ -14,7 +14,8 @@
 
 namespace assets {
 	class AssetRegistry;
-}
+	struct AssetDefinition;
+} // namespace assets
 
 namespace ecs {
 
@@ -63,10 +64,14 @@ namespace ecs {
 	/// The goods a colonist's task, current or suspended, carries toward `rootGoalId`.
 	[[nodiscard]] uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
 
+	/// Is the item its carrier's own until a task carries it toward a root: food is its provisions and a
+	/// tool its equipment (task-claims.md, Provisions and equipment)? False for an unknown item.
+	[[nodiscard]] bool carriedAsOwn(const assets::AssetDefinition* definition);
+
 	/// What the colonist may deliver toward `rootGoalId` of the `held` units of an item it carries: all
-	/// of anything but food; of food, only what its task or suspended record carries toward that root.
-	/// The rest of its food is its own provisions, never cargo (task-claims.md, Provisions).
-	[[nodiscard]] uint32_t cargoToward(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId, uint32_t held, bool edible);
+	/// of anything it does not carry as its own (carriedAsOwn); of its food and tools, only what its task
+	/// or suspended record carries toward that root. The rest is its provisions and equipment, never cargo.
+	[[nodiscard]] uint32_t cargoToward(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId, uint32_t held, bool asOwn);
 
 	/// The cargo claims `task` hands to the next leg of the same gathering (a further cut, or the
 	/// carry-in), with its instance id and sequence, so goods carried between two cuts are never

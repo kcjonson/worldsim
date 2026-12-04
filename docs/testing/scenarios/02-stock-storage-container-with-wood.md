@@ -124,7 +124,9 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 14. Add a berry rule with a cap to the storage container (`/api/dev/storage?at=<BX+8>,<BY>&item=Berry&min=0&max=5`) and drop 20 berries 3 m from it (`/api/dev/give?material=Berry&n=20&where=loose&at=<BX+11>,<BY>`): a colonist carries berries in, `what=storage` shows the storage container's `Berry` reach 5 and stay there, and the heap keeps the other 15.
 
-15. Open the Tasks panel, then fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the storage container's "Haul Wood" row leaves the panel, though the storage container still has its rules.
+15. With Bob's axe in his hand or on his belt, add an axe rule to the storage container (`/api/dev/storage?at=<BX+8>,<BY>&item=AxePrimitive&min=1&max=0`) and drop an axe 20 m from it (`/api/dev/give?material=AxePrimitive&n=1&where=loose&at=<BX+28>,<BY>`; teleport Bob beside it if he has not seen it): he carries the loose axe in, `what=storage` shows `AxePrimitive` 1, his own axe is still in `colonists[0].hands` or `belt`, and the log has no `Deposit failed` line.
+
+16. Open the Tasks panel, then fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the storage container's "Haul Wood" row leaves the panel, though the storage container still has its rules.
 
 ---
 

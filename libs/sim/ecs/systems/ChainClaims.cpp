@@ -57,8 +57,12 @@ namespace ecs {
 		return cargo;
 	}
 
-	uint32_t cargoToward(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId, uint32_t held, bool edible) {
-		return edible ? std::min(held, claimedCargo(task, rootGoalId, itemDefNameId)) : held;
+	bool carriedAsOwn(const assets::AssetDefinition* definition) {
+		return definition != nullptr && (definition->isEdible() || definition->category == assets::ItemCategory::Tool);
+	}
+
+	uint32_t cargoToward(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId, uint32_t held, bool asOwn) {
+		return asOwn ? std::min(held, claimedCargo(task, rootGoalId, itemDefNameId)) : held;
 	}
 
 	std::optional<SuspendedWork> handOverCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
@@ -137,13 +141,12 @@ namespace ecs {
 				}
 				// The cut's in-flight covers what the colonist already carries toward the root as well as
 				// what this cut lands, so its goods stay committed between cuts and nobody re-cuts them.
-				// Food it carries that no earlier cut handed on is its own provisions.
+				// Food or a tool it carries that no earlier cut handed on is its own (carriedAsOwn).
 				const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(item));
-				const auto*	   itemDef = registry.getDefinitionById(item);
-				const bool	   edible = itemDef != nullptr && itemDef->isEdible();
+				const bool	   asOwn = carriedAsOwn(registry.getDefinitionById(item));
 				const uint32_t wanted =
 					rootAvailable(needs.get(world, root->id, item, harvestBasis(*root)), claims, root->id, item, ClaimExclusion::of(task));
-				const uint32_t carried = std::min({handedOver > 0 ? handedOver : edible ? 0U : held, held, wanted});
+				const uint32_t carried = std::min({handedOver > 0 ? handedOver : asOwn ? 0U : held, held, wanted});
 				const uint32_t expected = std::min(mostPerCut(registry, memory, inventory, task), wanted - carried);
 				if (carried > 0) {
 					push(task, Claim::inbound(static_cast<uint64_t>(root->destinationEntity), item, carried));

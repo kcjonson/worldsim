@@ -28,7 +28,7 @@ Built:
   per-update cache (`RemainingNeedCache`).
 - Carry-in from possession, and the harvest's in-place deposit leg (`ActionSystem::carryHarvestIn`).
 - Batching: several cuts or pickups per trip before the carry-in.
-- Provisions: a colonist's own food is never cargo.
+- Provisions and equipment: a colonist's own food and tools are never cargo.
 - Suspended records across a need, with the sleep release.
 - The failed-route rule.
 - The evaluators reading claims, with `Reserved` and `NoRoom` rows in the decision trace.
@@ -252,30 +252,34 @@ landed cut) takes one handoff, `ActionSystem::headToDeposit`. So:
 - Craft fetch Haul children stay (they open fetch-from-stock), with no counters.
 - One carry-in-from-possession option (`evaluateCarryInOptions`) serves every root: for any root goal
   still wanting an item the colonist carries, offer to deliver it. This covers plain storage, and goods
-  left over after a cut, an interruption, or a switch. Tools are equipment and are never offered, and
-  the colonist's provisions (below) are offered to no root. The option is sized to the smaller of the
+  left over after a cut, an interruption, or a switch. The colonist's provisions and equipment (below)
+  are offered to no root. The option is sized to the smaller of the
   cargo and the root's available need (remaining need net of other tasks' in-flight), and for a
   storage root also to the storage container's room for the item net of others' inbound.
 
-### Provisions
+### Provisions and equipment
 
-A colonist's own food is its provisions, never cargo: no carry-in offers it to any root, a cut does
-not sweep it along with what it lands, and a fetch does not count it as already picked up. Food is
-cargo toward a root only while the colonist's task or suspended record carries it there: berries it
-was sent to fetch from a pile or cut for that root, which its Inbound names. Everything else a
-colonist carries (anything that is not food) is cargo for any root that wants it. So:
+A colonist's own food is its provisions and its own tools are its equipment, never cargo
+(`carriedAsOwn`): no carry-in offers them to any root, a cut does not sweep them along with what it
+lands, and a fetch does not count them as already picked up. Food or a tool is cargo toward a root
+only while the colonist's task or suspended record carries it there: berries it was sent to fetch
+from a pile or cut for that root, or a loose axe it picked up for a storage container, which its
+Inbound names. Everything else a colonist carries is cargo for any root that wants it. So:
 
-- a carry-in of food is sized to the food its task or record carries toward that root, which is how an
-  interrupted delivery of food, to storage or anywhere else, resumes: the record marks it as cargo and
-  the carry-in adopts it;
+- a carry-in of food or a tool is sized to what its task or record carries toward that root, which is
+  how a delivery on its way, or one a need interrupted, keeps going: the claims mark the goods as cargo
+  and the carry-in keeps or adopts them;
 - a cut toward a root counts as already carried only food an earlier cut handed on, and a landed cut
   commits what that cut landed plus that, never the colonist's own;
-- a pickup of food commits what the pickup lifted, and a haul of food still on its way to its source
-  counts the food in the colonist's pack as provisions, not as goods already in hand;
-- a deposit never takes more than the task carries, so the meal stays in the pack.
+- a pickup of food or a tool commits what the pickup lifted, and a haul still on its way to its source
+  counts what the colonist already holds of the item as its own, not as goods already in hand: a
+  colonist holding an axe still picks up the loose axe it was sent for;
+- a deposit never takes more than the task carries, and takes from the pack before the hands, so the
+  meal stays in the pack and a tool held ready stays in the hand.
 
-What the colonist would still fetch or cut for a root nets out its cargo for that root, never its
-provisions. Eating is not limited by this: a hungry colonist eats from its pack, cargo included, and a
+A tool on the belt is equipment the same way; nothing that counts carried goods reads the belt. What
+the colonist would still fetch or cut for a root nets out its cargo for that root, never its provisions
+or equipment. Eating is not limited by this: a hungry colonist eats from its pack, cargo included, and a
 record whose goods were eaten shrinks to what is left.
 
 ---
@@ -299,7 +303,7 @@ Craft provisioning, construction delivery, and storage stocking.
 
 C is what the colonist already carries toward the root: the cargo an earlier cut of the same
 gathering handed on, or an adopted suspended record's (or, with neither, what it carries of the
-item, unless the item is food, which is then provisions), capped at what it holds and at the root's
+item, unless the item is food or a tool, which is then its own), capped at what it holds and at the root's
 available need (remaining need net of other tasks' in-flight). E is the source's most per cut
 (`amountMax`; a pooled source gives at most that per cut too), capped by what still fits in the
 colonist's carry and by the root's available need less C. Over-estimating only makes another
@@ -371,7 +375,7 @@ site, and storage container to storage container (storage-to-storage pull, sourc
 | Step | Claims held |
 |---|---|
 | Accept | SourceQuantity(source, item, Q), Inbound(destination, item, Q), In-flight(root, item, Q) |
-| Pickup or withdraw | The pickup asks for Q (its SourceQuantity; a pile pickup that took a gathering over delivers its cargo with it). SourceQuantity drops. Inbound and In-flight become the units lifted, capped at Q. A pickup that lifts nothing ends the haul at the source. Arriving at the source or the destination already carrying the item skips the pickup and rewrites the same way, to what is carried |
+| Pickup or withdraw | The pickup asks for Q (its SourceQuantity; a pile pickup that took a gathering over delivers its cargo with it). SourceQuantity drops. Inbound and In-flight become the units lifted, capped at Q. A pickup that lifts nothing ends the haul at the source. Arriving at the source or the destination already carrying the item as cargo skips the pickup and rewrites the same way, to what is carried; food or a tool of his own is not cargo ([Provisions and equipment](#provisions-and-equipment)), so he still picks up |
 | Deposit | all drop with the task |
 
 Q for a pile is the smallest of the root's available need less the colonist's cargo for it, what a
@@ -1156,6 +1160,8 @@ the goal-system suites. Check for an existing test of the same path before addin
   discards it; a drop leaves no record and the pile is claimable by anyone; sleep releases it.
 - Batching, the top-up rule, piles before cuts, the chosen delivery, and the failed-route rule.
 - Hunger from the pack, bushes, piles, and storage containers; eater urgency; making room; stale food.
+- Provisions and equipment: a colonist's own food and tools are delivered to no root, and a loose tool
+  is hauled in by a colonist carrying one of his own on his belt, in a hand, or in his pack.
 - Storage remaining need is item-counted and matches the storage container's per-item room.
 
 Planned with bumping: critical hunger bumping a storage hauler (its Action cleared, it re-plans and
