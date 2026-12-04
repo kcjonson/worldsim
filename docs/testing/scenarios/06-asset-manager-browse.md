@@ -56,7 +56,7 @@ Preconditions: asset-manager running with World selected and the search box empt
 38. Read the worktop's `back` and `front`, `plain #B38654, 3 x 0.08`, and the vise's `place`, `x 1.18, y 0.39`: every value in the list starts at the same x.
 39. `/api/ui/lint`: `"count":0`.
 40. Click the `part` row reading `vise` (`am_part_2` in `/api/ui/tree`): the row shows selected, its node's `state.active` is `true` and no other `am_part_` or `am_placement_` node's is, and the vise is washed in violet with a heavy violet edge in the large view and every small one.
-41. Tick Footprints: every part's footprint is outlined on the ground in a thin violet line, and the vise's mark still stands apart from them, washed and with the heavier edge, in the large view and the small ones.
+41. Look at the footprints, ticked since step 27: every part's footprint is outlined on the ground in a thin violet line, and the vise's mark stands apart from them, washed and with the heavier edge, in the large view and the small ones.
 42. Untick Footprints, then click `+15`: the mark turns with the item.
 43. Click the carcass's `place` row, `x 0, y 0` (`am_placement_0`): it is the one active row, and the mark moves to the carcass, showing through the worktop over it.
 44. Click `8 px/m`: `am_placement_0` is still active and the carcass still marked.
