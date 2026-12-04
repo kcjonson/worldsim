@@ -600,7 +600,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: the inline copies of those services in the hunger code.
     - Must pass: suite unchanged, `BM_NeedDecision` within noise.
     - Depends on: 18. Parallel with 19 to 22 while it stays out of their switch cases.
-24. Eat and gather food (WOR-1082, PR 588 and PR 591).
+24. Eat and gather food (WOR-1082, PR 588 and PR 592).
     - Built: the `take` group, `human/eating` (`eat_from_pack`, `fetch_food`, `food_to_eat`,
       `gather_food` as an idle row), the condition term `carried_food`, the meal resized at each
       decision. The consumed unit and its nutrition come from the `<consume>` row and the effect
