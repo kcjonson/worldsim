@@ -990,16 +990,16 @@ namespace ecs {
 		} else {
 			offer.destination = destinationOf(goal);
 		}
-		// The goods it carries toward the root: all it holds of anything but food; of food only what its own task's
-		// claims carry.
+		// The goods it carries toward the root: all it holds of anything but food and tools; of those only what its
+		// own task's claims carry.
 		if (work.sourceCarried) {
-			const auto*	   def = m_registry.getDefinitionById(item);
 			const uint32_t held = item != 0 ? availableQuantity(decision.inventory, m_registry.getDefName(item)) : 0U;
-			const uint32_t carried = cargoToward(decision.currentTask, root.id, item, held, def != nullptr && def->isEdible());
+			const uint32_t carried = cargoToward(decision.currentTask, root.id, item, held, carriedAsOwn(m_registry.getDefinitionById(item)));
 			if (carried == 0) {
 				return;
 			}
 			offer.goal.quantity = std::min(offer.goal.quantity, carried);
+			offer.goal.carried = true;
 		}
 		EvaluatedOption option;
 		option.chainGoalId = goal.id;
@@ -1325,10 +1325,10 @@ namespace ecs {
 	) {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
-		// A need or an order keeps the suspended record; any other selection discards it.
+		// A need or an order keeps the suspended record; any other selection abandons it.
 		if (task.suspended && !keepsSuspendedWork(offer)) {
 			m_claims.retire(task.suspended->instanceId);
-			task.discardSuspended();
+			task.abandonSuspended();
 		}
 		const ChainStart start{
 			.chain = offer.chain,
@@ -1344,6 +1344,13 @@ namespace ecs {
 			.idleRow = offer.idleRow,
 		};
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
+		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
+		// it replaces carried: that much of what that task's clear() noted is abandoned no longer, as acceptClaims
+		// nets it for a hand-written carry-in. The chain holds that amount from here on (ChainGoal::carried), so
+		// ending undelivered it notes the same amount again (Task::abandonCargo).
+		if (run == ChainRun::Running && offer.carriesIn) {
+			carryAbandonedOn(task, offer.goal.item, offer.goal.quantity);
+		}
 		if (task.suspended) {
 			m_claims.suspend(entity, task);
 		}

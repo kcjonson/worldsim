@@ -451,8 +451,8 @@ private:
 	bool buildCraft(const ChainTarget& target, Action& started);
 	bool buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
 
-	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food, of food only
-	/// what its claims carry; all it holds when the chain has no root.
+	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food and tools, of
+	/// those only what its claims carry; all it holds when the chain has no root.
 	[[nodiscard]] uint32_t carriedForChain(const ChainActor& actor, uint32_t item) const;
 
 	/// A `do` step completed with its effect taken: its own claims drop, and after a take the claims that follow the
@@ -591,8 +591,10 @@ private:
 	bool liftPackaged(const struct Action& action, struct Inventory& inventory);
 
 	/// `<put>`: put what the creature carries into the action's target (a storage container, a craft station's store, a
-	/// blueprint's manifest), metered to what it still needs and has room for. False when the target took nothing.
-	bool applyPut(const struct Action& action, struct Inventory& inventory);
+	/// blueprint's manifest), metered to what it still needs and has room for. What the target does not take goes
+	/// back to the hands and pack it left, and what fits nowhere on the creature is put away or dropped at
+	/// `colonistPosition`: a put never takes goods out of the world. False when the target took nothing.
+	bool applyPut(const struct Action& action, glm::vec2 colonistPosition, struct Inventory& inventory);
 
 	/// `<work>` completing: the bound is crossed, so the structure is built, or torn down and refunded. False when the
 	/// action has no work target.

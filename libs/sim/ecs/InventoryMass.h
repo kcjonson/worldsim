@@ -182,6 +182,15 @@ namespace ecs {
 		return removed;
 	}
 
+	/// Remove up to `quantity` of `defName` from what availableQuantity counts: the pack first, then the
+	/// hands, so a unit held ready is the last to go. A two-hand armful comes off both hands as one stack
+	/// (removeFromHands); Inventory::addItem does not refuse a two-hand good, so one a caller put in the pack
+	/// is counted and removed like any other. Returns the amount removed.
+	inline uint32_t removeAvailable(Inventory& inv, const std::string& defName, uint32_t quantity) {
+		const uint32_t fromPack = inv.removeItem(defName, quantity);
+		return fromPack < quantity ? fromPack + removeFromHands(inv, defName, quantity - fromPack) : fromPack;
+	}
+
 	/// Units of `defName` an armful of it in the hands has room for, by weight and stack cap; whether
 	/// the hands are free for it is the caller's question. An armful is one stack, bounded by carry
 	/// weight AND the item's stackSize, whichever binds first (for wood weight binds well below 40).

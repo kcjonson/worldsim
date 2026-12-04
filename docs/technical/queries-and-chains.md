@@ -1490,11 +1490,12 @@ rewritten to what it lifted, and a take that lifts nothing ends the task at the 
 cargo. A put is
 metered to what the destination still needs and has room for: a station takes exactly the recipe's
 remaining need and the rest stays carried with no claim. What a storage container or a hand cannot take bounces back
-to the carrier, and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
+to the carrier (the hands it left, then the pack, and the ground where it stands when neither has room, so a put never
+loses goods), and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or just outside the
 footprint for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
-the start. A creature's own food is provisions, never cargo, in every amount above
-([Provisions](./task-claims.md#provisions)). An option whose amount is zero is not offered, and shows
+the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
+([Provisions and equipment](./task-claims.md#provisions-and-equipment)). An option whose amount is zero is not offered, and shows
 as NoRoom when the creature's own load is what stands in the way.
 
 #### Hands
@@ -1902,8 +1903,12 @@ whatever code they drive.
     waking it delivers what is still wanted or drops a record another delivered
     (`AWokenSleeperWhoseGoodsWereFetchedByAnotherDropsHisRecord`,
     `AnotherColonistIsOfferedWhatASleeperCarries`, `AWokenColonistDeliversWhatIsStillWanted`).
-14. A creature's own food is never cargo (`AColonistsOwnFoodIsNeverDelivered`,
-    `FoodFetchedForACraftIsDeliveredAndTheMealKept`).
+14. A creature's own food and tools are never cargo (`AColonistsOwnFoodIsNeverDelivered`,
+    `FoodFetchedForACraftIsDeliveredAndTheMealKept`, `ALooseToolIsHauledInAndTheHaulersOwnKept`). A
+    tool lifted for a root is set down when its delivery ends, never kept as the creature's own
+    (`ACancelledToolDeliveryIsSetDownAndHauledAgain`, `AToolDeliveryItsContainerNoLongerWantsIsSetDown`,
+    `WorkThatNeedsFreeHandsDoesNotLoseAToolDelivery`, `AChainThatEndsHoldingAToolItLiftedForARootSetsItDown`);
+    food whose delivery ends is kept, as provisions (`FoodWhoseDeliveryEndsIsKeptAsProvisions`).
 15. Nothing is offered when nothing would fit: no cut for a creature that cannot carry its yield, and no
     leg for less room than it brings (`OverweightColonistOffersNoHarvest`,
     `NoCutForAStorageContainerWithRoomForLessThanItLands`, `APileIsNoLegForTheLastUnitOfRoom`,

@@ -29,19 +29,35 @@
 
 namespace ecs {
 
-	bool ActionSystem::applyPut(const Action& action, Inventory& inventory) {
+	bool ActionSystem::applyPut(const Action& action, glm::vec2 colonistPosition, Inventory& inventory) {
 		if (!action.hasDepositEffect()) {
 			return refuseWithoutTarget(action, "put");
 		}
 		const auto& depEff = action.depositEffect();
 
-		auto&	   registry = assets::AssetRegistry::Get();
-		const bool twoHand	= ecs::itemIsTwoHand(registry, depEff.itemDefName);
+		auto&		   registry = assets::AssetRegistry::Get();
+		const bool	   twoHand = ecs::itemIsTwoHand(registry, depEff.itemDefName);
+		const uint32_t inHandsBefore = ecs::handHeldQuantity(inventory, depEff.itemDefName);
+		// What the target does not take goes back to the colonist and never out of the world: to the hands it
+		// left, then the pack, then any free hand, and what fits nowhere on him is put in storage within reach or
+		// dropped where he stands.
 		const auto giveBack = [&](uint32_t leftover) {
+			uint32_t returned = 0;
 			if (twoHand) {
-				ecs::addArmful(inventory, registry, depEff.itemDefName, leftover);
+				returned = ecs::addArmful(inventory, registry, depEff.itemDefName, leftover);
 			} else {
-				inventory.addItem(depEff.itemDefName, leftover);
+				const uint32_t inHandsNow = ecs::handHeldQuantity(inventory, depEff.itemDefName);
+				const uint32_t toHands = std::min(leftover, inHandsBefore > inHandsNow ? inHandsBefore - inHandsNow : 0U);
+				while (returned < toHands && inventory.pickUp(depEff.itemDefName)) {
+					++returned;
+				}
+				returned += inventory.addItem(depEff.itemDefName, leftover - returned);
+				while (returned < leftover && inventory.pickUp(depEff.itemDefName)) {
+					++returned;
+				}
+			}
+			if (returned < leftover) {
+				ecs::storeOrDrop(*world, depEff.itemDefName, leftover - returned, colonistPosition, m_onDropResource);
 			}
 		};
 
@@ -79,8 +95,7 @@ namespace ecs {
 					static_cast<unsigned long long>(stationEntity), depEff.itemDefName.c_str());
 				return false;
 			}
-			uint32_t removed = twoHand ? ecs::removeFromHands(inventory, depEff.itemDefName, toDeposit)
-									   : inventory.removeItem(depEff.itemDefName, toDeposit);
+			const uint32_t removed = ecs::removeAvailable(inventory, depEff.itemDefName, toDeposit);
 			if (removed == 0) {
 				LOG_WARNING(Engine, "[Action] Craft deposit failed: %s not in inventory", depEff.itemDefName.c_str());
 				return false;
@@ -105,9 +120,9 @@ namespace ecs {
 			return added > 0;
 		}
 
-		// Remove item from the colonist: two-hand goods come out of the hands, the rest the pack.
-		const uint32_t removed = twoHand ? ecs::removeFromHands(inventory, depEff.itemDefName, depEff.quantity)
-										 : inventory.removeItem(depEff.itemDefName, depEff.quantity);
+		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that
+		// sized this deposit counted both (availableQuantity).
+		const uint32_t removed = ecs::removeAvailable(inventory, depEff.itemDefName, depEff.quantity);
 		if (removed == 0) {
 			LOG_WARNING(Engine, "[Action] Deposit failed: %s not in inventory", depEff.itemDefName.c_str());
 			return false;
@@ -301,20 +316,14 @@ namespace ecs {
 			return;
 		}
 
-		// Standard haul is a two-phase task:
-		// Phase 1: At source position → Pickup the item
-		// Phase 2: At storage position → Deposit the item
-		//
-		// Phase is carry-state-first, position-second. A haul deposits only once it actually
-		// carries the item; until then it must pick up. Position alone is ambiguous when the
-		// source pile and the destination sit within arrival tolerance of each other (a loose
-		// stack right beside the crafting station): the colonist is then atSource AND atTarget,
-		// and a position-only check would Deposit an empty pack, fail, and re-issue the same
-		// fetch every tick -- an infinite "deposit nothing -> refetch" loop that strands the
-		// craft half-provisioned.
-		const auto*	   haulItemDef = registry.getDefinitionById(task.haulItemDefNameId);
+		// A haul has two legs: pick up at the source, then deposit at the destination. Which leg it is on
+		// is read from what the colonist carries as this haul's cargo, and only then from where he stands:
+		// he deposits once he carries cargo and picks up until then. Position cannot decide it, since a
+		// pile beside its destination puts him at both. A tool or food he already holds is his own
+		// (carriedAsOwn), not cargo, so holding one never stands for the pickup.
 		const uint32_t cargoHeld = cargoToward(task, GoalTaskRegistry::Get().rootOf(task.haulGoalId), task.haulItemDefNameId,
-											   ecs::availableQuantity(inventory, haulItem), haulItemDef != nullptr && haulItemDef->isEdible());
+											   ecs::availableQuantity(inventory, haulItem),
+											   carriedAsOwn(registry.getDefinitionById(task.haulItemDefNameId)));
 		// A pile pickup that took a gathering over still lifts its own share beside the goods its claims
 		// already carry; only goods beyond those mean the pickup is skipped.
 		const auto sourceClaim = std::find_if(task.claims.begin(), task.claims.end(), [](const Claim& claim) {
