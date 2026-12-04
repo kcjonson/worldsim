@@ -1229,8 +1229,8 @@ the goal-system suites. Check for an existing test of the same path before addin
   replaces, and one a chain ends holding leave the lifted tool on the ground and the colonist's own with
   him, and the pile is hauled again; food whose delivery is cancelled stays in the pack; an armful whose
   record ends stays carried; cargo of two items is all settled.
-- A tool carried for a root is not stowed on the belt by an interruption, and by making room to eat only
-  when no hand is free, so that he eats; cargo that is no tool takes the belt slot.
+- A tool carried for a root is never stowed on the belt by an interruption; making room to eat puts it
+  there only when no hand is free; cargo that is no tool takes the belt slot.
 - Storage remaining need is item-counted and matches the storage container's per-item room.
 
 Planned with bumping: critical hunger bumping a storage hauler (its Action cleared, it re-plans and
