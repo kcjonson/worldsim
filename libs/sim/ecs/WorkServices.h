@@ -42,7 +42,7 @@ namespace ecs {
 
 	/// The `for_goal` amount: the smallest of its bounds.
 	[[nodiscard]] constexpr uint32_t forGoalAmount(const ForGoalBounds& bounds) {
-		return std::min({bounds.need, bounds.source, bounds.destination, bounds.carry});
+		return std::min(std::min(bounds.need, bounds.source), std::min(bounds.destination, bounds.carry));
 	}
 
 	/// The goods the colonist carries of `item` that he may deliver toward `root`: all he holds of anything he does not
