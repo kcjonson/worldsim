@@ -479,16 +479,7 @@ namespace ecs {
 			/// minimum less what it holds, net of every other task's in-flight and of what the colonist carries
 			/// toward it.
 			[[nodiscard]] uint32_t stockingAsk(const GoalTask& root, uint32_t item) const {
-				const auto*		   config = world.getComponent<StorageConfiguration>(root.destinationEntity);
-				const auto*		   store = world.getComponent<Inventory>(root.destinationEntity);
-				const auto*		   def = registry.getDefinitionById(item);
-				if (config == nullptr || store == nullptr || def == nullptr) {
-					return 0;
-				}
-				const std::string& name = registry.getDefName(item);
-				const uint32_t	   minimum = config->getNamedMinAmountFor(name, def->category);
-				const uint32_t	   held = store->getQuantity(name);
-				const uint32_t	   asked = rootAvailable(minimum > held ? minimum - held : 0U, claims, root.id, item, self);
+				const uint32_t asked = stockingMinimumLeft(world, registry, claims, self, root, item);
 				return netOfOwnCargo(asked, asked > 0 ? cargo(root.id, item) : 0U);
 			}
 

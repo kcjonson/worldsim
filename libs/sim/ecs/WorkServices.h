@@ -18,6 +18,10 @@ namespace assets {
 
 namespace ecs {
 
+	class ClaimIndex;
+	class World;
+	struct ClaimExclusion;
+	struct GoalTask;
 	struct Inventory;
 	struct Task;
 
@@ -60,6 +64,12 @@ namespace ecs {
 		const uint32_t quantity = std::min(cargo, available);
 		return toContainer && quantity > 0 ? std::min(quantity, containerRoom()) : quantity;
 	}
+
+	/// What a storage root's rules still ask of `item` to stock it by cutting, whatever room it has: its named minimum less
+	/// what it holds, net of the in-flight of every task `self` leaves out. The caller nets his own goods (netOfOwnCargo).
+	[[nodiscard]] uint32_t stockingMinimumLeft(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
+	);
 
 	/// Has the colonist chosen to walk his goods of `item` to `root` (Task::deliveryChosen), on a hand-written haul or a
 	/// work chain?

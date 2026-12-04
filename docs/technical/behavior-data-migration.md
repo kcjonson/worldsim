@@ -962,8 +962,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         (`SuspendedWork::chainCargo`), each runner adopting only its own.
       - The gates, all before the source query or as its definition gate: a gathering's take with no carry room is a
         NoRoom row with no source; a gathering cut toward a storage root nets his goods out of its room and is not
-        offered at 0; each source definition is gated when its cut (the smaller of the planned amount and its most per
-        cut) does not fit his carry while he gathers, or the storage container's room (`ChainOffer::cutRoom`), and a cut
+        offered at 0; each source definition is gated when the smaller of the planned amount and its most per cut does
+        not fit his carry while he gathers, or the smaller of what the storage container's rules still ask and its most
+        per cut does not fit the container's room (`ChainOffer::cutRoom`), and a cut
         whose every known source is so gated is a NoRoom row (`roomGated`); a pile while he gathers is no option when his
         carry cannot take all it gives him toward the root.
       - Work whose chain names an inbound claim (`WorkChains::bringsGoods`) is offered for a goal waiting on its
@@ -976,27 +977,67 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         (`acceptedDefNameIds`) and never for its category's other carryables, which the hand-written builder takes
         from the colonist's memory; a storage container with several category rules (WOR-1282) is not reproduced and
         not baked in.
-    - Remaining differences, closed by (2b) and (3):
+      - The claims, as the hand-written legs size them, for a gathering's chain: a fresh cut handed nothing claims the
+        goods he holds toward the root (his own food and tools aside) as its cargo, capped at what the root wants
+        (`recordChainClaims`' Harvest rule); a landed cut commits the smaller of what it carries (handed and taken, no
+        more than he holds), what it accepted in flight at its start, and what the root still needs with nothing of his
+        counted, and ends at 0 (`carryHarvestIn`); a pickup commits what it holds of the goods, no more than its claims
+        named, with no need read again (`claimsToDeliveryLeg`); a take that lifts nothing onto cargo asks for a decision
+        too. A leg handed or adopting cargo that does not run retires that cargo's instance from the index
+        (`startChainOption`), and the goods stay noted as abandoned, so he keeps them and the next carry-in delivers
+        them. The expected yield of a gathering's cut is capped at his carry room, and its storage gate asks what the
+        storage container's named minimum still asks (`stockingMinimumLeft`, which the builder's `stockingAsk` calls
+        too), not the planned amount.
+      - Legs that are none: the loader refuses `gathers` on an entry whose take clears its source (a site clear brings
+        nothing toward a need), and a take whose source query reads storage containers (`<from container>`, a pull) is
+        no leg whatever its entry says: no rank, no handoff, and it holds no cut back.
+    - Remaining differences, each between the chain pieces and the hand-written rules, closed by (2b) and (3):
       - Text: a chain option reads its entry's label or its category's, not "Cutting {source} for {yield}", "Fetching
         {item} for a build site", "Fetching {item} for crafting", "Hauling {item} to storage", "Delivering {item} to
         build site", "Stocking {item} into storage", "Delivering {item} to crafting station", nor the NoRoom rows
         "(no room to carry it)", "(too little room left for another cut)", "(too little room in the storage container
-        for another cut)", and the pile haul's three; (2b) builds two placeholders, the item label, and the variants by
-        root kind.
+        for another cut)", and the pile haul's three.
+      - A pile too big for a top-up leaves no option; the builder takes the next pile that fits. Frequent: a gatherer
+        carrying 6 of a root's 10 with room for 3 who knows a pile of 5 nearer and a pile of 2 farther gets no pile from
+        the entry and the pile of 2 from the builder.
+      - A pile demotes a cut when the one the query picked is connected; the builder walks its piles in rank order until
+        one is.
+      - A refused pick returns before `ChainOffer::firstConnected` is set, so a pile whose start was refused holds no
+        cut back; the builder has no refusals.
       - A gathering pickup's no-room row is shown whatever piles he remembers; the builder shows it only for an item he
         remembers a pile of.
-      - The storage gate asks the option's planned amount (the root's need on its basis, net of his goods); the builder
-        asks the storage container's named minimum less what it holds. They agree while the harvest basis is that
-        minimum.
-      - A pile too big for a top-up leaves no option; the builder takes the next pile that fits. A pile demotes a cut
-        when the one the query picked is connected; the builder walks its piles in rank order until one is.
-      - A chain cut's expected yield is the smaller of the need and its most per cut; the builder caps the most per cut
-        at his carry room too.
-      - A pickup that lifts nothing onto cargo asks for no decision; the builder asks for one.
-      - The categories of a storage goal (above), the sized Reserved row of a pile ("(reserved by <name>)" at
-        `forGoalAmount(need, carry)`), and the per-decision candidate memo (cost) are (2b)'s.
+      - A non-gathering chain's takes keep stage 1's claims: a landed cut or a pickup commits what it lifted capped at
+        the root's need plus its handed cargo (`ActionSystem::doStepDone`), which keeps
+        `AHaulWhoseRootNeedsLessThanPlannedClaimsAndDeliversOnlyTheNeed` as it is; the shipped entries take no goods.
+      - Goals: `bringsGoods` offers a Blocked Harvest goal, which the builder skips (the goal systems make none
+        Blocked); it recurses through `have` and `run` chains (no shipped entry names an inbound claim); a work entry
+        reads a goal's status alone, not `GoalTaskRegistry::nowhereToStand(goal.id)`, which the builders ask too (a
+        child of a root with nowhere to stand).
+      - Builder order: a hand-written pile demotes a chain cut, but a chain pile does not demote a hand-written cut,
+        since the hand-written builders run first; (3) deletes one side.
       - The entries ask the storage container's room before any source is known; the builders ask it once, after a
         source is (cost only).
+    - (2b), before (3):
+      - The option text above: two placeholders, the item label, and the variants by root kind, with the NoRoom rows.
+      - The sized Reserved row of a pile ("(reserved by <name>)" at `forGoalAmount(need, carry)`).
+      - The per-decision candidate memo keyed by source row and item, with gathering cases (cut, pile, carry-in) in the
+        work decision bench against the hand-written bench's world.
+      - The pull's pieces (ticket 40): `<from container>` with `below_destination` (strictly lower priority, drainable
+        above the source's minimum, others' source claims), the withdraw's walk on to its deposit, its NoRoom and
+        Reserved rows, and the carry-in taking the pull's suspended record on.
+      - Rules with no chain twin proven yet: the suspended record following its goods and its root (refreshed when goods
+        go, abandoned when the root is gone or wants none; the chain record's adoption by a cut is proven, its carry-in
+        not); a failed route holding nothing it has not reached, and a route failure mid-gathering delivering what he
+        has; provisions and equipment never counted as cargo; each pile offered once per goal; the gates before the
+        sources with their visit counts; a harvest goal seeing every definition that yields its item; a two-hand armful
+        dropped once with its whole quantity.
+      - The must-pass tests with no chain twin: every one the list above names, about 113 by name (87 in
+        `ChainClaims.test.cpp` whose names read gathering, haul, carry-in, cut, harvest, pile, provisions, suspended,
+        route, deliver, cargo, fetch, deposit, or stock; 20 haul and harvest tests in `ActionSystem.test.cpp`; and
+        `HaulWhoseDepositIsNotConnectedIsNotPicked`, `OverweightColonistOffersNoHarvest`,
+        `InterruptedTwoHandArmfulDropsOnceWithWholeQuantity`, `WorkGatesComeBeforeTheSources`,
+        `HaulGoalsOfferEachPileOnce`, `HarvestGoalSeesEveryDefThatYieldsItsItem`), plus ticket 40's pull tests; (3)
+        classifies them exactly as it ports them.
 40. Pull between storage containers.
     - Built: `pull_from_container`, `below_destination`.
     - Deleted: the rest of the haul builder and start; `headToDeposit`, `chainStep`, and the haul fields, which the pull

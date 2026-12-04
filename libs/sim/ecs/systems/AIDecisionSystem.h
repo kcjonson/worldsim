@@ -328,11 +328,13 @@ struct ChainOffer {
 	/// a fresh cut for the same root and item back (offeredPiles), whatever its destination's reach.
 	bool firstConnected = false;
 	/// What a gathering's cut must fit, each unbounded when nothing bounds it: his carry room for the yield while he
-	/// gathers for the root, and a storage root's room beside the goods he carries toward it. A source definition whose
-	/// cut the smaller of the planned amount and its most per cut does not fit in either is no source of the option.
+	/// gathers for the root, which must take the smaller of the planned amount and the source's most per cut; and a
+	/// storage root's room beside the goods he carries toward it, which must take the smaller of what the storage
+	/// container's rules still ask (`asks`) and the most per cut. A source definition that fits neither is no source.
 	struct CutRoom {
 		uint32_t carry = std::numeric_limits<uint32_t>::max();
 		uint32_t container = std::numeric_limits<uint32_t>::max();
+		uint32_t asks = std::numeric_limits<uint32_t>::max();
 	};
 	CutRoom cutRoom;
 	/// Its source query passed a remembered definition over for want of room (cutRoom).
@@ -777,7 +779,8 @@ private:
 		/// for a goal waiting on its materials (Blocked) as for an available one.
 		bool bringsGoods = false;
 		/// The leg of a gathering an entry with `gathers` makes, by its chain's shape: a take that cuts its source, any
-		/// other take of its source, or the carry-in of what the creature carries. None for an entry without `gathers`.
+		/// other take of its source that its query finds loose (a pile), or the carry-in of what the creature carries. None
+		/// for an entry without `gathers`, and for a withdraw from a storage container (a pull).
 		std::optional<GatheringLeg> gatheringLeg;
 		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
 		/// thing), else its category's label.
@@ -943,6 +946,8 @@ private:
 	const conditions::RowConditions* rowConditions = nullptr;
 	/// The library offers some chain: a creature's need or idle row names one, or a work entry exists.
 	bool offersChains = false;
+	/// Some work entry is a leg of a gathering (WorkChains::gatheringLeg), so a decision ranks the legs.
+	bool gathersAny = false;
 	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.
 	std::vector<NamedChain> namedChains;
 	/// The deciding colonist's slot for each of its creature's need chain rows, kNoNeedSlot for a need it lacks; reused.

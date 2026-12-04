@@ -1540,7 +1540,8 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   raises in-flight by its expected yield; a pile adds source quantity Q and raises inbound and in-flight
   to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
   only by goods beyond it. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
-  of its source that works on harvestables, a pile pickup any other take of its source.
+  of its source that works on harvestables, a pile pickup any other take of a source its query finds
+  loose. A withdraw from a storage container is no leg, and `gathers` on a site clear is a load error.
 - Which leg a chain is on is decided by what the creature carries, not by where it stands, through the
   `have` step and the take that finds its goods already held
   ([Chain claims](./task-claims.md#fetch-from-stock-chain_pickupdeposit)).
@@ -2883,6 +2884,8 @@ Made in building the gathering's engine pieces, each matching what the hand-writ
 - 2026-12-04: Work whose chain names an inbound claim (it brings goods to its goal) is offered for a goal waiting on its materials as for an available one; other work waits for the goal to be available. So a carry-in reaches a craft or build waiting on materials, and a `goal="build"` entry fetches a site's due materials.
 - 2026-12-04: A gathering's take with no room to carry what it lifts is a NoRoom row, before any source is asked; a source a gathering's cut could take is passed over, as the query's definition gate, when its cut does not fit his carry while he gathers or the storage container's room, and with every known source so passed over the option is a NoRoom row.
 - 2026-12-04: A work option toward a storage root ranks within its rung by the storage container's priority for the item, as a stocking haul does.
+- 2026-12-04: `gathers` on an entry whose take clears its source is a load error, and a take whose source query reads storage containers (a pull) is no leg of a gathering.
+- 2026-12-04: A gathering's fresh cut claims the goods the creature holds toward the root as its cargo; a landed cut commits the smaller of what it carries, what it accepted in flight, and what the root still needs, ending at 0; a pickup commits what it holds, no more than its claims named; a take that lifts nothing onto cargo asks for a decision.
 
 Choices made in writing this document, not put to the owner:
 

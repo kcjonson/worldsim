@@ -2,7 +2,9 @@
 
 #include "GoalTaskRegistry.h"
 #include "InventoryMass.h"
+#include "World.h"
 #include "components/Inventory.h"
+#include "components/StorageConfiguration.h"
 #include "components/Task.h"
 #include "systems/ChainClaims.h"
 
@@ -16,6 +18,21 @@ namespace ecs {
 			return 0;
 		}
 		return cargoToward(task, root, item, held, carriedAsOwn(registry.getDefinitionById(item)));
+	}
+
+	uint32_t stockingMinimumLeft(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
+	) {
+		const auto* config = world.getComponent<StorageConfiguration>(root.destinationEntity);
+		const auto* store = world.getComponent<Inventory>(root.destinationEntity);
+		const auto* def = registry.getDefinitionById(item);
+		if (config == nullptr || store == nullptr || def == nullptr) {
+			return 0;
+		}
+		const std::string& name = registry.getDefName(item);
+		const uint32_t	   minimum = config->getNamedMinAmountFor(name, def->category);
+		const uint32_t	   held = store->getQuantity(name);
+		return rootAvailable(minimum > held ? minimum - held : 0U, claims, root.id, item, self);
 	}
 
 	bool deliveringTo(const Task& task, uint64_t root, uint32_t item) {

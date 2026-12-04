@@ -610,6 +610,7 @@ namespace ecs {
 		}
 		namedChains.reserve(mostNeedChains);
 		workChains.clear();
+		gathersAny = false;
 		for (const assets::WorkEntry& work : entries.work) {
 			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
 			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
@@ -629,14 +630,19 @@ namespace ecs {
 									});
 			const bool takes = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action);
 			const bool cuts = takes && worksOnHarvestables(entries, acting->action);
+			// A withdraw from a storage container is no leg of a gathering: a pull neither tops a trip up nor holds a cut back.
+			const bool withdraws = source != nullptr && std::ranges::any_of(source->from, [](const assets::FromRow& row) {
+									   return row.source == assets::CandidateSource::StorageContainer;
+								   });
 			// The leg of a gathering an entry with `gathers` makes, by its chain's shape: what it acts on first.
 			std::optional<GatheringLeg> leg;
 			if (work.gathers) {
-				leg = work.sourceCarried ? std::optional(GatheringLeg::CarryIn)
-					  : cuts			 ? std::optional(GatheringLeg::Cut)
-					  : takes			 ? std::optional(GatheringLeg::Pile)
-										 : std::nullopt;
+				leg = work.sourceCarried		? std::optional(GatheringLeg::CarryIn)
+					  : cuts					? std::optional(GatheringLeg::Cut)
+					  : takes && !withdraws ? std::optional(GatheringLeg::Pile)
+												: std::nullopt;
 			}
+			gathersAny = gathersAny || leg.has_value();
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
@@ -1229,6 +1235,9 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::rankGatheringLegs(const Task& task, std::size_t firstOffer, DecisionTrace& trace) {
+		if (!gathersAny) {
+			return;
+		}
 		for (EvaluatedOption& option : trace.options) {
 			if (option.chainOffer >= chainOffers.size() || option.chainOffer < firstOffer || !chainOffers[option.chainOffer].gatheringLeg) {
 				continue;
@@ -1296,6 +1305,11 @@ namespace ecs {
 			offer.destination = destinationOf(goal);
 		}
 		offer.goal.cargo = gatheringCargo(offer, decision.currentTask);
+		// A gathering's cut handed nothing claims the goods he holds toward the root, his own food and tools aside, as cargo
+		// beside its yield, so no one is sent for them again.
+		if (cuts && offer.goal.cargo == 0) {
+			offer.goal.cargo = std::min(cargo, rootLeft);
+		}
 		// A storage container's room net of others' inbound, asked only toward a storage root and only while it wants some.
 		const bool	   toContainer = root.owner == GoalOwner::StorageGoalSystem && item != 0;
 		const auto	   containerRoom = [&] { return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item); };
@@ -1327,6 +1341,8 @@ namespace ecs {
 			offer.cutRoom = {
 				.carry = gathering ? carryRoom : std::numeric_limits<uint32_t>::max(),
 				.container = room,
+				.asks = toContainer ? netOfOwnCargo(stockingMinimumLeft(*world, m_registry, m_claims, self, root, item), cargo)
+									: std::numeric_limits<uint32_t>::max(),
 			};
 		}
 		const assets::WorkEffect* works = workOf(*library, resolved.acting);
@@ -1427,6 +1443,10 @@ namespace ecs {
 		uint32_t	planned = 0;
 		if (cut) {
 			bounds.source = std::min(bounds.source, sourceDef->capabilities.harvestable->amountMax);
+			// A gathering's cut expects no more of its yield than he can carry: what lands beyond drops beside the source.
+			if (offer.gatheringLeg == GatheringLeg::Cut) {
+				bounds.source = std::min(bounds.source, pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry)));
+			}
 			offer.goal.expectedYield = forGoalAmount(bounds);
 			planned = offer.goal.expectedYield;
 		} else {
@@ -1513,8 +1533,13 @@ namespace ecs {
 			if (!inventoryHoldsToolType(decision.inventory, m_registry, source->capabilities.harvestable->requiredToolType)) {
 				return false;
 			}
-			const uint32_t lands = forGoalAmount({.need = offer.goal.quantity, .source = source->capabilities.harvestable->amountMax});
-			if (offer.cutRoom.carry < lands || offer.cutRoom.container < lands) {
+			const uint32_t unbounded = std::numeric_limits<uint32_t>::max();
+			if (offer.cutRoom.carry == unbounded && offer.cutRoom.container == unbounded) {
+				return true;
+			}
+			const uint32_t most = source->capabilities.harvestable->amountMax;
+			if (offer.cutRoom.carry < forGoalAmount({.need = offer.goal.quantity, .source = most}) ||
+				offer.cutRoom.container < forGoalAmount({.need = offer.cutRoom.asks, .source = most})) {
 				offer.roomGated = true;
 				return false;
 			}
@@ -1868,9 +1893,14 @@ namespace ecs {
 			m_claims.retire(task.suspended->instanceId);
 			task.abandonSuspended();
 		}
-		// A cut or a pickup carries the handed goods along beside what it takes; a carry-in's plan is the goods themselves.
+		// A cut or a pickup carries the handed goods along beside what it takes; a carry-in's plan is the goods themselves. A
+		// cut handed nothing keeps the goods it held when offered (offerWork).
 		ChainGoal goal = offer.goal;
-		goal.cargo = cargo && !offer.carriesIn ? cargoOnClaims(cargo->claims, goal.rootGoalId, goal.item) : 0U;
+		if (cargo) {
+			goal.cargo = offer.carriesIn ? 0U : cargoOnClaims(cargo->claims, goal.rootGoalId, goal.item);
+		} else if (offer.gatheringLeg != GatheringLeg::Cut) {
+			goal.cargo = 0;
+		}
 		const ChainStart start{
 			.chain = offer.chain,
 			.target = offer.target,
@@ -1895,6 +1925,11 @@ namespace ecs {
 			carryAbandonedOn(task, offer.goal.item, offer.goal.quantity);
 		} else if (run == ChainRun::Running && cargo) {
 			carryAbandonedOn(task);
+		}
+		// A leg handed cargo that does not run leaves no claim of that cargo's instance behind: the goods stay noted as
+		// abandoned, so he keeps them, and the next decision's carry-in delivers them.
+		if (run != ChainRun::Running && cargo) {
+			m_claims.retire(cargo->instanceId);
 		}
 		// Choosing a gathering's carry-in is choosing the delivery: no further leg turns it back.
 		if (run == ChainRun::Running && offer.carriesIn && offer.gatheringLeg) {
