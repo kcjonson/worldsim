@@ -1161,7 +1161,7 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryGivesTheNewUmbrellaSpotsFo
 	// The edit the game makes while nothing is delivered: the ring grows to 4 m x 10 m and the
 	// blueprint's goals are reset, as DrawingSystem's resize does.
 	ASSERT_TRUE(world->getComponent<StructureBlueprint>(blueprint)->shapeEditable());
-	ASSERT_EQ(topology.addToFoundation(foundationId, {{0, 5000}, {4000, 5000}, {4000, 10000}, {0, 10000}}), cw::CommitStatus::Ok);
+	ASSERT_EQ(topology.reshapeFoundation(foundationId, {{0, 0}, {4000, 0}, {4000, 10000}, {0, 10000}}), cw::CommitStatus::Ok);
 	construction->resetBlueprintGoals(blueprint);
 	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
 	refresh();

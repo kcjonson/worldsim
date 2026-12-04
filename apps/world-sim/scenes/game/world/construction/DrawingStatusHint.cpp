@@ -31,10 +31,20 @@ namespace world_sim {
 				hint.tone = StatusHintTone::Crit;
 				hint.text = status.message;
 			}
-		} else {
-			if (status.foundationEdit && status.pointCount == 0) {
-				hint.text = "Draw a region across the foundation edge";
+		} else if (status.modify) {
+			// The chain starts on the edge, takes points off it, and ends on the edge again.
+			if (status.pointCount == 0) {
+				hint.text = "Start on the foundation's edge";
+			} else if (status.pointCount == 1 && !status.modifySubtract) {
+				hint.text = "Ctrl to subtract";
+			} else {
+				hint.text = "Click the edge to finish";
 			}
+			if (!status.valid && !status.message.empty()) {
+				hint.tone = StatusHintTone::Crit;
+				hint.text = status.message;
+			}
+		} else {
 			if (status.pointCount > 0 && status.pointCount < 3) {
 				hint.tone = StatusHintTone::Warn;
 				hint.text = "Keep placing points";

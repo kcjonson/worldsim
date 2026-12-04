@@ -439,6 +439,7 @@ namespace assets {
 		StyleColor snapEdgeColor{0.4F, 0.85F, 1.0F, 0.9F};
 		StyleColor rawPointerColor{1.0F, 0.604F, 0.302F, 1.0F}; // the raw-pointer ring and the pull line to the snapped point
 		StyleColor drawingColor{0.549F, 0.769F, 1.0F, 1.0F};	   // placed edges and a valid segment to the snapped point
+		StyleColor subtractColor{0.706F, 0.549F, 1.0F, 1.0F};	   // the same for a Modify cut, and the outline it would leave
 		float	   fillPreviewAlpha = 0.15F;
 		float	   bandPreviewAlpha = 0.2F;
 		float	   lineWidth = 2.0F;

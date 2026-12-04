@@ -102,6 +102,18 @@ TEST(DrawingStateJson, TheOpeningToolNamesTheWallAndHowFarAlongItTheOpeningIs) {
 	EXPECT_TRUE(contains(json, "\"opening\":{\"type\":\"Door\",\"snap\":{\"wall\":7,\"fractionAlongWall\":0.500,\"point\":{\"x\":4.000,\"y\":-26.000}}}")) << json;
 }
 
+TEST(DrawingStateJson, ModifyNamesItsTargetAndWhetherTheNextCommitCuts) {
+	DrawingSnapshot shot;
+	shot.tool = world_sim::ToolKind::FoundationModify;
+	shot.modifyTarget = 4;
+	shot.modifySubtract = true;
+	shot.status = {.active = true, .modify = true, .modifySubtract = true, .subtractToggle = false, .areaDeltaSquareMeters = -12.0F};
+	const std::string json = render(shot);
+	EXPECT_TRUE(contains(json, "\"tool\":\"foundationModify\"")) << json;
+	EXPECT_TRUE(contains(json, "\"modify\":{\"target\":4,\"subtract\":true}")) << json;
+	EXPECT_TRUE(contains(json, "\"subtractToggle\":false,\"areaDeltaSquareMeters\":-12.000")) << json;
+}
+
 TEST(DrawingStateJson, SettingsKeyGuideAndDialogAreThereWithOrWithoutATool) {
 	DrawingStateContext context;
 	context.settings.angleSteps = true;
@@ -214,6 +226,11 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 	const auto opening = [](bool valid, const char* message) {
 		return DrawingStatus{.active = true, .opening = true, .valid = valid, .message = message};
 	};
+	const auto modify = [](int points, bool subtract, bool valid, const char* message) {
+		return DrawingStatus{
+			.active = true, .modify = true, .modifySubtract = subtract, .pointCount = points, .valid = valid, .message = message
+		};
+	};
 	const std::vector<Case> cases = {
 		{"no tool", {}, "Ready", StatusHintTone::Ok},
 		{"rectangle, no corner", rectangle(0, true, ""), "Click or drag from a corner", StatusHintTone::Ok},
@@ -225,24 +242,17 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		{"freeform, refused", freeform(3, false, "crosses itself"), "crosses itself", StatusHintTone::Crit},
 		{"freeform, refused with one point", freeform(1, false, "crosses itself"), "crosses itself", StatusHintTone::Crit},
 		{"freeform, invalid with no message", freeform(3, false, ""), "Ready", StatusHintTone::Ok},
-		{"edit, no point",
-		 DrawingStatus{.active = true, .foundationEdit = true, .pointCount = 0},
-		 "Draw a region across the foundation edge",
-		 StatusHintTone::Ok},
-		{"edit, add refused with two points",
-		 DrawingStatus{.active = true, .foundationEdit = true, .pointCount = 2, .valid = false, .message = "outside the foundation"},
-		 "outside the foundation",
+		{"modify, no point", modify(0, false, true, ""), "Start on the foundation's edge", StatusHintTone::Ok},
+		{"modify, first point off the edge",
+		 modify(0, false, false, "start on the foundation's edge"),
+		 "start on the foundation's edge",
 		 StatusHintTone::Crit},
-		{"edit, subtract refused with one point",
-		 DrawingStatus{
-			 .active = true,
-			 .foundationEdit = true,
-			 .editLabel = "Subtract from foundation",
-			 .pointCount = 1,
-			 .valid = false,
-			 .message = "leaves nothing"
-		 },
-		 "leaves nothing",
+		{"modify, an addition's first point", modify(1, false, true, ""), "Ctrl to subtract", StatusHintTone::Ok},
+		{"modify, a cut's first point", modify(1, true, true, ""), "Click the edge to finish", StatusHintTone::Ok},
+		{"modify, a point off the edge", modify(2, false, true, ""), "Click the edge to finish", StatusHintTone::Ok},
+		{"modify, a built cut refused",
+		 modify(1, true, false, "built foundations can't be cut yet"),
+		 "built foundations can't be cut yet",
 		 StatusHintTone::Crit},
 		{"wall, no foundation yet", wall(0, true, ""), "Click a foundation to start", StatusHintTone::Warn},
 		{"wall, chain started", wall(2, true, ""), "Right-click / Enter to finish", StatusHintTone::Ok},
@@ -251,7 +261,10 @@ TEST(DrawingStateJson, TheStatusHintAndTheJsonAgreeForEachStateItDistinguishes) 
 		{"opening, no wall near", opening(false, ""), "Hover a wall", StatusHintTone::Warn},
 		{"opening, no wall in range", opening(false, "no wall in range"), "no wall in range", StatusHintTone::Warn},
 		{"opening, blocked", opening(false, "too close to a corner"), "too close to a corner", StatusHintTone::Crit},
-		{"opening, wall being demolished", opening(false, "the wall is being demolished"), "the wall is being demolished", StatusHintTone::Crit},
+		{"opening, wall being demolished",
+		 opening(false, "the wall is being demolished"),
+		 "the wall is being demolished",
+		 StatusHintTone::Crit},
 	};
 	for (const Case& entry : cases) {
 		const world_sim::StatusHint hint = world_sim::statusHint(entry.status);

@@ -21,7 +21,7 @@ namespace world_sim {
 		constexpr float kReadoutGap = 8.0F; // past the gap, before the readouts
 		// Where the validity line starts, from the readouts' left edge.
 		constexpr float kMessageOffset = 180.0F;
-		constexpr float kEditMessageOffset = 280.0F;
+		constexpr float kModifyMessageOffset = 280.0F;
 
 		bool sameColor(ui::ColorToken a, ui::ColorToken b) {
 			return a.table == b.table && a.index == b.index;
@@ -45,6 +45,26 @@ namespace world_sim {
 			{assets::FoundationTool::Rectangle, "Rectangle", "Two corners"},
 			{assets::FoundationTool::Freeform, "Freeform", "Point by point"},
 		}};
+
+		// Modify's toggle cards, Add then Subtract.
+		struct ModifyCard {
+			bool		subtract;
+			const char* name;
+			const char* detail;
+		};
+		constexpr std::array<ModifyCard, 2> kModifyCards{{
+			{false, "Add", "Points outside"},
+			{true, "Subtract", "Points inside"},
+		}};
+
+		std::string lowercase(std::string text) {
+			for (char& character : text) {
+				if (character >= 'A' && character <= 'Z') {
+					character = static_cast<char>(character - 'A' + 'a');
+				}
+			}
+			return text;
+		}
 
 		// A tool, material, or thickness card: its name over a detail line. Picked, it takes the active wash and
 		// a thick accent border. A press picks it.
@@ -124,7 +144,8 @@ namespace world_sim {
 	ConstructionConfigStrip::ConstructionConfigStrip(const Args& args)
 		: onFoundationToolSelected(args.onFoundationToolSelected),
 		  onMaterialSelected(args.onMaterialSelected),
-		  onThicknessSelected(args.onThicknessSelected) {}
+		  onThicknessSelected(args.onThicknessSelected),
+		  onSubtractToggled(args.onSubtractToggled) {}
 
 	void ConstructionConfigStrip::onMount() {
 		const ui::Theme& theme = getContext()->getTheme();
@@ -162,6 +183,24 @@ namespace world_sim {
 				.onPick = [this, tool = card.tool](const std::string&) {
 					if (onFoundationToolSelected) {
 						onFoundationToolSelected(tool);
+					}
+				},
+			}));
+		}
+		modifyToggle =
+			addChild<ui::Component>({.id = "config_strip_modify", .margin = {0.0F, kCardSpacing * 2.0F, 0.0F, 0.0F}, .layout = cards});
+		modifyCards.clear();
+		for (const ModifyCard& card : kModifyCards) {
+			modifyCards.push_back(modifyToggle.addChild<StripCard>({
+				.id = std::string("config_strip_modify_") + card.name,
+				.size = {ui::kAuto, kCardHeight},
+				.minSize = {kPresetCardWidth, ui::kAuto},
+				.name = card.name,
+				.detail = card.detail,
+				.picked = status.subtractToggle == card.subtract,
+				.onPick = [this, subtract = card.subtract](const std::string&) {
+					if (onSubtractToggled) {
+						onSubtractToggled(subtract);
 					}
 				},
 			}));
@@ -204,8 +243,8 @@ namespace world_sim {
 
 	void ConstructionConfigStrip::setStatus(const DrawingStatus& value) {
 		const bool picksChanged = status.material != value.material || status.thicknessPreset != value.thicknessPreset ||
-								  status.wall != value.wall || status.foundationEdit != value.foundationEdit ||
-								  status.foundationTool != value.foundationTool;
+								  status.wall != value.wall || status.modify != value.modify ||
+								  status.subtractToggle != value.subtractToggle || status.foundationTool != value.foundationTool;
 		status = value;
 		setVisible(status.active);
 		if (picksChanged) {
@@ -218,8 +257,15 @@ namespace world_sim {
 		ui::Component* toolRow = toolPicker.get();
 		ui::Component* materialRow = materialCards.get();
 		ui::Component* presetRow = presetCards.get();
-		if (toolRow == nullptr || materialRow == nullptr || presetRow == nullptr) {
+		ui::Component* modifyRow = modifyToggle.get();
+		if (toolRow == nullptr || materialRow == nullptr || presetRow == nullptr || modifyRow == nullptr) {
 			return;
+		}
+		modifyRow->setVisible(status.modify);
+		for (std::size_t index = 0; index < modifyCards.size(); ++index) {
+			if (auto* card = static_cast<StripCard*>(modifyCards[index].get())) {
+				card->show(kModifyCards[index].detail, status.subtractToggle == kModifyCards[index].subtract);
+			}
 		}
 		toolRow->setVisible(status.foundationTool.has_value());
 		for (std::size_t index = 0; index < toolCards.size(); ++index) {
@@ -227,8 +273,8 @@ namespace world_sim {
 				card->show(kFoundationToolCards[index].detail, status.foundationTool == kFoundationToolCards[index].tool);
 			}
 		}
-		// Add / Subtract keeps the edited foundation's material, so there's nothing to pick.
-		materialRow->setVisible(!status.foundationEdit && !materials.empty());
+		// Modify keeps the foundation's material, so there's nothing to pick.
+		materialRow->setVisible(!status.modify && !materials.empty());
 		materialRow->reconcileChildren(
 			materials,
 			[](const std::pair<std::string, float>& material) { return material.first; },
@@ -277,21 +323,21 @@ namespace world_sim {
 		}
 		const ui::Theme& theme = getContext()->getTheme();
 
-		const float offset = status.foundationEdit ? kEditMessageOffset : kMessageOffset;
+		const float offset = status.modify ? kModifyMessageOffset : kMessageOffset;
 		if (readouts.get()->getSizeSpec().width.resolve(0.0F) != offset - kCardSpacing) {
 			readouts.get()->setSize({offset - kCardSpacing, ui::kAuto});
 			ui::Style topStyle = top->getDeclaredStyle();
-			topStyle.color = theme.get(status.foundationEdit ? tokens::color::textBright : tokens::color::text);
+			topStyle.color = theme.get(status.modify ? tokens::color::textBright : tokens::color::text);
 			top->setStyle(topStyle);
 		}
 
 		const bool rectangle = status.foundationTool == assets::FoundationTool::Rectangle;
 		// A rectangle has no points to count, and its size reads at the cursor.
 		bottom->setVisible(!rectangle);
-		if (status.foundationEdit) {
-			// The mode and its locked material, then the outline the edit would leave and how much it
-			// changes the foundation by.
-			top->setText(status.editLabel + " (" + status.material + ")");
+		if (status.modify) {
+			// The edit and the foundation's material, then the outline the commit would leave and how
+			// much it changes the foundation by.
+			top->setText("Modify foundation (" + lowercase(status.material) + ")");
 			bottom->setText(std::format("Area: {:.1f} m\xC2\xB2 ({:+.1f})", status.areaSquareMeters, status.areaDeltaSquareMeters));
 		} else if (status.foundationTool) {
 			// The shape's area and its point count (hidden for a rectangle).

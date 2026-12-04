@@ -940,7 +940,7 @@ TEST_F(DrawingFeedbackTest, SegmentLabelAtTheMiddleKeepsOffAnOffCenterHalo) {
 	EXPECT_LT(plan().labels[0].plate.bottom, tip.y) << "above the segment, away from the shape, without the halo";
 }
 
-// A rejected edit's reason draws up right of the pointer; the label's end placement there
+// A refused Modify commit's reason draws up right of the pointer; the label's end placement there
 // would cover it, so the label takes the next.
 TEST_F(DrawingFeedbackTest, SegmentLabelKeepsOffTheKeepClearBox) {
 	points = {worldAt({460.0F, 400.0F})};
@@ -1103,7 +1103,7 @@ TEST_F(DrawingFeedbackTest, OffBuildableGroundTheMarkerDotIsTheInvalidColor) {
 TEST_F(DrawingFeedbackTest, TheSnapRingMarksACornerOrAnEdgeInEveryTool) {
 	cursor = {1.0F, 1.0F};
 	for (const world_sim::ToolKind each :
-		 {world_sim::ToolKind::Foundation, world_sim::ToolKind::FoundationEdit, world_sim::ToolKind::Wall}) {
+		 {world_sim::ToolKind::Foundation, world_sim::ToolKind::FoundationModify, world_sim::ToolKind::Wall}) {
 		SCOPED_TRACE(static_cast<int>(each));
 		tool = each;
 		for (const SnapKind kind : {SnapKind::Vertex, SnapKind::WallEndpoint}) {
@@ -2081,15 +2081,15 @@ TEST_F(DrawingFeedbackTest, AngleReadoutReadsTheClosingCornerOnlyNearTheFirstPoi
 	expectNear(twoPoints.arcs[0].center, screen(points[1]));
 }
 
-// A foundation reads the interior angle of the shape so far; an open wall chain the angle
-// between its two segments.
-TEST_F(DrawingFeedbackTest, AngleReadoutReadsAFoundationsInteriorAngleAndAWallChainsTurn) {
+// A foundation reads the interior angle of the shape so far; an open wall chain, and Modify's
+// open chain, the angle between its two segments.
+TEST_F(DrawingFeedbackTest, AngleReadoutReadsAFoundationsInteriorAngleAndAnOpenChainsTurn) {
 	display.angleReadout = true;
 	points = {{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 3.0F}};
 	cursor = {6.0F, 5.0F}; // a reflex corner at (4, 3)
 	for (const auto& [drawingTool, degrees] : {
 			 std::pair{world_sim::ToolKind::Foundation, "225.0"},
-			 std::pair{world_sim::ToolKind::FoundationEdit, "225.0"},
+			 std::pair{world_sim::ToolKind::FoundationModify, "135.0"},
 			 std::pair{world_sim::ToolKind::Wall, "135.0"},
 		 }) {
 		SCOPED_TRACE(degrees);

@@ -70,13 +70,13 @@ namespace world_sim {
 						{{key("Click"), words("a wall")}, "Place it"},
 						{{key("Esc"), either, key("Right-click")}, "Leave the tool"},
 					};
-				case ToolKind::FoundationEdit:
+				case ToolKind::FoundationModify:
 					return {
-						{{key("Click")}, "Place a point"},
-						{{key("Click"), words("point 1")}, "Close the shape and apply it (the tool stays on for the next)"},
+						{{key("Click"), words("the edge, points outside, the edge again")}, "Add"},
+						{{key("Ctrl")}, "Hold to subtract (points inside)"},
 						{{key("Backspace")}, "Undo a point"},
-						{{key("Esc"), either, key("Right-click")}, "Cancel the shape"},
-						{{key("Esc"), words("again")}, "Leave the tool"},
+						{{key("Esc"), either, key("Right-click")}, "Cancel the edit"},
+						{{key("Esc"), words("again")}, "Stop modifying"},
 						{{key("Alt")}, "Hold to turn snapping off"},
 					};
 			}
@@ -88,7 +88,7 @@ namespace world_sim {
 			switch (tool) {
 				case ToolKind::Foundation:
 				case ToolKind::Wall:
-				case ToolKind::FoundationEdit:
+				case ToolKind::FoundationModify:
 					return true;
 				case ToolKind::FoundationRectangle:
 				case ToolKind::Opening:

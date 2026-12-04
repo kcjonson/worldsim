@@ -103,9 +103,9 @@ namespace world_sim {
 		/// Registers every verb as a route and every view as a state provider, for as long as the
 		/// returned registrations live. Most verbs answer {"status":"ok","verb":...}; spawn, colonist,
 		/// teleport, give, foundation, walls and opening answer a 400 with {"error":...} when they create
-		/// or move nothing, ground they refuse included, and place does for a def it doesn't know; verbs with an outcome to report (foundation-edit) answer with it, and flora answers
-		/// with its measurement. The views are camera, colonists, construction, drawing, placement, stations, storage,
-		/// time, landing, tunables and summary.
+		/// or move nothing, ground they refuse included, and place does for a def it doesn't know; verbs with an outcome to report
+		/// (foundation-modify) answer with it, and flora answers with its measurement. The views are camera, colonists, construction,
+		/// drawing, placement, stations, storage, time, landing, tunables and summary.
 		std::vector<app::DevServer::Registration> registerWith(app::DevServer& server);
 
 	  private:
@@ -156,10 +156,10 @@ namespace world_sim {
 		DevRefusal devOrder(const app::DevRequest& cmd);
 		void devComplete(const app::DevRequest& cmd);
 		DevRefusal devFoundation(const app::DevRequest& cmd);
-		// foundation-edit?id=<foundationId>&mode=add|subtract&pts=x0,y0;x1,y1;... runs the
-		// Add / Subtract tool's own validate + apply path; answers status ok|rejected,
-		// reason, target, extension (0 unless an Add onto a built foundation), entity, area.
-		std::string devFoundationEdit(const app::DevRequest& cmd);
+		// foundation-modify?id=<foundationId>&pts=x0,y0;x1,y1;...&subtract=0|1 runs the Modify
+		// tool's own validate + apply path on a finished chain (FoundationModifyCommand.h);
+		// answers status ok|rejected with its reason, or a 400 for parameters it can't read.
+		app::DevResponse devFoundationModify(const app::DevRequest& cmd);
 		// flora?rect=x0,y0,x1,y1 (world metres, default the camera's view): the trees in the rect
 		// per def and age class, canopy cover, and expected wood (assets::measureFlora). With
 		// age=<name>&near=x,y (and optionally def=) it lists the nearest trees of that age class

@@ -80,8 +80,7 @@ namespace world_sim {
 			std::function<void()> onMoveFurniture;							   ///< Called when Move button clicked for installed furniture
 			std::function<void()> onDemolishFoundation;		///< Called when Demolish foundation clicked (clear foundation only)
 			std::function<void()> onDemolishBuilding;		///< Called when Demolish building clicked (walls + openings + foundation)
-			std::function<void()> onAddToFoundation;		///< Called when a foundation panel's Add clicked
-			std::function<void()> onSubtractFromFoundation; ///< Called when a foundation panel's Subtract clicked
+			std::function<void()> onModifyFoundation;		///< Called when a foundation panel's Modify clicked
 			std::function<void()> onDemolishWallSegment;	///< Called when Demolish button clicked for a wall segment
 			std::function<void()> onDemolishOpening;		///< Called when Demolish button clicked for an opening
 			ResourceQueryCallback queryResources;			///< Query remaining resource count for harvestable entities
@@ -90,6 +89,7 @@ namespace world_sim {
 				onFoundationToolSelected; ///< Called when the config strip's tool picker picks a foundation tool
 			std::function<void(const std::string&)> onConstructionMaterialSelected; ///< Called when a config-strip material card is clicked
 			std::function<void(const std::string&)> onConstructionThicknessSelected; ///< Called when a wall thickness preset is clicked
+			std::function<void(bool)>				onSubtractToggled; ///< Called when Modify's Add and Subtract toggle is clicked
 			std::function<void()>					onRoomsToggle; ///< Called when the GameplayBar Rooms toggle is clicked
 			std::function<void()>					onKeyGuideOpened; ///< Called when the collapsed key guide's chip is clicked
 		};
