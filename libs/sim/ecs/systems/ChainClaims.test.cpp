@@ -1750,7 +1750,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_FALSE(inventory.isHolding("Axe"));
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
 		ASSERT_TRUE(task.suspended.has_value());
@@ -1772,7 +1772,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_FALSE(inventory.isHolding("Stick"));
 		ASSERT_TRUE(inventory.belt[0].has_value());
 		EXPECT_EQ(inventory.belt[0]->defName, "Stick");
@@ -1890,7 +1890,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_EQ(dropped("Axe"), 1U);
 		EXPECT_FALSE(task.suspended.has_value()) << "a drop keeps no record";
 		decide(colonist);
@@ -1933,11 +1933,50 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_EQ(dropped("Axe"), 1U);
 		decide(colonist);
 		EXPECT_EQ(dropped("Axe"), 1U) << "no second axe follows it";
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
+	}
+
+	// A meal he has to fetch takes him off a tool delivery, and the take needs his hands: his own axe goes to his
+	// belt and the one he lifted to his pack, under its record. Fed, he carries it in.
+	TEST_F(EquipmentTest, AToolDeliveryAFetchedMealInterruptsIsResumed) {
+		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand));
+		Task&			task = *getTask(colonist);
+		Inventory&		inventory = *world->getComponent<Inventory>(colonist);
+		const uint64_t	delivery = task.instanceId;
+		const glm::vec2 berryPos{3.0F, 0.0F};
+		const EntityID	berries = world->createEntity();
+		world->addComponent<Position>(berries, Position{berryPos});
+		makeLoosePile(*world, berries, assets::AssetRegistry::Get().getDefNameId("Berry"), berryPos, 3);
+		remember(colonist, berryPos, "Berry", assets::CapabilityType::Carryable);
+		Need& hunger = world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger);
+		hunger.value = 5.0F;
+
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/fetch_food"));
+		EXPECT_FALSE(inventory.isHolding("Axe")) << "his hands are free to take the meal";
+		EXPECT_EQ(inventory.getQuantity("Axe"), 1U) << "the axe he lifted is in his pack";
+		ASSERT_TRUE(task.suspended.has_value());
+		EXPECT_EQ(cargoOnClaims(task.suspended->claims, axeGoal, axeId), 1U);
+		act(colonist, berryPos);
+		for (int unit = 0; unit < 4 && hunger.value < hunger.seekThreshold; ++unit) {
+			decide(colonist);
+			ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+			act(colonist, berryPos);
+		}
+		ASSERT_GE(hunger.value, hunger.seekThreshold);
+
+		decide(colonist);
+		ASSERT_EQ(task.type, TaskType::Haul);
+		EXPECT_TRUE(task.haulFromInventory);
+		EXPECT_EQ(task.instanceId, delivery) << "the carry-in adopted the interrupted delivery";
+		act(colonist, kContainerPos);
+		EXPECT_EQ(axesStored(), 1U);
+		EXPECT_EQ(axesCarried(), 1U) << "his own axe stays with him";
+		EXPECT_TRUE(drops.empty());
 	}
 
 	// Interrupted by a need while it keeps a record of an axe and its own task carries a hammer for the storage
