@@ -59,7 +59,8 @@ namespace ecs {
 	};
 
 	/// The first `do` of a chain, or of a chain it runs or fetches with, that names one action (not a group), and the
-	/// option target it acts on: its `on`, else what the `go` before it in its own chain walks to.
+	/// option target it acts on: its `on`, else what the `go` before it in its own chain walks to, none when a chain run
+	/// or fetched with between them walks (the runner acts on what that walk reached).
 	struct ActingStep {
 		assets::EntryHandle<assets::ActionEntry> action;
 		std::optional<assets::StepTarget>		 on;

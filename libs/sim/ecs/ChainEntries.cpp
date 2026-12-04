@@ -220,6 +220,18 @@ namespace ecs {
 			}
 		}
 
+		/// Whether `chain`, or a chain it runs or fetches with, has a `go`.
+		[[nodiscard]] bool walksWithin(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
+			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
+				return false;
+			}
+			return std::ranges::any_of(library.chains[chain.index].steps, [&](const assets::ChainStep& step) {
+				const assets::EntryHandle<assets::ChainEntry> inner = nested(step);
+				return std::holds_alternative<assets::GoStep>(step.step) ||
+					   (inner.valid() && walksWithin(library, inner, static_cast<uint8_t>(depth + 1)));
+			});
+		}
+
 		[[nodiscard]] std::optional<ActingStep>
 		actingStepWithin(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
 			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
@@ -236,6 +248,11 @@ namespace ecs {
 					}
 				} else if (const assets::EntryHandle<assets::ChainEntry> inner = nested(step); inner.valid()) {
 					found = actingStepWithin(library, inner, static_cast<uint8_t>(depth + 1));
+					// A `go` in a chain it runs (or a `have` may run) moves what a later `do` with no `on` acts on, to
+					// whatever that walk reached: no option target the decision can name.
+					if (!found.has_value() && walksWithin(library, inner, static_cast<uint8_t>(depth + 1))) {
+						walked.reset();
+					}
 				}
 				if (found.has_value()) {
 					return found;
@@ -297,7 +314,7 @@ namespace ecs {
 			if (!acting->on.has_value() || *acting->on == assets::StepTarget::Source) {
 				load.errors.push_back(
 					work.file + ": <work id=\"" + std::string(shortOf(work.id)) + "\"> performs \"" + library.actions[acting->action.index].id +
-					"\", a <work>, on no target its option names; it acts on its `target` or `destination` (an `on`, or a <go> to one before it)"
+					"\", a <work>, on no target its option names; it acts on its `target` or `destination` (an `on`, or a <go> to one before it with no walk between)"
 				);
 			}
 		}
