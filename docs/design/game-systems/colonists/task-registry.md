@@ -171,7 +171,7 @@ Claims](../../../technical/task-claims.md#player-facing-output)).
 |-------------|-----------|-------------------|
 | Storage with capacity | Haul | Storage accepts item type + colonist knows loose item location |
 | Crafting recipe queued | Harvest / Haul | Recipe needs material + colonist knows source |
-| Need below threshold | FulfillNeed | Colonist knows resource that fulfills need |
+| Need below threshold | the need's chain | Colonist knows resource that fulfills need |
 | Build order placed | Haul/PlacePackaged | Structure needs materials + colonist knows source |
 
 ### Discovery vs Goals

@@ -253,7 +253,7 @@ namespace ecs::test {
 			EXPECT_EQ(resolveAction(library, handle).errors, std::vector<std::string>{error});
 		}
 
-		// A row may restore any need a behavior brings, one the hand-written code does not name included.
+		// A row may restore any need a behavior brings, one NeedType does not name included.
 		EXPECT_EQ(resolveAction(library, library.findAction("mope")).errors, std::vector<std::string>{});
 		EXPECT_EQ(std::get<RestoreRow>(values("mope").effects[0]).need, library.findNeed("mojo"));
 

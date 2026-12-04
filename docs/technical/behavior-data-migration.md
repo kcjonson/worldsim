@@ -11,11 +11,14 @@ old code for a path in the same change that moves it.
 
 All of it is on `main` and on this branch.
 
-- Needs: `NeedType` (eight values, the old loop's handle) and `NeedsComponent`. Ticket 24 deleted `kActionableNeeds`
+- Needs: `NeedType` (eight values, the shipped needs by name) and `NeedsComponent`. Ticket 24 deleted `kActionableNeeds`
   (Hunger was its last need, after tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and Energy
   out), with the load's both-owners check, `NeedLevels`' refusal of a human lacking one of them, and `actsOn`'s
-  hand-written half: no hand-written code meets a need. `NeedType`, `Task::need*`, and `TaskType::FulfillNeed`
-  remain, for ticket 24's second change to delete. Since ticket 24 Hunger's `<satisfiedBy>` rows are
+  hand-written half: no hand-written code meets a need. Its second change deleted `TaskType::FulfillNeed`, the
+  `Task::need*` fields, `EvaluatedOption`'s stored-food fields, `NeedsComponent::hunger`, and the `fulfill_need` name
+  `current_task` took; a claim holder's needs are its chain's alone. `NeedType` stays: tied need options rank, and a
+  chain several needs name is shown, in its order (`EvaluatedOption::needType`). Ticket 44 deletes it, after
+  replacing that order with a stated rule the owner signs off. Since ticket 24 Hunger's `<satisfiedBy>` rows are
   `human/eat_from_pack` and `human/fetch_food`, and gathering food is the eating behavior's `<idle>` row
   (`human/gather_food`). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
@@ -143,9 +146,9 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   `classifyTier`, `verdictKeyOf`, the trace names, the claim holder's task type, `current_task` and the
   task groups (which list both task type names and chain ids while both exist, each path editing the
   `work` group), the UI adapters, and the dev `what=colonists` JSON.
-- `NeedType` is the old loop's handle, resolved at load to its slot in the creature's need list. Ticket 24's
-  first change left it, with `Task::need*` and `TaskType::FulfillNeed`, and its second change deletes them, so
-  the tests change once.
+- `NeedType` names the shipped needs, resolved at load to its slot in the creature's need list. Ticket 24's second
+  change deleted `Task::need*` and `TaskType::FulfillNeed`; `NeedType` stays as the tie order of need options and the
+  tests' handle on a need, until ticket 44 replaces the tie order with a stated rule and deletes it.
 - The needs: a need id is a need only when a behavior or a creature brings it, and the human's eight
   come from the behaviors it includes. `NeedLevels` reads the human's needs into the creature's list in
   its order, each `NeedType` resolved to its slot by need id (`ecs::trackedNeed`), and the load fails on
@@ -597,7 +600,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: the inline copies of those services in the hunger code.
     - Must pass: suite unchanged, `BM_NeedDecision` within noise.
     - Depends on: 18. Parallel with 19 to 22 while it stays out of their switch cases.
-24. Eat and gather food (WOR-1082).
+24. Eat and gather food (WOR-1082, PR 588 and PR 592).
     - Built: the `take` group, `human/eating` (`eat_from_pack`, `fetch_food`, `food_to_eat`,
       `gather_food` as an idle row), the condition term `carried_food`, the meal resized at each
       decision. The consumed unit and its nutrition come from the `<consume>` row and the effect
@@ -609,7 +612,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       and the eat factory row, the gather option and its sentinel in `classifyTier`, the both-owners load check
       in `resolveChainEntries` and the hand-written half of `AIDecisionSystem::actsOn` (with `kActionableNeeds`
       gone, `actsOn` is the `<satisfiedBy>` rows alone). The Seams line "the loader fails if a need is in both"
-      goes with them. The second: `NeedType`, `Task::need*`, `TaskType::FulfillNeed`, and what reads them.
+      goes with them. The second: `Task::need*`, `TaskType::FulfillNeed` with every case on it and its
+      `current_task` name, the stored-food fields of `EvaluatedOption`, `NeedsComponent::hunger`, and the claim
+      index's need-task bit. `NeedType` stays, as the tie order of need options (`EvaluatedOption::needType`):
+      ordering by the creature's list instead would change how two needs a mod adds tie, so ticket 44 owns that
+      rule, with the owner's sign-off, and the deletion.
     - Must pass: every hunger test in `ChainClaims.test.cpp`, `FoodSkipsEveryUnreachableNearerSource`,
       `AGonePileIsForgottenAndOtherFoodFound`, `EatWhoseFoodVanishedFinishesNothing`,
       `EatStartsOnArrivalAndFinishesOnceFed`, `HungerHarvestsTheSourceTheDecisionNamed`,
@@ -809,6 +816,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       resolution stays), the claim holder's task type,
       `EvaluatedOption::taskType` and `needType`, the rest of `classifyTier`, `ConfigValidator`'s work
       checks, `assets/config/legacy/`. Tests asserting `ActionType::Chain` change here.
+    - Also: the `NeedType` enum, `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, the type
+      slots, and the test-only accessors (`slotOf(NeedType)`, `bitOf`, `get`). First the `NeedType` tie order of need
+      options and of the need a chain is shown by is replaced by a stated rule (the creature's need-list order, say);
+      that changes how needs `NeedType` does not name, a mod's, tie, so it is a behavior change the owner signs off.
     - Must pass: suite, the full scenario list, the perf check.
     - Depends on: 31, 41, 43.
 45. Docs to the code, and the development log entry.

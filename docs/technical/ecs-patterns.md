@@ -25,7 +25,7 @@ struct Action {
     ActionType type;
 
     // Need fulfillment (only used when type == Eat/Drink/Sleep/Toilet)
-    NeedType needToFulfill;
+    NeedMask needs;
     float restoreAmount;
     float sideEffectAmount;
 

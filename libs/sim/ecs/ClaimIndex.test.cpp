@@ -103,11 +103,13 @@ namespace ecs::test {
 			addColonist(world, {.instanceId = 1, .rung = "committed_work", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
 		const EntityID eater =
 			addColonist(world, {.instanceId = 2, .rung = "ordinary_need", .claims = {Claim::use(TargetKind::WorldKey, kTree)}});
-		world.getComponent<Task>(eater)->type = TaskType::FulfillNeed;
+		Task& eating = *world.getComponent<Task>(eater);
+		eating.type = TaskType::Chain;
+		eating.chain.needs = slotBit(0);
 
 		ClaimIndex index;
 		index.rebuild(world);
-		const auto eats = [](const ClaimHolder& holder) { return holder.taskType == TaskType::FulfillNeed; };
+		const auto eats = [](const ClaimHolder& holder) { return holder.needs != 0; };
 		EXPECT_EQ(index.useHolder(kTreeTarget, {})->colonist, worker) << "the worker ranks first";
 		EXPECT_EQ(index.useHolderWhere(kTreeTarget, {}, eats)->colonist, eater);
 		EXPECT_FALSE(index.useHolderWhere(kTreeTarget, {.current = 2}, eats).has_value());
@@ -138,7 +140,8 @@ namespace ecs::test {
 		ASSERT_TRUE(task.suspended->claims.push(Claim::inFlight(kRoot, kWood, 6)));
 		task.clear();
 		ASSERT_TRUE(task.suspended.has_value());
-		task.type = TaskType::FulfillNeed;
+		task.type = TaskType::Chain;
+		task.chain.needs = slotBit(0);
 		task.instanceId = 9;
 		task.priorityTier = shippedRung("critical_need");
 

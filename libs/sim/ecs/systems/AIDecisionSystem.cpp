@@ -135,7 +135,6 @@ namespace ecs {
 					return &actions.build();
 				case TaskType::Deconstruct:
 					return &actions.deconstruct();
-				case TaskType::FulfillNeed:
 				case TaskType::Wander:
 				case TaskType::None:
 					return nullptr;
@@ -244,7 +243,6 @@ namespace ecs {
 				case TaskType::Build:
 				case TaskType::Deconstruct:
 					return rungs.committedWork;
-				case TaskType::FulfillNeed:
 				case TaskType::Wander:
 				case TaskType::None:
 					return rungs.idle;
