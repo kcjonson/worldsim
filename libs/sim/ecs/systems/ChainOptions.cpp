@@ -164,6 +164,17 @@ namespace ecs {
 			return std::ranges::any_of(entry.effects, [](const assets::EffectRow& row) { return std::holds_alternative<Effect>(row); });
 		}
 
+		/// The action `action` works on harvestables (`on="harvestable"`), every member of a group included: it cuts.
+		[[nodiscard]] bool worksOnHarvestables(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {
+			const assets::ActionEntry& entry = library.actions[action.index];
+			if (entry.group) {
+				return !entry.members.empty() &&
+					   std::ranges::all_of(entry.members, [&](const auto& member) { return worksOnHarvestables(library, member.handle); });
+			}
+			return entry.on.has_value() && entry.on->kind == assets::ActionTarget::Kind::Capability &&
+				   entry.on->capability == assets::CapabilityType::Harvestable;
+		}
+
 		/// A `do` of the chain, or of a chain it runs or fetches with, performs an action that installs.
 		[[nodiscard]] bool installsIn(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
 			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
@@ -610,7 +621,8 @@ namespace ecs {
 				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
 				.actingOn = acting.has_value() ? acting->on : std::nullopt,
 				.skill = skill != nullptr && !skill->empty() ? skill : nullptr,
-				.takesSource = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action),
+				.cutsSource = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action) &&
+							  worksOnHarvestables(entries, acting->action),
 				.clearsBlockers = readsBlockers,
 				.ranksByTrip = weighsTrip,
 				.label = label,
@@ -1338,7 +1350,7 @@ namespace ecs {
 				   inventoryHoldsToolType(decision.inventory, m_registry, source->capabilities.harvestable->requiredToolType);
 		};
 		const assets::WorkEntry* work = offer.work.valid() ? &library->work[offer.work.index] : nullptr;
-		if (work != nullptr && work->source.has_value() && work->source->handle == query && workChains[offer.work.index].takesSource) {
+		if (work != nullptr && work->source.has_value() && work->source->handle == query && workChains[offer.work.index].cutsSource) {
 			request.gate = queries::DefinitionGate::of(holdsTool);
 		}
 		queries::QueryWorld queryWorld{
@@ -1401,7 +1413,7 @@ namespace ecs {
 			const uint8_t			   kinds = workChains[offer.work.index].claimsOnSource;
 			const queries::QueryResult picked =
 				askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keptKey(running.source), keptSpot, std::nullopt);
-			offer.knowsNoSource = workChains[offer.work.index].takesSource &&
+			offer.knowsNoSource = workChains[offer.work.index].cutsSource &&
 								  (picked.outcome == queries::QueryOutcome::NothingKnown || picked.outcome == queries::QueryOutcome::AllExcluded);
 			if (!takeQueryPick(picked, offer.source, option)) {
 				return;

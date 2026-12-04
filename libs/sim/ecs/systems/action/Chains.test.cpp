@@ -1611,6 +1611,26 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "the idle stroll did not take it from its chain";
 	}
 
+	// A work entry that picks up from a pile, with no pile known, still shows its no-source row; one whose take cuts its
+	// source, with nothing known to cut, leaves none.
+	TEST_F(ChainWorkTest, APileEntryWithNoPileKnownShowsItsNoSourceRowAndACutEntryNone) {
+		const EntityID colonist = createTester();
+		buildRoot("Stick", 2, {8.0F, 0.0F});
+		world->update(kTick);
+		const auto rowsOf = [&](std::string_view chain) {
+			const assets::EntryHandle<assets::ChainEntry> handle = library.findChain(chainId(std::string(chain)));
+			std::vector<OptionStatus> statuses;
+			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+				if (option.chain == handle) {
+					statuses.push_back(option.status);
+				}
+			}
+			return statuses;
+		};
+		EXPECT_EQ(rowsOf("haul_from_pile"), (std::vector<OptionStatus>{OptionStatus::NoSource})) << "the pile entry's no-source row";
+		EXPECT_TRUE(rowsOf("cut_and_deliver").empty()) << "a row for a cut with nothing known to cut";
+	}
+
 	// A work chain whose goal becomes NowhereToStand (its item has no room in its use areas, rotatable-placed-items 12) is
 	// offered no more, is dropped though only lower rungs are left, and its claims go with it.
 	TEST_F(ChainWorkTest, AWorkChainWhoseGoalHasNowhereToStandIsDroppedAndItsClaimsGo) {

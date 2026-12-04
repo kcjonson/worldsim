@@ -726,8 +726,9 @@ private:
 		/// The skill its option scores with: the entry's `skill`, else the acting action's (its `<work>`'s rate, else its
 		/// duration's); none when neither names one.
 		const std::string* skill = nullptr;
-		/// The acting `do` takes from the option's source: a definition he holds no tool to cut is no source of it.
-		bool takesSource = false;
+		/// The acting `do` cuts the option's source: a take whose action works on harvestables (every member's, for a group). A
+		/// definition he holds no tool to cut is no source of it, and with no source he could cut the entry leaves no row.
+		bool cutsSource = false;
 		/// Its source query reads the goal's blockers (`<from goal="blockers"/>`): a running chain whose source no longer
 		/// stands on the goal's footprint, or whose goal is gone, has nothing left to clear.
 		bool clearsBlockers = false;
