@@ -1395,6 +1395,29 @@ TEST_F(DrawingCloseTest, AStraightCutThroughAThirdPointLeavesNoCornerOnTheLine) 
 }
 
 // The target goes (demolished, merged away) while Modify is on it: the next move leaves the tool.
+// 40 km out a float's step is about 4 mm, so an end landed just beyond a corner's spacing would come
+// back from its float inside it, or off the edge. The chain keeps the millimetre each end landed on:
+// no landed end is refused, and a chain from one commits.
+TEST_F(DrawingCloseTest, FarFromTheOriginAnEndIsJudgedWhereItLanded) {
+	seen.visibility.setRevealed(true);
+	seen.camera.setPosition({40005.0F, 40000.0F});
+	const auto far = drawing->world().commitFoundation(
+		geometry::Ring{{40000000, 40000000}, {40010000, 40001000}, {40010000, 40010000}, {40000000, 40010000}}, "Wood"
+	);
+	ASSERT_TRUE(far.ok());
+	drawing->spawnBlueprintEntity(far.id);
+	drawing->activateModifyTool(far.id);
+	int refused = 0;
+	for (int millimetres = 480; millimetres <= 540; ++millimetres) {
+		const float along = static_cast<float>(millimetres) / 1000.0F;
+		hoverFreeform({40000.0F + along * 0.995F, 40000.0F + along * 0.0995F});
+		refused += drawing->status().valid ? 0 : 1;
+	}
+	EXPECT_EQ(refused, 0) << "the last refusal: " << drawing->status().message;
+	place({{40002.0F, 40000.2F}, {40002.0F, 39998.0F}, {40005.0F, 39998.0F}, {40005.0F, 40000.5F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
+}
+
 TEST_F(DrawingCloseTest, ModifyLeavesWhenItsTargetGoes) {
 	const construction::FoundationId target = blueprintFloor();
 	drawing->activateModifyTool(target);

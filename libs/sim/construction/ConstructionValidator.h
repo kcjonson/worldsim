@@ -152,11 +152,6 @@ namespace construction {
 	// kMinClosingWallChainPoints points. The wall tool ends the chain there.
 	[[nodiscard]] bool closesWallChain(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate);
 
-	// Where an end of a Modify chain, held as float metres, lies on `ring` in millimetres: the point the
-	// tool landed it on (geometry::attachPoint), found again within the float's own step, so the
-	// millimetre is exact at any distance from the origin. Nothing when it is off the ring.
-	[[nodiscard]] std::optional<geometry::Vec2i64> chainEndOnOutline(const geometry::Ring& ring, ::Foundation::Vec2 point);
-
 	class ConstructionValidator {
 	  public:
 		ConstructionValidator(const assets::ConstraintConfig& constraints, const ConstructionWorld& world)
@@ -189,7 +184,9 @@ namespace construction {
 		[[nodiscard]] ValidationResult
 		validateModifyTarget(FoundationId target, bool subtract, const ecs::StructureBlueprint* targetBlueprint) const;
 
-		// Live check of the chain's next point while drawing on `target`. The first
+		// Live check of the chain's next point while drawing on `target`, in integer
+		// millimetres: the ends as the tool landed them (geometry::attachPoint), so an
+		// end on an edge is exactly the point the outline will hold. The first
 		// point must land on the target's outline. Every later point keeps within the
 		// point cap and vertex spacing. One that lands on the outline finishes the
 		// chain, and validateModify judges the rest; any other must keep the chain a
@@ -197,10 +194,10 @@ namespace construction {
 		// clearance, area, and other foundations are judged on the outline the
 		// finished chain makes.
 		[[nodiscard]] ValidationResult
-		validateModifyPoint(FoundationId target, const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate) const;
+		validateModifyPoint(FoundationId target, const geometry::Ring& pointsMm, geometry::Vec2i64 candidateMm) const;
 
-		// Validate the finished chain `chain` (world meters, both ends on the target's
-		// outline) as an addition to `target`, or with `subtract` a cut from it. First
+		// Validate the finished chain `chainMm` (integer millimetres, both ends on the
+		// target's outline as the tool or the dev verb landed them) as an addition to `target`, or with `subtract` a cut from it. First
 		// validateModifyTarget, then how the chain attaches (geometry::spliceChain);
 		// the side it runs on must match: outside for an addition, inside for a cut.
 		// The outline it leaves must pass every closed-foundation constraint (shape,
@@ -208,10 +205,10 @@ namespace construction {
 		// a cut must keep each hosted wall's full-thickness footprint inside it. First
 		// failure wins.
 		[[nodiscard]] FoundationModifyResult validateModify(
-			FoundationId						   target,
-			const std::vector<::Foundation::Vec2>& chain,
-			bool								   subtract,
-			const ecs::StructureBlueprint*		   targetBlueprint
+			FoundationId				   target,
+			const geometry::Ring&		   chainMm,
+			bool						   subtract,
+			const ecs::StructureBlueprint* targetBlueprint
 		) const;
 
 		// --- Walls ----------------------------------------------------------

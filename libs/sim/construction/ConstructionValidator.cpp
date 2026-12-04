@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <numbers>
 #include <optional>
 
@@ -532,19 +531,6 @@ namespace construction {
 
 	// --- Foundation Modify ----------------------------------------------------
 
-	std::optional<geometry::Vec2i64> chainEndOnOutline(const geometry::Ring& ring, ::Foundation::Vec2 point) {
-		// A float holds a millimetre only to within its own step, which passes a millimetre at 16 km
-		// from the origin; an end the tool landed on the ring is found again within that step.
-		const float	 magnitude = std::max(std::abs(point.x), std::abs(point.y));
-		const double stepMm = static_cast<double>(std::nextafter(magnitude, std::numeric_limits<float>::infinity()) - magnitude) *
-							  static_cast<double>(geometry::kMillimetersPerMeter);
-		const double catchMm = static_cast<double>(geometry::kChainAttachToleranceMm) + stepMm;
-		const double mmPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
-		return geometry::attachPoint(
-			ring, {static_cast<double>(point.x) * mmPerMeter, static_cast<double>(point.y) * mmPerMeter}, catchMm, catchMm
-		);
-	}
-
 	bool ConstructionValidator::attachNearCorner(const geometry::Ring& ring, const geometry::Vec2i64& point) const {
 		const geometry::Int128 onCorner = geometry::Int128::product(geometry::kChainAttachToleranceMm, geometry::kChainAttachToleranceMm);
 		const geometry::Int128 spacing = geometry::Int128::product(constraints_->minVertexSpacingMm, constraints_->minVertexSpacingMm);
@@ -586,51 +572,44 @@ namespace construction {
 		return {};
 	}
 
-	ValidationResult ConstructionValidator::validateModifyPoint(
-		FoundationId						   targetId,
-		const std::vector<::Foundation::Vec2>& points,
-		::Foundation::Vec2					   candidate
-	) const {
+	ValidationResult
+	ConstructionValidator::validateModifyPoint(FoundationId targetId, const geometry::Ring& pointsMm, geometry::Vec2i64 candidateMm) const {
 		const Foundation* target = world_->get(targetId);
 		if (target == nullptr) {
 			return {ValidationCode::FoundationNotFound, 0, 0, 0.0};
 		}
-		const std::optional<geometry::Vec2i64> candidateEnd = chainEndOnOutline(target->ring, candidate);
-		if (points.empty()) {
-			if (!candidateEnd) {
+		const bool candidateOnOutline = geometry::pointOnOutline(target->ring, candidateMm);
+		if (pointsMm.empty()) {
+			if (!candidateOnOutline) {
 				return {ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
 			}
-			if (attachNearCorner(target->ring, *candidateEnd)) {
+			if (attachNearCorner(target->ring, candidateMm)) {
 				return {ValidationCode::ModifyAttachNearCorner, 0, 0, 0.0};
 			}
 			return {};
 		}
 
-		std::vector<::Foundation::Vec2> chain = points;
-		chain.push_back(candidate);
+		geometry::Ring chain = pointsMm;
+		chain.push_back(candidateMm);
 		if (static_cast<int>(chain.size()) > constraints_->maxPoints) {
 			return {ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())};
 		}
-		geometry::Ring ring = quantizeRing(chain);
-		if (const std::optional<geometry::Vec2i64> start = chainEndOnOutline(target->ring, chain.front())) {
-			ring.front() = *start;
-		}
-		const ValidationResult spacing = checkSpacing(ring, /*closed=*/false);
+		const ValidationResult spacing = checkSpacing(chain, /*closed=*/false);
 		if (!spacing.ok()) {
 			return spacing;
 		}
 		// A chain back on its first point attaches at one point, which validateModify names.
-		if (candidateEnd) {
-			if (attachNearCorner(target->ring, *candidateEnd)) {
+		if (candidateOnOutline) {
+			if (attachNearCorner(target->ring, candidateMm)) {
 				return {ValidationCode::ModifyAttachNearCorner, chain.size() - 1, 0, 0.0};
 			}
 			return {};
 		}
-		const ValidationResult simple = checkSimple(ring, /*closed=*/false);
+		const ValidationResult simple = checkSimple(chain, /*closed=*/false);
 		if (!simple.ok()) {
 			return simple;
 		}
-		const geometry::ChainProgress progress = geometry::followChain(target->ring, ring);
+		const geometry::ChainProgress progress = geometry::followChain(target->ring, chain);
 		if (progress.status == geometry::ChainSpliceStatus::StartOffOutline) {
 			return {ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
 		}
@@ -641,10 +620,10 @@ namespace construction {
 	}
 
 	FoundationModifyResult ConstructionValidator::validateModify(
-		FoundationId						   targetId,
-		const std::vector<::Foundation::Vec2>& chain,
-		bool								   subtract,
-		const ecs::StructureBlueprint*		   targetBlueprint
+		FoundationId				   targetId,
+		const geometry::Ring&		   chainMm,
+		bool						   subtract,
+		const ecs::StructureBlueprint* targetBlueprint
 	) const {
 		auto reject = [subtract](ValidationResult validation) {
 			FoundationModifyResult result;
@@ -658,21 +637,14 @@ namespace construction {
 		if (!state.ok()) {
 			return reject(state);
 		}
-		if (chain.size() < 2) {
+		if (chainMm.size() < 2) {
 			return rejectCode(ValidationCode::ModifyAttachAtTwoPoints);
 		}
-		if (static_cast<int>(chain.size()) > constraints_->maxPoints) {
-			return reject({ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())});
+		if (static_cast<int>(chainMm.size()) > constraints_->maxPoints) {
+			return reject({ValidationCode::TooManyPoints, chainMm.size() - 1, 0, static_cast<double>(chainMm.size())});
 		}
 
-		const Foundation* target = world_->get(targetId);
-		geometry::Ring	  chainMm = quantizeRing(chain);
-		if (const std::optional<geometry::Vec2i64> start = chainEndOnOutline(target->ring, chain.front())) {
-			chainMm.front() = *start;
-		}
-		if (const std::optional<geometry::Vec2i64> end = chainEndOnOutline(target->ring, chain.back())) {
-			chainMm.back() = *end;
-		}
+		const Foundation*			target = world_->get(targetId);
 		const geometry::ChainSplice splice = geometry::spliceChain(target->ring, chainMm);
 		if (splice.status == geometry::ChainSpliceStatus::StartOffOutline) {
 			return rejectCode(ValidationCode::ModifyStartOffEdge);

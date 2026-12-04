@@ -666,10 +666,18 @@ namespace world_sim {
 		/// toggle on Subtract.
 		[[nodiscard]] bool modifySubtracting() const { return subtractHeld_ || subtractToggle_; }
 
-		/// A snapped point within the edge catch of the target's outline lands on it, found in doubles so
-		/// it holds far from the origin: on the corner nearest it within the vertex catch or the minimum
-		/// vertex spacing, whichever is larger, else on the edge.
-		void attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
+		/// Where `point` lands on foundation `target`, in millimetres (geometry::attachPoint, in doubles):
+		/// within the edge catch of its outline, on the corner nearest it within the vertex catch or the
+		/// minimum vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
+		[[nodiscard]] std::optional<geometry::Vec2i64>
+		landOnTarget(construction::FoundationId target, Foundation::Vec2 point, const assets::SnappingConfig& snapping) const;
+
+		/// Land the snapped point on Modify's target (landOnTarget), moving it there, and return the
+		/// millimetre it landed on: the chain keeps that, and the float is for drawing.
+		std::optional<geometry::Vec2i64> attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
+
+		/// Modify's chain in millimetres: the first point as it landed, the rest quantized.
+		[[nodiscard]] geometry::Ring modifyChainMm() const;
 
 		/// After the move's snap: refuse every point while the target takes no change in the
 		/// current mode, and while the snapped point lands on the outline after the first,
@@ -882,6 +890,11 @@ namespace world_sim {
 		bool								 subtractHeld_ = false;
 		construction::ValidationResult		 modifyTargetRefusal_;
 		construction::FoundationModifyResult modifyPreview_;
+		// Where the snapped point and the chain's first point landed on the target, in millimetres, and
+		// the memo's copy for the snap it holds. Far from the origin a float moves the millimetre.
+		std::optional<geometry::Vec2i64> cursorAttachMm_;
+		std::optional<geometry::Vec2i64> snapMemoAttachMm_;
+		std::optional<geometry::Vec2i64> modifyStartMm_;
 
 		std::string activeMaterial_ = "Wood";
 		std::string activeThicknessPreset_ = "Standard";

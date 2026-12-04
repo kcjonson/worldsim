@@ -421,6 +421,7 @@ namespace world_sim {
 		rectangleSnapKind_ = construction::RectangleSnapKind::None;
 		modifyTargetRefusal_ = {};
 		modifyPreview_ = {};
+		cursorAttachMm_.reset();
 		openingSnap_ = {};
 		openingValidation_ = {};
 		openingUnexplored_ = false;
@@ -482,15 +483,17 @@ namespace world_sim {
 					.originCloseRadiusMeters = modifying ? 0.0F : effectiveOriginCloseRadiusMeters(),
 				}
 			);
-			if (modifying) {
-				attachToTarget(snapMemoResult_, snapping);
-			}
+			snapMemoAttachMm_ = modifying ? attachToTarget(snapMemoResult_, snapping) : std::nullopt;
 			const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
-			snapMemoValidation_ = modifying ? validator.validateModifyPoint(modifyTarget_, points_, snapMemoResult_.point)
-											: validator.validatePoint(points_, snapMemoResult_.point);
+			snapMemoValidation_ =
+				modifying ? validator.validateModifyPoint(
+								modifyTarget_, modifyChainMm(), snapMemoAttachMm_.value_or(geometry::quantize(snapMemoResult_.point))
+							)
+						  : validator.validatePoint(points_, snapMemoResult_.point);
 		}
 		lastSnap_ = snapMemoResult_;
 		cursor_ = lastSnap_.point;
+		cursorAttachMm_ = snapMemoAttachMm_;
 		lastValidation_ = snapMemoValidation_;
 
 		// Live nav feedback: is the snapped cursor itself off buildable ground? Drives the
@@ -587,6 +590,10 @@ namespace world_sim {
 			return true;
 		}
 
+		// Modify's first point keeps the millimetre the tool landed it on; the float is for drawing.
+		if (activeTool_ == ToolKind::FoundationModify && points_.empty()) {
+			modifyStartMm_ = cursorAttachMm_;
+		}
 		points_.push_back(cursor_);
 		recordPlacement();
 		return true;
@@ -1147,8 +1154,15 @@ namespace world_sim {
 
 	DrawingSystem::FoundationModifyOutcome
 	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<Foundation::Vec2>& chain, bool subtract) {
+		// The two ends land on the target as the tool lands them, once, and the chain is judged in millimetres.
+		geometry::Ring chainMm = toRingMm(chain);
+		if (!chainMm.empty()) {
+			const assets::SnappingConfig& snapping = ConstructionRegistry::Get().snapping();
+			chainMm.front() = landOnTarget(target, chain.front(), snapping).value_or(chainMm.front());
+			chainMm.back() = landOnTarget(target, chain.back(), snapping).value_or(chainMm.back());
+		}
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
-		return applyValidatedModify(target, chain, validator.validateModify(target, chain, subtract, foundationBlueprint(target)));
+		return applyValidatedModify(target, chain, validator.validateModify(target, chainMm, subtract, foundationBlueprint(target)));
 	}
 
 	DrawingSystem::FoundationModifyOutcome DrawingSystem::applyValidatedModify(
@@ -1254,10 +1268,11 @@ namespace world_sim {
 		return extensionEntity;
 	}
 
-	void DrawingSystem::attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const {
-		const auto* target = constructionWorld_.get(modifyTarget_);
-		if (target == nullptr) {
-			return;
+	std::optional<geometry::Vec2i64>
+	DrawingSystem::landOnTarget(construction::FoundationId target, Foundation::Vec2 point, const assets::SnappingConfig& snapping) const {
+		const auto* foundation = constructionWorld_.get(target);
+		if (foundation == nullptr) {
+			return std::nullopt;
 		}
 		const double mmPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
 		// An end closer to a corner than the vertex spacing would make an outline refused as points too
@@ -1266,19 +1281,34 @@ namespace world_sim {
 			static_cast<double>(snapping.vertexSnapRadiusMeters) * mmPerMeter,
 			static_cast<double>(ConstructionRegistry::Get().constraints().minVertexSpacingMm)
 		);
-		const double						   edgeCatchMm = static_cast<double>(snapping.edgeSnapRadiusMeters) * mmPerMeter;
-		const std::optional<geometry::Vec2i64> attach = geometry::attachPoint(
-			target->ring,
-			{static_cast<double>(snapped.point.x) * mmPerMeter, static_cast<double>(snapped.point.y) * mmPerMeter},
+		const double edgeCatchMm = static_cast<double>(snapping.edgeSnapRadiusMeters) * mmPerMeter;
+		return geometry::attachPoint(
+			foundation->ring,
+			{static_cast<double>(point.x) * mmPerMeter, static_cast<double>(point.y) * mmPerMeter},
 			cornerCatchMm,
 			edgeCatchMm
 		);
+	}
+
+	std::optional<geometry::Vec2i64>
+	DrawingSystem::attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const {
+		const std::optional<geometry::Vec2i64> attach = landOnTarget(modifyTarget_, snapped.point, snapping);
 		if (!attach) {
-			return;
+			return std::nullopt;
 		}
-		const bool corner = std::find(target->ring.begin(), target->ring.end(), *attach) != target->ring.end();
+		const auto& ring = constructionWorld_.get(modifyTarget_)->ring;
+		const bool	corner = std::find(ring.begin(), ring.end(), *attach) != ring.end();
 		snapped.point = geometry::dequantize(*attach);
 		snapped.kind = corner ? ec::SnapKind::Vertex : ec::SnapKind::Edge;
+		return attach;
+	}
+
+	geometry::Ring DrawingSystem::modifyChainMm() const {
+		geometry::Ring chain = toRingMm(points_);
+		if (!chain.empty() && modifyStartMm_) {
+			chain.front() = *modifyStartMm_;
+		}
+		return chain;
 	}
 
 	void DrawingSystem::refreshModifyPreview() {
@@ -1291,12 +1321,11 @@ namespace world_sim {
 			lastValidation_ = modifyTargetRefusal_;
 			return;
 		}
-		const auto* target = constructionWorld_.get(modifyTarget_);
-		if (points_.empty() || !lastValidation_.ok() || !construction::chainEndOnOutline(target->ring, cursor_)) {
+		if (points_.empty() || !lastValidation_.ok() || !cursorAttachMm_) {
 			return;
 		}
-		std::vector<Foundation::Vec2> chain = points_;
-		chain.push_back(cursor_);
+		geometry::Ring chain = modifyChainMm();
+		chain.push_back(*cursorAttachMm_);
 		modifyPreview_ = validator.validateModify(modifyTarget_, chain, subtract, foundationBlueprint(modifyTarget_));
 		willClose_ = true;
 	}
