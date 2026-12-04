@@ -265,6 +265,9 @@ namespace ecs::test {
   <query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
   <query id="cut_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
   <work id="carry_sticks_in" goal="root" source="carried" category="hauling" rung="opportunistic_work"><chain id="test/deliver_carried"/></work>
+  <!-- Stocking work on committed_work, so it outranks the hand-written haul the same storage goal offers. -->
+  <work id="stock_from_pile" goal="haul" category="hauling" rung="committed_work"><source query="pile_for_goal"/><chain id="haul_from_pile"/></work>
+  <work id="cut_for_stock" goal="haul" category="hauling" rung="committed_work"><source query="cut_for_goal"/><chain id="test/cut_and_deliver"/></work>
   <work id="bring_package" goal="place_packaged" category="hauling" rung="opportunistic_work" carrying="Bringing {}"><chain id="place"/></work>
 </colonyWork>)";
 
@@ -557,6 +560,50 @@ namespace ecs::test {
 				goal.destinationPosition = at;
 				goal.acceptedDefNameIds = {id(defName)};
 				return {.goal = GoalTaskRegistry::Get().createGoal(goal), .site = site};
+			}
+
+			struct StorageRoot {
+				uint64_t goal = 0;
+				EntityID container = kInvalidEntity;
+			};
+
+			/// A storage container at `where` with `slots` slots, holding `sticks` sticks and taking sticks and logs by name,
+			/// and its storage goal: the root stocking work delivers toward.
+			StorageRoot storageRoot(glm::vec2 where, uint32_t slots, uint32_t sticks) {
+				const EntityID container = world->createEntity();
+				world->addComponent<Position>(container, Position{where});
+				world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
+				Inventory store = Inventory::createForStorage();
+				store.maxCapacity = slots;
+				store.addItem("Stick", sticks);
+				world->addComponent<Inventory>(container, std::move(store));
+				StorageConfiguration config;
+				config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
+				config.addRule(StorageRule{.defName = "Log", .category = assets::ItemCategory::None});
+				world->addComponent<StorageConfiguration>(container, std::move(config));
+				GoalTask goal;
+				goal.type = GoalType::Haul;
+				goal.owner = GoalOwner::StorageGoalSystem;
+				goal.destinationEntity = container;
+				goal.destinationPosition = where;
+				goal.acceptedDefNameIds = {id("Log"), id("Stick")};
+				return {.goal = GoalTaskRegistry::Get().createGoal(std::move(goal)), .container = container};
+			}
+
+			/// A colonist carrying a full stack of ten logs toward `root` takes them in, promising the storage container's last
+			/// free slot to them whole; whether he did.
+			bool promiseASlotToLogs(const StorageRoot& root) {
+				const EntityID logger = createTester({0.0F, 2.0F});
+				inventory(logger).addItem("Log", 10);
+				world->update(kTick);
+				return ai->claimIndex().inboundItems(root.container, id("Log"), {}) == 10U;
+			}
+
+			/// How many of `colonist`'s last chain options toward `goal` he could take.
+			[[nodiscard]] std::ptrdiff_t offeredToward(EntityID colonist, uint64_t goal) {
+				return std::ranges::count_if(chainOptionsOf(colonist), [goal](const EvaluatedOption& option) {
+					return option.chainGoalId == goal && (option.status == OptionStatus::Available || option.status == OptionStatus::Selected);
+				});
 			}
 
 			[[nodiscard]] static uint32_t claimed(const Task& task, ClaimKind kind) {
@@ -1569,37 +1616,47 @@ namespace ecs::test {
 	}
 
 	TEST_F(ChainWorkTest, ACarryInToAStorageContainerIsNoMoreThanTheRoomOthersInboundLeavesIt) {
-		const glm::vec2 at{8.0F, 0.0F};
-		const EntityID	container = world->createEntity();
-		world->addComponent<Position>(container, Position{at});
-		world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
-		Inventory store = Inventory::createForStorage();
-		store.maxCapacity = 1;
-		world->addComponent<Inventory>(container, std::move(store));
-		StorageConfiguration config;
-		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
-		config.addRule(StorageRule{.defName = "Log", .category = assets::ItemCategory::None});
-		world->addComponent<StorageConfiguration>(container, std::move(config));
-		GoalTask goal;
-		goal.type = GoalType::Haul;
-		goal.owner = GoalOwner::StorageGoalSystem;
-		goal.destinationEntity = container;
-		goal.destinationPosition = at;
-		goal.acceptedDefNameIds = {id("Log"), id("Stick")};
-		const uint64_t root = GoalTaskRegistry::Get().createGoal(std::move(goal));
-
-		const EntityID logger = createTester({0.0F, 2.0F});
-		inventory(logger).addItem("Log", 3);
-		world->update(kTick);
-		ASSERT_EQ(ai->claimIndex().inboundItems(container, id("Log"), {}), 3U) << "his carry-in of logs promises the storage container's one slot";
+		const StorageRoot root = storageRoot({8.0F, 0.0F}, 1, 0);
+		ASSERT_TRUE(promiseASlotToLogs(root));
 
 		const EntityID carrier = createTester();
 		inventory(carrier).addItem("Stick", 4);
 		world->update(kTick);
-		const auto offered = std::ranges::count_if(chainOptionsOf(carrier), [&](const EvaluatedOption& option) {
-			return option.chainGoalId == root && (option.status == OptionStatus::Available || option.status == OptionStatus::Selected);
-		});
-		EXPECT_EQ(offered, 0) << "the sticks would have no room once the logs are in";
+		EXPECT_EQ(offeredToward(carrier, root.goal), 0) << "the sticks would have no room once the logs are in";
+	}
+
+	TEST_F(ChainWorkTest, APickupTowardAStorageContainerIsNoLargerThanTheRoomOthersInboundLeavesIt) {
+		// Nineteen sticks fill one of its two slots, and the logs are promised the other: one more stick fits, though the
+		// storage container's rules ask for twenty-one.
+		const StorageRoot root = storageRoot({8.0F, 0.0F}, 2, 19);
+		ASSERT_TRUE(promiseASlotToLogs(root));
+
+		const EntityID stocker = createTester({0.0F, -4.0F});
+		pileAt(stocker, {3.0F, -4.0F}, "Stick", 5, 5);
+		world->update(kTick);
+		ASSERT_TRUE(running(stocker, "haul_from_pile"));
+		EXPECT_EQ(task(stocker).chain.goal.quantity, 1U) << "the room the logs leave, not the pile's five";
+		EXPECT_EQ(claimed(task(stocker), ClaimKind::SourceQuantity), 1U);
+	}
+
+	TEST_F(ChainWorkTest, NothingIsFetchedOrCutForAStorageContainerWithNoRoomAndNoSourceIsAsked) {
+		const StorageRoot root = storageRoot({8.0F, 0.0F}, 1, 0);
+		ASSERT_TRUE(promiseASlotToLogs(root));
+
+#ifdef DEVELOPMENT_BUILD
+		// The logger's own asks for the storage container are filed already.
+		const std::size_t recordsBefore = wired.evaluator->recordCount(root.goal);
+#endif
+		const EntityID stocker = createTester({0.0F, -4.0F});
+		pileAt(stocker, {3.0F, -4.0F}, "Stick", 5, 5);
+		remember(stocker, {-3.0F, -4.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		world->update(kTick);
+		EXPECT_EQ(offeredToward(stocker, root.goal), 0) << "neither the pickup nor the cut";
+		EXPECT_FALSE(running(stocker, "haul_from_pile"));
+		EXPECT_FALSE(running(stocker, "cut_and_deliver"));
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(wired.evaluator->recordCount(root.goal), recordsBefore) << "he asked no source query for the storage container";
+#endif
 	}
 
 	TEST_F(ChainWorkTest, AHaulerWhoseRouteToItsDestinationFailsKeepsItsCargoClaimedAndDeliversOnceItRoutes) {

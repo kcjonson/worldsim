@@ -1308,6 +1308,10 @@ namespace ecs {
 			bounds.destination = containerRoom;
 			bounds.carry = pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry));
 			planned = forGoalAmount(bounds);
+			// The share its query gave is what the take asks for and claims: no more than the plan.
+			if (offer.source.claimKind == assets::ClaimKind::SourceQuantity && planned > 0) {
+				offer.source.claimQuantity = planned;
+			}
 		}
 		if (planned == 0) {
 			option.status = OptionStatus::NoRoom;

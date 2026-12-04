@@ -1357,8 +1357,11 @@ The loader refuses, besides the rules above:
   container: what it has left for the creature once others' claims on it are counted, whichever claims the step names. A
   cut plans its expected yield: the harvestable's most per cut, capped at that amount. Any other take is a pickup, capped
   too at what the creature can lift and, toward a storage root, at the storage container's room net of others' inbound
-  (`for_goal`'s destination bound); work that fetches or cuts for a storage container with no such room is not offered,
-  before any source is asked. An option whose planned amount is zero shows as NoRoom. A work entry with
+  (`for_goal`'s destination bound), and a pickup for a storage container with no such room is not offered, before any
+  source is asked; the take asks for the planned amount and claims it. A cut toward a storage root reads that room less
+  the goods the creature carries toward the root: it is not offered when none is left, and each source is cut only when
+  that room takes the smaller of what the storage container's rules still ask and the source's most per cut, so a cut
+  never lands more than the storage container takes. An option whose planned amount is zero shows as NoRoom. A work entry with
   `source="carried"` offers his goods toward the root (`carriedToward`), no more than the root still wants net of others'
   in-flight and, toward a storage root, than the storage container's room net of others' inbound (`carriedAmount`).
 - The option's first target is the first `go` the chain reaches, through unmet `have` steps and `run` steps,
@@ -2863,9 +2866,10 @@ Made in building the site clear chain, where colonists differ from before:
 Made in moving the work entries onto the work services, each matching what the hand-written gathering does:
 
 - 2026-12-04: A work entry that fetches or cuts plans the root's available need less his own goods toward the root, and is not offered once those goods cover it.
-- 2026-12-04: A pickup toward a storage root is capped at the storage container's room net of others' inbound; a cut is not, since it lands its whole yield. Work that fetches or cuts for a storage container with no such room is not offered, and asks no source.
+- 2026-12-04: A pickup toward a storage root is capped at the storage container's room net of others' inbound, is not offered when there is no such room, and then asks no source; its take asks for and claims the planned amount, not the share its query gave.
+- 2026-12-04: A cut toward a storage root reads the storage container's room net of others' inbound and of the creature's own goods toward it: none left, no cut; and each source is cut only when that room takes the smaller of what the rules still ask and its most per cut. A cut is not capped by the room, since it lands its whole yield.
 - 2026-12-04: A carry-in (`source="carried"`) toward a storage root is capped at the storage container's room net of others' inbound.
-- 2026-12-04: A work option's destination is not reach-tested only when it is at the very point of the first target; one within half a metre of it is tested. No shipped entry's option moved: placing a packaged thing is the one shipped entry that walks to a destination apart from its first target, and a thing lying within half a metre of its spot shares its ground.
+- 2026-12-04: A work option's destination is not reach-tested only when it is at the very point of the first target; one within half a metre of it is tested. No shipped entry's option moved: placing a packaged thing is the one shipped entry that walks to a destination apart from its first target, and a thing within half a metre of its spot already counts as had, so its first target is the spot.
 
 Choices made in writing this document, not put to the owner:
 
