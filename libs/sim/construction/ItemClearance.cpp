@@ -192,6 +192,8 @@ namespace construction {
 				return "Overlaps an item";
 			case PlacementRefusal::WallInTheWay:
 				return "A wall is in the way";
+			case PlacementRefusal::BeingRemoved:
+				return "Being removed";
 			case PlacementRefusal::NotBuildableGround:
 				return "Not buildable ground";
 			case PlacementRefusal::Unexplored:
@@ -330,5 +332,32 @@ namespace construction {
 		std::vector<const ecs::PlacedItemIndex::Entry*> near;
 		items.query(box->lower, box->upper, near);
 		return std::ranges::any_of(near, [&wall](const ecs::PlacedItemIndex::Entry* entry) { return anyMeet(wall, entry->world.reserved) || anyMeet(wall, entry->world.flat); });
+	}
+
+	bool itemMeetsArea(const ecs::PlacedItemIndex& items, const std::vector<glm::vec2>& area) {
+		if (area.empty()) {
+			return false;
+		}
+		const Box										box = boxOf(area);
+		std::vector<const ecs::PlacedItemIndex::Entry*> near;
+		items.query(box.lower, box.upper, near);
+		return std::ranges::any_of(near, [&area](const ecs::PlacedItemIndex::Entry* entry) {
+			return anyMeet({area}, entry->world.collider) || anyMeet({area}, entry->world.flat);
+		});
+	}
+
+	bool bodyMeetsRemoval(const ConstructionWorld& world, const ecs::ItemOutlines& held) {
+		for (const FloorRemoval& removal : world.removals()) {
+			std::vector<glm::vec2> piece;
+			piece.reserve(removal.piece.size());
+			for (const geometry::Vec2i64& point : removal.piece) {
+				const ::Foundation::Vec2 meters = geometry::dequantize(point);
+				piece.emplace_back(meters.x, meters.y);
+			}
+			if (anyMeet({piece}, held.collider) || anyMeet({piece}, held.flat)) {
+				return true;
+			}
+		}
+		return false;
 	}
 } // namespace construction

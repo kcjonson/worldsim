@@ -1034,3 +1034,72 @@ TEST(ConstructionWorldExtensionTests, RemovingTargetDetachesExtension) {
 	ASSERT_NE(world.get(ext.id), nullptr);
 	EXPECT_EQ(world.get(ext.id)->mergeTarget, kInvalidFoundation);
 }
+
+// ============================================================================
+// Floor removals: a cut on a built foundation
+// ============================================================================
+
+namespace {
+
+	// The 4 m square's bottom-right 1 m by 2 m corner, and what it leaves.
+	const Ring kCornerPiece{{3000, 0}, {4000, 0}, {4000, 2000}, {3000, 2000}};
+	const Ring kCornerOutline{{0, 0}, {3000, 0}, {3000, 2000}, {4000, 2000}, {4000, 4000}, {0, 4000}};
+
+} // namespace
+
+TEST(ConstructionWorldRemovalTests, CommitKeepsTheOutlineUntilTheRemovalCompletes) {
+	ConstructionWorld			  world;
+	const cw::FoundationId		  target = builtBox(world, 0, 0, 4000, 4000);
+	const auto					  before = world.version();
+	const cw::RemovalCommitResult removal = world.commitRemoval(target, kCornerPiece, kCornerOutline);
+	ASSERT_TRUE(removal.ok());
+	EXPECT_GT(world.version(), before);
+	EXPECT_EQ(world.pendingRemovalOf(target), removal.id);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 16.0F) << "the floor stays whole while the order is pending";
+	EXPECT_EQ(world.removalAt({3500, 1000}), removal.id);
+	EXPECT_EQ(world.removalAt({2000, 1000}), cw::kInvalidRemoval);
+	EXPECT_EQ(world.removalAt({3000, 1000}), cw::kInvalidRemoval) << "on the cut line";
+	EXPECT_EQ(world.removalMeeting(box(2500, 500, 3500, 1500)), removal.id);
+	EXPECT_EQ(world.removalMeeting(box(2000, 500, 3000, 1500)), cw::kInvalidRemoval) << "flush along the cut line";
+
+	ASSERT_EQ(world.completeRemoval(removal.id), CommitStatus::Ok);
+	EXPECT_EQ(world.pendingRemovalOf(target), cw::kInvalidRemoval);
+	EXPECT_EQ(world.getRemoval(removal.id), nullptr);
+	EXPECT_EQ(world.get(target)->ring, kCornerOutline);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(target) + 2.0F, 16.0F) << "the areas sum to the whole";
+	EXPECT_EQ(world.completeRemoval(removal.id), CommitStatus::UnknownRemoval);
+}
+
+TEST(ConstructionWorldRemovalTests, CommitRefusesAnUnbuiltOrBusyTargetAndABadOutline) {
+	ConstructionWorld  world;
+	const CommitResult blueprint = world.commitFoundation(box(10000, 0, 14000, 4000), "Stone");
+	ASSERT_TRUE(blueprint.ok());
+	EXPECT_EQ(world.commitRemoval(blueprint.id, kCornerPiece, kCornerOutline).status, CommitStatus::TargetNotBuilt);
+	EXPECT_EQ(world.commitRemoval(999, kCornerPiece, kCornerOutline).status, CommitStatus::UnknownFoundation);
+
+	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
+	const Ring			   bowtie{{0, 0}, {4000, 4000}, {4000, 0}, {0, 4000}};
+	EXPECT_EQ(world.commitRemoval(target, kCornerPiece, bowtie).status, CommitStatus::NotSimple);
+
+	ASSERT_TRUE(world.commitRemoval(target, kCornerPiece, kCornerOutline).ok());
+	EXPECT_EQ(world.commitRemoval(target, kCornerPiece, kCornerOutline).status, CommitStatus::RemovalPending) << "one at a time";
+	EXPECT_EQ(world.commitExtension(target, box(4000, 2000, 7000, 4000)).status, CommitStatus::RemovalPending)
+		<< "the outline is frozen while the order is pending";
+
+	const cw::FoundationId extended = builtBox(world, 0, 10000, 4000, 14000);
+	ASSERT_TRUE(world.commitExtension(extended, box(4000, 10000, 7000, 14000)).ok());
+	EXPECT_EQ(world.commitRemoval(extended, kCornerPiece, kCornerOutline).status, CommitStatus::ExtensionPending);
+}
+
+TEST(ConstructionWorldRemovalTests, RemovingTheTargetOrTheOrderLeavesNoRemoval) {
+	ConstructionWorld	   world;
+	const cw::FoundationId target = builtBox(world, 0, 0, 4000, 4000);
+	const cw::RemovalId	   removal = world.commitRemoval(target, kCornerPiece, kCornerOutline).id;
+	ASSERT_TRUE(world.removeRemoval(removal));
+	EXPECT_FALSE(world.removeRemoval(removal));
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(target), 16.0F) << "the floor left whole";
+
+	ASSERT_TRUE(world.commitRemoval(target, kCornerPiece, kCornerOutline).ok());
+	ASSERT_TRUE(world.removeFoundation(target));
+	EXPECT_TRUE(world.removals().empty()) << "the removal goes with its foundation";
+}

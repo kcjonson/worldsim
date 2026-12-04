@@ -291,8 +291,11 @@ namespace ecs {
 		/// staged materials are dumped here at order-time (100%, delivered[] cleared) rather than at
 		/// the callback, since the site vanishes at once.
 		///
+		/// A floor removal with no work to undo still waits on its gate, then fires the deconstructed callback (which
+		/// salvages its share) rather than being dumped as a cancelled site.
+		///
 		/// A structure whose topology record is already gone (cancelled outside a tick by
-		/// cancelBlueprint, its entity waiting for the deferred destroy) is left alone.
+		/// cancelBlueprint or a removal's cancel, its entity waiting for the deferred destroy) keeps no goal.
 		void decideDeconstruct(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint);
 
 		/// Remove a demolishing blueprint at once: a wall's openings cancelled with their deliveries returned,
@@ -328,8 +331,9 @@ namespace ecs {
 
 		/// Cascade gate: true once a demolishing structure's dependents are gone, so its
 		/// Deconstruct goal may go Available. A foundation waits until no wall is hosted on it and
-		/// no extension waits to merge into it; a wall waits until no opening sits on it; an
-		/// opening has no dependents (always cleared).
+		/// no extension waits to merge into it; a wall waits until no opening sits on it; a floor
+		/// removal waits until no wall on its foundation reaches over the part
+		/// (construction::wallsOutsideOutline); an opening has no dependents (always cleared).
 		/// True (ungated) when there is no ConstructionWorld wired (headless contexts).
 		[[nodiscard]] bool deconstructDependentsCleared(const Structure& structure) const;
 
@@ -392,15 +396,23 @@ namespace ecs {
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
 		static constexpr float		 kPileMoveMargin = 0.5F;
 
+		/// Parts of floors whose removal work opened this pass, cleared by clearRemovedParts
+		std::vector<FootprintBounds> partsOpeningForRemoval;
+
 		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables
 		/// are gone by then (they hold the site in Clearing). Something to carry, a loose pile or a
 		/// placed stone, is dropped again just outside; with no drop path wired it stays where it is.
 		/// A packaged item lying there is set down just outside the same way. Every other placed static
 		/// (groundcover, a rock) is removed.
 		void bareSites();
+		/// Set the piles and packaged items lying on each part of a floor whose removal work opened this
+		/// pass down just outside it, as bareSites does for a site (a built floor holds no other static).
+		void clearRemovedParts();
+		/// Queue removal order `structure`'s part for clearRemovedParts, as its floor work opens. Nothing with no topology wired.
+		void queuePartForClearing(const Structure& structure);
 		void removeStaticsFromSites();
-		void movePilesOffSites();
-		void movePackagedOffSites();
+		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
+		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);
 
 		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
 		int					 m_frameCounter = 0;
@@ -408,7 +420,8 @@ namespace ecs {
 	};
 
 	/// The footprint of every foundation that is not built yet (a blueprint being cleared, awaiting
-	/// materials, or under construction), in the world's foundation order.
-	[[nodiscard]] std::vector<FootprintBounds> unbuiltFootprints(const construction::ConstructionWorld& world);
+	/// materials, or under construction), in the world's foundation order, then every part of a floor a
+	/// pending removal is taking off: the ground a drop keeps off and furniture is never set up on.
+	[[nodiscard]] std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world);
 
 } // namespace ecs

@@ -48,7 +48,8 @@ namespace assets {
 
 namespace ecs {
 	struct StructureBlueprint;
-}
+	class PlacedItemIndex;
+} // namespace ecs
 
 namespace construction {
 
@@ -92,8 +93,9 @@ namespace construction {
 		// the resulting outline reuse the codes above.
 		FoundationNotFound,		  // the target is not in the world
 		ModifyMaterialsDelivered, // addition: the blueprint already has material delivered or work done
-		BuiltCannotBeCutYet,	  // a cut on a built foundation
 		ExtensionPending,		  // built target already has an unmerged extension
+		RemovalPending,			  // built target already has a part waiting to be removed
+		ItemInstalledThere,		  // a cut on a built foundation over an installed item or a pending install target
 		ExtensionNotEditable,	  // the target is itself a pending extension
 		ModifyStartOffEdge,		  // the chain's first point is off the target's outline
 		ModifyAttachAtTwoPoints,  // the chain touches the outline but at its two ends, attaches at one point, or wraps round it
@@ -104,6 +106,8 @@ namespace construction {
 		ModifyAddFromInside,	  // an addition drawn inside the target
 		ModifyCutFromOutside,	  // a cut drawn outside the target
 		BeingDemolished,		  // the target is marked for demolition
+		// A wall, or a new foundation's edge, on a part of a foundation a pending removal is taking off.
+		BeingRemoved,
 	};
 
 	// Tolerance on an opening's margin shortfall when it is revalidated after a trial split: the split rescales t in
@@ -129,9 +133,9 @@ namespace construction {
 	// refused (geometry::spliceChain). `outline` is the target's outline after the
 	// edit, the shape the validation judged. `piece` is the region added (an
 	// addition: on a built target the extension blueprint, and for either target the
-	// only new ground to check) or the region removed (a cut). A cut takes every wall
-	// hosted on the target whose band would not lie wholly inside `outline`, with every
-	// opening on those walls; ids in the world's order.
+	// only new ground to check) or the region removed (a cut). A cut takes the walls
+	// wallsOutsideOutline names for `outline`, with every opening on those walls; ids
+	// in the world's order.
 	struct FoundationModifyResult {
 		ValidationResult	   validation;
 		bool				   subtract = false;
@@ -156,6 +160,11 @@ namespace construction {
 		const geometry::Ring&	 ring
 	);
 
+	// Every wall hosted on `host` whose full-thickness band does not lie wholly inside `outline`, in the
+	// world's order: what a cut leaving `outline` takes, and what a pending removal waits on.
+	[[nodiscard]] std::vector<SegmentId>
+	wallsOutsideOutline(const ConstructionWorld& world, FoundationId host, const geometry::Ring& outline);
+
 	// Fewer points than this clicked back on the start is a back-track, not a loop.
 	inline constexpr std::size_t kMinClosingWallChainPoints = 3;
 
@@ -166,9 +175,16 @@ namespace construction {
 
 	class ConstructionValidator {
 	  public:
-		ConstructionValidator(const assets::ConstraintConfig& constraints, const ConstructionWorld& world)
+		// `items` is the placed item index (installed items and pending install targets) a cut on a built
+		// foundation is judged against; without it no cut is refused for an item.
+		ConstructionValidator(
+			const assets::ConstraintConfig& constraints,
+			const ConstructionWorld&		world,
+			const ecs::PlacedItemIndex*		items = nullptr
+		)
 			: constraints_(&constraints),
-			  world_(&world) {}
+			  world_(&world),
+			  items_(items) {}
 
 		// Validate the open polygon formed by `points` with `candidate` appended.
 		// Used live as the cursor moves: checks the things that must hold for the
@@ -190,8 +206,8 @@ namespace construction {
 		//   - A pending extension is not itself modified.
 		//   - Marked for demolition (either state): refused. An extension made now
 		//     would hold the teardown open without being part of it.
-		//   - Built: a cut is refused (not built yet); an addition is refused while
-		//     another extension is pending.
+		//   - Built: either is refused while an extension or a removal is pending
+		//     (one change at a time, and the outline is frozen until it lands).
 		//   - Blueprint: an addition is refused once materials are delivered or work
 		//     is done; a cut is not.
 		[[nodiscard]] ValidationResult
@@ -214,8 +230,10 @@ namespace construction {
 		// validateModifyTarget, then how the chain attaches (geometry::spliceChain);
 		// the side it runs on must match: outside for an addition, inside for a cut.
 		// The outline it leaves must pass every closed-foundation constraint (shape,
-		// point cap, area, overlap and clearance against every other foundation). First
-		// failure wins. An accepted cut lists the walls and openings it takes.
+		// point cap, area, overlap and clearance against every other foundation). A cut
+		// on a built foundation is refused while an installed item or a pending install
+		// target meets the part it removes. First failure wins. An accepted cut lists the
+		// walls and openings it takes.
 		[[nodiscard]] FoundationModifyResult validateModify(
 			FoundationId				   target,
 			const geometry::Ring&		   chainMm,
@@ -230,7 +248,8 @@ namespace construction {
 		// hold for the NEXT wall vertex: the new segment's length (>= min segment
 		// length), the junction angle at the previous vertex (>= min junction
 		// angle), the chain stays simple (no self-cross), and the new segment's
-		// full-thickness footprint stays inside the host foundation. A candidate
+		// full-thickness footprint stays inside the host foundation and off a part a
+		// pending removal is taking off (the first point too, BeingRemoved). A candidate
 		// that closes the chain (closesWallChain) may meet the first segment at the
 		// first vertex, whose corner must also clear the junction angle.
 		// `points` may be empty (first click always allowed) or hold the chain so
@@ -249,7 +268,7 @@ namespace construction {
 		) const;
 
 		// Validate a single committed-segment a->b (world meters): length, host
-		// containment, X-crossing against existing wall centerlines, and overlap /
+		// containment, off any part being removed, X-crossing against existing wall centerlines, and overlap /
 		// parallel-clearance against existing wall footprints. Two walls that join
 		// at a shared endpoint legitimately touch and are exempt from the
 		// overlap/clearance check (they meet at a junction). Used as the per-segment
@@ -298,6 +317,20 @@ namespace construction {
 			SegmentId segment, float t, const std::string& type, const std::string& material, OpeningId ignore = kInvalidOpening
 		) const;
 
+		// --- Parts being removed ---------------------------------------------
+		// The tools judge these through the validators above; the dev verbs, which skip the shape rules, call them
+		// directly, so nothing is committed onto a part being removed by any caller.
+
+		// Whether the full-thickness band of centerline a->b (integer mm) shares area with a part a pending
+		// removal is taking off a foundation.
+		[[nodiscard]] bool
+		bandMeetsRemoval(const geometry::Vec2i64& a, const geometry::Vec2i64& b, std::int64_t halfThicknessMillimeters) const;
+
+		// BeingRemoved when foundation outline `ring` (CCW integer mm) newly touches the outer edge of a part another
+		// foundation's pending removal is taking off. `changing` is the foundation `ring` would replace (its touches
+		// already made do not count), kInvalidFoundation for a new one.
+		[[nodiscard]] ValidationResult checkClearOfRemovals(const geometry::Ring& ring, FoundationId changing) const;
+
 	  private:
 		// Shared ring-shape checks (spacing, angle, simplicity, clearance) over a
 		// quantized ring. `closed` selects whether the implicit closing edge and
@@ -309,9 +342,11 @@ namespace construction {
 		[[nodiscard]] ValidationResult checkEdgeClearance(const std::vector<geometry::Vec2i64>& ring, bool closed) const;
 
 		// Every constraint a closed foundation outline must meet: point cap, shape,
-		// area, and overlap + clearance against every committed foundation except
-		// `ignore` (the foundation being edited). Shared by validateRing and
-		// validateModify so a drawn foundation and a modified one obey one rule.
+		// area, overlap + clearance against every committed foundation except
+		// `ignore` (the foundation being edited), and no touch on the outer edge of a
+		// part another foundation's pending removal is taking off. Shared by
+		// validateRing and validateModify so a drawn foundation and a modified one obey
+		// one rule.
 		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, FoundationId ignore) const;
 
 		// Whether `point`, an end of a Modify chain on `ring`, is off every corner but closer than the
@@ -330,6 +365,7 @@ namespace construction {
 
 		const assets::ConstraintConfig*			constraints_;
 		const ConstructionWorld*				world_;
+		const ecs::PlacedItemIndex*				items_;
 	};
 
 } // namespace construction

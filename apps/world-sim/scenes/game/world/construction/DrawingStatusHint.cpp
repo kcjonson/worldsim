@@ -95,17 +95,39 @@ namespace world_sim {
 		const auto counted = [](std::size_t count, const std::string& noun) {
 			return std::to_string(count) + " " + noun + (count == 1 ? "" : "s");
 		};
-		std::string						   text = "Cancels " + counted(result.takenWalls.size(), "wall blueprint");
-		std::map<std::string, std::size_t> openingsByType;
+		// What is built comes down as demolition work; what is not is cancelled.
+		struct Taken {
+			std::size_t						   walls = 0;
+			std::map<std::string, std::size_t> openingsByType;
+		};
+		Taken demolished;
+		Taken cancelled;
+		for (const construction::SegmentId id : result.takenWalls) {
+			const construction::WallSegment* wall = world.getSegment(id);
+			++(wall != nullptr && construction::isBuilt(*wall) ? demolished : cancelled).walls;
+		}
 		for (const construction::OpeningId id : result.takenOpenings) {
 			if (const construction::Opening* opening = world.getOpening(id)) {
-				++openingsByType[openingTypeWords(opening->type)];
+				Taken& taken = opening->state == construction::FoundationState::Built ? demolished : cancelled;
+				++taken.openingsByType[openingTypeWords(opening->type)];
 			}
 		}
-		for (const auto& [type, count] : openingsByType) {
-			text += ", " + counted(count, type);
+		const auto listed = [&counted](const Taken& taken, const std::string& wallNoun) {
+			std::string text;
+			if (taken.walls > 0) {
+				text = counted(taken.walls, wallNoun);
+			}
+			for (const auto& [type, count] : taken.openingsByType) {
+				text += (text.empty() ? "" : ", ") + counted(count, type);
+			}
+			return text;
+		};
+		const std::string demolishes = listed(demolished, "wall segment");
+		const std::string cancels = listed(cancelled, "wall blueprint");
+		if (demolishes.empty()) {
+			return "Cancels " + cancels;
 		}
-		return text;
+		return "Demolishes " + demolishes + (cancels.empty() ? "" : "; cancels " + cancels);
 	}
 
 } // namespace world_sim

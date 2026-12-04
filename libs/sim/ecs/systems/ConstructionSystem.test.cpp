@@ -3,8 +3,11 @@
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
+#include "../WorldSource.h"
+#include "../components/Appearance.h"
 #include "../components/Inventory.h"
 #include "../components/Needs.h"
+#include "../components/Packaged.h"
 #include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Transform.h"
@@ -1140,6 +1143,160 @@ TEST_F(OpeningHostGateTest, DemolishingFoundationGatedWhileExtensionPending) {
 	EXPECT_EQ(goal2->status, GoalStatus::Available) << "extension gone -> target Deconstruct Available";
 }
 
+// A floor removal (a cut on a built foundation) waits on every wall of its foundation that reaches over the part, the
+// stretch of such a wall on the kept floor included; a wall wholly on the kept floor does not hold it. Once none is left
+// its Deconstruct goal goes Available, and the pile and the crate lying on the part are set down off it then, not before.
+TEST_F(OpeningHostGateTest, AFloorRemovalWaitsOnTheWallsOverItsPartThenClearsIt) {
+	const cw::CommitResult target = topology.commitFoundation(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, "wood");
+	ASSERT_TRUE(target.ok());
+	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
+	const cw::SegmentId across = topology.commitSegment({1000, 2000}, {9000, 2000}, "wood", "thin", target.id, topology.version()).id;
+	ASSERT_TRUE(topology.commitSegment({1000, 8000}, {9000, 8000}, "wood", "thin", target.id, topology.version()).ok());
+	const cw::RemovalCommitResult removal = topology.commitRemoval(
+		target.id,
+		{{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}},
+		{{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}}
+	);
+	ASSERT_TRUE(removal.ok());
+	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {8.5F, 2.0F});
+
+	std::vector<std::pair<std::string, glm::vec2>> drops;
+	construction->setDropResourceCallback([&](const std::string& defName, float x, float y, uint32_t, glm::vec2) {
+		drops.emplace_back(defName, glm::vec2{x, y});
+	});
+	std::vector<glm::vec2> setDowns;
+	construction->setPackagedSetDownCallback([&](glm::vec2 at) {
+		setDowns.push_back(at);
+		return at;
+	});
+	const EntityID pile = world->createEntity();
+	world->addComponent<Position>(pile, Position{{9.0F, 1.0F}});
+	world->addComponent<Appearance>(pile, Appearance{"Wood", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+	makeLoosePile(*world, pile, assets::AssetRegistry::Get().getDefNameId("Wood"), {9.0F, 1.0F}, 3);
+	const EntityID crate = world->createEntity();
+	world->addComponent<Position>(crate, Position{{8.0F, 3.0F}});
+	world->addComponent<Packaged>(crate, Packaged{});
+
+	auto& registry = GoalTaskRegistry::Get();
+	refresh();
+	const auto* goal = registry.getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->type, GoalType::Deconstruct);
+	EXPECT_EQ(goal->status, GoalStatus::Blocked) << "a wall reaches over the part";
+	EXPECT_TRUE(drops.empty() && setDowns.empty()) << "nothing moves while the walls stand";
+
+	topology.removeSegment(across);
+	refresh();
+	goal = registry.getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->status, GoalStatus::Available) << "the wall on the kept floor does not hold it";
+	ASSERT_EQ(drops.size(), 1U) << "the pile is dropped once, as the work opens";
+	EXPECT_FALSE(world->isAlive(pile));
+	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(drops.front().second));
+	ASSERT_EQ(setDowns.size(), 1U);
+	EXPECT_FALSE(FootprintBounds(topology.getRemoval(removal.id)->piece).contains(world->getComponent<Position>(crate)->value));
+
+	refresh();
+	EXPECT_EQ(drops.size(), 1U) << "not again while it stays open";
+}
+
+// A floor with no work to undo (a material with no work rate) still waits on the wall over its part, paused or not,
+// and is never dumped as a cancelled site: it completes through the deconstructed callback once the wall is gone.
+TEST_F(OpeningHostGateTest, AFloorRemovalWithNoWorkStillWaitsOnItsWall) {
+	const cw::CommitResult target = topology.commitFoundation(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, "wood");
+	ASSERT_TRUE(target.ok());
+	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
+	const cw::SegmentId over = topology.commitSegment({8000, 1000}, {8000, 3000}, "wood", "thin", target.id, topology.version()).id;
+	const cw::RemovalCommitResult removal = topology.commitRemoval(
+		target.id,
+		{{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}},
+		{{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}}
+	);
+	ASSERT_TRUE(removal.ok());
+	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {8.5F, 2.0F});
+	auto*		   orderSite = world->getComponent<StructureBlueprint>(order);
+	orderSite->workDone = 0.0F;
+	orderSite->workTotal = 0.0F;
+	std::vector<EntityID> completed;
+	std::size_t			  drops = 0;
+	construction->setStructureDeconstructedCallback([&](EntityID entity) { completed.push_back(entity); });
+	construction->setDropResourceCallback([&](const std::string&, float, float, uint32_t, glm::vec2) { ++drops; });
+
+	refresh();
+	EXPECT_TRUE(completed.empty()) << "the wall over the part goes first";
+	const auto* goal = GoalTaskRegistry::Get().getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->status, GoalStatus::Blocked);
+
+	topology.removeSegment(over);
+	refresh();
+	ASSERT_EQ(completed.size(), 1U);
+	EXPECT_EQ(completed.front(), order);
+	EXPECT_EQ(drops, 0U) << "its share is salvaged by the callback, not dumped whole";
+}
+
+// With no topology wired (headless), a zero-work removal order passes as every structure does there and completes
+// through the callback, with no part to clear and nothing read from a world that isn't there.
+TEST(ConstructionSystemTests, AZeroWorkRemovalOrderCompletesHeadless) {
+	GoalTaskRegistry::Get().clear();
+	World				  world;
+	auto&				  construction = world.registerSystem<ConstructionSystem>();
+	std::vector<EntityID> completed;
+	construction.setStructureDeconstructedCallback([&](EntityID entity) { completed.push_back(entity); });
+	const EntityID order = world.createEntity();
+	world.addComponent<Position>(order, Position{{1.0F, 1.0F}});
+	world.addComponent<Structure>(order, Structure{StructureKind::FloorRemoval, 1});
+	StructureBlueprint blueprint;
+	blueprint.phase = StructureBlueprint::BuildPhase::Complete;
+	blueprint.demolishing = true;
+	world.addComponent<StructureBlueprint>(order, blueprint);
+	for (int frame = 0; frame < 30; ++frame) {
+		world.update(0.016F);
+	}
+	ASSERT_EQ(completed.size(), 1U);
+	EXPECT_EQ(completed.front(), order);
+	GoalTaskRegistry::Get().clear();
+}
+
+// An order whose record is gone (its foundation removed under it) keeps no goal, so nothing can work or finish it.
+TEST_F(OpeningHostGateTest, AnOrderWithNoRecordKeepsNoGoal) {
+	const cw::CommitResult target = topology.commitFoundation(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, "wood");
+	ASSERT_TRUE(target.ok());
+	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
+	const cw::RemovalCommitResult removal = topology.commitRemoval(
+		target.id,
+		{{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}},
+		{{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}}
+	);
+	ASSERT_TRUE(removal.ok());
+	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {8.5F, 2.0F});
+	refresh();
+	ASSERT_NE(GoalTaskRegistry::Get().getGoalByDestination(order), nullptr);
+	ASSERT_EQ(GoalTaskRegistry::Get().getGoalByDestination(order)->status, GoalStatus::Available);
+
+	ASSERT_TRUE(topology.removeFoundation(target.id));
+	refresh();
+	EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(order), nullptr);
+}
+
+// A cut that takes no wall is open to work at once.
+TEST_F(OpeningHostGateTest, AFloorRemovalThatTakesNoWallIsAvailableAtOnce) {
+	const cw::CommitResult target = topology.commitFoundation(geometry::Ring{{0, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}, "wood");
+	ASSERT_TRUE(target.ok());
+	ASSERT_TRUE(topology.setState(target.id, cw::FoundationState::Built));
+	const cw::RemovalCommitResult removal = topology.commitRemoval(
+		target.id,
+		{{7000, 0}, {10000, 0}, {10000, 4000}, {7000, 4000}},
+		{{0, 0}, {7000, 0}, {7000, 4000}, {10000, 4000}, {10000, 10000}, {0, 10000}}
+	);
+	ASSERT_TRUE(removal.ok());
+	const EntityID order = createBuiltDemolishing(StructureKind::FloorRemoval, removal.id, {8.5F, 2.0F});
+	refresh();
+	const auto* goal = GoalTaskRegistry::Get().getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->status, GoalStatus::Available);
+}
+
 // ============================================================================
 // Builder spots (WOR-509): a foundation's Build umbrella takes its candidate work spots as it turns
 // Available and keeps them unchanged while it stays Available; walls and openings get none.
@@ -1333,10 +1490,11 @@ TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaTakesItsSidesAndFollowsTheWallsRou
 }
 
 // ============================================================================
-// unbuiltFootprints: a blueprint's footprint is a site to keep off, a built foundation's is not.
+// constructionSiteFootprints: a blueprint's footprint is a site to keep off, a built foundation's is not,
+// but a part of one pending removal is.
 // ============================================================================
 
-TEST(ConstructionSystemTests, UnbuiltFootprintsListsOnlyTheFoundationsNotBuilt) {
+TEST(ConstructionSystemTests, ConstructionSitesAreTheFoundationsNotBuiltAndThePartsBeingRemoved) {
 	construction::ConstructionWorld topology;
 	const auto						blueprint = topology.commitFoundation(geometry::Ring{{0, 0}, {4000, 0}, {4000, 4000}, {0, 4000}}, "wood");
 	const auto						built = topology.commitFoundation(geometry::Ring{{10000, 0}, {14000, 0}, {14000, 4000}, {10000, 4000}}, "wood");
@@ -1344,8 +1502,20 @@ TEST(ConstructionSystemTests, UnbuiltFootprintsListsOnlyTheFoundationsNotBuilt) 
 	ASSERT_TRUE(built.ok());
 	ASSERT_TRUE(topology.setState(built.id, construction::FoundationState::Built));
 
-	const std::vector<FootprintBounds> sites = unbuiltFootprints(topology);
+	const std::vector<FootprintBounds> sites = constructionSiteFootprints(topology);
 	ASSERT_EQ(sites.size(), 1U);
 	EXPECT_TRUE(anyFootprintContains(sites, {2.0F, 2.0F})) << "inside the blueprint";
 	EXPECT_FALSE(anyFootprintContains(sites, {12.0F, 2.0F})) << "inside the built foundation";
+
+	ASSERT_TRUE(topology
+					.commitRemoval(
+						built.id,
+						geometry::Ring{{13000, 0}, {14000, 0}, {14000, 2000}, {13000, 2000}},
+						geometry::Ring{{10000, 0}, {13000, 0}, {13000, 2000}, {14000, 2000}, {14000, 4000}, {10000, 4000}}
+					)
+					.ok());
+	const std::vector<FootprintBounds> withRemoval = constructionSiteFootprints(topology);
+	ASSERT_EQ(withRemoval.size(), 2U);
+	EXPECT_TRUE(anyFootprintContains(withRemoval, {13.5F, 1.0F})) << "the part being removed";
+	EXPECT_FALSE(anyFootprintContains(withRemoval, {12.0F, 2.0F})) << "the floor that stays";
 }

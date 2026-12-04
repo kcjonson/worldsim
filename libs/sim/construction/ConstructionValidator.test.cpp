@@ -1381,12 +1381,180 @@ TEST_F(FoundationModifyValidation, AFoundationMarkedForDemolitionIsRefused) {
 	EXPECT_TRUE(modify(kRightBump, false).ok());
 }
 
-TEST_F(FoundationModifyValidation, ABuiltCutIsRefusedForNow) {
+// A cut on a built foundation is judged like a blueprint's, and the wall over the part is listed.
+TEST_F(FoundationModifyValidation, ABuiltCutIsAcceptedWithTheWallsItTakes) {
 	world.setState(target, FoundationState::Built);
-	EXPECT_EQ(modify(kCornerCut, true).validation.code, ValidationCode::BuiltCannotBeCutYet);
-	EXPECT_EQ(validationReason(ValidationCode::BuiltCannotBeCutYet), "built foundations can't be cut yet");
-	EXPECT_EQ(ConstructionValidator(cfg, world).validateModifyTarget(target, true, &blueprint).code, ValidationCode::BuiltCannotBeCutYet)
-		<< "the state alone refuses it, before any chain";
+	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const SegmentId over =
+		world.commitSegment(geometry::quantize({1.0F, 2.0F}), geometry::quantize({9.0F, 2.0F}), "Wood", "Standard", target, world.version())
+			.id;
+	const SegmentId clear =
+		world.commitSegment(geometry::quantize({1.0F, 8.0F}), geometry::quantize({9.0F, 8.0F}), "Wood", "Standard", target, world.version())
+			.id;
+	ASSERT_NE(clear, kInvalidSegment);
+	EXPECT_TRUE(ConstructionValidator(cfg, world).validateModifyTarget(target, true, &blueprint).ok());
+	const auto result = modify(kCornerCut, true);
+	ASSERT_TRUE(result.ok()) << validationReason(result.validation.code);
+	EXPECT_EQ(result.takenWalls, std::vector<SegmentId>{over}) << "the whole segment, the stretch on the kept floor too";
+	EXPECT_EQ(wallsOutsideOutline(world, target, result.outline), result.takenWalls) << "the one rule the gate reads";
+}
+
+// One change at a time on a built foundation: a pending removal refuses an addition and a second cut, and a pending
+// extension refuses a cut, from the state alone.
+TEST_F(FoundationModifyValidation, APendingChangeRefusesTheNext) {
+	world.setState(target, FoundationState::Built);
+	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const auto cut = modify(kCornerCut, true);
+	ASSERT_TRUE(cut.ok());
+	const RemovalCommitResult removal = world.commitRemoval(target, cut.piece, cut.outline);
+	ASSERT_TRUE(removal.ok());
+	EXPECT_EQ(modify({{0.0F, 6.0F}, {3.0F, 6.0F}, {3.0F, 10.0F}}, true).validation.code, ValidationCode::RemovalPending);
+	EXPECT_EQ(modify(kRightBump, false).validation.code, ValidationCode::RemovalPending);
+	EXPECT_EQ(validationReason(ValidationCode::RemovalPending), "finish the pending removal first");
+
+	ASSERT_TRUE(world.removeRemoval(removal.id));
+	const auto addition = modify(kRightBump, false);
+	ASSERT_TRUE(addition.ok());
+	ASSERT_TRUE(world.commitExtension(target, addition.piece).ok());
+	EXPECT_EQ(modify(kCornerCut, true).validation.code, ValidationCode::ExtensionPending);
+	EXPECT_EQ(ConstructionValidator(cfg, world).validateModifyTarget(target, true, &blueprint).code, ValidationCode::ExtensionPending);
+}
+
+// While the floor of the corner is pending removal, nothing new is drawn on it: a wall's first point there, a segment whose
+// band reaches into it, and a new foundation flush against its outer edge read "being removed". A wall along the cut line on
+// the kept floor and a foundation flush against the kept part are fine.
+TEST_F(FoundationModifyValidation, APartBeingRemovedTakesNothingNew) {
+	world.setState(target, FoundationState::Built);
+	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const auto cut = modify(kCornerCut, true);
+	ASSERT_TRUE(cut.ok());
+	ASSERT_TRUE(world.commitRemoval(target, cut.piece, cut.outline).ok());
+	const assets::ThicknessPreset* standard = ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	ASSERT_NE(standard, nullptr);
+	const ConstructionValidator validator(cfg, world);
+
+	EXPECT_EQ(validator.validateWallPoint({}, {8.5F, 1.0F}, *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_TRUE(validator.validateWallPoint({}, {5.0F, 1.0F}, *standard, target).ok());
+	EXPECT_EQ(validator.validateWallPoint({{5.0F, 1.0F}}, {9.0F, 1.0F}, *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_EQ(validator.validateWallSegment({1.0F, 2.0F}, {9.0F, 2.0F}, *standard, target).code, ValidationCode::BeingRemoved);
+	EXPECT_TRUE(validator.validateWallSegment({6.9F, 0.5F}, {6.9F, 3.5F}, *standard, target).ok()) << "its face on the cut line";
+	EXPECT_EQ(validationReason(ValidationCode::BeingRemoved), "being removed");
+
+	EXPECT_EQ(validator.validateRing(rect(10.0F, 0.0F, 13.0F, 3.0F)).code, ValidationCode::BeingRemoved) << "against the part's side";
+	EXPECT_EQ(validator.validateRing(rect(7.0F, -3.0F, 10.0F, 0.0F)).code, ValidationCode::BeingRemoved) << "below the part";
+	EXPECT_TRUE(validator.validateRing(rect(10.0F, 4.0F, 13.0F, 7.0F)).ok()) << "against the kept part, touching the cut's end";
+	EXPECT_TRUE(validator.validateRing(rect(0.0F, -3.0F, 7.0F, 0.0F)).ok()) << "below the kept part, touching the cut's other end";
+}
+
+// A neighbour already flush against the part keeps that touch: a change on its far side is fine, and only a new touch
+// of the part's outer edge is refused. Once with a square piece, once with a triangle.
+TEST_F(FoundationModifyValidation, ANeighbourAlreadyFlushAgainstThePartMayStillChange) {
+	world.setState(target, FoundationState::Built);
+	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	for (const std::vector<Vec2>& cutChain : {kCornerCut, std::vector<Vec2>{{7.0F, 0.0F}, {10.0F, 3.0F}}}) {
+		SCOPED_TRACE(cutChain.size() == 2 ? "a triangle" : "a square");
+		ConstructionWorld  local;
+		const FoundationId square = local.commitFoundation(rect(0.0F, 0.0F, 10.0F, 10.0F), "Wood").id;
+		const FoundationId beside = local.commitFoundation(rect(10.0F, 0.0F, 20.0F, 10.0F), "Wood").id;
+		const FoundationId apart = local.commitFoundation(rect(5.0F, -10.0F, 15.0F, -5.0F), "Wood").id;
+		for (const FoundationId id : {square, beside, apart}) {
+			local.setState(id, FoundationState::Built);
+		}
+		const auto cut = ConstructionValidator(cfg, local).validateModify(square, millimetres(cutChain), true, &blueprint);
+		ASSERT_TRUE(cut.ok()) << validationReason(cut.validation.code);
+		ASSERT_TRUE(local.commitRemoval(square, cut.piece, cut.outline).ok());
+		const ConstructionValidator validator(cfg, local);
+
+		const auto farSide =
+			validator.validateModify(beside, millimetres({{20.0F, 2.0F}, {24.0F, 2.0F}, {24.0F, 8.0F}, {20.0F, 8.0F}}), false, &blueprint);
+		EXPECT_TRUE(farSide.ok()) << validationReason(farSide.validation.code);
+		// The foundation below grown up against the part's bottom edge touches it for the first time.
+		const auto reaching =
+			validator.validateModify(apart, millimetres({{6.0F, -5.0F}, {6.0F, 0.0F}, {9.0F, 0.0F}, {9.0F, -5.0F}}), false, &blueprint);
+		EXPECT_EQ(reaching.validation.code, ValidationCode::BeingRemoved);
+	}
+}
+
+// The touch is judged as stretches along each outer edge of the part, not sampled points: a neighbour that grows along
+// the edge past where it touched before is refused even when its ends and the edge's middle were touched already, at
+// either end; one that keeps its touch or shrinks it may change.
+TEST_F(FoundationModifyValidation, ANeighbourMayNotLengthenItsTouchOfThePart) {
+	ecs::StructureBlueprint built;
+	built.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const auto setUp = [&](ConstructionWorld& local, const std::vector<Vec2>& cutChain, const std::vector<Vec2>& neighbour) {
+		const FoundationId square = local.commitFoundation(rect(0.0F, 0.0F, 10.0F, 10.0F), "Wood").id;
+		const FoundationId beside = local.commitFoundation(neighbour, "Wood").id;
+		local.setState(square, FoundationState::Built);
+		local.setState(beside, FoundationState::Built);
+		const auto cut = ConstructionValidator(cfg, local).validateModify(square, millimetres(cutChain), true, &built);
+		EXPECT_TRUE(cut.ok()) << validationReason(cut.validation.code);
+		EXPECT_TRUE(local.commitRemoval(square, cut.piece, cut.outline).ok());
+		return beside;
+	};
+	{
+		SCOPED_TRACE("the reviewer's triangle: touching 3 to 5, grown to 7");
+		ConstructionWorld  local;
+		const FoundationId beside = setUp(local, {{3.0F, 0.0F}, {5.0F, 2.0F}, {7.0F, 0.0F}}, rect(-2.0F, -4.0F, 5.0F, 0.0F));
+		const auto		   grown =
+			ConstructionValidator(cfg, local)
+				.validateModify(beside, millimetres({{5.0F, -3.0F}, {7.0F, -3.0F}, {7.0F, 0.0F}, {5.0F, 0.0F}}), false, &built);
+		EXPECT_EQ(grown.validation.code, ValidationCode::BeingRemoved);
+	}
+	{
+		SCOPED_TRACE("a rectangular notch, touched 4 to 6");
+		ConstructionWorld  local;
+		const FoundationId beside = setUp(local, {{1.0F, 0.0F}, {1.0F, 3.0F}, {9.0F, 3.0F}, {9.0F, 0.0F}}, rect(4.0F, -6.0F, 6.0F, 0.0F));
+		const ConstructionValidator validator(cfg, local);
+		const auto					past =
+			validator.validateModify(beside, millimetres({{6.0F, -4.0F}, {7.5F, -4.0F}, {7.5F, 0.0F}, {6.0F, 0.0F}}), false, &built);
+		EXPECT_EQ(past.validation.code, ValidationCode::BeingRemoved) << "past its far end";
+		const auto before =
+			validator.validateModify(beside, millimetres({{4.0F, -4.0F}, {2.5F, -4.0F}, {2.5F, 0.0F}, {4.0F, 0.0F}}), false, &built);
+		EXPECT_EQ(before.validation.code, ValidationCode::BeingRemoved) << "past its near end";
+		const auto elsewhere = validator.validateModify(beside, millimetres({{6.0F, -5.0F}, {5.0F, -5.0F}, {5.0F, -6.0F}}), true, &built);
+		EXPECT_TRUE(elsewhere.ok()) << "its touch kept: " << validationReason(elsewhere.validation.code);
+		const auto shrunk = validator.validateModify(beside, millimetres({{5.0F, 0.0F}, {5.0F, -1.5F}, {6.0F, -1.5F}}), true, &built);
+		EXPECT_TRUE(shrunk.ok()) << "its touch shrunk: " << validationReason(shrunk.validation.code);
+	}
+}
+
+// A wall placed past the tools onto a part already taken off stands off its foundation: re-adding a smaller part does not
+// cover its end, so any later cut takes it, as a wall off its host. One placed by the tool on the re-added part stays.
+TEST_F(FoundationModifyValidation, AWallOffItsFoundationAfterARemovalIsTakenByAnyCut) {
+	const ConstructionValidator validator(cfg, world);
+	ASSERT_EQ(
+		world.reshapeFoundation(
+			target, millimetres({{0.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 5.0F}, {10.0F, 5.0F}, {10.0F, 10.0F}, {0.0F, 10.0F}})
+		),
+		CommitStatus::Ok
+	);
+	world.setState(target, FoundationState::Built);
+	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	const assets::ThicknessPreset* standard = ConstructionRegistry::Get().getThicknessPreset("Wood", "Standard");
+	ASSERT_NE(standard, nullptr);
+	EXPECT_EQ(
+		validator.validateWallSegment({6.1F, 0.5F}, {6.1F, 4.9F}, *standard, target).code, ValidationCode::NotContainedInHostFoundation
+	) << "the tool refuses it: the part is no longer floor";
+	const SegmentId offFloor =
+		world.commitSegment(geometry::quantize({6.1F, 0.5F}), geometry::quantize({6.1F, 4.9F}), "Wood", "Standard", target, world.version())
+			.id;
+
+	const auto addition = validator.validateModify(target, millimetres({{6.0F, 1.0F}, {8.0F, 1.0F}, {8.0F, 5.0F}}), false, &blueprint);
+	ASSERT_TRUE(addition.ok()) << validationReason(addition.validation.code);
+	const FoundationId extension = world.commitExtension(target, addition.piece).id;
+	world.setState(extension, FoundationState::Built);
+	ASSERT_EQ(world.mergeExtension(extension), CommitStatus::Ok);
+	EXPECT_FALSE(bandContainedInRing(geometry::quantize({6.1F, 0.5F}), geometry::quantize({6.1F, 4.9F}), 100, world.get(target)->ring))
+		<< "y 0.5 to 1 is still off the floor";
+	EXPECT_TRUE(validator.validateWallSegment({7.5F, 1.5F}, {7.5F, 4.5F}, *standard, target).ok()) << "the re-added floor takes a wall";
+	const SegmentId onFloor =
+		world.commitSegment(geometry::quantize({7.5F, 1.5F}), geometry::quantize({7.5F, 4.5F}), "Wood", "Standard", target, world.version())
+			.id;
+
+	const auto farCut = validator.validateModify(target, millimetres({{2.0F, 10.0F}, {2.0F, 8.0F}, {0.0F, 8.0F}}), true, &blueprint);
+	ASSERT_TRUE(farCut.ok()) << validationReason(farCut.validation.code);
+	EXPECT_EQ(farCut.takenWalls, std::vector<SegmentId>{offFloor}) << "only the wall that was never on its floor";
+	EXPECT_EQ(std::count(farCut.takenWalls.begin(), farCut.takenWalls.end(), onFloor), 0);
 }
 
 // The extension is the piece alone and the built target is never touched for it: cancelled, the

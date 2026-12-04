@@ -76,6 +76,7 @@
     <drawingColor>#8CC4FFFF</drawingColor>           <!-- placed edges and the segment to the snapped point while it is valid; an invalid one is red -->
     <subtractColor>#B48CFFFF</subtractColor>         <!-- the same for a Modify cut, and the outline the cut would leave -->
     <fillPreviewAlpha>0.15</fillPreviewAlpha>        <!-- in-progress polygon fill tint -->
+    <removalFillAlpha>0.45</removalFillAlpha>        <!-- a part a pending removal is taking off: subtractColor at this alpha over the floor -->
     <bandPreviewAlpha>0.2</bandPreviewAlpha>         <!-- wall-band preview tint -->
     <lineWidth>2.0</lineWidth>                        <!-- committed edges / rubber-band / centerline -->
     <guideWidth>1.5</guideWidth>
