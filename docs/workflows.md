@@ -152,6 +152,9 @@ ctest --test-dir build -C Debug -R sim-tests --output-on-failure
 ctest --test-dir build -C Debug -L heavy -j 4 --output-on-failure
 ```
 
+A test executable also runs by hand from any directory: it finds the checkout it was built in
+from its own location ([testing/README.md](./testing/README.md#where-tests-find-the-repo)).
+
 Note for MSVC test targets: don't add `/Zi` via `target_compile_options` — the presets
 select embedded debug info (`/Z7`) so ccache can cache objects; an explicit `/Zi` overrides
 it and silently disables caching for that target.

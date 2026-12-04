@@ -28,7 +28,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <optional>
@@ -41,6 +41,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 using namespace nav;
 using assets::AssetDefinition;
@@ -64,14 +65,8 @@ using geometry::nav::NavMeshInput;
 
 namespace {
 
-	// Project root from __FILE__: this file lives at <root>/libs/sim/nav/.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p.parent_path().parent_path().parent_path().parent_path();
-	}
-
 	std::string constructionConfigFolder() {
-		return (projectRoot() / "assets" / "config" / "construction").string();
+		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
 	}
 
 	// Doubled signed area in mm^2 (shoelace), exact-ish in double for these sizes.

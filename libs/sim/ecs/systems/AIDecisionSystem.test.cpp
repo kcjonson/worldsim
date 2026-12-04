@@ -88,6 +88,7 @@
 #include <utils/Log.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -104,8 +105,12 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <set>
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ecs::test {
@@ -7535,8 +7540,7 @@ namespace ecs::test {
 	  protected:
 		void SetUp() override {
 			assets::ConstructionRegistry::Get().clear();
-			const std::filesystem::path root =
-				std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
+			const std::filesystem::path root = test_support::repoRoot();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 			AIDecisionFirstMeshTest::SetUp();
 		}

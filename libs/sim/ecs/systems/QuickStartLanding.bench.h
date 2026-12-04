@@ -9,12 +9,9 @@
 #include <benchmark/benchmark.h>
 #include <glm/vec2.hpp>
 
-#include <filesystem>
 #include <memory>
 
 namespace bench {
-
-	std::filesystem::path projectRoot();
 
 	struct QuickStartLanding {
 		std::shared_ptr<const worldgen::GeneratedWorld> planet;

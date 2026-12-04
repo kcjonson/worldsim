@@ -1,0 +1,1 @@
+The top of a worldsim checkout. Tests and benchmarks walk up from their executable to this file to find the repo (libs/test-support).

@@ -11,6 +11,7 @@
 
 #include <conditions/ConditionVocabulary.h>
 #include <conditions/RowConditions.h>
+#include <test-support/RepoRoot.h>
 
 #include <assets/CreatureConfigFiles.h>
 #include <assets/EntryLoader.h>
@@ -30,10 +31,7 @@
 namespace ecs::testing {
 
 	inline std::filesystem::path repoConfig() {
-		// <root>/libs/sim/ecs/ShippedConfig.test.h -> <root>/assets/config. Normalized first: included as
-		// "../ShippedConfig.test.h", __FILE__ can keep the "..".
-		return std::filesystem::path(__FILE__).lexically_normal().parent_path().parent_path().parent_path().parent_path() / "assets" /
-			   "config";
+		return test_support::repoRoot() / "assets" / "config";
 	}
 
 	inline std::filesystem::path repoHuman() {

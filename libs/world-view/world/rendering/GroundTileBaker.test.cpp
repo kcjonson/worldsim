@@ -23,15 +23,17 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace worldview;
 
@@ -79,19 +81,8 @@ namespace {
 	};
 
 	struct TempDir {
-		fs::path root;
-
-		TempDir() {
-			static std::atomic<int> counter{0};
-			root = fs::temp_directory_path() / ("ground_bake_" + std::to_string(counter++) + "_" + std::to_string(std::rand()));
-			fs::create_directories(root);
-		}
-		~TempDir() {
-			std::error_code ec;
-			fs::remove_all(root, ec);
-		}
-		TempDir(const TempDir&) = delete;
-		TempDir& operator=(const TempDir&) = delete;
+		test_support::TempFolder temporary{"ground-bake"};
+		fs::path				 root = temporary.path();
 
 		void write(const std::string& relPath, const std::string& content) const {
 			const fs::path p = root / relPath;

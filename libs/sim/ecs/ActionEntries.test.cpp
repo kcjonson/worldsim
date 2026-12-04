@@ -10,14 +10,19 @@
 #include <assets/ShippedEntries.test.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <random>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace ecs::test {
@@ -27,19 +32,17 @@ namespace ecs::test {
 		/// The shipped behaviors, actions, and facts copied under a fresh temp root, for a case to change one thing in.
 		class ActionEntriesTest : public ::testing::Test {
 		  protected:
+			/// A test that tries several changes calls this again for each, and gets a fresh root each time.
 			void SetUp() override {
-				root = std::filesystem::temp_directory_path() / ("worldsim-action-entries-" + std::to_string(std::random_device{}()) + "-" +
-																 ::testing::UnitTest::GetInstance()->current_test_info()->name());
-				const std::filesystem::path shipped = assets::testing::shippedRepoRoot() / "assets" / "config";
-				std::filesystem::create_directories(root);
+				temporary.emplace("action-entries");
+				root = temporary->path();
+				const std::filesystem::path shipped = test_support::repoRoot() / "assets" / "config";
 				for (const char* folder : {"behaviors", "actions", "facts"}) {
 					std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);
 				}
 				std::filesystem::create_directories(root / "work");
 				std::filesystem::create_directories(root / "orders");
 			}
-
-			void TearDown() override { std::filesystem::remove_all(root); }
 
 			void write(const std::string& relative, const std::string& body) const {
 				std::filesystem::create_directories((root / relative).parent_path());
@@ -72,7 +75,8 @@ namespace ecs::test {
 			/// The resolver's load over the library in the temp root.
 			[[nodiscard]] ActionEntriesLoad resolved() const { return resolveActionEntries(loaded()); }
 
-			std::filesystem::path root;
+			std::optional<test_support::TempFolder> temporary;
+			std::filesystem::path					root;
 		};
 
 		/// One field-by-field expectation of an action's resolved values, its rows as `describe` writes them.
@@ -435,7 +439,6 @@ namespace ecs::test {
 		};
 		for (const Case& tried : cases) {
 			SCOPED_TRACE(tried.file + ": " + tried.from + " -> " + tried.to);
-			TearDown();
 			SetUp();
 			write(
 				"behaviors/test/mojo.xml",
@@ -446,7 +449,6 @@ namespace ecs::test {
 		}
 
 		// A restore may move any need a behavior brings, one NeedType does not name included.
-		TearDown();
 		SetUp();
 		write(
 			"behaviors/test/mojo.xml",

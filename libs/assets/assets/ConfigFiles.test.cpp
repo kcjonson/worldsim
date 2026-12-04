@@ -3,6 +3,7 @@
 #include "assets/ConfigFiles.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <filesystem>
 #include <fstream>
@@ -13,15 +14,6 @@ namespace {
 
 	class ConfigFilesTest : public ::testing::Test {
 	  protected:
-		void SetUp() override {
-			folder = std::filesystem::temp_directory_path() /
-					 ("worldsim-config-files-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-			std::filesystem::remove_all(folder);
-			std::filesystem::create_directories(folder);
-		}
-
-		void TearDown() override { std::filesystem::remove_all(folder); }
-
 		void touch(const std::string& name) {
 			std::filesystem::create_directories((folder / name).parent_path());
 			std::ofstream file(folder / name);
@@ -35,7 +27,8 @@ namespace {
 			return names;
 		}
 
-		std::filesystem::path folder;
+		test_support::TempFolder temporary{"config-files"};
+		std::filesystem::path	 folder = temporary.path();
 	};
 
 } // namespace

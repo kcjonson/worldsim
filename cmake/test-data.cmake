@@ -1,3 +1,15 @@
+# worldsim_add_test(<name> <command> [<argument>...])
+# add_test for a test or benchmark executable, run from the build root. Every entry gets the same
+# working directory, and nothing is staged there: on a single-config generator a test's own build
+# folder can hold what an app stages beside its executable (apps/world-sim has the game's assets,
+# fonts and planet), which a resource lookup that falls back to the working directory would find.
+# No test finds the repo's files through the working directory: test-support/RepoRoot.h finds the
+# checkout from the executable.
+
+function(worldsim_add_test name)
+    add_test(NAME ${name} COMMAND ${ARGN} WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+endfunction()
+
 # worldsim_test_data(<test> <dir>...)
 # The source directories a test reads at run time, relative to the repo root (assets, fonts). CI's
 # test selection (scripts/ci/test-select.mjs) keys the test on their content, and finds them in the

@@ -6,14 +6,16 @@
 
 #include <gtest/gtest.h>
 #include <pugixml.hpp>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
-#include <atomic>
-#include <cstdio>
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <random>
 #include <string>
+#include <utility>
 
 using namespace assets;
 
@@ -23,20 +25,8 @@ using namespace assets;
 
 namespace {
 
-	// Derive the project root from __FILE__ at compile time.
-	// This file lives at <root>/libs/assets/assets/ConstructionRegistry.test.cpp.
-	// Walk up three directories to reach the project root.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__; // absolute path to this source file
-		return p
-			.parent_path()	// libs/assets/assets
-			.parent_path()	// libs/assets
-			.parent_path()	// libs
-			.parent_path(); // project root
-	}
-
 	std::filesystem::path constructionConfigFolder() {
-		return projectRoot() / "assets" / "config" / "construction";
+		return test_support::repoRoot() / "assets" / "config" / "construction";
 	}
 
 } // namespace
@@ -55,24 +45,11 @@ class ConstructionRegistryTest : public ::testing::Test {
 	void TearDown() override {
 		ConstructionRegistry::Get().clear();
 		ConfigValidator::clearErrors();
-		for (const auto& f : tempFiles) {
-			std::remove(f.c_str());
-		}
-		tempFiles.clear();
 	}
 
 	std::string writeTempFile(const std::string& content, const std::string& suffix) {
-		static const std::string token = [] {
-			std::random_device rd;
-			return std::to_string(rd()) + "_" + std::to_string(rd());
-		}();
-		static std::atomic<int> counter{0};
-		std::filesystem::path	path =
-			std::filesystem::temp_directory_path() / ("construction_" + token + "_" + std::to_string(counter++) + suffix);
-		std::ofstream f(path);
-		f << content;
-		f.close();
-		tempFiles.push_back(path.string());
+		const std::filesystem::path path = temporary.path() / ("file-" + std::to_string(filesWritten++) + suffix);
+		std::ofstream(path) << content;
 		return path.string();
 	}
 
@@ -117,7 +94,8 @@ class ConstructionRegistryTest : public ::testing::Test {
 		ConfigValidator::clearErrors();
 	}
 
-	std::vector<std::string> tempFiles;
+	test_support::TempFolder temporary{"construction-registry"};
+	int						 filesWritten = 0;
 };
 
 // ---------------------------------------------------------------------------

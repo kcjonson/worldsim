@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startLoadSampler, startProcessWatch, voidReasons } from './capture.mjs';
 
 const kToMs = { ns: 1e-6, us: 1e-3, ms: 1, s: 1e3 };
@@ -19,16 +20,79 @@ export function benchArguments({ report, repetitions, filter }) {
 	return args;
 }
 
-// A benchmark's definitions are read from ..\assets, relative to the directory it runs in (the
-// exe's). A bench snapshot keeps the exe in <sha>/<target>-benchmarks/, so its assets are <sha>/assets/; an
-// exe in a build tree has build/libs/<target>/assets.
-export const assetsBesideExe = (exe) => path.join(path.dirname(path.resolve(exe)), '..', 'assets');
+// The file that marks the top of a checkout. A benchmark reads <root>/assets, <root> being the nearest
+// folder above its exe that holds the marker: for an exe in a build tree, the checkout it was built in.
+// The name is the C++ constant's, read from where it is defined, so the script and the executables cannot disagree.
+const kRepoRootSource = fileURLToPath(new URL('../../libs/test-support/test-support/RepoRoot.cpp', import.meta.url));
+export const kRepoRootMarker = (() => {
+	const found = /\bkRepoRootMarker\[\]\s*=\s*"([^"]+)"/.exec(fs.readFileSync(kRepoRootSource, 'utf8'));
+	if (!found) throw new Error(`no kRepoRootMarker in ${kRepoRootSource}`);
+	return found[1];
+})();
 
-// Copy the checkout's assets/ to where the exe's ..\assets resolves: files copied (never linked into
-// a build directory the batch may delete), planets left out, since the planet comes from WORLDSIM_PLANET.
-export function stageBenchAssets(from, to) {
+// Whether the exe finds its root by the marker. The marker's name is an array with external linkage in
+// RepoRoot.cpp, so it is whole, as plain bytes, in every executable that calls test_support::repoRoot();
+// one without it was built before that and reads ..\assets from its working directory instead.
+export const findsRootByMarker = (exe) => fs.readFileSync(exe).includes(Buffer.from(kRepoRootMarker, 'latin1'));
+
+// Why a session's own exe is not run where it stands, or null when it can be. readsAssets: its
+// benchmarks read assets/. Without the second refusal an older exe of such a target would run, load a
+// folder that is not there, and report times for it. Which checkout the exe stands in is not checked:
+// it reads that checkout's assets/, so one checkout's script can time another worktree's build. An exe
+// in a snapshot folder is still a snapshot's, and is held to the snapshot's own root.
+export function exeRefusal(exe, readsAssets) {
+	const unstaged = snapshotRefusal(exe);
+	if (unstaged !== null) return unstaged;
+	if (repoRootAbove(exe) === null) return `${exe} is not inside a checkout (no ${kRepoRootMarker} in any folder above it), so it has no assets/ to read`;
+	if (readsAssets && !findsRootByMarker(exe)) {
+		return `${exe} does not hold the name ${kRepoRootMarker}, so it was built before benchmarks found assets/ by it and would time loading a folder that is not there: rebuild it from a commit that has libs/test-support. `
+			+ `If it was built from one, its toolchain has not kept kRepoRootMarker (RepoRoot.cpp) whole in the file, and findsRootByMarker (scripts/perf/bench.mjs) is what to fix`;
+	}
+	return null;
+}
+
+// The nearest folder above the exe that holds the marker, or null when none does
+export function repoRootAbove(exe) {
+	let folder = path.dirname(path.resolve(exe));
+	for (;;) {
+		if (fs.existsSync(path.join(folder, kRepoRootMarker))) return folder;
+		const parent = path.dirname(folder);
+		if (parent === folder) return null;
+		folder = parent;
+	}
+}
+
+// The folder bench snapshots are kept in, under the main checkout's perf-results/nightly/
+export const kSnapshotsFolder = 'bench-builds';
+
+// A bench snapshot keeps the exe in <kSnapshotsFolder>/<sha>/<target>-benchmarks/, so <sha>/ is its root.
+export const snapshotRoot = (exe) => path.dirname(path.dirname(path.resolve(exe)));
+
+// An exe that sits where snapshots are kept is a snapshot's, whoever launches it and how
+export const isSnapshotExe = (exe) => path.basename(path.dirname(snapshotRoot(exe))) === kSnapshotsFolder;
+
+// Why a snapshot's exe is not launched, or null when it can be (and for an exe that is no snapshot's).
+// Snapshots sit inside the main checkout, which has a marker of its own: a snapshot without its marker,
+// never staged or caught halfway through staging, would not fail, it would time the main checkout's
+// live assets/ under the SHA's name.
+export function snapshotRefusal(exe) {
+	if (!isSnapshotExe(exe)) return null;
+	const root = snapshotRoot(exe);
+	const found = repoRootAbove(exe);
+	if (found === root) return null;
+	return `${path.resolve(exe)} is a snapshot's and must read the assets under ${root}, but the root above it is ${found ?? 'missing (no marker in any folder above it)'}: the snapshot is not staged`;
+}
+
+// Make a folder a snapshot's root: the SHA's assets/ copied to <root>/assets (never linked into a build
+// directory the batch may delete; planets left out, since the planet comes from WORLDSIM_PLANET), then
+// the marker, which is written last and so also says the copy finished. An exe built before the marker
+// existed reads ..\assets from the directory it runs in, its own, which is the same folder.
+export function stageSnapshotRoot(assets, root) {
+	const to = path.join(root, 'assets');
+	fs.rmSync(path.join(root, kRepoRootMarker), { force: true });
 	fs.rmSync(to, { recursive: true, force: true });
-	fs.cpSync(from, to, { recursive: true, filter: (source) => path.relative(from, source).split(path.sep)[0] !== 'planets' });
+	fs.cpSync(assets, to, { recursive: true, filter: (source) => path.relative(assets, source).split(path.sep)[0] !== 'planets' });
+	fs.writeFileSync(path.join(root, kRepoRootMarker), '');
 }
 
 // The timed benchmarks and the skipped ones of a Google Benchmark JSON report. With repetitions
@@ -54,10 +118,16 @@ export function readReport(json, repetitions) {
 
 // Answers { executable, when, void, voidReasons, benchmarks: [{ name, realTimeMs, cpuTimeMs, iterations }], skipped, samples }.
 // realTimeMs is the one compared: the planet pipeline benchmark works on another thread.
+// An exe in a snapshot folder is launched only when the root above it is the snapshot's own (snapshotRefusal), whichever
+// command asked; any other exe reads the checkout it stands in.
 // planet is the .wsplanet the planet-reading benchmarks load (WORLDSIM_PLANET), set for every target.
 // repetitions: a target whose benchmarks are one cold iteration each needs several, or a run has no noise to judge by.
 // stopAt: a Date; a run still going then is killed and throws, so the night counts it missing.
 export async function runBenchmarks({ exe, planet, repetitions = 1, filter, stopAt, log = console.log }) {
+	const unstaged = snapshotRefusal(exe);
+	if (unstaged !== null) throw new Error(unstaged);
+	// Before the spawn: a missing exe would otherwise start the load watch and fail two seconds in
+	if (!fs.existsSync(exe)) throw new Error(`${path.resolve(exe)} does not exist`);
 	const report = path.join(os.tmpdir(), `bench-${process.pid}-${Date.now()}.json`);
 	const args = benchArguments({ report, repetitions, filter });
 	const child = spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore', env: { ...process.env, WORLDSIM_PLANET: planet } });

@@ -9,6 +9,7 @@
 #include <vector/Types.h>
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
@@ -114,7 +115,8 @@ namespace assets {
 	// The loader reads <ageClasses> and the placement scale range, and refuses a block that
 	// breaks the schema, leaving the def as it would be without it.
 	TEST(TreeTraits, LoaderReadsAgeClassesAndScale) {
-		const std::filesystem::path xml = std::filesystem::temp_directory_path() / "tree_traits_loader_test.xml";
+		const test_support::TempFolder temporary("tree-traits");
+		const std::filesystem::path	   xml = temporary.path() / "tree_traits_loader_test.xml";
 		std::ofstream(xml) << R"(<AssetDefinitions>
   <AssetDef><defName>Aged</defName>
     <placement><scale min="0.93" max="1.07"/></placement>
@@ -131,7 +133,6 @@ namespace assets {
 		AssetRegistry& registry = AssetRegistry::Get();
 		registry.clear();
 		ASSERT_TRUE(registry.loadDefinitions(xml.string(), assets::AssetChecks::Game));
-		std::filesystem::remove(xml);
 
 		const AssetDefinition* aged = registry.getDefinition("Aged");
 		ASSERT_NE(aged, nullptr);

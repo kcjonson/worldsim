@@ -26,15 +26,20 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <filesystem>
+#include <cstdint>
+#include <cstdio>
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 using namespace ecs;
 using geometry::Vec2i64;
@@ -92,11 +97,6 @@ namespace {
 			ASSERT_EQ(visibility.seenArea().shapesPending(), 0U);
 		}
 	};
-
-	std::filesystem::path projectRoot() {
-		std::filesystem::path path = __FILE__;
-		return path.parent_path().parent_path().parent_path().parent_path().parent_path();
-	}
 
 	void buildWall(construction::ConstructionWorld& walls, Vec2i64 from, Vec2i64 to) {
 		const construction::SegmentCommitResult result =
@@ -237,7 +237,7 @@ TEST(PlayerVisibilitySystem, LandingAndACoveredLeg) {
 // Walking the same way again registers nothing.
 TEST(PlayerVisibilitySystem, IndoorPolygonsEnterSkirtedAndTheWallJoins) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {0, 0}, {0, 10000});
 
@@ -305,7 +305,7 @@ TEST(PlayerVisibilitySystem, IndoorPolygonsEnterSkirtedAndTheWallJoins) {
 // seen, and the junction goes in with it.
 TEST(PlayerVisibilitySystem, CornerJunctionJoinsWithEitherWall) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {0, 0}, {10000, 0});
 	buildWall(walls, {10000, 0}, {10000, 60000});
@@ -399,7 +399,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptOnAWobblingPath) {
 // no sweep crosses it.
 TEST(PlayerVisibilitySystem, JumpWithWallsInSightDoesNotBridge) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {0, 0}, {0, 10000});
 
@@ -425,7 +425,7 @@ TEST(PlayerVisibilitySystem, JumpWithWallsInSightDoesNotBridge) {
 // Through the walk's sweeps and pieces, and once all is committed, the seen boxes hold the record.
 TEST(PlayerVisibilitySystem, DrawnVisibleInSeenInSweptPastADoorway) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {-20000, 0}, {-500, 0});
 	buildWall(walls, {500, 0}, {20000, 0});
@@ -532,7 +532,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleOutdoorsIsTheDiscRoundWhereHeStands) {
 // wall's face stays where it is.
 TEST(PlayerVisibilitySystem, DrawnVisibleWithWallsInSightMovesWithHim) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {3000, -40000}, {3000, 40000});
 
@@ -562,7 +562,7 @@ TEST(PlayerVisibilitySystem, DrawnVisibleWithWallsInSightMovesWithHim) {
 // in the open every side; beside a wall every side on the disc and none along the wall's face.
 TEST(PlayerVisibilitySystem, DrawnRimSidesAreTheDiscsAndNotTheWallFace) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {3000, -40000}, {3000, 40000});
 
@@ -605,7 +605,7 @@ TEST(PlayerVisibilitySystem, DrawnRimSidesAreTheDiscsAndNotTheWallFace) {
 // of the wall, square-ended at the corners.
 TEST(PlayerVisibilitySystem, DrawnRimSidesSkipARoomsOuterFace) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {21000, 5000}, {28000, 5000});
 	buildWall(walls, {28000, 5000}, {28000, 10000});
@@ -672,7 +672,7 @@ namespace {
 // though the clips step its ends off the face's line, here by up to 3 mm, past the 2 mm one edge allowed.
 TEST(PlayerVisibilitySystem, AFaceCutShortByTheRimInTheOpenIsNotRim) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	double mostOffMm = 0.0;
 	for (int heading = 0; heading < 12; ++heading) {
 		const double	 angle = 0.13 * static_cast<double>(heading);
@@ -711,7 +711,7 @@ TEST(PlayerVisibilitySystem, AFaceCutShortByTheRimInTheOpenIsNotRim) {
 // deeper than kSeenSweepSpacingMm, where vision's 0.5 m rebuilds alone left half-metre teeth there.
 TEST(PlayerVisibilitySystem, SeenEdgePastAShadowIsSweptNotStepped) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {0, 2000}, {0, 20000});
 
@@ -770,7 +770,7 @@ TEST(PlayerVisibilitySystem, SeenEdgePastAShadowIsSweptNotStepped) {
 // removed everything pending is committed.
 TEST(PlayerVisibilitySystem, SeenNeverShrinksTowardAWideningShadow) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	construction::ConstructionWorld walls;
 	buildWall(walls, {0, 2000}, {0, 20000});
 
@@ -1247,7 +1247,7 @@ TEST(PlayerVisibilitySystem, ASeenTallBodysFootprintIsSeenGround) {
 // on the polygon path builds no sweep point; with an opaque wall in reach as well, the walk is swept.
 TEST(PlayerVisibilitySystem, OnlyAnOpaqueWallInReachSweepsThePolygonPath) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	const auto sweptWalkingPast = [](bool wall) {
 		construction::ConstructionWorld walls;
 		if (wall) {
@@ -1279,7 +1279,7 @@ TEST(PlayerVisibilitySystem, OnlyAnOpaqueWallInReachSweepsThePolygonPath) {
 // than a few ticks to be cut, and everything drains once they stop.
 TEST(PlayerVisibilitySystem, SweepBesideAWallIsBoundedAndHoldsNothingBack) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	for (const GameSpeed speed : {GameSpeed::Normal, GameSpeed::VeryFast}) {
 		construction::ConstructionWorld walls;
 		buildWall(walls, {-60000, 6000}, {220000, 6000});
@@ -1448,7 +1448,7 @@ TEST(PlayerVisibilitySystem, ATallBodyPastTheForestRimIsNotSeenGround) {
 // a body face though the clips step its ends off the face's line.
 TEST(PlayerVisibilitySystem, AFaceCutShortByTheForestRimIsNotRim) {
 	assets::ConstructionRegistry::Get().clear();
-	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+	ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 	const glm::dvec2				start{6000.0, -40000.0};
 	const glm::dvec2				end{12000.0, 40000.0};
 	const glm::dvec2				along = glm::normalize(end - start);
