@@ -738,7 +738,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 ### Phase 5
 
-33. Place packaged (WOR-1091).
+33. Place packaged (WOR-1091, PR 597).
     - Built: the work entry, `install`, the set-down hands rule, `have` met by a packaged thing at its
       target.
     - Deleted: `evaluatePlacePackagedOptions`, `startPlacePackagedAction`, `setDownUnplacedFurniture`,
