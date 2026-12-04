@@ -4,11 +4,15 @@
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Mood.h>
+#include <ecs/components/StructureBlueprint.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <variant>
+#include <vector>
 
 namespace world_sim {
 
@@ -41,6 +45,46 @@ namespace world_sim {
 		world.getComponent<ecs::Mood>(colonist)->value = 11.9F;
 		content = adaptColonistStatus(world, colonist);
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
+	}
+
+	namespace {
+
+		bool offersModify(const PanelContent& content) {
+			return std::any_of(content.slots.begin(), content.slots.end(), [](const InfoSlot& slot) {
+				const auto* button = std::get_if<ActionButtonSlot>(&slot);
+				return button != nullptr && button->label == "Modify";
+			});
+		}
+
+	} // namespace
+
+	// Modify is on a blueprint and a built foundation, and left out while it is being demolished and on
+	// a pending extension's own panel.
+	TEST_F(SelectionAdapterTest, TheFoundationPanelOffersModifyButNotWhileDemolishingOrOnAnExtension) {
+		construction::ConstructionWorld topology;
+		const auto						foundation =
+			topology.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}}, "Wood");
+		ASSERT_TRUE(foundation.ok());
+		const ecs::EntityID entity = world.createEntity();
+		world.addComponent<ecs::StructureBlueprint>(entity, ecs::StructureBlueprint{});
+		topology.setEntity(foundation.id, entity);
+		const FoundationActions actions{.onModify = [] {}};
+
+		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions))) << "a blueprint";
+		world.getComponent<ecs::StructureBlueprint>(entity)->demolishing = true;
+		EXPECT_FALSE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions))) << "a blueprint being demolished";
+		world.getComponent<ecs::StructureBlueprint>(entity)->demolishing = false;
+
+		topology.setState(foundation.id, construction::FoundationState::Built);
+		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions))) << "built";
+		const auto extension =
+			topology.commitExtension(foundation.id, geometry::Ring{{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}});
+		ASSERT_TRUE(extension.ok());
+		EXPECT_TRUE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions)))
+			<< "built, an extension pending: the tool says so";
+		EXPECT_FALSE(offersModify(adaptFoundation(world, topology, {extension.id}, actions))) << "the extension's own panel";
+		world.getComponent<ecs::StructureBlueprint>(entity)->demolishing = true;
+		EXPECT_FALSE(offersModify(adaptFoundation(world, topology, {foundation.id}, actions))) << "built, being demolished";
 	}
 
 } // namespace world_sim

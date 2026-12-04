@@ -80,17 +80,15 @@ using ResourceQueryCallback = std::function<std::optional<uint32_t>(const std::s
 struct FoundationActions {
 	std::function<void()> onDemolish;		  ///< Plain Demolish
 	std::function<void()> onDemolishBuilding; ///< Cascade Demolish building
-	std::function<void()> onAdd;			  ///< Activate the Add tool
-	std::function<void()> onSubtract;		  ///< Activate the Subtract tool
+	std::function<void()> onModify;			  ///< Activate Modify on the foundation
 };
 
 /// Convert a selected construction foundation into panel content.
 /// Pulls material/area/state from the ConstructionWorld and build progress from
 /// the ECS StructureBlueprint on the foundation's mirror entity. Buttons are
 /// conditional (ActionButtonSlot has no disabled flag, so a button that doesn't
-/// apply is left out or swapped): Add while the foundation is an editable
-/// blueprint or Built with no pending extension and no demolish order, Subtract only on an editable
-/// blueprint, and "Demolish building" (the cascade) in place of "Demolish" while
+/// apply is left out or swapped): Modify on a blueprint or a Built foundation, but
+/// not on one being demolished or on a pending extension, and "Demolish building" (the cascade) in place of "Demolish" while
 /// walls stand on it or its pending extension. An extension blueprint names the
 /// foundation it merges into.
 /// @param world ECS world (for the blueprint component).

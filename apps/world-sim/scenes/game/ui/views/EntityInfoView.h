@@ -55,8 +55,7 @@ namespace world_sim {
 			EntityInfoModel::ResourceQueryCallback queryResources;
 			std::function<void()>				   onDemolishFoundation;
 			std::function<void()>				   onDemolishBuilding;
-			std::function<void()>				   onAddToFoundation;
-			std::function<void()>				   onSubtractFromFoundation;
+			std::function<void()>				   onModifyFoundation;
 			std::function<void()>				   onDemolishWallSegment;
 			std::function<void()>				   onDemolishOpening;
 		};

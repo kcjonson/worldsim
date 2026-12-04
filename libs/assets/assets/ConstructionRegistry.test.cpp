@@ -152,6 +152,9 @@ TEST_F(ConstructionRegistryTest, Rendering_RealFileValues) {
 	EXPECT_FLOAT_EQ(r.preview.rightAngleMarkerPx, 8.0F);
 	EXPECT_FLOAT_EQ(r.preview.guideCrossingDotPx, 3.0F);
 	EXPECT_FLOAT_EQ(r.preview.cursorRadiusPx, 6.0F);
+	EXPECT_NEAR(r.preview.subtractColor.r, 0xB4 / 255.0F, 0.001F);
+	EXPECT_NEAR(r.preview.subtractColor.g, 0x8C / 255.0F, 0.001F);
+	EXPECT_FLOAT_EQ(r.preview.subtractColor.a, 1.0F);
 
 	// Glass color parsed from "#8FCCF2B8" (0x8F/255 ~= 0.56, 0xB8/255 ~= 0.72).
 	EXPECT_NEAR(r.opening.glassColor.r, 0.56F, 0.01F);
@@ -800,6 +803,7 @@ TEST_F(ConstructionRegistryTest, Validation_RejectsOutOfRangeLookKeys) {
 	expectLookRejected("<guideOpacity>1.5</guideOpacity>", "guideOpacity");
 	expectLookRejected("<guideLabelPx>0</guideLabelPx>", "guideLabelPx");
 	expectLookRejected("<guideDistanceDecimals>9</guideDistanceDecimals>", "guideDistanceDecimals");
+	expectLookRejected("<subtractColor>#B48CFF80</subtractColor>", "subtractColor");
 }
 
 TEST_F(ConstructionRegistryTest, LoadFromMissingFolder_ReturnsFalse) {

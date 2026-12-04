@@ -136,7 +136,7 @@ namespace ecs {
 			return recorded;
 		}
 
-		/// True while the footprint may still be reshaped (foundation Add / Subtract in
+		/// True while the footprint may still be reshaped (foundation Modify in
 		/// place): nothing delivered, no work done, not being torn down. Design: a
 		/// blueprint is editable until the first material is delivered.
 		[[nodiscard]] bool shapeEditable() const {
