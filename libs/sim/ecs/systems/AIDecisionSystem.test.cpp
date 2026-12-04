@@ -3725,7 +3725,6 @@ namespace ecs::test {
 		// Unit test: Verify chainStep tracks phase transitions correctly.
 		// In the full system, ActionSystem increments chainStep when:
 		// - Haul: Pickup completes → chainStep 0→1
-		// - PlacePackaged: PickupPackaged completes → chainStep 0→1
 		auto colonist = createColonist({0.0F, 0.0F});
 
 		auto* task = getTask(colonist);

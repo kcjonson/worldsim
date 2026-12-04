@@ -223,9 +223,6 @@ namespace world_sim {
 							case ecs::TaskType::Deconstruct:
 								dest = "structure";
 								break;
-							case ecs::TaskType::PlacePackaged:
-								dest = "placement";
-								break;
 							case ecs::TaskType::Harvest:
 								dest = "resource";
 								break;
@@ -261,9 +258,6 @@ namespace world_sim {
 						break;
 					case ecs::TaskType::Deconstruct:
 						bioData.currentTask = "Deconstructing";
-						break;
-					case ecs::TaskType::PlacePackaged:
-						bioData.currentTask = "Placing item";
 						break;
 					case ecs::TaskType::Harvest:
 						bioData.currentTask = "Harvesting";

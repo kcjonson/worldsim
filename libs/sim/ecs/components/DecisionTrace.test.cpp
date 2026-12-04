@@ -3,6 +3,7 @@
 
 #include "DecisionTrace.h"
 
+#include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "Appearance.h"
 #include "Colonist.h"
@@ -39,6 +40,7 @@ namespace ecs::test {
 		}
 
 		void TearDown() override {
+			GoalTaskRegistry::Get().clear();
 			assets::RecipeRegistry::Get().clear();
 			assets::AssetRegistry::Get().clearDefinitions();
 		}
@@ -85,10 +87,15 @@ namespace ecs::test {
 
 		const EntityID crate = world.createEntity();
 		world.addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		GoalTask placement;
+		placement.type = GoalType::PlacePackaged;
+		placement.destinationEntity = crate;
 		EvaluatedOption place;
-		place.taskType = TaskType::PlacePackaged;
-		place.placePackagedEntityId = crate;
+		place.taskType = TaskType::Chain;
+		place.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(placement));
+		place.status = OptionStatus::Available;
 		place.reason = "Placing {}";
+		place.wholeReason = true;
 		EXPECT_EQ(describeOption(world, place), "Placing Crate");
 	}
 

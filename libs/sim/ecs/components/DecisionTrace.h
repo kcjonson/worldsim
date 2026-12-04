@@ -72,13 +72,6 @@ namespace ecs {
 		uint64_t				 haulGoalId = 0;		  // Goal being fulfilled
 		bool					 haulFromInventory = false; // Source is colonist inventory (craft-material haul)
 
-		// PlacePackaged-specific fields (for PlacePackaged tasks)
-		uint64_t				 placePackagedEntityId = 0; // Entity ID of packaged item
-		bool					 carryingPackaged = false;	// The colonist already carries it: committed delivery (committed_work)
-		std::optional<glm::vec2> placeSourcePosition;		// Where the packaged item is
-		std::optional<glm::vec2> placeTargetPosition;		// Where to place it
-		std::optional<float>	 placeTargetRotation;		// The turn to place it at; unset keeps its own
-
 		// Harvest-specific fields (for Harvest tasks)
 		uint64_t harvestTargetKey = 0;	 // Memory key of the harvestable (tree, bush), not an ECS id
 		uint64_t harvestGoalId = 0;			 // Goal being fulfilled
@@ -168,7 +161,8 @@ namespace ecs {
 		// A need's option: where what it uses comes from ("from inventory", "harvest", "from a pile", "from storage"),
 		// shown after the need while it can be done.
 		const char* fromWhere = "";
-		// The reason is the option's whole text, an idle row's own for its status, with nothing added but a holder.
+		// The reason is the option's whole text, an idle row's own for its status or a work entry's own, with nothing added
+		// but a holder; a work entry's `{}` names the thing its goal works on.
 		bool wholeReason = false;
 
 		// Reserved: the highest-ranked other colonist whose claim holds the target.

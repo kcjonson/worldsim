@@ -788,6 +788,28 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 
 // --- Work ------------------------------------------------------------------------------------------------
 
+TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
+	write("config/work/placing.xml", R"(<colonyWork>
+  <category id="hauling" label="Hauling" order="6"/>
+  <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
+    <chain id="walk"/>
+  </work>
+  <work id="plain" goal="place_packaged" category="hauling" rung="opportunistic_work"><chain id="walk"/></work>
+  <chain id="walk"><go to="destination"/></chain>
+</colonyWork>)");
+
+	const EntryLibrary& library = clean().library;
+	ASSERT_TRUE(library.findWork("place").valid() && library.findWork("plain").valid());
+	const WorkEntry& place = library.work[library.findWork("place").index];
+	EXPECT_EQ(place.label, "Placing {}");
+	EXPECT_EQ(place.carrying, "Delivering {}");
+	EXPECT_EQ(place.card, "Placing");
+	EXPECT_FALSE(place.ages);
+	const WorkEntry& plain = library.work[library.findWork("plain").index];
+	EXPECT_TRUE(plain.label.empty() && plain.carrying.empty() && plain.card.empty());
+	EXPECT_TRUE(plain.ages);
+}
+
 TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
 	write("config/actions/shared.xml", kSharedActions);
 	write("config/work/hauling.xml", R"(<colonyWork>

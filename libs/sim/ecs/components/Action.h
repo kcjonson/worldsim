@@ -57,10 +57,6 @@ namespace ecs {
 		Build,		 // Advancing construction work on a blueprint (UnderConstruction phase)
 		Deconstruct, // Tearing down a structure (mirrors Build, counts work down)
 
-		// Placement Actions
-		PickupPackaged, // Clear hands + pick up 2-handed packaged item
-		PlacePackaged,	// Place packaged item at target location
-
 		// A chain's `do` step: any action entry, started by the one chain start path with no factory
 		Chain,
 	};
@@ -241,16 +237,16 @@ namespace ecs {
 		bool deliverToCraftStation = false;
 	};
 
-	/// Effect for placing packaged items at target locations.
-	/// Moves entity to target position and removes Packaged component.
+	/// A packaged thing lifted (`<take>`), or installed at its placement (`<install>`): moved to the placement and no
+	/// longer packaged.
 	struct PlacePackagedEffect {
 		/// Entity ID of the packaged item being placed
 		uint64_t packagedEntityId = 0;
 
-		/// Target position for placement (from Packaged.targetPosition)
+		/// The placement the chain took for it (Packaged.targetPosition when the option was chosen)
 		glm::vec2 targetPosition{0.0F, 0.0F};
 
-		/// The turn it is installed at, copied with the position (Packaged.targetRotation); unset keeps its own.
+		/// The turn it is installed at, taken with the position (Packaged.targetRotation); unset keeps its own.
 		std::optional<float> targetRotation;
 	};
 
@@ -585,44 +581,10 @@ namespace ecs {
 
 			return action;
 		}
-
-		/// Factory: PickupPackaged action - clear hands and pick up a 2-handed packaged item
-		/// Phase 1 of PlacePackaged task. Colonist clears hands first, then picks up.
-		/// @param packagedEntityId Entity ID of the packaged item
-		/// @param sourcePos Position of the packaged item
-		static Action PickupPackaged(const ActionEntries& actions, uint64_t packagedEntityId, glm::vec2 sourcePos) {
-			Action action = fromEntry(ActionType::PickupPackaged, actions.pickupPackaged());
-			action.targetPosition = sourcePos;
-
-			PlacePackagedEffect placeEff;
-			placeEff.packagedEntityId = packagedEntityId;
-			// targetPosition not set yet - will be set during phase 2
-			action.effect = placeEff;
-
-			return action;
-		}
-
-		/// Factory: PlacePackaged action - place a packaged item at target location
-		/// Phase 2 of PlacePackaged task. Colonist puts down the item and it becomes placed.
-		/// @param packagedEntityId Entity ID of the packaged item being placed
-		/// @param targetPos Position to place the item (from Packaged.targetPosition)
-		/// @param targetRotation The turn to place it at, taken with the position; unset keeps its own
-		static Action PlacePackaged(const ActionEntries& actions, uint64_t packagedEntityId, glm::vec2 targetPos, std::optional<float> targetRotation) {
-			Action action = fromEntry(ActionType::PlacePackaged, actions.placePackaged());
-			action.targetPosition = targetPos;
-
-			PlacePackagedEffect placeEff;
-			placeEff.packagedEntityId = packagedEntityId;
-			placeEff.targetPosition = targetPos;
-			placeEff.targetRotation = targetRotation;
-			action.effect = placeEff;
-
-			return action;
-		}
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 11> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 9> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
@@ -631,8 +593,6 @@ namespace ecs {
 		{ActionType::Deposit, "Deposit"},
 		{ActionType::Build, "Build"},
 		{ActionType::Deconstruct, "Deconstruct"},
-		{ActionType::PickupPackaged, "PickupPackaged"},
-		{ActionType::PlacePackaged, "PlacePackaged"},
 		{ActionType::Chain, "Chain"},
 	}};
 

@@ -233,19 +233,16 @@ namespace ecs {
 		// Get the packaged entity
 		auto packagedEntity = static_cast<EntityID>(placeEff.packagedEntityId);
 
-		// Release the storage container from the hands only when this colonist actually carried it. A crafted-
-		// furniture storage container spawns AT its place target (source == target), so startPlacePackagedAction
-		// skips the degenerate pickup phase and goes straight to phase 2: the hands never held the
-		// storage container and may hold something else (the axe just crafted at the same station), which must
-		// survive the install. carryingPackagedEntity (set only by a real PickupPackaged) is the
-		// authoritative carry state.
+		// Release the thing from the hands only when this colonist carried it. One already standing at its spot is not
+		// fetched (the placing chain's `have` is met), so the hands never held it and may hold something else (an axe),
+		// which survives the install. carryingPackagedEntity, set only by a lift, is the authoritative carry state.
 		const bool carried = inventory.carryingPackagedEntity.has_value()
 							 && inventory.carryingPackagedEntity.value() == placeEff.packagedEntityId;
 		if (carried) {
 			if (!inventory.leftHand.has_value() && !inventory.rightHand.has_value()) {
 				LOG_WARNING(
 					Engine,
-					"[Action] Colonist completed PlacePackaged but hands were already empty - pickup phase may have failed"
+					"[Action] Colonist installed a packaged thing he carried, but his hands were already empty - its lift may have failed"
 				);
 			}
 			inventory.carryingPackagedEntity.reset();
@@ -472,62 +469,6 @@ namespace ecs {
 		} else {
 			LOG_WARNING(Engine, "[Action] Haul started but not at source or target position");
 			action.clear();
-		}
-	}
-
-	void ActionSystem::startPlacePackagedAction(
-		Task& task,
-		Action& action,
-		const Position& position,
-		const Inventory& inventory
-	) {
-		// PlacePackaged is a two-phase task:
-		// Phase 1: At source position → PickupPackaged (clear hands + pick up 2-handed item)
-		// Phase 2: At target position → PlacePackaged (put down item at destination)
-		//
-		// Primary phase detection uses position, but we also check inventory state for
-		// robustness in edge cases (e.g., colonist not exactly at expected position).
-
-		constexpr float kPlacementPositionTolerance = kSameSpotMeters;
-
-		const bool atSource = task.standsAt(task.placeSourcePosition, position.value, kPlacementPositionTolerance);
-		const bool atTarget = task.standsAt(task.placeTargetPosition, position.value, kPlacementPositionTolerance);
-
-		// Check inventory to determine if we're already carrying the item (phase 2)
-		bool alreadyCarrying = inventory.carryingPackagedEntity.has_value() &&
-							   inventory.carryingPackagedEntity.value() == task.placePackagedEntityId;
-
-		if (atSource && !atTarget && !alreadyCarrying) {
-			// Phase 1: At source and not yet carrying - do PickupPackaged
-			action = Action::PickupPackaged(actionEntries, task.placePackagedEntityId, task.placeSourcePosition);
-			LOG_DEBUG(
-				Engine,
-				"[Action] PlacePackaged phase 1: PickupPackaged entity %llu at (%.1f, %.1f)",
-				static_cast<unsigned long long>(task.placePackagedEntityId),
-				task.placeSourcePosition.x,
-				task.placeSourcePosition.y
-			);
-		} else if (atTarget || alreadyCarrying) {
-			// Phase 2: At target OR already carrying - do PlacePackaged
-			// If already carrying but not at target, this will still start the action
-			// (movement system should get us to target)
-			action = Action::PlacePackaged(actionEntries, task.placePackagedEntityId, task.placeTargetPosition, task.placeTargetRotation);
-			LOG_DEBUG(
-				Engine,
-				"[Action] PlacePackaged phase 2: PlacePackaged entity %llu at (%.1f, %.1f)%s",
-				static_cast<unsigned long long>(task.placePackagedEntityId),
-				task.placeTargetPosition.x,
-				task.placeTargetPosition.y,
-				alreadyCarrying && !atTarget ? " (carrying, not yet at target)" : ""
-			);
-		} else {
-			// Fallback: Not at either position and not carrying
-			// Default to phase 1 (pickup) since that's the logical starting point
-			LOG_WARNING(
-				Engine,
-				"[Action] PlacePackaged: not at source or target, defaulting to phase 1 (pickup)"
-			);
-			action = Action::PickupPackaged(actionEntries, task.placePackagedEntityId, task.placeSourcePosition);
 		}
 	}
 
