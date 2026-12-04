@@ -4,6 +4,7 @@
 #include "assets/ThoughtConfig.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -15,8 +16,7 @@ using namespace assets;
 namespace {
 
 	std::filesystem::path shippedThoughts() {
-		// <root>/libs/assets/assets/ThoughtConfig.test.cpp -> <root>/assets/config/thoughts
-		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "thoughts";
+		return test_support::repoRoot() / "assets" / "config" / "thoughts";
 	}
 
 	constexpr const char* kTuningOpen = R"(<tuning maxLineLength="48" maxSubjectNameLength="12" whileCheckMinutes="15">)";

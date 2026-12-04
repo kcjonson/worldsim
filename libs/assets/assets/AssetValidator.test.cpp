@@ -3,6 +3,7 @@
 #include "assets/AssetValidator.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <atomic>
@@ -627,7 +628,7 @@ TEST(AssetValidatorTest, AgeClassesAndPlacementScaleFollowTheSchema) {
 // Guards the shipped library against validation errors, and prints any issues
 // (warnings included) so regressions are visible in test output.
 TEST(AssetValidatorTest, RealAssetLibraryHasNoErrors) {
-	const fs::path root = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	const fs::path root = test_support::repoRoot();
 	const fs::path assetsWorld = root / "assets" / "world";
 	const fs::path shared = root / "assets" / "shared" / "scripts";
 	if (!fs::exists(assetsWorld)) {

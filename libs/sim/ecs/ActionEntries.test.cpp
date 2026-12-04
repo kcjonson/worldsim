@@ -10,6 +10,7 @@
 #include <assets/ShippedEntries.test.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <filesystem>
 #include <fstream>
@@ -30,7 +31,7 @@ namespace ecs::test {
 			void SetUp() override {
 				root = std::filesystem::temp_directory_path() / ("worldsim-action-entries-" + std::to_string(std::random_device{}()) + "-" +
 																 ::testing::UnitTest::GetInstance()->current_test_info()->name());
-				const std::filesystem::path shipped = assets::testing::shippedRepoRoot() / "assets" / "config";
+				const std::filesystem::path shipped = test_support::repoRoot() / "assets" / "config";
 				std::filesystem::create_directories(root);
 				for (const char* folder : {"behaviors", "actions", "facts"}) {
 					std::filesystem::copy(shipped / folder, root / folder, std::filesystem::copy_options::recursive);

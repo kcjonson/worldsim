@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <pugixml.hpp>
+#include <test-support/RepoRoot.h>
 
 #include <atomic>
 #include <cstdio>
@@ -23,20 +24,8 @@ using namespace assets;
 
 namespace {
 
-	// Derive the project root from __FILE__ at compile time.
-	// This file lives at <root>/libs/assets/assets/ConstructionRegistry.test.cpp.
-	// Walk up three directories to reach the project root.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__; // absolute path to this source file
-		return p
-			.parent_path()	// libs/assets/assets
-			.parent_path()	// libs/assets
-			.parent_path()	// libs
-			.parent_path(); // project root
-	}
-
 	std::filesystem::path constructionConfigFolder() {
-		return projectRoot() / "assets" / "config" / "construction";
+		return test_support::repoRoot() / "assets" / "config" / "construction";
 	}
 
 } // namespace

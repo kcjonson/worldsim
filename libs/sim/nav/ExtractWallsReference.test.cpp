@@ -27,6 +27,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 // nav::extractWalls pinned against a copy of itself as it stood before WOR-876, over the wall
 // layouts that change touches. Each layout says how it may differ (Expectation): not at all, by a
@@ -222,11 +223,6 @@ namespace {
 		}
 
 	} // namespace reference
-
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p.parent_path().parent_path().parent_path().parent_path();
-	}
 
 	SegmentId buildWall(ConstructionWorld& world, Vec2i64 a, Vec2i64 b, const std::string& thickness = "Standard") {
 		const SegmentCommitResult result = world.commitSegment(a, b, "Wood", thickness, kInvalidFoundation, world.version());
@@ -738,7 +734,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			ConstructionRegistry::Get().clear();
-			ASSERT_TRUE(ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string()));
+			ASSERT_TRUE(ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
 		}
 		void TearDown() override { ConstructionRegistry::Get().clear(); }
 	};

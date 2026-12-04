@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assetsBesideExe, benchArguments, readReport, stageBenchAssets } from './bench.mjs';
+import { benchArguments, kRepoRootMarker, readReport, repoRootAbove, snapshotRoot, stageSnapshotRoot } from './bench.mjs';
 
 const run = (name, ms, extra = {}) => ({ name, run_name: name, run_type: 'iteration', real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 1, ...extra });
 const aggregate = (name, kind, ms) => ({ name: `${name}_${kind}`, run_name: name, run_type: 'aggregate', aggregate_name: kind, real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 5 });
@@ -33,13 +33,31 @@ test('the arguments carry repetitions and filter only when a target has them', (
 		['--benchmark_out=r.json', '--benchmark_out_format=json', '--benchmark_repetitions=3', '--benchmark_filter=-BM_SightForest']);
 });
 
-test("an exe's assets are the folder its ..\\assets names, in a snapshot and in a build tree alike", () => {
-	const at = (...parts) => path.resolve(path.sep, ...parts);
-	assert.equal(assetsBesideExe(at('nightly', 'sha', 'sim', 'sim-benchmarks.exe')), at('nightly', 'sha', 'assets'));
-	assert.equal(assetsBesideExe(at('repo', 'build', 'libs', 'sim', 'RelWithDebInfo', 'sim-benchmarks.exe')), at('repo', 'build', 'libs', 'sim', 'assets'));
+test("an exe's root is the nearest folder above it with the marker: its checkout from a build tree, none outside one", () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-root-'));
+	try {
+		const checkout = path.join(root, 'checkout');
+		const worktree = path.join(checkout, '.claude', 'worktrees', 'one');
+		for (const folder of [checkout, worktree]) {
+			fs.mkdirSync(path.join(folder, 'build', 'libs', 'sim', 'RelWithDebInfo'), { recursive: true });
+			fs.writeFileSync(path.join(folder, kRepoRootMarker), '');
+		}
+		assert.equal(repoRootAbove(path.join(checkout, 'build', 'libs', 'sim', 'RelWithDebInfo', 'sim-benchmarks.exe')), checkout);
+		assert.equal(repoRootAbove(path.join(worktree, 'build', 'libs', 'sim', 'RelWithDebInfo', 'sim-benchmarks.exe')), worktree);
+		fs.mkdirSync(path.join(root, 'elsewhere'));
+		assert.equal(repoRootAbove(path.join(root, 'elsewhere', 'sim-benchmarks.exe')), null);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
 });
 
-test("a snapshot gets the SHA's assets as copies, without planets", () => {
+test("a snapshot's root is the <sha> folder above each target's folder", () => {
+	const at = (...parts) => path.resolve(path.sep, ...parts);
+	assert.equal(snapshotRoot(at('nightly', 'sha', 'sim-benchmarks', 'sim-benchmarks.exe')), at('nightly', 'sha'));
+	assert.equal(snapshotRoot(at('nightly', 'sha', 'assets-benchmarks', 'assets-benchmarks.exe')), at('nightly', 'sha'));
+});
+
+test("a snapshot gets the SHA's assets as copies, without planets, and the marker that makes it the exes' root", () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-assets-'));
 	try {
 		const from = path.join(root, 'checkout-assets');
@@ -50,10 +68,11 @@ test("a snapshot gets the SHA's assets as copies, without planets", () => {
 		const to = path.join(root, 'sha', 'assets');
 		fs.mkdirSync(to, { recursive: true });
 		fs.writeFileSync(path.join(to, 'stale.xml'), 'old');
-		stageBenchAssets(from, to);
+		stageSnapshotRoot(from, path.join(root, 'sha'));
 		assert.deepEqual(fs.readdirSync(to), ['world']);
 		assert.equal(fs.readFileSync(path.join(to, 'world', 'Tree.xml'), 'utf8'), '<a/>');
 		assert.equal(fs.lstatSync(path.join(to, 'world')).isSymbolicLink(), false);
+		assert.equal(repoRootAbove(path.join(root, 'sha', 'sim-benchmarks', 'sim-benchmarks.exe')), path.join(root, 'sha'));
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}
@@ -66,7 +85,7 @@ test('one errored repetition names the benchmark and keeps its median row for co
 	assert.deepEqual(benchmarks.map((entry) => entry.name), ['BM_A']);
 });
 
-test("staging into <sha>/assets leaves the <target>-benchmarks folders beside it alone, the assets target's included", () => {
+test("staging a snapshot's root leaves the <target>-benchmarks folders in it alone, the assets target's included", () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-snap-'));
 	try {
 		for (const target of ['assets', 'sim']) {
@@ -74,13 +93,13 @@ test("staging into <sha>/assets leaves the <target>-benchmarks folders beside it
 			fs.mkdirSync(folder, { recursive: true });
 			fs.writeFileSync(path.join(folder, `${target}-benchmarks.exe`), 'exe');
 			fs.writeFileSync(path.join(folder, '.complete'), 'x');
-			assert.equal(assetsBesideExe(path.join(folder, `${target}-benchmarks.exe`)), path.join(root, 'sha', 'assets'));
+			assert.equal(snapshotRoot(path.join(folder, `${target}-benchmarks.exe`)), path.join(root, 'sha'));
 		}
 		const from = path.join(root, 'checkout-assets');
 		fs.mkdirSync(path.join(from, 'config'), { recursive: true });
 		fs.writeFileSync(path.join(from, 'config', 'a.xml'), '<a/>');
-		stageBenchAssets(from, path.join(root, 'sha', 'assets'));
-		stageBenchAssets(from, path.join(root, 'sha', 'assets'));
+		stageSnapshotRoot(from, path.join(root, 'sha'));
+		stageSnapshotRoot(from, path.join(root, 'sha'));
 		for (const target of ['assets', 'sim']) {
 			assert.deepEqual(fs.readdirSync(path.join(root, 'sha', `${target}-benchmarks`)).sort(), ['.complete', `${target}-benchmarks.exe`]);
 		}

@@ -101,16 +101,15 @@ keeps main's set fresh. On a pull request the checkout is the merge commit, so k
 merged tree.
 
 **Declaring data dirs.** A test that reads repo files at run time names their dirs next to its
-`add_test`, in the same `CMakeLists.txt`, relative to the repo root:
+`worldsim_add_test`, in the same `CMakeLists.txt`, relative to the repo root:
 
 ```cmake
-add_test(NAME sim-tests COMMAND sim-tests)
+worldsim_add_test(sim-tests sim-tests)
 worldsim_test_data(sim-tests assets/config)
 ```
 
-- Not needed for files inside the dir of a target in the exe's closure: your own library's
-  fixtures found through `__FILE__`, or a dir passed in a compile definition such as
-  `WORLD_VIEW_SHADER_DIR`. That dir's tree is already in the key.
+- Not needed for files inside the dir of a target in the exe's closure, such as your own
+  library's fixtures or shaders. That dir's tree is already in the key.
 - Needed for everything else, including files the test reaches through a copy staged next to an
   exe or into the build dir: declare the source dir the copy comes from.
 - The dir has to be tracked source; an untracked or gitignored one fails the plan.
@@ -211,13 +210,11 @@ regressed, past 25% is major.
 
 No benchmark number is stored anywhere. A sim benchmark is compared against `main` built and run in
 the same session with `perf.mjs bench` and `compare`, and that comparison is what "within noise of
-the baseline" means for a migration ticket. The runner supplies what the benchmarks read, so a
-session stages nothing by hand: the shared planet (`WORLDSIM_PLANET`) for every target, and a copy of
-`assets/` (without `planets/`), taken from the checkout the exe was built in, where the exe's
-`..\assets` resolves; the `assets` and `sim` benchmarks both read it. (The benchmarks find `..\assets`
-and the default planet path from `__FILE__`, which is relative to the working directory only while
-ccache's `base_dir` rewrites it; a build without ccache reads the checkout's own files.) `--exe`
-refuses a bare `--filter`, and `compare` refuses two files that ran different filters or
+the baseline" means for a migration ticket. A session stages nothing by hand: the runner hands every
+target the shared planet (`WORLDSIM_PLANET`), and the `assets` and `sim` benchmarks read `assets/`
+from the checkout their exe was built in, which they find as every test does
+([Where tests find the repo](#where-tests-find-the-repo)). `--exe` refuses an exe with no checkout
+above it and a bare `--filter`, and `compare` refuses two files that ran different filters or
 repetitions. `sim-benchmarks` runs three times and takes each benchmark's median, since its
 benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
 report and not judged.
@@ -327,6 +324,24 @@ build\libs\sim\Debug\sim-tests.exe
 ```
 
 world-sim's own test executable (the scene layout lint) builds to `apps/world-sim/tests/<config>/world-sim-tests.exe`.
+
+### Where tests find the repo
+
+A test or benchmark that reads repo files (`assets/`, `fonts/`, a library's shaders) asks
+`test_support::repoRoot()` (`libs/test-support`, `<test-support/RepoRoot.h>`) and builds the path
+from there. The root is found when the executable runs: the nearest folder above the executable
+that holds `.worldsim-root`, the marker file at the top of the checkout. So a test executable runs
+from any working directory, by hand or under ctest, and reads the checkout it was built in.
+
+No test source takes a path from `__FILE__`, and no test target gets the checkout's path in a
+compile definition. Local builds share one ccache across every worktree
+([build-performance.md](../technical/build-performance.md)), and an object that carries a path is
+wrong in every worktree but the one that compiled it. `__FILE__` is such a path: under ccache it is
+relative to the build folder in a source file, and MSVC makes it absolute in a header found beside
+the file that includes it, so a worktree handed that object reads another worktree's files.
+
+Every ctest entry is added with `worldsim_add_test(<name> <command>...)` (`cmake/test-data.cmake`),
+which runs it from the build root, where no app's assets, fonts or planet are staged.
 
 ### Pre-generated world
 

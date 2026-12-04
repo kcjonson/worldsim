@@ -7,6 +7,7 @@
 #include <utils/Log.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <chrono>
@@ -20,11 +21,7 @@ using namespace assets;
 namespace {
 
 	CreatureConfigFiles shippedHuman() {
-		// <root>/libs/assets/assets/TraitRegistry.test.cpp -> <root>/assets/world/creatures/Human
-		return creatureConfigFiles(
-			std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "assets" / "world" / "creatures" /
-			"Human"
-		);
+		return creatureConfigFiles(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human");
 	}
 
 	constexpr const char* kCount = R"(<Count min="1" max="3"/>)";

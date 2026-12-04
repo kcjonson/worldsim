@@ -21,6 +21,7 @@
 
 #include <glm/geometric.hpp>
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <cmath>
@@ -40,13 +41,8 @@ namespace {
 	using world_sim::testing::kViewportHeight;
 	using world_sim::testing::kViewportWidth;
 
-	// <root>/apps/world-sim/scenes/game/world/construction/DrawingSystem.test.cpp
 	std::string constructionConfigFolder() {
-		std::filesystem::path root = __FILE__;
-		for (int level = 0; level < 7; ++level) {
-			root = root.parent_path();
-		}
-		return (root / "assets" / "config" / "construction").string();
+		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
 	}
 
 	// The zoom these cases draw at, 48 px per metre (kPixelsPerMeter 8 times 6): the closest band's, where Round

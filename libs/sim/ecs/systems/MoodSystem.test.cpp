@@ -9,6 +9,7 @@
 #include <assets/ConfigValidator.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <array>
 #include <filesystem>
@@ -85,9 +86,7 @@ namespace ecs::test {
 </Mood>)";
 
 		std::filesystem::path shippedMoodConfig() {
-			// <root>/libs/sim/ecs/systems/MoodSystem.test.cpp -> <root>/assets/world/creatures/Human/mood.xml
-			return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path() / "assets" /
-				   "world" / "creatures" / "Human" / "mood.xml";
+			return test_support::repoRoot() / "assets" / "world" / "creatures" / "Human" / "mood.xml";
 		}
 	} // namespace
 

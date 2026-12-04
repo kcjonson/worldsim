@@ -5,6 +5,7 @@
 #include "assets/DetailLevels.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <atomic>
@@ -328,7 +329,7 @@ TEST(CollisionShapeTest, OakTreeRectFollowsTrunkByAgeClass) {
 	namespace fs = std::filesystem;
 
 	auto&	   reg = AssetRegistry::Get();
-	fs::path   p   = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	fs::path   p = test_support::repoRoot();
 	fs::path   oak = p / "assets" / "world" / "flora" / "OakTree";
 	if (!fs::exists(oak)) {
 		GTEST_SKIP() << "assets/world not found";
@@ -355,7 +356,7 @@ TEST(CollisionShapeTest, OakGeneratorIsDeterministicPerVariant) {
 	namespace fs = std::filesystem;
 
 	auto&	 reg = AssetRegistry::Get();
-	fs::path p = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	fs::path p = test_support::repoRoot();
 	fs::path oak = p / "assets" / "world" / "flora" / "OakTree";
 	if (!fs::exists(oak)) {
 		GTEST_SKIP() << "assets/world not found";
@@ -388,7 +389,7 @@ TEST(CollisionShapeTest, MapleTreeRectFollowsTrunkByAgeClass) {
 	namespace fs = std::filesystem;
 
 	auto&	   reg = AssetRegistry::Get();
-	fs::path   p   = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	fs::path   p = test_support::repoRoot();
 	fs::path   maple = p / "assets" / "world" / "flora" / "MapleTree";
 	if (!fs::exists(maple)) {
 		GTEST_SKIP() << "assets/world not found";
@@ -412,7 +413,7 @@ TEST(CollisionShapeTest, PalmTreeHasRectHalfExtent0_06) {
 	namespace fs = std::filesystem;
 
 	auto&	   reg = AssetRegistry::Get();
-	fs::path   p   = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	fs::path   p = test_support::repoRoot();
 	fs::path   palm = p / "assets" / "world" / "flora" / "PalmTree";
 	if (!fs::exists(palm)) {
 		GTEST_SKIP() << "assets/world not found";
@@ -433,7 +434,7 @@ TEST(CollisionShapeTest, PineTreeHasRectHalfExtent0_09) {
 	namespace fs = std::filesystem;
 
 	auto&	   reg = AssetRegistry::Get();
-	fs::path   p   = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	fs::path   p = test_support::repoRoot();
 	fs::path   pine = p / "assets" / "world" / "flora" / "PineTree";
 	if (!fs::exists(pine)) {
 		GTEST_SKIP() << "assets/world not found";
@@ -469,7 +470,7 @@ TEST(CollisionShapeTest, XmlCollisionWinsOverLuaEmit) {
 	namespace fs = std::filesystem;
 
 	auto&	  reg = AssetRegistry::Get();
-	fs::path  p   = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	fs::path  p = test_support::repoRoot();
 	fs::path  sharedScripts = p / "assets" / "shared" / "scripts";
 	if (!fs::exists(sharedScripts)) {
 		GTEST_SKIP() << "assets/shared/scripts not found";
@@ -550,7 +551,7 @@ TEST(CollisionShapeTest, BerryBushHasNoCollision) {
 	namespace fs = std::filesystem;
 
 	auto&	  reg = AssetRegistry::Get();
-	fs::path  p   = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	fs::path  p = test_support::repoRoot();
 	fs::path  bush = p / "assets" / "world" / "flora" / "BerryBush";
 	if (!fs::exists(bush)) {
 		GTEST_SKIP() << "assets/world not found";
@@ -678,7 +679,7 @@ TEST(CollisionShapeTest, BigRockHasRimPolygonFromSvgMetadata) {
 	namespace fs = std::filesystem;
 
 	auto&	 reg = AssetRegistry::Get();
-	fs::path p	 = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	fs::path p = test_support::repoRoot();
 	fs::path rock = p / "assets" / "world" / "misc" / "BigRock";
 	if (!fs::exists(rock)) {
 		GTEST_SKIP() << "assets/world not found";

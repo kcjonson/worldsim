@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <numbers>
 #include <string>
+#include <test-support/RepoRoot.h>
 #include <utility>
 #include <vector>
 
@@ -802,8 +803,7 @@ class OpeningSnapAtCorners : public ::testing::Test {
   protected:
 	void SetUp() override {
 		ConstructionRegistry::Get().clear();
-		std::filesystem::path folder = __FILE__;
-		folder = folder.parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "construction";
+		const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
 		ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
 	}
 	void TearDown() override { ConstructionRegistry::Get().clear(); }

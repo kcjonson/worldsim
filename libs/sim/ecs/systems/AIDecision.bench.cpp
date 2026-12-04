@@ -58,6 +58,7 @@
 #include <assets/ShippedEntries.test.h>
 
 #include <benchmark/benchmark.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <array>
@@ -341,7 +342,7 @@ namespace {
 		const auto root = std::filesystem::temp_directory_path() /
 						  ("worldsim-chain-bench-" + std::to_string(std::random_device{}()) + "-" +
 						   std::to_string(Clock::now().time_since_epoch().count()));
-		const auto			  shipped = assets::testing::shippedRepoRoot() / "assets" / "config";
+		const auto			  shipped = test_support::repoRoot() / "assets" / "config";
 		std::error_code		  ignored;
 		std::filesystem::remove_all(root, ignored);
 		for (const char* folder : {"behaviors/bench", "actions", "work", "orders", "facts", "creatures/BenchChain"}) {

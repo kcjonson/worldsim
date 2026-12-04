@@ -6,6 +6,7 @@
 #include <ecs/components/Mood.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <filesystem>
 
@@ -13,12 +14,7 @@ namespace world_sim {
 
 	namespace {
 		std::filesystem::path shippedMoodConfig() {
-			// <root>/apps/world-sim/scenes/game/ui/adapters/SelectionAdapter.test.cpp -> <root>/assets/world/creatures/Human/mood.xml
-			std::filesystem::path root = std::filesystem::path(__FILE__);
-			for (int level = 0; level < 7; ++level) {
-				root = root.parent_path();
-			}
-			return root / "assets" / "world" / "creatures" / "Human" / "mood.xml";
+			return test_support::repoRoot() / "assets" / "world" / "creatures" / "Human" / "mood.xml";
 		}
 	} // namespace
 

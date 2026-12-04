@@ -2,6 +2,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/placement/BiomeProvisions.h>
+#include <test-support/RepoRoot.h>
 #include <worldgen/io/PlanetIO.h>
 
 #include <cstdlib>
@@ -10,11 +11,6 @@
 #include <vector>
 
 namespace bench {
-
-	std::filesystem::path projectRoot() {
-		std::filesystem::path path = __FILE__;
-		return path.parent_path().parent_path().parent_path().parent_path().parent_path();
-	}
 
 	namespace {
 
@@ -27,7 +23,7 @@ namespace bench {
 		Outcome findQuickStartLanding() {
 			const char*					planetEnv = std::getenv("WORLDSIM_PLANET");
 			const std::filesystem::path planetPath =
-				planetEnv != nullptr ? std::filesystem::path(planetEnv) : projectRoot() / "planets" / "quickstart.wsplanet";
+				planetEnv != nullptr ? std::filesystem::path(planetEnv) : test_support::repoRoot() / "planets" / "quickstart.wsplanet";
 			if (!std::filesystem::exists(planetPath)) {
 				return {.skip = "no planet (WORLDSIM_PLANET)"};
 			}
@@ -37,8 +33,8 @@ namespace bench {
 				return {.error = "the planet at " + planetPath.string() + " failed to load"};
 			}
 			assets::AssetRegistry& registry = assets::AssetRegistry::Get();
-			registry.setSharedScriptsPath(projectRoot() / "assets" / "shared" / "scripts");
-			const std::filesystem::path worldAssets = projectRoot() / "assets" / "world";
+			registry.setSharedScriptsPath(test_support::repoRoot() / "assets" / "shared" / "scripts");
+			const std::filesystem::path worldAssets = test_support::repoRoot() / "assets" / "world";
 			if (registry.loadDefinitionsFromFolder(worldAssets.string(), assets::AssetChecks::Game) == 0) {
 				return {.error = "no asset definitions loaded from " + worldAssets.string()};
 			}

@@ -42,6 +42,7 @@
 #include <filesystem>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 namespace ecs::test {
 
@@ -2121,8 +2122,7 @@ class FellingWallTest : public FellingTest {
   protected:
 	void SetUp() override {
 		FellingTest::SetUp();
-		const std::filesystem::path root =
-			std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
+		const std::filesystem::path root = test_support::repoRoot();
 		assets::ConstructionRegistry::Get().clear();
 		ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 		world->registerSystem<VisionSystem>().setConstructionWorld(&constructionWorld);

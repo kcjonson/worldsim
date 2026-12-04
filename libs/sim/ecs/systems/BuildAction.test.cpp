@@ -25,6 +25,7 @@
 #include <construction/WallSides.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <filesystem>
 
@@ -467,8 +468,7 @@ namespace ecs::test {
 		void SetUp() override {
 			BuildActionSystemTest::SetUp();
 			assets::ConstructionRegistry::Get().clear();
-			std::filesystem::path folder = __FILE__; // libs/sim/ecs/systems/BuildAction.test.cpp
-			folder = folder.parent_path().parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "construction";
+			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load(folder.string()));
 			actionSystem->setConstructionWorld(&construction);
 		}

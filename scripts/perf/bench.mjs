@@ -19,16 +19,35 @@ export function benchArguments({ report, repetitions, filter }) {
 	return args;
 }
 
-// A benchmark's definitions are read from ..\assets, relative to the directory it runs in (the
-// exe's). A bench snapshot keeps the exe in <sha>/<target>-benchmarks/, so its assets are <sha>/assets/; an
-// exe in a build tree has build/libs/<target>/assets.
-export const assetsBesideExe = (exe) => path.join(path.dirname(path.resolve(exe)), '..', 'assets');
+// The file that marks the top of a checkout. A benchmark reads <root>/assets, <root> being the nearest
+// folder above its exe that holds the marker (libs/test-support/test-support/RepoRoot.h): for an exe in
+// a build tree, the checkout it was built in.
+export const kRepoRootMarker = '.worldsim-root';
 
-// Copy the checkout's assets/ to where the exe's ..\assets resolves: files copied (never linked into
-// a build directory the batch may delete), planets left out, since the planet comes from WORLDSIM_PLANET.
-export function stageBenchAssets(from, to) {
+// The nearest folder above the exe that holds the marker, or null when none does
+export function repoRootAbove(exe) {
+	let folder = path.dirname(path.resolve(exe));
+	for (;;) {
+		if (fs.existsSync(path.join(folder, kRepoRootMarker))) return folder;
+		const parent = path.dirname(folder);
+		if (parent === folder) return null;
+		folder = parent;
+	}
+}
+
+// A bench snapshot keeps the exe in <sha>/<target>-benchmarks/, outside any checkout, so <sha>/ is its root.
+export const snapshotRoot = (exe) => path.dirname(path.dirname(path.resolve(exe)));
+
+// Make a folder a snapshot's root: the SHA's assets/ copied to <root>/assets (never linked into a build
+// directory the batch may delete; planets left out, since the planet comes from WORLDSIM_PLANET), then
+// the marker, which is written last and so also says the copy finished. An exe built before the marker
+// existed reads ..\assets from the directory it runs in, its own, which is the same folder.
+export function stageSnapshotRoot(assets, root) {
+	const to = path.join(root, 'assets');
+	fs.rmSync(path.join(root, kRepoRootMarker), { force: true });
 	fs.rmSync(to, { recursive: true, force: true });
-	fs.cpSync(from, to, { recursive: true, filter: (source) => path.relative(from, source).split(path.sep)[0] !== 'planets' });
+	fs.cpSync(assets, to, { recursive: true, filter: (source) => path.relative(assets, source).split(path.sep)[0] !== 'planets' });
+	fs.writeFileSync(path.join(root, kRepoRootMarker), '');
 }
 
 // The timed benchmarks and the skipped ones of a Google Benchmark JSON report. With repetitions

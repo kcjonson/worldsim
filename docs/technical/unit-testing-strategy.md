@@ -245,8 +245,8 @@ if(BUILD_TESTING)
         # Debug builds with no optimization for accurate debugging
         target_compile_options(foundation-tests PRIVATE -O0 -g)
 
-        # Register with CTest
-        add_test(NAME foundation-tests COMMAND foundation-tests)
+        # Register with CTest (cmake/test-data.cmake; every entry runs from the build root)
+        worldsim_add_test(foundation-tests foundation-tests)
     endif()
 
     # Create benchmark executable if benchmarks found
@@ -263,7 +263,7 @@ if(BUILD_TESTING)
         target_compile_options(foundation-benchmarks PRIVATE -O3)
 
         # Register with CTest (benchmarks can be run as tests too)
-        add_test(NAME foundation-benchmarks COMMAND foundation-benchmarks)
+        worldsim_add_test(foundation-benchmarks foundation-benchmarks)
     endif()
 endif()
 ```

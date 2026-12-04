@@ -77,6 +77,7 @@
 #include <world/chunk/TerrainPolygonQuery.h>
 
 #include <benchmark/benchmark.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <array>
@@ -268,7 +269,7 @@ namespace {
 		ObstacleField() {
 			foundation::Logger::initialize();
 			assets::ConstructionRegistry::Get().clear();
-			assets::ConstructionRegistry::Get().load((bench::projectRoot() / "assets" / "config" / "construction").string());
+			assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string());
 
 			const ObstacleLayout		layout = obstacleLayout();
 			assets::AssetDefinition obstacle;
@@ -1575,10 +1576,10 @@ namespace {
 		}
 		assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 		assets::loadAssetSystem(
-			{.definitions = (bench::projectRoot() / "assets" / "world").string(),
-			 .sharedScripts = (bench::projectRoot() / "assets" / "shared" / "scripts").string(),
+			{.definitions = (test_support::repoRoot() / "assets" / "world").string(),
+			 .sharedScripts = (test_support::repoRoot() / "assets" / "shared" / "scripts").string(),
 			 .recipes = {},
-			 .config = (bench::projectRoot() / "assets" / "config").string()},
+			 .config = (test_support::repoRoot() / "assets" / "config").string()},
 			false,
 			assets::AssetChecks::Game
 		);

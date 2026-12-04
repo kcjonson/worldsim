@@ -20,6 +20,7 @@
 #include <construction/ConstructionWorld.h>
 
 #include <benchmark/benchmark.h>
+#include <test-support/RepoRoot.h>
 
 #include <glm/geometric.hpp>
 
@@ -232,11 +233,6 @@ namespace {
 		resident.route.push_back(roomCentre(resident.column, resident.row) + glm::vec2{jitterX, jitterY});
 	}
 
-	std::filesystem::path projectRoot() {
-		std::filesystem::path path = __FILE__;
-		return path.parent_path().parent_path().parent_path().parent_path().parent_path();
-	}
-
 	void BM_PlayerVisibilityBase(benchmark::State& state) {
 		const int		colonists = static_cast<int>(state.range(0));
 		const float		speed	  = static_cast<float>(state.range(1));
@@ -245,7 +241,7 @@ namespace {
 		constexpr float kWalkMps  = 2.0F;
 
 		assets::ConstructionRegistry::Get().clear();
-		if (!assets::ConstructionRegistry::Get().load((projectRoot() / "assets" / "config" / "construction").string())) {
+		if (!assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string())) {
 			state.SkipWithError("no construction registry");
 			return;
 		}

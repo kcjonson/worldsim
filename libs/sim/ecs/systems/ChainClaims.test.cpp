@@ -54,6 +54,7 @@
 #include <world/chunk/SyntheticWorldSampler.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <array>
@@ -3888,8 +3889,7 @@ namespace ecs::test {
 
 		void SetUp() override {
 			assets::ConstructionRegistry::Get().clear();
-			const std::filesystem::path root =
-				std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path();
+			const std::filesystem::path root = test_support::repoRoot();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((root / "assets" / "config" / "construction").string()));
 			ChainClaimsTest::SetUp();
 			world->registerSystem<TimeSystem>();

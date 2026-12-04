@@ -10,6 +10,7 @@
 #include <assets/ShippedEntries.test.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <cstdint>
 #include <filesystem>
@@ -57,7 +58,7 @@ namespace ecs::testing {
 			rootPath = std::filesystem::temp_directory_path() / ("worldsim-" + std::string(purpose) + "-" + runToken + "-" +
 																 (test != nullptr ? test->name() : "") + "-" + std::to_string(++roots));
 			std::filesystem::remove_all(rootPath);
-			const std::filesystem::path shipped = assets::testing::shippedRepoRoot() / "assets" / "config";
+			const std::filesystem::path shipped = test_support::repoRoot() / "assets" / "config";
 			for (const char* folder : {"behaviors", "actions", "work", "orders", "facts"}) {
 				std::filesystem::create_directories(rootPath / folder);
 			}

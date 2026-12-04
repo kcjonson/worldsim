@@ -16,6 +16,7 @@
 #include <assets/MemoryConfig.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <array>
@@ -411,8 +412,7 @@ namespace {
 	}
 
 	std::filesystem::path shippedMemoryConfig() {
-		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path() / "assets" / "world" /
-			   "creatures" / "Human" / "memory.xml";
+		return test_support::repoRoot() / "assets" / "world" / "creatures" / "Human" / "memory.xml";
 	}
 
 	/// The recency window a memory.xml with `gameMinutes` loads, validated.

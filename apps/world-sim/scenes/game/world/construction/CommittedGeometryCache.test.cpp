@@ -4,6 +4,7 @@
 #include <construction/ConstructionWorld.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <filesystem>
 #include <string>
@@ -17,13 +18,8 @@ namespace {
 	using world_sim::CommittedGeometryCache;
 	using world_sim::WallBandGeom;
 
-	// <root>/apps/world-sim/scenes/game/world/construction/CommittedGeometryCache.test.cpp
 	std::string constructionConfigFolder() {
-		std::filesystem::path root = __FILE__;
-		for (int level = 0; level < 7; ++level) {
-			root = root.parent_path();
-		}
-		return (root / "assets" / "config" / "construction").string();
+		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
 	}
 
 	class CommittedGeometryCacheTest : public ::testing::Test {

@@ -61,7 +61,7 @@ if(BUILD_TESTING)
             target_compile_options(geometry-tests PRIVATE -O0 -g)
         endif()
 
-        add_test(NAME geometry-tests COMMAND geometry-tests)
+        worldsim_add_test(geometry-tests geometry-tests)
     endif()
 
     file(GLOB_RECURSE GEOMETRY_BENCHMARK_SOURCES CONFIGURE_DEPENDS
@@ -82,6 +82,6 @@ if(BUILD_TESTING)
         if(NOT MSVC)
             target_compile_options(geometry-benchmarks PRIVATE -O3)
         endif()
-        add_test(NAME geometry-benchmarks COMMAND geometry-benchmarks)
+        worldsim_add_test(geometry-benchmarks geometry-benchmarks)
     endif()
 endif()

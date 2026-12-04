@@ -7,6 +7,7 @@
 #include "assets/ShippedEntries.test.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <cctype>
@@ -42,11 +43,6 @@ namespace {
   <fact id="food_nearby" within="15"/>
   <fact id="sleep_quality" ground="0.5"/>
 </facts>)";
-
-	std::filesystem::path repoRoot() {
-		// <root>/libs/assets/assets/EntryLoader.test.cpp -> <root>
-		return std::filesystem::path(__FILE__).lexically_normal().parent_path().parent_path().parent_path().parent_path();
-	}
 
 	/// A token unique to this run, so test binaries ctest runs in parallel never share a folder.
 	const std::string& runToken() {
@@ -1385,7 +1381,7 @@ namespace {
 } // namespace
 
 TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
-	const std::filesystem::path config = repoRoot() / "assets" / "config";
+	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
 	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"))
 		<< ::testing::PrintToString(PriorityConfig::Get().problems());
 	const auto& definitions = assets::testing::shippedDefinitionNames();
@@ -1453,7 +1449,7 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 }
 
 TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichCanBeTurnedOff) {
-	const std::filesystem::path config = repoRoot() / "assets" / "config";
+	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
 	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
 	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
 	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);

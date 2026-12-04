@@ -9,6 +9,7 @@
 #include "assets/PriorityConfig.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <atomic>
 #include <cstdio>
@@ -107,8 +108,7 @@ TEST_F(WorkConfigTest, PriorityConfig_LoadValidXML) {
 
 namespace {
 	std::filesystem::path shippedConfigRoot() {
-		// <root>/libs/assets/assets/WorkConfig.test.cpp -> <root>/assets/config
-		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "assets" / "config";
+		return test_support::repoRoot() / "assets" / "config";
 	}
 
 	std::filesystem::path shippedHumanFolder() {

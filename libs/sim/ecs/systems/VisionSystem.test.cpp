@@ -48,6 +48,7 @@
 #include <string>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 using namespace ecs;
 using assets::AssetRegistry;
@@ -68,14 +69,8 @@ using geometry::Vec2i64;
 
 namespace {
 
-	// Project root from __FILE__: this file lives at <root>/libs/sim/ecs/systems/.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p.parent_path().parent_path().parent_path().parent_path().parent_path();
-	}
-
 	std::string constructionConfigFolder() {
-		return (projectRoot() / "assets" / "config" / "construction").string();
+		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
 	}
 
 	// Build a built wall segment (every created sub-segment marked Built).

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 using ecs::GeometryIndex;
 using assets::ConstructionRegistry;
@@ -37,14 +38,8 @@ namespace {
 	// Far past every wall in these tests, so the sight radius never decides a ray.
 	constexpr std::int64_t kFarSightMm = 100000;
 
-	// Project root from __FILE__: this file lives at <root>/libs/sim/vision/.
-	std::filesystem::path projectRoot() {
-		std::filesystem::path p = __FILE__;
-		return p.parent_path().parent_path().parent_path().parent_path();
-	}
-
 	std::string constructionConfigFolder() {
-		return (projectRoot() / "assets" / "config" / "construction").string();
+		return (test_support::repoRoot() / "assets" / "config" / "construction").string();
 	}
 
 	// Build a single built wall segment (every created sub-segment marked Built).

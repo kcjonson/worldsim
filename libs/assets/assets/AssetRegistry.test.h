@@ -16,6 +16,7 @@
 #include <polygon/Polygon.h>
 #include <predicates/Predicates.h>
 #include <silhouette/Silhouette.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <atomic>
@@ -150,8 +151,7 @@ namespace assets {
 
 	// The shipped config root, <root>/assets/config.
 	inline std::filesystem::path shippedConfigFolder() {
-		// <root>/libs/assets/assets/AssetRegistry.test.h -> walk up to <root>.
-		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "assets" / "config";
+		return test_support::repoRoot() / "assets" / "config";
 	}
 
 	// Loads the shipped view config into GameViewConfig, which parts defs are read with; false when it doesn't load.
@@ -189,8 +189,7 @@ namespace assets {
 	// Loads the shipped library (<root>/assets/world, with its shared scripts) through
 	// beginLoadAsync and waits for it. False when the library isn't there to load.
 	inline bool loadShippedLibrary(AssetRegistry& reg) {
-		// <root>/libs/assets/assets/AssetRegistry.test.h -> walk up to <root>.
-		const std::filesystem::path root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+		const std::filesystem::path root = test_support::repoRoot();
 		const std::filesystem::path world = root / "assets" / "world";
 		if (!std::filesystem::exists(world)) {
 			return false;

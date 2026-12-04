@@ -10,6 +10,7 @@
 #include <assets/PriorityConfig.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <filesystem>
 #include <fstream>
@@ -17,14 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace {
-
-	std::filesystem::path repoRoot() {
-		// <root>/apps/world-sim/scenes/loading/GameConfig.test.cpp -> <root>
-		return std::filesystem::path(__FILE__).lexically_normal().parent_path().parent_path().parent_path().parent_path().parent_path();
-	}
-
-} // namespace
+namespace {} // namespace
 
 namespace {
 
@@ -46,7 +40,7 @@ namespace {
 			assets::MoodConfig::Get().clear();
 		}
 
-		static std::filesystem::path shippedHuman() { return repoRoot() / "assets" / "world" / "creatures" / "Human"; }
+		static std::filesystem::path shippedHuman() { return test_support::repoRoot() / "assets" / "world" / "creatures" / "Human"; }
 
 		/// The load with a config root that does not exist: any loader that runs adds an error of its own.
 		[[nodiscard]] world_sim::GameConfigLoad load() const {
@@ -98,7 +92,9 @@ namespace {
 	  protected:
 		void SetUp() override {
 			GameConfigTest::SetUp();
-			std::filesystem::copy(repoRoot() / "assets" / "config", root / "config", std::filesystem::copy_options::recursive);
+			std::filesystem::copy(
+				test_support::repoRoot() / "assets" / "config", root / "config", std::filesystem::copy_options::recursive
+			);
 			assets::AssetDefinition bioPile;
 			bioPile.defName = "Misc_BioPile";
 			assets::AssetRegistry::Get().registerTestDefinition(std::move(bioPile));

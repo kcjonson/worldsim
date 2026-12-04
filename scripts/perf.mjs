@@ -17,8 +17,8 @@
 //   bench     --refs <base>,<tip> --targets world,assets,worldgen,sim [--runs 2] [--stop-at 07:00] [--night <dir>]
 //             --exe <a *-benchmarks executable> [--filter <benchmark_filter>] [--out file]      one run of one you
 //             built (a target's repetitions and filter, from kBenchTargets, apply unless --filter replaces the
-//             filter; every run gets the shared planet in WORLDSIM_PLANET and the checkout's assets/
-//             staged where the exe's ..\assets resolves)
+//             filter; every run gets the shared planet in WORLDSIM_PLANET, and the exe reads the assets/
+//             of the checkout it was built in)
 //   state     [--set-tested <sha>] [--open-regression '<json>'] [--close-regression <pr>]
 //   setup                                       the batch's worktree and its first state
 //
@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMachineLoad } from './machine-load.mjs';
 import { capture, kDefaultZooms } from './perf/capture.mjs';
-import { assetsBesideExe, runBenchmarks, stageBenchAssets } from './perf/bench.mjs';
+import { kRepoRootMarker, repoRootAbove, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
 import { benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, normalizeCapture, toMarkdown, unjudgedToMarkdown, worstVerdict } from './perf/compare.mjs';
 
 // A view is a place plus capture options. `river-cover` is the river with the player visibility cover
@@ -288,13 +288,11 @@ async function benchSnapshot(sha, night, deadline, targets) {
 		fs.writeFileSync(path.join(dirOf(target), '.complete'), `${new Date().toISOString()}\n`);
 	}
 	const exes = Object.fromEntries(targets.map((target) => [target, path.join(dirOf(target), `${target}-benchmarks${kWindows ? '.exe' : ''}`)]));
-	// The SHA's assets, once: a snapshot built before they were staged gets them on its next use
-	const assetsDir = assetsBesideExe(exes[targets[0]]);
-	const staged = path.join(assetsDir, '.staged');
-	if (!fs.existsSync(staged)) {
+	// The SHA's assets and the root marker, once: a snapshot built before they were staged gets them on its next use
+	const root = snapshotRoot(exes[targets[0]]);
+	if (!fs.existsSync(path.join(root, kRepoRootMarker))) {
 		if (missing.length === 0) git(buildTree, 'checkout', '--quiet', '--detach', sha);
-		stageBenchAssets(path.join(buildTree, 'assets'), assetsDir);
-		fs.writeFileSync(staged, `${new Date().toISOString()}\n`);
+		stageSnapshotRoot(path.join(buildTree, 'assets'), root);
 	}
 	return exes;
 }
@@ -487,13 +485,7 @@ async function bench(options) {
 	if (typeof options.filter === 'string' && typeof options.exe !== 'string') fail('--filter goes with --exe');
 	if (typeof options.exe === 'string') {
 		const exe = path.resolve(options.exe);
-		let checkout;
-		try {
-			checkout = git(path.dirname(exe), 'rev-parse', '--show-toplevel');
-		} catch {
-			fail(`${exe} is not inside a git checkout, so there are no assets/ to stage for it`);
-		}
-		stageBenchAssets(path.join(checkout, 'assets'), assetsBesideExe(exe));
+		if (repoRootAbove(exe) === null) fail(`${exe} is not inside a checkout (no ${kRepoRootMarker} in any folder above it), so it has no assets/ to read`);
 		const target = benchTargetOf(options.exe);
 		const filter = typeof options.filter === 'string' ? options.filter : target.filter;
 		const result = await runBenchmarks({ exe, planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });

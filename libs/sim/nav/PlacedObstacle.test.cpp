@@ -12,6 +12,7 @@
 #include <glm/geometric.hpp>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <atomic>
@@ -177,7 +178,7 @@ TEST(PlacedObstacle, ReachCoversEveryPaddedCollider) {
 // 50 mm pad's corner at that scale (the reach takes the pad whatever the shape).
 // docs/technical/nav-mesh-variable-resolution.md quotes it.
 TEST(PlacedObstacle, ShippedReach) {
-	const std::filesystem::path repo	 = SIM_TEST_REPO_DIR;
+	const std::filesystem::path repo = test_support::repoRoot();
 	assets::AssetRegistry&		registry = assets::AssetRegistry::Get();
 	registry.clearDefinitions();
 	registry.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");

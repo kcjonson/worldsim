@@ -13,6 +13,7 @@
 #include "theme/Fonts.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <filesystem>
 #include <fstream>
@@ -22,11 +23,6 @@
 #include <vector>
 
 namespace {
-
-	// This file lives at <root>/libs/theme/theme/; kFontAtlases' paths are relative to <root>.
-	std::filesystem::path projectRoot() {
-		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
-	}
 
 	class FontAtlasesTest : public ::testing::Test {
 	  protected:
@@ -50,8 +46,8 @@ TEST_F(FontAtlasesTest, EveryFamilyLoadsItsOwnAtlasWithRoomAroundEveryGlyph) {
 	for (const Renderer::FontAtlasSource& atlas : theme::kFontAtlases) {
 		sources.push_back(
 			{.family = atlas.family,
-			 .pngPath = (projectRoot() / atlas.pngPath).string(),
-			 .jsonPath = (projectRoot() / atlas.jsonPath).string()}
+			 .pngPath = (test_support::repoRoot() / atlas.pngPath).string(),
+			 .jsonPath = (test_support::repoRoot() / atlas.jsonPath).string()}
 		);
 	}
 	ASSERT_TRUE(fonts->Initialize(sources, theme::fontDefault));
@@ -64,7 +60,7 @@ TEST_F(FontAtlasesTest, EveryFamilyLoadsItsOwnAtlasWithRoomAroundEveryGlyph) {
 		}
 		EXPECT_EQ(fonts->crampedGlyphs(atlas.family), "") << atlas.jsonPath << ": these glyphs read past their cells";
 
-		std::ifstream jsonFile(projectRoot() / atlas.jsonPath);
+		std::ifstream	  jsonFile(test_support::repoRoot() / atlas.jsonPath);
 		std::stringstream json;
 		json << jsonFile.rdbuf();
 		for (const int codePoint : {0x00B0, 0x00B2, 0x00D7}) {

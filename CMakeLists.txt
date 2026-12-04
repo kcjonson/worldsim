@@ -82,6 +82,9 @@ set(SALAL_BUILD_TESTS OFF)
 FetchContent_MakeAvailable(salal)
 
 # Add subdirectories in dependency order
+# What tests and benchmarks find the checkout with (below every library, so each can link it)
+add_subdirectory(libs/test-support)
+
 # Geometry layer (pure math, depends only on foundation)
 add_subdirectory(libs/geometry)
 

@@ -88,7 +88,7 @@ if(BUILD_TESTING)
         # (observedRun, sharedStats) instead of running the pipeline itself.
         # If the fast wall time grows, remeasure and keep TIMEOUT at least 2.5x the
         # slow-runner estimate (local * 4.5).
-        add_test(NAME worldgen-tests COMMAND worldgen-tests --gtest_filter=-*Heavy.*)
+        worldsim_add_test(worldgen-tests worldgen-tests --gtest_filter=-*Heavy.*)
         # PROCESSORS: even fast-bucket tests run PlanetGenerator pipelines whose
         # internal pool is hardware_concurrency - 1; declaring the footprint keeps
         # parallel ctest from co-scheduling other pool-spawning exes (they starve
@@ -111,7 +111,7 @@ if(BUILD_TESTING)
         set(WORLDGEN_HEAVY_SHARDS 4)
         math(EXPR _heavy_last_shard "${WORLDGEN_HEAVY_SHARDS} - 1")
         foreach(shard RANGE ${_heavy_last_shard})
-            add_test(NAME worldgen-tests-heavy-${shard} COMMAND worldgen-tests --gtest_filter=*Heavy.*)
+            worldsim_add_test(worldgen-tests-heavy-${shard} worldgen-tests --gtest_filter=*Heavy.*)
             set_tests_properties(worldgen-tests-heavy-${shard} PROPERTIES
                 LABELS "heavy"
                 TIMEOUT 2400
@@ -134,6 +134,6 @@ if(BUILD_TESTING)
         if(NOT MSVC)
             target_compile_options(worldgen-benchmarks PRIVATE -O3)
         endif()
-        add_test(NAME worldgen-benchmarks COMMAND worldgen-benchmarks)
+        worldsim_add_test(worldgen-benchmarks worldgen-benchmarks)
     endif()
 endif()

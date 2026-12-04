@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 #include <numbers>
 #include <string>
+#include <test-support/RepoRoot.h>
 #include <utility>
 #include <vector>
 
@@ -34,8 +35,7 @@ namespace {
 	  protected:
 		void SetUp() override {
 			ConstructionRegistry::Get().clear();
-			std::filesystem::path folder = __FILE__; // libs/sim/construction/...test.cpp
-			folder = folder.parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "construction";
+			const std::filesystem::path folder = test_support::repoRoot() / "assets" / "config" / "construction";
 			ASSERT_TRUE(ConstructionRegistry::Get().load(folder.string()));
 			ASSERT_NEAR(marginMeters(), 0.3, 1e-6);
 		}

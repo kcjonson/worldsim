@@ -5,6 +5,7 @@
 #include <utils/Log.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <cstring>
@@ -19,8 +20,7 @@ using namespace assets;
 namespace {
 
 	std::filesystem::path shippedConditions() {
-		// <root>/libs/assets/assets/ConditionConfig.test.cpp -> <root>/assets/config/conditions
-		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "assets" / "config" / "conditions";
+		return test_support::repoRoot() / "assets" / "config" / "conditions";
 	}
 
 	class ConditionConfigTest : public ::testing::Test {
