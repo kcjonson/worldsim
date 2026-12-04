@@ -403,7 +403,9 @@ namespace queries::test {
 	}
 
 	// A weighted pick of alike points drawn round the creature takes the first point that fits and draws no more, so a
-	// wanderer's points follow the seed draw for draw: one point's angle and distance, and nothing for the pick.
+	// wanderer's points follow the seed draw for draw: one point's angle and distance, and nothing for the pick. They are
+	// the points the hand-written wander drew from the same generator (std::uniform_real_distribution<float>, the angle
+	// then the distance), to float rounding: within a micrometre.
 	TEST_F(QueriesTest, AWeightedDrawOfAlikePointsTakesTheFirstThatFitsAndDrawsNoMore) {
 		load(
 			R"(<chain id="wander"><go query="ring"/></chain>
@@ -411,14 +413,17 @@ namespace queries::test {
 		);
 		std::mt19937 generator(42);
 		world.generator = &generator;
-		const QueryCandidate& pick = pickOf(run("ring"));
-
-		std::mt19937 expected(42);
-		const auto	 unitDraw = [&expected] { return static_cast<float>(expected() >> 8) * (1.0F / 16777216.0F); };
-		const float	 angle = unitDraw() * 2.0F * std::numbers::pi_v<float>;
-		const float	 distance = 2.4F + unitDraw() * (8.0F - 2.4F);
-		EXPECT_EQ(pick.position, glm::vec2(std::cos(angle) * distance, std::sin(angle) * distance)) << "the first point drawn";
-		EXPECT_EQ(generator(), expected()) << "two draws for the point and none for the pick";
+		std::mt19937 handWritten(42);
+		for (int decision = 0; decision < 64; ++decision) {
+			const glm::vec2 pick = pickOf(run("ring")).position;
+			std::uniform_real_distribution<float> angleDistribution(0.0F, 2.0F * std::numbers::pi_v<float>);
+			std::uniform_real_distribution<float> distanceDistribution(8.0F * 0.3F, 8.0F);
+			const float		angle = angleDistribution(handWritten);
+			const float		distance = distanceDistribution(handWritten);
+			const glm::vec2 drawn{std::cos(angle) * distance, std::sin(angle) * distance};
+			EXPECT_LT(glm::distance(pick, drawn), 1.0e-6F) << "decision " << decision;
+		}
+		EXPECT_EQ(generator(), handWritten()) << "two draws for each point and none for the pick";
 	}
 
 	TEST_F(QueriesTest, PlaceGridLaysTheFindersGridAndWeighsItsSpots) {

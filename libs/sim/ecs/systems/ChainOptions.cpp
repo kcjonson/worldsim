@@ -1170,8 +1170,10 @@ namespace ecs {
 		// The place the running chain walks to at its first `go`, or acts at in the `do` after it, is kept as it is: asking
 		// the query again would draw a new one. A later leg's place is not the option's first target.
 		// So is the place a chain of a need it serves walks to, when this option's first `go` asks the query that drew it.
-		// A drawn place whose route failed is not kept: the next draw is another point.
-		const bool drawnAndFailed = offer.drawsPlace && decision.currentTask.navState == NavState::CantFindWayTo;
+		// A drawn place whose route failed, or waits on ground still to be meshed, is not kept: a drawn point is worth no
+		// more than the next draw.
+		const NavState walk = decision.currentTask.navState;
+		const bool	   drawnAndFailed = offer.drawsPlace && (walk == NavState::CantFindWayTo || walk == NavState::AwaitingMesh);
 		const bool walksToPlace = decision.currentTask.type == TaskType::Chain && running.active() && !drawnAndFailed &&
 								  running.stepTarget.kind == ChainTarget::Kind::Place && reached.go != nullptr && reached.go->query.has_value();
 		const bool sharesNeedsPlace = walksToPlace && offer.kind == ChainEntryKind::Need && running.entryKind == ChainEntryKind::Need &&
@@ -1234,8 +1236,10 @@ namespace ecs {
 			option.targetDefNameId = first.defNameId;
 			return;
 		}
-		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands.
-		const std::optional<glm::vec2> end = chainRouteEnd(decision, first);
+		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands. A
+		// drawn place he walks to has its route already and was tested when it was drawn, so a walking wander's decision,
+		// every frame, asks nav nothing.
+		const std::optional<glm::vec2> end = keepsPlace && offer.drawsPlace ? std::optional(first.goal) : chainRouteEnd(decision, first);
 		if (!end.has_value()) {
 			return;
 		}

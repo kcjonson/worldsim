@@ -2088,8 +2088,10 @@ namespace ecs {
 				// Check if the new task is actually different from current task
 				bool isSameTask = false;
 				if (selected != nullptr && task.type == TaskType::Chain) {
-					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick.
-					isSameTask = task.navState != NavState::CantFindWayTo && selected->chainOffer < chainOffers.size() &&
+					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick. So is
+					// a wander waiting on ground still to be meshed, which takes the fresh point its option drew.
+					const bool wanderAwaitsGround = task.navState == NavState::AwaitingMesh && walksToADrawnPlace(task);
+					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && selected->chainOffer < chainOffers.size() &&
 								 chainMatches(chainOffers[selected->chainOffer], task);
 				} else if (selected != nullptr && task.isActive()) {
 					// Compare task type
@@ -2840,6 +2842,7 @@ namespace ecs {
 			// again at the interval, not every frame; the colonist takes the first option a decision offers once
 			// the mesh lands.
 			task.decideAtInterval = true;
+			task.reason = "Waiting for the area to settle";
 			movementTarget.active = false;
 			return;
 		}

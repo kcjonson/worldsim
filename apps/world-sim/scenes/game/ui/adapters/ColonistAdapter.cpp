@@ -48,8 +48,10 @@ namespace world_sim::adapters {
 
 	ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist) {
 		const auto* task = world.getComponent<ecs::Task>(colonist);
+		// With no task he stands: holding with a reason (no ground to walk yet) reads "Waiting"; with none the card
+		// reads "Idle" (ColonistListItem).
 		if (task == nullptr || !task->isActive()) {
-			return {"", -1.0F};
+			return {task != nullptr && !task->reason.empty() ? "Waiting" : "", -1.0F};
 		}
 
 		// Progress comes from the running action, if it has started. Before that (still

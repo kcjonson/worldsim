@@ -1,7 +1,7 @@
 # Scenario 13: colonists walk round obstacles
 
 **Status:** ready  
-**Last verified:** 2026-11-12, steps 6 and 8 rewritten and run 2026-11-13, step 11 added and run 2026-12-04
+**Last verified:** 2026-11-12, steps 6 and 8 rewritten and run 2026-11-13, step 11 added 2026-12-04 and its wandering part (from setting his needs on) run that day
 
 A colonist walks into fresh dense ground and goes round the obstacles, and panning the camera away
 changes nothing. The nav mesh ends at the meshed area, the union of every mover's limit, and grows as they walk. Spec: [nav-mesh-variable-resolution.md](../../technical/nav-mesh-variable-resolution.md)

@@ -51,9 +51,10 @@ All of it is on `main` and on this branch.
   `TaskType::Wander` (with its `current_task` name `wander`): wandering is `common/wandering`'s idle row, which the
   human includes last, so it ranks below gathering food. An idle row whose chain walks first to a place its query draws
   around the creature (`firstGoDrawsAPlace`) is the engine's wander: it is not offered while a nav system has no mesh,
-  scores 0, is no option when no drawn point fits, decides every frame while it walks, keeps its point unless its route
-  failed, leaves no verdict on a failed point, and its walk ends where the movement does. With no option at all the
-  colonist holds with no task and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
+  scores 0, is no option when no drawn point fits, decides every frame while it walks, keeps its point (asking nav
+  nothing) unless its route failed or waits on ground still to be meshed, leaves no verdict on a failed point, and its
+  walk ends where the movement does. With no option at all the colonist holds with no task, its reason "Waiting for the
+  area to settle", and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
   idle outcome (an idle row's chain or the hold).
 - Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
@@ -687,8 +688,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 30. Wander and the idle put-down (WOR-1088, PR 594).
     - Built: `common/wandering` (the ring, the disc fit, every-frame decisions while walking, the hold
       with no option, no wander without a mesh, idle rows ranked in order); `putDownUnwantedArmful` as
-      the idle hands rule. `BM_IdleDecision` runs headless on the no-nav-system exception in
-      `canNavigate`; if the wandering chain drops that exception, this ticket first moves the bench onto
+      the idle hands rule. `BM_IdleDecision` runs headless on the no-nav-system exception (a wander offered
+      with no nav system at all); if the wandering chain drops that exception, this ticket first moves the bench onto
       a meshed world on the old code and re-records its baseline, then compares.
     - Deleted: the wander option, `generateWanderTarget`, `TaskType::Wander`.
     - Must pass: `StoppedWanderRepicksFreshTarget`, `WanderingColonistDoesNotRepickAFailedRoute`,
@@ -700,12 +701,16 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Settled: the wander keeps the no-nav-system exception (a row walking to a drawn place is withheld only where a nav
       system has no mesh), so `BM_IdleDecision` stays headless and only its wandering check reads the chain. The query
       draws up to six points (`count="6"`, main's one try and five more) and, a weighted pick of alike candidates,
-      takes the first that fits, so a lone wanderer draws main's points from the same seed; the draw's disc fit is
-      main's (joined to him, `discFitsAt`). The row's `label` ("All needs satisfied") and `card` ("Wandering") give
-      main's text. The hold with no option is no task (main parked a Wander task with movement off), so the card is
-      blank, the details dialog reads "Idle", and the task list "(No active task)" while he holds. On the walk the
-      details dialog reads the decision's text, "All needs satisfied", as every chain serving no need does since
-      ticket 24, where main read "Going to target".
+      takes the first that fits: the same generator, the same draw order and count per try, and points equal to main's
+      to float rounding (`QueriesTest.AWeightedDrawOfAlikePointsTakesTheFirstThatFitsAndDrawsNoMore`). Draws happen only
+      when the selection reaches the wander, so with several colonists the generator's shared sequence differs from
+      main's. The draw's disc fit is main's (joined to him, `discFitsAt`). A wander whose route failed or waits on ground
+      still to be meshed takes a fresh point, as main's did; a walking wander's kept point is not reach-tested again, so
+      its every-frame decision asks nav nothing. The row's `label` ("All needs satisfied") and `card` ("Wandering") give
+      main's text. The hold with no option is no task (main parked a Wander task with movement off), its reason
+      "Waiting for the area to settle" as main's; the card reads "Waiting" (main "Wandering"), and a colonist with no
+      task and no reason "Idle". On the walk the details dialog reads the decision's text, "All needs satisfied", as
+      every chain serving no need does since ticket 24, where main read "Going to target".
 31. Orders (WOR-1089, PR 582).
     - Built: `<order>` entries and a dev verb that issues one. There is no "move here" order; moving
       a colonist is direct control, which stays as it is. Shipped: `relieve_here` in

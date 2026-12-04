@@ -1734,15 +1734,17 @@ category.
 An idle chain is a behavior's `<idle>` row, offered on the idle rung. A creature's idle rows rank in
 its order ([Creatures](#creatures)), ahead of any score, so a human gathers food before it wanders.
 
-- With no option at all, the creature holds where it stands, with no task, and decides again at the interval. The
-  idle hands rule runs then as at any idle outcome: a two-hand armful no root wants is put down.
+- With no option at all, the creature holds where it stands, with no task, and decides again at the interval; its
+  reason reads "Waiting for the area to settle". The idle hands rule runs then as at any idle outcome: a two-hand
+  armful no root wants is put down.
 - A wander is an idle row whose chain walks first to a place its query draws around the creature. With a nav system
   but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
   draw and not the point's distance chose it, and when no drawn point fits it is no option at all.
 - A walking wander decides every frame, so anything better is taken the moment it appears. Each decision keeps the
-  point it walks to and draws none, unless its route failed: then the next decision draws a fresh point, and the
-  failed one leaves no verdict, being another point at every decision. A walk a chain ends with ends where the
-  movement does, not within reach of its point.
+  point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
+  on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
+  next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
+  leaves no verdict. A walk a chain ends with ends where the movement does, not within reach of its point.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while the pack holds
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 
@@ -2634,16 +2636,17 @@ Made in building the eating chains, where colonists differ from before:
 Made in building the wandering chain, each matching what colonists did before:
 
 - 2026-12-04: `wander_point` draws up to six points (`count="6"`), the hand-written wander's one try and five more, where the example had one.
-- 2026-12-04: A weighted query of alike candidates from one `place="around"` row, asked for no alternates, stops drawing at the first point that survives, so a lone wanderer draws the same points from the same seed as before.
+- 2026-12-04: A weighted query of alike candidates from one `place="around"` row, asked for no alternates, stops drawing at the first point that survives: the same generator, the same draw order and count per try as before, and points equal to before to float rounding.
 - 2026-12-04: A drawn point's disc fit is ground joined to the creature where its disc stands clear of built walls (`discFitsAt`), not the walkable test at eight points round its rim.
 - 2026-12-04: An idle row walking to a drawn place is not offered while a nav system has no mesh, scores 0, and is no option when no drawn point fits.
-- 2026-12-04: A walking wander decides every frame and keeps its point; one whose route failed draws a fresh point, and the failed point leaves no verdict.
+- 2026-12-04: A walking wander decides every frame and keeps its point without asking nav; one whose route failed or waits on ground still to be meshed draws a fresh point, and a failed point leaves no verdict.
+- 2026-12-04: The hold with no option reads "Waiting for the area to settle".
 - 2026-12-04: A walk a chain ends with ends where the movement does, not within reach of its point.
 - 2026-12-04: The wandering row gives the option's text "All needs satisfied" (`label`) and the card's "Wandering" (`card`).
 
 Made in building the wandering chain, where colonists differ from before:
 
-- 2026-12-04: The hold with no option is no task: the card is blank, the details dialog reads "Idle", and the task list "(No active task)", where the hand-written hold was a wander task with movement off.
+- 2026-12-04: The hold with no option is no task, where the hand-written hold was a wander task with movement off; the colonist card reads "Waiting" for it, where that read "Wandering", and "Idle" for a colonist with no task and no reason.
 - 2026-12-04: A wanderer's details dialog reads the decision's text on the walk ("All needs satisfied"), as every chain serving no need does, where the hand-written wander read "Going to target".
 - 2026-12-04: Only a decision whose selection reaches the wander draws its points, so other options taken first draw nothing from the generator.
 

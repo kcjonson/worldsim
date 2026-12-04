@@ -285,7 +285,8 @@ namespace world_sim {
 				}
 			}
 		} else {
-			bioData.currentTask = "Idle";
+			// A reason with no task is the hold with no option ("Waiting for the area to settle").
+			bioData.currentTask = task != nullptr && !task->reason.empty() ? task->reason : "Idle";
 		}
 	}
 

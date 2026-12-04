@@ -116,8 +116,9 @@ namespace world_sim {
 			lines.push_back(header("current_header", "Current"));
 			if (const auto* task = world.getComponent<ecs::Task>(colonistId)) {
 				lines.push_back(
-					task->isActive() ? status("current_task", task->reason, LineStatus::Active)
-									 : status("current_task", "(No active task)", LineStatus::Idle)
+					task->isActive()		? status("current_task", task->reason, LineStatus::Active)
+					: !task->reason.empty() ? status("current_task", task->reason, LineStatus::Idle)
+											: status("current_task", "(No active task)", LineStatus::Idle)
 				);
 			}
 			if (const auto* action = world.getComponent<ecs::Action>(colonistId)) {

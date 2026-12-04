@@ -284,6 +284,14 @@ namespace ecs::test {
 			return keys;
 		}
 
+		/// Nav's "no known way" answer to his task's route, as the decision takes it (failRoute).
+		void failRouteOf(EntityID entity) {
+			world->getSystem<AIDecisionSystem>().failRoute(
+				entity, *getTask(entity), *world->getComponent<Memory>(entity), *getMovementTarget(entity),
+				AIDecisionSystem::RouteFailure::NoKnownWay
+			);
+		}
+
 		/// The AI update count verdicts age on, as failRoute stamps them.
 		std::uint64_t aiTick() { return world->getSystem<AIDecisionSystem>().m_tick; }
 
@@ -966,7 +974,7 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 		EXPECT_TRUE(wandering(colonist));
 
-		// Wander target should be within radius (8.0m per AIDecisionSystem.h)
+		// Wander target should be within radius (8 m, common/wandering's wander_point)
 		float distance = std::sqrt(task->targetPosition.x * task->targetPosition.x + task->targetPosition.y * task->targetPosition.y);
 
 		constexpr float kWanderRadius = 8.0F;
@@ -5088,6 +5096,29 @@ namespace ecs::test {
 		EXPECT_EQ(task->navState, NavState::Traveling);
 	}
 
+	// A wander whose route waits on ground still to be meshed (movement off) is no walk worth keeping: at the next
+	// interval decision he takes a fresh point, as a stopped wander does.
+	TEST_F(AIDecisionSystemTest, AWanderWaitingOnGroundDrawsAFreshPointAtTheNextInterval) {
+		const auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+
+		world->update(0.016F);
+		Task* task = getTask(colonist);
+		ASSERT_TRUE(wandering(colonist));
+		const glm::vec2 waiting = task->targetPosition;
+
+		// What an "awaiting mesh" answer leaves on the task and its movement.
+		task->navState = NavState::AwaitingMesh;
+		getMovementTarget(colonist)->active = false;
+
+		world->update(0.016F);
+		EXPECT_EQ(task->targetPosition, waiting) << "with movement off he decides on the interval, not at once";
+		world->update(reEvalInterval());
+		world->update(0.016F);
+		EXPECT_TRUE(wandering(colonist));
+		EXPECT_NE(task->targetPosition, waiting) << "a fresh wander point";
+	}
+
 	namespace {
 		// Open grassland with one pond at (40, 40); its rim is at most 10.5 m from the center.
 		constexpr worldgen::PondNetwork2D::Pond kSlidePond{
@@ -5248,6 +5279,7 @@ namespace ecs::test {
 		const Task* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
 		ASSERT_FALSE(task->isActive()) << "the hold is no task";
+		EXPECT_EQ(task->reason, "Waiting for the area to settle") << "the hold says why he stands";
 		ASSERT_FALSE(getMovementTarget(colonist)->active) << "nothing moves without a mesh";
 
 		// The hold keeps the periodic throttle: a tick later the trace hasn't been rebuilt.
@@ -5266,6 +5298,25 @@ namespace ecs::test {
 		}
 		EXPECT_TRUE(walking) << "still parked " << kTicksAfterMesh << " ticks after the mesh landed (\"" << task->reason
 							 << "\")";
+	}
+
+	// A wander's route that finds no known way leaves no verdict on its point, which is drawn afresh at every decision
+	// and so is nothing to remember, and he takes a fresh point at once.
+	TEST_F(AIDecisionFirstMeshTest, AFailedWanderRouteLeavesNoVerdictOnItsPoint) {
+		const auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(walkUntilMoving(colonist));
+		ASSERT_TRUE(wandering(colonist));
+		const glm::vec2 point = getTask(colonist)->chain.stepTarget.position;
+
+		failRouteOf(colonist);
+		ASSERT_EQ(getTask(colonist)->navState, NavState::CantFindWayTo);
+		EXPECT_FALSE(world->getComponent<SourceReachMemo>(colonist)->hasVerdict(hashWorldEntity(point, 0))) << "no verdict on the point";
+
+		world->update(kTick);
+		EXPECT_TRUE(wandering(colonist));
+		EXPECT_NE(getTask(colonist)->chain.stepTarget.position, point) << "a fresh point";
 	}
 
 	// A colonist standing in ground on its way in (his chunk's placement is late) while others' limits
@@ -11627,14 +11678,18 @@ namespace ecs::test {
 		getMovementTarget(colonist)->target = kAgainstFace;
 		world->getComponent<NavPath>(colonist)->valid = false;
 
-		// Arriving ends the wander's walk in the same update.
+		// Arriving ends the wander's walk in the same update; a failed route would end it with no known way first.
 		bool arrived = false;
-		for (int i = 0; i < 100 && !arrived; ++i) {
+		bool failed = false;
+		for (int i = 0; i < 100 && !arrived && !failed; ++i) {
 			world->update(kTick);
+			failed = getTask(colonist)->navState == NavState::CantFindWayTo;
 			arrived = !wandering(colonist);
 		}
+		ASSERT_FALSE(failed) << "no known way to where his disc fits beside the point";
 		ASSERT_TRUE(arrived) << "held short of the point, the wander never ended";
 		const glm::vec2 at = world->getComponent<Position>(colonist)->value;
+		EXPECT_LT(glm::distance(at, getMovementTarget(colonist)->target), 0.1F) << "the movement arrived at its stand point";
 		EXPECT_LT(glm::distance(at, kAgainstFace), 2.0F * 0.3F) << "beside the point";
 		EXPECT_GE(kWallFace - at.y, 0.3F - 0.01F) << "his disc clear of the wall";
 	}
