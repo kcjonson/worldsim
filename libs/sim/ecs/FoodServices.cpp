@@ -101,14 +101,23 @@ namespace ecs {
 						continue;
 					}
 					// Only tools hold the pack's slots: one moved to the belt or a free hand frees a slot
-					// and keeps the tool.
-					const auto tool = std::find_if(inventory.items.rbegin(), inventory.items.rend(), [&](const ItemStack& stack) {
+					// and keeps the tool. A tool a suspended record carries goes only when no other will do,
+					// and then to a hand, never the belt: carried goods are counted in the hands and the pack,
+					// so on the belt it would be lost to its record.
+					const auto movable = [&](const ItemStack& stack) {
 						return stack.quantity == 1 && isTool(stack.defName) && !ecs::itemIsTwoHand(registry, stack.defName);
+					};
+					auto tool = std::find_if(inventory.items.rbegin(), inventory.items.rend(), [&](const ItemStack& stack) {
+						return movable(stack) && !underClaim(stack.defName);
 					});
-					if (tool != inventory.items.rend() && (inventory.beltHasFreeSlot() || inventory.freeHandCount() > 0)) {
+					if (tool == inventory.items.rend()) {
+						tool = std::find_if(inventory.items.rbegin(), inventory.items.rend(), movable);
+					}
+					const bool toBelt = tool != inventory.items.rend() && !underClaim(tool->defName) && inventory.beltHasFreeSlot();
+					if (tool != inventory.items.rend() && (toBelt || inventory.freeHandCount() > 0)) {
 						const std::string name = tool->defName;
 						inventory.items.erase(std::next(tool).base());
-						if (!inventory.stowToBelt(name)) {
+						if (!toBelt || !inventory.stowToBelt(name)) {
 							(inventory.rightHand.has_value() ? inventory.leftHand : inventory.rightHand) = ItemStack{name, 1};
 						}
 						continue;

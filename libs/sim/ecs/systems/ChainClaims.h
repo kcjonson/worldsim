@@ -98,6 +98,14 @@ namespace ecs {
 	/// handed-over gathering, an adopted record): that much is abandoned no longer.
 	void carryAbandonedOn(Task& task);
 
+	/// `task` carries on `quantity` of the item among the cargo noted as abandoned: for a chain that takes the
+	/// goods on by its option's plan, before any of its steps has claimed them.
+	void carryAbandonedOn(Task& task, uint32_t itemDefNameId, uint32_t quantity);
+
+	/// Is the item set down when its delivery ends with the colonist still carrying it (Task::abandoned)? A tool
+	/// is, so one lifted for a root never passes for his equipment. Food is not: it is kept, as provisions.
+	[[nodiscard]] bool setDownWhenAbandoned(const assets::AssetDefinition* definition);
+
 	/// Does `task`, just accepted, take the goods of its suspended record on (same root, item, and
 	/// destination): their carry-in, or a further cut that carries them along?
 	[[nodiscard]] bool adoptsSuspended(const Task& task);

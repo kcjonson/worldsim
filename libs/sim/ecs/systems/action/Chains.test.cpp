@@ -2741,6 +2741,47 @@ namespace ecs::test {
 		EXPECT_TRUE(task(colonist).claims.empty());
 	}
 
+	// A chain that ends holding a tool it lifted for a root notes it as abandoned before it drops its claims, as a
+	// task the decision clears does, and the tool is set down, never left among the creature's own.
+	TEST_F(ChainsTest, AChainThatEndsHoldingAToolItLiftedForARootSetsItDown) {
+		assets::AssetDefinition axe;
+		axe.defName = "Axe";
+		axe.label = "Axe";
+		axe.category = assets::ItemCategory::Tool;
+		axe.itemProperties = assets::ItemProperties{};
+		axe.itemProperties->stackSize = 1;
+		axe.capabilities.carryable = assets::CarryableCapability{.quantity = 1};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+		ai->setDropResourceCallback([this](const std::string& defName, float, float, uint32_t quantity, glm::vec2) {
+			dropped.emplace_back(defName, quantity);
+		});
+
+		const EntityID colonist = createColonist();
+		inventory(colonist).addItem("Axe", 1); // his own
+		const Root		  root = buildRoot("Axe", 2, {8.0F, 0.0F});
+		const ChainTarget pile = pileAt(colonist, {2.0F, 0.0F}, "Axe", 1, 1);
+		ASSERT_TRUE(startChainAt(
+			colonist,
+			"deliver",
+			0,
+			{},
+			{.source = pile,
+			 .destination = entityTarget(root.site, {8.0F, 0.0F}),
+			 .goal = {.rootGoalId = root.goal, .item = id("Axe"), .quantity = 1}}
+		));
+		ASSERT_TRUE(runUntil([&] { return finishedCount("pickup") == 1; }));
+		ASSERT_EQ(inventory(colonist).getQuantity("Axe"), 2U);
+		ASSERT_TRUE(running(colonist, "deliver"));
+
+		world->destroyEntity(root.site);
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "deliver"); }));
+		run(0.2F);
+		ASSERT_EQ(dropped.size(), 1U);
+		EXPECT_EQ(dropped[0].first, "Axe");
+		EXPECT_EQ(dropped[0].second, 1U);
+		EXPECT_EQ(inventory(colonist).getQuantity("Axe"), 1U) << "his own axe stays with him";
+	}
+
 	TEST_F(ChainsTest, AStepEndedByAnEventHasReleasedItsClaims) {
 		const EntityID colonist = createColonist();
 		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update

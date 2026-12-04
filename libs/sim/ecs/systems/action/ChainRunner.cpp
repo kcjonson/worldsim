@@ -160,7 +160,9 @@ namespace ecs {
 			}
 			task->routeTicket = 0;
 		}
-		// The task it replaces leaves its claims behind, from the index too.
+		// The task it replaces leaves its claims behind, from the index too; the cargo they carried is noted first,
+		// as clear() would note it.
+		task->abandonCargo();
 		task->claims.clear();
 		fileClaims(actor);
 		task->clear();
@@ -357,6 +359,9 @@ namespace ecs {
 		);
 		actor.action.clear();
 		// The claims go with the task, from the index too, so a creature reading it later this update sees them free.
+		// The cargo they carried is noted first, as clear() would note it: a chain that ends holding goods it lifted
+		// for a root settles them the way a chain the decision replaces does.
+		actor.task.abandonCargo();
 		actor.task.claims.clear();
 		fileClaims(actor);
 		actor.task.clear();

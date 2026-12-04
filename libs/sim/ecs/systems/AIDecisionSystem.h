@@ -633,10 +633,10 @@ private:
 	/// never one.
 	void putDownUnwantedArmful(Inventory& inventory, const Position& position, const DecisionTrace& trace);
 
-	/// Settle the cargo whose claims ended with the colonist still holding it (Task::abandoned): food or a
-	/// tool is put in storage within reach or set down where he stands, a pile any root can claim, so goods
-	/// lifted for a root never pass for his own; anything else stays carried. Never more than was abandoned,
-	/// and never what his claims still carry (task-claims.md, Provisions and equipment).
+	/// Settle the cargo whose claims ended with the colonist still holding it (Task::abandoned): a tool is put
+	/// in storage within reach or set down where he stands, a pile any root can claim, so one lifted for a root
+	/// never passes for his equipment; food stays his, as provisions, and anything else stays carried. Never
+	/// more than was abandoned, and never what his claims still carry (task-claims.md, Cargo whose delivery ends).
 	void setDownAbandonedCargo(EntityID entity, struct Task& task, struct Inventory& inventory);
 
 	/// Switching to anything but placing the packaged item it carries, or a need its hands are free for:
@@ -647,7 +647,7 @@ private:
 	void storageContainerChanged(EntityID container);
 
 	/// Switching away from a task that carries its chain's goods (past its pickup, or a cut with cargo):
-	/// a one-hand item is stowed to the belt (his own units only), then the backpack, else dropped; a two-hand armful is
+	/// a one-hand item is stowed to the belt (not a tool the task carries for a root), then the backpack, else dropped; a two-hand armful is
 	/// dropped when the selected task's first action needs free hands (a carry-in of what it holds does
 	/// not). When the new task is a need and the colonist keeps the goods, the task becomes its
 	/// suspended record (task-claims.md, interruption by the colonist's own needs).

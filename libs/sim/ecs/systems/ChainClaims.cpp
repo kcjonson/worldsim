@@ -306,17 +306,28 @@ namespace ecs {
 		return cargo;
 	}
 
-	void carryAbandonedOn(Task& task) {
-		if (task.abandoned.quantity == 0) {
-			return;
-		}
-		uint32_t carried = 0;
-		for (const Claim& claim : task.claims) {
-			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == task.abandoned.itemDefNameId) {
-				carried += cargoOnClaims(task.claims, claim.target(), claim.itemDefNameId());
+	void carryAbandonedOn(Task& task, uint32_t itemDefNameId, uint32_t quantity) {
+		for (AbandonedCargo& cargo : task.abandoned) {
+			if (cargo.itemDefNameId == itemDefNameId) {
+				cargo.quantity -= std::min(cargo.quantity, quantity);
 			}
 		}
-		task.abandoned.quantity -= std::min(task.abandoned.quantity, carried);
+		std::erase_if(task.abandoned, [](const AbandonedCargo& cargo) { return cargo.quantity == 0; });
+	}
+
+	void carryAbandonedOn(Task& task) {
+		if (task.abandoned.empty()) {
+			return;
+		}
+		for (const Claim& claim : task.claims) {
+			if (claim.kind() == ClaimKind::InFlight) {
+				carryAbandonedOn(task, claim.itemDefNameId(), cargoOnClaims(task.claims, claim.target(), claim.itemDefNameId()));
+			}
+		}
+	}
+
+	bool setDownWhenAbandoned(const assets::AssetDefinition* definition) {
+		return definition != nullptr && definition->category == assets::ItemCategory::Tool;
 	}
 
 	bool adoptsSuspended(const Task& task) {

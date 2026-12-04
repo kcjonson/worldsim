@@ -9,12 +9,14 @@
 
 #include <glm/vec2.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ecs {
 
@@ -170,7 +172,7 @@ struct SuspendedWork {
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
-/// ended: the item and how many units (Task::abandoned).
+/// ended: the item and how many units (an entry of Task::abandoned).
 struct AbandonedCargo {
 	uint32_t itemDefNameId = 0;
 	uint32_t quantity = 0;
@@ -408,11 +410,12 @@ struct Task {
 	ClaimList claims;
 	/// Survives clear(): the switch path clears the task after handleChainInterruption builds it.
 	std::optional<SuspendedWork> suspended;
-	/// The cargo whose claims ended with nothing delivering it: what clear() found on the task's claims
-	/// and abandonSuspended() on the record's. Survives clear(). The AI settles it at the start of its
-	/// next update: food or a tool is set down, so it never passes for the colonist's own, and anything
-	/// else stays carried, cargo for any root (task-claims.md, Provisions and equipment).
-	AbandonedCargo abandoned;
+	/// The cargo whose claims ended with nothing delivering it, one entry an item: what clear() found on the
+	/// task's claims, abandonSuspended() on the record's, and the chain runner on an ended chain's. Survives
+	/// clear(). The AI settles it at the start of its next update: a tool is set down, so it never passes for
+	/// the colonist's equipment, and anything else stays carried, food as provisions and the rest as cargo for
+	/// any root (task-claims.md, Cargo whose delivery ends).
+	std::vector<AbandonedCargo> abandoned;
 
 	/// Check if a task is currently assigned
 	[[nodiscard]] bool isActive() const { return type != TaskType::None; }
@@ -454,28 +457,56 @@ struct Task {
 		suspended.reset();
 	}
 
-	/// Note the cargo `ended` carried as abandoned. One item is noted at a time: the AI settles it every update,
-	/// and a colonist carries one item's cargo.
+	/// Note `quantity` of the item as abandoned, beside what is already noted.
+	void abandon(uint32_t itemDefNameId, uint32_t quantity) {
+		if (itemDefNameId == 0 || quantity == 0) {
+			return;
+		}
+		for (AbandonedCargo& cargo : abandoned) {
+			if (cargo.itemDefNameId == itemDefNameId) {
+				cargo.quantity += quantity;
+				return;
+			}
+		}
+		abandoned.push_back({.itemDefNameId = itemDefNameId, .quantity = quantity});
+	}
+
+	/// Note the cargo `ended` carried toward each root its InFlight names as abandoned.
 	template <uint8_t Capacity>
 	void abandon(const BasicClaimList<Capacity>& ended) {
 		for (const Claim& claim : ended) {
+			if (claim.kind() == ClaimKind::InFlight) {
+				abandon(claim.itemDefNameId(), cargoOnClaims(ended, claim.target(), claim.itemDefNameId()));
+			}
+		}
+	}
+
+	/// Note the cargo the task's own claims carry as abandoned: every way a task ends without delivering calls this
+	/// while the claims are still there (clear(), and the chain runner before it drops a chain's claims). The record
+	/// of this same work, kept across a need, holds the cargo on, so then nothing is noted. A chain's claims on its
+	/// goods are sized from its plan until a take rewrites them, so of those only what it was handed and what its
+	/// takes lifted is cargo.
+	void abandonCargo() {
+		if (suspended && suspended->instanceId == instanceId) {
+			return;
+		}
+		if (type != TaskType::Chain) {
+			abandon(claims);
+			return;
+		}
+		for (const Claim& claim : claims) {
 			if (claim.kind() != ClaimKind::InFlight) {
 				continue;
 			}
-			const uint32_t cargo = cargoOnClaims(ended, claim.target(), claim.itemDefNameId());
-			if (cargo == 0) {
-				continue;
-			}
-			if (abandoned.itemDefNameId != claim.itemDefNameId()) {
-				abandoned = {.itemDefNameId = claim.itemDefNameId(), .quantity = 0};
-			}
-			abandoned.quantity += cargo;
-			return;
+			const uint32_t item = claim.itemDefNameId();
+			const uint32_t lifted = (chain.goal.item == item ? chain.goal.cargo : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
+			abandon(item, std::min(cargoOnClaims(claims, claim.target(), item), lifted));
 		}
 	}
 
 	/// Reset task to default state (caller responsible for resetting timeSinceEvaluation)
 	void clear() {
+		abandonCargo();
 		type = TaskType::None;
 		state = TaskState::Pending;
 		navState = NavState::Traveling;
@@ -521,10 +552,6 @@ struct Task {
 		priority = 0.0F;
 		// Note: timeSinceEvaluation NOT reset here - caller handles timer logic
 		reason.clear();
-		// Cargo the task's claims still carry is abandoned, unless the record of this same work keeps it.
-		if (!suspended || suspended->instanceId != instanceId) {
-			abandon(claims);
-		}
 		instanceId = 0;
 		claimSeq = 0;
 		claims.clear();

@@ -3927,12 +3927,15 @@ namespace ecs {
 
 			if (handsRequired == 1) {
 				// 1-handed item, one unit per hand: for each unit try the belt (quick-draw slot) first,
-				// then the backpack. A belt stow seats a copy on the belt and clears the hand. Only a unit
-				// beyond the task's cargo goes to the belt: what he carries for a root is counted in the
-				// hands and the pack (availableQuantity), so cargo on the belt would be lost to its record.
+				// then the backpack. A belt stow seats a copy on the belt and clears the hand. A tool the task
+				// carries for a root skips the belt: carried goods are counted in the hands and the pack
+				// (availableQuantity), so there it would be lost to its record and pass for his own. A tool
+				// beyond the task's cargo is his own, and takes the belt.
+				const bool	   tool = assetDef != nullptr && assetDef->category == assets::ItemCategory::Tool;
 				const uint32_t cargo = taskCargo(task);
 				while (inventory.isHolding(item)) {
-					if (ecs::availableQuantity(inventory, item) > cargo && inventory.stowToBelt(item)) {
+					const bool cargoTool = tool && ecs::availableQuantity(inventory, item) <= cargo;
+					if (!cargoTool && inventory.stowToBelt(item)) {
 						inventory.putDown(item);
 						LOG_INFO(Engine, "[AI] Entity %llu: chain interrupted, stowed %s to belt", entityId, item.c_str());
 					} else if (inventory.stowToBackpack(item)) {
@@ -3964,27 +3967,31 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::setDownAbandonedCargo(EntityID entity, Task& task, Inventory& inventory) {
-		const AbandonedCargo cargo = std::exchange(task.abandoned, AbandonedCargo{});
-		// Anything but his own kind of goods stays carried: the carry-in offers it to whichever root wants it.
-		if (cargo.quantity == 0 || !carriedAsOwn(m_registry.getDefinitionById(cargo.itemDefNameId))) {
+		if (task.abandoned.empty()) {
 			return;
 		}
 		const auto* position = world->getComponent<Position>(entity);
-		if (position == nullptr) {
-			return;
+		for (const AbandonedCargo& cargo : task.abandoned) {
+			// Only a tool is set down. Food stays his, as provisions, and anything else stays carried: the carry-in
+			// offers it to whichever root wants it.
+			if (position == nullptr || !setDownWhenAbandoned(m_registry.getDefinitionById(cargo.itemDefNameId))) {
+				continue;
+			}
+			// Only the abandoned count goes: what his claims still carry stays, and so does what was his before.
+			const std::string& item = m_registry.getDefName(cargo.itemDefNameId);
+			const uint32_t	   held = ecs::availableQuantity(inventory, item);
+			const uint32_t	   claimed = cargoClaimed(task, cargo.itemDefNameId);
+			const uint32_t	   setDown = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
+			if (setDown == 0) {
+				continue;
+			}
+			ecs::storeOrDrop(*world, item, setDown, position->value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+			LOG_INFO(
+				Engine, "[AI] Entity %llu: set down %u x %s whose delivery ended", static_cast<unsigned long long>(entity), setDown,
+				item.c_str()
+			);
 		}
-		// Only the abandoned count goes: what his claims still carry stays, and so does what was his before.
-		const std::string& item = m_registry.getDefName(cargo.itemDefNameId);
-		const uint32_t	   held = ecs::availableQuantity(inventory, item);
-		const uint32_t	   claimed = cargoClaimed(task, cargo.itemDefNameId);
-		const uint32_t	   setDown = ecs::removeAvailable(inventory, item, std::min(cargo.quantity, held > claimed ? held - claimed : 0U));
-		if (setDown == 0) {
-			return;
-		}
-		ecs::storeOrDrop(*world, item, setDown, position->value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
-		LOG_INFO(
-			Engine, "[AI] Entity %llu: set down %u x %s whose delivery ended", static_cast<unsigned long long>(entity), setDown, item.c_str()
-		);
+		task.abandoned.clear();
 	}
 
 	void AIDecisionSystem::setDownUnplacedFurniture(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected) {

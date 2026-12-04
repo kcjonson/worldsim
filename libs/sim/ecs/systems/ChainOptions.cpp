@@ -1209,6 +1209,12 @@ namespace ecs {
 			.needs = offer.needs,
 		};
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
+		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
+		// it replaces carried, and no step of it has claimed them yet: that much of what that task's clear() noted is
+		// abandoned no longer, as acceptClaims nets it for a hand-written carry-in.
+		if (run == ChainRun::Running && offer.carriesIn) {
+			carryAbandonedOn(task, offer.goal.item, offer.goal.quantity);
+		}
 		if (task.suspended) {
 			m_claims.suspend(entity, task);
 		}
