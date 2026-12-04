@@ -18,6 +18,10 @@ namespace assets {
 
 namespace ecs {
 
+	class ClaimIndex;
+	class World;
+	struct ClaimExclusion;
+	struct GoalTask;
 	struct Inventory;
 	struct Task;
 
@@ -61,8 +65,18 @@ namespace ecs {
 		return toContainer && quantity > 0 ? std::min(quantity, containerRoom()) : quantity;
 	}
 
-	/// Has the colonist chosen to walk his goods of `item` to `root` (Task::deliveryChosen)?
+	/// What a storage root's rules still ask of `item` to stock it by cutting, whatever room it has: its named minimum less
+	/// what it holds, net of the in-flight of every task `self` leaves out. The caller nets his own goods (netOfOwnCargo).
+	[[nodiscard]] uint32_t stockingMinimumLeft(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
+	);
+
+	/// Has the colonist chosen to walk his goods of `item` to `root` (Task::deliveryChosen), on a hand-written haul or a
+	/// work chain?
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
+
+	/// The entity a task's goods go to: a haul's destination, a chain's destination; 0 for any other task.
+	[[nodiscard]] uint64_t deliveryDestination(const Task& task);
 
 	/// Is the colonist gathering for `root` and `item`: does his task or suspended record carry goods toward it, while he
 	/// has not chosen to walk them in? Once he has, he is delivering them, not gathering.

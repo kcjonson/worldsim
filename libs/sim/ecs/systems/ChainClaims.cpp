@@ -47,6 +47,16 @@ namespace ecs {
 			return carried;
 		}
 
+		/// The record's goods go to `root` and `destination` as `item`.
+		[[nodiscard]] bool recordGoesTo(const SuspendedWork& record, uint64_t root, uint32_t item, uint64_t destination) {
+			if (record.rootGoalId != root || record.itemDefNameId != item) {
+				return false;
+			}
+			return std::any_of(record.claims.begin(), record.claims.end(), [&](const Claim& claim) {
+				return claim.kind() == ClaimKind::Inbound && claim.target() == destination;
+			});
+		}
+
 	} // namespace
 
 	uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
@@ -70,7 +80,13 @@ namespace ecs {
 		if (cargo == 0 || task.instanceId == 0) {
 			return std::nullopt;
 		}
-		SuspendedWork handed{.instanceId = task.instanceId, .claimSeq = task.claimSeq, .rootGoalId = rootGoalId, .itemDefNameId = itemDefNameId};
+		SuspendedWork handed{
+			.instanceId = task.instanceId,
+			.claimSeq = task.claimSeq,
+			.rootGoalId = rootGoalId,
+			.itemDefNameId = itemDefNameId,
+			.chainCargo = task.type == TaskType::Chain,
+		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
 				[[maybe_unused]] const bool pushed = handed.claims.push(Claim::inbound(claim.target(), itemDefNameId, cargo));
@@ -297,22 +313,24 @@ namespace ecs {
 	}
 
 	bool adoptsSuspended(const Task& task) {
-		if (!task.suspended.has_value()) {
+		// A chain's cargo is a chain's to take on (adoptsSuspended of a chain's goal), never a hand-written task's.
+		if (!task.suspended.has_value() || task.suspended->chainCargo) {
 			return false;
 		}
 		const auto&		goals = GoalTaskRegistry::Get();
 		const uint64_t	goalId = task.type == TaskType::Haul ? task.haulGoalId : task.harvestGoalId;
 		const GoalTask* goal = goals.getGoal(goalId);
 		const GoalTask* root = goals.getGoal(goals.rootOf(goalId));
-		// A chain adopts none, so a build-site clear, which brings nothing toward a need, never carries a gathering's goods on.
-		const bool carries = (task.type == TaskType::Haul && task.haulFromInventory) || (task.type == TaskType::Harvest && goal != nullptr);
-		if (!carries || root == nullptr || root->id != task.suspended->rootGoalId || chainItem(task) != task.suspended->itemDefNameId) {
+		const bool		carries = (task.type == TaskType::Haul && task.haulFromInventory) || (task.type == TaskType::Harvest && goal != nullptr);
+		if (!carries || root == nullptr) {
 			return false;
 		}
 		const uint64_t destination = task.type == TaskType::Haul ? task.haulDestinationId : static_cast<uint64_t>(root->destinationEntity);
-		return std::any_of(task.suspended->claims.begin(), task.suspended->claims.end(), [&](const Claim& claim) {
-			return claim.kind() == ClaimKind::Inbound && claim.target() == destination;
-		});
+		return recordGoesTo(*task.suspended, root->id, chainItem(task), destination);
+	}
+
+	bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination) {
+		return record.chainCargo && recordGoesTo(record, goal.rootGoalId, goal.item, static_cast<uint64_t>(destination));
 	}
 
 	void takeOverCargo(Task& task, const SuspendedWork& cargo) {

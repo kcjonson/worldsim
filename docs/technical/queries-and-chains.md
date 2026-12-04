@@ -1350,7 +1350,8 @@ The loader refuses, besides the rules above:
   a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace lists
   it as having no row that applies. A need at or above seek is listed as satisfied and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
-  available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
+  available goal with no parent. Work whose chain names an inbound claim (it brings goods to its goal) is offered for a
+  goal waiting on its materials too: what it brings is what the goal waits for. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
   need less the goods the creature carries toward the root (`carriedToward`), and work that fetches or cuts is not
   offered once those goods cover the need. It is capped at the source's share when the source is a pile or a storage
@@ -1533,10 +1534,14 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
 
 - A chain's next leg is the same task: a step completing advances the chain in place, so a pickup
   becomes its deposit leg and a landed cut its carry-in.
-- A gathering moves its cargo from task to task: a landed cut or a gathering pickup ends its task and
-  asks for a decision at once, and the next leg's option adopts the cargo under the same instance id,
-  its claims sized from that cargo: a cut adds use and raises in-flight by its expected yield; a pile
-  adds source quantity Q and raises inbound and in-flight to the cargo plus Q.
+- A gathering moves its cargo from task to task: a landed cut or a gathering pickup goes on as its own
+  delivery leg and asks for a decision at once, and the next leg's option, when the decision selects
+  one, adopts the cargo under the same instance id, its claims sized from that cargo: a cut adds use and
+  raises in-flight by its expected yield; a pile adds source quantity Q and raises inbound and in-flight
+  to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
+  only by goods beyond it. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
+  of its source that works on harvestables, a pile pickup any other take of a source its query finds
+  loose. A withdraw from a storage container is no leg, and `gathers` on a site clear is a load error.
 - Which leg a chain is on is decided by what the creature carries, not by where it stands, through the
   `have` step and the take that finds its goods already held
   ([Chain claims](./task-claims.md#fetch-from-stock-chain_pickupdeposit)).
@@ -2870,6 +2875,17 @@ Made in moving the work entries onto the work services, each matching what the h
 - 2026-12-04: A cut toward a storage root reads the storage container's room net of others' inbound and of the creature's own goods toward it: none left, no cut; and each source is cut only when that room takes the smaller of what the rules still ask and its most per cut. A cut is not capped by the room, since it lands its whole yield.
 - 2026-12-04: A carry-in (`source="carried"`) toward a storage root is capped at the storage container's room net of others' inbound.
 - 2026-12-04: A work option's destination is not reach-tested only when it is at the very point of the first target; one within half a metre of it is tested. No shipped entry's option moved: placing a packaged thing is the one shipped entry that walks to a destination apart from its first target, and a thing within half a metre of its spot already counts as had, so its first target is the spot.
+
+Made in building the gathering's engine pieces, each matching what the hand-written gathering does:
+
+- 2026-12-04: An entry with `gathers` is a leg by its chain's shape: `source="carried"` the carry-in, a take of its source that works on harvestables a cut, any other take of its source a pile pickup. No attribute names the leg.
+- 2026-12-04: A landed cut or a gathering pickup does not end its chain: the chain goes on as its own delivery leg, a decision comes at once, and a further leg the decision selects takes the cargo on under the same instance id; the delivery the decision keeps is chosen. The observable result is the hand-written one: the next leg, or the walk in, decided at once with the claims intact.
+- 2026-12-04: The cargo a leg takes on is counted on its goal from the decision that offers it, so a `have` is met only by goods beyond the cargo, and its claims are sized from it at the start: a cut claims the cargo inbound and the cargo with its expected yield in flight, a pickup the cargo with what it lifts, a carry-in what it delivers.
+- 2026-12-04: Work whose chain names an inbound claim (it brings goods to its goal) is offered for a goal waiting on its materials as for an available one; other work waits for the goal to be available. So a carry-in reaches a craft or build waiting on materials, and a `goal="build"` entry fetches a site's due materials.
+- 2026-12-04: A gathering's take with no room to carry what it lifts is a NoRoom row, before any source is asked; a source a gathering's cut could take is passed over, as the query's definition gate, when its cut does not fit his carry while he gathers or the storage container's room, and with every known source so passed over the option is a NoRoom row.
+- 2026-12-04: A work option toward a storage root ranks within its rung by the storage container's priority for the item, as a stocking haul does.
+- 2026-12-04: `gathers` on an entry whose take clears its source is a load error, and a take whose source query reads storage containers (a pull) is no leg of a gathering.
+- 2026-12-04: A gathering's fresh cut claims the goods the creature holds toward the root as its cargo; a landed cut commits the smaller of what it carries, what it accepted in flight, and what the root still needs, ending at 0; a pickup commits what it holds, no more than its claims named; a take that lifts nothing onto cargo asks for a decision.
 
 Choices made in writing this document, not put to the owner:
 

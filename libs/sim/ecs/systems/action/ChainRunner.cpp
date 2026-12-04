@@ -43,6 +43,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <variant>
 
 namespace ecs {
@@ -173,9 +174,14 @@ namespace ecs {
 		task->decideAtInterval = false;
 		task->priorityTier = start.tier;
 		task->reason = kRunningChainLabel;
-		const uint64_t sequence = GoalTaskRegistry::Get().allocateClaimSeq();
-		task->instanceId = sequence;
-		task->claimSeq = sequence;
+		if (start.handed != nullptr) {
+			task->instanceId = start.handed->instanceId;
+			task->claimSeq = start.handed->claimSeq;
+		} else {
+			const uint64_t sequence = GoalTaskRegistry::Get().allocateClaimSeq();
+			task->instanceId = sequence;
+			task->claimSeq = sequence;
+		}
 		ChainProgress& progress = task->chain;
 		progress.frames[0] = {.chain = start.chain, .step = start.step};
 		progress.depth = 1;
@@ -993,6 +999,10 @@ namespace ecs {
 			}
 			task.claims.eraseIf([](const Claim& claim) { return claim.quantity() == 0; });
 			fileClaims(actor);
+			// A gathering's leg that lifted nothing walks in what it carries, after a decision that may find another source.
+			if (goods && gathers(task)) {
+				requestDecision(task);
+			}
 			return true;
 		}
 		if (progress.takenItem != lifted.item) {
@@ -1020,7 +1030,36 @@ namespace ecs {
 			 lifted.item,
 			 ClaimExclusion::of(task)
 		 );
-		const uint32_t carried = std::min(handed + progress.takenQuantity, need + handed);
+		const bool gathering = goods && gathers(task);
+		const bool cut =
+			gathering && assets::AssetRegistry::Get().hasCapability(doTarget(task, step).defNameId, assets::CapabilityType::Harvestable);
+		uint32_t carried = std::min(handed + progress.takenQuantity, need + handed);
+		// A gathering's landed cut commits the goods it holds (what it was handed and what it took, no more than he holds),
+		// no more than the cut accepted at its start, and no more than the root still needs with nothing of his counted: a
+		// root that needs none of it is no delivery.
+		if (cut) {
+			uint32_t accepted = std::numeric_limits<uint32_t>::max();
+			for (const Claim& claim : task.claims) {
+				if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == lifted.item) {
+					accepted = claim.quantity();
+				}
+			}
+			carried = std::min({std::min(handed + progress.takenQuantity, heldUnits(actor, lifted.item)), accepted, need});
+			if (carried == 0) {
+				endChain(actor, "the root needs none of what its cut landed");
+				return false;
+			}
+		} else if (gathering) {
+			// A gathering's pickup commits what it holds of the goods, no more than its claims named: the root's need is
+			// not read again, as the pile was sized to it.
+			uint32_t named = std::numeric_limits<uint32_t>::max();
+			for (const Claim& claim : task.claims) {
+				if ((claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.itemDefNameId() == lifted.item) {
+					named = std::min(named, claim.quantity());
+				}
+			}
+			carried = std::min({handed + progress.takenQuantity, heldUnits(actor, lifted.item), named});
+		}
 		if (goods) {
 			progress.goodsClaimed = carried;
 		}
@@ -1049,7 +1088,19 @@ namespace ecs {
 		}
 		task.claims.eraseIf([](const Claim& claim) { return claim.quantity() == 0; });
 		fileClaims(actor);
+		// A leg of a gathering ends where its goods are lifted: a landed cut, or a pickup that adds to cargo already carried.
+		// He decides again at once, so a further leg may come before the walk in, and the decision that keeps the walk
+		// chooses the delivery.
+		if (gathering && (cut || cargo > 0)) {
+			requestDecision(task);
+		}
 		return true;
+	}
+
+	bool ActionSystem::gathers(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		return task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < chainWiring.library->work.size() &&
+			   chainWiring.library->work[work.index].gathers;
 	}
 
 	bool ActionSystem::stepEndEvent(const ChainActor& actor, uint8_t ends) const {

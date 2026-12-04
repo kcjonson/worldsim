@@ -107,9 +107,13 @@ namespace ecs {
 	/// is, so one lifted for a root never passes for his equipment. Food is not: it is kept, as provisions.
 	[[nodiscard]] bool setDownWhenAbandoned(const assets::AssetDefinition* definition);
 
-	/// Does `task`, just accepted, take the goods of its suspended record on (same root, item, and
-	/// destination): their carry-in, or a further cut that carries them along?
+	/// Does `task`, a hand-written task just accepted, take the goods of its suspended record on (same root, item, and
+	/// destination): their carry-in, or a further cut that carries them along? Never a chain's cargo.
 	[[nodiscard]] bool adoptsSuspended(const Task& task);
+
+	/// Does a chain's option of a gathering leg (a cut, or the carry-in) for `goal`, its goods going to `destination`,
+	/// take the goods of `record` on: a chain's cargo for the same root and item, inbound to the same destination?
+	[[nodiscard]] bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination);
 
 	/// Take over `cargo`, a suspended record or a handed-over gathering: its instance id, sequence,
 	/// and claims, which recordChainClaims then sizes to the new task.

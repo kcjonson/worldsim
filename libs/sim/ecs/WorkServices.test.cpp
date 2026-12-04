@@ -3,6 +3,7 @@
 #include "GoalTaskRegistry.h"
 #include "components/Inventory.h"
 #include "components/Task.h"
+#include "systems/ChainClaims.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -154,4 +155,56 @@ TEST_F(WorkServicesTest, GatheringEndsWhenHeChoosesToDeliver) {
 	task.deliveryChosen = true;
 	EXPECT_TRUE(deliveringTo(task, rootId, woodId));
 	EXPECT_FALSE(gathersFor(task, rootId, woodId));
+}
+
+// A work chain chooses its delivery as a haul does, to its own root, item, and destination.
+TEST_F(WorkServicesTest, AChainChoosesItsDeliveryAsAHaulDoes) {
+	Task task = carrying(woodId, 4);
+	task.type = TaskType::Chain;
+	task.chain.goal = {.rootGoalId = rootId, .item = woodId};
+	task.chain.destination.entity = static_cast<EntityID>(kDestination);
+	EXPECT_TRUE(gathersFor(task, rootId, woodId));
+	EXPECT_FALSE(deliveringTo(task, rootId, woodId)) << "not chosen yet";
+	task.deliveryChosen = true;
+	EXPECT_TRUE(deliveringTo(task, rootId, woodId));
+	EXPECT_FALSE(deliveringTo(task, rootId, axeId)) << "another item";
+	EXPECT_FALSE(deliveringTo(task, rootId + 1, woodId)) << "another root";
+	EXPECT_FALSE(gathersFor(task, rootId, woodId));
+	EXPECT_EQ(deliveryDestination(task), kDestination);
+	EXPECT_EQ(deliveryDestination(Task{}), 0U) << "a task that delivers nothing";
+}
+
+// Cargo passes between tasks of one runner only: a chain takes on a chain's record of the goods, a hand-written task a
+// hand-written task's, each only for the same root, item, and destination.
+TEST_F(WorkServicesTest, CargoPassesBetweenTasksOfOneRunnerOnly) {
+	Task haul = carrying(woodId, 4);
+	haul.type = TaskType::Haul;
+	haul.instanceId = 5;
+	Task chain = carrying(woodId, 4);
+	chain.type = TaskType::Chain;
+	chain.instanceId = 6;
+	const std::optional<SuspendedWork> handWritten = handOverCargo(haul, rootId, woodId);
+	const std::optional<SuspendedWork> chained = handOverCargo(chain, rootId, woodId);
+	ASSERT_TRUE(handWritten.has_value());
+	ASSERT_TRUE(chained.has_value());
+	EXPECT_FALSE(handWritten->chainCargo);
+	EXPECT_TRUE(chained->chainCargo);
+	EXPECT_EQ(chained->instanceId, 6U);
+
+	const ChainGoal goal{.rootGoalId = rootId, .item = woodId};
+	EXPECT_TRUE(adoptsSuspended(*chained, goal, static_cast<EntityID>(kDestination)));
+	EXPECT_FALSE(adoptsSuspended(*handWritten, goal, static_cast<EntityID>(kDestination))) << "a chain took on a hand-written task's goods";
+	EXPECT_FALSE(adoptsSuspended(*chained, goal, static_cast<EntityID>(kDestination + 1))) << "another destination";
+	EXPECT_FALSE(adoptsSuspended(*chained, {.rootGoalId = rootId, .item = axeId}, static_cast<EntityID>(kDestination))) << "another item";
+
+	Task carryIn;
+	carryIn.type = TaskType::Haul;
+	carryIn.haulFromInventory = true;
+	carryIn.haulGoalId = rootId;
+	carryIn.haulItemDefNameId = woodId;
+	carryIn.haulDestinationId = kDestination;
+	carryIn.suspended = handWritten;
+	EXPECT_TRUE(adoptsSuspended(carryIn));
+	carryIn.suspended = chained;
+	EXPECT_FALSE(adoptsSuspended(carryIn)) << "a hand-written carry-in took on a chain's goods";
 }

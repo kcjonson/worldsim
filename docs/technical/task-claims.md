@@ -415,8 +415,11 @@ plain pile-to-storage hauls included: once kept, an `opportunistic_work` haul to
 other `opportunistic_work` option until it is deposited. A build-site clear brings nothing toward a need and is never a leg of a
 gathering. While it gathers, the colonist's in-flight toward the root covers what it carries plus the
 cut it has accepted, so another colonist does not cut what those cover, and the cargo moves from task
-to task under one instance id with no window in which it is uncommitted. A need that interrupts the
-gathering keeps the goods as a suspended record (below), which the next cut or the carry-in adopts.
+to task under one instance id with no window in which it is uncommitted (`handOverCargo`, then `takeOverCargo` for a
+hand-written leg or `ChainStart::handed` for a chain's). A need that interrupts the
+gathering keeps the goods as a suspended record (below), which the next cut or the carry-in adopts. Cargo passes only
+between tasks of one runner: a hand-written task's to a hand-written leg, a gathering chain's to a gathering chain's leg
+(`nextGatheringLeg`), and a suspended record is adopted only by the runner that left it (`SuspendedWork::chainCargo`).
 
 ### Fetch from stock (Chain_PickupDeposit)
 

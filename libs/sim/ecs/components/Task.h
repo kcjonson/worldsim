@@ -169,6 +169,9 @@ struct SuspendedWork {
 	uint64_t		  rootGoalId = 0;
 	uint32_t		  itemDefNameId = 0;
 	BasicClaimList<2> claims;
+	/// A chain carried the goods: only a chain takes them on, and a hand-written task only a hand-written task's, so no
+	/// cargo passes between the two runners.
+	bool chainCargo = false;
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims

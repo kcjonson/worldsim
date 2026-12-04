@@ -255,24 +255,6 @@ namespace ecs {
 																						: int16_t{0};
 		}
 
-		/// The cargo `task` hands to `selected` when it is the next leg of the same gathering: a cut, a
-		/// pile pickup, or the carry-in, for the root and item the task carries goods toward. A chain option
-		/// takes none: a site clear brings nothing toward a need, so it is never a leg of a gathering.
-		[[nodiscard]] std::optional<SuspendedWork> nextGatheringLeg(const EvaluatedOption& selected, const Task& task) {
-			const auto& goals = GoalTaskRegistry::Get();
-			if (selected.taskType == TaskType::Harvest) {
-				if (goals.getGoal(selected.harvestGoalId) == nullptr) {
-					return std::nullopt;
-				}
-				return handOverCargo(task, goals.rootOf(selected.harvestGoalId), selected.harvestYieldDefNameId);
-			}
-			const bool pileLeg = selected.haulSourceStorageId == 0 && selected.gatheringRank == kGatheringRankLoosePile;
-			if (selected.taskType == TaskType::Haul && (selected.haulFromInventory || pileLeg)) {
-				return handOverCargo(task, goals.rootOf(selected.haulGoalId), selected.haulItemDefNameId);
-			}
-			return std::nullopt;
-		}
-
 		/// Does the task hold goods of its chain: a haul or placement past its pickup, or a cut or pile
 		/// pickup carrying what earlier legs of its gathering landed?
 		[[nodiscard]] bool carriesChainGoods(const Task& task) {
@@ -333,13 +315,18 @@ namespace ecs {
 			// and weight it to dominate distance, so a Critical storage container farther away beats a Low storage container nearer, and
 			// goods never go first to a storage container a higher one would pull them from. Tier is compared first, so
 			// this never lets stocking preempt an ordinary need or committed work. 0 for every non-stocking
-			// option.
+			// option. A chain option of work stocks by its offer: toward a storage root, its item to its destination.
 			const GoalTask* stockedBy = option.taskType == TaskType::Harvest && option.servesStorageStocking
 											? GoalTaskRegistry::Get().getGoal(option.harvestGoalId)
 											: nullptr;
-			const uint64_t	destinationContainer = stockedBy != nullptr ? static_cast<uint64_t>(stockedBy->destinationEntity) : option.haulDestinationId;
-			const uint32_t	stockedItem = stockedBy != nullptr ? option.harvestYieldDefNameId : option.haulItemDefNameId;
-			if (option.servesStorageStocking && destinationContainer != 0) {
+			const ChainOffer* stockingChain = option.chainOffer < offers.size() && offers[option.chainOffer].stocks ? &offers[option.chainOffer] : nullptr;
+			const uint64_t	  destinationContainer = stockingChain != nullptr ? static_cast<uint64_t>(stockingChain->destination.entity)
+											   : stockedBy != nullptr	   ? static_cast<uint64_t>(stockedBy->destinationEntity)
+																		   : option.haulDestinationId;
+			const uint32_t stockedItem = stockingChain != nullptr ? stockingChain->goal.item
+										 : stockedBy != nullptr	  ? option.harvestYieldDefNameId
+																  : option.haulItemDefNameId;
+			if ((option.servesStorageStocking || stockingChain != nullptr) && destinationContainer != 0) {
 				if (const auto destPriority = containers.priority(world, registry, static_cast<EntityID>(destinationContainer), stockedItem)) {
 					const auto rank = static_cast<int16_t>(static_cast<uint8_t>(*destPriority)); // 0..3
 					option.storagePriorityBias = static_cast<int16_t>(rank * priorityConfig.getStoragePriorityWeight());
@@ -492,16 +479,7 @@ namespace ecs {
 			/// minimum less what it holds, net of every other task's in-flight and of what the colonist carries
 			/// toward it.
 			[[nodiscard]] uint32_t stockingAsk(const GoalTask& root, uint32_t item) const {
-				const auto*		   config = world.getComponent<StorageConfiguration>(root.destinationEntity);
-				const auto*		   store = world.getComponent<Inventory>(root.destinationEntity);
-				const auto*		   def = registry.getDefinitionById(item);
-				if (config == nullptr || store == nullptr || def == nullptr) {
-					return 0;
-				}
-				const std::string& name = registry.getDefName(item);
-				const uint32_t	   minimum = config->getNamedMinAmountFor(name, def->category);
-				const uint32_t	   held = store->getQuantity(name);
-				const uint32_t	   asked = rootAvailable(minimum > held ? minimum - held : 0U, claims, root.id, item, self);
+				const uint32_t asked = stockingMinimumLeft(world, registry, claims, self, root, item);
 				return netOfOwnCargo(asked, asked > 0 ? cargo(root.id, item) : 0U);
 			}
 
@@ -1090,7 +1068,7 @@ namespace ecs {
 					option.gatheringRank = gatheringRank(
 						GatheringLeg::CarryIn,
 						{.deliveryChosen = deliveringTo(supply.task, root.id, kind.item) &&
-										   supply.task.haulDestinationId == static_cast<uint64_t>(root.destinationEntity)}
+										   deliveryDestination(supply.task) == static_cast<uint64_t>(root.destinationEntity)}
 					);
 					// Craft and construction deliveries provision an active work order (committed_work); filling
 					// a storage container is stocking, strictly below work orders (opportunistic_work).
@@ -1850,8 +1828,7 @@ namespace ecs {
 				// to protect: the armful is let go like any other the colonist carries.
 				const auto rootStillWants = [&] {
 					return std::any_of(trace->options.begin(), trace->options.end(), [&](const EvaluatedOption& option) {
-						return option.taskType == TaskType::Haul && option.haulFromInventory && option.haulItemDefNameId == chainGoods &&
-							   claimedCargo(task, GoalTaskRegistry::Get().rootOf(option.haulGoalId), chainGoods) > 0;
+						return carriesIn(option, chainGoods) && claimedCargo(task, carryInRoot(option), chainGoods) > 0;
 					});
 				};
 				if (shouldSwitch && !leftColonyWork && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
@@ -1882,7 +1859,7 @@ namespace ecs {
 				if (isSameTask) {
 					task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					// Keeping a delivery leg is choosing to deliver: a top-up cut no longer turns it back.
-					task.deliveryChosen = task.deliveryChosen || (task.type == TaskType::Haul && task.chainStep == 1);
+					task.deliveryChosen = task.deliveryChosen || (task.type == TaskType::Haul && task.chainStep == 1) || onGatheringDelivery(task);
 					// Update the (tier, score) key even when staying on the same task (the score can
 					// change, e.g. a placement promotes to committed_work when the colonist starts carrying).
 					task.priorityTier = newTier;
@@ -1941,7 +1918,7 @@ namespace ecs {
 					task.timeSinceEvaluation = 0.0F;
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
 					if (selected != nullptr && selected->chainOffer != EvaluatedOption::kNoChainOffer) {
-						startChainOption(entity, task, movementTarget, *selected, position, memory);
+						startChainOption(entity, task, movementTarget, *selected, position, memory, handedCargo);
 					} else {
 						selectTaskFromTrace(entity, task, movementTarget, *trace, position, memory);
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
@@ -2812,6 +2789,49 @@ namespace ecs {
 		return onSourceRegrowth ? onSourceRegrowth(defNameId, position, m_simulationNow) : std::nullopt;
 	}
 
+	std::optional<SuspendedWork> AIDecisionSystem::nextGatheringLeg(const EvaluatedOption& selected, const Task& task) const {
+		const auto& goals = GoalTaskRegistry::Get();
+		if (selected.chainOffer != EvaluatedOption::kNoChainOffer) {
+			// A chain option takes the cargo only of a gathering's chain: a pile toward the root he gathers for, a cut, or
+			// the carry-in. A site clear brings nothing toward a need, so it is never a leg of a gathering.
+			const ChainOffer& offer = chainOffers[selected.chainOffer];
+			const bool		  pileLeg = offer.gatheringLeg == GatheringLeg::Pile && selected.gatheringRank == kGatheringRankLoosePile;
+			const bool		  leg = offer.gatheringLeg.has_value() && (pileLeg || offer.gatheringLeg != GatheringLeg::Pile);
+			if (!leg || !runsGathering(task)) {
+				return std::nullopt;
+			}
+			return handOverCargo(task, offer.goal.rootGoalId, offer.goal.item);
+		}
+		if (task.type == TaskType::Chain) {
+			return std::nullopt;
+		}
+		if (selected.taskType == TaskType::Harvest) {
+			if (goals.getGoal(selected.harvestGoalId) == nullptr) {
+				return std::nullopt;
+			}
+			return handOverCargo(task, goals.rootOf(selected.harvestGoalId), selected.harvestYieldDefNameId);
+		}
+		const bool pileLeg = selected.haulSourceStorageId == 0 && selected.gatheringRank == kGatheringRankLoosePile;
+		if (selected.taskType == TaskType::Haul && (selected.haulFromInventory || pileLeg)) {
+			return handOverCargo(task, goals.rootOf(selected.haulGoalId), selected.haulItemDefNameId);
+		}
+		return std::nullopt;
+	}
+
+	bool AIDecisionSystem::carriesIn(const EvaluatedOption& option, uint32_t item) const {
+		if (option.taskType == TaskType::Haul) {
+			return option.haulFromInventory && option.haulItemDefNameId == item;
+		}
+		return option.chainOffer < chainOffers.size() && chainOffers[option.chainOffer].carriesIn && chainOffers[option.chainOffer].goal.item == item;
+	}
+
+	uint64_t AIDecisionSystem::carryInRoot(const EvaluatedOption& option) const {
+		if (option.taskType == TaskType::Haul) {
+			return GoalTaskRegistry::Get().rootOf(option.haulGoalId);
+		}
+		return option.chainOffer < chainOffers.size() ? chainOffers[option.chainOffer].goal.rootGoalId : 0U;
+	}
+
 	void AIDecisionSystem::rankChainOption(EvaluatedOption& option, const Task& currentTask) {
 		populatePriorityBonuses(*world, m_storageContainerRooms, m_registry, option, currentTask, 0U, m_elapsedTime, m_rungs, chainOffers);
 	}
@@ -3009,9 +3029,8 @@ namespace ecs {
 		// believes he cannot reach is not offered, so it wants nothing of him.
 		const std::string name = inventory.leftHand->defName;
 		const uint32_t	  item = m_registry.getDefNameId(name);
-		const bool		  wanted = std::any_of(trace.options.begin(), trace.options.end(), [item](const EvaluatedOption& option) {
-			   return option.taskType == TaskType::Haul && option.haulFromInventory && option.haulItemDefNameId == item &&
-					  option.status == OptionStatus::Available;
+		const bool		  wanted = std::any_of(trace.options.begin(), trace.options.end(), [this, item](const EvaluatedOption& option) {
+			   return carriesIn(option, item) && option.status == OptionStatus::Available;
 		   });
 		if (wanted) {
 			return;
