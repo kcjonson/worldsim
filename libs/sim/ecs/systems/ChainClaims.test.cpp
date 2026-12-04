@@ -668,7 +668,7 @@ namespace ecs::test {
 		world->getComponent<Position>(colonist)->value = stoodAt;
 		world->getComponent<Packaged>(shelf)->targetPosition.reset();
 		decide(colonist);
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Wander);
+		EXPECT_TRUE(running(colonist, "common/wander"));
 		EXPECT_FALSE(inventory.carryingPackagedEntity.has_value());
 		EXPECT_FALSE(inventory.leftHand.has_value());
 		EXPECT_FALSE(inventory.rightHand.has_value());
@@ -928,7 +928,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 100.0F;
 		task.clear();
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::Wander);
+		ASSERT_TRUE(running(colonist, "common/wander"));
 		EXPECT_FALSE(task.suspended.has_value());
 		EXPECT_EQ(ai->claimIndex().inFlight(site.umbrella, stoneId, {}), 0U) << "gone from the index in the same update";
 		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
@@ -1031,7 +1031,7 @@ namespace ecs::test {
 		ASSERT_EQ(ecs::addArmful(inventory, assets::AssetRegistry::Get(), "Wood", 14), 14U);
 
 		decide(colonist);
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Wander);
+		EXPECT_TRUE(running(colonist, "common/wander"));
 		ASSERT_EQ(drops.size(), 1U);
 		EXPECT_EQ(drops.front().quantity, 14U);
 		EXPECT_EQ(ecs::availableQuantity(inventory, "Wood"), 0U);
@@ -2465,7 +2465,7 @@ namespace ecs::test {
 	TEST_F(ArmfulBetweenCutsTest, ALostRootPutsTheArmfulDown) {
 		GoalTaskRegistry::Get().removeGoal(gathered.umbrella);
 		decide(colonist);
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Wander);
+		EXPECT_TRUE(running(colonist, "common/wander"));
 		EXPECT_EQ(heldWood(), 0U);
 		EXPECT_EQ(dropped, 3U);
 	}
@@ -4170,7 +4170,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		decide(colonist);
 		EXPECT_FALSE(running(colonist, "human/gather_food")) << "the gather is not held once his pack has food";
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Wander);
+		EXPECT_TRUE(running(colonist, "common/wander"));
 		EXPECT_EQ(gatherOptionOf(colonist), nullptr) << "the row is not offered while he carries food";
 	}
 

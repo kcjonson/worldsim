@@ -55,7 +55,6 @@
 #include <cstdlib>
 #include <iterator>
 #include <limits>
-#include <numbers>
 #include <span>
 #include <utility>
 
@@ -119,8 +118,7 @@ namespace ecs {
 			return mask;
 		}
 
-		/// The entry of the action a task performs first, for the hands rule; none for a wander, which performs no
-		/// action, and for a task with no action.
+		/// The entry of the action a task performs first, for the hands rule; none for a task with no action.
 		[[nodiscard]] const ActionValues* firstAction(const ActionEntries& actions, TaskType taskType) {
 			switch (taskType) {
 				case TaskType::Haul:
@@ -135,7 +133,6 @@ namespace ecs {
 					return &actions.build();
 				case TaskType::Deconstruct:
 					return &actions.deconstruct();
-				case TaskType::Wander:
 				case TaskType::None:
 					return nullptr;
 				case TaskType::Chain:
@@ -149,12 +146,10 @@ namespace ecs {
 		[[nodiscard]] bool taskFirstActionNeedsHands(const ActionEntries& actions, TaskType taskType) {
 			const ActionValues* action = firstAction(actions, taskType);
 			if (action == nullptr) {
-				// A wander performs no action. Any other task with none may be a missing case in firstAction.
-				if (taskType != TaskType::Wander) {
-					LOG_WARNING(
-						Engine, "taskFirstActionNeedsHands: no first action for TaskType %d; assuming no hands needed", static_cast<int>(taskType)
-					);
-				}
+				// A hand-written option's task with no first action may be a missing case in firstAction.
+				LOG_WARNING(
+					Engine, "taskFirstActionNeedsHands: no first action for TaskType %d; assuming no hands needed", static_cast<int>(taskType)
+				);
 				return false;
 			}
 			return action->freeHands;
@@ -229,7 +224,6 @@ namespace ecs {
 		///   PlacePackaged: serving a work order OR already carrying (in-transit) -> committed_work
 		///                  else                  -> opportunistic_work
 		///   Craft/Build/Deconstruct              -> committed_work
-		///   Wander                               -> idle
 		[[nodiscard]] uint8_t classifyTier(const EvaluatedOption& option, const assets::DecisionRungs& rungs) {
 			switch (option.taskType) {
 				case TaskType::Haul:
@@ -243,7 +237,6 @@ namespace ecs {
 				case TaskType::Build:
 				case TaskType::Deconstruct:
 					return rungs.committedWork;
-				case TaskType::Wander:
 				case TaskType::None:
 					return rungs.idle;
 				case TaskType::Chain:
@@ -352,10 +345,10 @@ namespace ecs {
 			// Categorical tier first: it is compared before any score term.
 			option.tier = classifyTier(option, rungs);
 
-			// Wander is the idle floor; no nearest-source preference applies. It never sets distanceToTarget, so the
-			// distance factor would otherwise compute to its MAX (~300). Pin its whole within-tier score to 0 (no
-			// distance, skill, age, or hysteresis).
-			if (option.taskType == TaskType::Wander) {
+			// A wander (an idle row walking to a drawn place) is the idle floor: the draw, not its distance, chose the
+			// point, so no nearest preference applies. Its whole within-tier score is 0 (no distance, skill, age, or
+			// hysteresis).
+			if (option.chainOffer < offers.size() && offers[option.chainOffer].drawsPlace) {
 				option.distanceFactor = 0.0F;
 				option.skillBonus = 0;
 				option.taskAgeBonus = 0;
@@ -1289,7 +1282,7 @@ namespace ecs {
 
 				// A Harvest that feeds a Craft or Build goal provisions an active work order: committed_work, so a
 				// far harvestable can't strand a started craft or construction. One owned by
-				// StorageGoalSystem is stocking: above Wander but strictly below work orders.
+				// StorageGoalSystem is stocking: above a wander but strictly below work orders.
 				const bool servesWorkOrder = root->type == GoalType::Craft || root->type == GoalType::Build;
 				const bool servesStocking = goal->owner == GoalOwner::StorageGoalSystem;
 				// A cut toward a root the colonist gathers for tops its trip up; one toward a root and item a
@@ -1410,8 +1403,8 @@ namespace ecs {
 				buildOption.buildBlueprintEntityId = site.blueprint;
 				buildOption.tiebreakId = site.goalId;
 				// A blueprint reaches this option only when fully provisioned and UnderConstruction:
-				// the build is committed work. Floor its priority above idle Wander so a far site's
-				// distance penalty can't drop it below Wander and strand the ready foundation
+				// the build is committed work. Floor its priority above an idle wander so a far site's
+				// distance penalty can't drop it below the wander and strand the ready foundation
 				// (the abandonment bug: provision 18/18 wood, then wander off and never build).
 				buildOption.servesActiveWorkOrder = true;
 				buildOption.status = OptionStatus::Available;
@@ -1461,7 +1454,7 @@ namespace ecs {
 				deconstructOption.distanceToTarget = glm::distance(position, site.position);
 				deconstructOption.buildBlueprintEntityId = site.blueprint;
 				deconstructOption.tiebreakId = site.goalId;
-				// Committed construction work (mirrors Build): floor above Wander so a far site's
+				// Committed construction work (mirrors Build): floor above a wander so a far site's
 				// distance penalty can't strand an in-progress demolish.
 				deconstructOption.servesActiveWorkOrder = true;
 				deconstructOption.status = OptionStatus::Available;
@@ -2084,9 +2077,7 @@ namespace ecs {
 				ensureClaimIndex();
 
 				// Build full decision trace (always, for UI updates)
-				const bool wanderUnderway = task.type == TaskType::Wander && task.state == TaskState::Moving &&
-											(movementTarget.active || task.navState == NavState::AwaitingRoute);
-				buildDecisionTrace(entity, position, needs, memory, task, inventory, skills, *sourceReach, wanderUnderway, *trace);
+				buildDecisionTrace(entity, position, needs, memory, task, inventory, skills, *sourceReach, *trace);
 
 				// Get the best option's (tier, score) key
 				const auto* selected = trace->getSelected();
@@ -2097,54 +2088,46 @@ namespace ecs {
 				// Check if the new task is actually different from current task
 				bool isSameTask = false;
 				if (selected != nullptr && task.type == TaskType::Chain) {
-					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick.
-					isSameTask = task.navState != NavState::CantFindWayTo && selected->chainOffer < chainOffers.size() &&
+					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick. So is
+					// a wander waiting on ground still to be meshed, which takes the fresh point its option drew.
+					const bool wanderAwaitsGround = task.navState == NavState::AwaitingMesh && walksToADrawnPlace(task);
+					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && selected->chainOffer < chainOffers.size() &&
 								 chainMatches(chainOffers[selected->chainOffer], task);
 				} else if (selected != nullptr && task.isActive()) {
 					// Compare task type
 					bool sameType = (task.type == selected->taskType);
-
-					// A wander that is walking stays the same task whatever point the re-eval rolled:
-					// don't interrupt it just because the random target changed. One whose movement
-					// is off is going nowhere (the no-option hold, a route nav denied or deferred), so
-					// it MUST be free to take the fresh option, or it stays parked forever. One awaiting
-					// its route is going somewhere.
-					if (sameType && task.type == TaskType::Wander) {
-						isSameTask = movementTarget.active || task.navState == NavState::AwaitingRoute;
-					} else {
-						bool sameTarget = false;
-						if (selected->targetPosition.has_value()) {
-							// Within 0.5 m is the same target; a target moved to a stand point is the same as the
-							// target it stands beside. The world origin is a target like any other: an eater
-							// there must keep its meal, which a switch would clear.
-							const auto& selectedPos = selected->targetPosition.value();
-							sameTarget = glm::distance(task.targetPosition, selectedPos) < 0.5F ||
-										 glm::distance(task.workTarget(), selectedPos) < 0.5F;
-						}
-						// For PlacePackaged tasks, check entity ID instead of position
-						// (position changes mid-task from source to target after phase 1)
-						bool samePlaceTarget = true;
-						if (selected->taskType == TaskType::PlacePackaged) {
-							if (task.placePackagedEntityId != 0U && selected->placePackagedEntityId != 0U) {
-								samePlaceTarget = (task.placePackagedEntityId == selected->placePackagedEntityId);
-							} else {
-								samePlaceTarget = false;
-							}
-							// For PlacePackaged, entity ID match is sufficient - skip position check
-							if (samePlaceTarget) {
-								sameTarget = true;
-							}
-						}
-
-						// A task whose route failed is always a fresh pick. Its target holds a verdict, so it is
-						// offered again only once the verdict is forgotten (SourceReachMemo::keep), and keeping
-						// it then would leave him stopped with a stale failure and no new route request.
-						const bool failed = task.navState == NavState::CantFindWayTo;
-						// Another builder spot is another claim, however near its stand point; a stored spot the goal
-						// no longer has is never chosen, so it reads as a fresh pick.
-						const bool sameBuilderSpot = selected->taskType != TaskType::Build || selected->builderSlot == task.builderSlot;
-						isSameTask = sameType && sameTarget && samePlaceTarget && sameBuilderSpot && !failed;
+					bool sameTarget = false;
+					if (selected->targetPosition.has_value()) {
+						// Within 0.5 m is the same target; a target moved to a stand point is the same as the
+						// target it stands beside. The world origin is a target like any other: an eater
+						// there must keep its meal, which a switch would clear.
+						const auto& selectedPos = selected->targetPosition.value();
+						sameTarget = glm::distance(task.targetPosition, selectedPos) < 0.5F ||
+									 glm::distance(task.workTarget(), selectedPos) < 0.5F;
 					}
+					// For PlacePackaged tasks, check entity ID instead of position
+					// (position changes mid-task from source to target after phase 1)
+					bool samePlaceTarget = true;
+					if (selected->taskType == TaskType::PlacePackaged) {
+						if (task.placePackagedEntityId != 0U && selected->placePackagedEntityId != 0U) {
+							samePlaceTarget = (task.placePackagedEntityId == selected->placePackagedEntityId);
+						} else {
+							samePlaceTarget = false;
+						}
+						// For PlacePackaged, entity ID match is sufficient - skip position check
+						if (samePlaceTarget) {
+							sameTarget = true;
+						}
+					}
+
+					// A task whose route failed is always a fresh pick. Its target holds a verdict, so it is
+					// offered again only once the verdict is forgotten (SourceReachMemo::keep), and keeping
+					// it then would leave him stopped with a stale failure and no new route request.
+					const bool failed = task.navState == NavState::CantFindWayTo;
+					// Another builder spot is another claim, however near its stand point; a stored spot the goal
+					// no longer has is never chosen, so it reads as a fresh pick.
+					const bool sameBuilderSpot = selected->taskType != TaskType::Build || selected->builderSlot == task.builderSlot;
+					isSameTask = sameType && sameTarget && samePlaceTarget && sameBuilderSpot && !failed;
 				}
 
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
@@ -2189,7 +2172,7 @@ namespace ecs {
 				//     (navState CantFindWayTo) -- holding an undeliverable load would strand it.
 				//   - A strictly-higher-tier challenger (critical need, committed work) still preempts;
 				//     dropping for an emergency is acceptable. Only same-or-lower-priority challengers
-				//     (the opportunistic pull, idle Wander) are blocked.
+				//     (the opportunistic pull, an idle wander) are blocked.
 				const bool currentHaulUnreachable = (task.navState == NavState::CantFindWayTo);
 				const uint32_t chainGoods = chainItem(task);
 				const bool	   carryingTwoHandLoad = chainGoods != 0 && (task.type == TaskType::Haul || taskCargo(task) > 0) &&
@@ -2208,14 +2191,14 @@ namespace ecs {
 					// original two-hand-drop bug this guard was built for.
 					const bool sameYieldHarvest = selected->taskType == TaskType::Harvest && selected->harvestYieldDefNameId == chainGoods;
 					// Case 2: ANY same-or-lower-priority challenger. A two-hand carry must finish its deposit
-					// before taking on any task that does not outrank it -- idle Wander included. Two
+					// before taking on any task that does not outrank it -- an idle wander included. Two
 					// ways this fires: (a) the storage-priority pull, where mid-carry evaluateHaulOptions'
 					// pull-source scan re-emits a fresh withdraw option still pointing at the SOURCE storage container (it
 					// still has stock) with a high score (distance 0, the colonist is standing on it), whose
 					// targetPosition is the source rather than the in-flight deposit target, so the isSameTask
 					// check above sees a different target and treats it as a switch -- dropping the un-stowable
 					// armful to withdraw again, then dropping again, in a loop; (b) the source is drained to
-					// its min so no pull is offered and the top option is Wander, which -- not being a Haul
+					// its min so no pull is offered and the top option is a wander, which -- not being a Haul
 					// -- the old taskType==Haul restriction let slip past, so the colonist walked off
 					// carrying the load indefinitely. A strictly-higher-tier challenger (critical need,
 					// committed work) still preempts; dropping for an emergency is acceptable.
@@ -2296,8 +2279,8 @@ namespace ecs {
 						acceptClaims(entity, task, memory, inventory, handedCargo);
 						task.deliveryChosen = task.type == TaskType::Haul && task.chainStep == 1;
 					}
-					// Every idle outcome (a wander, gathering food, an idle chain) lets go of an armful nobody wants.
-					if (task.type == TaskType::Wander || (idles && selected != nullptr && selected->chainOffer != EvaluatedOption::kNoChainOffer)) {
+					// Every idle outcome (an idle row's chain, or the hold with no option) lets go of an armful nobody wants.
+					if (idles) {
 						putDownUnwantedArmful(inventory, position, *trace);
 					}
 
@@ -2374,34 +2357,37 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive) {
-		// Always re-evaluate if no active task, at the interval when a start refused.
+		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
+		// newly critical still decides at once (below).
 		if (!task.isActive()) {
-			return !task.decideAtInterval || task.timeSinceEvaluation >= kReEvalInterval;
-		}
+			if (!task.decideAtInterval || task.timeSinceEvaluation >= kReEvalInterval) {
+				return true;
+			}
+		} else {
+			// Re-evaluate if task has arrived (completed movement)
+			// Note: We still re-evaluate even with action in progress to update DecisionTrace for UI
+			// The actual task switch decision is made AFTER re-evaluation based on priority gap
+			if (task.state == TaskState::Arrived) {
+				return true;
+			}
 
-		// Re-evaluate if task has arrived (completed movement)
-		// Note: We still re-evaluate even with action in progress to update DecisionTrace for UI
-		// The actual task switch decision is made AFTER re-evaluation based on priority gap
-		if (task.state == TaskState::Arrived) {
-			return true;
-		}
+			// Nav has stopped the colonist: no believed route to its target (a wander point or work
+			// site across water, or a route the freshly-built mesh invalidated). Decide once at once so it
+			// picks a reachable target instead of standing frozen. Until a route is found again, every later
+			// failure (the picks that decision and the next make) waits for the interval below.
+			if (task.navState == NavState::CantFindWayTo && !task.routeFailureDecided) {
+				return true;
+			}
 
-		// Nav has stopped the colonist: no believed route to its target (a wander point or work
-		// site across water, or a route the freshly-built mesh invalidated). Decide once at once so it
-		// picks a reachable target instead of standing frozen. Until a route is found again, every later
-		// failure (the picks that decision and the next make) waits for the interval below.
-		if (task.navState == NavState::CantFindWayTo && !task.routeFailureDecided) {
-			return true;
-		}
+			// Re-evaluate periodically
+			if (task.timeSinceEvaluation >= kReEvalInterval) {
+				return true;
+			}
 
-		// Re-evaluate periodically
-		if (task.timeSinceEvaluation >= kReEvalInterval) {
-			return true;
-		}
-
-		// Its item has nowhere to stand: the task is dropped at once (rotatable-placed-items 12).
-		if (servesNowhereToStand(*world, task)) {
-			return true;
+			// Its item has nowhere to stand: the task is dropped at once (rotatable-placed-items 12).
+			if (servesNowhereToStand(*world, task)) {
+				return true;
+			}
 		}
 
 		// A need crossing into critical decides at once (critical_need interrupts every lower rung); one that
@@ -2419,29 +2405,21 @@ namespace ecs {
 			}
 		}
 
-		// Idle Wander with a LIVE target is freely preemptible: re-evaluate every tick so any higher-tier
-		// task is taken the instant it appears, with no commitment lag. isSameTask keeps the wander target
-		// from thrashing (nothing better -> stays on the same leg), so discovery is preserved; this trades
-		// a per-tick decision-trace rebuild for that responsiveness.
-		// Every other task keeps its periodic throttle above. Gate on an ACTIVE target so the
-		// no-option HOLD (selectTaskFromTrace parks a Wander with movement OFF when nothing is reachable)
-		// stays on the periodic throttle instead of rebuilding the trace every frame while standing still.
-		if (task.type == TaskType::Wander && task.state == TaskState::Moving) {
+		// A walking wander is freely preemptible: re-evaluate every tick so any higher-tier task is taken the
+		// instant it appears, with no commitment lag. The decision keeps the place it walks to (nothing better ->
+		// stays on the same leg), so discovery is preserved; this trades a per-tick decision-trace rebuild for that
+		// responsiveness. Every other task keeps its periodic throttle above, and so does a wander whose movement is
+		// off (awaiting its route), instead of rebuilding the trace every frame while standing still.
+		if (task.state == TaskState::Moving && walksToADrawnPlace(task)) {
 			return movementTargetActive;
 		}
 
 		return false;
 	}
 
-	glm::vec2 AIDecisionSystem::generateWanderTarget(const glm::vec2& currentPos) {
-		// Generate random angle and distance
-		std::uniform_real_distribution<float> angleDist(0.0F, 2.0F * std::numbers::pi_v<float>);
-		std::uniform_real_distribution<float> distDist(kWanderRadius * 0.3F, kWanderRadius);
-
-		float angle = angleDist(m_rng);
-		float distance = distDist(m_rng);
-
-		return currentPos + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance};
+	bool AIDecisionSystem::walksToADrawnPlace(const Task& task) const {
+		return library != nullptr && task.type == TaskType::Chain && task.chain.depth == 1 && task.chain.frames[0].step == 0 &&
+			   task.chain.entryKind == ChainEntryKind::Idle && firstGoDrawsAPlace(*library, task.chain.frames[0].chain);
 	}
 
 	void AIDecisionSystem::buildDecisionTrace(
@@ -2453,7 +2431,6 @@ namespace ecs {
 		const Inventory&	  inventory,
 		const Skills*		  skills,
 		SourceReachMemo&	  sourceReach,
-		bool				  wanderUnderway,
 		DecisionTrace&		  trace
 	) {
 		trace.clear();
@@ -2476,9 +2453,6 @@ namespace ecs {
 			sourceReach.keep({.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion}, m_tick);
 		}
 		const geometry::nav::ComponentLabel hisLabel = haveMesh ? m_navSystem->componentAt(position.value) : geometry::nav::kNoComponent;
-		const auto connectedTo = [&](const glm::vec2& point) {
-			return hisLabel != geometry::nav::kNoComponent && m_navSystem->componentAt(point) == hisLabel;
-		};
 		const auto hasVerdict = [&](std::uint64_t sourceKey, const glm::vec2& target) {
 			return haveMesh && sourceReach.hasVerdict(verdictKey(sourceKey, target));
 		};
@@ -2614,54 +2588,6 @@ namespace ecs {
 		};
 		addChainOptions(chainDecision, trace);
 
-		// Firm "can I actually navigate right now?" gate. An idle wander picks a random point;
-		// with no navmesh yet (the costly startup window) the colonist has no idea what's walkable,
-		// and the connected check can't help: with no mesh it passes every point, so a wander offered then is
-		// one the colonist can't follow. So only OFFER the wander when navigation is possible: a mesh
-		// exists, or there's no nav system at all (headless/tests, direct movement). With a nav
-		// system but no mesh, emit no idle option; the colonist holds (see the no-option hold in
-		// selectTaskFromTrace) until the mesh lands. Needs and work keep their own options, but they
-		// too only MOVE once their route is answered -- a leg asked from off the mesh HOLDS, it does
-		// not slide blind. (Off-mesh stranding is handled separately by the snap-to-mesh
-		// recovery at the top of update().)
-		const bool canNavigate = (m_navSystem == nullptr) || haveMesh;
-		if (canNavigate) {
-			// Only offer a wander point on meshed ground connected to him that his disc fits on, within the
-			// wander radius by straight line. Probe a few random points; if none is -- a colonist hemmed in by
-			// water/obstacles where every point lands somewhere he has no known way to -- emit no idle option
-			// at all. The no-option hold then makes it stand and look around instead of committing to a point
-			// it would thrash on. A wander already going somewhere keeps its point and probes none: a moving
-			// wander decides every frame, and that decision keeps the wander whatever point it rolls.
-			const auto standable = [&](const glm::vec2& target) {
-				if (!haveMesh) {
-					return true;
-				}
-				if (!connectedTo(target)) {
-					return false;
-				}
-				// His disc stands there as it is, clear of built walls too, so its stand point is the point itself.
-				return m_navSystem->discFitsAt(target, agentRadius);
-			};
-			glm::vec2 wanderTarget	 = wanderUnderway ? currentTask.targetPosition : generateWanderTarget(position.value);
-			bool	  foundReachable = wanderUnderway || standable(wanderTarget);
-			for (int attempt = 0; !foundReachable && attempt < 5; ++attempt) {
-				const glm::vec2 candidate = generateWanderTarget(position.value);
-				if (standable(candidate)) {
-					wanderTarget   = candidate;
-					foundReachable = true;
-				}
-			}
-			if (foundReachable) {
-				EvaluatedOption wanderOption;
-				wanderOption.taskType		= TaskType::Wander;
-				wanderOption.needType		= NeedType::Count; // N/A
-				wanderOption.status			= OptionStatus::Available;
-				wanderOption.reason			= "All needs satisfied";
-				wanderOption.targetPosition = wanderTarget;
-				trace.options.push_back(wanderOption);
-			}
-		}
-
 		// Populate the (tier, score) key for all options: classify tier, compute the within-tier
 		// score (distance factor, skill, age, hysteresis).
 		for (auto& option : trace.options) {
@@ -2704,8 +2630,8 @@ namespace ecs {
 		// or a different component -- e.g. a reed or water across a river with no land bridge, or a
 		// target a route already found sealed for him). Probing in priority order means we only test down
 		// to the best option, not the whole list. A higher-priority option with no known way drops to
-		// NoSource so the colonist won't commit to it and freeze at the bank; Wander is never filtered,
-		// so there is always a fallback that keeps it moving and exploring for new sources. No mesh yet
+		// NoSource so the colonist won't commit to it and freeze at the bank; a wander's drawn point is joined
+		// to him already, so it is the fallback that keeps him moving and exploring for new sources. No mesh yet
 		// -> the test passes, so startup / outdoor beelining is unaffected. A cut's or a pile's source answers
 		// each test once a decision, whichever group asks.
 		const auto canTake = [&](std::uint64_t sourceKey, const glm::vec2& target) { return !hasVerdict(sourceKey, target) && canGetTo(target); };
@@ -2780,6 +2706,11 @@ namespace ecs {
 			}
 			// An idle row's chain gets its target only once reached here; its row's order, not its score, places it.
 			if (resolveDeferredChain(chainDecision, option)) {
+				// A wander none of whose drawn points fits is no option: the next decision draws others.
+				if (option.status != OptionStatus::Available && chainOffers[option.chainOffer].drawsPlace) {
+					trace.options.erase(trace.options.begin() + static_cast<std::ptrdiff_t>(at));
+					continue;
+				}
 				priority(option);
 				if (option.status != OptionStatus::Available) {
 					++at;
@@ -2792,7 +2723,7 @@ namespace ecs {
 			CarrySource* const	 pile = group != nullptr && group->kind == WorkKind::Pile ? &m_workSources.carry(m_ranked[group->current].index) : nullptr;
 			bool				 failsEverySource = false; // the failure holds for every source of the group alike
 			const OptionStatus	 tested = [&] {
-				const bool needsTarget = option.taskType != TaskType::Wander && option.targetPosition.has_value();
+				const bool needsTarget = option.targetPosition.has_value();
 				// A harvest of a regrowing source would pay nothing at completion: pass it over for the next
 				// source, and it is chosen again once ready. A clear removes its source whatever its state.
 				// Asked before the snap moves the target off the source's own position.
@@ -2909,17 +2840,12 @@ namespace ecs {
 	) {
 		const auto* selected = trace.getSelected();
 		if (selected == nullptr) {
-			// Nothing to navigate to right now -- typically all needs are met and the navmesh isn't
-			// built yet, so the idle wander was withheld on purpose (can't navigate). Hold: stand in
-			// place, movement off. state=Moving (not Arrived) keeps shouldReEvaluate
-			// from re-deciding every frame; the periodic re-eval still fires, and a Wander with
-			// movement off never counts as the same task, so the colonist takes the first real
-			// option that re-eval offers once the mesh lands.
-			task.type			  = TaskType::Wander;
-			task.state			  = TaskState::Moving;
-			task.navState		  = NavState::Traveling;
-			task.targetPosition	  = position.value;
-			task.reason			  = "Waiting for the area to settle";
+			// Nothing to navigate to right now -- typically all needs are met and the navmesh isn't built yet, so
+			// the wander was withheld on purpose. Hold: stand in place with no task and movement off, deciding
+			// again at the interval, not every frame; the colonist takes the first option a decision offers once
+			// the mesh lands.
+			task.decideAtInterval = true;
+			task.reason = "Waiting for the area to settle";
 			movementTarget.active = false;
 			return;
 		}
@@ -3267,10 +3193,10 @@ namespace ecs {
 		// A verdict on every target the route was asked for, so none is asked about again until it may no
 		// longer hold (SourceReachMemo::keep). Recorded under the epoch as it stands now, however long the
 		// search took: the epoch moving during it says nothing of these targets for him. An answer asked
-		// under a belief he has since left says nothing of them as he believes now. A wander point is
-		// random: nothing to remember.
+		// under a belief he has since left says nothing of them as he believes now. A wander's drawn point is
+		// another point at every decision: nothing to remember.
 		auto*	   memo	   = world->getComponent<SourceReachMemo>(entity);
-		const bool verdict = memo != nullptr && task.type != TaskType::Wander &&
+		const bool verdict = memo != nullptr && !walksToADrawnPlace(task) &&
 							 (why == RouteFailure::NoStandPoint || (why == RouteFailure::NoKnownWay && task.routeBeliefVersion == memory.beliefVersion));
 		if (verdict) {
 			const SourceReachMemo::Key now{.connectivityEpoch = m_navSystem->connectivityEpoch(), .beliefVersion = memory.beliefVersion};

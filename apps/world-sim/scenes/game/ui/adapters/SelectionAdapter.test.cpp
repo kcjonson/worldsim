@@ -1,10 +1,13 @@
 #include "SelectionAdapter.h"
 
+#include "ColonistAdapter.h"
+
 #include <assets/MoodConfig.h>
 #include <ecs/World.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/components/Task.h>
 
 #include <gtest/gtest.h>
 
@@ -49,6 +52,26 @@ namespace world_sim {
 		world.getComponent<ecs::Mood>(colonist)->value = 11.9F;
 		content = adaptColonistStatus(world, colonist);
 		EXPECT_EQ(content.colonist->moodLabel, "Collapsing");
+	}
+
+	// The hold with no option is no task, but says why he stands: the info panel reads its reason and the colonist card
+	// "Waiting". With no task and no reason the panel reads "No task" and the card is left to read "Idle".
+	TEST_F(SelectionAdapterTest, TheHoldWithNoOptionReadsItsReason) {
+		const ecs::EntityID colonist = world.createEntity();
+		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Ada"});
+		world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 80.0F});
+		ecs::Task& task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
+		task.reason = "Waiting for the area to settle";
+
+		PanelContent content = adaptColonistStatus(world, colonist);
+		ASSERT_TRUE(content.colonist.has_value());
+		EXPECT_EQ(content.colonist->currentTask, "Waiting for the area to settle");
+		EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, "Waiting");
+
+		task.clear();
+		content = adaptColonistStatus(world, colonist);
+		EXPECT_EQ(content.colonist->currentTask, "No task");
+		EXPECT_EQ(adapters::getColonistActivity(world, colonist).label, "");
 	}
 
 	namespace {

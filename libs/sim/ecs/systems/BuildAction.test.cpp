@@ -647,7 +647,8 @@ namespace ecs::test {
 		world->addComponent<Task>(eatingInside, eat);
 		const EntityID leaving = colonistAt({2.0F, 1.0F}, false);
 		Task walkOut;
-		walkOut.type = TaskType::Wander;
+		walkOut.type = TaskType::Chain;
+		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.targetPosition = {2.0F, -3.0F};
 		world->addComponent<Task>(leaving, walkOut);
@@ -668,7 +669,8 @@ namespace ecs::test {
 		const EntityID blueprint = wallSite(closingWallOfASquare());
 		const EntityID stuck = colonistAt({1.0F, 2.0F}, false);
 		Task walkOut;
-		walkOut.type = TaskType::Wander;
+		walkOut.type = TaskType::Chain;
+		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.navState = NavState::CantFindWayTo;
 		walkOut.targetPosition = {2.0F, -3.0F};

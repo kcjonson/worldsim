@@ -316,6 +316,11 @@ namespace queries {
 			plan.sources.push_back(std::move(source));
 		}
 		assert(plan.sources.size() <= 32 && "a seed names its rows in 32 bits");
+		// With no weigh or prefer row every candidate of a weighted pick is as likely as another, so a query drawing them
+		// from one `around` row takes the first point that survives and draws no more.
+		plan.drawsToFirstSurvivor =
+			entry.pick == assets::QueryPick::Weighted && entry.drawsOnlyAround() && entry.from.size() == 1 && !entry.from.front().fallback &&
+			std::ranges::none_of(plan.rows, [](const FactRowPlan& row) { return row.kind != assets::FactRowKind::Exclude; });
 		return plan;
 	}
 
@@ -1399,29 +1404,12 @@ namespace queries {
 			return world.navigation->isValidPosition(point) && chunkReady(point) && joined(point);
 		}
 
-		/// Walkable at `point`, and at the rim of the creature's disc there every 45 degrees.
+		/// Ground joined to the creature where his disc stands as it is, clear of built walls too.
 		[[nodiscard]] bool discFits(glm::vec2 point) const {
-			if (!walkable(point)) {
-				return false;
-			}
 			if (world.navigation == nullptr) {
 				return true;
 			}
-			constexpr float kDiagonal = 0.70710678F;
-			for (const glm::vec2 rim :
-				 {glm::vec2{1.0F, 0.0F},
-				  glm::vec2{-1.0F, 0.0F},
-				  glm::vec2{0.0F, 1.0F},
-				  glm::vec2{0.0F, -1.0F},
-				  glm::vec2{kDiagonal, kDiagonal},
-				  glm::vec2{-kDiagonal, kDiagonal},
-				  glm::vec2{kDiagonal, -kDiagonal},
-				  glm::vec2{-kDiagonal, -kDiagonal}}) {
-				if (!world.navigation->isValidPosition(point + rim * request.agentRadius)) {
-					return false;
-				}
-			}
-			return true;
+			return joined(point) && world.navigation->discFitsAt(point, request.agentRadius);
 		}
 
 		void considerPlaces(const SourcePlan& source, bool fallbackPhase) {
@@ -1452,6 +1440,8 @@ namespace queries {
 			if (world.generator == nullptr || counting) {
 				return;
 			}
+			// Another draw is other points, so a batch passed over is no reason to wait: nothing it read stamps the next.
+			waitable = false;
 			for (int index = 0; index < source.count; ++index) {
 				const float		angle = unitDraw(*world.generator) * 2.0F * std::numbers::pi_v<float>;
 				const float		distance = source.minRadius + unitDraw(*world.generator) * (source.radius - source.minRadius);
@@ -1461,7 +1451,10 @@ namespace queries {
 				}
 				QueryCandidate candidate = directCandidate(CandidateKind::Place, source, fallbackPhase, point);
 				candidate.key = static_cast<uint64_t>(index);
-				consider(candidate, nullptr);
+				// A request for alternates wants every survivor; without one, alike candidates make the first the pick.
+				if (consider(candidate, nullptr) && plan.drawsToFirstSurvivor && request.alternates == 0) {
+					return;
+				}
 			}
 		}
 

@@ -329,6 +329,9 @@ struct ChainOffer {
 	/// An idle row's option, whose target is resolved only when the selection reaches it in rank order, so a decision
 	/// that picks anything above it draws nothing from the generator.
 	bool deferred = false;
+	/// An idle row's chain whose first `go` draws its place around the creature (a wander): not offered without a mesh,
+	/// scored 0, and no option at all when no drawn point survives.
+	bool drawsPlace = false;
 	/// An idle row's texts for its option's statuses; none for every other option.
 	const assets::IdleRow* idleRow = nullptr;
 	/// The step after its first `go` takes a meal, which its first target's claim quantity is sized to.
@@ -356,6 +359,9 @@ struct ChainOffer {
 /// target too; the step is not compared. A need's chain walking to a remembered thing or storage container is not the
 /// option once its query picks another. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
+
+/// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
+[[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
 /// The goal a query of work for `goal` and `item` reads: its id, destination, the destination's priority for the item,
 /// and its builder spots.
@@ -507,16 +513,17 @@ public:
 	[[nodiscard]] const char* name() const override { return "AIDecision"; }
 
 private:
-	/// Generate a random position within wander radius
-	[[nodiscard]] glm::vec2 generateWanderTarget(const glm::vec2& currentPos);
-
 	/// Check if entity should re-evaluate its current task
 	/// @param task Current task
 	/// @param needs Current needs component
-	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point);
-	///        a moving Wander re-evaluates every tick only when true, so the no-option hold (movement off)
-	///        keeps its periodic throttle
+	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point); a wander
+	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
+	///        periodic throttle
 	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive);
+
+	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
+	/// wander.
+	[[nodiscard]] bool walksToADrawnPlace(const struct Task& task) const;
 
 	/// The needs of `needs`' list that some creature's chains meet, a bit per slot: a need of these crossing into
 	/// critical decides at once. Integers only, so it may run every tick.
@@ -528,8 +535,6 @@ private:
 	/// @param inventory Colonist inventory (for checking food availability)
 	/// @param skills Optional colonist skills (for skill bonus calculation)
 	/// @param sourceReach The colonist's route verdicts (targets a route found no known way to)
-	/// @param wanderUnderway He is on a wander that is going somewhere: its point is offered again as it
-	///        is, with no new point probed
 	void buildDecisionTrace(
 		EntityID entity,
 		const struct Position& position,
@@ -539,11 +544,11 @@ private:
 		const struct Inventory& inventory,
 		const struct Skills* skills,
 		struct SourceReachMemo& sourceReach,
-		bool wanderUnderway,
 		struct DecisionTrace& trace);
 
 	/// Select task from the decision trace (picks first Selected option); a route is planned over
-	/// `memory`, the colonist's belief
+	/// `memory`, the colonist's belief. With no option at all he holds where he stands, with no task, and
+	/// decides again at the interval.
 	void selectTaskFromTrace(
 		EntityID entity,
 		struct Task& task,
@@ -630,9 +635,9 @@ private:
 	/// in this update's index: failed, it holds only the goods it carries; routed again, all its claims.
 	void setNavState(EntityID entity, struct Task& task, NavState navState);
 
-	/// About to wander or gather food holding a two-hand armful that no root it knows wants: put it down as
-	/// a loose pile (the drop path, which merges it into a pile at the spot). A carried packaged item is
-	/// never one.
+	/// The idle hands rule: about to idle (an idle row's chain, or no option at all) holding a two-hand armful that
+	/// no root it knows wants, put it down as a loose pile (the drop path, which merges it into a pile at the spot).
+	/// A carried packaged item is never one.
 	void putDownUnwantedArmful(Inventory& inventory, const Position& position, const DecisionTrace& trace);
 
 	/// Settle the cargo whose claims ended with the colonist still holding it (Task::abandoned): a tool is put
@@ -698,6 +703,8 @@ private:
 			const assets::IdleRow* row = nullptr;
 			/// Its first `go`'s query draws from the sim's generator, so its target waits for the selection to reach it.
 			bool deferred = false;
+			/// Its chain walks first to a place its query draws around the creature (firstGoDrawsAPlace).
+			bool drawsPlace = false;
 		};
 		std::vector<IdleChain> idleChains;
 	};
@@ -991,9 +998,6 @@ private:
 	/// How often to re-evaluate tasks (seconds)
 	static constexpr float kReEvalInterval = 0.5F;
 
-	/// Maximum distance for wander targets
-	static constexpr float kWanderRadius = 8.0F;
-
 	/// The frame deltaTime this system was updated with, summed: unscaled by game speed and still
 	/// running while paused, like the re-decide timer (Task::timeSinceEvaluation). Stamps
 	/// DecisionTrace::lastEvaluationTime and is the clock of the within-tier task-age term. Regrowth
@@ -1007,7 +1011,7 @@ private:
 	/// nothing regrows then, so nothing reads it)
 	double m_simulationNow = 0.0;
 
-	/// Random number generator for wander behavior
+	/// The sim's seeded generator, which the decision's queries draw from (`place="around"`, `pick="weighted"`)
 	std::mt19937 m_rng;
 
 	/// Callback for dropping items on the ground (when chain is interrupted)

@@ -190,7 +190,7 @@ namespace ecs::test {
 </behavior>)";
 
 		constexpr const char* kIdler = R"(<AssetDefinitions><AssetDef><defName>Idler</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/idling"/></creature>
+  <creature mood="false"><behavior id="test/idling"/><behavior id="common/wandering"/></creature>
 </AssetDef></AssetDefinitions>)";
 
 		/// Rows with conditions: recreation's chain offered while the creature is cold, another whose condition reads an
@@ -227,7 +227,12 @@ namespace ecs::test {
 </behavior>)xml";
 
 		constexpr const char* kPairer = R"(<AssetDefinitions><AssetDef><defName>Pairer</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/pairing"/></creature>
+  <creature mood="false"><behavior id="test/pairing"/><behavior id="common/wandering"/></creature>
+</AssetDef></AssetDefinitions>)";
+
+		/// A creature that does nothing but wander, deciding every frame while it walks.
+		constexpr const char* kWanderer = R"(<AssetDefinitions><AssetDef><defName>Wanderer</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="common/wandering"/></creature>
 </AssetDef></AssetDefinitions>)";
 
 		/// kPairing's two needs, whose chain for both cannot start (its action names goods' claims with no goal to size them).
@@ -282,7 +287,7 @@ namespace ecs::test {
 					ecs::testing::SyntheticEntryOptions{
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.shippedFolders = {"behaviors", "actions"},
-						.creatures = {"Tester", "Eater", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer", "TwoLegger"},
+						.creatures = {"Tester", "Eater", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer", "TwoLegger", "Wanderer"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
@@ -305,6 +310,7 @@ namespace ecs::test {
 				entries->write("creatures/DoomedPairer/DoomedPairer.xml", kDoomedPairer);
 				entries->write("behaviors/test/two_legs.xml", kTwoLegs);
 				entries->write("creatures/TwoLegger/TwoLegger.xml", kTwoLegger);
+				entries->write("creatures/Wanderer/Wanderer.xml", kWanderer);
 				entries->write("work/test_work.xml", kWork);
 				if (supplyWork) {
 					entries->write("work/test_supply.xml", kSupplyWork);
@@ -1477,7 +1483,7 @@ namespace ecs::test {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Idler");
 		world->update(kTick);
 		ASSERT_FALSE(task(colonist).isActive()) << "the idle row above wander failed to start";
-		EXPECT_TRUE(runUntil([&] { return task(colonist).type == TaskType::Wander; }, 1.0F)) << "wander wins at the next decision";
+		EXPECT_TRUE(runUntil([&] { return running(colonist, "common/wander"); }, 1.0F)) << "wander wins at the next decision";
 	}
 
 	TEST_F(ChainsTest, AChainThatFinishesAsItStartsIsStartedAtMostOncePerInterval) {
@@ -1499,7 +1505,7 @@ namespace ecs::test {
 
 	TEST_F(ChainWorkTest, AWorkOptionStartsItsChainWithTheGoalAndTakesEveryClaimItsStepsNameAtSelection) {
 		const EntityID colonist = createTester();
-		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
+		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const Root	   site = buildRoot("Stick", 2, {8.0F, 0.0F});
 		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
 		world->update(kTick);
@@ -1697,7 +1703,7 @@ namespace ecs::test {
 		taking.claimSeq = taking.instanceId;
 		taking.priorityTier = assets::PriorityConfig::Get().decisionRungs().opportunisticWork;
 		ASSERT_TRUE(taking.claims.push(Claim::use(TargetKind::WorldKey, near.key)));
-		createColonist({30.0F, 30.0F}); // a bystander, whose decisions rebuild the claim index every update
+		createTester({30.0F, 30.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		run(0.3F);
 		EXPECT_EQ(task(colonist).chain.stepTarget.key, far.key) << "its query asked again and took the free bed";
 	}
@@ -2156,7 +2162,7 @@ namespace ecs::test {
 	TEST_F(ChainsTest, ADeliveryTakesThenPutsItsClaimsFollowingTheGoods) {
 		const EntityID colonist = createColonist();
 		const Root	   root = buildRoot("Berry", 3, {6.0F, 0.0F});
-		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
+		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		EntityID		  heap = kInvalidEntity;
 		const ChainTarget pile = pileAt(colonist, {2.0F, 0.0F}, "Berry", 3, 3, &heap);
 		const ChainTarget destination = entityTarget(root.site, {6.0F, 0.0F});
@@ -2280,7 +2286,7 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, ClaimsGoWithTheChainOnInterruptionFailureAndDestruction) {
 		const EntityID colonist = createColonist();
-		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
+		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const auto claimedBush = [&]() {
 			const ChainTarget bush = remember(colonist, {4.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
 			EXPECT_TRUE(startChainAt(colonist, "take_target", 0, bush));
@@ -2699,7 +2705,7 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AnEndedChainsClaimsLeaveTheIndexInTheSameUpdate) {
 		const EntityID colonist = createColonist();
-		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
+		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const EntityID container = world->createEntity();
 		world->addComponent<Position>(container, Position{{0.2F, 0.0F}});
 		world->addComponent<Inventory>(container, Inventory::createForStorage());
@@ -2841,7 +2847,7 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, AStepEndedByAnEventHasReleasedItsClaims) {
 		const EntityID colonist = createColonist();
-		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
+		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const ChainTarget pond = remember(colonist, {0.0F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		ASSERT_TRUE(startChainAt(colonist, "dawdle_claimed", 0, pond));
 		const uint64_t instance = task(colonist).instanceId;
@@ -2855,7 +2861,7 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, ADropReleasesTheGoodsClaimsAndATakeAfterItClaimsWhatItLifted) {
 		const EntityID colonist = createColonist();
-		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update
+		createTester({20.0F, 20.0F}, "Wanderer"); // a bystander, whose decisions rebuild the claim index every update
 		const Root		  root = buildRoot("Stick", 10, {8.0F, 0.0F});
 		const ChainTarget first = pileAt(colonist, {1.0F, 0.0F}, "Stick", 2, 2);
 		const ChainTarget second = pileAt(colonist, {-1.0F, 0.0F}, "Stick", 3, 3);
