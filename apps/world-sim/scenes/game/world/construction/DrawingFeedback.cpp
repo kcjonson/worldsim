@@ -999,14 +999,14 @@ namespace world_sim {
 				return Foundation::Vec2{delta.x / deltaLength, delta.y / deltaLength};
 			}
 
-			// The angle readout's tool, if the tool on reads corners: the Freeform tool and Add or
-			// Subtract read a polygon, the wall tool an open chain until it closes.
+			// The angle readout's tool, if the tool on reads corners: the Freeform tool reads a
+			// polygon, the wall tool an open chain until it closes, and Modify an open chain.
 			std::optional<construction::AngleReadoutTool> angleReadoutTool() const {
 				switch (input.tool) {
 					case ToolKind::Foundation:
-					case ToolKind::FoundationEdit:
 						return construction::AngleReadoutTool::Foundation;
 					case ToolKind::Wall:
+					case ToolKind::FoundationModify:
 						return construction::AngleReadoutTool::Wall;
 					case ToolKind::FoundationRectangle:
 					case ToolKind::Opening:

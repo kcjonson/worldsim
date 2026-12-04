@@ -77,6 +77,7 @@ namespace world_sim {
 			.onFoundationToolSelected = args.onFoundationToolSelected,
 			.onMaterialSelected = args.onConstructionMaterialSelected,
 			.onThicknessSelected = args.onConstructionThicknessSelected,
+			.onSubtractToggled = args.onSubtractToggled,
 		});
 		gameplayBar = dock.addChild<GameplayBar>({
 			.id = "gameplay_bar",
@@ -128,8 +129,7 @@ namespace world_sim {
 			.queryResources = args.queryResources,
 			.onDemolishFoundation = args.onDemolishFoundation,
 			.onDemolishBuilding = args.onDemolishBuilding,
-			.onAddToFoundation = args.onAddToFoundation,
-			.onSubtractFromFoundation = args.onSubtractFromFoundation,
+			.onModifyFoundation = args.onModifyFoundation,
 			.onDemolishWallSegment = args.onDemolishWallSegment,
 			.onDemolishOpening = args.onDemolishOpening,
 		});

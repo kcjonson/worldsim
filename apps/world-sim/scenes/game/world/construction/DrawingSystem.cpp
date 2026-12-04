@@ -15,6 +15,7 @@
 #include <ecs/systems/PlacedItemSystem.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
 #include <offset/WallOffset.h>
+#include <polygon/ChainSplice.h>
 #include <predicates/Predicates.h>
 #include <primitives/Primitives.h>
 #include <utils/Log.h>
@@ -148,14 +149,17 @@ namespace world_sim {
 		constexpr float kChainSeenHalfWidthMeters = 0.05F;
 		constexpr float kChainSeenMinLengthMeters = 0.001F;
 
-		// A closed foundation, or an Add / Subtract region, needs this many points.
+		// A closed foundation needs this many points.
 		constexpr std::size_t kMinClosingShapePoints = 3;
 
-		// A rejected edit's reason: its text scale, its top-left off the snapped point, and
-		// its shadow's offset. The box the labels keep off covers the shadow too.
-		constexpr float			   kEditReasonScale = 0.8F;
-		constexpr Foundation::Vec2 kEditReasonOffset{14.0F, -22.0F};
-		constexpr float			   kEditReasonShadowPx = 1.0F;
+		// A refused Modify commit's reason: its text scale, its top-left off the snapped point,
+		// and its shadow's offset. The box the labels keep off covers the shadow too.
+		constexpr float			   kModifyReasonScale = 0.8F;
+		constexpr Foundation::Vec2 kModifyReasonOffset{14.0F, -22.0F};
+		constexpr float			   kModifyReasonShadowPx = 1.0F;
+
+		// Modify's target outline is drawn this much wider than a preview line, in the shape guide colour.
+		constexpr float kModifyTargetWidthFactor = 1.5F;
 
 		// Add `from`'s quantities into `into`, per defName.
 		void addManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
@@ -254,14 +258,10 @@ namespace world_sim {
 		if (navigation_ == nullptr) {
 			return true;
 		}
-		// A Subtract region is a cutter: it may reach over water, it never builds there.
-		// An Add vertex on or inside the target builds nothing new, matching the
-		// commit gate, which checks only the ground the Add adds (buildsOn).
-		if (activeTool_ == ToolKind::FoundationEdit) {
-			if (editMode_ == ec::FoundationEditMode::Subtract) {
-				return true;
-			}
-			const auto* target = constructionWorld_.get(editTarget_);
+		// A Modify point on or inside the target builds nothing new, matching the commit
+		// gate, which checks only the ground an addition adds (its piece).
+		if (activeTool_ == ToolKind::FoundationModify) {
+			const auto* target = constructionWorld_.get(modifyTarget_);
 			if (target != nullptr && geometry::pointInPolygon(geometry::quantize(p), target->ring) != geometry::PointInPolygon::Outside) {
 				return true;
 			}
@@ -352,7 +352,7 @@ namespace world_sim {
 				return assets::FoundationTool::Rectangle;
 			case ToolKind::Foundation:
 				return assets::FoundationTool::Freeform;
-			case ToolKind::FoundationEdit:
+			case ToolKind::FoundationModify:
 			case ToolKind::Wall:
 			case ToolKind::Opening:
 				return std::nullopt;
@@ -371,19 +371,26 @@ namespace world_sim {
 		LOG_INFO(Game, "Opening tool activated (type=%s)", activeOpeningType_.c_str());
 	}
 
-	void DrawingSystem::activateFoundationEditTool(ec::FoundationId target, ec::FoundationEditMode mode) {
+	void DrawingSystem::setSubtractToggle(bool subtract) {
+		subtractToggle_ = subtract;
+		if (!isActive() || activeTool_ != ToolKind::FoundationModify || !followingPointer_) {
+			return;
+		}
+		lastValidation_ = snapMemoValidation_;
+		willClose_ = false;
+		refreshModifyPreview();
+		pendingClose_ = willClose_ ? closeVerdict() : CloseVerdict{};
+	}
+
+	void DrawingSystem::activateModifyTool(ec::FoundationId target) {
 		if (constructionWorld_.get(target) == nullptr) {
 			return;
 		}
-		editTarget_ = target;
-		editMode_ = mode;
-		startTool(ToolKind::FoundationEdit);
-		LOG_INFO(
-			Game,
-			"Foundation %s tool activated on #%llu",
-			mode == ec::FoundationEditMode::Add ? "Add" : "Subtract",
-			static_cast<unsigned long long>(target)
-		);
+		modifyTarget_ = target;
+		subtractToggle_ = false;
+		subtractHeld_ = false;
+		startTool(ToolKind::FoundationModify);
+		LOG_INFO(Game, "Modify tool activated on foundation #%llu", static_cast<unsigned long long>(target));
 	}
 
 	void DrawingSystem::deactivate() {
@@ -391,7 +398,8 @@ namespace world_sim {
 		points_.clear();
 		cancelPress();
 		wallHost_ = construction::kInvalidFoundation;
-		editTarget_ = construction::kInvalidFoundation;
+		modifyTarget_ = construction::kInvalidFoundation;
+		subtractHeld_ = false;
 		lastPlacement_.reset();
 		pause();
 		if (callbacks_.onToolActive) {
@@ -411,8 +419,8 @@ namespace world_sim {
 		rectangleCorners_.clear();
 		rectangleLabel_.clear();
 		rectangleSnapKind_ = construction::RectangleSnapKind::None;
-		editPreview_ = {};
-		editPreviewActive_ = false;
+		modifyTargetRefusal_ = {};
+		modifyPreview_ = {};
 		openingSnap_ = {};
 		openingValidation_ = {};
 		openingUnexplored_ = false;
@@ -423,9 +431,16 @@ namespace world_sim {
 		activeMaterial_ = material;
 	}
 
-	void DrawingSystem::handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform) {
+	void DrawingSystem::handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform, bool ctrl) {
 		if (state_ != DrawingState::Drawing || camera_ == nullptr) {
 			return;
+		}
+		const bool modifying = activeTool_ == ToolKind::FoundationModify;
+		if (modifying) {
+			// Ctrl and Alt together are AltGr on many keyboards: neither is read then.
+			const bool altGr = ctrl && freeform;
+			subtractHeld_ = ctrl && !altGr;
+			freeform = freeform && !altGr;
 		}
 		followingPointer_ = true;
 		const auto world = camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
@@ -447,8 +462,7 @@ namespace world_sim {
 			handleRectangleMove({world.x, world.y}, freeform);
 			return;
 		}
-		const bool editing = activeTool_ == ToolKind::FoundationEdit;
-		if (editing && constructionWorld_.get(editTarget_) == nullptr) {
+		if (modifying && constructionWorld_.get(modifyTarget_) == nullptr) {
 			deactivate(); // the target was demolished or merged away under the tool
 			return;
 		}
@@ -461,11 +475,16 @@ namespace world_sim {
 			snapMemoResult_ = snap.snap(
 				points_,
 				key.cursorWorld,
-				ec::SnapInput{.aids = key.aids, .freeform = freeform, .originCloseRadiusMeters = effectiveOriginCloseRadiusMeters()}
+				ec::SnapInput{
+					.aids = key.aids,
+					.freeform = freeform,
+					// Modify has no close on its first point: its chain ends on the outline.
+					.originCloseRadiusMeters = modifying ? 0.0F : effectiveOriginCloseRadiusMeters(),
+				}
 			);
 			const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
-			snapMemoValidation_ = editing ? validator.validateEditPoint(points_, snapMemoResult_.point)
-										  : validator.validatePoint(points_, snapMemoResult_.point);
+			snapMemoValidation_ = modifying ? validator.validateModifyPoint(modifyTarget_, points_, snapMemoResult_.point)
+											: validator.validatePoint(points_, snapMemoResult_.point);
 		}
 		lastSnap_ = snapMemoResult_;
 		cursor_ = lastSnap_.point;
@@ -475,29 +494,19 @@ namespace world_sim {
 		// red preview (see render). The commit gate re-checks the whole footprint regardless.
 		cursorOffBuildableGround = !pointOnBuildableGround(cursor_);
 
-		// "Snap not block": with a closeable shape, a click near the start that would
-		// otherwise be rejected closes instead of erroring -- but only when the closed
-		// shape is itself valid (never rescue-close into a bad foundation). The explicit
-		// origin-close is the SnapKind::Origin case and needs no validity check. A
-		// foundation's closed ring is the check kept with the snap; an edit's outline reads
-		// the target's blueprint, so it is validated on each move, once: the edit preview
-		// takes this result rather than validating the same polygon again.
 		willClose_ = false;
-		std::optional<construction::FoundationEditResult> closedEdit;
-		if (points_.size() >= kMinClosingShapePoints) {
+		if (modifying) {
+			refreshModifyPreview();
+		} else if (points_.size() >= kMinClosingShapePoints) {
+			// "Snap not block": with a closeable shape, a click near the start that would
+			// otherwise be rejected closes instead of erroring -- but only when the closed
+			// shape is itself valid (never rescue-close into a bad foundation). The explicit
+			// origin-close is the SnapKind::Origin case and needs no validity check.
 			if (lastSnap_.closesShape()) {
 				willClose_ = true;
 			} else if (!lastValidation_.ok() && nearStartVertex(cursor_, closeRescueRadiusMeters())) {
-				if (editing) {
-					closedEdit = validateDrawnEdit(points_);
-					willClose_ = closedEdit->ok();
-				} else {
-					willClose_ = closedShapeCheck().accepted;
-				}
+				willClose_ = closedShapeCheck().accepted;
 			}
-		}
-		if (editing) {
-			refreshEditPreview(std::move(closedEdit));
 		}
 		pendingClose_ = willClose_ ? closeVerdict() : CloseVerdict{};
 	}
@@ -508,8 +517,8 @@ namespace world_sim {
 		}
 
 		// Refresh snap/validity at the exact click position so a click commits the
-		// same point the preview showed.
-		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform);
+		// same point the preview showed, and Modify reads Ctrl as it is at the click.
+		handleMouseMove(screenX, screenY, viewportW, viewportH, freeform, ctrl);
 
 		if (activeTool_ == ToolKind::Wall) {
 			const auto world = camera_->screenToWorld(screenX, screenY, viewportW, viewportH, kPixelsPerMeter);
@@ -536,16 +545,18 @@ namespace world_sim {
 			return true;
 		}
 
+		// Modify commits when the snapped point lands on the outline after the first point.
+		if (activeTool_ == ToolKind::FoundationModify && willClose_) {
+			commitModify();
+			return true;
+		}
+
 		// Close the shape (>= 3 points) when the click resolves to a close: the explicit
 		// origin-close, or the near-start "snap not block" rescue. willClose_ was set by
 		// handleMouseMove (called above) and already requires a valid closed ring for the
 		// rescue case, so this never closes into an invalid foundation.
 		if (points_.size() >= kMinClosingShapePoints && willClose_) {
-			if (activeTool_ == ToolKind::FoundationEdit) {
-				commitFoundationEdit();
-			} else {
-				commitShape();
-			}
+			commitShape();
 			return true;
 		}
 
@@ -556,7 +567,8 @@ namespace world_sim {
 		// Reject the point if it would violate a hard per-vertex constraint.
 		if (!lastValidation_.ok()) {
 			if (callbacks_.onToast) {
-				callbacks_.onToast("Invalid point", ec::validationReason(lastValidation_.code));
+				const char* title = activeTool_ == ToolKind::FoundationModify ? "Can't modify foundation" : "Invalid point";
+				callbacks_.onToast(title, ec::validationReason(lastValidation_.code));
 			}
 			return true; // consumed: the click was a deliberate (rejected) action
 		}
@@ -614,7 +626,7 @@ namespace world_sim {
 			lastValidation_ = {};
 			willClose_ = false;
 			pendingClose_ = {};
-			editPreviewActive_ = false;
+			modifyPreview_ = {};
 			clearRectangle();
 			return true;
 		}
@@ -661,7 +673,7 @@ namespace world_sim {
 		cursorOffBuildableGround = false; // recomputed on the next move
 		wallSegmentRefusal_.clear();
 		wallCommitRefusal_.clear();
-		editPreviewActive_ = false;
+		modifyPreview_ = {};
 		pendingClose_ = {};
 		if (points_.empty()) {
 			// The chain's host is determined by its first point; once empty, the next
@@ -761,7 +773,7 @@ namespace world_sim {
 			.zoom = camera_ != nullptr ? camera_->zoom() : 0.0F,
 			.preset = preset,
 			.wallHost = wallHost_,
-			.editTarget = editTarget_,
+			.modifyTarget = modifyTarget_,
 			.placedItemsRevision = placedItemsRevision(),
 		};
 	}
@@ -787,11 +799,12 @@ namespace world_sim {
 		const assets::PreviewStyle& style, int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure
 	) const {
 		const PreviewVerdict verdict = previewVerdict();
-		// Labels keep off the rejected edit's reason.
+		// Labels keep off a refused Modify commit's reason.
 		std::optional<FeedbackBox> keepClear;
-		if (const std::optional<EditReason> reason = editReason(viewportWidth, viewportHeight, uiScale, measure)) {
+		if (const std::optional<ModifyReason> reason = modifyReason(viewportWidth, viewportHeight, uiScale, measure)) {
 			keepClear = reason->box;
 		}
+		const bool modifying = activeTool_ == ToolKind::FoundationModify;
 		return DrawingFeedbackInput{
 			.tool = activeTool_,
 			.snap = lastSnap_,
@@ -806,11 +819,12 @@ namespace world_sim {
 			.viewportHeight = viewportHeight,
 			.uiScale = uiScale,
 			.pixelsPerMeter = kPixelsPerMeter,
-			.closeRadiusMeters = effectiveOriginCloseRadiusMeters(),
-			.canClose =
-				points_.size() >= (activeTool_ == ToolKind::Wall ? construction::kMinClosingWallChainPoints : kMinClosingShapePoints),
+			// Modify's chain never closes on its first point.
+			.closeRadiusMeters = modifying ? 0.0F : effectiveOriginCloseRadiusMeters(),
+			.canClose = !modifying && points_.size() >= (activeTool_ == ToolKind::Wall ? construction::kMinClosingWallChainPoints
+																					   : kMinClosingShapePoints),
 			.willClose = verdict.closeHalo,
-			.clickCloses = willClose_,
+			.clickCloses = willClose_ && !modifying, // a Modify commit ends the chain on the outline, its last point the snapped one
 			.snappedPointInvalid = verdict.markerInvalid,
 			.invalidColor = invalidColor_,
 			.accentColor = accentColor_,
@@ -857,14 +871,11 @@ namespace world_sim {
 			}
 			return closedShapeCheck();
 		}
-		if (activeTool_ == ToolKind::FoundationEdit) {
-			if (!areaSeen(points_)) {
-				return refusedClose("Can't edit foundation", "the area is unexplored");
-			}
-			// While the click closes, the move validated the placed points alone into
-			// editPreview_; it reads the target's blueprint, so it is not kept with the snap.
-			if (const std::string refusal = editRefusal(editPreview_, editMode_); !refusal.empty()) {
-				return refusedClose("Can't edit foundation", refusal);
+		if (activeTool_ == ToolKind::FoundationModify) {
+			// While the click commits, the move validated the chain it finishes into
+			// modifyPreview_; it reads the target's blueprint, so it is not kept with the snap.
+			if (const std::string refusal = modifyRefusal(modifyPreview_); !refusal.empty()) {
+				return refusedClose("Can't modify foundation", refusal);
 			}
 			return {};
 		}
@@ -931,9 +942,7 @@ namespace world_sim {
 			return {.valid = pendingClose_.accepted, .reason = pendingClose_.reason};
 		}
 		// Off-mesh cursor (on water) reads as invalid just like a geometry violation, so the
-		// band and fill turn red before the player commits. A point the next click would refuse
-		// outranks the outline an edit would produce; then an edit reads red while that outline
-		// is invalid.
+		// band and fill turn red before the player commits.
 		if (cursorOffBuildableGround) {
 			return {.valid = false, .reason = cursorGroundReason()};
 		}
@@ -951,9 +960,6 @@ namespace world_sim {
 		}
 		if (activeTool_ == ToolKind::Wall && !wallCommitRefusal_.empty()) {
 			return {.valid = false, .reason = wallCommitRefusal_};
-		}
-		if (activeTool_ == ToolKind::FoundationEdit && editPreviewActive_ && !editPreview_.ok()) {
-			return {.valid = false, .reason = construction::validationReason(editPreview_.validation.code)};
 		}
 		// A wall chain starts on a foundation: off every one, the first click places nothing. The strip
 		// keeps its neutral hint, so this is not a refusal.
@@ -986,32 +992,30 @@ namespace world_sim {
 	}
 
 	DrawingSystem::PreviewVerdict DrawingSystem::previewVerdict() const {
-		const bool		   editing = activeTool_ == ToolKind::FoundationEdit && editPreviewActive_;
 		const ClickVerdict click = clickVerdict();
 		PreviewVerdict	   verdict{.valid = click.valid};
 		if (willClose_) {
-			// An edit's outline can be valid and its close still refused, for the ground it
-			// would build on: the outline and the reason take the close's verdict. A rectangle
-			// does not close onto a first point, so it draws no halo.
-			verdict.closeHalo = pendingClose_.accepted && activeTool_ != ToolKind::FoundationRectangle;
+			// Modify's trial outline can be valid and its commit still refused, for the ground
+			// it would build on: the outline and the reason take the close's verdict. A
+			// rectangle does not close onto a first point, and Modify ends on the outline, so
+			// neither draws a halo.
+			const bool closesOnFirstPoint = activeTool_ != ToolKind::FoundationRectangle && activeTool_ != ToolKind::FoundationModify;
+			verdict.closeHalo = pendingClose_.accepted && closesOnFirstPoint;
 			verdict.markerInvalid = !pendingClose_.accepted;
-			verdict.editOutlineValid = pendingClose_.accepted;
-			if (editing && !pendingClose_.accepted) {
-				verdict.editReason = pendingClose_.reason;
+			verdict.trialOutlineValid = pendingClose_.accepted;
+			if (activeTool_ == ToolKind::FoundationModify && !pendingClose_.accepted) {
+				verdict.modifyReason = pendingClose_.reason;
 			}
 			return verdict;
 		}
 		verdict.markerInvalid = cursorOffBuildableGround;
-		if (editing && click.proposed && !editPreview_.ok()) {
-			verdict.editReason = construction::validationReason(editPreview_.validation.code);
-		}
 		return verdict;
 	}
 
 	DrawingSystem::PointerPreview DrawingSystem::pointerPreview() const {
 		return {
 			.snapFeedback = followingPointer_,
-			.trialOutline = activeTool_ == ToolKind::FoundationEdit && editPreviewActive_,
+			.trialOutline = activeTool_ == ToolKind::FoundationModify && followingPointer_ && willClose_ && !modifyPreview_.outline.empty(),
 			.openingGhost = activeTool_ == ToolKind::Opening && openingSnap_.valid && clickVerdict().proposed,
 		};
 	}
@@ -1138,40 +1142,44 @@ namespace world_sim {
 		return ecsWorld_->getComponent<ecs::StructureBlueprint>(foundation->entity);
 	}
 
-	DrawingSystem::FoundationEditOutcome
-	DrawingSystem::applyFoundationEdit(ec::FoundationId target, const std::vector<Foundation::Vec2>& drawn, ec::FoundationEditMode mode) {
+	DrawingSystem::FoundationModifyOutcome
+	DrawingSystem::applyModify(ec::FoundationId target, const std::vector<Foundation::Vec2>& chain, bool subtract) {
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
-		return applyValidatedFoundationEdit(target, drawn, mode, validator.validateFoundationEdit(target, drawn, mode, foundationBlueprint(target)));
+		return applyValidatedModify(target, chain, validator.validateModify(target, chain, subtract, foundationBlueprint(target)));
 	}
 
-	DrawingSystem::FoundationEditOutcome DrawingSystem::applyValidatedFoundationEdit(
-		construction::FoundationId				  target,
-		const std::vector<Foundation::Vec2>&	  drawn,
-		construction::FoundationEditMode		  mode,
-		const construction::FoundationEditResult& result
+	DrawingSystem::FoundationModifyOutcome DrawingSystem::applyValidatedModify(
+		construction::FoundationId					target,
+		const std::vector<Foundation::Vec2>&		chain,
+		const construction::FoundationModifyResult& result
 	) {
-		FoundationEditOutcome outcome;
+		FoundationModifyOutcome outcome;
 		outcome.target = target;
-		if (std::string refusal = editRefusal(result, mode); !refusal.empty()) {
+		if (std::string refusal = modifyRefusal(result); !refusal.empty()) {
 			outcome.reason = std::move(refusal);
 			return outcome;
 		}
 
-		if (!result.extension.empty()) {
-			const ec::CommitResult extension = constructionWorld_.commitExtension(target, result.extension);
+		const auto* foundation = constructionWorld_.get(target);
+		if (foundation->state == ec::FoundationState::Built) {
+			// The chain's ends go into the built outline first, the same millimetre points the
+			// piece holds, so the merge once the extension is built finds the stretch they share.
+			const geometry::Ring before = foundation->ring;
+			if (constructionWorld_.reshapeFoundation(target, result.targetRing) != ec::CommitStatus::Ok) {
+				outcome.reason = "extension rejected";
+				return outcome;
+			}
+			const ec::CommitResult extension = constructionWorld_.commitExtension(target, result.piece);
 			if (!extension.ok()) {
+				constructionWorld_.reshapeFoundation(target, before);
 				outcome.reason = "extension rejected";
 				return outcome;
 			}
 			outcome.extension = extension.id;
 			outcome.entity = spawnBlueprintEntity(extension.id);
 		} else {
-			geometry::Ring cutter = toRingMm(drawn);
-			geometry::ensureCounterClockwise(cutter);
-			const ec::CommitStatus status = mode == ec::FoundationEditMode::Add ? constructionWorld_.addToFoundation(target, cutter)
-																				: constructionWorld_.subtractFromFoundation(target, cutter);
-			if (status != ec::CommitStatus::Ok) {
-				outcome.reason = "edit rejected";
+			if (constructionWorld_.reshapeFoundation(target, result.outline) != ec::CommitStatus::Ok) {
+				outcome.reason = "modify rejected";
 				return outcome;
 			}
 			resizeBlueprintEntity(target);
@@ -1182,9 +1190,10 @@ namespace world_sim {
 		outcome.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(result.outline)));
 		LOG_INFO(
 			Game,
-			"Foundation #%llu %s: outline %.1f m^2%s",
+			"Foundation #%llu modified (%s, %zu points): outline %.1f m^2%s",
 			static_cast<unsigned long long>(target),
-			mode == ec::FoundationEditMode::Add ? "add" : "subtract",
+			result.subtract ? "cut" : "addition",
+			chain.size(),
 			static_cast<double>(outcome.areaSquareMeters),
 			outcome.extension != ec::kInvalidFoundation ? " (extension blueprint)" : ""
 		);
@@ -1249,48 +1258,56 @@ namespace world_sim {
 		return extensionEntity;
 	}
 
-	construction::FoundationEditResult DrawingSystem::validateDrawnEdit(const std::vector<Foundation::Vec2>& drawn) const {
+	void DrawingSystem::refreshModifyPreview() {
 		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
-		return validator.validateFoundationEdit(editTarget_, drawn, editMode_, foundationBlueprint(editTarget_));
-	}
-
-	void DrawingSystem::refreshEditPreview(std::optional<construction::FoundationEditResult> closedEdit) {
-		// At rest on the point just placed the cursor proposes nothing, so the outline is the placed
-		// points' own rather than one with that point doubled.
-		std::vector<Foundation::Vec2> drawn = points_;
-		if (!willClose_ && clickVerdict().proposed) {
-			drawn.push_back(cursor_);
-		}
-		editPreviewActive_ = drawn.size() >= kMinClosingShapePoints;
-		if (!editPreviewActive_) {
-			editPreview_ = {};
+		const bool								  subtract = modifySubtracting();
+		modifyPreview_ = {};
+		// The target's refusal of the mode outranks the point's: no point is placed while it holds.
+		modifyTargetRefusal_ = validator.validateModifyTarget(modifyTarget_, subtract, foundationBlueprint(modifyTarget_));
+		if (!modifyTargetRefusal_.ok()) {
+			lastValidation_ = modifyTargetRefusal_;
 			return;
 		}
-		editPreview_ = willClose_ && closedEdit ? std::move(*closedEdit) : validateDrawnEdit(drawn);
+		const auto* target = constructionWorld_.get(modifyTarget_);
+		if (points_.empty() || !lastValidation_.ok() || !geometry::pointOnOutline(target->ring, geometry::quantize(cursor_))) {
+			return;
+		}
+		std::vector<Foundation::Vec2> chain = points_;
+		chain.push_back(cursor_);
+		modifyPreview_ = validator.validateModify(modifyTarget_, chain, subtract, foundationBlueprint(modifyTarget_));
+		willClose_ = true;
 	}
 
-	std::string DrawingSystem::editRefusal(const construction::FoundationEditResult& result, construction::FoundationEditMode mode) const {
+	std::string DrawingSystem::modifyRefusal(const construction::FoundationModifyResult& result) const {
 		if (!result.ok()) {
 			return construction::validationReason(result.validation.code);
 		}
-		if (mode == construction::FoundationEditMode::Add && !footprintBuildable(dequantizeRing(result.buildsOn))) {
-			return "not on buildable ground";
+		if (!result.subtract) {
+			const std::vector<Foundation::Vec2> piece = dequantizeRing(result.piece);
+			if (!areaSeen(piece)) {
+				return "the area is unexplored";
+			}
+			if (!footprintBuildable(piece)) {
+				return "not on buildable ground";
+			}
 		}
 		return {};
 	}
 
-	void DrawingSystem::commitFoundationEdit() {
+	void DrawingSystem::commitModify() {
 		if (const CloseVerdict verdict = closeVerdict(); !verdict.accepted) {
 			if (callbacks_.onToast) {
 				callbacks_.onToast(verdict.title, verdict.reason);
 			}
 			return;
 		}
-		// The verdict passed editPreview_, the placed points' validation from this click's move.
-		const FoundationEditOutcome outcome = applyValidatedFoundationEdit(editTarget_, points_, editMode_, editPreview_);
+		// The verdict passed modifyPreview_, the chain's validation from this click's move.
+		std::vector<Foundation::Vec2> chain = points_;
+		chain.push_back(cursor_);
+		const FoundationModifyOutcome outcome = applyValidatedModify(modifyTarget_, chain, modifyPreview_);
 		if (!outcome.ok) {
 			if (callbacks_.onToast) {
-				callbacks_.onToast("Can't edit foundation", outcome.reason);
+				callbacks_.onToast("Can't modify foundation", outcome.reason);
 			}
 			return;
 		}
@@ -1298,15 +1315,16 @@ namespace world_sim {
 			if (outcome.extension != ec::kInvalidFoundation) {
 				callbacks_.onToast("Extension placed", "merges into the foundation once built");
 			} else {
-				callbacks_.onToast("Foundation reshaped", editMode_ == ec::FoundationEditMode::Add ? "area added" : "area removed");
+				callbacks_.onToast("Foundation reshaped", modifyPreview_.subtract ? "area removed" : "area added");
 			}
 		}
 
-		// Stay in the tool, ready for the next region (zone-style).
+		// Stay on the target, ready for the next change.
 		points_.clear();
 		lastValidation_ = {};
 		willClose_ = false;
-		editPreviewActive_ = false;
+		pendingClose_ = {};
+		modifyPreview_ = {};
 	}
 
 	// =========================================================================
@@ -2131,18 +2149,19 @@ namespace world_sim {
 			return s;
 		}
 
-		if (activeTool_ == ToolKind::FoundationEdit) {
-			// Material is locked to the target's (Add requires the same material).
-			// Readouts track the outline the edit would produce once there is a polygon.
-			s.foundationEdit = true;
-			s.editLabel = editMode_ == ec::FoundationEditMode::Add ? "Add to foundation" : "Subtract from foundation";
-			if (const auto* target = constructionWorld_.get(editTarget_)) {
+		if (activeTool_ == ToolKind::FoundationModify) {
+			// The material is the target's. The area is the outline the commit would leave
+			// while the click would commit, and the target's own otherwise.
+			s.modify = true;
+			s.modifySubtract = modifySubtracting();
+			s.subtractToggle = subtractToggle_;
+			if (const auto* target = constructionWorld_.get(modifyTarget_)) {
 				s.material = target->material;
 			}
-			const float current = constructionWorld_.areaSquareMeters(editTarget_);
+			const float current = constructionWorld_.areaSquareMeters(modifyTarget_);
 			s.areaSquareMeters = current;
-			if (editPreviewActive_ && editPreview_.ok()) {
-				s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(editPreview_.outline)));
+			if (pointerPreview().trialOutline) {
+				s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(modifyPreview_.outline)));
 				s.areaDeltaSquareMeters = s.areaSquareMeters - current;
 			}
 			return s;
@@ -2178,9 +2197,9 @@ namespace world_sim {
 		shot.rectangleLabel = rectangleLabel_;
 		shot.status = status();
 		switch (activeTool_) {
-			case ToolKind::FoundationEdit:
-				shot.editTarget = editTarget_;
-				shot.editMode = editMode_;
+			case ToolKind::FoundationModify:
+				shot.modifyTarget = modifyTarget_;
+				shot.modifySubtract = modifySubtracting();
 				break;
 			case ToolKind::Wall: shot.wallHost = wallHost_; break;
 			case ToolKind::Opening: shot.openingType = activeOpeningType_; break;
@@ -2362,17 +2381,20 @@ namespace world_sim {
 			return;
 		}
 
-		// Add / Subtract: the resulting outline under the drawn polygon's preview.
-		if (activeTool_ == ToolKind::FoundationEdit) {
-			renderEditOutlinePreview(viewportWidth, viewportHeight, uiScale);
+		// Modify: the target and the outline the commit would leave, under the chain.
+		const bool modifying = activeTool_ == ToolKind::FoundationModify;
+		if (modifying) {
+			renderModifyPreview(viewportWidth, viewportHeight, uiScale);
 		}
 
 		// The band and fill read what the click would do: while it closes, whether the close
-		// commits (the halo draws only then); otherwise whether the point may be placed.
+		// commits (the halo draws only then); otherwise whether the point may be placed. A cut
+		// draws in the subtract colour.
 		const bool				valid = previewVerdict().valid;
 		const Foundation::Color okColor = validColor_;	  // green
 		const Foundation::Color badColor = invalidColor_; // red
-		const Foundation::Color drawnColor = toColor(previewStyle.drawingColor);
+		const Foundation::Color drawnColor =
+			toColor(modifying && modifySubtracting() ? previewStyle.subtractColor : previewStyle.drawingColor);
 		const Foundation::Color lineColor = valid ? drawnColor : badColor;
 
 		std::vector<Foundation::Vec2> screen;
@@ -2381,8 +2403,8 @@ namespace world_sim {
 			screen.push_back(toScreen(point));
 		}
 
-		// Faint fill once >= 3 points (the implied closed polygon).
-		if (points_.size() >= 3) {
+		// Faint fill once >= 3 points (the implied closed polygon). Modify's chain is open.
+		if (!modifying && points_.size() >= 3) {
 			const Foundation::Color fillColor = valid ? Foundation::Color{okColor.r, okColor.g, okColor.b, previewStyle.fillPreviewAlpha}
 													  : Foundation::Color{badColor.r, badColor.g, badColor.b, previewStyle.fillPreviewAlpha};
 			fillPolygon(screen, fillColor, "drawing_fill_preview", 900);
@@ -2781,63 +2803,76 @@ namespace world_sim {
 		drawOpeningFill(screen, tint, window, footprintWidthMeters(footprint), os.ghostAlpha, os.outlineWidthBuilt);
 	}
 
-	std::optional<DrawingSystem::EditReason>
-	DrawingSystem::editReason(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const {
+	std::optional<DrawingSystem::ModifyReason>
+	DrawingSystem::modifyReason(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const {
 		if (camera_ == nullptr) {
 			return std::nullopt;
 		}
-		std::string text = previewVerdict().editReason;
+		std::string text = previewVerdict().modifyReason;
 		if (text.empty()) {
 			return std::nullopt;
 		}
 		const Foundation::Vec2 position = camera_->worldToScreen(cursor_.x, cursor_.y, viewportWidth, viewportHeight, kPixelsPerMeter) +
-										  Foundation::Vec2{kEditReasonOffset.x * uiScale, kEditReasonOffset.y * uiScale};
-		const float			   textScale = kEditReasonScale * uiScale;
+										  Foundation::Vec2{kModifyReasonOffset.x * uiScale, kModifyReasonOffset.y * uiScale};
+		const float			   textScale = kModifyReasonScale * uiScale;
 		const Foundation::Vec2 size = measure(text, textScale * kRendererFontBaseSizePx, FeedbackTextWeight::Regular);
-		return EditReason{
+		return ModifyReason{
 			.text = std::move(text),
 			.position = position,
 			.textScale = textScale,
-			.box = {position.x, position.y, position.x + size.x + kEditReasonShadowPx, position.y + size.y + kEditReasonShadowPx},
+			.box = {position.x, position.y, position.x + size.x + kModifyReasonShadowPx, position.y + size.y + kModifyReasonShadowPx},
 		};
 	}
 
-	void DrawingSystem::renderEditOutlinePreview(int viewportWidth, int viewportHeight, float uiScale) {
-		if (!pointerPreview().trialOutline) {
-			return;
-		}
+	void DrawingSystem::renderModifyPreview(int viewportWidth, int viewportHeight, float uiScale) {
 		const auto& previewStyle = ConstructionRegistry::Get().rendering().preview;
-
-		auto toScreen = [&](Foundation::Vec2 world) -> Foundation::Vec2 {
-			return camera_->worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
+		auto		toScreen = [&](Foundation::Vec2 world) -> Foundation::Vec2 {
+			   return camera_->worldToScreen(world.x, world.y, viewportWidth, viewportHeight, kPixelsPerMeter);
 		};
-
-		// Outline only: the committed foundation already shows under it, and the drawn
-		// region's own fill sits on top. While the click closes it takes the close's color.
-		if (editPreview_.ok()) {
-			const Foundation::Color color = previewVerdict().editOutlineValid ? validColor_ : invalidColor_;
-			const geometry::Ring&	outline = editPreview_.outline;
-			for (std::size_t i = 0; i < outline.size(); ++i) {
+		const auto drawRing = [&](const geometry::Ring& ring, Foundation::Color color, float width, const char* id, int key) {
+			for (std::size_t i = 0; i < ring.size(); ++i) {
 				Renderer::Primitives::drawLine({
-					.start = toScreen(geometry::dequantize(outline[i])),
-					.end = toScreen(geometry::dequantize(outline[(i + 1) % outline.size()])),
-					.style = {.color = color, .width = previewStyle.lineWidth * 1.5F},
-					.id = "drawing_edit_outline",
-					.key = 898,
+					.start = toScreen(geometry::dequantize(ring[i])),
+					.end = toScreen(geometry::dequantize(ring[(i + 1) % ring.size()])),
+					.style = {.color = color, .width = width},
+					.id = id,
+					.key = key,
 				});
 			}
+		};
+
+		// The target, highlighted in the shape guide colour.
+		if (const auto* target = constructionWorld_.get(modifyTarget_)) {
+			const StyleColor highlight =
+				previewStyle.guideColorMode == assets::GuideColorMode::BySource ? previewStyle.guideColorShape : previewStyle.guideColor;
+			drawRing(
+				target->ring,
+				toColor(highlight, previewStyle.markerOpacity),
+				previewStyle.lineWidth * kModifyTargetWidthFactor,
+				"drawing_modify_target",
+				897
+			);
 		}
 
-		if (const std::optional<EditReason> reason = editReason(viewportWidth, viewportHeight, uiScale, measureFeedbackText)) {
+		// Outline only: the committed foundation already shows under it. An addition reads in
+		// blueprint blue, a cut in the subtract colour, a refused commit red.
+		if (pointerPreview().trialOutline) {
+			const StyleColor		mode = modifyPreview_.subtract ? previewStyle.subtractColor : previewStyle.drawingColor;
+			const Foundation::Color color = previewVerdict().trialOutlineValid ? toColor(mode) : invalidColor_;
+			drawRing(modifyPreview_.outline, color, previewStyle.lineWidth * kModifyTargetWidthFactor, "drawing_modify_outline", 898);
+		}
+
+		if (const std::optional<ModifyReason> reason = modifyReason(viewportWidth, viewportHeight, uiScale, measureFeedbackText)) {
 			Renderer::Primitives::drawText({
 				.text = reason->text,
 				.position = reason->position,
 				.scale = reason->textScale,
 				.color = invalidColor_,
-				.shadow = Foundation::BoxShadow{
-					.color = {0.0F, 0.0F, 0.0F, 0.8F}, .blur = 0.0F, .offset = {kEditReasonShadowPx, kEditReasonShadowPx}
-				},
-				.id = "drawing_edit_reason",
+				.shadow =
+					Foundation::BoxShadow{
+						.color = {0.0F, 0.0F, 0.0F, 0.8F}, .blur = 0.0F, .offset = {kModifyReasonShadowPx, kModifyReasonShadowPx}
+					},
+				.id = "drawing_modify_reason",
 				.key = 906,
 			});
 		}

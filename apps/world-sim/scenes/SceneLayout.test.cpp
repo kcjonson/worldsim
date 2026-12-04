@@ -447,8 +447,10 @@ namespace world_sim::testing {
 				{"Freeform", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateFoundationTool(); }},
 				{"Wall", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateWallTool(); }},
 				{"Door", [](DrawingSystem& drawing, construction::FoundationId) { drawing.activateOpeningTool("Door"); }},
-				{"Add", [](DrawingSystem& drawing, construction::FoundationId floor) {
-					 drawing.activateFoundationEditTool(floor, construction::FoundationEditMode::Add);
+				{"Modify", [](DrawingSystem& drawing, construction::FoundationId floor) { drawing.activateModifyTool(floor); }},
+				{"Modify subtracting", [](DrawingSystem& drawing, construction::FoundationId floor) {
+					 drawing.activateModifyTool(floor);
+					 drawing.setSubtractToggle(true);
 				 }},
 			};
 		}
@@ -650,20 +652,26 @@ namespace world_sim::testing {
 		EXPECT_TRUE(scene.drawing().isRectangleTool());
 	}
 
-	// Add and Subtract stay freeform, so the strip shows no tool picker.
-	TEST_F(SceneLayout, AFoundationEditShowsNoToolPicker) {
+	// Modify draws in Freeform whatever the foundation tool setting, so the strip shows no tool picker,
+	// and no material cards: its Add and Subtract toggle instead.
+	TEST_F(SceneLayout, ModifyShowsItsToggleAndNoToolPickerOrMaterials) {
 		HudScene&  scene = openHud();
 		const auto floor = scene.drawing().world().commitFoundation(
 			std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {4.0F, 0.0F}, {4.0F, 4.0F}, {0.0F, 4.0F}}, "Wood"
 		);
 		ASSERT_TRUE(floor.ok());
-		for (const construction::FoundationEditMode mode :
-			 {construction::FoundationEditMode::Add, construction::FoundationEditMode::Subtract}) {
-			scene.drawing().activateFoundationEditTool(floor.id, mode);
+		UserSettings::Get().drawing.foundationTool = assets::FoundationTool::Rectangle;
+		for (const bool subtract : {false, true}) {
+			scene.drawing().activateModifyTool(floor.id);
+			scene.drawing().setSubtractToggle(subtract);
 			frame();
 			ASSERT_NE(shown("construction_config_strip"), nullptr);
+			EXPECT_NE(shown("config_strip_modify"), nullptr);
+			EXPECT_NE(shown("config_strip_modify_Subtract"), nullptr);
 			EXPECT_EQ(shown("config_strip_tools"), nullptr);
 			EXPECT_EQ(shown("config_strip_tool_Rectangle"), nullptr);
+			EXPECT_EQ(shown("config_strip_materials"), nullptr);
+			EXPECT_EQ(lintEverywhere(), "");
 		}
 	}
 

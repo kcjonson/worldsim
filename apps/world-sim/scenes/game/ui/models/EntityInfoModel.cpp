@@ -302,8 +302,7 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 			foundationSel,
 			{.onDemolish = callbacks.onDemolishFoundation,
 			 .onDemolishBuilding = callbacks.onDemolishBuilding,
-			 .onAdd = callbacks.onAddToFoundation,
-			 .onSubtract = callbacks.onSubtractFromFoundation}
+			 .onModify = callbacks.onModifyFoundation}
 		);
 	} else if (isRoom && roomRecord != nullptr) {
 		contentData = adaptRoom(world, *roomRecord);
