@@ -415,6 +415,7 @@ namespace assets {
 			glm::vec2				 originMeters{0.0F}; ///< where an area drawing's top left lands in the item's frame
 			bool					 failed = false;
 			std::optional<uint32_t>	 part; ///< the part whose top or face it is
+			std::optional<uint32_t>	 face; ///< for a face's drawing, which of its part's faces
 			std::string				 partName;
 			DrawingUseCheck::Kind	 kind = DrawingUseCheck::Kind::Face;
 		};
@@ -623,7 +624,9 @@ namespace assets {
 					byFile[use.file].push_back(&use);
 				}
 				const auto checkOf = [](const DrawingUse& use) {
-					return DrawingUseCheck{.file = use.file, .kind = use.kind, .covers = use.what, .part = use.part, .coversMeters = use.coversMeters};
+					return DrawingUseCheck{
+						.file = use.file, .kind = use.kind, .covers = use.what, .part = use.part, .face = use.face, .coversMeters = use.coversMeters
+					};
 				};
 				for (auto& [file, fileUses] : byFile) {
 					// Every part the file is drawn on: a problem with the file is each one's.
@@ -905,8 +908,6 @@ namespace assets {
 			ValidationReport&			 report;
 		};
 
-		constexpr std::array<const char*, 4> kRectFaceNames = {"back", "right", "front", "left"};
-
 		/// Whether a valid footprint is too thin for rule 9 to see: shrunk inward by half the overlap tolerance it
 		/// would have no area, so nothing could ever overlap it.
 		bool thinnerThanOverlapTolerance(const AuthoredFootprint& footprint) {
@@ -1020,6 +1021,11 @@ namespace assets {
 			channels[i] = static_cast<float>(value) / 255.0F;
 		}
 		return Foundation::Color{channels[0], channels[1], channels[2], 1.0F};
+	}
+
+	std::string formatRgbHexColor(const Foundation::Color& color) {
+		const auto channel = [](float value) { return static_cast<int>(std::lround(std::clamp(value, 0.0F, 1.0F) * 255.0F)); };
+		return formatted("#%02X%02X%02X", channel(color.r), channel(color.g), channel(color.b));
 	}
 
 	std::vector<glm::vec2> turnedFootprint(const PartsAsset& asset, size_t placement, float itemTurnRadians) {
@@ -1247,6 +1253,7 @@ namespace assets {
 		for (const AuthoredPart& written : authored.parts) {
 			PartDefinition& part = asset.parts.emplace_back();
 			part.name = written.name;
+			part.authoredFootprint = written.footprint;
 			const std::string where = "part " + inQuotes(written.name);
 			const auto		  partError = [&](const std::string& field, const std::string& message, const std::string& context = "") {
 				   error(field, message, context, written.name.empty() ? std::vector<std::string>{} : std::vector<std::string>{written.name});
@@ -1422,6 +1429,7 @@ namespace assets {
 					 .what = faceName + " of part " + inQuotes(part.name),
 					 .target = &part.faces[i].drawing,
 					 .part = static_cast<uint32_t>(partNumber),
+					 .face = static_cast<uint32_t>(i),
 					 .partName = part.name}
 				);
 			}
