@@ -16,15 +16,11 @@
 // while the sim does another: anything else in a factory's entry is a load error naming the file, the entry, and the
 // element. Every entry's `interruptable` and `hands` (left out, any) are read as written. Besides those, each reads:
 //
-// - human/eat (Eat): `seconds`; one `<consume count>`; a `<restore need="hunger" from="nutrition" scale>` above 0, and
-//   at most one other `<restore from="nutrition">`, its side effect.
-// - pickup, withdraw, pickup_packaged (Pickup, Withdraw, PickupPackaged): `seconds`; one `<take>` without `clears`;
-//   `on` of loose_item, storage, and packaged.
+// - pickup, withdraw (Pickup, Withdraw): `seconds`; one `<take>` without `clears`; `on` of loose_item and storage.
 // - harvest (Harvest): `workFrom="durability"` with `skill`; one `<take>` without `clears` (the site clear's own entry
 //   carries it); `on="harvestable"`.
 // - craft (Craft): `workFrom="job"`; one `<craft>`.
 // - deposit (Deposit): `seconds`; one `<put>`.
-// - place_packaged (PlacePackaged): `seconds`; one `<install>`.
 // - build, deconstruct (Build, Deconstruct): open-ended; one `<work rate direction>`, up and down, the rate the skill
 //   whose level sets the work rate.
 //
@@ -140,7 +136,6 @@ namespace ecs {
 
 	/// The actions a hand-written factory, or the hands rule, starts.
 	enum class FactoryAction : uint8_t {
-		Eat,
 		Pickup,
 		Withdraw,
 		Harvest,
@@ -148,8 +143,6 @@ namespace ecs {
 		Deposit,
 		Build,
 		Deconstruct,
-		PickupPackaged,
-		PlacePackaged,
 		Count
 	};
 
@@ -170,7 +163,6 @@ namespace ecs {
 		}
 		[[nodiscard]] const ActionValues& of(FactoryAction action) const { return of(factories[static_cast<std::size_t>(action)]); }
 
-		[[nodiscard]] const ActionValues& eat() const { return of(FactoryAction::Eat); }
 		[[nodiscard]] const ActionValues& pickup() const { return of(FactoryAction::Pickup); }
 		[[nodiscard]] const ActionValues& withdraw() const { return of(FactoryAction::Withdraw); }
 		[[nodiscard]] const ActionValues& harvest() const { return of(FactoryAction::Harvest); }
@@ -178,18 +170,12 @@ namespace ecs {
 		[[nodiscard]] const ActionValues& deposit() const { return of(FactoryAction::Deposit); }
 		[[nodiscard]] const ActionValues& build() const { return of(FactoryAction::Build); }
 		[[nodiscard]] const ActionValues& deconstruct() const { return of(FactoryAction::Deconstruct); }
-		[[nodiscard]] const ActionValues& pickupPackaged() const { return of(FactoryAction::PickupPackaged); }
-		[[nodiscard]] const ActionValues& placePackaged() const { return of(FactoryAction::PlacePackaged); }
 	};
 
 	struct ActionEntriesLoad {
 		ActionEntries			 actions;
 		std::vector<std::string> errors;
 	};
-
-	/// The hand-written code's handle for a need id of `library`; none for a need it does not name. Resolved at load,
-	/// never per tick.
-	[[nodiscard]] std::optional<NeedType> trackedNeed(const assets::EntryLibrary& library, assets::NeedId id);
 
 	/// The action `action` of `library` as the engine runs it, with one error for each thing in it the engine's rules
 	/// (above) refuse.

@@ -32,9 +32,11 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <string>
@@ -189,14 +191,13 @@ namespace queries::test {
 			return ClaimReading{.kinds = kinds, .needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger), .tier = ecs::rungNamed(rung)};
 		}
 
-		/// A task in `claimWorld` holding `claim`, on the ladder's rung `rung`, doing `type` (a need task serves hunger);
-		/// returns its instance id.
+		/// A task in `claimWorld` holding `claim`, on the ladder's rung `rung`, doing `type` (a chain serves hunger, as a
+		/// need chain's option does); returns its instance id.
 		uint64_t holdClaim(const ecs::Claim& claim, ecs::TaskType type, std::string_view rung) {
 			const ecs::EntityID holder = claimWorld.createEntity();
 			ecs::Task&			task = claimWorld.addComponent<ecs::Task>(holder);
 			task.type = type;
-			task.needToFulfill = type == ecs::TaskType::FulfillNeed ? ecs::NeedType::Hunger : ecs::NeedType::Count;
-			claimWorld.addComponent<ecs::NeedsComponent>(holder, ecs::testing::shippedNeeds());
+			task.chain.needs = type == ecs::TaskType::Chain ? ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Hunger) : ecs::NeedMask{0};
 			task.instanceId = ++instances;
 			task.claimSeq = instances;
 			task.priorityTier = ecs::rungNamed(rung);
@@ -399,6 +400,38 @@ namespace queries::test {
 		EXPECT_EQ(first.size(), 5U);
 		EXPECT_EQ(points(42), first) << "the same seed draws the same points";
 		EXPECT_NE(points(43), first);
+	}
+
+	// A weighted pick of alike points drawn round the creature takes the first point that fits and draws no more, so a
+	// wanderer's points follow the seed draw for draw: one point's angle and distance, and nothing for the pick. They are
+	// the points std::uniform_real_distribution<float> gives from the same generator, the angle then the distance, to
+	// float rounding. Far from the world's origin as near it: the row's radius bounds the draw, so no point is lost to
+	// measuring its distance back from rounded world coordinates.
+	TEST_F(QueriesTest, AWeightedDrawOfAlikePointsTakesTheFirstThatFitsAndDrawsNoMore) {
+		load(
+			R"(<chain id="wander"><go query="ring"/></chain>
+			<query id="ring" pick="weighted"><from place="around" minRadius="2.4" radius="8" count="6"/></query>)"
+		);
+		for (const glm::vec2 origin : {glm::vec2{0.0F, 0.0F}, glm::vec2{1000.5F, -750.25F}}) {
+			std::mt19937 generator(42);
+			world.generator = &generator;
+			std::mt19937 reference(42);
+			QueryRequest asked = request("ring");
+			asked.position = origin;
+			// A library may round the unit draw where the query truncates it: one step of 2^-24 in the angle is
+			// 2 pi x 2^-24 rad, under 3e-6 m at 8 m; and a point a kilometre out is a float of about 1.2e-4 m steps.
+			const float tolerance = origin == glm::vec2{0.0F, 0.0F} ? 1.0e-5F : 3.0e-4F;
+			for (int decision = 0; decision < 64; ++decision) {
+				const glm::vec2 pick = pickOf(run(asked)).position;
+				std::uniform_real_distribution<float> angleDistribution(0.0F, 2.0F * std::numbers::pi_v<float>);
+				std::uniform_real_distribution<float> distanceDistribution(8.0F * 0.3F, 8.0F);
+				const float		angle = angleDistribution(reference);
+				const float		distance = distanceDistribution(reference);
+				const glm::vec2 drawn = origin + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance};
+				EXPECT_LT(glm::distance(pick, drawn), tolerance) << "decision " << decision << " from " << origin.x;
+			}
+			EXPECT_EQ(generator(), reference()) << "two draws for each point and none for the pick, from " << origin.x;
+		}
 	}
 
 	TEST_F(QueriesTest, PlaceGridLaysTheFindersGridAndWeighsItsSpots) {
@@ -720,11 +753,11 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(preferFree)).key, keyOf(farBush, bush)) << "free food before held food";
 
 		claimWorld.destroyEntity(holders.back());
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush)), ecs::TaskType::FulfillNeed, "ordinary_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush)), ecs::TaskType::Chain, "ordinary_need");
 		EXPECT_EQ(pickOf(run(asked)).key, keyOf(farBush, bush));
 
 		const uint64_t farEater =
-			holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(farBush, bush)), ecs::TaskType::FulfillNeed, "critical_need");
+			holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(farBush, bush)), ecs::TaskType::Chain, "critical_need");
 		const QueryResult waiting = run(asked);
 		EXPECT_EQ(waiting.outcome, QueryOutcome::AllPassedOver);
 		ASSERT_TRUE(waiting.waitingOn.has_value());
@@ -764,9 +797,8 @@ namespace queries::test {
 		claimWorld.destroyEntity(holders.back());
 		const ecs::EntityID thirsty = claimWorld.createEntity();
 		ecs::Task&			drinking = claimWorld.addComponent<ecs::Task>(thirsty);
-		drinking.type = ecs::TaskType::FulfillNeed;
-		drinking.needToFulfill = ecs::NeedType::Thirst;
-		claimWorld.addComponent<ecs::NeedsComponent>(thirsty, ecs::testing::shippedNeeds());
+		drinking.type = ecs::TaskType::Chain;
+		drinking.chain.needs = ecs::testing::shippedNeeds().bitOf(ecs::NeedType::Thirst);
 		drinking.instanceId = 500;
 		drinking.claimSeq = 500;
 		drinking.priorityTier = ecs::rungNamed("ordinary_need");
@@ -817,7 +849,7 @@ namespace queries::test {
 		remember(farPile, berry, assets::CapabilityType::Carryable);
 		holdClaim(
 			ecs::Claim::sourceQuantity(ecs::TargetKind::WorldKey, keyOf(nearPile, berry), berry, 1),
-			ecs::TaskType::FulfillNeed,
+			ecs::TaskType::Chain,
 			"ordinary_need"
 		);
 		QueryRequest asked = request("food");
@@ -900,7 +932,7 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(stewResult).item, stew);
 
 		remember({6.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({6.0F, 0.0F}, bush)), ecs::TaskType::FulfillNeed, "ordinary_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({6.0F, 0.0F}, bush)), ecs::TaskType::Chain, "ordinary_need");
 		QueryRequest eat = request("test/food");
 		eat.claims = readingAt(kUseClaim, "ordinary_need");
 		EXPECT_EQ(run(eat).outcome, QueryOutcome::AllPassedOver);
@@ -920,7 +952,7 @@ namespace queries::test {
 		// A storage container's one stew is another eater's, so the claims are read and stamped.
 		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 55, .key = 550, .position = {20.0F, 0.0F}, .item = stew, .quantity = 1}};
 		world.storageContainers = containers;
-		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 55, stew, 1), ecs::TaskType::FulfillNeed, "critical_need");
+		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 55, stew, 1), ecs::TaskType::Chain, "critical_need");
 		regrowUntil(100.0);
 		world.now = 10.0;
 		ecs::SourceReachMemo reach;
@@ -974,7 +1006,7 @@ namespace queries::test {
 		world.piles = &piles;
 		holdClaim(
 			ecs::Claim::sourceQuantity(ecs::TargetKind::WorldKey, keyOf(pileAt, berry), berry, 1),
-			ecs::TaskType::FulfillNeed,
+			ecs::TaskType::Chain,
 			"critical_need"
 		);
 		QueryRequest asked = request("food");
@@ -1013,7 +1045,7 @@ namespace queries::test {
 		const ecs::EntityID seen = humanSeenAt({2.0F, 0.0F}, 100.0);
 		world.now = 105.0;
 		world.recentSightingGameMinutes = 30.0;
-		holdClaim(ecs::Claim::use(ecs::TargetKind::Entity, static_cast<uint64_t>(seen)), ecs::TaskType::FulfillNeed, "critical_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::Entity, static_cast<uint64_t>(seen)), ecs::TaskType::Chain, "critical_need");
 		QueryRequest toSomeone = request("someone");
 		toSomeone.claims = readingAt(kUseClaim, "ordinary_need");
 		EXPECT_EQ(run(toSomeone).outcome, QueryOutcome::AllPassedOver);
@@ -1028,7 +1060,7 @@ namespace queries::test {
 		);
 		holdClaim(
 			ecs::Claim::sourceQuantity(ecs::TargetKind::WorldKey, keyOf({5.0F, 1.0F}, berry), berry, 1),
-			ecs::TaskType::FulfillNeed,
+			ecs::TaskType::Chain,
 			"critical_need"
 		);
 		QueryRequest toPile = request("free_pile");
@@ -1078,7 +1110,7 @@ namespace queries::test {
 		EXPECT_EQ(keptResult.ranked[0].key, kept);
 		EXPECT_EQ(keptResult.visits, 1U);
 
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, kept), ecs::TaskType::FulfillNeed, "critical_need");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, kept), ecs::TaskType::Chain, "critical_need");
 		const QueryResult passedOver = run(asked);
 		ASSERT_EQ(passedOver.ranked.size(), ecs::kNearestOfCount);
 		for (uint32_t index = 0; index < ecs::kNearestOfCount; ++index) {
@@ -1112,6 +1144,29 @@ namespace queries::test {
 		eat.claims = readingAt(kUseClaim, "ordinary_need");
 		eat.keepKey = keyOf(heldBush, bush);
 		EXPECT_EQ(pickOf(run(eat)).key, keyOf(freeBush, bush)) << "free food first, at any distance";
+	}
+
+	// A kept storage container picks the item a fresh pick would, whatever order the storage container lists its items in, so
+	// a colonist walking to it for one food keeps that food across a decision.
+	TEST_F(QueriesTest, AKeptStorageContainerPicksTheItemAFreshPickWould) {
+		constexpr uint32_t kStorageContainerDef = 3010;
+		load(R"(<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>)");
+		const glm::vec2 containerAt{6.0F, 0.0F};
+		remember(containerAt, kStorageContainerDef, assets::CapabilityType::Storage);
+		const uint64_t containerKey = keyOf(containerAt, kStorageContainerDef);
+		ASSERT_GT(stew, berry);
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 50, .key = containerKey, .position = containerAt, .item = stew, .quantity = 3},
+			{.storageContainer = 50, .key = containerKey, .position = containerAt, .item = berry, .quantity = 3},
+		};
+		world.storageContainers = containers;
+		QueryRequest toContainer = request("food_container");
+		const uint32_t freshItem = pickOf(run(toContainer)).item;
+		EXPECT_EQ(freshItem, berry);
+		toContainer.keepKey = containerKey;
+		const QueryResult kept = run(toContainer);
+		EXPECT_EQ(pickOf(kept).item, freshItem);
+		EXPECT_EQ(kept.ranked.size(), 1U);
 	}
 
 	// With nothing free, a kept bush held by work stays the pick over a nearer bush work also holds, as the
@@ -1466,14 +1521,14 @@ namespace queries::test {
 	// A condition the vocabulary cannot parse is a load error naming the file, the query, the row, and the column.
 	TEST_F(QueriesTest, AConditionTheVocabularyLacksIsALoadError) {
 		const assets::EntryLibrary broken = test_entries::loadQueryEntries(
-			R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="2" when="carried_food &lt; 1"/>
+			R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="2" when="pocket_food &lt; 1"/>
 			<exclude fact="held" when="need(recreation) &lt;"/><exclude fact="held" when="need(recreation) &lt; 30"/></query>)xml"
 		);
 		const conditions::RowConditionsLoad compiled = conditions::compileRowConditions(broken, ecs::testing::shippedVocabulary());
 		ASSERT_EQ(compiled.errors.size(), 2U) << ::testing::PrintToString(compiled.errors);
 		EXPECT_EQ(compiled.errors[0].rfind("[behaviors] test/sample.xml: <query id=\"food\"> row 3 <weigh>: ", 0), 0U) << compiled.errors[0];
-		EXPECT_NE(compiled.errors[0].find("carried_food"), std::string::npos) << compiled.errors[0];
-		EXPECT_NE(compiled.errors[0].find("at column 1 in 'carried_food < 1'"), std::string::npos) << compiled.errors[0];
+		EXPECT_NE(compiled.errors[0].find("pocket_food"), std::string::npos) << compiled.errors[0];
+		EXPECT_NE(compiled.errors[0].find("at column 1 in 'pocket_food < 1'"), std::string::npos) << compiled.errors[0];
 		EXPECT_EQ(compiled.errors[1].rfind("[behaviors] test/sample.xml: <query id=\"food\"> row 4 <exclude>: ", 0), 0U) << compiled.errors[1];
 
 		// A query takes at most 64 rows with a condition: one more is the load's one error, and such conditions are

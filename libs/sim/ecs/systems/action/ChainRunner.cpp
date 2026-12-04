@@ -6,6 +6,7 @@
 #include "../ActionSystem.h"
 
 #include "../../ColonyMembership.h"
+#include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
@@ -27,6 +28,7 @@
 #include "../../components/WorkQueue.h"
 #include "../AIDecisionSystem.h"
 #include "../ChainClaims.h"
+#include "../MovementSystem.h"
 #include "../NavigationSystem.h"
 #include "../PlacedItemSystem.h"
 #include "../ThoughtSystem.h"
@@ -160,7 +162,9 @@ namespace ecs {
 			}
 			task->routeTicket = 0;
 		}
-		// The task it replaces leaves its claims behind, from the index too.
+		// The task it replaces leaves its claims behind, from the index too; the cargo they carried is noted first,
+		// as clear() would note it.
+		task->abandonCargo();
 		task->claims.clear();
 		fileClaims(actor);
 		task->clear();
@@ -183,6 +187,7 @@ namespace ecs {
 		progress.work = start.work;
 		progress.order = start.order;
 		progress.needs = start.needs;
+		progress.idleRow = start.idleRow;
 		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
 		const ReachedStep reached = firstReachedStep(*inventory, start);
 		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
@@ -340,6 +345,11 @@ namespace ecs {
 		return chainWiring.library->chains[frame.chain.index].steps[frame.step];
 	}
 
+	bool ActionSystem::walkEndsChain(const Task& task) const {
+		const ChainFrame& frame = task.chain.frame();
+		return task.chain.depth == 1 && frame.step + 1U >= chainWiring.library->chains[frame.chain.index].steps.size();
+	}
+
 	void ActionSystem::nextStep(Task& task) {
 		++task.chain.frame().step;
 	}
@@ -357,6 +367,9 @@ namespace ecs {
 		);
 		actor.action.clear();
 		// The claims go with the task, from the index too, so a creature reading it later this update sees them free.
+		// The cargo they carried is noted first, as clear() would note it: a chain that ends holding goods it lifted
+		// for a root settles them the way a chain the decision replaces does.
+		actor.task.abandonCargo();
 		actor.task.claims.clear();
 		fileClaims(actor);
 		actor.task.clear();
@@ -433,8 +446,10 @@ namespace ecs {
 					endChain(actor, "a claim its steps name cannot be taken");
 					return ChainRun::Failed;
 				}
-				// At a stand point in an item's use area only standing on it counts, not coming within reach of it.
-				if (glm::distance(actor.position.value, target.goal) <= (usedFromUseArea(target) ? 0.0F : kActionReachMeters)) {
+				// At a stand point in an item's use area only standing on it counts, not coming within reach of it; a walk
+				// the chain ends with is done only within the movement's arrival, as on the way.
+				const float done = walkEndsChain(task) ? MovementSystem::kArrivalMeters : usedFromUseArea(target) ? 0.0F : kActionReachMeters;
+				if (glm::distance(actor.position.value, target.goal) <= done) {
 					nextStep(task);
 					continue;
 				}
@@ -587,7 +602,9 @@ namespace ecs {
 						headToTarget(actor.entity, task, target);
 					}
 				}
-				if (!task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters) {
+				// A walk something is done at after ends within reach of its target, as creatures bound for one point push
+				// each other apart; a walk the chain ends with (a wander) ends where the movement does.
+				if (!walkEndsChain(task) && !task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters) {
 					task.state = TaskState::Arrived;
 				}
 			}
@@ -713,11 +730,13 @@ namespace ecs {
 
 	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
 		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		const bool					 meal = acting != nullptr && acting->amount == assets::StepAmount::Meal && actor.task.chain.needs != 0;
 		return {
 			.kinds = acting != nullptr ? acting->claims : uint8_t{0},
 			.needs = actor.task.chain.needs,
 			.tier = actor.task.rankedTier(rungs.idle),
 			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
+			.mealShortfall = meal ? std::optional(mealShortfall(actor.needs, actor.task.chain.needs)) : std::nullopt,
 			.self = ClaimExclusion::of(actor.task),
 		};
 	}
@@ -853,8 +872,9 @@ namespace ecs {
 		const ChainGoal&	 goal = progress.goal;
 		const bool			 use = (step.claims & bit(assets::ClaimKind::Use)) != 0;
 		const bool			 sourceQuantity = (step.claims & bit(assets::ClaimKind::SourceQuantity)) != 0;
-		// A place (the ground where he stands) is nobody's to take.
-		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place) {
+		// A place (the ground where he stands) is nobody's to take, and a thing he carries is his already.
+		const bool carried = target.entity != kInvalidEntity && actor.inventory.carryingPackagedEntity == static_cast<uint64_t>(target.entity);
+		if ((use || sourceQuantity) && target.resolved() && target.kind != ChainTarget::Kind::Place && !carried) {
 			// A step naming both holds the one its target fits.
 			const bool fromSource =
 				sourceQuantity && (!use || target.claimKind == assets::ClaimKind::SourceQuantity || target.kind == ChainTarget::Kind::StorageContainer);
@@ -1071,13 +1091,17 @@ namespace ecs {
 	}
 
 	bool haveMet(World& world, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step) {
+		// A packaged target is had while it is carried, whether or not another has placed it since, or while it stands at
+		// its placement.
 		const EntityID packagedEntity = target.entity;
 		if (packagedEntity != kInvalidEntity) {
+			if (inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity)) {
+				return true;
+			}
 			if (const auto* packaged = world.getComponent<Packaged>(packagedEntity)) {
 				const auto* at = world.getComponent<Position>(packagedEntity);
-				return inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity) ||
-					   (packaged->targetPosition.has_value() && at != nullptr &&
-						glm::distance(at->value, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters);
+				return packaged->targetPosition.has_value() && at != nullptr &&
+					   glm::distance(at->value, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters;
 			}
 		}
 		const auto& registry = assets::AssetRegistry::Get();
@@ -1159,15 +1183,7 @@ namespace ecs {
 		auto&			   registry = assets::AssetRegistry::Get();
 		const std::string& name = registry.getDefName(progress.takenItem);
 		const uint32_t	   quantity = std::min(progress.takenQuantity, ecs::availableQuantity(actor.inventory, name));
-		uint32_t		   removed = 0;
-		if (ecs::itemIsTwoHand(registry, name)) {
-			removed = ecs::removeFromHands(actor.inventory, name, quantity);
-		} else {
-			removed = actor.inventory.removeItem(name, quantity);
-			if (removed < quantity) {
-				removed += ecs::removeFromHands(actor.inventory, name, quantity - removed);
-			}
-		}
+		const uint32_t	   removed = ecs::removeAvailable(actor.inventory, name, quantity);
 		if (removed > 0) {
 			ecs::storeOrDrop(*world, name, removed, actor.position.value, m_onDropResource);
 		}

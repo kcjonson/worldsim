@@ -639,13 +639,16 @@ namespace ecs::test {
 		world->addComponent<Task>(idle, Task{});
 		const EntityID eatingInside = colonistAt({3.0F, 3.0F}, false);
 		Task eat;
-		eat.type = TaskType::FulfillNeed;
+		eat.type = TaskType::Chain;
+		eat.chain.entryKind = ChainEntryKind::Need;
+		eat.chain.needs = ecs::testing::shippedNeeds().bitOf(NeedType::Hunger);
 		eat.state = TaskState::Arrived;
 		eat.targetPosition = {3.0F, 3.0F};
 		world->addComponent<Task>(eatingInside, eat);
 		const EntityID leaving = colonistAt({2.0F, 1.0F}, false);
 		Task walkOut;
-		walkOut.type = TaskType::Wander;
+		walkOut.type = TaskType::Chain;
+		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.targetPosition = {2.0F, -3.0F};
 		world->addComponent<Task>(leaving, walkOut);
@@ -666,7 +669,8 @@ namespace ecs::test {
 		const EntityID blueprint = wallSite(closingWallOfASquare());
 		const EntityID stuck = colonistAt({1.0F, 2.0F}, false);
 		Task walkOut;
-		walkOut.type = TaskType::Wander;
+		walkOut.type = TaskType::Chain;
+		walkOut.chain.entryKind = ChainEntryKind::Idle;
 		walkOut.state = TaskState::Moving;
 		walkOut.navState = NavState::CantFindWayTo;
 		walkOut.targetPosition = {2.0F, -3.0F};

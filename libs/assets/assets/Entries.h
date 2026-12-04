@@ -8,6 +8,7 @@
 
 #include "assets/AssetDefinition.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -165,6 +166,12 @@ namespace assets {
 		std::vector<FromRow>  from;
 		std::vector<FactRow>  rows;
 		std::vector<ScaleRow> scales;
+
+		/// Every `<from>` row draws points around the creature (`place="around"`): the rows' radius bounds every candidate's
+		/// distance, and every candidate is a drawn point.
+		[[nodiscard]] bool drawsOnlyAround() const {
+			return !from.empty() && std::ranges::all_of(from, [](const FromRow& row) { return row.source == CandidateSource::PlaceAround; });
+		}
 	};
 
 	// --- Actions -----------------------------------------------------------------------------------------
@@ -232,6 +239,12 @@ namespace assets {
 
 	/// `workFrom="job"`: the station's current job's work amount, worked at this fixed rate whatever the crafter.
 	inline constexpr float kJobWorkTicksPerSecond = 100.0F;
+
+	/// The seconds a job of `workAmount` work ticks takes at that rate: a craft action's duration, and the work time
+	/// the crafting dialog shows for a recipe.
+	[[nodiscard]] constexpr float jobWorkSeconds(float workAmount) {
+		return workAmount / kJobWorkTicksPerSecond;
+	}
 
 	enum class Hands : uint8_t { Any, Free };
 	enum class Pays : uint8_t { End, Along };
@@ -363,6 +376,18 @@ namespace assets {
 	struct IdleRow {
 		EntryReference<ChainEntry> chain;
 		std::string				   when;
+		/// What the player reads the row's option as while it can be done; empty reads as the behavior's label and its
+		/// target.
+		std::string label;
+		/// What the player reads it as when it cannot be done: no room to carry what it takes, its target held by another
+		/// (the holder is named after it), its target regrowing, and no target known. Each one left out reads as the
+		/// behavior's label with the reason after it.
+		std::string noRoom;
+		std::string reserved;
+		std::string regrowing;
+		std::string noSource;
+		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any idle chain.
+		std::string card;
 	};
 
 	struct WeightRow {
@@ -421,6 +446,15 @@ namespace assets {
 		std::optional<EntryReference<QueryEntry>> source;
 		bool									  sourceCarried = false;
 		EntryReference<ChainEntry>				  chain;
+		/// What the player reads the entry's option as, whatever its status; `{}` names the thing the goal works on. Left
+		/// out, the option reads as its category's label and its target.
+		std::string label;
+		/// What the player reads it as while the creature carries the goal's packaged thing; left out, `label`.
+		std::string carrying;
+		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any work chain.
+		std::string card;
+		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
+		bool ages = true;
 	};
 
 	struct OrderTarget {

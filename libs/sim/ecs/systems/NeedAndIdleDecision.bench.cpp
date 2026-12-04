@@ -1,51 +1,54 @@
-// The colonist AI's need and idle decisions, the paths behavior-data-migration.md moves to data, timed on
-// the hand-written code so the replacement can be held to it. Headless, as AIDecision.bench.cpp's are: no
-// nav system, so every remembered source counts as reachable and no route is asked for, and no
-// ActionSystem, so a remembered loose pile has no live count and skips the pile index's lookups. The
-// routed half of a need decision is BM_NeedDecisionRouted's (NavigationSystem.bench.cpp). Development
-// builds include the claim index validator the update runs. Every timed update also includes the
-// suspended-work refresh, the claim index rebuild, and the whole decision trace. Logging is silenced for
-// each bench's run (QuietLogs): every category at Warning, so no Info line is printed in the timed
-// update, though a log call still formats its message. Each scenario builds its own World and clears the
-// goal registry, so scenarios are independent of each other and of --benchmark_filter.
+// The colonist AI's need and idle decisions, the paths behavior-data-migration.md moves to data. Headless, as
+// AIDecision.bench.cpp's are: no nav system, so every remembered source counts as reachable and no route is asked
+// for. The shipped chains are wired, as GameScene wires them, with an ActionSystem the chains start through (never
+// updated, so nothing acts and no loose pile is in its index: a remembered pile has no live count). The routed half
+// of a need decision is BM_NeedDecisionRouted's (NavigationSystem.bench.cpp). Development builds include the claim
+// index validator the update runs. Every timed update also includes the suspended-work refresh, the claim index
+// rebuild, and the whole decision trace. Logging is silenced for each bench's run (QuietLogs): every category at
+// Warning, so no Info line is printed in the timed update, though a log call still formats its message. Each
+// scenario builds its own World and clears the goal registry, so scenarios are independent of each other and of
+// --benchmark_filter.
 //
-// BM_NeedDecision: range(0) colonists, hungry (40, under the seek threshold and not urgent; the bench wires no
-// chains, so Thirst, met by one, asks nothing), each remembering the same full memory within 100 m of the colony: 8,500 berry bushes
-// and 1,000 loose piles of berries (9,500 edible sources), and 500 water points. Memory holds 10,000 world
-// entities (Memory::kMaxWorldEntities). No goal exists, so the decision is the needs path and the idle
-// options. After an untimed first decision, every timed update re-decides every colonist (as
-// BM_WorkDecision does). range(1) picks the path:
-// - 0, kept: he is heading for a bush for Hunger, so Hunger asks to admit only that one, and the decision
-//   keeps his task. Collecting the candidates still walks every remembered edible source and water; only
-//   the admits are short. The run fails if a task's instance changed, or (development builds) if the
-//   update's need-source admits are not one per colonist.
-// - 1, fresh: his task is cleared before each update (untimed), the state ActionSystem leaves when an
-//   action completes, so Hunger walks its nearest sources from scratch and he takes a new task, which
-//   adds building its reason string and recording its claims. The run fails if a task's instance did not change,
-//   or (development builds) if the admits are fewer than kNearestOfCount for each colonist.
-// Either fails if a colonist did not decide, is not serving the need he served at the first decision, or
-// has no source.
+// BM_NeedDecision: range(0) Humans, hungry (40, under the seek threshold and not urgent; every other need met, so
+// only Hunger's chain asks its query), each remembering the same full memory within 100 m of the colony: 8,500 berry
+// bushes and 1,000 loose piles of berries (9,500 edible sources), and 500 water points. Memory holds 10,000 world
+// entities (Memory::kMaxWorldEntities). No goal exists, so the decision is the needs path and the idle options.
+// After an untimed first decision, every timed update re-decides every colonist (as BM_WorkDecision does). range(1)
+// picks the path:
+// - 0, kept: he is heading for a bush for Hunger, so the food query asks only that one first, takes it alone, and
+//   the decision keeps his task. The run fails if a task's instance changed, or (development builds) if the update's
+//   need-source visits are not one per colonist.
+// - 1, fresh: his task is cleared before each update (untimed), the state ActionSystem leaves when an action
+//   completes, so the food query walks its nearest sources from scratch and he takes a new task, which adds building
+//   its reason string and recording its claims. The run fails if a task's instance did not change, or (development
+//   builds) if the visits are fewer than kNearestOfCount for each colonist.
+// Either fails if a colonist did not decide, is not running the chain he ran at the first decision, or has no
+// source.
 //
-// BM_IdleDecision: range(0) colonists with every need met and nothing to do, each remembering range(1)
-// world entities: trees no goal wants and a tenth as many water points. The needs read their sources by
-// capability or by def and none is a tree or water (the bench wires no chains, so Thirst and Hygiene ask
-// nothing). After a first decision every
-// colonist wanders, and a wander that is walking decides every frame (shouldReEvaluate), so no decision
-// is asked for: the run fails if a timed update left one undecided or one stopped wandering. Nothing moves
-// him, so each decision keeps the wander's point and probes none. The wander is offered headless only
-// because buildDecisionTrace's canNavigate lets a world with no nav system wander; the bench depends on it.
+// BM_IdleDecision: range(0) Humans with every need met and nothing to do, each remembering range(1) world entities:
+// trees no goal wants and a tenth as many water points. No need seeks, so no need's query is asked; the gather-food
+// idle row asks its query of food bushes, of which none is remembered. After a first decision every colonist
+// wanders (`common/wander`), and a wander that is walking decides every frame (shouldReEvaluate), so no decision is
+// asked for: the run fails if a timed update left one undecided or one stopped wandering. Nothing moves him, so each
+// decision keeps the wander's point and draws none. The wander is offered headless only because an idle row walking
+// to a drawn place is withheld only where a nav system has no mesh, and a world with no nav system has none; the
+// bench depends on it.
 //
 // Both report the update's mean, p99, and worst time, its mean per colonist, and the options in the
 // first colonist's decision trace after the last decision.
 
 #include "AIDecisionSystem.h"
+#include "ActionSystem.h"
+#include "ChainWiring.test.h"
 #include "ShippedPriorityConfig.test.h"
 
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
+#include "../components/Action.h"
 #include "../components/AgentRadius.h"
+#include "../components/Appearance.h"
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
@@ -219,20 +222,40 @@ namespace {
 		return placed == count;
 	}
 
-	// A colonist at `home` with the shipped needs, each at `needValue`, and `memory`.
-	ecs::EntityID addColonist(ecs::World& world, glm::vec2 home, float needValue, const ecs::Memory& memory) {
+	// The shipped chains resolved once, kept for every scenario's world.
+	ecs::testing::WiredChains& shippedChains() {
+		static ecs::testing::WiredChains chains = ecs::testing::WiredChains::of(
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+		);
+		return chains;
+	}
+
+	// An AIDecisionSystem and the ActionSystem the chains start through in `world`, with the shipped chains wired; null
+	// when they do not resolve.
+	ecs::AIDecisionSystem* wiredDecisions(ecs::World& world) {
+		ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(
+			assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 1234U
+		);
+		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
+		if (!shippedChains().errors.empty()) {
+			return nullptr;
+		}
+		ecs::testing::wireChains(world, ecs::testing::shippedEntries(), shippedChains());
+		return &decisions;
+	}
+
+	// A Human at `home` with the shipped needs, all met, and `memory`.
+	ecs::EntityID addColonist(ecs::World& world, glm::vec2 home, const ecs::Memory& memory) {
 		const ecs::EntityID colonist = world.createEntity();
 		world.addComponent<ecs::Position>(colonist, ecs::Position{home});
 		world.addComponent<ecs::Velocity>(colonist, ecs::Velocity{{0.0F, 0.0F}});
 		world.addComponent<ecs::MovementTarget>(colonist, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
-		ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
-		for (const ecs::NeedType need : ecs::NeedsComponent::kActionableNeeds) {
-			needs.get(need).value = needValue;
-		}
-		world.addComponent<ecs::NeedsComponent>(colonist, needs);
+		world.addComponent<ecs::NeedsComponent>(colonist, ecs::testing::shippedNeeds());
 		world.addComponent<ecs::Memory>(colonist, memory);
 		world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
 		world.addComponent<ecs::Task>(colonist, ecs::Task{});
+		world.addComponent<ecs::Action>(colonist, ecs::Action{});
+		world.addComponent<ecs::Appearance>(colonist, ecs::Appearance{"Human"});
 		world.addComponent<ecs::DecisionTrace>(colonist, ecs::DecisionTrace{});
 		world.addComponent<ecs::SourceReachMemo>(colonist, ecs::SourceReachMemo{});
 		world.addComponent<ecs::Colonist>(colonist, ecs::Colonist{"Bencher"});
@@ -296,14 +319,17 @@ namespace {
 		for (auto _ : state) {
 			ecs::GoalTaskRegistry::Get().clear();
 			ecs::World			   world;
-			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(
-				assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 1234U
-			);
+			ecs::AIDecisionSystem* wired = wiredDecisions(world);
+			if (wired == nullptr) {
+				state.SkipWithError("the shipped chains did not resolve");
+				break;
+			}
+			ecs::AIDecisionSystem&	   decisions = *wired;
 			std::vector<ecs::EntityID> colonists;
 			std::vector<glm::vec2>	   homes;
 			for (int index = 0; index < colonistCount; ++index) {
 				const glm::vec2		home{static_cast<float>(index) * 2.0F, 0.0F};
-				const ecs::EntityID colonist = addColonist(world, home, 100.0F, remembered);
+				const ecs::EntityID colonist = addColonist(world, home, remembered);
 				auto&				needs = *world.getComponent<ecs::NeedsComponent>(colonist);
 				needs.get(ecs::NeedType::Hunger).value = 40.0F;
 				colonists.push_back(colonist);
@@ -311,14 +337,18 @@ namespace {
 			}
 			decisions.update(kTickSeconds);
 
-			// Each colonist's task instance and the need it serves after the last update: kept is the same
-			// instance, fresh a new one serving the same need.
+			// Each colonist's task instance and the chain it runs after the last update: kept is the same instance,
+			// fresh a new one running the same chain.
+			const auto chainOf = [](const ecs::Task& task) {
+				return task.type == ecs::TaskType::Chain && task.chain.active() ? task.chain.frames[0].chain.index : UINT32_MAX;
+			};
+			const uint32_t			   fetchFood = ecs::testing::shippedEntries().findChain("human/fetch_food").index;
 			std::vector<std::uint64_t> instances;
-			std::vector<ecs::NeedType> served;
+			std::vector<uint32_t>	   served;
 			for (const ecs::EntityID colonist : colonists) {
 				const ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
 				instances.push_back(task.instanceId);
-				served.push_back(task.needToFulfill);
+				served.push_back(chainOf(task));
 			}
 			std::vector<double> needVisits;
 			std::uint64_t		visitsBefore = 0;
@@ -343,18 +373,17 @@ namespace {
 						const ecs::Task& task = *world.getComponent<ecs::Task>(colonists[index]);
 						const bool		 newPick = task.instanceId != 0 && task.instanceId != instances[index];
 						const bool		 onThePath = freshPick ? newPick : task.instanceId == instances[index];
-						pathHeld = pathHeld && onThePath && task.needToFulfill == served[index] && task.needSourceKey != 0 &&
-								   task.timeSinceEvaluation <= 1.0F && task.type == ecs::TaskType::FulfillNeed;
+						pathHeld = pathHeld && onThePath && chainOf(task) == served[index] && task.chain.stepTarget.key != 0 &&
+								   task.timeSinceEvaluation <= 1.0F;
 						instances[index] = task.instanceId;
 					}
 #ifdef DEVELOPMENT_BUILD
-					// Kept: each colonist serves Hunger and asks only about the bush he heads for. Fresh: Hunger
+					// Kept: each colonist fetches food and asks only about the bush he heads for. Fresh: the food query
 					// walks at least its nearest kNearestOfCount (more, past bushes other colonists hold).
 					const std::uint64_t visits = NeedVisits::read(decisions) - visitsBefore;
 					const auto			walk = static_cast<std::uint64_t>(ecs::kNearestOfCount);
 					const auto			deciders = static_cast<std::uint64_t>(colonists.size());
-					const bool			allHunger =
-						std::all_of(served.begin(), served.end(), [](ecs::NeedType need) { return need == ecs::NeedType::Hunger; });
+					const bool allHunger = std::all_of(served.begin(), served.end(), [fetchFood](uint32_t chain) { return chain == fetchFood; });
 					pathHeld = pathHeld && (freshPick ? visits >= deciders * walk : allHunger && visits == deciders);
 					needVisits.push_back(static_cast<double>(visits));
 #endif
@@ -373,8 +402,8 @@ namespace {
 			state.counters["needVisitsMin"] = needVisits.empty() ? 0.0 : *std::min_element(needVisits.begin(), needVisits.end());
 			state.counters["needVisitsMax"] = needVisits.empty() ? 0.0 : *std::max_element(needVisits.begin(), needVisits.end());
 			std::size_t hungerServed = 0;
-			for (const ecs::NeedType need : served) {
-				hungerServed += need == ecs::NeedType::Hunger ? 1 : 0;
+			for (const uint32_t chain : served) {
+				hungerServed += chain == fetchFood ? 1 : 0;
 			}
 			state.counters["servingHunger"] = static_cast<double>(hungerServed);
 			state.counters["edibleSources"] = kBushes + kPiles;
@@ -403,12 +432,15 @@ namespace {
 		for (auto _ : state) {
 			ecs::GoalTaskRegistry::Get().clear();
 			ecs::World			   world;
-			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(
-				assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 1234U
-			);
+			ecs::AIDecisionSystem* wired = wiredDecisions(world);
+			if (wired == nullptr) {
+				state.SkipWithError("the shipped chains did not resolve");
+				break;
+			}
+			ecs::AIDecisionSystem&	   decisions = *wired;
 			std::vector<ecs::EntityID> colonists;
 			for (int index = 0; index < colonistCount; ++index) {
-				colonists.push_back(addColonist(world, {static_cast<float>(index) * 2.0F, 0.0F}, 100.0F, memory));
+				colonists.push_back(addColonist(world, {static_cast<float>(index) * 2.0F, 0.0F}, memory));
 			}
 			decisions.update(kTickSeconds);
 
@@ -418,7 +450,7 @@ namespace {
 				[&] {
 					return std::all_of(colonists.begin(), colonists.end(), [&](ecs::EntityID colonist) {
 						const ecs::Task& task = *world.getComponent<ecs::Task>(colonist);
-						return task.timeSinceEvaluation == 0.0F && task.type == ecs::TaskType::Wander;
+						return task.timeSinceEvaluation == 0.0F && ecs::testing::isRunning(ecs::testing::shippedEntries(), task, "common/wander");
 					});
 				}
 			);

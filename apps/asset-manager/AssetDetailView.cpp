@@ -1,11 +1,14 @@
 #include "AssetDetailView.h"
 #include "GroundBakeView.h"
+#include "PaneFacts.h"
+#include "PartsListView.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.h>
+#include <assets/PartsList.h>
 #include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
 #include <input/InputTypes.h>
@@ -52,15 +55,6 @@ namespace asset_manager {
 
 		std::string counted(size_t count, const char* noun) {
 			return std::format("{} {}{}", count, noun, count == 1 ? "" : "s");
-		}
-
-		std::string meters(float value) {
-			return std::format("{:g}", std::round(static_cast<double>(value) * 1000.0) / 1000.0);
-		}
-
-		/// A point as one token, "(x,y)", so a wrapped line never parts its coordinates.
-		std::string pointText(float x, float y) {
-			return "(" + meters(x) + "," + meters(y) + ")";
 		}
 
 		/// Where an area's shape came from, as written, its sizes in metres (the list's heading says so, so no value is
@@ -134,6 +128,7 @@ namespace asset_manager {
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(name);
 		if (name != defName) {
 			partsLevel.reset(); // each asset opens at its own finest level
+			partsPick.reset();
 		}
 		defName = def != nullptr ? name : std::string();
 		procedural = def != nullptr && def->assetType == assets::AssetType::Procedural;
@@ -153,6 +148,7 @@ namespace asset_manager {
 		tiling = {};
 		largePreview = {};
 		sheetPreviews.clear();
+		partsList = {};
 		turnEntry = {};
 		content = addChild<ui::Component>({
 			.size = {ui::percent(100.0F), ui::percent(100.0F)},
@@ -176,6 +172,11 @@ namespace asset_manager {
 		});
 
 		if (parts) {
+			// The pick is held by name and placement, and found again in the def as it is now: a reload may have moved the
+			// picked part or placement, taken it away, or left the part out of the item.
+			if (!pickedRow().has_value()) {
+				partsPick.reset();
+			}
 			ui::Ref<ui::Component> columns = content.addChild<ui::Component>({.minSize = {ui::kAuto, 0.0F}, .layout = flex(ui::FlexDirection::Row, 20.0F, 1.0F)});
 			partsPreview(columns.addChild<ui::Component>({.layout = flex(ui::FlexDirection::Column, kGap, 1.0F)}));
 			partsInfo(columns.addChild<ui::Component>({
@@ -339,6 +340,7 @@ namespace asset_manager {
 	void AssetDetailView::partsPreview(ui::Ref<ui::Component> column) {
 		const assets::AssetDefinition&	def = *assets::AssetRegistry::Get().getDefinition(defName);
 		const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
+		const std::vector<uint32_t>		marked = pickedPlacements(*def.parts, pickedRow());
 
 		ui::Ref<ui::Component> controls = column.addChild<ui::Component>({.layout = row(kGap)});
 		controls.addChild<ui::Button>({
@@ -437,6 +439,7 @@ namespace asset_manager {
 			.turnQuanta = partsTurnQuanta,
 			.overlays = partsOverlays,
 			.level = partsLevel,
+			.marked = marked,
 		});
 
 		ui::Ref<ui::Component> sheet = column.addChild<ui::Component>(
@@ -465,14 +468,15 @@ namespace asset_manager {
 					.turnQuanta = quanta,
 					.overlays = partsOverlays,
 					.level = partsLevel,
-					.labels = false,
+					.kind = PartsPreview::Kind::SheetCell,
+					.marked = marked,
 				}));
 			}
 		}
 	}
 
-	// Counts, the use areas and clearance with each shape's source, the drawings with their proportion checks, and the
-	// validation issues by part.
+	// Counts, the parts list, the use areas and clearance with each shape's source, the drawings with their proportion
+	// checks, and the validation issues by part.
 	void AssetDetailView::partsInfo(ui::Ref<ui::Component> column) {
 		const assets::AssetDefinition& def = *assets::AssetRegistry::Get().getDefinition(defName);
 		const assets::PartsAsset&	   item = *def.parts;
@@ -483,8 +487,8 @@ namespace asset_manager {
 		const ui::Style crit = toned(theme::tokens::theme::color::statusCrit);
 
 		const auto keyValue = [&column](const std::string& key, const std::string& value, const ui::Style& valueStyle = ui::styles::text::body) {
-			ui::Ref<ui::Component> line = column.addChild<ui::Component>({.layout = row(kGap)});
-			line.addChild<ui::Text>({.size = {120.0F, ui::kAuto}, .layout = kKeepHeight, .style = ui::styles::text::secondary, .text = key});
+			ui::Ref<ui::Component> line = column.addChild<ui::Component>({.layout = row(kPaneKeyGap)});
+			line.addChild<ui::Text>({.size = {kPaneKeyWidth, ui::kAuto}, .layout = kKeepHeight, .style = ui::styles::text::secondary, .text = key});
 			line.addChild<ui::Text>({.layout = {.flexShrink = 1.0F}, .style = valueStyle, .text = value, .wrap = true});
 		};
 		const auto heading = [&column](const std::string& text) {
@@ -535,6 +539,26 @@ namespace asset_manager {
 															 : std::string("no view at that level, front on (turn 0)")
 		);
 
+		// The def as its data model holds it. A press on a part or a placement there picks it, and a press on the picked
+		// row clears the pick; the list and the previews show what the pane holds.
+		heading("PARTS  -  METRES");
+		partsList = column.addChild<PartsListView>({
+			.id = "am_parts_list",
+			.layout = kKeepHeight,
+			.defName = defName,
+			.picked = pickedRow(),
+			.onPress =
+				[this](assets::PartsListPick row) {
+					const assets::AssetDefinition* shown = assets::AssetRegistry::Get().getDefinition(defName);
+					if (shown == nullptr || shown->parts == nullptr) {
+						return;
+					}
+					const bool again = pickedRow() == std::optional<assets::PartsListPick>(row);
+					partsPick = again ? std::nullopt : assets::pickIdentity(assets::partsList(*shown->parts), row);
+					applyMarked();
+				},
+		});
+
 		// Each area and the shapes it was made of, so an artist sees which came from the XML and which from a drawing.
 		heading("USE AREAS AND CLEARANCE  -  METRES");
 		const auto areaRows = [&](const std::string& name, const assets::ItemArea& area) {
@@ -561,7 +585,7 @@ namespace asset_manager {
 			entry.addChild<ui::Text>({
 				.layout = kKeepHeight,
 				.style = ui::styles::text::secondary,
-				.text = std::format("{}  -  {} x {} m", check.covers, meters(check.coversMeters.x), meters(check.coversMeters.y)),
+				.text = std::format("{}  -  {} m", check.covers, sizeText(check.coversMeters.x, check.coversMeters.y)),
 				.wrap = true,
 			});
 			const auto ratios = [&check](const char* verdict) {
@@ -636,6 +660,34 @@ namespace asset_manager {
 		for (const ui::Ref<PartsPreview>& cell : sheetPreviews) {
 			if (PartsPreview* shown = cell.get()) {
 				shown->setOverlays(partsOverlays);
+			}
+		}
+	}
+
+	std::optional<assets::PartsListPick> AssetDetailView::pickedRow() const {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+		if (!partsPick.has_value() || def == nullptr || def->parts == nullptr) {
+			return std::nullopt;
+		}
+		return assets::resolvePick(assets::partsList(*def->parts), *partsPick);
+	}
+
+	void AssetDetailView::applyMarked() {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+		if (def == nullptr || def->parts == nullptr) {
+			return;
+		}
+		const std::optional<assets::PartsListPick> row = pickedRow();
+		if (PartsListView* list = partsList.get()) {
+			list->showPicked(row);
+		}
+		const std::vector<uint32_t> marked = pickedPlacements(*def->parts, row);
+		if (PartsPreview* shown = largePreview.get()) {
+			shown->setMarked(marked);
+		}
+		for (const ui::Ref<PartsPreview>& cell : sheetPreviews) {
+			if (PartsPreview* shown = cell.get()) {
+				shown->setMarked(marked);
 			}
 		}
 	}

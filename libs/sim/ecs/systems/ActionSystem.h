@@ -97,6 +97,8 @@ struct ChainStart {
 	assets::EntryHandle<assets::WorkEntry>	work;
 	assets::EntryHandle<assets::OrderEntry> order;
 	NeedMask								needs = 0;
+	/// The idle row its option came from; none for every other entry.
+	const assets::IdleRow* idleRow = nullptr;
 };
 
 /// How running a chain's steps left it.
@@ -300,15 +302,6 @@ private:
 		struct Inventory& inventory
 	);
 
-	/// Start a need-fulfillment action (Hunger): food from the pack, a pile or storage container, or a harvestable.
-	void startNeedAction(
-		struct Task& task,
-		struct Action& action,
-		const struct Position& position,
-		struct Memory& memory,
-		struct Inventory& inventory
-	);
-
 	/// The creature an action's effect rows apply to.
 	struct Actor {
 		EntityID			   entity;
@@ -411,6 +404,10 @@ private:
 	/// The current step is done: the next one in its chain.
 	static void nextStep(struct Task& task);
 
+	/// The current step is the last of the outermost chain: a walk there ends where the movement does, not within
+	/// reach of its target.
+	[[nodiscard]] bool walkEndsChain(const struct Task& task) const;
+
 	/// End the chain and the task, its action and claims with it; `why` is logged. The creature decides again at once.
 	void endChain(const ChainActor& actor, const char* why);
 
@@ -458,8 +455,8 @@ private:
 	bool buildCraft(const ChainTarget& target, Action& started);
 	bool buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
 
-	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food, of food only
-	/// what its claims carry; all it holds when the chain has no root.
+	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food and tools, of
+	/// those only what its claims carry; all it holds when the chain has no root.
 	[[nodiscard]] uint32_t carriedForChain(const ChainActor& actor, uint32_t item) const;
 
 	/// A `do` step completed with its effect taken: its own claims drop, and after a take the claims that follow the
@@ -598,8 +595,10 @@ private:
 	bool liftPackaged(const struct Action& action, struct Inventory& inventory);
 
 	/// `<put>`: put what the creature carries into the action's target (a storage container, a craft station's store, a
-	/// blueprint's manifest), metered to what it still needs and has room for. False when the target took nothing.
-	bool applyPut(const struct Action& action, struct Inventory& inventory);
+	/// blueprint's manifest), metered to what it still needs and has room for. What the target does not take goes
+	/// back to the hands and pack it left, and what fits nowhere on the creature is put away or dropped at
+	/// `colonistPosition`: a put never takes goods out of the world. False when the target took nothing.
+	bool applyPut(const struct Action& action, glm::vec2 colonistPosition, struct Inventory& inventory);
 
 	/// `<work>` completing: the bound is crossed, so the structure is built, or torn down and refunded. False when the
 	/// action has no work target.
@@ -690,16 +689,6 @@ private:
 		struct Action& action,
 		const struct Position& position,
 		struct Memory& memory,
-		const struct Inventory& inventory
-	);
-
-	/// Start a place packaged action (pickup packaged item, then place at target)
-	/// Two-phase task like Haul: Phase 1 = PickupPackaged at source, Phase 2 = PlacePackaged at target
-	/// Uses both position and inventory state to determine which phase to execute
-	void startPlacePackagedAction(
-		struct Task& task,
-		struct Action& action,
-		const struct Position& position,
 		const struct Inventory& inventory
 	);
 

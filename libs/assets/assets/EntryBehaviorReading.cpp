@@ -234,12 +234,21 @@ namespace assets::entry_loading {
 				}
 			} else if (element == "idle") {
 				const std::string where = label + " " + rowLabel(idleRow++, "idle");
-				attributesOnly(child, {"chain", "when"}, where);
+				attributesOnly(child, {"chain", "when", "label", "noRoom", "reserved", "regrowing", "noSource", "card"}, where);
 				childrenOnly(child, {}, where);
-				IdleRow row{.chain = reference<ChainEntry>(child, "chain", where)};
-				if (!child.attribute("when").empty()) {
-					row.when = required(child, "when", where);
-				}
+				IdleRow	   row{.chain = reference<ChainEntry>(child, "chain", where)};
+				const auto optional = [&](const char* name, std::string& into) {
+					if (!child.attribute(name).empty()) {
+						into = required(child, name, where);
+					}
+				};
+				optional("when", row.when);
+				optional("label", row.label);
+				optional("noRoom", row.noRoom);
+				optional("reserved", row.reserved);
+				optional("regrowing", row.regrowing);
+				optional("noSource", row.noSource);
+				optional("card", row.card);
 				behavior.idle.push_back(std::move(row));
 			} else if (element == "lowMood") {
 				if (behavior.lowMood) {

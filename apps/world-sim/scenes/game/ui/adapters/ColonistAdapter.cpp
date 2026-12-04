@@ -17,20 +17,25 @@ namespace world_sim::adapters {
 		// dossier carries the richer, nav-aware phrasing.
 		std::string taskLabel(const ecs::World& world, const ecs::Task& task) {
 			switch (task.type) {
-				case ecs::TaskType::FulfillNeed:   return "Tending need";
 				case ecs::TaskType::Craft:         return "Crafting";
 				case ecs::TaskType::Haul:          return "Hauling";
-				case ecs::TaskType::PlacePackaged: return "Placing";
 				case ecs::TaskType::Harvest:       return "Harvesting";
 				case ecs::TaskType::Build:         return "Building";
 				case ecs::TaskType::Deconstruct:   return "Deconstructing";
-				case ecs::TaskType::Wander:        return "Wandering";
 				case ecs::TaskType::Chain:
 					// By the kind of entry its option came from, as the hand-written tasks are named by type.
 					switch (task.chain.entryKind) {
 						case ecs::ChainEntryKind::Need: return "Tending need";
-						case ecs::ChainEntryKind::Work: return "Working";
-						case ecs::ChainEntryKind::Idle: return "Idling";
+						case ecs::ChainEntryKind::Work:
+							if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().workCardOf(task)) {
+								return *card;
+							}
+							return "Working";
+						case ecs::ChainEntryKind::Idle:
+							if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().idleCardOf(task)) {
+								return *card;
+							}
+							return "Idling";
 						case ecs::ChainEntryKind::Order:
 							if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().orderLabelOf(task)) {
 								return *label;
@@ -46,8 +51,10 @@ namespace world_sim::adapters {
 
 	ColonistActivity getColonistActivity(ecs::World& world, ecs::EntityID colonist) {
 		const auto* task = world.getComponent<ecs::Task>(colonist);
+		// With no task he stands: holding with a reason (no ground to walk yet) reads "Waiting"; with none the card
+		// reads "Idle" (ColonistListItem).
 		if (task == nullptr || !task->isActive()) {
-			return {"", -1.0F};
+			return {task != nullptr && !task->reason.empty() ? "Waiting" : "", -1.0F};
 		}
 
 		// Progress comes from the running action, if it has started. Before that (still

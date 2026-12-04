@@ -92,6 +92,11 @@ namespace assets {
 		const PartsAsset& parts, const StripLayout& layout, float turnRadians, const ViewConfig& config
 	);
 
+	/// Where one placement draws at a turn, relative to the pivot: its whole footprint lifted as a strip's piece is, as
+	/// one convex polygon. Empty for a placement of a part the loader left out. What the asset manager marks a part
+	/// picked in its parts list with.
+	[[nodiscard]] std::vector<glm::vec2> placementRegion(const PartsAsset& parts, size_t placement, float turnRadians, const ViewConfig& config);
+
 	/// How far a point (relative to the pivot) lies outside a strip's region: the least over its polygons, 0 inside one.
 	[[nodiscard]] float distanceOutsideStrip(const std::vector<std::vector<glm::vec2>>& region, glm::vec2 point);
 

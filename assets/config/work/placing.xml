@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Placing a packaged thing: carried from where it lies to the spot the player chose and installed there. A thing
+  already carried, or already standing at its spot, is not fetched. See /docs/technical/queries-and-chains.md (The
+  other work).
+-->
+<colonyWork>
+  <work id="place_packaged" goal="place_packaged" category="hauling" rung="opportunistic_work"
+        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
+    <chain id="place_packaged"/>
+  </work>
+
+  <!-- The install holds the thing's use, so a thing already at its spot is installed by one colonist; a thing he
+       carries is his, and claims nothing. -->
+  <chain id="place_packaged">
+    <have item="goal" fetch="lift_packaged"/>
+    <go to="destination"/>
+    <do action="place_packaged" on="target" claims="use"/>
+  </chain>
+  <chain id="lift_packaged">
+    <go to="target"/>
+    <do action="pickup_packaged" claims="use"/>
+  </chain>
+</colonyWork>

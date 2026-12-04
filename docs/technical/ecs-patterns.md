@@ -25,7 +25,7 @@ struct Action {
     ActionType type;
 
     // Need fulfillment (only used when type == Eat/Drink/Sleep/Toilet)
-    NeedType needToFulfill;
+    NeedMask needs;
     float restoreAmount;
     float sideEffectAmount;
 
@@ -154,12 +154,11 @@ context and target the rows act on:
 
 ```cpp
 // Good - factory with meaningful name and clear parameters
-auto action = Action::Eat(actionEntries, foodDefNameId, nutrition);
-auto action = Action::Sleep(actionEntries, quality);
+auto action = Action::Build(actionEntries, blueprintEntityId, blueprintPos, skillLevel);
 auto action = Action::Craft(actionEntries, recipeDefName, stationId, stationPos, workAmount, inputs, outputs);
 
 // Avoid - constructor with many parameters (no longer valid)
-// Action action(ActionType::Eat, ...);
+// Action action(ActionType::Craft, ...);
 ```
 
 **Benefits:**

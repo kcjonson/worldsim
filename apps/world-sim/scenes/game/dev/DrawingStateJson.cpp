@@ -17,7 +17,7 @@ namespace world_sim {
 			switch (*tool) {
 				case ToolKind::Foundation: return "foundationFreeform";
 				case ToolKind::FoundationRectangle: return "foundationRectangle";
-				case ToolKind::FoundationEdit: return "foundationEdit";
+				case ToolKind::FoundationModify: return "foundationModify";
 				case ToolKind::Wall: return "wall";
 				case ToolKind::Opening: return "opening";
 			}
@@ -122,9 +122,9 @@ namespace world_sim {
 					<< ",\"totalLengthMeters\":" << jsonNumber(static_cast<double>(status.totalLengthMeters))
 					<< ",\"wallCost\":" << jsonNumber(static_cast<double>(status.wallCost)) << ",\"wallWork\":" << jsonNumber(static_cast<double>(status.wallWork));
 			}
-			if (status.foundationEdit) {
-				out << ",\"editLabel\":\"" << jsonEscape(status.editLabel)
-					<< "\",\"areaDeltaSquareMeters\":" << jsonNumber(static_cast<double>(status.areaDeltaSquareMeters));
+			if (status.modify) {
+				out << ",\"subtractToggle\":" << (status.subtractToggle ? "true" : "false")
+					<< ",\"areaDeltaSquareMeters\":" << jsonNumber(static_cast<double>(status.areaDeltaSquareMeters));
 			}
 			if (status.opening) {
 				out << ",\"openingType\":\"" << jsonEscape(status.openingType)
@@ -165,9 +165,9 @@ namespace world_sim {
 				<< (snapshot.points.empty() ? "null" : pointJson(snapshot.points.front())) << ",\"corners\":" << pointListJson(snapshot.rectangleCorners)
 				<< ",\"sizeLabel\":\"" << jsonEscape(snapshot.rectangleLabel) << "\"}";
 		}
-		if (snapshot.tool == ToolKind::FoundationEdit && snapshot.editMode) {
-			out << ",\"edit\":{\"target\":" << static_cast<unsigned long long>(snapshot.editTarget) << ",\"mode\":\""
-				<< (*snapshot.editMode == construction::FoundationEditMode::Add ? "Add" : "Subtract") << "\"}";
+		if (snapshot.tool == ToolKind::FoundationModify) {
+			out << ",\"modify\":{\"target\":" << static_cast<unsigned long long>(snapshot.modifyTarget)
+				<< ",\"subtract\":" << (snapshot.modifySubtract ? "true" : "false") << "}";
 		}
 		if (snapshot.tool == ToolKind::Wall) {
 			out << ",\"wall\":{\"hostFoundation\":" << static_cast<unsigned long long>(snapshot.wallHost) << "}";

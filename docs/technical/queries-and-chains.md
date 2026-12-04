@@ -87,7 +87,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `clear`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a clear is its own type, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a haul | `TaskType::Haul` | the record's root, item, and destination |
-| `ClaimIndex::addSuspended`'s sleeper rule | `needToFulfill == Energy` | the running action's `asleep` property |
+| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
 | `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
@@ -519,8 +519,7 @@ offers it to colony members. The care work's rung is its work entry's.
 | the decay literals in `Needs.cpp`, `assets/world/creatures/Human/needs.xml` | each need's `<drains>` and levels |
 
 A creature holds at most sixteen needs; a creature with more is a load error naming the creature and the count.
-A creature must have every need the hand-written needs code meets for every colonist; one without it is a load error
-naming the creature and the need. A need nothing in code meets may be there or not. An action's
+A creature's needs are the ones its behaviors and its `<creature>` block bring; no need is required of it. An action's
 `<restore>` and `<consume>` take any need a behavior or creature brings, a mod's included; a creature without that
 need is not restored, and an open-ended action bound by it ends at once.
 
@@ -542,7 +541,9 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <satisfiedBy chain="eat_from_pack"/>
     <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
   </need>
-  <idle chain="gather_food" when="carried_food &lt; 1"/>
+  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
+        noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
+        noSource="No food source known" card="Gathering food"/>
 
   <chain id="eat_from_pack">
     <do action="eat"/>
@@ -568,7 +569,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="eat" seconds="2" hands="free" interruptable="false">
+  <action id="eat" label="Eat" seconds="2" hands="free" interruptable="false">
     <consume capability="edible" count="1"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>
@@ -673,23 +674,36 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 
 <!-- common/wandering.xml: common/wandering -->
 <behavior id="wandering" label="Wandering">
-  <idle chain="wander"/>
+  <idle chain="wander" label="All needs satisfied" card="Wandering"/>
   <chain id="wander">
     <go query="wander_point"/>
   </chain>
   <query id="wander_point" pick="weighted">
-    <from place="around" minRadius="2.4" radius="8" count="1"/>
-    <exclude fact="distance" above="8"/>
+    <from place="around" minRadius="2.4" radius="8" count="6"/>
   </query>
 </behavior>
 ```
 
 Food already carried is eaten first. Eating ends at the seek level without a loop. `eat_from_pack` is offered while the creature holds
-edible food, since its one step consumes held food; each run eats one unit, and the next decision
-offers it again while hunger is still below seek. `fetch_food` is offered only while the creature
-carries no food, and its take puts one meal in the pack and ends the task. `carried_food` is a
-condition term: the number of edible units the creature carries in hands, belt, and pack, provisions
-included. The `eat` action's Digestion effect is why `human/relieving` brings Digestion.
+edible food, since its one step consumes held food: a `<satisfiedBy>` row whose chain acts before it walks with an
+action that consumes applies only while the creature holds a unit it would use up, so the row needs no `when`. Each
+run eats one unit, the first edible unit in the pack by name, and the next decision offers it again while hunger is
+still below seek. `fetch_food` is offered only while the creature carries no food, and its take puts one meal in the
+pack and ends the task; the next decision eats it from there. The meal is sized at each decision to what takes the
+need back to seek at the item's nutrition, at least one unit, capped by what a pile or storage container has left
+for the creature, so one who turns critical on the way takes the larger meal and the share of the source it claims
+follows; a cut makes room for the meal and takes the whole yield. `carried_food` is a condition term: the number of
+edible units in the creature's pack, what `<consume>` takes from. The `eat` action's Digestion effect is why
+`human/relieving` brings Digestion.
+
+A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack, `(harvest)`
+for a cut, `(from a pile)`, and `(from storage)`, by the action the step performs and its target. An idle row may give
+its option's text for each status: `label` while it can be done, `noRoom`, `reserved` (the holder is named after
+it), `regrowing`, and `noSource`; and `card`, the short text the colonist card reads while its chain runs (left out,
+the card reads "Idling"). An idle row whose first `go`'s query draws nothing from the generator is resolved
+at each decision with the other options, so its row shows why it waits; one that draws is resolved only when the
+selection reaches it. A gatherer whose row no longer applies on the way (food put in his pack) is a running chain no
+option names: it yields to an idle option on its rung, a wander.
 
 `seeking(need)` is true while that need of the creature is below its seek level. A chain that several
 needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek.
@@ -699,8 +713,8 @@ tie of score (they ask one query, so with none of them running they tie), and on
 by serving more needs, and a running sibling keeps its in-progress bonus against it. So when Bladder
 and Digestion are both below seek, `relieve_both` is offered once and wins over `relieve_bladder` and
 `relieve_bowels` at a fresh decision; when only one is below seek, `relieve_both` is not offered. It is
-shown by the need that set its rung, a critical one first and then the earliest in the hand-written
-code's need order, so Bladder and Digestion both below seek read as Bladder.
+shown by the need that set its rung, a critical one first and then the earliest in the `NeedType`
+order (hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature), so Bladder and Digestion both below seek read as Bladder.
 
 Any known latrine is taken before a spot on the ground, at any distance. With none, the grid's spots
 off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
@@ -886,7 +900,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
-| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it; with no generator nothing is drawn. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
+| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="grid" spacing="s" radius="r"/>` | points on a grid of spacing `s` around the creature out to `r`, walkable and joined to it |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the builder spots of the goal's foundation |
@@ -990,7 +1004,7 @@ one that does neither is a load error, since nothing would end its search (see
 [Evaluation](#evaluation)). A query only counted (`count_of`), which no `go` step, work `<source>`, or
 low-mood `<target>` names, ranks nothing and is exempt.
 
-`<prefer fact="held"/>` is the food rule of [Task claims](./task-claims.md#need-tasks): free
+`<prefer fact="held"/>` is the food rule of [Task claims](./task-claims.md#need-chains-claims): free
 food first at any distance, held food only when no free food is known, and food that is taken never.
 
 ### Picking: the best, or a weighted draw
@@ -1005,8 +1019,8 @@ A query picks in one of two ways, stated on the entry.
   same pick.
 
 A weighted query draws from a set, so it cannot stop at the first winner. It must exclude `distance`
-above a bound, which keeps the set small, and it draws from at most the 16 best candidates. One that
-does not bound distance is a load error.
+above a bound, which keeps the set small, unless every one of its `<from>` rows is `place="around"`, whose radius
+is the bound; and it draws from at most the 16 best candidates. One that does not bound distance is a load error.
 
 ### Creatures differ through facts, traits, and their behaviors
 
@@ -1089,7 +1103,7 @@ builder spot another holds, a storage container with no room for the item once o
 creature's own task and suspended record are left out of what it reads (`ClaimExclusion`), so its own
 claim never reads as taken (colony work requirement 3).
 
-For food the line between taken and held follows the holder, as [Task claims](./task-claims.md#need-tasks)
+For food the line between taken and held follows the holder, as [Task claims](./task-claims.md#need-chains-claims)
 says. An eater is a holder whose option serves the same need on a rung no lower than this creature's
 option: an eater takes the food, and anything else only holds it, which `held` reads. The holder carries
 the needs its option serves: a query for an option serving a need reads a holder of food as taking it only
@@ -1332,8 +1346,7 @@ The loader refuses, besides the rules above:
   not apply leaves the order of the other idle rows as written. A need with a `<satisfiedBy>` row is the
   chains' to meet whether or not a row applies at the decision, so its decision on critical is not delayed by
   a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace lists
-  it as having no row that applies. A need at or above seek is listed as satisfied, as a hand-written need is,
-  and asks no query.
+  it as having no row that applies. A need at or above seek is listed as satisfied and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
@@ -1349,7 +1362,7 @@ The loader refuses, besides the rules above:
   `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
   doubles the next, and a round that is routed starts it over.
 - An option's label is its entry's: the need's, the work's category's, the idle row's behavior's. A need's
-  option reads as a hand-written need's does, its level and how far its target is, and names no target; any
+  option reads as its need's level and how far its target is, and names no target; any
   other option names its target by the target definition's label, and names none whose definition has no
   label.
 - A creature's idle rows that apply are always offered, ranked by their order, and each is given its target only when the
@@ -1358,9 +1371,8 @@ The loader refuses, besides the rules above:
 - A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
-- A need option's query asks first the remembered source the creature's running need task heads for, another
-  need's included (a hand-written need's source, or a need chain's step target), and takes it alone while it
-  survives; the hand-written needs read a need chain's step target the same way. So two needs met at one
+- A need option's query asks first the remembered source the creature's running need chain heads for, another
+  need's included (its step target), and takes it alone while it survives. So two needs met at one
   place keep the place the creature walks to: walking to a shore to drink, a wash goes to that shore, and the
   reverse.
 - A running chain's option whose first `go` asks a query and whose target is a place keeps that place while
@@ -1389,8 +1401,8 @@ The loader refuses, besides the rules above:
   a step with no target) need not be about that target, and the hand-written options and the queries read
   verdicts.
 - Two options serving needs, tied on every term of the ranking before the tie-break id, rank by the need each
-  is shown by, in the hand-written code's need order (hunger, thirst, energy, bladder, digestion, hygiene,
-  recreation, temperature, then the needs it does not name), whichever path meets each. Otherwise a
+  is shown by, in the `NeedType` order (hunger, thirst, energy, bladder, digestion, hygiene, recreation,
+  temperature, then the needs `NeedType` does not name, which tie with one another). Otherwise a
   hand-written option and a chain option tied on those terms rank the hand-written one first, whatever their
   ids, since the two kinds make their ids apart.
 - A creature decides at once when any need it acts on crosses into critical, the needs its chains meet
@@ -1431,6 +1443,11 @@ per goal, item, and work entry to every colony member.
   whose root goal is a craft or a build, and work carrying a packaged thing to its placement, is on the
   `committed_work` rung.
 - `gathers="true"` puts the entry's legs in a gathering ([Legs](#legs)).
+- `label` is what the player reads the entry's option as, whatever its status, with `{}` naming the thing its goal
+  works on (a packaged thing by its label); `carrying` is its text while the creature carries the goal's packaged
+  thing; `card` is the colonist card's text while its chain runs. Left out, the option reads as its category's label
+  and its target, and the card as any work chain's.
+- `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
 - `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's
   work settings name categories and work entries.
 
@@ -1452,7 +1469,7 @@ A step names its claim kinds ([Claims on steps](#claims-on-steps)), and a query 
 what claims take ([Claims and the query](#claims-and-the-query)). Taken at selection, visible to later
 deciders in the same update, self-excluded, tier-aware for food, dying with the task, and only carried
 cargo held by a task whose route failed: [Task claims, Model](./task-claims.md#model),
-[Availability](./task-claims.md#availability), [Need tasks](./task-claims.md#need-tasks),
+[Availability](./task-claims.md#availability), [Need chains' claims](./task-claims.md#need-chains-claims),
 [Stale memory](./task-claims.md#stale-memory), and [The claim index](./task-claims.md#the-claim-index).
 
 #### Amounts
@@ -1469,7 +1486,7 @@ A `do` step that takes or puts has an amount, given by `amount`:
   No goal keeps a counter.
 - `meal`: what takes the need back to its seek level at the item's nutrition, at least one unit,
   capped by what a pile or storage container has left for the creature; a bush is cut whole
-  ([Need tasks](./task-claims.md#need-tasks)). A take toward a meal makes room in a full pack first.
+  ([Need chains' claims](./task-claims.md#need-chains-claims)). A take toward a meal makes room in a full pack first.
 - `carried`: what the creature carries toward the root.
 
 A take asks for its amount and takes what is there up to it; the claims that follow the goods are
@@ -1477,11 +1494,12 @@ rewritten to what it lifted, and a take that lifts nothing ends the task at the 
 cargo. A put is
 metered to what the destination still needs and has room for: a station takes exactly the recipe's
 remaining need and the rest stays carried with no claim. What a storage container or a hand cannot take bounces back
-to the carrier, and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
+to the carrier (the hands it left, then the pack, and the ground where it stands when neither has room, so a put never
+loses goods), and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or just outside the
 footprint for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
-the start. A creature's own food is provisions, never cargo, in every amount above
-([Provisions](./task-claims.md#provisions)). An option whose amount is zero is not offered, and shows
+the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
+([Provisions and equipment](./task-claims.md#provisions-and-equipment)). An option whose amount is zero is not offered, and shows
 as NoRoom when the creature's own load is what stands in the way.
 
 #### Hands
@@ -1496,7 +1514,7 @@ the same item. A creature about to idle with a two-hand armful no root wants put
 take toward a meal makes room in a full pack, never at the cost of a tool or food
 ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs),
 [Carry-in from possession](./task-claims.md#carry-in-from-possession),
-[Chain_PlaceItem](./task-claims.md#chain_placeitem), [Need tasks](./task-claims.md#need-tasks),
+[Chain_PlaceItem](./task-claims.md#chain_placeitem), [Need chains' claims](./task-claims.md#need-chains-claims),
 [Task chains](../design/game-systems/colonists/task-chains.md)).
 
 #### Legs
@@ -1667,6 +1685,35 @@ materials and the same haul, cut, and carry-in entries.
 | `place_packaged` | place_packaged | `opportunistic_work` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
 | `clear_site` | clear | `committed_work` | go to the blocker; `clear` with `claims="use"` |
 
+The placement ships in `assets/config/work/placing.xml`, in the `hauling` category:
+
+```xml
+<colonyWork>
+  <work id="place_packaged" goal="place_packaged" category="hauling" rung="opportunistic_work"
+        label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
+    <chain id="place_packaged"/>
+  </work>
+  <chain id="place_packaged">
+    <have item="goal" fetch="lift_packaged"/>
+    <go to="destination"/>
+    <do action="place_packaged" on="target" claims="use"/>
+  </chain>
+  <chain id="lift_packaged">
+    <go to="target"/>
+    <do action="pickup_packaged" claims="use"/>
+  </chain>
+</colonyWork>
+```
+
+A goal whose destination is a packaged thing is offered with the thing as its option's `target`, where it lies, and the
+spot and turn the player gave it, as they stand at that decision, as its `destination`; a thing another colonist
+carries, or one with no spot, offers nothing, and a thing the creature carries puts the option on `committed_work` and
+reads its entry's `carrying` text. The install puts it down at that destination, position and turn together. A work
+chain on a packaged thing whose spot the player took away is not held by the rule that keeps a running chain no option
+names. The target an option of work names itself, with no query to pass over what claims take, shows Reserved while
+another colonist holds the use a step of its chain would take on it; a use on a thing the creature carries is not taken,
+since it is his. `ages="false"` on a work entry keeps its option from rising with its goal's age.
+
 ---
 
 ## Rungs
@@ -1720,9 +1767,17 @@ category.
 An idle chain is a behavior's `<idle>` row, offered on the idle rung. A creature's idle rows rank in
 its order ([Creatures](#creatures)), ahead of any score, so a human gathers food before it wanders.
 
-- With no option at all, the creature holds where it stands.
-- A creature with no nav mesh under it is offered no wander.
-- A walking wander decides every frame, so anything better is taken the moment it appears.
+- With no option at all, the creature holds where it stands, with no task, and decides again at the interval; its
+  reason reads "Waiting for the area to settle". The idle hands rule runs then as at any idle outcome: a two-hand
+  armful no root wants is put down.
+- A wander is an idle row whose chain walks first to a place its query draws around the creature. With a nav system
+  but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
+  draw and not the point's distance chose it, and when no drawn point fits it is no option at all.
+- A walking wander decides every frame, so anything better is taken the moment it appears. Each decision keeps the
+  point it walks to, draws none, and asks nav nothing, since its route exists. A wander whose route failed, or waits
+  on ground still to be meshed, takes a fresh point at its next decision: a drawn point is worth no more than the
+  next draw, so the hold requirement 17 gives a target while ground is pending is not kept for it, and a failed point
+  leaves no verdict. A walk a chain ends with ends where the movement does, not within reach of its point.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while the pack holds
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 
@@ -1889,8 +1944,12 @@ whatever code they drive.
     waking it delivers what is still wanted or drops a record another delivered
     (`AWokenSleeperWhoseGoodsWereFetchedByAnotherDropsHisRecord`,
     `AnotherColonistIsOfferedWhatASleeperCarries`, `AWokenColonistDeliversWhatIsStillWanted`).
-14. A creature's own food is never cargo (`AColonistsOwnFoodIsNeverDelivered`,
-    `FoodFetchedForACraftIsDeliveredAndTheMealKept`).
+14. A creature's own food and tools are never cargo (`AColonistsOwnFoodIsNeverDelivered`,
+    `FoodFetchedForACraftIsDeliveredAndTheMealKept`, `ALooseToolIsHauledInAndTheHaulersOwnKept`). A
+    tool lifted for a root is set down when its delivery ends, never kept as the creature's own
+    (`ACancelledToolDeliveryIsSetDownAndHauledAgain`, `AToolDeliveryItsContainerNoLongerWantsIsSetDown`,
+    `WorkThatNeedsFreeHandsDoesNotLoseAToolDelivery`, `AChainThatEndsHoldingAToolItLiftedForARootSetsItDown`);
+    food whose delivery ends is kept, as provisions (`FoodWhoseDeliveryEndsIsKeptAsProvisions`).
 15. Nothing is offered when nothing would fit: no cut for a creature that cannot carry its yield, and no
     leg for less room than it brings (`OverweightColonistOffersNoHarvest`,
     `NoCutForAStorageContainerWithRoomForLessThanItLands`, `APileIsNoLegForTheLastUnitOfRoom`,
@@ -2098,7 +2157,6 @@ restores a little Recreation over a long time, keeping what it gained when somet
   </chain>
   <query id="pleasant_spot" pick="weighted">
     <from place="around" radius="30" count="8"/>
-    <exclude fact="distance" above="30"/>
     <weigh fact="distance" by="-0.1"/>
   </query>
   <action id="enjoy_nature" label="Enjoy nature" seconds="120" hands="any" interruptable="true" pays="along">
@@ -2585,6 +2643,69 @@ The owner, replacing the 2026-11-17 line that relief is decided when the colonis
 
 - 2026-11-30: A need's chain asks again where its walk ends whether its trip is still needed and which of its needs'
   rows fits, so relief (bladder, bowels, or both) is decided on arrival, and a need not below seek on arrival is not met.
+
+Made in building the eating chains, each matching what colonists did before:
+
+- 2026-12-03: A `<satisfiedBy>` row whose chain acts before it walks with an action that consumes applies only while the creature holds a unit it would use up.
+- 2026-12-03: `carried_food` counts the edible units in the pack, what `<consume>` takes from.
+- 2026-12-03: A meal is sized at each decision that keeps its chain, and its source claim follows.
+- 2026-12-03: An idle row may give its option's text for each status (`label`, `noRoom`, `reserved`, `regrowing`, `noSource`).
+- 2026-12-03: An idle row whose first query draws nothing from the generator is resolved at each decision; one that draws waits for the selection to reach it.
+- 2026-12-03: A take that is not a meal shows NoRoom when the pack has no room for a unit of the cut's yield.
+- 2026-12-03: A need's option names where its food comes from: the pack, a cut, a pile, or a storage container.
+- 2026-12-03: A gatherer whose idle row no longer applies on the way yields to an idle option on its rung.
+- 2026-12-03: The source a need's chain heads for is asked first by another need's query only when this chain does not refuse it, read with its kind and item.
+- 2026-12-03: A kept storage container is asked for every item it lists, and the rank order picks among them as a fresh pick does.
+- 2026-12-03: A need's chain past its first `go` and the acting `do` after it is its option whatever the first `go`'s query picks: that leg's target is neither kept by the query nor compared with its pick.- 2026-12-03: No need is required of a creature: with no hand-written code meeting a need, the load refuses none for its absence, and a `<satisfiedBy>` row may name any need.
+
+Made in building the eating chains, where colonists differ from before:
+
+- 2026-12-03: The runner checks a walker's claimed-against target every frame, so a need chain whose target another takes gives it up at once, not at the next decision.
+- 2026-12-03: An idle row may give the colonist card's text while its chain runs (`card`); a chain serving no need reads the decision's text for it in the details dialog, on the walk as at its spot. Gathering food reads "Gathering food" on the card and its row's text in the dialog.
+- 2026-12-03: The loose-item take reads "Pick up" in the task list, as hauls did; the hand-written action line read "Pickup".
+- 2026-12-03: A meal's alternate that a nearest-of route answer picks is sized for the needs at the answer, capped by what the source had left when the round was asked; the hand-written code took the round's size.
+
+Made in building the wandering chain, each matching what colonists did before:
+
+- 2026-12-04: `wander_point` draws up to six points (`count="6"`), the hand-written wander's one try and five more, where the example had one.
+- 2026-12-04: A query whose every `<from>` row is `place="around"` is bounded by the rows' radius, so it needs no `distance` exclusion: measured back from rounded world coordinates, a point on the radius could read just over it and be lost, taking another draw.
+- 2026-12-04: A weighted query of alike candidates from one `place="around"` row, asked for no alternates, stops drawing at the first point that survives: the same generator, the same draw order and count per try as before, and points equal to before to float rounding.
+- 2026-12-04: A drawn point's disc fit is ground joined to the creature where its disc stands clear of built walls (`discFitsAt`), not the walkable test at eight points round its rim.
+- 2026-12-04: An idle row walking to a drawn place is not offered while a nav system has no mesh, scores 0, and is no option when no drawn point fits.
+- 2026-12-04: A walking wander decides every frame and keeps its point without asking nav; one whose route failed or waits on ground still to be meshed draws a fresh point, and a failed point leaves no verdict.
+- 2026-12-04: The hold with no option reads "Waiting for the area to settle", and a need newly critical wakes it at once, as it wakes any task waiting on the interval.
+- 2026-12-04: An idle row is a wander only when every `<from>` row of its first `go`'s query draws points around the creature; one that can also give a fixed target (a `here` fallback, a remembered thing) runs by the ordinary rules.
+- 2026-12-04: A query that draws points around the creature records no wait: another draw is other points, so a batch passed over says nothing of the next.
+- 2026-12-04: A `go` that is its chain's last step is walked to the movement's arrival, at its start as on the way.
+- 2026-12-04: A walk a chain ends with ends where the movement does, not within reach of its point.
+- 2026-12-04: The wandering row gives the option's text "All needs satisfied" (`label`) and the card's "Wandering" (`card`).
+
+Made in building the wandering chain, where colonists differ from before:
+
+- 2026-12-04: The hold with no option is no task, where the hand-written hold was a wander task with movement off; the colonist card reads "Waiting" for it, where that read "Wandering", and "Idle" for a colonist with no task and no reason.
+- 2026-12-04: A wanderer's details dialog reads the decision's text on the walk ("All needs satisfied"), as every chain serving no need does, where the hand-written wander read "Going to target".
+- 2026-12-04: Only a decision whose selection reaches the wander draws its points, so other options taken first draw nothing from the generator.
+
+Made in building the placing chain, each matching what colonists did before:
+
+- 2026-12-04: A work entry may give its option's text (`label`, with `{}` for the thing its goal works on, and `carrying` while the creature carries that packaged thing) and the card's (`card`); the placing entry reads "Placing {}", "Delivering {}", and "Placing".
+- 2026-12-04: The placing entry is in the `hauling` category.
+- 2026-12-04: A placement goal is kept up at every frame, before the decision, so its work is offered at the decision the player's spot is first seen by and taken back at the one it is cancelled by.
+- 2026-12-04: A placement's option reads the spot and turn from the packaged thing at each decision, and offers nothing for a thing another colonist carries or one with no spot.
+- 2026-12-04: The install puts the thing down at the spot and turn its option took, position and turn together.
+- 2026-12-04: A placement does not rise with the age of its goal (`ages="false"` on its entry).
+- 2026-12-04: The target a work option names itself shows Reserved while another holds the use a step of its chain would take on it; the install holds the thing's use, so a thing already at its spot is installed by one colonist, and a thing the creature carries is claimed by nobody.
+- 2026-12-04: A work chain on a packaged thing whose spot the player took away is not held against lower rungs, so a cancelled placement is set down at the decision that sees it.
+- 2026-12-04: An action whose `on` is `packaged` starts only on a packaged thing.
+- 2026-12-04: A running placement is its option only while the thing's spot is the exact one the chain took; a spot moved by any distance is another trip, and a placement whose thing is gone, installed, without a spot, or given another spot is not held against lower rungs. A `carrying` text reads whole whether or not the entry gives a `label`.
+- 2026-12-04: A `have` of a packaged thing is met while the creature carries it, whether or not another has placed it since, so the install lets go of it.
+
+Made in building the placing chain, where colonists differ from before:
+
+- 2026-12-04: A placement given another spot, before or after it is lifted, is carried to the new spot; before, the colonist carried it to the spot he had set out for. A change of turn alone at the same spot keeps the turn his option took.
+- 2026-12-04: The action line reads the lift and the install by their labels, "Pick up" and "Place"; the hand-written action line read "PickupPackaged" and "PlacePackaged".
+- 2026-12-04: A placer's details dialog reads the decision's text ("Placing Storage Box") on the walk as at the spot, as every chain serving no need does; the hand-written placement read "Going to placement" and "Placing item".
+- 2026-12-04: Two placements tied on every term of the ranking order by their goals, and a placement tied with a hand-written option ranks after it; before, the tie went by the packaged thing's entity id.
 
 Choices made in writing this document, not put to the owner:
 

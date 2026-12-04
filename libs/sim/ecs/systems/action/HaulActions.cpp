@@ -4,6 +4,7 @@
 #include "../../InventoryMass.h"
 #include "../../StorageChanges.h"
 #include "../../StoreOrDrop.h"
+#include "../../WorkServices.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
@@ -29,19 +30,35 @@
 
 namespace ecs {
 
-	bool ActionSystem::applyPut(const Action& action, Inventory& inventory) {
+	bool ActionSystem::applyPut(const Action& action, glm::vec2 colonistPosition, Inventory& inventory) {
 		if (!action.hasDepositEffect()) {
 			return refuseWithoutTarget(action, "put");
 		}
 		const auto& depEff = action.depositEffect();
 
-		auto&	   registry = assets::AssetRegistry::Get();
-		const bool twoHand	= ecs::itemIsTwoHand(registry, depEff.itemDefName);
+		auto&		   registry = assets::AssetRegistry::Get();
+		const bool	   twoHand = ecs::itemIsTwoHand(registry, depEff.itemDefName);
+		const uint32_t inHandsBefore = ecs::handHeldQuantity(inventory, depEff.itemDefName);
+		// What the target does not take goes back to the colonist and never out of the world: to the hands it
+		// left, then the pack, then any free hand, and what fits nowhere on him is put in storage within reach or
+		// dropped where he stands.
 		const auto giveBack = [&](uint32_t leftover) {
+			uint32_t returned = 0;
 			if (twoHand) {
-				ecs::addArmful(inventory, registry, depEff.itemDefName, leftover);
+				returned = ecs::addArmful(inventory, registry, depEff.itemDefName, leftover);
 			} else {
-				inventory.addItem(depEff.itemDefName, leftover);
+				const uint32_t inHandsNow = ecs::handHeldQuantity(inventory, depEff.itemDefName);
+				const uint32_t toHands = std::min(leftover, inHandsBefore > inHandsNow ? inHandsBefore - inHandsNow : 0U);
+				while (returned < toHands && inventory.pickUp(depEff.itemDefName)) {
+					++returned;
+				}
+				returned += inventory.addItem(depEff.itemDefName, leftover - returned);
+				while (returned < leftover && inventory.pickUp(depEff.itemDefName)) {
+					++returned;
+				}
+			}
+			if (returned < leftover) {
+				ecs::storeOrDrop(*world, depEff.itemDefName, leftover - returned, colonistPosition, m_onDropResource);
 			}
 		};
 
@@ -79,8 +96,7 @@ namespace ecs {
 					static_cast<unsigned long long>(stationEntity), depEff.itemDefName.c_str());
 				return false;
 			}
-			uint32_t removed = twoHand ? ecs::removeFromHands(inventory, depEff.itemDefName, toDeposit)
-									   : inventory.removeItem(depEff.itemDefName, toDeposit);
+			const uint32_t removed = ecs::removeAvailable(inventory, depEff.itemDefName, toDeposit);
 			if (removed == 0) {
 				LOG_WARNING(Engine, "[Action] Craft deposit failed: %s not in inventory", depEff.itemDefName.c_str());
 				return false;
@@ -105,9 +121,9 @@ namespace ecs {
 			return added > 0;
 		}
 
-		// Remove item from the colonist: two-hand goods come out of the hands, the rest the pack.
-		const uint32_t removed = twoHand ? ecs::removeFromHands(inventory, depEff.itemDefName, depEff.quantity)
-										 : inventory.removeItem(depEff.itemDefName, depEff.quantity);
+		// The goods come from wherever the colonist carries them, the pack before the hands: every reader that
+		// sized this deposit counted both (availableQuantity).
+		const uint32_t removed = ecs::removeAvailable(inventory, depEff.itemDefName, depEff.quantity);
 		if (removed == 0) {
 			LOG_WARNING(Engine, "[Action] Deposit failed: %s not in inventory", depEff.itemDefName.c_str());
 			return false;
@@ -217,19 +233,16 @@ namespace ecs {
 		// Get the packaged entity
 		auto packagedEntity = static_cast<EntityID>(placeEff.packagedEntityId);
 
-		// Release the storage container from the hands only when this colonist actually carried it. A crafted-
-		// furniture storage container spawns AT its place target (source == target), so startPlacePackagedAction
-		// skips the degenerate pickup phase and goes straight to phase 2: the hands never held the
-		// storage container and may hold something else (the axe just crafted at the same station), which must
-		// survive the install. carryingPackagedEntity (set only by a real PickupPackaged) is the
-		// authoritative carry state.
+		// Release the thing from the hands only when this colonist carried it. One already standing at its spot is not
+		// fetched (the placing chain's `have` is met), so the hands never held it and may hold something else (an axe),
+		// which survives the install. carryingPackagedEntity, set only by a lift, is the authoritative carry state.
 		const bool carried = inventory.carryingPackagedEntity.has_value()
 							 && inventory.carryingPackagedEntity.value() == placeEff.packagedEntityId;
 		if (carried) {
 			if (!inventory.leftHand.has_value() && !inventory.rightHand.has_value()) {
 				LOG_WARNING(
 					Engine,
-					"[Action] Colonist completed PlacePackaged but hands were already empty - pickup phase may have failed"
+					"[Action] Colonist installed a packaged thing he carried, but his hands were already empty - its lift may have failed"
 				);
 			}
 			inventory.carryingPackagedEntity.reset();
@@ -301,20 +314,12 @@ namespace ecs {
 			return;
 		}
 
-		// Standard haul is a two-phase task:
-		// Phase 1: At source position → Pickup the item
-		// Phase 2: At storage position → Deposit the item
-		//
-		// Phase is carry-state-first, position-second. A haul deposits only once it actually
-		// carries the item; until then it must pick up. Position alone is ambiguous when the
-		// source pile and the destination sit within arrival tolerance of each other (a loose
-		// stack right beside the crafting station): the colonist is then atSource AND atTarget,
-		// and a position-only check would Deposit an empty pack, fail, and re-issue the same
-		// fetch every tick -- an infinite "deposit nothing -> refetch" loop that strands the
-		// craft half-provisioned.
-		const auto*	   haulItemDef = registry.getDefinitionById(task.haulItemDefNameId);
-		const uint32_t cargoHeld = cargoToward(task, GoalTaskRegistry::Get().rootOf(task.haulGoalId), task.haulItemDefNameId,
-											   ecs::availableQuantity(inventory, haulItem), haulItemDef != nullptr && haulItemDef->isEdible());
+		// A haul has two legs: pick up at the source, then deposit at the destination. Which leg it is on
+		// is read from what the colonist carries as this haul's cargo, and only then from where he stands:
+		// he deposits once he carries cargo and picks up until then. Position cannot decide it, since a
+		// pile beside its destination puts him at both. A tool or food he already holds is his own
+		// (carriedAsOwn), not cargo, so holding one never stands for the pickup.
+		const uint32_t cargoHeld = carriedToward(task, inventory, registry, GoalTaskRegistry::Get().rootOf(task.haulGoalId), task.haulItemDefNameId);
 		// A pile pickup that took a gathering over still lifts its own share beside the goods its claims
 		// already carry; only goods beyond those mean the pickup is skipped.
 		const auto sourceClaim = std::find_if(task.claims.begin(), task.claims.end(), [](const Claim& claim) {
@@ -464,62 +469,6 @@ namespace ecs {
 		} else {
 			LOG_WARNING(Engine, "[Action] Haul started but not at source or target position");
 			action.clear();
-		}
-	}
-
-	void ActionSystem::startPlacePackagedAction(
-		Task& task,
-		Action& action,
-		const Position& position,
-		const Inventory& inventory
-	) {
-		// PlacePackaged is a two-phase task:
-		// Phase 1: At source position → PickupPackaged (clear hands + pick up 2-handed item)
-		// Phase 2: At target position → PlacePackaged (put down item at destination)
-		//
-		// Primary phase detection uses position, but we also check inventory state for
-		// robustness in edge cases (e.g., colonist not exactly at expected position).
-
-		constexpr float kPlacementPositionTolerance = kSameSpotMeters;
-
-		const bool atSource = task.standsAt(task.placeSourcePosition, position.value, kPlacementPositionTolerance);
-		const bool atTarget = task.standsAt(task.placeTargetPosition, position.value, kPlacementPositionTolerance);
-
-		// Check inventory to determine if we're already carrying the item (phase 2)
-		bool alreadyCarrying = inventory.carryingPackagedEntity.has_value() &&
-							   inventory.carryingPackagedEntity.value() == task.placePackagedEntityId;
-
-		if (atSource && !atTarget && !alreadyCarrying) {
-			// Phase 1: At source and not yet carrying - do PickupPackaged
-			action = Action::PickupPackaged(actionEntries, task.placePackagedEntityId, task.placeSourcePosition);
-			LOG_DEBUG(
-				Engine,
-				"[Action] PlacePackaged phase 1: PickupPackaged entity %llu at (%.1f, %.1f)",
-				static_cast<unsigned long long>(task.placePackagedEntityId),
-				task.placeSourcePosition.x,
-				task.placeSourcePosition.y
-			);
-		} else if (atTarget || alreadyCarrying) {
-			// Phase 2: At target OR already carrying - do PlacePackaged
-			// If already carrying but not at target, this will still start the action
-			// (movement system should get us to target)
-			action = Action::PlacePackaged(actionEntries, task.placePackagedEntityId, task.placeTargetPosition, task.placeTargetRotation);
-			LOG_DEBUG(
-				Engine,
-				"[Action] PlacePackaged phase 2: PlacePackaged entity %llu at (%.1f, %.1f)%s",
-				static_cast<unsigned long long>(task.placePackagedEntityId),
-				task.placeTargetPosition.x,
-				task.placeTargetPosition.y,
-				alreadyCarrying && !atTarget ? " (carrying, not yet at target)" : ""
-			);
-		} else {
-			// Fallback: Not at either position and not carrying
-			// Default to phase 1 (pickup) since that's the logical starting point
-			LOG_WARNING(
-				Engine,
-				"[Action] PlacePackaged: not at source or target, defaulting to phase 1 (pickup)"
-			);
-			action = Action::PickupPackaged(actionEntries, task.placePackagedEntityId, task.placeSourcePosition);
 		}
 	}
 

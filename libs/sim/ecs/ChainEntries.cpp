@@ -259,19 +259,6 @@ namespace ecs {
 			checkNesting(library, {static_cast<uint32_t>(&chain - library.chains.data())}, running, load.errors, chain);
 			running.clear();
 		}
-		// A chain a creature's need names is offered for that need, which the hand-written needs code does not also meet.
-		for (const assets::CreatureEntry& creature : library.creatures) {
-			for (const assets::CreatureNeed& need : creature.needs) {
-				const bool chained = std::ranges::any_of(need.satisfiedBy, [](const assets::SatisfiedBy& row) { return row.chain.has_value(); });
-				const std::optional<NeedType> type = trackedNeed(library, need.id);
-				if (chained && type && std::ranges::find(NeedsComponent::kActionableNeeds, *type) != NeedsComponent::kActionableNeeds.end()) {
-					load.errors.push_back(
-						"[creatures] " + creature.name + ": need \"" + library.needIds[need.id.index] +
-						"\" names a chain in <satisfiedBy>, and the hand-written needs code meets it too; a need has one owner"
-					);
-				}
-			}
-		}
 		return load;
 	}
 

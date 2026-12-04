@@ -104,6 +104,7 @@ add_library(world-sim-game STATIC
     scenes/game/dev/DevJson.cpp
     scenes/game/dev/SightJson.cpp
     scenes/game/dev/DrawingStateJson.cpp
+    scenes/game/dev/FoundationModifyCommand.cpp
     scenes/game/dev/GiveShortfall.cpp
     scenes/game/dev/GpuHold.cpp
     scenes/game/dev/GpuHoldCommand.cpp
@@ -169,6 +170,7 @@ if(BUILD_TESTING)
         scenes/game/dev/ConstructionStateJson.test.cpp
         scenes/game/dev/DevJson.test.cpp
         scenes/game/dev/DrawingStateJson.test.cpp
+        scenes/game/dev/FoundationModifyCommand.test.cpp
         scenes/game/dev/GiveShortfall.test.cpp
         scenes/game/dev/GpuHoldCommand.test.cpp
         scenes/game/dev/GroundRefusal.test.cpp
@@ -186,6 +188,7 @@ if(BUILD_TESTING)
         scenes/game/ui/adapters/GlobalTaskAdapter.test.cpp
         scenes/game/ui/adapters/SelectionAdapter.test.cpp
         scenes/game/ui/adapters/TaskRowText.test.cpp
+        scenes/game/ui/dialogs/CraftingDialogModel.test.cpp
         scenes/game/ui/dialogs/StorageConfigDialogModel.test.cpp
         scenes/game/ui/models/ThoughtLogModel.test.cpp
         scenes/game/ui/views/DrawingKeyGuide.test.cpp

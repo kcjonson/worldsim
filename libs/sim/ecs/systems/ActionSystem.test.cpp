@@ -47,6 +47,34 @@ namespace ecs::test {
 
 constexpr uint32_t kTestRngSeed = 42;
 
+/// The shipped placing chain started on `colonist` for the packaged `thing`, as the decision's placement option starts
+/// it: the thing where it lies is the target, `spot` and `turn` the destination. `chains` is wired into the world's
+/// ActionSystem the first time.
+ChainRun startPlacing(
+	World& world, ecs::testing::WiredChains& chains, EntityID colonist, EntityID thing, glm::vec2 spot, std::optional<float> turn = std::nullopt
+) {
+	if (chains.evaluator == nullptr) {
+		chains = ecs::testing::WiredChains::of(ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary());
+		EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+		ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
+	}
+	const glm::vec2 at = world.getComponent<Position>(thing)->value;
+	ChainTarget		target;
+	target.kind = ChainTarget::Kind::Entity;
+	target.entity = thing;
+	target.position = at;
+	target.goal = at;
+	ChainTarget destination;
+	destination.kind = ChainTarget::Kind::Place;
+	destination.position = spot;
+	destination.goal = spot;
+	destination.turn = turn;
+	return ecs::testing::startChainAt(
+		world, ecs::testing::shippedEntries(), colonist, "place_packaged", 0,
+		{.target = target, .destination = destination, .entryKind = ChainEntryKind::Work}
+	);
+}
+
 // =============================================================================
 // harvestWorkRate (pure helper)
 // =============================================================================
@@ -86,10 +114,23 @@ static assets::NeedId shippedNeed(NeedType need) {
 	return ecs::testing::shippedEntries().findNeed(needIdOf(need)).value();
 }
 
-TEST(ActionFactoryTest, EatActionCreation) {
-	auto action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.5F);
+/// A chain's action, with no factory: built from the shipped entry `id` as the chain's `do` builds it.
+static Action chainAction(const char* id) {
+	return Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
+}
 
-	EXPECT_EQ(action.type, ActionType::Eat);
+/// human/eat as a chain's `do` starts it, setting out to eat `food` of `nutrition`.
+static Action eatAction(uint32_t food, float nutrition) {
+	Action action = chainAction("human/eat");
+	action.context.consumedDefNameId = food;
+	action.context.nutrition = nutrition;
+	return action;
+}
+
+TEST(ActionFactoryTest, EatActionCreation) {
+	auto action = eatAction(kBerryId, 0.5F);
+
+	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/eat"));
 	EXPECT_EQ(action.state, ActionState::Starting);
 	EXPECT_FLOAT_EQ(action.duration, 2.0F);
 	EXPECT_FLOAT_EQ(action.elapsed, 0.0F);
@@ -117,11 +158,6 @@ TEST(ActionFactoryTest, DrinkActionCreation) {
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F); // Full thirst restoration from water tiles
 	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed(NeedType::Bladder));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, -15.0F); // negative = drains bladder
-}
-
-/// A chain's action, with no factory: built from the shipped entry `id` as the chain's `do` builds it.
-static Action chainAction(const char* id) {
-	return Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
 }
 
 TEST(ActionFactoryTest, SleepActionCreation) {
@@ -186,7 +222,7 @@ TEST(ActionFactoryTest, ToiletActionCreation_Both) {
 }
 
 TEST(ActionFactoryTest, ActionClear) {
-	auto action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.8F);
+	auto action = eatAction(kBerryId, 0.8F);
 	action.elapsed = 1.5F;
 	action.state = ActionState::InProgress;
 
@@ -205,12 +241,12 @@ TEST(ActionFactoryTest, ActionIsActive) {
 	Action action{};
 	EXPECT_FALSE(action.isActive());
 
-	action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.5F);
+	action = eatAction(kBerryId, 0.5F);
 	EXPECT_TRUE(action.isActive());
 }
 
 TEST(ActionFactoryTest, ActionProgress) {
-	auto action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.5F);
+	auto action = eatAction(kBerryId, 0.5F);
 	EXPECT_FLOAT_EQ(action.progress(), 0.0F);
 
 	action.elapsed = 1.0F;
@@ -275,18 +311,10 @@ class ActionSystemTest : public ::testing::Test {
 		return entity;
 	}
 
-	/// Set up a colonist that has arrived at a target for need fulfillment
-	void setupArrivedForNeed(EntityID entity, NeedType need, glm::vec2 targetPos = {5.0F, 5.0F}) {
-		auto* task = world->getComponent<Task>(entity);
-		task->type = TaskType::FulfillNeed;
-		task->state = TaskState::Arrived;
-		task->needToFulfill = need;
-		task->targetPosition = targetPos;
-	}
-
-	/// A colonist arrived at water he remembers, where he stands, on the shipped drinking chain: its walk ends at once.
-	void setupArrivedToDrink(EntityID entity) {
-		const glm::vec2 at = world->getComponent<Position>(entity)->value;
+	/// A colonist on the shipped drinking chain toward water he remembers at `waterAt`, where he stands when none is
+	/// given: there its walk ends at once.
+	void setupOnDrinkingChain(EntityID entity, std::optional<glm::vec2> waterAt = std::nullopt) {
+		const glm::vec2 at = waterAt.value_or(world->getComponent<Position>(entity)->value);
 		const auto		drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
 		world->getComponent<Memory>(entity)->rememberWorldEntity(at, kWaterDefId, drinkable);
 		ChainTarget water;
@@ -364,13 +392,15 @@ class ActionSystemTest : public ::testing::Test {
 TEST_F(ActionSystemTest, DoesNotProcessNonArrivedEntities) {
 	auto colonist = createColonist();
 
-	// Task is not in Arrived state
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::FulfillNeed;
-	task->state = TaskState::Moving;
-	task->needToFulfill = NeedType::Hunger;
+	// On the drinking chain, walking to water 30 m off: he has not arrived.
+	setupOnDrinkingChain(colonist, glm::vec2{30.0F, 0.0F});
+	const Task& task = *world->getComponent<Task>(colonist);
+	ASSERT_EQ(task.state, TaskState::Moving);
 
 	world->update(1.0F);
+
+	EXPECT_EQ(task.type, TaskType::Chain) << "the chain is still running";
+	EXPECT_EQ(task.state, TaskState::Moving);
 
 	auto* action = world->getComponent<Action>(colonist);
 	EXPECT_FALSE(action->isActive()); // No action started
@@ -378,9 +408,18 @@ TEST_F(ActionSystemTest, DoesNotProcessNonArrivedEntities) {
 
 TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 	auto colonist = createColonist();
+	ChainTarget point;
+	point.kind = ChainTarget::Kind::Place;
+	point.position = world->getComponent<Position>(colonist)->value + glm::vec2{5.0F, 0.0F};
+	point.goal = point.position;
+	ASSERT_EQ(
+		ecs::testing::startChainAt(
+			*world, ecs::testing::shippedEntries(), colonist, "common/wander", 0, {.target = point, .entryKind = ChainEntryKind::Idle}
+		),
+		ChainRun::Running
+	);
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Wander;
 	task->state = TaskState::Arrived;
 
 	world->update(1.0F);
@@ -393,7 +432,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Hunger);
+	setupArrivedOnChain(colonist, "human/eat_from_pack", NeedType::Hunger);
 	setNeedValue(colonist, NeedType::Hunger, 20.0F);
 
 	// Give the colonist berries in inventory - primary way to eat now
@@ -404,11 +443,11 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 
 	auto* action = world->getComponent<Action>(colonist);
 	EXPECT_TRUE(action->isActive());
-	EXPECT_EQ(action->type, ActionType::Eat);
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 
 	world->update(2.0F);
 	EXPECT_EQ(inventory->getQuantity("Berry"), 2U);
-	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->hunger().value, 20.0F);
+	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value, 20.0F);
 	ASSERT_EQ(heard.size(), 2U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 	EXPECT_EQ(heard[1].moment, ActionMoment::Finished);
@@ -420,19 +459,19 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Hunger);
+	setupArrivedOnChain(colonist, "human/eat_from_pack", NeedType::Hunger);
 	setNeedValue(colonist, NeedType::Hunger, 20.0F);
 	setNeedValue(colonist, NeedType::Digestion, 80.0F);
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->addItem("Berry", 1);
 
 	world->update(0.1F);
-	ASSERT_EQ(world->getComponent<Action>(colonist)->type, ActionType::Eat);
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/eat"));
 	inventory->removeItem("Berry", 1);
 	world->update(2.0F);
 
 	const auto* needs = world->getComponent<NeedsComponent>(colonist);
-	EXPECT_LE(needs->hunger().value, 20.0F) << "no hunger restored";
+	EXPECT_LE(needs->get(NeedType::Hunger).value, 20.0F) << "no hunger restored";
 	EXPECT_FLOAT_EQ(needs->get(NeedType::Digestion).value, 80.0F) << "nothing reached the gut";
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	ASSERT_EQ(heard.size(), 1U);
@@ -452,24 +491,30 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 	}
 	const glm::vec2 spot{5.0F, 5.0F};
 	auto			colonist = createColonist(spot);
-	setupArrivedForNeed(colonist, NeedType::Hunger, spot);
-	auto* memory = world->getComponent<Memory>(colonist);
+	auto*			memory = world->getComponent<Memory>(colonist);
 	for (const char* name : {"Flora_TestBushA", "Flora_TestBushB"}) {
 		const uint32_t id = registry.getDefNameId(name);
 		memory->rememberWorldEntity(spot, id, registry.getCapabilityMask(id));
 	}
-	world->getComponent<Task>(colonist)->needSourceKey = hashWorldEntity(spot, registry.getDefNameId("Flora_TestBushB"));
+	ChainTarget named;
+	named.kind = ChainTarget::Kind::Thing;
+	named.defNameId = registry.getDefNameId("Flora_TestBushB");
+	named.key = hashWorldEntity(spot, named.defNameId);
+	named.item = registry.getDefNameId("Berry");
+	named.position = spot;
+	named.goal = spot;
+	setupArrivedOnChain(colonist, "human/fetch_food", NeedType::Hunger, named);
 
 	world->update(0.1F);
 
 	auto* action = world->getComponent<Action>(colonist);
-	ASSERT_EQ(action->type, ActionType::Harvest);
+	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest"));
 	EXPECT_EQ(action->collectionEffect().sourceDefName, "Flora_TestBushB");
 }
 
 TEST_F(ActionSystemTest, StartsDrinkActionOnArrival) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 
 	world->update(0.1F);
 
@@ -502,7 +547,7 @@ TEST_F(ActionSystemTest, StartsToiletActionOnArrival) {
 
 TEST_F(ActionSystemTest, ActionProgressesOverTime) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 
 	// Start the action
 	world->update(0.1F);
@@ -519,7 +564,7 @@ TEST_F(ActionSystemTest, ActionProgressesOverTime) {
 
 TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 
 	// Start and complete the action (Drink is 1.5s)
@@ -536,7 +581,7 @@ TEST_F(ActionSystemTest, ActionCompletesAfterDuration) {
 
 TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 
 	// Complete the drink action
@@ -551,7 +596,7 @@ TEST_F(ActionSystemTest, NeedRestoredOnCompletion) {
 
 TEST_F(ActionSystemTest, DrinkFillsBladder) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Thirst, 50.0F);
 	setNeedValue(colonist, NeedType::Bladder, 80.0F);
 
@@ -567,7 +612,7 @@ TEST_F(ActionSystemTest, DrinkFillsBladder) {
 
 TEST_F(ActionSystemTest, BladderDoesNotGoBelowZero) {
 	auto colonist = createColonist();
-	setupArrivedToDrink(colonist);
+	setupOnDrinkingChain(colonist);
 	setNeedValue(colonist, NeedType::Bladder, 5.0F); // Low bladder
 
 	// Complete the drink action
@@ -762,7 +807,8 @@ class ActionSystemGoalTest : public ::testing::Test {
 		return entity;
 	}
 
-	std::unique_ptr<World> world;
+	ecs::testing::WiredChains placing;
+	std::unique_ptr<World>	  world;
 };
 
 // A cut toward a root becomes its own deposit leg the moment it lands: the Harvest task turns into a
@@ -1636,9 +1682,8 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 		<< "Colonist keeps the armful remainder beyond the haul quantity";
 }
 
-// End-to-end PlacePackaged: a crate the player has placed (its targetPosition set) gets a goal
-// from BuildGoalSystem, then the two-phase PlacePackaged pipeline installs it -- the Packaged
-// component is removed and the entity's Position ends at the target.
+// End-to-end placing: a crate the player has placed (its targetPosition set) gets a goal from BuildGoalSystem, then the
+// placing chain lifts and installs it -- the Packaged component is removed and the entity's Position ends at the target.
 TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	auto& registry = GoalTaskRegistry::Get();
 	world->registerSystem<BuildGoalSystem>(); // raises the PlacePackaged goal from the Packaged entity
@@ -1657,8 +1702,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	packaged.targetRotation = kTargetTurn;
 	world->addComponent<ecs::Packaged>(container, packaged);
 
-	// BuildGoalSystem throttles to every 30 frames; pump past that so it raises the place goal
-	// from the placed crate.
+	// Pump a few frames, as the game runs, so BuildGoalSystem raises the place goal from the placed crate.
 	for (int i = 0; i < 35; ++i) {
 		world->update(0.016F);
 	}
@@ -1666,22 +1710,16 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	ASSERT_NE(placeGoal, nullptr) << "BuildGoalSystem must raise a PlacePackaged goal from the Packaged entity";
 	EXPECT_EQ(placeGoal->type, GoalType::PlacePackaged);
 
-	// Drive the existing two-phase pipeline. A colonist standing at the storage container runs PickupPackaged,
-	// then (teleported to the target, as the movement layer would deliver it) runs PlacePackaged.
-	// This is the same task the AI would assign from the goal above; we step it deterministically.
+	// Drive the placing chain. A colonist standing at the storage container lifts it, then (teleported to the target,
+	// as the movement layer would deliver it) installs it. This is the chain the AI would start from the goal above; we
+	// step it deterministically.
 	auto  colonist = createColonist(sourcePos);
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::PlacePackaged;
-	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(container);
-	task->placeSourcePosition = sourcePos;
-	task->placeTargetPosition = targetPos;
-	task->placeTargetRotation = kTargetTurn;
-	task->targetPosition = sourcePos; // phase 1: at the source
+	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos, kTargetTurn), ChainRun::Running);
 
-	// --- Phase 1: PickupPackaged ---
-	world->update(0.1F); // start PickupPackaged
-	world->update(2.0F); // complete it (clears hands, marks beingCarried, advances to phase 2)
+	// --- The lift ---
+	world->update(0.1F); // start the lift
+	world->update(2.0F); // complete it (clears hands, marks beingCarried, walks on to the spot)
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	ASSERT_TRUE(inventory->carryingPackagedEntity.has_value()) << "phase 1 must pick the storage container up";
 	EXPECT_EQ(inventory->carryingPackagedEntity.value(), static_cast<uint64_t>(container));
@@ -1690,13 +1728,13 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	world->getComponent<ecs::Packaged>(container)->targetPosition = glm::vec2{6.0F, 6.0F};
 	world->getComponent<ecs::Packaged>(container)->targetRotation = 2.5F;
 
-	// --- Phase 2: arrive at the target and PlacePackaged ---
+	// --- Arrive at the target and install ---
 	world->getComponent<Position>(colonist)->value = targetPos;
 	task->state = TaskState::Arrived;
 	task->targetPosition = targetPos;
 	world->getComponent<Action>(colonist)->clear();
 
-	world->update(0.1F); // start PlacePackaged
+	world->update(0.1F); // start the install
 	world->update(2.0F); // complete it (installs: moves entity to target, removes Packaged)
 
 	// Installed: the Packaged component is gone and the entity sits at the target.
@@ -1732,15 +1770,9 @@ TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->rightHand = ItemStack{"AxePrimitive", 1};
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::PlacePackaged;
-	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(container);
-	task->placeSourcePosition = targetPos;
-	task->placeTargetPosition = targetPos;
-	task->targetPosition = targetPos;
+	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
 
-	world->update(0.1F); // source == target: starts PlacePackaged directly, no pickup
+	world->update(0.1F); // source == target: starts the install directly, no lift
 	world->update(2.0F); // complete the install
 
 	EXPECT_EQ(world->getComponent<ecs::Packaged>(container), nullptr) << "the storage container still installs";
@@ -1767,12 +1799,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedStorageContainerLeave
 	inventory->rightHand = ItemStack{"StorageBox", 1};
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::PlacePackaged;
-	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(container);
-	task->placeSourcePosition = targetPos;
-	task->placeTargetPosition = targetPos;
-	task->targetPosition = targetPos;
+	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -1805,15 +1832,10 @@ TEST_F(ActionSystemGoalTest, PickupPackagedOfAStorageContainerAlreadyCarriedTake
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->rightHand = ItemStack{"AxePrimitive", 1};
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::PlacePackaged;
-	task->state = TaskState::Arrived;
-	task->placePackagedEntityId = static_cast<uint64_t>(container);
-	task->placeSourcePosition = sourcePos;
-	task->placeTargetPosition = targetPos;
-	task->targetPosition = sourcePos;
+	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
 
 	world->update(0.1F);
-	ASSERT_EQ(world->getComponent<Action>(colonist)->type, ActionType::PickupPackaged);
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "pickup_packaged"));
 	world->getComponent<ecs::Packaged>(container)->beingCarried = true;
 	world->update(2.0F);
 
@@ -1913,7 +1935,7 @@ class FellingTest : public ::testing::Test {
 	}
 
 	// Seat a 14-unit Wood armful (mirrored across both hands) on the colonist at (1, 1), then run
-	// a PickupPackaged of a shelf there, which has to free both hands of the wood. Returns the shelf.
+	// the placing chain's lift of a shelf there, which has to free both hands of the wood. Returns the shelf.
 	EntityID pickUpPackagedHoldingWood(EntityID colonist) {
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		inventory->leftHand = ItemStack{"Wood", 14};
@@ -1924,19 +1946,10 @@ class FellingTest : public ::testing::Test {
 		world->addComponent<Appearance>(packaged, Appearance{"Shelf", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 		world->addComponent<Packaged>(packaged, Packaged{glm::vec2{5.0F, 5.0F}, false});
 
-		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::PlacePackaged;
-		task->state = TaskState::Arrived;
-		task->placePackagedEntityId = static_cast<uint64_t>(packaged);
-		task->placeSourcePosition = {1.0F, 1.0F};
-		task->placeTargetPosition = {5.0F, 5.0F};
-		task->targetPosition = {1.0F, 1.0F};
-
-		auto* action = world->getComponent<Action>(colonist);
-		*action = Action::PickupPackaged(ecs::testing::shippedActions(), static_cast<uint64_t>(packaged), {1.0F, 1.0F});
+		EXPECT_EQ(startPlacing(*world, placing, colonist, packaged, {5.0F, 5.0F}), ChainRun::Running);
 
 		world->update(0.1F); // start
-		world->update(2.0F); // complete (PickupPackaged duration 1.5s) -> clears hands, picks up shelf
+		world->update(2.0F); // complete (the lift's 1.5s) -> clears hands, picks up shelf
 		return packaged;
 	}
 
@@ -1951,7 +1964,8 @@ class FellingTest : public ::testing::Test {
 		return container;
 	}
 
-	std::unique_ptr<World> world;
+	ecs::testing::WiredChains placing;
+	std::unique_ptr<World>	  world;
 	int					   dropCalls = 0;
 	int					   removeCalls = 0;
 	uint32_t			   lastDropQty = 0;
@@ -2070,7 +2084,7 @@ TEST_F(FellingTest, HeldAxeFallsBackToPackWhenBeltFull) {
 	EXPECT_EQ(removeCalls, 1) << "Tree felled";
 }
 
-// Regression: a wood-carrying colonist tasked with a PlacePackaged (no empty-hands
+// Regression: a wood-carrying colonist placing a packaged thing (no empty-hands
 // precondition) must not duplicate the armful. A 14-Wood armful is one stack mirrored across
 // both hands, so clearing each hand on its own would get rid of 28. The armful is put away or,
 // with no storage in reach (as here), dropped ONCE, as one loose pile of exactly 14.
@@ -3185,6 +3199,11 @@ class ActionSystemTimeTest : public ::testing::Test {
 
 		timeSystem = &world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		shippedChains = ecs::testing::WiredChains::of(
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+		);
+		ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
+		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 	}
 
 	void TearDown() override {
@@ -3205,18 +3224,25 @@ class ActionSystemTimeTest : public ::testing::Test {
 		return entity;
 	}
 
-	/// A colonist arrived at a berry, hunger pre-set low, ready to start an Eat action.
+	/// A colonist with berries in the pack, hunger pre-set low, on the shipped chain that eats them where he stands, ready
+	/// to start its eat.
 	EntityID createHungryEater(float hungerValue) {
 		auto colonist = createColonist();
-		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::FulfillNeed;
-		task->state = TaskState::Arrived;
-		task->needToFulfill = NeedType::Hunger;
-		task->targetPosition = {5.0F, 5.0F};
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = hungerValue;
+		auto* needs = world->getComponent<NeedsComponent>(colonist);
+		needs->get(NeedType::Hunger).value = hungerValue;
+		ChainTarget here;
+		here.kind = ChainTarget::Kind::Place;
+		const ChainRun run = ecs::testing::startChainAt(
+			*world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
+			{.target = here, .entryKind = ChainEntryKind::Need, .needs = needs->bitOf(NeedType::Hunger)}
+		);
+		EXPECT_EQ(run, ChainRun::Running);
 		return colonist;
 	}
+
+	// The ActionSystem holds the shipped chains, so they go after the world.
+	ecs::testing::WiredChains shippedChains;
 
 	std::unique_ptr<World> world;
 	TimeSystem*			   timeSystem = nullptr;
@@ -3236,10 +3262,10 @@ TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
 	world->update(100.0F); // a giant step that would finish any action at normal speed
 
 	EXPECT_TRUE(action->isActive()) << "Action starts even while paused";
-	EXPECT_EQ(action->type, ActionType::Eat);
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 	EXPECT_FLOAT_EQ(action->elapsed, 0.0F) << "Paused scaledDt is 0, so no progress accrues";
 	EXPECT_LT(action->progress(), 1.0F);
-	EXPECT_FLOAT_EQ(needs->hunger().value, 30.0F) << "Need not restored - action never completed";
+	EXPECT_FLOAT_EQ(needs->get(NeedType::Hunger).value, 30.0F) << "Need not restored - action never completed";
 }
 
 // Resuming from pause lets a frozen action progress again.

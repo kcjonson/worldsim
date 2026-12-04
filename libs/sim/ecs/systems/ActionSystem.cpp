@@ -30,8 +30,8 @@ namespace ecs {
 
 	namespace {
 		bool actsOnArrival(TaskType type) {
-			return type == TaskType::FulfillNeed || type == TaskType::Craft || type == TaskType::Haul || type == TaskType::PlacePackaged ||
-				   type == TaskType::Harvest || type == TaskType::Build || type == TaskType::Deconstruct;
+			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::Harvest || type == TaskType::Build ||
+				   type == TaskType::Deconstruct;
 		}
 	} // namespace
 
@@ -88,7 +88,7 @@ namespace ecs {
 			}
 
 			if (!actsOnArrival(task.type)) {
-				// For non-actionable tasks like Wander, just clear when arrived
+				// A task with no action (a player's move order) just clears when arrived
 				task.clear();
 				task.timeSinceEvaluation = 0.0F;
 				continue;
@@ -200,20 +200,10 @@ namespace ecs {
 			return;
 		}
 
-		// Handle PlacePackaged tasks - pickup packaged item, then place at target
-		if (task.type == TaskType::PlacePackaged) {
-			startPlacePackagedAction(task, action, position, inventory);
-			return;
-		}
-
 		// Handle Harvest tasks (goal-driven harvesting for crafting materials)
 		if (task.type == TaskType::Harvest) {
 			startHarvestAction(task, action, memory, inventory);
-			return;
 		}
-
-		// Handle FulfillNeed tasks
-		startNeedAction(task, action, position, memory, inventory);
 	}
 
 	void ActionSystem::advanceAction(float deltaTime, const Actor& actor, Action& action) {
@@ -329,7 +319,7 @@ namespace ecs {
 			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
 				took = applyTake(*take, action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {
-				took = applyPut(action, actor.inventory);
+				took = applyPut(action, actor.position, actor.inventory);
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
 				took = completeWork(*work, action);
 			} else if (std::holds_alternative<CraftRow>(row)) {
@@ -435,8 +425,21 @@ namespace ecs {
 											: 0U;
 		// Goods a pile pickup took over from earlier legs of a gathering ride along with what it lifts.
 		const uint32_t carriedBefore = haulLifts ? std::min(taskCargo(task), heldBefore) : 0U;
+		// What a deposit takes off the colonist is what it put in, and what it had to drop for want of anywhere on him
+		// to give it back to; what bounced back to him is not counted.
+		const std::string* depositing = action.hasDepositEffect() ? &action.depositEffect().itemDefName : nullptr;
+		const uint32_t	   heldBeforeDeposit = depositing != nullptr ? ecs::availableQuantity(inventory, *depositing) : 0U;
 
-		const bool took = finishAction(entity, position, action, needs, task, inventory, memory);
+		finishAction(entity, position, action, needs, task, inventory, memory);
+
+		// The claims a deposit leaves name cargo he still holds, which ends with the task (Task::abandoned).
+		if (depositing != nullptr) {
+			const uint32_t heldAfterDeposit = ecs::availableQuantity(inventory, *depositing);
+			cargoGone(
+				task, assets::AssetRegistry::Get().getDefNameId(*depositing),
+				heldBeforeDeposit > heldAfterDeposit ? heldBeforeDeposit - heldAfterDeposit : 0U
+			);
+		}
 
 		// Special handling for Haul tasks - may need to continue to deposit phase
 		// NOTE: This intentionally returns early WITHOUT clearing the task. Haul is a
@@ -444,13 +447,13 @@ namespace ecs {
 		// The action is cleared but the task persists. This differs from single-phase
 		// tasks that clear both action and task at the end of this function.
 		if (haulLifts) {
-			// Of food, only what this pickup lifted is cargo; what the colonist already had is its own
-			// provisions. Anything else it holds of the item rides along.
+			// Of food or a tool, only what this pickup lifted is cargo; what the colonist already had is its own
+			// provisions and equipment. Anything else it holds of the item rides along.
 			const auto&	   registry = assets::AssetRegistry::Get();
 			const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(task.haulItemDefNameId));
-			const auto*	   itemDef = registry.getDefinitionById(task.haulItemDefNameId);
-			const uint32_t cargo =
-				itemDef != nullptr && itemDef->isEdible() ? (held > heldBefore ? held - heldBefore : 0U) + carriedBefore : held;
+			const uint32_t cargo = carriedAsOwn(registry.getDefinitionById(task.haulItemDefNameId))
+									   ? (held > heldBefore ? held - heldBefore : 0U) + carriedBefore
+									   : held;
 			// Nothing came off the source (gone, emptied by another hauler, or no room to take it):
 			// there is nothing to deliver, so the haul ends here instead of walking to storage empty.
 			if (cargo == 0) {
@@ -489,41 +492,6 @@ namespace ecs {
 			return;
 		}
 
-		// Special handling for PlacePackaged tasks - two-phase (PickupPackaged→PlacePackaged)
-		if (task.type == TaskType::PlacePackaged && action.type == ActionType::PickupPackaged) {
-			const auto& placeEffect = action.placePackagedEffect();
-			const auto	packagedEntity = static_cast<EntityID>(placeEffect.packagedEntityId);
-			// A package gone, placed, or in another colonist's hands is not there to lift: the task ends
-			// with the colonist's hands as they were.
-			if (!took) {
-				LOG_DEBUG(
-					Engine, "[Action] Packaged entity %llu is not there to pick up - ending the task", static_cast<unsigned long long>(packagedEntity)
-				);
-				action.clear();
-				task.clear();
-				task.timeSinceEvaluation = 0.0F;
-				return;
-			}
-
-			// Phase 1 complete (PickupPackaged): the take lifted the item. The packaged item is possessed now;
-			// nobody else can take it.
-			claimsToDeliveryLeg(task, 0);
-
-			// Transition to phase 2 - walk to placement target.
-			headTo(entity, task, task.placeTargetPosition);
-			task.chainStep++; // Advance chain: step 0 (PickupPackaged) → step 1 (Place)
-
-			action.clear();
-			LOG_DEBUG(
-				Engine,
-				"[Action] PlacePackaged phase 1 complete (chain step %u), moving to target at (%.1f, %.1f)",
-				task.chainStep,
-				task.placeTargetPosition.x,
-				task.placeTargetPosition.y
-			);
-			return;
-		}
-
 		if (cutLands) {
 			const uint32_t heldAfterCut = ecs::availableQuantity(inventory, yieldDefName);
 			if (carryHarvestIn(entity, position, task, inventory, heldAfterCut > heldBefore ? heldAfterCut - heldBefore : 0U)) {
@@ -554,8 +522,6 @@ namespace ecs {
 			about = registry.getDefNameId(action.depositEffect().itemDefName);
 		} else if (task.type == TaskType::Chain) {
 			about = task.chain.stepTarget.defNameId;
-		} else if (const KnownWorldEntity* source = memory.getWorldEntity(task.needSourceKey); source != nullptr) {
-			about = source->defNameId;
 		}
 		m_reportedActions.push_back(
 			{.colonist = entity, .type = action.type, .action = action.values->entry, .moment = moment, .aboutDefinition = about}

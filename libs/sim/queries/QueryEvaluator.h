@@ -223,7 +223,8 @@ namespace queries {
 		/// What a pile or a storage container has left for this creature once the holders that take it are counted.
 		uint32_t left = 0;
 		/// The claim the target takes when its step names it: use for a thing taken whole, source quantity for
-		/// a pile or a storage container (the smaller of what is wanted and what is left), a slot for a builder spot.
+		/// a pile or a storage container (the smaller of what is wanted and what is left), a slot for a builder spot. A
+		/// thing cut for a meal carries the meal as its quantity.
 		ecs::ClaimTarget  claimTarget{};
 		assets::ClaimKind claimKind = assets::ClaimKind::Use;
 		uint32_t		  claimQuantity = 1;
@@ -312,6 +313,10 @@ namespace queries {
 		[[nodiscard]] std::size_t		  recordCount(uint64_t goal) const {
 			return static_cast<std::size_t>(std::ranges::count(records, goal, &Record::goal));
 		}
+		/// Whether a query `creature` asked holds a wait, so it is not walked again until what it read changes.
+		[[nodiscard]] bool waits(ecs::EntityID creature) const {
+			return std::ranges::any_of(records, [creature](const Record& record) { return record.creature == creature && record.wait.has_value(); });
+		}
 #endif
 
 		/// Drop what is kept for `creature` (its definition caches and waits) once it is gone; the owner of the
@@ -370,6 +375,9 @@ namespace queries {
 			bool hasStorageContainerRows = false;
 			/// A `<from kind>` row naming a mover, whose sightings move no memory version.
 			bool hasMoverRows = false;
+			/// A weighted pick of alike candidates drawn from one `place="around"` row: with no alternates asked, the first
+			/// that survives is the pick.
+			bool drawsToFirstSurvivor = false;
 		};
 
 		/// A remembered definition's terms for one creature and query: its definition-scoped facts weighed,

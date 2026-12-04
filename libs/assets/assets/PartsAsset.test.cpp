@@ -395,6 +395,26 @@ TEST_F(PartsAssetTest, Rule8ArtPastTheViewBoxIsAWarning) {
 	EXPECT_TRUE(hasIssue("Spill", "draws past its viewBox", Severity::Warning));
 }
 
+TEST_F(PartsAssetTest, AStrokeOnlyLineOnTheDefaultFillIsAWarning) {
+	folder.write(
+		"Seam/top.svg",
+		svg(1.0F, 1.0F, "<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"#000\"/><line x1=\"0\" y1=\"50\" x2=\"100\" y2=\"50\" stroke=\"#fff\"/>")
+	);
+	folder.write(
+		"Fixed/fixed.svg",
+		svg(1.0F, 1.0F, "<rect x=\"0\" y=\"0\" width=\"100\" height=\"100\" fill=\"#000\"/><line fill=\"none\" x1=\"0\" y1=\"50\" x2=\"100\" y2=\"50\" stroke=\"#fff\"/>")
+	);
+	const std::string tail = "</footprint><height bottom=\"0\" top=\"1\"/><top drawing=\"";
+	const std::string end = "\"/><sides color=\"#000000\"/></part></parts><placements>";
+	writeDef("Seam", "<parts><part name=\"a\"><footprint>" + rect(0, 0, 1, 1) + tail + "top.svg" + end + place("a") + "</placements>");
+	writeDef("Fixed", "<parts><part name=\"a\"><footprint>" + rect(0, 0, 1, 1) + tail + "fixed.svg" + end + place("a") + "</placements>");
+	load("Seam");
+	load("Fixed");
+	EXPECT_TRUE(hasIssue("Seam", "<line", Severity::Warning));
+	EXPECT_TRUE(hasIssue("Seam", "fewer than three points", Severity::Warning));
+	EXPECT_TRUE(issues("Fixed", Severity::Warning).empty()) << ::testing::PrintToString(issues("Fixed", Severity::Warning));
+}
+
 TEST_F(PartsAssetTest, Rule9OverlappingPartsAreSeparatedAndTheOrderNeverCycles) {
 	writeDef("Clash", "<parts>" + block("a", 0, 0, 1, 1, 0, 1) + block("b", 0.5F, 0.5F, 1.5F, 1.5F, 0.5F, 1.5F) + "</parts><placements>" +
 						  place("a") + place("b") + "</placements>");

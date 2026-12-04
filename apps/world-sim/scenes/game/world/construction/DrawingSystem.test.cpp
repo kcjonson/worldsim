@@ -1147,38 +1147,35 @@ TEST_F(DrawingFordTest, AnItemRemovedUnderAStillPointerNoLongerRefusesTheSegment
 	assets::AssetRegistry::Get().clearDefinitions();
 }
 
-// The Add's outline is valid, but it would build across the creek: the outline reads invalid
-// and the reason is drawn, as the strip says, and the click refuses it with the same words.
-TEST_F(DrawingFordTest, AddAcrossTheCreekIsRefused) {
+// The addition's outline is valid, but the piece it adds would build across the creek: the outline
+// reads invalid and the reason is drawn, as the strip says, and the click refuses it with the same words.
+TEST_F(DrawingFordTest, AnAdditionAcrossTheCreekIsRefused) {
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
 	const construction::FoundationId target = drawing->world().foundations().front().id;
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	for (const glm::vec2 point :
-		 {glm::vec2{4.0F, kCreekY - 2.0F}, glm::vec2{16.0F, kCreekY - 2.0F}, glm::vec2{16.0F, kCreekY + 3.0F}, glm::vec2{4.0F, kCreekY + 3.0F}}) {
+	drawing->activateModifyTool(target);
+	for (const glm::vec2 point : {glm::vec2{6.0F, kCreekY - 2.0F}, glm::vec2{6.0F, kCreekY + 3.0F}, glm::vec2{14.0F, kCreekY + 3.0F}}) {
 		click(point);
 	}
-	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
-	hoverToClose({4.0F, kCreekY - 2.0F});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	hover({14.0F, kCreekY - 2.0F});
 	const world_sim::DrawingSystem::PreviewVerdict verdict = drawing->previewVerdict();
 	EXPECT_FALSE(verdict.closeHalo);
 	EXPECT_FALSE(verdict.valid);
-	EXPECT_FALSE(verdict.editOutlineValid);
-	EXPECT_EQ(verdict.editReason, "not on buildable ground");
+	EXPECT_FALSE(verdict.trialOutlineValid);
+	EXPECT_EQ(verdict.modifyReason, "not on buildable ground");
 	EXPECT_FALSE(drawing->status().valid);
 	EXPECT_EQ(drawing->status().message, "not on buildable ground");
-	clickToClose({4.0F, kCreekY - 2.0F});
-	EXPECT_EQ(lastToast(), "Can't edit foundation: not on buildable ground");
-	EXPECT_EQ(drawing->status().pointCount, 4);
+	click({14.0F, kCreekY - 2.0F});
+	EXPECT_EQ(lastToast(), "Can't modify foundation: not on buildable ground");
+	EXPECT_EQ(drawing->status().pointCount, 3);
 }
 
-// The dev verb's path refuses the same Add, with no tool and no close verdict before it.
-TEST_F(DrawingFordTest, AddAcrossTheCreekIsRefusedThroughTheDevVerb) {
+// The dev verb's path refuses the same addition, with no tool and no close verdict before it.
+TEST_F(DrawingFordTest, AnAdditionAcrossTheCreekIsRefusedThroughTheDevVerb) {
 	hostFoundation(kCreekY - 14.0F, kCreekY - 2.0F);
-	const construction::FoundationId target = drawing->world().foundations().front().id;
-	const world_sim::DrawingSystem::FoundationEditOutcome outcome = drawing->applyFoundationEdit(
-		target,
-		{{4.0F, kCreekY - 2.0F}, {16.0F, kCreekY - 2.0F}, {16.0F, kCreekY + 3.0F}, {4.0F, kCreekY + 3.0F}},
-		construction::FoundationEditMode::Add
+	const construction::FoundationId						target = drawing->world().foundations().front().id;
+	const world_sim::DrawingSystem::FoundationModifyOutcome outcome = drawing->applyModify(
+		target, {{6.0F, kCreekY - 2.0F}, {6.0F, kCreekY + 3.0F}, {14.0F, kCreekY + 3.0F}, {14.0F, kCreekY - 2.0F}}, false
 	);
 	EXPECT_FALSE(outcome.ok);
 	EXPECT_EQ(outcome.reason, "not on buildable ground");
@@ -1296,6 +1293,15 @@ namespace {
 			const glm::vec2 screen = seen.screenOf(meters);
 			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 		}
+		// The pointer at `meters` with Ctrl held or not, and Alt, as GameScene hands over each frame's move.
+		void hoverHolding(glm::vec2 meters, bool ctrl, bool alt = false) {
+			const glm::vec2 screen = seen.screenOf(meters);
+			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, alt, ctrl);
+		}
+		void clickHolding(glm::vec2 meters, bool ctrl, bool alt = false) {
+			const glm::vec2 screen = seen.screenOf(meters);
+			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, alt, ctrl);
+		}
 		// A blueprint foundation, 8 m square, drawn with the tool.
 		construction::FoundationId blueprintFloor() {
 			drawing->activateFoundationTool();
@@ -1313,51 +1319,184 @@ namespace {
 
 } // namespace
 
-TEST_F(DrawingCloseTest, AddOntoABuiltFloorDrawsTheHaloAndPlacesAnExtension) {
+// An addition to a built floor: the chain starts on its edge, takes points outside, and the point
+// back on the edge commits it as an extension blueprint, whose merge once built leaves the outline
+// the strip read. No halo (Modify never closes on its first point), and the tool stays on.
+TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoTheOutline) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	place({{8.0F, 0.0F}, {12.0F, 0.0F}, {12.0F, 8.0F}, {8.0F, 8.0F}});
-	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
-	hover({8.0F, 0.0F});
-	EXPECT_TRUE(drawing->previewVerdict().closeHalo);
+	const geometry::Ring			 before = drawing->world().get(target)->ring;
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	hoverFreeform({8.0F, 6.0F});
+	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_TRUE(drawing->previewVerdict().valid);
-	EXPECT_TRUE(drawing->previewVerdict().editReason.empty());
-	click({8.0F, 0.0F});
+	EXPECT_TRUE(drawing->previewVerdict().modifyReason.empty());
+	EXPECT_TRUE(drawing->pointerPreview().trialOutline);
+	EXPECT_NEAR(drawing->status().areaSquareMeters, 80.0F, 1e-3F);
+	EXPECT_NEAR(drawing->status().areaDeltaSquareMeters, 16.0F, 1e-3F);
+	place({{8.0F, 6.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 0) << lastToast();
 	EXPECT_EQ(toasts.back().first, "Extension placed") << lastToast();
+	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::FoundationModify) << "each commit is one change; the tool stays on";
+
+	const construction::FoundationId extension = drawing->world().pendingExtensionOf(target);
+	ASSERT_NE(extension, construction::kInvalidFoundation);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(extension), 16.0F, 1e-3F);
+	EXPECT_EQ(drawing->world().get(target)->ring, before) << "the built outline is never touched for the extension";
+	drawing->world().setState(extension, construction::FoundationState::Built);
+	EXPECT_NE(drawing->mergeExtension(extension), ecs::kInvalidEntity);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, 1e-3F);
+	EXPECT_EQ(drawing->world().get(target)->ring.size(), 8U) << "no corner left on a straight line";
 }
 
-TEST_F(DrawingCloseTest, AddApartFromTheFloorIsRefused) {
+// A cancelled extension leaves the built foundation as it was, corner for corner.
+TEST_F(DrawingCloseTest, ACancelledExtensionLeavesTheBuiltFoundationAsItWas) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	place({{20.0F, 0.0F}, {24.0F, 0.0F}, {24.0F, 4.0F}});
+	const geometry::Ring			 before = drawing->world().get(target)->ring;
+	drawing->activateModifyTool(target);
+	// Round the corner (8, 8), one end 0.6 m from it.
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 12.0F}, {7.4F, 12.0F}, {7.4F, 8.0F}});
+	ASSERT_EQ(toasts.back().first, "Extension placed") << lastToast();
+	const construction::FoundationId extension = drawing->world().pendingExtensionOf(target);
+	ASSERT_NE(extension, construction::kInvalidFoundation);
+	ASSERT_TRUE(drawing->world().removeFoundation(extension));
+	EXPECT_EQ(drawing->world().get(target)->ring, before);
+
+	drawing->setSubtractToggle(false);
+	place({{8.0F, 4.0F}, {10.0F, 4.0F}, {10.0F, 6.0F}, {8.0F, 6.0F}});
+	EXPECT_EQ(toasts.back().first, "Extension placed") << "a later addition on that stretch: " << lastToast();
+}
+
+// An end on the edge within the minimum vertex spacing of a corner lands on the corner, so the
+// outline never has two points too close together there.
+TEST_F(DrawingCloseTest, AnEndBesideACornerLandsOnTheCorner) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	for (const glm::vec2 beside : {glm::vec2{8.0F, 0.3F}, glm::vec2{8.0F, 0.4F}}) {
+		hoverFreeform(beside);
+		ASSERT_TRUE(drawing->snapshot().snap.has_value());
+		EXPECT_NEAR(drawing->snapshot().snap->point.y, 0.0F, 1e-4F) << beside.y;
+		EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	}
+	place({{8.0F, 0.3F}, {12.0F, 0.3F}, {12.0F, 4.0F}, {8.0F, 4.0F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F + 15.4F, 1e-2F) << "the piece runs from the corner (8, 0) to (12, 0.3)";
+}
+
+// A cut straight across through a third point leaves the same four corners a two-point cut does.
+TEST_F(DrawingCloseTest, AStraightCutThroughAThirdPointLeavesNoCornerOnTheLine) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{6.0F, 0.0F}, {6.0F, 4.0F}, {6.0F, 8.0F}});
+	ASSERT_EQ(lastToast(), "Foundation reshaped: area removed");
+	EXPECT_EQ(drawing->world().get(target)->ring.size(), 4U);
+}
+
+// The target goes (demolished, merged away) while Modify is on it: the next move leaves the tool.
+// 40 km out a float's step is about 4 mm, so an end landed just beyond a corner's spacing would come
+// back from its float inside it, or off the edge. The chain keeps the millimetre each end landed on:
+// no landed end is refused, and a chain from one commits.
+TEST_F(DrawingCloseTest, FarFromTheOriginAnEndIsJudgedWhereItLanded) {
+	seen.visibility.setRevealed(true);
+	seen.camera.setPosition({40005.0F, 40000.0F});
+	const auto far = drawing->world().commitFoundation(
+		geometry::Ring{{40000000, 40000000}, {40010000, 40001000}, {40010000, 40010000}, {40000000, 40010000}}, "Wood"
+	);
+	ASSERT_TRUE(far.ok());
+	drawing->spawnBlueprintEntity(far.id);
+	drawing->activateModifyTool(far.id);
+	int refused = 0;
+	for (int millimetres = 480; millimetres <= 540; ++millimetres) {
+		const float along = static_cast<float>(millimetres) / 1000.0F;
+		hoverFreeform({40000.0F + along * 0.995F, 40000.0F + along * 0.0995F});
+		refused += drawing->status().valid ? 0 : 1;
+	}
+	EXPECT_EQ(refused, 0) << "the last refusal: " << drawing->status().message;
+	place({{40002.0F, 40000.2F}, {40002.0F, 39998.0F}, {40005.0F, 39998.0F}, {40005.0F, 40000.5F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
+}
+
+TEST_F(DrawingCloseTest, ModifyLeavesWhenItsTargetGoes) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}});
+	ASSERT_TRUE(drawing->world().removeFoundation(target));
+	hoverFreeform({10.0F, 2.0F});
+	EXPECT_FALSE(drawing->activeTool().has_value());
+}
+
+// Drawn without a snap to within a sliver of another foundation, the addition is refused for the gap.
+TEST_F(DrawingCloseTest, AnAdditionInASliverOfAnotherFoundationIsRefused) {
+	const construction::FoundationId target = blueprintFloor();
+	ASSERT_TRUE(drawing->world()
+					.commitFoundation(std::vector<Foundation::Vec2>{{13.0F, 0.0F}, {17.0F, 0.0F}, {17.0F, 8.0F}, {13.0F, 8.0F}}, "Wood")
+					.ok());
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.5F, 2.0F}, {12.5F, 6.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	hover({20.0F, 0.0F});
-	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	EXPECT_FALSE(drawing->previewVerdict().valid);
-	const std::string reason = drawing->previewVerdict().editReason;
-	EXPECT_FALSE(reason.empty());
-	click({20.0F, 0.0F});
-	EXPECT_EQ(drawing->status().pointCount, 3);
-	EXPECT_EQ(lastToast(), "Can't edit foundation: " + reason);
+	hoverFreeform({8.0F, 6.0F});
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "too close to another foundation");
 }
 
-// At twice the interface size the reason draws twice as large and twice as far off the
-// pointer, and the snap labels keep off the box it draws in.
-TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale) {
+// After an addition changes an edge, a chain starts on the new edge and the outline it judges is the
+// one the addition left; a spike's apex is placed like any other point.
+TEST_F(DrawingCloseTest, AChainOnAnEdgeAnEarlierCommitMadeIsJudgedOnTheNewOutline) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}, {8.0F, 6.0F}});
+	ASSERT_EQ(lastToast(), "Foundation reshaped: area added");
+	place({{12.0F, 3.0F}, {14.0F, 3.0F}, {14.0F, 5.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	hoverFreeform({12.0F, 5.0F});
+	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	place({{12.0F, 5.0F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
+
+	place({{2.0F, 8.0F}});
+	hoverFreeform({3.0F, 9.0F});
+	EXPECT_TRUE(drawing->status().valid) << "the apex: " << drawing->status().message;
+	place({{3.0F, 9.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
+	place({{4.0F, 8.0F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
+}
+
+// The first point must land on the target's edge: off it, the strip and the click refuse it.
+TEST_F(DrawingCloseTest, AFirstPointOffTheEdgeIsRefused) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	place({{20.0F, 0.0F}, {24.0F, 0.0F}, {24.0F, 4.0F}});
-	hoverFreeform({22.0F, 6.0F});
-	ASSERT_FALSE(drawing->previewVerdict().editReason.empty());
+	drawing->activateModifyTool(target);
+	hoverFreeform({20.0F, 0.0F});
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_EQ(drawing->status().message, "start on the foundation's edge");
+	EXPECT_EQ(world_sim::statusHint(drawing->status()).text, "start on the foundation's edge");
+	place({{20.0F, 0.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(lastToast(), "Can't modify foundation: start on the foundation's edge");
+	hoverFreeform({8.0F, 4.0F});
+	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	EXPECT_EQ(world_sim::statusHint(drawing->status()).text, "Start on the foundation's edge");
+}
+
+// A refused commit's reason draws beside the pointer. At twice the interface size it draws twice as
+// large and twice as far off the pointer, and the snap labels keep off the box it draws in.
+TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
+	hoverFreeform({8.0F, 6.0F});
+	ASSERT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from inside");
 
 	constexpr float kUiScale = 2.0F;
 	const auto		measure = [](const std::string& text, float sizePx, world_sim::FeedbackTextWeight /*weight*/) {
 		 return Foundation::Vec2{0.5F * sizePx * static_cast<float>(text.size()), 1.25F * sizePx};
 	};
-	const std::optional<world_sim::DrawingSystem::EditReason> reason = drawing->editReason(kViewportWidth, kViewportHeight, kUiScale, measure);
+	const std::optional<world_sim::DrawingSystem::ModifyReason> reason =
+		drawing->modifyReason(kViewportWidth, kViewportHeight, kUiScale, measure);
 	ASSERT_TRUE(reason.has_value());
-	const glm::vec2 pointer = seen.screenOf({22.0F, 6.0F});
+	const glm::vec2 pointer = seen.screenOf({8.0F, 6.0F});
 	EXPECT_FLOAT_EQ(reason->position.x, pointer.x + 14.0F * kUiScale);
 	EXPECT_FLOAT_EQ(reason->position.y, pointer.y - 22.0F * kUiScale);
 	EXPECT_FLOAT_EQ(reason->textScale, 0.8F * kUiScale);
@@ -1373,61 +1512,205 @@ TEST_F(DrawingCloseTest, TheBoxTheLabelsKeepOffIsWhereTheReasonDrawsAtTheUiScale
 	EXPECT_FLOAT_EQ(input.keepClear->top, reason->position.y);
 	EXPECT_FLOAT_EQ(input.keepClear->right, reason->position.x + drawnSize.x + kShadowPx);
 	EXPECT_FLOAT_EQ(input.keepClear->bottom, reason->position.y + drawnSize.y + kShadowPx);
+	EXPECT_FALSE(input.canClose) << "Modify's chain never closes on its first point";
 }
 
-TEST_F(DrawingCloseTest, AddOntoUnexploredGroundIsRefused) {
+TEST_F(DrawingCloseTest, AnAdditionOntoUnexploredGroundIsRefused) {
 	seen.visibility.revealLanding({60.0F, 0.0F}, 15.0F);
 	const construction::FoundationId target = builtFloor({{20.0F, -5.0F}, {30.0F, -5.0F}, {30.0F, 5.0F}, {20.0F, 5.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	place({{30.0F, -2.0F}, {65.0F, -2.0F}, {65.0F, 2.0F}, {30.0F, 2.0F}});
-	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
-	hover({30.0F, -2.0F});
-	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	EXPECT_FALSE(drawing->previewVerdict().valid);
-	EXPECT_FALSE(drawing->previewVerdict().editOutlineValid);
-	EXPECT_EQ(drawing->previewVerdict().editReason, "the area is unexplored");
-	click({30.0F, -2.0F});
-	EXPECT_EQ(drawing->status().pointCount, 4);
-	EXPECT_EQ(lastToast(), "Can't edit foundation: the area is unexplored");
-}
-
-TEST_F(DrawingCloseTest, SubtractFromABuiltFloorIsRefused) {
-	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Subtract);
-	place({{4.0F, 4.0F}, {12.0F, 4.0F}, {12.0F, 12.0F}});
+	drawing->activateModifyTool(target);
+	place({{30.0F, -2.0F}, {65.0F, -2.0F}, {65.0F, 2.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	hover({4.0F, 4.0F});
+	hover({30.0F, 2.0F});
 	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_FALSE(drawing->previewVerdict().valid);
-	click({4.0F, 4.0F});
+	EXPECT_FALSE(drawing->previewVerdict().trialOutlineValid);
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "the area is unexplored");
+	click({30.0F, 2.0F});
 	EXPECT_EQ(drawing->status().pointCount, 3);
-	EXPECT_EQ(toasts.back().first, "Can't edit foundation") << lastToast();
+	EXPECT_EQ(lastToast(), "Can't modify foundation: the area is unexplored");
 }
 
-TEST_F(DrawingCloseTest, SubtractReachingUnexploredGroundIsRefused) {
-	seen.visibility.revealLanding({60.0F, 0.0F}, 15.0F);
-	const construction::FoundationId target = builtFloor({{20.0F, -5.0F}, {30.0F, -5.0F}, {30.0F, 5.0F}, {20.0F, 5.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Subtract);
-	place({{25.0F, -2.0F}, {65.0F, -2.0F}, {65.0F, 2.0F}, {25.0F, 2.0F}});
-	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
-	hover({25.0F, -2.0F});
-	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	EXPECT_FALSE(drawing->previewVerdict().valid);
-	click({25.0F, -2.0F});
-	EXPECT_EQ(lastToast(), "Can't edit foundation: the area is unexplored");
+// A cut on a built foundation is refused, for now, from the first point: the state alone refuses it.
+TEST_F(DrawingCloseTest, ABuiltCutIsRefusedWithTheInterimText) {
+	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	hoverFreeform({4.0F, 0.0F});
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_EQ(drawing->status().message, "built foundations can't be cut yet");
+	place({{4.0F, 0.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(lastToast(), "Can't modify foundation: built foundations can't be cut yet");
+	drawing->setSubtractToggle(false);
+	hoverFreeform({4.0F, 0.0F});
+	EXPECT_TRUE(drawing->status().valid) << "an addition to it is fine: " << drawing->status().message;
 }
 
-TEST_F(DrawingCloseTest, SubtractFromABlueprintDrawsTheHaloAndReshapesIt) {
+// The side the chain runs on already tells an addition from a cut, so the mode confirms it: points go
+// down on either side, and the commit click refuses a chain on the side the mode doesn't take.
+TEST_F(DrawingCloseTest, TheCommitClickRefusesAChainOnTheSideTheModeDoesNotTake) {
 	const construction::FoundationId target = blueprintFloor();
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Subtract);
-	place({{4.0F, 4.0F}, {12.0F, 4.0F}, {12.0F, 12.0F}, {4.0F, 12.0F}});
-	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
-	hover({4.0F, 4.0F});
-	EXPECT_TRUE(drawing->previewVerdict().closeHalo);
-	EXPECT_TRUE(drawing->previewVerdict().valid);
-	click({4.0F, 4.0F});
+	drawing->activateModifyTool(target);
+	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 2) << "points inside, in Add: " << lastToast();
+	hoverFreeform({8.0F, 4.0F});
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from outside");
+	place({{8.0F, 4.0F}});
+	EXPECT_EQ(lastToast(), "Can't modify foundation: must attach to the foundation from outside");
+	EXPECT_EQ(drawing->status().pointCount, 2);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+
+	ASSERT_TRUE(drawing->cancel());
+	drawing->setSubtractToggle(true);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 2) << "points outside, in Subtract: " << lastToast();
+	hoverFreeform({8.0F, 6.0F});
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from inside");
+}
+
+// A chain that meets the outline anywhere but its two ends never gets the point that would: a
+// point across the outline is refused as it is placed, and a chain ending on its first point
+// attaches at one point. Neither closes on the first point.
+TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	hoverFreeform({6.0F, 6.0F});
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_EQ(drawing->status().message, "crosses the foundation's edge");
+	place({{6.0F, 6.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 3);
+
+	hoverFreeform({8.0F, 2.0F});
+	EXPECT_FALSE(drawing->previewVerdict().closeHalo) << "no close on the first point";
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation at two points");
+	place({{8.0F, 2.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 3);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+}
+
+TEST_F(DrawingCloseTest, ACutFromABlueprintReshapesIt) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
+	hover({8.0F, 4.0F});
+	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
+	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	EXPECT_NEAR(drawing->status().areaSquareMeters, 48.0F, 1e-3F);
+	EXPECT_NEAR(drawing->status().areaDeltaSquareMeters, -16.0F, 1e-3F);
+	click({8.0F, 4.0F});
 	EXPECT_EQ(lastToast(), "Foundation reshaped: area removed");
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+}
+
+// Ctrl's state at the commit click decides. Held at the click, the chain inside cuts; let go before
+// it, the same chain is an addition drawn inside, and refused.
+TEST_F(DrawingCloseTest, CtrlAtTheCommitClickDecides) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	hoverHolding({4.0F, 0.0F}, true);
+	EXPECT_TRUE(drawing->status().modifySubtract);
+	EXPECT_FALSE(drawing->status().subtractToggle) << "Ctrl leaves the toggle as it was";
+	clickHolding({4.0F, 0.0F}, true);
+	clickHolding({4.0F, 4.0F}, true);
+	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
+	hoverHolding({8.0F, 4.0F}, true);
+	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+
+	hoverHolding({8.0F, 4.0F}, false);
+	EXPECT_FALSE(drawing->status().modifySubtract) << "a Ctrl release with the mouse still";
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from outside");
+	clickHolding({8.0F, 4.0F}, false);
+	EXPECT_EQ(lastToast(), "Can't modify foundation: must attach to the foundation from outside");
+	EXPECT_EQ(drawing->status().pointCount, 2);
+
+	clickHolding({8.0F, 4.0F}, true);
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area removed");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+}
+
+// The toggle subtracts without Ctrl, and Ctrl subtracts whatever it shows. It is session state, back
+// on Add each time Modify starts.
+TEST_F(DrawingCloseTest, TheToggleSubtractsAndResetsOnEachEntry) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	hoverHolding({4.0F, 0.0F}, false);
+	EXPECT_FALSE(drawing->status().modifySubtract);
+	EXPECT_EQ(world_sim::statusHint(drawing->status()).text, "Start on the foundation's edge");
+	drawing->setSubtractToggle(true);
+	hoverHolding({4.0F, 0.0F}, false);
+	EXPECT_TRUE(drawing->status().modifySubtract);
+	EXPECT_TRUE(drawing->status().subtractToggle);
+	drawing->setSubtractToggle(false);
+	hoverHolding({4.0F, 0.0F}, true);
+	EXPECT_TRUE(drawing->status().modifySubtract) << "Ctrl, whatever the toggle shows";
+
+	// Picked with the pointer resting on a commit, the verdict follows at once, with no move.
+	drawing->setSubtractToggle(false);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}});
+	hoverFreeform({8.0F, 6.0F});
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	drawing->setSubtractToggle(true);
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "must attach to the foundation from inside");
+	drawing->setSubtractToggle(false);
+	EXPECT_TRUE(drawing->previewVerdict().valid);
+
+	drawing->setSubtractToggle(true);
+	drawing->deactivate();
+	drawing->activateModifyTool(target);
+	EXPECT_FALSE(drawing->status().subtractToggle);
+	EXPECT_FALSE(drawing->status().modifySubtract);
+}
+
+// Ctrl and Alt together are AltGr on many keyboards: neither is read. The mode follows the toggle and
+// the point snaps; Alt alone turns snapping off, Ctrl alone cuts.
+TEST_F(DrawingCloseTest, CtrlAndAltTogetherAreNeitherRead) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	// Off the 0 degree angle step by 0.3 m: snapping puts the point on it, Alt leaves it where it is.
+	const glm::vec2 offTheStep{12.0F, 2.3F};
+	hoverHolding(offTheStep, true, true);
+	EXPECT_FALSE(drawing->status().modifySubtract);
+	ASSERT_TRUE(drawing->snapshot().snap.has_value());
+	EXPECT_NEAR(drawing->snapshot().snap->point.y, 2.0F, 1e-4F) << "snapped onto the angle step";
+	hoverHolding(offTheStep, false, true);
+	EXPECT_NEAR(drawing->snapshot().snap->point.y, 2.3F, 1e-4F) << "Alt alone: the raw pointer";
+	hoverHolding(offTheStep, true, false);
+	EXPECT_TRUE(drawing->status().modifySubtract);
+	EXPECT_NEAR(drawing->snapshot().snap->point.y, 2.0F, 1e-4F);
+}
+
+// Esc drops what is in progress and stays on; with nothing in progress it leaves Modify.
+TEST_F(DrawingCloseTest, EscDropsTheChainThenLeavesModify) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
+	ASSERT_TRUE(drawing->cancel());
+	EXPECT_EQ(drawing->status().pointCount, 0);
+	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::FoundationModify);
+	ASSERT_TRUE(drawing->cancel());
+	EXPECT_FALSE(drawing->activeTool().has_value());
+}
+
+// Each commit is one change: after one, the tool stays on the same target for the next.
+TEST_F(DrawingCloseTest, ModifyStaysOnAfterACommitForTheNextChange) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}, {8.0F, 6.0F}});
+	ASSERT_EQ(lastToast(), "Foundation reshaped: area added");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, 1e-3F);
+	EXPECT_EQ(drawing->activeTool(), world_sim::ToolKind::FoundationModify);
+	drawing->setSubtractToggle(true);
+	place({{0.0F, 2.0F}, {2.0F, 2.0F}, {2.0F, 4.0F}, {0.0F, 4.0F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area removed");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 76.0F, 1e-3F);
 }
 
 // Only the closing segment reaches past what is seen.
@@ -1463,22 +1746,23 @@ TEST_F(DrawingCloseTest, GroundSeenAfterAMoveReachesThePictureOnTheNext) {
 	EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
 }
 
-// An edit's outline reads the target's blueprint, which the memo's key does not cover: work
-// done on the blueprint after the last move takes the halo away on the next one.
+// Modify's commit reads the target's blueprint, which the memo's key does not cover: work done on
+// the blueprint after the last move refuses the commit on the next one.
 TEST_F(DrawingCloseTest, WorkOnTheBlueprintAfterAMoveReachesThePictureOnTheNext) {
 	const construction::FoundationId target = blueprintFloor();
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Subtract);
-	place({{4.0F, 4.0F}, {12.0F, 4.0F}, {12.0F, 12.0F}, {4.0F, 12.0F}});
-	hover({4.0F, 4.0F});
-	ASSERT_TRUE(drawing->previewVerdict().closeHalo);
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
+	hoverFreeform({8.0F, 4.0F});
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
 	const std::uint64_t evaluations = drawing->snapEvaluationCount();
 	auto* blueprint = seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().get(target)->entity);
 	ASSERT_NE(blueprint, nullptr);
 	blueprint->workDone = 1.0F;
-	hover({4.0F, 4.0F});
+	hoverFreeform({8.0F, 4.0F});
 	EXPECT_EQ(drawing->snapEvaluationCount(), evaluations);
-	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
 	EXPECT_FALSE(drawing->previewVerdict().valid);
+	EXPECT_EQ(drawing->status().message, "materials already delivered");
 }
 
 // A foundation committed inside the drawn ring between two hovers at the same spot: the
@@ -1524,26 +1808,22 @@ TEST_F(DrawingCloseTest, TheFoundationRescueRefusesARingThatFailsItsCheck) {
 	EXPECT_EQ(toasts.back().first, "Invalid point") << lastToast();
 }
 
-// The same for an edit: once work on the blueprint makes the Subtract fail, the click refuses
-// the point instead of closing.
-TEST_F(DrawingCloseTest, TheEditRescueRefusesAnEditThatFailsItsCheck) {
-	seen.camera.setZoom(kRescueZoom);
+// A point on the edge commits, so a commit the target refuses is never placed as a point in its
+// stead: the click refuses it and the chain stays as it was.
+TEST_F(DrawingCloseTest, ARefusedCommitIsNeverPlacedAsAPoint) {
 	const construction::FoundationId target = blueprintFloor();
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Subtract);
-	const glm::vec2 firstCorner{4.0F, 4.0F};
-	place({firstCorner, {12.0F, 4.0F}, {12.0F, 12.0F}, {4.0F, 12.0F}});
-	ASSERT_EQ(drawing->status().pointCount, 4) << lastToast();
-	hoverFreeform(firstCorner + kPastTheCatch);
-	ASSERT_TRUE(drawing->previewVerdict().closeHalo) << "the rescue reaches the pointer: " << drawing->status().message;
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
+	hoverFreeform({8.0F, 4.0F});
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
 	auto* blueprint = seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().get(target)->entity);
 	ASSERT_NE(blueprint, nullptr);
 	blueprint->workDone = 1.0F;
-	hoverFreeform(firstCorner + kPastTheCatch);
-	EXPECT_FALSE(drawing->previewVerdict().closeHalo);
-	place({firstCorner + kPastTheCatch});
-	EXPECT_EQ(drawing->status().pointCount, 4);
+	place({{8.0F, 4.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 2);
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
-	EXPECT_EQ(toasts.back().first, "Invalid point") << lastToast();
+	EXPECT_EQ(lastToast(), "Can't modify foundation: materials already delivered");
 }
 
 // The preview's input carries the scene's accent, the registry's merge distance, Alt as the
@@ -2037,34 +2317,31 @@ TEST_F(DrawingStripVerdictTest, AfterBackspaceTheRestNoLongerHidesATooCloseRefus
 	EXPECT_FALSE(drawing->status().message.empty());
 }
 
-// Add and Subtract rest as the Freeform tool does: after each click, the pointer still on the point
-// just placed proposes nothing, the strip and the reason beside the cursor refuse nothing, and a
-// click there places nothing and says nothing. From the third point the outline is the placed
-// points' own. A move of a few centimeters brings the too-close refusal back, with its toast.
-TEST_F(DrawingStripVerdictTest, AnEditPointerOnThePointJustPlacedProposesNothing) {
+// Modify rests as the Freeform tool does: after each click, the pointer still on the point just
+// placed proposes nothing, the strip and the reason beside the cursor refuse nothing, and a click
+// there places nothing and says nothing. A move of a few centimeters brings the too-close refusal
+// back, with its toast.
+TEST_F(DrawingStripVerdictTest, AModifyPointerOnThePointJustPlacedProposesNothing) {
 	const construction::FoundationId target = blueprintFloor();
-	// A triangle across the floor's east edge, its 45 degree tip inside the floor.
-	const glm::vec2 corners[] = {{6.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 8.0F}};
-	for (const construction::FoundationEditMode mode :
-		 {construction::FoundationEditMode::Add, construction::FoundationEditMode::Subtract}) {
-		SCOPED_TRACE(mode == construction::FoundationEditMode::Add ? "Add" : "Subtract");
+	const glm::vec2					 corners[] = {{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}};
+	for (const bool subtract : {false, true}) {
+		SCOPED_TRACE(subtract ? "Subtract" : "Add");
 		toasts.clear();
-		drawing->activateFoundationEditTool(target, mode);
+		drawing->activateModifyTool(target);
+		drawing->setSubtractToggle(subtract);
 		for (const glm::vec2 corner : corners) {
 			const glm::vec2 screen = seen.screenOf(corner);
 			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 			const int placed = drawing->status().pointCount;
 			drawing->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 			expectTheStripReadsThePreview();
-			EXPECT_TRUE(drawing->previewVerdict().editReason.empty()) << drawing->previewVerdict().editReason;
+			EXPECT_TRUE(drawing->previewVerdict().modifyReason.empty()) << drawing->previewVerdict().modifyReason;
 			EXPECT_FALSE(drawing->snapshot().verdict.proposed);
 			drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 			EXPECT_EQ(drawing->status().pointCount, placed);
 		}
 		ASSERT_EQ(drawing->status().pointCount, 3);
 		EXPECT_TRUE(toasts.empty()) << lastToast();
-		EXPECT_TRUE(drawing->pointerPreview().trialOutline);
-		EXPECT_NE(drawing->status().areaDeltaSquareMeters, 0.0F) << "the placed points' outline, valid";
 
 		const glm::vec2 nudged = corners[2] + glm::vec2{0.2F, 0.0F};
 		hoverFreeform(nudged);
@@ -2074,7 +2351,7 @@ TEST_F(DrawingStripVerdictTest, AnEditPointerOnThePointJustPlacedProposesNothing
 		const glm::vec2 screen = seen.screenOf(nudged);
 		drawing->handleClick(screen.x, screen.y, kViewportWidth, kViewportHeight, true);
 		EXPECT_EQ(drawing->status().pointCount, 3);
-		EXPECT_EQ(lastToast(), "Invalid point: points too close");
+		EXPECT_EQ(lastToast(), "Can't modify foundation: points too close");
 	}
 }
 
@@ -2121,13 +2398,16 @@ TEST_F(DrawingStripVerdictTest, AFreeformPointerRestingWhereItsSnapCrowdsAnEarli
 	EXPECT_EQ(lastToast(), "Invalid point: " + drawing->status().message);
 }
 
-// An edit's cursor joins the outline once it is proposed: two points and the pointer on a third.
-TEST_F(DrawingStripVerdictTest, AnEditPointerOffItsTwoPointsDrawsTheTrialOutline) {
+// The trial outline draws once the click would commit: the pointer back on the edge after a point off it.
+TEST_F(DrawingStripVerdictTest, AModifyPointerOnTheEdgeDrawsTheTrialOutline) {
 	const construction::FoundationId target = blueprintFloor();
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	place({{6.0F, 2.0F}, {12.0F, 2.0F}});
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
-	hoverFreeform({12.0F, 8.0F});
+	hoverFreeform({12.0F, 6.0F});
+	EXPECT_FALSE(drawing->pointerPreview().trialOutline);
+	EXPECT_NEAR(drawing->status().areaSquareMeters, 64.0F, 1e-3F) << "the target's own area until then";
+	hoverFreeform({8.0F, 6.0F});
 	EXPECT_TRUE(drawing->pointerPreview().trialOutline);
 }
 
@@ -2151,14 +2431,14 @@ TEST_F(DrawingStripVerdictTest, AWallStripReadsThePreview) {
 	expectTheStripReadsThePreview();
 }
 
-TEST_F(DrawingStripVerdictTest, AnEditStripReadsThePreview) {
+TEST_F(DrawingStripVerdictTest, AModifyStripReadsThePreview) {
 	const construction::FoundationId target = blueprintFloor();
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	const glm::vec2 across{6.0F, 2.0F};
-	place({kThreeCorners[0] + across, kThreeCorners[1] + across, kThreeCorners[2] + across});
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
-	hoverFreeform(kFourthCorner + across);
+	hoverFreeform({8.0F, 6.0F});
 	expectTheStripReadsThePreview();
+	EXPECT_EQ(world_sim::statusHint(drawing->status()).text, "Click the edge to finish");
 }
 
 namespace {
@@ -2188,14 +2468,14 @@ namespace {
 			}
 		}
 
-		// Nothing the pointer proposed shows: no halo, no red marker, no edit reason, nothing drawn
+		// Nothing the pointer proposed shows: no halo, no red marker, no Modify reason, nothing drawn
 		// that follows the pointer, and the strip refuses nothing, so it shows the tool's hint.
 		void expectNothingProposed() {
 			const world_sim::DrawingSystem::PreviewVerdict verdict = drawing->previewVerdict();
 			EXPECT_TRUE(verdict.valid);
 			EXPECT_FALSE(verdict.closeHalo);
 			EXPECT_FALSE(verdict.markerInvalid);
-			EXPECT_TRUE(verdict.editReason.empty()) << verdict.editReason;
+			EXPECT_TRUE(verdict.modifyReason.empty()) << verdict.modifyReason;
 			const world_sim::DrawingSystem::PointerPreview preview = drawing->pointerPreview();
 			EXPECT_FALSE(preview.snapFeedback);
 			EXPECT_FALSE(preview.trialOutline);
@@ -2212,7 +2492,7 @@ namespace {
 			out << "strip " << status.valid << " '" << status.message << "' points " << status.pointCount << " area "
 				<< status.areaSquareMeters << " delta " << status.areaDeltaSquareMeters << " segment " << status.segmentLengthMeters
 				<< " total " << status.totalLengthMeters << "; preview " << verdict.valid << verdict.closeHalo << verdict.markerInvalid
-				<< verdict.editOutlineValid << " '" << verdict.editReason << "' drawn " << preview.snapFeedback << preview.trialOutline
+				<< verdict.trialOutlineValid << " '" << verdict.modifyReason << "' drawn " << preview.snapFeedback << preview.trialOutline
 				<< preview.openingGhost;
 			return out.str();
 		}
@@ -2223,17 +2503,16 @@ namespace {
 } // namespace
 
 // Each tool with the pointer on a refused spot, then paused: the refusal goes with the pointer, and
-// so do the snap feedback, an edit's trial outline, and the opening ghost.
+// so do the snap feedback, Modify's trial outline, and the opening ghost.
 TEST_F(DrawingPauseTest, APausedToolProposesNothing) {
 	{
-		SCOPED_TRACE("Add");
+		SCOPED_TRACE("Modify");
 		const construction::FoundationId target = blueprintFloor();
-		drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-		place({{6.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 5.0F}});
-		hoverFreeform({7.0F, 6.0F});
+		drawing->activateModifyTool(target);
+		place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 5.0F}});
+		hoverFreeform({8.0F, 5.0F});
 		ASSERT_TRUE(drawing->pointerPreview().trialOutline) << lastToast();
-		click({12.0F, 5.0F});
-		hover({12.0F, 5.0F});
+		hoverFreeform({6.0F, 6.0F});
 		ASSERT_FALSE(drawing->status().valid);
 		drawing->pause();
 		expectNothingProposed();
@@ -2299,9 +2578,9 @@ TEST_F(DrawingPauseTest, APauseOnAClosingSpotLeavesNoHaloAndNoRedMarker) {
 	{
 		SCOPED_TRACE("a refused close");
 		const construction::FoundationId target = builtFloor({{0.0F, 20.0F}, {8.0F, 20.0F}, {8.0F, 28.0F}, {0.0F, 28.0F}});
-		drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-		place({{20.0F, 20.0F}, {24.0F, 20.0F}, {24.0F, 24.0F}});
-		hover({20.0F, 20.0F});
+		drawing->activateModifyTool(target);
+		place({{8.0F, 22.0F}, {12.0F, 22.0F}, {12.0F, 26.0F}});
+		hoverFreeform({8.0F, 22.0F});
 		ASSERT_TRUE(drawing->previewVerdict().markerInvalid) << lastToast();
 		drawing->pause();
 		expectNothingProposed();
@@ -2313,13 +2592,14 @@ TEST_F(DrawingPauseTest, APauseOnAClosingSpotLeavesNoHaloAndNoRedMarker) {
 TEST_F(DrawingPauseTest, AToolStartsPausedUntilItsFirstMove) {
 	const construction::FoundationId target = blueprintFloor();
 	buildAcrossTheEdge();
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	place({{6.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 5.0F}});
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 5.0F}});
+	hoverFreeform({8.0F, 5.0F});
+	ASSERT_TRUE(drawing->pointerPreview().trialOutline);
 	hoverFreeform({12.2F, 5.0F});
 	ASSERT_FALSE(drawing->status().valid);
-	ASSERT_TRUE(drawing->pointerPreview().trialOutline);
 	{
-		SCOPED_TRACE("Door, after Add");
+		SCOPED_TRACE("Door, after Modify");
 		drawing->activateOpeningTool("Door");
 		expectNothingProposed();
 		EXPECT_FALSE(drawing->status().valid) << "the strip's hint to hover a wall, not a refusal";
@@ -2354,8 +2634,8 @@ TEST_F(DrawingPauseTest, AToolStartsPausedUntilItsFirstMove) {
 	hover({1.0F, 1.0F});
 	ASSERT_FALSE(drawing->status().valid);
 	{
-		SCOPED_TRACE("Add, after Rectangle");
-		drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
+		SCOPED_TRACE("Modify, after Rectangle");
+		drawing->activateModifyTool(target);
 		expectNothingProposed();
 		EXPECT_TRUE(drawing->status().valid);
 	}
@@ -2442,17 +2722,15 @@ TEST_F(DrawingPauseTest, ResumingAtTheSamePointerRestoresTheProposal) {
 				 click({-21.0F, -22.0F});
 			 },
 		 .pointer = {-21.0F, -19.0F}},
-		{.name = "Add",
+		{.name = "Modify on its commit",
 		 .start =
 			 [this, target] {
-				 drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-				 place({{8.0F, 20.0F}, {12.0F, 20.0F}, {12.0F, 28.0F}});
+				 drawing->activateModifyTool(target);
+				 place({{8.0F, 22.0F}, {12.0F, 22.0F}, {12.0F, 26.0F}});
 			 },
-		 .pointer = {9.0F, 30.0F},
+		 .pointer = {8.0F, 26.0F},
 		 .freeform = true},
-		{.name = "Door",
-		 .start = [this] { drawing->activateOpeningTool("Door"); },
-		 .pointer = {55.0F, 0.0F}},
+		{.name = "Door", .start = [this] { drawing->activateOpeningTool("Door"); }, .pointer = {55.0F, 0.0F}},
 		{.name = "Rectangle",
 		 .start =
 			 [this] {
@@ -2948,12 +3226,12 @@ TEST_F(DrawingSnapshotTest, WithNoToolOnlyWhatIsMeaningfulThenIsReportedWhatever
 		EXPECT_FALSE(shot.tool.has_value());
 		EXPECT_FALSE(shot.status.active);
 		EXPECT_FALSE(shot.status.wall);
-		EXPECT_FALSE(shot.status.foundationEdit);
-		EXPECT_FALSE(shot.status.opening);
-		EXPECT_TRUE(shot.status.thicknessPreset.empty());
-		EXPECT_TRUE(shot.status.editLabel.empty());
-		EXPECT_TRUE(shot.status.openingType.empty());
-		EXPECT_FLOAT_EQ(shot.status.segmentLengthMeters, 0.0F);
+		  EXPECT_FALSE(shot.status.modify);
+		  EXPECT_FALSE(shot.status.opening);
+		  EXPECT_TRUE(shot.status.thicknessPreset.empty());
+		  EXPECT_FALSE(shot.status.subtractToggle);
+		  EXPECT_TRUE(shot.status.openingType.empty());
+		  EXPECT_FLOAT_EQ(shot.status.segmentLengthMeters, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.wallCost, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.wallWork, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.areaDeltaSquareMeters, 0.0F);
@@ -2968,8 +3246,9 @@ TEST_F(DrawingSnapshotTest, WithNoToolOnlyWhatIsMeaningfulThenIsReportedWhatever
 		expectNoToolExtras();
 	}
 	{
-		SCOPED_TRACE("after an edit");
-		drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
+		SCOPED_TRACE("after Modify");
+		drawing->activateModifyTool(target);
+		drawing->setSubtractToggle(true);
 		hover({2.0F, 2.0F});
 		drawing->deactivate();
 		expectNoToolExtras();
@@ -3132,46 +3411,46 @@ TEST_F(DrawingOpeningSnapshotTest, ThePointerIsReportedBeforeTheWallSnapsIt) {
 	EXPECT_NEAR(shot.openingSnap->point.y, -26.0F, 1e-3F);
 }
 
-TEST_F(DrawingSnapshotTest, AnAddThatClosesAValidShapeReportsItsTargetModeAndTheAreaItAdds) {
+TEST_F(DrawingSnapshotTest, AModifyCommitReportsItsTargetModeAndTheAreaItAdds) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	place({{8.0F, 0.0F}, {12.0F, 0.0F}, {12.0F, 8.0F}, {8.0F, 8.0F}});
-	hover({8.0F, 0.0F});
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
+	hover({8.0F, 6.0F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
-	EXPECT_EQ(shot.tool, world_sim::ToolKind::FoundationEdit);
-	EXPECT_EQ(shot.editTarget, target);
-	EXPECT_EQ(shot.editMode, construction::FoundationEditMode::Add);
+	EXPECT_EQ(shot.tool, world_sim::ToolKind::FoundationModify);
+	EXPECT_EQ(shot.modifyTarget, target);
+	EXPECT_FALSE(shot.modifySubtract);
 	ASSERT_TRUE(shot.snap.has_value());
-	EXPECT_TRUE(shot.snap->closesShape);
+	EXPECT_TRUE(shot.snap->closesShape) << "the next click commits";
 	EXPECT_TRUE(shot.verdict.valid) << shot.verdict.reason;
-	EXPECT_TRUE(shot.status.foundationEdit);
-	EXPECT_GT(shot.status.areaDeltaSquareMeters, 0.0F);
+	EXPECT_TRUE(shot.status.modify);
+	EXPECT_NEAR(shot.status.areaDeltaSquareMeters, 16.0F, 1e-3F);
 }
 
-TEST_F(DrawingSnapshotTest, AnAddApartFromTheFloorReportsTheReasonItIsRefused) {
+TEST_F(DrawingSnapshotTest, AModifyChainEndingOnItsFirstPointReportsTheReasonItIsRefused) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Add);
-	place({{20.0F, 0.0F}, {24.0F, 0.0F}, {24.0F, 4.0F}});
-	hover({20.0F, 0.0F});
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
+	hover({8.0F, 2.0F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
-	EXPECT_EQ(shot.editMode, construction::FoundationEditMode::Add);
+	EXPECT_FALSE(shot.modifySubtract);
 	ASSERT_TRUE(shot.snap.has_value());
 	EXPECT_TRUE(shot.snap->closesShape);
 	EXPECT_FALSE(shot.verdict.valid);
-	EXPECT_FALSE(shot.verdict.reason.empty());
-	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().editReason);
+	EXPECT_EQ(shot.verdict.reason, "must attach to the foundation at two points");
+	EXPECT_EQ(shot.verdict.reason, drawing->previewVerdict().modifyReason);
 }
 
-TEST_F(DrawingSnapshotTest, ASubtractFromABuiltFloorReportsItsModeAndTheReasonItIsRefused) {
+TEST_F(DrawingSnapshotTest, ABuiltCutReportsItsModeAndTheReasonItIsRefused) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
-	drawing->activateFoundationEditTool(target, construction::FoundationEditMode::Subtract);
-	place({{4.0F, 4.0F}, {12.0F, 4.0F}, {12.0F, 12.0F}});
-	hover({4.0F, 4.0F});
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	hover({4.0F, 0.0F});
 	const world_sim::DrawingSnapshot shot = drawing->snapshot();
-	EXPECT_EQ(shot.editTarget, target);
-	EXPECT_EQ(shot.editMode, construction::FoundationEditMode::Subtract);
+	EXPECT_EQ(shot.modifyTarget, target);
+	EXPECT_TRUE(shot.modifySubtract);
 	EXPECT_FALSE(shot.verdict.valid);
-	EXPECT_FALSE(shot.verdict.reason.empty());
+	EXPECT_EQ(shot.verdict.reason, "built foundations can't be cut yet");
 	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
 }
 

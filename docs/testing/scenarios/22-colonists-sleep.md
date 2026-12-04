@@ -59,7 +59,7 @@ Fresh launch. Note Bob's position as `BX, BY`, and pick spots with `/api/dev/gro
 24. Set `time?speed=1`.
 25. Click the crate in the world: its panel shows Straw Bed, "Packaged (ready to place)", and a Place button.
 26. Click Place: `what=placement` reads `placing`, `def` `StrawBed`.
-27. Move the pointer to open ground and click: Bob carries the crate there and sets it up (the log reads "Completed PlacePackaged action"), and `what=placement` lists the bed at the new spot with `useAreas`.
+27. Move the pointer to open ground and click: Bob carries the crate there and sets it up (the log reads "Completed place_packaged action"), and `what=placement` lists the bed at the new spot with `useAreas`.
 28. Open Production and click Sleeping Spot: `what=placement` reads `placing`, `def` `SleepingSpot`.
 29. Click open ground about 20 m from the bed: `what=placement` lists a `SleepingSpot` at once, with no crate and no colonist work.
 30. Teleport Bob to stand 2 m from the bed's front (`/api/dev/teleport?colonist=<id>&to=<x>,<y>`).

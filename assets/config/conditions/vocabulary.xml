@@ -93,6 +93,8 @@
     <Parameter type="Symbol" symbols="task"/>
   </Term>
   <Term name="mid_craft" result="Truth"/>
+  <!-- The edible units in the pack, which an action that consumes eats from. -->
+  <Term name="carried_food" result="Number"/>
   <Term name="hours_worked" result="Number">
     <Parameter type="Number"/>
   </Term>

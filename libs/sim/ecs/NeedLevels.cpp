@@ -41,13 +41,6 @@ namespace ecs {
 				.moodCost = need.moodCost.value_or(0.0F),
 			});
 		}
-		for (const NeedType actionable : NeedsComponent::kActionableNeeds) {
-			if (loadedList->typeSlots[static_cast<std::size_t>(actionable)] == kNoNeedSlot) {
-				errors.push_back(
-					where + "has no need \"" + needIdOf(actionable) + "\", which the hand-written needs code meets for every colonist"
-				);
-			}
-		}
 		if (errors.empty()) {
 			list = std::move(loadedList);
 		}

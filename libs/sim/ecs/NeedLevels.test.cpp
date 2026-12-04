@@ -146,14 +146,12 @@ namespace ecs::test {
 		const assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 
-		// A need the hand-written code does not name (mojo), or one it names but does not meet (energy, hygiene,
-		// temperature, digestion), may be there or not; a need it meets for every colonist may not be missing.
+		// Any need may be there or not, hunger included: the load requires no need of a creature.
 		NeedLevels levels;
 		EXPECT_EQ(
 			levels.load(loaded.library, "Beast"),
 			(std::vector<std::string>{
 				"[creatures] Beast: need \"thirst\" <drains> has <rate> rows, which the sim does not evaluate",
-				"[creatures] Beast: has no need \"hunger\", which the hand-written needs code meets for every colonist",
 			})
 		);
 		EXPECT_FALSE(levels.loaded()) << "nothing is kept when there are errors";
@@ -217,8 +215,8 @@ namespace ecs::test {
 		EXPECT_TRUE(needs.at(last).isCritical()) << "written through the need type, read through the slot";
 
 		Task& relieving = world.addComponent<Task>(beast);
-		relieving.type = TaskType::FulfillNeed;
-		relieving.needToFulfill = NeedType::Digestion;
+		relieving.type = TaskType::Chain;
+		relieving.chain.needs = needs.bitOf(NeedType::Digestion);
 		relieving.instanceId = 1;
 		const uint8_t idle = assets::PriorityConfig::Get().decisionRungs().idle;
 		relieving.priorityTier = static_cast<uint8_t>(idle == 0 ? 1 : 0);
@@ -230,7 +228,7 @@ namespace ecs::test {
 		EXPECT_EQ(holder->needs, NeedMask{0x8000}) << "the last slot is the mask's top bit";
 	}
 
-	// A need the hand-written needs code names but does not meet may be missing.
+	// A need NeedType names may be missing.
 	TEST(NeedLevels, ACreatureWithoutTemperatureLoads) {
 		const testing::SyntheticEntries entries("need-levels", testing::SyntheticEntryOptions{.creatures = {"Beast"}});
 		std::string						 living(kEveryNeed);
@@ -299,7 +297,7 @@ namespace ecs::test {
 		const NeedLevel& wonder = list.back();
 		EXPECT_EQ(wonder.name, "wonder");
 		EXPECT_EQ(wonder.label, "Wonder");
-		EXPECT_EQ(wonder.type, NeedType::Count) << "the hand-written needs code names no mod's need";
+		EXPECT_EQ(wonder.type, NeedType::Count) << "NeedType names no mod's need";
 		EXPECT_EQ(wonder.thresholds, (NeedLevels::Thresholds{40.0F, 20.0F, 5.0F}));
 		EXPECT_EQ(wonder.drain, 0.02F);
 		EXPECT_EQ(wonder.moodCost, 12.0F);
@@ -333,7 +331,9 @@ namespace ecs::test {
 		conditions::ConditionVocabulary		  vocabulary;
 		std::vector<assets::ConditionKindDef> kinds;
 		ASSERT_EQ(
-			loadConditionVocabulary(vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), {}, loaded.library.needIds),
+			loadConditionVocabulary(
+				vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), testing::shippedChainIds(), loaded.library.needIds
+			),
 			std::vector<std::string>{}
 		);
 		const conditions::ParseResult parsed = vocabulary.parse("need(wonder) < 5");

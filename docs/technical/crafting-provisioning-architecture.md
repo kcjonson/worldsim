@@ -33,7 +33,7 @@ stayed in the hauler's pack and the craft consumed them from the colonist's inve
 There is exactly one provisioning path. The keep-in-pack deposit path and its idempotent-credit
 bookkeeping were deleted (One Path Rule), as was the legacy `TaskType::Gather` craft-provisioning
 path and the dead harvest-to-haul dependency mechanism (`WaitingForItems` / `dependsOnGoalId` /
-`notifyGoalCompleted`). Food gathering (`FulfillNeed`) is a separate path and untouched.
+`notifyGoalCompleted`). Food gathering (the eating behavior's `gather_food` chain) is a separate path.
 
 ## 2. The metered-deposit / no-leftover invariant
 
@@ -106,6 +106,36 @@ one child per way of getting it, re-resolved on every poll:
   whatever the two trips,
 - **neither** to a `NoSource` "waiting (none found)" need that re-resolves to Cut/Haul once a
   colonist discovers a source (`GoalStatus::NoSource`).
+
+**What the player is told:** the crafting dialog and the station's panel answer from one reading of
+the colony (`collectObtainableMaterials` in `CraftingAdapter`), taken again every refresh, so an
+open dialog follows it. An input is obtainable when it is
+
+- in any inventory, the station's own store included,
+- a loose pile a colony member remembers, or
+- the yield of a harvestable that one colony member both remembers and holds the tool to cut, in a
+  hand, on the belt, or in the pack (`inventoryHoldsToolType` on that member's inventory). These are
+  the memory and inventory `WorkSources` reads for the colonist deciding a cut, so a tree one
+  colonist knows and an axe another carries are no source, and neither is a harvestable a human
+  outside the colony remembers or a tool such a human holds. Colonists never fetch a tool, so one in
+  a storage container or on the ground unblocks nothing.
+
+Stock is counted in every inventory, a human outside the colony's included.
+
+The reading does not ask what changes from one decision to the next: whether the yield fits what the
+colonist can carry, whether he can reach the thing, and whether it is regrowing or claimed.
+
+An input known only through harvestables whose tool the colonists who know them do not carry reads
+as blocked with the tool's type: "6x Wood [no Axe]" in the dialog, and on the panel "Blocked: needs
+a tool" with "Wood: Axe" under "Needs a tool nobody is carrying". One with no known source reads
+"[X]" and "Blocked: no materials found nearby". In the dialog's queue the job at the head stands
+under the same "Blocked: ..." words with no progress bar, where a job that can be provisioned stands
+under "In Progress:". The Harvest goal stays open while a source is known; a colonist without the
+tool is not offered it.
+
+A recipe's work time in the dialog is its craft action's duration (`jobWorkSeconds`) written as game
+time, the way the thought log writes a duration: an action second is a game minute, and work that
+takes any time reads as a minute at least.
 
 **The cut carries itself in:** a harvestable input's Harvest goal needs no carry-in goal; when a cut lands
 the harvest task converts in place into its deposit leg (`ActionSystem::carryHarvestIn`), so the

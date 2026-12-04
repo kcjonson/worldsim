@@ -67,10 +67,9 @@ namespace ecs {
 
 	uint32_t ActionSystem::carriedForChain(const ChainActor& actor, uint32_t item) const {
 		const auto&	   registry = assets::AssetRegistry::Get();
-		const auto*	   def = registry.getDefinitionById(item);
 		const uint32_t held = ecs::availableQuantity(actor.inventory, registry.getDefName(item));
 		const uint64_t root = actor.task.chain.goal.rootGoalId;
-		return root != 0 ? cargoToward(actor.task, root, item, held, def != nullptr && def->isEdible()) : held;
+		return root != 0 ? cargoToward(actor.task, root, item, held, carriedAsOwn(registry.getDefinitionById(item))) : held;
 	}
 
 	ActionSystem::DoStart ActionSystem::startChainAction(const ChainActor& actor, const assets::DoStep& step, ChainLift& alreadyHeld) {
@@ -90,6 +89,13 @@ namespace ecs {
 				LOG_DEBUG(Engine, "[Chain] No member of action group %s acts on its target", named.id.c_str());
 				return DoStart::Refused;
 			}
+		}
+		// An action that works on a packaged thing starts on nothing else, so a chain naming it never takes a plain item.
+		const std::optional<assets::ActionTarget>& worksOn = chainWiring.library->actions[handle.index].on;
+		if (worksOn.has_value() && worksOn->kind == assets::ActionTarget::Kind::Packaged &&
+			(target.entity == kInvalidEntity || !world->hasComponent<Packaged>(target.entity))) {
+			LOG_DEBUG(Engine, "[Chain] %s works on a packaged thing, and its target is none", chainWiring.library->actions[handle.index].id.c_str());
+			return DoStart::Refused;
 		}
 		const ActionValues& values = actionEntries.of(handle);
 		Action				started = Action::fromEntry(ActionType::Chain, values);
@@ -345,13 +351,14 @@ namespace ecs {
 			LOG_DEBUG(Engine, "[Chain] Its craft's station has no job it can make now");
 			return false;
 		}
-		started.duration = ready->workAmount / assets::kJobWorkTicksPerSecond;
+		started.duration = assets::jobWorkSeconds(ready->workAmount);
 		started.effect = std::move(ready->effect);
 		return true;
 	}
 
 	bool ActionSystem::buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started) {
-		// The packaged thing it carries, else the option's target when that is a packaged thing, else the step's own.
+		// The packaged thing it carries, else the option's target when that is a packaged thing, else the step's own. One
+		// it carries is put down even when it is no longer packaged, so its hands are let go of it (applyInstall).
 		const auto packagedAt = [this](EntityID entity) {
 			return entity != kInvalidEntity && world->hasComponent<Packaged>(entity);
 		};
@@ -364,14 +371,17 @@ namespace ecs {
 		} else if (packagedAt(target.entity)) {
 			placing = target.entity;
 		}
-		const auto* package = placing != kInvalidEntity ? world->getComponent<Packaged>(placing) : nullptr;
-		if (package == nullptr || !package->targetPosition.has_value()) {
-			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing with a placement");
+		// At the placement the option took (its destination), position and turn together, so a thing given another spot
+		// since is installed at one of them, never half of each.
+		const ChainTarget& destination = actor.task.chain.destination;
+		if (placing == kInvalidEntity || !destination.resolved()) {
+			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing, or no placement to put it at");
 			return false;
 		}
 		PlacePackagedEffect place;
 		place.packagedEntityId = static_cast<uint64_t>(placing);
-		place.targetPosition = *package->targetPosition;
+		place.targetPosition = destination.position;
+		place.targetRotation = destination.turn;
 		started.targetPosition = place.targetPosition;
 		started.effect = place;
 		return true;

@@ -11,22 +11,27 @@ old code for a path in the same change that moves it.
 
 All of it is on `main` and on this branch.
 
-- Needs: `NeedType` (eight values, the old loop's handle), `NeedsComponent` and
-  `kActionableNeeds` (Hunger alone since tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and
-  Energy out). Since ticket 16 each need is a
+- Needs: `NeedType` (eight values, the shipped needs by name) and `NeedsComponent`. Ticket 24 deleted `kActionableNeeds`
+  (Hunger was its last need, after tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and Energy
+  out), with the load's both-owners check, `NeedLevels`' refusal of a human lacking one of them, and `actsOn`'s
+  hand-written half: no hand-written code meets a need. Its second change deleted `TaskType::FulfillNeed`, the
+  `Task::need*` fields, `EvaluatedOption`'s stored-food fields, `NeedsComponent::hunger`, and the `fulfill_need` name
+  `current_task` took; a claim holder's needs are its chain's alone. `NeedType` stays: tied need options rank, and a
+  chain several needs name is shown, in its order (`EvaluatedOption::needType`). Ticket 44 deletes it, after
+  replacing that order with a stated rule the owner signs off. Since ticket 24 Hunger's `<satisfiedBy>` rows are
+  `human/eat_from_pack` and `human/fetch_food`, and gathering food is the eating behavior's `<idle>` row
+  (`human/gather_food`). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
   has a `<satisfiedBy>` (`human/enjoy_nature`), since ticket 19 Hygiene's (`human/wash_at_water`), since
   ticket 20 Thirst's (`common/drink_at_water`), since ticket 21 Bladder's and Digestion's (`human/relieve_bladder`
   and `human/relieve_bowels`, and `human/relieve_both` under each while the other seeks too), and since ticket 22
-  Energy's (`human/sleep`, a bed before the ground), and a
-  need both a `<satisfiedBy>` row and `kActionableNeeds` name is a load error (`resolveChainEntries`);
-  each mood cost is a
+  Energy's (`human/sleep`, a bed before the ground); each mood cost is a
   `<moodCost>` row of the human's `<creature>` block. Since ticket 18 `NeedLevels` reads the human's needs
   into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
   thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
   dropdown go over the list, a mod's need included; an action may restore any loaded need; masks are a bit
   per slot; a need chain's nearest-of round widens by the query of the `go` it first reaches; and each
-  `NeedType` resolves at load to its slot, the human lacking one of `kActionableNeeds` a load error.
+  `NeedType` resolves at load to its slot.
   `kNeedLabels` and `needLabel` are gone. Before ticket 16 the decay rates were literals in
   `libs/sim/ecs/components/Needs.cpp` and the thresholds and costs were in
   `assets/world/creatures/Human/needs.xml` (PR 506, WOR-1055, replaced `mood.xml`'s averaged
@@ -36,20 +41,35 @@ All of it is on `main` and on this branch.
   found by root element (`mood.xml`, `memory.xml`, `traits.xml`, `attributes.xml`). Code names
   the definition `"Human"` in `ColonyMembership.h` (`kHumanDefinition`, the spawned `Appearance` and the
   `colonist` kind), in `GameConfig.cpp`, and in the facing variants.
-- Options: `AIDecisionSystem.cpp` (about 4,000 lines). The Hunger option and its food search (about lines 2,560 to
-  2,930, with the gather-food option built beside it; ticket 22 deleted the needs loop's other needs and
-  `needToCapability`), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted `findToiletLocation`, whose grid
-  and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`, `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
-  `evaluateDeconstructOptions`, `evaluatePlacePackagedOptions`, the craft station options, wander,
+- Options: `AIDecisionSystem.cpp` (about 3,800 lines; ticket 24 deleted the Hunger option, its food search, and the
+  gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
+  `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
+  `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
+  `evaluateDeconstructOptions`, the craft station options,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownUnplacedFurniture`.
+  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 33 moved placing a packaged thing to the `place_packaged`
+  work entry (`assets/config/work/placing.xml`, the first `<work>` entry shipped), whose option `offerWork` makes from
+  `BuildGoalSystem`'s placement goals, now kept up every frame; it deleted `evaluatePlacePackagedOptions`,
+  `startPlacePackagedAction`, `TaskType::PlacePackaged` with its `place*` fields and `chainStep` use, the
+  `PickupPackaged` and `PlacePackaged` factories and action types, `SharedWork::packages`, and
+  `setDownUnplacedFurniture`, whose place the set-down hands rule `setDownCarriedPackage` takes, run at any selection; the `work`
+  task group's `place_packaged` names the chain. Ticket 30 deleted the wander option, `generateWanderTarget`, and
+  `TaskType::Wander` (with its `current_task` name `wander`): wandering is `common/wandering`'s idle row, which the
+  human includes last, so it ranks below gathering food. An idle row whose chain walks first to a place its query draws
+  around the creature (`firstGoDrawsAPlace`) is the engine's wander: it is not offered while a nav system has no mesh,
+  scores 0, is no option when no drawn point fits, decides every frame while it walks, keeps its point (asking nav
+  nothing) unless its route failed or waits on ground still to be meshed, leaves no verdict on a failed point, and its
+  walk ends where the movement does. With no option at all the colonist holds with no task, its reason "Waiting for the
+  area to settle", and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
+  idle outcome (an idle row's chain or the hold).
 - Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
   (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
   and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
   ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), and since ticket 22
   `human/sleep` (labelled Sleep; from the choice of its chain until it ends `Task::boundForSleep` is set, which
-  `ClaimIndex::addSuspended` reads), runs only as a chain's
+  `ClaimIndex::addSuspended` reads), and since ticket 24 `human/eat` (labelled Eat) and the `take` group (`harvest`,
+  `pickup` labelled Pickup, `withdraw`), runs only as a chain's
   `do`, with no
   factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
   error without one), which the task list's action line shows. The line shows a hand-written action by
@@ -57,10 +77,18 @@ All of it is on `main` and on this branch.
   the type name the line reads today, and the type names retire as the paths move.
 - Food services: since ticket 23, `FoodServices.{h,cpp}` holds `mealUnits` (the meal amount),
   `sourceAvailability` (what a pile or storage container has left for one taker, and the free-before-held line), and
-  `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback), and
-  `components/MemoryQueries.h` holds `NearestOfRound` (a need's nearest-of request filled with the
-  survivors of its search). The hunger code calls all four, the query evaluator the first two, and the
-  chain runner's meal takes `makeRoomToEat`.
+  `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback). Since ticket 24 it
+  holds `mealShortfall` too (what a meal for the needs a chain serves is sized to), the query evaluator calls
+  `mealUnits` and `sourceAvailability`, the chain runner's meal takes `makeRoomToEat`, and the decision resizes a
+  meal its running chain walks to at each decision (`AIDecisionSystem::resizeMeal`). `NearestOfRound` and the
+  hand-written search's helpers in `components/MemoryQueries.h` are gone; it holds `kNearestOfCount` alone.
+- Work services: since ticket 36, `WorkServices.{h,cpp}` holds the `for_goal` amount (`netOfOwnCargo`, what a root
+  wants of him net of his own cargo, and `forGoalAmount` over `ForGoalBounds`, the smallest of the need, the source's
+  share or most per cut, the destination's room, and what one take lifts), the `carried` amount (`carriedToward`, his
+  cargo toward a root, and `carriedAmount`, what a carry-in delivers), the gathering rank (`gathersFor`,
+  `deliveringTo`, and `gatheringRank` over `GatheringLeg` and `GatheringStanding`), and the destination reach test
+  (`destinationReachable`). The haul, carry-in, and harvest builders, the selection's deposit gate, and
+  `startHaulAction`'s leg test call them.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -127,11 +155,15 @@ with the owner's sign-off and lists the test expectations it changes.
 During the move both paths run, on disjoint ground that phase 7 deletes:
 
 - Needs: a need is owned by the data path if and only if it has a `<satisfiedBy>`. `kActionableNeeds`
-  is the old loop's list. Each need's move adds the row and removes the need from the list in one
-  change, and the loader fails if a need is in both.
-- Idle: the human's `<idle>` rows against the old wander and gather-food builders.
+  was the old loop's list. Each need's move added the row and removed the need from the list in one
+  change, and the loader failed if a need was in both, until ticket 24 moved the last need and deleted both.
+- Idle: the human's `<idle>` rows against the old wander and gather-food builders, until ticket 24 moved gathering
+  food and ticket 30 wandering; every idle option is an `<idle>` row since.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
-  entries exist.
+  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone. The hand-written builders
+  size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), which each path's work entries call
+  for `amount="for_goal"`, `amount="carried"`, `gathers`, and the destination gate when it moves, so the two paths
+  share one rule for each.
 - Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
   through one start path, and every other type to the old routines until they are deleted.
 - `TaskType::Chain` is the one task type every chain runs under until phase 7. Its consumers are
@@ -139,15 +171,15 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   `classifyTier`, `verdictKeyOf`, the trace names, the claim holder's task type, `current_task` and the
   task groups (which list both task type names and chain ids while both exist, each path editing the
   `work` group), the UI adapters, and the dev `what=colonists` JSON.
-- `NeedType` stays as the old loop's handle, resolved at load to its slot in the creature's need list, until
-  Eat deletes its last case, so the tests change once.
+- `NeedType` names the shipped needs, resolved at load to its slot in the creature's need list. Ticket 24's second
+  change deleted `Task::need*` and `TaskType::FulfillNeed`; `NeedType` stays as the tie order of need options and the
+  tests' handle on a need, until ticket 44 replaces the tie order with a stated rule and deletes it.
 - The needs: a need id is a need only when a behavior or a creature brings it, and the human's eight
   come from the behaviors it includes. `NeedLevels` reads the human's needs into the creature's list in
   its order, each `NeedType` resolved to its slot by need id (`ecs::trackedNeed`), and the load fails on
-  more than 16 needs, on a human without a need of `kActionableNeeds`, which the old loop reaches by
-  `NeedType` for every colonist, and on a `<drains>` with `<rate>` rows, which nothing evaluates. Each
-  need's move to a chain takes it out of `kActionableNeeds` and so out of that refusal; no ticket
-  evaluates `<rate>` rows, so that refusal stays until one does. An action's `<restore>` and `<consume>`
+  more than 16 needs and on a `<drains>` with `<rate>` rows, which nothing evaluates; no ticket evaluates
+  `<rate>` rows, so that refusal stays until one does. The load's refusal of a human without a need of
+  `kActionableNeeds` went with `kActionableNeeds` in ticket 24. An action's `<restore>` and `<consume>`
   rows name any need the library loaded, by its interned id.
 - Action values: every action entry is resolved at load (`ecs::ActionEntries`, `resolveActionEntries`), and
   every action applies its entry's resolved rows through the one primitive per effect kind. The
@@ -593,19 +625,23 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: the inline copies of those services in the hunger code.
     - Must pass: suite unchanged, `BM_NeedDecision` within noise.
     - Depends on: 18. Parallel with 19 to 22 while it stays out of their switch cases.
-24. Eat and gather food.
+24. Eat and gather food (WOR-1082, PR 588 and PR 592).
     - Built: the `take` group, `human/eating` (`eat_from_pack`, `fetch_food`, `food_to_eat`,
       `gather_food` as an idle row), the condition term `carried_food`, the meal resized at each
       decision. The consumed unit and its nutrition come from the `<consume>` row and the effect
       context, as the primitive sets them. The meal travels in `ChainStart` (the target's source-quantity
       claim), is resized at each decision that keeps the task, and its source claim follows. `human/eat`
       gets `label="Eat"`, so the task list's action line reads as it does today.
-    - Deleted: the needs loop, `needToCapability`, `firstAction` for needs,
-      `startNeedAction`, `kActionableNeeds`, `NeedType`, `Task::need*`, `Action::Eat` and the eat
-      factory row, the gather option and its sentinel in `classifyTier`, the both-owners load check in
-      `resolveChainEntries` and the hand-written half of `AIDecisionSystem::actsOn` (with
-      `kActionableNeeds` gone, `actsOn` is the `<satisfiedBy>` rows alone). The Seams line "the loader
-      fails if a need is in both" goes with them.
+    - Deleted, in two changes. The first: the needs loop, `needToCapability`, `firstAction` for needs,
+      `startNeedAction`, `kActionableNeeds` and the load's refusal of a human lacking one of them, `Action::Eat`
+      and the eat factory row, the gather option and its sentinel in `classifyTier`, the both-owners load check
+      in `resolveChainEntries` and the hand-written half of `AIDecisionSystem::actsOn` (with `kActionableNeeds`
+      gone, `actsOn` is the `<satisfiedBy>` rows alone). The Seams line "the loader fails if a need is in both"
+      goes with them. The second: `Task::need*`, `TaskType::FulfillNeed` with every case on it and its
+      `current_task` name, the stored-food fields of `EvaluatedOption`, `NeedsComponent::hunger`, and the claim
+      index's need-task bit. `NeedType` stays, as the tie order of need options (`EvaluatedOption::needType`):
+      ordering by the creature's list instead would change how two needs a mod adds tie, so ticket 44 owns that
+      rule, with the owner's sign-off, and the deletion.
     - Must pass: every hunger test in `ChainClaims.test.cpp`, `FoodSkipsEveryUnreachableNearerSource`,
       `AGonePileIsForgottenAndOtherFoodFound`, `EatWhoseFoodVanishedFinishesNothing`,
       `EatStartsOnArrivalAndFinishesOnceFed`, `HungerHarvestsTheSourceTheDecisionNamed`,
@@ -615,7 +651,19 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `GatherFoodRanksAboveWanderInIdleTier`; scenario 12; the need bench.
     - Settles: a gatherer whose idle row's `when="carried_food < 1"` turns false on the way is a running chain
       no option names (queries-and-chains.md, Decision rules); the decision lets it finish or yield to an idle
-      option, and a test says which.
+      option, and a test says which. Settled: it yields to an idle option (a wander), as main's gather task did
+      (`ChainClaimsTest.AGathererWhoseRowNoLongerAppliesYieldsToAWander`).
+    - Also: `eat_from_pack` is offered only while the pack holds food, by the engine's rule that an action which
+      consumes is offered only while a unit is held (no `when` on its row, so the two rows are no exact negation);
+      `carried_food` counts the pack's edible units, what `<consume>` takes from, as main's gather offer read the
+      pack. An idle row may give its option's text for each status (`label`, `noRoom`, `reserved`, `regrowing`,
+      `noSource`) and the colonist card's text while its chain runs (`card`), so the gather-food row reads as
+      main's and the card reads "Gathering food"; a need option says where its food comes from
+      (`EvaluatedOption::fromWhere`, by the acting step's effect and target). An idle row whose first query draws
+      nothing from the generator is resolved at once, so its row shows its status. `Task::needSourceHeadingFor`
+      returns the step target, kind and item with it, so a refused storage container is not kept. The two arrival
+      re-check gaps do not arise in the eating chains: `fetch_food`'s take is its last step, and the eat is a
+      separate chain the next decision offers.
     - Depends on: 15a, 22, 23.
 25. Urgent-need rung (behavior change).
     - Built: the `urgent_need` rung and the decision at once on urgent.
@@ -653,11 +701,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 ### Phase 4
 
-30. Wander and the idle put-down.
+30. Wander and the idle put-down (WOR-1088, PR 594).
     - Built: `common/wandering` (the ring, the disc fit, every-frame decisions while walking, the hold
       with no option, no wander without a mesh, idle rows ranked in order); `putDownUnwantedArmful` as
-      the idle hands rule. `BM_IdleDecision` runs headless on the no-nav-system exception in
-      `canNavigate`; if the wandering chain drops that exception, this ticket first moves the bench onto
+      the idle hands rule. `BM_IdleDecision` runs headless on the no-nav-system exception (a wander offered
+      with no nav system at all); if the wandering chain drops that exception, this ticket first moves the bench onto
       a meshed world on the old code and re-records its baseline, then compares.
     - Deleted: the wander option, `generateWanderTarget`, `TaskType::Wander`.
     - Must pass: `StoppedWanderRepicksFreshTarget`, `WanderingColonistDoesNotRepickAFailedRoute`,
@@ -666,6 +714,19 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnArmfulNobodyWantsIsPutDown`, `AnArmfulNobodyWantsIsPutDownToGatherFood`; scenario 13;
       `BM_IdleDecision`.
     - Depends on: 24.
+    - Settled: the wander keeps the no-nav-system exception (a row walking to a drawn place is withheld only where a nav
+      system has no mesh), so `BM_IdleDecision` stays headless and only its wandering check reads the chain. The query
+      draws up to six points (`count="6"`, main's one try and five more) and, a weighted pick of alike candidates,
+      takes the first that fits: the same generator, the same draw order and count per try, and points equal to main's
+      to float rounding (`QueriesTest.AWeightedDrawOfAlikePointsTakesTheFirstThatFitsAndDrawsNoMore`). Draws happen only
+      when the selection reaches the wander, so with several colonists the generator's shared sequence differs from
+      main's. The draw's disc fit is main's (joined to him, `discFitsAt`). A wander whose route failed or waits on ground
+      still to be meshed takes a fresh point, as main's did; a walking wander's kept point is not reach-tested again, so
+      its every-frame decision asks nav nothing. The row's `label` ("All needs satisfied") and `card` ("Wandering") give
+      main's text. The hold with no option is no task (main parked a Wander task with movement off), its reason
+      "Waiting for the area to settle" as main's; the card reads "Waiting" (main "Wandering"), and a colonist with no
+      task and no reason "Idle". On the walk the details dialog reads the decision's text, "All needs satisfied", as
+      every chain serving no need does since ticket 24, where main read "Going to target".
 31. Orders (WOR-1089, PR 582).
     - Built: `<order>` entries and a dev verb that issues one. There is no "move here" order; moving
       a colonist is direct control, which stays as it is. Shipped: `relieve_here` in
@@ -687,7 +748,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 ### Phase 5
 
-33. Place packaged.
+33. Place packaged (WOR-1091, PR 597).
     - Built: the work entry, `install`, the set-down hands rule, `have` met by a packaged thing at its
       target.
     - Deleted: `evaluatePlacePackagedOptions`, `startPlacePackagedAction`, `setDownUnplacedFurniture`,
@@ -699,6 +760,22 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `PickupPackagedOfAStorageContainerAlreadyCarriedTakesNothing`, the `PlacePackaged*` and `PickupPackaged*` tests;
       scenarios 02 step 10 and 03.
     - Depends on: 30.
+    - Settled: `assets/config/work/placing.xml` ships `place_packaged` (the work entry and its chain) and `lift_packaged`,
+      in the `hauling` category. A work entry may give its option's text (`label`, `carrying`) and its card's (`card`),
+      as an idle row may, so the option reads "Placing Storage Box" and "Delivering Storage Box" and the card "Placing",
+      as before. `BuildGoalSystem` runs every frame, so a placement is offered at the decision that first sees its spot,
+      as the hand-written option read the packaged things directly; the option takes the spot and turn from the thing at
+      each decision, offers nothing for a thing another colonist carries, does not age (`ages="false"`), and shows Reserved
+      while another holds the thing's use, which the lift and the install both name, so a thing already at its spot is
+      installed by one colonist (`ChainClaimsTest.CarryingOnePackagedItemDoesNotMakeAnotherOneDelivering`,
+      `ACrateAtItsSpotIsInstalledByOneColonist`). The install puts the thing down at the spot and turn its option took
+      (`PlacePackagedInstallsAtTargetAndUnpackages`). Work on a packaged thing whose spot the player took away is not held
+      against lower rungs, so a cancelled one is set down at the next
+      decision (`FurnitureWhosePlacementIsCancelledIsSetDownPackaged`), where the haul's removed goal holds
+      (`AWorkChainWhoseGoalIsNoLongerAvailableKeepsItsTaskAgainstLowerRungs`). The factories `PickupPackaged` and
+      `PlacePackaged` went with their action types; the entries keep their values. Where colonists differ: a thing given
+      another spot, before or after it is lifted, goes to the new spot, the action line reads "Pick up" and "Place", the details
+      dialog reads the decision's text, and ties between placements go by goal; the spec's addendum lists them.
 34. Deconstruct.
     - Built: `<work>` going down, with the guards.
     - Deleted: `evaluateDeconstructOptions`, Deconstruct in `startBuildAction`.
@@ -713,12 +790,20 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnIdleColonistIsOfferedOnlyTheSiteNotOrderedDemolished`, every test in `BuildAction.test.cpp`,
       `ASwitchToBuildFreesTheHands`; scenarios 03, 04, 15; the bench.
     - Depends on: 34.
-36. Work services extracted (refactor).
+36. Work services extracted (refactor, WOR-1094, PR 596).
     - Built: the `for_goal` and `carried` amounts, the gathering rank, and the destination reach test,
       as services the old builders call.
     - Deleted: the inline copies of those services in the builders.
     - Must pass: suite unchanged, the bench.
     - Depends on: 30. Parallel with 33 to 35, in different regions of one file.
+    - Settled: the builders' differences are kept as the services' inputs. A storage container's pile haul and pull
+      bound the need by its room (`destination`) without netting his cargo out of the room; a stocking cut nets it
+      out of the room (`netOfOwnCargo`) and gates on it instead of bounding the cut. A craft fetch and a build site's
+      pile have no destination bound. A carry-in bounds by a storage container's room alone. The work entries' own
+      sizing (`offerWork`, `sizeWorkOption`) and destination gate (`chainRouteEnd` within `kSameSpotMeters`) differ
+      from the builders' (the entries' need is not net of his cargo, their `carried` has no room bound, and the
+      builders skip the gate only at the very spot), and move onto the services with ticket 39, each difference
+      listed there.
 37. Work categories (WOR-1095, PR 573).
     - Built: `<category>` entries.
     - Deleted: `legacy/work-types.xml`, `WorkTypeRegistry`, `<WorkCategoryOrder>`.
@@ -743,6 +828,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `HaulWhoseDepositIsNotConnectedIsNotPicked`, `OverweightColonistOffersNoHarvest`,
       `InterruptedTwoHandArmfulDropsOnceWithWholeQuantity`, `WorkGatesComeBeforeTheSources`,
       `HaulGoalsOfferEachPileOnce`, `HarvestGoalSeesEveryDefThatYieldsItsItem`; scenario 02; the bench.
+    - Also: moves the data path onto the work services and settles each difference between the two paths: the
+      root's need not net of his cargo in `offerWork` and `sizeWorkOption`, no storage container room cap on
+      `carried`, and the destination test skipped within `kSameSpotMeters` where the builders skip it only at the
+      same point. `offerWork`'s carried branch and `ChainRunnerActions.cpp`'s carried count are `carriedToward`'s
+      rule spelled out by hand, and switch to it here.
     - Depends on: 38.
 40. Pull between storage containers.
     - Built: `pull_from_container`, `below_destination`.
@@ -793,6 +883,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       resolution stays), the claim holder's task type,
       `EvaluatedOption::taskType` and `needType`, the rest of `classifyTier`, `ConfigValidator`'s work
       checks, `assets/config/legacy/`. Tests asserting `ActionType::Chain` change here.
+    - Also: the `NeedType` enum, `trackedNeed`, `needIdOf`, `NeedsComponent::typeOf`, `NeedLevel::type`, the type
+      slots, and the test-only accessors (`slotOf(NeedType)`, `bitOf`, `get`). First the `NeedType` tie order of need
+      options and of the need a chain is shown by is replaced by a stated rule (the creature's need-list order, say);
+      that changes how needs `NeedType` does not name, a mod's, tie, so it is a behavior change the owner signs off.
     - Must pass: suite, the full scenario list, the perf check.
     - Depends on: 31, 41, 43.
 45. Docs to the code, and the development log entry.

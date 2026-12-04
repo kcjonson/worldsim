@@ -32,21 +32,14 @@
 namespace world_sim {
 
 	namespace {
-		/// The label of the need a task serves: a FulfillNeed task's, or the first a need chain serves; none for any other.
+		/// The label of the first need a need chain serves; none for any other task.
 		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
-			if (needs == nullptr) {
+			if (needs == nullptr || task.type != ecs::TaskType::Chain || task.chain.needs == 0) {
 				return std::nullopt;
 			}
-			if (task.type == ecs::TaskType::Chain && task.chain.needs != 0) {
-				const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
-				return slot < needs->all().size() ? std::optional<std::string>(needs->labelOf(slot)) : std::nullopt;
-			}
-			if (task.needToFulfill == ecs::NeedType::Count) {
-				return std::nullopt;
-			}
-			const std::optional<std::size_t> slot = needs->slotOf(task.needToFulfill);
-			return slot ? std::optional<std::string>(needs->labelOf(*slot)) : std::nullopt;
+			const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
+			return slot < needs->all().size() ? std::optional<std::string>(needs->labelOf(slot)) : std::nullopt;
 		}
 	} // namespace
 
@@ -216,10 +209,8 @@ namespace world_sim {
 						}
 						// Build a destination label from the task type
 						std::string dest;
+						std::string wholeText;
 						switch (task->type) {
-							case ecs::TaskType::FulfillNeed:
-								dest = servedNeedLabel(world, colonistId, *task).value_or("need");
-								break;
 							case ecs::TaskType::Craft:
 								dest = "crafting station";
 								break;
@@ -232,29 +223,30 @@ namespace world_sim {
 							case ecs::TaskType::Deconstruct:
 								dest = "structure";
 								break;
-							case ecs::TaskType::PlacePackaged:
-								dest = "placement";
-								break;
 							case ecs::TaskType::Harvest:
 								dest = "resource";
 								break;
 							case ecs::TaskType::Chain:
-								dest = servedNeedLabel(world, colonistId, *task).value_or("target");
+								// A chain serving no need reads as the decision named it, as it does at its spot.
+								if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
+									dest = *need;
+								} else if (!task->reason.empty()) {
+									wholeText = task->reason;
+								} else {
+									dest = "target";
+								}
 								break;
 							default:
 								dest = "target";
 								break;
 						}
-						bioData.currentTask = "Going to " + dest;
+						bioData.currentTask = wholeText.empty() ? "Going to " + dest : wholeText;
 						break;
 					}
 				}
 			} else {
 				// Not moving (Pending/Arrived or non-nav tasks)
 				switch (task->type) {
-					case ecs::TaskType::FulfillNeed:
-						bioData.currentTask = "Fulfilling " + servedNeedLabel(world, colonistId, *task).value_or("need");
-						break;
 					case ecs::TaskType::Craft:
 						bioData.currentTask = "Crafting " + assets::RecipeRegistry::Get().labelOf(task->craftRecipeDefName);
 						break;
@@ -267,18 +259,12 @@ namespace world_sim {
 					case ecs::TaskType::Deconstruct:
 						bioData.currentTask = "Deconstructing";
 						break;
-					case ecs::TaskType::PlacePackaged:
-						bioData.currentTask = "Placing item";
-						break;
 					case ecs::TaskType::Harvest:
 						bioData.currentTask = "Harvesting";
 						break;
-					case ecs::TaskType::Wander:
-						bioData.currentTask = "Wandering";
-						break;
 					case ecs::TaskType::Chain:
-						// A need chain as a hand-written need reads, an order by its label; any other, the option it was
-						// started from, as the decision named it.
+						// A need chain by the need it serves, an order by its label; any other, the option it was started
+						// from, as the decision named it.
 						if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
 							bioData.currentTask = "Fulfilling " + *need;
 						} else if (order != nullptr) {
@@ -293,7 +279,8 @@ namespace world_sim {
 				}
 			}
 		} else {
-			bioData.currentTask = "Idle";
+			// A reason with no task is the hold with no option ("Waiting for the area to settle").
+			bioData.currentTask = task != nullptr && !task->reason.empty() ? task->reason : "Idle";
 		}
 	}
 

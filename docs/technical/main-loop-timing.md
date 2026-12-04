@@ -143,9 +143,9 @@ Conditions, in order:
 | 3 | `NavState::CantFindWayTo` and not `Task::routeFailureDecided` | edge | never: the decision that follows sets `routeFailureDecided` when the task it leaves is still a failed route, so a pick that fails again waits for the interval |
 | 4 | `timeSinceEvaluation >= kReEvalInterval` | timer | never |
 | 5 | a need critical now that wasn't at the last decision (`Task::criticalNeedsAtDecision`, one bit per need), unless the task serves a need that is itself critical | edge | never: the decision records the mask, so a need that stays critical waits for the interval |
-| 6 | a Wander that is Moving with its movement target active | level | the colonist walks a wander leg; a held Wander (movement off: the no-option hold, or a denied or deferred route) does not fire |
+| 6 | a wander (an idle row's chain walking to a place its query drew) that is Moving with its movement target active | level | the colonist walks a wander leg; a wander with movement off (awaiting its route or ground still to be meshed) does not fire |
 
-So a colonist decides every frame with no task (one frame), for the length of every action, and on a walking wander. Everything else runs on the 0.5 s timer: walking to work, a critical need with nothing reachable to serve it, a route that keeps failing, a held wander.
+So a colonist decides every frame with no task (one frame; the no-option hold and a refused start wait for the timer), for the length of every action, and on a walking wander. Everything else runs on the 0.5 s timer: walking to work, a critical need with nothing reachable to serve it, a route that keeps failing, the no-option hold.
 
 What a decision can change while an action runs: only an interruption. `isSameTask` normally keeps the task; a non-interruptable action (eat, drink, toilet) refuses any challenger, a lower tier is refused, and a higher tier, or a same-tier winner that beat the hysteresis margin, switches. A switch leaves the action incomplete.
 
@@ -219,7 +219,7 @@ Frame rate is at most 120 (the cap), and with vsync on (the default) 60 on a 60 
 
 What changes with frame rate: vision, the goal polls, construction, the Rerouting hold, collision pushes per second, and every per-frame AI state (decisions per second double from 60 to 120 fps). What changes with game speed: every R and F rate, measured in game time; G rates are fixed in game time.
 
-A colonist's needs are constructed from the need levels (`NeedsComponent(const NeedLevels&)`): the decay rates and the thresholds are on each need's `<need>` entry in the behaviors the human includes (`assets/config/behaviors/`), and Temperature, set by a provider nothing answers, does not decay. Rates are % per game minute; a need is sought below its seek threshold and critical below its critical one. The hand-written needs code acts on two (`kActionableNeeds`), and a need with a `<satisfiedBy>` row is met by its chain; and the AI's critical tier reads each need's own critical threshold (`Need::isCritical`).
+A colonist's needs are constructed from the need levels (`NeedsComponent(const NeedLevels&)`): the decay rates and the thresholds are on each need's `<need>` entry in the behaviors the human includes (`assets/config/behaviors/`), and Temperature, set by a provider nothing answers, does not decay. Rates are % per game minute; a need is sought below its seek threshold and critical below its critical one. A need with a `<satisfiedBy>` row is met by its chain, and nothing else acts on a need; and the AI's critical tier reads each need's own critical threshold (`Need::isCritical`).
 
 | Need | Decay | Seek | Critical |
 |---|---|---|---|

@@ -65,7 +65,7 @@ TEST(WorldPointer, OnlyTheRectangleToolsLeftPressOnTheWorldIsDelivered) {
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::OutsideWindow, ToolKind::FoundationRectangle), PointerAction::Ignore);
 	EXPECT_EQ(press(MouseButton::Right, PointerTarget::World, ToolKind::FoundationRectangle), PointerAction::Ignore);
 	EXPECT_EQ(press(MouseButton::Middle, PointerTarget::World, ToolKind::FoundationRectangle), PointerAction::Ignore);
-	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationEdit, ToolKind::Wall, ToolKind::Opening}) {
+	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationModify, ToolKind::Wall, ToolKind::Opening}) {
 		EXPECT_EQ(press(MouseButton::Left, PointerTarget::World, tool), PointerAction::Ignore) << static_cast<int>(tool);
 	}
 	EXPECT_EQ(press(MouseButton::Left, PointerTarget::World, std::nullopt), PointerAction::Ignore);
@@ -77,7 +77,7 @@ TEST(WorldPointer, ReleasesGoToTheToolOnOrPassOn) {
 	EXPECT_EQ(release(MouseButton::Left, PointerTarget::World, ToolKind::FoundationRectangle), PointerAction::DeliverClick);
 	EXPECT_EQ(release(MouseButton::Left, PointerTarget::Interface, ToolKind::FoundationRectangle), PointerAction::CancelPress);
 	EXPECT_EQ(release(MouseButton::Left, PointerTarget::OutsideWindow, ToolKind::FoundationRectangle), PointerAction::CancelPress);
-	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationEdit, ToolKind::Wall, ToolKind::Opening}) {
+	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationModify, ToolKind::Wall, ToolKind::Opening}) {
 		EXPECT_EQ(release(MouseButton::Left, PointerTarget::World, tool), PointerAction::DeliverClick) << static_cast<int>(tool);
 		EXPECT_EQ(release(MouseButton::Right, PointerTarget::World, tool), PointerAction::RightClick) << static_cast<int>(tool);
 		EXPECT_EQ(release(MouseButton::Middle, PointerTarget::World, tool), PointerAction::Ignore) << static_cast<int>(tool);
@@ -131,7 +131,7 @@ TEST(WorldPointer, AReleaseOffTheWorldOrAwayFromTheToolPlacesNothing) {
 	const auto action = [](PointerInput input, MouseButton button, PointerTarget target, bool withTool, ToolKind tool) {
 		return world_sim::drawingPointerAction(input, button, target, withTool, tool, false);
 	};
-	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationEdit, ToolKind::Wall, ToolKind::Opening}) {
+	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationModify, ToolKind::Wall, ToolKind::Opening}) {
 		EXPECT_EQ(action(PointerInput::Release, MouseButton::Left, PointerTarget::Interface, true, tool), PointerAction::Ignore);
 		EXPECT_EQ(action(PointerInput::Release, MouseButton::Left, PointerTarget::OutsideWindow, true, tool), PointerAction::Ignore);
 		EXPECT_EQ(action(PointerInput::Release, MouseButton::Left, PointerTarget::World, false, tool), PointerAction::Ignore);
@@ -296,7 +296,7 @@ TEST(WorldPointer, AForgottenReleaseStartsNoPair) {
 // Only the wall tool has a double-click: under any other tool every release is a click, and one
 // between two wall releases breaks their pair.
 TEST(WorldPointer, OnlyWallToolReleasesMakeADoubleClick) {
-	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationRectangle, ToolKind::FoundationEdit, ToolKind::Opening}) {
+	for (const ToolKind tool : {ToolKind::Foundation, ToolKind::FoundationRectangle, ToolKind::FoundationModify, ToolKind::Opening}) {
 		world_sim::WallDoubleClick record;
 		EXPECT_EQ(record.release(releaseAt(2.0), tool, kLimits), world_sim::ReleaseAction::Click) << static_cast<int>(tool);
 		EXPECT_EQ(record.release(releaseAt(2.125), tool, kLimits), world_sim::ReleaseAction::Click) << static_cast<int>(tool);

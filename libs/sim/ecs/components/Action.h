@@ -44,9 +44,6 @@ namespace ecs {
 	enum class ActionType : uint8_t {
 		None = 0,
 
-		// Need Fulfillment Actions
-		Eat, // Consuming food item from inventory
-
 		// Resource Collection Actions
 		Pickup,	  // Pick up ground item directly into inventory
 		Harvest,  // Harvest from entity (bush, plant) into inventory
@@ -59,10 +56,6 @@ namespace ecs {
 		// Construction Actions
 		Build,		 // Advancing construction work on a blueprint (UnderConstruction phase)
 		Deconstruct, // Tearing down a structure (mirrors Build, counts work down)
-
-		// Placement Actions
-		PickupPackaged, // Clear hands + pick up 2-handed packaged item
-		PlacePackaged,	// Place packaged item at target location
 
 		// A chain's `do` step: any action entry, started by the one chain start path with no factory
 		Chain,
@@ -244,16 +237,16 @@ namespace ecs {
 		bool deliverToCraftStation = false;
 	};
 
-	/// Effect for placing packaged items at target locations.
-	/// Moves entity to target position and removes Packaged component.
+	/// A packaged thing lifted (`<take>`), or installed at its placement (`<install>`): moved to the placement and no
+	/// longer packaged.
 	struct PlacePackagedEffect {
 		/// Entity ID of the packaged item being placed
 		uint64_t packagedEntityId = 0;
 
-		/// Target position for placement (from Packaged.targetPosition)
+		/// The placement the chain took for it (Packaged.targetPosition when the option was chosen)
 		glm::vec2 targetPosition{0.0F, 0.0F};
 
-		/// The turn it is installed at, copied with the position (Packaged.targetRotation); unset keeps its own.
+		/// The turn it is installed at, taken with the position (Packaged.targetRotation); unset keeps its own.
 		std::optional<float> targetRotation;
 	};
 
@@ -396,17 +389,6 @@ namespace ecs {
 			return action;
 		}
 
-		/// Factory: Eat action - its `<consume>` uses up a held unit of food, chosen when it applies, and its restores
-		/// scale by that unit's nutrition (hunger up, digestion down as the gut fills).
-		/// @param foodDefNameId The food the colonist sets out to eat, which the started action reports
-		/// @param nutrition That food's nutrition (0-1 scale)
-		static Action Eat(const ActionEntries& actions, uint32_t foodDefNameId, float nutrition) {
-			Action action = fromEntry(ActionType::Eat, actions.eat());
-			action.context.consumedDefNameId = foodDefNameId;
-			action.context.nutrition = nutrition;
-			return action;
-		}
-
 		/// Factory: Pickup action - instantly pick up a ground item
 		/// @param itemDefName Item definition to add to inventory
 		/// @param quantity Number of items to pick up
@@ -517,7 +499,7 @@ namespace ecs {
 			const std::vector<std::pair<std::string, uint32_t>>& outputs
 		) {
 			Action action = fromEntry(ActionType::Craft, actions.craft());
-			action.duration = workAmount / assets::kJobWorkTicksPerSecond;
+			action.duration = assets::jobWorkSeconds(workAmount);
 			action.targetPosition = stationPos;
 
 			CraftingEffect craftEff;
@@ -599,46 +581,11 @@ namespace ecs {
 
 			return action;
 		}
-
-		/// Factory: PickupPackaged action - clear hands and pick up a 2-handed packaged item
-		/// Phase 1 of PlacePackaged task. Colonist clears hands first, then picks up.
-		/// @param packagedEntityId Entity ID of the packaged item
-		/// @param sourcePos Position of the packaged item
-		static Action PickupPackaged(const ActionEntries& actions, uint64_t packagedEntityId, glm::vec2 sourcePos) {
-			Action action = fromEntry(ActionType::PickupPackaged, actions.pickupPackaged());
-			action.targetPosition = sourcePos;
-
-			PlacePackagedEffect placeEff;
-			placeEff.packagedEntityId = packagedEntityId;
-			// targetPosition not set yet - will be set during phase 2
-			action.effect = placeEff;
-
-			return action;
-		}
-
-		/// Factory: PlacePackaged action - place a packaged item at target location
-		/// Phase 2 of PlacePackaged task. Colonist puts down the item and it becomes placed.
-		/// @param packagedEntityId Entity ID of the packaged item being placed
-		/// @param targetPos Position to place the item (from Packaged.targetPosition)
-		/// @param targetRotation The turn to place it at, taken with the position; unset keeps its own
-		static Action PlacePackaged(const ActionEntries& actions, uint64_t packagedEntityId, glm::vec2 targetPos, std::optional<float> targetRotation) {
-			Action action = fromEntry(ActionType::PlacePackaged, actions.placePackaged());
-			action.targetPosition = targetPos;
-
-			PlacePackagedEffect placeEff;
-			placeEff.packagedEntityId = packagedEntityId;
-			placeEff.targetPosition = targetPos;
-			placeEff.targetRotation = targetRotation;
-			action.effect = placeEff;
-
-			return action;
-		}
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 12> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 9> kActionTypeNames = {{
 		{ActionType::None, "None"},
-		{ActionType::Eat, "Eat"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
 		{ActionType::Withdraw, "Withdraw"},
@@ -646,8 +593,6 @@ namespace ecs {
 		{ActionType::Deposit, "Deposit"},
 		{ActionType::Build, "Build"},
 		{ActionType::Deconstruct, "Deconstruct"},
-		{ActionType::PickupPackaged, "PickupPackaged"},
-		{ActionType::PlacePackaged, "PlacePackaged"},
 		{ActionType::Chain, "Chain"},
 	}};
 

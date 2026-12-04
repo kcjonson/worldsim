@@ -9,12 +9,14 @@
 
 #include <glm/vec2.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace ecs {
 
@@ -135,6 +137,30 @@ class BasicClaimList {
 /// A task's claims. The longest chain (fetch from stock) holds three.
 using ClaimList = BasicClaimList<4>;
 
+/// Units of `itemDefNameId` a claim list carries toward `rootGoalId`, when its InFlight names that
+/// root: its Inbound less what it has still to take from a source. A haul on its way to its pile
+/// carries none of what it will lift there; a delivery leg, a cut carrying what earlier cuts landed,
+/// or a pile pickup that took a gathering over carry what their Inbound names beyond that.
+template <uint8_t Capacity>
+[[nodiscard]] uint32_t cargoOnClaims(const BasicClaimList<Capacity>& claims, uint64_t rootGoalId, uint32_t itemDefNameId) {
+	uint32_t inbound = 0;
+	uint32_t toTake = 0;
+	bool	 towardRoot = false;
+	for (const Claim& claim : claims) {
+		if (claim.itemDefNameId() != itemDefNameId) {
+			continue;
+		}
+		if (claim.kind() == ClaimKind::SourceQuantity) {
+			toTake += claim.quantity();
+		} else if (claim.kind() == ClaimKind::Inbound) {
+			inbound += claim.quantity();
+		} else if (claim.kind() == ClaimKind::InFlight && claim.target() == rootGoalId) {
+			towardRoot = true;
+		}
+	}
+	return towardRoot && inbound > toTake ? inbound - toTake : 0U;
+}
+
 /// One interrupted work task, kept across a need so its claims on the goods still held stay its own.
 /// A record only ever holds that item's Inbound and InFlight.
 struct SuspendedWork {
@@ -143,6 +169,13 @@ struct SuspendedWork {
 	uint64_t		  rootGoalId = 0;
 	uint32_t		  itemDefNameId = 0;
 	BasicClaimList<2> claims;
+};
+
+/// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
+/// ended: the item and how many units (an entry of Task::abandoned).
+struct AbandonedCargo {
+	uint32_t itemDefNameId = 0;
+	uint32_t quantity = 0;
 };
 
 /// One source a need's route request names: where the source is, where a route to it ends (beside the
@@ -155,6 +188,9 @@ struct SourceChoice {
 	std::uint64_t storageId = 0;
 	std::uint32_t itemDefNameId = 0;
 	std::uint32_t quantity = 0;
+	/// What a pile or storage container had left for him when the round was asked (SourceAvailability::left), which a
+	/// meal sized again at the route's answer is capped by; 0 for a cut.
+	std::uint32_t left = 0;
 };
 
 /// The sources a need's nearest-of route request names, nearest by straight line first; the route's
@@ -189,14 +225,11 @@ inline constexpr uint8_t kUnrankedTier = std::numeric_limits<uint8_t>::max();
 /// see colonist-task-arbitration.md.
 enum class TaskType : uint8_t {
 	None = 0,
-	FulfillNeed,   // Need fulfillment: critical_need, ordinary_need, or idle (gathering food)
 	Harvest,	   // Harvesting resources: committed_work if serving a work order, else opportunistic_work
 	Craft,		   // Crafting at a station: committed_work
 	Haul,		   // Moving loose items to storage: committed_work if serving a work order, else opportunistic_work
-	PlacePackaged, // Carrying packaged items to placement: committed_work if serving/carrying, else opportunistic_work
 	Build,		   // Advancing construction on a blueprint: committed_work
 	Deconstruct,   // Tearing down a structure: committed_work
-	Wander,		   // Random exploration: idle
 	Chain		   // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
 };
 
@@ -265,22 +298,9 @@ struct Task {
 	// The sources a need's route was asked for at once, until its answer picks one (the task holds the
 	// first meanwhile); empty once routed, and for every task with one target.
 	SourceChoices sourceChoices;
-	// Memory key of the remembered source a FulfillNeed task is heading for; 0 for none (ground, pack).
-	// Copied from the selected EvaluatedOption::sourceKey, kept on the task so a failed route can name it.
-	std::uint64_t needSourceKey = 0;
-	// Hunger: how many units are one meal, which the take makes room for. From stored food, also the
-	// item it takes, from a loose pile (needSourceKey is the pile's) or, when needSourceStorageId is
-	// set, from that storage container; a bush to eat from sets only the meal. All 0 when gathering food,
-	// eating from the pack, and for every other need.
-	std::uint32_t needItemDefNameId = 0;
-	std::uint32_t needQuantity = 0;
-	std::uint64_t needSourceStorageId = 0;
 
 	/// Target position to move to
 	glm::vec2 targetPosition{0.0F, 0.0F};
-
-	/// For FulfillNeed tasks: which need is being addressed
-	NeedType needToFulfill = NeedType::Count;
 
 	/// For Harvest tasks: target to harvest and goal context
 	uint64_t harvestTargetKey = 0;	   // Memory key of the harvestable (tree, bush), not an ECS id
@@ -318,14 +338,7 @@ struct Task {
 	/// no spots (a wall, an opening) and for every other task.
 	uint16_t builderSlot = kAnySlot;
 
-	/// For PlacePackaged tasks: packaged entity to carry and placement target
-	uint64_t  placePackagedEntityId = 0;		   // Entity ID of the packaged item to carry
-	glm::vec2 placeSourcePosition{0.0F, 0.0F};	   // Where the packaged item currently is
-	glm::vec2 placeTargetPosition{0.0F, 0.0F};	   // Where to place it (from Packaged.targetPosition)
-	std::optional<float> placeTargetRotation;	   // The turn to place it at, taken with the position (Packaged.targetRotation)
-
-	/// Step within a two-leg chain (Haul pickup then deposit, PlacePackaged pickup then place): 0 on
-	/// the first leg, 1 once the goods are in hand. A mid-chain provisioning task is classified on
+	/// Step within a haul's two legs (pickup then deposit): 0 on the first leg, 1 once the goods are in hand. A mid-chain provisioning task is classified on
 	/// committed_work in the (tier, score) arbitration (see colonist-task-arbitration.md).
 	uint8_t chainStep = 0;
 
@@ -377,6 +390,12 @@ struct Task {
 	ClaimList claims;
 	/// Survives clear(): the switch path clears the task after handleChainInterruption builds it.
 	std::optional<SuspendedWork> suspended;
+	/// The cargo whose claims ended with nothing delivering it, one entry an item: what clear() found on the
+	/// task's claims, abandonSuspended() on the record's, and the chain runner on an ended chain's. Survives
+	/// clear(). The AI settles it at the start of its next update: a tool is set down, so it never passes for
+	/// the colonist's equipment, and anything else stays carried, food as provisions and the rest as cargo for
+	/// any root (task-claims.md, Cargo whose delivery ends).
+	std::vector<AbandonedCargo> abandoned;
 
 	/// Check if a task is currently assigned
 	[[nodiscard]] bool isActive() const { return type != TaskType::None; }
@@ -384,17 +403,11 @@ struct Task {
 	/// What the task works on: the target, wherever he stands to reach it.
 	[[nodiscard]] glm::vec2 workTarget() const { return obstructedTarget.value_or(targetPosition); }
 
-	/// The remembered source a need task is heading for, by its memory or storage container key: a FulfillNeed task's, or a need
-	/// chain's step target. Every need's search asks it first, so two needs met at one place keep the place he walks to.
-	[[nodiscard]] std::optional<std::uint64_t> needSourceHeadingFor() const {
-		if (type == TaskType::FulfillNeed && needSourceKey != 0) {
-			return needSourceKey;
-		}
+	/// The remembered thing or storage container a need chain is heading for, its step target with its kind and item. Every
+	/// need's query asks it first, so two needs met at one place keep the place he walks to.
+	[[nodiscard]] const ChainTarget* needSourceHeadingFor() const {
 		const bool keyed = chain.stepTarget.kind == ChainTarget::Kind::Thing || chain.stepTarget.kind == ChainTarget::Kind::StorageContainer;
-		if (type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed) {
-			return chain.stepTarget.key;
-		}
-		return std::nullopt;
+		return type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
 
 	/// Standing at `position`, he is within `tolerance` of `point`, or `point` is the target in a placed
@@ -407,10 +420,69 @@ struct Task {
 		return near(point) || (obstructedTarget == point && near(targetPosition));
 	}
 
+	/// The record goes with nothing left to settle: another task took its cargo on, or the goods are gone.
 	void discardSuspended() { suspended.reset(); }
+
+	/// The record's delivery has ended with its goods still held: the record goes and its cargo is abandoned.
+	void abandonSuspended() {
+		if (suspended) {
+			abandon(suspended->claims);
+		}
+		suspended.reset();
+	}
+
+	/// Note `quantity` of the item as abandoned, beside what is already noted.
+	void abandon(uint32_t itemDefNameId, uint32_t quantity) {
+		if (itemDefNameId == 0 || quantity == 0) {
+			return;
+		}
+		for (AbandonedCargo& cargo : abandoned) {
+			if (cargo.itemDefNameId == itemDefNameId) {
+				cargo.quantity += quantity;
+				return;
+			}
+		}
+		abandoned.push_back({.itemDefNameId = itemDefNameId, .quantity = quantity});
+	}
+
+	/// Note the cargo `ended` carried toward each root its InFlight names as abandoned.
+	template <uint8_t Capacity>
+	void abandon(const BasicClaimList<Capacity>& ended) {
+		for (const Claim& claim : ended) {
+			if (claim.kind() == ClaimKind::InFlight) {
+				abandon(claim.itemDefNameId(), cargoOnClaims(ended, claim.target(), claim.itemDefNameId()));
+			}
+		}
+	}
+
+	/// Note the cargo the task's own claims carry as abandoned: every way a task ends without delivering calls this
+	/// while the claims are still there (clear(), and the chain runner before it drops a chain's claims). The record
+	/// of this same work, kept across a need, holds the cargo on, so then nothing is noted. A chain's claims on its
+	/// goods are sized from its plan until a take rewrites them, so of those only what it holds is cargo: what it
+	/// was handed, what its takes lifted, and for a carry-in chain the amount it planned, which it carried from
+	/// its start.
+	void abandonCargo() {
+		if (suspended && suspended->instanceId == instanceId) {
+			return;
+		}
+		if (type != TaskType::Chain) {
+			abandon(claims);
+			return;
+		}
+		for (const Claim& claim : claims) {
+			if (claim.kind() != ClaimKind::InFlight) {
+				continue;
+			}
+			const uint32_t item = claim.itemDefNameId();
+			const uint32_t planned = chain.goal.carried ? chain.goal.quantity : 0U;
+			const uint32_t held = (chain.goal.item == item ? chain.goal.cargo + planned : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
+			abandon(item, std::min(cargoOnClaims(claims, claim.target(), item), held));
+		}
+	}
 
 	/// Reset task to default state (caller responsible for resetting timeSinceEvaluation)
 	void clear() {
+		abandonCargo();
 		type = TaskType::None;
 		state = TaskState::Pending;
 		navState = NavState::Traveling;
@@ -423,12 +495,7 @@ struct Task {
 		awaitingSnap = false;
 		obstructedTarget.reset();
 		standsInUseArea = false;
-		needSourceKey = 0;
 		targetPosition = glm::vec2{0.0F, 0.0F};
-		needToFulfill = NeedType::Count;
-		needItemDefNameId = 0;
-		needQuantity = 0;
-		needSourceStorageId = 0;
 		harvestTargetKey = 0;
 		harvestGoalId = 0;
 		harvestYieldDefNameId = 0;
@@ -445,10 +512,6 @@ struct Task {
 		deliveryChosen = false;
 		buildBlueprintEntityId = 0;
 		builderSlot = kAnySlot;
-		placePackagedEntityId = 0;
-		placeSourcePosition = glm::vec2{0.0F, 0.0F};
-		placeTargetPosition = glm::vec2{0.0F, 0.0F};
-		placeTargetRotation.reset();
 		chainStep = 0;
 		chain = ChainProgress{};
 		boundForSleep = false;

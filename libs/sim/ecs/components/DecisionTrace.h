@@ -36,8 +36,7 @@ namespace ecs {
 	/// A single evaluated task option in the decision trace
 	struct EvaluatedOption {
 		TaskType taskType = TaskType::None;
-		NeedType	needType = NeedType::Count; // For FulfillNeed tasks
-		std::string needLabel;					// For FulfillNeed tasks: the need's label, from the creature's entries
+		NeedType needType = NeedType::Count; // A need option's need, the one it is shown by
 
 		// Need state at evaluation time
 		float needValue = 100.0F; // Current value (0-100%)
@@ -46,10 +45,6 @@ namespace ecs {
 
 		// Fulfillment status
 		OptionStatus status = OptionStatus::Satisfied;
-
-		// The idle gather-food option: a Hunger task that picks food for the pack while nobody is
-		// hungry. On the idle rung, and described by its reason rather than as a need.
-		bool gathersFood = false;
 
 		// Target information (if Available or Selected)
 		std::optional<glm::vec2> targetPosition;
@@ -61,11 +56,6 @@ namespace ecs {
 		std::uint64_t			 sourceKey = 0;
 		// A chain option's first target is a place (`here`, `around`, `grid`), not a thing: the ground
 		bool					 targetIsPlace = false;
-		// Hunger from stored food (Task::needItemDefNameId and the rest): the item, one meal of it, and
-		// the storage container it comes from, 0 for a loose pile
-		uint32_t needItemDefNameId = 0;
-		uint32_t needQuantity = 0;
-		uint64_t needSourceStorageId = 0;
 
 		// Crafting-specific fields (for Craft tasks)
 		std::string craftRecipeDefName;
@@ -81,13 +71,6 @@ namespace ecs {
 		std::optional<glm::vec2> haulTargetPosition;	  // Where to deposit
 		uint64_t				 haulGoalId = 0;		  // Goal being fulfilled
 		bool					 haulFromInventory = false; // Source is colonist inventory (craft-material haul)
-
-		// PlacePackaged-specific fields (for PlacePackaged tasks)
-		uint64_t				 placePackagedEntityId = 0; // Entity ID of packaged item
-		bool					 carryingPackaged = false;	// The colonist already carries it: committed delivery (committed_work)
-		std::optional<glm::vec2> placeSourcePosition;		// Where the packaged item is
-		std::optional<glm::vec2> placeTargetPosition;		// Where to place it
-		std::optional<float>	 placeTargetRotation;		// The turn to place it at; unset keeps its own
 
 		// Harvest-specific fields (for Harvest tasks)
 		uint64_t harvestTargetKey = 0;	 // Memory key of the harvestable (tree, bush), not an ECS id
@@ -134,6 +117,8 @@ namespace ecs {
 		// valid only during that decision; kNoChainOffer for every other option.
 		static constexpr uint16_t kNoChainOffer = 0xFFFF;
 		uint16_t				  chainOffer = kNoChainOffer;
+		// A chain option's chain; none for every other option.
+		assets::EntryHandle<assets::ChainEntry> chain;
 		// The goal a chain option of work serves, for the task panel; 0 for every other option.
 		uint64_t chainGoalId = 0;
 
@@ -173,6 +158,12 @@ namespace ecs {
 		// names (the item, the source and its yield, the recipe), which describeOption fills when the
 		// trace is drawn, so evaluating an option builds no string. Need options give a qualifier only.
 		const char* reason = "";
+		// A need's option: where what it uses comes from ("from inventory", "harvest", "from a pile", "from storage"),
+		// shown after the need while it can be done.
+		const char* fromWhere = "";
+		// The reason is the option's whole text, an idle row's own for its status or a work entry's own, with nothing added
+		// but a holder; a work entry's `{}` names the thing its goal works on.
+		bool wholeReason = false;
 
 		// Reserved: the highest-ranked other colonist whose claim holds the target.
 		EntityID reservedBy = kInvalidEntity;
@@ -197,12 +188,11 @@ namespace ecs {
 		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
 		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
-		/// then, between two options serving needs, the one shown by the earlier NeedType, whoever meets it (Thirst drinks
-		/// before a tied wash whatever the two chains' places in the library, and a hand-written need and a chain's tie as
-		/// two hand-written needs do); then a hand-written option before a chain option (the two kinds make their ids apart,
-		/// so their ids do not order one against the other); then tiebreakId ascending (a multiplayer-determinism guard,
-		/// since the goal registry iterates hash-bucket order). This is THE arbitration: tier is inviolable, score can never
-		/// cross a tier boundary.
+		/// then, between two options serving needs, the one shown by the earlier NeedType (Thirst drinks before a tied wash
+		/// whatever the two chains' places in the library); then a hand-written option before a chain option (the two kinds
+		/// make their ids apart, so their ids do not order one against the other); then tiebreakId ascending (a
+		/// multiplayer-determinism guard, since the goal registry iterates hash-bucket order). This is THE arbitration: tier
+		/// is inviolable, score can never cross a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {

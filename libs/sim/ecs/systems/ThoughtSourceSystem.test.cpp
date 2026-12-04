@@ -123,7 +123,7 @@ namespace ecs::test {
 				return added;
 			}
 
-			void setHunger(float value) { world.getComponent<NeedsComponent>(colonist)->hunger().value = value; }
+			void setHunger(float value) { world.getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = value; }
 
 			void advanceGameMinutes(float minutes) {
 				time->skipTime(minutes);
@@ -153,12 +153,19 @@ namespace ecs::test {
 
 			/// Eats one unit of the food he holds where he stands, start to finish.
 			void eat() {
-				Task& task = *world.getComponent<Task>(colonist);
-				task.type = TaskType::FulfillNeed;
-				task.state = TaskState::Arrived;
-				task.needToFulfill = NeedType::Hunger;
-				task.targetPosition = world.getComponent<Position>(colonist)->value;
 				setHunger(20.0F);
+				ChainTarget here;
+				here.kind = ChainTarget::Kind::Place;
+				here.position = world.getComponent<Position>(colonist)->value;
+				here.goal = here.position;
+				const NeedMask hunger = world.getComponent<NeedsComponent>(colonist)->bitOf(NeedType::Hunger);
+				ASSERT_EQ(
+					ecs::testing::startChainAt(
+						world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
+						{.target = here, .entryKind = ChainEntryKind::Need, .needs = hunger}
+					),
+					ChainRun::Running
+				);
 				world.update(0.1F);
 				world.update(2.0F);
 				world.update(0.0F);
@@ -210,7 +217,7 @@ namespace ecs::test {
 		// The levels are the colonist's own thresholds, the ones the AI seeks by: a seek of 60 moves the thought too.
 		harness.setHunger(80.0F);
 		harness.world.update(0.0F);
-		harness.world.getComponent<NeedsComponent>(harness.colonist)->hunger().seekThreshold = 60.0F;
+		harness.world.getComponent<NeedsComponent>(harness.colonist)->get(NeedType::Hunger).seekThreshold = 60.0F;
 		harness.setHunger(55.0F);
 		harness.world.update(0.0F);
 		EXPECT_EQ(harness.count("peckish"), 3);

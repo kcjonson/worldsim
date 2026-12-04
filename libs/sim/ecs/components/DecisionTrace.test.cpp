@@ -3,6 +3,7 @@
 
 #include "DecisionTrace.h"
 
+#include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "Appearance.h"
 #include "Colonist.h"
@@ -39,6 +40,7 @@ namespace ecs::test {
 		}
 
 		void TearDown() override {
+			GoalTaskRegistry::Get().clear();
 			assets::RecipeRegistry::Get().clear();
 			assets::AssetRegistry::Get().clearDefinitions();
 		}
@@ -85,10 +87,15 @@ namespace ecs::test {
 
 		const EntityID crate = world.createEntity();
 		world.addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+		GoalTask placement;
+		placement.type = GoalType::PlacePackaged;
+		placement.destinationEntity = crate;
 		EvaluatedOption place;
-		place.taskType = TaskType::PlacePackaged;
-		place.placePackagedEntityId = crate;
+		place.taskType = TaskType::Chain;
+		place.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(placement));
+		place.status = OptionStatus::Available;
 		place.reason = "Placing {}";
+		place.wholeReason = true;
 		EXPECT_EQ(describeOption(world, place), "Placing Crate");
 	}
 
@@ -114,9 +121,10 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, craft), "Crafting Stone Axe (station in use by Alice)");
 
 		EvaluatedOption hunger;
-		hunger.taskType = TaskType::FulfillNeed;
+		hunger.taskType = TaskType::Chain;
 		hunger.needType = NeedType::Hunger;
-		hunger.needLabel = "Hunger";
+		hunger.needsServed = 1;
+		hunger.reason = "Hunger";
 		hunger.needValue = 40.0F;
 		hunger.threshold = 50.0F;
 		hunger.status = OptionStatus::Reserved;
@@ -129,23 +137,25 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, hunger), "Hunger at 5% (critical) (reserved by Alice)") << "how urgent, and who holds it";
 
 		EvaluatedOption gather = hunger;
-		gather.gathersFood = true;
+		gather.needsServed = 0;
 		gather.reason = "Food source";
+		gather.wholeReason = true;
 		gather.reservedBy = world.createEntity();
 		EXPECT_EQ(describeOption(world, gather), "Food source (reserved by another colonist)") << "a holder with no name";
 	}
 
 	TEST_F(DecisionTraceTextTest, NeedOptionsReadTheirLevelAndWhere) {
 		EvaluatedOption hunger;
-		hunger.taskType = TaskType::FulfillNeed;
+		hunger.taskType = TaskType::Chain;
 		hunger.needType = NeedType::Hunger;
-		hunger.needLabel = "Hunger";
+		hunger.needsServed = 1;
+		hunger.reason = "Hunger";
 		hunger.needValue = 40.0F;
 		hunger.threshold = 50.0F;
 		hunger.status = OptionStatus::Available;
 		hunger.targetPosition = glm::vec2{12.0F, 0.0F};
 		hunger.distanceToTarget = 12.4F;
-		hunger.reason = "harvest";
+		hunger.fromWhere = "harvest";
 		EXPECT_EQ(describeOption(world, hunger), "Hunger at 40% (12m away) (harvest)");
 		hunger.status = OptionStatus::Regrowing;
 		EXPECT_EQ(describeOption(world, hunger), "Hunger at 40% (source regrowing)");
@@ -155,16 +165,17 @@ namespace ecs::test {
 		hunger.needValue = 5.0F;
 		hunger.critical = true;
 		hunger.status = OptionStatus::Selected;
-		hunger.reason = "from inventory";
+		hunger.fromWhere = "from inventory";
 		EXPECT_EQ(describeOption(world, hunger), "Hunger at 5% (critical) (from inventory)");
 
 		EvaluatedOption gather = hunger;
-		gather.gathersFood = true;
+		gather.needsServed = 0;
 		gather.reason = "Gathering food (inventory empty)";
+		gather.wholeReason = true;
 		EXPECT_EQ(describeOption(world, gather), "Gathering food (inventory empty)");
 	}
 
-	// A need met by a chain reads as a hand-written need's option, naming no target; any other chain names its target only
+	// A need met by a chain reads as its need's level and distance, naming no target; any other chain names its target only
 	// by a definition's label, never its name.
 	TEST_F(DecisionTraceTextTest, AChainOptionReadsAsTheNeedItServesAndNamesNoUnlabelledTarget) {
 		EvaluatedOption wash;

@@ -48,8 +48,24 @@ Preconditions: asset-manager running with World selected and the search box empt
 30. Read VALIDATION: `box` and `item` read `no issues`.
 31. In `clear.svg`, change the path's `L130 100 L30 100` to `L80 100`, then click Reload: the apron is a hatched triangle in the large view and every small one.
 32. Put `clear.svg` back and click Reload: the apron is a trapezoid again.
-33. Click Sandbox, then Workbench: the level picker offers 8, 24 and 60 px/m with 60 picked, and the vise and toolbox stand on the worktop in every small view.
-34. Change `carcass-front.svg`'s viewBox to `0 0 300 72` and click Reload: the summary turns red with `1 error`.
-35. Read DRAWINGS: `carcass-front.svg` reads `off` in red with `5.6% off`.
-36. Read VALIDATION: the proportion error is listed under `carcass`, and nothing else is listed.
-37. Put `carcass-front.svg` back and click Reload: `0 errors`.
+33. Type `CraftingArea` in search and click it: the right column has PARTS - METRES, with one `part` row reading `patch`.
+34. Read the patch's rows: `footprint` reads `round (0,0) radius 0.75, 24 sides` and `1.487 x 1.487 across`, `height` reads `bottom 0, top 0, flat`, `outline` reads `none`, `place` reads `x 0, y 0`, and `top` reads `patch-top.svg, 1.487 x 1.487`, with no face rows under it.
+35. Clear the search, click Sandbox, then Workbench: the level picker offers 8, 24 and 60 px/m with 60 picked, and the vise and toolbox stand on the worktop in every small view.
+36. Read PARTS - METRES: four `part` rows, `carcass`, `worktop`, `vise` and `toolbox`, each followed by `footprint`, `height`, one `place`, `top`, and the faces `back`, `right`, `front` and `left`.
+37. Read the carcass's rows: `footprint` reads `rect (-1.42,-0.42) to (1.42,0.42)` and `2.84 x 0.84 across`, `height` reads `bottom 0, top 0.72`, `place` reads `x 0, y 0`, `top` reads `plain #9A6A3F, 2.84 x 0.84` with a brown swatch after it, and `front` reads `carcass-front.svg, 2.84 x 0.72`.
+38. Read the worktop's `back` and `front`, `plain #B38654, 3 x 0.08`, and the vise's `place`, `x 1.18, y 0.39`: every value in the list starts at the same x.
+39. `/api/ui/lint`: `"count":0`.
+40. Click the `part` row reading `vise` (`am_part_2` in `/api/ui/tree`): the row shows selected, its node's `state.active` is `true` and no other `am_part_` or `am_placement_` node's is, and the vise is washed in violet with a heavy violet edge in the large view and every small one.
+41. Look at the footprints, ticked since step 27: every part's footprint is outlined on the ground in a thin violet line, and the vise's mark stands apart from them, washed and with the heavier edge, in the large view and the small ones.
+42. Untick Footprints, then click `+15`: the mark turns with the item.
+43. Click the carcass's `place` row, `x 0, y 0` (`am_placement_0`): it is the one active row, and the mark moves to the carcass, showing through the worktop over it.
+44. Click `8 px/m`: `am_placement_0` is still active and the carcass still marked.
+45. Click `am_placement_0` again: no row is active and nothing is marked.
+46. Change `carcass-front.svg`'s viewBox to `0 0 300 72` and click Reload: the summary turns red with `1 error`.
+47. Read PARTS: the carcass's `front` reads `carcass-front.svg, 2.84 x 0.72` and `not drawn: see the drawings`, in red.
+48. Read DRAWINGS: `carcass-front.svg` reads `off` in red with `5.6% off`.
+49. Read VALIDATION: the proportion error is listed under `carcass`, and nothing else is listed.
+50. Put `carcass-front.svg` back and click Reload: `0 errors`.
+51. Click the `part` row reading `vise` (`am_part_2`): it is the one active row and the vise is marked.
+52. In the sandbox's `Workbench.xml`, delete the `carcass` part and its `<place part="carcass"/>`, then click Reload: the list starts at `worktop`, the `part` row reading `vise` is now `am_part_1` and is still the one active row, and the vise is still marked. The summary reads `0 errors, 3 warnings`, the carcass's three drawings now unused.
+53. Put `Workbench.xml` back and click Reload: `0 errors, 0 warnings`, the `part` row reading `vise` is `am_part_2` again, still the one active row, and the vise still marked.

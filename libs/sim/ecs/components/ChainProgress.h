@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace ecs {
 
@@ -38,6 +39,8 @@ namespace ecs {
 		uint8_t	 claimSpace = 0;
 		uint64_t claimKey = 0;
 		uint32_t claimQuantity = 0;
+		/// A placement's turn (ecs::Rotation's meaning), taken with its position; unset keeps the thing's own.
+		std::optional<float> turn;
 
 		[[nodiscard]] bool resolved() const { return kind != Kind::None; }
 	};
@@ -62,6 +65,9 @@ namespace ecs {
 		/// A cut's expected yield, set for a chain whose take cuts: its in-flight is the cargo plus this, its inbound the
 		/// cargo alone. A haul (none) claims the cargo plus the planned amount for both.
 		uint32_t expectedYield = 0;
+		/// The planned amount is goods the creature already carries (a `source="carried"` entry's option), so the
+		/// chain holds them from its start and not from a take.
+		bool carried = false;
 	};
 
 	/// What the player sees a running chain as until whoever started it names it.
@@ -82,6 +88,8 @@ namespace ecs {
 		ChainEntryKind							entryKind = ChainEntryKind::None;
 		assets::EntryHandle<assets::WorkEntry>	work;
 		assets::EntryHandle<assets::OrderEntry> order;
+		/// For an idle row's chain, the row as the wired library holds it (its card text); none for every other entry.
+		const assets::IdleRow* idleRow = nullptr;
 		/// The needs the option serves, a bit per slot of the colonist's need list; none for work, idle, and orders.
 		NeedMask needs = 0;
 		/// The option's targets, which `<go to>` and `<do on>` name.

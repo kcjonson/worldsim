@@ -316,6 +316,11 @@ namespace queries {
 			plan.sources.push_back(std::move(source));
 		}
 		assert(plan.sources.size() <= 32 && "a seed names its rows in 32 bits");
+		// With no weigh or prefer row every candidate of a weighted pick is as likely as another, so a query drawing them
+		// from one `around` row takes the first point that survives and draws no more.
+		plan.drawsToFirstSurvivor =
+			entry.pick == assets::QueryPick::Weighted && entry.drawsOnlyAround() && entry.from.size() == 1 && !entry.from.front().fallback &&
+			std::ranges::none_of(plan.rows, [](const FactRowPlan& row) { return row.kind != assets::FactRowKind::Exclude; });
 		return plan;
 	}
 
@@ -553,15 +558,14 @@ namespace queries {
 				}
 			}
 			placesRankBelow = placeClassKnown && placeBeyondSomeLine;
-			// What the wait must be asked with again: the goal, the claim reading's kinds, tiers, and exclusion,
-			// the traits, and the kept target. Not the units wanted: a candidate is passed over for claims only
-			// when nothing is left once the takers' claims are counted, which reads quantities, never the units.
+			// What the wait must be asked with again: the goal, the claim reading's kinds and tiers, and the traits. Not
+			// the units wanted: a candidate is passed over for claims only when nothing is left once the takers' claims
+			// are counted, which reads quantities, never the units. Not the kept target: a wait holds only a walk that
+			// passed everything over, the kept one included. The exclusion is read with the claims, so the wait stamps
+			// it with them (claimsNow), only when a candidate was passed over as taken.
 			const ClaimReading& reading = request.claims;
 			uint64_t			stamp = combined(traits, reading.kinds);
 			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 16));
-			stamp = combined(stamp, reading.self.current);
-			stamp = combined(stamp, reading.self.suspended);
-			stamp = combined(stamp, request.keepKey.has_value() ? *request.keepKey + 1 : 0);
 			if (request.goal != nullptr) {
 				const QueryGoal& goal = *request.goal;
 				stamp = combined(stamp, goal.goalId);
@@ -881,6 +885,10 @@ namespace queries {
 				return PassOverReason::None;
 			}
 			candidate.claimKind = assets::ClaimKind::Use;
+			// A thing cut for a meal carries the meal, which its take makes room for.
+			if (reading.mealShortfall.has_value()) {
+				candidate.claimQuantity = candidate.wanted;
+			}
 			candidate.claimTarget = candidate.kind == CandidateKind::Thing
 										? ecs::ClaimTarget{.kind = ecs::TargetKind::WorldKey, .key = candidate.key}
 										: ecs::ClaimTarget{.kind = ecs::TargetKind::Entity, .key = candidate.entity};
@@ -1064,13 +1072,14 @@ namespace queries {
 					return !evaluator.upperClass.empty();
 				}
 			}
+			// Every item the storage container lists is asked, and the rank order picks among them as a fresh walk would.
 			bool storageContainerAsked = false;
 			for (const SourcePlan& source : plan.sources) {
 				if (source.source != assets::CandidateSource::StorageContainer || source.fallback) {
 					continue;
 				}
 				for (const KnownStorageContainer& container : world.storageContainers) {
-					if (container.key != keepKey || !storageContainerWanted(source, container) || !evaluator.upperClass.empty()) {
+					if (container.key != keepKey || !storageContainerWanted(source, container)) {
 						continue;
 					}
 					considerStorageContainer(source, container, false);
@@ -1395,29 +1404,12 @@ namespace queries {
 			return world.navigation->isValidPosition(point) && chunkReady(point) && joined(point);
 		}
 
-		/// Walkable at `point`, and at the rim of the creature's disc there every 45 degrees.
+		/// Ground joined to the creature where his disc stands as it is, clear of built walls too.
 		[[nodiscard]] bool discFits(glm::vec2 point) const {
-			if (!walkable(point)) {
-				return false;
-			}
 			if (world.navigation == nullptr) {
 				return true;
 			}
-			constexpr float kDiagonal = 0.70710678F;
-			for (const glm::vec2 rim :
-				 {glm::vec2{1.0F, 0.0F},
-				  glm::vec2{-1.0F, 0.0F},
-				  glm::vec2{0.0F, 1.0F},
-				  glm::vec2{0.0F, -1.0F},
-				  glm::vec2{kDiagonal, kDiagonal},
-				  glm::vec2{-kDiagonal, kDiagonal},
-				  glm::vec2{kDiagonal, -kDiagonal},
-				  glm::vec2{-kDiagonal, -kDiagonal}}) {
-				if (!world.navigation->isValidPosition(point + rim * request.agentRadius)) {
-					return false;
-				}
-			}
-			return true;
+			return joined(point) && world.navigation->discFitsAt(point, request.agentRadius);
 		}
 
 		void considerPlaces(const SourcePlan& source, bool fallbackPhase) {
@@ -1448,6 +1440,8 @@ namespace queries {
 			if (world.generator == nullptr || counting) {
 				return;
 			}
+			// Another draw is other points, so a batch passed over is no reason to wait: nothing it read stamps the next.
+			waitable = false;
 			for (int index = 0; index < source.count; ++index) {
 				const float		angle = unitDraw(*world.generator) * 2.0F * std::numbers::pi_v<float>;
 				const float		distance = source.minRadius + unitDraw(*world.generator) * (source.radius - source.minRadius);
@@ -1457,7 +1451,10 @@ namespace queries {
 				}
 				QueryCandidate candidate = directCandidate(CandidateKind::Place, source, fallbackPhase, point);
 				candidate.key = static_cast<uint64_t>(index);
-				consider(candidate, nullptr);
+				// A request for alternates wants every survivor; without one, alike candidates make the first the pick.
+				if (consider(candidate, nullptr) && plan.drawsToFirstSurvivor && request.alternates == 0) {
+					return;
+				}
 			}
 		}
 
@@ -1639,7 +1636,11 @@ namespace queries {
 
 		// --- The wait ---
 
-		[[nodiscard]] uint64_t claimsNow() const { return world.claims != nullptr ? world.claims->fingerprint() : 0; }
+		/// The colony's claims, and whose this creature's reading leaves out.
+		[[nodiscard]] uint64_t claimsNow() const {
+			const ecs::ClaimExclusion& self = request.claims.self;
+			return combined(combined(world.claims != nullptr ? world.claims->fingerprint() : 0, self.current), self.suspended);
+		}
 
 		/// What the walk read that can change: the creature's memory, its verdicts, the storage containers, the request, the
 		/// claims (colony-wide, so only when a candidate was passed over as taken), the mesh's connectivity (only

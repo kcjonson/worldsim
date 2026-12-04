@@ -181,7 +181,9 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <satisfiedBy chain="eat_from_pack"/>
     <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
   </need>
-  <idle chain="gather_food" when="carried_food &lt; 1"/>
+  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
+        noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
+        noSource="No food source known" card="Gathering food"/>
   <chain id="eat_from_pack"><do action="eat"/></chain>
   <chain id="fetch_food">
     <go query="food_to_eat"/>
@@ -338,6 +340,15 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_FLOAT_EQ(hunger.move.perGameMinute, 0.08F);
 	ASSERT_EQ(hunger.satisfiedBy.size(), 2U);
 	EXPECT_EQ(hunger.satisfiedBy[1].when, "carried_food < 1");
+	ASSERT_EQ(eating.idle.size(), 1U);
+	const IdleRow& gather = eating.idle.front();
+	EXPECT_EQ(gather.when, "carried_food < 1");
+	EXPECT_EQ(gather.label, "Gathering food (inventory empty)") << "an idle row's text for each status its option shows";
+	EXPECT_EQ(gather.noRoom, "Gathering food (no room to carry it)");
+	EXPECT_EQ(gather.reserved, "Food source");
+	EXPECT_EQ(gather.regrowing, "Food source regrowing");
+	EXPECT_EQ(gather.noSource, "No food source known");
+	EXPECT_EQ(gather.card, "Gathering food");
 	ASSERT_TRUE(library.findBehavior("human/temperature").valid());
 	const BehaviorEntry& temperatureBehavior = library.behaviors[library.findBehavior("human/temperature").index];
 	ASSERT_EQ(temperatureBehavior.needs.size(), 1U);
@@ -562,6 +573,10 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		 "<action id=\"enjoy\"> seconds must be left out; an open-ended action (a <work> effect or an upTo bound) runs until its bound, "
 		 "got \"5\""},
 		{std::string(kThirst) +
+			 R"(<action id="sip" seconds="2" interruptable="false"><consume capability="edible" count="1" seconds="2" upTo="95" need="thirst"/></action>)",
+		 "<action id=\"sip\"> seconds must be left out; an open-ended action (a <work> effect or an upTo bound) runs until its bound, "
+		 "got \"2\""},
+		{std::string(kThirst) +
 			 R"(<action id="enjoy" interruptable="true" pays="end"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
 		 "<action id=\"enjoy\"> pays must be left out or along; an open-ended action pays as it goes, got \"end\""},
 		{std::string(kThirst) +
@@ -772,6 +787,28 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 }
 
 // --- Work ------------------------------------------------------------------------------------------------
+
+TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
+	write("config/work/placing.xml", R"(<colonyWork>
+  <category id="hauling" label="Hauling" order="6"/>
+  <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
+    <chain id="walk"/>
+  </work>
+  <work id="plain" goal="place_packaged" category="hauling" rung="opportunistic_work"><chain id="walk"/></work>
+  <chain id="walk"><go to="destination"/></chain>
+</colonyWork>)");
+
+	const EntryLibrary& library = clean().library;
+	ASSERT_TRUE(library.findWork("place").valid() && library.findWork("plain").valid());
+	const WorkEntry& place = library.work[library.findWork("place").index];
+	EXPECT_EQ(place.label, "Placing {}");
+	EXPECT_EQ(place.carrying, "Delivering {}");
+	EXPECT_EQ(place.card, "Placing");
+	EXPECT_FALSE(place.ages);
+	const WorkEntry& plain = library.work[library.findWork("plain").index];
+	EXPECT_TRUE(plain.label.empty() && plain.carrying.empty() && plain.card.empty());
+	EXPECT_TRUE(plain.ages);
+}
 
 TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
 	write("config/actions/shared.xml", kSharedActions);
@@ -1411,10 +1448,12 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 	EXPECT_FLOAT_EQ(tuning("food_nearby"), 15.0F);
 	EXPECT_FLOAT_EQ(tuning("sleep_quality"), 0.5F);
 
-	// The human's needs in its order, each from the behavior that brings it; thirst, energy, hygiene, recreation, bladder,
-	// and digestion are met by chains, drinking and washing at water, sleeping, enjoying nature, and relieving (one for
-	// each need and one for both, while the other need seeks too), and the rest by the hand-written needs code or nothing.
+	// The human's needs in its order, each from the behavior that brings it; hunger, thirst, energy, hygiene, recreation,
+	// bladder, and digestion are met by chains, eating from the pack or fetching food, drinking and washing at water,
+	// sleeping, enjoying nature, and relieving (one for each need and one for both, while the other need seeks too), and
+	// temperature by nothing.
 	const std::vector<std::pair<std::string, std::vector<std::string>>> chainsOf = {
+		{"hunger", {"human/eat_from_pack", "human/fetch_food"}},
 		{"thirst", {"common/drink_at_water"}},
 		{"energy", {"human/sleep"}},
 		{"hygiene", {"human/wash_at_water"}},

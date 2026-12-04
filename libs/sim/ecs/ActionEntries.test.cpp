@@ -128,7 +128,7 @@ namespace ecs::test {
 			return rows;
 		}
 
-		/// The need the action serves: its primary row's, as the hand-written code names it.
+		/// The need the action serves: its primary row's, by NeedType (Count for a need NeedType does not name).
 		[[nodiscard]] NeedType primaryNeed(const ActionValues& values, const std::vector<std::string>& needIds) {
 			return values.primaryRow == kNoRow
 					   ? NeedType::Count
@@ -152,17 +152,6 @@ namespace ecs::test {
 		using assets::Pays;
 		constexpr NeedType		  kNone = NeedType::Count;
 		const std::vector<Values> expected = {
-			{"eat",
-			 FactoryAction::Eat,
-			 Seconds,
-			 2.0F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 NeedType::Hunger,
-			 {"consume edible 1", "restore Hunger 100 nutrition", "restore Digestion -100 nutrition"}},
 			{"pickup", FactoryAction::Pickup, Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
 			{"withdraw", FactoryAction::Withdraw, Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
 			{"harvest",
@@ -200,28 +189,6 @@ namespace ecs::test {
 			 ActionBound::Work,
 			 kNone,
 			 {"work Construction down"}},
-			{"pickup_packaged",
-			 FactoryAction::PickupPackaged,
-			 Seconds,
-			 1.5F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 kNone,
-			 {"take"}},
-			{"place_packaged",
-			 FactoryAction::PlacePackaged,
-			 Seconds,
-			 2.0F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 kNone,
-			 {"install"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
@@ -242,6 +209,24 @@ namespace ecs::test {
 			EXPECT_EQ(primaryNeed(got, load.actions.needIds), want.primary);
 		}
 		EXPECT_FLOAT_EQ(load.actions.groundSleepQuality, 0.5F);
+
+		// human/eat is a chain's action, held by its handle, with the values the Eat factory had.
+		const ActionValues& eat = load.actions.of(loaded().findAction("human/eat"));
+		EXPECT_EQ(eat.duration, Seconds);
+		EXPECT_FLOAT_EQ(eat.seconds, 2.0F);
+		EXPECT_FALSE(eat.interruptable);
+		EXPECT_TRUE(eat.freeHands);
+		EXPECT_EQ(eat.pays, Pays::End);
+		EXPECT_FLOAT_EQ(eat.curve, 1.0F);
+		EXPECT_EQ(eat.skill, "");
+		EXPECT_EQ(eat.bound, ActionBound::None);
+		EXPECT_EQ(eat.effects.size(), 3U);
+		EXPECT_EQ(
+			describe(eat, load.actions.needIds),
+			(std::vector<std::string>{"consume edible 1", "restore Hunger 100 nutrition", "restore Digestion -100 nutrition"})
+		);
+		EXPECT_EQ(primaryNeed(eat, load.actions.needIds), NeedType::Hunger);
+		EXPECT_EQ(eat.label, "Eat");
 
 		// human/sleep is a chain's action, held by its handle, with the values the Sleep factory had.
 		const ActionValues& sleep = load.actions.of(loaded().findAction("human/sleep"));
@@ -316,6 +301,28 @@ namespace ecs::test {
 			EXPECT_EQ(primaryNeed(values, load.actions.needIds), relief.primary);
 			EXPECT_EQ(values.label, "Toilet");
 		}
+
+		// The placing chain's lift and install, held by their handles, with the values the PickupPackaged and PlacePackaged
+		// factories had.
+		struct Placing {
+			const char*				 id;
+			float					 seconds;
+			std::vector<std::string> rows;
+		};
+		for (const Placing& placing : {Placing{"pickup_packaged", 1.5F, {"take"}}, Placing{"place_packaged", 2.0F, {"install"}}}) {
+			SCOPED_TRACE(placing.id);
+			const ActionValues& values = load.actions.of(loaded().findAction(placing.id));
+			EXPECT_EQ(values.duration, Seconds);
+			EXPECT_FLOAT_EQ(values.seconds, placing.seconds);
+			EXPECT_FALSE(values.interruptable);
+			EXPECT_TRUE(values.freeHands);
+			EXPECT_EQ(values.pays, Pays::End);
+			EXPECT_FLOAT_EQ(values.curve, 1.0F);
+			EXPECT_EQ(values.skill, "");
+			EXPECT_EQ(values.bound, ActionBound::None);
+			EXPECT_EQ(describe(values, load.actions.needIds), placing.rows);
+			EXPECT_EQ(primaryNeed(values, load.actions.needIds), kNone);
+		}
 	}
 
 	TEST_F(ActionEntriesTest, TheNeedAnActionServesIsItsPrimaryRestoreWhereverItIsWritten) {
@@ -343,14 +350,13 @@ namespace ecs::test {
 		const std::string		eat = "[behaviors] human/eating.xml: <action id=\"eat\"> ";
 		const std::string		wash = "[behaviors] human/washing.xml: <action id=\"wash\"> ";
 		const std::string		washRow = R"(<restore need="hygiene" amount="100"/>)";
-		const std::string		hungerRow = R"(<restore need="hunger" from="nutrition" scale="100"/>)";
 		const std::string		eatHeader = R"(seconds="2" hands="free" interruptable="false">)";
 		const std::vector<Case> cases = {
 			// Entries.
-			{eating,
-			 R"(<action id="eat")",
-			 R"(<action id="munch")",
-			 "action \"human/eat\" is missing; the sim's Eat action reads it from behaviors/human/eating.xml"},
+			{carrying,
+			 R"(<action id="deposit")",
+			 R"(<action id="drop_off")",
+			 "action \"deposit\" is missing; the sim's Deposit action reads it from actions/carrying.xml"},
 			{carrying,
 			 R"(<action id="deposit")",
 			 R"(<actionGroup id="deposit">pickup withdraw</actionGroup><action id="old_deposit")",
@@ -371,14 +377,10 @@ namespace ecs::test {
 			 "[actions] making.xml: <action id=\"craft\"> takes a duration from the job's work amount (workFrom=\"job\") in the sim's "
 			 "Craft action"},
 			// Entry attributes.
-			{eating,
-			 eatHeader,
-			 R"(seconds="2" hands="free" interruptable="false" asleep="true">)",
-			 eat + "asleep must be left out; the sim's Eat action is not sleep"},
 			{carrying,
-			 R"(on="storage")",
-			 R"(on="loose_item")",
-			 "[actions] carrying.xml: <action id=\"withdraw\"> on must be storage, what the sim's Withdraw action works on"},
+			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
+			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false" asleep="true">)",
+			 "[actions] carrying.xml: <action id=\"pickup\"> asleep must be left out; the sim's Pickup action is not sleep"},
 			{carrying,
 			 R"(<action id="deposit")",
 			 R"(<action id="deposit" on="storage")",
@@ -417,38 +419,15 @@ namespace ecs::test {
 			 "[actions] carrying.xml: <action id=\"harvest\"> effect 1 <take> clears must be left out; the sim's Harvest action takes "
 			 "without clearing"},
 			// Consume.
-			{eating, R"(<consume capability="edible" count="1"/>)", "", eat + "has no <consume> effect; the sim's Eat action performs one"},
 			{eating,
 			 R"(capability="edible")",
 			 R"(capability="drinkable")",
 			 eat + "effect 1 <consume> capability must be edible, the one capability the engine finds held units of"},
 			// Spawn.
-			{eating,
-			 R"(scale="-100"/>)",
-			 R"(scale="-100"/><spawn def="Misc_BioPile"/>)",
-			 eat + "effect 4 <spawn> is not an effect the sim's Eat action performs"},
-			// Restores.
-			{eating, hungerRow, "", eat + "has no <restore> of hunger, the need the sim's Eat action serves"},
-			{eating,
-			 R"(scale="-100"/>)",
-			 R"(scale="-100"/><restore need="hygiene" from="nutrition" scale="5"/>)",
-			 eat + "effect 4 <restore> restores hygiene; the sim's Eat action restores hunger and at most one side effect"},
-			{eating,
-			 R"(scale="100")",
-			 R"(scale="-50")",
-			 eat + "effect 2 <restore> restores hunger, the need the sim's Eat action serves, so its amount must be above 0; only its side "
-				   "effect may lower a need"},
-			{eating, hungerRow, hungerRow + hungerRow, eat + "effect 3 <restore> restores hunger a second time; the sim's Eat action restores it once"},
-			{eating,
-			 R"(<restore need="hunger" from="nutrition" scale="100"/>)",
-			 R"(<restore need="hunger" amount="30"/>)",
-			 eat + "effect 2 <restore> must restore from=\"nutrition\" with a scale, the creature's own, with no seconds or upTo; that is "
-				   "what the sim's Eat action applies"},
-			{eating,
-			 R"(scale="100")",
-			 R"(scale="100" who="target")",
-			 eat + "effect 2 <restore> must restore from=\"nutrition\" with a scale, the creature's own, with no seconds or upTo; that is "
-				   "what the sim's Eat action applies"},
+			{carrying,
+			 "<put/>",
+			 R"(<put/><spawn def="Misc_BioPile"/>)",
+			 "[actions] carrying.xml: <action id=\"deposit\"> effect 2 <spawn> is not an effect the sim's Deposit action performs"},
 		};
 		for (const Case& tried : cases) {
 			SCOPED_TRACE(tried.file + ": " + tried.from + " -> " + tried.to);
@@ -462,7 +441,7 @@ namespace ecs::test {
 			EXPECT_EQ(resolved().errors, std::vector<std::string>{tried.error});
 		}
 
-		// A side effect may restore any need a behavior brings, one the hand-written code does not name included.
+		// A restore may move any need a behavior brings, one NeedType does not name included.
 		TearDown();
 		SetUp();
 		write(
@@ -508,22 +487,7 @@ namespace ecs::test {
 		EXPECT_EQ(describe(clean.actions.of(soak), clean.actions.needIds), std::vector<std::string>{"restore Hygiene 40"});
 	}
 
-	TEST_F(ActionEntriesTest, AConsumeThatRunsUntilABoundIsRefusedBesideTheDurationItTakesAway) {
-		// An upTo makes the action open-ended, which the loader allows only with no seconds; the Eat factory reads both.
-		change("behaviors/human/eating.xml", R"(seconds="2" )", "");
-		change("behaviors/human/eating.xml", R"(count="1"/>)", R"(count="1" seconds="2" upTo="95" need="hunger"/>)");
-		EXPECT_EQ(
-			resolved().errors,
-			(std::vector<std::string>{
-				"[behaviors] human/eating.xml: <action id=\"eat\"> takes a fixed duration (seconds) in the sim's Eat action",
-				"[behaviors] human/eating.xml: <action id=\"eat\"> effect 1 <consume> must consume capability=\"edible\" with no seconds, "
-				"upTo, or need; the sim's Eat action eats one food at a time",
-			})
-		);
-	}
-
 	TEST_F(ActionEntriesTest, AThoughtSourceNamingAnActionGroupIsAnError) {
-		write("actions/groups.xml", R"(<actions><actionGroup id="take">harvest pickup withdraw</actionGroup></actions>)");
 		assets::EntrySources sources{.configRoot = root};
 		sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 			const auto found = assets::testing::shippedDefinitionNames().find(name);

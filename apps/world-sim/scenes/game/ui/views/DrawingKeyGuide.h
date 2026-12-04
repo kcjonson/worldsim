@@ -52,7 +52,7 @@ namespace world_sim {
 	};
 
 	/// What the key guide lists for `tool` under `settings`: the design spec's key rows for the tool,
-	/// then a legend row for each helper that is on (the Freeform, wall, and Add / Subtract tools
+	/// then a legend row for each helper that is on (the Freeform, wall, and Modify tools
 	/// only), then the foot line.
 	[[nodiscard]] KeyGuideContent keyGuideContent(ToolKind tool, const DrawingSettings& settings);
 

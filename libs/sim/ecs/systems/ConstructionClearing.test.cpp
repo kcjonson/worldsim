@@ -5,6 +5,7 @@
 #include "AIDecisionSystem.h"
 #include "ShippedPriorityConfig.test.h"
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 #include "ConstructionSystem.h"
 #include "TimeSystem.h"
 
@@ -303,6 +304,8 @@ namespace ecs::test {
 
 			StructureBlueprint::BuildPhase phase() { return world->getComponent<StructureBlueprint>(site)->phase; }
 
+			/// The shipped chains, wired into the decision and the actions by a test that runs one; kept past the world.
+			ecs::testing::WiredChains			   chains;
 			std::unique_ptr<World>				   world;
 			ConstructionSystem*					   construction = nullptr;
 			construction::ConstructionWorld		   topology;
@@ -782,13 +785,32 @@ namespace ecs::test {
 		const EntityID	carried = packagedAt({2.0F, 2.0F}, awayTarget, true);
 		const EntityID	placedHere = packagedAt({6.0F, 2.0F}, glm::vec2{6.0F, 2.0F}, false);
 		const EntityID	fetched = packagedAt({3.0F, 1.0F}, awayTarget, false);
-		const EntityID	fetcher = world->createEntity();
-		Task			fetch;
-		fetch.type = TaskType::PlacePackaged;
-		fetch.placePackagedEntityId = fetched;
-		fetch.placeSourcePosition = {3.0F, 1.0F};
-		fetch.placeTargetPosition = awayTarget;
-		world->addComponent<Task>(fetcher, fetch);
+		// A colonist on his way to fetch it, on the placing chain, who decides nothing else meanwhile (no decision trace).
+		const EntityID fetcher = world->createEntity();
+		world->addComponent<Position>(fetcher, Position{{30.0F, 30.0F}});
+		world->addComponent<NeedsComponent>(fetcher, ecs::testing::shippedNeeds());
+		world->addComponent<Memory>(fetcher, Memory{});
+		world->addComponent<Inventory>(fetcher, Inventory::createForColonist());
+		world->addComponent<Task>(fetcher, Task{});
+		world->addComponent<Action>(fetcher, Action{});
+		chains = ecs::testing::WiredChains::of(ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary());
+		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
+		ChainTarget package;
+		package.kind = ChainTarget::Kind::Entity;
+		package.entity = fetched;
+		package.position = {3.0F, 1.0F};
+		package.goal = package.position;
+		ChainTarget spot;
+		spot.kind = ChainTarget::Kind::Place;
+		spot.position = awayTarget;
+		spot.goal = awayTarget;
+		ASSERT_EQ(
+			ecs::testing::startChainAt(
+				*world, ecs::testing::shippedEntries(), fetcher, "place_packaged", 0,
+				{.target = package, .destination = spot, .entryKind = ChainEntryKind::Work}
+			),
+			ChainRun::Running
+		);
 		world->getComponent<StructureBlueprint>(site)->delivered = {{"Wood", 10}};
 
 		ASSERT_TRUE(runUntil([&] { return phase() == StructureBlueprint::BuildPhase::UnderConstruction; }, 300)) << "packaged items do not hold the site";

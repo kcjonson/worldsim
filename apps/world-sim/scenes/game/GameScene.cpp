@@ -265,8 +265,7 @@ namespace {
 				.onMoveFurniture = [this]() { handleMoveFurniture(); },
 				.onDemolishFoundation = [this]() { handleDemolishFoundation(); },
 				.onDemolishBuilding = [this]() { handleDemolishBuilding(); },
-				.onAddToFoundation = [this]() { handleEditFoundation(construction::FoundationEditMode::Add); },
-				.onSubtractFromFoundation = [this]() { handleEditFoundation(construction::FoundationEditMode::Subtract); },
+				.onModifyFoundation = [this]() { handleModifyFoundation(); },
 				.onDemolishWallSegment = [this]() { handleDemolishWallSegment(); },
 				.onDemolishOpening = [this]() { handleDemolishOpening(); },
 				.queryResources = [this](const std::string& defName, Foundation::Vec2 position) -> std::optional<uint32_t> {
@@ -310,6 +309,12 @@ namespace {
 					[this](const std::string& preset) {
 						if (m_drawingSystem) {
 							m_drawingSystem->setActiveThicknessPreset(preset);
+						}
+					},
+				.onSubtractToggled =
+					[this](bool subtract) {
+						if (m_drawingSystem) {
+							m_drawingSystem->setSubtractToggle(subtract);
 						}
 					},
 				.onRoomsToggle =
@@ -920,7 +925,16 @@ namespace {
 				const glm::vec2 at = frame.input.pointer;
 				if (m_drawingSystem->isActive()) {
 					if (withTool) {
-						m_drawingSystem->handleMouseMove(at.x, at.y, logicalW, logicalH, (frame.input.mods & foundation::ModAlt) != 0);
+						// Modify reads Ctrl here too, so a Ctrl press or release with the mouse still
+						// recolours the preview on the next frame.
+						m_drawingSystem->handleMouseMove(
+							at.x,
+							at.y,
+							logicalW,
+							logicalH,
+							(frame.input.mods & foundation::ModAlt) != 0,
+							(frame.input.mods & foundation::ModControl) != 0
+						);
 					}
 				} else if (m_placementSystem->isActive()) {
 					m_placementSystem->handleMouseMove(at.x, at.y, logicalW, logicalH, (frame.input.mods & foundation::ModAlt) != 0);
@@ -1793,8 +1807,8 @@ namespace {
 		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the
 		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
 		/// immediately enters placement mode. A storage container's Inventory rides along untouched -- contents survive the move
-		/// (RimWorld-style). Once the player picks the spot, the standard PlacePackaged pipeline carries
-		/// + installs it (Packaged removed, navmesh reclaims the old footprint via the entity-move path).
+		/// (RimWorld-style). Once the player picks the spot, the placing work carries and installs it (Packaged
+		/// removed, navmesh reclaims the old footprint via the entity-move path).
 		void handleMoveFurniture() {
 			const auto& sel = m_selectionSystem->current();
 			auto*		furnitureSel = std::get_if<world_sim::FurnitureSelection>(&sel);
@@ -2045,17 +2059,17 @@ namespace {
 			return group;
 		}
 
-		/// Handle Add / Subtract from a foundation's info panel: switch world input to the
-		/// edit tool on the selected foundation. The selection stays, so the panel keeps
-		/// showing the foundation while its outline changes.
-		void handleEditFoundation(construction::FoundationEditMode mode) {
+		/// Handle Modify from a foundation's info panel: switch world input to the Modify
+		/// tool on the selected foundation. The selection stays, so the panel keeps showing
+		/// the foundation while its outline changes, and Esc leaves the tool back to it.
+		void handleModifyFoundation() {
 			const auto* foundationSel = std::get_if<world_sim::FoundationSelection>(&m_selectionSystem->current());
 			if (foundationSel == nullptr) {
-				LOG_WARNING(Game, "Cannot edit: no foundation selected");
+				LOG_WARNING(Game, "Cannot modify: no foundation selected");
 				return;
 			}
 			m_placementSystem->cancel();
-			m_drawingSystem->activateFoundationEditTool(foundationSel->id, mode);
+			m_drawingSystem->activateModifyTool(foundationSel->id);
 		}
 
 		/// Set the rooms-overlay active state and reflect it on the GameplayBar toggle

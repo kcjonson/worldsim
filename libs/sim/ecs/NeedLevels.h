@@ -26,7 +26,7 @@ namespace ecs {
 		/// The need's id as written (hunger), and its label (Hunger).
 		std::string name;
 		std::string label;
-		/// The hand-written code's handle for it; Count for a need that code does not name.
+		/// Its NeedType; Count for a need NeedType does not name.
 		NeedType	   type = NeedType::Count;
 		NeedThresholds thresholds{};
 		/// Percent per game minute; 0 for a need a provider sets, which holds where it is put.
@@ -47,9 +47,8 @@ namespace ecs {
 		using Thresholds = NeedThresholds;
 
 		/// Replaces the list with that of `library`'s creature `creatureName`. Returns every error, each naming the
-		/// creature: no creature of that name, more needs than a creature holds (kNeedCapacity), a need's drain with
-		/// <rate> rows, and a need the hand-written needs code meets (NeedsComponent::kActionableNeeds) it lacks.
-		/// Nothing is kept when there are errors.
+		/// creature: no creature of that name, more needs than a creature holds (kNeedCapacity), and a need's drain
+		/// with <rate> rows. Nothing is kept when there are errors.
 		std::vector<std::string> load(const assets::EntryLibrary& library, std::string_view creatureName);
 
 		/// True once a load had no errors; a colonist's needs are built only from loaded levels.

@@ -23,6 +23,7 @@
 #include "../NeedLevels.h"
 #include "../SetDownSpotCallback.h"
 #include "../components/DecisionTrace.h"
+#include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
 #include "../components/Needs.h"
 #include "../components/SourceReachMemo.h"
@@ -44,6 +45,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -80,7 +82,8 @@ inline void requestDecision(Task& task) {
 struct CarriedKind {
 	uint32_t item = 0;
 	uint32_t quantity = 0;
-	bool	 edible = false;
+	/// The colonist's own food or tool (carriedAsOwn), cargo only under a claim.
+	bool	 asOwn = false;
 };
 
 /// A root goal and one item it wants.
@@ -196,11 +199,11 @@ class StorageContainerRoomCache {
 };
 
 /// What every colonist deciding in one update reads alike of the colony's work: the stations with a
-/// job and whether their stores hold its inputs, the blueprints ready to build or tear down, the
-/// packaged furniture awaiting placement, and the lower-priority storage containers a storage goal may pull an item
-/// from. Each is worked out the first time a colonist asks in an update; the colonist's own parts
-/// (claims, distance, carry) are applied on top. A colonist inside the update that puts goods in a storage container
-/// (storeOrDrop) or sets furniture down changes what feeds them, and has them worked out again.
+/// job and whether their stores hold its inputs, the blueprints ready to build or tear down, and the
+/// lower-priority storage containers a storage goal may pull an item from. Each is worked out the first time a
+/// colonist asks in an update; the colonist's own parts (claims, distance, carry) are applied on top. A colonist inside
+/// the update that puts goods in a storage container (storeOrDrop) changes what feeds them, and has them worked out
+/// again.
 class SharedWork {
   public:
 	/// A new update: nothing worked out yet.
@@ -208,9 +211,6 @@ class SharedWork {
 
 	/// A storage container's contents changed inside the update.
 	void storageContainerChanged();
-
-	/// A packaged item was set down inside the update.
-	void packagesChanged() { packagesBuilt = false; }
 
 	struct Station {
 		EntityID	entity = kInvalidEntity;
@@ -259,16 +259,6 @@ class SharedWork {
 	/// Available Deconstruct goals whose blueprint has work to undo, in goal order.
 	[[nodiscard]] const std::vector<Site>& teardownSites(World& world);
 
-	struct Package {
-		EntityID  entity = kInvalidEntity;
-		glm::vec2 position{0.0F, 0.0F};
-		glm::vec2			 target{0.0F, 0.0F};
-		std::optional<float> targetRotation; // Packaged::targetRotation, taken with the target
-		bool				 beingCarried = false;
-	};
-	/// Packaged items with a placement target, in view order.
-	[[nodiscard]] const std::vector<Package>& packages(World& world);
-
 	struct PullSource {
 		EntityID  container = kInvalidEntity;
 		glm::vec2 position{0.0F, 0.0F};
@@ -288,11 +278,9 @@ class SharedWork {
 	std::vector<Station> stationList;
 	std::vector<Site>	 buildList;
 	std::vector<Site>	 teardownList;
-	std::vector<Package> packageList;
 	bool				 stationsBuilt = false;
 	bool				 buildSitesBuilt = false;
 	bool				 teardownSitesBuilt = false;
-	bool				 packagesBuilt = false;
 
 	struct PullEntry {
 		uint64_t goalId = 0;
@@ -314,6 +302,11 @@ struct ChainOffer {
 	assets::EntryHandle<assets::OrderEntry> order;
 	/// The work entry takes its source from what the creature carries toward the root (the carry-in).
 	bool carriesIn = false;
+	/// A work option rises within its rung with its goal's age; a work entry with `ages="false"` does not.
+	bool ages = true;
+	/// Its destination is the spot a player gave a packaged thing: the running chain is this option only while it
+	/// walks to that very spot, so a spot moved by any distance is another trip.
+	bool exactDestination = false;
 	/// The needs it serves, a bit per slot of the colonist's need list.
 	NeedMask needs = 0;
 	/// The first step's target the decision resolved, and a work option's source and destination.
@@ -326,6 +319,21 @@ struct ChainOffer {
 	/// An idle row's option, whose target is resolved only when the selection reaches it in rank order, so a decision
 	/// that picks anything above it draws nothing from the generator.
 	bool deferred = false;
+	/// An idle row's chain whose first `go` draws its place around the creature (a wander): not offered without a mesh,
+	/// scored 0, and no option at all when no drawn point survives.
+	bool drawsPlace = false;
+	/// An idle row's texts for its option's statuses; none for every other option.
+	const assets::IdleRow* idleRow = nullptr;
+	/// The step after its first `go` takes a meal, which its first target's claim quantity is sized to.
+	bool meal = false;
+	/// What the steps its resolution reached do: the step after its first `go` takes (sized as a meal or not), or it
+	/// consumes before it walks. All false for an offer not resolved.
+	bool takes = false;
+	bool takesMealAmount = false;
+	bool consumesInPlace = false;
+	/// The creature runs this option's chain past its first `go` and the acting `do` after it: the running leg's target
+	/// is not the option's first target, so neither keeps nor moves it.
+	bool onLaterLeg = false;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
 };
@@ -338,8 +346,12 @@ struct ChainOffer {
 
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
 /// the item, the source and the destination, with a target that has no entity the same within 0.5 m, and for an order its
-/// target too; the step is not compared. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
+/// target too; the step is not compared. A need's chain walking to a remembered thing or storage container is not the
+/// option once its query picks another. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
+
+/// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
+[[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
 /// The goal a query of work for `goal` and `item` reads: its id, destination, the destination's priority for the item,
 /// and its builder spots.
@@ -440,6 +452,15 @@ public:
 	/// The label of the order whose chain `task` runs; none for any other task.
 	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
 
+	/// The card text of the idle row whose chain `task` runs; none for any other task, or a row that gives none.
+	[[nodiscard]] const std::string* idleCardOf(const Task& task) const;
+
+	/// The card text of the work entry whose chain `task` runs; none for any other task, or an entry that gives none.
+	[[nodiscard]] const std::string* workCardOf(const Task& task) const;
+
+	/// `task` runs a work entry whose chain installs (a placement).
+	[[nodiscard]] bool installsWork(const Task& task) const;
+
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
 	[[nodiscard]] const ClaimIndex& claimIndex() const { return m_claims; }
@@ -472,8 +493,8 @@ public:
 	/// (queries-and-chains.md, Re-checked on arrival).
 	[[nodiscard]] Arrival reconsiderOnArrival(EntityID entity);
 
-	/// Whether the creature acts on the need at `slot` of its need list at all: the hand-written needs code meets it, or
-	/// a `<satisfiedBy>` row of its creature names a chain for it. A need neither meets is tracked and never acted on.
+	/// Whether the creature acts on the need at `slot` of its need list at all: a `<satisfiedBy>` row of its creature
+	/// names a chain for it. Any other need is tracked and never acted on.
 	[[nodiscard]] bool actsOn(EntityID entity, std::size_t slot) const;
 
 	/// The storage containers the colony knows, each with one item it holds, and the stamp that moves whenever what they
@@ -488,16 +509,17 @@ public:
 	[[nodiscard]] const char* name() const override { return "AIDecision"; }
 
 private:
-	/// Generate a random position within wander radius
-	[[nodiscard]] glm::vec2 generateWanderTarget(const glm::vec2& currentPos);
-
 	/// Check if entity should re-evaluate its current task
 	/// @param task Current task
 	/// @param needs Current needs component
-	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point);
-	///        a moving Wander re-evaluates every tick only when true, so the no-option hold (movement off)
-	///        keeps its periodic throttle
+	/// @param movementTargetActive Whether the entity's MovementTarget is active (walking to a point); a wander
+	///        (walksToADrawnPlace) re-evaluates every tick only when true, so one awaiting its route keeps the
+	///        periodic throttle
 	[[nodiscard]] bool shouldReEvaluate(const struct Task& task, const struct NeedsComponent& needs, bool movementTargetActive);
+
+	/// The task is an idle row's chain at its first `go`, walking to a place its query drew (firstGoDrawsAPlace): a
+	/// wander.
+	[[nodiscard]] bool walksToADrawnPlace(const struct Task& task) const;
 
 	/// The needs of `needs`' list that some creature's chains meet, a bit per slot: a need of these crossing into
 	/// critical decides at once. Integers only, so it may run every tick.
@@ -509,8 +531,6 @@ private:
 	/// @param inventory Colonist inventory (for checking food availability)
 	/// @param skills Optional colonist skills (for skill bonus calculation)
 	/// @param sourceReach The colonist's route verdicts (targets a route found no known way to)
-	/// @param wanderUnderway He is on a wander that is going somewhere: its point is offered again as it
-	///        is, with no new point probed
 	void buildDecisionTrace(
 		EntityID entity,
 		const struct Position& position,
@@ -520,11 +540,11 @@ private:
 		const struct Inventory& inventory,
 		const struct Skills* skills,
 		struct SourceReachMemo& sourceReach,
-		bool wanderUnderway,
 		struct DecisionTrace& trace);
 
 	/// Select task from the decision trace (picks first Selected option); a route is planned over
-	/// `memory`, the colonist's belief
+	/// `memory`, the colonist's belief. With no option at all he holds where he stands, with no task, and
+	/// decides again at the interval.
 	void selectTaskFromTrace(
 		EntityID entity,
 		struct Task& task,
@@ -563,9 +583,8 @@ private:
 	/// kReEvalInterval has passed since it was last asked.
 	[[nodiscard]] bool awaitedGroundDue(const struct Task& task) const;
 
-	/// Another colonist holds `choice` of this need task against him by the rules the decision offers food
-	/// by: an eater at least as urgent holds a bush or a meal's share of a pile or storage container against a hungry
-	/// colonist, any holder holds a bush against gathering. Only food is claimed.
+	/// Another colonist holds `choice` of this need chain against him by the rules the decision offers food by: an eater
+	/// at least as urgent holds a bush or a meal's share of a pile or storage container against a hungry colonist.
 	[[nodiscard]] bool sourceHeldAgainst(EntityID entity, const struct Task& task, const SourceChoice& choice);
 
 	/// Where a colonist at `from` may stand to reach `target`, nearest him first: beside the placed obstacle
@@ -597,26 +616,11 @@ private:
 	/// next choice. A need's nearest-of round that found no known way widens its next round.
 	void failRoute(EntityID entity, struct Task& task, const struct Memory& memory, struct MovementTarget& movementTarget, RouteFailure why);
 
-	/// The task heads for its `index`th source choice: its target, goal, and what it takes from it.
-	static void takeSourceChoice(struct Task& task, std::uint8_t index);
-
-	/// Where a need option's source choices are kept while the colonist decides: one slot per need, and
-	/// one for the gather-food option.
-	[[nodiscard]] static std::size_t needChoiceSlot(NeedType needType, bool gathersFood) {
-		return gathersFood ? static_cast<std::size_t>(NeedType::Count) : static_cast<std::size_t>(needType);
-	}
-
-	/// The slot of the need option a FulfillNeed task was chosen from: gathering food is the Hunger task
-	/// that takes no meal.
-	[[nodiscard]] static std::size_t needSlotOf(const struct Task& task) {
-		return needChoiceSlot(task.needToFulfill, task.needToFulfill == NeedType::Hunger && task.needQuantity == 0 && task.needItemDefNameId == 0);
-	}
-
-	/// How many times the nearest-of round a task's route asks is doubled, in `memo`: a need task's by its need choice
-	/// slot, or a need chain's by the query its running `go` asks (resolveChainTarget); null for a task that asks no round.
+	/// How many times the nearest-of round a task's route asks is doubled, in `memo`: a need chain's by the query its
+	/// running `go` asks (resolveChainTarget); null for a task that asks no round.
 	[[nodiscard]] std::uint8_t* roundWideningOf(struct SourceReachMemo& memo, const struct Task& task) const;
 
-	/// Times a need's round can be doubled (SourceReachMemo::roundWidening): kNearestOfCount up to kWidestRound.
+	/// Times a need's round can be doubled (SourceReachMemo::queryRoundWidening): kNearestOfCount up to kWidestRound.
 	static constexpr std::uint8_t kMaxRoundWidening = 2;
 	static_assert((kNearestOfCount << kMaxRoundWidening) == kWidestRound);
 
@@ -627,20 +631,27 @@ private:
 	/// in this update's index: failed, it holds only the goods it carries; routed again, all its claims.
 	void setNavState(EntityID entity, struct Task& task, NavState navState);
 
-	/// About to wander or gather food holding a two-hand armful that no root it knows wants: put it down as
-	/// a loose pile (the drop path, which merges it into a pile at the spot). A carried packaged item is
-	/// never one.
+	/// The idle hands rule: about to idle (an idle row's chain, or no option at all) holding a two-hand armful that
+	/// no root it knows wants, put it down as a loose pile (the drop path, which merges it into a pile at the spot).
+	/// A carried packaged item is never one.
 	void putDownUnwantedArmful(Inventory& inventory, const Position& position, const DecisionTrace& trace);
 
-	/// Switching to anything but placing the packaged item it carries, or a need its hands are free for:
-	/// set the item down where it stands, still packaged, for whoever places it next.
-	void setDownUnplacedFurniture(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected);
+	/// Settle the cargo whose claims ended with the colonist still holding it (Task::abandoned): a tool is put
+	/// in storage within reach or set down where he stands, a pile any root can claim, so one lifted for a root
+	/// never passes for his equipment; food stays his, as provisions, and anything else stays carried. Never
+	/// more than was abandoned, and never what his claims still carry (task-claims.md, Cargo whose delivery ends).
+	void setDownAbandonedCargo(EntityID entity, struct Task& task, struct Inventory& inventory);
+
+	/// The set-down hands rule, run when an option is selected: switching to anything but the chain placing the packaged
+	/// thing it carries, or a need its hands are free for, it sets the thing down still packaged where it stands, or on
+	/// the nearest valid ground off a site, for whoever places it next.
+	void setDownCarriedPackage(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected);
 
 	/// A colonist put goods away in `container` inside this update: what the caches hold for it is read again.
 	void storageContainerChanged(EntityID container);
 
 	/// Switching away from a task that carries its chain's goods (past its pickup, or a cut with cargo):
-	/// a one-hand item is stowed to the belt, then the backpack, else dropped; a two-hand armful is
+	/// a one-hand item is stowed to the belt (not a tool the task carries for a root), then the backpack, else dropped; a two-hand armful is
 	/// dropped when the selected task's first action needs free hands (a carry-in of what it holds does
 	/// not). When the new task is a need and the colonist keeps the goods, the task becomes its
 	/// suspended record (task-claims.md, interruption by the colonist's own needs).
@@ -676,12 +687,21 @@ private:
 			const char*								label = "";
 			/// The row's `when`, in the wired row conditions; none for a row that always applies.
 			std::optional<uint32_t>					condition;
+			/// The chain acts before it walks with an action that consumes, so the row applies only while the creature holds
+			/// something it would consume.
+			bool consumesFirst = false;
 		};
 		std::vector<NeedChain> needChains;
 		struct IdleChain {
 			assets::EntryHandle<assets::ChainEntry> chain;
 			const char*								label = "";
 			std::optional<uint32_t>					condition;
+			/// The row as written, for the texts it gives its option's statuses.
+			const assets::IdleRow* row = nullptr;
+			/// Its first `go`'s query draws from the sim's generator, so its target waits for the selection to reach it.
+			bool deferred = false;
+			/// Its chain walks first to a place its query draws around the creature (firstGoDrawsAPlace).
+			bool drawsPlace = false;
 		};
 		std::vector<IdleChain> idleChains;
 	};
@@ -691,8 +711,18 @@ private:
 		/// The goal type it offers itself for; none for a care goal, which the sim does not make.
 		std::optional<GoalType> goalType;
 		/// The claim kinds the step acting on its source names, as bits of assets::ClaimKind.
-		uint8_t		claimsOnSource = 0;
+		uint8_t claimsOnSource = 0;
+		/// The claim kinds the steps acting on the option's target name, as bits of assets::ClaimKind.
+		uint8_t claimsOnTarget = 0;
+		/// A step of its chain, or of a chain it runs, installs: it places a packaged thing.
+		bool installs = false;
+		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
+		/// thing), else its category's label.
 		const char* label = "";
+		const char* carrying = "";
+		/// The option reads as its text whole, the entry giving it: `label`, and `carrying` while he carries the thing.
+		bool wholeLabel = false;
+		bool wholeCarrying = false;
 	};
 
 	/// One chain a deciding colonist's seeking needs name, and the needs that name it.
@@ -769,15 +799,21 @@ private:
 
 	/// Resolve `offer`'s first target (the first `go` it reaches, through unmet `have` steps and `run` steps) into
 	/// `option` and `offer`: its status, target, distance, and Reserved holder. A need option asks a nearest-of round of
-	/// that `go`'s query, widened as the creature's rounds of the query have been (SourceReachMemo::queryWidening); any
+	/// that `go`'s query, widened as the creature's rounds of the query have been (SourceReachMemo::queryRoundWidening); any
 	/// other asks one target.
 	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option);
 
+	/// What a need's or an idle row's `option` reads once its target is resolved, from what the resolution reached
+	/// (ChainOffer::takes): no room for a cut that is not a meal, where a need's option takes what it uses from
+	/// (EvaluatedOption::fromWhere), and an idle row's own text for its status.
+	void settleChainOption(const ChainDecision& decision, const ChainOffer& offer, EvaluatedOption& option);
+
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
-	/// first; the colony's storage containers listed only when the query reads them.
+	/// first; the colony's storage containers listed only when the query reads them. A step that takes a meal wants one
+	/// sized to `mealShortfall`.
 	[[nodiscard]] queries::QueryResult askChainQuery(
 		const ChainDecision& decision, const ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
-		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep
+		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep, std::optional<float> mealShortfall
 	);
 
 	/// Where a route to `target` ends for the deciding creature, none under a verdict or with no known way.
@@ -800,8 +836,15 @@ private:
 	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
 
 	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.
-	/// False when they cannot.
+	/// False when they cannot. A meal is sized again for the needs at that moment and the choice's own item.
 	bool moveChainTarget(EntityID entity, Task& task, std::uint8_t index);
+
+	/// The chain task is at a `go` whose acting `do` takes a meal.
+	[[nodiscard]] bool walksToMeal(const Task& task) const;
+
+	/// The decision kept `task`, which `offer` matches: a meal it walks to is sized again to the needs it serves, and its
+	/// share of a pile or storage container follows.
+	void resizeMeal(EntityID entity, Task& task, const ChainOffer& offer);
 
 	const assets::EntryLibrary*		 library = nullptr;
 	queries::QueryEvaluator*		 evaluator = nullptr;
@@ -900,16 +943,11 @@ private:
 	/// Colonists already warned about for lacking DecisionTrace or SourceReachMemo, so each is warned once
 	std::unordered_set<EntityID> warnedMissingDecisionComponents;
 
-	/// Reused candidate storage for need-source queries, so a decision allocates nothing once it has grown
-	std::vector<SourceCandidate> sourceScratch;
 #ifdef DEVELOPMENT_BUILD
-	/// Need-source candidates the nearest-first walks, and a need chain's query, have asked to admit since construction.
-	/// Tests read it to show a need looks at the nearest few, not the size of the memory.
+	/// Candidates a need chain's query has visited since construction. Tests read it to show a need looks at the
+	/// nearest few, not the size of the memory.
 	uint64_t needSourceVisits = 0;
 #endif
-
-	/// The deciding colonist's source choices per need option (needChoiceSlot), read by selectTaskFromTrace
-	std::array<SourceChoices, static_cast<std::size_t>(NeedType::Count) + 1> m_needChoices{};
 
 	/// Where a route from the deciding colonist to each target asked about in this decision ends (nullopt:
 	/// no known way), so no target is tested twice in one decision. Reused across colonists.
@@ -948,20 +986,6 @@ private:
 	/// The roots and items the deciding colonist was offered a loose pile for, reused across colonists
 	std::vector<RootItem> m_offeredPiles;
 
-	/// One edible item a storage container the colony knows holds, worked out the first time a hungry colonist
-	/// asks in an update and shared by every one after. Deposits and withdrawals are ActionSystem's; a
-	/// colonist putting goods away inside the update (storageContainerChanged) has it worked out again.
-	struct FoodStorageContainer {
-		EntityID  container = kInvalidEntity;
-		glm::vec2 position{0.0F, 0.0F};
-		uint64_t  key = 0; // the storage container's world key, as Memory files it
-		uint32_t  item = 0;
-		uint32_t  quantity = 0;
-	};
-	std::vector<FoodStorageContainer> m_foodStorageContainers;
-	bool				 m_foodStorageContainersBuilt = false;
-	[[nodiscard]] const std::vector<FoodStorageContainer>& foodStorageContainers();
-
 	/// ActionSystem's piles by world key, for a remembered pile's live count; read once per update,
 	/// null in a world without an ActionSystem (a pile's count is then unknown)
 	const LoosePileIndex* m_loosePiles = nullptr;
@@ -981,9 +1005,6 @@ private:
 	/// How often to re-evaluate tasks (seconds)
 	static constexpr float kReEvalInterval = 0.5F;
 
-	/// Maximum distance for wander targets
-	static constexpr float kWanderRadius = 8.0F;
-
 	/// The frame deltaTime this system was updated with, summed: unscaled by game speed and still
 	/// running while paused, like the re-decide timer (Task::timeSinceEvaluation). Stamps
 	/// DecisionTrace::lastEvaluationTime and is the clock of the within-tier task-age term. Regrowth
@@ -997,7 +1018,7 @@ private:
 	/// nothing regrows then, so nothing reads it)
 	double m_simulationNow = 0.0;
 
-	/// Random number generator for wander behavior
+	/// The sim's seeded generator, which the decision's queries draw from (`place="around"`, `pick="weighted"`)
 	std::mt19937 m_rng;
 
 	/// Callback for dropping items on the ground (when chain is interrupted)
@@ -1011,6 +1032,19 @@ private:
 
 	/// onSourceRegrowth for a remembered source of `defNameId` at `position`; nullopt (ready) when unwired
 	[[nodiscard]] std::optional<double> sourceRegrowingUntil(uint32_t defNameId, glm::vec2 position) const;
+
+	/// What the deciding colonist's queries were told of a source's regrowth in this decision, so two queries over one
+	/// bush (the need's and the idle row's) ask the world once, by the source's world key (hashWorldEntity). Cleared with
+	/// m_routeEnds.
+	std::unordered_map<uint64_t, std::optional<double>> regrowthAnswers;
+	/// onSourceRegrowth through regrowthAnswers: what the decision's queries ask.
+	queries::RegrowthQuery decisionRegrowth = [this](uint32_t defNameId, glm::vec2 position, double now) {
+		const auto [answer, asked] = regrowthAnswers.try_emplace(hashWorldEntity(position, defNameId));
+		if (asked) {
+			answer->second = onSourceRegrowth(defNameId, position, now);
+		}
+		return answer->second;
+	};
 };
 
 } // namespace ecs

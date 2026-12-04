@@ -1,5 +1,6 @@
 #include "DecisionTrace.h"
 
+#include "../GoalTaskRegistry.h"
 #include "../World.h"
 #include "Appearance.h"
 #include "Colonist.h"
@@ -25,8 +26,8 @@ namespace ecs {
 			return colonist != nullptr && !colonist->name.empty() ? colonist->name : "another colonist";
 		}
 
-		/// A need's option, the hand-written code's or a chain's, by the need's label: its level, then why it waits or how far
-		/// its source is.
+		/// A need's option by the need's label: its level, then why it waits or how far its source is, then where what it uses
+		/// comes from.
 		std::string describeNeed(const World& world, const EvaluatedOption& option, std::string_view label) {
 			std::string text = std::format("{} at {}%", label, static_cast<int>(option.needValue));
 			if (option.status == OptionStatus::NoSource && !option.targetPosition.has_value()) {
@@ -41,23 +42,39 @@ namespace ecs {
 				text += " (satisfied)";
 			} else if (option.distanceToTarget > 0.0F) {
 				text += std::format(" ({}m away)", static_cast<int>(option.distanceToTarget));
-			} else if (option.targetPosition.has_value() && (option.taskType == TaskType::FulfillNeed || option.targetIsPlace)) {
+			} else if (option.targetPosition.has_value() && option.targetIsPlace) {
 				text += " (using ground)";
 			}
-			// A hand-written need's qualifier (where its food comes from); a chain's reason is the need's label.
 			const bool actionable = option.status == OptionStatus::Available || option.status == OptionStatus::Selected;
-			if (actionable && option.taskType == TaskType::FulfillNeed && *option.reason != '\0') {
-				text += std::format(" ({})", option.reason);
+			if (actionable && *option.fromWhere != '\0') {
+				text += std::format(" ({})", option.fromWhere);
 			}
 			return text;
 		}
 
+		/// An entry's own text for its option, its `{}` naming the thing the option's goal works on (a packaged thing, by
+		/// its label), or "item" when that thing has no appearance.
+		std::string entryText(const World& world, const assets::AssetRegistry& registry, const EvaluatedOption& option) {
+			std::string		  text = option.reason;
+			const std::size_t at = text.find("{}");
+			if (at == std::string::npos) {
+				return text;
+			}
+			const GoalTask* goal = option.chainGoalId != 0 ? GoalTaskRegistry::Get().getGoal(option.chainGoalId) : nullptr;
+			const auto*		appearance = goal != nullptr ? world.getComponent<Appearance>(goal->destinationEntity) : nullptr;
+			text.replace(at, 2, appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item"));
+			return text;
+		}
+
 		/// A chain option names its entry by the entry's label (the need, the work's category, the idle row's behavior). A
-		/// need's reads as a hand-written need's; any other names its target when the target's definition has a label.
+		/// need's reads as describeNeed words it; any other names its target when the target's definition has a label.
 		std::string describeChain(const World& world, const assets::AssetRegistry& registry, const EvaluatedOption& option) {
 			const bool needs = option.needsServed > 0 || option.status == OptionStatus::Satisfied;
 			if (needs && option.status != OptionStatus::NoRowApplies) {
 				return describeNeed(world, option, option.reason);
+			}
+			if (option.wholeReason) {
+				return entryText(world, registry, option);
 			}
 			std::string text = option.reason;
 			if (option.needsServed > 0) {
@@ -99,8 +116,6 @@ namespace ecs {
 		std::string describeBase(const World& world, const EvaluatedOption& option) {
 			const auto& registry = assets::AssetRegistry::Get();
 			switch (option.taskType) {
-				case TaskType::FulfillNeed:
-					return option.gathersFood ? std::string(option.reason) : describeNeed(world, option, option.needLabel);
 				case TaskType::Haul: {
 					const std::string item = labelOf(registry, option.haulItemDefNameId);
 					return std::vformat(option.reason, std::make_format_args(item));
@@ -118,14 +133,8 @@ namespace ecs {
 					const std::string label = assets::RecipeRegistry::Get().labelOf(option.craftRecipeDefName);
 					return std::vformat(option.reason, std::make_format_args(label));
 				}
-				case TaskType::PlacePackaged: {
-					const auto*		   appearance = world.getComponent<Appearance>(static_cast<EntityID>(option.placePackagedEntityId));
-					const std::string name = appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item");
-					return std::vformat(option.reason, std::make_format_args(name));
-				}
 				case TaskType::Build:
 				case TaskType::Deconstruct:
-				case TaskType::Wander:
 				case TaskType::None:
 					break;
 				case TaskType::Chain:
@@ -139,8 +148,7 @@ namespace ecs {
 	std::string describeOption(const World& world, const EvaluatedOption& option) {
 		std::string text = describeBase(world, option);
 		// A need names its holder in place of where its source is; everything else adds it.
-		const bool needNamesHolder =
-			(option.taskType == TaskType::FulfillNeed && !option.gathersFood) || (option.taskType == TaskType::Chain && option.needsServed > 0);
+		const bool needNamesHolder = option.taskType == TaskType::Chain && option.needsServed > 0;
 		if (option.status == OptionStatus::Reserved && !needNamesHolder) {
 			const std::string holder = holderName(world, option);
 			text += option.taskType == TaskType::Craft ? std::format(" (station in use by {})", holder) : std::format(" (reserved by {})", holder);

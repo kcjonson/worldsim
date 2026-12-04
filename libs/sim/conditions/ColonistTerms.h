@@ -12,7 +12,7 @@ namespace conditions {
 
 	class ConditionVocabulary;
 
-	/// An engine name as conditions write it: "FulfillNeed" and "Work Ethic" are fulfill_need and work_ethic.
+	/// An engine name as conditions write it: "DeconstructSite" and "Work Ethic" are deconstruct_site and work_ethic.
 	[[nodiscard]] std::string conditionName(std::string_view engineName);
 
 	/// need(id) (0-100), attribute(kind) (0-20), trait(id), current_task(kind) and mid_craft, from the

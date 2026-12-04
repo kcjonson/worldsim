@@ -266,9 +266,9 @@ The game's `DevCommandHandler` becomes an adapter. It turns an HTTP request into
 dispatcher, returns the result as the response body, and pushes one toast from the result (info on
 `ok`, warning with the reason on `rejected`). It keeps the verbs and views that are UI-only or not yet
 moved: `select`, `tunable`, `landing`, `tunables`, `gpuhold`, and in phase 1 the construction verbs
-(`freebuild`, `construction`, `complete`, `foundation`, `foundation-edit`, `walls`, `opening`) and the
+(`freebuild`, `construction`, `complete`, `foundation`, `foundation-modify`, `walls`, `opening`) and the
 `construction` view. The dev API's response shape stays (`{"status":"ok"|"rejected","verb":...}`, as
-`foundation-edit` already answers), but a refusal now says so.
+`foundation-modify` already answers), but a refusal now says so.
 
 ### What moves and what is deleted
 
@@ -513,7 +513,7 @@ are lists over colonists and take `colonist=` to narrow to one. Item maps (`inve
 position is snapped to an adjacent nav point for harvest and build targets. Each kind uses its own
 field: `harvestTargetKey` (a Memory world-entity key, the hash of position and def, not an ECS
 id; the name table keeps index entities by the same key), `targetStationId`, `haulSourceStorageId`,
-`haulDestinationId`, `placePackagedEntityId`, and `buildBlueprintEntityId` (all on `Task`, Task.h).
+`haulDestinationId`, and `buildBlueprintEntityId` (all on `Task`, Task.h).
 
 Phase-1 event kinds: `colonist-spawned`, `entity-spawned`, `entity-removed`, `task-started`,
 `task-ended` (with outcome), `need-seek` and `need-critical` (threshold crossings, both directions),
@@ -543,7 +543,7 @@ selector  := "[" ( name | "#" id | index | "*" ) "]"
 - `len(path)` is an array's length or an object's key count.
 - A path that doesn't resolve is `null`. `null` equals only `null`; ordering comparisons with `null` are
   false. A missing key in an item map is 0.
-- A bare word is a string (`FulfillNeed`, `Thirst`, `Terrain_Shore`). Numbers compare as doubles. A
+- A bare word is a string (`Harvest`, `Thirst`, `Terrain_Shore`). Numbers compare as doubles. A
   string never equals a number.
 - `has` is true when the left array contains the right value or the left object has it as a key.
 
@@ -582,8 +582,8 @@ latest evaluation. This epic adds:
   how `ActionSystem` asks for a decision on the next tick, by setting the timer to its maximum),
   `critical-need` (a need that became critical since the last decision, `Task::criticalNeedsAtDecision`,
   while the colonist isn't serving a critical need; one that stays critical waits for the timer), and
-  `wander` (a moving Wander with an active movement target re-evaluates every tick; a held one waits
-  for the timer). Crossing a need's seek threshold is not a trigger; a non-critical need is
+  `wander` (a moving wander, the `common/wander` chain, with an active movement target re-evaluates every
+  tick; one with movement off waits for the timer). Crossing a need's seek threshold is not a trigger; a non-critical need is
   noticed at the next timer evaluation. Later triggers (`bumped`, once claims bumping is built; a player order) add
   causes as they add branches.
 
@@ -629,10 +629,10 @@ hash order (`EvaluatedOption::higherPriority`).
 The digest is a 64-bit FNV-1a over a canonical serialization in which every float is written as the
 hex of its bits, never as a decimal JSON number. It covers:
 
-- per colonist: position; every need's value; `Task` fields `type`, `state`, `needToFulfill`,
+- per colonist: position; every need's value; `Task` fields `type`, `state`,
   `targetPosition`, `harvestTargetKey`, `targetStationId`, `craftRecipeDefName`,
   `haulItemDefNameId` (written as its def name), `haulQuantity`, `haulSourceStorageId`, `haulDestinationId`, `haulFromInventory`,
-  `placePackagedEntityId`, `buildBlueprintEntityId`, `chainStep`, `priorityTier`, `navState`; `Action`
+  `buildBlueprintEntityId`, `chainStep`, `priorityTier`, `navState`; `Action`
   type; inventory (hands, belt, pack); Memory entry count; `Knowledge` defs;
 - every ECS entity's def and position, and each pile's `ResourceStack` quantity;
 - every storage and station inventory and work queue;
@@ -771,7 +771,7 @@ Experiments sweep parameters and compare outcomes, for example `whileCheckMinute
 - run: seed, vars, ticks, game minutes, wall seconds, ticks per second;
 - per colonist and colony-wide, per need: minimum, game minutes below seek, game minutes below
   critical;
-- idle fraction: share of ticks with no task or a Wander task;
+- idle fraction: share of ticks with no task or wandering (the `common/wander` chain);
 - tasks completed per game day, by task type, from the decision history's ended records;
 - task failures by reason code;
 - starvation events, once health exists (until then the field is absent, not zero);

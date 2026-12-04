@@ -27,28 +27,22 @@ namespace world_sim {
 	namespace {
 		// Format task description
 		std::string formatTask(const ecs::Task& task) {
-			if (!task.isActive()) {
-				return "No task";
-			}
-
+			// A reason with no task is the hold with no option ("Waiting for the area to settle").
 			if (!task.reason.empty()) {
 				return task.reason;
+			}
+			if (!task.isActive()) {
+				return "No task";
 			}
 
 			// Fallback to task type name
 			switch (task.type) {
 				case ecs::TaskType::None:
 					return "None";
-				case ecs::TaskType::FulfillNeed:
-					return "Fulfilling need";
 				case ecs::TaskType::Craft:
 					return "Crafting";
 				case ecs::TaskType::Haul:
 					return "Hauling";
-				case ecs::TaskType::PlacePackaged:
-					return "Placing";
-				case ecs::TaskType::Wander:
-					return "Wandering";
 				case ecs::TaskType::Chain:
 					return ecs::kRunningChainLabel;
 			}
@@ -424,19 +418,13 @@ namespace world_sim {
 			content.slots.push_back(ProgressBarSlot{.label = "Work", .value = blueprint->displayProgress(blueprint->demolishing) * 100.0F});
 		}
 
-		// Add / Subtract. Like Demolish below, a button that doesn't apply is left out
-		// (ActionButtonSlot has no disabled flag). An editable blueprint takes both; a
-		// built foundation only grows, one pending extension at a time; a pending
-		// extension itself is cancel-and-redraw; nothing marked for demolition is edited.
+		// Modify. Like Demolish below, a button that doesn't apply is left out
+		// (ActionButtonSlot has no disabled flag): a pending extension itself is
+		// cancel-and-redraw, and nothing marked for demolition is modified. What the
+		// tool then refuses (delivered materials, a pending extension) it says itself.
 		const bool demolishing = blueprint != nullptr && blueprint->demolishing;
-		const bool editableBlueprint = !built && !isExtension && blueprint != nullptr && blueprint->shapeEditable();
-		const bool canAdd =
-			editableBlueprint || (built && !demolishing && pendingExtension == construction::kInvalidFoundation);
-		if (canAdd && actions.onAdd) {
-			content.slots.push_back(ActionButtonSlot{.label = "Add", .onClick = actions.onAdd});
-		}
-		if (editableBlueprint && actions.onSubtract) {
-			content.slots.push_back(ActionButtonSlot{.label = "Subtract", .onClick = actions.onSubtract});
+		if (foundation != nullptr && !isExtension && !demolishing && actions.onModify) {
+			content.slots.push_back(ActionButtonSlot{.label = "Modify", .onClick = actions.onModify});
 		}
 
 		// Demolish action. A foundation that still hosts walls (its own or its pending
