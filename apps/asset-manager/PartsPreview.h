@@ -3,10 +3,12 @@
 // PartsPreview - a parts def's item view at one turn, fit to its box, with the overlays switched on
 // (rotatable-placed-items.md, sections 6, 14.4 and 16). Drawn by worldview's item view drawing, the path the
 // ui-sandbox's turntable and the placement ghost's overlays take: the use areas and clearance on the ground under
-// the item, the footprints, collider, and depth strips over it. The placements picked in the pane's parts list are
-// marked over the item, each where it draws (assets::placementRegion), washed and edged in the footprint overlay's
-// colour through whatever stands in front of it. The scale fits the item and its areas at every turn, so a sheet of turns shares
-// one scale and nothing jumps as the turn changes.
+// the item, the footprints, collider, and depth strips over it. The scale fits the item and its areas at every
+// turn, so a sheet of turns shares one scale and nothing jumps as the turn changes.
+//
+// The placements picked in the pane's parts list are marked over the item, each where it draws
+// (assets::placementRegion), through whatever stands in front of it: washed in the footprint overlay's colour and
+// edged with a line heavier than that overlay's, so a mark reads apart from the footprint outlines.
 
 #include <assets/ItemOverlays.h>
 #include <assets/ItemView.h>
@@ -31,6 +33,10 @@ namespace asset_manager {
 
 	class PartsPreview : public ui::Component {
 	  public:
+		/// Which of the pane's views it is: the large one names its use areas and edges a mark heaviest; a cell of the
+		/// sheet of turns has no names and a lighter edge.
+		enum class Kind : uint8_t { Large, SheetCell };
+
 		struct Args {
 			UI_COMMON_ARGS
 			std::string	  defName;
@@ -38,8 +44,8 @@ namespace asset_manager {
 			PartsOverlays overlays;
 			/// A detail level by index; unset is the finest, everything the art has.
 			std::optional<uint8_t> level;
-			bool				   labels = true; ///< use area names
-			std::vector<uint32_t>  marked;		  ///< the placements marked, into PartsAsset::placements
+			Kind				   kind = Kind::Large;
+			std::vector<uint32_t>  marked; ///< the placements marked, into PartsAsset::placements
 		};
 
 		explicit PartsPreview(const Args& args);
@@ -61,14 +67,14 @@ namespace asset_manager {
 		/// A short note over a preview whose view the build refused, so it isn't left blank with no word.
 		void drawRefusedNote(Foundation::Vec2 size);
 
-		void drawMarked(const worldview::ItemScreenFrame& frame, Foundation::Vec2 size);
+		void drawMarked(const worldview::ItemScreenFrame& frame);
 
-		std::string					defName;
-		uint32_t					turnQuanta;
-		PartsOverlays				overlays;
-		std::optional<uint8_t>		fixedLevel;
-		bool						labels;
-		std::vector<uint32_t>		marked;
+		std::string			   defName;
+		uint32_t			   turnQuanta;
+		PartsOverlays		   overlays;
+		std::optional<uint8_t> fixedLevel;
+		Kind				   kind;
+		std::vector<uint32_t>  marked;
 
 		assets::ItemView	 built;
 		assets::ItemOverlays geometry;

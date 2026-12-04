@@ -1,6 +1,6 @@
 #include "PartsListView.h"
 
-#include "MetersText.h"
+#include "PaneFacts.h"
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
@@ -21,17 +21,20 @@ namespace asset_manager {
 
 		// A picked row's accent bar lies in this inset, and every row of the list is set in by it, so the keys line up.
 		constexpr float kRowInset = 8.0F;
+		// Above and below a row that can be pressed, so a value wrapped onto a second line stays off its edges.
+		constexpr float kPressRowPadY = 3.0F;
 		constexpr float kSwatch = 12.0F;
+		constexpr float kSwatchGap = 6.0F;
 		constexpr float kPartGap = 4.0F;
 		// Room between one part's rows and the next part's.
 		constexpr float kBetweenParts = 10.0F;
 
-		ui::Layout rowLayout() {
+		ui::Layout rowLayout(float padY = 0.0F) {
 			return {
 				.display = ui::Display::Flex,
 				.flexDirection = ui::FlexDirection::Row,
 				.gap = kPaneKeyGap,
-				.padding = {0.0F, 0.0F, 0.0F, kRowInset},
+				.padding = {padY, 0.0F, padY, kRowInset},
 				.alignItems = ui::AlignItems::Center,
 				.flexShrink = 0.0F,
 			};
@@ -39,6 +42,10 @@ namespace asset_manager {
 
 		ui::Text::Args keyText(const std::string& key) {
 			return {.size = {kPaneKeyWidth - kRowInset, ui::kAuto}, .layout = {.flexShrink = 0.0F}, .style = ui::styles::text::secondary, .text = key};
+		}
+
+		ui::Text::Args valueText(const std::string& value, const ui::Style& style = ui::styles::text::body) {
+			return {.layout = {.flexShrink = 1.0F}, .style = style, .text = value, .wrap = true};
 		}
 
 		std::string footprintText(const assets::PartRow& part) {
@@ -60,14 +67,16 @@ namespace asset_manager {
 			return part.leftOut ? written : written + "\n" + sizeText(part.sizeMeters.x, part.sizeMeters.y) + " across";
 		}
 
+		// <height bottom top>, each number under its attribute's name.
 		std::string heightText(const assets::PartRow& part) {
-			return part.flat ? "flat at " + meters(part.bottomMeters) : meters(part.bottomMeters) + " to " + meters(part.topMeters);
+			return "bottom " + meters(part.bottomMeters) + ", top " + meters(part.topMeters) + (part.flat ? ", flat" : "");
 		}
 
-		std::string placementText(const assets::PartPlacementRow& placement) {
-			const double degrees = std::round(static_cast<double>(placement.turnDegrees) * 100.0) / 100.0;
-			const std::string at = pointText(placement.offsetMeters.x, placement.offsetMeters.y);
-			return degrees == 0.0 ? at : at + std::format(" turned {:g} degrees", degrees);
+		// <place x y turnDegrees>, each number under its attribute's name; the turn only when it has one.
+		std::string placeText(const assets::PartPlacementRow& placement) {
+			const double	  degrees = std::round(static_cast<double>(placement.turnDegrees) * 100.0) / 100.0;
+			const std::string at = "x " + meters(placement.offsetMeters.x) + ", y " + meters(placement.offsetMeters.y);
+			return degrees == 0.0 ? at : at + std::format(", turnDegrees {:g}", degrees);
 		}
 
 	} // namespace
@@ -78,7 +87,8 @@ namespace asset_manager {
 			return placements;
 		}
 		for (uint32_t placement = 0; placement < item.placements.size(); ++placement) {
-			if (item.placements[placement].part == pick->part && (!pick->placement.has_value() || *pick->placement == placement)) {
+			const bool built = placement < item.placedFootprints.size() && !item.placedFootprints[placement].empty();
+			if (built && item.placements[placement].part == pick->part && (!pick->placement.has_value() || *pick->placement == placement)) {
 				placements.push_back(placement);
 			}
 		}
@@ -98,10 +108,9 @@ namespace asset_manager {
 	void PartsListRow::onMount() {
 		Control::onMount();
 		const ui::Theme& theme = getContext()->getTheme();
-		setLayout(rowLayout());
-		if (getSizeSpec().height.isAuto()) {
-			setSize({getSizeSpec().width, ui::sizeMetrics(theme, ui::ControlSize::Sm).controlHeight});
-		}
+		setLayout(rowLayout(kPressRowPadY));
+		// A list row's height for one line of value, and taller for a value that wraps.
+		setMinSize({ui::kAuto, ui::sizeMetrics(theme, ui::ControlSize::Sm).controlHeight});
 		bar = addChild<ui::Rectangle>({
 			.size = {theme.get(ui::tokens::lineWidth::thick), ui::kAuto},
 			.layout = {.position = ui::Position::Absolute, .inset = {.top = 0.0F, .bottom = 0.0F, .left = 0.0F}},
@@ -109,7 +118,7 @@ namespace asset_manager {
 			.pointerEvents = ui::PointerEvents::None,
 		});
 		addChild<ui::Text>(keyText(key));
-		addChild<ui::Text>({.layout = {.flexGrow = 1.0F}, .style = ui::styles::text::body, .text = value});
+		addChild<ui::Text>(valueText(value));
 		setSelected(selectedAtStart);
 	}
 
@@ -128,8 +137,8 @@ namespace asset_manager {
 
 	PartsListView::PartsListView(const Args& args)
 		: defName(args.defName),
-		  picked(args.picked),
-		  onPick(args.onPick) {}
+		  pickedAtStart(args.picked),
+		  onPress(args.onPress) {}
 
 	void PartsListView::onMount() {
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
@@ -144,22 +153,31 @@ namespace asset_manager {
 			ui::Ref<ui::Component> block = addChild<ui::Component>(
 				{.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Column, .gap = kPartGap, .flexShrink = 0.0F}}
 			);
-			const auto selectable = [&](const std::string& id, const std::string& key, const std::string& value, const PartsPick& row) {
-				rows.emplace_back(
-					row,
-					block.addChild<PartsListRow>({.id = id, .key = key, .value = value, .selected = picked == std::optional<PartsPick>(row), .onPress = [this, row] {
-													  pick(row);
-												  }})
-				);
-			};
 			const auto fact = [&](const std::string& key, const std::string& value, const ui::Style& style = ui::styles::text::body) {
 				ui::Ref<ui::Component> line = block.addChild<ui::Component>({.layout = rowLayout()});
 				line.addChild<ui::Text>(keyText(key));
-				line.addChild<ui::Text>({.layout = {.flexShrink = 1.0F}, .style = style, .text = value, .wrap = true});
+				line.addChild<ui::Text>(valueText(value, style));
 			};
-			// A top or a face: its drawing, or the colour it is filled with beside a swatch of it, and what a drawing on it covers.
+			// A row that can be pressed where pressing it marks something, and a plain one where it would mark nothing.
+			const auto pressable = [&](bool marks, const std::string& id, const std::string& key, const std::string& value, const PartsPick& row) {
+				if (!marks) {
+					fact(key, value);
+					return;
+				}
+				rows.emplace_back(
+					row,
+					block.addChild<PartsListRow>(
+						{.id = id, .key = key, .value = value, .selected = pickedAtStart == std::optional<PartsPick>(row), .onPress = [this, row] {
+							 if (onPress) {
+								 onPress(row);
+							 }
+						 }}
+					)
+				);
+			};
+			// A top or a face: its drawing, or the colour it is filled with and a swatch of it, and what a drawing on it covers.
 			const auto surface = [&](const assets::PartSurfaceRow& row) {
-				const std::string covers = ", " + sizeText(row.sizeMeters.x, row.sizeMeters.y);
+				const std::string covers = (row.count > 1 ? ", each " : ", ") + sizeText(row.sizeMeters.x, row.sizeMeters.y);
 				switch (row.art) {
 					case assets::PartSurfaceRow::Art::Drawn:
 						fact(row.name, row.file + covers);
@@ -170,29 +188,32 @@ namespace asset_manager {
 					case assets::PartSurfaceRow::Art::Plain:
 						break;
 				}
+				// The swatch follows the text, so every value in the list starts at one x.
 				ui::Ref<ui::Component> line = block.addChild<ui::Component>({.layout = rowLayout()});
 				line.addChild<ui::Text>(keyText(row.name));
-				line.addChild<ui::Rectangle>({.size = {kSwatch, kSwatch}, .layout = {.flexShrink = 0.0F}, .style = {.backgroundColor = row.color}});
-				line.addChild<ui::Text>(
-					{.layout = {.flexShrink = 1.0F}, .style = ui::styles::text::body, .text = "plain " + assets::formatRgbHexColor(row.color) + covers, .wrap = true}
-				);
+				ui::Ref<ui::Component> value = line.addChild<ui::Component>({
+					.layout = {.display = ui::Display::Flex, .flexDirection = ui::FlexDirection::Row, .gap = kSwatchGap, .alignItems = ui::AlignItems::Center, .flexShrink = 1.0F},
+				});
+				value.addChild<ui::Text>(valueText("plain " + assets::formatRgbHexColor(row.color) + covers));
+				value.addChild<ui::Rectangle>({.size = {kSwatch, kSwatch}, .layout = {.flexShrink = 0.0F}, .style = {.backgroundColor = row.color}});
 			};
 
-			selectable(std::format("am_part_{}", part.part), "part", part.name, {.part = part.part});
+			const bool built = !part.leftOut;
+			pressable(built && !part.placements.empty(), std::format("am_part_{}", part.part), "part", part.name, {.part = part.part});
 			fact("footprint", footprintText(part));
 			fact("height", heightText(part));
 			if (!part.outlined) {
 				fact("outline", "none");
 			}
 			if (part.placements.empty()) {
-				fact("placement", "placed nowhere", crit);
+				fact("place", "placed nowhere", crit);
 			}
 			for (const assets::PartPlacementRow& placement : part.placements) {
-				selectable(
-					std::format("am_placement_{}", placement.placement), "placement", placementText(placement), {.part = part.part, .placement = placement.placement}
+				pressable(
+					built, std::format("am_placement_{}", placement.placement), "place", placeText(placement), {.part = part.part, .placement = placement.placement}
 				);
 			}
-			if (part.leftOut) {
+			if (!built) {
 				fact("built", "left out of the item: see the validation issues", crit);
 				continue;
 			}
@@ -203,15 +224,11 @@ namespace asset_manager {
 		}
 	}
 
-	void PartsListView::pick(const PartsPick& row) {
-		picked = picked == std::optional<PartsPick>(row) ? std::nullopt : std::optional<PartsPick>(row);
+	void PartsListView::showPicked(const std::optional<PartsPick>& pick) {
 		for (const auto& [target, shown] : rows) {
 			if (PartsListRow* control = shown.get()) {
-				control->setSelected(picked == std::optional<PartsPick>(target));
+				control->setSelected(pick == std::optional<PartsPick>(target));
 			}
-		}
-		if (onPick) {
-			onPick(picked);
 		}
 	}
 

@@ -2,8 +2,9 @@
 
 // The detail pane's parts list (rotatable-placed-items.md, section 16): a parts def as its data model holds it
 // (assets::partsList), each part with its footprint, its heights, its placements, and what its top and each face
-// draws, as key and value rows, every length in metres. A part's row and each placement's row can be picked, which
-// the pane marks in its previews, so an author finds the part a face belongs to; a second click clears the pick.
+// draws, as key and value rows named as the XML names them, every length in metres. A part's row and each
+// placement's row can be pressed while pressing it would mark something in the previews (a part the item was built
+// with, placed somewhere). The pane owns the pick: the list reports a press and shows the pick it is given.
 
 #include <assets/PartsAsset.h>
 #include <ui/Component.h>
@@ -18,10 +19,6 @@
 
 namespace asset_manager {
 
-	/// The detail pane's key column, and the gap to the value beside it.
-	inline constexpr float kPaneKeyWidth = 120.0F;
-	inline constexpr float kPaneKeyGap = 12.0F;
-
 	/// What is picked in the parts list: a part, which stands for every placement of it, or one placement.
 	struct PartsPick {
 		uint32_t				part = 0;  ///< into PartsAsset::parts
@@ -30,11 +27,12 @@ namespace asset_manager {
 		bool operator==(const PartsPick&) const = default;
 	};
 
-	/// The placements a pick marks; none for no pick, or for one the item no longer has (a reload changed it).
+	/// The placements a pick marks: those of its part the item was built with. None for no pick, or for one the item no
+	/// longer has (a reload changed it).
 	[[nodiscard]] std::vector<uint32_t> pickedPlacements(const assets::PartsAsset& item, const std::optional<PartsPick>& pick);
 
-	/// A key and its value that can be picked: selected, it takes the list row's active wash and accent bar, as an
-	/// asset's row in the tree does.
+	/// A key and its value that can be pressed: selected, it takes the list row's active wash and accent bar, as an
+	/// asset's row in the tree does. Its value wraps, and the row grows with it.
 	class PartsListRow : public ui::Control {
 	  public:
 		struct Args {
@@ -68,12 +66,15 @@ namespace asset_manager {
 	  public:
 		struct Args {
 			UI_COMMON_ARGS
-			std::string								   defName;
-			std::optional<PartsPick>				   picked;
-			std::function<void(std::optional<PartsPick>)> onPick;
+			std::string					   defName;
+			std::optional<PartsPick>	   picked; ///< the pick its rows open showing
+			std::function<void(PartsPick)> onPress;
 		};
 
 		explicit PartsListView(const Args& args);
+
+		/// Shows `pick` as the selected row, or none.
+		void showPicked(const std::optional<PartsPick>& pick);
 
 		[[nodiscard]] const char* typeName() const override { return "PartsListView"; }
 
@@ -81,11 +82,9 @@ namespace asset_manager {
 		void onMount() override;
 
 	  private:
-		void pick(const PartsPick& row);
-
-		std::string											   defName;
-		std::optional<PartsPick>							   picked;
-		std::function<void(std::optional<PartsPick>)>		   onPick;
+		std::string												 defName;
+		std::optional<PartsPick>								 pickedAtStart;
+		std::function<void(PartsPick)>							 onPress;
 		std::vector<std::pair<PartsPick, ui::Ref<PartsListRow>>> rows;
 	};
 

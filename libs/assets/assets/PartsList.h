@@ -27,7 +27,9 @@ namespace assets {
 		/// "top"; a rect's "back", "right", "front", or "left"; or a round's faces as one row, "24 faces", since they have
 		/// no names and all draw the same.
 		std::string name;
-		/// What a drawing on it covers: a top's footprint box, a face's length by the part's height.
+		/// How many faces the row stands for: 1, or every face of a round, each of `sizeMeters`.
+		uint32_t count = 1;
+		/// What a drawing on it covers: a top's footprint box, one face's length by the part's height.
 		glm::vec2	sizeMeters{0.0F};
 		Art			art = Art::Plain;
 		std::string file; ///< empty when Plain
@@ -35,10 +37,12 @@ namespace assets {
 		Foundation::Color color;
 	};
 
+	/// One <place> of a part.
 	struct PartPlacementRow {
 		uint32_t  placement = 0; ///< into PartsAsset::placements
 		glm::vec2 offsetMeters{0.0F};
-		float	  turnDegrees = 0.0F; ///< clockwise, as the XML writes it
+		/// Clockwise, as loading keeps it: the XML's turnDegrees taken modulo 360, so 450 reads 90 and -30 reads -30.
+		float turnDegrees = 0.0F;
 	};
 
 	struct PartRow {

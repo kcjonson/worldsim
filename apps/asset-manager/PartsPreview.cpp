@@ -6,8 +6,6 @@
 #include <assets/ViewConfig.h>
 #include <font/FontRenderer.h>
 #include <primitives/Primitives.h>
-#include <ui/Context.h>
-#include <ui/theme/Tokens.h>
 #include <utils/Log.h>
 
 #include <algorithm>
@@ -19,12 +17,15 @@ namespace asset_manager {
 	namespace {
 		// Room round the farthest thing drawn, so nothing touches the box's edge.
 		constexpr float kFitMargin = 1.06F;
-		// A preview at least this wide is the large one: it gives a refused view's note in full and edges a marked
-		// placement with the thick line. A sheet cell gives a short note, smaller, and the thin line.
-		constexpr float kLargeWidth = 240.0F;
+		// A preview at least this wide gives a refused view's note in full; a sheet cell gives a short one, smaller.
+		constexpr float kFullNoteWidth = 240.0F;
 		constexpr float kCellNoteScale = 0.75F;
 		// How strongly a marked placement is washed with its colour: the art under it still reads.
 		constexpr float kMarkedWashAlpha = 0.35F;
+		// A mark's edge, in the footprint overlay's line widths: it shares that overlay's colour, so its weight is what
+		// tells it from the footprint outlines when they are on. Lighter in a sheet cell, where a part is a few pixels.
+		constexpr float kMarkedEdgeLarge = 4.0F;
+		constexpr float kMarkedEdgeSheetCell = 2.5F;
 
 		const assets::ItemOverlayStyle& look() {
 			return assets::ConstructionRegistry::Get().rendering().itemOverlays;
@@ -60,7 +61,7 @@ namespace asset_manager {
 		  turnQuanta(args.turnQuanta),
 		  overlays(args.overlays),
 		  fixedLevel(args.level),
-		  labels(args.labels),
+		  kind(args.kind),
 		  marked(args.marked) {}
 
 	void PartsPreview::setTurn(uint32_t value) {
@@ -125,12 +126,12 @@ namespace asset_manager {
 		const worldview::ItemScreenFrame frame{
 			.pivot = {size.x * 0.5F, size.y * 0.5F}, .pixelsPerMeter = std::min(size.x, size.y) / (2.0F * fitRadiusMeters)
 		};
-		const worldview::ItemDrawStyle style{.opacity = opacity(), .labels = labels, .key = drawKey()};
+		const worldview::ItemDrawStyle style{.opacity = opacity(), .labels = kind == Kind::Large, .key = drawKey()};
 		worldview::drawItemOverlays(
 			geometry, frame, {.useAreas = overlays.useAreas, .clearance = overlays.clearance, .footprints = false, .collider = false}, look(), style
 		);
 		worldview::drawItemView(built.mesh, frame, look(), style);
-		drawMarked(frame, size);
+		drawMarked(frame);
 		worldview::drawItemOverlays(
 			geometry, frame, {.useAreas = false, .clearance = false, .footprints = overlays.footprints, .collider = overlays.collider}, look(), style
 		);
@@ -142,18 +143,17 @@ namespace asset_manager {
 		}
 	}
 
-	void PartsPreview::drawMarked(const worldview::ItemScreenFrame& frame, Foundation::Vec2 size) {
+	void PartsPreview::drawMarked(const worldview::ItemScreenFrame& frame) {
 		if (markedRegions.empty()) {
 			return;
 		}
 		// The footprint overlay's colour: a mark is a footprint, lifted to where its part draws. The theme's accent, which
 		// picks the row out in the list, is an amber that is lost on wood.
-		const ui::Theme&  theme = getContext()->getTheme();
 		Foundation::Color edge = worldview::colorOf(look().footprintColor);
 		edge.a = opacity();
 		Foundation::Color wash = edge;
 		wash.a *= kMarkedWashAlpha;
-		const float					  width = theme.get(size.x >= kLargeWidth ? ui::tokens::lineWidth::thick : ui::tokens::lineWidth::thin);
+		const float					  width = look().footprintWidth * (kind == Kind::Large ? kMarkedEdgeLarge : kMarkedEdgeSheetCell);
 		std::vector<Foundation::Vec2> points;
 		std::vector<uint16_t>		  fan;
 		for (const std::vector<glm::vec2>& region : markedRegions) {
@@ -183,8 +183,8 @@ namespace asset_manager {
 
 	void PartsPreview::drawRefusedNote(Foundation::Vec2 size) {
 		// The full reason is the validation list's and the log's; the preview says only why it is blank, shorter in a sheet cell.
-		const std::string text = size.x >= kLargeWidth ? "No view at this turn: over " + std::to_string(assets::kMaxViewVertices) + " vertices" : "No view";
-		const float		  scale = size.x >= kLargeWidth ? 1.0F : kCellNoteScale;
+		const std::string text = size.x >= kFullNoteWidth ? "No view at this turn: over " + std::to_string(assets::kMaxViewVertices) + " vertices" : "No view";
+		const float		  scale = size.x >= kFullNoteWidth ? 1.0F : kCellNoteScale;
 		glm::vec2		  measured{0.0F};
 		if (const Renderer::FontRenderer* fonts = Renderer::Primitives::getFontRenderer()) {
 			measured = fonts->MeasureText(text, scale);

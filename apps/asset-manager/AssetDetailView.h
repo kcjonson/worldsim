@@ -83,14 +83,16 @@ namespace asset_manager {
 		std::array<ui::Ref<AssetThumbnail>, kVariants> variants;
 		ui::Ref<AssetThumbnail>						   tiling; // a ground tile's first variant, 3x3
 
-		// A parts def's preview; the turn, the overlays, and the level are kept across selections.
+		// A parts def's preview; the turn, the overlays, and the level are kept across selections, and the pick across a
+		// level change and a reload that leaves the item with it.
 		uint32_t						 partsTurnQuanta = 0;
 		PartsOverlays					 partsOverlays;
 		std::optional<uint8_t>			 partsLevel; // unset: the finest
-		std::optional<PartsPick>		 partsPick;	 // the parts list's pick, kept across a reload while the item has it
+		std::optional<PartsPick>		 partsPick;	 // the parts list's pick, held here alone: a rebuild replaces the list
 		bool							 pendingBuild = false; // a level picked: rebuilt after the event that picked it
 		ui::Ref<PartsPreview>			 largePreview;
 		std::vector<ui::Ref<PartsPreview>> sheetPreviews;
+		ui::Ref<PartsListView>			 partsList;
 		ui::Ref<ui::TextInput>			 turnEntry;
 	};
 

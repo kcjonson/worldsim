@@ -71,10 +71,11 @@ namespace assets {
 				}
 			} else if (!part.faces.empty()) {
 				// A round's faces are one length and take one drawing, so the first stands for them all.
-				row.faces.push_back(surface(
+				PartSurfaceRow& faces = row.faces.emplace_back(surface(
 					asset, index, 0U, std::to_string(part.faces.size()) + " faces", {part.faces.front().lengthMeters, height}, part.faces.front().drawing,
 					part.sideColor
 				));
+				faces.count = static_cast<uint32_t>(part.faces.size());
 			}
 		}
 		return rows;

@@ -1,6 +1,6 @@
 #include "AssetDetailView.h"
 #include "GroundBakeView.h"
-#include "MetersText.h"
+#include "PaneFacts.h"
 #include "PartsListView.h"
 
 #include <assets/AssetDefinition.h>
@@ -147,6 +147,7 @@ namespace asset_manager {
 		tiling = {};
 		largePreview = {};
 		sheetPreviews.clear();
+		partsList = {};
 		turnEntry = {};
 		content = addChild<ui::Component>({
 			.size = {ui::percent(100.0F), ui::percent(100.0F)},
@@ -170,10 +171,8 @@ namespace asset_manager {
 		});
 
 		if (parts) {
-			// A reload may have taken the picked part or placement away.
-			const assets::PartsAsset& item = *def->parts;
-			if (partsPick.has_value() &&
-				(partsPick->part >= item.parts.size() || (partsPick->placement.has_value() && pickedPlacements(item, partsPick).empty()))) {
+			// A reload may have taken the picked part or placement away, or left the part out of the item.
+			if (pickedPlacements(*def->parts, partsPick).empty()) {
 				partsPick.reset();
 			}
 			ui::Ref<ui::Component> columns = content.addChild<ui::Component>({.minSize = {ui::kAuto, 0.0F}, .layout = flex(ui::FlexDirection::Row, 20.0F, 1.0F)});
@@ -466,7 +465,7 @@ namespace asset_manager {
 					.turnQuanta = quanta,
 					.overlays = partsOverlays,
 					.level = partsLevel,
-					.labels = false,
+					.kind = PartsPreview::Kind::SheetCell,
 					.marked = pickedPlacements(*def.parts, partsPick),
 				}));
 			}
@@ -537,16 +536,17 @@ namespace asset_manager {
 															 : std::string("no view at that level, front on (turn 0)")
 		);
 
-		// The def as its data model holds it; a part or a placement picked there is marked in the previews.
+		// The def as its data model holds it. A press on a part or a placement there picks it, and a press on the picked
+		// row clears the pick; the list and the previews show what the pane holds.
 		heading("PARTS  -  METRES");
-		column.addChild<PartsListView>({
+		partsList = column.addChild<PartsListView>({
 			.id = "am_parts_list",
 			.layout = kKeepHeight,
 			.defName = defName,
 			.picked = partsPick,
-			.onPick =
-				[this](std::optional<PartsPick> pick) {
-					partsPick = pick;
+			.onPress =
+				[this](PartsPick row) {
+					partsPick = partsPick == std::optional<PartsPick>(row) ? std::nullopt : std::optional<PartsPick>(row);
 					applyMarked();
 				},
 		});
@@ -660,6 +660,9 @@ namespace asset_manager {
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		if (def == nullptr || def->parts == nullptr) {
 			return;
+		}
+		if (PartsListView* list = partsList.get()) {
+			list->showPicked(partsPick);
 		}
 		const std::vector<uint32_t> marked = pickedPlacements(*def->parts, partsPick);
 		if (PartsPreview* shown = largePreview.get()) {

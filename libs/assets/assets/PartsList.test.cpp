@@ -123,31 +123,54 @@ TEST_F(PartsListTest, ARepeatedPartARoundAndAFlatPart) {
 	EXPECT_FLOAT_EQ(drum.footprint.radius, 0.3F);
 	ASSERT_EQ(drum.faces.size(), 1U);
 	EXPECT_EQ(drum.faces[0].name, "8 faces");
+	EXPECT_EQ(drum.faces[0].count, 8U) << "the size below is each face's";
 	EXPECT_EQ(drum.faces[0].file, "stave.svg");
 	EXPECT_NEAR(drum.faces[0].sizeMeters.x, edge, 1e-5F);
 	EXPECT_NEAR(drum.faces[0].sizeMeters.y, 0.6F, 1e-5F);
 }
 
-TEST_F(PartsListTest, ARefusedDrawingIsNamedOnItsFaceAndAPartLeftOutHasNoFaces) {
+TEST_F(PartsListTest, ARefusedDrawingIsNamedOnItsSurfaceAndAPartLeftOutOrPlacedNowhereKeepsItsRow) {
+	const float edge = 2.0F * 0.3F * std::sin(3.14159265F / 8.0F);
 	folder.write("Skew/front.svg", svg(1.02F, 1.0F));
+	folder.write("Skew/top.svg", svg(1.02F, 1.0F));
+	folder.write("Skew/stave.svg", svg(edge * 1.05F, 0.6F));
 	writeDef(
 		"Skew",
-		"<parts><part name=\"a\"><footprint>" + rect(0, 0, 1, 1) + "</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#102030\"/>"
+		"<parts><part name=\"a\"><footprint>" + rect(0, 0, 1, 1) + "</footprint><height bottom=\"0\" top=\"1\"/><top color=\"#102030\" drawing=\"top.svg\"/>"
 		"<sides color=\"#000000\"><face side=\"front\" drawing=\"front.svg\"/></sides></part>" + block("thin", 0.0F, 2.0F, 0.0F, 3.0F, 0.0F, 1.0F) +
-			"</parts><placements>" + place("a") + place("thin") + "</placements>"
+			"<part name=\"drum\"><footprint><round x=\"3\" y=\"0\" radius=\"0.3\" sides=\"8\"/></footprint><height bottom=\"0\" top=\"0.6\"/>"
+			"<top color=\"#556677\"/><sides color=\"#445566\" drawing=\"stave.svg\"/></part>" + block("spare", -5.0F, 0.0F, -4.0F, 1.0F, 0.0F, 1.0F) +
+			"</parts><placements>" + place("a") + place("thin") + place("drum") + "</placements>"
 	);
 	const AssetDefinition* def = load("Skew");
 	ASSERT_NE(def, nullptr);
 	const std::vector<PartRow> rows = partsList(*def->parts);
-	ASSERT_EQ(rows.size(), 2U);
+	ASSERT_EQ(rows.size(), 4U);
 
-	// 2% off its face's proportions: the face draws plain, and the list still names the file.
+	// 2% off its face's proportions: the face draws plain, and the list still names the file. A top's is named the same way.
 	ASSERT_EQ(rows[0].faces.size(), 4U);
 	const PartSurfaceRow& front = rows[0].faces[2];
 	EXPECT_EQ(front.name, "front");
 	EXPECT_EQ(front.art, PartSurfaceRow::Art::Refused);
 	EXPECT_EQ(front.file, "front.svg");
 	EXPECT_EQ(rows[0].faces[0].art, PartSurfaceRow::Art::Plain);
+	EXPECT_EQ(rows[0].top.art, PartSurfaceRow::Art::Refused);
+	EXPECT_EQ(rows[0].top.file, "top.svg");
+	EXPECT_EQ(formatRgbHexColor(rows[0].top.color), "#102030") << "what the top draws in its place";
+
+	// A round's faces share the one drawing, so the one row is refused with it.
+	const PartRow& drum = rows[2];
+	ASSERT_EQ(drum.faces.size(), 1U);
+	EXPECT_EQ(drum.faces[0].count, 8U);
+	EXPECT_EQ(drum.faces[0].art, PartSurfaceRow::Art::Refused);
+	EXPECT_EQ(drum.faces[0].file, "stave.svg");
+
+	// A part placed nowhere is an error, and keeps its row with its faces and no placements.
+	const PartRow& spare = rows[3];
+	EXPECT_TRUE(hasIssue("Skew", "part 'spare' is placed nowhere"));
+	EXPECT_FALSE(spare.leftOut);
+	EXPECT_TRUE(spare.placements.empty());
+	EXPECT_EQ(spare.faces.size(), 4U);
 
 	// A rect with no width fails rule 3: the part stays in the list, as written, with nothing built from it.
 	const PartRow& thin = rows[1];

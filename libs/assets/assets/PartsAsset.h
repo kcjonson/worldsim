@@ -115,8 +115,7 @@ namespace assets {
 	struct PartDefinition {
 		std::string			   name;
 		std::vector<glm::vec2> footprint; ///< in the part's frame, vertex angle increasing from +X toward +Y
-		/// The footprint as written (or as the script set it): a rect's corners, or a round's centre, radius, and sides.
-		AuthoredFootprint authoredFootprint;
+		AuthoredFootprint	   authoredFootprint; ///< as written, or as the script set it: a rect's corners, or a round's centre, radius, and sides
 		glm::vec2			   boundsMin{0.0F};
 		glm::vec2			   boundsMax{0.0F};
 		float				   bottomMeters = 0.0F;
