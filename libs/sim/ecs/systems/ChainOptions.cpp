@@ -25,8 +25,10 @@
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/PlayerOrder.h"
+#include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/StructureBlueprint.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
 
@@ -145,6 +147,39 @@ namespace ecs {
 				const auto* run = std::get_if<assets::RunStep>(&step.step);
 				return run != nullptr && installsIn(library, run->chain.handle, static_cast<uint8_t>(depth + 1));
 			});
+		}
+
+		/// The first `do` of a chain, or of a chain it runs or fetches with, that names one action, and the option target it
+		/// acts on: its `on`, else what the `go` before it in its own chain walks to.
+		struct ActingStep {
+			assets::EntryHandle<assets::ActionEntry> action;
+			std::optional<assets::StepTarget>		 on;
+		};
+		[[nodiscard]] std::optional<ActingStep> actingStepOf(
+			const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth
+		) {
+			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
+				return std::nullopt;
+			}
+			std::optional<assets::StepTarget> walked;
+			for (const assets::ChainStep& step : library.chains[chain.index].steps) {
+				std::optional<ActingStep> found;
+				if (const auto* go = std::get_if<assets::GoStep>(&step.step)) {
+					walked = go->to;
+				} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
+					if (!library.actions[doStep->action.handle.index].group) {
+						found = ActingStep{.action = doStep->action.handle, .on = doStep->on ? doStep->on : walked};
+					}
+				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step)) {
+					found = actingStepOf(library, have->fetch.handle, static_cast<uint8_t>(depth + 1));
+				} else if (const auto* run = std::get_if<assets::RunStep>(&step.step)) {
+					found = actingStepOf(library, run->chain.handle, static_cast<uint8_t>(depth + 1));
+				}
+				if (found.has_value()) {
+					return found;
+				}
+			}
+			return std::nullopt;
 		}
 
 		/// The chain's first step is a `do` whose action consumes, which it performs where the creature stands.
@@ -521,11 +556,14 @@ namespace ecs {
 		for (const assets::WorkEntry& work : entries.work) {
 			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
 			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
+			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle, 0);
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
 				.claimsOnTarget = claimsOn(entries, work.chain.handle, assets::StepTarget::Target, 0),
 				.installs = installsIn(entries, work.chain.handle, 0),
+				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
+				.actingOn = acting.has_value() ? acting->on : std::nullopt,
 				.label = label,
 				.carrying = work.carrying.empty() ? label : work.carrying.c_str(),
 				.wholeLabel = !work.label.empty(),
@@ -1071,8 +1109,33 @@ namespace ecs {
 			offer.goal.quantity = std::min(offer.goal.quantity, carried);
 			offer.goal.carried = true;
 		}
-		EvaluatedOption	  option;
-		const WorkChains& resolved = workChains[workIndex];
+		const WorkChains&		   resolved = workChains[workIndex];
+		const assets::ActionEntry* acting = resolved.acting.valid() ? &library->actions[resolved.acting.index] : nullptr;
+		const assets::WorkEffect*  works = nullptr;
+		if (acting != nullptr) {
+			for (const assets::EffectRow& row : acting->effects) {
+				works = works != nullptr ? works : std::get_if<assets::WorkEffect>(&row);
+			}
+		}
+		// A `<work>` is offered only on a target its guards let it start on, so no option is made of work its start would
+		// end at once (a teardown with no work left to undo).
+		if (works != nullptr && resolved.actingOn.has_value() && *resolved.actingOn != assets::StepTarget::Source) {
+			const ChainTarget& worked = *resolved.actingOn == assets::StepTarget::Destination ? offer.destination : offer.target;
+			const bool		   alive = worked.entity != kInvalidEntity && world->isAlive(worked.entity);
+			const auto*		   blueprint = alive ? world->getComponent<StructureBlueprint>(worked.entity) : nullptr;
+			const WorkRow	   guarded{.skill = works->rate, .down = works->direction == assets::WorkDirection::Down};
+			if (blueprint == nullptr || !ActionSystem::workMayStart(guarded, *blueprint)) {
+				return;
+			}
+		}
+		EvaluatedOption option;
+		// Scored with the colonist's level in the skill its acting action works at: its `<work>`'s, else its duration's.
+		const std::string* skillName = works != nullptr ? &works->rate : acting != nullptr ? &acting->skill : nullptr;
+		if (skillName != nullptr && !skillName->empty()) {
+			const SkillBonus skill = SkillBonus::of(world->getComponent<Skills>(decision.entity), *skillName);
+			option.skillLevel = skill.level;
+			option.skillBonus = skill.bonus;
+		}
 		option.chainGoalId = goal.id;
 		option.reason = carriesThing ? resolved.carrying : resolved.label;
 		option.wholeReason = carriesThing ? resolved.wholeCarrying : resolved.wholeLabel;
@@ -1283,6 +1346,25 @@ namespace ecs {
 		}
 		if (!first.resolved()) {
 			return;
+		}
+		// A structure is worked from the nearest point a creature stands on, its own place where that is walkable (a
+		// built wall's line reads as clear ground, and the route asked for it ends beside the wall); with none, it is no
+		// source. Its distance is its own place's.
+		const bool structure = first.kind == ChainTarget::Kind::Entity && first.entity != kInvalidEntity && world->isAlive(first.entity) &&
+							   world->hasComponent<StructureBlueprint>(first.entity);
+		if (structure && decision.haveMesh) {
+			option.targetPosition = first.position;
+			option.distanceToTarget = glm::distance(decision.position.value, first.position);
+			const std::optional<glm::vec2> stand = m_navSystem->nearestPathablePoint(first.position);
+			if (!stand.has_value()) {
+				return;
+			}
+			first.goal = *stand;
+			option.targetPosition = *stand;
+			ChainTarget& walked = reached.go == nullptr || !reached.go->to || *reached.go->to == assets::StepTarget::Target ? offer.target
+								  : *reached.go->to == assets::StepTarget::Destination									  ? offer.destination
+																														  : offer.source;
+			walked.goal = *stand;
 		}
 		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
 		if (!keepsPlace && chainRefused(decision.entity, offer, first)) {

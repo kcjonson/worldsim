@@ -178,17 +178,6 @@ namespace ecs::test {
 			 ActionBound::Work,
 			 kNone,
 			 {"work Construction up"}},
-			{"deconstruct",
-			 FactoryAction::Deconstruct,
-			 OpenEnded,
-			 0.0F,
-			 false,
-			 true,
-			 Pays::Along,
-			 "Construction",
-			 ActionBound::Work,
-			 kNone,
-			 {"work Construction down"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
@@ -323,6 +312,21 @@ namespace ecs::test {
 			EXPECT_EQ(describe(values, load.actions.needIds), placing.rows);
 			EXPECT_EQ(primaryNeed(values, load.actions.needIds), kNone);
 		}
+
+		// The deconstruct chain's action, held by its handle, with the values the Deconstruct factory had.
+		const ActionValues& deconstruct = load.actions.of(loaded().findAction("deconstruct"));
+		EXPECT_TRUE(deconstruct.entry.valid());
+		EXPECT_EQ(deconstruct.duration, OpenEnded);
+		EXPECT_FLOAT_EQ(deconstruct.seconds, 0.0F);
+		EXPECT_FALSE(deconstruct.interruptable);
+		EXPECT_TRUE(deconstruct.freeHands);
+		EXPECT_EQ(deconstruct.pays, Pays::Along);
+		EXPECT_FLOAT_EQ(deconstruct.curve, 1.0F);
+		EXPECT_EQ(deconstruct.skill, "Construction");
+		EXPECT_EQ(deconstruct.bound, ActionBound::Work);
+		EXPECT_EQ(deconstruct.effects.size(), 1U);
+		EXPECT_EQ(describe(deconstruct, load.actions.needIds), std::vector<std::string>{"work Construction down"});
+		EXPECT_EQ(primaryNeed(deconstruct, load.actions.needIds), kNone);
 	}
 
 	TEST_F(ActionEntriesTest, TheNeedAnActionServesIsItsPrimaryRestoreWhereverItIsWritten) {

@@ -220,9 +220,6 @@ namespace world_sim {
 							case ecs::TaskType::Build:
 								dest = "build site";
 								break;
-							case ecs::TaskType::Deconstruct:
-								dest = "structure";
-								break;
 							case ecs::TaskType::Harvest:
 								dest = "resource";
 								break;
@@ -255,9 +252,6 @@ namespace world_sim {
 						break;
 					case ecs::TaskType::Build:
 						bioData.currentTask = "Building";
-						break;
-					case ecs::TaskType::Deconstruct:
-						bioData.currentTask = "Deconstructing";
 						break;
 					case ecs::TaskType::Harvest:
 						bioData.currentTask = "Harvesting";

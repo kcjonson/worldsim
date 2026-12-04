@@ -3950,6 +3950,78 @@ namespace ecs::test {
 		EXPECT_EQ(spotHolder(demolished.blueprint, 0), kInvalidEntity);
 	}
 
+	// A structure ordered demolished with `workDone` of its work left to undo, and its Available Deconstruct goal (what
+	// ConstructionSystem emits once nothing stands on it).
+	EntityID teardownSite(glm::vec2 centre, float workDone, World& world) {
+		const EntityID blueprint = world.createEntity();
+		world.addComponent<Position>(blueprint, Position{centre});
+		StructureBlueprint structure;
+		structure.phase = StructureBlueprint::BuildPhase::Complete;
+		structure.workTotal = 50.0F;
+		structure.workDone = workDone;
+		structure.demolishing = true;
+		world.addComponent<StructureBlueprint>(blueprint, std::move(structure));
+		GoalTask teardown;
+		teardown.type = GoalType::Deconstruct;
+		teardown.owner = GoalOwner::ConstructionGoalSystem;
+		teardown.destinationEntity = blueprint;
+		teardown.destinationPosition = centre;
+		teardown.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(teardown));
+		return blueprint;
+	}
+
+	// A teardown is committed work scored with the colonist's Construction skill and not raised by its goal's age, read
+	// as "Deconstructing structure" with the card "Deconstructing", and takes no claim, so a second colonist takes the
+	// same structure down beside him.
+	TEST_F(ChainClaimsTest, ATeardownIsCommittedWorkScoredBySkillNotAgeAndTakesNoClaim) {
+		ai->update(600.0F); // the goals made next are ten minutes old to the decision
+		ASSERT_GT(assets::PriorityConfig::Get().calculateTaskAgeBonus(600.0F), 0) << "test setup: an aging option would rise";
+		const EntityID structure = teardownSite({0.0F, 6.0F}, 50.0F, *world);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Skills		   skills;
+		skills.setLevel("Construction", 5.0F);
+		world->addComponent<Skills>(colonist, skills);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity, structure);
+		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+		ASSERT_NE(selected, nullptr);
+		EXPECT_EQ(selected->tier, assets::PriorityConfig::Get().decisionRungs().committedWork);
+		EXPECT_FLOAT_EQ(selected->skillLevel, 5.0F);
+		EXPECT_EQ(selected->skillBonus, 50);
+		EXPECT_EQ(selected->taskAgeBonus, 0);
+		EXPECT_EQ(describeOption(*world, *selected), "Deconstructing structure");
+		const std::string* card = ai->workCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Deconstructing");
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+
+		const EntityID second = createColonist({1.0F, 0.0F});
+		decide(second);
+		EXPECT_TRUE(running(second, "deconstruct")) << "nothing holds the structure";
+	}
+
+	// A structure with no work left to undo is offered nobody; a colonist arriving at one whose teardown another finished
+	// ends his chain and decides again at once, with no refusal.
+	TEST_F(ChainClaimsTest, ATeardownWithNoWorkLeftIsNotOfferedAndOneFinishedMeanwhileEndsAtOnce) {
+		const EntityID done = teardownSite({0.0F, 6.0F}, 0.0F, *world);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		const auto&	   options = world->getComponent<DecisionTrace>(colonist)->options;
+		const auto	   teardown = ecs::testing::shippedEntries().findChain("deconstruct");
+		EXPECT_TRUE(std::ranges::none_of(options, [&](const EvaluatedOption& option) { return option.chain == teardown; }));
+		EXPECT_FALSE(running(colonist, "deconstruct"));
+		world->getComponent<StructureBlueprint>(done)->workDone = 20.0F;
+
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		world->getComponent<StructureBlueprint>(done)->workDone = 0.0F;
+		act(colonist, {0.0F, 6.0F});
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
+	}
+
 	// A hungry colonist's food is held only by someone who will eat it. A bush a worker is cutting for a
 	// craft is still its food (no worse off than before claims); a bush another hungry colonist is
 	// walking to is Reserved, and it looks for other food.

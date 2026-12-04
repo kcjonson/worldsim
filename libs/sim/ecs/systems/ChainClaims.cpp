@@ -102,7 +102,6 @@ namespace ecs {
 			case TaskType::None:
 			case TaskType::Craft:
 			case TaskType::Build:
-			case TaskType::Deconstruct:
 				return 0;
 		}
 		return 0;
@@ -182,7 +181,6 @@ namespace ecs {
 					push(task, Claim::slot(task.buildBlueprintEntityId, task.builderSlot));
 				}
 				break;
-			case TaskType::Deconstruct:
 			case TaskType::None:
 				break;
 			case TaskType::Chain:

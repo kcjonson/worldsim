@@ -134,7 +134,6 @@ namespace ecs {
 					return std::vformat(option.reason, std::make_format_args(label));
 				}
 				case TaskType::Build:
-				case TaskType::Deconstruct:
 				case TaskType::None:
 					break;
 				case TaskType::Chain:

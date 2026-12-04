@@ -54,8 +54,7 @@ namespace ecs {
 		Deposit, // Depositing items into storage container
 
 		// Construction Actions
-		Build,		 // Advancing construction work on a blueprint (UnderConstruction phase)
-		Deconstruct, // Tearing down a structure (mirrors Build, counts work down)
+		Build, // Advancing construction work on a blueprint (UnderConstruction phase)
 
 		// A chain's `do` step: any action entry, started by the one chain start path with no factory
 		Chain,
@@ -562,29 +561,10 @@ namespace ecs {
 
 			return action;
 		}
-
-		/// Factory: Deconstruct action - tear down a structure (mirror of Build).
-		///
-		/// Counts the blueprint's workDone back down toward 0 at constructionWorkRate(skill) x dt
-		/// each tick, ending when workDone reaches 0 (firing the structure-removed callback).
-		/// @param blueprintEntityId Entity carrying the StructureBlueprint to deconstruct
-		/// @param blueprintPos Position of the deconstruct work slot
-		/// @param skillLevel Builder's Construction skill (0-20)
-		static Action Deconstruct(const ActionEntries& actions, uint64_t blueprintEntityId, glm::vec2 blueprintPos, float skillLevel) {
-			Action action = fromEntry(ActionType::Deconstruct, actions.deconstruct());
-			action.targetPosition = blueprintPos;
-
-			ProgressEffect progressEff;
-			progressEff.targetEntityId = blueprintEntityId;
-			progressEff.skillLevel = skillLevel;
-			action.effect = progressEff;
-
-			return action;
-		}
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 9> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 8> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
@@ -592,7 +572,6 @@ namespace ecs {
 		{ActionType::Craft, "Craft"},
 		{ActionType::Deposit, "Deposit"},
 		{ActionType::Build, "Build"},
-		{ActionType::Deconstruct, "Deconstruct"},
 		{ActionType::Chain, "Chain"},
 	}};
 

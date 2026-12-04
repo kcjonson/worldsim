@@ -4016,7 +4016,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, AvailableDeconstructGoalYieldsDeconstructTask) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
@@ -4051,8 +4051,8 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Deconstruct);
-		EXPECT_EQ(task->buildBlueprintEntityId, static_cast<uint64_t>(blueprint));
+		EXPECT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "deconstruct"));
+		EXPECT_EQ(static_cast<uint64_t>(task->chain.destination.entity), static_cast<uint64_t>(blueprint));
 	}
 
 	// Colony work is offered to colony members: beside a member offered a deconstruct, a storage haul, a craft, and a
@@ -4072,7 +4072,7 @@ namespace ecs::test {
 		const uint32_t pelletId = registry.getDefNameId("Pellet");
 
 		const auto worker = [&] {
-			const EntityID colonist = createColonist({0.0F, 0.0F});
+			const EntityID colonist = createHuman({0.0F, 0.0F});
 			setNeedValue(colonist, NeedType::Hunger, 100.0F);
 			setNeedValue(colonist, NeedType::Thirst, 100.0F);
 			setNeedValue(colonist, NeedType::Energy, 100.0F);
@@ -4132,7 +4132,16 @@ namespace ecs::test {
 		const auto offers = [&](EntityID colonist, TaskType type) {
 			return std::ranges::any_of(getTrace(colonist)->options, [type](const EvaluatedOption& option) { return option.taskType == type; });
 		};
-		for (const TaskType type : {TaskType::Deconstruct, TaskType::Haul, TaskType::Craft, TaskType::Build}) {
+		// The teardown is the shipped deconstruct work entry's chain.
+		const auto offersTeardown = [&](EntityID colonist) {
+			const auto teardown = ecs::testing::shippedEntries().findChain("deconstruct");
+			return std::ranges::any_of(getTrace(colonist)->options, [teardown](const EvaluatedOption& option) {
+				return option.taskType == TaskType::Chain && option.chain == teardown;
+			});
+		};
+		EXPECT_TRUE(offersTeardown(member)) << "the member is offered the teardown";
+		EXPECT_FALSE(offersTeardown(leaver)) << "the leaver is offered the teardown";
+		for (const TaskType type : {TaskType::Haul, TaskType::Craft, TaskType::Build}) {
 			EXPECT_TRUE(offers(member, type)) << "the member is offered task type " << static_cast<int>(type);
 			EXPECT_FALSE(offers(leaver, type)) << "the leaver is offered task type " << static_cast<int>(type);
 		}
@@ -7862,6 +7871,7 @@ namespace ecs::test {
 	// nearest anyway; it catches the wall's centre taken for clear ground and routed to as it is.
 	TEST_F(AIDecisionWallTest, AKnownBuiltWallIsDemolishedFromBesideIt) {
 		auto& actions = world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		wireShippedChains();
 		world->registerSystem<ConstructionSystem>().setConstructionWorld(&construction);
 		const std::array<geometry::Vec2i64, 2>	   ends{{{8000, -4000}, {8000, 4000}}};
 		const std::vector<construction::SegmentId> walls = buildWalls(ends, false);
@@ -7890,7 +7900,8 @@ namespace ecs::test {
 		for (int i = 0; i < 3000 && !removed; ++i) {
 			world->update(kTick);
 			failed = failed || getTask(colonist)->navState == NavState::CantFindWayTo;
-			if (getTask(colonist)->type == TaskType::Deconstruct && getTask(colonist)->state == TaskState::Arrived) {
+			if (ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), "deconstruct") &&
+				getTask(colonist)->state == TaskState::Arrived) {
 				workedFrom = world->getComponent<Position>(colonist)->value;
 			}
 		}
@@ -7909,6 +7920,7 @@ namespace ecs::test {
 	// own stand point, with no stand point beside the wall.
 	TEST_F(AIDecisionWallTest, ABuiltDoorOrderedDemolishedIsRoutedToItsDoorway) {
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		wireShippedChains();
 		const std::array<geometry::Vec2i64, 2>	   ends{{{8000, -4000}, {8000, 4000}}};
 		const std::vector<construction::SegmentId> walls   = buildWalls(ends, false);
 		const construction::OpeningId			   opening = construction.addOpening(walls.front(), 0.5F, "Door", "Wood");
@@ -7938,7 +7950,7 @@ namespace ecs::test {
 		bool routed = false;
 		for (int i = 0; i < kTicksAfterMesh && !routed; ++i) {
 			world->update(kTick);
-			routed = getTask(colonist)->type == TaskType::Deconstruct && followingRoute(colonist);
+			routed = ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), "deconstruct") && followingRoute(colonist);
 		}
 		ASSERT_TRUE(routed) << "he never set off to demolish the door";
 		EXPECT_EQ(getTask(colonist)->targetPosition, kDoorAt) << "the doorway is its own stand point";

@@ -1705,6 +1705,29 @@ The placement ships in `assets/config/work/placing.xml`, in the `hauling` catego
 </colonyWork>
 ```
 
+The teardown ships in `assets/config/work/deconstructing.xml`, in the `construction` category:
+
+```xml
+<colonyWork>
+  <work id="deconstruct" goal="deconstruct" category="construction" rung="committed_work"
+        label="Deconstructing structure" card="Deconstructing" ages="false">
+    <chain id="deconstruct"/>
+  </work>
+  <chain id="deconstruct">
+    <go to="destination"/>
+    <do action="deconstruct"/>
+  </chain>
+</colonyWork>
+```
+
+A structure the chain walks to is worked from the nearest point a creature stands on: its own place where that is walkable
+(a built wall's line reads as clear ground, and the route asked for it ends beside the wall, a built door's in its doorway),
+else the nearest walkable point; with none it is no source. A work option scores with the colonist's level in the skill of
+the first action its chain performs, so the teardown scores with Construction. A `<work>` is offered only on a target its
+guards let it start on (Construction work), so a structure with no work left to undo offers nothing, and a `<work>` its
+guards refuse at its start ends the chain with no refusal, the creature deciding again at once, as a builder arriving after
+completion is cleared.
+
 A goal whose destination is a packaged thing is offered with the thing as its option's `target`, where it lies, and the
 spot and turn the player gave it, as they stand at that decision, as its `destination`; a thing another colonist
 carries, or one with no spot, offers nothing, and a thing the creature carries puts the option on `committed_work` and
@@ -2706,6 +2729,19 @@ Made in building the placing chain, where colonists differ from before:
 - 2026-12-04: The action line reads the lift and the install by their labels, "Pick up" and "Place"; the hand-written action line read "PickupPackaged" and "PlacePackaged".
 - 2026-12-04: A placer's details dialog reads the decision's text ("Placing Storage Box") on the walk as at the spot, as every chain serving no need does; the hand-written placement read "Going to placement" and "Placing item".
 - 2026-12-04: Two placements tied on every term of the ranking order by their goals, and a placement tied with a hand-written option ranks after it; before, the tie went by the packaged thing's entity id.
+
+Made in building the teardown chain, each matching what colonists did before:
+
+- 2026-12-04: The teardown entry is in the `construction` category, on `committed_work`, takes no claim, does not rise with its goal's age (`ages="false"`), and reads "Deconstructing structure" and, on the card, "Deconstructing".
+- 2026-12-04: A work option scores with the colonist's level in the skill of the first action its chain performs (a `<work rate>` or a duration's `skill`); none when that action names no skill.
+- 2026-12-04: A structure a chain walks to is worked from the nearest walkable point to its place, its distance its own place's; with none it is no source.
+- 2026-12-04: A `<work>` is offered only on a target its guards let it start on, and one its guards refuse at its start ends the chain with no refusal, so the creature decides again at once.
+- 2026-12-04: The colonist card's meter for a `<work>` reads its target's work, counted down for a teardown, whichever path started it.
+
+Made in building the teardown chain, where colonists differ from before:
+
+- 2026-12-04: A teardowner's details dialog reads the decision's text ("Deconstructing structure") on the walk as at the structure, as every chain serving no need does; the hand-written teardown read "Going to structure" and "Deconstructing".
+- 2026-12-04: A teardown tied with a hand-written option on every term of the ranking ranks after it; before, the tie went by the goal's id against the other option's id. Two teardowns still tie by their goals.
 
 Choices made in writing this document, not put to the owner:
 

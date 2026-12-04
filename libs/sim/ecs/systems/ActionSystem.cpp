@@ -30,8 +30,7 @@ namespace ecs {
 
 	namespace {
 		bool actsOnArrival(TaskType type) {
-			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::Harvest || type == TaskType::Build ||
-				   type == TaskType::Deconstruct;
+			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::Harvest || type == TaskType::Build;
 		}
 	} // namespace
 
@@ -96,7 +95,7 @@ namespace ecs {
 
 			// Start action if not already active
 			if (!action.isActive()) {
-				if (task.type == TaskType::Build || task.type == TaskType::Deconstruct) {
+				if (task.type == TaskType::Build) {
 					startBuildAction(entity, task, action);
 				} else {
 					startAction(entity, task, action, position, memory, inventory);

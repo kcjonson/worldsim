@@ -767,8 +767,8 @@ namespace ecs {
 			cancelOpeningsOnWall(structure.graphId, /*returnMaterials=*/blueprint.workDone <= 0.0F);
 		}
 
-		// A demolishing structure with no work to undo can't be work-deconstructed (startBuildAction
-		// rejects workDone <= 0). Remove it immediately through the SAME removal callback a worked
+		// A demolishing structure with no work to undo can't be work-deconstructed (the `<work>` guards
+		// refuse workDone <= 0). Remove it immediately through the SAME removal callback a worked
 		// deconstruct fires, and retire any goals it owned. This is the cancel-a-blueprint case
 		// (Clearing/AwaitingMaterials, workDone == 0): nothing was built, so ALL staged delivered[]
 		// material is returned to the ground (fraction 1.0) at order-time, since the site is removed

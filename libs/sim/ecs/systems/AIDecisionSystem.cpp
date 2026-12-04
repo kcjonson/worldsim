@@ -63,15 +63,14 @@ namespace ecs {
 
 	namespace {
 
-		/// Whether `task` is colony work: a work chain, or a hand-written craft, build, deconstruct, harvest, or haul (a
-		/// carry-in included).
+		/// Whether `task` is colony work: a work chain, or a hand-written craft, build, harvest, or haul (a carry-in
+		/// included).
 		[[nodiscard]] bool isColonyWork(const Task& task) {
 			switch (task.type) {
 				case TaskType::Harvest:
 				case TaskType::Craft:
 				case TaskType::Haul:
 				case TaskType::Build:
-				case TaskType::Deconstruct:
 					return true;
 				case TaskType::Chain:
 					return task.chain.entryKind == ChainEntryKind::Work;
@@ -141,8 +140,6 @@ namespace ecs {
 					return &actions.harvest();
 				case TaskType::Build:
 					return &actions.build();
-				case TaskType::Deconstruct:
-					return &actions.deconstruct();
 				case TaskType::None:
 					return nullptr;
 				case TaskType::Chain:
@@ -190,24 +187,6 @@ namespace ecs {
 		constexpr const char* kSkillCrafting = "Crafting";
 		constexpr const char* kSkillConstruction = "Construction";
 
-		/// Skill bonus calculation constants (from priority-config.md)
-		constexpr float	  kSkillBonusMultiplier = 10.0F;
-		constexpr int16_t kSkillBonusMax = 100;
-
-		/// A colonist's level in one skill and the score bonus it gives.
-		struct SkillBonus {
-			float	level = 0.0F;
-			int16_t bonus = 0;
-
-			[[nodiscard]] static SkillBonus of(const Skills* skills, const std::string& skillName) {
-				if (skills == nullptr) {
-					return {};
-				}
-				const float level = skills->getLevel(skillName);
-				return {level, static_cast<int16_t>(std::min(level * kSkillBonusMultiplier, static_cast<float>(kSkillBonusMax)))};
-			}
-		};
-
 		/// The bonus of each skill a work option scores with, looked up once per decision.
 		struct WorkSkills {
 			SkillBonus farming;
@@ -231,7 +210,7 @@ namespace ecs {
 		///
 		///   Haul/Harvest: servesActiveWorkOrder  -> committed_work (incl. mid-chain provisioning)
 		///                 else                   -> opportunistic_work (stocking and opportunistic)
-		///   Craft/Build/Deconstruct              -> committed_work
+		///   Craft/Build                          -> committed_work
 		[[nodiscard]] uint8_t classifyTier(const EvaluatedOption& option, const assets::DecisionRungs& rungs) {
 			switch (option.taskType) {
 				case TaskType::Haul:
@@ -239,7 +218,6 @@ namespace ecs {
 					return option.servesActiveWorkOrder ? rungs.committedWork : rungs.opportunisticWork;
 				case TaskType::Craft:
 				case TaskType::Build:
-				case TaskType::Deconstruct:
 					return rungs.committedWork;
 				case TaskType::None:
 					return rungs.idle;
@@ -272,7 +250,6 @@ namespace ecs {
 					return option.harvestTargetKey == currentTask.harvestTargetKey &&
 						   option.harvestGoalId == currentTask.harvestGoalId;
 				case TaskType::Build:
-				case TaskType::Deconstruct:
 					return option.buildBlueprintEntityId == currentTask.buildBlueprintEntityId;
 				case TaskType::Chain:
 					return option.chainOffer < offers.size() && chainMatches(offers[option.chainOffer], currentTask);
@@ -1414,38 +1391,18 @@ namespace ecs {
 			}
 		}
 
-		/// Evaluate deconstruct options by querying Deconstruct goals from GoalTaskRegistry.
-		/// Mirror of evaluateBuildOptions: ConstructionSystem emits a Deconstruct goal for a
-		/// demolishing structure once its dependents are cleared (the cascade gate). We surface it
-		/// only while the blueprint still has work to undo (workDone > 0, the bound ActionSystem's
-		/// Deconstruct action counts down). Deconstruct is Construction work, so it uses the same
-		/// skill and priority tier as Build.
-		void evaluateDeconstructOptions(
-			std::span<const SharedWork::Site> sites, const glm::vec2& position, const WorkSkills& skills, DecisionTrace& trace
-		) {
-			for (const SharedWork::Site& site : sites) {
-				EvaluatedOption deconstructOption;
-				deconstructOption.taskType = TaskType::Deconstruct;
-				deconstructOption.needType = NeedType::Count;
-				deconstructOption.needValue = 100.0F;
-				deconstructOption.threshold = 0.0F;
-				deconstructOption.targetPosition = site.position;
-				deconstructOption.distanceToTarget = glm::distance(position, site.position);
-				deconstructOption.buildBlueprintEntityId = site.blueprint;
-				deconstructOption.tiebreakId = site.goalId;
-				// Committed construction work (mirrors Build): floor above a wander so a far site's
-				// distance penalty can't strand an in-progress demolish.
-				deconstructOption.servesActiveWorkOrder = true;
-				deconstructOption.status = OptionStatus::Available;
-
-				applySkill(deconstructOption, skills.construction);
-				deconstructOption.reason = "Deconstructing structure";
-
-				trace.options.push_back(std::move(deconstructOption));
-			}
-		}
-
 	} // namespace
+
+	SkillBonus SkillBonus::of(const Skills* skills, const std::string& skillName) {
+		// The bonus is the level times this, up to the most (priority-config.md).
+		constexpr float	  kSkillBonusMultiplier = 10.0F;
+		constexpr int16_t kSkillBonusMax = 100;
+		if (skills == nullptr) {
+			return {};
+		}
+		const float level = skills->getLevel(skillName);
+		return {level, static_cast<int16_t>(std::min(level * kSkillBonusMultiplier, static_cast<float>(kSkillBonusMax)))};
+	}
 
 	StorageContainerRoomCache::Slot& StorageContainerRoomCache::slotFor(EntityID container, uint32_t item) {
 		if ((used + 1) * 2 > slots.size()) {
@@ -1527,7 +1484,6 @@ namespace ecs {
 	void SharedWork::invalidate() {
 		stationsBuilt = false;
 		buildSitesBuilt = false;
-		teardownSitesBuilt = false;
 		pullEntries.clear();
 		pullList.clear();
 	}
@@ -1643,25 +1599,6 @@ namespace ecs {
 			stand.point = ecs::wallStandPoint(buildSite.wallStands[side], agentRadius, nav);
 		}
 		return stand.point;
-	}
-
-	const std::vector<SharedWork::Site>& SharedWork::teardownSites(World& world) {
-		if (teardownSitesBuilt) {
-			return teardownList;
-		}
-		teardownSitesBuilt = true;
-		teardownList.clear();
-		GoalTaskRegistry::Get().forEachGoalOfType(GoalType::Deconstruct, [&](const GoalTask& goal) {
-			if (goal.status != GoalStatus::Available) {
-				return;
-			}
-			const auto* blueprint = world.getComponent<StructureBlueprint>(goal.destinationEntity);
-			if (blueprint == nullptr || blueprint->workDone <= 0.0F) {
-				return; // nothing to tear down (already removed, or no work invested)
-			}
-			teardownList.push_back({.goalId = goal.id, .blueprint = goal.destinationEntity, .position = goal.destinationPosition});
-		});
-		return teardownList;
 	}
 
 	std::span<const SharedWork::PullSource> SharedWork::pullSources(
@@ -2451,9 +2388,6 @@ namespace ecs {
 
 			// Build staged construction blueprints (goal-driven)
 			evaluateBuildOptions(m_sharedWork.buildSites(*world), position.value, workSkills, m_claims, self, trace);
-
-			// Deconstruct demolishing structures (goal-driven, same tier as Build)
-			evaluateDeconstructOptions(m_sharedWork.teardownSites(*world), position.value, workSkills, trace);
 		}
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
@@ -2628,19 +2562,18 @@ namespace ecs {
 					}
 				}
 				// Snap only the task types whose action looks its target up by entity/footprint and so
-				// is satisfied by arriving ADJACENT: Harvest (incl. footprint clearing), Build, and
-				// Deconstruct. Their stored target is a CENTER that can sit inside a tree's collider or a
-				// wall, which no route ends in. A harvest stands just outside the target's collider on
-				// the colonist's side, read from the placement data so it is the same spot on camera and
-				// off. A foundation's Build has its builder spots and a wall under construction its allowed
-				// sides (above); any other Build, and a Deconstruct, take the nearest walkable point, which for
-				// an opening or a built wall is its centre on the wall's line, since a wall face reads as clear
-				// ground. That centre, like any other target (a pile, a need source, a storage container, a station), is moved
-				// to a stand point when its route is asked (requestRoute): either side of the built wall it lies
-				// in, beside the placed obstacle, or, on floor his disc does not fit (against a wall's face),
-				// where it does on the target's side; with no stand point there, it is no source.
-				const bool snapEligible = option.taskType == TaskType::Harvest ||
-										  option.taskType == TaskType::Build || option.taskType == TaskType::Deconstruct;
+				// is satisfied by arriving ADJACENT: Harvest (incl. footprint clearing) and Build. Their
+				// stored target is a CENTER that can sit inside a tree's collider or a wall, which no route
+				// ends in. A harvest stands just outside the target's collider on the colonist's side, read
+				// from the placement data so it is the same spot on camera and off. A foundation's Build has
+				// its builder spots and a wall under construction its allowed sides (above); any other Build
+				// takes the nearest walkable point, which for an opening is its centre on the wall's line,
+				// since a wall face reads as clear ground. That centre, like any other target (a pile, a need
+				// source, a storage container, a station), is moved to a stand point when its route is asked
+				// (requestRoute): either side of the built wall it lies in, beside the placed obstacle, or, on
+				// floor his disc does not fit (against a wall's face), where it does on the target's side; with
+				// no stand point there, it is no source.
+				const bool snapEligible = option.taskType == TaskType::Harvest || option.taskType == TaskType::Build;
 				if (haveMesh && needsTarget && snapEligible) {
 					// nullopt means the target is off meshed ground, or every spot round it is water or a
 					// wall: the colonist prefers a reachable nearby source and never commits to a target it
@@ -2746,14 +2679,12 @@ namespace ecs {
 			task.harvestYieldDefNameId = selected->harvestYieldDefNameId;
 		}
 
-		// Copy build-specific fields for Build/Deconstruct tasks. ActionSystem reads the blueprint
-		// entity from the task and advances (Build) or unwinds (Deconstruct) its workDone;
-		// targetPosition is the work slot: a foundation's builder spot's stand point, else the centre's.
-		if (selected->taskType == TaskType::Build || selected->taskType == TaskType::Deconstruct) {
+		// Copy build-specific fields for Build tasks. ActionSystem reads the blueprint entity from the
+		// task and advances its workDone; targetPosition is the work slot: a foundation's builder spot's
+		// stand point, else the centre's.
+		if (selected->taskType == TaskType::Build) {
 			task.buildBlueprintEntityId = selected->buildBlueprintEntityId;
-			if (selected->taskType == TaskType::Build) {
-				task.builderSlot = selected->builderSlot;
-			}
+			task.builderSlot = selected->builderSlot;
 		}
 
 		// Copy hauling-specific fields for Haul tasks
