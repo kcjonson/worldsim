@@ -325,7 +325,7 @@ namespace ecs {
 			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
 				took = applyTake(*take, action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {
-				took = applyPut(action, actor.inventory);
+				took = applyPut(action, actor.position, actor.inventory);
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
 				took = completeWork(*work, action);
 			} else if (std::holds_alternative<CraftRow>(row)) {
@@ -431,8 +431,21 @@ namespace ecs {
 											: 0U;
 		// Goods a pile pickup took over from earlier legs of a gathering ride along with what it lifts.
 		const uint32_t carriedBefore = haulLifts ? std::min(taskCargo(task), heldBefore) : 0U;
+		// What a deposit takes off the colonist is what it put in, and what it had to drop for want of anywhere on him
+		// to give it back to; what bounced back to him is not counted.
+		const std::string* depositing = action.hasDepositEffect() ? &action.depositEffect().itemDefName : nullptr;
+		const uint32_t	   heldBeforeDeposit = depositing != nullptr ? ecs::availableQuantity(inventory, *depositing) : 0U;
 
 		const bool took = finishAction(entity, position, action, needs, task, inventory, memory);
+
+		// The claims a deposit leaves name cargo he still holds, which ends with the task (Task::abandoned).
+		if (depositing != nullptr) {
+			const uint32_t heldAfterDeposit = ecs::availableQuantity(inventory, *depositing);
+			cargoGone(
+				task, assets::AssetRegistry::Get().getDefNameId(*depositing),
+				heldBeforeDeposit > heldAfterDeposit ? heldBeforeDeposit - heldAfterDeposit : 0U
+			);
+		}
 
 		// Special handling for Haul tasks - may need to continue to deposit phase
 		// NOTE: This intentionally returns early WITHOUT clearing the task. Haul is a
@@ -440,13 +453,13 @@ namespace ecs {
 		// The action is cleared but the task persists. This differs from single-phase
 		// tasks that clear both action and task at the end of this function.
 		if (haulLifts) {
-			// Of food, only what this pickup lifted is cargo; what the colonist already had is its own
-			// provisions. Anything else it holds of the item rides along.
+			// Of food or a tool, only what this pickup lifted is cargo; what the colonist already had is its own
+			// provisions and equipment. Anything else it holds of the item rides along.
 			const auto&	   registry = assets::AssetRegistry::Get();
 			const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(task.haulItemDefNameId));
-			const auto*	   itemDef = registry.getDefinitionById(task.haulItemDefNameId);
-			const uint32_t cargo =
-				itemDef != nullptr && itemDef->isEdible() ? (held > heldBefore ? held - heldBefore : 0U) + carriedBefore : held;
+			const uint32_t cargo = carriedAsOwn(registry.getDefinitionById(task.haulItemDefNameId))
+									   ? (held > heldBefore ? held - heldBefore : 0U) + carriedBefore
+									   : held;
 			// Nothing came off the source (gone, emptied by another hauler, or no room to take it):
 			// there is nothing to deliver, so the haul ends here instead of walking to storage empty.
 			if (cargo == 0) {

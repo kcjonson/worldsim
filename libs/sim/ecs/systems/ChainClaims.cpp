@@ -57,8 +57,12 @@ namespace ecs {
 		return cargo;
 	}
 
-	uint32_t cargoToward(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId, uint32_t held, bool edible) {
-		return edible ? std::min(held, claimedCargo(task, rootGoalId, itemDefNameId)) : held;
+	bool carriedAsOwn(const assets::AssetDefinition* definition) {
+		return definition != nullptr && (definition->isEdible() || definition->category == assets::ItemCategory::Tool);
+	}
+
+	uint32_t cargoToward(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId, uint32_t held, bool asOwn) {
+		return asOwn ? std::min(held, claimedCargo(task, rootGoalId, itemDefNameId)) : held;
 	}
 
 	std::optional<SuspendedWork> handOverCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
@@ -137,13 +141,12 @@ namespace ecs {
 				}
 				// The cut's in-flight covers what the colonist already carries toward the root as well as
 				// what this cut lands, so its goods stay committed between cuts and nobody re-cuts them.
-				// Food it carries that no earlier cut handed on is its own provisions.
+				// Food or a tool it carries that no earlier cut handed on is its own (carriedAsOwn).
 				const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(item));
-				const auto*	   itemDef = registry.getDefinitionById(item);
-				const bool	   edible = itemDef != nullptr && itemDef->isEdible();
+				const bool	   asOwn = carriedAsOwn(registry.getDefinitionById(item));
 				const uint32_t wanted =
 					rootAvailable(needs.get(world, root->id, item, harvestBasis(*root)), claims, root->id, item, ClaimExclusion::of(task));
-				const uint32_t carried = std::min({handedOver > 0 ? handedOver : edible ? 0U : held, held, wanted});
+				const uint32_t carried = std::min({handedOver > 0 ? handedOver : asOwn ? 0U : held, held, wanted});
 				const uint32_t expected = std::min(mostPerCut(registry, memory, inventory, task), wanted - carried);
 				if (carried > 0) {
 					push(task, Claim::inbound(static_cast<uint64_t>(root->destinationEntity), item, carried));
@@ -258,19 +261,73 @@ namespace ecs {
 		return record;
 	}
 
-	void refreshSuspended(const assets::AssetRegistry& registry, const Inventory& inventory, Task& task) {
+	void refreshSuspended(World& world, RemainingNeedCache& needs, const assets::AssetRegistry& registry, const Inventory& inventory, Task& task) {
 		if (!task.suspended) {
 			return;
 		}
 		SuspendedWork& record = *task.suspended;
 		const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(record.itemDefNameId));
-		if (held == 0 || GoalTaskRegistry::Get().getGoal(record.rootGoalId) == nullptr) {
+		if (held == 0) {
 			task.discardSuspended();
+			return;
+		}
+		// The need read is the root's own, whatever is on its way: the record's goods are part of what would meet it.
+		if (GoalTaskRegistry::Get().getGoal(record.rootGoalId) == nullptr ||
+			needs.get(world, record.rootGoalId, record.itemDefNameId, NeedBasis::Stock) == 0) {
+			task.abandonSuspended();
 			return;
 		}
 		for (Claim& claim : record.claims) {
 			claim.setQuantity(std::min(claim.quantity(), held));
 		}
+	}
+
+	void cargoGone(Task& task, uint32_t itemDefNameId, uint32_t quantity) {
+		for (Claim& claim : task.claims) {
+			if ((claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.itemDefNameId() == itemDefNameId) {
+				claim.setQuantity(claim.quantity() - std::min(claim.quantity(), quantity));
+			}
+		}
+		task.claims.eraseIf([](const Claim& claim) {
+			return (claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.quantity() == 0;
+		});
+	}
+
+	uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId) {
+		uint32_t cargo = 0;
+		for (const Claim& claim : task.claims) {
+			if (claim.kind() == ClaimKind::InFlight && claim.itemDefNameId() == itemDefNameId) {
+				cargo += cargoOnClaims(task.claims, claim.target(), itemDefNameId);
+			}
+		}
+		if (task.suspended && task.suspended->itemDefNameId == itemDefNameId) {
+			cargo += cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, itemDefNameId);
+		}
+		return cargo;
+	}
+
+	void carryAbandonedOn(Task& task, uint32_t itemDefNameId, uint32_t quantity) {
+		for (AbandonedCargo& cargo : task.abandoned) {
+			if (cargo.itemDefNameId == itemDefNameId) {
+				cargo.quantity -= std::min(cargo.quantity, quantity);
+			}
+		}
+		std::erase_if(task.abandoned, [](const AbandonedCargo& cargo) { return cargo.quantity == 0; });
+	}
+
+	void carryAbandonedOn(Task& task) {
+		if (task.abandoned.empty()) {
+			return;
+		}
+		for (const Claim& claim : task.claims) {
+			if (claim.kind() == ClaimKind::InFlight) {
+				carryAbandonedOn(task, claim.itemDefNameId(), cargoOnClaims(task.claims, claim.target(), claim.itemDefNameId()));
+			}
+		}
+	}
+
+	bool setDownWhenAbandoned(const assets::AssetDefinition* definition) {
+		return definition != nullptr && definition->category == assets::ItemCategory::Tool;
 	}
 
 	bool adoptsSuspended(const Task& task) {
