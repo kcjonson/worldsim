@@ -543,7 +543,7 @@ selector  := "[" ( name | "#" id | index | "*" ) "]"
 - `len(path)` is an array's length or an object's key count.
 - A path that doesn't resolve is `null`. `null` equals only `null`; ordering comparisons with `null` are
   false. A missing key in an item map is 0.
-- A bare word is a string (`FulfillNeed`, `Thirst`, `Terrain_Shore`). Numbers compare as doubles. A
+- A bare word is a string (`Harvest`, `Thirst`, `Terrain_Shore`). Numbers compare as doubles. A
   string never equals a number.
 - `has` is true when the left array contains the right value or the left object has it as a key.
 
@@ -629,7 +629,7 @@ hash order (`EvaluatedOption::higherPriority`).
 The digest is a 64-bit FNV-1a over a canonical serialization in which every float is written as the
 hex of its bits, never as a decimal JSON number. It covers:
 
-- per colonist: position; every need's value; `Task` fields `type`, `state`, `needToFulfill`,
+- per colonist: position; every need's value; `Task` fields `type`, `state`,
   `targetPosition`, `harvestTargetKey`, `targetStationId`, `craftRecipeDefName`,
   `haulItemDefNameId` (written as its def name), `haulQuantity`, `haulSourceStorageId`, `haulDestinationId`, `haulFromInventory`,
   `placePackagedEntityId`, `buildBlueprintEntityId`, `chainStep`, `priorityTier`, `navState`; `Action`

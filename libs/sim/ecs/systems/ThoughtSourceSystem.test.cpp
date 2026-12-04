@@ -123,7 +123,7 @@ namespace ecs::test {
 				return added;
 			}
 
-			void setHunger(float value) { world.getComponent<NeedsComponent>(colonist)->hunger().value = value; }
+			void setHunger(float value) { world.getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = value; }
 
 			void advanceGameMinutes(float minutes) {
 				time->skipTime(minutes);
@@ -217,7 +217,7 @@ namespace ecs::test {
 		// The levels are the colonist's own thresholds, the ones the AI seeks by: a seek of 60 moves the thought too.
 		harness.setHunger(80.0F);
 		harness.world.update(0.0F);
-		harness.world.getComponent<NeedsComponent>(harness.colonist)->hunger().seekThreshold = 60.0F;
+		harness.world.getComponent<NeedsComponent>(harness.colonist)->get(NeedType::Hunger).seekThreshold = 60.0F;
 		harness.setHunger(55.0F);
 		harness.world.update(0.0F);
 		EXPECT_EQ(harness.count("peckish"), 3);

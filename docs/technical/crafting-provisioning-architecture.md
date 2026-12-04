@@ -33,7 +33,7 @@ stayed in the hauler's pack and the craft consumed them from the colonist's inve
 There is exactly one provisioning path. The keep-in-pack deposit path and its idempotent-credit
 bookkeeping were deleted (One Path Rule), as was the legacy `TaskType::Gather` craft-provisioning
 path and the dead harvest-to-haul dependency mechanism (`WaitingForItems` / `dependsOnGoalId` /
-`notifyGoalCompleted`). Food gathering (`FulfillNeed`) is a separate path and untouched.
+`notifyGoalCompleted`). Food gathering (the eating behavior's `gather_food` chain) is a separate path.
 
 ## 2. The metered-deposit / no-leftover invariant
 

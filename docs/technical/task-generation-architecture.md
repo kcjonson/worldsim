@@ -248,7 +248,7 @@ Player can choose:
 |-------------|-----------|-------------------|-------------------|
 | StorageGoalSystem | Haul (+ stocking Harvest) | Storage has rules; a stocking Harvest per named rule whose minimum is unmet while a source is known | Stocking Harvest: its minimum met or no source known. Umbrella Haul: rules removed or storage gone (a full storage container keeps it) |
 | CraftingGoalSystem | Haul / Harvest | Recipe queued, needs materials (provisioned into the station store, lazy-haul + availability-resolved) | Recipe completed/cancelled |
-| NeedsSystem | FulfillNeed | Need below threshold | Need satisfied |
+| The need's `<satisfiedBy>` rows | Chain | Need below threshold | Need satisfied |
 | ConstructionSystem / BuildGoalSystem | Harvest / Haul / Build / PlacePackaged | Blueprint placed, needs clearing or materials, packaged item placed | Build completed/cancelled |
 
 ### What changes availability

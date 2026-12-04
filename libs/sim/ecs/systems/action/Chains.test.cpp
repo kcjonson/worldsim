@@ -991,8 +991,6 @@ namespace ecs::test {
 
 	// --- Re-checked on arrival ---
 
-	// A need met by something else on the way: where the walk ends the trip is no longer needed, so its action does not
-	// start, the chain ends, and he decides again at once.
 	// A need's chain on its second leg is still its option: the decision's pick for the first `go` is not the target the
 	// second leg walks to, so it neither keeps it nor sends him back to the first leg.
 	TEST_F(ChainsTest, ANeedChainOnItsSecondLegKeepsItsWalk) {
@@ -1012,6 +1010,8 @@ namespace ecs::test {
 		EXPECT_EQ(startedCount("test/sip"), 1U) << "one trip to the pond";
 	}
 
+	// A need met by something else on the way: where the walk ends the trip is no longer needed, so its action does not
+	// start, the chain ends, and he decides again at once.
 	TEST_F(ChainsTest, ANeedMetOnTheWayIsNotActedOnWhereTheWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
 		setNeed(colonist, NeedType::Recreation, 25.0F);

@@ -32,21 +32,14 @@
 namespace world_sim {
 
 	namespace {
-		/// The label of the need a task serves: a FulfillNeed task's, or the first a need chain serves; none for any other.
+		/// The label of the first need a need chain serves; none for any other task.
 		std::optional<std::string> servedNeedLabel(const ecs::World& world, ecs::EntityID colonist, const ecs::Task& task) {
 			const auto* needs = world.getComponent<ecs::NeedsComponent>(colonist);
-			if (needs == nullptr) {
+			if (needs == nullptr || task.type != ecs::TaskType::Chain || task.chain.needs == 0) {
 				return std::nullopt;
 			}
-			if (task.type == ecs::TaskType::Chain && task.chain.needs != 0) {
-				const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
-				return slot < needs->all().size() ? std::optional<std::string>(needs->labelOf(slot)) : std::nullopt;
-			}
-			if (task.needToFulfill == ecs::NeedType::Count) {
-				return std::nullopt;
-			}
-			const std::optional<std::size_t> slot = needs->slotOf(task.needToFulfill);
-			return slot ? std::optional<std::string>(needs->labelOf(*slot)) : std::nullopt;
+			const auto slot = static_cast<std::size_t>(std::countr_zero(task.chain.needs));
+			return slot < needs->all().size() ? std::optional<std::string>(needs->labelOf(slot)) : std::nullopt;
 		}
 	} // namespace
 
@@ -218,9 +211,6 @@ namespace world_sim {
 						std::string dest;
 						std::string wholeText;
 						switch (task->type) {
-							case ecs::TaskType::FulfillNeed:
-								dest = servedNeedLabel(world, colonistId, *task).value_or("need");
-								break;
 							case ecs::TaskType::Craft:
 								dest = "crafting station";
 								break;
@@ -260,9 +250,6 @@ namespace world_sim {
 			} else {
 				// Not moving (Pending/Arrived or non-nav tasks)
 				switch (task->type) {
-					case ecs::TaskType::FulfillNeed:
-						bioData.currentTask = "Fulfilling " + servedNeedLabel(world, colonistId, *task).value_or("need");
-						break;
 					case ecs::TaskType::Craft:
 						bioData.currentTask = "Crafting " + assets::RecipeRegistry::Get().labelOf(task->craftRecipeDefName);
 						break;
@@ -285,8 +272,8 @@ namespace world_sim {
 						bioData.currentTask = "Wandering";
 						break;
 					case ecs::TaskType::Chain:
-						// A need chain as a hand-written need reads, an order by its label; any other, the option it was
-						// started from, as the decision named it.
+						// A need chain by the need it serves, an order by its label; any other, the option it was started
+						// from, as the decision named it.
 						if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
 							bioData.currentTask = "Fulfilling " + *need;
 						} else if (order != nullptr) {

@@ -26,7 +26,7 @@ namespace ecs {
 		/// The need's id as written (hunger), and its label (Hunger).
 		std::string name;
 		std::string label;
-		/// The hand-written code's handle for it; Count for a need that code does not name.
+		/// Its NeedType; Count for a need NeedType does not name.
 		NeedType	   type = NeedType::Count;
 		NeedThresholds thresholds{};
 		/// Percent per game minute; 0 for a need a provider sets, which holds where it is put.

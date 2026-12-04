@@ -363,11 +363,24 @@ class ActionSystemTest : public ::testing::Test {
 TEST_F(ActionSystemTest, DoesNotProcessNonArrivedEntities) {
 	auto colonist = createColonist();
 
-	// Task is not in Arrived state
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::FulfillNeed;
-	task->state = TaskState::Moving;
-	task->needToFulfill = NeedType::Hunger;
+	// On the drinking chain, walking to water 30 m off: he has not arrived.
+	const glm::vec2 waterAt{30.0F, 0.0F};
+	const auto		drinkable = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Drinkable));
+	world->getComponent<Memory>(colonist)->rememberWorldEntity(waterAt, kWaterDefId, drinkable);
+	ChainTarget water;
+	water.kind = ChainTarget::Kind::Thing;
+	water.key = hashWorldEntity(waterAt, kWaterDefId);
+	water.defNameId = kWaterDefId;
+	water.position = waterAt;
+	water.goal = waterAt;
+	const NeedMask thirst = world->getComponent<NeedsComponent>(colonist)->bitOf(NeedType::Thirst);
+	ASSERT_EQ(
+		ecs::testing::startChainAt(
+			*world, ecs::testing::shippedEntries(), colonist, "common/drink_at_water", 0, {.target = water, .entryKind = ChainEntryKind::Need, .needs = thirst}
+		),
+		ChainRun::Running
+	);
+	ASSERT_EQ(world->getComponent<Task>(colonist)->state, TaskState::Moving);
 
 	world->update(1.0F);
 
@@ -407,7 +420,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 
 	world->update(2.0F);
 	EXPECT_EQ(inventory->getQuantity("Berry"), 2U);
-	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->hunger().value, 20.0F);
+	EXPECT_GT(world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value, 20.0F);
 	ASSERT_EQ(heard.size(), 2U);
 	EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 	EXPECT_EQ(heard[1].moment, ActionMoment::Finished);
@@ -431,7 +444,7 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	world->update(2.0F);
 
 	const auto* needs = world->getComponent<NeedsComponent>(colonist);
-	EXPECT_LE(needs->hunger().value, 20.0F) << "no hunger restored";
+	EXPECT_LE(needs->get(NeedType::Hunger).value, 20.0F) << "no hunger restored";
 	EXPECT_FLOAT_EQ(needs->get(NeedType::Digestion).value, 80.0F) << "nothing reached the gut";
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->isActive());
 	ASSERT_EQ(heard.size(), 1U);
@@ -3256,7 +3269,7 @@ TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
 	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 	EXPECT_FLOAT_EQ(action->elapsed, 0.0F) << "Paused scaledDt is 0, so no progress accrues";
 	EXPECT_LT(action->progress(), 1.0F);
-	EXPECT_FLOAT_EQ(needs->hunger().value, 30.0F) << "Need not restored - action never completed";
+	EXPECT_FLOAT_EQ(needs->get(NeedType::Hunger).value, 30.0F) << "Need not restored - action never completed";
 }
 
 // Resuming from pause lets a frozen action progress again.

@@ -56,11 +56,6 @@ namespace ecs {
 		std::uint64_t			 sourceKey = 0;
 		// A chain option's first target is a place (`here`, `around`, `grid`), not a thing: the ground
 		bool					 targetIsPlace = false;
-		// Hunger from stored food (Task::needItemDefNameId and the rest): the item, one meal of it, and
-		// the storage container it comes from, 0 for a loose pile
-		uint32_t needItemDefNameId = 0;
-		uint32_t needQuantity = 0;
-		uint64_t needSourceStorageId = 0;
 
 		// Crafting-specific fields (for Craft tasks)
 		std::string craftRecipeDefName;
@@ -199,9 +194,8 @@ namespace ecs {
 		/// Lower tier wins; within a tier, an option serving a need before one serving none, then the earlier idle row, then
 		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
-		/// then, between two options serving needs, the one shown by the earlier NeedType, whoever meets it (Thirst drinks
-		/// before a tied wash whatever the two chains' places in the library, and a hand-written need and a chain's tie as
-		/// two hand-written needs do); then a hand-written option before a chain option (the two kinds make their ids apart,
+		/// then, between two options serving needs, the one shown by the earlier NeedType (Thirst drinks before a tied wash
+		/// whatever the two chains' places in the library); then a hand-written option before a chain option (the two kinds make their ids apart,
 		/// so their ids do not order one against the other); then tiebreakId ascending (a multiplayer-determinism guard,
 		/// since the goal registry iterates hash-bucket order). This is THE arbitration: tier is inviolable, score can never
 		/// cross a tier boundary.

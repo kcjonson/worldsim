@@ -13,9 +13,7 @@
 namespace assets {
 
 	/// The config name of every task type the AI evaluates, in ecs::TaskType order after None.
-	inline constexpr std::array<const char*, 8> kTaskTypeNames = {
-		"FulfillNeed", "Harvest", "Craft", "Haul", "PlacePackaged", "Build", "Deconstruct", "Wander"
-	};
+	inline constexpr std::array<const char*, 7> kTaskTypeNames = {"Harvest", "Craft", "Haul", "PlacePackaged", "Build", "Deconstruct", "Wander"};
 
 	/// Clears the work-config registries and loads them from configRoot (the folder holding arbitration/ and
 	/// construction/) and the mood and memory config from `human`'s one <Mood> and one <Memory> file, in

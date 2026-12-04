@@ -1347,8 +1347,7 @@ The loader refuses, besides the rules above:
   not apply leaves the order of the other idle rows as written. A need with a `<satisfiedBy>` row is the
   chains' to meet whether or not a row applies at the decision, so its decision on critical is not delayed by
   a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace lists
-  it as having no row that applies. A need at or above seek is listed as satisfied, as a hand-written need is,
-  and asks no query.
+  it as having no row that applies. A need at or above seek is listed as satisfied and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
@@ -1364,7 +1363,7 @@ The loader refuses, besides the rules above:
   `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
   doubles the next, and a round that is routed starts it over.
 - An option's label is its entry's: the need's, the work's category's, the idle row's behavior's. A need's
-  option reads as a hand-written need's does, its level and how far its target is, and names no target; any
+  option reads as its need's level and how far its target is, and names no target; any
   other option names its target by the target definition's label, and names none whose definition has no
   label.
 - A creature's idle rows that apply are always offered, ranked by their order, and each is given its target only when the
@@ -1373,9 +1372,8 @@ The loader refuses, besides the rules above:
 - A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
-- A need option's query asks first the remembered source the creature's running need task heads for, another
-  need's included (a hand-written need's source, or a need chain's step target), and takes it alone while it
-  survives; the hand-written needs read a need chain's step target the same way. So two needs met at one
+- A need option's query asks first the remembered source the creature's running need chain heads for, another
+  need's included (its step target), and takes it alone while it survives. So two needs met at one
   place keep the place the creature walks to: walking to a shore to drink, a wash goes to that shore, and the
   reverse.
 - A running chain's option whose first `go` asks a query and whose target is a place keeps that place while
