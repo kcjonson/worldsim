@@ -7,16 +7,17 @@
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
 #include <assets/ConstructionRegistry.h>
-#include <construction/ConstructionWorld.h>
-#include <core/Vec2i64.h>
 #include <assets/TurnQuanta.h>
 #include <assets/UseAreaRoom.h>
+#include <construction/ConstructionWorld.h>
+#include <core/Vec2i64.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
@@ -249,6 +250,42 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 	const float bank = kCreekY + kCreekHalfWidthMeters;
 	EXPECT_FALSE(placement->footprintBuildableNow("StorageBox", {10.0F, bank + 0.15F}, 0));
 	EXPECT_TRUE(placement->footprintBuildableNow("StorageBox", {10.0F, bank + 0.5F}, 0));
+}
+
+// A storage container's rules start as the categories its definition lists, set up or still in its crate: the
+// shipped Shelf takes an axe and neither wood nor berries, the shipped Storage Box wood and berries and no axe.
+TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefinitionLists) {
+	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
+	auto&						registry = assets::AssetRegistry::Get();
+	const std::filesystem::path storage = test_support::repoRoot() / "assets" / "world" / "storage";
+	for (const char* name : {"StorageBox", "Shelf"}) {
+		ASSERT_TRUE(registry.loadDefinitions((storage / name / (std::string(name) + ".xml")).string(), assets::AssetChecks::Game)) << name;
+	}
+
+	using Categories = std::vector<assets::ItemCategory>;
+	const auto startsWith = [this](ecs::EntityID container, const Categories& held, const char* what) {
+		const ecs::StorageConfiguration* config = seen.world.getComponent<ecs::StorageConfiguration>(container);
+		ASSERT_NE(config, nullptr) << what;
+		Categories wildcards;
+		for (const ecs::StorageRule& rule : config->rules) {
+			EXPECT_TRUE(rule.isWildcard()) << what;
+			wildcards.push_back(rule.category);
+		}
+		EXPECT_EQ(wildcards, held) << what;
+		const auto holds = [&held](assets::ItemCategory category) {
+			return std::ranges::find(held, category) != held.end();
+		};
+		EXPECT_EQ(config->acceptsItem("AxePrimitive", assets::ItemCategory::Tool), holds(assets::ItemCategory::Tool)) << what;
+		EXPECT_EQ(config->acceptsItem("Wood", assets::ItemCategory::RawMaterial), holds(assets::ItemCategory::RawMaterial)) << what;
+		EXPECT_EQ(config->acceptsItem("Berry", assets::ItemCategory::Food), holds(assets::ItemCategory::Food)) << what;
+	};
+	const Categories	   shelf{assets::ItemCategory::Tool};
+	const Categories	   storageBox{assets::ItemCategory::RawMaterial, assets::ItemCategory::Food};
+	const Foundation::Vec2 bank{10.0F, kCreekY + 5.0F};
+	startsWith(placement->spawnEntity("Shelf", bank, 0), shelf, "a Shelf set up");
+	startsWith(placement->spawnCrate("Shelf", {bank.x, bank.y}, {}), shelf, "a Shelf in its crate");
+	startsWith(placement->spawnEntity("StorageBox", {bank.x + 4.0F, bank.y}, 0), storageBox, "a Storage Box set up");
+	startsWith(placement->spawnCrate("StorageBox", {bank.x + 4.0F, bank.y}, {}), storageBox, "a Storage Box in its crate");
 }
 
 namespace {

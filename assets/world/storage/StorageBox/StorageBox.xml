@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Storage Box - a wooden chest for raw materials, the size of a blanket chest: a body 0.8 m wide,
-     0.5 m deep and 0.47 m tall under a lid 3 cm thick that overhangs it by 2 cm, 0.5 m tall in all, so
-     two hands carry it packaged and a colonist reaches the bottom from standing. Colonists use it from
-     anywhere round it (the default use area) and it keeps no clearance, so boxes stand side by side and
-     back onto walls. Crafted, it comes out packaged and is set up where the player places it. -->
+<!-- Storage Box - a wooden chest for raw materials and food, the size of a blanket chest: a body
+     0.8 m wide, 0.5 m deep and 0.47 m tall under a lid 3 cm thick that overhangs it by 2 cm, 0.5 m tall
+     in all, so two hands carry it packaged and a colonist reaches the bottom from standing. Colonists
+     use it from anywhere round it (the default use area) and it keeps no clearance, so boxes stand side
+     by side and back onto walls. Crafted, it comes out packaged and is set up where the player places
+     it. -->
 <AssetDefinitions>
   <AssetDef>
     <defName>StorageBox</defName>
@@ -16,6 +17,7 @@
       <storage>
         <acceptedCategories>
           <category>RawMaterial</category>
+          <category>Food</category>
         </acceptedCategories>
         <capacity>50</capacity>
       </storage>

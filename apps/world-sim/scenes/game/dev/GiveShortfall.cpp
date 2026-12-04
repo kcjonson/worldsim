@@ -3,6 +3,8 @@
 #include <assets/AssetDefinition.h>
 #include <ecs/components/Inventory.h>
 
+#include <string>
+
 namespace world_sim {
 
 	std::string giveShortfallReason(const ecs::Inventory& inventory, const std::string& material, const std::string& slot) {
@@ -37,6 +39,17 @@ namespace world_sim {
 			return "'" + material + "' is not an item";
 		}
 		return {};
+	}
+
+	std::string storageHoldsRefusal(const assets::AssetDefinition* container, const std::string& item, assets::ItemCategory category) {
+		if (container == nullptr) {
+			return "the storage container has no definition";
+		}
+		if (container->capabilities.storageHolds(category)) {
+			return {};
+		}
+		const std::string asked = item != "*" ? "item '" + item + "'" : std::string("category ") + assets::itemCategoryName(category);
+		return asked + " is not something a " + container->defName + " holds";
 	}
 
 } // namespace world_sim

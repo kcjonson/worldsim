@@ -72,7 +72,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/dev/time?speed=3"
 
 ```
 curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
-# -> storages[0].rules has an entry with item == "Wood", min == 200, and the storage container's default "*" rules for Food, Tool, and Furniture still listed (the verb removed the RawMaterial one)
+# -> storages[0].rules has an entry with item == "Wood", min == 200, and the "*" rule for Food (a Storage Box starts with a "*" rule each for RawMaterial and Food, and the verb removed the RawMaterial one)
 ```
 
 2. Watch Bob chop a tree. After a fell, poll colonist state:
@@ -122,7 +122,7 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 # -> storages[0].inventory.Wood >= 200
 ```
 
-14. Add a berry rule with a cap to the storage container (`/api/dev/storage?at=<BX+8>,<BY>&item=Berry&min=0&max=5`) and drop 20 berries 3 m from it (`/api/dev/give?material=Berry&n=20&where=loose&at=<BX+11>,<BY>`): a colonist carries berries in, `what=storage` shows the storage container's `Berry` reach 5 and stay there, and the heap keeps the other 15.
+14. Add a stick rule with a cap to the storage container (`/api/dev/storage?at=<BX+8>,<BY>&item=Stick&min=0&max=5`) and drop 20 sticks 3 m from it (`/api/dev/give?material=Stick&n=20&where=loose&at=<BX+11>,<BY>`): a colonist carries sticks in, `what=storage` shows the storage container's `Stick` reach 5 and stay there, and the heap keeps the other 15. (Sticks, not berries: colonists eat berries out of the storage container and the heap, so those counts drift.) A rule for an axe (`item=AxePrimitive`) answers 400: a Storage Box holds raw materials and food.
 
 15. Spawn a Shelf, which holds tools, 4 m from the storage container (`/api/dev/spawn?def=Shelf&at=<BX+8>,<BY+4>&n=1&scatter=0`): `what=storage` lists the Shelf with an empty `inventory`.
 

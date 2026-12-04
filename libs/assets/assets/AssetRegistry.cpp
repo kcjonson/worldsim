@@ -34,8 +34,10 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <span>
 #include <sstream>
+#include <string>
 #include <unordered_set>
 
 namespace assets {
@@ -1065,14 +1067,8 @@ namespace assets {
 			// Item category (for storage matching and UI grouping)
 			std::string categoryStr = defNode.child_value("category");
 			if (!categoryStr.empty()) {
-				if (categoryStr == "RawMaterial") {
-					def.category = ItemCategory::RawMaterial;
-				} else if (categoryStr == "Food") {
-					def.category = ItemCategory::Food;
-				} else if (categoryStr == "Tool") {
-					def.category = ItemCategory::Tool;
-				} else if (categoryStr == "Furniture") {
-					def.category = ItemCategory::Furniture;
+				if (const std::optional<ItemCategory> category = itemCategoryFromName(categoryStr)) {
+					def.category = *category;
 				} else {
 					LOG_WARNING(Engine, "Unknown item category '%s' in %s", categoryStr.c_str(), def.defName.c_str());
 				}
@@ -1264,22 +1260,51 @@ namespace assets {
 					StorageCapability storage;
 					storage.maxCapacity = storageNode.child("capacity").text().as_uint(50);
 
-					// Parse accepted categories
-					pugi::xml_node acceptsNode = storageNode.child("acceptsCategories");
-					if (acceptsNode) {
-						for (pugi::xml_node catNode : acceptsNode.children("category")) {
-							std::string catName = catNode.text().as_string();
-							if (catName == "RawMaterial") {
-								storage.acceptedCategories.push_back(ItemCategory::RawMaterial);
-							} else if (catName == "Food") {
-								storage.acceptedCategories.push_back(ItemCategory::Food);
-							} else if (catName == "Tool") {
-								storage.acceptedCategories.push_back(ItemCategory::Tool);
-							} else if (catName == "Furniture") {
-								storage.acceptedCategories.push_back(ItemCategory::Furniture);
-							} else if (!catName.empty()) {
-								LOG_WARNING(Engine, "Unknown storage category '%s' in %s", catName.c_str(), def.defName.c_str());
+					// Only a <storage> with no <acceptedCategories> holds every category. A list the loader can't read
+					// whole is an error, never a shorter list, since an empty one would read as every category.
+					const auto refuse = [&](const std::string& message, const std::string& written) {
+						LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
+						m_validationReport.add(Severity::Error, def.defName, "storage", message, written);
+					};
+					int lists = 0;
+					for (const pugi::xml_node child : storageNode.children()) {
+						if (child.type() != pugi::node_element) {
+							continue;
+						}
+						const std::string name = child.name();
+						if (name == "acceptedCategories") {
+							++lists;
+						} else if (name != "capacity") {
+							refuse("<storage> has an unknown element <" + name + ">", name);
+						}
+					}
+					if (lists > 1) {
+						refuse("<storage> has more than one <acceptedCategories>", std::to_string(lists));
+					}
+					if (const pugi::xml_node listNode = storageNode.child("acceptedCategories")) {
+						int listed = 0;
+						for (const pugi::xml_node child : listNode.children()) {
+							if (child.type() != pugi::node_element) {
+								continue;
 							}
+							const std::string name = child.name();
+							if (name != "category") {
+								refuse("<acceptedCategories> has an unknown element <" + name + ">", name);
+								continue;
+							}
+							++listed;
+							const std::string categoryName = child.text().as_string();
+							if (const std::optional<ItemCategory> category = itemCategoryFromName(categoryName)) {
+								storage.acceptedCategories.push_back(*category);
+							} else {
+								refuse(
+									"<storage> accepts an unknown category '" + categoryName + "' (" + itemCategoryNameList() + ")",
+									categoryName
+								);
+							}
+						}
+						if (listed == 0) {
+							refuse("<acceptedCategories> lists no <category>; a <storage> without the element holds every category", "");
 						}
 					}
 					def.capabilities.storage = storage;

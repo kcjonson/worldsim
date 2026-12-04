@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -87,6 +88,35 @@ namespace assets {
 		Count
 	};
 
+	/// Each item category's name in a definition's <category>, by ItemCategory after None, which has no name.
+	inline constexpr std::array<const char*, 4> kItemCategoryNames = {"RawMaterial", "Food", "Tool", "Furniture"};
+	static_assert(kItemCategoryNames.size() == static_cast<std::size_t>(ItemCategory::Count) - 1, "a name for every ItemCategory but None");
+
+	/// The category's name; "None" for the one that has none.
+	[[nodiscard]] constexpr const char* itemCategoryName(ItemCategory category) {
+		const std::size_t index = static_cast<std::size_t>(category);
+		return index >= 1 && index <= kItemCategoryNames.size() ? kItemCategoryNames[index - 1] : "None";
+	}
+
+	/// The category a name names, as a definition writes it; none for a name that is no category.
+	[[nodiscard]] inline std::optional<ItemCategory> itemCategoryFromName(std::string_view name) {
+		const auto found = std::ranges::find(kItemCategoryNames, name, [](const char* category) { return std::string_view(category); });
+		if (found == kItemCategoryNames.end()) {
+			return std::nullopt;
+		}
+		return static_cast<ItemCategory>(found - kItemCategoryNames.begin() + 1);
+	}
+
+	/// Every category's name in one line, "RawMaterial, Food, Tool, Furniture", for a message about a wrong one.
+	[[nodiscard]] inline std::string itemCategoryNameList() {
+		std::string list;
+		for (const char* name : kItemCategoryNames) {
+			list += list.empty() ? "" : ", ";
+			list += name;
+		}
+		return list;
+	}
+
 	/// Edible capability - entity can be eaten
 	struct EdibleCapability {
 		float nutrition = 0.3F;			 // How much hunger is restored (0-1 scale per eat action)
@@ -145,8 +175,29 @@ namespace assets {
 	/// Storage capability - entity is a storage container
 	/// Used for shelves, bags, stockpiles, and anything else that holds items
 	struct StorageCapability {
-		std::vector<ItemCategory> acceptedCategories; // Empty = accepts all categories
+		std::vector<ItemCategory> acceptedCategories; // As the definition lists them; none listed means every category
 		uint32_t				  maxCapacity = 50;	  // Number of stack slots (each holds one stack)
+
+		/// The categories the container holds: the ones its definition lists, or every category when it lists none.
+		/// A container's rules start from these.
+		[[nodiscard]] std::vector<ItemCategory> categories() const {
+			if (!acceptedCategories.empty()) {
+				return acceptedCategories;
+			}
+			std::vector<ItemCategory> every;
+			for (std::size_t index = 1; index < static_cast<std::size_t>(ItemCategory::Count); ++index) {
+				every.push_back(static_cast<ItemCategory>(index));
+			}
+			return every;
+		}
+
+		/// Whether `category` is one of categories(). A rule on the container names only a category it holds.
+		[[nodiscard]] bool holds(ItemCategory category) const {
+			if (acceptedCategories.empty()) {
+				return category != ItemCategory::None && category != ItemCategory::Count;
+			}
+			return std::ranges::find(acceptedCategories, category) != acceptedCategories.end();
+		}
 	};
 
 	/// Washable capability - a colonist washes at the entity to restore hygiene (a shore, a bath)
@@ -187,6 +238,10 @@ namespace assets {
 		std::optional<CraftableCapability>	 craftable;
 		std::optional<StorageCapability>	 storage;
 		std::optional<WashableCapability>	 washable;
+
+		/// Whether the entity is a storage container that holds items of `category`: the test every storage rule
+		/// passes before it is offered or set.
+		[[nodiscard]] bool storageHolds(ItemCategory category) const { return storage.has_value() && storage->holds(category); }
 
 		/// How well a creature sleeps on it, 0 to 1 as facts weigh: the sleepable quality over 100; 0 when it is
 		/// not sleepable.

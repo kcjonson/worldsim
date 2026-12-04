@@ -143,10 +143,22 @@ What colonists can do with the asset. Each capability is a child element; one as
 | carryable | element | - | - | - | no | Attribute: quantity (integer, default 1). |
 | harvestable | element | - | - | - | no | Attributes below. |
 | craftable | element | - | - | - | no | Marker, no attributes. |
-| storage | element | - | - | - | no | Child elements `<capacity>` (integer, default 50) and `<acceptsCategories>` holding `<category>` elements. |
+| storage | element | - | - | - | no | Child elements below. |
 | washable | element | - | - | - | no | Marker, no attributes. |
 
 The quality attribute is a number from 0 to 100, 50 when left out; the player sees it as a tier (Terrible, Poor, Normal, Good, Excellent; thresholds in [entity-capabilities.md](../../design/game-systems/world/entity-capabilities.md#quality)). Anything else is an error and the capability is dropped.
+
+#### storage
+
+A storage container. Its rules start as every item in the categories it lists, and the player changes them only within those categories.
+
+| Element | Type | Unit | Default | Values | Required | Description |
+|---|---|---|---|---|---|---|
+| capacity | integer | stacks | 50 | - | no | How many stacks it holds. |
+| acceptedCategories | element | - | every category | - | no | The item categories it holds, one `<category>` child for each. A storage with no `<acceptedCategories>` holds every category. When the element is there it has at least one `<category>` and no other child, and a storage has at most one of it. |
+| category | string | - | - | RawMaterial, Food, Tool, Furniture | yes | Child of `<acceptedCategories>`: one item category the container holds. |
+
+`<storage>` takes no other child element.
 
 #### harvestable
 
@@ -369,7 +381,11 @@ The loader logs these. A message is quoted as in the code, with `%s` for text, `
 | `AssetDef '%s' harvestable: amountMax (%u) < amountMin (%u); swapping values` | amountMax is below amountMin. |
 | `AssetDef '%s' harvestable: totalResourceMax (%u) < totalResourceMin (%u); swapping` | totalResourceMax is below totalResourceMin. |
 | `AssetDef '%s' harvestable: totalResourceMin/Max specified with destructive=true or regrowthTime>0; these modes are mutually exclusive (resource pool takes priority)` | A resource pool is set together with destructive true (the default) or a regrowth time. |
-| `Unknown storage category '%s' in %s` | A storage `<category>` is not one of the four values. |
+| `AssetDef '%s' <storage> has an unknown element <%s>` | storage has a child other than capacity and acceptedCategories. Logged as an error and listed in the validation report. |
+| `AssetDef '%s' <storage> has more than one <acceptedCategories>` | storage has two or more acceptedCategories elements. Logged as an error and listed in the validation report. |
+| `AssetDef '%s' <acceptedCategories> has an unknown element <%s>` | acceptedCategories has a child other than category; element names are case sensitive. Logged as an error and listed in the validation report. |
+| `AssetDef '%s' <acceptedCategories> lists no <category>; a <storage> without the element holds every category` | acceptedCategories is there with no category in it. Logged as an error and listed in the validation report. |
+| `AssetDef '%s' <storage> accepts an unknown category '%s' (RawMaterial, Food, Tool, Furniture)` | A storage `<category>` is not one of the four values, which the message ends with. Logged as an error and listed in the validation report. |
 | `AssetDef '%s' <%s> quality must be a number from 0 to 100, got "%s"; the capability is dropped` | An edible, drinkable, or sleepable quality is not a number, or is outside 0 to 100. Logged as an error and listed in the validation report; that capability is not loaded. |
 | `AssetDef '%s' <collision><rect> is degenerate (max <= min); ignoring` | The rect has no area. |
 | `AssetDef '%s' <collision><polygon> has fewer than 3 points (%zu); ignoring` | The polygon has under 3 points. |

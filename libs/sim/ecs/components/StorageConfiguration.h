@@ -249,14 +249,9 @@ struct StorageConfiguration {
 		return config;
 	}
 
-	/// Create configuration that accepts everything (all categories)
-	static StorageConfiguration createAcceptEverything() {
-		return createAcceptAll({
-			assets::ItemCategory::RawMaterial,
-			assets::ItemCategory::Food,
-			assets::ItemCategory::Tool,
-			assets::ItemCategory::Furniture,
-		});
+	/// The rules a container starts with: every category its definition holds, each at Medium priority, unlimited
+	static StorageConfiguration createDefault(const assets::StorageCapability& capability) {
+		return createAcceptAll(capability.categories());
 	}
 
 	/// Create empty configuration (accepts nothing)

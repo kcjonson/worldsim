@@ -90,6 +90,7 @@
 #include <cstdlib>
 #include <iomanip>
 #include <limits>
+#include <string>
 #include <type_traits>
 #include <unordered_map>
 
@@ -402,9 +403,20 @@ namespace world_sim {
 
 		if (where == "colonist" || where == "storage") {
 			const Foundation::Vec2 at = parsePoint(param(cmd, "at"));
-			ecs::Inventory*		   inventory = (where == "colonist") ? nearestColonistInventory(at) : nearestStorageInventory(at);
+			const ecs::EntityID	   storage = where == "storage" ? nearestStorageEntity(at) : ecs::kInvalidEntity;
+			ecs::Inventory*		   inventory =
+				   where == "colonist" ? nearestColonistInventory(at)
+										   : (storage != ecs::kInvalidEntity ? m_ctx.world->getComponent<ecs::Inventory>(storage) : nullptr);
 			if (inventory == nullptr) {
 				return reject("no " + where + " to give to");
+			}
+			// A storage container is given only what its definition holds, the storage verb's rule for a rule: nothing
+			// a colonist could not have carried in.
+			if (where == "storage") {
+				if (const std::string refusal = storageHoldsRefusal(storageDefinition(storage), material, def->category);
+					!refusal.empty()) {
+					return reject(refusal);
+				}
 			}
 
 			// where=colonist takes slot=pack|hands|belt (default pack) so every gear
@@ -554,9 +566,9 @@ namespace world_sim {
 		return id == ecs::kInvalidEntity ? nullptr : m_ctx.world->getComponent<ecs::Inventory>(id);
 	}
 
-	ecs::Inventory* DevCommandHandler::nearestStorageInventory(Foundation::Vec2 at) {
-		const ecs::EntityID id = nearestStorageEntity(at);
-		return id == ecs::kInvalidEntity ? nullptr : m_ctx.world->getComponent<ecs::Inventory>(id);
+	const assets::AssetDefinition* DevCommandHandler::storageDefinition(ecs::EntityID storage) const {
+		const auto* appearance = m_ctx.world->getComponent<ecs::Appearance>(storage);
+		return appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
 	}
 
 	ecs::EntityID DevCommandHandler::nearestStorageEntity(Foundation::Vec2 at) {
@@ -1458,14 +1470,13 @@ namespace world_sim {
 		const std::string	 defName = param(cmd, "item", "*");
 		const std::string	 categoryStr = param(cmd, "category");
 		assets::ItemCategory category = assets::ItemCategory::RawMaterial;
-		if (equalsIgnoreCase(categoryStr, "Food")) {
-			category = assets::ItemCategory::Food;
-		} else if (equalsIgnoreCase(categoryStr, "Tool")) {
-			category = assets::ItemCategory::Tool;
-		} else if (equalsIgnoreCase(categoryStr, "Furniture")) {
-			category = assets::ItemCategory::Furniture;
-		} else if (equalsIgnoreCase(categoryStr, "None")) {
-			category = assets::ItemCategory::None;
+		if (!categoryStr.empty()) {
+			const auto named =
+				std::ranges::find_if(assets::kItemCategoryNames, [&](const char* name) { return equalsIgnoreCase(categoryStr, name); });
+			if (named == assets::kItemCategoryNames.end()) {
+				return reject("unknown category '" + categoryStr + "' (" + assets::itemCategoryNameList() + ")");
+			}
+			category = *assets::itemCategoryFromName(*named);
 		}
 		// A named item's rule is in the item's own category, or it never matches it.
 		if (defName != "*") {
@@ -1477,6 +1488,10 @@ namespace world_sim {
 				return reject("item '" + defName + "' is not in category " + categoryStr);
 			}
 			category = def->category;
+		}
+		// The storage dialog's test for the items it offers: a rule names only a category the definition holds.
+		if (const std::string refusal = storageHoldsRefusal(storageDefinition(id), defName, category); !refusal.empty()) {
+			return reject(refusal);
 		}
 
 		ecs::StoragePriority priority = ecs::StoragePriority::Medium;
@@ -1904,16 +1919,8 @@ namespace world_sim {
 			for (const auto& rule : storageConfig.rules) {
 				out << (firstRule ? "" : ",");
 				firstRule = false;
-				out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"";
-				switch (rule.category) {
-					case assets::ItemCategory::None: out << "None"; break;
-					case assets::ItemCategory::RawMaterial: out << "RawMaterial"; break;
-					case assets::ItemCategory::Food: out << "Food"; break;
-					case assets::ItemCategory::Tool: out << "Tool"; break;
-					case assets::ItemCategory::Furniture: out << "Furniture"; break;
-					default: out << "Unknown"; break;
-				}
-				out << "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
+				out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"" << assets::itemCategoryName(rule.category)
+					<< "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
 					<< ",\"max\":" << rule.maxAmount << "}";
 			}
 			out << "]}";
