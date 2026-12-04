@@ -805,6 +805,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `HaulWhoseDepositIsNotConnectedIsNotPicked`, `OverweightColonistOffersNoHarvest`,
       `InterruptedTwoHandArmfulDropsOnceWithWholeQuantity`, `WorkGatesComeBeforeTheSources`,
       `HaulGoalsOfferEachPileOnce`, `HarvestGoalSeesEveryDefThatYieldsItsItem`; scenario 02; the bench.
+    - Also: moves the data path onto the work services and settles each difference between the two paths: the
+      root's need not net of his cargo in `offerWork` and `sizeWorkOption`, no storage container room cap on
+      `carried`, and the destination test skipped within `kSameSpotMeters` where the builders skip it only at the
+      same point. `offerWork`'s carried branch and `ChainRunnerActions.cpp`'s carried count are `carriedToward`'s
+      rule spelled out by hand, and switch to it here.
     - Depends on: 38.
 40. Pull between storage containers.
     - Built: `pull_from_container`, `below_destination`.

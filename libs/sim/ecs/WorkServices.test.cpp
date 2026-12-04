@@ -89,8 +89,10 @@ TEST(WorkServicesAmountsTest, CarriedAmountAsksTheRoomOnlyWhileWanted) {
 	EXPECT_EQ(asked, 0) << "a root that is no storage container has no room asked";
 	EXPECT_EQ(carriedAmount(5, 8, true, room(2)), 2U) << "capped by the storage container's room";
 	EXPECT_EQ(asked, 1);
+	EXPECT_EQ(carriedAmount(2, 8, true, room(9)), 2U) << "capped by his cargo";
+	EXPECT_EQ(asked, 2);
 	EXPECT_EQ(carriedAmount(5, 0, true, room(2)), 0U) << "nothing wanted";
-	EXPECT_EQ(asked, 1) << "the room was asked with nothing wanted";
+	EXPECT_EQ(asked, 2) << "the room was asked with nothing wanted";
 }
 
 // The legs rank: the chosen carry-in, a pile toward the root he gathers for, a further cut, anything else, and last a

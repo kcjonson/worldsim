@@ -30,7 +30,8 @@ namespace ecs {
 	/// What bounds the `for_goal` amount, each already net of what others' claims take. An unbounded term is left at its
 	/// default.
 	struct ForGoalBounds {
-		/// What the root still wants of him (its available need net of his own cargo, netOfOwnCargo).
+		/// The amount still wanted: the root's available need, or a storage container's ask, which the caller nets of
+		/// his own cargo (netOfOwnCargo) where its rule does.
 		uint32_t need = 0;
 		/// What the source has left for him: a pile's or a storage container's share, or the most a cut gives.
 		uint32_t source = std::numeric_limits<uint32_t>::max();

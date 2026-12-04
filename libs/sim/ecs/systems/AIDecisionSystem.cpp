@@ -2774,7 +2774,7 @@ namespace ecs {
 				// A haul is chosen only when its deposit leg can route too. Every source of a fetch delivers to
 				// the same place, so none of the others is tried.
 				if (option.taskType == TaskType::Haul && option.haulTargetPosition.has_value() &&
-					!destinationReachable(*option.haulTargetPosition, option.targetPosition, [&](glm::vec2 at) { return canTake(0, at); })) {
+					!destinationReachable(*option.haulTargetPosition, option.targetPosition, [&](glm::vec2 destinationPosition) { return canTake(0, destinationPosition); })) {
 					failsEverySource = true;
 					return OptionStatus::NoSource;
 				}
