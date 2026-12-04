@@ -126,13 +126,15 @@ namespace ecs::test {
 		}
 
 		// The Hunger option the eating chains are offered by, not the gather-food row.
-		[[nodiscard]] bool isHungerNeedOption(const EvaluatedOption& o) {
-			return o.taskType == TaskType::Chain && o.needType == NeedType::Hunger;
+		[[nodiscard]] bool isHungerNeedOption(const EvaluatedOption& option) {
+			return option.taskType == TaskType::Chain && option.needType == NeedType::Hunger;
 		}
 
-		// The gather-food option: the human's one idle chain row.
-		[[nodiscard]] bool isGatherFoodOption(const EvaluatedOption& o) {
-			return o.taskType == TaskType::Chain && o.orderRank > 0;
+		// The gather-food option: the eating behavior's idle row, by its chain.
+		[[nodiscard]] bool isGatherFoodOption(const EvaluatedOption& option) {
+			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+			return option.taskType == TaskType::Chain && option.chain.valid() && option.chain.index < library.chains.size() &&
+				   library.chains[option.chain.index].id == "human/gather_food";
 		}
 	} // namespace
 
@@ -1927,11 +1929,19 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceTaskMatchesSelectedOption) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto& registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition berryBush;
+		berryBush.defName = "Flora_BerryBush";
+		berryBush.label = "Berry Bush";
+		berryBush.capabilities.harvestable = assets::HarvestableCapability{};
+		berryBush.capabilities.harvestable->yieldDefName = "Berry";
+		berryBush.capabilities.harvestable->requiredToolType = "";
+		registry.registerTestDefinition(std::move(berryBush));
+		auto colonist = createHuman({0.0F, 0.0F});
 
-		// Add berry bush - uses Harvestable
+		// A berry bush yielding edible Berry, the food the Hunger option walks to
 		glm::vec2 berryPosition = {8.0F, 3.0F};
-		addKnownEntity(colonist, berryPosition, kBerryBushDefId, assets::CapabilityType::Harvestable);
+		addKnownEntity(colonist, berryPosition, registry.getDefNameId("Flora_BerryBush"), assets::CapabilityType::Harvestable);
 
 		// Hunger needs attention
 		setNeedValue(colonist, NeedType::Hunger, 40.0F);
@@ -1953,6 +1963,7 @@ namespace ecs::test {
 		// Task should match selected option
 		EXPECT_EQ(task->type, selected->taskType);
 		EXPECT_EQ(task->reason, describeOption(*world, *selected));
+		EXPECT_NE(task->chain.needs & getNeeds(colonist)->bitOf(NeedType::Hunger), 0) << "the task serves Hunger";
 		if (selected->targetPosition.has_value()) {
 			EXPECT_FLOAT_EQ(task->targetPosition.x, selected->targetPosition->x);
 			EXPECT_FLOAT_EQ(task->targetPosition.y, selected->targetPosition->y);
@@ -2167,36 +2178,6 @@ namespace ecs::test {
 
 		EXPECT_TRUE(EvaluatedOption::higherPriority(a, b)) << "lower tiebreakId wins an exact tie";
 		EXPECT_FALSE(EvaluatedOption::higherPriority(b, a));
-	}
-
-	// Within the idle rung, a reachable gather-food option must outrank wander. Wander never sets
-	// distanceToTarget, so before the fix its distance factor computed to the MAX (~300) and it beat
-	// gather-food; the fix pins wander's within-tier score to 0 (the idle floor). A gather-food
-	// option with a nearby reachable source carries a positive
-	// distance factor plus any Farming skill, so it wins the (tier, score) key.
-	TEST_F(AIDecisionSystemTest, GatherFoodRanksAboveWanderInIdleTier) {
-		// Wander after the fix: idle, score 0 (no distance/skill/age/hysteresis).
-		EvaluatedOption wander;
-		wander.taskType = TaskType::Wander;
-		wander.status = OptionStatus::Available;
-		wander.tier = rungNamed("idle");
-		wander.score = 0.0F; // the idle floor
-
-		// Gather food: the human's first idle row, a nearby (5 m) reachable food source plus modest Farming skill.
-		EvaluatedOption gatherFood;
-		gatherFood.taskType = TaskType::Chain;
-		gatherFood.orderRank = std::numeric_limits<uint8_t>::max();
-		gatherFood.status = OptionStatus::Available;
-		gatherFood.tier = rungNamed("idle");
-		gatherFood.distanceToTarget = 5.0F;
-		gatherFood.distanceFactor = distanceFactorAt(5.0F); // ~275
-		gatherFood.skillBonus = 20;							// some Farming skill
-		gatherFood.score = gatherFood.computeScore();
-
-		EXPECT_GT(gatherFood.score, wander.score) << "reachable gather-food scores above the wander floor";
-		EXPECT_TRUE(EvaluatedOption::higherPriority(gatherFood, wander))
-			<< "gather-food wins the (tier, score) key over wander within idle";
-		EXPECT_FALSE(EvaluatedOption::higherPriority(wander, gatherFood));
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceCriticalNeedHasHighestPriority) {
@@ -2977,6 +2958,38 @@ namespace ecs::test {
 		EXPECT_GT(gatherFood->score, wander->score) << "reachable gather-food outranks wander within the idle tier";
 		EXPECT_TRUE(EvaluatedOption::higherPriority(*gatherFood, *wander))
 			<< "gather-food wins the (tier, score) key over wander";
+	}
+
+	// Within the idle rung, the gather-food row outranks wander by its place in the creature's idle rows, which ranks
+	// ahead of the score: a wander scoring above it still comes after it.
+	TEST_F(AIDecisionSystemTest, GatherFoodRanksAboveWanderInIdleTier) {
+		auto& registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition berryBush;
+		berryBush.defName = "Flora_BerryBush";
+		berryBush.label = "Berry Bush";
+		berryBush.capabilities.harvestable = assets::HarvestableCapability{};
+		berryBush.capabilities.harvestable->yieldDefName = "Berry";
+		berryBush.capabilities.harvestable->requiredToolType = "";
+		registry.registerTestDefinition(std::move(berryBush));
+
+		auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addKnownEntity(colonist, {3.0F, 0.0F}, registry.getDefNameId("Flora_BerryBush"), assets::CapabilityType::Harvestable);
+		world->update(0.016F);
+
+		const auto* trace = getTrace(colonist);
+		ASSERT_NE(trace, nullptr);
+		const auto* gatherFood = findOption(*trace, isGatherFoodOption);
+		const auto* offeredWander = findOption(*trace, [](const EvaluatedOption& option) { return option.taskType == TaskType::Wander; });
+		ASSERT_NE(gatherFood, nullptr);
+		ASSERT_NE(offeredWander, nullptr);
+		ASSERT_EQ(gatherFood->tier, offeredWander->tier) << "both are idle";
+		EXPECT_GT(gatherFood->orderRank, offeredWander->orderRank) << "an idle row ranks by its place in the creature's rows";
+
+		EvaluatedOption wander = *offeredWander;
+		wander.score = gatherFood->score + 1000.0F;
+		EXPECT_TRUE(EvaluatedOption::higherPriority(*gatherFood, wander)) << "the row's place ranks ahead of the score";
+		EXPECT_FALSE(EvaluatedOption::higherPriority(wander, *gatherFood));
 	}
 
 	// A need is critical below its own threshold from config, not a fixed line.
@@ -9574,7 +9587,7 @@ namespace ecs::test {
 
 	// The shipped human acts on Hunger through eating and on Recreation through enjoying nature, each a `<satisfiedBy>` row,
 	// and only tracks Temperature; a creature whose definition no library creature names acts on Recreation not at all.
-	TEST_F(AIDecisionSystemTest, ActsOnTheNeedsTheHandWrittenCodeOrASatisfiedByRowMeets) {
+	TEST_F(AIDecisionSystemTest, ActsOnTheNeedsItsCreaturesSatisfiedByRowsMeet) {
 		wireShippedChains();
 		auto&		   ai = world->getSystem<AIDecisionSystem>();
 		const EntityID human = createColonist({0.0F, 0.0F});

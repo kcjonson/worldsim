@@ -583,24 +583,25 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::settleChainOption(const ChainDecision& decision, const ChainOffer& offer, EvaluatedOption& option) {
-		const ChainStart				start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
-		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.inventory, start);
-		const ChainTarget&				first = offer.first;
-		const bool takes = option.status == OptionStatus::Available && reached.go != nullptr && reached.acting != nullptr &&
-						   performs<assets::TakeEffect>(*library, reached.acting->action.handle);
+		// Only a need's or an idle row's option has anything settled here.
+		if (offer.kind != ChainEntryKind::Need && offer.kind != ChainEntryKind::Idle) {
+			return;
+		}
+		const ChainTarget& first = offer.first;
+		const bool		   takes = option.status == OptionStatus::Available && offer.takes;
 		const auto*		   firstDef = first.kind == ChainTarget::Kind::Thing ? m_registry.getDefinitionById(first.defNameId) : nullptr;
 		const bool		   cuts = firstDef != nullptr && firstDef->capabilities.harvestable.has_value();
 
-		// A take that is not a meal (work sizes its own, and a meal makes its room) lifts nothing without room for a cut's
-		// yield, and would come back to the same source.
-		if (takes && cuts && offer.goal.goalId == 0 && reached.acting->amount != assets::StepAmount::Meal &&
+		// A take that is not a meal (a meal makes its room) lifts nothing without room for a cut's yield, and would come back
+		// to the same source.
+		if (takes && cuts && !offer.takesMealAmount &&
 			pickupUnitsThatFit(decision.inventory, m_registry, m_registry.harvestYieldId(first.defNameId), carriedCargoMassKg(decision.inventory, m_registry)) == 0) {
 			option.status = OptionStatus::NoRoom;
 		}
 
 		// A need's option says where what it uses comes from: the pack, a cut, a pile, or a storage container.
 		if (offer.kind == ChainEntryKind::Need && option.status == OptionStatus::Available) {
-			if (reached.go == nullptr && reached.firstDo != nullptr && performs<assets::ConsumeEffect>(*library, reached.firstDo->action.handle)) {
+			if (offer.consumesInPlace) {
 				option.fromWhere = "from inventory";
 			} else if (takes) {
 				option.fromWhere = first.kind == ChainTarget::Kind::StorageContainer ? "from storage" : cuts ? "harvest" : "from a pile";
@@ -654,6 +655,7 @@ namespace ecs {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
 		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
+		option.chain = offer.chain;
 		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need, and any other
 		// hand-written option tied with one ranks first (higherPriority).
 		option.tiebreakId = (stableKey << 16) | index;
@@ -916,6 +918,21 @@ namespace ecs {
 		return &library->orders[order.index].label;
 	}
 
+	const std::string* AIDecisionSystem::idleCardOf(const Task& task) const {
+		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Idle || library == nullptr) {
+			return nullptr;
+		}
+		const assets::EntryHandle<assets::ChainEntry> chain = task.chain.frames[0].chain;
+		for (const assets::BehaviorEntry& behavior : library->behaviors) {
+			for (const assets::IdleRow& row : behavior.idle) {
+				if (row.chain.handle == chain && !row.card.empty()) {
+					return &row.card;
+				}
+			}
+		}
+		return nullptr;
+	}
+
 	void AIDecisionSystem::addWorkOptions(const ChainDecision& decision, DecisionTrace& trace) {
 		// Each work entry once per goal of its type and, for goals that take items, per item the goal still wants, in goal
 		// id order.
@@ -1100,6 +1117,10 @@ namespace ecs {
 		option.status = OptionStatus::NoSource;
 		const ChainStart start{.chain = offer.chain, .target = offer.target, .source = offer.source, .destination = offer.destination, .goal = offer.goal};
 		const ActionSystem::ReachedStep reached = decision.actions->firstReachedStep(decision.inventory, start);
+		offer.takes = reached.go != nullptr && reached.acting != nullptr && performs<assets::TakeEffect>(*library, reached.acting->action.handle);
+		offer.takesMealAmount = offer.takes && reached.acting->amount == assets::StepAmount::Meal;
+		offer.consumesInPlace =
+			reached.go == nullptr && reached.firstDo != nullptr && performs<assets::ConsumeEffect>(*library, reached.firstDo->action.handle);
 		// A need's option asks a nearest-of round, widened by the query of the `go` it reaches (roundWideningOf).
 		const std::size_t round = offer.kind == ChainEntryKind::Need && reached.go != nullptr && reached.go->query
 									  ? kNearestOfCount << decision.sourceReach.queryWidening(reached.go->query->handle.index)

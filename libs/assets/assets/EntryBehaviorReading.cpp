@@ -234,7 +234,7 @@ namespace assets::entry_loading {
 				}
 			} else if (element == "idle") {
 				const std::string where = label + " " + rowLabel(idleRow++, "idle");
-				attributesOnly(child, {"chain", "when", "label", "noRoom", "reserved", "regrowing", "noSource"}, where);
+				attributesOnly(child, {"chain", "when", "label", "noRoom", "reserved", "regrowing", "noSource", "card"}, where);
 				childrenOnly(child, {}, where);
 				IdleRow	   row{.chain = reference<ChainEntry>(child, "chain", where)};
 				const auto optional = [&](const char* name, std::string& into) {
@@ -248,6 +248,7 @@ namespace assets::entry_loading {
 				optional("reserved", row.reserved);
 				optional("regrowing", row.regrowing);
 				optional("noSource", row.noSource);
+				optional("card", row.card);
 				behavior.idle.push_back(std::move(row));
 			} else if (element == "lowMood") {
 				if (behavior.lowMood) {

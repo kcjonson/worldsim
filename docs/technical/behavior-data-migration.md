@@ -14,7 +14,8 @@ All of it is on `main` and on this branch.
 - Needs: `NeedType` (eight values, the old loop's handle) and `NeedsComponent`. Ticket 24 deleted `kActionableNeeds`
   (Hunger was its last need, after tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and Energy
   out), with the load's both-owners check, `NeedLevels`' refusal of a human lacking one of them, and `actsOn`'s
-  hand-written half: no hand-written code meets a need. Since ticket 24 Hunger's `<satisfiedBy>` rows are
+  hand-written half: no hand-written code meets a need. `NeedType`, `Task::need*`, and `TaskType::FulfillNeed`
+  remain, for ticket 24's second change to delete. Since ticket 24 Hunger's `<satisfiedBy>` rows are
   `human/eat_from_pack` and `human/fetch_food`, and gathering food is the eating behavior's `<idle>` row
   (`human/gather_food`). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
@@ -142,15 +143,15 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   `classifyTier`, `verdictKeyOf`, the trace names, the claim holder's task type, `current_task` and the
   task groups (which list both task type names and chain ids while both exist, each path editing the
   `work` group), the UI adapters, and the dev `what=colonists` JSON.
-- `NeedType` stays as the old loop's handle, resolved at load to its slot in the creature's need list, until
-  Eat deletes its last case, so the tests change once.
+- `NeedType` is the old loop's handle, resolved at load to its slot in the creature's need list. Ticket 24's
+  first change left it, with `Task::need*` and `TaskType::FulfillNeed`, and its second change deletes them, so
+  the tests change once.
 - The needs: a need id is a need only when a behavior or a creature brings it, and the human's eight
   come from the behaviors it includes. `NeedLevels` reads the human's needs into the creature's list in
   its order, each `NeedType` resolved to its slot by need id (`ecs::trackedNeed`), and the load fails on
-  more than 16 needs, on a human without a need of `kActionableNeeds`, which the old loop reaches by
-  `NeedType` for every colonist, and on a `<drains>` with `<rate>` rows, which nothing evaluates. Each
-  need's move to a chain takes it out of `kActionableNeeds` and so out of that refusal; no ticket
-  evaluates `<rate>` rows, so that refusal stays until one does. An action's `<restore>` and `<consume>`
+  more than 16 needs and on a `<drains>` with `<rate>` rows, which nothing evaluates; no ticket evaluates
+  `<rate>` rows, so that refusal stays until one does. The load's refusal of a human without a need of
+  `kActionableNeeds` went with `kActionableNeeds` in ticket 24. An action's `<restore>` and `<consume>`
   rows name any need the library loaded, by its interned id.
 - Action values: every action entry is resolved at load (`ecs::ActionEntries`, `resolveActionEntries`), and
   every action applies its entry's resolved rows through the one primitive per effect kind. The
@@ -603,12 +604,12 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       context, as the primitive sets them. The meal travels in `ChainStart` (the target's source-quantity
       claim), is resized at each decision that keeps the task, and its source claim follows. `human/eat`
       gets `label="Eat"`, so the task list's action line reads as it does today.
-    - Deleted: the needs loop, `needToCapability`, `firstAction` for needs,
-      `startNeedAction`, `kActionableNeeds`, `NeedType`, `Task::need*`, `Action::Eat` and the eat
-      factory row, the gather option and its sentinel in `classifyTier`, the both-owners load check in
-      `resolveChainEntries` and the hand-written half of `AIDecisionSystem::actsOn` (with
-      `kActionableNeeds` gone, `actsOn` is the `<satisfiedBy>` rows alone). The Seams line "the loader
-      fails if a need is in both" goes with them.
+    - Deleted, in two changes. The first: the needs loop, `needToCapability`, `firstAction` for needs,
+      `startNeedAction`, `kActionableNeeds` and the load's refusal of a human lacking one of them, `Action::Eat`
+      and the eat factory row, the gather option and its sentinel in `classifyTier`, the both-owners load check
+      in `resolveChainEntries` and the hand-written half of `AIDecisionSystem::actsOn` (with `kActionableNeeds`
+      gone, `actsOn` is the `<satisfiedBy>` rows alone). The Seams line "the loader fails if a need is in both"
+      goes with them. The second: `NeedType`, `Task::need*`, `TaskType::FulfillNeed`, and what reads them.
     - Must pass: every hunger test in `ChainClaims.test.cpp`, `FoodSkipsEveryUnreachableNearerSource`,
       `AGonePileIsForgottenAndOtherFoodFound`, `EatWhoseFoodVanishedFinishesNothing`,
       `EatStartsOnArrivalAndFinishesOnceFed`, `HungerHarvestsTheSourceTheDecisionNamed`,
@@ -624,7 +625,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       consumes is offered only while a unit is held (no `when` on its row, so the two rows are no exact negation);
       `carried_food` counts the pack's edible units, what `<consume>` takes from, as main's gather offer read the
       pack. An idle row may give its option's text for each status (`label`, `noRoom`, `reserved`, `regrowing`,
-      `noSource`), so the gather-food row reads as main's; a need option says where its food comes from
+      `noSource`) and the colonist card's text while its chain runs (`card`), so the gather-food row reads as
+      main's and the card reads "Gathering food"; a need option says where its food comes from
       (`EvaluatedOption::fromWhere`, by the acting step's effect and target). An idle row whose first query draws
       nothing from the generator is resolved at once, so its row shows its status. `Task::needSourceHeadingFor`
       returns the step target, kind and item with it, so a refused storage container is not kept. The two arrival

@@ -371,10 +371,11 @@ namespace ecs::test {
 																										 : 0U;
 		}
 
-		/// The gather-food option in his trace: the one idle chain row.
+		/// The gather-food option in his trace: the eating behavior's idle row, by its chain.
 		[[nodiscard]] const EvaluatedOption* gatherOptionOf(EntityID colonist) {
+			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
 			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
-				if (option.taskType == TaskType::Chain && option.orderRank > 0) {
+				if (option.taskType == TaskType::Chain && option.chain.valid() && library.chains[option.chain.index].id == "human/gather_food") {
 					return &option;
 				}
 			}

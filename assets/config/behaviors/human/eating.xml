@@ -10,7 +10,7 @@
   </need>
   <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
-        noSource="No food source known"/>
+        noSource="No food source known" card="Gathering food"/>
 
   <chain id="eat_from_pack">
     <do action="eat"/>

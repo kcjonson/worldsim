@@ -1067,13 +1067,14 @@ namespace queries {
 					return !evaluator.upperClass.empty();
 				}
 			}
+			// Every item the storage container lists is asked, and the rank order picks among them as a fresh walk would.
 			bool storageContainerAsked = false;
 			for (const SourcePlan& source : plan.sources) {
 				if (source.source != assets::CandidateSource::StorageContainer || source.fallback) {
 					continue;
 				}
 				for (const KnownStorageContainer& container : world.storageContainers) {
-					if (container.key != keepKey || !storageContainerWanted(source, container) || !evaluator.upperClass.empty()) {
+					if (container.key != keepKey || !storageContainerWanted(source, container)) {
 						continue;
 					}
 					considerStorageContainer(source, container, false);

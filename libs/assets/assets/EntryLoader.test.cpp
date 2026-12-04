@@ -183,7 +183,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
   </need>
   <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
         noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
-        noSource="No food source known"/>
+        noSource="No food source known" card="Gathering food"/>
   <chain id="eat_from_pack"><do action="eat"/></chain>
   <chain id="fetch_food">
     <go query="food_to_eat"/>
@@ -348,6 +348,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_EQ(gather.reserved, "Food source");
 	EXPECT_EQ(gather.regrowing, "Food source regrowing");
 	EXPECT_EQ(gather.noSource, "No food source known");
+	EXPECT_EQ(gather.card, "Gathering food");
 	ASSERT_TRUE(library.findBehavior("human/temperature").valid());
 	const BehaviorEntry& temperatureBehavior = library.behaviors[library.findBehavior("human/temperature").index];
 	ASSERT_EQ(temperatureBehavior.needs.size(), 1U);
@@ -571,6 +572,10 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 			 R"(<action id="enjoy" seconds="5" interruptable="true" pays="along"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
 		 "<action id=\"enjoy\"> seconds must be left out; an open-ended action (a <work> effect or an upTo bound) runs until its bound, "
 		 "got \"5\""},
+		{std::string(kThirst) +
+			 R"(<action id="sip" seconds="2" interruptable="false"><consume capability="edible" count="1" seconds="2" upTo="95" need="thirst"/></action>)",
+		 "<action id=\"sip\"> seconds must be left out; an open-ended action (a <work> effect or an upTo bound) runs until its bound, "
+		 "got \"2\""},
 		{std::string(kThirst) +
 			 R"(<action id="enjoy" interruptable="true" pays="end"><restore need="thirst" amount="2" seconds="60" upTo="90"/></action>)",
 		 "<action id=\"enjoy\"> pays must be left out or along; an open-ended action pays as it goes, got \"end\""},

@@ -330,6 +330,11 @@ struct ChainOffer {
 	const assets::IdleRow* idleRow = nullptr;
 	/// The step after its first `go` takes a meal, which its first target's claim quantity is sized to.
 	bool meal = false;
+	/// What the steps its resolution reached do: the step after its first `go` takes (sized as a meal or not), or it
+	/// consumes before it walks. All false for an offer not resolved.
+	bool takes = false;
+	bool takesMealAmount = false;
+	bool consumesInPlace = false;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
 };
@@ -444,6 +449,9 @@ public:
 
 	/// The label of the order whose chain `task` runs; none for any other task.
 	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
+
+	/// The card text of the idle row whose chain `task` runs; none for any other task, or a row that gives none.
+	[[nodiscard]] const std::string* idleCardOf(const Task& task) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -605,7 +613,7 @@ private:
 	/// running `go` asks (resolveChainTarget); null for a task that asks no round.
 	[[nodiscard]] std::uint8_t* roundWideningOf(struct SourceReachMemo& memo, const struct Task& task) const;
 
-	/// Times a need's round can be doubled (SourceReachMemo::queryWidening): kNearestOfCount up to kWidestRound.
+	/// Times a need's round can be doubled (SourceReachMemo::queryRoundWidening): kNearestOfCount up to kWidestRound.
 	static constexpr std::uint8_t kMaxRoundWidening = 2;
 	static_assert((kNearestOfCount << kMaxRoundWidening) == kWidestRound);
 
@@ -765,12 +773,13 @@ private:
 
 	/// Resolve `offer`'s first target (the first `go` it reaches, through unmet `have` steps and `run` steps) into
 	/// `option` and `offer`: its status, target, distance, and Reserved holder. A need option asks a nearest-of round of
-	/// that `go`'s query, widened as the creature's rounds of the query have been (SourceReachMemo::queryWidening); any
+	/// that `go`'s query, widened as the creature's rounds of the query have been (SourceReachMemo::queryRoundWidening); any
 	/// other asks one target.
 	void resolveChainTarget(const ChainDecision& decision, ChainOffer& offer, EvaluatedOption& option);
 
-	/// What `option` reads once its target is resolved: no room for a cut that is not a meal, where a need's option takes
-	/// what it uses from (EvaluatedOption::fromWhere), and an idle row's own text for its status.
+	/// What a need's or an idle row's `option` reads once its target is resolved, from what the resolution reached
+	/// (ChainOffer::takes): no room for a cut that is not a meal, where a need's option takes what it uses from
+	/// (EvaluatedOption::fromWhere), and an idle row's own text for its status.
 	void settleChainOption(const ChainDecision& decision, const ChainOffer& offer, EvaluatedOption& option);
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`

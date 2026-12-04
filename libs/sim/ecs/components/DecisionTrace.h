@@ -129,6 +129,8 @@ namespace ecs {
 		// valid only during that decision; kNoChainOffer for every other option.
 		static constexpr uint16_t kNoChainOffer = 0xFFFF;
 		uint16_t				  chainOffer = kNoChainOffer;
+		// A chain option's chain; none for every other option.
+		assets::EntryHandle<assets::ChainEntry> chain;
 		// The goal a chain option of work serves, for the task panel; 0 for every other option.
 		uint64_t chainGoalId = 0;
 

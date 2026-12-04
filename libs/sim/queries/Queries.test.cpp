@@ -1114,6 +1114,29 @@ namespace queries::test {
 		EXPECT_EQ(pickOf(run(eat)).key, keyOf(freeBush, bush)) << "free food first, at any distance";
 	}
 
+	// A kept storage container picks the item a fresh pick would, whatever order the storage container lists its items in, so
+	// a colonist walking to it for one food keeps that food across a decision.
+	TEST_F(QueriesTest, AKeptStorageContainerPicksTheItemAFreshPickWould) {
+		constexpr uint32_t kStorageContainerDef = 3010;
+		load(R"(<query id="food_container"><from container="edible"/><weigh fact="distance" by="-1"/></query>)");
+		const glm::vec2 containerAt{6.0F, 0.0F};
+		remember(containerAt, kStorageContainerDef, assets::CapabilityType::Storage);
+		const uint64_t containerKey = keyOf(containerAt, kStorageContainerDef);
+		ASSERT_GT(stew, berry);
+		const std::vector<KnownStorageContainer> containers = {
+			{.storageContainer = 50, .key = containerKey, .position = containerAt, .item = stew, .quantity = 3},
+			{.storageContainer = 50, .key = containerKey, .position = containerAt, .item = berry, .quantity = 3},
+		};
+		world.storageContainers = containers;
+		QueryRequest toContainer = request("food_container");
+		const uint32_t freshItem = pickOf(run(toContainer)).item;
+		EXPECT_EQ(freshItem, berry);
+		toContainer.keepKey = containerKey;
+		const QueryResult kept = run(toContainer);
+		EXPECT_EQ(pickOf(kept).item, freshItem);
+		EXPECT_EQ(kept.ranked.size(), 1U);
+	}
+
 	// With nothing free, a kept bush held by work stays the pick over a nearer bush work also holds, as the
 	// decision offers the held source it meets first, so gatherers moving about do not flip him between them.
 	TEST_F(QueriesTest, AKeptHeldBushStaysThePickWhenNothingIsFree) {

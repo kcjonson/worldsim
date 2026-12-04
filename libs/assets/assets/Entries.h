@@ -373,6 +373,8 @@ namespace assets {
 		std::string reserved;
 		std::string regrowing;
 		std::string noSource;
+		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any idle chain.
+		std::string card;
 	};
 
 	struct WeightRow {
