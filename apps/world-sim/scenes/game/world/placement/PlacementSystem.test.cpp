@@ -255,17 +255,11 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 // A storage container's rules start as the categories its definition lists, set up or still in its crate: the
 // shipped Shelf takes an axe and neither wood nor berries, the shipped Storage Box wood and berries and no axe.
 TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefinitionLists) {
-	// <root>/apps/world-sim/scenes/game/world/placement/PlacementSystem.test.cpp -> <root>.
-	std::filesystem::path root = std::filesystem::path(__FILE__);
-	for (int up = 0; up < 7; ++up) {
-		root = root.parent_path();
-	}
 	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
-	auto& registry = assets::AssetRegistry::Get();
+	auto&						registry = assets::AssetRegistry::Get();
+	const std::filesystem::path storage = test_support::repoRoot() / "assets" / "world" / "storage";
 	for (const char* name : {"StorageBox", "Shelf"}) {
-		ASSERT_TRUE(registry.loadDefinitions(
-			(root / "assets" / "world" / "storage" / name / (std::string(name) + ".xml")).string(), assets::AssetChecks::Game
-		)) << name;
+		ASSERT_TRUE(registry.loadDefinitions((storage / name / (std::string(name) + ".xml")).string(), assets::AssetChecks::Game)) << name;
 	}
 
 	using Categories = std::vector<assets::ItemCategory>;

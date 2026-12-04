@@ -34,8 +34,10 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <span>
 #include <sstream>
+#include <string>
 #include <unordered_set>
 
 namespace assets {

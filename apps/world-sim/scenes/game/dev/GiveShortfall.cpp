@@ -3,6 +3,8 @@
 #include <assets/AssetDefinition.h>
 #include <ecs/components/Inventory.h>
 
+#include <string>
+
 namespace world_sim {
 
 	std::string giveShortfallReason(const ecs::Inventory& inventory, const std::string& material, const std::string& slot) {
