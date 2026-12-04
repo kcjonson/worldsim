@@ -101,6 +101,7 @@ namespace world_sim {
 		int							  pointCount = 0;
 		float areaSquareMeters = 0.0F; // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, Modify's outline
 		float areaDeltaSquareMeters = 0.0F;		  // Modify: the outline the commit would leave minus the target's current area
+		std::string modifyTakes;				  // Modify: what the cut the click would commit cancels (cutTakesText), empty when nothing
 		bool		valid = true;				  // current cursor placement / shape validity
 		std::string message;					  // validity reason (empty when valid)
 		std::string material;					  // active material name
@@ -460,10 +461,10 @@ namespace world_sim {
 
 		/// Validate and apply the finished Modify chain `chain` (world meters, both ends on
 		/// `target`'s outline) as an addition, or with `subtract` a cut. The one Modify
-		/// path: the tool's commit and /api/dev/foundation-modify both land here. An
-		/// editable blueprint is reshaped in place (manifest + work resized, back to
-		/// Clearing); an addition to a Built foundation commits an extension blueprint that
-		/// merges once built.
+		/// path: the tool's commit and /api/dev/foundation-modify both land here. A
+		/// blueprint is reshaped in place (resizeBlueprintEntity), a cut cancelling the
+		/// wall blueprints it takes; an addition to a Built foundation commits an extension
+		/// blueprint that merges once built.
 		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<Foundation::Vec2>& chain, bool subtract);
 
 		/// Merge a just-Built extension into its target: the topology union, and the
@@ -700,11 +701,18 @@ namespace world_sim {
 		/// outline), toast the outcome, and clear the points (the tool stays on).
 		void commitModify();
 
-		/// Re-size the mirror entity of a blueprint reshaped in place to its new ring:
-		/// manifest, work, HP, and position, back to Clearing (the new footprint may
-		/// cover blockers the old one didn't), with its goal tree dropped for the next
-		/// construction tick to rebuild from the new footprint.
-		void resizeBlueprintEntity(construction::FoundationId id);
+		/// Re-size the mirror entity of a blueprint reshaped in place by `result` from `areaBefore`
+		/// square metres to its new ring: manifest, HP, and position, with its goal tree dropped for
+		/// the next construction tick to rebuild from the new footprint. An addition goes back to
+		/// Clearing (the added ground may hold blockers). A cut keeps its phase for the construction
+		/// tick to re-decide, drops the materials beyond the smaller manifest on the ground it freed,
+		/// and keeps the share of the work done that the area it keeps holds.
+		void resizeBlueprintEntity(construction::FoundationId id, float areaBefore, const construction::FoundationModifyResult& result);
+
+		/// Cancel the wall blueprints a cut takes (result.takenWalls) now, in the commit's frame, with
+		/// the openings on them, through ConstructionSystem::cancelBlueprint: a construction tick later
+		/// would leave a wall outside its host until then.
+		void cancelTakenWalls(const construction::FoundationModifyResult& result);
 
 		// --- Wall tool ---
 

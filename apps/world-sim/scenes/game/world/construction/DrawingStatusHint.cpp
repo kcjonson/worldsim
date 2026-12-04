@@ -1,5 +1,9 @@
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 
+#include <algorithm>
+#include <cctype>
+#include <map>
+
 namespace world_sim {
 
 	StatusHint statusHint(const DrawingStatus& status) {
@@ -43,6 +47,9 @@ namespace world_sim {
 			if (!status.valid && !status.message.empty()) {
 				hint.tone = StatusHintTone::Crit;
 				hint.text = status.message;
+			} else if (!status.modifyTakes.empty()) {
+				hint.tone = StatusHintTone::Warn;
+				hint.text = status.modifyTakes;
 			}
 		} else {
 			if (status.pointCount > 0 && status.pointCount < 3) {
@@ -58,6 +65,30 @@ namespace world_sim {
 			}
 		}
 		return hint;
+	}
+
+	std::string cutTakesText(const construction::FoundationModifyResult& result, const construction::ConstructionWorld& world) {
+		if (!result.subtract || result.takenWalls.empty()) {
+			return {};
+		}
+		const auto counted = [](std::size_t count, const std::string& noun) {
+			return std::to_string(count) + " " + noun + (count == 1 ? "" : "s");
+		};
+		std::string						   text = "Cancels " + counted(result.takenWalls.size(), "wall blueprint");
+		std::map<std::string, std::size_t> openingsByType;
+		for (const construction::OpeningId id : result.takenOpenings) {
+			if (const construction::Opening* opening = world.getOpening(id)) {
+				std::string type = opening->type;
+				std::transform(type.begin(), type.end(), type.begin(), [](unsigned char character) {
+					return static_cast<char>(std::tolower(character));
+				});
+				++openingsByType[type];
+			}
+		}
+		for (const auto& [type, count] : openingsByType) {
+			text += ", " + counted(count, type);
+		}
+		return text;
 	}
 
 } // namespace world_sim
