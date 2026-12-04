@@ -502,7 +502,7 @@ TEST_F(ConstructionGoalEmissionTest, DemolishingBuiltStructureEmitsAvailableDeco
 
 TEST_F(ConstructionGoalEmissionTest, NoWorkDemolishingStructureIsRemovedImmediatelyViaCallback) {
 	// A demolishing blueprint with workDone <= 0 (an unbuilt blueprint, nothing to undo) can't be
-	// work-deconstructed (startBuildAction rejects it). It must fire the deconstructed callback
+	// work-deconstructed (the `<work>` guards refuse it). It must fire the deconstructed callback
 	// immediately and emit NO Deconstruct goal.
 	auto entity = world->createEntity();
 	world->addComponent<Position>(entity, Position{{1.0F, 2.0F}});

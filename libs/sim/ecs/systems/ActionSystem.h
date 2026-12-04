@@ -274,6 +274,12 @@ public:
 	/// teardown needs work done above 0. The decision offers a `<work>` only where they pass.
 	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
 
+	/// Whether `task`, a work chain whose source is a foundation's builder spot, has lost that spot: the goal no longer
+	/// has its index, or where he stands for it no longer serves it by the rule the query accepted it by
+	/// (construction::standServesBuilderSpot), `topology` holding the foundation's outline. A cut made the floor
+	/// smaller: his work ends, the decision holds no walk to it, and he takes a spot on what is left.
+	[[nodiscard]] static bool builderSpotLeft(World& world, const construction::ConstructionWorld* topology, const struct Task& task);
+
 private:
 	/// Within this of its task's target a colonist acts. Colonists bound for one point (a station, a shore point) push
 	/// one another apart, so no more than one could ever reach the point itself. Inside the haul and placement legs'
@@ -523,6 +529,8 @@ private:
 
 	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`.
 	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers);
+	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
+	queries::BuilderStands builderStands;
 
 	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.
 	[[nodiscard]] double clockSeconds() const;
@@ -641,22 +649,13 @@ private:
 	/// Start a crafting action on the task's recipe, as craftReady lets it.
 	void startCraftAction(struct Task& task, struct Action& action);
 
-	/// Start a Build action on the task's blueprint, once the `<work>` guards let it start and, for a foundation,
-	/// he stands where the builder spot his task holds is worked from (construction::standServesBuilderSpot).
-	/// Reads the builder's level in the work row's skill to scale the work rate. @param entity is the builder.
-	void startBuildAction(
-		EntityID entity,
-		struct Task& task,
-		struct Action& action
-	);
-
 	/// `<work>` paying along: advance the work on the action's blueprint by the rate of the skill level it started
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the
 	/// construction guards each tick: a builder arriving after completion, or at a site ordered demolished, or at a
 	/// teardown already at 0, is cleared without adding work or completing; completion fires once, whatever the
 	/// number of builders; a teardown begins once; a wall waits while it would shut someone in; a builder whose
 	/// foundation spot has left where he stands (a cut made the floor smaller) is cleared, and the start then
-	/// ends his task so he decides again. @param worker is the colonist doing the work.
+	/// ends his chain so he decides again (builderSpotLeft). @param worker is the colonist doing the work.
 	/// @return true if the action reached completion this tick.
 	bool advanceWork(float deltaTime, const WorkRow& row, struct Action& action, EntityID worker);
 
@@ -670,8 +669,11 @@ private:
 
 	/// What completing the wall `blueprintEntity` closes, worked out again when the topology has changed.
 	const construction::WallClosure& wallClosure(EntityID blueprintEntity, construction::SegmentId segment);
-	/// Whether `task` is a Build on a wall blueprint.
-	[[nodiscard]] bool buildsAWall(const struct Task& task) const;
+	/// The structure `task` raises, at work or on the way: a work chain whose acting `<work>` counts up, the target
+	/// that step acts on; none for any other task.
+	[[nodiscard]] EntityID raisedBy(const struct Task& task) const;
+	/// Whether `task` raises a wall.
+	[[nodiscard]] bool raisesAWall(const struct Task& task) const;
 	/// Drop what is kept for a wall: its hold toast and its closure. Done as it completes, and in update for
 	/// walls that are gone or complete.
 	void forgetWall(EntityID blueprintEntity);

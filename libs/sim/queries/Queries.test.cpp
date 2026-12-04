@@ -480,7 +480,7 @@ namespace queries::test {
 		toSpot.goal = &goal;
 		toSpot.claims.kinds = 1U << static_cast<unsigned>(assets::ClaimKind::Slot);
 		EXPECT_EQ(pickOf(run(toSpot)).key, 0U);
-		holdClaim(ecs::Claim::slot(70, 0), ecs::TaskType::Build, "committed_work");
+		holdClaim(ecs::Claim::slot(70, 0), ecs::TaskType::Chain, "committed_work");
 		const QueryCandidate& spot = pickOf(run(toSpot));
 		EXPECT_EQ(spot.key, 2U) << "the nearest spot is another builder's";
 		EXPECT_EQ(spot.claimKind, assets::ClaimKind::Slot);

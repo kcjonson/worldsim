@@ -722,7 +722,7 @@ namespace ecs {
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
 		if (served != nullptr) {
-			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), *served, goal.item);
+			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item);
 			request.goal = &queryGoal;
 		}
 		const queries::QueryResult result =
@@ -832,6 +832,7 @@ namespace ecs {
 		query.now = clockSeconds();
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;
 		query.generator = &m_rng;
+		query.builderStands = &builderStands;
 		return query;
 	}
 

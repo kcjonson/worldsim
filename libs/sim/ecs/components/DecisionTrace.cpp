@@ -133,7 +133,6 @@ namespace ecs {
 					const std::string label = assets::RecipeRegistry::Get().labelOf(option.craftRecipeDefName);
 					return std::vformat(option.reason, std::make_format_args(label));
 				}
-				case TaskType::Build:
 				case TaskType::None:
 					break;
 				case TaskType::Chain:
