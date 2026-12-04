@@ -1324,6 +1324,7 @@ namespace {
 // the strip read. No halo (Modify never closes on its first point), and the tool stays on.
 TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoTheOutline) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	const geometry::Ring			 before = drawing->world().get(target)->ring;
 	drawing->activateModifyTool(target);
 	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}});
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
@@ -1342,10 +1343,101 @@ TEST_F(DrawingCloseTest, AnAdditionToABuiltFloorPlacesAnExtensionThatMergesIntoT
 	const construction::FoundationId extension = drawing->world().pendingExtensionOf(target);
 	ASSERT_NE(extension, construction::kInvalidFoundation);
 	EXPECT_NEAR(drawing->world().areaSquareMeters(extension), 16.0F, 1e-3F);
-	EXPECT_EQ(drawing->world().get(target)->ring.size(), 6U) << "the chain's two ends went into the built outline";
+	EXPECT_EQ(drawing->world().get(target)->ring, before) << "the built outline is never touched for the extension";
 	drawing->world().setState(extension, construction::FoundationState::Built);
 	EXPECT_NE(drawing->mergeExtension(extension), ecs::kInvalidEntity);
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 80.0F, 1e-3F);
+	EXPECT_EQ(drawing->world().get(target)->ring.size(), 8U) << "no corner left on a straight line";
+}
+
+// A cancelled extension leaves the built foundation as it was, corner for corner.
+TEST_F(DrawingCloseTest, ACancelledExtensionLeavesTheBuiltFoundationAsItWas) {
+	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	const geometry::Ring			 before = drawing->world().get(target)->ring;
+	drawing->activateModifyTool(target);
+	// Round the corner (8, 8), one end 0.6 m from it.
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 12.0F}, {7.4F, 12.0F}, {7.4F, 8.0F}});
+	ASSERT_EQ(toasts.back().first, "Extension placed") << lastToast();
+	const construction::FoundationId extension = drawing->world().pendingExtensionOf(target);
+	ASSERT_NE(extension, construction::kInvalidFoundation);
+	ASSERT_TRUE(drawing->world().removeFoundation(extension));
+	EXPECT_EQ(drawing->world().get(target)->ring, before);
+
+	drawing->setSubtractToggle(false);
+	place({{8.0F, 4.0F}, {10.0F, 4.0F}, {10.0F, 6.0F}, {8.0F, 6.0F}});
+	EXPECT_EQ(toasts.back().first, "Extension placed") << "a later addition on that stretch: " << lastToast();
+}
+
+// An end on the edge within the minimum vertex spacing of a corner lands on the corner, so the
+// outline never has two points too close together there.
+TEST_F(DrawingCloseTest, AnEndBesideACornerLandsOnTheCorner) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	for (const glm::vec2 beside : {glm::vec2{8.0F, 0.3F}, glm::vec2{8.0F, 0.4F}}) {
+		hoverFreeform(beside);
+		ASSERT_TRUE(drawing->snapshot().snap.has_value());
+		EXPECT_NEAR(drawing->snapshot().snap->point.y, 0.0F, 1e-4F) << beside.y;
+		EXPECT_TRUE(drawing->status().valid) << drawing->status().message;
+	}
+	place({{8.0F, 0.3F}, {12.0F, 0.3F}, {12.0F, 4.0F}, {8.0F, 4.0F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F + 15.4F, 1e-2F) << "the piece runs from the corner (8, 0) to (12, 0.3)";
+}
+
+// A cut straight across through a third point leaves the same four corners a two-point cut does.
+TEST_F(DrawingCloseTest, AStraightCutThroughAThirdPointLeavesNoCornerOnTheLine) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{6.0F, 0.0F}, {6.0F, 4.0F}, {6.0F, 8.0F}});
+	ASSERT_EQ(lastToast(), "Foundation reshaped: area removed");
+	EXPECT_EQ(drawing->world().get(target)->ring.size(), 4U);
+}
+
+// The target goes (demolished, merged away) while Modify is on it: the next move leaves the tool.
+TEST_F(DrawingCloseTest, ModifyLeavesWhenItsTargetGoes) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}});
+	ASSERT_TRUE(drawing->world().removeFoundation(target));
+	hoverFreeform({10.0F, 2.0F});
+	EXPECT_FALSE(drawing->activeTool().has_value());
+}
+
+// Drawn without a snap to within a sliver of another foundation, the addition is refused for the gap.
+TEST_F(DrawingCloseTest, AnAdditionInASliverOfAnotherFoundationIsRefused) {
+	const construction::FoundationId target = blueprintFloor();
+	ASSERT_TRUE(drawing->world()
+					.commitFoundation(std::vector<Foundation::Vec2>{{13.0F, 0.0F}, {17.0F, 0.0F}, {17.0F, 8.0F}, {13.0F, 8.0F}}, "Wood")
+					.ok());
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.5F, 2.0F}, {12.5F, 6.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	hoverFreeform({8.0F, 6.0F});
+	EXPECT_EQ(drawing->previewVerdict().modifyReason, "too close to another foundation");
+}
+
+// After an addition changes an edge, a chain starts on the new edge and the outline it judges is the
+// one the addition left; a spike's apex is placed like any other point.
+TEST_F(DrawingCloseTest, AChainOnAnEdgeAnEarlierCommitMadeIsJudgedOnTheNewOutline) {
+	const construction::FoundationId target = blueprintFloor();
+	drawing->activateModifyTool(target);
+	place({{8.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 6.0F}, {8.0F, 6.0F}});
+	ASSERT_EQ(lastToast(), "Foundation reshaped: area added");
+	place({{12.0F, 3.0F}, {14.0F, 3.0F}, {14.0F, 5.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
+	hoverFreeform({12.0F, 5.0F});
+	EXPECT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	place({{12.0F, 5.0F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
+
+	place({{2.0F, 8.0F}});
+	hoverFreeform({3.0F, 9.0F});
+	EXPECT_TRUE(drawing->status().valid) << "the apex: " << drawing->status().message;
+	place({{3.0F, 9.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 2) << lastToast();
+	place({{4.0F, 8.0F}});
+	EXPECT_EQ(lastToast(), "Foundation reshaped: area added");
 }
 
 // The first point must land on the target's edge: off it, the strip and the click refuse it.
@@ -1464,7 +1556,7 @@ TEST_F(DrawingCloseTest, AChainMustAttachAtTwoPoints) {
 	ASSERT_EQ(drawing->status().pointCount, 3) << lastToast();
 	hoverFreeform({6.0F, 6.0F});
 	EXPECT_FALSE(drawing->status().valid);
-	EXPECT_EQ(drawing->status().message, "must attach to the foundation at two points");
+	EXPECT_EQ(drawing->status().message, "crosses the foundation's edge");
 	place({{6.0F, 6.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 3);
 
@@ -3113,10 +3205,10 @@ TEST_F(DrawingSnapshotTest, WithNoToolOnlyWhatIsMeaningfulThenIsReportedWhatever
 		EXPECT_FALSE(shot.status.wall);
 		  EXPECT_FALSE(shot.status.modify);
 		  EXPECT_FALSE(shot.status.opening);
-		EXPECT_TRUE(shot.status.thicknessPreset.empty());
+		  EXPECT_TRUE(shot.status.thicknessPreset.empty());
 		  EXPECT_FALSE(shot.status.subtractToggle);
 		  EXPECT_TRUE(shot.status.openingType.empty());
-		EXPECT_FLOAT_EQ(shot.status.segmentLengthMeters, 0.0F);
+		  EXPECT_FLOAT_EQ(shot.status.segmentLengthMeters, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.wallCost, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.wallWork, 0.0F);
 		EXPECT_FLOAT_EQ(shot.status.areaDeltaSquareMeters, 0.0F);

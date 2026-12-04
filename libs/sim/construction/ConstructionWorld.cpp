@@ -1,5 +1,6 @@
 #include "ConstructionWorld.h"
 
+#include <polygon/ChainSplice.h>
 #include <predicates/Predicates.h>
 
 #include <algorithm>
@@ -62,6 +63,10 @@ namespace construction {
 		}
 
 	} // namespace
+
+	geometry::BooleanResult ConstructionWorld::unionSharingStretch(const geometry::Ring& target, const geometry::Ring& extension) {
+		return geometry::unionRings(geometry::withPointsOnOutline(target, extension), geometry::withPointsOnOutline(extension, target));
+	}
 
 	CommitStatus ConstructionWorld::validateStructure(geometry::Ring& ring, FoundationId ignoreA, FoundationId ignoreB) const {
 		if (ring.size() < 3) {
@@ -147,7 +152,7 @@ namespace construction {
 		if (status != CommitStatus::Ok) {
 			return {status, kInvalidFoundation};
 		}
-		geometry::BooleanResult merged = geometry::unionRings(host->ring, ring);
+		geometry::BooleanResult merged = unionSharingStretch(host->ring, ring);
 		if (!merged.ok()) {
 			return {translateBooleanStatus(merged.status), kInvalidFoundation};
 		}
@@ -185,7 +190,7 @@ namespace construction {
 			return CommitStatus::TargetNotBuilt;
 		}
 
-		geometry::BooleanResult merged = geometry::unionRings(target->ring, extension->ring);
+		geometry::BooleanResult merged = unionSharingStretch(target->ring, extension->ring);
 		if (!merged.ok()) {
 			return translateBooleanStatus(merged.status);
 		}

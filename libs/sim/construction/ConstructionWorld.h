@@ -394,6 +394,12 @@ namespace construction {
 		Foundation*		  find(FoundationId id);
 		const Foundation* find(FoundationId id) const;
 
+		// The union of a target and its extension, each ring first given the other's points that lie on
+		// its edges. An extension's ends sit on the target's edges (a slanted edge's within a millimetre of
+		// its line), and the target itself is never changed for them, so the merge finds the
+		// stretch the two share corner for corner.
+		[[nodiscard]] static geometry::BooleanResult unionSharingStretch(const geometry::Ring& target, const geometry::Ring& extension);
+
 		// Structural invariant gate shared by commit and the edit paths.
 		// `ignoreA`/`ignoreB` exclude foundations from the overlap check (the one
 		// edited in place, or an extension and its target). On success `ring` is

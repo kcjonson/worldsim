@@ -482,6 +482,9 @@ namespace world_sim {
 					.originCloseRadiusMeters = modifying ? 0.0F : effectiveOriginCloseRadiusMeters(),
 				}
 			);
+			if (modifying) {
+				attachToTarget(snapMemoResult_, snapping);
+			}
 			const ec::ConstructionValidator validator(registry.constraints(), constructionWorld_);
 			snapMemoValidation_ = modifying ? validator.validateModifyPoint(modifyTarget_, points_, snapMemoResult_.point)
 											: validator.validatePoint(points_, snapMemoResult_.point);
@@ -1162,16 +1165,9 @@ namespace world_sim {
 
 		const auto* foundation = constructionWorld_.get(target);
 		if (foundation->state == ec::FoundationState::Built) {
-			// The chain's ends go into the built outline first, the same millimetre points the
-			// piece holds, so the merge once the extension is built finds the stretch they share.
-			const geometry::Ring before = foundation->ring;
-			if (constructionWorld_.reshapeFoundation(target, result.targetRing) != ec::CommitStatus::Ok) {
-				outcome.reason = "extension rejected";
-				return outcome;
-			}
+			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
 			const ec::CommitResult extension = constructionWorld_.commitExtension(target, result.piece);
 			if (!extension.ok()) {
-				constructionWorld_.reshapeFoundation(target, before);
 				outcome.reason = "extension rejected";
 				return outcome;
 			}
@@ -1256,6 +1252,33 @@ namespace world_sim {
 			static_cast<double>(constructionWorld_.areaSquareMeters(targetId))
 		);
 		return extensionEntity;
+	}
+
+	void DrawingSystem::attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const {
+		const auto* target = constructionWorld_.get(modifyTarget_);
+		if (target == nullptr) {
+			return;
+		}
+		const double mmPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+		// An end closer to a corner than the vertex spacing would make an outline refused as points too
+		// close, so it takes the corner.
+		const double cornerCatchMm = std::max(
+			static_cast<double>(snapping.vertexSnapRadiusMeters) * mmPerMeter,
+			static_cast<double>(ConstructionRegistry::Get().constraints().minVertexSpacingMm)
+		);
+		const double						   edgeCatchMm = static_cast<double>(snapping.edgeSnapRadiusMeters) * mmPerMeter;
+		const std::optional<geometry::Vec2i64> attach = geometry::attachPoint(
+			target->ring,
+			{static_cast<double>(snapped.point.x) * mmPerMeter, static_cast<double>(snapped.point.y) * mmPerMeter},
+			cornerCatchMm,
+			edgeCatchMm
+		);
+		if (!attach) {
+			return;
+		}
+		const bool corner = std::find(target->ring.begin(), target->ring.end(), *attach) != target->ring.end();
+		snapped.point = geometry::dequantize(*attach);
+		snapped.kind = corner ? ec::SnapKind::Vertex : ec::SnapKind::Edge;
 	}
 
 	void DrawingSystem::refreshModifyPreview() {
@@ -2859,6 +2882,14 @@ namespace world_sim {
 		if (pointerPreview().trialOutline) {
 			const StyleColor		mode = modifyPreview_.subtract ? previewStyle.subtractColor : previewStyle.drawingColor;
 			const Foundation::Color color = previewVerdict().trialOutlineValid ? toColor(mode) : invalidColor_;
+			// The piece added or cut is the closed polygon the chain makes with the outline, and takes
+			// Freeform's faint fill.
+			std::vector<Foundation::Vec2> piece;
+			piece.reserve(modifyPreview_.piece.size());
+			for (const geometry::Vec2i64& corner : modifyPreview_.piece) {
+				piece.push_back(toScreen(geometry::dequantize(corner)));
+			}
+			fillPolygon(piece, {color.r, color.g, color.b, previewStyle.fillPreviewAlpha}, "drawing_modify_piece", 896);
 			drawRing(modifyPreview_.outline, color, previewStyle.lineWidth * kModifyTargetWidthFactor, "drawing_modify_outline", 898);
 		}
 

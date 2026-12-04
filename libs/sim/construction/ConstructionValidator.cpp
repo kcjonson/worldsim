@@ -313,7 +313,7 @@ namespace construction {
 				return "too close to another foundation";
 			case ValidationCode::FoundationNotFound:
 				return "no foundation";
-			case ValidationCode::EditMaterialsDelivered:
+			case ValidationCode::ModifyMaterialsDelivered:
 				return "materials already delivered";
 			case ValidationCode::BuiltCannotBeCutYet:
 				return "built foundations can't be cut yet";
@@ -323,13 +323,17 @@ namespace construction {
 				return "cancel the extension to reshape it";
 			case ValidationCode::ModifyStartOffEdge:
 				return "start on the foundation's edge";
+			case ValidationCode::ModifyCrossesEdge:
+				return "crosses the foundation's edge";
+			case ValidationCode::ModifyAttachNearCorner:
+				return "too close to the foundation's corner";
 			case ValidationCode::ModifyAttachAtTwoPoints:
 				return "must attach to the foundation at two points";
 			case ValidationCode::ModifyAddFromInside:
 				return "must attach to the foundation from outside";
 			case ValidationCode::ModifyCutFromOutside:
 				return "must attach to the foundation from inside";
-			case ValidationCode::EditUnderWall:
+			case ValidationCode::ModifyUnderWall:
 				return "would cut under a wall";
 			case ValidationCode::BeingDemolished:
 				return "being demolished";
@@ -523,6 +527,19 @@ namespace construction {
 
 	// --- Foundation Modify ----------------------------------------------------
 
+	bool ConstructionValidator::attachNearCorner(const geometry::Ring& ring, const geometry::Vec2i64& point) const {
+		const geometry::Int128 onCorner = geometry::Int128::product(geometry::kChainAttachToleranceMm, geometry::kChainAttachToleranceMm);
+		const geometry::Int128 spacing = geometry::Int128::product(constraints_->minVertexSpacingMm, constraints_->minVertexSpacingMm);
+		for (const geometry::Vec2i64& corner : ring) {
+			const geometry::Vec2i64 offset = point - corner;
+			const geometry::Int128	squared = geometry::dot(offset, offset);
+			if (squared > onCorner && squared < spacing) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	ValidationResult ConstructionValidator::validateModifyTarget(
 		FoundationId				   targetId,
 		bool						   subtract,
@@ -546,7 +563,7 @@ namespace construction {
 				return {ValidationCode::ExtensionPending, 0, 0, 0.0};
 			}
 		} else if (targetBlueprint == nullptr || !targetBlueprint->shapeEditable()) {
-			return {ValidationCode::EditMaterialsDelivered, 0, 0, 0.0};
+			return {ValidationCode::ModifyMaterialsDelivered, 0, 0, 0.0};
 		}
 		return {};
 	}
@@ -562,8 +579,13 @@ namespace construction {
 		}
 		const geometry::Vec2i64 candidateMm = geometry::quantize(candidate);
 		if (points.empty()) {
-			return geometry::pointOnOutline(target->ring, candidateMm) ? ValidationResult{}
-																	   : ValidationResult{ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
+			if (!geometry::pointOnOutline(target->ring, candidateMm)) {
+				return {ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
+			}
+			if (attachNearCorner(target->ring, candidateMm)) {
+				return {ValidationCode::ModifyAttachNearCorner, 0, 0, 0.0};
+			}
+			return {};
 		}
 
 		std::vector<::Foundation::Vec2> chain = points;
@@ -578,6 +600,9 @@ namespace construction {
 		}
 		// A chain back on its first point attaches at one point, which validateModify names.
 		if (geometry::pointOnOutline(target->ring, candidateMm)) {
+			if (attachNearCorner(target->ring, candidateMm)) {
+				return {ValidationCode::ModifyAttachNearCorner, chain.size() - 1, 0, 0.0};
+			}
 			return {};
 		}
 		const ValidationResult simple = checkSimple(ring, /*closed=*/false);
@@ -587,6 +612,9 @@ namespace construction {
 		const geometry::ChainProgress progress = geometry::followChain(target->ring, ring);
 		if (progress.status == geometry::ChainSpliceStatus::StartOffOutline) {
 			return {ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
+		}
+		if (progress.status == geometry::ChainSpliceStatus::CrossesOutline) {
+			return {ValidationCode::ModifyCrossesEdge, chain.size() - 1, 0, 0.0};
 		}
 		return progress.ok() ? ValidationResult{} : ValidationResult{ValidationCode::ModifyAttachAtTwoPoints, chain.size() - 1, 0, 0.0};
 	}
@@ -610,7 +638,7 @@ namespace construction {
 			return reject(state);
 		}
 		if (chain.size() < 2) {
-			return reject({ValidationCode::TooFewPoints, 0, 0, static_cast<double>(chain.size())});
+			return rejectCode(ValidationCode::ModifyAttachAtTwoPoints);
 		}
 		if (static_cast<int>(chain.size()) > constraints_->maxPoints) {
 			return reject({ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())});
@@ -620,6 +648,13 @@ namespace construction {
 		const geometry::ChainSplice splice = geometry::spliceChain(target->ring, quantizeRing(chain));
 		if (splice.status == geometry::ChainSpliceStatus::StartOffOutline) {
 			return rejectCode(ValidationCode::ModifyStartOffEdge);
+		}
+		if (splice.status == geometry::ChainSpliceStatus::CrossesOutline) {
+			return rejectCode(ValidationCode::ModifyCrossesEdge);
+		}
+		if (attachNearCorner(target->ring, geometry::quantize(chain.front())) ||
+			attachNearCorner(target->ring, geometry::quantize(chain.back()))) {
+			return rejectCode(ValidationCode::ModifyAttachNearCorner);
 		}
 		if (!splice.ok()) {
 			return rejectCode(ValidationCode::ModifyAttachAtTwoPoints);
@@ -652,12 +687,11 @@ namespace construction {
 				const auto*		   preset = registry.getThicknessPreset(s.material, s.thicknessPreset);
 				const std::int64_t half = preset != nullptr ? preset->halfThicknessMm : 0;
 				if (!bandContainedInRing(v0->pos, v1->pos, half, splice.outline)) {
-					return rejectCode(ValidationCode::EditUnderWall);
+					return rejectCode(ValidationCode::ModifyUnderWall);
 				}
 			}
 		}
 
-		result.targetRing = splice.ring;
 		result.outline = splice.outline;
 		result.piece = splice.piece;
 		return result;

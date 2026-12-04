@@ -3,6 +3,7 @@
 #include "Polygon.h"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 // Reshaping a closed outline by an open chain drawn on it: the chain starts on the outline, runs
@@ -15,7 +16,8 @@
 namespace geometry {
 
 	// An end of the chain counts as on the outline within this distance, which covers a point on a
-	// slanted edge rounded to the millimetre grid (at most half a millimetre off in each axis).
+	// slanted edge rounded to the millimetre grid (at most half a millimetre off in each axis). Found
+	// with attachPoint, in doubles, the millimetre survives the float metres the tools hold it in.
 	constexpr std::int64_t kChainAttachToleranceMm = 1;
 
 	enum class ChainSide {
@@ -28,7 +30,9 @@ namespace geometry {
 		StartOffOutline,	// the chain's first point is not on the outline
 		EndOffOutline,		// the chain's last point is not on the outline
 		AttachesAtOnePoint, // both ends land on the same point of the outline
-		TouchesOutline,		// a point or segment between the ends meets the outline, or the chain has fewer than two points
+		TouchesOutline,		// a point or segment between the ends touches the outline, or the chain has fewer than two points
+		CrossesOutline,		// a segment between the ends crosses the outline to its other side
+		WrapsAround,		// outside, the chain goes round the whole outline: none of its corners would be left
 	};
 
 	struct ChainSplice {
@@ -36,10 +40,10 @@ namespace geometry {
 		ChainSide		  side = ChainSide::Outside;
 		// Set only when status is Ok, all counter-clockwise. `ring` is the outline with both ends
 		// inserted as vertices (an end within the tolerance of a corner takes the corner instead), so
-		// `outline` and `piece` share their stretch with it exactly. Outside: `outline` is the grown
-		// outline and `piece` the region added. Inside: `outline` is the part kept and `piece` the part
-		// cut off; on an exact tie the kept part is the one holding the outline's corner with the least
-		// y, then the least x.
+		// `piece` shares its stretch with it exactly. Outside: `outline` is the grown outline and `piece`
+		// the region added. Inside: `outline` is the part kept and `piece` the part cut off; on an exact
+		// tie the kept part is the one holding the corner, other than the chain's ends, with the least y,
+		// then the least x. `outline` drops corners left on a straight line (a chain point on one).
 		Ring ring;
 		Ring outline;
 		Ring piece;
@@ -49,6 +53,18 @@ namespace geometry {
 
 	// Whether `point` lies on `ring`'s boundary within kChainAttachToleranceMm.
 	[[nodiscard]] bool pointOnOutline(const Ring& ring, const Vec2i64& point);
+
+	// Where a point meant as an end of a chain lands on `ring` (`pointMm` in millimetres, off the
+	// lattice allowed): when it is within `edgeCatchMm` of the ring, the ring's corner nearest that foot
+	// if one is within `cornerCatchMm`, else the foot itself rounded to the millimetre. Computed in
+	// doubles, so the result is within kChainAttachToleranceMm of the ring at any distance from the
+	// origin. Nothing when the point is farther than `edgeCatchMm` from the ring.
+	[[nodiscard]] std::optional<Vec2i64> attachPoint(const Ring& ring, const Vec2d& pointMm, double cornerCatchMm, double edgeCatchMm);
+
+	// `ring` with each of `points` that lies on the inside of one of its edges (within
+	// kChainAttachToleranceMm, and not at a corner) inserted there. A merge runs the union on it, so a
+	// stretch two rings share is shared corner for corner.
+	[[nodiscard]] Ring withPointsOnOutline(const Ring& ring, std::span<const Vec2i64> points);
 
 	// An open chain being drawn: its first point on `ring`, and no later point or segment meeting the
 	// ring anywhere but at that first point. `side` is meaningful when status is Ok and the chain has

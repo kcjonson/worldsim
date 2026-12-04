@@ -489,10 +489,10 @@ bool ConfigValidator::validateConstruction() {
     requirePositivePixels("rightAngleMarkerPx", p.rightAngleMarkerPx);
     requirePositivePixels("guideCrossingDotPx", p.guideCrossingDotPx);
     requirePositivePixels("cursorRadiusPx", p.cursorRadiusPx);
-	// The preview draws it as given, so it carries no transparency of its own.
-	require(renderingSource, p.subtractColor.a == 1.0F, "subtractColor", p.subtractColor.a, "opaque (alpha FF)");
+    // The preview draws it as given, so it carries no transparency of its own.
+    require(renderingSource, p.subtractColor.a == 1.0F, "subtractColor", p.subtractColor.a, "opaque (alpha FF)");
 
-	return valid;
+    return valid;
 }
 
 bool ConfigValidator::validateAll() {

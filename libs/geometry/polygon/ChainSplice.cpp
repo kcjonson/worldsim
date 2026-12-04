@@ -1,6 +1,9 @@
 #include "ChainSplice.h"
 
+#include "../offset/WallOffset.h"
+
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <optional>
 #include <vector>
@@ -8,6 +11,9 @@
 namespace geometry {
 
 	namespace {
+
+		// The outline a splice keeps drops chain points left on a straight line, within this distance.
+		constexpr std::int64_t kCollinearToleranceMm = 1;
 
 		// Where an end of the chain lands on the ring: on a corner, or on the inside of an edge.
 		struct Attach {
@@ -77,15 +83,22 @@ namespace geometry {
 			return inserted;
 		}
 
-		// Whether a point or segment of `chain` meets `ring` anywhere but where its ends attach:
-		// chain[0] at ring[*start], and the chain's last point at ring[*end].
-		bool
+		// How a chain meets the ring anywhere but where its ends attach (chain[0] at ring[*start], the
+		// last point at ring[*end]): not at all, crossing it, or touching it.
+		enum class Contact {
+			None,
+			Touches,
+			Crosses,
+		};
+
+		Contact
 		chainMeetsRing(const Ring& ring, std::span<const Vec2i64> chain, std::optional<std::size_t> start, std::optional<std::size_t> end) {
 			const std::size_t count = ring.size();
 			const std::size_t lastSegment = chain.size() - 2;
 			auto			  touchesCorner = [count](std::size_t edge, std::size_t corner) {
 				 return edge == corner || (edge + 1) % count == corner;
 			};
+			Contact contact = Contact::None;
 			for (std::size_t segment = 0; segment + 1 < chain.size(); ++segment) {
 				const Vec2i64& from = chain[segment];
 				const Vec2i64& to = chain[segment + 1];
@@ -94,6 +107,9 @@ namespace geometry {
 					if (relation == SegmentRelation::Disjoint) {
 						continue;
 					}
+					if (relation == SegmentRelation::ProperCrossing) {
+						return Contact::Crosses;
+					}
 					if (relation == SegmentRelation::EndpointTouch) {
 						const bool atStart = segment == 0 && start && touchesCorner(edge, *start) && from == ring[*start];
 						const bool atEnd = segment == lastSegment && end && touchesCorner(edge, *end) && to == ring[*end];
@@ -101,15 +117,20 @@ namespace geometry {
 							continue;
 						}
 					}
-					return true;
+					contact = Contact::Touches;
 				}
 			}
-			return false;
+			return contact;
 		}
 
 		// Which side of `ring` the chain runs on, judged at the middle of its first segment and at each
-		// point between its ends; nullopt when any of them is on the ring.
-		std::optional<ChainSide> sideOf(const Ring& ring, std::span<const Vec2i64> chain, std::size_t interiorPoints) {
+		// point between its ends: a point on the ring touches it, a point on the other side has crossed it.
+		struct Side {
+			Contact					 contact = Contact::None;
+			std::optional<ChainSide> side;
+		};
+
+		Side sideOf(const Ring& ring, std::span<const Vec2i64> chain, std::size_t interiorPoints) {
 			Ring doubled;
 			doubled.reserve(ring.size());
 			for (const Vec2i64& corner : ring) {
@@ -117,14 +138,22 @@ namespace geometry {
 			}
 			const PointInPolygon middle = pointInPolygon(chain[0] + chain[1], doubled);
 			if (middle == PointInPolygon::OnBoundary) {
-				return std::nullopt;
+				return {.contact = Contact::Touches};
 			}
 			for (std::size_t index = 1; index <= interiorPoints; ++index) {
-				if (pointInPolygon(chain[index], ring) != middle) {
-					return std::nullopt;
+				const PointInPolygon where = pointInPolygon(chain[index], ring);
+				if (where == PointInPolygon::OnBoundary) {
+					return {.contact = Contact::Touches};
+				}
+				if (where != middle) {
+					return {.contact = Contact::Crosses};
 				}
 			}
-			return middle == PointInPolygon::Inside ? ChainSide::Inside : ChainSide::Outside;
+			return {.side = middle == PointInPolygon::Inside ? ChainSide::Inside : ChainSide::Outside};
+		}
+
+		ChainSpliceStatus statusOf(Contact contact) {
+			return contact == Contact::Crosses ? ChainSpliceStatus::CrossesOutline : ChainSpliceStatus::TouchesOutline;
 		}
 
 		Ring counterClockwise(Ring ring) {
@@ -143,6 +172,53 @@ namespace geometry {
 		return ring.size() >= 3 && locate(ring, point).has_value();
 	}
 
+	std::optional<Vec2i64> attachPoint(const Ring& ring, const Vec2d& pointMm, double cornerCatchMm, double edgeCatchMm) {
+		const std::size_t	 count = ring.size();
+		std::optional<Vec2d> nearestFoot;
+		double				 nearestFootDistance = edgeCatchMm;
+		for (std::size_t index = 0; index < count; ++index) {
+			const SegmentPoint foot = closestOnSegment(pointMm, ring[index], ring[(index + 1) % count]);
+			if (foot.distanceMm <= nearestFootDistance) {
+				nearestFootDistance = foot.distanceMm;
+				const Vec2i64& from = ring[index];
+				const Vec2i64& to = ring[(index + 1) % count];
+				nearestFoot = Vec2d{
+					static_cast<double>(from.x) + foot.t * static_cast<double>(to.x - from.x),
+					static_cast<double>(from.y) + foot.t * static_cast<double>(to.y - from.y),
+				};
+			}
+		}
+		if (!nearestFoot) {
+			return std::nullopt;
+		}
+		std::optional<std::size_t> nearestCorner;
+		double					   nearestCornerDistance = cornerCatchMm;
+		for (std::size_t index = 0; index < count; ++index) {
+			const double distance =
+				std::hypot(static_cast<double>(ring[index].x) - nearestFoot->x, static_cast<double>(ring[index].y) - nearestFoot->y);
+			if (distance <= nearestCornerDistance) {
+				nearestCornerDistance = distance;
+				nearestCorner = index;
+			}
+		}
+		if (nearestCorner) {
+			return ring[*nearestCorner];
+		}
+		return Vec2i64{std::llround(nearestFoot->x), std::llround(nearestFoot->y)};
+	}
+
+	Ring withPointsOnOutline(const Ring& ring, std::span<const Vec2i64> points) {
+		std::vector<Attach> onEdges;
+		for (const Vec2i64& point : points) {
+			const std::optional<Attach> attach = locate(ring, point);
+			const bool already = std::any_of(onEdges.begin(), onEdges.end(), [&point](const Attach& kept) { return kept.point == point; });
+			if (attach && !attach->corner && !already) {
+				onEdges.push_back(*attach);
+			}
+		}
+		return insertAttaches(ring, onEdges).ring;
+	}
+
 	ChainProgress followChain(const Ring& ring, std::span<const Vec2i64> chain) {
 		if (ring.size() < 3 || chain.empty()) {
 			return {.status = ChainSpliceStatus::StartOffOutline};
@@ -159,14 +235,14 @@ namespace geometry {
 		std::vector<Vec2i64> attached(chain.begin(), chain.end());
 		attached.front() = start->point;
 		// The last point is free, so every point after the first is between the ends.
-		if (chainMeetsRing(inserted.ring, attached, inserted.indices[0], std::nullopt)) {
-			return {.status = ChainSpliceStatus::TouchesOutline};
+		if (const Contact contact = chainMeetsRing(inserted.ring, attached, inserted.indices[0], std::nullopt); contact != Contact::None) {
+			return {.status = statusOf(contact)};
 		}
-		const std::optional<ChainSide> side = sideOf(inserted.ring, attached, attached.size() - 1);
-		if (!side) {
-			return {.status = ChainSpliceStatus::TouchesOutline};
+		const Side side = sideOf(inserted.ring, attached, attached.size() - 1);
+		if (!side.side) {
+			return {.status = statusOf(side.contact)};
 		}
-		return {.status = ChainSpliceStatus::Ok, .side = *side};
+		return {.status = ChainSpliceStatus::Ok, .side = *side.side};
 	}
 
 	ChainSplice spliceChain(const Ring& ring, std::span<const Vec2i64> chain) {
@@ -197,11 +273,13 @@ namespace geometry {
 		std::vector<Vec2i64> attached(chain.begin(), chain.end());
 		attached.front() = start->point;
 		attached.back() = end->point;
-		if (chainMeetsRing(spliced, attached, startIndex, endIndex)) {
+		if (const Contact contact = chainMeetsRing(spliced, attached, startIndex, endIndex); contact != Contact::None) {
+			splice.status = statusOf(contact);
 			return splice;
 		}
-		const std::optional<ChainSide> side = sideOf(spliced, attached, attached.size() - 2);
-		if (!side) {
+		const Side side = sideOf(spliced, attached, attached.size() - 2);
+		if (!side.side) {
+			splice.status = statusOf(side.contact);
 			return splice;
 		}
 
@@ -217,6 +295,7 @@ namespace geometry {
 			backward.push_back(spliced[index]);
 		}
 		if (forward.size() < 3 || backward.size() < 3) {
+			splice.status = ChainSpliceStatus::TouchesOutline;
 			return splice;
 		}
 
@@ -241,11 +320,20 @@ namespace geometry {
 			}
 		}
 
+		// An addition must leave one of the target's corners on the outline: the kept stretch's own
+		// corners, or an end that landed on a corner. Otherwise the chain has gone round the whole target.
+		const bool keptStretchHasCorners = forwardIsLarger ? forward.size() > attached.size() : backward.size() > attached.size();
+		if (*side.side == ChainSide::Outside && !keptStretchHasCorners && !start->corner && !end->corner) {
+			splice.status = ChainSpliceStatus::WrapsAround;
+			return splice;
+		}
+
 		splice.status = ChainSpliceStatus::Ok;
-		splice.side = *side;
+		splice.side = *side.side;
 		splice.ring = spliced;
 		splice.outline = counterClockwise(forwardIsLarger ? std::move(forward) : std::move(backward));
 		splice.piece = counterClockwise(forwardIsLarger ? std::move(backward) : std::move(forward));
+		simplifyRing(splice.outline, kCollinearToleranceMm);
 		return splice;
 	}
 

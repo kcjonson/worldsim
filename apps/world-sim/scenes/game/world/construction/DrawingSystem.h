@@ -666,6 +666,11 @@ namespace world_sim {
 		/// toggle on Subtract.
 		[[nodiscard]] bool modifySubtracting() const { return subtractHeld_ || subtractToggle_; }
 
+		/// A snapped point within the edge catch of the target's outline lands on it, found in doubles so
+		/// it holds far from the origin: on the corner nearest it within the vertex catch or the minimum
+		/// vertex spacing, whichever is larger, else on the edge.
+		void attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
+
 		/// After the move's snap: refuse every point while the target takes no change in the
 		/// current mode, and while the snapped point lands on the outline after the first,
 		/// validate the chain it would finish into modifyPreview_ and mark the click a commit.

@@ -11,8 +11,8 @@ namespace world_sim {
 	namespace {
 
 		std::string param(const std::map<std::string, std::string>& params, const std::string& key) {
-			const auto it = params.find(key);
-			return it != params.end() ? it->second : std::string{};
+			const auto found = params.find(key);
+			return found != params.end() ? found->second : std::string{};
 		}
 
 	} // namespace

@@ -17,8 +17,7 @@ namespace world_sim {
 			switch (*tool) {
 				case ToolKind::Foundation: return "foundationFreeform";
 				case ToolKind::FoundationRectangle: return "foundationRectangle";
-				case ToolKind::FoundationModify:
-					return "foundationModify";
+				case ToolKind::FoundationModify: return "foundationModify";
 				case ToolKind::Wall: return "wall";
 				case ToolKind::Opening: return "opening";
 			}

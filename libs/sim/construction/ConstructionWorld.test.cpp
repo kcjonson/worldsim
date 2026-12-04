@@ -155,8 +155,10 @@ TEST(ConstructionWorldTests, ReshapeShrinksTheRingAndNormalizesItsWinding) {
 	CommitResult	  base = world.commitFoundation(box(0, 0, 8000, 4000), "wood");
 	ASSERT_TRUE(base.ok());
 
-	const Ring notched{{0, 0}, {0, 4000}, {8000, 4000}, {8000, 0}, {6000, 0}, {6000, 2000}, {2000, 2000}, {2000, 0}};
+	const Ring			notched{{0, 0}, {0, 4000}, {8000, 4000}, {8000, 0}, {6000, 0}, {6000, 2000}, {2000, 2000}, {2000, 0}};
+	const std::uint64_t before = world.version();
 	EXPECT_EQ(world.reshapeFoundation(base.id, notched), CommitStatus::Ok);
+	EXPECT_GT(world.version(), before);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(base.id), 24.0F);
 	EXPECT_GT(geometry::signedAreaDoubled(world.get(base.id)->ring).sign(), 0) << "stored counter-clockwise";
 }

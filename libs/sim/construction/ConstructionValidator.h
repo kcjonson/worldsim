@@ -89,17 +89,19 @@ namespace construction {
 		TooCloseToFoundation,
 		// Foundation Modify codes. Shape, area, overlap, and clearance failures of
 		// the resulting outline reuse the codes above.
-		FoundationNotFound,		 // the target is not in the world
-		EditMaterialsDelivered,	 // blueprint already has material delivered or work done
-		BuiltCannotBeCutYet,	 // a cut on a built foundation
-		ExtensionPending,		 // built target already has an unmerged extension
-		ExtensionNotEditable,	 // the target is itself a pending extension
-		ModifyStartOffEdge,		 // the chain's first point is off the target's outline
-		ModifyAttachAtTwoPoints, // the chain meets the outline anywhere but its two ends, or at one point
-		ModifyAddFromInside,	 // an addition drawn inside the target
-		ModifyCutFromOutside,	 // a cut drawn outside the target
-		EditUnderWall,			 // cut: a hosted wall's footprint would leave the remainder
-		BeingDemolished,		 // the target is marked for demolition
+		FoundationNotFound,		  // the target is not in the world
+		ModifyMaterialsDelivered, // blueprint already has material delivered or work done
+		BuiltCannotBeCutYet,	  // a cut on a built foundation
+		ExtensionPending,		  // built target already has an unmerged extension
+		ExtensionNotEditable,	  // the target is itself a pending extension
+		ModifyStartOffEdge,		  // the chain's first point is off the target's outline
+		ModifyAttachAtTwoPoints,  // the chain touches the outline but at its two ends, attaches at one point, or wraps round it
+		ModifyCrossesEdge,		  // a segment of the chain crosses the outline to its other side
+		ModifyAttachNearCorner,	  // an end lands on an edge closer than the vertex spacing to a corner
+		ModifyAddFromInside,	  // an addition drawn inside the target
+		ModifyCutFromOutside,	  // a cut drawn outside the target
+		ModifyUnderWall,		  // cut: a hosted wall's footprint would leave the remainder
+		BeingDemolished,		  // the target is marked for demolition
 	};
 
 	// Tolerance on an opening's margin shortfall when it is revalidated after a trial split: the split rescales t in
@@ -122,15 +124,13 @@ namespace construction {
 	};
 
 	// Outcome of validateModify, its rings CCW integer mm and empty when it is
-	// refused (geometry::spliceChain). `targetRing` is the target's outline with the
-	// chain's two ends inserted as corners. `outline` is the target's outline after
-	// the edit, the shape the validation judged. `piece` is the region added (an
+	// refused (geometry::spliceChain). `outline` is the target's outline after the
+	// edit, the shape the validation judged. `piece` is the region added (an
 	// addition: on a built target the extension blueprint, and for either target the
 	// only new ground to check) or the region removed (a cut).
 	struct FoundationModifyResult {
 		ValidationResult validation;
 		bool			 subtract = false;
-		geometry::Ring	 targetRing;
 		geometry::Ring	 outline;
 		geometry::Ring	 piece;
 
@@ -296,6 +296,10 @@ namespace construction {
 		// `ignore` (the foundation being edited). Shared by validateRing and
 		// validateModify so a drawn foundation and a modified one obey one rule.
 		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, FoundationId ignore) const;
+
+		// Whether `point`, an end of a Modify chain on `ring`, is off every corner but closer than the
+		// minimum vertex spacing to one: the outline it makes would refuse it as points too close.
+		[[nodiscard]] bool attachNearCorner(const geometry::Ring& ring, const geometry::Vec2i64& point) const;
 
 		// Is the full-thickness band of centerline a->b (integer mm) entirely inside
 		// host foundation `host`? True when host is kInvalidFoundation (no host to

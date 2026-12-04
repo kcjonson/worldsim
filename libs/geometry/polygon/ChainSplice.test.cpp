@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 using geometry::ChainSide;
@@ -99,14 +100,14 @@ TEST(ChainSplice, AChainAlongTheOutlineBetweenTwoStretchesTouchesIt) {
 	EXPECT_EQ(result.status, ChainSpliceStatus::TouchesOutline);
 }
 
-TEST(ChainSplice, AChainCrossingTheOutlineTouchesIt) {
-	EXPECT_EQ(splice(kSquare, {{2000, 0}, {2000, -2000}, {5000, 3000}, {8000, 0}}).status, ChainSpliceStatus::TouchesOutline);
+TEST(ChainSplice, AChainCrossingTheOutlineCrossesIt) {
+	EXPECT_EQ(splice(kSquare, {{2000, 0}, {2000, -2000}, {5000, 3000}, {8000, 0}}).status, ChainSpliceStatus::CrossesOutline);
 }
 
 // Both points of the segment are outside, so only the crossings tell it passes through the square.
-TEST(ChainSplice, ASegmentThroughTheOutlineBetweenTwoPointsOutsideTouchesIt) {
+TEST(ChainSplice, ASegmentThroughTheOutlineBetweenTwoPointsOutsideCrossesIt) {
 	EXPECT_EQ(
-		splice(kSquare, {{2000, 0}, {2000, -2000}, {12000, 9000}, {12000, 5000}, {10000, 5000}}).status, ChainSpliceStatus::TouchesOutline
+		splice(kSquare, {{2000, 0}, {2000, -2000}, {12000, 9000}, {12000, 5000}, {10000, 5000}}).status, ChainSpliceStatus::CrossesOutline
 	);
 }
 
@@ -120,19 +121,94 @@ TEST(ChainSplice, EndsOffTheOutlineAreRefusedInOrder) {
 	EXPECT_EQ(splice(kSquare, {{2000, 0}}).status, ChainSpliceStatus::TouchesOutline) << "one point is no chain";
 }
 
-// Round the whole square, back to the edge it left: the grown outline is the square and the band
-// round it, and the slot between the chain's two ends stays outside. No wrap is refused here; the
-// slot's sides meet the foundation's edge clearance where the slot is narrow.
-TEST(ChainSplice, AWrapAroundGrowsTheOutlineByTheBandAndLeavesTheSlotOutside) {
-	const auto result = splice(
-		kSquare, {{3000, 0}, {3000, -3000}, {-3000, -3000}, {-3000, 13000}, {13000, 13000}, {13000, -3000}, {7000, -3000}, {7000, 0}}
+// Round the whole square, back to the edge it left: no corner of the square would stay on the
+// outline, so the addition wraps around it and is refused.
+TEST(ChainSplice, AnAdditionRoundTheWholeOutlineWrapsAround) {
+	EXPECT_EQ(
+		splice(
+			kSquare, {{3000, 0}, {3000, -3000}, {-3000, -3000}, {-3000, 13000}, {13000, 13000}, {13000, -3000}, {7000, -3000}, {7000, 0}}
+		)
+			.status,
+		ChainSpliceStatus::WrapsAround
 	);
+}
+
+// Round one, two, or three corners, at least one corner stays on the outline: an ordinary addition.
+TEST(ChainSplice, AnAdditionRoundOneTwoOrThreeCornersIsNoWrap) {
+	const auto roundOne = splice(kSquare, {{8000, 0}, {8000, -2000}, {12000, -2000}, {12000, 2000}, {10000, 2000}});
+	ASSERT_TRUE(roundOne.ok());
+	EXPECT_EQ(doubledArea(roundOne.outline), doubled(100'000'000 + 2000 * 4000 + 2000 * 2000));
+	const auto roundThree =
+		splice(kSquare, {{3000, 0}, {3000, -2000}, {12000, -2000}, {12000, 12000}, {-2000, 12000}, {-2000, 5000}, {0, 5000}});
+	ASSERT_TRUE(roundThree.ok()) << static_cast<int>(roundThree.status);
+	EXPECT_TRUE(holds(roundThree.outline, Vec2i64{0, 0})) << "the corner left on the outline";
+	// Corner to corner round the other three sides: both ends stay corners of the new outline.
+	const auto cornerToCorner = splice(kSquare, {{0, 0}, {0, -2000}, {12000, -2000}, {12000, 12000}, {-2000, 12000}, {-2000, 0}, {0, 0}});
+	EXPECT_EQ(cornerToCorner.status, ChainSpliceStatus::AttachesAtOnePoint);
+	const auto aroundTwo = splice(kSquare, {{0, 0}, {0, -2000}, {12000, -2000}, {12000, 12000}, {10000, 12000}, {10000, 10000}});
+	ASSERT_TRUE(aroundTwo.ok()) << static_cast<int>(aroundTwo.status);
+}
+
+// A chain point left on a straight line is no corner: a cut straight across from edge to edge through
+// a third point leaves the four corners a two-point cut leaves.
+TEST(ChainSplice, AChainPointOnAStraightLineLeavesNoCorner) {
+	const auto threePoints = splice(kSquare, {{4000, 0}, {4000, 5000}, {4000, 10000}});
+	ASSERT_TRUE(threePoints.ok());
+	EXPECT_EQ(threePoints.outline.size(), 4U);
+	EXPECT_EQ(threePoints.outline, splice(kSquare, {{4000, 0}, {4000, 10000}}).outline);
+}
+
+// Ring index 0, the square's first corner, lies on the stretch between the two ends.
+TEST(ChainSplice, TheRingsFirstCornerBetweenTheEndsIsCarriedRound) {
+	const auto result = splice(kSquare, {{0, 2000}, {-2000, 2000}, {-2000, -2000}, {2000, -2000}, {2000, 0}});
 	ASSERT_TRUE(result.ok());
 	EXPECT_EQ(result.side, ChainSide::Outside);
-	EXPECT_EQ(doubledArea(result.outline), doubled(256'000'000 - 12'000'000));
-	EXPECT_EQ(doubledArea(result.piece), doubled(244'000'000 - 100'000'000));
-	EXPECT_FALSE(holds(result.outline, Vec2i64{0, 0})) << "the square's corners are inside the grown outline";
-	EXPECT_EQ(geometry::pointInPolygon({5000, -1000}, result.outline), geometry::PointInPolygon::Outside);
+	EXPECT_EQ(doubledArea(result.piece), doubled(16'000'000 - 4'000'000));
+	EXPECT_TRUE(holds(result.piece, Vec2i64{0, 0}));
+	EXPECT_FALSE(holds(result.outline, Vec2i64{0, 0}));
+	EXPECT_EQ(doubledArea(result.outline), doubled(112'000'000));
+}
+
+// A U, the notch between its prongs filled by a chain across the notch's mouth.
+TEST(ChainSplice, AnAdditionFillingAConcaveNotch) {
+	const Ring u{{0, 0}, {9000, 0}, {9000, 9000}, {6000, 9000}, {6000, 3000}, {3000, 3000}, {3000, 9000}, {0, 9000}};
+	const auto result = splice(u, {{3000, 9000}, {6000, 9000}});
+	ASSERT_TRUE(result.ok()) << static_cast<int>(result.status);
+	EXPECT_EQ(result.side, ChainSide::Outside);
+	EXPECT_EQ(doubledArea(result.outline), doubled(81'000'000));
+	EXPECT_EQ(result.outline.size(), 4U);
+	const auto lower = splice(u, {{3000, 6000}, {6000, 6000}});
+	ASSERT_TRUE(lower.ok()) << "across the notch lower down, from one inner wall to the other";
+	EXPECT_EQ(lower.side, ChainSide::Outside);
+	EXPECT_EQ(doubledArea(lower.outline), doubled(63'000'000 + 9'000'000));
+}
+
+// At 16 km from the origin a float's step is about a millimetre. Found in doubles and rounded to the
+// millimetre, the attach comes back from the float metres the tools hold to the same millimetre,
+// within the tolerance of the slanted edge.
+TEST(ChainSplice, AnAttachOnASlantedEdgeSixteenKilometresOutStaysOnTheOutline) {
+	const Ring far{{16000000, 16000000}, {16010000, 16003000}, {16010000, 16010000}, {16000000, 16010000}};
+	for (int step = 1; step < 100; ++step) {
+		const double		   x = 16000000.0 + 100.0 * step + 0.37 * step;
+		const Foundation::Vec2 pointer{static_cast<float>(x / 1000.0), static_cast<float>((16000000.0 + 0.3 * (x - 16000000.0)) / 1000.0)};
+		const std::optional<Vec2i64> attach = geometry::attachPoint(
+			far, geometry::Vec2d{static_cast<double>(pointer.x) * 1000.0, static_cast<double>(pointer.y) * 1000.0}, 500.0, 300.0
+		);
+		ASSERT_TRUE(attach.has_value()) << step;
+		const Vec2i64 roundTrip = geometry::quantize(geometry::dequantize(*attach));
+		EXPECT_TRUE(geometry::pointOnOutline(far, roundTrip)) << step << ": " << roundTrip.x << ", " << roundTrip.y;
+	}
+}
+
+TEST(ChainSplice, AnAttachWithinTheCornerCatchLandsOnTheCorner) {
+	EXPECT_EQ(geometry::attachPoint(kSquare, {10000.0, 300.0}, 500.0, 300.0), (Vec2i64{10000, 0})) << "0.3 m up the edge from the corner";
+	EXPECT_EQ(geometry::attachPoint(kSquare, {10000.0, 700.0}, 500.0, 300.0), (Vec2i64{10000, 700}));
+	EXPECT_EQ(geometry::attachPoint(kSquare, {10400.0, 5000.0}, 500.0, 300.0), std::nullopt) << "beyond the edge catch";
+}
+
+TEST(ChainSplice, PointsOnAnEdgeGoIntoTheRingCornersAndStrangersDoNot) {
+	const std::vector<Vec2i64> points{{3000, 0}, {7000, 0}, {10000, 0}, {5000, 5000}, {3000, 0}};
+	EXPECT_EQ(geometry::withPointsOnOutline(kSquare, points), (Ring{{0, 0}, {3000, 0}, {7000, 0}, {10000, 0}, {10000, 10000}, {0, 10000}}));
 }
 
 TEST(ChainSplice, ACutKeepsTheLargerPart) {
@@ -193,7 +269,7 @@ TEST(ChainSplice, AChainBeingDrawnStaysOffTheOutlineAfterItsStart) {
 	EXPECT_EQ(geometry::followChain(kSquare, std::vector<Vec2i64>{{3000, 50}}).status, ChainSpliceStatus::StartOffOutline);
 	EXPECT_EQ(
 		geometry::followChain(kSquare, std::vector<Vec2i64>{{3000, 0}, {3000, -2000}, {5000, 2000}}).status,
-		ChainSpliceStatus::TouchesOutline
+		ChainSpliceStatus::CrossesOutline
 	) << "crossing to the other side";
 	EXPECT_EQ(
 		geometry::followChain(kSquare, std::vector<Vec2i64>{{3000, 0}, {3000, -2000}, {5000, 0}}).status, ChainSpliceStatus::TouchesOutline
