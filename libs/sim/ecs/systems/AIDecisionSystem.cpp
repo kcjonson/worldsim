@@ -9,6 +9,7 @@
 #include "../InventoryMass.h"
 #include "../LoosePileIndex.h"
 #include "../StoreOrDrop.h"
+#include "../WorkServices.h"
 #include "../World.h"
 #include "../WorkingStation.h"
 #include "../components/Action.h"
@@ -287,12 +288,6 @@ namespace ecs {
 																						: int16_t{0};
 		}
 
-		/// Within a tier, where an option stands in a gathering trip (EvaluatedOption::gatheringRank).
-		constexpr int8_t kRankDemotedCut = -1; // a fresh cut for a root and item a known pile also serves
-		constexpr int8_t kRankFurtherCut = 1;  // a cut toward the root the colonist gathers for
-		constexpr int8_t kRankLoosePile = 2;   // a pile toward the root the colonist gathers for
-		constexpr int8_t kRankChosenDelivery = 3; // the carry-in the colonist has chosen to walk
-
 		/// The cargo `task` hands to `selected` when it is the next leg of the same gathering: a cut, a
 		/// pile pickup, or the carry-in, for the root and item the task carries goods toward.
 		[[nodiscard]] std::optional<SuspendedWork> nextGatheringLeg(const EvaluatedOption& selected, const Task& task) {
@@ -305,7 +300,7 @@ namespace ecs {
 				}
 				return handOverCargo(task, goals.rootOf(selected.harvestGoalId), selected.harvestYieldDefNameId);
 			}
-			const bool pileLeg = selected.haulSourceStorageId == 0 && selected.gatheringRank == kRankLoosePile;
+			const bool pileLeg = selected.haulSourceStorageId == 0 && selected.gatheringRank == kGatheringRankLoosePile;
 			if (selected.taskType == TaskType::Haul && (selected.haulFromInventory || pileLeg)) {
 				return handOverCargo(task, goals.rootOf(selected.haulGoalId), selected.haulItemDefNameId);
 			}
@@ -521,28 +516,10 @@ namespace ecs {
 			}
 			[[nodiscard]] uint32_t toAcquire(uint64_t root, uint32_t item, NeedBasis basis) const {
 				const uint32_t need = available(root, item, basis);
-				const uint32_t carried = need > 0 ? cargo(root, item) : 0U;
-				return need > carried ? need - carried : 0U;
-			}
-			/// Is the colonist gathering for this root and item: does its task or suspended record carry
-			/// goods toward it?
-			/// Once it has chosen to carry the goods in, it is delivering them, not gathering.
-			[[nodiscard]] bool gathersFor(uint64_t root, uint32_t item) const {
-				return !delivering(root, item) && claimedCargo(task, root, item) > 0;
-			}
-			/// Has the colonist chosen to walk its goods of this item to this root?
-			[[nodiscard]] bool delivering(uint64_t root, uint32_t item) const {
-				return task.deliveryChosen && task.type == TaskType::Haul && GoalTaskRegistry::Get().rootOf(task.haulGoalId) == root &&
-					   task.haulItemDefNameId == item;
+				return netOfOwnCargo(need, need > 0 ? cargo(root, item) : 0U);
 			}
 			/// What the colonist carries of the item that it would deliver to this root; its own food and tools are not.
-			[[nodiscard]] uint32_t cargo(uint64_t root, uint32_t item) const {
-				const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(item));
-				if (held == 0) {
-					return 0;
-				}
-				return cargoToward(task, root, item, held, carriedAsOwn(registry.getDefinitionById(item)));
-			}
+			[[nodiscard]] uint32_t cargo(uint64_t root, uint32_t item) const { return carriedToward(task, inventory, registry, root, item); }
 
 			/// What a storage container's rules still ask of an item to stock it by cutting, whatever room it has: the named
 			/// minimum less what it holds, net of every other task's in-flight and of what the colonist carries
@@ -558,8 +535,7 @@ namespace ecs {
 				const uint32_t	   minimum = config->getNamedMinAmountFor(name, def->category);
 				const uint32_t	   held = store->getQuantity(name);
 				const uint32_t	   asked = rootAvailable(minimum > held ? minimum - held : 0U, claims, root.id, item, self);
-				const uint32_t	   carried = asked > 0 ? cargo(root.id, item) : 0U;
-				return asked > carried ? asked - carried : 0U;
+				return netOfOwnCargo(asked, asked > 0 ? cargo(root.id, item) : 0U);
 			}
 
 			/// What a remembered pile of the item holds for this colonist: what others will take of it, and
@@ -714,7 +690,8 @@ namespace ecs {
 						option.targetDefNameId = pile.entity->defNameId;
 						option.distanceToTarget = fetchTrip(pile.distance, pileAt, group);
 						option.targetReachable = false;
-						option.haulQuantity = std::min({group.quantity, stockOf(pile, group.item).left(group.quantity), group.room});
+						option.haulQuantity =
+							forGoalAmount({.need = group.quantity, .source = stockOf(pile, group.item).left(group.quantity), .carry = group.room});
 						option.haulSourcePosition = pileAt;
 						option.haulSourceKey = pile.key;
 						option.tiebreakId = sourceTiebreak(group, pile.key);
@@ -725,7 +702,7 @@ namespace ecs {
 						option.targetPosition = source.position;
 						option.distanceToTarget = fetchTrip(glm::distance(position, source.position), source.position, group);
 						option.targetReachable = false;
-						option.haulQuantity = std::min({pullLeft(source, group.item), group.quantity, group.room});
+						option.haulQuantity = forGoalAmount({.need = group.quantity, .source = pullLeft(source, group.item), .carry = group.room});
 						option.haulSourcePosition = source.position;
 						option.haulSourceStorageId = static_cast<uint64_t>(source.container);
 						option.tiebreakId = sourceTiebreak(group, static_cast<uint64_t>(source.container));
@@ -810,7 +787,7 @@ namespace ecs {
 				if (piles.empty()) {
 					return;
 				}
-				const bool gathering = supply.gathersFor(rootId, itemDefNameId);
+				const bool gathering = gathersFor(supply.task, rootId, itemDefNameId);
 
 				EvaluatedOption haul;
 				haul.taskType = TaskType::Haul;
@@ -825,7 +802,7 @@ namespace ecs {
 				// pile can't strand a half-provisioned craft.
 				haul.servesActiveWorkOrder = craftFetch;
 				haul.servesStorageStocking = goal.owner == GoalOwner::StorageGoalSystem;
-				haul.gatheringRank = gathering ? kRankLoosePile : int8_t{0};
+				haul.gatheringRank = gatheringRank(GatheringLeg::Pile, {.gathering = gathering});
 				haul.status = OptionStatus::Available;
 				haul.reason = goal.type == GoalType::Build ? "Fetching {} for a build site"
 							  : craftFetch				   ? "Fetching {} for crafting"
@@ -856,7 +833,7 @@ namespace ecs {
 					if (holder.has_value()) {
 						EvaluatedOption reserved = haul;
 						candidates.fill(reserved, group, *shown.held);
-						reserved.haulQuantity = std::min(quantity, room);
+						reserved.haulQuantity = forGoalAmount({.need = quantity, .carry = room});
 						reserved.status = OptionStatus::Reserved;
 						reserved.reservedBy = holder->colonist;
 						trace.options.push_back(std::move(reserved));
@@ -1013,7 +990,7 @@ namespace ecs {
 					mutable std::optional<uint32_t> room;
 					uint32_t operator()() const {
 						if (!room.has_value()) {
-							room = std::min(want, supply.storageRoom(container, item));
+							room = forGoalAmount({.need = want, .destination = supply.storageRoom(container, item)});
 						}
 						return *room;
 					}
@@ -1139,10 +1116,9 @@ namespace ecs {
 					if (cargo == 0) {
 						continue;
 					}
-					uint32_t quantity = std::min(cargo, supply.available(root.id, kind.item, NeedBasis::Stock));
-					if (storage && quantity > 0) {
-						quantity = std::min(quantity, supply.storageRoom(root.destinationEntity, kind.item));
-					}
+					const uint32_t quantity = carriedAmount(cargo, supply.available(root.id, kind.item, NeedBasis::Stock), storage, [&] {
+						return supply.storageRoom(root.destinationEntity, kind.item);
+					});
 					if (quantity == 0) {
 						continue;
 					}
@@ -1161,9 +1137,11 @@ namespace ecs {
 					option.haulTargetPosition = root.destinationPosition;
 					option.haulGoalId = root.id;
 					option.haulFromInventory = true;
-					if (supply.delivering(root.id, kind.item) && supply.task.haulDestinationId == static_cast<uint64_t>(root.destinationEntity)) {
-						option.gatheringRank = kRankChosenDelivery;
-					}
+					option.gatheringRank = gatheringRank(
+						GatheringLeg::CarryIn,
+						{.deliveryChosen = deliveringTo(supply.task, root.id, kind.item) &&
+										   supply.task.haulDestinationId == static_cast<uint64_t>(root.destinationEntity)}
+					);
 					// Craft and construction deliveries provision an active work order (committed_work); filling
 					// a storage container is stocking, strictly below work orders (opportunistic_work).
 					option.servesActiveWorkOrder = !storage;
@@ -1255,8 +1233,7 @@ namespace ecs {
 				uint32_t containerAsks = 0;
 				if (!clearing && root->owner == GoalOwner::StorageGoalSystem) {
 					const uint32_t spare = supply.storageRoom(root->destinationEntity, goal->yieldDefNameId);
-					const uint32_t carried = supply.cargo(root->id, goal->yieldDefNameId);
-					containerRoom = spare > carried ? spare - carried : 0U;
+					containerRoom = netOfOwnCargo(spare, supply.cargo(root->id, goal->yieldDefNameId));
 					if (containerRoom == 0) {
 						return; // every slot it has left is promised to goods already on their way
 					}
@@ -1287,11 +1264,11 @@ namespace ecs {
 				const bool servesStocking = goal->owner == GoalOwner::StorageGoalSystem;
 				// A cut toward a root the colonist gathers for tops its trip up; one toward a root and item a
 				// known pile also serves waits for the pile to be taken up first.
-				const bool gathering = !clearing && supply.gathersFor(root->id, goal->yieldDefNameId);
+				const bool gathering = !clearing && gathersFor(supply.task, root->id, goal->yieldDefNameId);
 				const bool pileServes = !clearing && std::any_of(offeredPiles.begin(), offeredPiles.end(), [&](const RootItem& pile) {
 					return pile.root == root->id && pile.item == goal->yieldDefNameId;
 				});
-				const int8_t rank = gathering ? kRankFurtherCut : pileServes ? kRankDemotedCut : int8_t{0};
+				const int8_t rank = gatheringRank(GatheringLeg::Cut, {.gathering = gathering, .pileServes = pileServes});
 
 				// One option stands for the goal's sources (a clear's blockers inside its footprint, the same
 				// test the build gate applies, or the harvestables that yield its item), ranked as each would
@@ -1326,12 +1303,12 @@ namespace ecs {
 				bool tooLittleRoom = false;
 				bool tooLittleContainerRoom = false;
 				for (HarvestSource& source : harvestables) {
-					const uint32_t fullCut = std::min(source.def->capabilities.harvestable->amountMax, want);
-					if (gathering && room < fullCut) {
+					const uint32_t mostPerCut = source.def->capabilities.harvestable->amountMax;
+					if (gathering && room < forGoalAmount({.need = want, .source = mostPerCut})) {
 						tooLittleRoom = true;
 						continue;
 					}
-					if (containerRoom < std::min(source.def->capabilities.harvestable->amountMax, containerAsks)) {
+					if (containerRoom < forGoalAmount({.need = containerAsks, .source = mostPerCut})) {
 						tooLittleContainerRoom = true;
 						continue;
 					}
@@ -2796,8 +2773,8 @@ namespace ecs {
 				}
 				// A haul is chosen only when its deposit leg can route too. Every source of a fetch delivers to
 				// the same place, so none of the others is tried.
-				if (option.taskType == TaskType::Haul && option.haulTargetPosition.has_value() && option.haulTargetPosition != option.targetPosition &&
-					!canTake(0, *option.haulTargetPosition)) {
+				if (option.taskType == TaskType::Haul && option.haulTargetPosition.has_value() &&
+					!destinationReachable(*option.haulTargetPosition, option.targetPosition, [&](glm::vec2 destinationPosition) { return canTake(0, destinationPosition); })) {
 					failsEverySource = true;
 					return OptionStatus::NoSource;
 				}
