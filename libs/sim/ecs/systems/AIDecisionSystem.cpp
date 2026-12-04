@@ -3898,8 +3898,11 @@ namespace ecs {
 			if (!record) {
 				return;
 			}
+			// A record the interrupted task was keeping (an order's chain carrying goods of its own) ends here: one
+			// record is kept, so its cargo is abandoned, not overwritten.
 			if (task.suspended) {
 				m_claims.retire(task.suspended->instanceId);
+				task.abandonSuspended();
 			}
 			task.suspended = std::move(record);
 			m_claims.suspend(entity, task);
@@ -3963,9 +3966,11 @@ namespace ecs {
 				}
 				if (dropped->quantity > 0) {
 					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, position.value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
-					// What went to the ground is the task's cargo first: its claims shrink by it, so the task's end
-					// does not note those units as abandoned and set down as many again from what was his own.
-					cargoGone(task, itemId, dropped->quantity);
+					// Units of an item are alike, so what went to the ground counts as the task's cargo first, up to
+					// the cargo its claims carry and no further: the claims shrink by that much, so the task's end
+					// does not note those units as abandoned and set down as many again from what was his own, and
+					// what the task has still to lift stays claimed.
+					cargoGone(task, itemId, std::min(dropped->quantity, taskCargo(task)));
 				}
 			}
 		}
@@ -3975,14 +3980,15 @@ namespace ecs {
 		if (task.abandoned.empty()) {
 			return;
 		}
-		// The list is taken off the task first: setting goods down calls out, and nothing it does may touch the list
-		// being walked.
-		const std::vector<AbandonedCargo> abandoned = std::exchange(task.abandoned, {});
-		const auto*						  standing = world->getComponent<Position>(entity);
+		// With nowhere to set goods down the notes stay on the task.
+		const auto* standing = world->getComponent<Position>(entity);
 		if (standing == nullptr) {
 			return;
 		}
 		const glm::vec2 position = standing->value;
+		// The list is taken off the task before it is walked: setting goods down calls out, and nothing it does may
+		// touch the list being walked.
+		const std::vector<AbandonedCargo> abandoned = std::exchange(task.abandoned, {});
 		for (const AbandonedCargo& cargo : abandoned) {
 			// Only a tool is set down. Food stays his, as provisions, and anything else stays carried: the carry-in
 			// offers it to whichever root wants it.

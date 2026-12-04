@@ -1852,6 +1852,76 @@ namespace ecs::test {
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
 	}
 
+	// A haul on its way to lift one more axe carries one a gathering handed it, in his pack, and his own axe is in his
+	// hand, with belt and pack full when a meal needs his hands. One axe goes to the ground and one stays on him:
+	// units of an item are alike, so he has the one he had, and the one lifted for the storage container is a pile it
+	// can ask for.
+	TEST_F(EquipmentTest, AnInterruptionDropsOneOfHisOwnAxeAndAHandedOverOne) {
+		makeAxeStorageContainer();
+		colonist = createColonist({0.0F, 0.0F});
+		Task&	   task = *getTask(colonist);
+		Inventory& inventory = *world->getComponent<Inventory>(colonist);
+		ASSERT_EQ(inventory.addItem("Axe", 1), 1U);
+		ASSERT_TRUE(inventory.pickUp("Axe"));
+		registerTool("Hammer", 1);
+		ASSERT_TRUE(inventory.stowToBelt("Hammer"));
+		ASSERT_TRUE(inventory.stowToBelt("Hammer"));
+		inventory.addItem("Berry", 1);
+		inventory.maxCapacity = inventory.usedSlots();
+
+		task.type = TaskType::Haul;
+		task.state = TaskState::Moving;
+		task.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
+		task.claimSeq = task.instanceId;
+		task.haulItemDefNameId = axeId;
+		task.haulGoalId = axeGoal;
+		task.haulDestinationId = static_cast<uint64_t>(container);
+		task.haulQuantity = 2;
+		task.haulSourcePosition = kPilePos;
+		task.haulTargetPosition = kContainerPos;
+		task.targetPosition = kPilePos;
+		ASSERT_TRUE(task.claims.push(Claim::sourceQuantity(TargetKind::WorldKey, hashWorldEntity(kPilePos, axeId), axeId, 1)));
+		ASSERT_TRUE(task.claims.push(Claim::inbound(static_cast<uint64_t>(container), axeId, 2)));
+		ASSERT_TRUE(task.claims.push(Claim::inFlight(axeGoal, axeId, 2)));
+		ASSERT_EQ(taskCargo(task), 1U);
+		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+
+		decide(colonist);
+		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		EXPECT_EQ(dropped("Axe"), 1U);
+		decide(colonist);
+		EXPECT_EQ(dropped("Axe"), 1U) << "no second axe follows it";
+		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
+	}
+
+	// Interrupted by a need while it keeps a record of an axe and its own task carries a hammer for the storage
+	// container, he keeps one record, the hammer's. The axe's is abandoned and the axe set down, not overwritten and
+	// left among his own.
+	TEST_F(EquipmentTest, ARecordReplacedByAnotherIsAbandonedNotOverwritten) {
+		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand));
+		ASSERT_NO_FATAL_FAILURE(interruptWithANeed());
+		Task&		   task = *getTask(colonist);
+		const uint32_t hammerId = registerTool("Hammer", 1);
+		world->getComponent<StorageConfiguration>(container)->addRule(StorageRule{.defName = "Hammer", .category = assets::ItemCategory::Tool});
+		ASSERT_EQ(world->getComponent<Inventory>(colonist)->addItem("Hammer", 1), 1U);
+		ASSERT_NO_FATAL_FAILURE(carriesForTheContainer(hammerId, 1));
+		task.state = TaskState::Moving;
+		task.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
+		task.claimSeq = task.instanceId;
+		world->getComponent<Action>(colonist)->clear();
+		const uint64_t axeRecord = task.suspended->instanceId;
+
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
+		ASSERT_TRUE(task.suspended.has_value());
+		EXPECT_EQ(task.suspended->itemDefNameId, hammerId);
+		EXPECT_NE(task.suspended->instanceId, axeRecord);
+		decide(colonist);
+		EXPECT_EQ(dropped("Axe"), 1U) << "the axe the replaced record carried";
+		EXPECT_EQ(dropped("Hammer"), 0U);
+		EXPECT_EQ(axesCarried(), 1U) << "his own axe stays with him";
+	}
+
 	// Cargo of two items whose claims end before the AI settles them is all noted, and a task that carries some of it
 	// on nets out only that.
 	TEST_F(ChainClaimsTest, AbandonedCargoOfTwoItemsIsAllNoted) {

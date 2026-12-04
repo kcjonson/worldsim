@@ -316,7 +316,10 @@ tools):
 The claims name only cargo the colonist holds. Units that leave him while the task lives come off its
 Inbound and In-flight at once (`cargoGone`): what a deposit put in, and what an interruption put away
 or dropped from his hands. So a unit already delivered or already on the ground is never noted as
-well, which would set down as many again from what was his own.
+well, which would set down as many again from what was his own. Units of an item are alike, so what an
+interruption drops counts as the task's cargo first, up to the cargo its claims carry and no further:
+a colonist who held one of his own and one for a root, and had one dropped, keeps one as his own and
+leaves one as a pile, whichever hand or slot each was in.
 
 Cargo that goes on under other claims is not abandoned. A gathering's next leg and a carry-in that
 adopts a record take the cargo on: the old task's or the record's cargo is noted, and what the new
@@ -815,7 +818,9 @@ created only when the interrupting selection is a need task:
   record.
 - If the colonist keeps the goods (stowed, or the need does not use hands), the interrupted work
   becomes the suspended record: its instance id, claim sequence, root goal, item, and claims
-  rewritten to Inbound and In-flight for the goods held (nothing on sources not yet reached).
+  rewritten to Inbound and In-flight for the goods held (nothing on sources not yet reached). A colonist
+  keeps one record: one the interrupted task was itself keeping is abandoned, its cargo settled as
+  cargo whose delivery ended.
 - If it puts the goods away or drops them, no record is kept. A dropped pile is an ordinary new source
   with no claims; anyone can haul it, the original colonist included. No ownership.
 
@@ -1202,6 +1207,13 @@ Behaviour the code has that no doc should promise otherwise, kept here until fix
 - Making room to eat with both hands full and only a tool a suspended record carries left to move puts
   that tool on the belt, where the record loses count of it: the delivery is lost and the tool stays
   with the colonist as its own.
+- Before its take, a chain's Inbound is sized from its plan, and a take step that claims only Use leaves
+  no SourceQuantity to subtract from it. For a tool or food the creature already owns, `carriedForChain`
+  then reads its own as the cargo: the take is skipped as already held and the put deposits its own. No
+  shipped work entry reaches this for a tool.
+- An interruption that needs free hands drops a two-hand armful whole (`Inventory::putDown` clears the
+  mirrored stack), so a two-hand tool of the colonist's own in the same armful as one carried for a root
+  goes to the ground with it. No two-hand tool ships.
 
 ---
 
