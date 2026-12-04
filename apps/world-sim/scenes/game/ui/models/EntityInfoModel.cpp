@@ -224,13 +224,19 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		}
 	}
 
-	// Handle NoSelection -> hide panel. A RoomSelection whose room vanished resolves
-	// to no room above (isRoom cleared, no record) and matches none of the content
-	// arms below; treat it like NoSelection so the panel clears rather than showing
-	// a stale room. Same for a pile hauled down to nothing.
-	const bool roomVanished = std::holds_alternative<RoomSelection>(selection) && !isRoom;
-	const bool pileVanished = std::holds_alternative<ResourcePileSelection>(selection) && !isPile;
-	if (std::holds_alternative<NoSelection>(selection) || roomVanished || pileVanished) {
+	// Handle NoSelection -> hide panel. A selection whose thing is gone (a colonist, station, or
+	// furniture destroyed, a pile hauled down to nothing, a wall, opening, or foundation removed
+	// by a demolish, a cancel, or a cut, a room whose wall went) resolves to none of the content
+	// arms below; treat it like NoSelection so the panel clears rather than showing the stale one.
+	const bool vanished = (std::holds_alternative<ColonistSelection>(selection) && !isColonist) ||
+						  (std::holds_alternative<CraftingStationSelection>(selection) && !isStation) ||
+						  (std::holds_alternative<FurnitureSelection>(selection) && !isFurniture) ||
+						  (std::holds_alternative<ResourcePileSelection>(selection) && !isPile) ||
+						  (std::holds_alternative<WallSegmentSelection>(selection) && !isWallSegment) ||
+						  (std::holds_alternative<OpeningSelection>(selection) && !isOpening) ||
+						  (std::holds_alternative<FoundationSelection>(selection) && !isFoundation) ||
+						  (std::holds_alternative<RoomSelection>(selection) && !isRoom);
+	if (std::holds_alternative<NoSelection>(selection) || vanished) {
 		if (visible) {
 			visible = false;
 			cachedSelection.update(selection);

@@ -147,10 +147,14 @@ namespace construction {
 	// for Ok. Matches the terse phrasing the design spec shows near the cursor.
 	[[nodiscard]] std::string validationReason(ValidationCode code);
 
-	// Whether the full-thickness band of centre line a->b (integer mm) lies wholly inside `ring`, the rule
-	// that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
-	[[nodiscard]] bool
-	bandContainedInRing(const geometry::Vec2i64& a, const geometry::Vec2i64& b, std::int64_t halfThickMm, const geometry::Ring& ring);
+	// Whether the full-thickness band of the centre line from `start` to `end` (integer mm) lies wholly inside
+	// `ring`, the rule that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
+	[[nodiscard]] bool bandContainedInRing(
+		const geometry::Vec2i64& start,
+		const geometry::Vec2i64& end,
+		std::int64_t			 halfThicknessMillimeters,
+		const geometry::Ring&	 ring
+	);
 
 	// Fewer points than this clicked back on the start is a back-track, not a loop.
 	inline constexpr std::size_t kMinClosingWallChainPoints = 3;
@@ -320,7 +324,7 @@ namespace construction {
 		[[nodiscard]] bool bandContainedInFoundation(
 			const geometry::Vec2i64& a,
 			const geometry::Vec2i64& b,
-			std::int64_t			 halfThickMm,
+			std::int64_t			 halfThicknessMillimeters,
 			FoundationId			 host
 		) const;
 

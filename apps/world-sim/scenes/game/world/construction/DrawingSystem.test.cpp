@@ -12,10 +12,11 @@
 #include <construction/ConstructionValidator.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/RoomDetection.h>
-#include <construction/WallHostTestSupport.h>
+#include <construction/WallHostInvariant.test.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Packaged.h>
+#include <ecs/components/ResourceStack.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Transform.h>
@@ -1955,6 +1956,185 @@ TEST_F(DrawingCutTest, AnAdditionToASuppliedBlueprintIsStillRefused) {
 	EXPECT_TRUE(drawing->status().valid) << "a cut from it is fine: " << drawing->status().message;
 }
 
+namespace {
+	// A wall segment of `world` joining exactly these two ends, whichever way round.
+	construction::SegmentId segmentBetween(const construction::ConstructionWorld& world, glm::vec2 from, glm::vec2 to) {
+		const geometry::Vec2i64 first = geometry::quantize(Foundation::Vec2{from.x, from.y});
+		const geometry::Vec2i64 second = geometry::quantize(Foundation::Vec2{to.x, to.y});
+		for (const construction::WallSegment& segment : world.segments()) {
+			const geometry::Vec2i64 start = world.getVertex(segment.v0)->pos;
+			const geometry::Vec2i64 end = world.getVertex(segment.v1)->pos;
+			if ((start == first && end == second) || (start == second && end == first)) {
+				return segment.id;
+			}
+		}
+		return construction::kInvalidSegment;
+	}
+} // namespace
+
+// An L chain whose short leg the cut takes: the long leg stays, untouched, its door at the same place
+// along it, and every wall left is on its host.
+TEST_F(DrawingCutTest, ACutTakesOneLegOfAnLAndKeepsTheOther) {
+	const construction::FoundationId target = blueprintFloor();
+	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 2.0F}, {3.0F, 2.0F}, {3.0F, 7.0F}}, "Wood", "Standard", target, false).committed, 2);
+	const construction::SegmentId shortLeg = segmentBetween(drawing->world(), {1.0F, 2.0F}, {3.0F, 2.0F});
+	const construction::SegmentId longLeg = segmentBetween(drawing->world(), {3.0F, 2.0F}, {3.0F, 7.0F});
+	ASSERT_NE(shortLeg, construction::kInvalidSegment);
+	ASSERT_NE(longLeg, construction::kInvalidSegment);
+	const construction::OpeningId door = drawing->devCommitOpening(longLeg, 0.6F, "Door", false);
+	ASSERT_NE(door, construction::kInvalidOpening);
+	const float doorAlong = drawing->world().getOpening(door)->t;
+
+	const auto outcome = drawing->applyModify(target, {{0.0F, 1.0F}, {2.0F, 1.0F}, {2.0F, 3.0F}, {0.0F, 3.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	EXPECT_EQ(drawing->world().getSegment(shortLeg), nullptr);
+	ASSERT_NE(drawing->world().getSegment(longLeg), nullptr);
+	ASSERT_NE(drawing->world().getOpening(door), nullptr);
+	EXPECT_EQ(drawing->world().getOpening(door)->segment, longLeg);
+	EXPECT_EQ(drawing->world().getOpening(door)->t, doorAlong);
+	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
+}
+
+// A T: the bar is split at the stem. The cut takes the bar's west half and keeps the east half and the
+// stem, which now meet at a corner; a window on the east half stays at the same place along it.
+TEST_F(DrawingCutTest, ACutTakesOneHalfOfATsBarAndKeepsTheRest) {
+	const construction::FoundationId target = blueprintFloor();
+	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 5.0F}, {5.0F, 5.0F}}, "Wood", "Standard", target, false).committed, 1);
+	drawing->devCommitWalls({{3.0F, 5.0F}, {3.0F, 7.5F}}, "Wood", "Standard", target, false);
+	ASSERT_EQ(drawing->world().segments().size(), 3U) << "the stem and the bar's two halves";
+	const construction::SegmentId westHalf = segmentBetween(drawing->world(), {1.0F, 5.0F}, {3.0F, 5.0F});
+	const construction::SegmentId eastHalf = segmentBetween(drawing->world(), {3.0F, 5.0F}, {5.0F, 5.0F});
+	const construction::SegmentId stem = segmentBetween(drawing->world(), {3.0F, 5.0F}, {3.0F, 7.5F});
+	ASSERT_NE(westHalf, construction::kInvalidSegment) << "the bar is split at the stem";
+	ASSERT_NE(eastHalf, construction::kInvalidSegment);
+	ASSERT_NE(stem, construction::kInvalidSegment);
+	const construction::OpeningId window = drawing->devCommitOpening(eastHalf, 0.5F, "Window", false);
+	ASSERT_NE(window, construction::kInvalidOpening);
+
+	const auto outcome = drawing->applyModify(target, {{0.0F, 4.0F}, {2.0F, 4.0F}, {2.0F, 6.0F}, {0.0F, 6.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	EXPECT_EQ(drawing->world().getSegment(westHalf), nullptr);
+	EXPECT_NE(drawing->world().getSegment(eastHalf), nullptr);
+	EXPECT_NE(drawing->world().getSegment(stem), nullptr);
+	EXPECT_EQ(drawing->world().segments().size(), 2U);
+	ASSERT_NE(drawing->world().getOpening(window), nullptr);
+	EXPECT_EQ(drawing->world().getOpening(window)->t, 0.5F);
+	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
+}
+
+// A blueprint waiting for materials holds what a 48 m2 floor needs. Cut to 48 m2, what it holds meets the
+// need, nothing drops, and the next construction pass moves it on to building and bares its site: a pile
+// lying on the floor is moved off it.
+TEST_F(DrawingCutTest, ACutThatLeavesTheDeliveriesEnoughStartsTheBuildOnTheNextPass) {
+	const construction::FoundationId target = blueprintFloor();
+	ecs::StructureBlueprint&		 site = siteOf(target);
+	site.phase = ecs::StructureBlueprint::BuildPhase::AwaitingMaterials;
+	site.delivered = {{"Wood", requiredFor(48.0F)}};
+	ASSERT_FALSE(site.materialsComplete());
+	const ecs::EntityID pile = seen.world.createEntity();
+	seen.world.addComponent<ecs::Position>(pile, ecs::Position{{2.0F, 6.0F}});
+	seen.world.addComponent<ecs::ResourceStack>(pile, ecs::ResourceStack{5});
+	seen.world.addComponent<ecs::Appearance>(pile, ecs::Appearance{.defName = "Wood"});
+
+	const auto outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	EXPECT_TRUE(site.materialsComplete());
+	EXPECT_TRUE(drops.empty()) << "it holds no more than the smaller floor needs";
+	EXPECT_EQ(site.phase, ecs::StructureBlueprint::BuildPhase::AwaitingMaterials);
+
+	auto& constructionSystem = seen.world.getSystem<ecs::ConstructionSystem>();
+	// It passes every 30 frames: two passes.
+	for (int frame = 0; frame < 60; ++frame) {
+		constructionSystem.update(0.016F);
+	}
+	EXPECT_EQ(site.phase, ecs::StructureBlueprint::BuildPhase::UnderConstruction);
+	EXPECT_FALSE(seen.world.isAlive(pile)) << "the pile on the floor is moved off it";
+	ASSERT_EQ(drops.size(), 1U);
+	EXPECT_EQ(drops.front().quantity, 5U);
+	const ecs::FootprintBounds footprint{drawing->world().get(target)->ring};
+	EXPECT_FALSE(footprint.contains(drops.front().at));
+}
+
+// A cut on a floor being built keeps its goal tree, so the builders' claims on it stay good: the same
+// umbrella, at the new site, with the spots of the smaller ring, all on what is left.
+TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
+	const construction::FoundationId target = blueprintFloor();
+	ecs::StructureBlueprint&		 site = siteOf(target);
+	site.delivered = site.required;
+	site.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+	auto& constructionSystem = seen.world.getSystem<ecs::ConstructionSystem>();
+	// It passes every 30 frames: two passes.
+	for (int frame = 0; frame < 60; ++frame) {
+		constructionSystem.update(0.016F);
+	}
+	const ecs::EntityID siteEntity = drawing->world().get(target)->entity;
+	const auto*			umbrella = ecs::GoalTaskRegistry::Get().getGoalByDestination(siteEntity);
+	ASSERT_NE(umbrella, nullptr);
+	ASSERT_EQ(umbrella->status, ecs::GoalStatus::Available);
+	const uint64_t	  umbrellaId = umbrella->id;
+	const std::size_t spotsBefore = umbrella->builderSpots.size();
+
+	const auto outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	const auto* followed = ecs::GoalTaskRegistry::Get().getGoalByDestination(siteEntity);
+	ASSERT_NE(followed, nullptr);
+	EXPECT_EQ(followed->id, umbrellaId) << "the same umbrella";
+	EXPECT_LT(followed->builderSpots.size(), spotsBefore);
+	EXPECT_FALSE(followed->builderSpots.empty());
+	const ecs::FootprintBounds footprint{drawing->world().get(target)->ring};
+	for (const glm::vec2 spot : followed->builderSpots) {
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << spot.x << ", " << spot.y << ") is off what is left";
+	}
+	const auto* position = seen.world.getComponent<ecs::Position>(siteEntity);
+	EXPECT_EQ(followed->destinationPosition, position->value);
+}
+
+// A cut hovered on a blueprint being built, which is built before the click: the click is refused and
+// nothing lands, neither a cut nor the removed piece as an extension of the built floor.
+TEST_F(DrawingCutTest, ACutHoveredOnABlueprintBuiltBeforeTheClickPlacesNothing) {
+	const construction::FoundationId target = blueprintFloor();
+	ecs::StructureBlueprint&		 site = siteOf(target);
+	site.delivered = site.required;
+	site.phase = ecs::StructureBlueprint::BuildPhase::UnderConstruction;
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
+	hover({8.0F, 4.0F});
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+
+	site.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+	ASSERT_TRUE(drawing->world().setState(target, construction::FoundationState::Built));
+	click({8.0F, 4.0F});
+	EXPECT_EQ(lastToast(), "Can't modify foundation: built foundations can't be cut yet");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_EQ(drawing->world().foundations().size(), 1U) << "no extension";
+	EXPECT_EQ(drawing->world().pendingExtensionOf(target), construction::kInvalidFoundation);
+}
+
+// The cut's commit reads the target's blueprint, which the snap memo's key does not cover: a demolish order
+// given after the last move refuses the cut on the next move at the same spot, and the click after it
+// places no point and cuts nothing.
+TEST_F(DrawingCutTest, AnOrderOnTheBlueprintAfterAMoveRefusesTheCutOnTheNext) {
+	const construction::FoundationId target = blueprintFloor();
+	siteOf(target).delivered = {{"Wood", 1}};
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
+	hoverFreeform({8.0F, 4.0F});
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	const std::uint64_t evaluations = drawing->snapEvaluationCount();
+
+	siteOf(target).demolishing = true;
+	hoverFreeform({8.0F, 4.0F});
+	EXPECT_EQ(drawing->snapEvaluationCount(), evaluations);
+	EXPECT_FALSE(drawing->previewVerdict().valid);
+	EXPECT_EQ(drawing->status().message, "being demolished");
+	place({{8.0F, 4.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 2);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_EQ(lastToast(), "Can't modify foundation: being demolished");
+}
+
 // The strip's words: counts with their plurals, openings by type in the order of their names.
 TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	construction::ConstructionWorld world;
@@ -1974,6 +2154,9 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 		world.addOpening(wall.id, 0.8F, "Door", "Wood")
 	};
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 window");
+	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.65F, "SlidingDoor", "Wood"));
+	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 sliding door, 1 window")
+		<< "a name of two words reads as two";
 	cut.subtract = false;
 	EXPECT_TRUE(world_sim::cutTakesText(cut, world).empty()) << "an addition takes nothing";
 	EXPECT_TRUE(world_sim::cutTakesText(construction::FoundationModifyResult{.subtract = true}, world).empty());

@@ -1,6 +1,5 @@
 #include "scenes/game/world/construction/DrawingStatusHint.h"
 
-#include <algorithm>
 #include <cctype>
 #include <map>
 
@@ -67,6 +66,22 @@ namespace world_sim {
 		return hint;
 	}
 
+	namespace {
+		// The opening type's name as the panel shows it ("Door", "SlidingDoor"), in lower-case words for a
+		// count in a sentence ("door", "sliding door").
+		std::string openingTypeWords(const std::string& typeName) {
+			std::string words;
+			for (std::size_t index = 0; index < typeName.size(); ++index) {
+				const auto character = static_cast<unsigned char>(typeName[index]);
+				if (index > 0 && std::isupper(character) != 0 && std::islower(static_cast<unsigned char>(typeName[index - 1])) != 0) {
+					words += ' ';
+				}
+				words += static_cast<char>(std::tolower(character));
+			}
+			return words;
+		}
+	} // namespace
+
 	std::string cutTakesText(const construction::FoundationModifyResult& result, const construction::ConstructionWorld& world) {
 		if (!result.subtract || result.takenWalls.empty()) {
 			return {};
@@ -78,11 +93,7 @@ namespace world_sim {
 		std::map<std::string, std::size_t> openingsByType;
 		for (const construction::OpeningId id : result.takenOpenings) {
 			if (const construction::Opening* opening = world.getOpening(id)) {
-				std::string type = opening->type;
-				std::transform(type.begin(), type.end(), type.begin(), [](unsigned char character) {
-					return static_cast<char>(std::tolower(character));
-				});
-				++openingsByType[type];
+				++openingsByType[openingTypeWords(opening->type)];
 			}
 		}
 		for (const auto& [type, count] : openingsByType) {

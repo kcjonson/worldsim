@@ -3,7 +3,7 @@
 #include "ConstructionWorld.h"
 #include "OpeningGeometry.h"
 #include "SnapEngine.h"
-#include "WallHostTestSupport.h"
+#include "WallHostInvariant.test.h"
 
 #include "../ecs/components/StructureBlueprint.h"
 
@@ -1638,6 +1638,28 @@ TEST_F(FoundationModifyValidation, ACutTakesTheWallsItWouldLeaveOutsideWithTheir
 	EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world));
 	EXPECT_NE(world.getSegment(kept.id), nullptr);
 	EXPECT_EQ(world.openings().size(), 1U) << "the kept wall's door";
+}
+
+// Standard Wood is 0.2 m thick: a band whose face lies exactly on the new edge, y = 6, is inside and stays;
+// one whose face reaches a centimetre over it goes.
+TEST_F(FoundationModifyValidation, ABandOnTheNewEdgeStaysAndOneJustOverItGoes) {
+	const auto onTheEdge = world.commitSegment(mm(7.2F, 6.1F), mm(8.4F, 6.1F), "Wood", "Standard", target, world.version());
+	const auto justOver = world.commitSegment(mm(8.6F, 6.09F), mm(9.8F, 6.09F), "Wood", "Standard", target, world.version());
+	ASSERT_TRUE(onTheEdge.ok() && justOver.ok());
+	const auto cut = modify({{7.0F, 0.0F}, {7.0F, 6.0F}, {10.0F, 6.0F}}, true);
+	ASSERT_TRUE(cut.ok()) << validationReason(cut.validation.code);
+	EXPECT_EQ(cut.takenWalls, std::vector<SegmentId>{justOver.id});
+}
+
+// The band is measured at each wall's own thickness: at the same centre line, 0.12 m off the new edge, a
+// Standard wall (0.1 m to its face) stays and a Heavy one (0.15 m) goes.
+TEST_F(FoundationModifyValidation, EachWallsBandIsMeasuredAtItsOwnThickness) {
+	const auto standard = world.commitSegment(mm(7.2F, 6.12F), mm(8.4F, 6.12F), "Wood", "Standard", target, world.version());
+	const auto heavy = world.commitSegment(mm(8.6F, 6.12F), mm(9.8F, 6.12F), "Wood", "Heavy", target, world.version());
+	ASSERT_TRUE(standard.ok() && heavy.ok());
+	const auto cut = modify({{7.0F, 0.0F}, {7.0F, 6.0F}, {10.0F, 6.0F}}, true);
+	ASSERT_TRUE(cut.ok()) << validationReason(cut.validation.code);
+	EXPECT_EQ(cut.takenWalls, std::vector<SegmentId>{heavy.id});
 }
 
 TEST_F(FoundationModifyValidation, APointJudgesTheChainNotItsCorners) {
