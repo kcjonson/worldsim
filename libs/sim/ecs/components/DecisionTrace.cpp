@@ -125,7 +125,6 @@ namespace ecs {
 				}
 				case TaskType::Build:
 				case TaskType::Deconstruct:
-				case TaskType::Wander:
 				case TaskType::None:
 					break;
 				case TaskType::Chain:

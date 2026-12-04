@@ -88,7 +88,7 @@ namespace ecs {
 			}
 
 			if (!actsOnArrival(task.type)) {
-				// For non-actionable tasks like Wander, just clear when arrived
+				// A task with no action (a player's move order) just clears when arrived
 				task.clear();
 				task.timeSinceEvaluation = 0.0F;
 				continue;

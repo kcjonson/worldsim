@@ -19,6 +19,7 @@
       <behavior id="human/washing"/>
       <behavior id="human/enjoying_nature"/>
       <behavior id="human/temperature"/>
+      <behavior id="common/wandering"/>
       <moodCost need="hunger" cost="25"/>
       <moodCost need="thirst" cost="25"/>
       <moodCost need="energy" cost="20"/>

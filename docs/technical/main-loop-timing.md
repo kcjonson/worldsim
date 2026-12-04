@@ -143,9 +143,9 @@ Conditions, in order:
 | 3 | `NavState::CantFindWayTo` and not `Task::routeFailureDecided` | edge | never: the decision that follows sets `routeFailureDecided` when the task it leaves is still a failed route, so a pick that fails again waits for the interval |
 | 4 | `timeSinceEvaluation >= kReEvalInterval` | timer | never |
 | 5 | a need critical now that wasn't at the last decision (`Task::criticalNeedsAtDecision`, one bit per need), unless the task serves a need that is itself critical | edge | never: the decision records the mask, so a need that stays critical waits for the interval |
-| 6 | a Wander that is Moving with its movement target active | level | the colonist walks a wander leg; a held Wander (movement off: the no-option hold, or a denied or deferred route) does not fire |
+| 6 | a wander (an idle row's chain walking to a place its query drew) that is Moving with its movement target active | level | the colonist walks a wander leg; a wander with movement off (awaiting its route or ground still to be meshed) does not fire |
 
-So a colonist decides every frame with no task (one frame), for the length of every action, and on a walking wander. Everything else runs on the 0.5 s timer: walking to work, a critical need with nothing reachable to serve it, a route that keeps failing, a held wander.
+So a colonist decides every frame with no task (one frame; the no-option hold and a refused start wait for the timer), for the length of every action, and on a walking wander. Everything else runs on the 0.5 s timer: walking to work, a critical need with nothing reachable to serve it, a route that keeps failing, the no-option hold.
 
 What a decision can change while an action runs: only an interruption. `isSameTask` normally keeps the task; a non-interruptable action (eat, drink, toilet) refuses any challenger, a lower tier is refused, and a higher tier, or a same-tier winner that beat the hysteresis margin, switches. A switch leaves the action incomplete.
 

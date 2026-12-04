@@ -221,17 +221,20 @@ TEST_F(SimTermsTest, CurrentTaskMatchesATypeOrATaskGroup) {
 	task().type = ecs::TaskType::Craft;
 	EXPECT_EQ(evaluate("current_task(craft)"), Truth::True);
 	EXPECT_EQ(evaluate("current_task(work)"), Truth::True);
-	EXPECT_EQ(evaluate("current_task(wander)"), Truth::False);
+	EXPECT_EQ(evaluate("current_task(haul)"), Truth::False);
 
-	task().type = ecs::TaskType::Wander;
+	task().type = ecs::TaskType::Haul;
+	EXPECT_EQ(evaluate("current_task(craft)"), Truth::False);
+	EXPECT_EQ(evaluate("current_task(haul)"), Truth::True);
+
+	task().type = ecs::TaskType::None;
 	EXPECT_EQ(evaluate("current_task(work)"), Truth::False);
-	EXPECT_EQ(evaluate("current_task(wander)"), Truth::True);
 }
 
 // current_task takes a chain id, a name whose parts are joined by `/`, and a task group may list it beside task types; a
 // running chain matches its own id and no task type name.
 TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
-	const assets::ConditionConfigLoad load = loadWithMod(R"(<TaskGroup name="pastime">wander human/wash</TaskGroup>)");
+	const assets::ConditionConfigLoad load = loadWithMod(R"(<TaskGroup name="pastime">craft human/wash</TaskGroup>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	const std::vector<std::string> chainIds{"human/drink", "human/wash"};
 	ConditionVocabulary			   vocabulary;
@@ -250,7 +253,7 @@ TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
 	EXPECT_EQ(evaluate("current_task(human/wash)"), Truth::True);
 	EXPECT_EQ(evaluate("current_task(human/drink)"), Truth::False);
 	EXPECT_EQ(evaluate("current_task(pastime)"), Truth::True);
-	EXPECT_EQ(evaluate("current_task(wander)"), Truth::False) << "a running chain matches no task type name";
+	EXPECT_EQ(evaluate("current_task(craft)"), Truth::False) << "a running chain matches no task type name";
 	EXPECT_FALSE(vocabulary.parse("current_task(human/)").ok()) << "a `/` joins two parts";
 }
 

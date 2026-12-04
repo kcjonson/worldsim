@@ -375,6 +375,9 @@ namespace queries {
 			bool hasStorageContainerRows = false;
 			/// A `<from kind>` row naming a mover, whose sightings move no memory version.
 			bool hasMoverRows = false;
+			/// A weighted pick of alike candidates drawn from one `place="around"` row: with no alternates asked, the first
+			/// that survives is the pick.
+			bool drawsToFirstSurvivor = false;
 		};
 
 		/// A remembered definition's terms for one creature and query: its definition-scoped facts weighed,

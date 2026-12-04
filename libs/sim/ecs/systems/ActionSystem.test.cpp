@@ -389,9 +389,18 @@ TEST_F(ActionSystemTest, DoesNotProcessNonArrivedEntities) {
 
 TEST_F(ActionSystemTest, ClearsWanderTaskOnArrival) {
 	auto colonist = createColonist();
+	ChainTarget point;
+	point.kind = ChainTarget::Kind::Place;
+	point.position = world->getComponent<Position>(colonist)->value + glm::vec2{5.0F, 0.0F};
+	point.goal = point.position;
+	ASSERT_EQ(
+		ecs::testing::startChainAt(
+			*world, ecs::testing::shippedEntries(), colonist, "common/wander", 0, {.target = point, .entryKind = ChainEntryKind::Idle}
+		),
+		ChainRun::Running
+	);
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Wander;
 	task->state = TaskState::Arrived;
 
 	world->update(1.0F);

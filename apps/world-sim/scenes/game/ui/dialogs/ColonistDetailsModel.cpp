@@ -268,9 +268,6 @@ namespace world_sim {
 					case ecs::TaskType::Harvest:
 						bioData.currentTask = "Harvesting";
 						break;
-					case ecs::TaskType::Wander:
-						bioData.currentTask = "Wandering";
-						break;
 					case ecs::TaskType::Chain:
 						// A need chain by the need it serves, an order by its label; any other, the option it was started
 						// from, as the decision named it.
@@ -288,7 +285,8 @@ namespace world_sim {
 				}
 			}
 		} else {
-			bioData.currentTask = "Idle";
+			// A reason with no task is the hold with no option ("Waiting for the area to settle").
+			bioData.currentTask = task != nullptr && !task->reason.empty() ? task->reason : "Idle";
 		}
 	}
 
