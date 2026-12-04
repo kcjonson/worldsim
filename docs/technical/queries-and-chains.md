@@ -2697,6 +2697,7 @@ Made in building the placing chain, each matching what colonists did before:
 - 2026-12-04: The target a work option names itself shows Reserved while another holds the use a step of its chain would take on it; the install holds the thing's use, so a thing already at its spot is installed by one colonist, and a thing the creature carries is claimed by nobody.
 - 2026-12-04: A work chain on a packaged thing whose spot the player took away is not held against lower rungs, so a cancelled placement is set down at the decision that sees it.
 - 2026-12-04: An action whose `on` is `packaged` starts only on a packaged thing.
+- 2026-12-04: A running placement is its option only while the thing's spot is the exact one the chain took; a spot moved by any distance is another trip, and a placement whose thing is gone, installed, without a spot, or given another spot is not held against lower rungs. A `carrying` text reads whole whether or not the entry gives a `label`.
 - 2026-12-04: A `have` of a packaged thing is met while the creature carries it, whether or not another has placed it since, so the install lets go of it.
 
 Made in building the placing chain, where colonists differ from before:

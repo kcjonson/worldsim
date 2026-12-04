@@ -892,6 +892,70 @@ namespace ecs::test {
 		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
 	}
 
+	// A placement whose crate is destroyed, or installed by another, before he lifts it is let go at the next decision: he
+	// does not walk on to it or to its spot.
+	TEST_F(ChainClaimsTest, APlacementWhoseCrateIsGoneOrInstalledBeforeTheLiftIsLetGo) {
+		const auto crateAt = [&](glm::vec2 at) {
+			const EntityID crate = world->createEntity();
+			world->addComponent<Position>(crate, Position{at});
+			world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
+			return crate;
+		};
+		const EntityID destroyed = crateAt({3.0F, 0.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		world->destroyEntity(destroyed);
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged")) << "its crate destroyed";
+
+		const EntityID installed = crateAt({3.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		world->removeComponent<Packaged>(installed);
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "place_packaged")) << "its crate installed by another";
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+	}
+
+	// A crate given another spot while he carries it is installed at the new spot, a move of a quarter metre included; a
+	// move of several metres sends him there too, never to the spot he set out for.
+	TEST_F(ChainClaimsTest, ACrateGivenAnotherSpotWhileCarriedIsInstalledAtTheNewSpot) {
+		const glm::vec2 itemPos{3.0F, 0.0F};
+		const auto		carried = [&](glm::vec2 spot) {
+			 const EntityID crate = world->createEntity();
+			 world->addComponent<Position>(crate, Position{itemPos});
+			 world->addComponent<Appearance>(crate, Appearance{"Crate", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+			 world->addComponent<Packaged>(crate, Packaged{.targetPosition = spot});
+			 return crate;
+		};
+		const EntityID nudged = carried({8.0F, 0.0F});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		act(colonist, itemPos);
+		ASSERT_EQ(placingLeg(colonist), 1U);
+		const glm::vec2 nudgedSpot{8.25F, 0.0F};
+		world->getComponent<Packaged>(nudged)->targetPosition = nudgedSpot;
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.position, nudgedSpot);
+		act(colonist, nudgedSpot);
+		EXPECT_FALSE(world->hasComponent<Packaged>(nudged));
+		EXPECT_EQ(world->getComponent<Position>(nudged)->value, nudgedSpot) << "installed at the new spot, not a quarter metre off";
+
+		world->getComponent<Position>(colonist)->value = {0.0F, 0.0F};
+		const EntityID moved = carried({8.0F, 0.0F});
+		decide(colonist);
+		act(colonist, itemPos);
+		ASSERT_EQ(placingLeg(colonist), 1U);
+		world->getComponent<Packaged>(moved)->targetPosition = glm::vec2{8.0F, 5.0F};
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.position, glm::vec2(8.0F, 5.0F));
+		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, glm::vec2(8.0F, 5.0F));
+	}
+
 	// A placement's goal follows the spot the player gives its thing, and its option does not rise with the goal's age.
 	TEST_F(ChainClaimsTest, APlacementFollowsItsThingsSpotAndDoesNotAge) {
 		const EntityID crate = world->createEntity();

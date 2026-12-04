@@ -304,6 +304,9 @@ struct ChainOffer {
 	bool carriesIn = false;
 	/// A work option rises within its rung with its goal's age; a work entry with `ages="false"` does not.
 	bool ages = true;
+	/// Its destination is the spot a player gave a packaged thing: the running chain is this option only while it
+	/// walks to that very spot, so a spot moved by any distance is another trip.
+	bool exactDestination = false;
 	/// The needs it serves, a bit per slot of the colonist's need list.
 	NeedMask needs = 0;
 	/// The first step's target the decision resolved, and a work option's source and destination.
@@ -454,6 +457,9 @@ public:
 
 	/// The card text of the work entry whose chain `task` runs; none for any other task, or an entry that gives none.
 	[[nodiscard]] const std::string* workCardOf(const Task& task) const;
+
+	/// `task` runs a work entry whose chain installs (a placement).
+	[[nodiscard]] bool installsWork(const Task& task) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -708,12 +714,15 @@ private:
 		uint8_t claimsOnSource = 0;
 		/// The claim kinds the steps acting on the option's target name, as bits of assets::ClaimKind.
 		uint8_t claimsOnTarget = 0;
+		/// A step of its chain, or of a chain it runs, installs: it places a packaged thing.
+		bool installs = false;
 		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
 		/// thing), else its category's label.
 		const char* label = "";
 		const char* carrying = "";
-		/// The option reads as its text whole, the entry giving it.
+		/// The option reads as its text whole, the entry giving it: `label`, and `carrying` while he carries the thing.
 		bool wholeLabel = false;
+		bool wholeCarrying = false;
 	};
 
 	/// One chain a deciding colonist's seeking needs name, and the needs that name it.

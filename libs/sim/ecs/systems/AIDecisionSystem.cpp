@@ -98,15 +98,16 @@ namespace ecs {
 				   atItem(task.haulDestinationId);
 		}
 
-		/// Whether `task` is work on a packaged thing the player has taken its spot from: no work is left to hold the chain
-		/// to.
-		[[nodiscard]] bool placementWithdrawn(World& world, const Task& task) {
-			if (task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work) {
+		/// Whether `task`, a placement (`installs`: a work chain whose entry installs), places a thing that no longer waits for
+		/// the spot the chain took: gone, installed, its spot taken away by the player, or given another spot. No work is
+		/// left to hold the chain to.
+		[[nodiscard]] bool placementWithdrawn(World& world, const Task& task, bool installs) {
+			if (!installs || task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work) {
 				return false;
 			}
 			const EntityID thing = task.chain.target.entity;
 			const auto*	   packaged = thing != kInvalidEntity && world.isAlive(thing) ? world.getComponent<Packaged>(thing) : nullptr;
-			return packaged != nullptr && !packaged->targetPosition.has_value();
+			return packaged == nullptr || !packaged->targetPosition.has_value() || *packaged->targetPosition != task.chain.destination.position;
 		}
 
 		/// The installed item a task aiming at `target` uses from its use areas (a parts item stands exactly there); null
@@ -2024,7 +2025,7 @@ namespace ecs {
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool unofferedChainHolds =
 					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task) &&
+					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {

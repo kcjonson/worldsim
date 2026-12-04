@@ -265,6 +265,7 @@ namespace ecs::test {
   <query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
   <query id="cut_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
   <work id="carry_sticks_in" goal="root" source="carried" category="hauling" rung="opportunistic_work"><chain id="test/deliver_carried"/></work>
+  <work id="bring_package" goal="place_packaged" category="hauling" rung="opportunistic_work" carrying="Bringing {}"><chain id="place"/></work>
 </colonyWork>)";
 
 		constexpr std::string_view kThoughts = R"(
@@ -1650,6 +1651,27 @@ namespace ecs::test {
 		ASSERT_NE(harvest, options.end()) << "the hand-written cut was offered";
 		EXPECT_EQ(harvest->status, OptionStatus::Regrowing);
 		EXPECT_TRUE(running(colonist, "stroll")) << "the idle row below it was offered, reached, and taken";
+	}
+
+	// An entry giving its carrying text and no label reads that text whole while the thing is carried, its `{}` filled.
+	TEST_F(ChainWorkTest, ACarryingTextWithNoLabelReadsWholeWhileCarried) {
+		const EntityID colonist = createTester();
+		const EntityID crate = world->createEntity();
+		world->addComponent<Position>(crate, Position{{0.0F, 0.0F}});
+		world->addComponent<Appearance>(crate, Appearance{"Crate"});
+		world->addComponent<Packaged>(crate, Packaged{.targetPosition = glm::vec2{6.0F, 0.0F}, .beingCarried = true});
+		inventory(colonist).carryingPackagedEntity = static_cast<uint64_t>(crate);
+		GoalTask placement;
+		placement.type = GoalType::PlacePackaged;
+		placement.owner = GoalOwner::BuildGoalSystem;
+		placement.destinationEntity = crate;
+		placement.destinationPosition = {6.0F, 0.0F};
+		const uint64_t goal = GoalTaskRegistry::Get().createGoal(std::move(placement));
+		world->update(kTick);
+		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
+		const auto	bring = std::ranges::find(options, goal, &EvaluatedOption::chainGoalId);
+		ASSERT_NE(bring, options.end());
+		EXPECT_EQ(describeOption(*world, *bring), "Bringing Crate");
 	}
 
 #ifdef DEVELOPMENT_BUILD

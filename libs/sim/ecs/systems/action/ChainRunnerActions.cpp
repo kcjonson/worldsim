@@ -91,8 +91,8 @@ namespace ecs {
 			}
 		}
 		// An action that works on a packaged thing starts on nothing else, so a chain naming it never takes a plain item.
-		const std::optional<assets::ActionTarget>& on = chainWiring.library->actions[handle.index].on;
-		if (on.has_value() && on->kind == assets::ActionTarget::Kind::Packaged &&
+		const std::optional<assets::ActionTarget>& worksOn = chainWiring.library->actions[handle.index].on;
+		if (worksOn.has_value() && worksOn->kind == assets::ActionTarget::Kind::Packaged &&
 			(target.entity == kInvalidEntity || !world->hasComponent<Packaged>(target.entity))) {
 			LOG_DEBUG(Engine, "[Chain] %s works on a packaged thing, and its target is none", chainWiring.library->actions[handle.index].id.c_str());
 			return DoStart::Refused;
