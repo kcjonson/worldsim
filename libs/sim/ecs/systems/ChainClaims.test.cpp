@@ -3,23 +3,8 @@
 // test drives the two systems one at a time, so it can read the claims between stages; every AI
 // update here also runs the development-build validator, which aborts on a violation.
 
-#include "AIDecisionSystem.h"
-#include "ShippedPriorityConfig.test.h"
-#include "ActionSystem.h"
 #include "ChainClaims.h"
-#include "ChainWiring.test.h"
-#include "CollisionSystem.h"
 #include "../ColonyMembership.h"
-#include "ColonyGoalWork.h"
-#include "CraftingGoalSystem.h"
-#include "FootprintRectangle.test.h"
-#include "MovementSystem.h"
-#include "NavigationSystem.h"
-#include "WallCollisionSystem.h"
-#include "PhysicsSystem.h"
-#include "PlacedNothing.test.h"
-#include "StorageGoalSystem.h"
-#include "TimeSystem.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
@@ -40,10 +25,26 @@
 #include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
+#include "AIDecisionSystem.h"
+#include "ActionSystem.h"
+#include "ChainWiring.test.h"
+#include "CollisionSystem.h"
+#include "ColonyGoalWork.h"
+#include "CraftingGoalSystem.h"
+#include "FootprintRectangle.test.h"
+#include "MovementSystem.h"
+#include "NavigationSystem.h"
+#include "PhysicsSystem.h"
+#include "PlacedNothing.test.h"
+#include "ShippedPriorityConfig.test.h"
+#include "StorageGoalSystem.h"
+#include "TimeSystem.h"
+#include "WallCollisionSystem.h"
 #include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
 #include "assets/PriorityConfig.h"
@@ -3813,6 +3814,113 @@ namespace ecs::test {
 		EXPECT_NE(getTask(builders[2])->type, TaskType::Build);
 		EXPECT_NE(optionOf(builders[2], TaskType::Build, OptionStatus::Reserved), nullptr) << "every spot left is held";
 		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity);
+	}
+
+	// A foundation with builder spots on a real floor, its builders at work, and the cut that leaves one spot.
+	class LoneBuilderSpotTest : public ChainClaimsTest {
+	  protected:
+		/// The site on `floor` (metres) with `spots`, its blueprint a foundation the topology holds.
+		Site floorSite(glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
+			const Site site = buildSite({(lowCorner.x + highCorner.x) / 2.0F, (lowCorner.y + highCorner.y) / 2.0F}, std::move(spots));
+			const auto committed = topology.commitFoundation(ring(lowCorner, highCorner), "Wood");
+			EXPECT_TRUE(committed.ok());
+			foundation = committed.id;
+			world->addComponent<Structure>(site.blueprint, Structure{StructureKind::Foundation, foundation});
+			world->getComponent<StructureBlueprint>(site.blueprint)->workTotal = 1.0e6F; // never finished here
+			actions->setConstructionWorld(&topology);
+			return site;
+		}
+		static geometry::Ring ring(glm::vec2 lowCorner, glm::vec2 highCorner) {
+			const auto millimetres = [](float meters) {
+				return static_cast<std::int64_t>(std::lround(meters * 1000.0F));
+			};
+			return {
+				{millimetres(lowCorner.x), millimetres(lowCorner.y)},
+				{millimetres(highCorner.x), millimetres(lowCorner.y)},
+				{millimetres(highCorner.x), millimetres(highCorner.y)},
+				{millimetres(lowCorner.x), millimetres(highCorner.y)}
+			};
+		}
+		/// Each builder decides, takes the spot it is given, stands at it, and works a few ticks.
+		void startBuilding(std::initializer_list<EntityID> builders) {
+			decideAll(builders);
+			for (const EntityID builder : builders) {
+				Task& task = *getTask(builder);
+				ASSERT_EQ(task.type, TaskType::Build);
+				world->getComponent<Position>(builder)->value = task.targetPosition;
+				task.state = TaskState::Arrived;
+			}
+			actions->update(0.25F);
+			actions->update(0.25F);
+			for (const EntityID builder : builders) {
+				ASSERT_TRUE(world->getComponent<Action>(builder)->isActive());
+			}
+		}
+		/// The cut: the floor becomes `lowCorner` to `highCorner` and the umbrella takes `spots`, as
+		/// ConstructionSystem::followReshapedFoundation leaves it.
+		void cut(const Site& site, glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
+			ASSERT_EQ(topology.reshapeFoundation(foundation, ring(lowCorner, highCorner)), construction::CommitStatus::Ok);
+			GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = std::move(spots);
+		}
+		[[nodiscard]] bool working(EntityID builder) {
+			return world->getComponent<Action>(builder)->isActive() && getTask(builder)->type == TaskType::Build;
+		}
+
+		construction::ConstructionWorld topology;
+		construction::FoundationId		foundation = construction::kInvalidFoundation;
+	};
+
+	// Two builders, a cut that leaves one spot at the far end: the one whose index is gone stops, and so does
+	// the one keeping index 0, whose spot is now metres from where he stands, off the floor.
+	TEST_F(LoneBuilderSpotTest, ACutFromTwoSpotsToOneStopsTheBuilderLeftOffTheFloor) {
+		const Site	   site = floorSite({-4.0F, 4.0F}, {8.0F, 8.0F}, {{-2.0F, 6.0F}, {2.0F, 6.0F}});
+		const EntityID west = createColonist({-2.0F, 0.0F});
+		const EntityID east = createColonist({2.0F, 0.0F});
+		startBuilding({west, east});
+		ASSERT_EQ(getTask(west)->builderSlot, 0U);
+
+		cut(site, {4.0F, 4.0F}, {8.0F, 8.0F}, {{6.0F, 6.0F}});
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_FALSE(working(west)) << "index 0 kept, but he stands off the floor that is left";
+		EXPECT_FALSE(working(east)) << "index 1 is gone";
+	}
+
+	// One builder on a floor's lone spot; a cut moves the spot metres away and leaves him off the floor.
+	TEST_F(LoneBuilderSpotTest, ALoneSpotACutMovesFarStopsItsBuilder) {
+		const Site	   site = floorSite({-2.0F, 4.0F}, {8.0F, 8.0F}, {{0.0F, 6.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		startBuilding({builder});
+		cut(site, {4.0F, 4.0F}, {8.0F, 8.0F}, {{6.0F, 6.0F}});
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_FALSE(working(builder));
+		decide(builder);
+		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
+		EXPECT_EQ(getTask(builder)->targetPosition, glm::vec2(6.0F, 6.0F)) << "he takes the spot where it now lies";
+	}
+
+	// A cut that moves a lone spot a few centimetres, the builder still on the floor: he keeps working.
+	TEST_F(LoneBuilderSpotTest, ALoneSpotACutBarelyMovesKeepsItsBuilder) {
+		const Site	   site = floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		startBuilding({builder});
+		cut(site, {-2.0F, 4.0F}, {1.94F, 8.0F}, {{-0.03F, 6.0F}});
+		for (int tick = 0; tick < 8; ++tick) {
+			actions->update(0.25F);
+		}
+		EXPECT_TRUE(working(builder));
+	}
+
+	// A lone builder on a floor nobody cuts works on, tick after tick.
+	TEST_F(LoneBuilderSpotTest, ALoneBuilderOnAnUntouchedFloorKeepsWorking) {
+		floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		startBuilding({builder});
+		for (int tick = 0; tick < 200; ++tick) {
+			actions->update(0.25F);
+			ASSERT_TRUE(working(builder)) << "tick " << tick;
+		}
 	}
 
 	// A foundation ordered demolished while its builder works it, before ConstructionSystem's pass removes

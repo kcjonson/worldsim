@@ -12,15 +12,19 @@
 
 #include "../../GoalTaskRegistry.h"
 
+#include <assets/ConstructionRegistry.h>
 #include <construction/BuilderSpots.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
+#include <core/Vec2i64.h>
+#include <predicates/Predicates.h>
 
 #include <utils/Log.h>
 
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -28,10 +32,13 @@
 namespace ecs {
 
 	namespace {
-		// Whether the foundation builder spot `task` holds on `blueprint` is gone from its goal, or now lies further
-		// from where he works than a stand point may sit from its spot: a cut made the floor smaller. His Build ends,
-		// so he decides again and works from a spot on what is left.
-		bool builderSpotLeft(const Task& task, EntityID blueprint) {
+		// Whether the foundation builder spot `task` holds on `blueprint` is gone from its goal, or he no longer stands
+		// where it is worked from: a cut made the floor smaller. His Build ends, so he decides again and works from a
+		// spot on what is left. With several spots, his stand point must be as near his spot as the selection allows
+		// (builderSpotSlack). A lone spot has no other to share a stand point with, so the selection sets it no reach;
+		// its builder must stand on the floor, or no further off its edge than the tightest reach any spot is given
+		// (half the minimum spot spacing).
+		bool builderSpotLeft(const World& world, const construction::ConstructionWorld* topology, const Task& task, EntityID blueprint) {
 			if (task.type != TaskType::Build || task.builderSlot == kAnySlot) {
 				return false;
 			}
@@ -42,8 +49,28 @@ namespace ecs {
 			if (task.builderSlot >= goal->builderSpots.size()) {
 				return true;
 			}
-			const glm::vec2 spot = goal->builderSpots[task.builderSlot];
-			return glm::distance(spot, task.targetPosition) >= construction::builderSpotSlack(goal->builderSpots, task.builderSlot);
+			if (goal->builderSpots.size() > 1) {
+				const glm::vec2 spot = goal->builderSpots[task.builderSlot];
+				return glm::distance(spot, task.targetPosition) >= construction::builderSpotSlack(goal->builderSpots, task.builderSlot);
+			}
+			const auto* structure = world.getComponent<Structure>(blueprint);
+			const auto* foundation = topology != nullptr && structure != nullptr ? topology->get(structure->graphId) : nullptr;
+			if (foundation == nullptr) {
+				return false;
+			}
+			const geometry::Vec2i64 stand = geometry::quantize(::Foundation::Vec2{task.targetPosition.x, task.targetPosition.y});
+			if (geometry::pointInPolygon(stand, foundation->ring) != geometry::PointInPolygon::Outside) {
+				return false;
+			}
+			double offEdgeMillimeters = std::numeric_limits<double>::max();
+			for (std::size_t corner = 0; corner < foundation->ring.size(); ++corner) {
+				const auto& next = foundation->ring[(corner + 1) % foundation->ring.size()];
+				offEdgeMillimeters = std::min(offEdgeMillimeters, geometry::distanceToSegment(stand, foundation->ring[corner], next));
+			}
+			const double reachMillimeters =
+				0.5 * static_cast<double>(assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters) *
+				static_cast<double>(geometry::kMillimetersPerMeter);
+			return offEdgeMillimeters > reachMillimeters;
 		}
 	} // namespace
 
@@ -119,7 +146,7 @@ namespace ecs {
 			action.clear();
 			return;
 		}
-		if (builderSpotLeft(task, blueprintEntity)) {
+		if (builderSpotLeft(*world, constructionWorld, task, blueprintEntity)) {
 			LOG_DEBUG(
 				Engine,
 				"[Action] Build skipped: builder spot %u on blueprint %llu has left where he stands",
@@ -204,7 +231,8 @@ namespace ecs {
 			}
 			// The spot he works from has left where he stands (a cut made the floor smaller): the start refuses it
 			// next tick, ending his task, and he decides again.
-			if (const auto* task = world->getComponent<Task>(worker); task != nullptr && builderSpotLeft(*task, blueprintEntity)) {
+			if (const auto* task = world->getComponent<Task>(worker);
+				task != nullptr && builderSpotLeft(*world, constructionWorld, *task, blueprintEntity)) {
 				action.clear();
 				return false;
 			}
