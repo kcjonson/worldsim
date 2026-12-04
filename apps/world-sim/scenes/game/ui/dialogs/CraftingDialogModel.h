@@ -27,6 +27,8 @@ struct RecipeListItem {
 	std::string defName;  ///< Recipe defName for selection
 	std::string label;    ///< Display name
 	bool canCraft;        ///< Has all materials (false = warning indicator)
+
+	bool operator==(const RecipeListItem&) const = default;
 };
 
 /// A job in the queue (right column)
@@ -37,6 +39,9 @@ struct QueuedJobItem {
 	uint32_t completed;         ///< Already done
 	bool isInProgress;          ///< True if this is the current job
 	float progress;             ///< 0-1 progress on current item
+	/// Why the current job waits on a material, in the station panel's words ("needs a tool"); empty
+	/// when it can be provisioned, and for every job behind it.
+	std::string blockedReason;
 };
 
 /// Material requirement with availability (center column)
@@ -45,11 +50,13 @@ struct MaterialRequirement {
 	std::string label;     ///< Display name
 	uint32_t required;     ///< How many needed
 	bool obtainable;       ///< The colony can source it: stock, a known loose item, or a known harvestable it can cut
-	std::string missingTool;  ///< The tool type its known sources need and no colonist holds; empty otherwise
+	std::string missingTool;  ///< The tool type the colonists who know a source would have to carry; empty otherwise
+
+	bool operator==(const MaterialRequirement&) const = default;
 };
 
-/// A material's line in the dialog: "6x Wood [OK]" when the colony can source it, "6x Wood [no Axe]" when its known
-/// sources need a tool no colonist holds, "6x Wood [X]" when no source is known.
+/// A material's line in the dialog: "6x Wood [OK]" when the colony can source it, "6x Wood [no Axe]" when the
+/// colonists who know a source carry no tool for it, "6x Wood [X]" when no source is known.
 [[nodiscard]] std::string materialLineText(const MaterialRequirement& need);
 
 /// Output item from recipe (center column)
@@ -68,8 +75,9 @@ struct SelectedRecipeDetails {
 	bool canCraft;            ///< Has all materials
 };
 
-/// A work time as the dialog shows it: tenths of a second under ten seconds ("0.9 seconds"), whole seconds from there.
-[[nodiscard]] std::string workTimeText(float seconds);
+/// A craft action's duration as the dialog shows it: game time, written as the thought log writes a duration
+/// ("2 min", "1 hour 15 min", "3 days"), and never under a minute for work that takes any time. No work is "0 min".
+[[nodiscard]] std::string workTimeText(float actionSeconds);
 
 /// ViewModel for CraftingDialog
 class CraftingDialogModel {
@@ -77,9 +85,8 @@ class CraftingDialogModel {
 	/// Type of update needed after refresh()
 	enum class UpdateType {
 		None,       ///< No change
-		Queue,      ///< Queue values changed (progress update)
-		Selection,  ///< Selected recipe changed
-		Full,       ///< Station changed or initial load
+		Queue,      ///< Queue values changed (progress, or why the current job waits)
+		Full,       ///< Station changed, initial load, or what a recipe can be made from changed
 	};
 
 	/// Set the station to display recipes for
@@ -129,7 +136,7 @@ class CraftingDialogModel {
 	void extractSelectedDetails(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry);
 
 	/// Extract queue from WorkQueue component
-	void extractQueue(const ecs::World& world, const assets::RecipeRegistry& registry);
+	void extractQueue(const ecs::World& world, const assets::RecipeRegistry& registry, const ObtainableMaterials& materials);
 
 	/// True when the colony can source every recipe input (see
 	/// CraftingAdapter::collectObtainableMaterials/isMaterialObtainable). false marks the recipe

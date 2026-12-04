@@ -34,6 +34,7 @@ namespace world_sim {
 		constexpr const char* kAxe = "Test_CraftAxe";
 		constexpr const char* kAxeToolType = "Axe";
 		constexpr uint32_t	  kWoodNeeded = 6;
+		constexpr glm::vec2	  kTreeAt{5.0F, 5.0F};
 
 		class CraftingDialogModelTest : public ::testing::Test {
 		  protected:
@@ -72,15 +73,21 @@ namespace world_sim {
 				registry.registerTestDefinition(std::move(axe));
 
 				station = world.createEntity();
-				colonist = world.createEntity();
-				world.addComponent<ecs::Memory>(colonist);
-				world.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist());
+				colonist = addHuman();
 				ecs::joinColony(world, colonist);
 			}
 
 			void TearDown() override {
 				assets::RecipeRegistry::Get().clear();
 				assets::AssetRegistry::Get().clearDefinitions();
+			}
+
+			/// A human with a memory and a pack, not yet of the colony.
+			[[nodiscard]] ecs::EntityID addHuman() {
+				const ecs::EntityID human = world.createEntity();
+				world.addComponent<ecs::Memory>(human);
+				world.addComponent<ecs::Inventory>(human, ecs::Inventory::createForColonist());
+				return human;
 			}
 
 			/// A recipe of `workAmount` at the station that takes kWoodNeeded Wood, queued there once.
@@ -97,10 +104,12 @@ namespace world_sim {
 				world.addComponent<ecs::WorkQueue>(station, std::move(queue));
 			}
 
-			/// The dialog's details of the queued recipe, read fresh.
+			[[nodiscard]] CraftingDialogModel::UpdateType refresh() { return model.refresh(world, assets::RecipeRegistry::Get()); }
+
+			/// The dialog's details of the queued recipe, as a dialog just opened reads them.
 			[[nodiscard]] const SelectedRecipeDetails& details() {
 				model.setStation(station, kStation);
-				EXPECT_EQ(model.refresh(world, assets::RecipeRegistry::Get()), CraftingDialogModel::UpdateType::Full);
+				EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
 				return model.selectedDetails();
 			}
 
@@ -110,13 +119,13 @@ namespace world_sim {
 				world.getComponent<ecs::Memory>(who)->rememberWorldEntity(position, id, registry.getCapabilityMask(id));
 			}
 
-			/// Whether the work system offers the colonist a tree to cut for Wood.
-			[[nodiscard]] bool offeredACut() {
+			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
+
+			/// Whether the work system offers `who` a tree to cut for Wood.
+			[[nodiscard]] bool offeredACut(ecs::EntityID who) {
 				const auto&		 registry = assets::AssetRegistry::Get();
 				ecs::WorkSources sources;
-				sources.begin(
-					*world.getComponent<ecs::Memory>(colonist), registry, *world.getComponent<ecs::Inventory>(colonist), {0.0F, 0.0F}
-				);
+				sources.begin(*world.getComponent<ecs::Memory>(who), registry, *world.getComponent<ecs::Inventory>(who), {0.0F, 0.0F});
 				return !sources.harvestablesYielding(registry.getDefNameId(kWood)).empty();
 			}
 
@@ -140,6 +149,11 @@ namespace world_sim {
 				return {};
 			}
 
+			/// Why the dialog's queue says the current job waits; empty when it does not.
+			[[nodiscard]] std::string queueBlocked() const {
+				return model.queue().empty() ? std::string{} : model.queue().front().blockedReason;
+			}
+
 			ecs::World			world;
 			ecs::EntityID		station = ecs::kInvalidEntity;
 			ecs::EntityID		colonist = ecs::kInvalidEntity;
@@ -155,24 +169,27 @@ namespace world_sim {
 			const SelectedRecipeDetails& recipe = details();
 			EXPECT_FLOAT_EQ(recipe.workSeconds, craft.duration);
 			EXPECT_FLOAT_EQ(recipe.workSeconds, 0.9F);
-			EXPECT_EQ(workTimeText(recipe.workSeconds), "0.9 seconds");
+			EXPECT_EQ(workTimeText(recipe.workSeconds), "1 min");
 		}
 
-		TEST(CraftingWorkTimeText, TenthsUnderTenSecondsThenWholeSeconds) {
-			EXPECT_EQ(workTimeText(0.0F), "0 seconds");
-			EXPECT_EQ(workTimeText(1.0F), "1 second");
-			EXPECT_EQ(workTimeText(1.2F), "1.2 seconds");
-			EXPECT_EQ(workTimeText(1.5F), "1.5 seconds");
-			EXPECT_EQ(workTimeText(1.96F), "2 seconds");
-			EXPECT_EQ(workTimeText(5.0F), "5 seconds");
-			EXPECT_EQ(workTimeText(9.96F), "10 seconds");
-			EXPECT_EQ(workTimeText(12.34F), "12 seconds");
+		// An action second is a game minute.
+		TEST(CraftingWorkTimeText, GameTimeAndNeverUnderAMinuteOfWork) {
+			EXPECT_EQ(workTimeText(0.4F), "1 min");
+			EXPECT_EQ(workTimeText(0.9F), "1 min");
+			EXPECT_EQ(workTimeText(1.2F), "1 min");
+			EXPECT_EQ(workTimeText(1.5F), "2 min");
+			EXPECT_EQ(workTimeText(1.8F), "2 min");
+			EXPECT_EQ(workTimeText(5.0F), "5 min");
+			EXPECT_EQ(workTimeText(75.0F), "1 hour 15 min");
+			EXPECT_EQ(workTimeText(2880.0F), "2 days");
+			EXPECT_EQ(workTimeText(0.0F), "0 min") << "a recipe with no work";
+			EXPECT_EQ(workTimeText(-5.0F), "0 min") << "the loader refuses a negative work amount; the text never shows one";
 		}
 
 		TEST_F(CraftingDialogModelTest, WoodFromATreeIsBlockedWhileNoColonistHoldsAnAxe) {
 			queueWoodRecipe(90.0F);
-			remember(colonist, kTree, {5.0F, 5.0F});
-			ASSERT_FALSE(offeredACut()) << "the work system offers no cut without the tool";
+			remember(colonist, kTree, kTreeAt);
+			ASSERT_FALSE(offeredACut(colonist)) << "the work system offers no cut without the tool";
 
 			const SelectedRecipeDetails& recipe = details();
 			EXPECT_FALSE(recipe.canCraft);
@@ -182,17 +199,18 @@ namespace world_sim {
 			EXPECT_EQ(materialLineText(recipe.materials[0]), "6x Wood [no Axe]");
 			ASSERT_EQ(model.recipes().size(), 1U);
 			EXPECT_FALSE(model.recipes()[0].canCraft);
+			EXPECT_EQ(queueBlocked(), "needs a tool");
 
-			EXPECT_EQ(panelBlocked(), "Missing a tool");
-			EXPECT_EQ(panelList("Needs a tool no colonist holds"), std::vector<std::string>{"Wood: Axe"});
+			EXPECT_EQ(panelBlocked(), "needs a tool");
+			EXPECT_EQ(panelList("Needs a tool nobody is carrying"), std::vector<std::string>{"Wood: Axe"});
 			EXPECT_TRUE(panelList("No known source for").empty());
 		}
 
 		TEST_F(CraftingDialogModelTest, AnAxeAColonistHoldsUnblocksTheWood) {
 			queueWoodRecipe(90.0F);
-			remember(colonist, kTree, {5.0F, 5.0F});
-			world.getComponent<ecs::Inventory>(colonist)->addItem(kAxe, 1);
-			ASSERT_TRUE(offeredACut()) << "the work system offers the cut to a colonist with the tool in the pack";
+			remember(colonist, kTree, kTreeAt);
+			giveAxe(colonist);
+			ASSERT_TRUE(offeredACut(colonist)) << "the work system offers the cut to a colonist with the tool in the pack";
 
 			const SelectedRecipeDetails& recipe = details();
 			EXPECT_TRUE(recipe.canCraft);
@@ -200,39 +218,75 @@ namespace world_sim {
 			EXPECT_TRUE(recipe.materials[0].obtainable);
 			EXPECT_TRUE(recipe.materials[0].missingTool.empty());
 			EXPECT_EQ(materialLineText(recipe.materials[0]), "6x Wood [OK]");
+			EXPECT_TRUE(queueBlocked().empty());
 			EXPECT_TRUE(panelBlocked().empty());
 		}
 
-		// Colonists never fetch a tool, and colony work is offered to colonists only.
-		TEST_F(CraftingDialogModelTest, AnAxeNoColonistHoldsCutsNothing) {
+		// The work system reads one colonist's memory and inventory: knowing the tree and holding the axe must meet
+		// in one colonist.
+		TEST_F(CraftingDialogModelTest, ATreeOneColonistKnowsAndAnAxeAnotherHoldsCutNothing) {
 			queueWoodRecipe(90.0F);
-			remember(colonist, kTree, {5.0F, 5.0F});
+			remember(colonist, kTree, kTreeAt);
+			const ecs::EntityID holder = addHuman();
+			ecs::joinColony(world, holder);
+			giveAxe(holder);
+			ASSERT_FALSE(offeredACut(colonist));
+			ASSERT_FALSE(offeredACut(holder));
+
+			EXPECT_FALSE(details().canCraft);
+			EXPECT_EQ(materialLineText(details().materials[0]), "6x Wood [no Axe]");
+			EXPECT_EQ(panelBlocked(), "needs a tool");
+
+			remember(holder, kTree, kTreeAt);
+			ASSERT_TRUE(offeredACut(holder));
+			EXPECT_TRUE(details().canCraft) << "once the colonist with the axe has seen the tree";
+			EXPECT_TRUE(panelBlocked().empty());
+		}
+
+		// Colonists never fetch a tool.
+		TEST_F(CraftingDialogModelTest, AnAxeInAStorageContainerCutsNothing) {
+			queueWoodRecipe(90.0F);
+			remember(colonist, kTree, kTreeAt);
 			const ecs::EntityID container = world.createEntity();
 			ecs::Inventory		stored = ecs::Inventory::createForStorage();
 			stored.addItem(kAxe, 1);
 			world.addComponent<ecs::Inventory>(container, std::move(stored));
-			const ecs::EntityID stranger = world.createEntity();
-			ecs::Inventory		pack = ecs::Inventory::createForColonist();
-			pack.addItem(kAxe, 1);
-			world.addComponent<ecs::Inventory>(stranger, std::move(pack));
-			ASSERT_FALSE(offeredACut());
+			ASSERT_FALSE(offeredACut(colonist));
 
 			const SelectedRecipeDetails& recipe = details();
 			EXPECT_FALSE(recipe.canCraft);
 			EXPECT_EQ(recipe.materials[0].missingTool, kAxeToolType);
-			EXPECT_EQ(panelBlocked(), "Missing a tool");
+			EXPECT_EQ(panelBlocked(), "needs a tool");
+		}
+
+		// Colony work is offered to colonists only, so what a human outside the colony knows and holds is no source.
+		TEST_F(CraftingDialogModelTest, AHumanOutsideTheColonyUnblocksNothing) {
+			queueWoodRecipe(90.0F);
+			const ecs::EntityID stranger = addHuman();
+			remember(stranger, kTree, kTreeAt);
+			remember(stranger, kWood, {2.0F, 0.0F});
+			giveAxe(stranger);
+
+			const SelectedRecipeDetails& recipe = details();
+			EXPECT_FALSE(recipe.canCraft);
+			EXPECT_TRUE(recipe.materials[0].missingTool.empty());
+			EXPECT_EQ(materialLineText(recipe.materials[0]), "6x Wood [X]") << "the colony knows no source of Wood";
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
+
+			remember(colonist, kTree, kTreeAt);
+			EXPECT_EQ(materialLineText(details().materials[0]), "6x Wood [no Axe]") << "the stranger's axe is not the colony's";
 		}
 
 		TEST_F(CraftingDialogModelTest, LooseOrStoredWoodNeedsNoTool) {
 			queueWoodRecipe(90.0F);
-			remember(colonist, kTree, {5.0F, 5.0F});
+			remember(colonist, kTree, kTreeAt);
 			remember(colonist, kWood, {2.0F, 0.0F});
 			EXPECT_TRUE(details().canCraft) << "a pile a colonist has seen";
 			EXPECT_TRUE(details().materials[0].missingTool.empty());
 			EXPECT_TRUE(panelBlocked().empty());
 
 			world.getComponent<ecs::Memory>(colonist)->clear();
-			remember(colonist, kTree, {5.0F, 5.0F});
+			remember(colonist, kTree, kTreeAt);
 			ASSERT_FALSE(details().canCraft);
 			const ecs::EntityID container = world.createEntity();
 			ecs::Inventory		stored = ecs::Inventory::createForStorage();
@@ -250,9 +304,33 @@ namespace world_sim {
 			ASSERT_EQ(recipe.materials.size(), 1U);
 			EXPECT_TRUE(recipe.materials[0].missingTool.empty());
 			EXPECT_EQ(materialLineText(recipe.materials[0]), "6x Wood [X]");
-			EXPECT_EQ(panelBlocked(), "No materials found nearby");
+			EXPECT_EQ(queueBlocked(), "no materials found nearby");
+			EXPECT_EQ(panelBlocked(), "no materials found nearby");
 			EXPECT_EQ(panelList("No known source for"), std::vector<std::string>{"Wood"});
-			EXPECT_TRUE(panelList("Needs a tool no colonist holds").empty());
+			EXPECT_TRUE(panelList("Needs a tool nobody is carrying").empty());
+		}
+
+		// The dialog redraws its recipes and materials on a Full refresh only.
+		TEST_F(CraftingDialogModelTest, AnOpenDialogFollowsAnAxePickedUpAndPutDown) {
+			queueWoodRecipe(90.0F);
+			remember(colonist, kTree, kTreeAt);
+			model.setStation(station, kStation);
+			ASSERT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
+			(void)refresh();
+			ASSERT_EQ(refresh(), CraftingDialogModel::UpdateType::None) << "nothing moves while nothing changes";
+			ASSERT_FALSE(model.selectedDetails().canCraft);
+
+			giveAxe(colonist);
+			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
+			EXPECT_TRUE(model.recipes()[0].canCraft);
+			EXPECT_EQ(materialLineText(model.selectedDetails().materials[0]), "6x Wood [OK]");
+			EXPECT_TRUE(queueBlocked().empty());
+			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::None);
+
+			world.getComponent<ecs::Inventory>(colonist)->removeItem(kAxe, 1);
+			EXPECT_EQ(refresh(), CraftingDialogModel::UpdateType::Full);
+			EXPECT_EQ(materialLineText(model.selectedDetails().materials[0]), "6x Wood [no Axe]");
+			EXPECT_EQ(queueBlocked(), "needs a tool");
 		}
 
 	} // namespace

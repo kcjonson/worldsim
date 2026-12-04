@@ -121,9 +121,11 @@ critical", which also stops a slightly hungry colonist dropping an armful it is 
 A craft's progress belongs to the job, as a build's belongs to the blueprint. `CraftingJob` gains
 `workDone`, the work on its unit in progress, in the recipe's own work units (`workAmount`). The
 Craft action becomes open-ended like Build: no duration, and each tick it adds
-`kCraftWorkPerSecond * dt` to the job. That is 100 per second, the rate of `kJobWorkTicksPerSecond`,
-which leaves the `Action::Craft` factory; the crafting dialog's work time reads the same rate
-(`jobWorkSeconds`). When `workDone` reaches the recipe's `workAmount` the unit completes:
+`kCraftWorkPerSecond * dt` to the job. That is 100 per second, the rate `kJobWorkTicksPerSecond`
+holds, which `jobWorkSeconds` divides a work amount by for `Action::Craft`'s duration and for the
+crafting dialog's work time. The duration goes with the factory's conversion; the dialog's work time
+keeps the division, by `kCraftWorkPerSecond`. When `workDone` reaches the recipe's `workAmount` the
+unit completes:
 inputs leave the store, outputs are produced, `completed` goes up by one, and `workDone` returns to
 zero. A unit never completes without consuming its inputs: if any is missing at that moment the work
 stays as it is and the option reads as needing materials. (Today a craft with missing inputs logs

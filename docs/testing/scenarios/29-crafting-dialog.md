@@ -3,10 +3,12 @@
 **Status:** ready  
 **Last verified:** 2026-12-03
 
-The crafting dialog shows a recipe's work time as the craft's own duration, and a material whose
-only known sources need a tool no colonist holds reads as blocked with the tool's name, in the
-dialog and on the station's panel. A tool on the ground or in a storage container is not fetched,
-so it does not unblock the material; one a colonist holds does.
+The crafting dialog shows a recipe's work time in game time, and a material known only through
+sources that need a tool nobody is carrying reads as blocked with the tool's name: on the material's
+line, over the job in the dialog's queue, and on the station's panel. A tool on the ground or in a
+storage container is not fetched, so it unblocks nothing; one a colonist carries does, and an open
+dialog shows the change without being touched. Spec:
+[crafting-provisioning-architecture.md](../../technical/crafting-provisioning-architecture.md#5-provisioning-model-goal-driven-availability-resolved).
 
 ---
 
@@ -29,25 +31,28 @@ the window.
 
 ## Steps
 
-1. Click the Crafting Area, then Open Crafting Menu: the dialog lists Primitive Axe, Storage Box and Workbench, and Primitive Axe's work time reads "5 seconds".
-2. Click Storage Box: its work time reads "0.9 seconds".
-3. Click Workbench: its work time reads "1.8 seconds", its row in the list is dim, and under Requires "6x Wood [no Axe]" is red while "4x Stick [OK]" and "4x Plant Fiber [OK]" are green.
-4. Click Add to Queue and press Esc: the panel reads "Crafting: Workbench (0/1)" and "Blocked: Missing a tool", with "Wood: Axe" listed under "Needs a tool no colonist holds:".
-5. `give?material=AxePrimitive&n=1&where=loose&at=<CX-1.5>,<CY-1.5>`, then `time?speed=3` for a minute: Bob brings the Stick and Plant Fiber to the patch and leaves the axe on the ground; the panel still reads "Blocked: Missing a tool".
-6. `give?material=AxePrimitive&n=1&where=colonist`: the Blocked line and its list leave the panel.
-7. Click Open Crafting Menu, then Workbench: its row is no longer dim and Wood reads "6x Wood [OK]" in green.
-8. Press Esc and wait: Bob cuts a tree, brings 6 Wood, and crafts; `what=stations` lists no job left at the patch.
-9. `ui/lint` reads `"count":0`.
-10. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
+1. Click the Crafting Area, then Open Crafting Menu: the dialog lists Primitive Axe, Storage Box and Workbench, and Primitive Axe's work time reads "5 min".
+2. Click Storage Box: its work time reads "1 min".
+3. Click Workbench: its work time reads "2 min", its row in the list is dim, and under Requires "6x Wood [no Axe]" is red while "4x Stick [OK]" and "4x Plant Fiber [OK]" are green.
+4. Click Add to Queue: the Queue column reads "Blocked: needs a tool" over "Workbench", with no progress bar under it.
+5. Press Esc: the panel reads "Crafting: Workbench (0/1)" and "Blocked: needs a tool", with "Wood: Axe" listed under "Needs a tool nobody is carrying:".
+6. `give?material=AxePrimitive&n=1&where=loose&at=<CX-1.5>,<CY-1.5>`, then `time?speed=3` for a minute: Bob brings the Stick and Plant Fiber to the patch and leaves the axe on the ground; the panel still reads "Blocked: needs a tool".
+7. Click Open Crafting Menu, then Workbench: the row is dim and Wood still reads "6x Wood [no Axe]".
+8. With the dialog left open, `give?material=AxePrimitive&n=1&where=colonist`: with no click, the Workbench row is no longer dim, Wood reads "6x Wood [OK]" in green, and the Queue column reads "In Progress:" over "Workbench" with a progress bar.
+9. Press Esc: the panel has no Blocked line.
+10. Wait: Bob cuts a tree, brings 6 Wood, and crafts; `what=stations` lists no job left at the patch.
+11. `ui/lint` reads `"count":0`.
+12. Exit the game (`curl.exe "http://127.0.0.1:<PORT>/api/control?action=exit"`).
 
 ---
 
 ## Pass / fail
 
-**Pass:** each recipe's work time is its work amount over 100, in seconds; with no axe held the
-Workbench reads blocked on Wood for want of an Axe in the dialog and on the panel, a loose axe
-changes neither, and an axe in Bob's pack clears both and he crafts the Workbench.
+**Pass:** each recipe's work time is its work amount over 100 in game minutes, a minute at least;
+with no axe carried the Workbench reads blocked on Wood for want of an Axe on its material line,
+in the queue, and on the panel; a loose axe changes none of them; an axe in Bob's pack clears all
+three in the open dialog and on the panel, and he crafts the Workbench.
 
-**Fail:** a work time of "0 seconds"; the Workbench shown as craftable while no colonist holds an
-axe; an order that waits at 0/1 with no Blocked line on the panel; a Blocked line that stays once
-Bob holds an axe.
+**Fail:** a work time in seconds or under a minute; the Workbench shown as craftable while no
+colonist carries an axe; a blocked order under "In Progress:" or at 0/1 with no Blocked line on the
+panel; a line that stays red, or a row that stays dim, in the open dialog once Bob carries an axe.
