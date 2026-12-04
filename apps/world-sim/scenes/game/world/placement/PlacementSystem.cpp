@@ -694,15 +694,7 @@ namespace world_sim {
 			inventory.maxCapacity = storageCap.maxCapacity; // slot count; per-stack cap is each item's own stackSize
 			ecsWorld->addComponent<ecs::Inventory>(entity, inventory);
 
-			// Add StorageConfiguration - default to accepting all categories the container supports
-			// If acceptedCategories is empty (accepts all), use createAcceptEverything()
-			// Otherwise, create config from the specific categories
-			ecs::StorageConfiguration config;
-			if (storageCap.acceptedCategories.empty()) {
-				config = ecs::StorageConfiguration::createAcceptEverything();
-			} else {
-				config = ecs::StorageConfiguration::createAcceptAll(storageCap.acceptedCategories);
-			}
+			const ecs::StorageConfiguration config = ecs::StorageConfiguration::createDefault(storageCap);
 			ecsWorld->addComponent<ecs::StorageConfiguration>(entity, config);
 
 			LOG_INFO(

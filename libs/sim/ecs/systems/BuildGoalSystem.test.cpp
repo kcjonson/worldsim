@@ -43,17 +43,17 @@ namespace ecs {
 			return container;
 		}
 
-		// A crafted storage container in its crate (PlacementSystem::spawnCrate): accept-everything, packaged, with no target
+		// A crafted storage container in its crate (PlacementSystem::spawnCrate): its default rules, packaged, with no target
 		// until the player places it, which gives it one.
 		EntityID craftedStorageContainer(std::optional<glm::vec2> target) {
-			const EntityID container = installedStorageContainer(StorageConfiguration::createAcceptEverything());
+			const EntityID container = installedStorageContainer(StorageConfiguration::createDefault(assets::StorageCapability{}));
 			world->addComponent<Packaged>(container, Packaged{target, false});
 			return container;
 		}
 
 		// What handleMoveFurniture does to an installed storage container that already has its storage umbrella.
 		EntityID movedStorageContainer(std::optional<glm::vec2> target) {
-			const EntityID container = installedStorageContainer(StorageConfiguration::createAcceptEverything());
+			const EntityID container = installedStorageContainer(StorageConfiguration::createDefault(assets::StorageCapability{}));
 			runFrames(kFramesUntilBothPolled);
 			const GoalTask* umbrella = GoalTaskRegistry::Get().getGoalByDestination(container);
 			EXPECT_NE(umbrella, nullptr) << "an installed storage container with rules has its storage umbrella before the move";

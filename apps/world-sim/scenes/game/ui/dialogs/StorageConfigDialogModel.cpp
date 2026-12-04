@@ -73,18 +73,7 @@ StorageConfigDialogModel::UpdateType StorageConfigDialogModel::refresh(
 	// Get container's accepted categories from asset definition
 	const auto* containerDef = registry.getDefinition(currentContainerDefName);
 	if (containerDef != nullptr && containerDef->capabilities.storage.has_value()) {
-		const auto& storageCap = containerDef->capabilities.storage.value();
-		if (storageCap.acceptedCategories.empty()) {
-			// Accepts all categories
-			containerCategories = {
-				assets::ItemCategory::RawMaterial,
-				assets::ItemCategory::Food,
-				assets::ItemCategory::Tool,
-				assets::ItemCategory::Furniture,
-			};
-		} else {
-			containerCategories = storageCap.acceptedCategories;
-		}
+		containerCategories = containerDef->capabilities.storage->categories();
 	}
 
 	// Extract all data

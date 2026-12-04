@@ -1264,22 +1264,30 @@ namespace assets {
 					StorageCapability storage;
 					storage.maxCapacity = storageNode.child("capacity").text().as_uint(50);
 
-					// Parse accepted categories
-					pugi::xml_node acceptsNode = storageNode.child("acceptsCategories");
-					if (acceptsNode) {
-						for (pugi::xml_node catNode : acceptsNode.children("category")) {
-							std::string catName = catNode.text().as_string();
-							if (catName == "RawMaterial") {
-								storage.acceptedCategories.push_back(ItemCategory::RawMaterial);
-							} else if (catName == "Food") {
-								storage.acceptedCategories.push_back(ItemCategory::Food);
-							} else if (catName == "Tool") {
-								storage.acceptedCategories.push_back(ItemCategory::Tool);
-							} else if (catName == "Furniture") {
-								storage.acceptedCategories.push_back(ItemCategory::Furniture);
-							} else if (!catName.empty()) {
-								LOG_WARNING(Engine, "Unknown storage category '%s' in %s", catName.c_str(), def.defName.c_str());
-							}
+					// A list the loader can't read whole is an error, never a shorter list: a container that lists no
+					// category holds every category.
+					const auto refuse = [&](const std::string& message, const std::string& written) {
+						LOG_ERROR(Engine, "AssetDef '%s' %s", def.defName.c_str(), message.c_str());
+						m_validationReport.add(Severity::Error, def.defName, "storage", message, written);
+					};
+					for (const pugi::xml_node child : storageNode.children()) {
+						const std::string_view name = child.name();
+						if (child.type() == pugi::node_element && name != "capacity" && name != "acceptedCategories") {
+							refuse("<storage> has an unknown element <" + std::string(name) + ">", std::string(name));
+						}
+					}
+					for (const pugi::xml_node categoryNode : storageNode.child("acceptedCategories").children("category")) {
+						const std::string categoryName = categoryNode.text().as_string();
+						if (categoryName == "RawMaterial") {
+							storage.acceptedCategories.push_back(ItemCategory::RawMaterial);
+						} else if (categoryName == "Food") {
+							storage.acceptedCategories.push_back(ItemCategory::Food);
+						} else if (categoryName == "Tool") {
+							storage.acceptedCategories.push_back(ItemCategory::Tool);
+						} else if (categoryName == "Furniture") {
+							storage.acceptedCategories.push_back(ItemCategory::Furniture);
+						} else {
+							refuse("<storage> accepts an unknown category '" + categoryName + "'", categoryName);
 						}
 					}
 					def.capabilities.storage = storage;

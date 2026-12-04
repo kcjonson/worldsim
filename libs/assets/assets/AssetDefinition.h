@@ -145,8 +145,22 @@ namespace assets {
 	/// Storage capability - entity is a storage container
 	/// Used for shelves, bags, stockpiles, and anything else that holds items
 	struct StorageCapability {
-		std::vector<ItemCategory> acceptedCategories; // Empty = accepts all categories
+		std::vector<ItemCategory> acceptedCategories; // As the definition lists them; none listed means every category
 		uint32_t				  maxCapacity = 50;	  // Number of stack slots (each holds one stack)
+
+		/// The categories the container holds: the ones its definition lists, or every category when it lists none.
+		/// A container's rules start from these and never name a category outside them.
+		[[nodiscard]] std::vector<ItemCategory> categories() const {
+			if (!acceptedCategories.empty()) {
+				return acceptedCategories;
+			}
+			return {ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture};
+		}
+
+		[[nodiscard]] bool holds(ItemCategory category) const {
+			const std::vector<ItemCategory> held = categories();
+			return std::ranges::find(held, category) != held.end();
+		}
 	};
 
 	/// Washable capability - a colonist washes at the entity to restore hygiene (a shore, a bath)

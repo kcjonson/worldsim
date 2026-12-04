@@ -1103,7 +1103,8 @@ namespace ecs::test {
 		const EntityID	container = makeStorageContainer(containerPos, StoragePriority::Medium);
 		const uint64_t	umbrella = storageGoal(container, containerPos);
 		const EntityID	furnitureStorageContainer = makeStorageContainer({10.0F, 10.0F}, StoragePriority::Medium);
-		world->getComponent<StorageConfiguration>(furnitureStorageContainer)->rules = StorageConfiguration::createAcceptEverything().rules;
+		world->getComponent<StorageConfiguration>(furnitureStorageContainer)->rules =
+			StorageConfiguration::createDefault(assets::StorageCapability{}).rules;
 		GoalTask anyFurniture;
 		anyFurniture.type = GoalType::Haul;
 		anyFurniture.owner = GoalOwner::StorageGoalSystem;

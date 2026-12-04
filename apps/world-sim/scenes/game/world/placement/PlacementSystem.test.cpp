@@ -7,16 +7,17 @@
 #include <assets/AssetRegistry.h>
 #include <assets/AssetRegistry.test.h>
 #include <assets/ConstructionRegistry.h>
-#include <construction/ConstructionWorld.h>
-#include <core/Vec2i64.h>
 #include <assets/TurnQuanta.h>
 #include <assets/UseAreaRoom.h>
+#include <construction/ConstructionWorld.h>
+#include <core/Vec2i64.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Packaged.h>
 #include <ecs/components/ResourceStack.h>
+#include <ecs/components/StorageConfiguration.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/PlacedItemSystem.h>
@@ -250,6 +251,40 @@ TEST_F(PlacementFordTest, ShippedBoxReachingIntoTheFordIsRefusedAndOnTheBankIsAc
 	const float bank = kCreekY + kCreekHalfWidthMeters;
 	EXPECT_FALSE(placement->footprintBuildableNow("StorageBox", {10.0F, bank + 0.15F}, 0));
 	EXPECT_TRUE(placement->footprintBuildableNow("StorageBox", {10.0F, bank + 0.5F}, 0));
+}
+
+// A storage container's rules start as the categories its definition lists, set up or still in its crate: the
+// shipped Shelf takes an axe and no wood, the shipped Storage Box wood and no axe.
+TEST_F(PlacementFordTest, AShippedStorageContainerStartsWithTheCategoriesItsDefinitionLists) {
+	// <root>/apps/world-sim/scenes/game/world/placement/PlacementSystem.test.cpp -> <root>.
+	std::filesystem::path root = std::filesystem::path(__FILE__);
+	for (int up = 0; up < 7; ++up) {
+		root = root.parent_path();
+	}
+	ASSERT_TRUE(assets::loadTestViewConfig()) << "a parts def is read under the view config";
+	auto& registry = assets::AssetRegistry::Get();
+	for (const char* name : {"StorageBox", "Shelf"}) {
+		ASSERT_TRUE(registry.loadDefinitions(
+			(root / "assets" / "world" / "storage" / name / (std::string(name) + ".xml")).string(), assets::AssetChecks::Game
+		)) << name;
+	}
+
+	const auto startsWith = [this](ecs::EntityID container, assets::ItemCategory held, const char* what) {
+		const ecs::StorageConfiguration* config = seen.world.getComponent<ecs::StorageConfiguration>(container);
+		ASSERT_NE(config, nullptr) << what;
+		ASSERT_EQ(config->rules.size(), 1U) << what;
+		EXPECT_TRUE(config->rules.front().isWildcard()) << what;
+		EXPECT_EQ(config->rules.front().category, held) << what;
+		EXPECT_EQ(config->acceptsItem("AxePrimitive", assets::ItemCategory::Tool), held == assets::ItemCategory::Tool) << what;
+		EXPECT_EQ(config->acceptsItem("Wood", assets::ItemCategory::RawMaterial), held == assets::ItemCategory::RawMaterial) << what;
+	};
+	const Foundation::Vec2 bank{10.0F, kCreekY + 5.0F};
+	startsWith(placement->spawnEntity("Shelf", bank, 0), assets::ItemCategory::Tool, "a Shelf set up");
+	startsWith(placement->spawnCrate("Shelf", {bank.x, bank.y}, {}), assets::ItemCategory::Tool, "a Shelf in its crate");
+	startsWith(placement->spawnEntity("StorageBox", {bank.x + 4.0F, bank.y}, 0), assets::ItemCategory::RawMaterial, "a Storage Box set up");
+	startsWith(
+		placement->spawnCrate("StorageBox", {bank.x + 4.0F, bank.y}, {}), assets::ItemCategory::RawMaterial, "a Storage Box in its crate"
+	);
 }
 
 namespace {

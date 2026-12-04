@@ -324,6 +324,55 @@ TEST(AssetRegistryCapabilityTest, MaskCoversStorageAndCraftableHighBits) {
 	reg.clearDefinitions();
 }
 
+// A storage container holds the categories its definition lists, and every category when it lists none. A list
+// the loader can't read whole (a misspelt element, a category that isn't one) is a load error, never a container
+// that holds everything.
+TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefinitionLists) {
+	auto&				  reg = AssetRegistry::Get();
+	const TempAssetFolder folder;
+	const auto			  container = [&folder](const std::string& name, const std::string& storage) {
+		   folder.write(
+			   name + "/" + name + ".xml",
+			   "<AssetDefinitions><AssetDef><defName>" + name + "</defName><assetType>simple</assetType><capabilities><storage>" + storage +
+				   "</storage></capabilities></AssetDef></AssetDefinitions>"
+		   );
+	};
+	container("ToolRack", "<acceptedCategories><category>Tool</category></acceptedCategories><capacity>20</capacity>");
+	container("Chest", "<acceptedCategories><category>RawMaterial</category><category>Food</category></acceptedCategories>");
+	container("Sack", "<capacity>5</capacity>");
+	container("Misspelt", "<acceptsCategories><category>Tool</category></acceptsCategories>");
+	container("Misfiled", "<acceptedCategories><category>Tools</category></acceptedCategories>");
+
+	reg.clearDefinitions();
+	reg.loadDefinitionsFromFolder(folder.root.string(), AssetChecks::Game);
+	const auto storageOf = [&reg](const char* name) {
+		const AssetDefinition* def = reg.getDefinition(name);
+		return def != nullptr && def->capabilities.storage.has_value() ? *def->capabilities.storage : StorageCapability{};
+	};
+	const auto storageErrors = [&reg](const std::string& name) {
+		return std::ranges::count_if(reg.getValidationReport().issues, [&name](const ValidationIssue& issue) {
+			return issue.severity == Severity::Error && issue.defName == name && issue.field == "storage";
+		});
+	};
+
+	EXPECT_EQ(storageOf("ToolRack").categories(), std::vector<ItemCategory>{ItemCategory::Tool});
+	EXPECT_EQ(storageOf("ToolRack").maxCapacity, 20U);
+	EXPECT_TRUE(storageOf("ToolRack").holds(ItemCategory::Tool));
+	EXPECT_FALSE(storageOf("ToolRack").holds(ItemCategory::RawMaterial));
+	EXPECT_EQ(storageOf("Chest").categories(), (std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food}));
+	EXPECT_EQ(
+		storageOf("Sack").categories(),
+		(std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture})
+	);
+	for (const char* fine : {"ToolRack", "Chest", "Sack"}) {
+		EXPECT_EQ(storageErrors(fine), 0) << fine;
+	}
+	EXPECT_EQ(storageErrors("Misspelt"), 1);
+	EXPECT_EQ(storageErrors("Misfiled"), 1);
+
+	reg.clearDefinitions();
+}
+
 namespace {
 
 	// The yield index, worked out the slow way: every definition, asked whether it is harvestable.

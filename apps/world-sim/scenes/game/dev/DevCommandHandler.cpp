@@ -1465,6 +1465,15 @@ namespace world_sim {
 			}
 			category = def->category;
 		}
+		// As the storage dialog does: a rule stays inside the categories the storage container's definition holds.
+		const auto* appearance = m_ctx.world->getComponent<ecs::Appearance>(id);
+		const auto* containerDef = appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
+		if (containerDef != nullptr && containerDef->capabilities.storage.has_value() &&
+			!containerDef->capabilities.storage->holds(category)) {
+			const std::string asked =
+				defName != "*" ? "item '" + defName + "'" : "category " + (categoryStr.empty() ? "RawMaterial" : categoryStr);
+			return reject(asked + " is not something a " + containerDef->defName + " holds");
+		}
 
 		ecs::StoragePriority priority = ecs::StoragePriority::Medium;
 		const std::string	 priorityStr = param(cmd, "priority", "Medium");

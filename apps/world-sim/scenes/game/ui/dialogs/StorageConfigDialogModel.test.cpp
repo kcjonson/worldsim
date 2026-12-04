@@ -18,12 +18,15 @@
 
 #include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace world_sim {
 	namespace {
 
 		constexpr const char* kStone = "Test_DialogStone";
 		constexpr const char* kStorageContainer = "Test_DialogStorageContainer";
+		constexpr const char* kAxe = "Test_DialogAxe";
+		constexpr const char* kToolShelf = "Test_DialogToolShelf";
 
 		class StorageConfigDialogModelTest : public ::testing::Test {
 		  protected:
@@ -100,6 +103,43 @@ namespace world_sim {
 
 			model.addAllCategories(world);
 			EXPECT_EQ(listedPriority(), ecs::StoragePriority::Medium) << "every category accepted";
+		}
+
+		// The dialog offers the categories the storage container's definition lists and no others, so nothing the
+		// player does in it puts a raw material on a shelf for tools.
+		TEST_F(StorageConfigDialogModelTest, OffersOnlyTheCategoriesTheDefinitionLists) {
+			auto&					registry = assets::AssetRegistry::Get();
+			assets::AssetDefinition axe;
+			axe.defName = kAxe;
+			axe.label = kAxe;
+			axe.category = assets::ItemCategory::Tool;
+			axe.capabilities.carryable = assets::CarryableCapability{1};
+			axe.itemProperties = assets::ItemProperties{};
+			registry.registerTestDefinition(std::move(axe));
+			assets::AssetDefinition shelfDef;
+			shelfDef.defName = kToolShelf;
+			shelfDef.label = kToolShelf;
+			shelfDef.capabilities.storage = assets::StorageCapability{.acceptedCategories = {assets::ItemCategory::Tool}};
+			registry.registerTestDefinition(shelfDef);
+
+			const ecs::EntityID shelf = world.createEntity();
+			world.addComponent<ecs::Position>(shelf, ecs::Position{{6.0F, 0.0F}});
+			world.addComponent<ecs::Appearance>(shelf, ecs::Appearance{kToolShelf});
+			world.addComponent<ecs::Inventory>(shelf, ecs::Inventory::createForStorage());
+			world.addComponent<ecs::StorageConfiguration>(shelf, ecs::StorageConfiguration::createDefault(*shelfDef.capabilities.storage));
+
+			model.setContainer(shelf, kToolShelf);
+			ASSERT_EQ(model.refresh(world, registry), StorageConfigDialogModel::UpdateType::Full);
+			EXPECT_EQ(model.acceptedCategories(), std::vector<assets::ItemCategory>{assets::ItemCategory::Tool});
+			ASSERT_EQ(model.availableItems().size(), 1U);
+			EXPECT_EQ(model.availableItems().front().defName, kAxe);
+
+			model.removeAllRules(world);
+			model.addAllCategories(world);
+			const ecs::StorageConfiguration* rules = world.getComponent<ecs::StorageConfiguration>(shelf);
+			EXPECT_TRUE(rules->acceptsItem(kAxe, assets::ItemCategory::Tool));
+			EXPECT_FALSE(rules->acceptsItem(kStone, assets::ItemCategory::RawMaterial))
+				<< "every category the shelf holds, not every category";
 		}
 
 	} // namespace
