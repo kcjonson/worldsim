@@ -11,10 +11,9 @@
     <do action="enjoy_nature"/>
   </chain>
 
-  <!-- A weighted pick must exclude distance above a bound, so the exclude row repeats the draw's radius. -->
+  <!-- Every point is drawn within the radius, which bounds the weighted pick; no distance exclusion is needed. -->
   <query id="pleasant_spot" pick="weighted">
     <from place="around" radius="30" count="8"/>
-    <exclude fact="distance" above="30"/>
     <weigh fact="distance" by="-0.1"/>
   </query>
 

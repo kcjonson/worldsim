@@ -6,6 +6,7 @@
 #include "AIDecisionSystem.h"
 #include "ShippedPriorityConfig.test.h"
 #include "ActionSystem.h"
+#include "BuildGoalSystem.h"
 #include "ChainClaims.h"
 #include "ChainWiring.test.h"
 #include "CollisionSystem.h"
@@ -108,6 +109,7 @@ namespace ecs::test {
 
 			ai = &world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), kSeed);
 			actions = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kSeed);
+			placements = &world->registerSystem<BuildGoalSystem>();
 		}
 
 		void TearDown() override {
@@ -278,9 +280,10 @@ namespace ecs::test {
 			return GoalTaskRegistry::Get().createGoal(std::move(child));
 		}
 
-		/// One AI update, forcing `colonist` to decide now.
+		/// One AI update, forcing `colonist` to decide now, after the placement goals are kept up as each frame keeps them.
 		void decide(EntityID colonist) {
 			getTask(colonist)->timeSinceEvaluation = 1.0F;
+			placements->update(0.016F);
 			ai->update(0.016F);
 		}
 
@@ -299,6 +302,7 @@ namespace ecs::test {
 			for (EntityID colonist : colonists) {
 				getTask(colonist)->timeSinceEvaluation = 1.0F;
 			}
+			placements->update(0.016F);
 			ai->update(0.016F);
 		}
 
@@ -343,6 +347,19 @@ namespace ecs::test {
 		/// He runs the shipped chain `chain`.
 		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
+		}
+
+		/// The leg of the placing chain he is on: 0 while he fetches the packaged thing, 1 once he has it (walking to its
+		/// spot, or installing it there).
+		[[nodiscard]] uint32_t placingLeg(EntityID colonist) {
+			const ChainProgress& chain = getTask(colonist)->chain;
+			return running(colonist, "place_packaged") && chain.depth == 1 && chain.frames[0].step > 0 ? 1U : 0U;
+		}
+
+		/// The placement goal of the packaged `thing`; 0 while it has none.
+		[[nodiscard]] static uint64_t placementOf(EntityID thing) {
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(thing);
+			return goal != nullptr && goal->type == GoalType::PlacePackaged ? goal->id : 0U;
 		}
 
 		/// The remembered thing or storage container his food chain walks to, by its key; 0 for none.
@@ -398,6 +415,7 @@ namespace ecs::test {
 		std::unique_ptr<World> world;
 		AIDecisionSystem*	   ai = nullptr;
 		ActionSystem*		   actions = nullptr;
+		BuildGoalSystem*	   placements = nullptr;
 		uint32_t			   stoneId = 0;
 		uint32_t			   woodId = 0;
 		uint32_t			   stickId = 0;
@@ -616,13 +634,13 @@ namespace ecs::test {
 
 		decide(colonist);
 		Task& task = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::PlacePackaged);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].targetKind(), TargetKind::Entity);
 		EXPECT_EQ(task.claims[0].target(), static_cast<uint64_t>(packaged));
 
 		act(colonist, itemPos);
-		ASSERT_EQ(task.chainStep, 1);
+		ASSERT_EQ(placingLeg(colonist), 1);
 		EXPECT_TRUE(task.claims.empty()) << "a carried item is possessed";
 	}
 
@@ -658,7 +676,7 @@ namespace ecs::test {
 		world->addComponent<Packaged>(shelf, Packaged{.targetPosition = glm::vec2{8.0F, 0.0F}});
 		const EntityID colonist = createColonist({0.0F, 0.0F});
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
 		act(colonist, itemPos);
 		auto& inventory = *world->getComponent<Inventory>(colonist);
 		ASSERT_EQ(inventory.carryingPackagedEntity, static_cast<uint64_t>(shelf));
@@ -678,8 +696,8 @@ namespace ecs::test {
 
 		world->getComponent<Packaged>(shelf)->targetPosition = glm::vec2{8.0F, 0.0F};
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
-		EXPECT_EQ(getTask(colonist)->placeSourcePosition, stoodAt) << "picked up where it was set down";
+		ASSERT_TRUE(running(colonist, "place_packaged"));
+		EXPECT_EQ(getTask(colonist)->chain.target.position, stoodAt) << "picked up where it was set down";
 	}
 
 	// A packaged storage container with goods in it, set down where its carrier stands, is listed there in the storage
@@ -714,7 +732,7 @@ namespace ecs::test {
 		ASSERT_EQ(listedAt(), itemPos);
 
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
 		act(colonist, itemPos);
 		ASSERT_EQ(world->getComponent<Inventory>(colonist)->carryingPackagedEntity, static_cast<uint64_t>(shelf));
 		world->getComponent<Position>(colonist)->value = stoodAt;
@@ -774,9 +792,9 @@ namespace ecs::test {
 		getTask(colonist)->clear();
 		world->getComponent<Position>(colonist)->value = {5.0F, 4.0F};
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::PlacePackaged);
+		ASSERT_TRUE(running(colonist, "place_packaged"));
 		EXPECT_EQ(getTask(colonist)->targetPosition, spot);
-		EXPECT_EQ(getTask(colonist)->chainStep, 1U);
+		EXPECT_EQ(placingLeg(colonist), 1U);
 		EXPECT_EQ(world->getComponent<MovementTarget>(colonist)->target, spot);
 
 		act(colonist, spot);
@@ -798,7 +816,7 @@ namespace ecs::test {
 		const EntityID other = makePackaged({3.0F, 0.0F}, {8.0F, 0.0F});
 		const EntityID holder = createColonist({4.0F, 0.0F});
 		decide(holder);
-		ASSERT_EQ(getTask(holder)->placePackagedEntityId, static_cast<uint64_t>(other));
+		ASSERT_EQ(getTask(holder)->chain.target.entity, other);
 
 		const EntityID carrier = createColonist({0.0F, 0.0F});
 		world->getComponent<Packaged>(carried)->beingCarried = true;
@@ -806,7 +824,7 @@ namespace ecs::test {
 		decide(carrier);
 		bool sawOther = false;
 		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(carrier)->options) {
-			if (option.taskType == TaskType::PlacePackaged && option.placePackagedEntityId == static_cast<uint64_t>(other)) {
+			if (option.taskType == TaskType::Chain && option.chainGoalId == placementOf(other)) {
 				sawOther = true;
 				EXPECT_EQ(option.status, OptionStatus::Reserved);
 				EXPECT_EQ(option.reservedBy, holder);

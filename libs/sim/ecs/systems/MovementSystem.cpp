@@ -48,11 +48,10 @@ void MovementSystem::update(float deltaTime) {
     const bool  fastForward = scaledDt > deltaTime;
     const NavigationSystem* nav = world->tryGetSystem<NavigationSystem>();
 
-    // Final-waypoint arrival threshold - stop when close enough. The same value gates arrival
-    // whether the colonist is following a NavPath (the in-game route) or moving directly (only
-    // the headless no-NavigationSystem case), so ActionSystem's arrival hand-offs fire at the
-    // same distance either way.
-    constexpr float kArrivalThreshold = MovementSystem::kArrivalMeters;
+    // kArrivalMeters, the final-waypoint arrival threshold, gates arrival whether the colonist is
+    // following a NavPath (the in-game route) or moving directly (only the headless
+    // no-NavigationSystem case), so ActionSystem's arrival hand-offs fire at the same distance
+    // either way.
 
     // Intermediate-waypoint advance radius: a colonist need only get near a corner
     // before turning toward the next one, so this is looser than the final arrival.
@@ -79,7 +78,7 @@ void MovementSystem::update(float deltaTime) {
             const std::vector<glm::vec2>& waypoints = navPath->waypoints;
             const auto isFinal = [&] { return navPath->current + 1 >= waypoints.size(); };
 
-            if (isFinal() && glm::distance(pos.value, waypoints[navPath->current]) < kArrivalThreshold) {
+            if (isFinal() && glm::distance(pos.value, waypoints[navPath->current]) < kArrivalMeters) {
                 // Reached the goal: same arrival hand-off the direct-movement block performs.
                 ++navPath->current;
                 vel.value = {0.0f, 0.0f};
@@ -134,7 +133,7 @@ void MovementSystem::update(float deltaTime) {
         glm::vec2 toTarget = target.target - pos.value;
         float distance = glm::length(toTarget);
 
-        if (distance < kArrivalThreshold) {
+        if (distance < kArrivalMeters) {
             // Arrived at target
             vel.value = {0.0f, 0.0f};
             target.active = false;

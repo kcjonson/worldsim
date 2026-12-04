@@ -350,7 +350,8 @@ namespace ecs {
 	}
 
 	bool ActionSystem::buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started) {
-		// The packaged thing it carries, else the option's target when that is a packaged thing, else the step's own.
+		// The packaged thing it carries, else the option's target when that is a packaged thing, else the step's own. One
+		// it carries is put down even when it is no longer packaged, so its hands are let go of it (applyInstall).
 		const auto packagedAt = [this](EntityID entity) {
 			return entity != kInvalidEntity && world->hasComponent<Packaged>(entity);
 		};
@@ -363,14 +364,24 @@ namespace ecs {
 		} else if (packagedAt(target.entity)) {
 			placing = target.entity;
 		}
-		const auto* package = placing != kInvalidEntity ? world->getComponent<Packaged>(placing) : nullptr;
-		if (package == nullptr || !package->targetPosition.has_value()) {
+		// At the placement the option took, position and turn together, so a thing given another spot since is installed at
+		// one of them, never half of each; a chain naming no destination places it at its own target.
+		const ChainTarget& destination = actor.task.chain.destination;
+		const auto*		   package = placing != kInvalidEntity ? world->getComponent<Packaged>(placing) : nullptr;
+		std::optional<glm::vec2> at = destination.resolved() ? std::optional(destination.position) : std::nullopt;
+		std::optional<float>	 turn = destination.turn;
+		if (!at.has_value() && package != nullptr) {
+			at = package->targetPosition;
+			turn = package->targetRotation;
+		}
+		if (placing == kInvalidEntity || !at.has_value()) {
 			LOG_DEBUG(Engine, "[Chain] Its install has no packaged thing with a placement");
 			return false;
 		}
 		PlacePackagedEffect place;
 		place.packagedEntityId = static_cast<uint64_t>(placing);
-		place.targetPosition = *package->targetPosition;
+		place.targetPosition = *at;
+		place.targetRotation = turn;
 		started.targetPosition = place.targetPosition;
 		started.effect = place;
 		return true;

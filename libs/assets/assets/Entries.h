@@ -446,6 +446,13 @@ namespace assets {
 		std::optional<EntryReference<QueryEntry>> source;
 		bool									  sourceCarried = false;
 		EntryReference<ChainEntry>				  chain;
+		/// What the player reads the entry's option as, whatever its status; `{}` names the thing the goal works on. Left
+		/// out, the option reads as its category's label and its target.
+		std::string label;
+		/// What the player reads it as while the creature carries the goal's packaged thing; left out, `label`.
+		std::string carrying;
+		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any work chain.
+		std::string card;
 	};
 
 	struct OrderTarget {

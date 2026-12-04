@@ -1090,13 +1090,17 @@ namespace ecs {
 	}
 
 	bool haveMet(World& world, const Inventory& inventory, const ChainTarget& target, const ChainGoal& goal, const assets::HaveStep& step) {
+		// A packaged target is had while it is carried, whether or not another has placed it since, or while it stands at
+		// its placement.
 		const EntityID packagedEntity = target.entity;
 		if (packagedEntity != kInvalidEntity) {
+			if (inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity)) {
+				return true;
+			}
 			if (const auto* packaged = world.getComponent<Packaged>(packagedEntity)) {
 				const auto* at = world.getComponent<Position>(packagedEntity);
-				return inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity) ||
-					   (packaged->targetPosition.has_value() && at != nullptr &&
-						glm::distance(at->value, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters);
+				return packaged->targetPosition.has_value() && at != nullptr &&
+					   glm::distance(at->value, *packaged->targetPosition) <= ActionSystem::kSameSpotMeters;
 			}
 		}
 		const auto& registry = assets::AssetRegistry::Get();

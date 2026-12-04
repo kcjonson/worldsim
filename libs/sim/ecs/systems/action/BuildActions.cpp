@@ -215,8 +215,8 @@ namespace ecs {
 			if (task.type == TaskType::Haul) {
 				return !closure.shutsIn(task.haulTargetPosition);
 			}
-			if (task.type == TaskType::PlacePackaged) {
-				return !closure.shutsIn(task.placeTargetPosition);
+			if (task.type == TaskType::Chain && task.chain.destination.resolved()) {
+				return !closure.shutsIn(task.chain.destination.position);
 			}
 			return false;
 		}

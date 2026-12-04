@@ -62,14 +62,13 @@ namespace ecs {
 
 	namespace {
 
-		/// Whether `task` is colony work: a work chain, or a hand-written craft, build, deconstruct, harvest, haul (a
-		/// carry-in included), or placement.
+		/// Whether `task` is colony work: a work chain, or a hand-written craft, build, deconstruct, harvest, or haul (a
+		/// carry-in included).
 		[[nodiscard]] bool isColonyWork(const Task& task) {
 			switch (task.type) {
 				case TaskType::Harvest:
 				case TaskType::Craft:
 				case TaskType::Haul:
-				case TaskType::PlacePackaged:
 				case TaskType::Build:
 				case TaskType::Deconstruct:
 					return true;
@@ -98,6 +97,18 @@ namespace ecs {
 				   atItem(task.haulDestinationId);
 		}
 
+		/// Whether `task` places a packaged thing that no longer waits for its placement (the player cancelled it, or it
+		/// was installed): no work is left to hold the chain to.
+		[[nodiscard]] bool placementWithdrawn(World& world, const assets::EntryLibrary* library, const Task& task) {
+			if (library == nullptr || task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work || !task.chain.work.valid() ||
+				library->work[task.chain.work.index].goal != assets::WorkGoal::PlacePackaged) {
+				return false;
+			}
+			const EntityID thing = task.chain.target.entity;
+			const auto*	   packaged = thing != kInvalidEntity && world.isAlive(thing) ? world.getComponent<Packaged>(thing) : nullptr;
+			return packaged == nullptr || !packaged->targetPosition.has_value();
+		}
+
 		/// The installed item a task aiming at `target` uses from its use areas (a parts item stands exactly there); null
 		/// for any other target, which is reached as before.
 		[[nodiscard]] const PlacedItemIndex::Entry* itemUsedAt(World& world, glm::vec2 target) {
@@ -123,8 +134,6 @@ namespace ecs {
 			switch (taskType) {
 				case TaskType::Haul:
 					return &actions.pickup();
-				case TaskType::PlacePackaged:
-					return &actions.pickupPackaged();
 				case TaskType::Craft:
 					return &actions.craft();
 				case TaskType::Harvest:
@@ -221,18 +230,12 @@ namespace ecs {
 		///
 		///   Haul/Harvest: servesActiveWorkOrder  -> committed_work (incl. mid-chain provisioning)
 		///                 else                   -> opportunistic_work (stocking and opportunistic)
-		///   PlacePackaged: serving a work order OR already carrying (in-transit) -> committed_work
-		///                  else                  -> opportunistic_work
 		///   Craft/Build/Deconstruct              -> committed_work
 		[[nodiscard]] uint8_t classifyTier(const EvaluatedOption& option, const assets::DecisionRungs& rungs) {
 			switch (option.taskType) {
 				case TaskType::Haul:
 				case TaskType::Harvest:
 					return option.servesActiveWorkOrder ? rungs.committedWork : rungs.opportunisticWork;
-				case TaskType::PlacePackaged:
-					// Serving a work order, or already carrying the item: either way it's committed
-					// delivery, so a carrying colonist isn't rerouted mid-carry.
-					return (option.servesActiveWorkOrder || option.carryingPackaged) ? rungs.committedWork : rungs.opportunisticWork;
 				case TaskType::Craft:
 				case TaskType::Build:
 				case TaskType::Deconstruct:
@@ -264,8 +267,6 @@ namespace ecs {
 				case TaskType::Haul:
 					return option.haulItemDefNameId == currentHaulItemId &&
 						   option.haulDestinationId == currentTask.haulDestinationId;
-				case TaskType::PlacePackaged:
-					return option.placePackagedEntityId == currentTask.placePackagedEntityId;
 				case TaskType::Harvest:
 					return option.harvestTargetKey == currentTask.harvestTargetKey &&
 						   option.harvestGoalId == currentTask.harvestGoalId;
@@ -402,9 +403,10 @@ namespace ecs {
 					option.taskAgeBonus = priorityConfig.calculateTaskAgeBonus(goalAge);
 				}
 			}
-			// And for a chain option of work, by the goal it serves
+			// And for a chain option of work, by the goal it serves. A placement waits on the player's spot, not on the
+			// colony's hands, so it does not rise with age.
 			if (option.taskType == TaskType::Chain && option.status == OptionStatus::Available && option.chainGoalId != 0) {
-				if (const auto* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId)) {
+				if (const auto* goal = GoalTaskRegistry::Get().getGoal(option.chainGoalId); goal != nullptr && goal->type != GoalType::PlacePackaged) {
 					option.taskAgeBonus = priorityConfig.calculateTaskAgeBonus(currentTime - goal->createdAt);
 				}
 			}
@@ -1466,63 +1468,6 @@ namespace ecs {
 			}
 		}
 
-		/// Evaluate place packaged options for furniture delivery
-		/// @param packages The packaged items awaiting placement
-		/// @param position Colonist position
-		/// @param inventory Colonist inventory (to check if carrying)
-		/// @param trace Output decision trace
-		void evaluatePlacePackagedOptions(
-			std::span<const SharedWork::Package> packages, const RootSupply& supply, const glm::vec2& position, const Inventory& inventory,
-			DecisionTrace& trace
-		) {
-			for (const SharedWork::Package& package : packages) {
-				const EntityID packagedEntity = package.entity;
-				// Skip items being carried by a DIFFERENT colonist
-				const bool isCarryingThis = inventory.carryingPackagedEntity == static_cast<uint64_t>(packagedEntity);
-				if (package.beingCarried && !isCarryingThis) {
-					continue;
-				}
-
-				const glm::vec2& targetPos = package.target;
-
-				// Create place packaged option
-				EvaluatedOption placeOption;
-				placeOption.taskType = TaskType::PlacePackaged;
-				placeOption.needType = NeedType::Count;
-				placeOption.needValue = 100.0F;
-				placeOption.threshold = 0.0F;
-
-				if (isCarryingThis) {
-					// Phase 2: Already carrying - go to placement target
-					placeOption.targetPosition = targetPos;
-					placeOption.distanceToTarget = glm::distance(position, targetPos);
-					placeOption.carryingPackaged = true;
-				} else {
-					// Phase 1: Need to pick up - go to source
-					placeOption.targetPosition = package.position;
-					placeOption.distanceToTarget = glm::distance(position, package.position);
-				}
-
-				placeOption.placePackagedEntityId = static_cast<uint64_t>(packagedEntity);
-				placeOption.placeSourcePosition = package.position;
-				placeOption.placeTargetPosition = targetPos;
-				placeOption.placeTargetRotation = package.targetRotation;
-				placeOption.tiebreakId = static_cast<uint64_t>(packagedEntity);
-				placeOption.status = OptionStatus::Available;
-				placeOption.reason = isCarryingThis ? "Delivering {}" : "Placing {}";
-				// Another colonist on its way to pick it up holds it (Use) until its pickup.
-				if (!isCarryingThis) {
-					if (const auto holder = supply.claims.useHolder(
-							{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(packagedEntity)}, supply.self
-						)) {
-						placeOption.status = OptionStatus::Reserved;
-						placeOption.reservedBy = holder->colonist;
-					}
-				}
-				trace.options.push_back(std::move(placeOption));
-			}
-		}
-
 	} // namespace
 
 	StorageContainerRoomCache::Slot& StorageContainerRoomCache::slotFor(EntityID container, uint32_t item) {
@@ -1606,7 +1551,6 @@ namespace ecs {
 		stationsBuilt = false;
 		buildSitesBuilt = false;
 		teardownSitesBuilt = false;
-		packagesBuilt = false;
 		pullEntries.clear();
 		pullList.clear();
 	}
@@ -1741,26 +1685,6 @@ namespace ecs {
 			teardownList.push_back({.goalId = goal.id, .blueprint = goal.destinationEntity, .position = goal.destinationPosition});
 		});
 		return teardownList;
-	}
-
-	const std::vector<SharedWork::Package>& SharedWork::packages(World& world) {
-		if (packagesBuilt) {
-			return packageList;
-		}
-		packagesBuilt = true;
-		packageList.clear();
-		for ([[maybe_unused]] auto [entity, position, packaged, appearance] : world.view<Position, Packaged, Appearance>()) {
-			if (packaged.targetPosition.has_value()) {
-				packageList.push_back(
-					{.entity = entity,
-					 .position = position.value,
-					 .target = *packaged.targetPosition,
-					 .targetRotation = packaged.targetRotation,
-					 .beingCarried = packaged.beingCarried}
-				);
-			}
-		}
-		return packageList;
 	}
 
 	std::span<const SharedWork::PullSource> SharedWork::pullSources(
@@ -1975,7 +1899,7 @@ namespace ecs {
 			}
 
 			// A Moving task with no route and none asked for: a chain leg ActionSystem handed on
-			// (Haul pickup->deposit, PlacePackaged pickup->place: same task, so the re-eval below keeps
+			// (Haul pickup->deposit: same task, so the re-eval below keeps
 			// it and never routes it, and with its target active and no route MovementSystem would steer
 			// straight at the goal), or one the snap held, once it lets go or the mesh moves under him.
 			// Asked here, before the requests below, so a route asked later this update is not asked twice.
@@ -2105,21 +2029,6 @@ namespace ecs {
 						sameTarget = glm::distance(task.targetPosition, selectedPos) < 0.5F ||
 									 glm::distance(task.workTarget(), selectedPos) < 0.5F;
 					}
-					// For PlacePackaged tasks, check entity ID instead of position
-					// (position changes mid-task from source to target after phase 1)
-					bool samePlaceTarget = true;
-					if (selected->taskType == TaskType::PlacePackaged) {
-						if (task.placePackagedEntityId != 0U && selected->placePackagedEntityId != 0U) {
-							samePlaceTarget = (task.placePackagedEntityId == selected->placePackagedEntityId);
-						} else {
-							samePlaceTarget = false;
-						}
-						// For PlacePackaged, entity ID match is sufficient - skip position check
-						if (samePlaceTarget) {
-							sameTarget = true;
-						}
-					}
-
 					// A task whose route failed is always a fresh pick. Its target holds a verdict, so it is
 					// offered again only once the verdict is forgotten (SourceReachMemo::keep), and keeping
 					// it then would leave him stopped with a stale failure and no new route request.
@@ -2127,7 +2036,7 @@ namespace ecs {
 					// Another builder spot is another claim, however near its stand point; a stored spot the goal
 					// no longer has is never chosen, so it reads as a fresh pick.
 					const bool sameBuilderSpot = selected->taskType != TaskType::Build || selected->builderSlot == task.builderSlot;
-					isSameTask = sameType && sameTarget && samePlaceTarget && sameBuilderSpot && !failed;
+					isSameTask = sameType && sameTarget && sameBuilderSpot && !failed;
 				}
 
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
@@ -2139,7 +2048,7 @@ namespace ecs {
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool unofferedChainHolds =
 					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderNotHeld(entity, task) &&
+					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, library, task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
@@ -2214,7 +2123,7 @@ namespace ecs {
 					// Keeping a delivery leg is choosing to deliver: a top-up cut no longer turns it back.
 					task.deliveryChosen = task.deliveryChosen || (task.type == TaskType::Haul && task.chainStep == 1);
 					// Update the (tier, score) key even when staying on the same task (the score can
-					// change, e.g. PlacePackaged promotes to committed_work when the colonist starts carrying).
+					// change, e.g. a placement promotes to committed_work when the colonist starts carrying).
 					task.priorityTier = newTier;
 					task.priority = newScore;
 					// A meal is sized to the hunger at each decision: one who turns critical on the way takes
@@ -2249,7 +2158,7 @@ namespace ecs {
 						handleChainInterruption(entity, task, inventory, position, *selected);
 					}
 					if (selected != nullptr) {
-						setDownUnplacedFurniture(entity, inventory, position, *selected);
+						setDownCarriedPackage(entity, inventory, position, *selected);
 					}
 
 					// The abandoned task's claims leave the index now, unless it just became the
@@ -2568,9 +2477,6 @@ namespace ecs {
 
 			// Deconstruct demolishing structures (goal-driven, same tier as Build)
 			evaluateDeconstructOptions(m_sharedWork.teardownSites(*world), position.value, workSkills, trace);
-
-			// Place packaged items at target locations
-			evaluatePlacePackagedOptions(m_sharedWork.packages(*world), supply, position.value, inventory, trace);
 		}
 
 		// The chains the colonist's needs, its idle rows, and the colony's work entries name.
@@ -2801,11 +2707,6 @@ namespace ecs {
 					failsEverySource = true;
 					return OptionStatus::NoSource;
 				}
-				// Picking up furniture whose spot he can't reach would only carry it off and set it down again.
-				if (option.taskType == TaskType::PlacePackaged && option.placeTargetPosition.has_value() &&
-					option.placeTargetPosition != option.targetPosition && !canTake(0, *option.placeTargetPosition)) {
-					return OptionStatus::NoSource;
-				}
 				return OptionStatus::Selected;
 			}();
 			if (tested == OptionStatus::Selected) {
@@ -2893,19 +2794,6 @@ namespace ecs {
 			task.targetPosition = task.haulFromInventory ? task.haulTargetPosition : task.haulSourcePosition;
 			// Pickup (step 0) then Deposit (step 1); goods already carried start at the deposit leg.
 			task.chainStep = task.haulFromInventory ? 1 : 0;
-		}
-
-		// Copy placement-specific fields for PlacePackaged tasks
-		// PlacePackaged is a two-step chain: PickupPackaged (step 0) → Place (step 1)
-		if (selected->taskType == TaskType::PlacePackaged) {
-			task.placePackagedEntityId = selected->placePackagedEntityId;
-			task.placeSourcePosition = selected->placeSourcePosition.value_or(glm::vec2{0.0F, 0.0F});
-			task.placeTargetPosition = selected->placeTargetPosition.value_or(glm::vec2{0.0F, 0.0F});
-			task.placeTargetRotation = selected->placeTargetRotation;
-			// The pickup leg first, unless he already carries it: then his pickup spot is stale and he
-			// goes straight to the placement.
-			task.targetPosition = selected->carryingPackaged ? task.placeTargetPosition : task.placeSourcePosition;
-			task.chainStep = selected->carryingPackaged ? 1 : 0;
 		}
 
 		movementTarget.target = task.targetPosition;
@@ -3410,14 +3298,12 @@ namespace ecs {
 		}
 	}
 
-	void AIDecisionSystem::setDownUnplacedFurniture(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected) {
+	void AIDecisionSystem::setDownCarriedPackage(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected) {
 		if (!inventory.carryingPackagedEntity.has_value()) {
 			return;
 		}
+		// The placement of the thing he carries keeps it.
 		const uint64_t carried = *inventory.carryingPackagedEntity;
-		if (selected.taskType == TaskType::PlacePackaged && selected.placePackagedEntityId == carried) {
-			return;
-		}
 		if (selected.chainOffer != EvaluatedOption::kNoChainOffer &&
 			chainOffers[selected.chainOffer].target.entity == static_cast<EntityID>(carried)) {
 			return;
@@ -3438,7 +3324,6 @@ namespace ecs {
 		if (auto* state = world->getComponent<Packaged>(packaged)) {
 			state->beingCarried = false;
 		}
-		m_sharedWork.packagesChanged();
 		inventory.carryingPackagedEntity.reset();
 		inventory.leftHand.reset();
 		inventory.rightHand.reset();

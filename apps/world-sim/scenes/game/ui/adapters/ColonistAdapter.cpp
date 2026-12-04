@@ -19,7 +19,6 @@ namespace world_sim::adapters {
 			switch (task.type) {
 				case ecs::TaskType::Craft:         return "Crafting";
 				case ecs::TaskType::Haul:          return "Hauling";
-				case ecs::TaskType::PlacePackaged: return "Placing";
 				case ecs::TaskType::Harvest:       return "Harvesting";
 				case ecs::TaskType::Build:         return "Building";
 				case ecs::TaskType::Deconstruct:   return "Deconstructing";
@@ -27,7 +26,11 @@ namespace world_sim::adapters {
 					// By the kind of entry its option came from, as the hand-written tasks are named by type.
 					switch (task.chain.entryKind) {
 						case ecs::ChainEntryKind::Need: return "Tending need";
-						case ecs::ChainEntryKind::Work: return "Working";
+						case ecs::ChainEntryKind::Work:
+							if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().workCardOf(task)) {
+								return *card;
+							}
+							return "Working";
 						case ecs::ChainEntryKind::Idle:
 							if (const std::string* card = world.getSystem<ecs::AIDecisionSystem>().idleCardOf(task)) {
 								return *card;

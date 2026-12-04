@@ -613,7 +613,7 @@ namespace ecs::test {
 		inventory(bob).leftHand = ItemStack{"Shelf", 1};
 		inventory(bob).rightHand = ItemStack{"Shelf", 1};
 
-		Action				settle = Action::fromEntry(ActionType::PlacePackaged, values("settle"));
+		Action				settle = Action::fromEntry(ActionType::Chain, values("settle"));
 		PlacePackagedEffect place;
 		place.packagedEntityId = shelf;
 		place.targetPosition = {5.0F, 5.0F};

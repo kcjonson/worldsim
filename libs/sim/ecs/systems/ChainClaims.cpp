@@ -101,7 +101,6 @@ namespace ecs {
 				return task.chain.goal.item;
 			case TaskType::None:
 			case TaskType::Craft:
-			case TaskType::PlacePackaged:
 			case TaskType::Build:
 			case TaskType::Deconstruct:
 				return 0;
@@ -174,12 +173,6 @@ namespace ecs {
 				push(task, Claim::inFlight(root, item, task.haulQuantity));
 				break;
 			}
-			case TaskType::PlacePackaged:
-				// One already in this colonist's hands is possessed; nobody else can take it.
-				if (inventory.carryingPackagedEntity != task.placePackagedEntityId) {
-					push(task, Claim::use(TargetKind::Entity, task.placePackagedEntityId));
-				}
-				break;
 			case TaskType::Craft:
 				push(task, Claim::slot(task.targetStationId));
 				break;

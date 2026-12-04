@@ -43,8 +43,6 @@ namespace world_sim {
 					return "Crafting";
 				case ecs::TaskType::Haul:
 					return "Hauling";
-				case ecs::TaskType::PlacePackaged:
-					return "Placing";
 				case ecs::TaskType::Chain:
 					return ecs::kRunningChainLabel;
 			}

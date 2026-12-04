@@ -497,10 +497,13 @@ namespace ecs {
 		workChains.clear();
 		for (const assets::WorkEntry& work : entries.work) {
 			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
+			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
 				.claimsOnSource = claimsOnSource(entries, work.chain.handle, 0),
-				.label = category.label.empty() ? category.id.c_str() : category.label.c_str(),
+				.label = label,
+				.carrying = work.carrying.empty() ? label : work.carrying.c_str(),
+				.wholeLabel = !work.label.empty(),
 			});
 		}
 		offersChains = !workChains.empty() || !entries.orders.empty() || std::ranges::any_of(creatureChains, [](const CreatureChains& chains) {
@@ -943,6 +946,15 @@ namespace ecs {
 		return &row->card;
 	}
 
+	const std::string* AIDecisionSystem::workCardOf(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
+			!work.valid() || work.index >= library->work.size() || library->work[work.index].card.empty()) {
+			return nullptr;
+		}
+		return &library->work[work.index].card;
+	}
+
 	void AIDecisionSystem::addWorkOptions(const ChainDecision& decision, DecisionTrace& trace) {
 		// Each work entry once per goal of its type and, for goals that take items, per item the goal still wants, in goal
 		// id order.
@@ -995,13 +1007,22 @@ namespace ecs {
 		}
 		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? rootLeft : 1U};
-		// A placement carries its packaged thing (the goal's destination entity) to the goal's spot.
+		// A placement carries its packaged thing (the goal's destination entity) to the spot and turn the player gave it,
+		// as they stand at this decision. A thing another colonist carries, or one no longer waiting for its spot, is no
+		// work of his.
+		const bool carriesPlacement =
+			goal.type == GoalType::PlacePackaged && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
 		if (goal.type == GoalType::PlacePackaged) {
+			const auto* package = world->isAlive(goal.destinationEntity) ? world->getComponent<Packaged>(goal.destinationEntity) : nullptr;
+			if (package == nullptr || !package->targetPosition.has_value() || (package->beingCarried && !carriesPlacement)) {
+				return;
+			}
 			const auto* at = world->getComponent<Position>(goal.destinationEntity);
 			offer.target = destinationOf(goal);
-			offer.target.position = at != nullptr ? at->value : goal.destinationPosition;
+			offer.target.position = at != nullptr ? at->value : *package->targetPosition;
 			offer.target.goal = offer.target.position;
-			offer.destination = placeAt(goal.destinationPosition);
+			offer.destination = placeAt(*package->targetPosition);
+			offer.destination.turn = package->targetRotation;
 		} else {
 			offer.destination = destinationOf(goal);
 		}
@@ -1016,13 +1037,13 @@ namespace ecs {
 			offer.goal.quantity = std::min(offer.goal.quantity, carried);
 			offer.goal.carried = true;
 		}
-		EvaluatedOption option;
+		EvaluatedOption	  option;
+		const WorkChains& resolved = workChains[workIndex];
 		option.chainGoalId = goal.id;
-		option.reason = workChains[workIndex].label;
+		option.reason = carriesPlacement ? resolved.carrying : resolved.label;
+		option.wholeReason = resolved.wholeLabel;
 		// Work whose root is a craft or a build, and a placement being carried, is committed.
-		const bool carryingPlacement =
-			goal.type == GoalType::PlacePackaged && decision.inventory.carryingPackagedEntity == static_cast<uint64_t>(goal.destinationEntity);
-		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carryingPlacement ? m_rungs.committedWork : work.rung;
+		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesPlacement ? m_rungs.committedWork : work.rung;
 		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, trace.options.back(), chainOffers.back());
@@ -1234,6 +1255,22 @@ namespace ecs {
 			option.targetDefNameId = first.defNameId;
 			return;
 		}
+		// A first target work names itself, where no query passed over what claims take, is reserved while another holds
+		// the use its step would take, wherever it lies.
+		const bool named = reached.go != nullptr && reached.go->to.has_value() && *reached.go->to != assets::StepTarget::Source;
+		const bool takesUse = reached.acting != nullptr && (reached.acting->claims & (1U << static_cast<unsigned>(assets::ClaimKind::Use))) != 0;
+		if (offer.kind == ChainEntryKind::Work && named && takesUse) {
+			const ClaimTarget held = first.kind == ChainTarget::Kind::Thing ? ClaimTarget{.kind = TargetKind::WorldKey, .key = first.key}
+																			: ClaimTarget{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(first.entity)};
+			if (const auto holder = m_claims.useHolder(held, ClaimExclusion::of(decision.currentTask))) {
+				option.status = OptionStatus::Reserved;
+				option.reservedBy = holder->colonist;
+				option.targetPosition = first.position;
+				option.targetDefNameId = first.defNameId;
+				option.distanceToTarget = glm::distance(decision.position.value, first.position);
+				return;
+			}
+		}
 		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands. A
 		// drawn place he walks to has its route already and was tested when it was drawn, so a walking wander's decision,
 		// every frame, asks nav nothing.
@@ -1323,7 +1360,7 @@ namespace ecs {
 			const Task		  arrived = *task;
 			const std::size_t refusals = chainRefusals.size();
 			// Set down before the attempt, as any selection does; a failed one leaves it down, which only loses a carry.
-			setDownUnplacedFurniture(entity, *inventory, *position, *best);
+			setDownCarriedPackage(entity, *inventory, *position, *best);
 			m_claims.retire(task->instanceId);
 			startChainOption(entity, *task, *movementTarget, *best, *position, *memory);
 			if (chainRefusals.size() > refusals) {

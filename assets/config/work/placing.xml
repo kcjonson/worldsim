@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Placing a packaged thing: carried from where it lies to the spot the player chose and installed there. A thing
+  already carried, or already standing at its spot, is not fetched. See /docs/technical/queries-and-chains.md (The
+  other work).
+-->
+<colonyWork>
+  <work id="place_packaged" goal="place_packaged" category="hauling" rung="opportunistic_work"
+        label="Placing {}" carrying="Delivering {}" card="Placing">
+    <chain id="place_packaged"/>
+  </work>
+
+  <chain id="place_packaged">
+    <have item="goal" fetch="lift_packaged"/>
+    <go to="destination"/>
+    <do action="place_packaged"/>
+  </chain>
+  <chain id="lift_packaged">
+    <go to="target"/>
+    <do action="pickup_packaged" claims="use"/>
+  </chain>
+</colonyWork>

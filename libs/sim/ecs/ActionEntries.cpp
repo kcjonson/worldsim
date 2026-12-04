@@ -32,7 +32,6 @@ namespace ecs {
 		};
 
 		constexpr ActionTarget kLooseItem{.kind = ActionTarget::Kind::LooseItem};
-		constexpr ActionTarget kPackaged{.kind = ActionTarget::Kind::Packaged};
 		constexpr ActionTarget kStorage{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Storage};
 		constexpr ActionTarget kHarvestable{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Harvestable};
 
@@ -81,17 +80,6 @@ namespace ecs {
 			 .duration = ActionDuration::OpenEnded,
 			 .pays = Pays::Along,
 			 .performs = Performs::WorkDown},
-			{.id = "pickup_packaged",
-			 .factory = "PickupPackaged",
-			 .file = "actions/making.xml",
-			 .action = FactoryAction::PickupPackaged,
-			 .on = kPackaged,
-			 .performs = Performs::Take},
-			{.id = "place_packaged",
-			 .factory = "PlacePackaged",
-			 .file = "actions/making.xml",
-			 .action = FactoryAction::PlacePackaged,
-			 .performs = Performs::Install},
 		}};
 
 		constexpr std::size_t factIndex(std::string_view name) {

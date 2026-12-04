@@ -45,9 +45,15 @@ All of it is on `main` and on this branch.
   gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
   `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
   `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
-  `evaluateDeconstructOptions`, `evaluatePlacePackagedOptions`, the craft station options,
+  `evaluateDeconstructOptions`, the craft station options,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownUnplacedFurniture`. Ticket 30 deleted the wander option, `generateWanderTarget`, and
+  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 33 moved placing a packaged thing to the `place_packaged`
+  work entry (`assets/config/work/placing.xml`, the first `<work>` entry shipped), whose option `offerWork` makes from
+  `BuildGoalSystem`'s placement goals, now kept up every frame; it deleted `evaluatePlacePackagedOptions`,
+  `startPlacePackagedAction`, `TaskType::PlacePackaged` with its `place*` fields and `chainStep` use, the
+  `PickupPackaged` and `PlacePackaged` factories and action types, and `SharedWork::packages`.
+  `setDownUnplacedFurniture` is the set-down hands rule, `setDownCarriedPackage`, run at any selection; the `work`
+  task group's `place_packaged` names the chain. Ticket 30 deleted the wander option, `generateWanderTarget`, and
   `TaskType::Wander` (with its `current_task` name `wander`): wandering is `common/wandering`'s idle row, which the
   human includes last, so it ranks below gathering food. An idle row whose chain walks first to a place its query draws
   around the creature (`firstGoDrawsAPlace`) is the engine's wander: it is not offered while a nav system has no mesh,
@@ -147,7 +153,7 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - Idle: the human's `<idle>` rows against the old wander and gather-food builders, until ticket 24 moved gathering
   food and ticket 30 wandering; every idle option is an `<idle>` row since.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
-  entries exist.
+  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone.
 - Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
   through one start path, and every other type to the old routines until they are deleted.
 - `TaskType::Chain` is the one task type every chain runs under until phase 7. Its consumers are
@@ -732,7 +738,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 ### Phase 5
 
-33. Place packaged.
+33. Place packaged (WOR-1091).
     - Built: the work entry, `install`, the set-down hands rule, `have` met by a packaged thing at its
       target.
     - Deleted: `evaluatePlacePackagedOptions`, `startPlacePackagedAction`, `setDownUnplacedFurniture`,
@@ -744,6 +750,20 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `PickupPackagedOfAStorageContainerAlreadyCarriedTakesNothing`, the `PlacePackaged*` and `PickupPackaged*` tests;
       scenarios 02 step 10 and 03.
     - Depends on: 30.
+    - Settled: `assets/config/work/placing.xml` ships `place_packaged` (the work entry and its chain) and `lift_packaged`,
+      in the `hauling` category. A work entry may give its option's text (`label`, `carrying`) and its card's (`card`),
+      as an idle row may, so the option reads "Placing Storage Box" and "Delivering Storage Box" and the card "Placing",
+      as before. `BuildGoalSystem` runs every frame, so a placement is offered at the decision that first sees its spot,
+      as the hand-written option read the packaged things directly; the option takes the spot and turn from the thing at
+      each decision, offers nothing for a thing another colonist carries, does not age, and shows Reserved while another
+      holds the thing's use (`ChainClaimsTest.CarryingOnePackagedItemDoesNotMakeAnotherOneDelivering`). The install puts
+      the thing down at the spot and turn its option took (`PlacePackagedInstallsAtTargetAndUnpackages`). A placement
+      whose thing no longer waits for its spot is not held against lower rungs, so a cancelled one is set down at the next
+      decision (`FurnitureWhosePlacementIsCancelledIsSetDownPackaged`), where the haul's removed goal holds
+      (`AWorkChainWhoseGoalIsNoLongerAvailableKeepsItsTaskAgainstLowerRungs`). The factories `PickupPackaged` and
+      `PlacePackaged` went with their action types; the entries keep their values. Where colonists differ: a thing given
+      another spot before it is lifted goes to the new spot, the action line reads "Pick up" and "Place", the details
+      dialog reads the decision's text, and ties between placements go by goal; the spec's addendum lists them.
 34. Deconstruct.
     - Built: `<work>` going down, with the guards.
     - Deleted: `evaluateDeconstructOptions`, Deconstruct in `startBuildAction`.

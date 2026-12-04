@@ -22,10 +22,18 @@ namespace assets::entry_loading {
 	std::optional<WorkEntry> FileReader::workEntry(pugi::xml_node node) {
 		const std::string shortId = declaredId(node, "work");
 		const std::string label = entryLabel("work", shortId);
-		attributesOnly(node, {"id", "goal", "need", "category", "rung", "gathers", "source", "script"}, label);
+		attributesOnly(node, {"id", "goal", "need", "category", "rung", "gathers", "source", "label", "carrying", "card", "script"}, label);
 		childrenOnly(node, {"source", "chain"}, label);
 		reserveScript(node, label);
-		WorkEntry entry{.id = shortId, .file = source};
+		WorkEntry  entry{.id = shortId, .file = source};
+		const auto optional = [&](const char* name, std::string& into) {
+			if (!node.attribute(name).empty()) {
+				into = required(node, name, label);
+			}
+		};
+		optional("label", entry.label);
+		optional("carrying", entry.carrying);
+		optional("card", entry.card);
 		const std::optional<std::size_t> goal = choice(node, "goal", label, kWorkGoalNames, true);
 		if (goal) {
 			entry.goal = static_cast<WorkGoal>(*goal);
