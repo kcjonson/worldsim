@@ -132,6 +132,20 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 90. Person only: still holding Ctrl, move to (42, 36) on the north edge: the chain and the piece show in the subtract colour.
 91. Person only: release Ctrl with the mouse still: they turn blueprint blue and the reason reads "must attach to the foundation from outside". Click: the same words toast and nothing is cut.
 92. Person only: hold Ctrl again and click: "Foundation reshaped: area removed". Press Esc twice.
+93. Make a foundation blueprint (`/api/dev/foundation?pts=40,50;48,50;48,58;40,58&material=Wood`): it reads `"area":64`. Note its id, CUT_ID.
+94. Draw three wall blueprints on it (`/api/dev/walls?material=Wood&thickness=Standard&host=CUT_ID&built=0` with `pts=45,51;47,51`, then `pts=45,54.05;47.5,54.05`, then `pts=41,56;44,56`) and a door on the second (`/api/dev/opening?pt=46.25,54.05&type=Door&built=0`): `?what=construction` lists the three walls and the door as `Blueprint`. Note their ids.
+95. Supply every site (`/api/dev/give?material=Wood&n=5000&where=site`): CUT_ID reads `"required":{"Wood":128}`, `"delivered":{"Wood":128}` and `"workTotal":768`, and each wall and the door holds its `required` too.
+96. Stop time (`/api/dev/time?speed=0`), and click CUT_ID at (46, 57), clear of its trees: its panel reads "Materials: 128/128 Wood".
+97. Pick Modify, then the Subtract card.
+98. Click (44, 50) on the south edge, then (44, 54).
+99. Move to (48, 54), on the east edge: `status.hint` reads "Cancels 2 wall blueprints, 1 door", `status.areaDeltaSquareMeters` is -16.000, the strip shows the same words in amber, and `/api/ui/lint` reads `"count":0`.
+100. Click: a toast reads "Foundation reshaped: area removed", CUT_ID reads `"area":48`, the walls at y 51 and y 54.05 and the door are gone from `?what=construction`, and the wall at y 56 is still there.
+101. CUT_ID reads `"required":{"Wood":96}`, `"delivered":{"Wood":96}` and `"workTotal":576`, its phase is unchanged, and its panel reads "Materials: 96/96 Wood".
+102. Wood piles lie on the ground the cut took, east of x 44 and south of y 54 (the 32 the smaller floor no longer needs, and what the walls and the door held), and none on what is left of CUT_ID.
+103. Pick the Add card and move to (48, 56), on the east edge: `status.hint` reads "materials already delivered", and a click there places no point.
+104. Set Interface size to 70% (Menu, Settings), back to the game, pick the Subtract card, click (40, 55) on the west edge, then (42, 55), and move to (42, 58) on the north edge: `status.hint` reads "Cancels 1 wall blueprint" and `/api/ui/lint` reads `"count":0`.
+105. Click: CUT_ID reads `"area":42` and `"required":{"Wood":84}`, and `?what=construction` lists no walls and no openings. Set Interface size back to 100%.
+106. Click BUILT_ID at (43, 43), pick Modify and the Subtract card, and move to (43, 40): `status.hint` still reads "built foundations can't be cut yet". Press Esc until `tool` is `none`.
 
 ---
 
@@ -159,4 +173,4 @@ GET /api/state?what=drawing
 
 Settings open from the pause menu (the top bar's Menu, then Settings) over the paused game, and last for the launch. The steps visit them twice for the switches: Align to existing buildings and Round lengths first (the foundation from step 22 gives Align a building to line up with), then the helpers that need no building. Round lengths stays off through the second visit. Steps 21 and 28 then start a new game from the pause menu's Main Menu, so the next part draws on clear ground, which is why step 22 re-makes a foundation; the settings, the foundation tool included, carry into it. Steps 45 to 50 stay in one game: a preset applies as Settings closes, a foundation tool left on with nothing placed switches to the preset's tool, and one with a shape in progress keeps its tool until the next Build > Foundation, even once Esc has cleared the shape. A new game opens with the key guide unfolded.
 
-Crossings needs at least one guide source on; the world axes are that source here. Steps 33 to 35 and 89 to 92 need a held modifier key, which injected input cannot send; steps 66 to 72, 80 and 87 drive Modify's cuts with the strip's toggle instead.
+Crossings needs at least one guide source on; the world axes are that source here. Steps 33 to 35 and 89 to 92 need a held modifier key, which injected input cannot send; steps 66 to 72, 80, 87, and 97 to 106 drive Modify's cuts with the strip's toggle instead. Step 95's `give where=site` fills every site, the walls on an unbuilt foundation among them, which play never does (their hauling waits on a built host), so step 100 also drops what the cancelled walls and door held. CUT_ID stands in forest and is still clearing at step 100, so these steps cut it with no work done; how a cut keeps the work done on what remains is covered by the DrawingCutTest unit tests. Steps 93 to 106 were verified on 2026-12-04, a Debug build by injected input, in a fresh Quick Start game with BUILT_ID made by the dev verb.
