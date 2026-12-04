@@ -185,7 +185,7 @@ brings, a mod's included; any other name is an error, and a creature without the
 
 Once the library loads clean, `ecs::NeedLevels::load` (libs/sim/ecs/NeedLevels.h) reads the human's needs, in
 the creature's order, into its need list: each need's id, label, levels, drain, and mood cost, and the slot of
-each need the hand-written needs code names (`NeedType`). `loadGameConfig` returns it beside the library. The
+each need `NeedType` names (hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature). `loadGameConfig` returns it beside the library. The
 list holds whatever needs the human's behaviors and `<creature>` files bring, a mod's included, up to 16
 (`ecs::kNeedCapacity`). More than 16 and a `<drains>` with `<rate>` rows are errors naming the creature; no
 need is required of a creature. A need set by a provider the sim does not answer does not drain and holds at full; the load logs

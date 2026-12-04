@@ -48,7 +48,7 @@ namespace ecs {
 	/// A need type's id, as the behaviors' <need> entries and the conditions write it (hunger).
 	[[nodiscard]] std::string needIdOf(NeedType need);
 
-	/// The need type of a need id; none for a need the hand-written code does not name.
+	/// The need type of a need id; none for a need NeedType does not name (a mod's).
 	[[nodiscard]] std::optional<NeedType> trackedNeed(std::string_view needId);
 
 	struct NeedList;
@@ -115,6 +115,8 @@ namespace ecs {
 		[[nodiscard]] const std::string& labelOf(std::size_t slot) const;
 		/// The need type of the slot; Count for a need NeedType does not name.
 		[[nodiscard]] NeedType typeOf(std::size_t slot) const;
+
+		// slotOf, get, bitOf, and the type slots below are read by tests and benches only; the sim reaches a need by slot.
 
 		/// None for a need the creature lacks, and for NeedType::Count.
 		[[nodiscard]] std::optional<std::size_t> slotOf(NeedType type) const {

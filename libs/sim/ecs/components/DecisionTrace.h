@@ -195,10 +195,10 @@ namespace ecs {
 		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
 		/// then, between two options serving needs, the one shown by the earlier NeedType (Thirst drinks before a tied wash
-		/// whatever the two chains' places in the library); then a hand-written option before a chain option (the two kinds make their ids apart,
-		/// so their ids do not order one against the other); then tiebreakId ascending (a multiplayer-determinism guard,
-		/// since the goal registry iterates hash-bucket order). This is THE arbitration: tier is inviolable, score can never
-		/// cross a tier boundary.
+		/// whatever the two chains' places in the library); then a hand-written option before a chain option (the two kinds
+		/// make their ids apart, so their ids do not order one against the other); then tiebreakId ascending (a
+		/// multiplayer-determinism guard, since the goal registry iterates hash-bucket order). This is THE arbitration: tier
+		/// is inviolable, score can never cross a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {

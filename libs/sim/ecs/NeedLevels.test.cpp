@@ -146,7 +146,7 @@ namespace ecs::test {
 		const assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 
-		// Any need may be there or not, hunger included: no hand-written code meets one for every colonist.
+		// Any need may be there or not, hunger included: the load requires no need of a creature.
 		NeedLevels levels;
 		EXPECT_EQ(
 			levels.load(loaded.library, "Beast"),

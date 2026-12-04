@@ -128,7 +128,7 @@ namespace ecs::test {
 </colonyWork>)";
 
 		/// A creature's needs met by chains, one chain named by both, and an idle row: what the decision offers as chain
-		/// options. Recreation and temperature are outside the hand-written needs loop, so nothing else offers them.
+		/// options. Only a need's own rows offer it, so every option for these two is one of these chains.
 		constexpr const char* kTending = R"(<behavior id="tending" label="Tending">
   <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/><satisfiedBy chain="bask"/></need>
   <need id="temperature" label="Temperature" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="bask"/></need>
