@@ -728,8 +728,8 @@ executing would vanish, `isSameTask` would fail, and the switch path would clear
 
 - Root available (item) = remaining need (item) - in-flight (root, item) (`rootAvailable`).
 - What a colonist would still go and get (fetch or cut) also nets out what it carries of the item
-  toward that root (`RootSupply::toAcquire`, through `netOfOwnCargo` in `WorkServices.h`): its own goods are
-  already on their way. Whether it cuts
+  toward that root (`RootSupply::toAcquire` for the hand-written builders, `offerWork` for the work entries, both
+  through `netOfOwnCargo` and `carriedToward` in `WorkServices.h`): its own goods are already on their way. Whether it cuts
   more before delivering them is the batching rule above.
 - Source available = live quantity - claimed quantity, for source quantity claims; a Use target is
   available when no other task holds it. Use is exclusive for every cut, clears included: several
@@ -741,7 +741,8 @@ executing would vanish, `isSameTask` would fail, and the switch path would clear
   all inbound) x stackSize(X). Inbound at a storage container is converted to slots per destination: each inbound
   item first fills its own partial stacks, the rest needs ceil(rest / stackSize) slots. Different
   items share the storage container's free slots, so three hauls of three items cannot all count on the same last
-  slot. The tail of a slot promised to X counts as room for more X; only other items lose it.
+  slot. The tail of a slot promised to X counts as room for more X; only other items lose it
+  (`StorageContainerRoomCache::roomNetOfInbound`).
 - A harvest toward a storage root is offered only while the storage container has room for at least one unit of the
   yield net of others' inbound, though it holds no inbound until its cut lands.
 

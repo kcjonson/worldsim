@@ -1352,14 +1352,19 @@ The loader refuses, besides the rules above:
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
-  need, capped at the source's share when the source is a pile or a storage container: what it has left for the creature
-  once others' claims on it are counted, whichever claims the step names. A cut
-  plans its expected yield: the harvestable's most per cut, capped at that amount. Any other take is a pickup,
-  capped too at what the creature can lift. A storage root's need is already measured against the storage container's room,
-  so the room is not read again. An option whose planned amount is zero shows as NoRoom.
+  need less the goods the creature carries toward the root (`carriedToward`), and work that fetches or cuts is not
+  offered once those goods cover the need. It is capped at the source's share when the source is a pile or a storage
+  container: what it has left for the creature once others' claims on it are counted, whichever claims the step names. A
+  cut plans its expected yield: the harvestable's most per cut, capped at that amount. Any other take is a pickup, capped
+  too at what the creature can lift and, toward a storage root, at the storage container's room net of others' inbound
+  (`for_goal`'s destination bound); work that fetches or cuts for a storage container with no such room is not offered,
+  before any source is asked. An option whose planned amount is zero shows as NoRoom. A work entry with
+  `source="carried"` offers his goods toward the root (`carriedToward`), no more than the root still wants net of others'
+  in-flight and, toward a storage root, than the storage container's room net of others' inbound (`carriedAmount`).
 - The option's first target is the first `go` the chain reaches, through unmet `have` steps and `run` steps,
   and it is the target that `go` walks to when the chain starts. A chain that acts before it walks acts where
-  the creature stands. The first target and the destination are reach-tested at selection.
+  the creature stands. The first target and the destination are reach-tested at selection; a destination at the very
+  point of the first target is not tested again, and one any distance from it is (`destinationReachable`).
 - A need option's query names a nearest-of round, kept per creature by that query: the query of the first
   `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
   doubles the next, and a round that is routed starts it over.
@@ -2854,6 +2859,13 @@ Made in building the site clear chain, where colonists differ from before:
 - 2026-12-04: The log and the dev tools name the running action by its entry id, `clear`; before, `Harvest`.
 - 2026-12-04: The blocker a clearer walks to is kept while it survives; before, it held only the in-progress margin over another blocker of the site he came to know nearer.
 - 2026-12-04: A clear whose start is refused at the tree (the tree gone from his memory, the tool lost) decides again at the interval; before, he decided again at once.
+
+Made in moving the work entries onto the work services, each matching what the hand-written gathering does:
+
+- 2026-12-04: A work entry that fetches or cuts plans the root's available need less his own goods toward the root, and is not offered once those goods cover it.
+- 2026-12-04: A pickup toward a storage root is capped at the storage container's room net of others' inbound; a cut is not, since it lands its whole yield. Work that fetches or cuts for a storage container with no such room is not offered, and asks no source.
+- 2026-12-04: A carry-in (`source="carried"`) toward a storage root is capped at the storage container's room net of others' inbound.
+- 2026-12-04: A work option's destination is not reach-tested only when it is at the very point of the first target; one within half a metre of it is tested. No shipped entry's option moved: placing a packaged thing is the one shipped entry that walks to a destination apart from its first target, and a thing lying within half a metre of its spot shares its ground.
 
 Choices made in writing this document, not put to the owner:
 

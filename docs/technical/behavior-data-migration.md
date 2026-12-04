@@ -102,7 +102,10 @@ All of it is on `main` and on this branch.
   cargo toward a root, and `carriedAmount`, what a carry-in delivers), the gathering rank (`gathersFor`,
   `deliveringTo`, and `gatheringRank` over `GatheringLeg` and `GatheringStanding`), and the destination reach test
   (`destinationReachable`). The haul, carry-in, and harvest builders, the selection's deposit gate, and
-  `startHaulAction`'s leg test call them.
+  `startHaulAction`'s leg test call them, and since ticket 39's first stage so do the work entries' options
+  (`offerWork`, `sizeWorkOption`, the destination gate in `resolveChainTarget`) and the chain runner's carried count
+  (`ActionSystem::carriedForChain`). A storage container's room net of others' inbound is
+  `StorageContainerRoomCache::roomNetOfInbound`, which both paths ask.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -177,9 +180,9 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone, since ticket 34 the
   Deconstruct goal the `deconstruct` entry's, since ticket 35 the Build goal the `build` entry's, and since ticket 38
   the Clear goal the `clear_site` entry's; the harvest builder offers the Harvest goal alone. The hand-written builders
-  size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), which each path's work entries call
-  for `amount="for_goal"`, `amount="carried"`, `gathers`, and the destination gate when it moves, so the two paths
-  share one rule for each.
+  size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), and the work entries size and
+  reach-test through them too (ticket 39's first stage), so the two paths share one rule for the `for_goal` and
+  `carried` amounts and the destination gate; `gathers` and the gathering rank join when the gathering's entries ship.
 - Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
   through one start path, and every other type to the old routines until they are deleted.
 - `TaskType::Chain` is the one task type every chain runs under until phase 7. Its consumers are
@@ -914,6 +917,21 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       same point. `offerWork`'s carried branch and `ChainRunnerActions.cpp`'s carried count are `carriedToward`'s
       rule spelled out by hand, and switch to it here.
     - Depends on: 38.
+    - Staged: (1) the work entries onto the work services, the differences settled, no shipped entry moved; (2) the
+      gathering's engine pieces (`gathers`, the chain cargo handoff and `requestDecision`, the work gates, the gathering
+      rank, the option text), proven on test entries; (3) `cut_for_goal`, `haul_pile`, and `carry_in` shipped together,
+      the hand-written cut, pile haul, and carry-in deleted. `headToDeposit`, `chainStep`, and the haul fields serve the
+      pull too, so they go with ticket 40.
+    - Settled (stage 1, WOR-1097): a work entry's need is the root's available need net of his goods toward it
+      (`netOfOwnCargo` over `carriedToward`), and work that fetches or cuts is not offered once his goods cover it; a
+      pickup toward a storage root is bounded by the storage container's room net of others' inbound (the pile haul's
+      `destination` bound, which `sizeWorkOption` lacked), a cut is not, and nothing is fetched or cut for a storage
+      container with no room, before any source is asked; a carry-in's `carried` is `carriedAmount`, capped
+      at that room toward a storage root; the destination is reach-tested unless it is at the very point of the first
+      target (`destinationReachable`); and the runner's carried count is `carriedToward`. The room is
+      `StorageContainerRoomCache::roomNetOfInbound`, moved out of the builders' `RootSupply`. No shipped entry asks the
+      amounts (each offers for an item-less goal), and placing is the one shipped entry whose destination can lie apart
+      from its first target, there within half a metre only for a thing lying beside its spot, on its ground.
 40. Pull between storage containers.
     - Built: `pull_from_container`, `below_destination`.
     - Deleted: the rest of the haul builder and start.

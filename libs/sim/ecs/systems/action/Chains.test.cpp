@@ -1558,6 +1558,50 @@ namespace ecs::test {
 		EXPECT_EQ(noRoom, 1) << "a pile it cannot lift any of is no option, shown as NoRoom";
 	}
 
+	TEST_F(ChainWorkTest, ACutForARootIsSizedNetOfTheGoodsHeCarriesTowardIt) {
+		const EntityID colonist = createTester();
+		buildRoot("Stick", 4, {8.0F, 0.0F});
+		remember(colonist, {3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		inventory(colonist).addItem("Stick", 2);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
+		EXPECT_EQ(task(colonist).chain.goal.expectedYield, 2U) << "the site's four, less the two he carries toward it";
+	}
+
+	TEST_F(ChainWorkTest, ACarryInToAStorageContainerIsNoMoreThanTheRoomOthersInboundLeavesIt) {
+		const glm::vec2 at{8.0F, 0.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{at});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
+		Inventory store = Inventory::createForStorage();
+		store.maxCapacity = 1;
+		world->addComponent<Inventory>(container, std::move(store));
+		StorageConfiguration config;
+		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::None});
+		config.addRule(StorageRule{.defName = "Log", .category = assets::ItemCategory::None});
+		world->addComponent<StorageConfiguration>(container, std::move(config));
+		GoalTask goal;
+		goal.type = GoalType::Haul;
+		goal.owner = GoalOwner::StorageGoalSystem;
+		goal.destinationEntity = container;
+		goal.destinationPosition = at;
+		goal.acceptedDefNameIds = {id("Log"), id("Stick")};
+		const uint64_t root = GoalTaskRegistry::Get().createGoal(std::move(goal));
+
+		const EntityID logger = createTester({0.0F, 2.0F});
+		inventory(logger).addItem("Log", 3);
+		world->update(kTick);
+		ASSERT_EQ(ai->claimIndex().inboundItems(container, id("Log"), {}), 3U) << "his carry-in of logs promises the storage container's one slot";
+
+		const EntityID carrier = createTester();
+		inventory(carrier).addItem("Stick", 4);
+		world->update(kTick);
+		const auto offered = std::ranges::count_if(chainOptionsOf(carrier), [&](const EvaluatedOption& option) {
+			return option.chainGoalId == root && (option.status == OptionStatus::Available || option.status == OptionStatus::Selected);
+		});
+		EXPECT_EQ(offered, 0) << "the sticks would have no room once the logs are in";
+	}
+
 	TEST_F(ChainWorkTest, AHaulerWhoseRouteToItsDestinationFailsKeepsItsCargoClaimedAndDeliversOnceItRoutes) {
 		const EntityID hauler = createTester();
 		const Root	   site = buildRoot("Stick", 2, {8.0F, 0.0F});

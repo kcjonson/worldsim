@@ -516,24 +516,9 @@ namespace ecs {
 				return stock;
 			}
 
-			/// Units of the item a storage container can still take, net of every other task's inbound: the room
-			/// in its own stacks (existing ones, and the stacks its inbound already opens) plus the free
-			/// slots no inbound item has been promised, in stacks of the item. Three hauls of three items
-			/// can't all count on one last slot.
+			/// Units of the item a storage container can still take, net of every other task's inbound.
 			[[nodiscard]] uint32_t storageRoom(EntityID container, uint32_t item) const {
-				const auto room = containerRooms.get(world, registry, container, item);
-				if (!room.has_value()) {
-					return 0;
-				}
-				const auto stackRoom = [&](uint32_t id) { return containerRooms.get(world, registry, container, id)->stack; };
-				const InboundStackRoom own = room->stack;
-				const uint64_t		   stack = own.stackSize == 0 ? UINT32_MAX : own.stackSize;
-				const uint64_t		   inbound = claims.inboundItems(container, item, self);
-				const uint64_t		   ownSlots = inbound > own.partialRoom ? (inbound - own.partialRoom + stack - 1) / stack : 0;
-				const uint64_t		   ownRoom = own.partialRoom + ownSlots * stack - inbound;
-				const uint32_t		   promised = claims.inboundSlots(container, self, stackRoom);
-				const uint64_t		   free = room->freeSlots > promised ? room->freeSlots - promised : 0U;
-				return static_cast<uint32_t>(std::min<uint64_t>(ownRoom + free * stack, UINT32_MAX));
+				return containerRooms.roomNetOfInbound(world, registry, claims, self, container, item);
 			}
 		};
 
@@ -1355,6 +1340,24 @@ namespace ecs {
 			read(world, registry, slot);
 		}
 		return slot.hasStore ? std::optional<Room>{slot.room} : std::nullopt;
+	}
+
+	uint32_t StorageContainerRoomCache::roomNetOfInbound(
+		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, EntityID container, uint32_t item
+	) {
+		const auto room = get(world, registry, container, item);
+		if (!room.has_value()) {
+			return 0;
+		}
+		const auto stackRoom = [&](uint32_t id) { return get(world, registry, container, id)->stack; };
+		const InboundStackRoom own = room->stack;
+		const uint64_t		   stack = own.stackSize == 0 ? UINT32_MAX : own.stackSize;
+		const uint64_t		   inbound = claims.inboundItems(container, item, self);
+		const uint64_t		   ownSlots = inbound > own.partialRoom ? (inbound - own.partialRoom + stack - 1) / stack : 0;
+		const uint64_t		   ownRoom = own.partialRoom + ownSlots * stack - inbound;
+		const uint32_t		   promised = claims.inboundSlots(container, self, stackRoom);
+		const uint64_t		   free = room->freeSlots > promised ? room->freeSlots - promised : 0U;
+		return static_cast<uint32_t>(std::min<uint64_t>(ownRoom + free * stack, UINT32_MAX));
 	}
 
 	std::optional<StoragePriority> StorageContainerRoomCache::priority(World& world, const assets::AssetRegistry& registry, EntityID container, uint32_t item) {
