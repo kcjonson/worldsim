@@ -216,8 +216,8 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 
 | Task type | Old base score | Rung | Notes |
 |-----------|---------------|----------|-------|
-| FulfillNeed (critical, needValue < 10%) | 300+ | `critical_need` | Unchanged behaviour |
-| FulfillNeed (actionable, needValue < threshold) | 100-150 | `ordinary_need` | Unchanged behaviour |
+| A need's chain (critical, needValue below its critical level) | 300+ | `critical_need` | Every need is met by a chain its `<satisfiedBy>` rows name |
+| A need's chain (needValue below its seek level) | 100-150 | `ordinary_need` | |
 | Craft (queued work order) | 40 | `committed_work` | |
 | Build / Deconstruct (queued work order) | 41 | `committed_work` | |
 | Haul (servesActiveWorkOrder) | 37 (floored at 20) | `committed_work` | chain -> tier classification |
@@ -227,7 +227,7 @@ Comparison: `(t1, s1) > (t2, s2)` iff `t1 < t2`, or `t1 == t2 && s1 > s2`.
 | Haul (opportunistic) | 37 | `opportunistic_work` | |
 | Harvest (opportunistic) | 36 | `opportunistic_work` | |
 | PlacePackaged | 38 | `committed_work` when serving a work order or carried, else `opportunistic_work` | |
-| FulfillNeed (gather food sentinel) | 12 (flat) | `idle` | |
+| An idle row's chain (gathering food) | 12 (flat) | `idle` | ranks by its place in the creature's idle rows ahead of the score |
 | Wander | 10 (flat) | `idle` | |
 
 ### Within-tier score composition

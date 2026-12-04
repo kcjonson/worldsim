@@ -22,11 +22,16 @@ namespace ecs {
 
 	class World;
 	struct Inventory;
+	struct NeedsComponent;
 	struct Task;
 
 	/// The meal amount: the units of `item` that take a need `shortfall` points below its seek level back to it at
 	/// the item's nutrition (x 100), at least one.
 	[[nodiscard]] uint32_t mealUnits(const assets::AssetRegistry& registry, uint32_t item, float shortfall);
+
+	/// The points the furthest below seek of the needs `served` (a bit per slot) is short of its seek level: what a
+	/// meal for them is sized to.
+	[[nodiscard]] float mealShortfall(const NeedsComponent& needs, uint16_t served);
 
 	/// What a pile or a storage container has for one taker.
 	struct SourceAvailability {

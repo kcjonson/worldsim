@@ -87,10 +87,23 @@ static assets::NeedId shippedNeed(NeedType need) {
 	return ecs::testing::shippedEntries().findNeed(needIdOf(need)).value();
 }
 
-TEST(ActionFactoryTest, EatActionCreation) {
-	auto action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.5F);
+/// A chain's action, with no factory: built from the shipped entry `id` as the chain's `do` builds it.
+static Action chainAction(const char* id) {
+	return Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
+}
 
-	EXPECT_EQ(action.type, ActionType::Eat);
+/// human/eat as a chain's `do` starts it, setting out to eat `food` of `nutrition`.
+static Action eatAction(uint32_t food, float nutrition) {
+	Action action = chainAction("human/eat");
+	action.context.consumedDefNameId = food;
+	action.context.nutrition = nutrition;
+	return action;
+}
+
+TEST(ActionFactoryTest, EatActionCreation) {
+	auto action = eatAction(kBerryId, 0.5F);
+
+	EXPECT_TRUE(ecs::testing::isPerforming(action, "human/eat"));
 	EXPECT_EQ(action.state, ActionState::Starting);
 	EXPECT_FLOAT_EQ(action.duration, 2.0F);
 	EXPECT_FLOAT_EQ(action.elapsed, 0.0F);
@@ -118,11 +131,6 @@ TEST(ActionFactoryTest, DrinkActionCreation) {
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 0).amount, 100.0F); // Full thirst restoration from water tiles
 	EXPECT_EQ(restoreRowOf(action, 1).need, shippedNeed(NeedType::Bladder));
 	EXPECT_FLOAT_EQ(restoreRowOf(action, 1).amount, -15.0F); // negative = drains bladder
-}
-
-/// A chain's action, with no factory: built from the shipped entry `id` as the chain's `do` builds it.
-static Action chainAction(const char* id) {
-	return Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
 }
 
 TEST(ActionFactoryTest, SleepActionCreation) {
@@ -187,7 +195,7 @@ TEST(ActionFactoryTest, ToiletActionCreation_Both) {
 }
 
 TEST(ActionFactoryTest, ActionClear) {
-	auto action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.8F);
+	auto action = eatAction(kBerryId, 0.8F);
 	action.elapsed = 1.5F;
 	action.state = ActionState::InProgress;
 
@@ -206,12 +214,12 @@ TEST(ActionFactoryTest, ActionIsActive) {
 	Action action{};
 	EXPECT_FALSE(action.isActive());
 
-	action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.5F);
+	action = eatAction(kBerryId, 0.5F);
 	EXPECT_TRUE(action.isActive());
 }
 
 TEST(ActionFactoryTest, ActionProgress) {
-	auto action = Action::Eat(ecs::testing::shippedActions(), kBerryId, 0.5F);
+	auto action = eatAction(kBerryId, 0.5F);
 	EXPECT_FLOAT_EQ(action.progress(), 0.0F);
 
 	action.elapsed = 1.0F;
@@ -274,15 +282,6 @@ class ActionSystemTest : public ::testing::Test {
 		world->addComponent<Task>(entity, Task{});
 		world->addComponent<Action>(entity, Action{});
 		return entity;
-	}
-
-	/// Set up a colonist that has arrived at a target for need fulfillment
-	void setupArrivedForNeed(EntityID entity, NeedType need, glm::vec2 targetPos = {5.0F, 5.0F}) {
-		auto* task = world->getComponent<Task>(entity);
-		task->type = TaskType::FulfillNeed;
-		task->state = TaskState::Arrived;
-		task->needToFulfill = need;
-		task->targetPosition = targetPos;
 	}
 
 	/// A colonist arrived at water he remembers, where he stands, on the shipped drinking chain: its walk ends at once.
@@ -394,7 +393,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Hunger);
+	setupArrivedOnChain(colonist, "human/eat_from_pack", NeedType::Hunger);
 	setNeedValue(colonist, NeedType::Hunger, 20.0F);
 
 	// Give the colonist berries in inventory - primary way to eat now
@@ -405,7 +404,7 @@ TEST_F(ActionSystemTest, EatStartsOnArrivalAndFinishesOnceFed) {
 
 	auto* action = world->getComponent<Action>(colonist);
 	EXPECT_TRUE(action->isActive());
-	EXPECT_EQ(action->type, ActionType::Eat);
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 
 	world->update(2.0F);
 	EXPECT_EQ(inventory->getQuantity("Berry"), 2U);
@@ -421,14 +420,14 @@ TEST_F(ActionSystemTest, EatWhoseFoodVanishedFinishesNothing) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 	auto colonist = createColonist();
-	setupArrivedForNeed(colonist, NeedType::Hunger);
+	setupArrivedOnChain(colonist, "human/eat_from_pack", NeedType::Hunger);
 	setNeedValue(colonist, NeedType::Hunger, 20.0F);
 	setNeedValue(colonist, NeedType::Digestion, 80.0F);
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->addItem("Berry", 1);
 
 	world->update(0.1F);
-	ASSERT_EQ(world->getComponent<Action>(colonist)->type, ActionType::Eat);
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "human/eat"));
 	inventory->removeItem("Berry", 1);
 	world->update(2.0F);
 
@@ -453,18 +452,24 @@ TEST_F(ActionSystemTest, HungerHarvestsTheSourceTheDecisionNamed) {
 	}
 	const glm::vec2 spot{5.0F, 5.0F};
 	auto			colonist = createColonist(spot);
-	setupArrivedForNeed(colonist, NeedType::Hunger, spot);
-	auto* memory = world->getComponent<Memory>(colonist);
+	auto*			memory = world->getComponent<Memory>(colonist);
 	for (const char* name : {"Flora_TestBushA", "Flora_TestBushB"}) {
 		const uint32_t id = registry.getDefNameId(name);
 		memory->rememberWorldEntity(spot, id, registry.getCapabilityMask(id));
 	}
-	world->getComponent<Task>(colonist)->needSourceKey = hashWorldEntity(spot, registry.getDefNameId("Flora_TestBushB"));
+	ChainTarget named;
+	named.kind = ChainTarget::Kind::Thing;
+	named.defNameId = registry.getDefNameId("Flora_TestBushB");
+	named.key = hashWorldEntity(spot, named.defNameId);
+	named.item = registry.getDefNameId("Berry");
+	named.position = spot;
+	named.goal = spot;
+	setupArrivedOnChain(colonist, "human/fetch_food", NeedType::Hunger, named);
 
 	world->update(0.1F);
 
 	auto* action = world->getComponent<Action>(colonist);
-	ASSERT_EQ(action->type, ActionType::Harvest);
+	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest"));
 	EXPECT_EQ(action->collectionEffect().sourceDefName, "Flora_TestBushB");
 }
 
@@ -3185,6 +3190,11 @@ class ActionSystemTimeTest : public ::testing::Test {
 
 		timeSystem = &world->registerSystem<TimeSystem>();
 		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
+		shippedChains = ecs::testing::WiredChains::of(
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+		);
+		ASSERT_TRUE(shippedChains.errors.empty()) << ::testing::PrintToString(shippedChains.errors);
+		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), shippedChains);
 	}
 
 	void TearDown() override {
@@ -3205,18 +3215,25 @@ class ActionSystemTimeTest : public ::testing::Test {
 		return entity;
 	}
 
-	/// A colonist arrived at a berry, hunger pre-set low, ready to start an Eat action.
+	/// A colonist with berries in the pack, hunger pre-set low, on the shipped chain that eats them where he stands, ready
+	/// to start its eat.
 	EntityID createHungryEater(float hungerValue) {
 		auto colonist = createColonist();
-		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::FulfillNeed;
-		task->state = TaskState::Arrived;
-		task->needToFulfill = NeedType::Hunger;
-		task->targetPosition = {5.0F, 5.0F};
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 3);
-		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = hungerValue;
+		auto* needs = world->getComponent<NeedsComponent>(colonist);
+		needs->get(NeedType::Hunger).value = hungerValue;
+		ChainTarget here;
+		here.kind = ChainTarget::Kind::Place;
+		const ChainRun run = ecs::testing::startChainAt(
+			*world, ecs::testing::shippedEntries(), colonist, "human/eat_from_pack", 0,
+			{.target = here, .entryKind = ChainEntryKind::Need, .needs = needs->bitOf(NeedType::Hunger)}
+		);
+		EXPECT_EQ(run, ChainRun::Running);
 		return colonist;
 	}
+
+	// The ActionSystem holds the shipped chains, so they go after the world.
+	ecs::testing::WiredChains shippedChains;
 
 	std::unique_ptr<World> world;
 	TimeSystem*			   timeSystem = nullptr;
@@ -3236,7 +3253,7 @@ TEST_F(ActionSystemTimeTest, PausedFreezesActionProgress) {
 	world->update(100.0F); // a giant step that would finish any action at normal speed
 
 	EXPECT_TRUE(action->isActive()) << "Action starts even while paused";
-	EXPECT_EQ(action->type, ActionType::Eat);
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/eat"));
 	EXPECT_FLOAT_EQ(action->elapsed, 0.0F) << "Paused scaledDt is 0, so no progress accrues";
 	EXPECT_LT(action->progress(), 1.0F);
 	EXPECT_FLOAT_EQ(needs->hunger().value, 30.0F) << "Need not restored - action never completed";

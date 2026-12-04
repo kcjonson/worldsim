@@ -156,42 +156,12 @@ TEST_F(GameConfigNamesTest, ARowConditionTheVocabularyCannotParseFailsTheLoad) {
 	EXPECT_TRUE(known.errors.empty()) << ::testing::PrintToString(known.errors);
 	EXPECT_TRUE(known.rowConditions.compiledFrom(known.entries)) << "compiled with the load";
 
-	behaviorWhen("carried_food &lt; 1");
+	behaviorWhen("pocket_food &lt; 1");
 	const world_sim::GameConfigLoad unknown = loadAll();
 	ASSERT_EQ(unknown.errors.size(), 1U) << ::testing::PrintToString(unknown.errors);
 	EXPECT_EQ(unknown.errors[0].rfind("[behaviors] test/rows.xml: <behavior id=\"rows\"> row 1 <idle>: ", 0), 0U) << unknown.errors[0];
 	EXPECT_FALSE(unknown.entries.findBehavior("test/rows").valid()) << "a failed load leaves the library empty";
 	EXPECT_TRUE(unknown.rowConditions.compiledFrom(unknown.entries)) << "and its row conditions with it";
-}
-
-TEST_F(GameConfigNamesTest, AHumanWithoutANeedTheSimTracksFailsTheLoad) {
-	EXPECT_TRUE(loadAll().needLevels.loaded()) << "the human's need levels resolve with the load";
-
-	// A human that neither includes the behavior bringing hunger nor gives its cost.
-	std::ofstream(human / "Human.xml") << R"(<AssetDefinitions><AssetDef>
-  <defName>Human</defName><assetType>simple</assetType><svgPath>human.svg</svgPath><motion>biped.motion.xml</motion>
-  <creature mood="true">
-    <behavior id="common/drinking_at_water"/>
-    <behavior id="human/sleeping"/>
-    <behavior id="human/relieving"/>
-    <behavior id="human/washing"/>
-    <behavior id="human/enjoying_nature"/>
-    <behavior id="human/temperature"/>
-    <moodCost need="thirst" cost="25"/>
-    <moodCost need="energy" cost="20"/>
-    <moodCost need="bladder" cost="10"/>
-    <moodCost need="digestion" cost="10"/>
-    <moodCost need="hygiene" cost="15"/>
-    <moodCost need="recreation" cost="15"/>
-    <moodCost need="temperature" cost="60"/>
-  </creature>
-</AssetDef></AssetDefinitions>)";
-	const world_sim::GameConfigLoad lacking = loadAll();
-	EXPECT_EQ(
-		lacking.errors,
-		std::vector<std::string>{"[creatures] Human: has no need \"hunger\", which the hand-written needs code meets for every colonist"}
-	);
-	EXPECT_FALSE(lacking.needLevels.loaded()) << "a failed load keeps no need levels";
 }
 
 // place_to_sleep takes any sleepable thing over the ground, so one that sleeps no better than the ground (0.5) fails the
@@ -216,7 +186,7 @@ TEST_F(GameConfigNamesTest, ASleepableThingNoBetterThanTheGroundFailsTheLoad) {
 TEST_F(GameConfigNamesTest, AThoughtSourceNamingNoActionEntryFailsTheLoad) {
 	const world_sim::GameConfigLoad shipped = loadAll();
 	EXPECT_TRUE(shipped.errors.empty()) << ::testing::PrintToString(shipped.errors);
-	EXPECT_EQ(shipped.actions.eat().entry, shipped.entries.findAction("human/eat")) << "the factories' entries resolve with the load";
+	EXPECT_EQ(shipped.actions.pickup().entry, shipped.entries.findAction("pickup")) << "the factories' entries resolve with the load";
 
 	std::ofstream(root / "config" / "thoughts" / "stray.xml") << R"(<thoughts>
   <thought id="stray" label="Stray" importance="trivial"><source trigger="actionFinishes" action="human/eats"/><feeling is="content"/></thought>

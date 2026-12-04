@@ -6,6 +6,7 @@
 #include "../ActionSystem.h"
 
 #include "../../ColonyMembership.h"
+#include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
@@ -183,6 +184,7 @@ namespace ecs {
 		progress.work = start.work;
 		progress.order = start.order;
 		progress.needs = start.needs;
+		progress.idleRow = start.idleRow;
 		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
 		const ReachedStep reached = firstReachedStep(*inventory, start);
 		task->boundForSleep = reached.firstDo != nullptr && !chainWiring.library->actions[reached.firstDo->action.handle.index].group &&
@@ -713,11 +715,13 @@ namespace ecs {
 
 	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
 		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		const bool					 meal = acting != nullptr && acting->amount == assets::StepAmount::Meal && actor.task.chain.needs != 0;
 		return {
 			.kinds = acting != nullptr ? acting->claims : uint8_t{0},
 			.needs = actor.task.chain.needs,
 			.tier = actor.task.rankedTier(rungs.idle),
 			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
+			.mealShortfall = meal ? std::optional(mealShortfall(actor.needs, actor.task.chain.needs)) : std::nullopt,
 			.self = ClaimExclusion::of(actor.task),
 		};
 	}

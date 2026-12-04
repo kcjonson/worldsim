@@ -97,6 +97,8 @@ struct ChainStart {
 	assets::EntryHandle<assets::WorkEntry>	work;
 	assets::EntryHandle<assets::OrderEntry> order;
 	NeedMask								needs = 0;
+	/// The idle row its option came from; none for every other entry.
+	const assets::IdleRow* idleRow = nullptr;
 };
 
 /// How running a chain's steps left it.
@@ -293,15 +295,6 @@ private:
 	/// Start an action based on the task's need type
 	void startAction(
 		EntityID entity,
-		struct Task& task,
-		struct Action& action,
-		const struct Position& position,
-		struct Memory& memory,
-		struct Inventory& inventory
-	);
-
-	/// Start a need-fulfillment action (Hunger): food from the pack, a pile or storage container, or a harvestable.
-	void startNeedAction(
 		struct Task& task,
 		struct Action& action,
 		const struct Position& position,

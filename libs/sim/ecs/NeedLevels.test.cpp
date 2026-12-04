@@ -146,14 +146,12 @@ namespace ecs::test {
 		const assets::EntryLoad loaded = entries.load();
 		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 
-		// A need the hand-written code does not name (mojo), or one it names but does not meet (energy, hygiene,
-		// temperature, digestion), may be there or not; a need it meets for every colonist may not be missing.
+		// Any need may be there or not, hunger included: no hand-written code meets one for every colonist.
 		NeedLevels levels;
 		EXPECT_EQ(
 			levels.load(loaded.library, "Beast"),
 			(std::vector<std::string>{
 				"[creatures] Beast: need \"thirst\" <drains> has <rate> rows, which the sim does not evaluate",
-				"[creatures] Beast: has no need \"hunger\", which the hand-written needs code meets for every colonist",
 			})
 		);
 		EXPECT_FALSE(levels.loaded()) << "nothing is kept when there are errors";
