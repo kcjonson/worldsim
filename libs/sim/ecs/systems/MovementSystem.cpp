@@ -52,7 +52,7 @@ void MovementSystem::update(float deltaTime) {
     // whether the colonist is following a NavPath (the in-game route) or moving directly (only
     // the headless no-NavigationSystem case), so ActionSystem's arrival hand-offs fire at the
     // same distance either way.
-    constexpr float kArrivalThreshold = 0.1f;
+    constexpr float kArrivalThreshold = MovementSystem::kArrivalMeters;
 
     // Intermediate-waypoint advance radius: a colonist need only get near a corner
     // before turning toward the next one, so this is looser than the final arrival.

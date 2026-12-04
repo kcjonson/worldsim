@@ -504,7 +504,8 @@ namespace assets::entry_loading {
 		}
 		for (std::size_t index = 0; index < library.queries.size(); ++index) {
 			const QueryEntry& query = library.queries[index];
-			if (ranked[index] && !boundsDistance(query, FactRowKind::Weigh) && !boundsDistance(query, FactRowKind::Exclude)) {
+			if (ranked[index] && !boundsDistance(query, FactRowKind::Weigh) && !boundsDistance(query, FactRowKind::Exclude) &&
+				!query.drawsOnlyAround()) {
 				fail(
 					query.file + ": " + entryLabel("query", query.id) +
 					" neither weighs distance by a negative number nor excludes it above a bound, so nothing ends its search"

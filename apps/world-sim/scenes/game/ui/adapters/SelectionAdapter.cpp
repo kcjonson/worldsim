@@ -27,12 +27,12 @@ namespace world_sim {
 	namespace {
 		// Format task description
 		std::string formatTask(const ecs::Task& task) {
-			if (!task.isActive()) {
-				return "No task";
-			}
-
+			// A reason with no task is the hold with no option ("Waiting for the area to settle").
 			if (!task.reason.empty()) {
 				return task.reason;
+			}
+			if (!task.isActive()) {
+				return "No task";
 			}
 
 			// Fallback to task type name
@@ -45,8 +45,6 @@ namespace world_sim {
 					return "Hauling";
 				case ecs::TaskType::PlacePackaged:
 					return "Placing";
-				case ecs::TaskType::Wander:
-					return "Wandering";
 				case ecs::TaskType::Chain:
 					return ecs::kRunningChainLabel;
 			}

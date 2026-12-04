@@ -231,7 +231,6 @@ enum class TaskType : uint8_t {
 	PlacePackaged, // Carrying packaged items to placement: committed_work if serving/carrying, else opportunistic_work
 	Build,		   // Advancing construction on a blueprint: committed_work
 	Deconstruct,   // Tearing down a structure: committed_work
-	Wander,		   // Random exploration: idle
 	Chain		   // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
 };
 

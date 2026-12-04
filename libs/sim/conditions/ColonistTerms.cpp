@@ -37,7 +37,7 @@ namespace conditions {
 		);
 		// Every task type but Chain has a name: a running chain matches no task type name.
 		static_assert(
-			assets::kTaskTypeNames.size() == static_cast<std::size_t>(ecs::TaskType::Wander),
+			assets::kTaskTypeNames.size() + 1 == static_cast<std::size_t>(ecs::TaskType::Chain),
 			"a name for every TaskType but Chain"
 		);
 

@@ -287,6 +287,15 @@ namespace ecs {
 
 	} // namespace
 
+	bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
+		const std::vector<assets::ChainStep>& steps = library.chains[chain.index].steps;
+		const auto*							  go = steps.empty() ? nullptr : std::get_if<assets::GoStep>(&steps.front().step);
+		if (go == nullptr || !go->query.has_value()) {
+			return false;
+		}
+		return library.queries[go->query->handle.index].drawsOnlyAround();
+	}
+
 	bool chainMatches(const ChainOffer& offer, const Task& task) {
 		const ChainProgress& progress = task.chain;
 		if (task.type != TaskType::Chain || !progress.active()) {
@@ -477,6 +486,7 @@ namespace ecs {
 						.condition = condition,
 						.row = &row,
 						.deferred = firstQueryDraws(entries, row.chain.handle),
+						.drawsPlace = firstGoDrawsAPlace(entries, row.chain.handle),
 					});
 				}
 			}
@@ -782,11 +792,15 @@ namespace ecs {
 		// Ranked in the creature's order ahead of any score, so where its target lies never moves it among the options;
 		// a target that may draw from the sim's seeded generator (`place="around"`) waits for the selection to reach it
 		// (resolveDeferredChain), and any other is resolved now, so the row reads its status. A row whose condition does
-		// not hold is not offered, and keeps its place in the order.
+		// not hold is not offered, and keeps its place in the order. With a nav system but no mesh yet nothing tells where
+		// a drawn place is walkable, so a row walking to one is not offered; with no nav system every place is.
 		const conditions::ConditionContext asked{.world = *world, .colonist = decision.entity};
 		for (std::size_t row = 0; row < creature.idleChains.size(); ++row) {
 			const CreatureChains::IdleChain& idle = creature.idleChains[row];
 			if (idle.condition.has_value() && !rowConditions->holds(*idle.condition, asked)) {
+				continue;
+			}
+			if (idle.drawsPlace && m_navSystem != nullptr && !decision.haveMesh) {
 				continue;
 			}
 			EvaluatedOption option;
@@ -794,8 +808,9 @@ namespace ecs {
 			option.orderRank = static_cast<uint8_t>(std::numeric_limits<uint8_t>::max() - std::min<std::size_t>(row, 254));
 			option.reason = idle.label;
 			offerChain(
-				decision, {.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = idle.deferred, .idleRow = idle.row}, option,
-				idle.chain.index, trace
+				decision,
+				{.chain = idle.chain, .kind = ChainEntryKind::Idle, .deferred = idle.deferred, .drawsPlace = idle.drawsPlace, .idleRow = idle.row},
+				option, idle.chain.index, trace
 			);
 		}
 	}
@@ -1153,7 +1168,11 @@ namespace ecs {
 		// The place the running chain walks to at its first `go`, or acts at in the `do` after it, is kept as it is: asking
 		// the query again would draw a new one. A later leg's place is not the option's first target.
 		// So is the place a chain of a need it serves walks to, when this option's first `go` asks the query that drew it.
-		const bool walksToPlace = decision.currentTask.type == TaskType::Chain && running.active() &&
+		// A drawn place whose route failed, or waits on ground still to be meshed, is not kept: a drawn point is worth no
+		// more than the next draw.
+		const NavState walk = decision.currentTask.navState;
+		const bool	   drawnAndFailed = offer.drawsPlace && (walk == NavState::CantFindWayTo || walk == NavState::AwaitingMesh);
+		const bool walksToPlace = decision.currentTask.type == TaskType::Chain && running.active() && !drawnAndFailed &&
 								  running.stepTarget.kind == ChainTarget::Kind::Place && reached.go != nullptr && reached.go->query.has_value();
 		const bool sharesNeedsPlace = walksToPlace && offer.kind == ChainEntryKind::Need && running.entryKind == ChainEntryKind::Need &&
 									  (offer.needs & running.needs) != 0 && walkedQuery(*library, running) == reached.go->query->handle;
@@ -1215,8 +1234,10 @@ namespace ecs {
 			option.targetDefNameId = first.defNameId;
 			return;
 		}
-		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands.
-		const std::optional<glm::vec2> end = chainRouteEnd(decision, first);
+		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands. A
+		// drawn place he walks to has its route already and was tested when it was drawn, so a walking wander's decision,
+		// every frame, asks nav nothing.
+		const std::optional<glm::vec2> end = keepsPlace && offer.drawsPlace ? std::optional(first.goal) : chainRouteEnd(decision, first);
 		if (!end.has_value()) {
 			return;
 		}

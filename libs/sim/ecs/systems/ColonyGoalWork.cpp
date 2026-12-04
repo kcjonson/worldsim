@@ -49,7 +49,6 @@ namespace ecs {
 						addWorker(workersByGoal, task.chain.goal.goalId, colonist);
 					}
 					break;
-				case TaskType::Wander:
 				case TaskType::None:
 					break;
 			}
@@ -85,7 +84,6 @@ namespace ecs {
 					case TaskType::PlacePackaged:
 						goal = goalWorking(option.placePackagedEntityId, GoalType::PlacePackaged);
 						break;
-					case TaskType::Wander:
 					case TaskType::None:
 						break;
 					case TaskType::Chain:

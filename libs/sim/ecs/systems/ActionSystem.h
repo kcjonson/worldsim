@@ -404,6 +404,10 @@ private:
 	/// The current step is done: the next one in its chain.
 	static void nextStep(struct Task& task);
 
+	/// The current step is the last of the outermost chain: a walk there ends where the movement does, not within
+	/// reach of its target.
+	[[nodiscard]] bool walkEndsChain(const struct Task& task) const;
+
 	/// End the chain and the task, its action and claims with it; `why` is logged. The creature decides again at once.
 	void endChain(const ChainActor& actor, const char* why);
 

@@ -32,9 +32,11 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <string>
@@ -398,6 +400,38 @@ namespace queries::test {
 		EXPECT_EQ(first.size(), 5U);
 		EXPECT_EQ(points(42), first) << "the same seed draws the same points";
 		EXPECT_NE(points(43), first);
+	}
+
+	// A weighted pick of alike points drawn round the creature takes the first point that fits and draws no more, so a
+	// wanderer's points follow the seed draw for draw: one point's angle and distance, and nothing for the pick. They are
+	// the points std::uniform_real_distribution<float> gives from the same generator, the angle then the distance, to
+	// float rounding. Far from the world's origin as near it: the row's radius bounds the draw, so no point is lost to
+	// measuring its distance back from rounded world coordinates.
+	TEST_F(QueriesTest, AWeightedDrawOfAlikePointsTakesTheFirstThatFitsAndDrawsNoMore) {
+		load(
+			R"(<chain id="wander"><go query="ring"/></chain>
+			<query id="ring" pick="weighted"><from place="around" minRadius="2.4" radius="8" count="6"/></query>)"
+		);
+		for (const glm::vec2 origin : {glm::vec2{0.0F, 0.0F}, glm::vec2{1000.5F, -750.25F}}) {
+			std::mt19937 generator(42);
+			world.generator = &generator;
+			std::mt19937 reference(42);
+			QueryRequest asked = request("ring");
+			asked.position = origin;
+			// A library may round the unit draw where the query truncates it: one step of 2^-24 in the angle is
+			// 2 pi x 2^-24 rad, under 3e-6 m at 8 m; and a point a kilometre out is a float of about 1.2e-4 m steps.
+			const float tolerance = origin == glm::vec2{0.0F, 0.0F} ? 1.0e-5F : 3.0e-4F;
+			for (int decision = 0; decision < 64; ++decision) {
+				const glm::vec2 pick = pickOf(run(asked)).position;
+				std::uniform_real_distribution<float> angleDistribution(0.0F, 2.0F * std::numbers::pi_v<float>);
+				std::uniform_real_distribution<float> distanceDistribution(8.0F * 0.3F, 8.0F);
+				const float		angle = angleDistribution(reference);
+				const float		distance = distanceDistribution(reference);
+				const glm::vec2 drawn = origin + glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance};
+				EXPECT_LT(glm::distance(pick, drawn), tolerance) << "decision " << decision << " from " << origin.x;
+			}
+			EXPECT_EQ(generator(), reference()) << "two draws for each point and none for the pick, from " << origin.x;
+		}
 	}
 
 	TEST_F(QueriesTest, PlaceGridLaysTheFindersGridAndWeighsItsSpots) {

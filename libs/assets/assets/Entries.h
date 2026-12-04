@@ -8,6 +8,7 @@
 
 #include "assets/AssetDefinition.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -165,6 +166,12 @@ namespace assets {
 		std::vector<FromRow>  from;
 		std::vector<FactRow>  rows;
 		std::vector<ScaleRow> scales;
+
+		/// Every `<from>` row draws points around the creature (`place="around"`): the rows' radius bounds every candidate's
+		/// distance, and every candidate is a drawn point.
+		[[nodiscard]] bool drawsOnlyAround() const {
+			return !from.empty() && std::ranges::all_of(from, [](const FromRow& row) { return row.source == CandidateSource::PlaceAround; });
+		}
 	};
 
 	// --- Actions -----------------------------------------------------------------------------------------
