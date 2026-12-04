@@ -91,7 +91,7 @@ namespace construction {
 		// Foundation Modify codes. Shape, area, overlap, and clearance failures of
 		// the resulting outline reuse the codes above.
 		FoundationNotFound,		  // the target is not in the world
-		ModifyMaterialsDelivered, // blueprint already has material delivered or work done
+		ModifyMaterialsDelivered, // addition: the blueprint already has material delivered or work done
 		BuiltCannotBeCutYet,	  // a cut on a built foundation
 		ExtensionPending,		  // built target already has an unmerged extension
 		ExtensionNotEditable,	  // the target is itself a pending extension
@@ -103,7 +103,6 @@ namespace construction {
 		ModifyAttachNearCorner,	  // an end lands on an edge closer than the vertex spacing to a corner
 		ModifyAddFromInside,	  // an addition drawn inside the target
 		ModifyCutFromOutside,	  // a cut drawn outside the target
-		ModifyUnderWall,		  // cut: a hosted wall's footprint would leave the remainder
 		BeingDemolished,		  // the target is marked for demolition
 	};
 
@@ -130,12 +129,16 @@ namespace construction {
 	// refused (geometry::spliceChain). `outline` is the target's outline after the
 	// edit, the shape the validation judged. `piece` is the region added (an
 	// addition: on a built target the extension blueprint, and for either target the
-	// only new ground to check) or the region removed (a cut).
+	// only new ground to check) or the region removed (a cut). A cut takes every wall
+	// hosted on the target whose band would not lie wholly inside `outline`, with every
+	// opening on those walls; ids in the world's order.
 	struct FoundationModifyResult {
-		ValidationResult validation;
-		bool			 subtract = false;
-		geometry::Ring	 outline;
-		geometry::Ring	 piece;
+		ValidationResult	   validation;
+		bool				   subtract = false;
+		geometry::Ring		   outline;
+		geometry::Ring		   piece;
+		std::vector<SegmentId> takenWalls;
+		std::vector<OpeningId> takenOpenings;
 
 		[[nodiscard]] bool ok() const { return validation.ok(); }
 	};
@@ -143,6 +146,11 @@ namespace construction {
 	// Human-readable, short reason for a code (e.g. "corner too tight"). Empty
 	// for Ok. Matches the terse phrasing the design spec shows near the cursor.
 	[[nodiscard]] std::string validationReason(ValidationCode code);
+
+	// Whether the full-thickness band of centre line a->b (integer mm) lies wholly inside `ring`, the rule
+	// that keeps a wall on its host foundation. A zero half thickness judges the centre line alone.
+	[[nodiscard]] bool
+	bandContainedInRing(const geometry::Vec2i64& a, const geometry::Vec2i64& b, std::int64_t halfThickMm, const geometry::Ring& ring);
 
 	// Fewer points than this clicked back on the start is a back-track, not a loop.
 	inline constexpr std::size_t kMinClosingWallChainPoints = 3;
@@ -180,7 +188,8 @@ namespace construction {
 		//     would hold the teardown open without being part of it.
 		//   - Built: a cut is refused (not built yet); an addition is refused while
 		//     another extension is pending.
-		//   - Blueprint with materials delivered or work done: refused.
+		//   - Blueprint: an addition is refused once materials are delivered or work
+		//     is done; a cut is not.
 		[[nodiscard]] ValidationResult
 		validateModifyTarget(FoundationId target, bool subtract, const ecs::StructureBlueprint* targetBlueprint) const;
 
@@ -201,9 +210,8 @@ namespace construction {
 		// validateModifyTarget, then how the chain attaches (geometry::spliceChain);
 		// the side it runs on must match: outside for an addition, inside for a cut.
 		// The outline it leaves must pass every closed-foundation constraint (shape,
-		// point cap, area, overlap and clearance against every other foundation), and
-		// a cut must keep each hosted wall's full-thickness footprint inside it. First
-		// failure wins.
+		// point cap, area, overlap and clearance against every other foundation). First
+		// failure wins. An accepted cut lists the walls and openings it takes.
 		[[nodiscard]] FoundationModifyResult validateModify(
 			FoundationId				   target,
 			const geometry::Ring&		   chainMm,

@@ -3,6 +3,7 @@
 #include "ConstructionWorld.h"
 #include "OpeningGeometry.h"
 #include "SnapEngine.h"
+#include "WallHostTestSupport.h"
 
 #include "../ecs/components/StructureBlueprint.h"
 
@@ -1352,11 +1353,20 @@ TEST_F(FoundationModifyValidation, ABlueprintCutKeepsTheLargerPart) {
 	EXPECT_NEAR(areaOf(result.piece), 12.0, 1e-6);
 }
 
-TEST_F(FoundationModifyValidation, ADeliveredBlueprintIsRefusedEitherWay) {
+// Materials delivered or work done refuse an addition, from the state alone; a cut goes through.
+TEST_F(FoundationModifyValidation, ASuppliedBlueprintRefusesAnAdditionAndTakesACut) {
+	const ConstructionValidator validator(cfg, world);
 	blueprint.delivered = {{"Wood", 1}};
 	EXPECT_EQ(modify(kRightBump, false).validation.code, ValidationCode::ModifyMaterialsDelivered);
-	EXPECT_EQ(modify(kCornerCut, true).validation.code, ValidationCode::ModifyMaterialsDelivered);
+	EXPECT_EQ(validator.validateModifyTarget(target, false, &blueprint).code, ValidationCode::ModifyMaterialsDelivered);
+	EXPECT_TRUE(modify(kCornerCut, true).ok());
+	EXPECT_TRUE(validator.validateModifyTarget(target, true, &blueprint).ok());
 	EXPECT_EQ(validationReason(ValidationCode::ModifyMaterialsDelivered), "materials already delivered");
+
+	blueprint.delivered.clear();
+	blueprint.workDone = 1.0F;
+	EXPECT_EQ(modify(kRightBump, false).validation.code, ValidationCode::ModifyMaterialsDelivered);
+	EXPECT_TRUE(modify(kCornerCut, true).ok());
 }
 
 TEST_F(FoundationModifyValidation, AFoundationMarkedForDemolitionIsRefused) {
@@ -1595,14 +1605,39 @@ TEST_F(FoundationModifyValidation, TheOutlineMustKeepTheShapeConstraints) {
 	);
 }
 
-TEST_F(FoundationModifyValidation, ACutMayNotCutUnderAWall) {
-	// Standard Wood is 0.2 m thick: the centerline sits 5 cm above the notch, but
-	// the lower face of the band dips into it.
-	const auto wall = world.commitSegment(mm(7.5F, 6.05F), mm(9.5F, 6.05F), "Wood", "Standard", target, world.version());
-	ASSERT_TRUE(wall.ok());
-	EXPECT_EQ(modify({{7.0F, 0.0F}, {7.0F, 6.0F}, {10.0F, 6.0F}}, true).validation.code, ValidationCode::ModifyUnderWall);
-	EXPECT_TRUE(modify({{7.0F, 0.0F}, {7.0F, 5.0F}, {10.0F, 5.0F}}, true).ok());
-	EXPECT_EQ(validationReason(ValidationCode::ModifyUnderWall), "would cut under a wall");
+// A cut takes exactly the walls whose band would not lie wholly inside what it leaves, with the
+// openings on them: one in the removed part, one whose band straddles the cut's edge. One the cut
+// passes near with its whole band inside stays, its door with it. Taken away, every wall left is on
+// its host; left standing, one is not.
+TEST_F(FoundationModifyValidation, ACutTakesTheWallsItWouldLeaveOutsideWithTheirOpenings) {
+	// Standard Wood is 0.2 m thick: this centre line sits 5 cm above a notch to y = 6, but the lower
+	// face of its band dips into it.
+	const auto straddling = world.commitSegment(mm(7.5F, 6.05F), mm(9.5F, 6.05F), "Wood", "Standard", target, world.version());
+	const auto inNotch = world.commitSegment(mm(8.0F, 1.0F), mm(8.0F, 3.0F), "Wood", "Standard", target, world.version());
+	const auto kept = world.commitSegment(mm(1.0F, 8.0F), mm(5.0F, 8.0F), "Wood", "Standard", target, world.version());
+	ASSERT_TRUE(straddling.ok() && inNotch.ok() && kept.ok());
+	const OpeningId door = world.addOpening(straddling.id, 0.5F, "Door", "Wood");
+	ASSERT_NE(world.addOpening(kept.id, 0.5F, "Door", "Wood"), kInvalidOpening);
+
+	const auto shallow = modify({{7.0F, 0.0F}, {7.0F, 5.0F}, {10.0F, 5.0F}}, true);
+	ASSERT_TRUE(shallow.ok()) << validationReason(shallow.validation.code);
+	EXPECT_EQ(shallow.takenWalls, std::vector<SegmentId>{inNotch.id}) << "the band 0.95 m above the notch stays";
+	EXPECT_TRUE(shallow.takenOpenings.empty());
+
+	const auto deep = modify({{7.0F, 0.0F}, {7.0F, 6.0F}, {10.0F, 6.0F}}, true);
+	ASSERT_TRUE(deep.ok()) << validationReason(deep.validation.code);
+	EXPECT_EQ(deep.takenWalls, (std::vector<SegmentId>{straddling.id, inNotch.id}));
+	EXPECT_EQ(deep.takenOpenings, std::vector<OpeningId>{door});
+	EXPECT_TRUE(modify(kRightBump, false).takenWalls.empty()) << "an addition takes nothing";
+
+	ASSERT_EQ(world.reshapeFoundation(target, deep.outline), CommitStatus::Ok);
+	EXPECT_FALSE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world)) << "the taken walls still stand";
+	for (const SegmentId wall : deep.takenWalls) {
+		ASSERT_TRUE(world.removeSegment(wall));
+	}
+	EXPECT_TRUE(wall_host_test::wallsInsideHostsAndOpeningsOnWalls(world));
+	EXPECT_NE(world.getSegment(kept.id), nullptr);
+	EXPECT_EQ(world.openings().size(), 1U) << "the kept wall's door";
 }
 
 TEST_F(FoundationModifyValidation, APointJudgesTheChainNotItsCorners) {
