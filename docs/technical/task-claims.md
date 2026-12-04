@@ -715,7 +715,8 @@ executing would vanish, `isSameTask` would fail, and the switch path would clear
 
 - Root available (item) = remaining need (item) - in-flight (root, item) (`rootAvailable`).
 - What a colonist would still go and get (fetch or cut) also nets out what it carries of the item
-  toward that root (`RootSupply::toAcquire`): its own goods are already on their way. Whether it cuts
+  toward that root (`RootSupply::toAcquire`, through `netOfOwnCargo` in `WorkServices.h`): its own goods are
+  already on their way. Whether it cuts
   more before delivering them is the batching rule above.
 - Source available = live quantity - claimed quantity, for source quantity claims; a Use target is
   available when no other task holds it. Use is exclusive for every cut, clears included: several

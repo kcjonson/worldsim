@@ -4,6 +4,7 @@
 #include "../../InventoryMass.h"
 #include "../../StorageChanges.h"
 #include "../../StoreOrDrop.h"
+#include "../../WorkServices.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Appearance.h"
@@ -318,9 +319,7 @@ namespace ecs {
 		// he deposits once he carries cargo and picks up until then. Position cannot decide it, since a
 		// pile beside its destination puts him at both. A tool or food he already holds is his own
 		// (carriedAsOwn), not cargo, so holding one never stands for the pickup.
-		const uint32_t cargoHeld = cargoToward(task, GoalTaskRegistry::Get().rootOf(task.haulGoalId), task.haulItemDefNameId,
-											   ecs::availableQuantity(inventory, haulItem),
-											   carriedAsOwn(registry.getDefinitionById(task.haulItemDefNameId)));
+		const uint32_t cargoHeld = carriedToward(task, inventory, registry, GoalTaskRegistry::Get().rootOf(task.haulGoalId), task.haulItemDefNameId);
 		// A pile pickup that took a gathering over still lifts its own share beside the goods its claims
 		// already carry; only goods beyond those mean the pickup is skipped.
 		const auto sourceClaim = std::find_if(task.claims.begin(), task.claims.end(), [](const Claim& claim) {
