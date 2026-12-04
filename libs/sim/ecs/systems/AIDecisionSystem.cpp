@@ -10,17 +10,17 @@
 #include "../LoosePileIndex.h"
 #include "../StoreOrDrop.h"
 #include "../WorkServices.h"
-#include "../World.h"
 #include "../WorkingStation.h"
+#include "../World.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
-#include "../components/NavPath.h"
 #include "../components/Inventory.h"
 #include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
 #include "../components/Movement.h"
+#include "../components/NavPath.h"
 #include "../components/Needs.h"
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
@@ -28,6 +28,7 @@
 #include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
@@ -36,12 +37,13 @@
 #include "ChainClaims.h"
 #include "NavigationSystem.h"
 #include "PlacedItemSystem.h"
-#include "UseRoom.h"
 #include "TimeSystem.h"
+#include "UseRoom.h"
 #include "WorkSources.h"
 
 #include "assets/AssetDefinition.h"
 #include "assets/AssetRegistry.h"
+#include "assets/ConstructionRegistry.h"
 #include "assets/ItemProperties.h"
 #include "assets/PriorityConfig.h"
 #include "assets/RecipeDef.h"
@@ -49,6 +51,7 @@
 #include "assets/WorkConfig.h"
 #include "world/chunk/ChunkManager.h"
 
+#include <construction/BuilderSpots.h>
 #include <utils/Log.h>
 
 #include <algorithm>
@@ -1328,18 +1331,6 @@ namespace ecs {
 			goalRegistry.forEachGoalOfType(GoalType::Clear, offerCut);
 		}
 
-		/// How far a builder spot's stand point may sit from the spot: half the way to the nearest other spot,
-		/// so two spots never snap to one stand point. A lone spot has no other and no limit.
-		[[nodiscard]] float builderSpotSlack(std::span<const glm::vec2> spots, std::size_t spot) {
-			float nearest = std::numeric_limits<float>::max();
-			for (std::size_t other = 0; other < spots.size(); ++other) {
-				if (other != spot) {
-					nearest = std::min(nearest, glm::distance(spots[spot], spots[other]));
-				}
-			}
-			return spots.size() < 2 ? nearest : 0.5F * nearest;
-		}
-
 		/// Evaluate build options by querying Build goals from GoalTaskRegistry.
 		/// Goal-driven: ConstructionSystem emits a Build goal once a blueprint's materials are
 		/// staged. We surface it only while the blueprint is actually UnderConstruction (the
@@ -1546,12 +1537,13 @@ namespace ecs {
 			if (blueprint == nullptr || blueprint->phase != StructureBlueprint::BuildPhase::UnderConstruction || blueprint->demolishing) {
 				return; // not ready to build (cleared/awaiting materials/complete) or ordered demolished
 			}
-			buildList.push_back({.goalId = goal.id,
-								 .blueprint = goal.destinationEntity,
-								 .position = goal.destinationPosition,
-								 .builderSpots = goal.builderSpots,
-								 .wallStands = goal.wallStands,
-								 .spotSlack = std::vector<float>(goal.builderSpots.size(), -1.0F)});
+			buildList.push_back(
+				{.goalId = goal.id,
+				 .blueprint = goal.destinationEntity,
+				 .position = goal.destinationPosition,
+				 .builderSpots = goal.builderSpots,
+				 .wallStands = goal.wallStands}
+			);
 		});
 		return buildList;
 	}
@@ -1569,24 +1561,13 @@ namespace ecs {
 		}
 	} // namespace
 
-	std::optional<glm::vec2> SharedWork::builderSpotStand(
-		std::size_t site, std::size_t spot, float agentRadius, const NavigationSystem& nav
-	) {
+	std::optional<glm::vec2>
+	SharedWork::builderSpotStand(std::size_t site, std::size_t spot, float agentRadius, const NavigationSystem& nav) {
 		Site&			 buildSite = buildList[site];
 		Site::SpotStand& stand = standsAtRadius(buildSite.standsByRadius, agentRadius, buildSite.builderSpots.size())[spot];
 		if (!stand.asked) {
 			stand.asked = true;
-			const glm::vec2				   point = buildSite.builderSpots[spot];
-			const std::optional<glm::vec2> snapped = nav.nearestPathablePoint(point, agentRadius);
-			if (snapped.has_value()) {
-				float& slack = buildSite.spotSlack[spot];
-				if (slack < 0.0F) {
-					slack = builderSpotSlack(buildSite.builderSpots, spot);
-				}
-				if (glm::distance(*snapped, point) < slack) {
-					stand.point = snapped;
-				}
-			}
+			stand.point = nav.nearestPathablePoint(buildSite.builderSpots[spot], agentRadius);
 		}
 		return stand.point;
 	}
@@ -2454,8 +2435,9 @@ namespace ecs {
 		const auto canTake = [&](std::uint64_t sourceKey, const glm::vec2& target) { return !hasVerdict(sourceKey, target) && canGetTo(target); };
 		// A foundation's Build is for one of its builder spots: the one the colonist already holds there first,
 		// so a builder never hops, then the nearest free one. A spot serves when the mesh gives a stand point
-		// for it no further off than half the way to the nearest other spot, so two spots never share one,
-		// and he can get to that point; one that doesn't is passed over for the next. Nearest first, stopping
+		// for it that serves the spot (construction::standServesBuilderSpot: no further off than half the way
+		// to the nearest other spot, so two spots never share one; for a lone spot, on the floor or just off
+		// its edge), and he can get to that point; one that doesn't is passed over for the next. Nearest first, stopping
 		// at the first that serves. The stand point is the site's, shared by every colonist of his radius
 		// deciding in this update (SharedWork::builderSpotStand).
 		const auto chooseBuilderSpot = [&](EvaluatedOption& option, std::size_t siteIndex, std::span<const glm::vec2> spots) {
@@ -2473,6 +2455,11 @@ namespace ecs {
 				builderSpotOrder.emplace_back(distance, slot);
 			}
 			std::sort(builderSpotOrder.begin(), builderSpotOrder.end());
+			const auto* structure = world->getComponent<Structure>(static_cast<EntityID>(option.buildBlueprintEntityId));
+			const auto* foundation =
+				m_constructionWorld != nullptr && structure != nullptr ? m_constructionWorld->get(structure->graphId) : nullptr;
+			const geometry::Ring* outline = foundation != nullptr ? &foundation->ring : nullptr;
+			const float			  minimumSpacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
 			for (const auto& [distance, slot] : builderSpotOrder) {
 				glm::vec2 stand = spots[slot];
 				if (haveMesh) {
@@ -2481,9 +2468,13 @@ namespace ecs {
 						continue;
 					}
 					stand = *served;
-					if (stand != position.value && !canTake(option.sourceKey, stand)) {
-						continue;
-					}
+				}
+				// The one rule a running build is held to (ActionSystem's Build), so he never takes a spot it would end.
+				if (!construction::standServesBuilderSpot(spots, slot, stand, outline, minimumSpacing)) {
+					continue;
+				}
+				if (haveMesh && stand != position.value && !canTake(option.sourceKey, stand)) {
+					continue;
 				}
 				option.targetPosition = stand;
 				option.targetReachable = true;

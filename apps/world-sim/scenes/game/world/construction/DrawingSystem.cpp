@@ -1,5 +1,6 @@
 #include "DrawingSystem.h"
 
+#include "DrawingStatusHint.h"
 #include "UserSettings.h"
 
 #include <assets/ConstructionRegistry.h>
@@ -1112,7 +1113,7 @@ namespace world_sim {
 		return entity;
 	}
 
-	void DrawingSystem::resizeBlueprintEntity(ec::FoundationId id) {
+	void DrawingSystem::resizeBlueprintEntity(ec::FoundationId id, float areaBefore, const construction::FoundationModifyResult& result) {
 		const auto* foundation = constructionWorld_.get(id);
 		if (ecsWorld_ == nullptr || foundation == nullptr) {
 			return;
@@ -1121,14 +1122,30 @@ namespace world_sim {
 		if (blueprint == nullptr) {
 			return;
 		}
+		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
 
-		const FoundationSizing sizing = sizeFoundation(constructionWorld_.areaSquareMeters(id), foundation->material);
+		const float			   areaAfter = constructionWorld_.areaSquareMeters(id);
+		const FoundationSizing sizing = sizeFoundation(areaAfter, foundation->material);
 		blueprint->required.clear();
 		if (sizing.requiredQty > 0) {
 			blueprint->required.emplace_back(foundation->material, sizing.requiredQty);
 		}
 		blueprint->workTotal = sizing.workTotal;
-		blueprint->phase = ecs::StructureBlueprint::BuildPhase::Clearing;
+		if (result.subtract) {
+			// The excess lands on the ground the cut freed, not on a floor that may be under construction.
+			const geometry::Vec2d freed = geometry::interiorPoint(result.piece);
+			const double		  millimetersPerMeter = static_cast<double>(geometry::kMillimetersPerMeter);
+			constructionSystem.dropDeliveredBeyondRequired(
+				foundation->entity, {static_cast<float>(freed.x / millimetersPerMeter), static_cast<float>(freed.y / millimetersPerMeter)}
+			);
+			// Work is spread over the floor, so what was done on the removed part goes with it.
+			if (areaBefore > 0.0F) {
+				blueprint->workDone = std::min(blueprint->workDone * (areaAfter / areaBefore), blueprint->workTotal);
+			}
+		} else {
+			// The added ground may hold blockers the old footprint didn't.
+			blueprint->phase = ecs::StructureBlueprint::BuildPhase::Clearing;
+		}
 
 		if (auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(foundation->entity)) {
 			*health = ecs::StructureHealth{sizing.maxHp, sizing.maxHp};
@@ -1138,10 +1155,19 @@ namespace world_sim {
 			position->value = {site.x, site.y};
 		}
 
-		// The goal tree was sized and placed for the old footprint (and a clear goal
-		// already in it would keep a new one from emitting); the next construction
-		// tick rebuilds it from the new one.
-		ecsWorld_->getSystem<ecs::ConstructionSystem>().resetBlueprintGoals(foundation->entity);
+		constructionSystem.followReshapedFoundation(foundation->entity);
+	}
+
+	void DrawingSystem::cancelTakenWalls(const construction::FoundationModifyResult& result) {
+		if (ecsWorld_ == nullptr) {
+			return;
+		}
+		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
+		for (const ec::SegmentId wall : result.takenWalls) {
+			if (const ec::WallSegment* segment = constructionWorld_.getSegment(wall); segment != nullptr) {
+				constructionSystem.cancelBlueprint(segment->entity);
+			}
+		}
 	}
 
 	const ecs::StructureBlueprint* DrawingSystem::foundationBlueprint(ec::FoundationId id) const {
@@ -1179,6 +1205,11 @@ namespace world_sim {
 
 		const auto* foundation = constructionWorld_.get(target);
 		if (foundation->state == ec::FoundationState::Built) {
+			// Only an addition becomes an extension: a cut of a built floor is not built yet.
+			if (result.subtract) {
+				outcome.reason = construction::validationReason(construction::ValidationCode::BuiltCannotBeCutYet);
+				return outcome;
+			}
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
 			const ec::CommitResult extension = constructionWorld_.commitExtension(target, result.piece);
 			if (!extension.ok()) {
@@ -1188,11 +1219,13 @@ namespace world_sim {
 			outcome.extension = extension.id;
 			outcome.entity = spawnBlueprintEntity(extension.id);
 		} else {
+			const float areaBefore = constructionWorld_.areaSquareMeters(target);
 			if (constructionWorld_.reshapeFoundation(target, result.outline) != ec::CommitStatus::Ok) {
 				outcome.reason = "modify rejected";
 				return outcome;
 			}
-			resizeBlueprintEntity(target);
+			cancelTakenWalls(result);
+			resizeBlueprintEntity(target, areaBefore, result);
 			outcome.entity = constructionWorld_.get(target)->entity;
 		}
 
@@ -1200,12 +1233,14 @@ namespace world_sim {
 		outcome.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(result.outline)));
 		LOG_INFO(
 			Game,
-			"Foundation #%llu modified (%s, %zu points): outline %.1f m^2%s",
+			"Foundation #%llu modified (%s, %zu points): outline %.1f m^2%s, %zu wall and %zu opening blueprints cancelled",
 			static_cast<unsigned long long>(target),
 			result.subtract ? "cut" : "addition",
 			chain.size(),
 			static_cast<double>(outcome.areaSquareMeters),
-			outcome.extension != ec::kInvalidFoundation ? " (extension blueprint)" : ""
+			outcome.extension != ec::kInvalidFoundation ? " (extension blueprint)" : "",
+			result.takenWalls.size(),
+			result.takenOpenings.size()
 		);
 		return outcome;
 	}
@@ -2215,6 +2250,7 @@ namespace world_sim {
 			if (pointerPreview().trialOutline) {
 				s.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(modifyPreview_.outline)));
 				s.areaDeltaSquareMeters = s.areaSquareMeters - current;
+				s.modifyTakes = cutTakesText(modifyPreview_, constructionWorld_);
 			}
 			return s;
 		}

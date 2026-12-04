@@ -183,6 +183,24 @@ namespace ecs {
 		/// footprint, manifest, and position; used when a foundation is reshaped in place.
 		void resetBlueprintGoals(EntityID blueprintEntity);
 
+		/// Follow a foundation blueprint reshaped in place: its goal tree keeps its identity, so the claims
+		/// and deliveries in flight on it stay good, and takes the site's new position; the clear goal takes
+		/// the new footprint, and an umbrella holding builder spots takes spots for the new ring. Claims hold
+		/// spots by index, so a builder keeps his index and works from where it now lies, and one whose index
+		/// the smaller ring no longer has picks afresh at his next decision.
+		void followReshapedFoundation(EntityID blueprintEntity);
+
+		/// Cancel blueprint `blueprintEntity` now, in the caller's frame, the way a cancel order with no work
+		/// to undo is carried out on a tick (removeCancelled): marked demolishing, everything delivered to it
+		/// dropped at its site, its goals dropped, and the deconstructed callback taking it out of the
+		/// topology, a wall's openings with it. Work done on it is lost, as for any cancelled blueprint. A
+		/// blueprint foundation's cut cancels the walls it takes through here, so none outlives its ground.
+		void cancelBlueprint(EntityID blueprintEntity);
+
+		/// Drop what `blueprintEntity` holds beyond its requirement at `at`, through the drop a cancelled
+		/// blueprint's deliveries take, and keep the rest. A blueprint foundation cut smaller drops its excess so.
+		void dropDeliveredBeyondRequired(EntityID blueprintEntity, glm::vec2 at);
+
 		/// DEV/TEST ONLY. Credit `amount` of `defName` onto the delivered[] manifests of all
 		/// active (non-Complete) build sites, capped at each site's outstanding need so no
 		/// site is over-filled, and stops once `amount` is exhausted. Returns the total
@@ -272,14 +290,30 @@ namespace ecs {
 		/// worked deconstruct fires on completion), instead of emitting an un-actionable goal. Its
 		/// staged materials are dumped here at order-time (100%, delivered[] cleared) rather than at
 		/// the callback, since the site vanishes at once.
+		///
+		/// A structure whose topology record is already gone (cancelled outside a tick by
+		/// cancelBlueprint, its entity waiting for the deferred destroy) is left alone.
 		void decideDeconstruct(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint);
+
+		/// Remove a demolishing blueprint at once: a wall's openings cancelled with their deliveries returned,
+		/// its own deliveries dumped, its goals dropped, and the deconstructed callback fired. The no-work
+		/// branch of decideDeconstruct, and cancelBlueprint.
+		void removeCancelled(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint);
+
+		/// Whether the structure still has its topology record. One the deconstructed callback has taken
+		/// out waits for its entity's deferred destroy, and is not removed again. True with no topology wired.
+		[[nodiscard]] bool hasTopologyRecord(const Structure& structure) const;
+
+		/// Drop each material `blueprint` holds beyond what it keeps (its requirement when
+		/// `keepRequired`, else nothing) at `at`, and keep the rest on its manifest.
+		void dropDelivered(StructureBlueprint& blueprint, glm::vec2 at, bool keepRequired);
 
 		/// Dump ALL of a demolished blueprint's staged delivered[] materials to the ground as loose,
 		/// haulable piles at its position (via the drop-resource callback, which splits each quantity
-		/// into stacks and scatters them), then clear delivered[]. The no-work cancel branch calls
-		/// it for the blueprint itself and, through cancelOpeningsOnWall, for each opening on a
-		/// cancelled wall: there's no structure to tear down, so the site is removed promptly and
-		/// its in-flight materials go loose at once. A worked/built teardown does NOT call this; its salvage drop
+		/// into stacks and scatters them), then clear delivered[]. A cancel (removeCancelled: the
+		/// no-work branch of decideDeconstruct, and cancelBlueprint) calls it for the blueprint itself
+		/// and, through cancelOpeningsOnWall, for each opening on a cancelled wall: the site is removed
+		/// promptly and its in-flight materials go loose at once. A worked/built teardown does NOT call this; its salvage drop
 		/// happens at deconstruct-COMPLETION (the structure is removed) via GameScene's deconstructed
 		/// callback, which reads the still-intact delivered[] and returns only the refundPercent% cut.
 		/// No-op when delivered[] is empty or no drop callback is wired (headless); delivered[] is

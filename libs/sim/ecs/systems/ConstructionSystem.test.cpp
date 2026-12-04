@@ -1028,6 +1028,78 @@ TEST_F(OpeningHostGateTest, ADemolishedWorkedWallMarksAnOpeningAndLeavesItsMater
 	EXPECT_NE(std::find(removed.begin(), removed.end(), openingEntity), removed.end());
 }
 
+// A cancel in the caller's frame, as a foundation cut cancels the walls it takes: the wall and the opening
+// on it leave the topology before any tick, the deliveries to both drop once, and the work done on the wall
+// is lost with it. Ticks before the deferred destroy find both already removed and do nothing again.
+TEST_F(OpeningHostGateTest, CancelBlueprintRemovesAWallAndItsOpeningsAtOnce) {
+	const cw::OpeningId opening = makeOpeningOnSegment();
+	ASSERT_NE(opening, cw::kInvalidOpening);
+	const EntityID openingEntity = createOpeningBlueprint(opening);
+	ASSERT_EQ(world->getComponent<StructureBlueprint>(openingEntity)->recordDelivery("Wood", 4), 4U);
+	topology.setOpeningEntity(opening, openingEntity);
+	const EntityID wallEntity = createOpeningBlueprint(cw::kInvalidOpening);
+	world->getComponent<Structure>(wallEntity)->kind = StructureKind::Wall;
+	world->getComponent<Structure>(wallEntity)->graphId = hostSegment;
+	auto* wallBlueprint = world->getComponent<StructureBlueprint>(wallEntity);
+	ASSERT_EQ(wallBlueprint->recordDelivery("Wood", 3), 3U);
+	wallBlueprint->workDone = 5.0F;
+	topology.setSegmentEntity(hostSegment, wallEntity);
+
+	std::vector<std::pair<std::string, uint32_t>> drops;
+	construction->setDropResourceCallback([&](const std::string& defName, float, float, uint32_t qty, glm::vec2) {
+		drops.emplace_back(defName, qty);
+	});
+	// What GameScene's deconstructed callback does with the topology; the entities stay alive, as they do
+	// until the deferred destroy.
+	std::vector<EntityID> removed;
+	construction->setStructureDeconstructedCallback([&](EntityID entity) {
+		removed.push_back(entity);
+		const auto* structure = world->getComponent<Structure>(entity);
+		if (structure->kind == StructureKind::Wall) {
+			topology.removeSegment(structure->graphId);
+		} else if (structure->kind == StructureKind::Opening) {
+			topology.removeOpening(structure->graphId);
+		}
+	});
+
+	construction->cancelBlueprint(wallEntity);
+	EXPECT_EQ(topology.getSegment(hostSegment), nullptr);
+	EXPECT_TRUE(topology.openings().empty());
+	EXPECT_EQ(removed, std::vector<EntityID>{wallEntity});
+	EXPECT_EQ(drops, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 4}, {"Wood", 3}})) << "the opening's, then the wall's";
+	EXPECT_TRUE(world->getComponent<StructureBlueprint>(openingEntity)->demolishing);
+
+	refresh();
+	EXPECT_EQ(removed.size(), 1U) << "nothing is removed twice";
+	EXPECT_EQ(drops.size(), 2U) << "nothing is dropped twice";
+	EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(wallEntity), nullptr) << "the worked wall gets no teardown goal";
+	EXPECT_EQ(GoalTaskRegistry::Get().getGoalByDestination(openingEntity), nullptr);
+}
+
+// A blueprint keeps what it still needs and drops the rest where it is told, through the cancel's drop.
+TEST_F(OpeningHostGateTest, DropDeliveredBeyondRequiredKeepsTheNeedAndDropsTheRest) {
+	const EntityID site = createOpeningBlueprint(cw::kInvalidOpening);
+	auto*		   blueprint = world->getComponent<StructureBlueprint>(site);
+	ASSERT_EQ(blueprint->recordDelivery("Wood", 10), 10U);
+	blueprint->required = {{"Wood", 6}};
+	std::vector<std::pair<std::string, uint32_t>> drops;
+	glm::vec2									  droppedAt{0.0F, 0.0F};
+	construction->setDropResourceCallback([&](const std::string& defName, float x, float y, uint32_t qty, glm::vec2) {
+		drops.emplace_back(defName, qty);
+		droppedAt = {x, y};
+	});
+
+	construction->dropDeliveredBeyondRequired(site, {5.0F, 7.0F});
+	EXPECT_EQ(drops, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 4}}));
+	EXPECT_EQ(droppedAt, glm::vec2(5.0F, 7.0F));
+	EXPECT_EQ(blueprint->delivered, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", 6}}));
+	EXPECT_TRUE(blueprint->materialsComplete());
+
+	drops.clear();
+	construction->dropDeliveredBeyondRequired(site, {5.0F, 7.0F});
+	EXPECT_TRUE(drops.empty()) << "nothing beyond the need is left";
+}
+
 // A built wall's demolition marks an opening blueprint on it too, so the wall's Deconstruct goal is
 // never left Blocked on an opening nobody marked.
 TEST_F(OpeningHostGateTest, DemolishingABuiltWallMarksTheOpeningBlueprintsOnIt) {
@@ -1147,7 +1219,7 @@ TEST_F(BuilderSpotEmissionTest, AFoundationsSpotsDoNotChangeWhileItsUmbrellaStay
 	EXPECT_EQ(later->builderSpots, spots);
 }
 
-TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryGivesTheNewUmbrellaSpotsForTheNewRing) {
+TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryKeepsTheUmbrellaAndItsSpotsFollowTheNewRing) {
 	const cw::FoundationId foundationId = commitTwentySquareMeterFoundation();
 	auto				   blueprint = createBlueprint(StructureKind::Foundation, foundationId);
 	auto&				   registry = GoalTaskRegistry::Get();
@@ -1159,16 +1231,16 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryGivesTheNewUmbrellaSpotsFo
 	const uint64_t blockedId = blocked->id;
 
 	// The edit the game makes while nothing is delivered: the ring grows to 4 m x 10 m and the
-	// blueprint's goals are reset, as DrawingSystem's resize does.
+	// blueprint's goals follow it, as DrawingSystem's resize has them do.
 	ASSERT_TRUE(world->getComponent<StructureBlueprint>(blueprint)->shapeEditable());
 	ASSERT_EQ(topology.reshapeFoundation(foundationId, {{0, 0}, {4000, 0}, {4000, 10000}, {0, 10000}}), cw::CommitStatus::Ok);
-	construction->resetBlueprintGoals(blueprint);
+	construction->followReshapedFoundation(blueprint);
 	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
 	refresh();
 
 	const auto* available = registry.getGoalByDestination(blueprint);
 	ASSERT_NE(available, nullptr);
-	EXPECT_NE(available->id, blockedId) << "the reset gives a new umbrella";
+	EXPECT_EQ(available->id, blockedId) << "the umbrella keeps its identity";
 	ASSERT_EQ(available->status, GoalStatus::Available);
 	ASSERT_EQ(available->builderSpots.size(), 5U) << "40 m2: base 1 + floor(40 * 0.1)";
 	const FootprintBounds footprint{topology.get(foundationId)->ring};
@@ -1178,6 +1250,39 @@ TEST_F(BuilderSpotEmissionTest, AReshapeBeforeDeliveryGivesTheNewUmbrellaSpotsFo
 		anyOnTheAddedHalf = anyOnTheAddedHalf || spot.y > 5.0F;
 	}
 	EXPECT_TRUE(anyOnTheAddedHalf) << "the spots are placed round the new ring";
+}
+
+// A cut on a foundation being built, its umbrella Available with three spots on 20 m2: the umbrella keeps
+// its identity, moves to the new site, and takes the spots of the 10 m2 ring left, all on it; the spots
+// do not move again while it stays Available.
+TEST_F(BuilderSpotEmissionTest, ACutWhileBuildingMovesTheSpotsOntoWhatIsLeft) {
+	const cw::FoundationId foundationId = commitTwentySquareMeterFoundation();
+	auto				   blueprint = createBlueprint(StructureKind::Foundation, foundationId);
+	world->getComponent<StructureBlueprint>(blueprint)->recordDelivery("Wood", 10);
+	auto& registry = GoalTaskRegistry::Get();
+	refresh();
+	const auto* goal = registry.getGoalByDestination(blueprint);
+	ASSERT_NE(goal, nullptr);
+	ASSERT_EQ(goal->status, GoalStatus::Available);
+	ASSERT_EQ(goal->builderSpots.size(), 3U);
+	const uint64_t goalId = goal->id;
+
+	ASSERT_EQ(topology.reshapeFoundation(foundationId, {{0, 0}, {4000, 0}, {4000, 2500}, {0, 2500}}), cw::CommitStatus::Ok);
+	world->getComponent<Position>(blueprint)->value = {2.0F, 1.25F};
+	construction->followReshapedFoundation(blueprint);
+
+	const auto* followed = registry.getGoalByDestination(blueprint);
+	ASSERT_NE(followed, nullptr);
+	EXPECT_EQ(followed->id, goalId);
+	EXPECT_EQ(followed->destinationPosition, glm::vec2(2.0F, 1.25F));
+	ASSERT_EQ(followed->builderSpots.size(), 2U) << "10 m2: base 1 + floor(10 * 0.1)";
+	const FootprintBounds footprint{topology.get(foundationId)->ring};
+	for (const glm::vec2 spot : followed->builderSpots) {
+		EXPECT_TRUE(footprint.contains(spot)) << "spot (" << spot.x << ", " << spot.y << ") is off what is left";
+	}
+	const std::vector<glm::vec2> spots = followed->builderSpots;
+	refresh();
+	EXPECT_EQ(registry.getGoalByDestination(blueprint)->builderSpots, spots);
 }
 
 TEST_F(BuilderSpotEmissionTest, AWallsUmbrellaHasNoSpots) {

@@ -641,7 +641,8 @@ private:
 	/// Start a crafting action on the task's recipe, as craftReady lets it.
 	void startCraftAction(struct Task& task, struct Action& action);
 
-	/// Start a Build action on the task's blueprint, once the `<work>` guards let it start.
+	/// Start a Build action on the task's blueprint, once the `<work>` guards let it start and, for a foundation,
+	/// he stands where the builder spot his task holds is worked from (construction::standServesBuilderSpot).
 	/// Reads the builder's level in the work row's skill to scale the work rate. @param entity is the builder.
 	void startBuildAction(
 		EntityID entity,
@@ -653,9 +654,11 @@ private:
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the
 	/// construction guards each tick: a builder arriving after completion, or at a site ordered demolished, or at a
 	/// teardown already at 0, is cleared without adding work or completing; completion fires once, whatever the
-	/// number of builders; a teardown begins once; a wall waits while it would shut someone in.
+	/// number of builders; a teardown begins once; a wall waits while it would shut someone in; a builder whose
+	/// foundation spot has left where he stands (a cut made the floor smaller) is cleared, and the start then
+	/// ends his task so he decides again. @param worker is the colonist doing the work.
 	/// @return true if the action reached completion this tick.
-	bool advanceWork(float deltaTime, const WorkRow& row, struct Action& action);
+	bool advanceWork(float deltaTime, const WorkRow& row, struct Action& action, EntityID worker);
 
 	/// Readies the wall `blueprintEntity` to complete, true when it may. It is held, moving nobody, while it
 	/// would shut in one of its builders (construction::WallClosure::shutsIn; his action ends, so he decides

@@ -1739,7 +1739,7 @@ namespace world_sim {
 				os << (firstDel ? "" : ",") << "\"" << jsonEscape(defName) << "\":" << qty;
 				firstDel = false;
 			}
-			os << "},\"progress\":" << bp.progress();
+			os << "},\"progress\":" << bp.progress() << ",\"workDone\":" << bp.workDone << ",\"workTotal\":" << bp.workTotal;
 		};
 
 		// The phase a blueprint is in, as the foundation and opening entries name it.

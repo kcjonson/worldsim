@@ -11,6 +11,10 @@
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
 
+#include "../../GoalTaskRegistry.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <construction/BuilderSpots.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
 
@@ -22,6 +26,30 @@
 #include <vector>
 
 namespace ecs {
+
+	namespace {
+		// Whether he no longer stands where the foundation builder spot `task` holds on `blueprint` is worked from, by
+		// the rule the selection accepted his stand point by (construction::standServesBuilderSpot): a cut made the
+		// floor smaller. His Build ends, so he decides again and works from a spot on what is left.
+		bool builderSpotLeft(const World& world, const construction::ConstructionWorld* topology, const Task& task, EntityID blueprint) {
+			if (task.type != TaskType::Build || task.builderSlot == kAnySlot) {
+				return false;
+			}
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(blueprint);
+			if (goal == nullptr || goal->type != GoalType::Build || goal->builderSpots.empty()) {
+				return false;
+			}
+			const auto* structure = world.getComponent<Structure>(blueprint);
+			const auto* foundation = topology != nullptr && structure != nullptr ? topology->get(structure->graphId) : nullptr;
+			return !construction::standServesBuilderSpot(
+				goal->builderSpots,
+				task.builderSlot,
+				task.targetPosition,
+				foundation != nullptr ? &foundation->ring : nullptr,
+				assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters
+			);
+		}
+	} // namespace
 
 	bool ActionSystem::completeWork(const WorkRow& row, const Action& action) {
 		if (!action.hasProgressEffect()) {
@@ -85,6 +113,16 @@ namespace ecs {
 			action.clear();
 			return;
 		}
+		if (builderSpotLeft(*world, constructionWorld, task, blueprintEntity)) {
+			LOG_DEBUG(
+				Engine,
+				"[Action] Build skipped: builder spot %u on blueprint %llu has left where he stands",
+				static_cast<unsigned>(task.builderSlot),
+				static_cast<unsigned long long>(task.buildBlueprintEntityId)
+			);
+			action.clear();
+			return;
+		}
 
 		// Capture the builder's level in the work row's skill to scale the work rate. Skills is optional; a
 		// colonist without it (or untrained) still builds at the base rate.
@@ -113,7 +151,7 @@ namespace ecs {
 		return blueprint.phase == StructureBlueprint::BuildPhase::UnderConstruction && !blueprint.demolishing;
 	}
 
-	bool ActionSystem::advanceWork(float deltaTime, const WorkRow& row, Action& action) {
+	bool ActionSystem::advanceWork(float deltaTime, const WorkRow& row, Action& action, EntityID worker) {
 		// Transition Starting -> InProgress on the first tick, mirroring processAction.
 		if (action.state == ActionState::Starting) {
 			action.state = ActionState::InProgress;
@@ -153,6 +191,13 @@ namespace ecs {
 			}
 		} else {
 			if (blueprint->phase == StructureBlueprint::BuildPhase::Complete || blueprint->demolishing) {
+				action.clear();
+				return false;
+			}
+			// The spot he works from has left where he stands (a cut made the floor smaller): the start refuses it
+			// next tick, ending his task, and he decides again.
+			if (const auto* task = world->getComponent<Task>(worker);
+				task != nullptr && builderSpotLeft(*world, constructionWorld, *task, blueprintEntity)) {
 				action.clear();
 				return false;
 			}

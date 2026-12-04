@@ -209,7 +209,7 @@ namespace ecs {
 		const ActionValues& values = *action.values;
 		switch (values.bound) {
 			case ActionBound::Work:
-				advanceWork(deltaTime, std::get<WorkRow>(values.effects[values.boundRow]), action);
+				advanceWork(deltaTime, std::get<WorkRow>(values.effects[values.boundRow]), action, actor.entity);
 				return;
 			case ActionBound::Restore:
 				advanceRestore(deltaTime, std::get<RestoreRow>(values.effects[values.boundRow]), action, actor.needs);

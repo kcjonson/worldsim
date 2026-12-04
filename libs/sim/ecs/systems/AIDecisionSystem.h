@@ -34,6 +34,7 @@
 
 #include <assets/Entries.h>
 #include <assets/PriorityConfig.h>
+#include <construction/ConstructionWorld.h>
 #include <nav/MeshComponents.h>
 #include <queries/QueryEvaluator.h>
 
@@ -246,19 +247,17 @@ class SharedWork {
 			float				   agentRadius = 0.0F;
 			std::vector<SpotStand> stands; // one per builder spot
 		};
-		std::vector<float>			spotSlack; // one per builder spot, negative until asked
 		std::vector<StandsAtRadius> standsByRadius;
 		std::vector<StandsAtRadius> wallStandsByRadius; // one per wall side, worked out by wallStandPoint
 	};
 	/// Available Build goals whose blueprint is UnderConstruction, in goal order.
 	[[nodiscard]] const std::vector<Site>& buildSites(World& world);
-	/// Where a builder of `agentRadius` stands to work spot `spot` of build site `site` (an index into
-	/// buildSites): the mesh's stand point for the spot, when it lies less than half the way to the nearest
-	/// other spot (a lone spot has no limit), so two spots never share one; nullopt when the spot cannot be
-	/// served. The mesh is asked once per spot and radius in an update, the first time a colonist needs it.
-	[[nodiscard]] std::optional<glm::vec2> builderSpotStand(
-		std::size_t site, std::size_t spot, float agentRadius, const NavigationSystem& nav
-	);
+	/// The mesh's stand point for a builder of `agentRadius` at spot `spot` of build site `site` (an index into
+	/// buildSites), nullopt when the mesh has none; whether it serves the spot is the caller's
+	/// (construction::standServesBuilderSpot). The mesh is asked once per spot and radius in an update, the first
+	/// time a colonist needs it.
+	[[nodiscard]] std::optional<glm::vec2>
+	builderSpotStand(std::size_t site, std::size_t spot, float agentRadius, const NavigationSystem& nav);
 	/// Where a builder of `agentRadius` stands to work side `side` of build site `site`'s wall: the mesh's
 	/// stand point for it, when it serves that side (construction::WallStand::serves); nullopt otherwise.
 	/// The mesh is asked once per side and radius in an update.
@@ -393,6 +392,10 @@ public:
 	/// The running game always wires this; null is only for headless tests, where movement is a
 	/// direct MovementTarget follow (no mesh exists to path over).
 	void setNavigationSystem(NavigationSystem* navSystem) { m_navSystem = navSystem; }
+
+	/// Set the topology a foundation's outline is read from, to judge a lone builder spot's stand point
+	/// (construction::standServesBuilderSpot). Null leaves a lone spot's stand point unjudged.
+	void setConstructionWorld(const construction::ConstructionWorld* topology) { m_constructionWorld = topology; }
 
 	/// Set the colony origin: the validated, entity-cleared walkable clearing the colonist spawned
 	/// into (the home anchor, owned by GameWorldState::Colony and pushed here because the engine
@@ -942,6 +945,9 @@ private:
 
 	/// NavigationSystem for navmesh path queries (null only in headless tests: direct movement)
 	NavigationSystem* m_navSystem = nullptr;
+
+	/// Foundation outlines for the lone builder spot rule (null in tests that have none)
+	const construction::ConstructionWorld* m_constructionWorld = nullptr;
 
 	/// Colony origin: the validated walkable clearing the colonist spawned into, read from the
 	/// single source (GameWorldState::Colony) via setColonyOrigin. Last-resort snap target for the

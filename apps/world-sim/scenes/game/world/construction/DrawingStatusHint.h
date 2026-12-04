@@ -18,4 +18,10 @@ namespace world_sim {
 
 	[[nodiscard]] StatusHint statusHint(const DrawingStatus& status);
 
+	/// What an accepted cut `result` cancels, in plain words for the strip before the click:
+	/// "Cancels 2 wall blueprints, 1 door", the openings counted by their type in `world`.
+	/// Empty for an addition and for a cut that takes nothing.
+	[[nodiscard]] std::string
+	cutTakesText(const construction::FoundationModifyResult& result, const construction::ConstructionWorld& world);
+
 } // namespace world_sim
