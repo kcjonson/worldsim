@@ -126,8 +126,8 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 84. Click (46, 41), (49, 41) and (49, 45), then (46, 45): a toast reads "Extension placed", `?what=construction` lists a new foundation blueprint with `"area":12` that merges into BUILT_ID, and BUILT_ID's `corners` are still its four.
 85. Press Esc twice, click the extension at (47.5, 43) and pick Demolish: the extension goes, and BUILT_ID's `corners` are still its four.
 86. Click BUILT_ID at (43, 43), pick Modify, and draw the extension of step 84 again: "Extension placed". Complete it (`/api/dev/complete?id=<its entity>`): `?what=construction` no longer lists it, and BUILT_ID reads `"area":48` with eight corners.
-87. Pick the Subtract card and move to (43, 40), on BUILT_ID's south edge: `verdict.valid` is false and `status.hint` reads "built foundations can't be cut yet".
-88. Click: `status.pointCount` stays 0 and the same words toast. Press Esc until `tool` is `none`.
+87. Pick the Subtract card and move to (43, 40), on BUILT_ID's south edge: `verdict.valid` is true, a cut on a built floor starts there ([scenario 30](./30-cut-a-built-foundation.md) carries it through).
+88. Press Esc until `tool` is `none`.
 89. Person only: select BLUE_ID, pick Modify, hold Ctrl, and click (40, 34) on the west edge and (42, 34).
 90. Person only: still holding Ctrl, move to (42, 36) on the north edge: the chain and the piece show in the subtract colour.
 91. Person only: release Ctrl with the mouse still: they turn blueprint blue and the reason reads "must attach to the foundation from outside". Click: the same words toast and nothing is cut.
@@ -154,7 +154,7 @@ Every point below is a world point (x, y in meters) on the dry ground east of th
 112. Make a foundation blueprint (`/api/dev/foundation?pts=40,62;46,62;46,68;40,68&material=Wood`), note its id, PANEL_ID, and a wall blueprint on it (step 94's `walls` verb with `host=PANEL_ID&pts=44,63;45.5,63`).
 113. Click the wall at (44.75, 63): its panel shows.
 114. Cut its ground away (`/api/dev/foundation-modify?id=PANEL_ID&pts=43,62;43,64.5;46,64.5&subtract=1`): the wall is gone from `?what=construction` and its panel closes.
-115. Click BUILT_ID at (43, 43), pick Modify and the Subtract card, and move to (43, 40): `status.hint` still reads "built foundations can't be cut yet". Press Esc until `tool` is `none`.
+115. Click BUILT_ID at (43, 43), pick Modify and the Subtract card, and move to (43, 40): `verdict.valid` is true. Press Esc until `tool` is `none`.
 116. Make a 4 m by 4 m foundation blueprint on open ground near the colonist (`/api/dev/ground` reads `buildable` true at its corners), note its id, WORK_ID, and supply it (step 98's `give`): it reads `"workTotal":192`.
 117. Run time (`/api/dev/time?speed=3`) until WORK_ID reads `UnderConstruction` and its `workDone` is between 20% and 80% of `workTotal`, then stop it (`speed=0`). Note `workDone`.
 118. Select WORK_ID, pick Modify and the Subtract card, and click the middle of its south edge, its centre, then the middle of its east edge: a toast reads "Foundation reshaped: area removed".

@@ -1,0 +1,69 @@
+# Scenario 30: Cut a built foundation
+
+**Status:** ready  
+**Last verified:** 2026-12-04, a Debug build by injected input and dev verbs, in one fresh Quick Start game, with three colonists.
+
+A cut on a built foundation places a removal order: the walls over the part come down first, then colonists take the floor
+off, and only then does the outline shrink. While the order is pending the part takes nothing new. Spec:
+[building-construction.md](../../design/game-systems/world/building-construction.md#editing-modify), and the addendum of
+2026-12-04.
+
+---
+
+## Preconditions
+
+Fresh launch (Quick Start): `world-sim --scene=game --background --no-settings --http-port <PORT>`. Read every dev reply: a
+refusal answers HTTP 400 with the reason. Pixels for `/api/input` come from the camera formulas in
+[the camera view](../README.md#the-camera-view); buttons from `/api/ui/tree` as
+[Driving a drawing tool](../README.md#driving-a-drawing-tool) says. The coordinates below suit the 2026-12-04 Quick Start
+landing; if `/api/dev/ground` reads `buildableNow` false at a corner, shift every x (or y) by the same amount.
+
+---
+
+## Setup
+
+1. `/api/dev/time?speed=0`, `/api/dev/reveal?on=1`, and `/api/dev/colonist?at=-28,-17&n=2&name=Helper`: three colonists.
+2. `/api/dev/foundation?pts=-40,-30;-30,-30;-30,-20;-40,-20&material=Wood&built=1` (A, id 1) and
+   `/api/dev/foundation?pts=-40,-10;-34,-10;-34,-4;-40,-4&material=Wood&built=1` (B, id 2).
+3. Perimeter walls on A: `/api/dev/walls?pts=-39.9,-29.9;-30.1,-29.9;-30.1,-20.1;-39.9,-20.1&material=Wood&thickness=Standard&host=1&built=1&close=1`
+   (walls 1 south, 2 east, 3 north, 4 west).
+4. An interior wall: `/api/dev/walls?pts=-38,-27;-31,-27&material=Wood&thickness=Standard&host=1&built=1&close=0` (wall 5).
+5. Doors: `/api/dev/opening?type=Door&seg=4&t=0.5&built=1` (the way in) and `/api/dev/opening?type=Door&seg=5&t=0.6&built=1`.
+6. A wall blueprint: `/api/dev/walls?pts=-33,-25.8;-31.4,-25.8&material=Wood&thickness=Standard&host=1&built=0&close=0` (wall 6).
+7. A wall on B: `/api/dev/walls?pts=-39,-9;-35,-9&material=Wood&thickness=Standard&host=2&built=1&close=0`.
+8. `/api/control?action=camera&x=-35&y=-20&zoom=4`.
+
+---
+
+## Steps
+
+1. Click A at (-38, -22), pick Modify, then the Subtract card: the strip shows Add and Subtract with Subtract lit.
+2. Click (-34, -30) on the south edge, then (-34, -25): `status.pointCount` is 2.
+3. Move to (-30, -25) on the east edge: `status.hint` reads "Demolishes 3 wall segments, 1 door; cancels 1 wall blueprint", in amber, with `areaDeltaSquareMeters` -20; `/api/ui/lint` reads `"count":0`.
+4. Click: a toast reads "Removal placed"; `what=construction` lists one removal on target 1 with `"area":20`, `"wallsLeft":3`, `"state":"waitingOnWalls"`, `"required":{"Wood":40}` and `"workTotal":240`; A still reads `"area":100` and `"pendingRemoval":1`.
+5. Walls 1, 2 and 5 read `"demolishing":true`, walls 3 and 4 false, and wall 6 is gone.
+6. The part shows over the wood floor in the cut's lilac, its edge in the same colour.
+7. Press Esc twice: A's panel reads "Removal: part being demolished", "Area: 100.0 m²", and has no Modify button.
+8. `/api/dev/foundation-modify?id=1&pts=-40,-24;-37,-24;-37,-20&subtract=1`: refused, "finish the pending removal first"; with `subtract=0` and an addition on the east edge, the same.
+9. `/api/dev/package?def=Workbench&at=-26,-24&target=-32,-28`: refused, "the target is refused: Being removed".
+10. Pick Build, Wall, and move to (-32, -27), on the part: `verdict.reason` reads "being removed"; a click places no point.
+11. Click (-37, -26) and move to (-32, -26): "being removed". Press Esc.
+12. Click (-36, -22) and move to (-36, -27), the middle of wall 5: "the wall is being demolished"; a click places no point and wall 5 is not split. Press Esc twice.
+13. Pick Build, Foundation (Rectangle), click (-30, -30) and move to (-27, -27), against the part's east side: "being removed". Press Esc, click (-30, -24) and move to (-27, -21), against the kept floor: valid. Press Esc twice.
+14. Set `time?speed=3`: the door on wall 5 goes before wall 5; walls 1, 2 and 5 leave `what=construction`, each dropping its salvage.
+15. The removal reads `"wallsLeft":0` then leaves the list, after the walls: the log has "Removal #1 done: foundation #1 now 80.0 m^2" and "Dropped 20 x 'Wood'" at a point inside the part.
+16. A reads `"area":80` with six corners, `"required":{"Wood":160}`, `"delivered":{"Wood":160}` and `"workTotal":960`; walls 3 and 4 and the west door stand, and with the loop open the Rooms overlay (`R`) shows no room on A.
+17. Set `time?speed=0`. Select B, pick Modify and Subtract, and cut its south-east corner (`/api/dev/foundation-modify?id=2&pts=-37,-4;-37,-7;-34,-7&subtract=1` does the same): a removal of `"area":9` and `"required":{"Wood":18}`, `"state":"removing"`.
+18. `/api/dev/place?def=Workbench&at=-35.5,-5.5` starts placing a workbench; move the ghost to (-35.5, -5.5): `what=placement` reads `"reason":"Being removed"`; move it to (-38, -8): valid. Press Esc.
+19. Click B at (-39, -6) and pick Demolish building: `removals` is empty at once.
+20. Set `time?speed=3`: wall 7 then B are deconstructed; the log drops "36 x 'Wood'" for B (half its 72), once, and no 9 for the cancelled order.
+21. Set Interface size to 70%, select A, pick Modify and Subtract, click (-38, -20) and (-38, -22), and move to (-40, -22): `status.hint` reads "Demolishes 2 wall segments, 1 door" and `/api/ui/lint` reads `"count":0`.
+22. Press Esc, then click (-36, -20), (-36, -24) and move to (-40, -24), over the workbench installed at (-37, -23): "an item is installed there".
+23. Exit (`/api/control?action=exit`).
+
+---
+
+## Pass / fail
+
+**Pass:** every step reads as written; the floor goes only after its walls, the outline shrinks only when the removal
+leaves the list, each share of Wood is dropped once, and nothing new lands on the part while it is pending.
