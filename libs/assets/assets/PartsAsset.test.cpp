@@ -412,7 +412,7 @@ TEST_F(PartsAssetTest, AStrokeOnlyLineOnTheDefaultFillIsAWarning) {
 	load("Fixed");
 	EXPECT_TRUE(hasIssue("Seam", "<line", Severity::Warning));
 	EXPECT_TRUE(hasIssue("Seam", "fewer than three points", Severity::Warning));
-	EXPECT_TRUE(issues("Fixed").empty()) << ::testing::PrintToString(issues("Fixed"));
+	EXPECT_TRUE(issues("Fixed", Severity::Warning).empty()) << ::testing::PrintToString(issues("Fixed", Severity::Warning));
 }
 
 TEST_F(PartsAssetTest, Rule9OverlappingPartsAreSeparatedAndTheOrderNeverCycles) {

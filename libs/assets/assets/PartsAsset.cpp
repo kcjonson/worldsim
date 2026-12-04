@@ -794,8 +794,9 @@ namespace assets {
 								Severity::Warning,
 								defName,
 								"drawing",
-								"drawing " + inQuotes(file) + ": " + svg.elements[loaded.element].where +
-									" is filled but has fewer than three points, so its fill cannot be drawn; add fill=\"none\" to draw it as a stroke",
+								"drawing " + inQuotes(file) + " has " + svg.elements[loaded.element].where +
+									" filled with fewer than three points, so its fill cannot be drawn (add fill=\"none\" to draw it as a stroke), on " +
+									fileUses.front()->what + moreUses(fileUses.size() - 1),
 								resolved.string(),
 								fileParts
 							);
