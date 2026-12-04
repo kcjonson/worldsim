@@ -107,6 +107,16 @@ one child per way of getting it, re-resolved on every poll:
 - **neither** to a `NoSource` "waiting (none found)" need that re-resolves to Cut/Haul once a
   colonist discovers a source (`GoalStatus::NoSource`).
 
+**What the player is told:** the crafting dialog and the station's panel answer from the same colony
+knowledge (`collectObtainableMaterials` in `CraftingAdapter`). An input is obtainable from stock, a
+known pile, or a known harvestable some colonist holds the tool to cut: `ecs::colonyHoldsToolType`
+puts to every colonist the test `WorkSources` puts to the one deciding a cut. An input whose known
+harvestables all need a tool no colonist holds reads as blocked with the tool's type, "6x Wood [no
+Axe]" in the dialog and "Blocked: Missing a tool" with the item on the panel; one with no known
+source reads "[X]" and "No materials found nearby". Colonists never fetch a tool, so one in a
+storage container or on the ground unblocks nothing. The Harvest goal stays open while a source is
+known; a colonist without the tool is not offered it.
+
 **The cut carries itself in:** a harvestable input's Harvest goal needs no carry-in goal; when a cut lands
 the harvest task converts in place into its deposit leg (`ActionSystem::carryHarvestIn`), so the
 yield never sits in the colonist's hands with no task. Goods a colonist already carries, left over

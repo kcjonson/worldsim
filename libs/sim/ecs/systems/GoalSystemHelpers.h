@@ -5,8 +5,10 @@
 // "does any colonist know a source" and "does the colony know this storage container" have one definition.
 
 #include "../ColonyMembership.h"
+#include "../InventoryMass.h"
 #include "../World.h"
 #include "../components/Appearance.h"
+#include "../components/Inventory.h"
 #include "../components/Memory.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Transform.h"
@@ -15,6 +17,7 @@
 #include <assets/AssetRegistry.h>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace ecs {
@@ -102,6 +105,22 @@ namespace ecs {
 						return true;
 					}
 				}
+			}
+		}
+		return false;
+	}
+
+	/// Does a colonist hold a tool of this type in a hand, on the belt, or in the pack? It is inventoryHoldsToolType,
+	/// the test WorkSources puts to the colonist deciding a cut, asked of every colonist. Colonists never fetch a
+	/// tool, so one in a storage container or on the ground cuts nothing. An empty type needs no tool.
+	[[nodiscard]] inline bool colonyHoldsToolType(World& world, const assets::AssetRegistry& reg, const std::string& toolType) {
+		if (toolType.empty()) {
+			return true;
+		}
+		for (auto [colonist, inventory, member] : world.view<Inventory, ColonyMember>()) {
+			(void)colonist;
+			if (inventoryHoldsToolType(inventory, reg, toolType)) {
+				return true;
 			}
 		}
 		return false;

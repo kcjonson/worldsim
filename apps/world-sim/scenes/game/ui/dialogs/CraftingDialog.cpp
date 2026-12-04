@@ -313,8 +313,7 @@ namespace world_sim {
 		requiresSection.get()->setVisible(!recipe.materials.empty());
 		ui::Component& materialList = *materials.get();
 		const auto	   material = [&](const MaterialRequirement& need) {
-			const std::string line = std::to_string(need.required) + "x " + need.label + (need.hasEnough ? " [OK]" : " [X]");
-			return std::pair{line, body(theme, need.hasEnough ? tokens::color::statusOk : tokens::color::statusCrit)};
+			return std::pair{materialLineText(need), body(theme, need.obtainable ? tokens::color::statusOk : tokens::color::statusCrit)};
 		};
 		materialList.reconcileChildren(
 			recipe.materials,

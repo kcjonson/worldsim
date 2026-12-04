@@ -22,6 +22,11 @@ std::string workTimeText(float seconds) {
 	return std::format("{:.1f} seconds", tenths);
 }
 
+std::string materialLineText(const MaterialRequirement& need) {
+	const std::string mark = need.obtainable ? "OK" : need.missingTool.empty() ? "X" : "no " + need.missingTool;
+	return std::format("{}x {} [{}]", need.required, need.label, mark);
+}
+
 void CraftingDialogModel::setStation(ecs::EntityID stationId, const std::string& stationDefName) {
 	currentStationId = stationId;
 	currentStationDefName = stationDefName;
@@ -69,19 +74,19 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 	bool wasValid = valid;
 	valid = true;
 
-	// Build the colony's obtainable-material set once; reused by every availability check below
+	// Work out what the colony can source once; reused by every availability check below
 	// instead of re-scanning all inventories + memories per recipe input.
-	const auto obtainable = collectObtainableMaterials(world);
+	const ObtainableMaterials materials = collectObtainableMaterials(world);
 
 	// Extract all data
-	extractRecipeList(obtainable, registry);
-	extractSelectedDetails(obtainable, registry);
+	extractRecipeList(materials, registry);
+	extractSelectedDetails(materials, registry);
 	extractQueue(world, registry);
 
 	// Auto-select first recipe if none selected
 	if (selectedRecipe.empty() && !recipeList.empty()) {
 		selectedRecipe = recipeList[0].defName;
-		extractSelectedDetails(obtainable, registry);
+		extractSelectedDetails(materials, registry);
 		return UpdateType::Full;
 	}
 
@@ -132,7 +137,7 @@ void CraftingDialogModel::adjustQuantity(int delta) {
 	currentQuantity = static_cast<uint32_t>(std::max(1, newQty));
 }
 
-void CraftingDialogModel::extractRecipeList(const std::unordered_set<uint32_t>& obtainable, const assets::RecipeRegistry& registry) {
+void CraftingDialogModel::extractRecipeList(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry) {
 	recipeList.clear();
 
 	auto recipes = registry.getRecipesForStation(currentStationDefName);
@@ -142,7 +147,7 @@ void CraftingDialogModel::extractRecipeList(const std::unordered_set<uint32_t>& 
 		RecipeListItem item;
 		item.defName = recipe->defName;
 		item.label = recipe->label;
-		item.canCraft = checkMaterialAvailability(obtainable, *recipe);
+		item.canCraft = checkMaterialAvailability(materials, *recipe);
 		recipeList.push_back(item);
 	}
 
@@ -155,7 +160,7 @@ void CraftingDialogModel::extractRecipeList(const std::unordered_set<uint32_t>& 
 	});
 }
 
-void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32_t>& obtainable, const assets::RecipeRegistry& registry) {
+void CraftingDialogModel::extractSelectedDetails(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry) {
 	details = {};
 
 	if (selectedRecipe.empty()) {
@@ -169,21 +174,22 @@ void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32
 
 	details.name = recipe->label;
 	details.description = recipe->description;
-	details.canCraft = checkMaterialAvailability(obtainable, *recipe);
+	details.canCraft = checkMaterialAvailability(materials, *recipe);
 
 	details.workSeconds = assets::jobWorkSeconds(recipe->workAmount);
 
-	// Materials. hasEnough here means "the colony can source this input" (known loose item,
-	// known harvestable, or existing stock), not a counted stockpile - colonists only act on
-	// materials they've discovered, so an unsourced input is what actually blocks the craft.
+	// Materials. obtainable means "the colony can source this input" (known loose item, known
+	// harvestable it holds the tool for, or existing stock), not a counted stockpile - colonists
+	// only act on materials they've discovered and can cut, so an unsourced input is what
+	// actually blocks the craft.
 	details.materials.reserve(recipe->inputs.size());
 	for (const auto& input : recipe->inputs) {
 		MaterialRequirement mat;
 		mat.defName = input.defName;
 		mat.label = assets::AssetRegistry::Get().labelOf(input.defName);
 		mat.required = input.count;
-		mat.available = 0;  // Not a counted stockpile yet; availability is presence-based.
-		mat.hasEnough = isMaterialObtainable(obtainable, input.defName);
+		mat.obtainable = isMaterialObtainable(materials, input.defName);
+		mat.missingTool = missingToolFor(materials, input.defName);
 		details.materials.push_back(mat);
 	}
 
@@ -227,10 +233,8 @@ void CraftingDialogModel::extractQueue(const ecs::World& world, const assets::Re
 	}
 }
 
-bool CraftingDialogModel::checkMaterialAvailability(
-	const std::unordered_set<uint32_t>& obtainable, const assets::RecipeDef& recipe
-) const {
-	return unobtainableInputs(obtainable, recipe).empty();
+bool CraftingDialogModel::checkMaterialAvailability(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) const {
+	return unobtainableInputs(materials, recipe).empty();
 }
 
 } // namespace world_sim
