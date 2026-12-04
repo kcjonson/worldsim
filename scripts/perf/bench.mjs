@@ -38,8 +38,11 @@ export const findsRootByMarker = (exe) => fs.readFileSync(exe).includes(Buffer.f
 // Why a session's own exe is not run where it stands, or null when it can be. readsAssets: its
 // benchmarks read assets/. Without the second refusal an older exe of such a target would run, load a
 // folder that is not there, and report times for it. Which checkout the exe stands in is not checked:
-// it reads that checkout's assets/, so one checkout's script can time another worktree's build.
+// it reads that checkout's assets/, so one checkout's script can time another worktree's build. An exe
+// in a snapshot folder is still a snapshot's, and is held to the snapshot's own root.
 export function exeRefusal(exe, readsAssets) {
+	const unstaged = snapshotRefusal(exe);
+	if (unstaged !== null) return unstaged;
 	if (repoRootAbove(exe) === null) return `${exe} is not inside a checkout (no ${kRepoRootMarker} in any folder above it), so it has no assets/ to read`;
 	if (readsAssets && !findsRootByMarker(exe)) {
 		return `${exe} does not hold the name ${kRepoRootMarker}, so it was built before benchmarks found assets/ by it and would time loading a folder that is not there: rebuild it from a commit that has libs/test-support. `
@@ -59,18 +62,25 @@ export function repoRootAbove(exe) {
 	}
 }
 
-// A bench snapshot keeps the exe in <sha>/<target>-benchmarks/, so <sha>/ is its root.
+// The folder bench snapshots are kept in, under the main checkout's perf-results/nightly/
+export const kSnapshotsFolder = 'bench-builds';
+
+// A bench snapshot keeps the exe in <kSnapshotsFolder>/<sha>/<target>-benchmarks/, so <sha>/ is its root.
 export const snapshotRoot = (exe) => path.dirname(path.dirname(path.resolve(exe)));
 
-// Throws unless the root the exe will find is `root`. Snapshots sit inside the main checkout
-// (perf-results/nightly/bench-builds/), which has a marker of its own: a snapshot without its marker,
+// An exe that sits where snapshots are kept is a snapshot's, whoever launches it and how
+export const isSnapshotExe = (exe) => path.basename(path.dirname(snapshotRoot(exe))) === kSnapshotsFolder;
+
+// Why a snapshot's exe is not launched, or null when it can be (and for an exe that is no snapshot's).
+// Snapshots sit inside the main checkout, which has a marker of its own: a snapshot without its marker,
 // never staged or caught halfway through staging, would not fail, it would time the main checkout's
 // live assets/ under the SHA's name.
-export function assertRoot(exe, root) {
+export function snapshotRefusal(exe) {
+	if (!isSnapshotExe(exe)) return null;
+	const root = snapshotRoot(exe);
 	const found = repoRootAbove(exe);
-	if (found !== path.resolve(root)) {
-		throw new Error(`${exe} must read the assets under ${path.resolve(root)}, but the root above it is ${found ?? 'missing (no marker in any folder above it)'}`);
-	}
+	if (found === root) return null;
+	return `${path.resolve(exe)} is a snapshot's and must read the assets under ${root}, but the root above it is ${found ?? 'missing (no marker in any folder above it)'}: the snapshot is not staged`;
 }
 
 // Make a folder a snapshot's root: the SHA's assets/ copied to <root>/assets (never linked into a build
@@ -108,14 +118,16 @@ export function readReport(json, repetitions) {
 
 // Answers { executable, when, void, voidReasons, benchmarks: [{ name, realTimeMs, cpuTimeMs, iterations }], skipped, samples }.
 // realTimeMs is the one compared: the planet pipeline benchmark works on another thread.
-// snapshot: the exe is a bench snapshot's and must read that snapshot's assets/; it is not run unless the root above
-// it is the snapshot's own (assertRoot). That is the default, so a caller has to say an exe is not one: false is for an
-// exe a session built, which reads the checkout it stands in and which exeRefusal has answered for.
+// An exe in a snapshot folder is launched only when the root above it is the snapshot's own (snapshotRefusal), whichever
+// command asked; any other exe reads the checkout it stands in.
 // planet is the .wsplanet the planet-reading benchmarks load (WORLDSIM_PLANET), set for every target.
 // repetitions: a target whose benchmarks are one cold iteration each needs several, or a run has no noise to judge by.
 // stopAt: a Date; a run still going then is killed and throws, so the night counts it missing.
-export async function runBenchmarks({ exe, snapshot = true, planet, repetitions = 1, filter, stopAt, log = console.log }) {
-	if (snapshot) assertRoot(exe, snapshotRoot(exe));
+export async function runBenchmarks({ exe, planet, repetitions = 1, filter, stopAt, log = console.log }) {
+	const unstaged = snapshotRefusal(exe);
+	if (unstaged !== null) throw new Error(unstaged);
+	// Before the spawn: a missing exe would otherwise start the load watch and fail two seconds in
+	if (!fs.existsSync(exe)) throw new Error(`${path.resolve(exe)} does not exist`);
 	const report = path.join(os.tmpdir(), `bench-${process.pid}-${Date.now()}.json`);
 	const args = benchArguments({ report, repetitions, filter });
 	const child = spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore', env: { ...process.env, WORLDSIM_PLANET: planet } });

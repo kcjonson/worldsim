@@ -216,8 +216,8 @@ from the checkout their exe was built in, which they find as every test does
 ([Where tests find the repo](#where-tests-find-the-repo)). `--exe` takes an exe from this checkout
 or another worktree's, which reads its own checkout's `assets/`. It refuses an exe with no checkout
 above it, an `assets` or `sim` exe that does not hold the marker's name (one built before benchmarks
-found `assets/` that way, which would time a load of a folder that is not there), and a bare
-`--filter`; `compare` refuses two files that ran different filters or
+found `assets/` that way, which would time a load of a folder that is not there), an exe in a
+nightly snapshot folder whose snapshot is not staged, and a bare `--filter`; `compare` refuses two files that ran different filters or
 repetitions. `sim-benchmarks` runs three times and takes each benchmark's median, since its
 benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
 report and not judged.

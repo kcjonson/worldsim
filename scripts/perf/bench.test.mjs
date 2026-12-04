@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { assertRoot, benchArguments, exeRefusal, findsRootByMarker, kRepoRootMarker, readReport, repoRootAbove, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './bench.mjs';
+import { benchArguments, exeRefusal, findsRootByMarker, isSnapshotExe, kRepoRootMarker, kSnapshotsFolder, readReport, repoRootAbove, runBenchmarks, snapshotRefusal, snapshotRoot, stageSnapshotRoot } from './bench.mjs';
 
 const run = (name, ms, extra = {}) => ({ name, run_name: name, run_type: 'iteration', real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 1, ...extra });
 const aggregate = (name, kind, ms) => ({ name: `${name}_${kind}`, run_name: name, run_type: 'aggregate', aggregate_name: kind, real_time: ms, cpu_time: ms, time_unit: 'ms', iterations: 5 });
@@ -126,46 +126,75 @@ test("the marker's name is the C++ constant's, and the checkout has a file of th
 	assert.ok(fs.existsSync(path.join(top, kRepoRootMarker)));
 });
 
-test('a snapshot exe is run only when the root above it is its own: unstaged or half staged, the checkout around it is refused by name', () => {
+test("an exe is a snapshot's by where it sits, under the snapshots folder, and nowhere else", () => {
+	const at = (...parts) => path.resolve(path.sep, ...parts);
+	assert.equal(isSnapshotExe(at('repo', 'perf-results', 'nightly', kSnapshotsFolder, 'sha', 'sim-benchmarks', 'sim-benchmarks.exe')), true);
+	assert.equal(isSnapshotExe(at('repo', 'build', 'libs', 'sim', 'RelWithDebInfo', 'sim-benchmarks.exe')), false);
+	assert.equal(isSnapshotExe(at('repo', kSnapshotsFolder, 'sim-benchmarks.exe')), false);
+});
+
+test("a snapshot's exe is launched only when the root above it is its own: unstaged or half staged, the checkout around it is refused by name", () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-own-root-'));
 	try {
 		// Snapshots live inside the main checkout, which has its own marker
 		const checkout = path.join(root, 'checkout');
-		const snapshot = path.join(checkout, 'perf-results', 'nightly', 'bench-builds', 'sha');
+		const snapshot = path.join(checkout, 'perf-results', 'nightly', kSnapshotsFolder, 'sha');
 		const exe = path.join(snapshot, 'sim-benchmarks', 'sim-benchmarks.exe');
 		fs.mkdirSync(path.dirname(exe), { recursive: true });
 		fs.writeFileSync(path.join(checkout, kRepoRootMarker), '');
 		fs.mkdirSync(path.join(checkout, 'assets', 'config'), { recursive: true });
 		assert.equal(repoRootAbove(exe), checkout);
-		let unstaged = '';
-		try {
-			assertRoot(exe, snapshotRoot(exe));
-		} catch (error) {
-			unstaged = error.message;
-		}
-		assert.ok(unstaged.includes(`under ${snapshot},`) && unstaged.includes(`is ${checkout}`), unstaged);
+		const unstaged = snapshotRefusal(exe);
+		assert.ok(unstaged.includes(`under ${snapshot},`) && unstaged.includes(`is ${checkout}:`), unstaged);
 
 		stageSnapshotRoot(path.join(checkout, 'assets'), snapshotRoot(exe));
-		assert.doesNotThrow(() => assertRoot(exe, snapshotRoot(exe)));
+		assert.equal(snapshotRefusal(exe), null);
 
 		// A stage that stopped after removing the marker
 		fs.rmSync(path.join(snapshot, kRepoRootMarker));
-		assert.throws(() => assertRoot(exe, snapshotRoot(exe)), /must read the assets under/);
+		assert.match(snapshotRefusal(exe), /must read the assets under/);
 
 		// And with no marker anywhere above
 		fs.rmSync(path.join(checkout, kRepoRootMarker));
-		assert.throws(() => assertRoot(exe, snapshotRoot(exe)), /missing \(no marker/);
+		assert.match(snapshotRefusal(exe), /missing \(no marker/);
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}
 });
 
-test("runBenchmarks takes an exe for a snapshot's unless told otherwise, and refuses before it launches anything when the root above it is not the snapshot's own", async () => {
+test("an exe in an unstaged snapshot folder is refused before any launch, by --exe's refusal and by runBenchmarks alike", async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-refuse-'));
 	try {
-		const exe = path.join(root, 'sha', 'sim-benchmarks', 'no-such-benchmarks.exe');
-		await assert.rejects(runBenchmarks({ exe, planet: 'none' }), /must read the assets under/);
-		await assert.rejects(runBenchmarks({ exe, snapshot: true, planet: 'none' }), /must read the assets under/);
+		const checkout = path.join(root, 'checkout');
+		const exe = path.join(checkout, 'perf-results', 'nightly', kSnapshotsFolder, 'sha', 'sim-benchmarks', 'sim-benchmarks.exe');
+		fs.mkdirSync(path.dirname(exe), { recursive: true });
+		fs.writeFileSync(path.join(checkout, kRepoRootMarker), '');
+		// A current exe, which holds the marker's name: the checkout's marker above it and its own bytes both pass
+		fs.writeFileSync(exe, Buffer.from(`MZ no ${kRepoRootMarker} in any folder`));
+		assert.equal(findsRootByMarker(exe), true);
+		assert.match(exeRefusal(exe, true), /is a snapshot's and must read the assets under/);
+		assert.match(exeRefusal(exe, false), /is a snapshot's and must read the assets under/);
+		await assert.rejects(runBenchmarks({ exe, planet: 'none' }), /is a snapshot's and must read the assets under/);
+
+		// Staged, --exe has nothing against it
+		fs.mkdirSync(path.join(checkout, 'assets', 'config'), { recursive: true });
+		stageSnapshotRoot(path.join(checkout, 'assets'), snapshotRoot(exe));
+		assert.equal(exeRefusal(exe, true), null);
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test('an exe in a build tree is held to no root: runBenchmarks gets as far as launching it', async () => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-build-tree-'));
+	try {
+		const checkout = path.join(root, 'checkout');
+		const exe = path.join(checkout, 'build', 'libs', 'sim', 'RelWithDebInfo', 'no-such-benchmarks.exe');
+		fs.mkdirSync(path.dirname(exe), { recursive: true });
+		fs.writeFileSync(path.join(checkout, kRepoRootMarker), '');
+		assert.equal(snapshotRefusal(exe), null);
+		// Nothing refuses it for its root; what stops it is that there is no such file to launch
+		await assert.rejects(runBenchmarks({ exe, planet: 'none' }), (error) => /does not exist/.test(error.message) && !/must read the assets under/.test(error.message));
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}
