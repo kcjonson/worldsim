@@ -384,17 +384,11 @@ struct Task {
 	/// What the task works on: the target, wherever he stands to reach it.
 	[[nodiscard]] glm::vec2 workTarget() const { return obstructedTarget.value_or(targetPosition); }
 
-	/// The remembered source a need task is heading for, by its memory or storage container key: a FulfillNeed task's, or a need
-	/// chain's step target. Every need's search asks it first, so two needs met at one place keep the place he walks to.
-	[[nodiscard]] std::optional<std::uint64_t> needSourceHeadingFor() const {
-		if (type == TaskType::FulfillNeed && needSourceKey != 0) {
-			return needSourceKey;
-		}
+	/// The remembered thing or storage container a need chain is heading for, its step target with its kind and item. Every
+	/// need's query asks it first, so two needs met at one place keep the place he walks to.
+	[[nodiscard]] const ChainTarget* needSourceHeadingFor() const {
 		const bool keyed = chain.stepTarget.kind == ChainTarget::Kind::Thing || chain.stepTarget.kind == ChainTarget::Kind::StorageContainer;
-		if (type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed) {
-			return chain.stepTarget.key;
-		}
-		return std::nullopt;
+		return type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
 
 	/// Standing at `position`, he is within `tolerance` of `point`, or `point` is the target in a placed

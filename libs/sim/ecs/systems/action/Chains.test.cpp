@@ -119,8 +119,7 @@ namespace ecs::test {
   <chain id="go_to_destination"><go to="destination"/><do action="linger"/></chain>
 </behavior>)";
 
-		/// A group is shared, so it lives in actions/; a `have` naming the goal's item is work's, so it lives in work/.
-		constexpr const char* kGroups = R"(<actions><actionGroup id="take">harvest pickup withdraw</actionGroup></actions>)";
+		/// A `have` naming the goal's item is work's, so it lives in work/; the take group is the shipped one.
 		constexpr const char* kWork = R"(<colonyWork>
   <chain id="lift_package"><go to="target"/><do action="pickup_packaged" claims="use"/></chain>
   <chain id="place"><have item="goal" fetch="lift_package"/><go to="destination"/><do action="place_packaged"/></chain>
@@ -145,6 +144,11 @@ namespace ecs::test {
 
 		constexpr const char* kTester = R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
   <creature mood="false"><behavior id="test/tending"/></creature>
+</AssetDef></AssetDefinitions>)";
+
+		/// A creature that eats as the human does, its food in its pack eaten where it stands: a need met at once.
+		constexpr const char* kEater = R"(<AssetDefinitions><AssetDef><defName>Eater</defName><assetType>simple</assetType>
+  <creature mood="false"><behavior id="human/eating"/></creature>
 </AssetDef></AssetDefinitions>)";
 
 		/// kTending's needs with their chains named in the other order, so a creature of it makes its options in the other
@@ -267,7 +271,7 @@ namespace ecs::test {
 					ecs::testing::SyntheticEntryOptions{
 						.definitions = ecs::testing::SyntheticDefinitions::RegistryThenShipped,
 						.shippedFolders = {"behaviors", "actions"},
-						.creatures = {"Tester", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer"},
+						.creatures = {"Tester", "Eater", "Backward", "Doomer", "Arriver", "Idler", "Chooser", "Pairer", "DoomedPairer"},
 					}
 				);
 				entries->write("behaviors/test/chains.xml", kChains);
@@ -275,6 +279,7 @@ namespace ecs::test {
 				entries->write("behaviors/test/tending_backward.xml", kTendingBackward);
 				entries->write("behaviors/test/dooming.xml", kDooming);
 				entries->write("creatures/Tester/Tester.xml", kTester);
+				entries->write("creatures/Eater/Eater.xml", kEater);
 				entries->write("creatures/Backward/Backward.xml", kBackward);
 				entries->write("creatures/Doomer/Doomer.xml", kDoomer);
 				entries->write("behaviors/test/arriving.xml", kArriving);
@@ -287,7 +292,6 @@ namespace ecs::test {
 				entries->write("creatures/Pairer/Pairer.xml", kPairer);
 				entries->write("behaviors/test/pairing_doomed.xml", kPairingDoomed);
 				entries->write("creatures/DoomedPairer/DoomedPairer.xml", kDoomedPairer);
-				entries->write("actions/test_groups.xml", kGroups);
 				entries->write("work/test_work.xml", kWork);
 				if (supplyWork) {
 					entries->write("work/test_supply.xml", kSupplyWork);
@@ -734,14 +738,15 @@ namespace ecs::test {
 		const uint8_t  ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
 		ASSERT_TRUE(startChainAt(colonist, "linger", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
 		run(0.3F);
-		// A hand-written need met where he stands (food in his pack), so nothing but the action in progress holds it off.
+		// A need met where he stands (food in his pack), so nothing but the action in progress holds it off.
+		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
 		inventory(colonist).addItem("Berry", 1);
 		setNeed(colonist, NeedType::Hunger, 5.0F);
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "linger")) << "a non-interruptable action holds even against a critical need";
 
 		ASSERT_TRUE(startChainAt(colonist, "dawdle", 0, placeTarget({0.0F, 0.0F}), {.tier = ordinary}));
-		EXPECT_TRUE(runUntil([&] { return task(colonist).type == TaskType::FulfillNeed; }, 1.0F))
+		EXPECT_TRUE(runUntil([&] { return running(colonist, "human/eat_from_pack"); }, 1.0F))
 			<< "an interruptable action yields to the critical need";
 		EXPECT_FALSE(running(colonist, "dawdle"));
 	}
@@ -781,7 +786,8 @@ namespace ecs::test {
 
 	TEST_F(ChainsTest, R08_AChainWhoseRouteFailedIsLeftForWhatTheCreatureCanReach) {
 		const EntityID colonist = createColonist();
-		// A hand-written need met where he stands (food in his pack): a fix he can reach.
+		// A need met where he stands (food in his pack): a fix he can reach.
+		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
 		inventory(colonist).addItem("Berry", 1);
 		setNeed(colonist, NeedType::Hunger, 40.0F);
 		const uint8_t ordinary = assets::PriorityConfig::Get().decisionRungs().ordinaryNeed;
@@ -789,7 +795,7 @@ namespace ecs::test {
 		world->addComponent<NavPath>(colonist, NavPath{.waypoints = {position(colonist), {-30.0F, 0.0F}}, .valid = true});
 		task(colonist).navState = NavState::CantFindWayTo;
 		world->update(kTick);
-		EXPECT_EQ(task(colonist).type, TaskType::FulfillNeed) << "not frozen on the chain: the need it can meet is taken";
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack")) << "not frozen on the chain: the need it can meet is taken";
 	}
 
 	TEST_F(ChainsTest, R09_ATakeActsOnItsTargetByMemoryKeyFromAStandPointBesideIt) {
@@ -837,6 +843,7 @@ namespace ecs::test {
 		remember(colonist, {0.5F, 0.0F}, "Pond", assets::CapabilityType::Drinkable);
 		ASSERT_TRUE(startChainAt(colonist, "place", 0, entityTarget(crate, {0.0F, 0.0F}), {.destination = placeTarget({30.0F, 0.0F})}));
 		ASSERT_TRUE(runUntil([&] { return inventory(colonist).carryingPackagedEntity.has_value(); }));
+		world->addComponent<Appearance>(colonist, Appearance{"Eater"});
 		inventory(colonist).addItem("Berry", 1);
 		setNeed(colonist, NeedType::Hunger, 5.0F); // eating needs the hands the package fills
 		ASSERT_TRUE(runUntil([&] { return !running(colonist, "place"); }));
@@ -1265,12 +1272,11 @@ namespace ecs::test {
 		);
 		broken.write("behaviors/test/tending.xml", kTending);
 		broken.write("behaviors/test/chains.xml", kChains);
-		broken.write("actions/test_groups.xml", kGroups);
 		broken.write("work/test_work.xml", kWork);
 		broken.write(
 			"behaviors/test/guessing.xml",
 			R"xml(<behavior id="guessing" label="Guessing">
-  <need id="hygiene" label="Hygiene" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/><satisfiedBy chain="bask" when="carried_food &lt; 1"/></need>
+  <need id="hygiene" label="Hygiene" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/><satisfiedBy chain="bask" when="pocket_food &lt; 1"/></need>
   <idle chain="stroll" when="need(hygiene) &lt; 30"/>
   <idle chain="stroll" when="craving(digestion)"/>
 </behavior>)xml"
@@ -1986,26 +1992,6 @@ namespace ecs::test {
 			chains.errors,
 			(std::vector<std::string>{"[behaviors] test/mute.xml: <chain id=\"hum_along\"> step 1 <do> performs \"test/hum\", which has no "
 									  "label; the player sees a running action by its label"})
-		);
-	}
-
-	// A need the hand-written needs code meets, named by a <satisfiedBy> row too, would have two owners: an option from
-	// each, or one beside a trace row saying no row applies. The load refuses it; recreation, outside that code, loads.
-	TEST_F(ChainsTest, TheLoadRefusesANeedTheHandWrittenNeedsCodeAlsoMeets) {
-		entries->write("behaviors/test/eating_too.xml", R"(<behavior id="eating_too" label="Eating too">
-  <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10"><drains perGameMinute="0.08"/><satisfiedBy chain="unwind"/></need>
-</behavior>)");
-		entries->write("creatures/Tester/Tester.xml", R"(<AssetDefinitions><AssetDef><defName>Tester</defName><assetType>simple</assetType>
-  <creature mood="false"><behavior id="test/tending"/><behavior id="test/eating_too"/></creature>
-</AssetDef></AssetDefinitions>)");
-		const assets::EntryLoad loaded = entries->load();
-		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
-		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
-		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
-		EXPECT_EQ(
-			chains.errors,
-			(std::vector<std::string>{"[creatures] Tester: need \"hunger\" names a chain in <satisfiedBy>, and the hand-written needs "
-									  "code meets it too; a need has one owner"})
 		);
 	}
 

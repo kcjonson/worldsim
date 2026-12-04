@@ -23,6 +23,7 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
+#include "../StorageChanges.h"
 #include "../World.h"
 #include "../WorldSource.h"
 #include "../components/Action.h"
@@ -151,11 +152,7 @@ namespace ecs::test {
 			world->addComponent<AgentRadius>(entity, AgentRadius{});
 			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 			world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
-			auto needs = ecs::testing::shippedNeeds();
-			for (auto need : NeedsComponent::kActionableNeeds) {
-				needs.get(need).value = 100.0F;
-			}
-			world->addComponent<NeedsComponent>(entity, needs);
+			world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 			world->addComponent<Memory>(entity, Memory{});
 			world->addComponent<Inventory>(entity, Inventory::createForColonist());
 			world->addComponent<Task>(entity, Task{});
@@ -163,6 +160,8 @@ namespace ecs::test {
 			world->addComponent<DecisionTrace>(entity, DecisionTrace{});
 			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
 			joinColony(*world, entity);
+			// Every colonist eats and gathers food through the shipped chains.
+			makeHuman(entity);
 			return entity;
 		}
 
@@ -344,6 +343,52 @@ namespace ecs::test {
 		/// He runs the shipped chain `chain`.
 		[[nodiscard]] bool running(EntityID colonist, std::string_view chain) {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
+		}
+
+		/// The remembered thing or storage container his food chain walks to, by its key; 0 for none.
+		[[nodiscard]] uint64_t foodSourceOf(EntityID colonist) {
+			const Task& task = *getTask(colonist);
+			const bool	food = running(colonist, "human/fetch_food") || running(colonist, "human/gather_food");
+			return food && task.chain.stepTarget.resolved() ? task.chain.stepTarget.key : 0U;
+		}
+
+		/// The meal his food chain takes: units of a pile or storage container, or the units a cut makes room for; 0 while
+		/// he only gathers.
+		[[nodiscard]] uint32_t mealOf(EntityID colonist) {
+			return running(colonist, "human/fetch_food") ? getTask(colonist)->chain.stepTarget.claimQuantity : 0U;
+		}
+
+		/// The item his meal takes from a pile or storage container; 0 for a cut and for anything else.
+		[[nodiscard]] uint32_t mealItemOf(EntityID colonist) {
+			const ChainTarget& target = getTask(colonist)->chain.stepTarget;
+			return running(colonist, "human/fetch_food") && target.claimKind == assets::ClaimKind::SourceQuantity ? target.item : 0U;
+		}
+
+		/// The storage container his meal comes from; 0 for any other source.
+		[[nodiscard]] uint64_t mealStorageOf(EntityID colonist) {
+			const ChainTarget& target = getTask(colonist)->chain.stepTarget;
+			return running(colonist, "human/fetch_food") && target.kind == ChainTarget::Kind::StorageContainer ? static_cast<uint64_t>(target.entity)
+																										 : 0U;
+		}
+
+		/// The gather-food option in his trace: the one idle chain row.
+		[[nodiscard]] const EvaluatedOption* gatherOptionOf(EntityID colonist) {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				if (option.taskType == TaskType::Chain && option.orderRank > 0) {
+					return &option;
+				}
+			}
+			return nullptr;
+		}
+
+		/// His Hunger option with `status`, the eating chains' need option.
+		[[nodiscard]] const EvaluatedOption* hungerOptionOf(EntityID colonist, OptionStatus status) {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				if (option.taskType == TaskType::Chain && option.needType == NeedType::Hunger && option.status == status) {
+					return &option;
+				}
+			}
+			return nullptr;
 		}
 
 		// The decision and the actions hold the shipped chains, so they go after the world.
@@ -546,7 +591,7 @@ namespace ecs::test {
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/fetch_food"));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::Use);
 		EXPECT_EQ(task.claims[0].target(), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")));
@@ -593,7 +638,7 @@ namespace ecs::test {
 		decide(colonist);
 		const EvaluatedOption* chosen = world->getComponent<DecisionTrace>(colonist)->getSelected();
 		ASSERT_NE(chosen, nullptr);
-		ASSERT_TRUE(chosen->gathersFood);
+		ASSERT_EQ(chosen, gatherOptionOf(colonist));
 		EXPECT_EQ(dropped, 4U);
 		EXPECT_EQ(ecs::availableQuantity(inventory, "Wood"), 0U);
 	}
@@ -788,7 +833,7 @@ namespace ecs::test {
 		inventory.addItem("Berry", 1);
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(task.suspended.has_value()) << "the record survives the switch's task.clear()";
 		EXPECT_EQ(task.suspended->instanceId, haulInstance);
 		EXPECT_EQ(task.suspended->rootGoalId, site.umbrella);
@@ -801,7 +846,7 @@ namespace ecs::test {
 		task.clear();
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(task.suspended.has_value());
 
 		// Fed, the colonist carries the goods in again under the same instance, counted once.
@@ -905,7 +950,7 @@ namespace ecs::test {
 
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_EQ(drops, 1);
 		EXPECT_FALSE(task.suspended.has_value());
 		EXPECT_TRUE(task.claims.empty());
@@ -950,7 +995,7 @@ namespace ecs::test {
 
 		world->getComponent<NeedsComponent>(carrier)->get(NeedType::Hunger).value = 5.0F;
 		decideAll({carrier, hauler});
-		ASSERT_EQ(getTask(carrier)->type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(carrier, "human/eat_from_pack"));
 		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 8U) << "put away in the storage container within reach";
 		const EvaluatedOption* toStorageContainer = nullptr;
 		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(hauler)->options) {
@@ -1561,7 +1606,7 @@ namespace ecs::test {
 		const uint64_t haul = task.instanceId;
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(task.suspended.has_value());
 
 		uint64_t deliveredBy = 0;
@@ -2015,7 +2060,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(task.suspended.has_value());
 		EXPECT_EQ(task.suspended->instanceId, gathering);
 		EXPECT_EQ(cargoOnClaims(task.suspended->claims, site.umbrella, fibreId), 3U) << "the cut's goods, not its uncut yield";
@@ -2307,7 +2352,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		ASSERT_TRUE(getTask(colonist)->suspended.has_value());
 		ASSERT_EQ(getTask(colonist)->suspended->instanceId, gathering);
 
@@ -2378,7 +2423,7 @@ namespace ecs::test {
 		uint64_t resumedBy = 0;
 		ASSERT_TRUE(walkUntil(site, colonist, [&] {
 			const Task& task = *getTask(colonist);
-			leftTheWork |= task.type == TaskType::FulfillNeed && task.needSourceStorageId == static_cast<uint64_t>(container);
+			leftTheWork |= mealStorageOf(colonist) == static_cast<uint64_t>(container);
 			if (leftTheWork && task.type == TaskType::Harvest) {
 				resumedBy = task.instanceId;
 			}
@@ -2896,7 +2941,7 @@ namespace ecs::test {
 		remember(builder, bushPos, "BerryBush", assets::CapabilityType::Harvestable);
 		world->getComponent<NeedsComponent>(builder)->get(NeedType::Hunger).value = 5.0F;
 		decideAll({builder, waiting});
-		ASSERT_EQ(getTask(builder)->type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(builder, "human/fetch_food"));
 		ASSERT_EQ(getTask(waiting)->type, TaskType::Build);
 		EXPECT_EQ(getTask(waiting)->builderSlot, 0U);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), waiting);
@@ -3022,22 +3067,22 @@ namespace ecs::test {
 
 		world->getComponent<NeedsComponent>(hungry)->get(NeedType::Hunger).value = 30.0F;
 		decide(hungry);
-		ASSERT_EQ(getTask(hungry)->type, TaskType::FulfillNeed);
-		EXPECT_EQ(getTask(hungry)->needSourceKey, hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")))
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		EXPECT_EQ(foodSourceOf(hungry), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")))
 			<< "a work claim never keeps a hungry colonist from known food";
 
 		world->getComponent<NeedsComponent>(alsoHungry)->get(NeedType::Hunger).value = 30.0F;
 		decide(alsoHungry);
-		EXPECT_NE(getTask(alsoHungry)->type, TaskType::FulfillNeed) << "the only bush is someone else's meal";
-		const EvaluatedOption* reserved = optionOf(alsoHungry, TaskType::FulfillNeed, OptionStatus::Reserved);
+		EXPECT_FALSE(running(alsoHungry, "human/fetch_food")) << "the only bush is someone else's meal";
+		const EvaluatedOption* reserved = hungerOptionOf(alsoHungry, OptionStatus::Reserved);
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_EQ(reserved->reservedBy, hungry);
 
 		// Starving now, it is the more urgent eater: the routine meal's claim no longer holds the bush.
 		world->getComponent<NeedsComponent>(alsoHungry)->get(NeedType::Hunger).value = 5.0F;
 		decide(alsoHungry);
-		ASSERT_EQ(getTask(alsoHungry)->type, TaskType::FulfillNeed);
-		EXPECT_EQ(getTask(alsoHungry)->needSourceKey, hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")));
+		ASSERT_TRUE(running(alsoHungry, "human/fetch_food"));
+		EXPECT_EQ(foodSourceOf(alsoHungry), hashWorldEntity(bushPos, assets::AssetRegistry::Get().getDefNameId("BerryBush")));
 	}
 
 	// A worker cutting the nearest bush for a craft doesn't keep food from a hungry colonist, but a free
@@ -3067,8 +3112,8 @@ namespace ecs::test {
 		}
 		world->getComponent<NeedsComponent>(hungry)->get(NeedType::Hunger).value = 5.0F;
 		decide(hungry);
-		ASSERT_EQ(getTask(hungry)->type, TaskType::FulfillNeed);
-		EXPECT_EQ(getTask(hungry)->needSourceKey, hashWorldEntity(freeBush, bushId));
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		EXPECT_EQ(foodSourceOf(hungry), hashWorldEntity(freeBush, bushId));
 
 		// The idle colonist knows the worker's bush and another free one farther off.
 		const glm::vec2 otherFree{-7.0F, 0.0F};
@@ -3077,8 +3122,7 @@ namespace ecs::test {
 		decide(idle);
 		bool gathersFree = false;
 		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(idle)->options) {
-			gathersFree |= option.gathersFood &&
-						   option.targetPosition == otherFree && option.status != OptionStatus::Reserved;
+			gathersFree |= &option == gatherOptionOf(idle) && option.targetPosition == otherFree && option.status != OptionStatus::Reserved;
 		}
 		EXPECT_TRUE(gathersFree) << "the gather goes to the next free bush";
 	}
@@ -3200,24 +3244,26 @@ namespace ecs::test {
 		const uint64_t bushKey = hashWorldEntity(bushPos, bushId);
 
 		decide(routine);
-		ASSERT_EQ(getTask(routine)->needSourceKey, bushKey);
+		ASSERT_EQ(foodSourceOf(routine), bushKey);
 		decide(starving);
-		ASSERT_EQ(getTask(starving)->type, TaskType::FulfillNeed);
-		ASSERT_EQ(getTask(starving)->needSourceKey, bushKey) << "a less urgent eater's claim does not hold the bush";
+		ASSERT_TRUE(running(starving, "human/fetch_food"));
+		ASSERT_EQ(foodSourceOf(starving), bushKey) << "a less urgent eater's claim does not hold the bush";
 
 		std::vector<uint64_t> routineMealsAtTheBush;
 		const auto			  noteRoutine = [&] {
 			const Task& task = *getTask(routine);
-			if (task.type == TaskType::FulfillNeed && task.needSourceKey == bushKey &&
+			if (running(routine, "human/fetch_food") && foodSourceOf(routine) == bushKey &&
 				std::find(routineMealsAtTheBush.begin(), routineMealsAtTheBush.end(), task.instanceId) == routineMealsAtTheBush.end()) {
 				routineMealsAtTheBush.push_back(task.instanceId);
 			}
 		};
+		// His meal at the bush as he set out, before the walk's first frame finds it taken.
+		noteRoutine();
 		ASSERT_TRUE(walkUntil([&] { return hunger(starving) >= 50.0F; }, noteRoutine)) << "the starving colonist ate";
 		walkUntil([] { return false; }, noteRoutine, 300);
 		EXPECT_EQ(routineMealsAtTheBush.size(), 1U) << "the routine eater never went back for the bush";
-		EXPECT_NE(getTask(routine)->needSourceKey, bushKey);
-		EXPECT_NE(optionOf(routine, TaskType::FulfillNeed, OptionStatus::Regrowing), nullptr) << "it waits for the bush to regrow";
+		EXPECT_NE(foodSourceOf(routine), bushKey);
+		EXPECT_NE(hungerOptionOf(routine, OptionStatus::Regrowing), nullptr) << "it waits for the bush to regrow";
 	}
 
 	// =============================================================================
@@ -3232,8 +3278,8 @@ namespace ecs::test {
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
-		EXPECT_EQ(task.needSourceStorageId, static_cast<uint64_t>(container));
+		ASSERT_TRUE(running(colonist, "human/fetch_food"));
+		EXPECT_EQ(mealStorageOf(colonist), static_cast<uint64_t>(container));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::SourceQuantity);
 		EXPECT_EQ(task.claims[0].targetKind(), TargetKind::Entity);
@@ -3250,9 +3296,9 @@ namespace ecs::test {
 		const EntityID pile = berryPile({4.0F, 0.0F}, 5, {colonist});
 
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
-		EXPECT_EQ(getTask(colonist)->needItemDefNameId, berryId);
-		EXPECT_EQ(getTask(colonist)->needQuantity, 2U) << "two berries take hunger from 5 past 50";
+		ASSERT_TRUE(running(colonist, "human/fetch_food"));
+		EXPECT_EQ(mealItemOf(colonist), berryId);
+		EXPECT_EQ(mealOf(colonist), 2U) << "two berries take hunger from 5 past 50";
 		EXPECT_NE(getTask(colonist)->reason.find("from a pile"), std::string::npos) << getTask(colonist)->reason;
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
@@ -3269,10 +3315,13 @@ namespace ecs::test {
 		const EntityID container = foodStorageContainer({-5.0F, 0.0F}, 0, {colonist});
 
 		decide(colonist);
-		ASSERT_NE(optionOf(colonist, TaskType::FulfillNeed, OptionStatus::Regrowing), nullptr);
-		ASSERT_TRUE(world->getComponent<SourceReachMemo>(colonist)->foodWait.has_value()) << "it waits on the bush";
+		ASSERT_NE(hungerOptionOf(colonist, OptionStatus::Regrowing), nullptr);
+#ifdef DEVELOPMENT_BUILD
+		ASSERT_TRUE(shippedChains.evaluator->waits(colonist)) << "it waits on the bush";
+#endif
 
 		world->getComponent<Inventory>(container)->addItem("Berry", 2);
+		storageChanged(*world);
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
 		EXPECT_EQ(containerBerries(container), 1U);
 	}
@@ -3288,18 +3337,19 @@ namespace ecs::test {
 		berryPile(pilePos, 2, {colonist});
 
 		decide(colonist);
-		EXPECT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(bushPos, bushId));
-		EXPECT_EQ(getTask(colonist)->needItemDefNameId, 0U);
+		EXPECT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
+		EXPECT_EQ(mealItemOf(colonist), 0U);
 
 		cut.push_back(bushPos);
 		decide(colonist);
-		EXPECT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(container));
+		EXPECT_EQ(mealStorageOf(colonist), static_cast<uint64_t>(container));
 
 		world->getComponent<Inventory>(container)->removeItem("Berry", 2);
+		storageChanged(*world);
 		decide(colonist);
-		EXPECT_EQ(getTask(colonist)->needSourceStorageId, 0U);
-		EXPECT_EQ(getTask(colonist)->needItemDefNameId, berryId);
-		EXPECT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(pilePos, berryId));
+		EXPECT_EQ(mealStorageOf(colonist), 0U);
+		EXPECT_EQ(mealItemOf(colonist), berryId);
+		EXPECT_EQ(foodSourceOf(colonist), hashWorldEntity(pilePos, berryId));
 	}
 
 	// A colonist walking to a bush to gather idly turns hungry beside a storage container and a pile: the bush it was
@@ -3315,27 +3365,27 @@ namespace ecs::test {
 
 		for (const EntityID colonist : {containerEater, pileEater}) {
 			decide(colonist);
-			ASSERT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
-			ASSERT_EQ(getTask(colonist)->needQuantity, 0U) << "it is gathering, not eating";
+			ASSERT_TRUE(running(colonist, "human/gather_food"));
+			ASSERT_EQ(mealOf(colonist), 0U) << "it is gathering, not eating";
 		}
 
 		world->getComponent<NeedsComponent>(containerEater)->get(NeedType::Hunger).value = 40.0F;
 		decide(containerEater);
-		EXPECT_EQ(getTask(containerEater)->needSourceStorageId, static_cast<uint64_t>(container)) << getTask(containerEater)->reason;
+		EXPECT_EQ(mealStorageOf(containerEater), static_cast<uint64_t>(container)) << getTask(containerEater)->reason;
 
 		world->getComponent<NeedsComponent>(pileEater)->get(NeedType::Hunger).value = 5.0F;
 		decide(pileEater);
-		EXPECT_EQ(getTask(pileEater)->needSourceKey, hashWorldEntity(pilePos, berryId)) << getTask(pileEater)->reason;
+		EXPECT_EQ(foodSourceOf(pileEater), hashWorldEntity(pilePos, berryId)) << getTask(pileEater)->reason;
 
 		for (const EntityID colonist : {containerEater, pileEater}) {
 			const uint64_t instanceId = getTask(colonist)->instanceId;
-			const uint64_t storageId = getTask(colonist)->needSourceStorageId;
-			const uint64_t sourceKey = getTask(colonist)->needSourceKey;
+			const uint64_t storageId = mealStorageOf(colonist);
+			const uint64_t sourceKey = foodSourceOf(colonist);
 			for (int pass = 0; pass < 2; ++pass) {
 				decide(colonist);
 				EXPECT_EQ(getTask(colonist)->instanceId, instanceId) << "the meal task is kept, not rebuilt";
-				EXPECT_EQ(getTask(colonist)->needSourceStorageId, storageId) << "no flip-flop between targets";
-				EXPECT_EQ(getTask(colonist)->needSourceKey, sourceKey) << "no flip-flop between targets";
+				EXPECT_EQ(mealStorageOf(colonist), storageId) << "no flip-flop between targets";
+				EXPECT_EQ(foodSourceOf(colonist), sourceKey) << "no flip-flop between targets";
 			}
 		}
 	}
@@ -3348,17 +3398,32 @@ namespace ecs::test {
 		foodStorageContainer({-1.0F, 0.0F}, 10, {colonist});
 
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::FulfillNeed);
-		ASSERT_EQ(getTask(colonist)->needQuantity, 0U) << "it is gathering, not eating";
-		ASSERT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(bushPos, bushId));
+		ASSERT_TRUE(running(colonist, "human/gather_food"));
+		ASSERT_EQ(mealOf(colonist), 0U) << "it is gathering, not eating";
+		ASSERT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
 		const uint64_t instanceId = getTask(colonist)->instanceId;
 
 		for (int pass = 0; pass < 2; ++pass) {
 			decide(colonist);
 			EXPECT_EQ(getTask(colonist)->instanceId, instanceId);
-			EXPECT_EQ(getTask(colonist)->needSourceStorageId, 0U) << getTask(colonist)->reason;
-			EXPECT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(bushPos, bushId));
+			EXPECT_EQ(mealStorageOf(colonist), 0U) << getTask(colonist)->reason;
+			EXPECT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
 		}
+	}
+
+	// Gathering toward a bush, he is handed food on the way: his idle row's `carried_food < 1` no longer holds, so the
+	// gather is a running chain no option names, and he yields it to a wander on the same rung.
+	TEST_F(HungerWalkTest, AGathererWhoseRowNoLongerAppliesYieldsToAWander) {
+		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 90.0F);
+		rememberBush(colonist, {10.0F, 0.0F});
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "human/gather_food"));
+
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		decide(colonist);
+		EXPECT_FALSE(running(colonist, "human/gather_food")) << "the gather is not held once his pack has food";
+		EXPECT_EQ(getTask(colonist)->type, TaskType::Wander);
+		EXPECT_EQ(gatherOptionOf(colonist), nullptr) << "the row is not offered while he carries food";
 	}
 
 	// One berry left in a storage container and two routinely hungry colonists: the first to claim it keeps it from the
@@ -3370,16 +3435,16 @@ namespace ecs::test {
 		const EntityID container = foodStorageContainer({0.0F, 0.0F}, 1, {first, second});
 
 		decide(first);
-		ASSERT_EQ(getTask(first)->needSourceStorageId, static_cast<uint64_t>(container));
+		ASSERT_EQ(mealStorageOf(first), static_cast<uint64_t>(container));
 		decide(second);
-		EXPECT_NE(getTask(second)->type, TaskType::FulfillNeed) << "the berry is the first's meal";
-		const EvaluatedOption* reserved = optionOf(second, TaskType::FulfillNeed, OptionStatus::Reserved);
+		EXPECT_FALSE(running(second, "human/fetch_food")) << "the berry is the first's meal";
+		const EvaluatedOption* reserved = hungerOptionOf(second, OptionStatus::Reserved);
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_EQ(reserved->reservedBy, first);
 
 		world->getComponent<NeedsComponent>(second)->get(NeedType::Hunger).value = 5.0F;
 		decide(second);
-		ASSERT_EQ(getTask(second)->needSourceStorageId, static_cast<uint64_t>(container)) << "the critical eater outranks the routine one";
+		ASSERT_EQ(mealStorageOf(second), static_cast<uint64_t>(container)) << "the critical eater outranks the routine one";
 
 		ASSERT_TRUE(walkUntil([&] { return containerBerries(container) == 0; }));
 		walkUntil([] { return false; }, 200);
@@ -3413,8 +3478,8 @@ namespace ecs::test {
 		decide(hauler);
 		ASSERT_EQ(getTask(hauler)->type, TaskType::Haul);
 		decide(starving);
-		ASSERT_EQ(getTask(starving)->type, TaskType::FulfillNeed);
-		EXPECT_EQ(getTask(starving)->needQuantity, 2U) << "the hauler's claim doesn't hold the berries";
+		ASSERT_TRUE(running(starving, "human/fetch_food"));
+		EXPECT_EQ(mealOf(starving), 2U) << "the hauler's claim doesn't hold the berries";
 
 		bool		haulEnded = false;
 		const auto	noteHauler = [&] { haulEnded |= getTask(hauler)->type != TaskType::Haul; };
@@ -3453,8 +3518,8 @@ namespace ecs::test {
 		rememberBush(colonist, {-6.0F, 0.0F});
 
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needSourceKey, hashWorldEntity(bushPos, bushId));
-		EXPECT_GT(getTask(colonist)->needQuantity, 0U) << "a meal is sized whatever the pack holds";
+		ASSERT_EQ(foodSourceOf(colonist), hashWorldEntity(bushPos, bushId));
+		EXPECT_GT(mealOf(colonist), 0U) << "a meal is sized whatever the pack holds";
 
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }));
 		EXPECT_EQ(cut, std::vector<glm::vec2>{bushPos}) << "one bush cut, once";
@@ -3559,14 +3624,14 @@ namespace ecs::test {
 		const glm::vec2 pilePos{8.0F, 0.0F};
 		berryPile(pilePos, 5, {colonist});
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needQuantity, 1U);
+		ASSERT_EQ(mealOf(colonist), 1U);
 		const uint64_t instance = getTask(colonist)->instanceId;
 
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 		decide(colonist);
 		ASSERT_EQ(getTask(colonist)->instanceId, instance) << "the same meal, kept";
 		EXPECT_EQ(getTask(colonist)->priorityTier, rungNamed("critical_need"));
-		EXPECT_EQ(getTask(colonist)->needQuantity, 2U) << "two berries take hunger from 5 past 50";
+		EXPECT_EQ(mealOf(colonist), 2U) << "two berries take hunger from 5 past 50";
 		EXPECT_EQ(ai->claimIndex().sourceClaimed({.kind = TargetKind::WorldKey, .key = hashWorldEntity(pilePos, berryId)}, berryId, {}), 2U);
 	}
 
@@ -3588,7 +3653,7 @@ namespace ecs::test {
 		constexpr float kFrame = 0.02F;
 		constexpr int	kFramesPerInterval = static_cast<int>(0.5F / kFrame) + 2; // kReEvalInterval of frames, the deciding frame, and float rounding
 		world->update(kFrame);
-		ASSERT_NE(optionOf(colonist, TaskType::FulfillNeed, OptionStatus::Regrowing), nullptr) << "he waits on the bush";
+		ASSERT_NE(hungerOptionOf(colonist, OptionStatus::Regrowing), nullptr) << "he waits on the bush";
 		ASSERT_EQ(getTask(colonist)->type, TaskType::Harvest) << "and works meanwhile";
 
 		const auto* trace = world->getComponent<DecisionTrace>(colonist);
@@ -3607,8 +3672,9 @@ namespace ecs::test {
 		EXPECT_LE(decisions, 7) << "about one decision per 0.5 s interval over 3 s, not one per frame";
 
 		world->getComponent<Inventory>(container)->addItem("Berry", 2);
+		storageChanged(*world);
 		int framesToChoose = 0;
-		while (framesToChoose < 10 * kFramesPerInterval && getTask(colonist)->needSourceStorageId != static_cast<uint64_t>(container)) {
+		while (framesToChoose < 10 * kFramesPerInterval && mealStorageOf(colonist) != static_cast<uint64_t>(container)) {
 			world->update(kFrame);
 			++framesToChoose;
 		}
@@ -3624,10 +3690,11 @@ namespace ecs::test {
 		const EntityID colonist = hungryColonist({0.0F, 0.0F}, 30.0F);
 		const EntityID container = foodStorageContainer({4.0F, 0.0F}, 2, {colonist});
 		world->getComponent<Inventory>(container)->addItem("Nut", 2);
+		storageChanged(*world);
 
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(container));
-		EXPECT_EQ(getTask(colonist)->needItemDefNameId, std::min(berryId, nutId));
+		ASSERT_EQ(mealStorageOf(colonist), static_cast<uint64_t>(container));
+		EXPECT_EQ(mealItemOf(colonist), std::min(berryId, nutId));
 	}
 
 	// A storage container with no appearance has no world key, so no colonist knows it, and it is never a food source.
@@ -3637,8 +3704,8 @@ namespace ecs::test {
 		world->removeComponent<Appearance>(container);
 
 		decide(colonist);
-		EXPECT_NE(getTask(colonist)->type, TaskType::FulfillNeed);
-		EXPECT_NE(optionOf(colonist, TaskType::FulfillNeed, OptionStatus::NoSource), nullptr);
+		EXPECT_FALSE(running(colonist, "human/fetch_food"));
+		EXPECT_NE(hungerOptionOf(colonist, OptionStatus::NoSource), nullptr);
 	}
 
 	// The storage container he walks to is packaged to be moved before he gets there: he decides again, eats from the
@@ -3648,13 +3715,13 @@ namespace ecs::test {
 		const EntityID container = foodStorageContainer({8.0F, 0.0F}, 3, {colonist});
 		const EntityID pile = berryPile({-12.0F, 0.0F}, 2, {colonist});
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(container));
+		ASSERT_EQ(mealStorageOf(colonist), static_cast<uint64_t>(container));
 		world->addComponent<Packaged>(container, Packaged{});
 
 		std::vector<uint64_t> containerTasks;
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, [&] {
 			const Task& task = *getTask(colonist);
-			if (task.isActive() && task.needSourceStorageId == static_cast<uint64_t>(container) &&
+			if (task.isActive() && mealStorageOf(colonist) == static_cast<uint64_t>(container) &&
 				std::find(containerTasks.begin(), containerTasks.end(), task.instanceId) == containerTasks.end()) {
 				containerTasks.push_back(task.instanceId);
 			}
@@ -3672,18 +3739,21 @@ namespace ecs::test {
 		const EntityID container = foodStorageContainer({8.0F, 0.0F}, 1, {colonist, starving});
 		const EntityID pile = berryPile({-12.0F, 0.0F}, 2, {colonist});
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needSourceStorageId, static_cast<uint64_t>(container));
+		ASSERT_EQ(mealStorageOf(colonist), static_cast<uint64_t>(container));
 		decide(starving);
-		ASSERT_EQ(getTask(starving)->needSourceStorageId, static_cast<uint64_t>(container)) << "the more urgent eater outranks him";
+		ASSERT_EQ(mealStorageOf(starving), static_cast<uint64_t>(container)) << "the more urgent eater outranks him";
 
 		std::vector<uint64_t> containerTasks;
-		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, [&] {
+		const auto			  noteContainerTrip = [&] {
 			const Task& task = *getTask(colonist);
-			if (task.isActive() && task.needSourceStorageId == static_cast<uint64_t>(container) &&
+			if (task.isActive() && mealStorageOf(colonist) == static_cast<uint64_t>(container) &&
 				std::find(containerTasks.begin(), containerTasks.end(), task.instanceId) == containerTasks.end()) {
 				containerTasks.push_back(task.instanceId);
 			}
-		}));
+		};
+		// His trip to the storage container as he set out, before the walk's first frame finds its berry taken.
+		noteContainerTrip();
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, noteContainerTrip));
 		EXPECT_EQ(containerBerries(container), 0U);
 		EXPECT_GT(hunger(starving), 5.0F) << "the starving one ate the berry";
 		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 1U) << "he ate from the pile";
@@ -3701,12 +3771,12 @@ namespace ecs::test {
 		rememberBush(colonist, bushPos);
 		const uint64_t pileKey = hashWorldEntity(pilePos, berryId);
 		decide(colonist);
-		ASSERT_EQ(getTask(colonist)->needSourceKey, pileKey) << "a stale pile is still worth a look";
+		ASSERT_EQ(foodSourceOf(colonist), pileKey) << "a stale pile is still worth a look";
 
 		std::vector<uint64_t> pileTasks;
 		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; }, [&] {
 			const Task& task = *getTask(colonist);
-			if (task.isActive() && task.needSourceKey == pileKey && std::find(pileTasks.begin(), pileTasks.end(), task.instanceId) == pileTasks.end()) {
+			if (task.isActive() && foodSourceOf(colonist) == pileKey && std::find(pileTasks.begin(), pileTasks.end(), task.instanceId) == pileTasks.end()) {
 				pileTasks.push_back(task.instanceId);
 			}
 		}));
@@ -3725,10 +3795,11 @@ namespace ecs::test {
 		rememberBush(colonist, {4.0F, 0.0F});
 
 		decide(colonist);
-		EXPECT_NE(getTask(colonist)->type, TaskType::FulfillNeed);
-		const EvaluatedOption* gather = optionOf(colonist, TaskType::FulfillNeed, OptionStatus::NoRoom);
+		EXPECT_FALSE(running(colonist, "human/gather_food"));
+		const EvaluatedOption* gather = optionOf(colonist, TaskType::Chain, OptionStatus::NoRoom);
 		ASSERT_NE(gather, nullptr);
-		EXPECT_TRUE(gather->gathersFood);
+		EXPECT_EQ(gather, gatherOptionOf(colonist));
+		EXPECT_EQ(describeOption(*world, *gather), "Gathering food (no room to carry it)") << "the row's own text for no room";
 	}
 
 	// The same race decided at the pile: the starving colonist lifts the berries before the hauler gets
@@ -3757,7 +3828,7 @@ namespace ecs::test {
 		decide(hauler);
 		ASSERT_EQ(getTask(hauler)->type, TaskType::Haul);
 		decide(starving);
-		ASSERT_EQ(getTask(starving)->needQuantity, 2U);
+		ASSERT_EQ(mealOf(starving), 2U);
 
 		act(starving, pilePos);
 		EXPECT_EQ(world->getComponent<Inventory>(starving)->getQuantity("Berry"), 2U);
@@ -3875,7 +3946,7 @@ namespace ecs::test {
 		world->getComponent<Inventory>(sleeper)->addItem("Berry", 1);
 		world->getComponent<NeedsComponent>(sleeper)->get(NeedType::Hunger).value = 5.0F;
 		decide(sleeper);
-		ASSERT_EQ(getTask(sleeper)->needToFulfill, NeedType::Hunger);
+		ASSERT_TRUE(running(sleeper, "human/eat_from_pack"));
 		ASSERT_TRUE(getTask(sleeper)->suspended.has_value());
 		EXPECT_EQ(ai->claimIndex().inFlight(root, stoneId, {}), 3U);
 	}

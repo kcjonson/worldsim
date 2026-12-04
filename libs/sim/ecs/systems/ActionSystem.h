@@ -300,15 +300,6 @@ private:
 		struct Inventory& inventory
 	);
 
-	/// Start a need-fulfillment action (Hunger): food from the pack, a pile or storage container, or a harvestable.
-	void startNeedAction(
-		struct Task& task,
-		struct Action& action,
-		const struct Position& position,
-		struct Memory& memory,
-		struct Inventory& inventory
-	);
-
 	/// The creature an action's effect rows apply to.
 	struct Actor {
 		EntityID			   entity;

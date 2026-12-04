@@ -3,6 +3,7 @@
 #include "InventoryMass.h"
 #include "StoreOrDrop.h"
 #include "components/Inventory.h"
+#include "components/Needs.h"
 #include "components/Task.h"
 
 #include "assets/AssetRegistry.h"
@@ -21,6 +22,17 @@ namespace ecs {
 								  ? def->itemProperties->edible->nutrition * 100.0F
 								  : 0.0F;
 		return restore > 0.0F && shortfall > restore ? static_cast<uint32_t>(std::ceil(shortfall / restore)) : 1U;
+	}
+
+	float mealShortfall(const NeedsComponent& needs, NeedMask served) {
+		float shortfall = 0.0F;
+		for (std::size_t slot = 0; slot < needs.all().size(); ++slot) {
+			if ((served & slotBit(slot)) != 0) {
+				const Need& need = needs.at(slot);
+				shortfall = std::max(shortfall, need.seekThreshold - need.value);
+			}
+		}
+		return shortfall;
 	}
 
 	void makeRoomToEat(

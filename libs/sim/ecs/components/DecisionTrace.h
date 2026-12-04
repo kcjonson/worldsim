@@ -36,8 +36,7 @@ namespace ecs {
 	/// A single evaluated task option in the decision trace
 	struct EvaluatedOption {
 		TaskType taskType = TaskType::None;
-		NeedType	needType = NeedType::Count; // For FulfillNeed tasks
-		std::string needLabel;					// For FulfillNeed tasks: the need's label, from the creature's entries
+		NeedType needType = NeedType::Count; // A need option's need, the one it is shown by
 
 		// Need state at evaluation time
 		float needValue = 100.0F; // Current value (0-100%)
@@ -46,10 +45,6 @@ namespace ecs {
 
 		// Fulfillment status
 		OptionStatus status = OptionStatus::Satisfied;
-
-		// The idle gather-food option: a Hunger task that picks food for the pack while nobody is
-		// hungry. On the idle rung, and described by its reason rather than as a need.
-		bool gathersFood = false;
 
 		// Target information (if Available or Selected)
 		std::optional<glm::vec2> targetPosition;
@@ -173,6 +168,11 @@ namespace ecs {
 		// names (the item, the source and its yield, the recipe), which describeOption fills when the
 		// trace is drawn, so evaluating an option builds no string. Need options give a qualifier only.
 		const char* reason = "";
+		// A need's option: where what it uses comes from ("from inventory", "harvest", "from a pile", "from storage"),
+		// shown after the need while it can be done.
+		const char* fromWhere = "";
+		// The reason is the option's whole text, an idle row's own for its status, with nothing added but a holder.
+		bool wholeReason = false;
 
 		// Reserved: the highest-ranked other colonist whose claim holds the target.
 		EntityID reservedBy = kInvalidEntity;

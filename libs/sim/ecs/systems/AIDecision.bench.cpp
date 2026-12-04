@@ -459,11 +459,7 @@ namespace {
 				world.addComponent<ecs::Position>(e, ecs::Position{home});
 				world.addComponent<ecs::Velocity>(e, ecs::Velocity{{0.0F, 0.0F}});
 				world.addComponent<ecs::MovementTarget>(e, ecs::MovementTarget{{0.0F, 0.0F}, 2.0F, false});
-				ecs::NeedsComponent needs = ecs::testing::shippedNeeds();
-				for (const ecs::NeedType need : ecs::NeedsComponent::kActionableNeeds) {
-					needs.get(need).value = 100.0F;
-				}
-				world.addComponent<ecs::NeedsComponent>(e, needs);
+				world.addComponent<ecs::NeedsComponent>(e, ecs::testing::shippedNeeds());
 				world.addComponent<ecs::Memory>(e, trees);
 				world.addComponent<ecs::Inventory>(e, ecs::Inventory::createForColonist());
 				world.addComponent<ecs::Task>(e, ecs::Task{});

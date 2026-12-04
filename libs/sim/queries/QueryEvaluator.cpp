@@ -553,15 +553,14 @@ namespace queries {
 				}
 			}
 			placesRankBelow = placeClassKnown && placeBeyondSomeLine;
-			// What the wait must be asked with again: the goal, the claim reading's kinds, tiers, and exclusion,
-			// the traits, and the kept target. Not the units wanted: a candidate is passed over for claims only
-			// when nothing is left once the takers' claims are counted, which reads quantities, never the units.
+			// What the wait must be asked with again: the goal, the claim reading's kinds and tiers, and the traits. Not
+			// the units wanted: a candidate is passed over for claims only when nothing is left once the takers' claims
+			// are counted, which reads quantities, never the units. Not the kept target: a wait holds only a walk that
+			// passed everything over, the kept one included. The exclusion is read with the claims, so the wait stamps
+			// it with them (claimsNow), only when a candidate was passed over as taken.
 			const ClaimReading& reading = request.claims;
 			uint64_t			stamp = combined(traits, reading.kinds);
 			stamp = combined(stamp, uint64_t{reading.needs} | (uint64_t{reading.tier} << 16));
-			stamp = combined(stamp, reading.self.current);
-			stamp = combined(stamp, reading.self.suspended);
-			stamp = combined(stamp, request.keepKey.has_value() ? *request.keepKey + 1 : 0);
 			if (request.goal != nullptr) {
 				const QueryGoal& goal = *request.goal;
 				stamp = combined(stamp, goal.goalId);
@@ -881,6 +880,10 @@ namespace queries {
 				return PassOverReason::None;
 			}
 			candidate.claimKind = assets::ClaimKind::Use;
+			// A thing cut for a meal carries the meal, which its take makes room for.
+			if (reading.mealShortfall.has_value()) {
+				candidate.claimQuantity = candidate.wanted;
+			}
 			candidate.claimTarget = candidate.kind == CandidateKind::Thing
 										? ecs::ClaimTarget{.kind = ecs::TargetKind::WorldKey, .key = candidate.key}
 										: ecs::ClaimTarget{.kind = ecs::TargetKind::Entity, .key = candidate.entity};
@@ -1639,7 +1642,11 @@ namespace queries {
 
 		// --- The wait ---
 
-		[[nodiscard]] uint64_t claimsNow() const { return world.claims != nullptr ? world.claims->fingerprint() : 0; }
+		/// The colony's claims, and whose this creature's reading leaves out.
+		[[nodiscard]] uint64_t claimsNow() const {
+			const ecs::ClaimExclusion& self = request.claims.self;
+			return combined(combined(world.claims != nullptr ? world.claims->fingerprint() : 0, self.current), self.suspended);
+		}
 
 		/// What the walk read that can change: the creature's memory, its verdicts, the storage containers, the request, the
 		/// claims (colony-wide, so only when a candidate was passed over as taken), the mesh's connectivity (only

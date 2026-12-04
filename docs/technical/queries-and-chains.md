@@ -542,7 +542,9 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <satisfiedBy chain="eat_from_pack"/>
     <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
   </need>
-  <idle chain="gather_food" when="carried_food &lt; 1"/>
+  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
+        noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
+        noSource="No food source known"/>
 
   <chain id="eat_from_pack">
     <do action="eat"/>
@@ -568,7 +570,7 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
     <weigh fact="distance" by="-1"/>
   </query>
 
-  <action id="eat" seconds="2" hands="free" interruptable="false">
+  <action id="eat" label="Eat" seconds="2" hands="free" interruptable="false">
     <consume capability="edible" count="1"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>
@@ -685,11 +687,24 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 ```
 
 Food already carried is eaten first. Eating ends at the seek level without a loop. `eat_from_pack` is offered while the creature holds
-edible food, since its one step consumes held food; each run eats one unit, and the next decision
-offers it again while hunger is still below seek. `fetch_food` is offered only while the creature
-carries no food, and its take puts one meal in the pack and ends the task. `carried_food` is a
-condition term: the number of edible units the creature carries in hands, belt, and pack, provisions
-included. The `eat` action's Digestion effect is why `human/relieving` brings Digestion.
+edible food, since its one step consumes held food: a `<satisfiedBy>` row whose chain acts before it walks with an
+action that consumes applies only while the creature holds a unit it would use up, so the row needs no `when`. Each
+run eats one unit, the first edible unit in the pack by name, and the next decision offers it again while hunger is
+still below seek. `fetch_food` is offered only while the creature carries no food, and its take puts one meal in the
+pack and ends the task; the next decision eats it from there. The meal is sized at each decision to what takes the
+need back to seek at the item's nutrition, at least one unit, capped by what a pile or storage container has left
+for the creature, so one who turns critical on the way takes the larger meal and the share of the source it claims
+follows; a cut makes room for the meal and takes the whole yield. `carried_food` is a condition term: the number of
+edible units in the creature's pack, what `<consume>` takes from. The `eat` action's Digestion effect is why
+`human/relieving` brings Digestion.
+
+A need's option reads where its food comes from after the need's level: `(from inventory)` for the pack, `(harvest)`
+for a cut, `(from a pile)`, and `(from storage)`, by the action the step performs and its target. An idle row may give
+its option's text for each status: `label` while it can be done, `noRoom`, `reserved` (the holder is named after
+it), `regrowing`, and `noSource`. An idle row whose first `go`'s query draws nothing from the generator is resolved
+at each decision with the other options, so its row shows why it waits; one that draws is resolved only when the
+selection reaches it. A gatherer whose row no longer applies on the way (food put in his pack) is a running chain no
+option names: it yields to an idle option on its rung, a wander.
 
 `seeking(need)` is true while that need of the creature is below its seek level. A chain that several
 needs' `<satisfiedBy>` rows name is one option, serving every one of those needs that is below seek.
@@ -2585,6 +2600,18 @@ The owner, replacing the 2026-11-17 line that relief is decided when the colonis
 
 - 2026-11-30: A need's chain asks again where its walk ends whether its trip is still needed and which of its needs'
   rows fits, so relief (bladder, bowels, or both) is decided on arrival, and a need not below seek on arrival is not met.
+
+Made in building the eating chains, each matching what colonists did before:
+
+- 2026-12-03: A `<satisfiedBy>` row whose chain acts before it walks with an action that consumes applies only while the creature holds a unit it would use up.
+- 2026-12-03: `carried_food` counts the edible units in the pack, what `<consume>` takes from.
+- 2026-12-03: A meal is sized at each decision that keeps its chain, and its source claim follows.
+- 2026-12-03: An idle row may give its option's text for each status (`label`, `noRoom`, `reserved`, `regrowing`, `noSource`).
+- 2026-12-03: An idle row whose first query draws nothing from the generator is resolved at each decision; one that draws waits for the selection to reach it.
+- 2026-12-03: A take that is not a meal shows NoRoom when the pack has no room for a unit of the cut's yield.
+- 2026-12-03: A need's option names where its food comes from: the pack, a cut, a pile, or a storage container.
+- 2026-12-03: A gatherer whose idle row no longer applies on the way yields to an idle option on its rung.
+- 2026-12-03: The source a need's chain heads for is asked first by another need's query only when this chain does not refuse it, read with its kind and item.
 
 Choices made in writing this document, not put to the owner:
 

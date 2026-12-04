@@ -30,7 +30,7 @@ namespace ecs {
 
 	namespace {
 		bool actsOnArrival(TaskType type) {
-			return type == TaskType::FulfillNeed || type == TaskType::Craft || type == TaskType::Haul || type == TaskType::PlacePackaged ||
+			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::PlacePackaged ||
 				   type == TaskType::Harvest || type == TaskType::Build || type == TaskType::Deconstruct;
 		}
 	} // namespace
@@ -209,11 +209,7 @@ namespace ecs {
 		// Handle Harvest tasks (goal-driven harvesting for crafting materials)
 		if (task.type == TaskType::Harvest) {
 			startHarvestAction(task, action, memory, inventory);
-			return;
 		}
-
-		// Handle FulfillNeed tasks
-		startNeedAction(task, action, position, memory, inventory);
 	}
 
 	void ActionSystem::advanceAction(float deltaTime, const Actor& actor, Action& action) {
@@ -554,8 +550,6 @@ namespace ecs {
 			about = registry.getDefNameId(action.depositEffect().itemDefName);
 		} else if (task.type == TaskType::Chain) {
 			about = task.chain.stepTarget.defNameId;
-		} else if (const KnownWorldEntity* source = memory.getWorldEntity(task.needSourceKey); source != nullptr) {
-			about = source->defNameId;
 		}
 		m_reportedActions.push_back(
 			{.colonist = entity, .type = action.type, .action = action.values->entry, .moment = moment, .aboutDefinition = about}

@@ -3,9 +3,43 @@
 <behavior id="eating" label="Eating">
   <need id="hunger" label="Hunger" seek="50" urgent="25" critical="10">
     <drains perGameMinute="0.08"/>
+    <!-- Food carried is eaten where he stands, one unit a decision while hunger is below seek; the eat consumes, so
+         the row applies only while he holds food. -->
+    <satisfiedBy chain="eat_from_pack"/>
+    <satisfiedBy chain="fetch_food" when="carried_food &lt; 1"/>
   </need>
+  <idle chain="gather_food" when="carried_food &lt; 1" label="Gathering food (inventory empty)"
+        noRoom="Gathering food (no room to carry it)" reserved="Food source" regrowing="Food source regrowing"
+        noSource="No food source known"/>
 
-  <action id="eat" seconds="2" hands="free" interruptable="false">
+  <chain id="eat_from_pack">
+    <do action="eat"/>
+  </chain>
+  <!-- One meal into the pack, which the next decision eats from there. -->
+  <chain id="fetch_food">
+    <go query="food_to_eat"/>
+    <do action="take" claims="use source_quantity" amount="meal"/>
+  </chain>
+  <chain id="gather_food">
+    <go query="ripe_food_bush"/>
+    <do action="harvest" claims="use"/>
+  </chain>
+
+  <!-- The nearest food he can get to, of any kind; food another eater's claim holds is taken only when no free food
+       is known. -->
+  <query id="food_to_eat">
+    <from yields="edible"/>
+    <from pile="edible"/>
+    <from container="edible"/>
+    <prefer fact="held"/>
+    <weigh fact="distance" by="-1"/>
+  </query>
+  <query id="ripe_food_bush">
+    <from yields="edible"/>
+    <weigh fact="distance" by="-1"/>
+  </query>
+
+  <action id="eat" label="Eat" seconds="2" hands="free" interruptable="false">
     <consume capability="edible" count="1"/>
     <restore need="hunger" from="nutrition" scale="100"/>
     <restore need="digestion" from="nutrition" scale="-100"/>

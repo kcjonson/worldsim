@@ -11,22 +11,23 @@ old code for a path in the same change that moves it.
 
 All of it is on `main` and on this branch.
 
-- Needs: `NeedType` (eight values, the old loop's handle), `NeedsComponent` and
-  `kActionableNeeds` (Hunger alone since tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and
-  Energy out). Since ticket 16 each need is a
+- Needs: `NeedType` (eight values, the old loop's handle) and `NeedsComponent`. Ticket 24 deleted `kActionableNeeds`
+  (Hunger was its last need, after tickets 19, 20, 21, and 22 took Hygiene, Thirst, Bladder, Digestion, and Energy
+  out), with the load's both-owners check, `NeedLevels`' refusal of a human lacking one of them, and `actsOn`'s
+  hand-written half: no hand-written code meets a need. Since ticket 24 Hunger's `<satisfiedBy>` rows are
+  `human/eat_from_pack` and `human/fetch_food`, and gathering food is the eating behavior's `<idle>` row
+  (`human/gather_food`). Since ticket 16 each need is a
   `<need>` entry of a behavior the human includes, with its levels and its drain; since ticket 17 Recreation's
   has a `<satisfiedBy>` (`human/enjoy_nature`), since ticket 19 Hygiene's (`human/wash_at_water`), since
   ticket 20 Thirst's (`common/drink_at_water`), since ticket 21 Bladder's and Digestion's (`human/relieve_bladder`
   and `human/relieve_bowels`, and `human/relieve_both` under each while the other seeks too), and since ticket 22
-  Energy's (`human/sleep`, a bed before the ground), and a
-  need both a `<satisfiedBy>` row and `kActionableNeeds` name is a load error (`resolveChainEntries`);
-  each mood cost is a
+  Energy's (`human/sleep`, a bed before the ground); each mood cost is a
   `<moodCost>` row of the human's `<creature>` block. Since ticket 18 `NeedLevels` reads the human's needs
   into the creature's own list, in its order, up to 16, and `NeedsComponent` holds one slot per need: mood,
   thoughts, conditions, the needs tab, the info panel, the dev `need` verb, and the developer client's
   dropdown go over the list, a mod's need included; an action may restore any loaded need; masks are a bit
   per slot; a need chain's nearest-of round widens by the query of the `go` it first reaches; and each
-  `NeedType` resolves at load to its slot, the human lacking one of `kActionableNeeds` a load error.
+  `NeedType` resolves at load to its slot.
   `kNeedLabels` and `needLabel` are gone. Before ticket 16 the decay rates were literals in
   `libs/sim/ecs/components/Needs.cpp` and the thresholds and costs were in
   `assets/world/creatures/Human/needs.xml` (PR 506, WOR-1055, replaced `mood.xml`'s averaged
@@ -36,10 +37,10 @@ All of it is on `main` and on this branch.
   found by root element (`mood.xml`, `memory.xml`, `traits.xml`, `attributes.xml`). Code names
   the definition `"Human"` in `ColonyMembership.h` (`kHumanDefinition`, the spawned `Appearance` and the
   `colonist` kind), in `GameConfig.cpp`, and in the facing variants.
-- Options: `AIDecisionSystem.cpp` (about 4,000 lines). The Hunger option and its food search (about lines 2,560 to
-  2,930, with the gather-food option built beside it; ticket 22 deleted the needs loop's other needs and
-  `needToCapability`), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted `findToiletLocation`, whose grid
-  and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`, `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
+- Options: `AIDecisionSystem.cpp` (about 3,800 lines; ticket 24 deleted the Hunger option, its food search, and the
+  gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
+  `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
+  `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
   `evaluateDeconstructOptions`, `evaluatePlacePackagedOptions`, the craft station options, wander,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
   `putDownUnwantedArmful`, `setDownUnplacedFurniture`.
@@ -49,7 +50,8 @@ All of it is on `main` and on this branch.
   and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
   ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), and since ticket 22
   `human/sleep` (labelled Sleep; from the choice of its chain until it ends `Task::boundForSleep` is set, which
-  `ClaimIndex::addSuspended` reads), runs only as a chain's
+  `ClaimIndex::addSuspended` reads), and since ticket 24 `human/eat` (labelled Eat) and the `take` group (`harvest`,
+  `pickup` labelled Pickup, `withdraw`), runs only as a chain's
   `do`, with no
   factory, `ActionType`, or factory row of its own, and an action a chain performs has a `label` (a load
   error without one), which the task list's action line shows. The line shows a hand-written action by
@@ -57,10 +59,11 @@ All of it is on `main` and on this branch.
   the type name the line reads today, and the type names retire as the paths move.
 - Food services: since ticket 23, `FoodServices.{h,cpp}` holds `mealUnits` (the meal amount),
   `sourceAvailability` (what a pile or storage container has left for one taker, and the free-before-held line), and
-  `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback), and
-  `components/MemoryQueries.h` holds `NearestOfRound` (a need's nearest-of request filled with the
-  survivors of its search). The hunger code calls all four, the query evaluator the first two, and the
-  chain runner's meal takes `makeRoomToEat`.
+  `makeRoomToEat` (a free function taking the world, the pack, the task, and the drop callback). Since ticket 24 it
+  holds `mealShortfall` too (what a meal for the needs a chain serves is sized to), the query evaluator calls
+  `mealUnits` and `sourceAvailability`, the chain runner's meal takes `makeRoomToEat`, and the decision resizes a
+  meal its running chain walks to at each decision (`AIDecisionSystem::resizeMeal`). `NearestOfRound` and the
+  hand-written search's helpers in `components/MemoryQueries.h` are gone; it holds `kNearestOfCount` alone.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -127,8 +130,8 @@ with the owner's sign-off and lists the test expectations it changes.
 During the move both paths run, on disjoint ground that phase 7 deletes:
 
 - Needs: a need is owned by the data path if and only if it has a `<satisfiedBy>`. `kActionableNeeds`
-  is the old loop's list. Each need's move adds the row and removes the need from the list in one
-  change, and the loader fails if a need is in both.
+  was the old loop's list. Each need's move added the row and removed the need from the list in one
+  change, and the loader failed if a need was in both, until ticket 24 moved the last need and deleted both.
 - Idle: the human's `<idle>` rows against the old wander and gather-food builders.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
   entries exist.
@@ -593,7 +596,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: the inline copies of those services in the hunger code.
     - Must pass: suite unchanged, `BM_NeedDecision` within noise.
     - Depends on: 18. Parallel with 19 to 22 while it stays out of their switch cases.
-24. Eat and gather food.
+24. Eat and gather food (WOR-1082).
     - Built: the `take` group, `human/eating` (`eat_from_pack`, `fetch_food`, `food_to_eat`,
       `gather_food` as an idle row), the condition term `carried_food`, the meal resized at each
       decision. The consumed unit and its nutrition come from the `<consume>` row and the effect
@@ -615,7 +618,18 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `GatherFoodRanksAboveWanderInIdleTier`; scenario 12; the need bench.
     - Settles: a gatherer whose idle row's `when="carried_food < 1"` turns false on the way is a running chain
       no option names (queries-and-chains.md, Decision rules); the decision lets it finish or yield to an idle
-      option, and a test says which.
+      option, and a test says which. Settled: it yields to an idle option (a wander), as main's gather task did
+      (`ChainClaimsTest.AGathererWhoseRowNoLongerAppliesYieldsToAWander`).
+    - Also: `eat_from_pack` is offered only while the pack holds food, by the engine's rule that an action which
+      consumes is offered only while a unit is held (no `when` on its row, so the two rows are no exact negation);
+      `carried_food` counts the pack's edible units, what `<consume>` takes from, as main's gather offer read the
+      pack. An idle row may give its option's text for each status (`label`, `noRoom`, `reserved`, `regrowing`,
+      `noSource`), so the gather-food row reads as main's; a need option says where its food comes from
+      (`EvaluatedOption::fromWhere`, by the acting step's effect and target). An idle row whose first query draws
+      nothing from the generator is resolved at once, so its row shows its status. `Task::needSourceHeadingFor`
+      returns the step target, kind and item with it, so a refused storage container is not kept. The two arrival
+      re-check gaps do not arise in the eating chains: `fetch_food`'s take is its last step, and the eat is a
+      separate chain the next decision offers.
     - Depends on: 15a, 22, 23.
 25. Urgent-need rung (behavior change).
     - Built: the `urgent_need` rung and the decision at once on urgent.

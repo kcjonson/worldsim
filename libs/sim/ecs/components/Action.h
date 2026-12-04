@@ -44,9 +44,6 @@ namespace ecs {
 	enum class ActionType : uint8_t {
 		None = 0,
 
-		// Need Fulfillment Actions
-		Eat, // Consuming food item from inventory
-
 		// Resource Collection Actions
 		Pickup,	  // Pick up ground item directly into inventory
 		Harvest,  // Harvest from entity (bush, plant) into inventory
@@ -396,17 +393,6 @@ namespace ecs {
 			return action;
 		}
 
-		/// Factory: Eat action - its `<consume>` uses up a held unit of food, chosen when it applies, and its restores
-		/// scale by that unit's nutrition (hunger up, digestion down as the gut fills).
-		/// @param foodDefNameId The food the colonist sets out to eat, which the started action reports
-		/// @param nutrition That food's nutrition (0-1 scale)
-		static Action Eat(const ActionEntries& actions, uint32_t foodDefNameId, float nutrition) {
-			Action action = fromEntry(ActionType::Eat, actions.eat());
-			action.context.consumedDefNameId = foodDefNameId;
-			action.context.nutrition = nutrition;
-			return action;
-		}
-
 		/// Factory: Pickup action - instantly pick up a ground item
 		/// @param itemDefName Item definition to add to inventory
 		/// @param quantity Number of items to pick up
@@ -636,9 +622,8 @@ namespace ecs {
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 12> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 11> kActionTypeNames = {{
 		{ActionType::None, "None"},
-		{ActionType::Eat, "Eat"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
 		{ActionType::Withdraw, "Withdraw"},

@@ -1,14 +1,10 @@
 #pragma once
 
-// Per-colonist AI state: the targets a route found no known way to, and the wait on regrowing food.
-
-#include "Memory.h"
-#include "Needs.h"
+// Per-colonist AI state: the targets a route found no known way to, and how far a need's rounds are widened.
 
 #include <glm/vec2.hpp>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -107,12 +103,10 @@ namespace ecs {
 
 		[[nodiscard]] std::size_t verdictCount() const { return verdicts.size(); }
 
-		/// How many times a need's next nearest-of round is doubled: each round of a need that found no known way names
-		/// twice the last (kNearestOfCount, then 2x, then 4x, kWidestRound), so the next sources are reached whether or
-		/// not the verdicts on the nearer ones still hold. A round that is routed starts it over. The hand-written needs
-		/// code's rounds are kept by AIDecisionSystem::needChoiceSlot; a need chain's by the query its first `go` asks.
-		std::array<std::uint8_t, kNeedTypeCount + 1> roundWidening{};
-
+		/// How many times a need's next nearest-of round is doubled, kept by the query its first `go` asks: each round of
+		/// a need that found no known way names twice the last (kNearestOfCount, then 2x, then 4x, kWidestRound), so the
+		/// next sources are reached whether or not the verdicts on the nearer ones still hold. A round that is routed
+		/// starts it over.
 		struct QueryWidening {
 			std::uint32_t query = 0; // the query entry's index in the behavior library
 			std::uint8_t  times = 0;
@@ -128,22 +122,6 @@ namespace ecs {
 		[[nodiscard]] std::uint8_t& queryWideningOf(std::uint32_t query) {
 			const auto found = std::ranges::find(queryRoundWidening, query, &QueryWidening::query);
 			return found != queryRoundWidening.end() ? found->times : queryRoundWidening.emplace_back(QueryWidening{.query = query}).times;
-		}
-
-		/// Set when the last food search found every edible source the colonist remembers regrowing:
-		/// until the earliest of them is ready, or the colonist remembers or forgets a world entity, the
-		/// search would find the same, so it isn't run. Readiness doesn't depend on reach, and a search
-		/// that set this saw no source it skipped for a verdict, so nothing ready can hide behind it.
-		struct FoodWait {
-			std::uint64_t					memoryVersion = 0; // Memory::worldEntityVersion when set
-			double							readyAt = 0.0;	   // earliest ready time, on the simulation clock
-			std::optional<KnownWorldEntity> nearest;		   // the nearest connected regrowing source, for the trace
-		};
-		std::optional<FoodWait> foodWait;
-
-		/// The wait, while it still holds at `now` for a memory at `memoryVersion`
-		[[nodiscard]] const FoodWait* waitingForFood(std::uint64_t memoryVersion, double now) const {
-			return foodWait.has_value() && foodWait->memoryVersion == memoryVersion && now < foodWait->readyAt ? &*foodWait : nullptr;
 		}
 
 	  private:

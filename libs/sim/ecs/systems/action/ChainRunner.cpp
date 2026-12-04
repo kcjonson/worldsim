@@ -6,6 +6,7 @@
 #include "../ActionSystem.h"
 
 #include "../../ColonyMembership.h"
+#include "../../FoodServices.h"
 #include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../StoreOrDrop.h"
@@ -713,11 +714,13 @@ namespace ecs {
 
 	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
 		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
+		const bool					 meal = acting != nullptr && acting->amount == assets::StepAmount::Meal && actor.task.chain.needs != 0;
 		return {
 			.kinds = acting != nullptr ? acting->claims : uint8_t{0},
 			.needs = actor.task.chain.needs,
 			.tier = actor.task.rankedTier(rungs.idle),
 			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
+			.mealShortfall = meal ? std::optional(mealShortfall(actor.needs, actor.task.chain.needs)) : std::nullopt,
 			.self = ClaimExclusion::of(actor.task),
 		};
 	}

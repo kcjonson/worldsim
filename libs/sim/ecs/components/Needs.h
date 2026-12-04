@@ -103,12 +103,6 @@ namespace ecs {
 		/// Every need of `levels`' list full, with its decay rate, thresholds, and mood cost.
 		explicit NeedsComponent(const NeedLevels& levels);
 
-		/// The needs the hand-written needs code meets, which every colonist's creature has (NeedLevels refuses one
-		/// without them); a `<satisfiedBy>` row names the rest (AIDecisionSystem::actsOn).
-		static constexpr std::array<NeedType, 1> kActionableNeeds = {
-			NeedType::Hunger,
-		};
-
 		/// The needs, by slot.
 		[[nodiscard]] std::span<Need>		all() { return std::span(needs.data(), count); }
 		[[nodiscard]] std::span<const Need> all() const { return std::span(needs.data(), count); }
@@ -131,8 +125,7 @@ namespace ecs {
 			return slot == kNoNeedSlot ? std::nullopt : std::optional<std::size_t>(slot);
 		}
 
-		/// One of kActionableNeeds, which every colonist's creature has (NeedLevels refuses one without them). Any other
-		/// need type may be missing: ask slotOf. Asking for a need the creature lacks stops the game.
+		/// A need the creature has; one it may lack is asked of slotOf. Asking for a need the creature lacks stops the game.
 		[[nodiscard]] Need&		  get(NeedType type) { return needs[actionableSlot(type)]; }
 		[[nodiscard]] const Need& get(NeedType type) const { return needs[actionableSlot(type)]; }
 
@@ -155,7 +148,7 @@ namespace ecs {
 		[[nodiscard]] std::size_t actionableSlot(NeedType type) const {
 			const std::optional<std::size_t> slot = slotOf(type);
 			if (!slot) {
-				assert(false && "the creature has every need of kActionableNeeds");
+				assert(false && "the creature has the need asked for");
 				std::abort();
 			}
 			return *slot;

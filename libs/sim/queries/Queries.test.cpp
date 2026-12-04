@@ -1466,14 +1466,14 @@ namespace queries::test {
 	// A condition the vocabulary cannot parse is a load error naming the file, the query, the row, and the column.
 	TEST_F(QueriesTest, AConditionTheVocabularyLacksIsALoadError) {
 		const assets::EntryLibrary broken = test_entries::loadQueryEntries(
-			R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="2" when="carried_food &lt; 1"/>
+			R"xml(<query id="food"><from pile="edible"/><weigh fact="distance" by="-1"/><weigh fact="quality" by="2" when="pocket_food &lt; 1"/>
 			<exclude fact="held" when="need(recreation) &lt;"/><exclude fact="held" when="need(recreation) &lt; 30"/></query>)xml"
 		);
 		const conditions::RowConditionsLoad compiled = conditions::compileRowConditions(broken, ecs::testing::shippedVocabulary());
 		ASSERT_EQ(compiled.errors.size(), 2U) << ::testing::PrintToString(compiled.errors);
 		EXPECT_EQ(compiled.errors[0].rfind("[behaviors] test/sample.xml: <query id=\"food\"> row 3 <weigh>: ", 0), 0U) << compiled.errors[0];
-		EXPECT_NE(compiled.errors[0].find("carried_food"), std::string::npos) << compiled.errors[0];
-		EXPECT_NE(compiled.errors[0].find("at column 1 in 'carried_food < 1'"), std::string::npos) << compiled.errors[0];
+		EXPECT_NE(compiled.errors[0].find("pocket_food"), std::string::npos) << compiled.errors[0];
+		EXPECT_NE(compiled.errors[0].find("at column 1 in 'pocket_food < 1'"), std::string::npos) << compiled.errors[0];
 		EXPECT_EQ(compiled.errors[1].rfind("[behaviors] test/sample.xml: <query id=\"food\"> row 4 <exclude>: ", 0), 0U) << compiled.errors[1];
 
 		// A query takes at most 64 rows with a condition: one more is the load's one error, and such conditions are

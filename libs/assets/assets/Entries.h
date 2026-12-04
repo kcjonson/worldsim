@@ -363,6 +363,16 @@ namespace assets {
 	struct IdleRow {
 		EntryReference<ChainEntry> chain;
 		std::string				   when;
+		/// What the player reads the row's option as while it can be done; empty reads as the behavior's label and its
+		/// target.
+		std::string label;
+		/// What the player reads it as when it cannot be done: no room to carry what it takes, its target held by another
+		/// (the holder is named after it), its target regrowing, and no target known. Each one left out reads as the
+		/// behavior's label with the reason after it.
+		std::string noRoom;
+		std::string reserved;
+		std::string regrowing;
+		std::string noSource;
 	};
 
 	struct WeightRow {
