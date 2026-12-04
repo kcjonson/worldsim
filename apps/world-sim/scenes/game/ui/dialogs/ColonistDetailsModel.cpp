@@ -268,9 +268,6 @@ namespace world_sim {
 					case ecs::TaskType::Harvest:
 						bioData.currentTask = "Harvesting";
 						break;
-					case ecs::TaskType::Wander:
-						bioData.currentTask = "Wandering";
-						break;
 					case ecs::TaskType::Chain:
 						// A need chain by the need it serves, an order by its label; any other, the option it was started
 						// from, as the decision named it.

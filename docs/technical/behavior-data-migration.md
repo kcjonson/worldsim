@@ -45,9 +45,16 @@ All of it is on `main` and on this branch.
   gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
   `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
   `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
-  `evaluateDeconstructOptions`, `evaluatePlacePackagedOptions`, the craft station options, wander,
+  `evaluateDeconstructOptions`, `evaluatePlacePackagedOptions`, the craft station options,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownUnplacedFurniture`.
+  `putDownUnwantedArmful`, `setDownUnplacedFurniture`. Ticket 30 deleted the wander option, `generateWanderTarget`, and
+  `TaskType::Wander` (with its `current_task` name `wander`): wandering is `common/wandering`'s idle row, which the
+  human includes last, so it ranks below gathering food. An idle row whose chain walks first to a place its query draws
+  around the creature (`firstGoDrawsAPlace`) is the engine's wander: it is not offered while a nav system has no mesh,
+  scores 0, is no option when no drawn point fits, decides every frame while it walks, keeps its point unless its route
+  failed, leaves no verdict on a failed point, and its walk ends where the movement does. With no option at all the
+  colonist holds with no task and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
+  idle outcome (an idle row's chain or the hold).
 - Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
   (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
@@ -136,7 +143,8 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - Needs: a need is owned by the data path if and only if it has a `<satisfiedBy>`. `kActionableNeeds`
   was the old loop's list. Each need's move added the row and removed the need from the list in one
   change, and the loader failed if a need was in both, until ticket 24 moved the last need and deleted both.
-- Idle: the human's `<idle>` rows against the old wander and gather-food builders.
+- Idle: the human's `<idle>` rows against the old wander and gather-food builders, until ticket 24 moved gathering
+  food and ticket 30 wandering; every idle option is an `<idle>` row since.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
   entries exist.
 - Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
@@ -689,6 +697,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnArmfulNobodyWantsIsPutDown`, `AnArmfulNobodyWantsIsPutDownToGatherFood`; scenario 13;
       `BM_IdleDecision`.
     - Depends on: 24.
+    - Settled: the wander keeps the no-nav-system exception (a row walking to a drawn place is withheld only where a nav
+      system has no mesh), so `BM_IdleDecision` stays headless and only its wandering check reads the chain. The query
+      draws up to six points (`count="6"`, main's one try and five more) and, a weighted pick of alike candidates,
+      takes the first that fits, so a lone wanderer draws main's points from the same seed; the draw's disc fit is
+      main's (joined to him, `discFitsAt`). The row's `label` ("All needs satisfied") and `card` ("Wandering") give
+      main's text. The hold with no option is no task (main parked a Wander task with movement off), so the card is
+      blank, the details dialog reads "Idle", and the task list "(No active task)" while he holds. On the walk the
+      details dialog reads the decision's text, "All needs satisfied", as every chain serving no need does since
+      ticket 24, where main read "Going to target".
 31. Orders (WOR-1089, PR 582).
     - Built: `<order>` entries and a dev verb that issues one. There is no "move here" order; moving
       a colonist is direct control, which stays as it is. Shipped: `relieve_here` in

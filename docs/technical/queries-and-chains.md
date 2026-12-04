@@ -674,12 +674,12 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
 
 <!-- common/wandering.xml: common/wandering -->
 <behavior id="wandering" label="Wandering">
-  <idle chain="wander"/>
+  <idle chain="wander" label="All needs satisfied" card="Wandering"/>
   <chain id="wander">
     <go query="wander_point"/>
   </chain>
   <query id="wander_point" pick="weighted">
-    <from place="around" minRadius="2.4" radius="8" count="1"/>
+    <from place="around" minRadius="2.4" radius="8" count="6"/>
     <exclude fact="distance" above="8"/>
   </query>
 </behavior>
@@ -901,7 +901,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from container="Wood"/>` or `container="edible"` | storage containers the colony knows that hold the item, or any item with the capability; each (storage container, item) pair is a candidate, so a storage container with two foods is two |
 | `<from place="here"/>` | where the creature stands, as a place with no thing in it |
 | any row with `fallback="true"` | its candidates are taken only when no candidate of the other rows survives, and no exclusion or prefer row removes them |
-| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it; with no generator nothing is drawn. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
+| `<from place="around" radius="r" count="n" minRadius="m"/>` | up to `n` points: for each, an angle and then a distance between `m` (default 0) and `r` drawn from the sim's seeded generator, and the point skipped where the creature's disc does not fit on walkable ground joined to it, clear of built walls too; with no generator nothing is drawn. A weighted query with no `weigh` or `prefer` row whose one `<from>` row this is, asked for no alternates, stops drawing at the first point that survives, since its candidates are alike and the first is as likely as any. A query only counted (`count_of`) may not have this row, a load error, since counting would draw |
 | `<from place="grid" spacing="s" radius="r"/>` | points on a grid of spacing `s` around the creature out to `r`, walkable and joined to it |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the builder spots of the goal's foundation |
@@ -1734,9 +1734,15 @@ category.
 An idle chain is a behavior's `<idle>` row, offered on the idle rung. A creature's idle rows rank in
 its order ([Creatures](#creatures)), ahead of any score, so a human gathers food before it wanders.
 
-- With no option at all, the creature holds where it stands.
-- A creature with no nav mesh under it is offered no wander.
-- A walking wander decides every frame, so anything better is taken the moment it appears.
+- With no option at all, the creature holds where it stands, with no task, and decides again at the interval. The
+  idle hands rule runs then as at any idle outcome: a two-hand armful no root wants is put down.
+- A wander is an idle row whose chain walks first to a place its query draws around the creature. With a nav system
+  but no mesh it is not offered; with no nav system at all every point counts as walkable. It scores 0, since the
+  draw and not the point's distance chose it, and when no drawn point fits it is no option at all.
+- A walking wander decides every frame, so anything better is taken the moment it appears. Each decision keeps the
+  point it walks to and draws none, unless its route failed: then the next decision draws a fresh point, and the
+  failed one leaves no verdict, being another point at every decision. A walk a chain ends with ends where the
+  movement does, not within reach of its point.
 - `gather_food`'s row carries `when="carried_food &lt; 1"`, so it is offered only while the pack holds
   no food, and its take shows NoRoom when the pack has no room for a unit of the yield.
 
@@ -2624,6 +2630,22 @@ Made in building the eating chains, where colonists differ from before:
 - 2026-12-03: An idle row may give the colonist card's text while its chain runs (`card`); a chain serving no need reads the decision's text for it in the details dialog, on the walk as at its spot. Gathering food reads "Gathering food" on the card and its row's text in the dialog.
 - 2026-12-03: The loose-item take reads "Pick up" in the task list, as hauls did; the hand-written action line read "Pickup".
 - 2026-12-03: A meal's alternate that a nearest-of route answer picks is sized for the needs at the answer, capped by what the source had left when the round was asked; the hand-written code took the round's size.
+
+Made in building the wandering chain, each matching what colonists did before:
+
+- 2026-12-04: `wander_point` draws up to six points (`count="6"`), the hand-written wander's one try and five more, where the example had one.
+- 2026-12-04: A weighted query of alike candidates from one `place="around"` row, asked for no alternates, stops drawing at the first point that survives, so a lone wanderer draws the same points from the same seed as before.
+- 2026-12-04: A drawn point's disc fit is ground joined to the creature where its disc stands clear of built walls (`discFitsAt`), not the walkable test at eight points round its rim.
+- 2026-12-04: An idle row walking to a drawn place is not offered while a nav system has no mesh, scores 0, and is no option when no drawn point fits.
+- 2026-12-04: A walking wander decides every frame and keeps its point; one whose route failed draws a fresh point, and the failed point leaves no verdict.
+- 2026-12-04: A walk a chain ends with ends where the movement does, not within reach of its point.
+- 2026-12-04: The wandering row gives the option's text "All needs satisfied" (`label`) and the card's "Wandering" (`card`).
+
+Made in building the wandering chain, where colonists differ from before:
+
+- 2026-12-04: The hold with no option is no task: the card is blank, the details dialog reads "Idle", and the task list "(No active task)", where the hand-written hold was a wander task with movement off.
+- 2026-12-04: A wanderer's details dialog reads the decision's text on the walk ("All needs satisfied"), as every chain serving no need does, where the hand-written wander read "Going to target".
+- 2026-12-04: Only a decision whose selection reaches the wander draws its points, so other options taken first draw nothing from the generator.
 
 Choices made in writing this document, not put to the owner:
 

@@ -594,7 +594,11 @@ namespace ecs {
 						headToTarget(actor.entity, task, target);
 					}
 				}
-				if (!task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters) {
+				// A walk something is done at after ends within reach of its target, as creatures bound for one point push
+				// each other apart; a walk the chain ends with (a wander) ends where the movement does.
+				const ChainFrame& frame = task.chain.frame();
+				const bool		  walkEndsChain = task.chain.depth == 1 && frame.step + 1U >= chainWiring.library->chains[frame.chain.index].steps.size();
+				if (!walkEndsChain && !task.standsInUseArea && glm::distance(actor.position.value, task.targetPosition) <= kActionReachMeters) {
 					task.state = TaskState::Arrived;
 				}
 			}

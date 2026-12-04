@@ -23,7 +23,6 @@ namespace world_sim::adapters {
 				case ecs::TaskType::Harvest:       return "Harvesting";
 				case ecs::TaskType::Build:         return "Building";
 				case ecs::TaskType::Deconstruct:   return "Deconstructing";
-				case ecs::TaskType::Wander:        return "Wandering";
 				case ecs::TaskType::Chain:
 					// By the kind of entry its option came from, as the hand-written tasks are named by type.
 					switch (task.chain.entryKind) {

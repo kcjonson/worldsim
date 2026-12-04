@@ -32,9 +32,11 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <string>
@@ -398,6 +400,25 @@ namespace queries::test {
 		EXPECT_EQ(first.size(), 5U);
 		EXPECT_EQ(points(42), first) << "the same seed draws the same points";
 		EXPECT_NE(points(43), first);
+	}
+
+	// A weighted pick of alike points drawn round the creature takes the first point that fits and draws no more, so a
+	// wanderer's points follow the seed draw for draw: one point's angle and distance, and nothing for the pick.
+	TEST_F(QueriesTest, AWeightedDrawOfAlikePointsTakesTheFirstThatFitsAndDrawsNoMore) {
+		load(
+			R"(<chain id="wander"><go query="ring"/></chain>
+			<query id="ring" pick="weighted"><from place="around" minRadius="2.4" radius="8" count="6"/><exclude fact="distance" above="8"/></query>)"
+		);
+		std::mt19937 generator(42);
+		world.generator = &generator;
+		const QueryCandidate& pick = pickOf(run("ring"));
+
+		std::mt19937 expected(42);
+		const auto	 unitDraw = [&expected] { return static_cast<float>(expected() >> 8) * (1.0F / 16777216.0F); };
+		const float	 angle = unitDraw() * 2.0F * std::numbers::pi_v<float>;
+		const float	 distance = 2.4F + unitDraw() * (8.0F - 2.4F);
+		EXPECT_EQ(pick.position, glm::vec2(std::cos(angle) * distance, std::sin(angle) * distance)) << "the first point drawn";
+		EXPECT_EQ(generator(), expected()) << "two draws for the point and none for the pick";
 	}
 
 	TEST_F(QueriesTest, PlaceGridLaysTheFindersGridAndWeighsItsSpots) {

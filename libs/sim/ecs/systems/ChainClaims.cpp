@@ -104,7 +104,6 @@ namespace ecs {
 			case TaskType::PlacePackaged:
 			case TaskType::Build:
 			case TaskType::Deconstruct:
-			case TaskType::Wander:
 				return 0;
 		}
 		return 0;
@@ -191,7 +190,6 @@ namespace ecs {
 				}
 				break;
 			case TaskType::Deconstruct:
-			case TaskType::Wander:
 			case TaskType::None:
 				break;
 			case TaskType::Chain:

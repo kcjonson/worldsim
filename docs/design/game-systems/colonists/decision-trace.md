@@ -72,7 +72,7 @@ struct DecisionTrace {
 
 Options are sorted by a lexicographic key (see [Priority Config](./priority-config.md)), `EvaluatedOption::higherPriority`:
 
-1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`. `classifyTier` puts a need below its critical threshold on `critical_need`, any other need below its seek threshold on `ordinary_need`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and gathering food, a satisfied need, and Wander on `idle`.
+1. `tier`, lower first: the position of the option's rung in the `<ladder>` of `priority-tuning.xml`. `classifyTier` puts a need below its critical threshold on `critical_need`, any other need below its seek threshold on `ordinary_need`, a craft, a build, a teardown, and provisioning that serves an active work order (or furniture already carried) on `committed_work`, other hauls, harvests, and placements on `opportunistic_work`, and the idle rows (gathering food, then wandering) and a satisfied need on `idle`.
 2. `gatheringRank`, higher first (a cut that continues a gathering trip).
 3. `score`, higher first, compared only within a tier: `distanceFactor + skillBonus + taskAgeBonus + hysteresisBonus + storagePriorityBias`.
 4. `tiebreakId`, lower first, so equal options resolve the same way on every machine.
@@ -119,16 +119,9 @@ void AIDecisionSystem::buildDecisionTrace(
 
     // Every need is met by chains: each chain the creature's <satisfiedBy> rows name for a need below seek is one
     // option, its first `go`'s query picking the target (addNeedOptions); a need at or above seek is a Satisfied row.
-    // The creature's <idle> rows are options on the idle rung (addIdleOptions).
+    // The creature's <idle> rows are options on the idle rung (addIdleOptions), in its order: gathering food, then
+    // wandering (`common/wander`, a point drawn 2.4 to 8 m round him, its row's text "All needs satisfied").
     addChainOptions(decision, trace);
-
-    // Add wander option
-    EvaluatedOption wanderOption;
-    wanderOption.taskType = TaskType::Wander;
-    wanderOption.needType = NeedType::Count;  // N/A
-    wanderOption.status = EvaluatedOption::Status::Available;
-    wanderOption.reason = "All needs satisfied";
-    trace.options.push_back(wanderOption);
 
     // Sort by priority (highest first)
     std::sort(trace.options.begin(), trace.options.end(),
@@ -227,8 +220,8 @@ shape; the real function also adds "(source regrowing)" and "(reserved by Alice)
 
 ```cpp
 std::string formatOptionReason(const EvaluatedOption& option) {
-    if (option.taskType == TaskType::Wander) {
-        return "All needs satisfied";
+    if (option.wholeReason) {
+        return option.reason; // an idle row's own text, the wander's "All needs satisfied"
     }
 
     std::string reason = needTypeName(option.needType);

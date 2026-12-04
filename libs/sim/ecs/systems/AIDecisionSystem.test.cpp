@@ -410,6 +410,16 @@ namespace ecs::test {
 			return ecs::testing::isRunning(ecs::testing::shippedEntries(), *getTask(colonist), chain);
 		}
 
+		/// He wanders: the shipped wandering behavior's idle row runs.
+		[[nodiscard]] bool wandering(EntityID colonist) { return running(colonist, "common/wander"); }
+
+		/// The wander option of a trace, by its chain.
+		[[nodiscard]] static bool isWanderOption(const EvaluatedOption& option) {
+			const assets::EntryLibrary& library = ecs::testing::shippedEntries();
+			return option.taskType == TaskType::Chain && option.chain.valid() && option.chain.index < library.chains.size() &&
+				   library.chains[option.chain.index].id == "common/wander";
+		}
+
 		/// He performs the action entry `action`.
 		[[nodiscard]] bool performing(EntityID colonist, std::string_view action) {
 			return ecs::testing::isPerforming(*world->getComponent<Action>(colonist), action);
@@ -447,7 +457,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, WandersWhenAllNeedsSatisfied) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// All needs at 100% (fully satisfied)
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -461,7 +471,7 @@ namespace ecs::test {
 		// Should assign wander task
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Wander);
+		EXPECT_TRUE(wandering(colonist));
 		EXPECT_EQ(task->state, TaskState::Moving);
 		EXPECT_FALSE(task->reason.empty());
 
@@ -500,7 +510,7 @@ namespace ecs::test {
 		world->removeComponent<SourceReachMemo>(noMemo);
 		auto noTrace = createColonist({1.0F, 0.0F});
 		world->removeComponent<DecisionTrace>(noTrace);
-		auto complete = createColonist({2.0F, 0.0F});
+		auto complete = createHuman({2.0F, 0.0F});
 
 		MissingComponentWarnings warnings;
 		{
@@ -687,7 +697,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, ReEvaluatesWhenTaskArrived) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// First update - assigns wander
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -699,16 +709,17 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Wander);
+		EXPECT_TRUE(wandering(colonist));
 
-		// Simulate arrival
+		// Simulate arrival, which ends the wander's walk
 		task->state = TaskState::Arrived;
+		world->update(0.016F);
 
-		// Second update - should re-evaluate and assign new wander
+		// Next update - should re-evaluate and assign new wander
 		world->update(0.016F);
 
 		// Should have a new task (timer reset)
-		EXPECT_EQ(task->type, TaskType::Wander);
+		EXPECT_TRUE(wandering(colonist));
 		EXPECT_EQ(task->timeSinceEvaluation, 0.0F);
 	}
 
@@ -720,7 +731,9 @@ namespace ecs::test {
 			world->registerSystem<AIDecisionSystem>(
 				assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), seed
 			);
-			auto colonist = createColonist({0.0F, 0.0F});
+			// The new world is wired afresh (makeHuman).
+			shippedChains = ecs::testing::WiredChains{};
+			auto colonist = createHuman({0.0F, 0.0F});
 			for (auto need : {NeedType::Hunger, NeedType::Thirst, NeedType::Energy, NeedType::Bladder}) {
 				setNeedValue(colonist, need, 100.0F);
 			}
@@ -732,9 +745,11 @@ namespace ecs::test {
 					ADD_FAILURE() << "colonist has no Task";
 					break;
 				}
-				EXPECT_EQ(task->type, TaskType::Wander);
+				EXPECT_TRUE(wandering(colonist));
 				targets.push_back(task->targetPosition);
+				// He arrives, which ends the wander's walk.
 				task->state = TaskState::Arrived;
+				world->update(0.016F);
 			}
 			return targets;
 		};
@@ -761,7 +776,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Wander);
+		EXPECT_TRUE(wandering(colonist));
 
 		// Suddenly, hunger becomes critical
 		setNeedValue(colonist, NeedType::Hunger, 5.0F);
@@ -869,7 +884,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->type, TaskType::Wander);
+		ASSERT_TRUE(wandering(colonist));
 		ASSERT_EQ(task->state, TaskState::Moving) << "wandering toward its point";
 
 		// Thirst crosses into actionable with a reachable water source known. One tick later -- far
@@ -887,7 +902,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, CannotFindUnknownEntities) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Hunger at actionable level, but NO berry bushes in memory
 		setNeedValue(colonist, NeedType::Hunger, 40.0F);
@@ -901,7 +916,7 @@ namespace ecs::test {
 		ASSERT_NE(task, nullptr);
 
 		// Without food in memory, should fall through to wander
-		EXPECT_EQ(task->type, TaskType::Wander);
+		EXPECT_TRUE(wandering(colonist));
 	}
 
 	TEST_F(AIDecisionSystemTest, FindsNearestKnownEntity) {
@@ -937,7 +952,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, WanderTargetWithinRadius) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// All needs satisfied - will wander
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -949,7 +964,7 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		EXPECT_EQ(task->type, TaskType::Wander);
+		EXPECT_TRUE(wandering(colonist));
 
 		// Wander target should be within radius (8.0m per AIDecisionSystem.h)
 		float distance = std::sqrt(task->targetPosition.x * task->targetPosition.x + task->targetPosition.y * task->targetPosition.y);
@@ -961,7 +976,7 @@ namespace ecs::test {
 
 	TEST_F(AIDecisionSystemTest, DeterministicWanderWithSeed) {
 		// Create first colonist and get wander target
-		auto colonist1 = createColonist({0.0F, 0.0F});
+		auto colonist1 = createHuman({0.0F, 0.0F});
 		setNeedValue(colonist1, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist1, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist1, NeedType::Energy, 100.0F);
@@ -979,8 +994,10 @@ namespace ecs::test {
 		auto& registry = assets::AssetRegistry::Get();
 		auto& recipeRegistry = assets::RecipeRegistry::Get();
 		world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, ecs::testing::shippedActions(), kTestRngSeed);
+		// The new world is wired afresh (makeHuman).
+		shippedChains = ecs::testing::WiredChains{};
 
-		auto colonist2 = createColonist({0.0F, 0.0F});
+		auto colonist2 = createHuman({0.0F, 0.0F});
 		setNeedValue(colonist2, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist2, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist2, NeedType::Energy, 100.0F);
@@ -1001,7 +1018,7 @@ namespace ecs::test {
 	// =============================================================================
 
 	TEST_F(AIDecisionSystemTest, TaskClearedOnReEvaluation) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
@@ -1027,7 +1044,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, MovementTargetActivatedForMovingTask) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		addKnownEntity(colonist, {10.0F, 10.0F}, kBerryBushDefId, assets::CapabilityType::Edible);
 
@@ -1097,7 +1114,7 @@ namespace ecs::test {
 		const glm::vec2 containerPos{6.0F, -4.0F};
 		const EntityID	container = makeStorageContainer(containerPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
 		makeUmbrellaGoal(container, containerPos, registry.getDefNameId("Wood"));
-		const EntityID colonist = createColonist({0.0F, 0.0F});
+		const EntityID colonist = createHuman({0.0F, 0.0F});
 		addKnownEntity(colonist, containerPos, registry.getDefNameId("StorageContainer"), assets::CapabilityType::Storage);
 
 		const uint64_t before = containerRoomsReadOut();
@@ -1143,7 +1160,7 @@ namespace ecs::test {
 		colonists.reserve(kNumColonists);
 
 		for (int i = 0; i < kNumColonists; ++i) {
-			auto colonist = createColonist({static_cast<float>(i), static_cast<float>(i)});
+			auto colonist = createHuman({static_cast<float>(i), static_cast<float>(i)});
 			colonists.push_back(colonist);
 
 			// Vary needs so some wander, some seek food
@@ -1487,7 +1504,7 @@ namespace ecs::test {
 		bool hasHunger = false, hasThirst = false, hasEnergy = false, hasBladder = false, hasDigestion = false, hasHygiene = false,
 			 hasWander = false;
 		for (const auto& option : trace->options) {
-			if (option.taskType == TaskType::Wander) {
+			if (isWanderOption(option)) {
 				hasWander = true;
 			} else if (option.taskType == TaskType::Chain) {
 				switch (option.needType) {
@@ -1538,7 +1555,7 @@ namespace ecs::test {
 		world->update(0.016F);
 
 		const Task* task = getTask(colonist);
-		EXPECT_EQ(task->type, TaskType::Wander) << "a colonist with nowhere to wash is not stuck";
+		EXPECT_TRUE(wandering(colonist)) << "a colonist with nowhere to wash is not stuck";
 		const auto& options = getTrace(colonist)->options;
 		const auto	hygiene = std::ranges::find_if(options, [](const EvaluatedOption& option) {
 			 return option.taskType == TaskType::Chain && option.needType == NeedType::Hygiene;
@@ -1799,7 +1816,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionSystemTest, TraceMarksFirstActionableAsSelected) {
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 
 		// Give colonist berries so hunger has a valid fulfillment path
 		auto* inventory = world->getComponent<Inventory>(colonist);
@@ -2954,7 +2971,7 @@ namespace ecs::test {
 		ASSERT_NE(trace, nullptr);
 
 		const auto* gatherFood = findOption(*trace, isGatherFoodOption);
-		const auto* wander = findOption(*trace, [](const EvaluatedOption& o) { return o.taskType == TaskType::Wander; });
+		const auto* wander = findOption(*trace, isWanderOption);
 		ASSERT_NE(gatherFood, nullptr) << "an empty-inventory colonist with a known edible source gathers food";
 		ASSERT_NE(wander, nullptr) << "wander is always offered as the idle floor";
 
@@ -2986,7 +3003,7 @@ namespace ecs::test {
 		const auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
 		const auto* gatherFood = findOption(*trace, isGatherFoodOption);
-		const auto* offeredWander = findOption(*trace, [](const EvaluatedOption& option) { return option.taskType == TaskType::Wander; });
+		const auto* offeredWander = findOption(*trace, isWanderOption);
 		ASSERT_NE(gatherFood, nullptr);
 		ASSERT_NE(offeredWander, nullptr);
 		ASSERT_EQ(gatherFood->tier, offeredWander->tier) << "both are idle";
@@ -5051,13 +5068,13 @@ namespace ecs::test {
 	// A Wander that nav stopped (no believed route to its point: CantFindWayTo, movement off) takes
 	// the next re-eval's fresh point instead of staying pinned to the unreachable one.
 	TEST_F(AIDecisionSystemTest, StoppedWanderRepicksFreshTarget) {
-		const auto colonist = createColonist({0.0F, 0.0F});
+		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 
 		world->update(0.016F);
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->type, TaskType::Wander);
+		ASSERT_TRUE(wandering(colonist));
 		const glm::vec2 unreachable = task->targetPosition;
 
 		// What a "no known way" answer leaves on the task and its movement.
@@ -5065,7 +5082,7 @@ namespace ecs::test {
 		getMovementTarget(colonist)->active = false;
 
 		world->update(0.016F); // a stopped colonist re-decides at once, not on the periodic interval
-		EXPECT_EQ(task->type, TaskType::Wander);
+		EXPECT_TRUE(wandering(colonist));
 		EXPECT_NE(task->targetPosition, unreachable) << "re-picked a fresh wander point";
 		EXPECT_TRUE(getMovementTarget(colonist)->active);
 		EXPECT_EQ(task->navState, NavState::Traveling);
@@ -5219,11 +5236,10 @@ namespace ecs::test {
 	};
 
 	// With no mesh (the chunks aren't ready yet) an idle colonist (needs met, no known sources) has
-	// nothing it can navigate to, so selectTaskFromTrace parks the no-option hold: a Wander with
-	// movement off. Once the mesh lands the re-eval offers a real, reachable Wander, and the parked one
-	// has to give way to it.
+	// nothing it can navigate to, so selectTaskFromTrace parks the no-option hold: no task, movement
+	// off. Once the mesh lands the re-eval offers a real, reachable wander, and he takes it.
 	TEST_F(AIDecisionFirstMeshTest, IdleHoldTakesLiveWanderOnceMeshLands) {
-		const auto colonist = createColonist({0.0F, 0.0F});
+		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		withholdChunks();
 
@@ -5231,7 +5247,7 @@ namespace ecs::test {
 		ASSERT_FALSE(nav->hasMesh()) << "the first decision must run before any mesh exists";
 		const Task* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->type, TaskType::Wander);
+		ASSERT_FALSE(task->isActive()) << "the hold is no task";
 		ASSERT_FALSE(getMovementTarget(colonist)->active) << "nothing moves without a mesh";
 
 		// The hold keeps the periodic throttle: a tick later the trace hasn't been rebuilt.
@@ -5246,7 +5262,7 @@ namespace ecs::test {
 		bool walking = false;
 		for (int i = 0; i < kTicksAfterMesh && !walking; ++i) {
 			world->update(kTick);
-			walking = task->type == TaskType::Wander && followingRoute(colonist);
+			walking = wandering(colonist) && followingRoute(colonist);
 		}
 		EXPECT_TRUE(walking) << "still parked " << kTicksAfterMesh << " ticks after the mesh landed (\"" << task->reason
 							 << "\")";
@@ -5414,7 +5430,7 @@ namespace ecs::test {
 
 		world->update(kTick);
 		const Task* task = getTask(colonist);
-		ASSERT_EQ(task->type, TaskType::Wander);
+		ASSERT_TRUE(wandering(colonist));
 		ASSERT_EQ(task->navState, NavState::AwaitingRoute);
 		const std::uint64_t wanderTicket = task->routeTicket;
 		ASSERT_NE(wanderTicket, 0U);
@@ -5465,14 +5481,14 @@ namespace ecs::test {
 	// Awaiting a route is no reason to decide: a wander whose route never comes (each ticket cancelled
 	// before nav answers it) is decided on the interval, not every frame, keeps its task, and stands.
 	TEST_F(AIDecisionFirstMeshTest, AwaitingARouteDecidesOnTheIntervalNotEveryFrame) {
-		const auto colonist = createColonist({0.0F, 0.0F});
+		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
 		nav->finishPendingBuilds();
 
 		world->update(kTick);
 		const Task* task = getTask(colonist);
-		ASSERT_EQ(task->type, TaskType::Wander);
+		ASSERT_TRUE(wandering(colonist));
 		ASSERT_EQ(task->navState, NavState::AwaitingRoute);
 
 		constexpr int kTicks = 50; // 5 s
@@ -5487,7 +5503,7 @@ namespace ecs::test {
 		}
 		constexpr float kReEvalSeconds = 0.5F; // the re-decide interval
 		EXPECT_LE(decisions, static_cast<int>(kTicks * kTick / kReEvalSeconds) + 1) << "decided every frame";
-		EXPECT_EQ(task->type, TaskType::Wander);
+		EXPECT_TRUE(wandering(colonist));
 		EXPECT_EQ(task->navState, NavState::AwaitingRoute);
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, start), 0.01F) << "he walked with no route";
 	}
@@ -5561,7 +5577,7 @@ namespace ecs::test {
 	}
 
 	TEST_F(AIDecisionFirstMeshTest, TakingControlOfWalkingColonistStopsIt) {
-		const auto colonist = createColonist({0.0F, 0.0F});
+		const auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->hasMesh()) << "navmesh never built";
@@ -8502,7 +8518,7 @@ namespace ecs::test {
 	// 1.2 km way round.
 	TEST_F(AIDecisionNarrowRiverTest, WanderBesideARiverNeverAsksAcrossIt) {
 		constexpr glm::vec2 kStart{0.0F, 1.5F};
-		const auto			colonist = createColonist(kStart);
+		const auto			colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		meshBand(*world, {kStart, {600.0F, kStart.y}});
 		nav->finishPendingBuilds();
@@ -8522,7 +8538,7 @@ namespace ecs::test {
 	// none is ever asked for (nav would refuse it at once), and his wanders all stay on his bank.
 	TEST_F(AIDecisionNarrowRiverTest, WanderNeverAsksForAPointHeIsNotConnectedTo) {
 		constexpr glm::vec2 kStart{0.0F, 1.5F};
-		const auto			colonist = createColonist(kStart);
+		const auto			colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		nav->finishPendingBuilds();
 		ASSERT_FALSE(nav->connected(kStart, {0.0F, 7.0F})) << "the far bank is joined";
@@ -8533,7 +8549,7 @@ namespace ecs::test {
 		for (int i = 0; i < 300; ++i) {
 			world->update(kTick);
 			const Task& task = *getTask(colonist);
-			if (task.type == TaskType::Wander && task.targetPosition != world->getComponent<Position>(colonist)->value) {
+			if (wandering(colonist) && task.targetPosition != world->getComponent<Position>(colonist)->value) {
 				EXPECT_TRUE(nav->connected(kStart, task.targetPosition)) << "wandering to a point across, update " << i;
 				++wanders;
 			}
@@ -9848,7 +9864,7 @@ namespace ecs::test {
 			}
 		}
 		placeTrees(placed);
-		const auto colonist = createColonist(kClearing);
+		const auto colonist = createHuman(kClearing);
 		satisfyAllNeeds(*getNeeds(colonist));
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->connected(kClearing, kClearing + glm::vec2{4.05F, 4.05F})) << "the gaps join the ground";
@@ -9858,7 +9874,7 @@ namespace ecs::test {
 			const bool wasFailed = getTask(colonist)->navState == NavState::CantFindWayTo;
 			world->update(kTick);
 			const Task& task = *getTask(colonist);
-			wanderFailures += !wasFailed && task.type == TaskType::Wander && task.navState == NavState::CantFindWayTo ? 1 : 0;
+			wanderFailures += !wasFailed && wandering(colonist) && task.navState == NavState::CantFindWayTo ? 1 : 0;
 		}
 		EXPECT_EQ(wanderFailures, 0) << "a wander point his disc does not fit was offered";
 	}
@@ -10670,7 +10686,7 @@ namespace ecs::test {
 		world->registerSystem<MovementSystem>();
 		world->registerSystem<PhysicsSystem>();
 		const EntityID container = knownStorageContainer({4.0F, 0.0F}, 5);
-		const EntityID walker = createColonist({-6.0F, 0.0F});
+		const EntityID walker = createHuman({-6.0F, 0.0F});
 		ASSERT_EQ(listed(container)->quantity, 5U);
 		const glm::vec2 walkerStart = world->getComponent<Position>(walker)->value;
 #ifdef DEVELOPMENT_BUILD
@@ -11597,7 +11613,7 @@ namespace ecs::test {
 			construction.setSegmentState(id, construction::FoundationState::Built);
 		}
 		world->registerSystem<WallCollisionSystem>().setConstructionWorld(&construction);
-		const auto colonist = createColonist({3.0F, 0.0F});
+		const auto colonist = createHuman({3.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(walkUntilMoving(colonist));
@@ -11605,16 +11621,17 @@ namespace ecs::test {
 		constexpr float		kWallFace = 2.0F - 0.10F;
 		constexpr glm::vec2 kAgainstFace{3.0F, kWallFace - 0.06F};
 		Task&				task = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::Wander);
+		ASSERT_TRUE(wandering(colonist));
 		task.targetPosition = kAgainstFace;
 		task.obstructedTarget.reset();
 		getMovementTarget(colonist)->target = kAgainstFace;
 		world->getComponent<NavPath>(colonist)->valid = false;
 
+		// Arriving ends the wander's walk in the same update.
 		bool arrived = false;
 		for (int i = 0; i < 100 && !arrived; ++i) {
 			world->update(kTick);
-			arrived = getTask(colonist)->type == TaskType::Wander && getTask(colonist)->state == TaskState::Arrived;
+			arrived = !wandering(colonist);
 		}
 		ASSERT_TRUE(arrived) << "held short of the point, the wander never ended";
 		const glm::vec2 at = world->getComponent<Position>(colonist)->value;
@@ -11636,7 +11653,7 @@ namespace ecs::test {
 			}
 		}
 		constexpr glm::vec2 kStart{0.0F, 0.5F};
-		const auto			colonist = createColonist(kStart);
+		const auto			colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		nav->finishPendingBuilds();
 
@@ -11645,7 +11662,7 @@ namespace ecs::test {
 			getTask(colonist)->clear();
 			world->getComponent<Position>(colonist)->value = kStart;
 			world->update(kTick);
-			const auto* wander = findOption(*getTrace(colonist), [](const EvaluatedOption& o) { return o.taskType == TaskType::Wander; });
+			const auto* wander = findOption(*getTrace(colonist), isWanderOption);
 			if (wander == nullptr || !wander->targetPosition.has_value()) {
 				continue;
 			}
