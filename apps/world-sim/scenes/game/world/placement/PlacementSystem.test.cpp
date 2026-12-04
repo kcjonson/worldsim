@@ -1028,7 +1028,7 @@ TEST_F(CrateInARoomTest, APlannedWallDoesNotKeepACrateFromTheGroundBeyondIt) {
 	navigation->setConstructionWorld(&walls);
 	placement->setConstructionWorld(&walls);
 	const glm::vec2 center{10.0F, kCreekY + 8.0F};
-	const float		wallX = center.x + 0.55F;
+	const float		wallX = center.x + 0.4F;
 	ASSERT_TRUE(walls
 					.commitSegment(
 						geometry::quantize({wallX, center.y - 2.0F}),
