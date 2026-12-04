@@ -18,8 +18,9 @@
 //             --exe <a *-benchmarks executable> [--filter <benchmark_filter>] [--out file]      one run of one you
 //             built (a target's repetitions and filter, from kBenchTargets, apply unless --filter replaces the
 //             filter; every run gets the shared planet in WORLDSIM_PLANET, and the exe reads the assets/
-//             of the checkout it was built in; refused for an exe outside a checkout, and for an assets
-//             or sim exe built before benchmarks found assets/ by the root marker)
+//             of the checkout it stands in, this one or another worktree's; refused for an exe with no
+//             checkout above it, and for an assets or sim exe that does not hold the root marker's name,
+//             which is one built before benchmarks found assets/ by the marker)
 //   state     [--set-tested <sha>] [--open-regression '<json>'] [--close-regression <pr>]
 //   setup                                       the batch's worktree and its first state
 //
@@ -31,7 +32,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readMachineLoad } from './machine-load.mjs';
 import { capture, kDefaultZooms } from './perf/capture.mjs';
-import { exeRefusal, kRepoRootMarker, repoRootAbove, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
+import { exeRefusal, kRepoRootMarker, runBenchmarks, snapshotRoot, stageSnapshotRoot } from './perf/bench.mjs';
 import { benchToMarkdown, compareBenchRuns, compareRuns, coverUnjudged, isNightFile, nightFileName, normalizeCapture, toMarkdown, unjudgedToMarkdown, worstVerdict } from './perf/compare.mjs';
 
 // A view is a place plus capture options. `river-cover` is the river with the player visibility cover
@@ -490,9 +491,8 @@ async function bench(options) {
 		// A target timed for changes under assets/ is one whose benchmarks read them
 		const refusal = exeRefusal(exe, target.paths?.some((pattern) => pattern.test('assets/')) ?? false);
 		if (refusal !== null) fail(refusal);
-		const root = repoRootAbove(exe);
 		const filter = typeof options.filter === 'string' ? options.filter : target.filter;
-		const result = await runBenchmarks({ exe, root, planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });
+		const result = await runBenchmarks({ exe, snapshot: false, planet: kSharedPlanet, repetitions: target.repetitions, filter, log: progress });
 		const stamp = new Date().toISOString().slice(0, 19).replaceAll(':', '').replace('T', '-');
 		const out = path.resolve(typeof options.out === 'string' ? options.out : path.join('perf-results', `bench-${stamp}.json`));
 		fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -510,7 +510,7 @@ async function bench(options) {
 	if (result.stopped) return result;
 	await takeInterleaved(run, result, {
 		built, items: targets, key: 'target', folder: 'bench',
-		take: (exes, target) => runBenchmarks({ exe: exes[target], root: snapshotRoot(exes[target]), planet: kSharedPlanet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, stopAt: run.stopAt, log: progress }),
+		take: (exes, target) => runBenchmarks({ exe: exes[target], snapshot: true, planet: kSharedPlanet, repetitions: kBenchTargets[target].repetitions, filter: kBenchTargets[target].filter, stopAt: run.stopAt, log: progress }),
 	});
 	return result;
 }

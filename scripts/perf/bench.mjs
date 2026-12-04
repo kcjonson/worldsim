@@ -22,26 +22,28 @@ export function benchArguments({ report, repetitions, filter }) {
 
 // The file that marks the top of a checkout. A benchmark reads <root>/assets, <root> being the nearest
 // folder above its exe that holds the marker: for an exe in a build tree, the checkout it was built in.
-// The name is the C++ constant's, read from its header, so the script and the executables cannot disagree.
-const kRepoRootHeader = fileURLToPath(new URL('../../libs/test-support/test-support/RepoRoot.h', import.meta.url));
+// The name is the C++ constant's, read from where it is defined, so the script and the executables cannot disagree.
+const kRepoRootSource = fileURLToPath(new URL('../../libs/test-support/test-support/RepoRoot.cpp', import.meta.url));
 export const kRepoRootMarker = (() => {
-	const found = /\bkRepoRootMarker\s*=\s*"([^"]+)"/.exec(fs.readFileSync(kRepoRootHeader, 'utf8'));
-	if (!found) throw new Error(`no kRepoRootMarker in ${kRepoRootHeader}`);
+	const found = /\bkRepoRootMarker\[\]\s*=\s*"([^"]+)"/.exec(fs.readFileSync(kRepoRootSource, 'utf8'));
+	if (!found) throw new Error(`no kRepoRootMarker in ${kRepoRootSource}`);
 	return found[1];
 })();
 
-// Whether the exe finds its root by the marker. The marker's name is a string constant in every
-// executable that calls test_support::repoRoot(), so one without it was built before that and reads
-// ..\assets from its working directory instead.
+// Whether the exe finds its root by the marker. The marker's name is an array with external linkage in
+// RepoRoot.cpp, so it is whole, as plain bytes, in every executable that calls test_support::repoRoot();
+// one without it was built before that and reads ..\assets from its working directory instead.
 export const findsRootByMarker = (exe) => fs.readFileSync(exe).includes(Buffer.from(kRepoRootMarker, 'latin1'));
 
 // Why a session's own exe is not run where it stands, or null when it can be. readsAssets: its
 // benchmarks read assets/. Without the second refusal an older exe of such a target would run, load a
-// folder that is not there, and report times for it.
+// folder that is not there, and report times for it. Which checkout the exe stands in is not checked:
+// it reads that checkout's assets/, so one checkout's script can time another worktree's build.
 export function exeRefusal(exe, readsAssets) {
 	if (repoRootAbove(exe) === null) return `${exe} is not inside a checkout (no ${kRepoRootMarker} in any folder above it), so it has no assets/ to read`;
 	if (readsAssets && !findsRootByMarker(exe)) {
-		return `${exe} was built before benchmarks found assets/ by ${kRepoRootMarker}, and would time loading a folder that is not there: rebuild it from a commit that has libs/test-support`;
+		return `${exe} does not hold the name ${kRepoRootMarker}, so it was built before benchmarks found assets/ by it and would time loading a folder that is not there: rebuild it from a commit that has libs/test-support. `
+			+ `If it was built from one, its toolchain has not kept kRepoRootMarker (RepoRoot.cpp) whole in the file, and findsRootByMarker (scripts/perf/bench.mjs) is what to fix`;
 	}
 	return null;
 }
@@ -106,13 +108,14 @@ export function readReport(json, repetitions) {
 
 // Answers { executable, when, void, voidReasons, benchmarks: [{ name, realTimeMs, cpuTimeMs, iterations }], skipped, samples }.
 // realTimeMs is the one compared: the planet pipeline benchmark works on another thread.
-// root is the folder whose assets/ this run is for (a snapshot's own root, or the exe's checkout); an exe that
-// would find another is not run (assertRoot).
+// snapshot: the exe is a bench snapshot's and must read that snapshot's assets/; it is not run unless the root above
+// it is the snapshot's own (assertRoot). That is the default, so a caller has to say an exe is not one: false is for an
+// exe a session built, which reads the checkout it stands in and which exeRefusal has answered for.
 // planet is the .wsplanet the planet-reading benchmarks load (WORLDSIM_PLANET), set for every target.
 // repetitions: a target whose benchmarks are one cold iteration each needs several, or a run has no noise to judge by.
 // stopAt: a Date; a run still going then is killed and throws, so the night counts it missing.
-export async function runBenchmarks({ exe, root, planet, repetitions = 1, filter, stopAt, log = console.log }) {
-	assertRoot(exe, root);
+export async function runBenchmarks({ exe, snapshot = true, planet, repetitions = 1, filter, stopAt, log = console.log }) {
+	if (snapshot) assertRoot(exe, snapshotRoot(exe));
 	const report = path.join(os.tmpdir(), `bench-${process.pid}-${Date.now()}.json`);
 	const args = benchArguments({ report, repetitions, filter });
 	const child = spawn(exe, args, { cwd: path.dirname(exe), stdio: 'ignore', env: { ...process.env, WORLDSIM_PLANET: planet } });

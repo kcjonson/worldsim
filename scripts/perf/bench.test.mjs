@@ -122,7 +122,7 @@ test('a skipped benchmark is named, never timed', () => {
 test("the marker's name is the C++ constant's, and the checkout has a file of that name at its top", () => {
 	const top = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 	assert.match(kRepoRootMarker, /^\.[\w-]+$/);
-	assert.ok(fs.readFileSync(path.join(top, 'libs', 'test-support', 'test-support', 'RepoRoot.h'), 'utf8').includes(`"${kRepoRootMarker}"`));
+	assert.ok(fs.readFileSync(path.join(top, 'libs', 'test-support', 'test-support', 'RepoRoot.cpp'), 'utf8').includes(`kRepoRootMarker[] = "${kRepoRootMarker}"`));
 	assert.ok(fs.existsSync(path.join(top, kRepoRootMarker)));
 });
 
@@ -160,11 +160,12 @@ test('a snapshot exe is run only when the root above it is its own: unstaged or 
 	}
 });
 
-test('runBenchmarks refuses before it launches anything when the root above the exe is not the one asked for', async () => {
+test("runBenchmarks takes an exe for a snapshot's unless told otherwise, and refuses before it launches anything when the root above it is not the snapshot's own", async () => {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-refuse-'));
 	try {
 		const exe = path.join(root, 'sha', 'sim-benchmarks', 'no-such-benchmarks.exe');
-		await assert.rejects(runBenchmarks({ exe, root: snapshotRoot(exe), planet: 'none' }), /must read the assets under/);
+		await assert.rejects(runBenchmarks({ exe, planet: 'none' }), /must read the assets under/);
+		await assert.rejects(runBenchmarks({ exe, snapshot: true, planet: 'none' }), /must read the assets under/);
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}
@@ -185,7 +186,7 @@ test('--exe refuses an exe outside a checkout, and an assets-reading exe built b
 		assert.match(exeRefusal(current, true), /not inside a checkout/);
 		fs.writeFileSync(path.join(root, 'checkout', kRepoRootMarker), '');
 		assert.equal(exeRefusal(current, true), null);
-		assert.match(exeRefusal(older, true), /built before benchmarks found assets/);
+		assert.match(exeRefusal(older, true), /does not hold the name .* built before benchmarks found assets/);
 		// A target that reads no assets (world, worldgen) never calls repoRoot(), and runs either way
 		assert.equal(exeRefusal(older, false), null);
 	} finally {

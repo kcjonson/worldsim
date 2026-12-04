@@ -213,9 +213,11 @@ the same session with `perf.mjs bench` and `compare`, and that comparison is wha
 the baseline" means for a migration ticket. A session stages nothing by hand: the runner hands every
 target the shared planet (`WORLDSIM_PLANET`), and the `assets` and `sim` benchmarks read `assets/`
 from the checkout their exe was built in, which they find as every test does
-([Where tests find the repo](#where-tests-find-the-repo)). `--exe` refuses an exe with no checkout
-above it, an `assets` or `sim` exe built before benchmarks found `assets/` that way (it would time a
-load of a folder that is not there), and a bare `--filter`, and `compare` refuses two files that ran different filters or
+([Where tests find the repo](#where-tests-find-the-repo)). `--exe` takes an exe from this checkout
+or another worktree's, which reads its own checkout's `assets/`. It refuses an exe with no checkout
+above it, an `assets` or `sim` exe that does not hold the marker's name (one built before benchmarks
+found `assets/` that way, which would time a load of a folder that is not there), and a bare
+`--filter`; `compare` refuses two files that ran different filters or
 repetitions. `sim-benchmarks` runs three times and takes each benchmark's median, since its
 benchmarks are one cold iteration each. A benchmark that skips itself or fails is named in the
 report and not judged.

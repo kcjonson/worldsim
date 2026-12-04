@@ -10,6 +10,8 @@
 
 namespace test_support {
 
+	const char kRepoRootMarker[] = ".worldsim-root";
+
 	namespace {
 
 		std::filesystem::path findRepoRoot() {
