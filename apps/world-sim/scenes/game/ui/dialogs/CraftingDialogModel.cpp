@@ -3,12 +3,24 @@
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/Entries.h>
 #include <ecs/components/WorkQueue.h>
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 namespace world_sim {
+
+std::string workTimeText(float seconds) {
+	constexpr float kWholeSecondsFrom = 10.0F;
+	const float tenths = std::round(seconds * 10.0F) / 10.0F;
+	if (tenths >= kWholeSecondsFrom || tenths == std::round(tenths)) {
+		const long whole = std::lround(tenths);
+		return std::format("{} {}", whole, whole == 1 ? "second" : "seconds");
+	}
+	return std::format("{:.1f} seconds", tenths);
+}
 
 void CraftingDialogModel::setStation(ecs::EntityID stationId, const std::string& stationDefName) {
 	currentStationId = stationId;
@@ -159,10 +171,7 @@ void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32
 	details.description = recipe->description;
 	details.canCraft = checkMaterialAvailability(obtainable, *recipe);
 
-	// Work time in seconds (workAmount / assumed work rate)
-	// Assume ~100 work units per second as baseline
-	constexpr float kWorkUnitsPerSecond = 100.0F;
-	details.workTime = recipe->workAmount / kWorkUnitsPerSecond;
+	details.workSeconds = assets::jobWorkSeconds(recipe->workAmount);
 
 	// Materials. hasEnough here means "the colony can source this input" (known loose item,
 	// known harvestable, or existing stock), not a counted stockpile - colonists only act on

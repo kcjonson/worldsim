@@ -345,7 +345,7 @@ namespace world_sim {
 			[&](ui::Component& child, const RecipeOutputItem& output) { static_cast<ui::Text&>(child).setText(produced(output)); }
 		);
 
-		workTime.get()->setText("~" + std::to_string(static_cast<int>(recipe.workTime)) + " seconds");
+		workTime.get()->setText(workTimeText(recipe.workSeconds));
 	}
 
 	void CraftingDialog::showQuantity() {

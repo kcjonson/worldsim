@@ -59,9 +59,12 @@ struct SelectedRecipeDetails {
 	std::string description;  ///< Recipe description
 	std::vector<MaterialRequirement> materials;
 	std::vector<RecipeOutputItem> outputs;
-	float workTime;           ///< Approximate seconds to craft
+	float workSeconds;        ///< The craft action's duration
 	bool canCraft;            ///< Has all materials
 };
+
+/// A work time as the dialog shows it: tenths of a second under ten seconds ("0.9 seconds"), whole seconds from there.
+[[nodiscard]] std::string workTimeText(float seconds);
 
 /// ViewModel for CraftingDialog
 class CraftingDialogModel {
