@@ -57,6 +57,7 @@ namespace queries {
 		{.name = "built_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false},
 		{.name = "flammable", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
 		{.name = "colony_stock", .scope = FactScope::Definition, .low = 0.0F, .high = kUnbounded, .answered = true},
+		{.name = "destination_distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true},
 	}};
 
 	/// The index of the fact named `name` in kFactSpecs (and assets::kFacts); kFactSpecs.size() for none.
@@ -80,6 +81,7 @@ namespace queries {
 		inline constexpr uint16_t kBelowDestination = factIndex("below_destination");
 		inline constexpr uint16_t kQuality = factIndex("quality");
 		inline constexpr uint16_t kColonyStock = factIndex("colony_stock");
+		inline constexpr uint16_t kDestinationDistance = factIndex("destination_distance");
 	} // namespace fact
 
 	/// `on_shore` at a measured distance to water: a place exactly the tuned distance away is on the shore, as

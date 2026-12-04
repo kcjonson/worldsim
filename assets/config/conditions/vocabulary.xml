@@ -29,7 +29,7 @@
   <Symbols name="resource">food water</Symbols>
   <Symbols name="scarcity_level">plenty tight short</Symbols>
 
-  <TaskGroup name="work">harvest craft haul place_packaged build deconstruct</TaskGroup>
+  <TaskGroup name="work">harvest craft haul place_packaged build deconstruct clear_site</TaskGroup>
 
   <Night start="20" end="6"/>
 

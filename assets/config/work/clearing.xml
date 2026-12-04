@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Clearing a build site: cutting down what stands on a foundation's footprint (a harvestable inside it, or one whose
+  body reaches over its edge) so the build can start. Whatever the cut gives, its source is removed, and what the
+  colonist cannot carry drops just off the footprint. It brings nothing toward a need, so it is never a leg of a
+  gathering. Its sources rank by the whole trip, to the blocker and on to the site, and its option scores with Farming.
+  See /docs/technical/queries-and-chains.md (The harvest for a goal, The other work).
+-->
+<colonyWork>
+  <work id="clear_site" goal="clear" category="construction" rung="committed_work" skill="Farming"
+        label="Clearing {} from build site" card="Harvesting">
+    <source query="blocker"/>
+    <chain id="clear_site"/>
+  </work>
+
+  <!-- The cut holds the blocker's use, so two colonists never cut one; several clear one site, each his own. -->
+  <chain id="clear_site">
+    <go to="source"/>
+    <do action="clear" claims="use"/>
+  </chain>
+
+  <query id="blocker">
+    <from goal="blockers"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
+  </query>
+</colonyWork>

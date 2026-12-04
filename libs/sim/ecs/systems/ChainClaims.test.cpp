@@ -602,7 +602,7 @@ namespace ecs::test {
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::Harvest);
+		ASSERT_TRUE(running(colonist, "clear_site"));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::Use);
 	}
@@ -3317,7 +3317,7 @@ namespace ecs::test {
 		bool clearTookTheGoods = false;
 		ASSERT_TRUE(run([&] {
 			const Task& task = *getTask(colonist);
-			if (!cleared && task.type == TaskType::Harvest && task.harvestGoalId == clearGoal) {
+			if (!cleared && running(colonist, "clear_site") && task.chain.goal.goalId == clearGoal) {
 				cleared = true;
 				clearTookTheGoods = task.instanceId == gathering || claimOf(task, ClaimKind::Inbound).has_value();
 			}

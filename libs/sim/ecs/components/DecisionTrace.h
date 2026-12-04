@@ -159,6 +159,9 @@ namespace ecs {
 		// The reason is the option's whole text, an idle row's own for its status or a work entry's own, with nothing added
 		// but a holder; a work entry's `{}` names the thing its goal works on.
 		bool wholeReason = false;
+		// A work entry's `{}` names the option's source (its target), as the entry's source query picked it (a blocker it
+		// clears), and not the thing its goal works on.
+		bool namesSource = false;
 
 		// Reserved: the highest-ranked other colonist whose claim holds the target.
 		EntityID reservedBy = kInvalidEntity;

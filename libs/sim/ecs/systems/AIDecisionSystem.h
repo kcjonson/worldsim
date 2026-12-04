@@ -93,10 +93,9 @@ struct RootItem {
 	uint32_t item = 0;
 };
 
-/// How a work option's sources are told apart: a cut toward an item, a construction clear's blockers
-/// (whatever they yield), the loose piles of an item a fetch takes up, or the lower-priority storage containers a
-/// storage goal pulls an item from.
-enum class WorkKind : std::uint8_t { Cut, Clear, Pile, Pull };
+/// How a work option's sources are told apart: a cut toward an item, the loose piles of an item a fetch takes up, or
+/// the lower-priority storage containers a storage goal pulls an item from.
+enum class WorkKind : std::uint8_t { Cut, Pile, Pull };
 
 /// One remembered source of a work group, ranked as its own option would be within the group: its
 /// score, then the option's tiebreak, then its key, a total order.
@@ -118,14 +117,14 @@ struct RankedSource {
 	}
 };
 
-/// The sources one work option stands for (a goal's cut or clear, or a fetch's piles or pulls of one
-/// item), held off the trace. Its candidates are a heap in AIDecisionSystem's ranked storage, popped to
+/// The sources one work option stands for (a goal's cut, or a fetch's piles or pulls of one item), held
+/// off the trace. Its candidates are a heap in AIDecisionSystem's ranked storage, popped to
 /// the tail of their range in rank order: the option shows the best one offered, and the walk takes the
 /// next when it fails.
 struct WorkGroup {
 	WorkKind  kind = WorkKind::Cut;
 	uint64_t  goalId = 0;
-	uint32_t  item = 0; // the cut's yield or the fetch's item; 0 for a clear
+	uint32_t  item = 0; // the cut's yield or the fetch's item
 	glm::vec2 destination{0.0F, 0.0F};
 	uint32_t  begin = 0;	// its candidates: [begin, end)
 	uint32_t  end = 0;
@@ -306,6 +305,14 @@ struct ChainOffer {
 	bool onLaterLeg = false;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
+	/// A work entry whose take cuts its source found no source its query knows of (it remembers none, or every one is
+	/// excluded or needs a tool he does not hold): no option, as a hand-written cut offers none for a goal with no source
+	/// it could cut.
+	bool knowsNoSource = false;
+	/// The source its query passed over because another's claim takes it, ranking ahead of the source it picked, and its
+	/// holder: shown beside the option as its own Reserved row.
+	std::optional<queries::QueryCandidate> heldAhead;
+	EntityID							   heldAheadBy = kInvalidEntity;
 };
 
 /// A need's chain or a player's order keeps the colonist's suspended work record, so he goes back to that work after it;
@@ -441,6 +448,11 @@ public:
 	/// ordered demolished, back to waiting on its clearing or materials, torn down, or gone; or whose builder spot it
 	/// has lost (ActionSystem::builderSpotLeft). No work is left to hold the chain to.
 	[[nodiscard]] bool workRefused(const Task& task) const;
+
+	/// `task` runs a work entry whose source is one of its goal's blockers (`<from goal="blockers"/>`), and that source no
+	/// longer stands on the goal's footprint (cut smaller) or the goal is gone (the site cancelled): nothing is left to
+	/// clear there.
+	[[nodiscard]] bool blockerGone(const Task& task) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -706,6 +718,17 @@ private:
 		/// walks to), on which a `<work>` is offered only where its guards let it start. Unset when there is none.
 		assets::EntryHandle<assets::ActionEntry> acting;
 		std::optional<assets::StepTarget>		 actingOn;
+		/// The skill its option scores with: the entry's `skill`, else the acting action's (its `<work>`'s rate, else its
+		/// duration's); none when neither names one.
+		const std::string* skill = nullptr;
+		/// The acting `do` takes from the option's source: a definition he holds no tool to cut is no source of it.
+		bool takesSource = false;
+		/// Its source query reads the goal's blockers (`<from goal="blockers"/>`): a running chain whose source no longer
+		/// stands on the goal's footprint, or whose goal is gone, has nothing left to clear.
+		bool clearsBlockers = false;
+		/// Its source query weighs `destination_distance`, ranking its sources by the whole trip to the source and on to
+		/// the goal's destination: its option is as far as that whole trip.
+		bool ranksByTrip = false;
 		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
 		/// thing), else its category's label.
 		const char* label = "";

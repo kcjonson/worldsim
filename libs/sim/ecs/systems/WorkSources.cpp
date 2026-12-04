@@ -128,15 +128,14 @@ namespace ecs {
 		return resolved;
 	}
 
-	void WorkSources::appendHarvestables(uint32_t defNameId, const HarvestDef& resolved, const FootprintBounds* inside) {
+	void WorkSources::appendHarvestables(uint32_t defNameId, const HarvestDef& resolved) {
 		const auto keys = m_memory->worldEntitiesOfDef(defNameId);
 #ifdef DEVELOPMENT_BUILD
 		visits += keys.size();
 #endif
 		for (uint64_t key : keys) {
 			const KnownWorldEntity* entity = m_memory->getWorldEntity(key);
-			if (rememberedAs(*entity, assets::CapabilityType::Harvestable) &&
-				(inside == nullptr || inside->blockedBy(*m_registry, entity->defNameId, entity->position))) {
+			if (rememberedAs(*entity, assets::CapabilityType::Harvestable)) {
 				HarvestSource& source = m_harvest.emplace_back();
 				source.yieldDefNameId = resolved.yieldDefNameId;
 				source.key = key;
@@ -158,20 +157,6 @@ namespace ecs {
 				}
 			}
 		});
-	}
-
-	std::span<HarvestSource> WorkSources::clearableHarvestables(const FootprintBounds& footprint) {
-		const auto begin = static_cast<uint32_t>(m_harvest.size());
-		for (const auto& [defNameId, remembered] : m_memory->worldEntitiesByDef) {
-			if (remembered.keys.empty()) {
-				continue;
-			}
-			const HarvestDef& resolved = harvestDef(defNameId);
-			if (resolved.def != nullptr && resolved.holdsTool) {
-				appendHarvestables(defNameId, resolved, &footprint);
-			}
-		}
-		return {m_harvest.data() + begin, m_harvest.size() - begin};
 	}
 
 } // namespace ecs

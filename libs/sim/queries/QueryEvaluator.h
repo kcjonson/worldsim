@@ -44,6 +44,7 @@ namespace ecs {
 	class NavigationSystem;
 	class PlacedItemIndex;
 	class World;
+	struct FootprintBounds;
 	struct Memory;
 	struct SourceReachMemo;
 } // namespace ecs
@@ -66,8 +67,8 @@ namespace queries {
 		bool nowhereToStand = false;
 	};
 
-	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, and
-	/// `below_destination`.
+	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, `below_destination`, and
+	/// `destination_distance`.
 	struct QueryGoal {
 		uint64_t				   goalId = 0;
 		ecs::EntityID			   destination = ecs::kInvalidEntity;
@@ -80,6 +81,8 @@ namespace queries {
 		const geometry::Ring* outline = nullptr;
 		/// The sides of a wall its builders may stand on, when it has no builder spots.
 		std::span<const construction::WallStand> wallStands;
+		/// The footprint a site clear's goal removes what stands on (ecs::FootprintBounds::blockedBy); none for any other goal.
+		const ecs::FootprintBounds* footprint = nullptr;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
 	};

@@ -3658,10 +3658,10 @@ class ClearHarvestTest : public ::testing::Test {
 		world.reset();
 	}
 
-	/// A colonist standing at the bush with a Harvest task serving the site's clear goal, as
-	/// ConstructionSystem::emitClearGoals emits it (child of the umbrella Build goal).
+	/// A colonist standing at the bush, clearing it for the site's clear goal on the shipped site clear chain, as
+	/// ConstructionSystem::emitClearGoals emits the goal (child of the umbrella Build goal) and the decision's clear
+	/// option starts the chain.
 	EntityID createClearingColonist(const char* sourceDefName = "Flora_TestBerryBush") {
-		auto& assetRegistry = assets::AssetRegistry::Get();
 		auto& goals = GoalTaskRegistry::Get();
 
 		site = world->createEntity();
@@ -3670,27 +3670,60 @@ class ClearHarvestTest : public ::testing::Test {
 		umbrella.owner = GoalOwner::ConstructionGoalSystem;
 		umbrella.destinationEntity = site;
 		umbrella.status = GoalStatus::Blocked;
-		const uint64_t umbrellaId = goals.createGoal(std::move(umbrella));
+		umbrellaGoalId = goals.createGoal(std::move(umbrella));
 
 		// Shaped as ConstructionSystem::emitClearGoals emits it: a footprint, no item.
-		const uint32_t berryId = assetRegistry.getDefNameId("TestBerry");
-		GoalTask	   clear;
+		GoalTask clear;
 		clear.type = GoalType::Clear;
 		clear.owner = GoalOwner::ConstructionGoalSystem;
 		clear.destinationEntity = site;
 		clear.clearFootprint = rectangleFootprint(bushPos - glm::vec2{2.0F, 2.0F}, bushPos + glm::vec2{2.0F, 2.0F});
 		clear.destinationPosition = clear.clearFootprint->interiorPoint();
-		clear.parentGoalId = umbrellaId;
+		clear.parentGoalId = umbrellaGoalId;
 		clear.status = GoalStatus::Available;
 		clearGoalId = goals.createGoal(std::move(clear));
-		return addHarvester(clearGoalId, sourceDefName);
+		return addClearer(sourceDefName);
 	}
 
-	/// A colonist standing at the bush with a Harvest task on `goalId`.
-	EntityID addHarvester(uint64_t goalId, const char* sourceDefName = "Flora_TestBerryBush") {
+	/// Another colonist standing at the bush, clearing it for the site's clear goal.
+	EntityID addClearer(const char* sourceDefName = "Flora_TestBerryBush") {
+		if (chains.evaluator == nullptr) {
+			chains = ecs::testing::WiredChains::of(
+				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+			);
+			EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
+		}
 		auto&		   assetRegistry = assets::AssetRegistry::Get();
-		const uint32_t berryId = assetRegistry.getDefNameId("TestBerry");
-		auto		   entity = world->createEntity();
+		const EntityID entity = addColonist(sourceDefName);
+		world->addComponent<Task>(entity, Task{});
+		const uint32_t bushId = assetRegistry.getDefNameId(sourceDefName);
+		ChainTarget	   bush;
+		bush.kind = ChainTarget::Kind::Thing;
+		bush.key = hashWorldEntity(bushPos, bushId);
+		bush.defNameId = bushId;
+		bush.item = assetRegistry.getDefNameId("TestBerry");
+		bush.position = bushPos;
+		bush.goal = bushPos + glm::vec2{1.0F, 0.0F};
+		bush.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
+		bush.claimKey = bush.key;
+		EXPECT_EQ(
+			ecs::testing::startChainAt(
+				*world, ecs::testing::shippedEntries(), entity, "clear_site", 0,
+				{.source = bush,
+				 .goal = {.goalId = clearGoalId, .rootGoalId = umbrellaGoalId},
+				 .entryKind = ChainEntryKind::Work,
+				 .work = ecs::testing::shippedEntries().findWork("clear_site")}
+			),
+			ChainRun::Running
+		);
+		return entity;
+	}
+
+	/// A colonist standing at the bush, remembering it, with no task.
+	EntityID addColonist(const char* sourceDefName) {
+		auto&	 assetRegistry = assets::AssetRegistry::Get();
+		EntityID entity = world->createEntity();
 		world->addComponent<Position>(entity, Position{bushPos + glm::vec2{1.0F, 0.0F}});
 		world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
 		world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
@@ -3702,6 +3735,15 @@ class ClearHarvestTest : public ::testing::Test {
 		Memory memory;
 		memory.rememberWorldEntity(bushPos, bushId, assetRegistry.getCapabilityMask(bushId));
 		world->addComponent<Memory>(entity, std::move(memory));
+		return entity;
+	}
+
+	/// A colonist standing at the bush with a Harvest task on `goalId`.
+	EntityID addHarvester(uint64_t goalId, const char* sourceDefName = "Flora_TestBerryBush") {
+		auto&		   assetRegistry = assets::AssetRegistry::Get();
+		const uint32_t berryId = assetRegistry.getDefNameId("TestBerry");
+		const EntityID entity = addColonist(sourceDefName);
+		const uint32_t bushId = assetRegistry.getDefNameId(sourceDefName);
 
 		Task task;
 		task.type = TaskType::Harvest;
@@ -3719,10 +3761,13 @@ class ClearHarvestTest : public ::testing::Test {
 		world->update(5.0F); // complete (durability 10 at the untrained rate)
 	}
 
-	const glm::vec2		   bushPos{10.0F, 10.0F};
-	std::unique_ptr<World> world;
-	EntityID			   site = kInvalidEntity;
-	uint64_t			   clearGoalId = 0;
+	const glm::vec2 bushPos{10.0F, 10.0F};
+	/// The shipped chains, wired into the actions by the first clearer; kept past the world.
+	ecs::testing::WiredChains chains;
+	std::unique_ptr<World>	  world;
+	EntityID				  site = kInvalidEntity;
+	uint64_t				  umbrellaGoalId = 0;
+	uint64_t				  clearGoalId = 0;
 	int					   removeCalls = 0;
 	int					   cooldownCalls = 0;
 	int					   dropCalls = 0;
@@ -3735,7 +3780,7 @@ class ClearHarvestTest : public ::testing::Test {
 // the first to complete takes it, the second finds it gone and gets nothing.
 TEST_F(ClearHarvestTest, TwoFinishersOnOneBushShareASingleYield) {
 	auto first = createClearingColonist();
-	auto second = addHarvester(clearGoalId);
+	auto second = addClearer();
 	harvest();
 
 	const uint32_t total = world->getComponent<Inventory>(first)->getQuantity("TestBerry") +

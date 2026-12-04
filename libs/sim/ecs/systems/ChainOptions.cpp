@@ -416,6 +416,7 @@ namespace ecs {
 			.builderSpots = goal.builderSpots,
 			.outline = foundation != nullptr ? &foundation->ring : nullptr,
 			.wallStands = goal.wallStands,
+			.footprint = goal.clearFootprint.has_value() ? &*goal.clearFootprint : nullptr,
 			.nowhereToStand = GoalTaskRegistry::Get().nowhereToStand(goal.id),
 		};
 		const auto* config = alive ? world.getComponent<StorageConfiguration>(goal.destinationEntity) : nullptr;
@@ -587,6 +588,19 @@ namespace ecs {
 			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
 			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
 			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle);
+			const assets::ActionEntry*		actingEntry = acting.has_value() ? &entries.actions[acting->action.index] : nullptr;
+			const assets::WorkEffect*		works = acting.has_value() ? workOf(entries, acting->action) : nullptr;
+			const std::string*				skill = !work.skill.empty()		 ? &work.skill
+												: works != nullptr			 ? &works->rate
+												: actingEntry != nullptr ? &actingEntry->skill
+																			 : nullptr;
+			const assets::QueryEntry* source = work.source.has_value() ? &entries.queries[work.source->handle.index] : nullptr;
+			const bool readsBlockers = source != nullptr && std::ranges::any_of(source->from, [](const assets::FromRow& row) {
+										   return row.source == assets::CandidateSource::GoalBlockers;
+									   });
+			const bool weighsTrip = source != nullptr && std::ranges::any_of(source->rows, [](const assets::FactRow& row) {
+										return row.kind == assets::FactRowKind::Weigh && row.fact.fact == queries::fact::kDestinationDistance;
+									});
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
@@ -595,6 +609,10 @@ namespace ecs {
 				.installs = installsIn(entries, work.chain.handle, 0),
 				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
 				.actingOn = acting.has_value() ? acting->on : std::nullopt,
+				.skill = skill != nullptr && !skill->empty() ? skill : nullptr,
+				.takesSource = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action),
+				.clearsBlockers = readsBlockers,
+				.ranksByTrip = weighsTrip,
 				.label = label,
 				.carrying = work.carrying.empty() ? label : work.carrying.c_str(),
 				.wholeLabel = !work.label.empty(),
@@ -1065,6 +1083,17 @@ namespace ecs {
 			   ActionSystem::builderSpotLeft(*world, m_constructionWorld, task);
 	}
 
+	bool AIDecisionSystem::blockerGone(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		if (task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work || !work.valid() || work.index >= workChains.size() ||
+			!workChains[work.index].clearsBlockers) {
+			return false;
+		}
+		const GoalTask*	   goal = GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId);
+		const ChainTarget& source = task.chain.source;
+		return goal == nullptr || !goal->clearFootprint.has_value() || !goal->clearFootprint->blockedBy(m_registry, source.defNameId, source.position);
+	}
+
 	const std::string* AIDecisionSystem::workCardOf(const Task& task) const {
 		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
 		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
@@ -1158,9 +1187,8 @@ namespace ecs {
 			offer.goal.quantity = std::min(offer.goal.quantity, carried);
 			offer.goal.carried = true;
 		}
-		const WorkChains&		   resolved = workChains[workIndex];
-		const assets::ActionEntry* acting = resolved.acting.valid() ? &library->actions[resolved.acting.index] : nullptr;
-		const assets::WorkEffect*  works = workOf(*library, resolved.acting);
+		const WorkChains&		  resolved = workChains[workIndex];
+		const assets::WorkEffect* works = workOf(*library, resolved.acting);
 		// A `<work>` is offered only on a target its guards let it start on, so no option is made of work its start would
 		// end at once (a teardown with no work left to undo, a site ordered demolished).
 		if (works != nullptr && resolved.actingOn.has_value() && *resolved.actingOn != assets::StepTarget::Source) {
@@ -1178,21 +1206,38 @@ namespace ecs {
 			option.targetPosition = offer.workedAt;
 			option.distanceToTarget = glm::distance(decision.position.value, *offer.workedAt);
 		}
-		// Scored with the colonist's level in the skill its acting action works at: its `<work>`'s, else its duration's.
-		const std::string* skillName = works != nullptr ? &works->rate : acting != nullptr ? &acting->skill : nullptr;
-		if (skillName != nullptr && !skillName->empty()) {
-			const SkillBonus skill = SkillBonus::of(world->getComponent<Skills>(decision.entity), *skillName);
+		if (resolved.skill != nullptr) {
+			const SkillBonus skill = SkillBonus::of(world->getComponent<Skills>(decision.entity), *resolved.skill);
 			option.skillLevel = skill.level;
 			option.skillBonus = skill.bonus;
 		}
 		option.chainGoalId = goal.id;
+		option.namesSource = work.source.has_value();
 		option.reason = carriesThing ? resolved.carrying : resolved.label;
 		option.wholeReason = carriesThing ? resolved.wholeCarrying : resolved.wholeLabel;
 		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
 		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
 		offerChain(decision, std::move(offer), option, goal.id, trace);
+		if (chainOffers.back().knowsNoSource) {
+			trace.options.pop_back();
+			chainOffers.pop_back();
+			return;
+		}
 		if (item != 0 && !work.sourceCarried) {
 			sizeWorkOption(decision, item, trace.options.back(), chainOffers.back());
+		}
+		if (const ChainOffer& offered = chainOffers.back(); offered.heldAhead.has_value()) {
+			EvaluatedOption held = trace.options.back();
+			held.status = OptionStatus::Reserved;
+			held.reservedBy = offered.heldAheadBy;
+			held.targetDefNameId = offered.heldAhead->defNameId;
+			held.targetPosition = offered.heldAhead->position;
+			held.targetReachable = false;
+			held.sourceKey = 0;
+			const bool trip = resolved.ranksByTrip && offered.destination.resolved();
+			held.distanceToTarget = glm::distance(decision.position.value, offered.heldAhead->position) +
+									(trip ? glm::distance(offered.heldAhead->position, offered.destination.position) : 0.0F);
+			trace.options.push_back(std::move(held));
 		}
 	}
 
@@ -1271,6 +1316,17 @@ namespace ecs {
 		}
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
+		// The source a work entry's take cuts is none of a creature's without the tool its cut needs: colonists never
+		// fetch tools.
+		const auto holdsTool = [&](uint32_t definition) {
+			const assets::AssetDefinition* source = m_registry.getDefinitionById(definition);
+			return source == nullptr || !source->capabilities.harvestable.has_value() ||
+				   inventoryHoldsToolType(decision.inventory, m_registry, source->capabilities.harvestable->requiredToolType);
+		};
+		const assets::WorkEntry* work = offer.work.valid() ? &library->work[offer.work.index] : nullptr;
+		if (work != nullptr && work->source.has_value() && work->source->handle == query && workChains[offer.work.index].takesSource) {
+			request.gate = queries::DefinitionGate::of(holdsTool);
+		}
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
 			.chunks = m_chunkManager,
@@ -1331,8 +1387,16 @@ namespace ecs {
 			const uint8_t			   kinds = workChains[offer.work.index].claimsOnSource;
 			const queries::QueryResult picked =
 				askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keptKey(running.source), keptSpot, std::nullopt);
+			offer.knowsNoSource = workChains[offer.work.index].takesSource &&
+								  (picked.outcome == queries::QueryOutcome::NothingKnown || picked.outcome == queries::QueryOutcome::AllExcluded);
 			if (!takeQueryPick(picked, offer.source, option)) {
 				return;
+			}
+			// A remembered thing another holds ahead of the pick is shown, as a hand-written work group shows it; a builder
+			// spot reads Reserved only while every one is held.
+			if (picked.reserved.has_value() && picked.reserved->kind == queries::CandidateKind::Thing) {
+				offer.heldAhead = picked.reserved;
+				offer.heldAheadBy = picked.reservedBy;
 			}
 			// A refused pick gives way to the next candidate the query ranks that is not refused, as a `go`'s query does; the
 			// query is asked again, keeping every survivor and nothing kept, only when the pick is refused.
@@ -1486,6 +1550,12 @@ namespace ecs {
 		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::StorageContainer ? first.key : 0U;
 		option.targetIsPlace = first.kind == ChainTarget::Kind::Place;
 		option.distanceToTarget = glm::distance(decision.position.value, offer.workedAt.value_or(structurePlace.value_or(first.position)));
+		// Work whose source query ranks its sources by the whole trip, to the source and on to the goal's destination, and
+		// which walks first to that source, is as far as that whole trip.
+		if (offer.work.valid() && workChains[offer.work.index].ranksByTrip && reached.go != nullptr &&
+			reached.go->to == assets::StepTarget::Source && offer.destination.resolved()) {
+			option.distanceToTarget += glm::distance(first.position, offer.destination.position);
+		}
 	}
 
 	AIDecisionSystem::Arrival AIDecisionSystem::reconsiderOnArrival(EntityID entity) {

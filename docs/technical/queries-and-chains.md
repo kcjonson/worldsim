@@ -904,6 +904,7 @@ A `<from>` row names one source of candidates, and a query may have several:
 | `<from place="grid" spacing="s" radius="r"/>` | points on a grid of spacing `s` around the creature out to `r`, walkable and joined to it |
 | `<from goal="destination"/>` | the destination of the goal the work serves: a storage container, a station, a blueprint, a creature |
 | `<from goal="spots"/>` | the places the goal is worked from: the builder spots of its foundation, each at its stand point; else the sides of a wall its builders may stand on, each at its stand point; else its destination's nearest walkable point ([Builder spots and station slots](#builder-spots-and-station-slots)) |
+| `<from goal="blockers"/>` | what stands on a site clear's footprint, whatever it yields: remembered harvestables inside the footprint, and those the site's last scan found reaching over its edge from outside ([Build-site clear](./task-claims.md#build-site-clear)). Only the memory cells under the footprint's box, and each reacher's, are opened. A blocker is not passed over for regrowing, since the clear removes it whatever it would give |
 
 In a work entry's queries, an item argument may be `goal`, the item the option is for
 ([A work entry](#a-work-entry)).
@@ -913,7 +914,7 @@ A definition-scoped fact of a harvestable reads the definition of its yield, so 
 
 Every query also passes over, without rows of its own, what the decision already passes over: a target
 with a route verdict ([AI behavior](../design/game-systems/colonists/ai-behavior.md#what-a-colonist-can-get-to)),
-a source that is regrowing or exhausted, a target not joined to the creature on the nav mesh, a
+a source that is regrowing (a goal's blocker excepted) or exhausted, a target not joined to the creature on the nav mesh, a
 packaged storage container as a source or destination, and a target claims take against the creature
 ([Claims and the query](#claims-and-the-query)).
 
@@ -972,6 +973,7 @@ low-mood behavior's roll multiplier can read what its query weighed.
 | `built_by_self` | item | 0 or 1 | the creature built it |
 | `flammable` | definition | 0 or 1 | the thing burns |
 | `colony_stock` | definition | 0 and up | how many of this definition the colony knows it holds |
+| `destination_distance` | item | 0 m and up | straight-line metres from the candidate to the destination of the goal the work serves, so `distance` and this weighed alike rank by the whole trip; 0 outside work |
 
 Context goes into facts, not branching. Eggs in the morning is a `meal` tag on the egg's definition and
 one fact, `fits_meal_time`; no query asks what hour it is.
@@ -1448,6 +1450,8 @@ per goal, item, and work entry to every colony member.
   thing; `card` is the colonist card's text while its chain runs. Left out, the option reads as its category's label
   and its target, and the card as any work chain's.
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
+- `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
+  performs.
 - `<category>` declares a category, its label, its default order, and `canDisable`. A colony member's
   work settings name categories and work entries.
 
@@ -1709,7 +1713,7 @@ left to hold it to. The chain's id is the work entry's, `build`, the name the `w
 |---|---|---|---|
 | `deconstruct` | deconstruct | `committed_work` | go to the structure's nearest walkable point; `deconstruct`; no claim |
 | `place_packaged` | place_packaged | `opportunistic_work` | `have item` the packaged thing, fetched by go to it and `pickup_packaged` with `claims="use"`; go to its placement target; `place_packaged`. A carrier who selects anything else sets it down still packaged, off any site |
-| `clear_site` | clear | `committed_work` | go to the blocker; `clear` with `claims="use"` |
+| `clear_site` | clear | `committed_work` | go to the blocker, the source its query picks; `clear` with `claims="use"` |
 
 The placement ships in `assets/config/work/placing.xml`, in the `hauling` category:
 
@@ -1745,6 +1749,38 @@ The teardown ships in `assets/config/work/deconstructing.xml`, in the `construct
   </chain>
 </colonyWork>
 ```
+
+The site clear ships in `assets/config/work/clearing.xml`, in the `construction` category:
+
+```xml
+<colonyWork>
+  <work id="clear_site" goal="clear" category="construction" rung="committed_work" skill="Farming"
+        label="Clearing {} from build site" card="Harvesting">
+    <source query="blocker"/>
+    <chain id="clear_site"/>
+  </work>
+  <chain id="clear_site">
+    <go to="source"/>
+    <do action="clear" claims="use"/>
+  </chain>
+  <query id="blocker">
+    <from goal="blockers"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
+  </query>
+</colonyWork>
+```
+
+The blockers rank by the whole trip, to the blocker and on to the clear goal's destination, a point inside the
+footprint, and a work option whose source query weighs `destination_distance` and whose chain walks first to that source
+is as far as that whole trip. A source a take cuts is gated on the tool its cut names (the query request's definition gate), so a
+colonist without the axe is offered no clear of a tree, and a work entry whose source query knows of no source, none
+remembered or every one gated out, offers no option and leaves no row. A remembered thing another holds that ranks ahead
+of the pick shows beside the option as a Reserved row of its own; a builder spot does not. The label's `{}` names the
+source the query picked, for an entry with a source query. A clear whose blocker no longer stands on the goal's footprint,
+or whose goal is gone, is not held against lower rungs by the rule that keeps a running chain no option names: nothing is
+left to clear there. The cut's yield lands as any cut's does, and what he cannot carry drops just outside the footprint;
+a take toward a goal that wants no item finds nothing it carries already taken.
 
 A structure the chain walks to is worked from the nearest point a creature stands on: its own place where that is walkable
 (a built wall's line reads as clear ground, and the route asked for it ends beside the wall, a built door's in its doorway),
@@ -2794,6 +2830,26 @@ Made in building the build chain, where colonists differ from before:
 - 2026-12-04: The log and the dev tools name the running action by its entry id, `build`; before, `Build`.
 - 2026-12-04: A build option's spot is chosen when the option is offered, so a build the selection never reaches reads no source when no spot serves the colonist; before, a spot was chosen only for the option the selection reached, and one it did not reach read available.
 - 2026-12-04: A builder walking to his spot whose stand point the mesh stops giving or he stops reaching, the spot itself unmoved, with no other spot of the site serving him, keeps walking against lower rungs by the rule that keeps a running chain no option names, and works the site from where that walk ends; before, he let the site go at his next decision.
+
+Made in building the site clear chain, each matching what colonists did before:
+
+- 2026-12-04: The site clear entry `clear_site` is in the `construction` category, on `committed_work`, rises with its goal's age, scores with Farming, and reads "Clearing {} from build site", `{}` the blocker by its label, and on the card "Harvesting"; its action `clear` reads "Harvest" on the action line and is timed at Harvesting.
+- 2026-12-04: A work entry may name the skill its option scores with (`skill`); left out, it scores with the skill of the first action its chain performs.
+- 2026-12-04: `<from goal="blockers"/>` gives what stands on a site clear's footprint, inside it or reaching over its edge, opening only the memory cells under the footprint's box and each reacher's; a blocker is not passed over for regrowing.
+- 2026-12-04: The fact `destination_distance` is a candidate's distance to the goal's destination, so the blockers rank by the whole trip; a work option whose source query weighs it and whose chain walks first to that source is as far as that whole trip.
+- 2026-12-04: The source a work entry's take cuts is gated on the tool its cut names; a work entry whose take cuts its source, and whose source query knows of none he could cut, offers no option and leaves no row.
+- 2026-12-04: A remembered thing another holds that ranks ahead of a work option's pick shows beside the option as a Reserved row of its own.
+- 2026-12-04: A work entry with a source query names the source it picked in its label's `{}`.
+- 2026-12-04: A clear whose blocker no longer stands on its goal's footprint, or whose goal is gone, is not held against lower rungs, so a clearer walking to a tree the outline was cut back from, or whose site was cancelled, lets it go at his next decision.
+- 2026-12-04: A take toward a goal that wants no item finds nothing it carries already taken, so a clearer whose arms are full of an earlier clear's wood still cuts.
+
+Made in building the site clear chain, where colonists differ from before:
+
+- 2026-12-04: A clearer's details dialog reads the decision's text ("Clearing Oak from build site") on the walk as at the tree, as every chain serving no need does; the hand-written clear read "Going to resource" and "Harvesting".
+- 2026-12-04: A clear tied with a hand-written option on every term of the ranking ranks after it; before, the tie went by the goal's id mixed with the blocker's key against the other option's id. Two blockers whose trips both pass the distance factor's farthest distance still rank by trip; before, they tied on score and went by that mixed id.
+- 2026-12-04: The log and the dev tools name the running action by its entry id, `clear`; before, `Harvest`.
+- 2026-12-04: The blocker a clearer walks to is kept while it survives; before, it held only the in-progress margin over another blocker of the site he came to know nearer.
+- 2026-12-04: A clear whose start is refused at the tree (the tree gone from his memory, the tool lost) decides again at the interval; before, he decided again at once.
 
 Choices made in writing this document, not put to the owner:
 
