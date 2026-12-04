@@ -101,7 +101,9 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <optional>
+#include <random>
 #include <span>
 #include <unordered_set>
 #include <vector>
@@ -291,6 +293,9 @@ namespace ecs::test {
 				AIDecisionSystem::RouteFailure::NoKnownWay
 			);
 		}
+
+		/// A copy of the decision's seeded generator as it stands, to foresee what its queries will draw.
+		std::mt19937 decisionGenerator() { return world->getSystem<AIDecisionSystem>().m_rng; }
 
 		/// The AI update count verdicts age on, as failRoute stamps them.
 		std::uint64_t aiTick() { return world->getSystem<AIDecisionSystem>().m_tick; }
@@ -5298,6 +5303,55 @@ namespace ecs::test {
 		}
 		EXPECT_TRUE(walking) << "still parked " << kTicksAfterMesh << " ticks after the mesh landed (\"" << task->reason
 							 << "\")";
+	}
+
+	// Every point one decision's wander draws is passed over (each holds a route verdict here), so he holds; the batch
+	// records no wait, so the next decision from the same spot draws a fresh batch and he wanders.
+	TEST_F(AIDecisionFirstMeshTest, AWanderBatchPassedOverRecordsNoWait) {
+		const auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 1);
+		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
+		nav->finishPendingBuilds();
+
+		std::mt19937 foreseen = decisionGenerator();
+		const auto	 unitDraw = [&foreseen] { return static_cast<float>(foreseen() >> 8) * (1.0F / 16777216.0F); };
+		auto&		 memo = *world->getComponent<SourceReachMemo>(colonist);
+		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(colonist)->beliefVersion};
+		for (int draw = 0; draw < 6; ++draw) {
+			const float angle = unitDraw() * 2.0F * std::numbers::pi_v<float>;
+			const float distance = 2.4F + unitDraw() * (8.0F - 2.4F);
+			memo.recordVerdict(hashWorldEntity(glm::vec2{std::cos(angle) * distance, std::sin(angle) * distance}, 0), now, aiTick());
+		}
+
+		world->update(kTick);
+		ASSERT_FALSE(getTask(colonist)->isActive()) << "every drawn point was passed over";
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_FALSE(shippedChains.evaluator->waits(colonist)) << "a drawn batch records no wait";
+#endif
+		for (int i = 0; i < kTicksAfterMesh && !wandering(colonist); ++i) {
+			world->update(kTick);
+		}
+		EXPECT_TRUE(wandering(colonist)) << "a fresh batch from the same spot";
+	}
+
+	// The hold decides on the interval, but a need turning critical wakes it at once: food in his pack is eaten the next
+	// frame, not after the interval.
+	TEST_F(AIDecisionFirstMeshTest, ANeedTurningCriticalWakesTheHoldAtOnce) {
+		const auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		world->getComponent<Inventory>(colonist)->addItem("Berry", 2);
+		withholdChunks();
+
+		world->update(kTick);
+		ASSERT_FALSE(nav->hasMesh());
+		ASSERT_FALSE(getTask(colonist)->isActive()) << "he holds";
+		world->update(kTick);
+		ASSERT_FALSE(getTask(colonist)->isActive()) << "the hold waits for the interval";
+
+		setNeedValue(colonist, NeedType::Hunger, 5.0F);
+		world->update(kTick);
+		EXPECT_TRUE(running(colonist, "human/eat_from_pack")) << "the critical need decided at once";
 	}
 
 	// A wander's route that finds no known way leaves no verdict on its point, which is drawn afresh at every decision

@@ -680,7 +680,6 @@ with no hand-written predecessor, enjoying nature among them. Each block below i
   </chain>
   <query id="wander_point" pick="weighted">
     <from place="around" minRadius="2.4" radius="8" count="6"/>
-    <exclude fact="distance" above="8"/>
   </query>
 </behavior>
 ```
@@ -1020,8 +1019,8 @@ A query picks in one of two ways, stated on the entry.
   same pick.
 
 A weighted query draws from a set, so it cannot stop at the first winner. It must exclude `distance`
-above a bound, which keeps the set small, and it draws from at most the 16 best candidates. One that
-does not bound distance is a load error.
+above a bound, which keeps the set small, unless every one of its `<from>` rows is `place="around"`, whose radius
+is the bound; and it draws from at most the 16 best candidates. One that does not bound distance is a load error.
 
 ### Creatures differ through facts, traits, and their behaviors
 
@@ -2636,11 +2635,15 @@ Made in building the eating chains, where colonists differ from before:
 Made in building the wandering chain, each matching what colonists did before:
 
 - 2026-12-04: `wander_point` draws up to six points (`count="6"`), the hand-written wander's one try and five more, where the example had one.
+- 2026-12-04: A query whose every `<from>` row is `place="around"` is bounded by the rows' radius, so it needs no `distance` exclusion: measured back from rounded world coordinates, a point on the radius could read just over it and be lost, taking another draw.
 - 2026-12-04: A weighted query of alike candidates from one `place="around"` row, asked for no alternates, stops drawing at the first point that survives: the same generator, the same draw order and count per try as before, and points equal to before to float rounding.
 - 2026-12-04: A drawn point's disc fit is ground joined to the creature where its disc stands clear of built walls (`discFitsAt`), not the walkable test at eight points round its rim.
 - 2026-12-04: An idle row walking to a drawn place is not offered while a nav system has no mesh, scores 0, and is no option when no drawn point fits.
 - 2026-12-04: A walking wander decides every frame and keeps its point without asking nav; one whose route failed or waits on ground still to be meshed draws a fresh point, and a failed point leaves no verdict.
-- 2026-12-04: The hold with no option reads "Waiting for the area to settle".
+- 2026-12-04: The hold with no option reads "Waiting for the area to settle", and a need newly critical wakes it at once, as it wakes any task waiting on the interval.
+- 2026-12-04: An idle row is a wander only when every `<from>` row of its first `go`'s query draws points around the creature; one that can also give a fixed target (a `here` fallback, a remembered thing) runs by the ordinary rules.
+- 2026-12-04: A query that draws points around the creature records no wait: another draw is other points, so a batch passed over says nothing of the next.
+- 2026-12-04: A `go` that is its chain's last step is walked to the movement's arrival, at its start as on the way.
 - 2026-12-04: A walk a chain ends with ends where the movement does, not within reach of its point.
 - 2026-12-04: The wandering row gives the option's text "All needs satisfied" (`label`) and the card's "Wandering" (`card`).
 

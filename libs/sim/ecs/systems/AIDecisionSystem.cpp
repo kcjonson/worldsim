@@ -2357,34 +2357,37 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::shouldReEvaluate(const Task& task, const NeedsComponent& needs, bool movementTargetActive) {
-		// Always re-evaluate if no active task, at the interval when a start refused.
+		// Always re-evaluate if no active task, at the interval when a start refused or he holds with no option; a need
+		// newly critical still decides at once (below).
 		if (!task.isActive()) {
-			return !task.decideAtInterval || task.timeSinceEvaluation >= kReEvalInterval;
-		}
+			if (!task.decideAtInterval || task.timeSinceEvaluation >= kReEvalInterval) {
+				return true;
+			}
+		} else {
+			// Re-evaluate if task has arrived (completed movement)
+			// Note: We still re-evaluate even with action in progress to update DecisionTrace for UI
+			// The actual task switch decision is made AFTER re-evaluation based on priority gap
+			if (task.state == TaskState::Arrived) {
+				return true;
+			}
 
-		// Re-evaluate if task has arrived (completed movement)
-		// Note: We still re-evaluate even with action in progress to update DecisionTrace for UI
-		// The actual task switch decision is made AFTER re-evaluation based on priority gap
-		if (task.state == TaskState::Arrived) {
-			return true;
-		}
+			// Nav has stopped the colonist: no believed route to its target (a wander point or work
+			// site across water, or a route the freshly-built mesh invalidated). Decide once at once so it
+			// picks a reachable target instead of standing frozen. Until a route is found again, every later
+			// failure (the picks that decision and the next make) waits for the interval below.
+			if (task.navState == NavState::CantFindWayTo && !task.routeFailureDecided) {
+				return true;
+			}
 
-		// Nav has stopped the colonist: no believed route to its target (a wander point or work
-		// site across water, or a route the freshly-built mesh invalidated). Decide once at once so it
-		// picks a reachable target instead of standing frozen. Until a route is found again, every later
-		// failure (the picks that decision and the next make) waits for the interval below.
-		if (task.navState == NavState::CantFindWayTo && !task.routeFailureDecided) {
-			return true;
-		}
+			// Re-evaluate periodically
+			if (task.timeSinceEvaluation >= kReEvalInterval) {
+				return true;
+			}
 
-		// Re-evaluate periodically
-		if (task.timeSinceEvaluation >= kReEvalInterval) {
-			return true;
-		}
-
-		// Its item has nowhere to stand: the task is dropped at once (rotatable-placed-items 12).
-		if (servesNowhereToStand(*world, task)) {
-			return true;
+			// Its item has nowhere to stand: the task is dropped at once (rotatable-placed-items 12).
+			if (servesNowhereToStand(*world, task)) {
+				return true;
+			}
 		}
 
 		// A need crossing into critical decides at once (critical_need interrupts every lower rung); one that

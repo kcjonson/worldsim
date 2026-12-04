@@ -293,9 +293,7 @@ namespace ecs {
 		if (go == nullptr || !go->query.has_value()) {
 			return false;
 		}
-		return std::ranges::any_of(library.queries[go->query->handle.index].from, [](const assets::FromRow& row) {
-			return row.source == assets::CandidateSource::PlaceAround;
-		});
+		return library.queries[go->query->handle.index].drawsOnlyAround();
 	}
 
 	bool chainMatches(const ChainOffer& offer, const Task& task) {

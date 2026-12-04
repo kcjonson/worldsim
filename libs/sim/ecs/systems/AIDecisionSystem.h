@@ -360,7 +360,7 @@ struct ChainOffer {
 /// option once its query picks another. A chain past its take of the goal's item is also the carry-in of its goods to the same root and destination.
 [[nodiscard]] bool chainMatches(const ChainOffer& offer, const Task& task);
 
-/// The chain's first step is a `go` whose query draws its places around the creature (`place="around"`).
+/// The chain's first step is a `go` whose query draws every candidate around the creature (QueryEntry::drawsOnlyAround).
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
 /// The goal a query of work for `goal` and `item` reads: its id, destination, the destination's priority for the item,

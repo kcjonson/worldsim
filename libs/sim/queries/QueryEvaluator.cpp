@@ -319,8 +319,7 @@ namespace queries {
 		// With no weigh or prefer row every candidate of a weighted pick is as likely as another, so a query drawing them
 		// from one `around` row takes the first point that survives and draws no more.
 		plan.drawsToFirstSurvivor =
-			entry.pick == assets::QueryPick::Weighted && plan.sources.size() == 1 &&
-			plan.sources.front().source == assets::CandidateSource::PlaceAround && !plan.sources.front().fallback &&
+			entry.pick == assets::QueryPick::Weighted && entry.drawsOnlyAround() && entry.from.size() == 1 && !entry.from.front().fallback &&
 			std::ranges::none_of(plan.rows, [](const FactRowPlan& row) { return row.kind != assets::FactRowKind::Exclude; });
 		return plan;
 	}
@@ -1441,6 +1440,8 @@ namespace queries {
 			if (world.generator == nullptr || counting) {
 				return;
 			}
+			// Another draw is other points, so a batch passed over is no reason to wait: nothing it read stamps the next.
+			waitable = false;
 			for (int index = 0; index < source.count; ++index) {
 				const float		angle = unitDraw(*world.generator) * 2.0F * std::numbers::pi_v<float>;
 				const float		distance = source.minRadius + unitDraw(*world.generator) * (source.radius - source.minRadius);

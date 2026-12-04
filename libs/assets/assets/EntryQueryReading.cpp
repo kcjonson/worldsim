@@ -178,7 +178,7 @@ namespace assets::entry_loading {
 			if (entry.from.empty()) {
 				failAt(label + " has no <from> row, so it has no candidates");
 			}
-			if (entry.pick == QueryPick::Weighted && !boundsDistance(entry, FactRowKind::Exclude)) {
+			if (entry.pick == QueryPick::Weighted && !boundsDistance(entry, FactRowKind::Exclude) && !entry.drawsOnlyAround()) {
 				failAt(label + " picks weighted but excludes no distance above a bound, so its draw has no bound");
 			}
 		}

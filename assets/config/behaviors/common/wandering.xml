@@ -7,9 +7,9 @@
     <go query="wander_point"/>
   </chain>
 
-  <!-- A point 2.4 to 8 m off, drawn up to six times until his disc fits on ground joined to him. -->
+  <!-- A point 2.4 to 8 m off, drawn up to six times until his disc fits on ground joined to him; the radius bounds
+       the draw. -->
   <query id="wander_point" pick="weighted">
     <from place="around" minRadius="2.4" radius="8" count="6"/>
-    <exclude fact="distance" above="8"/>
   </query>
 </behavior>
