@@ -1288,7 +1288,7 @@ TEST(ConstructionValidator, SharedEdgeThatAnglesAwayOk) {
 	EXPECT_TRUE(validator.validateRing(angled).ok());
 }
 
-// --- Foundation Add / Subtract (G3) ---------------------------------------
+// --- Foundation Modify ----------------------------------------------------
 
 namespace {
 
@@ -1300,9 +1300,14 @@ namespace {
 		return std::abs(geometry::signedAreaSquareMeters(ring));
 	}
 
+	// A 6 m by 4 m bump out of the 10 m square's right side, the addition most cases draw.
+	const std::vector<Vec2> kRightBump{{10.0F, 2.0F}, {14.0F, 2.0F}, {14.0F, 8.0F}, {10.0F, 8.0F}};
+	// A 3 m by 4 m corner cut from the square's bottom right.
+	const std::vector<Vec2> kCornerCut{{7.0F, 0.0F}, {7.0F, 4.0F}, {10.0F, 4.0F}};
+
 } // namespace
 
-class FoundationEditValidation : public ::testing::Test {
+class FoundationModifyValidation : public ::testing::Test {
   protected:
 	void SetUp() override {
 		ConstructionRegistry::Get().clear();
@@ -1313,8 +1318,8 @@ class FoundationEditValidation : public ::testing::Test {
 	}
 	void TearDown() override { ConstructionRegistry::Get().clear(); }
 
-	FoundationEditResult edit(const std::vector<Vec2>& drawn, FoundationEditMode mode) const {
-		return ConstructionValidator(cfg, world).validateFoundationEdit(target, drawn, mode, &blueprint);
+	FoundationModifyResult modify(const std::vector<Vec2>& chain, bool subtract) const {
+		return ConstructionValidator(cfg, world).validateModify(target, chain, subtract, &blueprint);
 	}
 
 	ConstraintConfig		cfg = defaults();
@@ -1323,124 +1328,161 @@ class FoundationEditValidation : public ::testing::Test {
 	ecs::StructureBlueprint blueprint; // the target's mirror: fresh, so editable
 };
 
-TEST_F(FoundationEditValidation, BlueprintAddUnionsInPlace) {
-	const auto r = edit(rect(8.0F, 2.0F, 14.0F, 8.0F), FoundationEditMode::Add);
+TEST_F(FoundationModifyValidation, ABlueprintAdditionGrowsTheOutlineByThePiece) {
+	const auto r = modify(kRightBump, false);
 	ASSERT_TRUE(r.ok()) << validationReason(r.validation.code);
 	EXPECT_NEAR(areaOf(r.outline), 124.0, 1e-6);
-	EXPECT_TRUE(r.extension.empty());
-	// A blueprint Add checks the whole drawing (the added part may be several pieces).
-	EXPECT_NEAR(areaOf(r.buildsOn), 36.0, 1e-6);
+	EXPECT_NEAR(areaOf(r.piece), 24.0, 1e-6) << "the only new ground";
+	EXPECT_EQ(r.targetRing.size(), 6U) << "both ends inserted";
 }
 
-TEST_F(FoundationEditValidation, BlueprintSubtractCarvesNotch) {
-	const auto r = edit(rect(7.0F, -2.0F, 12.0F, 4.0F), FoundationEditMode::Subtract);
+TEST_F(FoundationModifyValidation, ABlueprintCutKeepsTheLargerPart) {
+	const auto r = modify(kCornerCut, true);
 	ASSERT_TRUE(r.ok()) << validationReason(r.validation.code);
 	EXPECT_NEAR(areaOf(r.outline), 88.0, 1e-6);
+	EXPECT_NEAR(areaOf(r.piece), 12.0, 1e-6);
 }
 
-TEST_F(FoundationEditValidation, DeliveredBlueprintRejected) {
+TEST_F(FoundationModifyValidation, ADeliveredBlueprintIsRefusedEitherWay) {
 	blueprint.delivered = {{"Wood", 1}};
-	EXPECT_EQ(edit(rect(8.0F, 2.0F, 14.0F, 8.0F), FoundationEditMode::Add).validation.code, ValidationCode::EditMaterialsDelivered);
-	EXPECT_EQ(edit(rect(7.0F, -2.0F, 12.0F, 4.0F), FoundationEditMode::Subtract).validation.code, ValidationCode::EditMaterialsDelivered);
+	EXPECT_EQ(modify(kRightBump, false).validation.code, ValidationCode::EditMaterialsDelivered);
+	EXPECT_EQ(modify(kCornerCut, true).validation.code, ValidationCode::EditMaterialsDelivered);
+	EXPECT_EQ(validationReason(ValidationCode::EditMaterialsDelivered), "materials already delivered");
 }
 
-TEST_F(FoundationEditValidation, FoundationMarkedForDemolitionRejected) {
+TEST_F(FoundationModifyValidation, AFoundationMarkedForDemolitionIsRefused) {
 	blueprint.demolishing = true;
-	EXPECT_EQ(edit(rect(7.0F, -2.0F, 12.0F, 4.0F), FoundationEditMode::Subtract).validation.code, ValidationCode::BeingDemolished);
+	EXPECT_EQ(modify(kCornerCut, true).validation.code, ValidationCode::BeingDemolished);
 
 	// A built one too: an extension made now would hold the teardown open.
 	world.setState(target, FoundationState::Built);
 	blueprint.phase = ecs::StructureBlueprint::BuildPhase::Complete;
-	EXPECT_EQ(edit(rect(8.0F, 2.0F, 14.0F, 8.0F), FoundationEditMode::Add).validation.code, ValidationCode::BeingDemolished);
+	EXPECT_EQ(modify(kRightBump, false).validation.code, ValidationCode::BeingDemolished);
 	blueprint.demolishing = false;
-	EXPECT_TRUE(edit(rect(8.0F, 2.0F, 14.0F, 8.0F), FoundationEditMode::Add).ok());
+	EXPECT_TRUE(modify(kRightBump, false).ok());
 }
 
-TEST_F(FoundationEditValidation, BuiltSubtractRejected) {
+TEST_F(FoundationModifyValidation, ABuiltCutIsRefusedForNow) {
 	world.setState(target, FoundationState::Built);
-	EXPECT_EQ(edit(rect(7.0F, -2.0F, 12.0F, 4.0F), FoundationEditMode::Subtract).validation.code, ValidationCode::BuiltNeverShrinks);
+	EXPECT_EQ(modify(kCornerCut, true).validation.code, ValidationCode::BuiltCannotBeCutYet);
+	EXPECT_EQ(validationReason(ValidationCode::BuiltCannotBeCutYet), "built foundations can't be cut yet");
+	EXPECT_EQ(ConstructionValidator(cfg, world).validateModifyTarget(target, true, &blueprint).code, ValidationCode::BuiltCannotBeCutYet)
+		<< "the state alone refuses it, before any chain";
 }
 
-TEST_F(FoundationEditValidation, BuiltAddYieldsExtensionOfTheAddedRegionOnly) {
+// The extension is the piece alone. With the chain's ends inserted into the target's ring first, the
+// two share their stretch exactly and the merge gives the outline the validation judged.
+TEST_F(FoundationModifyValidation, ABuiltAdditionIsAnExtensionThatMergesIntoTheOutline) {
 	world.setState(target, FoundationState::Built);
-	const auto r = edit(rect(8.0F, 2.0F, 14.0F, 8.0F), FoundationEditMode::Add);
+	const auto r = modify(kRightBump, false);
 	ASSERT_TRUE(r.ok()) << validationReason(r.validation.code);
-	EXPECT_NEAR(areaOf(r.extension), 24.0, 1e-6);
+	EXPECT_NEAR(areaOf(r.piece), 24.0, 1e-6);
 	EXPECT_NEAR(areaOf(r.outline), 124.0, 1e-6);
-	// Only the extension is new ground; the built footprint is not re-checked.
-	EXPECT_EQ(r.buildsOn, r.extension);
-	EXPECT_TRUE(world.commitExtension(target, r.extension).ok());
+
+	ASSERT_EQ(world.reshapeFoundation(target, r.targetRing), CommitStatus::Ok);
+	const auto extension = world.commitExtension(target, r.piece);
+	ASSERT_TRUE(extension.ok());
+	world.setState(extension.id, FoundationState::Built);
+	ASSERT_EQ(world.mergeExtension(extension.id), CommitStatus::Ok);
+	EXPECT_NEAR(world.areaSquareMeters(target), 124.0, 1e-3);
 }
 
-TEST_F(FoundationEditValidation, BuiltAddSharingAnEdgeExtendsByTheWholeDrawing) {
+TEST_F(FoundationModifyValidation, ABuiltAdditionFromCornerToCornerExtendsByTheWholePiece) {
 	world.setState(target, FoundationState::Built);
-	const auto r = edit(rect(10.0F, 0.0F, 14.0F, 10.0F), FoundationEditMode::Add);
+	const auto r = modify({{10.0F, 0.0F}, {14.0F, 0.0F}, {14.0F, 10.0F}, {10.0F, 10.0F}}, false);
 	ASSERT_TRUE(r.ok()) << validationReason(r.validation.code);
-	EXPECT_NEAR(areaOf(r.extension), 40.0, 1e-6);
+	EXPECT_NEAR(areaOf(r.piece), 40.0, 1e-6);
 	EXPECT_NEAR(areaOf(r.outline), 140.0, 1e-6);
 }
 
-TEST_F(FoundationEditValidation, SecondAddWhileExtensionPendingRejected) {
+TEST_F(FoundationModifyValidation, ASecondAdditionWhileAnExtensionIsPendingIsRefused) {
 	world.setState(target, FoundationState::Built);
-	const auto first = edit(rect(8.0F, 2.0F, 14.0F, 8.0F), FoundationEditMode::Add);
+	const auto first = modify(kRightBump, false);
 	ASSERT_TRUE(first.ok());
-	const auto ext = world.commitExtension(target, first.extension);
-	ASSERT_TRUE(ext.ok());
+	ASSERT_EQ(world.reshapeFoundation(target, first.targetRing), CommitStatus::Ok);
+	const auto extension = world.commitExtension(target, first.piece);
+	ASSERT_TRUE(extension.ok());
 
-	EXPECT_EQ(edit(rect(2.0F, 8.0F, 8.0F, 14.0F), FoundationEditMode::Add).validation.code, ValidationCode::ExtensionPending);
+	EXPECT_EQ(
+		modify({{2.0F, 10.0F}, {2.0F, 14.0F}, {8.0F, 14.0F}, {8.0F, 10.0F}}, false).validation.code, ValidationCode::ExtensionPending
+	);
 	const auto onExtension =
-		ConstructionValidator(cfg, world).validateFoundationEdit(ext.id, rect(12.0F, 2.0F, 16.0F, 8.0F), FoundationEditMode::Add, &blueprint);
+		ConstructionValidator(cfg, world)
+			.validateModify(extension.id, {{14.0F, 3.0F}, {16.0F, 3.0F}, {16.0F, 7.0F}, {14.0F, 7.0F}}, false, &blueprint);
 	EXPECT_EQ(onExtension.validation.code, ValidationCode::ExtensionNotEditable);
 }
 
-TEST_F(FoundationEditValidation, BooleanFailuresMapToReasons) {
-	EXPECT_EQ(edit(rect(20.0F, 20.0F, 25.0F, 25.0F), FoundationEditMode::Add).validation.code, ValidationCode::EditDisjoint);
-	EXPECT_EQ(edit(rect(2.0F, 2.0F, 5.0F, 5.0F), FoundationEditMode::Add).validation.code, ValidationCode::EditNothingToAdd);
-	EXPECT_EQ(edit(rect(3.0F, 3.0F, 6.0F, 6.0F), FoundationEditMode::Subtract).validation.code, ValidationCode::EditCutsHole);
-	EXPECT_EQ(edit(rect(4.0F, -2.0F, 6.0F, 12.0F), FoundationEditMode::Subtract).validation.code, ValidationCode::EditSplits);
-	EXPECT_EQ(edit(rect(-1.0F, -1.0F, 11.0F, 11.0F), FoundationEditMode::Subtract).validation.code, ValidationCode::EditConsumes);
-	EXPECT_EQ(edit(rect(20.0F, 20.0F, 25.0F, 25.0F), FoundationEditMode::Subtract).validation.code, ValidationCode::EditNothingToRemove);
-	EXPECT_EQ(edit(rect(10.0F, 10.0F, 14.0F, 14.0F), FoundationEditMode::Add).validation.code, ValidationCode::EditPinch);
+TEST_F(FoundationModifyValidation, AChainMustAttachAtTwoPoints) {
+	EXPECT_EQ(
+		modify({{10.5F, 2.0F}, {14.0F, 2.0F}, {14.0F, 8.0F}, {10.0F, 8.0F}}, false).validation.code, ValidationCode::ModifyStartOffEdge
+	);
+	EXPECT_EQ(
+		modify({{10.0F, 5.0F}, {13.0F, 3.0F}, {13.0F, 7.0F}, {10.0F, 5.0F}}, false).validation.code, ValidationCode::ModifyAttachAtTwoPoints
+	) << "a single point";
+	EXPECT_EQ(
+		modify(
+			{{10.0F, 1.0F}, {13.0F, 1.0F}, {13.0F, 3.0F}, {10.0F, 3.0F}, {10.0F, 6.0F}, {13.0F, 6.0F}, {13.0F, 8.0F}, {10.0F, 8.0F}}, false
+		)
+			.validation.code,
+		ValidationCode::ModifyAttachAtTwoPoints
+	) << "along two stretches";
+	EXPECT_EQ(
+		modify({{10.0F, 2.0F}, {14.0F, 2.0F}, {8.0F, 6.0F}, {10.0F, 8.0F}}, false).validation.code, ValidationCode::ModifyAttachAtTwoPoints
+	) << "crossing the outline";
+	EXPECT_EQ(validationReason(ValidationCode::ModifyAttachAtTwoPoints), "must attach to the foundation at two points");
+	EXPECT_EQ(validationReason(ValidationCode::ModifyStartOffEdge), "start on the foundation's edge");
 }
 
-TEST_F(FoundationEditValidation, BuiltAddRegionMustBeOnePiece) {
-	world.setState(target, FoundationState::Built);
-	EXPECT_EQ(edit(rect(-2.0F, -2.0F, 12.0F, 12.0F), FoundationEditMode::Add).validation.code, ValidationCode::ExtensionWrapsAround);
-	EXPECT_EQ(edit(rect(-3.0F, 4.0F, 13.0F, 6.0F), FoundationEditMode::Add).validation.code, ValidationCode::ExtensionSplits);
+TEST_F(FoundationModifyValidation, TheSideTheChainRunsOnMustMatchTheMode) {
+	EXPECT_EQ(modify(kCornerCut, false).validation.code, ValidationCode::ModifyAddFromInside);
+	EXPECT_EQ(modify(kRightBump, true).validation.code, ValidationCode::ModifyCutFromOutside);
+	EXPECT_EQ(validationReason(ValidationCode::ModifyAddFromInside), "must attach to the foundation from outside");
+	EXPECT_EQ(validationReason(ValidationCode::ModifyCutFromOutside), "must attach to the foundation from inside");
 }
 
-TEST_F(FoundationEditValidation, OutlineChecksIgnoreTargetButNotOthers) {
+TEST_F(FoundationModifyValidation, OutlineChecksIgnoreTheTargetButNotOthers) {
 	ASSERT_TRUE(world.commitFoundation(rect(12.0F, 0.0F, 16.0F, 10.0F), "Wood").ok());
-	EXPECT_EQ(edit(rect(8.0F, 2.0F, 14.0F, 8.0F), FoundationEditMode::Add).validation.code, ValidationCode::OverlapsExisting);
-	EXPECT_EQ(edit(rect(8.0F, 2.0F, 11.5F, 8.0F), FoundationEditMode::Add).validation.code, ValidationCode::TooCloseToFoundation);
-	EXPECT_TRUE(edit(rect(8.0F, 2.0F, 12.0F, 8.0F), FoundationEditMode::Add).ok());
+	EXPECT_EQ(modify(kRightBump, false).validation.code, ValidationCode::OverlapsExisting);
+	EXPECT_EQ(
+		modify({{10.0F, 2.0F}, {11.5F, 2.0F}, {11.5F, 8.0F}, {10.0F, 8.0F}}, false).validation.code, ValidationCode::TooCloseToFoundation
+	);
+	EXPECT_TRUE(modify({{10.0F, 2.0F}, {12.0F, 2.0F}, {12.0F, 8.0F}, {10.0F, 8.0F}}, false).ok());
 }
 
-TEST_F(FoundationEditValidation, OutlineMustKeepShapeConstraints) {
+TEST_F(FoundationModifyValidation, TheOutlineMustKeepTheShapeConstraints) {
 	// A 0.6 m tongue: its two long edges sit closer than the 1 m edge clearance.
-	EXPECT_EQ(edit(rect(8.0F, 4.0F, 14.0F, 4.6F), FoundationEditMode::Add).validation.code, ValidationCode::EdgeClearanceTooSmall);
+	EXPECT_EQ(
+		modify({{10.0F, 4.0F}, {14.0F, 4.0F}, {14.0F, 4.6F}, {10.0F, 4.6F}}, false).validation.code, ValidationCode::EdgeClearanceTooSmall
+	);
 }
 
-TEST_F(FoundationEditValidation, SubtractMayNotCutUnderAWall) {
+TEST_F(FoundationModifyValidation, ACutMayNotCutUnderAWall) {
 	// Standard Wood is 0.2 m thick: the centerline sits 5 cm above the notch, but
 	// the lower face of the band dips into it.
 	const auto wall = world.commitSegment(mm(7.5F, 6.05F), mm(9.5F, 6.05F), "Wood", "Standard", target, world.version());
 	ASSERT_TRUE(wall.ok());
-	EXPECT_EQ(edit(rect(7.0F, -2.0F, 12.0F, 6.0F), FoundationEditMode::Subtract).validation.code, ValidationCode::EditUnderWall);
-	EXPECT_TRUE(edit(rect(7.0F, -2.0F, 12.0F, 5.0F), FoundationEditMode::Subtract).ok());
+	EXPECT_EQ(modify({{7.0F, 0.0F}, {7.0F, 6.0F}, {10.0F, 6.0F}}, true).validation.code, ValidationCode::EditUnderWall);
+	EXPECT_TRUE(modify({{7.0F, 0.0F}, {7.0F, 5.0F}, {10.0F, 5.0F}}, true).ok());
+	EXPECT_EQ(validationReason(ValidationCode::EditUnderWall), "would cut under a wall");
 }
 
-TEST(ConstructionValidator, EditPointJudgesOnlyTheCutter) {
-	ConstraintConfig	  cfg = defaults();
-	ConstructionWorld	  world;
-	ConstructionValidator validator(cfg, world);
-	// A 10 degree corner is fine for a cutter (validatePoint would reject it)...
-	const std::vector<Vec2> chain = {{0.0F, 0.0F}, {10.0F, 0.0F}};
-	const Vec2				sharp{0.15F, 1.7F};
+TEST_F(FoundationModifyValidation, APointJudgesTheChainNotItsCorners) {
+	const ConstructionValidator validator(cfg, world);
+	EXPECT_EQ(validator.validateModifyPoint(target, {}, {10.5F, 2.0F}).code, ValidationCode::ModifyStartOffEdge);
+	EXPECT_TRUE(validator.validateModifyPoint(target, {}, {10.0F, 2.0F}).ok());
+
+	// A 9 degree corner is fine on the chain (validatePoint would reject it); the outline judges corners.
+	const std::vector<Vec2> chain = {{10.0F, 2.0F}, {14.0F, 2.0F}};
+	const Vec2				sharp{10.3F, 2.6F};
 	EXPECT_EQ(validator.validatePoint(chain, sharp).code, ValidationCode::AngleTooSharp);
-	EXPECT_TRUE(validator.validateEditPoint(chain, sharp).ok());
-	// ...but it must stay a simple polygon with spaced vertices.
-	const std::vector<Vec2> zig = {{0.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 5.0F}};
-	EXPECT_EQ(validator.validateEditPoint(zig, {5.0F, -3.0F}).code, ValidationCode::SelfIntersects);
-	EXPECT_EQ(validator.validateEditPoint(zig, {10.2F, 5.1F}).code, ValidationCode::VerticesTooClose);
+	EXPECT_TRUE(validator.validateModifyPoint(target, chain, sharp).ok());
+
+	// Back across the outline, the chain would meet it a third time.
+	EXPECT_EQ(validator.validateModifyPoint(target, chain, {8.0F, 5.0F}).code, ValidationCode::ModifyAttachAtTwoPoints);
+	// It must stay a simple chain with spaced points.
+	const std::vector<Vec2> bend = {{10.0F, 2.0F}, {14.0F, 2.0F}, {14.0F, 6.0F}};
+	EXPECT_EQ(validator.validateModifyPoint(target, bend, {12.0F, 0.0F}).code, ValidationCode::SelfIntersects);
+	EXPECT_EQ(validator.validateModifyPoint(target, bend, {14.2F, 6.1F}).code, ValidationCode::VerticesTooClose);
+	// A point back on the outline finishes the chain; validateModify judges it.
+	EXPECT_TRUE(validator.validateModifyPoint(target, {{10.0F, 2.0F}, {14.0F, 2.0F}, {14.0F, 8.0F}}, {10.0F, 8.0F}).ok());
 }

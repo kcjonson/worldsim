@@ -136,69 +136,48 @@ TEST(ConstructionWorldTests, AllowsVertexAdjacentFoundation) {
 }
 
 // ============================================================================
-// Editing: add / subtract / remove
+// Editing: reshape / remove
 // ============================================================================
 
-TEST(ConstructionWorldTests, AddExtendsRingAndBumpsVersion) {
+TEST(ConstructionWorldTests, ReshapeGrowsTheRingAndBumpsVersion) {
 	ConstructionWorld world;
 	CommitResult	  base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
 	ASSERT_TRUE(base.ok());
 
 	const std::uint64_t before = world.version();
-	const float			areaBefore = world.areaSquareMeters(base.id);
-
-	// Addend shares the x=4000 edge; union is a single 4x8 m rectangle.
-	EXPECT_EQ(world.addToFoundation(base.id, box(4000, 0, 8000, 4000)), CommitStatus::Ok);
+	EXPECT_EQ(world.reshapeFoundation(base.id, box(0, 0, 8000, 4000)), CommitStatus::Ok);
 	EXPECT_GT(world.version(), before);
-	EXPECT_GT(world.areaSquareMeters(base.id), areaBefore);
 	EXPECT_FLOAT_EQ(world.areaSquareMeters(base.id), 32.0F);
 }
 
-TEST(ConstructionWorldTests, SubtractShrinksRingAndBumpsVersion) {
+TEST(ConstructionWorldTests, ReshapeShrinksTheRingAndNormalizesItsWinding) {
 	ConstructionWorld world;
 	CommitResult	  base = world.commitFoundation(box(0, 0, 8000, 4000), "wood");
 	ASSERT_TRUE(base.ok());
 
-	const std::uint64_t before = world.version();
-	const float			areaBefore = world.areaSquareMeters(base.id);
-
-	// Carve the right half off; the cut crosses the boundary, remainder is one
-	// simple rectangle.
-	EXPECT_EQ(world.subtractFromFoundation(base.id, box(4000, 0, 8000, 4000)), CommitStatus::Ok);
-	EXPECT_GT(world.version(), before);
-	EXPECT_LT(world.areaSquareMeters(base.id), areaBefore);
+	const Ring notched{{0, 0}, {0, 4000}, {8000, 4000}, {8000, 0}, {6000, 0}, {6000, 2000}, {2000, 2000}, {2000, 0}};
+	EXPECT_EQ(world.reshapeFoundation(base.id, notched), CommitStatus::Ok);
+	EXPECT_FLOAT_EQ(world.areaSquareMeters(base.id), 24.0F);
+	EXPECT_GT(geometry::signedAreaDoubled(world.get(base.id)->ring).sign(), 0) << "stored counter-clockwise";
 }
 
-TEST(ConstructionWorldTests, SubtractInteriorHoleRejected) {
+TEST(ConstructionWorldTests, ReshapeThatCrossesItselfOrOverlapsAnotherIsRejectedAndLeavesTheRing) {
 	ConstructionWorld world;
-	CommitResult	  base = world.commitFoundation(box(0, 0, 10000, 10000), "wood");
+	CommitResult	  base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
 	ASSERT_TRUE(base.ok());
+	ASSERT_TRUE(world.commitFoundation(box(6000, 0, 10000, 4000), "wood").ok());
 
 	const Ring			before = world.get(base.id)->ring;
 	const std::uint64_t versionBefore = world.version();
-
-	// A region strictly interior to the foundation would carve an enclosed hole.
-	CommitStatus status = world.subtractFromFoundation(base.id, box(3000, 3000, 7000, 7000));
-	EXPECT_EQ(status, CommitStatus::BooleanResultHasHole);
-	// Ring unchanged and no version bump on rejection (reject, don't repair).
+	EXPECT_EQ(world.reshapeFoundation(base.id, Ring{{0, 0}, {4000, 4000}, {4000, 0}, {0, 4000}}), CommitStatus::NotSimple);
+	EXPECT_EQ(world.reshapeFoundation(base.id, box(0, 0, 8000, 4000)), CommitStatus::OverlapsExisting);
 	EXPECT_EQ(world.get(base.id)->ring, before);
 	EXPECT_EQ(world.version(), versionBefore);
 }
 
-TEST(ConstructionWorldTests, SubtractConsumingFoundationRejected) {
+TEST(ConstructionWorldTests, ReshapeOfAnUnknownFoundationIsRejected) {
 	ConstructionWorld world;
-	CommitResult	  base = world.commitFoundation(box(0, 0, 4000, 4000), "wood");
-	ASSERT_TRUE(base.ok());
-
-	// Subtrahend fully covers the foundation: nothing would remain.
-	CommitStatus status = world.subtractFromFoundation(base.id, box(-1000, -1000, 5000, 5000));
-	EXPECT_EQ(status, CommitStatus::BooleanConsumesInput);
-}
-
-TEST(ConstructionWorldTests, EditOnUnknownFoundationRejected) {
-	ConstructionWorld world;
-	EXPECT_EQ(world.addToFoundation(999, box(0, 0, 1000, 1000)), CommitStatus::UnknownFoundation);
-	EXPECT_EQ(world.subtractFromFoundation(999, box(0, 0, 1000, 1000)), CommitStatus::UnknownFoundation);
+	EXPECT_EQ(world.reshapeFoundation(999, box(0, 0, 1000, 1000)), CommitStatus::UnknownFoundation);
 }
 
 TEST(ConstructionWorldTests, RemoveFoundation) {
@@ -961,7 +940,7 @@ TEST(ConstructionWorldExtensionTests, PlacementOrderIsTheVersionAPlacementBegan)
 	before = world.version();
 	const CommitResult shed = world.commitFoundation(box(0, 10000, 3000, 13000), "Wood");
 	EXPECT_EQ(world.get(shed.id)->placementOrder, before);
-	ASSERT_EQ(world.addToFoundation(shed.id, box(3000, 10000, 5000, 13000)), CommitStatus::Ok);
+	ASSERT_EQ(world.reshapeFoundation(shed.id, box(0, 10000, 5000, 13000)), CommitStatus::Ok);
 	EXPECT_EQ(world.get(shed.id)->placementOrder, before);
 	world.setState(ext.id, FoundationState::Built);
 	ASSERT_EQ(world.mergeExtension(ext.id), CommitStatus::Ok);

@@ -9,6 +9,7 @@
 
 #include <boolean/RingBoolean.h>
 #include <offset/WallOffset.h>
+#include <polygon/ChainSplice.h>
 #include <polygon/Polygon.h>
 #include <predicates/Predicates.h>
 
@@ -168,53 +169,6 @@ namespace construction {
 			return true;
 		}
 
-		ValidationCode editFailureCode(geometry::BooleanStatus status, FoundationEditMode mode) {
-			const bool add = mode == FoundationEditMode::Add;
-			switch (status) {
-				case geometry::BooleanStatus::Ok:
-					return ValidationCode::Ok;
-				case geometry::BooleanStatus::InvalidInput:
-					return ValidationCode::SelfIntersects;
-				case geometry::BooleanStatus::Disjoint:
-					return ValidationCode::EditDisjoint;
-				case geometry::BooleanStatus::PinchVertex:
-					return ValidationCode::EditPinch;
-				case geometry::BooleanStatus::ResultHasHole:
-					return add ? ValidationCode::EditEnclosesHole : ValidationCode::EditCutsHole;
-				case geometry::BooleanStatus::ResultSplits:
-					return ValidationCode::EditSplits;
-				case geometry::BooleanStatus::ConsumesInput:
-					return ValidationCode::EditConsumes;
-				case geometry::BooleanStatus::NoEffect:
-					return add ? ValidationCode::EditNothingToAdd : ValidationCode::EditNothingToRemove;
-			}
-			return ValidationCode::SelfIntersects;
-		}
-
-		// Failures of (drawn minus target), the region a built Add turns into an
-		// extension blueprint.
-		ValidationCode extensionFailureCode(geometry::BooleanStatus status) {
-			switch (status) {
-				case geometry::BooleanStatus::ResultHasHole:
-					return ValidationCode::ExtensionWrapsAround;
-				case geometry::BooleanStatus::ResultSplits:
-					return ValidationCode::ExtensionSplits;
-				case geometry::BooleanStatus::ConsumesInput:
-				case geometry::BooleanStatus::NoEffect:
-					return ValidationCode::EditNothingToAdd;
-				case geometry::BooleanStatus::PinchVertex:
-					return ValidationCode::EditPinch;
-				case geometry::BooleanStatus::Disjoint:
-					return ValidationCode::EditDisjoint;
-				case geometry::BooleanStatus::Ok:
-					return ValidationCode::Ok;
-				case geometry::BooleanStatus::InvalidInput:
-					return ValidationCode::SelfIntersects;
-			}
-			return ValidationCode::SelfIntersects;
-		}
-
-
 		// A span meeting an opening's wall at a sine below this is never far: a shallow wedge trims a band much
 		// further than a square one, so the cheap exit is not taken and the trial split decides.
 		constexpr double kFarExitMinSine = 0.2;
@@ -361,32 +315,20 @@ namespace construction {
 				return "no foundation";
 			case ValidationCode::EditMaterialsDelivered:
 				return "materials already delivered";
-			case ValidationCode::BuiltNeverShrinks:
-				return "built foundations never shrink";
+			case ValidationCode::BuiltCannotBeCutYet:
+				return "built foundations can't be cut yet";
 			case ValidationCode::ExtensionPending:
 				return "finish the pending extension first";
 			case ValidationCode::ExtensionNotEditable:
 				return "cancel the extension to reshape it";
-			case ValidationCode::EditDisjoint:
-				return "must touch the foundation";
-			case ValidationCode::EditPinch:
-				return "shapes meet at a single point";
-			case ValidationCode::EditEnclosesHole:
-				return "would enclose a hole";
-			case ValidationCode::EditCutsHole:
-				return "can't cut a hole";
-			case ValidationCode::EditSplits:
-				return "would split the foundation";
-			case ValidationCode::EditConsumes:
-				return "would remove the whole foundation";
-			case ValidationCode::EditNothingToAdd:
-				return "nothing to add";
-			case ValidationCode::EditNothingToRemove:
-				return "nothing to remove";
-			case ValidationCode::ExtensionSplits:
-				return "addition must be one piece";
-			case ValidationCode::ExtensionWrapsAround:
-				return "addition can't wrap around";
+			case ValidationCode::ModifyStartOffEdge:
+				return "start on the foundation's edge";
+			case ValidationCode::ModifyAttachAtTwoPoints:
+				return "must attach to the foundation at two points";
+			case ValidationCode::ModifyAddFromInside:
+				return "must attach to the foundation from outside";
+			case ValidationCode::ModifyCutFromOutside:
+				return "must attach to the foundation from inside";
 			case ValidationCode::EditUnderWall:
 				return "would cut under a wall";
 			case ValidationCode::BeingDemolished:
@@ -579,12 +521,49 @@ namespace construction {
 		return {};
 	}
 
-	// --- Foundation Add / Subtract -------------------------------------------
+	// --- Foundation Modify ----------------------------------------------------
 
-	ValidationResult
-	ConstructionValidator::validateEditPoint(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate) const {
+	ValidationResult ConstructionValidator::validateModifyTarget(
+		FoundationId				   targetId,
+		bool						   subtract,
+		const ecs::StructureBlueprint* targetBlueprint
+	) const {
+		const Foundation* target = world_->get(targetId);
+		if (target == nullptr) {
+			return {ValidationCode::FoundationNotFound, 0, 0, 0.0};
+		}
+		if (target->mergeTarget != kInvalidFoundation) {
+			return {ValidationCode::ExtensionNotEditable, 0, 0, 0.0};
+		}
+		if (targetBlueprint != nullptr && targetBlueprint->demolishing) {
+			return {ValidationCode::BeingDemolished, 0, 0, 0.0};
+		}
+		if (target->state == FoundationState::Built) {
+			if (subtract) {
+				return {ValidationCode::BuiltCannotBeCutYet, 0, 0, 0.0};
+			}
+			if (world_->pendingExtensionOf(targetId) != kInvalidFoundation) {
+				return {ValidationCode::ExtensionPending, 0, 0, 0.0};
+			}
+		} else if (targetBlueprint == nullptr || !targetBlueprint->shapeEditable()) {
+			return {ValidationCode::EditMaterialsDelivered, 0, 0, 0.0};
+		}
+		return {};
+	}
+
+	ValidationResult ConstructionValidator::validateModifyPoint(
+		FoundationId						   targetId,
+		const std::vector<::Foundation::Vec2>& points,
+		::Foundation::Vec2					   candidate
+	) const {
+		const Foundation* target = world_->get(targetId);
+		if (target == nullptr) {
+			return {ValidationCode::FoundationNotFound, 0, 0, 0.0};
+		}
+		const geometry::Vec2i64 candidateMm = geometry::quantize(candidate);
 		if (points.empty()) {
-			return {};
+			return geometry::pointOnOutline(target->ring, candidateMm) ? ValidationResult{}
+																	   : ValidationResult{ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
 		}
 
 		std::vector<::Foundation::Vec2> chain = points;
@@ -592,109 +571,74 @@ namespace construction {
 		if (static_cast<int>(chain.size()) > constraints_->maxPoints) {
 			return {ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())};
 		}
-
 		const geometry::Ring   ring = quantizeRing(chain);
 		const ValidationResult spacing = checkSpacing(ring, /*closed=*/false);
-		return spacing.ok() ? checkSimple(ring, /*closed=*/false) : spacing;
+		if (!spacing.ok()) {
+			return spacing;
+		}
+		// A chain back on its first point attaches at one point, which validateModify names.
+		if (geometry::pointOnOutline(target->ring, candidateMm)) {
+			return {};
+		}
+		const ValidationResult simple = checkSimple(ring, /*closed=*/false);
+		if (!simple.ok()) {
+			return simple;
+		}
+		const geometry::ChainProgress progress = geometry::followChain(target->ring, ring);
+		if (progress.status == geometry::ChainSpliceStatus::StartOffOutline) {
+			return {ValidationCode::ModifyStartOffEdge, 0, 0, 0.0};
+		}
+		return progress.ok() ? ValidationResult{} : ValidationResult{ValidationCode::ModifyAttachAtTwoPoints, chain.size() - 1, 0, 0.0};
 	}
 
-	FoundationEditResult ConstructionValidator::validateFoundationEdit(
+	FoundationModifyResult ConstructionValidator::validateModify(
 		FoundationId						   targetId,
-		const std::vector<::Foundation::Vec2>& drawn,
-		FoundationEditMode					   mode,
+		const std::vector<::Foundation::Vec2>& chain,
+		bool								   subtract,
 		const ecs::StructureBlueprint*		   targetBlueprint
 	) const {
-		auto reject = [](ValidationResult validation) {
-			FoundationEditResult result;
+		auto reject = [subtract](ValidationResult validation) {
+			FoundationModifyResult result;
 			result.validation = validation;
+			result.subtract = subtract;
 			return result;
 		};
 		auto rejectCode = [&reject](ValidationCode code) { return reject({code, 0, 0, 0.0}); };
 
-		const Foundation* target = world_->get(targetId);
-		if (target == nullptr) {
-			return rejectCode(ValidationCode::FoundationNotFound);
+		const ValidationResult state = validateModifyTarget(targetId, subtract, targetBlueprint);
+		if (!state.ok()) {
+			return reject(state);
 		}
-		if (target->mergeTarget != kInvalidFoundation) {
-			return rejectCode(ValidationCode::ExtensionNotEditable);
+		if (chain.size() < 2) {
+			return reject({ValidationCode::TooFewPoints, 0, 0, static_cast<double>(chain.size())});
 		}
-		if (targetBlueprint != nullptr && targetBlueprint->demolishing) {
-			return rejectCode(ValidationCode::BeingDemolished);
-		}
-		const bool built = target->state == FoundationState::Built;
-		if (built) {
-			if (mode == FoundationEditMode::Subtract) {
-				return rejectCode(ValidationCode::BuiltNeverShrinks);
-			}
-			if (world_->pendingExtensionOf(targetId) != kInvalidFoundation) {
-				return rejectCode(ValidationCode::ExtensionPending);
-			}
-		} else if (targetBlueprint == nullptr || !targetBlueprint->shapeEditable()) {
-			return rejectCode(ValidationCode::EditMaterialsDelivered);
+		if (static_cast<int>(chain.size()) > constraints_->maxPoints) {
+			return reject({ValidationCode::TooManyPoints, chain.size() - 1, 0, static_cast<double>(chain.size())});
 		}
 
-		// The drawn polygon only has to be a usable cutter; the outline carries the
-		// foundation rules.
-		if (drawn.size() < 3) {
-			return reject({ValidationCode::TooFewPoints, 0, 0, static_cast<double>(drawn.size())});
+		const Foundation*			target = world_->get(targetId);
+		const geometry::ChainSplice splice = geometry::spliceChain(target->ring, quantizeRing(chain));
+		if (splice.status == geometry::ChainSpliceStatus::StartOffOutline) {
+			return rejectCode(ValidationCode::ModifyStartOffEdge);
 		}
-		if (static_cast<int>(drawn.size()) > constraints_->maxPoints) {
-			return reject({ValidationCode::TooManyPoints, drawn.size() - 1, 0, static_cast<double>(drawn.size())});
+		if (!splice.ok()) {
+			return rejectCode(ValidationCode::ModifyAttachAtTwoPoints);
 		}
-		geometry::Ring		   cutter = quantizeRing(drawn);
-		const ValidationResult spacing = checkSpacing(cutter, /*closed=*/true);
-		if (!spacing.ok()) {
-			return reject(spacing);
+		if (!subtract && splice.side == geometry::ChainSide::Inside) {
+			return rejectCode(ValidationCode::ModifyAddFromInside);
 		}
-		const ValidationResult simple = checkSimple(cutter, /*closed=*/true);
-		if (!simple.ok()) {
-			return reject(simple);
-		}
-		geometry::ensureCounterClockwise(cutter);
-
-		FoundationEditResult result;
-		if (mode == FoundationEditMode::Add) {
-			geometry::BooleanResult merged = geometry::unionRings(target->ring, cutter);
-			if (!merged.ok()) {
-				return rejectCode(editFailureCode(merged.status, mode));
-			}
-			if (geometry::signedAreaDoubled(merged.ring) <= geometry::signedAreaDoubled(target->ring)) {
-				return rejectCode(ValidationCode::EditNothingToAdd);
-			}
-			if (built) {
-				// The extension is only what the drawing adds; judge the outline its
-				// merge will actually produce, so validation and merge agree exactly.
-				geometry::BooleanResult added = geometry::subtractRings(cutter, target->ring);
-				if (added.status == geometry::BooleanStatus::NoEffect) {
-					added = {geometry::BooleanStatus::Ok, cutter}; // shares only an edge: all of it is new
-				}
-				if (!added.ok()) {
-					return rejectCode(extensionFailureCode(added.status));
-				}
-				merged = geometry::unionRings(target->ring, added.ring);
-				if (!merged.ok()) {
-					return rejectCode(editFailureCode(merged.status, mode));
-				}
-				result.extension = std::move(added.ring);
-				result.buildsOn = result.extension;
-			} else {
-				result.buildsOn = cutter;
-			}
-			result.outline = std::move(merged.ring);
-		} else {
-			geometry::BooleanResult remainder = geometry::subtractRings(target->ring, cutter);
-			if (!remainder.ok()) {
-				return rejectCode(editFailureCode(remainder.status, mode));
-			}
-			result.outline = std::move(remainder.ring);
+		if (subtract && splice.side == geometry::ChainSide::Outside) {
+			return rejectCode(ValidationCode::ModifyCutFromOutside);
 		}
 
-		result.validation = checkOutline(result.outline, targetId);
+		FoundationModifyResult result;
+		result.subtract = subtract;
+		result.validation = checkOutline(splice.outline, targetId);
 		if (!result.validation.ok()) {
 			return reject(result.validation);
 		}
 
-		if (mode == FoundationEditMode::Subtract) {
+		if (subtract) {
 			const auto& registry = assets::ConstructionRegistry::Get();
 			for (const WallSegment& s : world_->segments()) {
 				if (s.hostFoundation != targetId) {
@@ -707,12 +651,15 @@ namespace construction {
 				}
 				const auto*		   preset = registry.getThicknessPreset(s.material, s.thicknessPreset);
 				const std::int64_t half = preset != nullptr ? preset->halfThicknessMm : 0;
-				if (!bandContainedInRing(v0->pos, v1->pos, half, result.outline)) {
+				if (!bandContainedInRing(v0->pos, v1->pos, half, splice.outline)) {
 					return rejectCode(ValidationCode::EditUnderWall);
 				}
 			}
 		}
 
+		result.targetRing = splice.ring;
+		result.outline = splice.outline;
+		result.piece = splice.piece;
 		return result;
 	}
 

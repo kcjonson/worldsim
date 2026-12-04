@@ -23,12 +23,6 @@ namespace construction {
 					return CommitStatus::BooleanPinchVertex;
 				case geometry::BooleanStatus::ResultHasHole:
 					return CommitStatus::BooleanResultHasHole;
-				case geometry::BooleanStatus::ResultSplits:
-					return CommitStatus::BooleanResultSplits;
-				case geometry::BooleanStatus::ConsumesInput:
-					return CommitStatus::BooleanConsumesInput;
-				case geometry::BooleanStatus::NoEffect:
-					return CommitStatus::BooleanNoEffect;
 			}
 			return CommitStatus::BooleanInvalidInput;
 		}
@@ -123,47 +117,16 @@ namespace construction {
 		return commitFoundation(std::move(ring), std::move(material));
 	}
 
-	CommitStatus ConstructionWorld::addToFoundation(FoundationId id, const geometry::Ring& addend) {
+	CommitStatus ConstructionWorld::reshapeFoundation(FoundationId id, geometry::Ring ring) {
 		Foundation* foundation = find(id);
 		if (foundation == nullptr) {
 			return CommitStatus::UnknownFoundation;
 		}
-
-		geometry::BooleanResult result = geometry::unionRings(foundation->ring, addend);
-		if (!result.ok()) {
-			return translateBooleanStatus(result.status);
-		}
-
-		// Re-validate the merged outline against the structural invariants and
-		// the other foundations. The booleaned ring is already simple and CCW,
-		// but the overlap check must still run against the rest of the store.
-		const CommitStatus status = validateStructure(result.ring, id);
+		const CommitStatus status = validateStructure(ring, id);
 		if (status != CommitStatus::Ok) {
 			return status;
 		}
-
-		foundation->ring = std::move(result.ring);
-		++version_;
-		return CommitStatus::Ok;
-	}
-
-	CommitStatus ConstructionWorld::subtractFromFoundation(FoundationId id, const geometry::Ring& subtrahend) {
-		Foundation* foundation = find(id);
-		if (foundation == nullptr) {
-			return CommitStatus::UnknownFoundation;
-		}
-
-		geometry::BooleanResult result = geometry::subtractRings(foundation->ring, subtrahend);
-		if (!result.ok()) {
-			return translateBooleanStatus(result.status);
-		}
-
-		const CommitStatus status = validateStructure(result.ring, id);
-		if (status != CommitStatus::Ok) {
-			return status;
-		}
-
-		foundation->ring = std::move(result.ring);
+		foundation->ring = std::move(ring);
 		++version_;
 		return CommitStatus::Ok;
 	}

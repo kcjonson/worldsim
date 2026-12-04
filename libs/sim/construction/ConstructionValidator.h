@@ -87,25 +87,19 @@ namespace construction {
 		// Foundation clearance: another foundation is closer than pathing clearance
 		// without touching it (snapped edge-to-edge is the only legal small gap).
 		TooCloseToFoundation,
-		// Foundation Add / Subtract codes (Epic G3). Shape, area, overlap, and
-		// clearance failures of the resulting outline reuse the codes above.
-		FoundationNotFound,		// edit target is not in the world
-		EditMaterialsDelivered, // blueprint already has material delivered or work done
-		BuiltNeverShrinks,		// subtract on a built foundation
-		ExtensionPending,		// built target already has an unmerged extension
-		ExtensionNotEditable,	// the target is itself a pending extension
-		EditDisjoint,			// the drawn region doesn't touch the target
-		EditPinch,				// the shapes meet at a single point
-		EditEnclosesHole,		// add: the result would enclose a hole
-		EditCutsHole,			// subtract: the region sits strictly inside, cutting a hole
-		EditSplits,				// subtract: the result would be two pieces
-		EditConsumes,			// subtract: nothing of the foundation would remain
-		EditNothingToAdd,		// add: the region lies inside the foundation
-		EditNothingToRemove,	// subtract: the region misses the foundation's interior
-		ExtensionSplits,		// built add: the added region would be two separate pieces
-		ExtensionWrapsAround,	// built add: the added region would ring the foundation
-		EditUnderWall,			// subtract: a hosted wall's footprint would leave the remainder
-		BeingDemolished,		// the target is marked for demolition
+		// Foundation Modify codes. Shape, area, overlap, and clearance failures of
+		// the resulting outline reuse the codes above.
+		FoundationNotFound,		 // the target is not in the world
+		EditMaterialsDelivered,	 // blueprint already has material delivered or work done
+		BuiltCannotBeCutYet,	 // a cut on a built foundation
+		ExtensionPending,		 // built target already has an unmerged extension
+		ExtensionNotEditable,	 // the target is itself a pending extension
+		ModifyStartOffEdge,		 // the chain's first point is off the target's outline
+		ModifyAttachAtTwoPoints, // the chain meets the outline anywhere but its two ends, or at one point
+		ModifyAddFromInside,	 // an addition drawn inside the target
+		ModifyCutFromOutside,	 // a cut drawn outside the target
+		EditUnderWall,			 // cut: a hosted wall's footprint would leave the remainder
+		BeingDemolished,		 // the target is marked for demolition
 	};
 
 	// Tolerance on an opening's margin shortfall when it is revalidated after a trial split: the split rescales t in
@@ -127,27 +121,18 @@ namespace construction {
 		[[nodiscard]] bool ok() const { return code == ValidationCode::Ok; }
 	};
 
-	enum class FoundationEditMode {
-		Add,
-		Subtract,
-	};
-
-	// Outcome of validateFoundationEdit. `outline` is the target's ring after the
-	// edit (merged or remainder, CCW integer mm), the shape the validation judged.
-	// `extension` is set only for an Add onto a Built foundation: the added region
-	// that becomes the extension blueprint (ConstructionWorld::commitExtension).
-	// `buildsOn` is set for every Add: the ground the caller checks for
-	// buildability. For a built target that is the extension alone, the only new
-	// ground (the target was judged when it was placed, and its walls and floor
-	// are no business of this edit). For a blueprint target it is the whole drawn
-	// polygon: the added part of an in-place Add may be several pieces, which no
-	// single ring can hold, and the rest lies on the blueprint's own footprint.
-	// All three are empty when the edit is rejected.
-	struct FoundationEditResult {
+	// Outcome of validateModify, its rings CCW integer mm and empty when it is
+	// refused (geometry::spliceChain). `targetRing` is the target's outline with the
+	// chain's two ends inserted as corners. `outline` is the target's outline after
+	// the edit, the shape the validation judged. `piece` is the region added (an
+	// addition: on a built target the extension blueprint, and for either target the
+	// only new ground to check) or the region removed (a cut).
+	struct FoundationModifyResult {
 		ValidationResult validation;
+		bool			 subtract = false;
+		geometry::Ring	 targetRing;
 		geometry::Ring	 outline;
-		geometry::Ring	 extension;
-		geometry::Ring	 buildsOn;
+		geometry::Ring	 piece;
 
 		[[nodiscard]] bool ok() const { return validation.ok(); }
 	};
@@ -182,36 +167,42 @@ namespace construction {
 		// against every constraint including area and overlap. Used to gate commit.
 		[[nodiscard]] ValidationResult validateRing(const std::vector<::Foundation::Vec2>& ring) const;
 
-		// --- Foundation Add / Subtract (Epic G3) ------------------------------
+		// --- Foundation Modify -----------------------------------------------
 
-		// Live per-point check while drawing an Add/Subtract region. The drawn
-		// polygon is a cutter, not a foundation, so only what the boolean needs
-		// applies to it: the point cap, vertex spacing, and a simple open chain.
-		// Corner angle, edge clearance, area, overlap, and clearance to other
-		// foundations are judged on the resulting outline by validateFoundationEdit.
-		[[nodiscard]] ValidationResult validateEditPoint(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate) const;
-
-		// Validate editing foundation `target` with the closed drawn polygon `drawn`
-		// (world meters). `targetBlueprint` is the target's ECS mirror (null when it
+		// Whether foundation `target` takes an addition (or with `subtract`, a cut) at
+		// all, from its state alone. `targetBlueprint` is its ECS mirror (null when it
 		// has none): topology alone can't see deliveries, work, or a demolish order.
-		// Rules (design "Editing: Modify"):
-		//   - Marked for demolition (either state): both rejected. An extension made
-		//     now would hold the teardown open without being part of it.
-		//   - Blueprint + editable (StructureBlueprint::shapeEditable): Add unions in
-		//     place, Subtract carves in place.
-		//   - Blueprint + materials delivered or worked: both rejected.
-		//   - Built: Subtract rejected (built foundations never shrink); Add yields an
-		//     extension (drawn minus target) whose merge is the outline, rejected
-		//     while another extension is pending.
-		//   - A pending extension is not itself editable.
-		// The resulting outline must pass every closed-foundation constraint (shape,
+		//   - A pending extension is not itself modified.
+		//   - Marked for demolition (either state): refused. An extension made now
+		//     would hold the teardown open without being part of it.
+		//   - Built: a cut is refused (not built yet); an addition is refused while
+		//     another extension is pending.
+		//   - Blueprint with materials delivered or work done: refused.
+		[[nodiscard]] ValidationResult
+		validateModifyTarget(FoundationId target, bool subtract, const ecs::StructureBlueprint* targetBlueprint) const;
+
+		// Live check of the chain's next point while drawing on `target`. The first
+		// point must land on the target's outline. Every later point keeps within the
+		// point cap and vertex spacing. One that lands on the outline finishes the
+		// chain, and validateModify judges the rest; any other must keep the chain a
+		// simple open chain, off the outline but at its start (geometry::followChain). Corner angles, edge
+		// clearance, area, and other foundations are judged on the outline the
+		// finished chain makes.
+		[[nodiscard]] ValidationResult
+		validateModifyPoint(FoundationId target, const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 candidate) const;
+
+		// Validate the finished chain `chain` (world meters, both ends on the target's
+		// outline) as an addition to `target`, or with `subtract` a cut from it. First
+		// validateModifyTarget, then how the chain attaches (geometry::spliceChain);
+		// the side it runs on must match: outside for an addition, inside for a cut.
+		// The outline it leaves must pass every closed-foundation constraint (shape,
 		// point cap, area, overlap and clearance against every other foundation), and
-		// a Subtract must keep each hosted wall's full-thickness footprint inside the
-		// remainder. First failure wins; its vertexIndex indexes the outline.
-		[[nodiscard]] FoundationEditResult validateFoundationEdit(
+		// a cut must keep each hosted wall's full-thickness footprint inside it. First
+		// failure wins.
+		[[nodiscard]] FoundationModifyResult validateModify(
 			FoundationId						   target,
-			const std::vector<::Foundation::Vec2>& drawn,
-			FoundationEditMode					   mode,
+			const std::vector<::Foundation::Vec2>& chain,
+			bool								   subtract,
 			const ecs::StructureBlueprint*		   targetBlueprint
 		) const;
 
@@ -303,7 +294,7 @@ namespace construction {
 		// Every constraint a closed foundation outline must meet: point cap, shape,
 		// area, and overlap + clearance against every committed foundation except
 		// `ignore` (the foundation being edited). Shared by validateRing and
-		// validateFoundationEdit so a drawn foundation and an edited one obey one rule.
+		// validateModify so a drawn foundation and a modified one obey one rule.
 		[[nodiscard]] ValidationResult checkOutline(geometry::Ring ring, FoundationId ignore) const;
 
 		// Is the full-thickness band of centerline a->b (integer mm) entirely inside

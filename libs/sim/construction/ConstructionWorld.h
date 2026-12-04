@@ -86,14 +86,11 @@ namespace construction {
 		ExtensionPending,  // extension: the target already has an unmerged extension
 		NotAnExtension,	   // merge: the id is not a pending extension
 		ExtensionNotBuilt, // merge: the extension is still a blueprint
-		// Boolean-edit failures, forwarded from geometry::BooleanStatus:
+		// Union failures, forwarded from geometry::BooleanStatus:
 		BooleanInvalidInput,
 		BooleanDisjoint,
 		BooleanPinchVertex,
 		BooleanResultHasHole,
-		BooleanResultSplits,
-		BooleanConsumesInput,
-		BooleanNoEffect,
 	};
 
 	struct CommitResult {
@@ -213,22 +210,17 @@ namespace construction {
 		// ::Foundation::Vec2 disambiguates the math namespace from this struct.
 		CommitResult commitFoundation(const std::vector<::Foundation::Vec2>& meters, std::string material);
 
-		// --- Editing (Add / Subtract / whole demolish) ----------------------
+		// --- Editing (Modify / whole demolish) -----------------------------
 
-		// Foundation Add: union the foundation's ring with `addend`
-		// (geometry::unionRings). Replaces the ring on success, re-validating the
-		// structural invariants; forwards the boolean status on failure. The
-		// foundation's ring is left unchanged when the edit is rejected.
-		CommitStatus addToFoundation(FoundationId id, const geometry::Ring& addend);
+		// Replace the foundation's ring with `ring` (integer mm), re-validating the
+		// structural invariants and overlap against every other foundation. The
+		// ring is left unchanged when the replacement is rejected.
+		CommitStatus reshapeFoundation(FoundationId id, geometry::Ring ring);
 
-		// Foundation Subtract: carve `subtrahend` off the foundation's ring
-		// (geometry::subtractRings). Same success/failure contract as add.
-		CommitStatus subtractFromFoundation(FoundationId id, const geometry::Ring& subtrahend);
-
-		// Foundation Add onto a BUILT foundation. Built foundations never change in
-		// place, so the added region becomes its own blueprint foundation (an
-		// extension) that merges into `target` once built. `ring` is the added region
-		// only (the drawn polygon minus the target) and takes the target's material.
+		// An addition to a BUILT foundation: the added region becomes its own
+		// blueprint foundation (an extension) that merges into `target` once built.
+		// `ring` is the added region alone, sharing its stretch of outline exactly
+		// with the target's ring, and takes the target's material.
 		// Rejects an unknown or unbuilt target, a target that already has a pending
 		// extension (one at a time, so merges never depend on order), a ring that
 		// fails the structural invariants or overlaps another foundation, and a ring
