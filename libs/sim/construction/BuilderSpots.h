@@ -5,6 +5,7 @@
 #include <glm/vec2.hpp>
 
 #include <cstddef>
+#include <span>
 #include <vector>
 
 // Builder work slots on a foundation (WOR-509): how many colonists may build it at once, and the
@@ -41,6 +42,19 @@ namespace construction {
 
 	/// How far from spot `spot` of `spots` a builder may stand and still work from it: half the way to the
 	/// nearest other spot, so two spots never share a stand point; with one spot, any distance.
-	[[nodiscard]] float builderSpotSlack(const std::vector<glm::vec2>& spots, std::size_t spot);
+	[[nodiscard]] float builderSpotSlack(std::span<const glm::vec2> spots, std::size_t spot);
+
+	/// Whether a builder standing at `stand` works spot `spot` of `spots` on the foundation `outline` (null when
+	/// it is not known): the one rule the selection accepts a stand point by and a running build is held to. With
+	/// several spots, nearer the spot than builderSpotSlack. A lone spot has no other to share a stand point with,
+	/// so its builder must stand on the floor, or no further off its edge than half `minimumSpacingMeters`, the
+	/// tightest reach any spot is given; with no outline known, anywhere.
+	[[nodiscard]] bool standServesBuilderSpot(
+		std::span<const glm::vec2> spots,
+		std::size_t				   spot,
+		glm::vec2				   stand,
+		const geometry::Ring*	   outline,
+		float					   minimumSpacingMeters
+	);
 
 } // namespace construction

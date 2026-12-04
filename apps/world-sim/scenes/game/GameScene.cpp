@@ -409,6 +409,8 @@ namespace {
 				// A wall does not complete over a colonist the player controls or with its builder shut in;
 				// ActionSystem reads its band and sides here, and says when a controlled colonist holds one.
 				actionSys.setConstructionWorld(&m_drawingSystem->world());
+				// A lone builder spot's stand point is judged against its floor, at selection as the build action does.
+				ecsWorld->getSystem<ecs::AIDecisionSystem>().setConstructionWorld(&m_drawingSystem->world());
 				actionSys.setWallHeldCallback([this](ecs::EntityID /*blueprintEntity*/, ecs::EntityID colonist) {
 					const auto* person = ecsWorld->getComponent<ecs::Colonist>(colonist);
 					const std::string who = person != nullptr && !person->name.empty() ? person->name : "A colonist";

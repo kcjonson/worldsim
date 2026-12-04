@@ -3828,6 +3828,7 @@ namespace ecs::test {
 			world->addComponent<Structure>(site.blueprint, Structure{StructureKind::Foundation, foundation});
 			world->getComponent<StructureBlueprint>(site.blueprint)->workTotal = 1.0e6F; // never finished here
 			actions->setConstructionWorld(&topology);
+			ai->setConstructionWorld(&topology);
 			return site;
 		}
 		static geometry::Ring ring(glm::vec2 lowCorner, glm::vec2 highCorner) {
@@ -3905,7 +3906,67 @@ namespace ecs::test {
 		const Site	   site = floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
 		const EntityID builder = createColonist({0.0F, 0.0F});
 		startBuilding({builder});
-		cut(site, {-2.0F, 4.0F}, {1.94F, 8.0F}, {{-0.03F, 6.0F}});
+		// The floor's edge now runs 3 cm short of him, and his spot moves 1 m off where he stands.
+		cut(site, {-2.0F, 4.0F}, {-0.03F, 8.0F}, {{-1.0F, 6.0F}});
+		for (int tick = 0; tick < 8; ++tick) {
+			actions->update(0.25F);
+		}
+		EXPECT_TRUE(working(builder));
+	}
+
+	// The edge of the rule: a lone builder left 0.4 m off the floor's edge works on, and one left 0.6 m off it
+	// stops, half the minimum spot spacing (1 m) being the most a lone spot's stand point may lie off it.
+	TEST_F(LoneBuilderSpotTest, ALoneBuilderWorksOnUpToHalfTheSpotSpacingOffTheFloor) {
+		const Site	   site = floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 4.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		startBuilding({builder});
+		ASSERT_EQ(getTask(builder)->targetPosition, glm::vec2(0.0F, 4.0F)) << "he stands on the floor's south edge";
+
+		cut(site, {-2.0F, 4.4F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
+		for (int tick = 0; tick < 8; ++tick) {
+			actions->update(0.25F);
+		}
+		EXPECT_TRUE(working(builder)) << "0.4 m off the edge";
+
+		cut(site, {-2.0F, 4.6F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_FALSE(working(builder)) << "0.6 m off the edge";
+	}
+
+	// A lone spot whose only stand point lies 2 m off the floor is not offered, and the colonist, deciding and
+	// acting tick after tick, never starts a Build there: the selection takes no spot the build would end.
+	TEST_F(LoneBuilderSpotTest, ALoneSpotWithNoStandPointOnTheFloorIsNotOfferedAndNothingLoops) {
+		floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 10.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		int			   buildStarts = 0;
+		bool		   wasBuilding = false;
+		for (int tick = 0; tick < 60; ++tick) {
+			decide(colonist);
+			Task& task = *getTask(colonist);
+			if (task.isActive()) {
+				world->getComponent<Position>(colonist)->value = task.targetPosition;
+				task.state = TaskState::Arrived;
+			}
+			actions->update(0.25F);
+			const bool building = world->getComponent<Action>(colonist)->isActive() && task.type == TaskType::Build;
+			if (building && !wasBuilding) {
+				++buildStarts;
+			}
+			wasBuilding = building;
+		}
+		EXPECT_EQ(buildStarts, 0);
+		EXPECT_EQ(optionOf(colonist, TaskType::Build, OptionStatus::Selected), nullptr);
+	}
+
+	// Several spots keep the selection's slack, untouched by the lone spot's floor rule: a builder whose spot
+	// moves 1 m (under the 2 m slack of spots 4 m apart) works on, though he stands off the floor that is left.
+	TEST_F(LoneBuilderSpotTest, SeveralSpotsKeepTheSlackRule) {
+		const Site	   site = floorSite({-4.0F, 4.0F}, {4.0F, 8.0F}, {{-2.0F, 4.0F}, {2.0F, 4.0F}});
+		const EntityID builder = createColonist({-2.0F, 0.0F});
+		startBuilding({builder});
+		ASSERT_EQ(getTask(builder)->builderSlot, 0U);
+		cut(site, {-4.0F, 5.0F}, {4.0F, 8.0F}, {{-2.0F, 5.0F}, {2.0F, 5.0F}});
 		for (int tick = 0; tick < 8; ++tick) {
 			actions->update(0.25F);
 		}

@@ -172,7 +172,7 @@ namespace construction {
 		return spots;
 	}
 
-	float builderSpotSlack(const std::vector<glm::vec2>& spots, std::size_t spot) {
+	float builderSpotSlack(std::span<const glm::vec2> spots, std::size_t spot) {
 		float nearest = std::numeric_limits<float>::max();
 		for (std::size_t other = 0; other < spots.size(); ++other) {
 			if (other != spot) {
@@ -180,6 +180,34 @@ namespace construction {
 			}
 		}
 		return spots.size() < 2 ? nearest : 0.5F * nearest;
+	}
+
+	bool standServesBuilderSpot(
+		std::span<const glm::vec2> spots,
+		std::size_t				   spot,
+		glm::vec2				   stand,
+		const geometry::Ring*	   outline,
+		float					   minimumSpacingMeters
+	) {
+		if (spot >= spots.size()) {
+			return false;
+		}
+		if (spots.size() > 1) {
+			return glm::distance(spots[spot], stand) < builderSpotSlack(spots, spot);
+		}
+		if (outline == nullptr || outline->size() < 3) {
+			return true;
+		}
+		const geometry::Vec2i64 standMillimeters = geometry::quantize(::Foundation::Vec2{stand.x, stand.y});
+		if (geometry::pointInPolygon(standMillimeters, *outline) != geometry::PointInPolygon::Outside) {
+			return true;
+		}
+		double offEdgeMillimeters = std::numeric_limits<double>::max();
+		for (std::size_t corner = 0; corner < outline->size(); ++corner) {
+			const geometry::Vec2i64& next = (*outline)[(corner + 1) % outline->size()];
+			offEdgeMillimeters = std::min(offEdgeMillimeters, geometry::distanceToSegment(standMillimeters, (*outline)[corner], next));
+		}
+		return offEdgeMillimeters <= 0.5 * static_cast<double>(minimumSpacingMeters) * static_cast<double>(geometry::kMillimetersPerMeter);
 	}
 
 } // namespace construction
