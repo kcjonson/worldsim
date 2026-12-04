@@ -2487,8 +2487,10 @@ namespace ecs {
 		if (task.suspended && task.type != TaskType::FulfillNeed) {
 			const uint64_t recordId = task.suspended->instanceId;
 			if (!handedCargo && adoptsSuspended(task)) {
+				// The record's cargo is noted as abandoned and what the new task's claims carry of it is netted out
+				// below, so cargo the root no longer wants enough of is settled, not dropped from the count.
 				takeOverCargo(task, *task.suspended);
-				task.discardSuspended();
+				task.abandonSuspended();
 			} else {
 				m_claims.retire(recordId);
 				task.abandonSuspended();
@@ -3961,6 +3963,9 @@ namespace ecs {
 				}
 				if (dropped->quantity > 0) {
 					ecs::storeOrDrop(*world, dropped->defName, dropped->quantity, position.value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+					// What went to the ground is the task's cargo first: its claims shrink by it, so the task's end
+					// does not note those units as abandoned and set down as many again from what was his own.
+					cargoGone(task, itemId, dropped->quantity);
 				}
 			}
 		}

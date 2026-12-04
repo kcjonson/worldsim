@@ -285,10 +285,9 @@ record whose goods were eaten shrinks to what is left.
 #### Cargo whose delivery ends
 
 Claims end with the goods undelivered when the task is cleared or replaced by other work, when the
-colonist comes under direct control, when a deposit puts in fewer than were brought (the task's
-Inbound and In-flight shrink by what the deposit put in, `cargoDelivered`, and what they then name is
-what it left), when a chain ends holding goods it lifted, and when a suspended record is abandoned
-(below, Interruption). What happens to the goods depends on what they are:
+colonist comes under direct control, when a deposit puts in fewer than were brought, when a chain ends
+holding goods, and when a suspended record is abandoned (below, Interruption). What happens to the
+goods depends on what they are:
 
 - A tool is set down. One lifted for a root never becomes the colonist's equipment by its claims
   ending: nothing would deliver it, and no one else could have it.
@@ -301,9 +300,11 @@ Every such end notes the units the claims carried on the task (`Task::abandoned`
 which survives `Task::clear()`): `Task::clear()` notes what the task's own claims carry
 (`Task::abandonCargo`), `Task::abandonSuspended()` what the record's do, and the chain runner calls
 `Task::abandonCargo` before it drops a chain's claims. A chain's claims on its goods are sized from
-its plan until a take rewrites them, so of those only what it was handed and what its takes lifted is
-noted. The AI settles what was noted at the start of its next update, before anyone decides
-(`AIDecisionSystem::setDownAbandonedCargo`, which acts on what `setDownWhenAbandoned` names, tools):
+its plan until a take rewrites them, so of those only what it holds is noted: what it was handed, what
+its takes lifted, and for a carry-in chain (`ChainGoal::carried`) the amount it planned, which it
+carried from its start. The AI settles what was noted at the start of its next update, before anyone
+decides (`AIDecisionSystem::setDownAbandonedCargo`, which acts on what `setDownWhenAbandoned` names,
+tools):
 
 - the tool goes through `storeOrDrop`: into a storage container within reach that takes it, else
   onto the ground as a pile where the colonist stands, an ordinary source with no claims that any root
@@ -312,12 +313,22 @@ noted. The AI settles what was noted at the start of its next update, before any
   from the belt, and never units the task's claims or its record carry, so the colonist's own tool
   stays with it.
 
+The claims name only cargo the colonist holds. Units that leave him while the task lives come off its
+Inbound and In-flight at once (`cargoGone`): what a deposit put in, and what an interruption put away
+or dropped from his hands. So a unit already delivered or already on the ground is never noted as
+well, which would set down as many again from what was his own.
+
 Cargo that goes on under other claims is not abandoned. A gathering's next leg and a carry-in that
-adopts a record take the claims with them, and what the new task's claims carry is netted out of what
-was noted (`carryAbandonedOn`, in `AIDecisionSystem::acceptClaims`). A carry-in chain, which only a
-`<work source="carried">` entry offers, has claimed nothing when it starts, so what its option plans
-to deliver is netted out as it starts (`AIDecisionSystem::startChainOption`). A record kept across a
+adopts a record take the cargo on: the old task's or the record's cargo is noted, and what the new
+task's claims carry is netted out (`carryAbandonedOn`, in `AIDecisionSystem::acceptClaims`), so the
+part a root no longer wants is settled like any other. A carry-in chain, which only a
+`<work source="carried">` entry offers, has what its option plans to deliver netted out as it starts
+(`AIDecisionSystem::startChainOption`), and holds that amount from then on. A record kept across a
 need holds the cargo while the task it came from is cleared.
+
+A deposit never takes goods out of the world. What its target does not take goes back to the hands it
+left, then the pack, then any free hand, and what fits nowhere on the colonist goes through
+`storeOrDrop` where he stands.
 
 ---
 
@@ -1228,7 +1239,11 @@ the goal-system suites. Check for an existing test of the same path before addin
   wants no more or takes fewer than were brought, one cancelled, one direct control ends, one other work
   replaces, and one a chain ends holding leave the lifted tool on the ground and the colonist's own with
   him, and the pile is hauled again; food whose delivery is cancelled stays in the pack; an armful whose
-  record ends stays carried; cargo of two items is all settled.
+  record ends stays carried; cargo of two items is all settled. A resumed delivery its storage container
+  wants less of sets the rest down; a tool an interruption drops from his hand is the cargo, and his own
+  is not set down after it; a carry-in chain that ends holding a tool sets it down.
+- A deposit that takes fewer than were brought, at a storage container or a crafting station, gives the
+  rest back to the hands they left with the pack full, and no unit is lost.
 - A tool carried for a root is never stowed on the belt by an interruption; making room to eat puts it
   there only when no hand is free; cargo that is no tool takes the belt slot.
 - Storage remaining need is item-counted and matches the storage container's per-item room.

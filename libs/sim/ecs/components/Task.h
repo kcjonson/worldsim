@@ -484,8 +484,9 @@ struct Task {
 	/// Note the cargo the task's own claims carry as abandoned: every way a task ends without delivering calls this
 	/// while the claims are still there (clear(), and the chain runner before it drops a chain's claims). The record
 	/// of this same work, kept across a need, holds the cargo on, so then nothing is noted. A chain's claims on its
-	/// goods are sized from its plan until a take rewrites them, so of those only what it was handed and what its
-	/// takes lifted is cargo.
+	/// goods are sized from its plan until a take rewrites them, so of those only what it holds is cargo: what it
+	/// was handed, what its takes lifted, and for a carry-in chain the amount it planned, which it carried from
+	/// its start.
 	void abandonCargo() {
 		if (suspended && suspended->instanceId == instanceId) {
 			return;
@@ -499,8 +500,9 @@ struct Task {
 				continue;
 			}
 			const uint32_t item = claim.itemDefNameId();
-			const uint32_t lifted = (chain.goal.item == item ? chain.goal.cargo : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
-			abandon(item, std::min(cargoOnClaims(claims, claim.target(), item), lifted));
+			const uint32_t planned = chain.goal.carried ? chain.goal.quantity : 0U;
+			const uint32_t held = (chain.goal.item == item ? chain.goal.cargo + planned : 0U) + (chain.takenItem == item ? chain.takenQuantity : 0U);
+			abandon(item, std::min(cargoOnClaims(claims, claim.target(), item), held));
 		}
 	}
 

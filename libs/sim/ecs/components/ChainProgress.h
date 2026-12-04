@@ -62,6 +62,9 @@ namespace ecs {
 		/// A cut's expected yield, set for a chain whose take cuts: its in-flight is the cargo plus this, its inbound the
 		/// cargo alone. A haul (none) claims the cargo plus the planned amount for both.
 		uint32_t expectedYield = 0;
+		/// The planned amount is goods the creature already carries (a `source="carried"` entry's option), so the
+		/// chain holds them from its start and not from a take.
+		bool carried = false;
 	};
 
 	/// What the player sees a running chain as until whoever started it names it.

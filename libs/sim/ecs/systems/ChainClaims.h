@@ -87,9 +87,10 @@ namespace ecs {
 	/// the claim index is rebuilt, so the index never counts goods that are not there or not wanted.
 	void refreshSuspended(World& world, RemainingNeedCache& needs, const assets::AssetRegistry& registry, const Inventory& inventory, Task& task);
 
-	/// A deposit put `quantity` of the item where it was going: the task's Inbound and InFlight for it shrink
-	/// by that, so what they still name is cargo the deposit did not deliver.
-	void cargoDelivered(Task& task, uint32_t itemDefNameId, uint32_t quantity);
+	/// `quantity` of the item the task carried has left the colonist: a deposit put it where it was going, or an
+	/// interruption put it away or dropped it. The task's Inbound and InFlight for it shrink by that, so what they
+	/// still name is cargo he still holds, and a unit already on the ground is never noted as abandoned as well.
+	void cargoGone(Task& task, uint32_t itemDefNameId, uint32_t quantity);
 
 	/// The units of the item the task's claims and its suspended record carry toward their roots.
 	[[nodiscard]] uint32_t cargoClaimed(const Task& task, uint32_t itemDefNameId);

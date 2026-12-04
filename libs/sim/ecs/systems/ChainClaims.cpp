@@ -282,7 +282,7 @@ namespace ecs {
 		}
 	}
 
-	void cargoDelivered(Task& task, uint32_t itemDefNameId, uint32_t quantity) {
+	void cargoGone(Task& task, uint32_t itemDefNameId, uint32_t quantity) {
 		for (Claim& claim : task.claims) {
 			if ((claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.itemDefNameId() == itemDefNameId) {
 				claim.setQuantity(claim.quantity() - std::min(claim.quantity(), quantity));

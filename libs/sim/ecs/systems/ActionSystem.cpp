@@ -329,7 +329,7 @@ namespace ecs {
 			} else if (const auto* take = std::get_if<TakeRow>(&row)) {
 				took = applyTake(*take, action, actor.position, actor.inventory, actor.memory);
 			} else if (std::holds_alternative<PutRow>(row)) {
-				took = applyPut(action, actor.inventory);
+				took = applyPut(action, actor.position, actor.inventory);
 			} else if (const auto* work = std::get_if<WorkRow>(&row)) {
 				took = completeWork(*work, action);
 			} else if (std::holds_alternative<CraftRow>(row)) {
@@ -435,16 +435,17 @@ namespace ecs {
 											: 0U;
 		// Goods a pile pickup took over from earlier legs of a gathering ride along with what it lifts.
 		const uint32_t carriedBefore = haulLifts ? std::min(taskCargo(task), heldBefore) : 0U;
-		// What a deposit delivers is what it takes off the colonist, what bounced back to him not counted.
+		// What a deposit takes off the colonist is what it put in, and what it had to drop for want of anywhere on him
+		// to give it back to; what bounced back to him is not counted.
 		const std::string* depositing = action.hasDepositEffect() ? &action.depositEffect().itemDefName : nullptr;
 		const uint32_t	   heldBeforeDeposit = depositing != nullptr ? ecs::availableQuantity(inventory, *depositing) : 0U;
 
 		const bool took = finishAction(entity, position, action, needs, task, inventory, memory);
 
-		// The claims a deposit leaves name cargo it did not deliver, which ends with the task (Task::abandoned).
+		// The claims a deposit leaves name cargo he still holds, which ends with the task (Task::abandoned).
 		if (depositing != nullptr) {
 			const uint32_t heldAfterDeposit = ecs::availableQuantity(inventory, *depositing);
-			cargoDelivered(
+			cargoGone(
 				task, assets::AssetRegistry::Get().getDefNameId(*depositing),
 				heldBeforeDeposit > heldAfterDeposit ? heldBeforeDeposit - heldAfterDeposit : 0U
 			);

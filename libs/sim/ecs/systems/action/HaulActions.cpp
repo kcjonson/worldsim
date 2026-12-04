@@ -29,19 +29,35 @@
 
 namespace ecs {
 
-	bool ActionSystem::applyPut(const Action& action, Inventory& inventory) {
+	bool ActionSystem::applyPut(const Action& action, glm::vec2 colonistPosition, Inventory& inventory) {
 		if (!action.hasDepositEffect()) {
 			return refuseWithoutTarget(action, "put");
 		}
 		const auto& depEff = action.depositEffect();
 
-		auto&	   registry = assets::AssetRegistry::Get();
-		const bool twoHand	= ecs::itemIsTwoHand(registry, depEff.itemDefName);
+		auto&		   registry = assets::AssetRegistry::Get();
+		const bool	   twoHand = ecs::itemIsTwoHand(registry, depEff.itemDefName);
+		const uint32_t inHandsBefore = ecs::handHeldQuantity(inventory, depEff.itemDefName);
+		// What the target does not take goes back to the colonist and never out of the world: to the hands it
+		// left, then the pack, then any free hand, and what fits nowhere on him is put in storage within reach or
+		// dropped where he stands.
 		const auto giveBack = [&](uint32_t leftover) {
+			uint32_t returned = 0;
 			if (twoHand) {
-				ecs::addArmful(inventory, registry, depEff.itemDefName, leftover);
+				returned = ecs::addArmful(inventory, registry, depEff.itemDefName, leftover);
 			} else {
-				inventory.addItem(depEff.itemDefName, leftover);
+				const uint32_t inHandsNow = ecs::handHeldQuantity(inventory, depEff.itemDefName);
+				const uint32_t toHands = std::min(leftover, inHandsBefore > inHandsNow ? inHandsBefore - inHandsNow : 0U);
+				while (returned < toHands && inventory.pickUp(depEff.itemDefName)) {
+					++returned;
+				}
+				returned += inventory.addItem(depEff.itemDefName, leftover - returned);
+				while (returned < leftover && inventory.pickUp(depEff.itemDefName)) {
+					++returned;
+				}
+			}
+			if (returned < leftover) {
+				ecs::storeOrDrop(*world, depEff.itemDefName, leftover - returned, colonistPosition, m_onDropResource);
 			}
 		};
 

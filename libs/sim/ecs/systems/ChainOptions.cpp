@@ -875,6 +875,7 @@ namespace ecs {
 				return;
 			}
 			offer.goal.quantity = std::min(offer.goal.quantity, carried);
+			offer.goal.carried = true;
 		}
 		EvaluatedOption option;
 		option.chainGoalId = goal.id;
@@ -1210,8 +1211,9 @@ namespace ecs {
 		};
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
-		// it replaces carried, and no step of it has claimed them yet: that much of what that task's clear() noted is
-		// abandoned no longer, as acceptClaims nets it for a hand-written carry-in.
+		// it replaces carried: that much of what that task's clear() noted is abandoned no longer, as acceptClaims
+		// nets it for a hand-written carry-in. The chain holds that amount from here on (ChainGoal::carried), so
+		// ending undelivered it notes the same amount again (Task::abandonCargo).
 		if (run == ChainRun::Running && offer.carriesIn) {
 			carryAbandonedOn(task, offer.goal.item, offer.goal.quantity);
 		}

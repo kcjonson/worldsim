@@ -2782,6 +2782,45 @@ namespace ecs::test {
 		EXPECT_EQ(inventory(colonist).getQuantity("Axe"), 1U) << "his own axe stays with him";
 	}
 
+	// A carry-in chain holds the goods its option planned from its start, not from a take: ended before its deposit,
+	// it notes the tool it was carrying in as abandoned, and the tool is set down.
+	TEST_F(ChainsTest, ACarryInChainThatEndsHoldingAToolSetsItDown) {
+		assets::AssetDefinition axe;
+		axe.defName = "Axe";
+		axe.label = "Axe";
+		axe.category = assets::ItemCategory::Tool;
+		axe.itemProperties = assets::ItemProperties{};
+		axe.itemProperties->stackSize = 1;
+		axe.capabilities.carryable = assets::CarryableCapability{.quantity = 1};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+		ai->setDropResourceCallback([this](const std::string& defName, float, float, uint32_t quantity, glm::vec2) {
+			dropped.emplace_back(defName, quantity);
+		});
+
+		const EntityID colonist = createColonist();
+		inventory(colonist).addItem("Axe", 2); // his own, and the one he carries in
+		const Root root = buildRoot("Axe", 2, {8.0F, 0.0F});
+		ASSERT_TRUE(startChainAt(
+			colonist,
+			"deliver_carried",
+			0,
+			{},
+			{.destination = entityTarget(root.site, {8.0F, 0.0F}),
+			 .goal = {.rootGoalId = root.goal, .item = id("Axe"), .quantity = 1, .carried = true}}
+		));
+		ASSERT_EQ(claimed(task(colonist), ClaimKind::Inbound), 1U) << "its claims carry the axe from the start";
+		run(0.3F);
+		ASSERT_TRUE(running(colonist, "deliver_carried"));
+
+		world->destroyEntity(root.site);
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "deliver_carried"); }));
+		run(0.2F);
+		ASSERT_EQ(dropped.size(), 1U);
+		EXPECT_EQ(dropped[0].first, "Axe");
+		EXPECT_EQ(dropped[0].second, 1U);
+		EXPECT_EQ(inventory(colonist).getQuantity("Axe"), 1U) << "his own axe stays with him";
+	}
+
 	TEST_F(ChainsTest, AStepEndedByAnEventHasReleasedItsClaims) {
 		const EntityID colonist = createColonist();
 		createColonist({20.0F, 20.0F}); // a bystander, whose decisions rebuild the claim index every update

@@ -1510,14 +1510,14 @@ namespace ecs::test {
 		}
 
 		/// A bladder need interrupts the delivery, which he keeps as his suspended record.
-		void interruptWithANeed() {
+		void interruptWithANeed(uint32_t carried = 1) {
 			makeHuman(colonist);
 			world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 5.0F;
 			decide(colonist);
 			ASSERT_TRUE(running(colonist, "human/relieve_bladder"));
 			const Task& task = *getTask(colonist);
 			ASSERT_TRUE(task.suspended.has_value());
-			ASSERT_EQ(cargoOnClaims(task.suspended->claims, axeGoal, axeId), 1U);
+			ASSERT_EQ(cargoOnClaims(task.suspended->claims, axeGoal, axeId), carried);
 		}
 
 		/// The axes he carries anywhere: belt, hands, and pack.
@@ -1807,6 +1807,51 @@ namespace ecs::test {
 		EXPECT_TRUE(drops.empty());
 	}
 
+	// By the time his need is over the storage container wants one of the two axes his record carries: the carry-in
+	// that takes the record on brings one in, and the other is set down, not left among his own.
+	TEST_F(EquipmentTest, AResumedToolDeliveryTheContainerWantsLessOfSetsTheRestDown) {
+		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Hand, 2));
+		ASSERT_NO_FATAL_FAILURE(interruptWithANeed(2));
+		world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
+		Task& task = *getTask(colonist);
+		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Bladder).value = 100.0F;
+		task.clear();
+		decide(colonist);
+		ASSERT_EQ(task.type, TaskType::Haul);
+		ASSERT_TRUE(task.haulFromInventory);
+		ASSERT_EQ(task.haulQuantity, 1U);
+
+		act(colonist, kContainerPos);
+		EXPECT_EQ(axesStored(), 1U);
+		decide(colonist);
+		EXPECT_EQ(dropped("Axe"), 1U) << "the axe the storage container no longer wants";
+		EXPECT_EQ(axesCarried(), 1U) << "his own axe stays with him";
+	}
+
+	// Hands, belt, and pack are all full when a meal needs his hands: the axe in his hand goes to the ground, as the
+	// one he carried for the storage container, and the one in his pack stays his.
+	TEST_F(EquipmentTest, AnAxeAnInterruptionDropsIsTheOneHeCarriedAndHisOwnStays) {
+		ASSERT_NO_FATAL_FAILURE(beginDelivery(OwnTool::Pack));
+		Task&	   task = *getTask(colonist);
+		Inventory& inventory = *world->getComponent<Inventory>(colonist);
+		ASSERT_EQ(inventory.removeItem("Axe", 1), 1U);
+		ASSERT_TRUE(inventory.pickUp("Axe"));
+		registerTool("Hammer", 1);
+		ASSERT_TRUE(inventory.stowToBelt("Hammer"));
+		ASSERT_TRUE(inventory.stowToBelt("Hammer"));
+		inventory.addItem("Berry", 1);
+		inventory.maxCapacity = inventory.usedSlots();
+		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+
+		decide(colonist);
+		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		EXPECT_EQ(dropped("Axe"), 1U);
+		EXPECT_FALSE(task.suspended.has_value()) << "a drop keeps no record";
+		decide(colonist);
+		EXPECT_EQ(dropped("Axe"), 1U) << "his own axe does not follow it";
+		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
+	}
+
 	// Cargo of two items whose claims end before the AI settles them is all noted, and a task that carries some of it
 	// on nets out only that.
 	TEST_F(ChainClaimsTest, AbandonedCargoOfTwoItemsIsAllNoted) {
@@ -1834,6 +1879,83 @@ namespace ecs::test {
 		ASSERT_EQ(task.abandoned.size(), 1U);
 		EXPECT_EQ(task.abandoned[0].itemDefNameId, stickId);
 		EXPECT_EQ(task.abandoned[0].quantity, 4U);
+	}
+
+	// A deposit never destroys goods. Sticks carried in both hands with the pack full, a storage container that takes
+	// one of the two: the other goes back to the hand it left.
+	TEST_F(ChainClaimsTest, WhatAStorageContainerDoesNotTakeGoesBackToTheHands) {
+		uint32_t   dropped = 0;
+		const auto countDrops = [&](const std::string& item, float, float, uint32_t quantity, glm::vec2) {
+			dropped += item == "Stick" ? quantity : 0U;
+		};
+		ai->setDropResourceCallback(countDrops);
+		actions->setDropResourceCallback(countDrops);
+		const glm::vec2 containerPos{0.0F, 6.0F};
+		const EntityID	container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerPos});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
+		StorageConfiguration config;
+		config.addRule(StorageRule{.defName = "Stick", .category = assets::ItemCategory::RawMaterial});
+		world->addComponent<StorageConfiguration>(container, std::move(config));
+		GoalTask umbrella;
+		umbrella.type = GoalType::Haul;
+		umbrella.owner = GoalOwner::StorageGoalSystem;
+		umbrella.destinationEntity = container;
+		umbrella.destinationPosition = containerPos;
+		umbrella.acceptedDefNameIds = {stickId};
+		GoalTaskRegistry::Get().createGoal(std::move(umbrella));
+
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Inventory&	   inventory = *world->getComponent<Inventory>(colonist);
+		inventory.addItem("Stone", 1);
+		inventory.maxCapacity = inventory.usedSlots();
+		ASSERT_TRUE(inventory.pickUp("Stick"));
+		ASSERT_TRUE(inventory.pickUp("Stick"));
+		decide(colonist);
+		Task& task = *getTask(colonist);
+		ASSERT_EQ(task.type, TaskType::Haul);
+		ASSERT_TRUE(task.haulFromInventory);
+		ASSERT_EQ(task.haulQuantity, 2U);
+
+		world->getComponent<StorageConfiguration>(container)->rules[0].maxAmount = 1;
+		act(colonist, containerPos);
+		const uint32_t stored = world->getComponent<Inventory>(container)->getQuantity("Stick");
+		EXPECT_EQ(stored, 1U);
+		EXPECT_EQ(stored + ecs::availableQuantity(inventory, "Stick") + dropped, 2U) << "no stick is lost";
+		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Stick"), 1U) << "the one it left is back in a hand";
+	}
+
+	// The same at a crafting station whose store takes none of the two sticks he brings.
+	TEST_F(ChainClaimsTest, WhatACraftingStationDoesNotTakeGoesBackToTheHands) {
+		uint32_t   dropped = 0;
+		const auto countDrops = [&](const std::string& item, float, float, uint32_t quantity, glm::vec2) {
+			dropped += item == "Stick" ? quantity : 0U;
+		};
+		ai->setDropResourceCallback(countDrops);
+		actions->setDropResourceCallback(countDrops);
+		const glm::vec2 stationPos{0.0F, 6.0F};
+		const EntityID	station = world->createEntity();
+		world->addComponent<Position>(station, Position{stationPos});
+		craftRoot(station, stationPos, "Stick", 2);
+
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Inventory&	   inventory = *world->getComponent<Inventory>(colonist);
+		inventory.addItem("Stone", 1);
+		inventory.maxCapacity = inventory.usedSlots();
+		ASSERT_TRUE(inventory.pickUp("Stick"));
+		ASSERT_TRUE(inventory.pickUp("Stick"));
+		decide(colonist);
+		Task& task = *getTask(colonist);
+		ASSERT_EQ(task.type, TaskType::Haul);
+		ASSERT_TRUE(task.haulFromInventory);
+		ASSERT_EQ(task.haulQuantity, 2U);
+
+		world->getComponent<Inventory>(station)->maxCapacity = 0;
+		act(colonist, stationPos);
+		const uint32_t stored = world->getComponent<Inventory>(station)->getQuantity("Stick");
+		EXPECT_EQ(stored, 0U);
+		EXPECT_EQ(stored + ecs::availableQuantity(inventory, "Stick") + dropped, 2U) << "no stick is lost";
+		EXPECT_EQ(ecs::handHeldQuantity(inventory, "Stick"), 2U) << "both are back in the hands";
 	}
 
 	// Goods a colonist holds in a hand are counted as carried, so a deposit takes them from there.

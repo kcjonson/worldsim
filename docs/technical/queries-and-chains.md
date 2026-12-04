@@ -1477,7 +1477,8 @@ rewritten to what it lifted, and a take that lifts nothing ends the task at the 
 cargo. A put is
 metered to what the destination still needs and has room for: a station takes exactly the recipe's
 remaining need and the rest stays carried with no claim. What a storage container or a hand cannot take bounces back
-to the carrier, and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
+to the carrier (the hands it left, then the pack, and the ground where it stands when neither has room, so a put never
+loses goods), and a deposit into a full storage container keeps the goods and does not finish. A cut gives its whole
 yield, and what the creature cannot carry drops beside the source as a pile, or just outside the
 footprint for a site clear ([Chain claims](./task-claims.md#chain-claims)). A cut checks its tool at
 the start. A creature's own food is provisions and its own tools equipment, never cargo, in every amount above
