@@ -4,10 +4,13 @@
 #include <core/Vec2i64.h>
 #include <predicates/Predicates.h>
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace construction {
 
@@ -167,6 +170,16 @@ namespace construction {
 			spots.push_back({static_cast<float>(standing.x / millimetersPerMeter), static_cast<float>(standing.y / millimetersPerMeter)});
 		}
 		return spots;
+	}
+
+	float builderSpotSlack(const std::vector<glm::vec2>& spots, std::size_t spot) {
+		float nearest = std::numeric_limits<float>::max();
+		for (std::size_t other = 0; other < spots.size(); ++other) {
+			if (other != spot) {
+				nearest = std::min(nearest, glm::distance(spots[spot], spots[other]));
+			}
+		}
+		return spots.size() < 2 ? nearest : 0.5F * nearest;
 	}
 
 } // namespace construction

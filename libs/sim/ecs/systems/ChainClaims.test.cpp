@@ -3769,6 +3769,52 @@ namespace ecs::test {
 		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity) << "no claim is left on the spot the cut took";
 	}
 
+	// Three builders at work on a foundation's three spots when a cut leaves two: spot 0 moves 3 cm, spot 1 moves
+	// 3 m, spot 2 is gone. The builder on spot 0 keeps working. The other two stop as their action next advances,
+	// their tasks end with their claims, and the work done stays on the site. Deciding again, the one on spot 1
+	// works from its new place, and the third, with no spot free, takes other work.
+	TEST_F(ChainClaimsTest, ABuilderWhoseSpotACutMovesAwayOrTakesStopsAndDecidesAgain) {
+		const std::vector<glm::vec2>  spots{{-2.0F, 6.0F}, {0.0F, 6.0F}, {4.0F, 6.0F}};
+		const Site					  site = buildSite({0.0F, 6.0F}, spots);
+		const std::array<EntityID, 3> builders{createColonist({-2.0F, 0.0F}), createColonist({0.0F, 0.0F}), createColonist({4.0F, 0.0F})};
+		decideAll({builders[0], builders[1], builders[2]});
+		for (std::size_t index = 0; index < builders.size(); ++index) {
+			Task& task = *getTask(builders[index]);
+			ASSERT_EQ(task.type, TaskType::Build);
+			ASSERT_EQ(task.builderSlot, index);
+			world->getComponent<Position>(builders[index])->value = task.targetPosition;
+			task.state = TaskState::Arrived;
+		}
+		actions->update(0.25F);
+		actions->update(0.25F);
+		for (const EntityID builder : builders) {
+			ASSERT_TRUE(world->getComponent<Action>(builder)->isActive()) << "builder " << builder << " at work";
+		}
+		const float workBefore = world->getComponent<StructureBlueprint>(site.blueprint)->workDone;
+		ASSERT_GT(workBefore, 0.0F);
+
+		const std::vector<glm::vec2> left{{-2.03F, 6.0F}, {3.0F, 6.0F}};
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = left;
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_TRUE(world->getComponent<Action>(builders[0])->isActive()) << "a spot moved 3 cm keeps its builder";
+		EXPECT_EQ(getTask(builders[0])->type, TaskType::Build);
+		for (const EntityID builder : {builders[1], builders[2]}) {
+			EXPECT_FALSE(world->getComponent<Action>(builder)->isActive()) << "builder " << builder;
+			EXPECT_FALSE(getTask(builder)->isActive()) << "builder " << builder << "'s task ends";
+		}
+		EXPECT_GE(world->getComponent<StructureBlueprint>(site.blueprint)->workDone, workBefore) << "no work done is lost";
+
+		decideAll({builders[0], builders[1], builders[2]});
+		EXPECT_EQ(getTask(builders[0])->builderSlot, 0U);
+		ASSERT_EQ(getTask(builders[1])->type, TaskType::Build);
+		EXPECT_EQ(getTask(builders[1])->builderSlot, 1U);
+		EXPECT_EQ(getTask(builders[1])->targetPosition, left[1]);
+		EXPECT_NE(getTask(builders[2])->type, TaskType::Build);
+		EXPECT_NE(optionOf(builders[2], TaskType::Build, OptionStatus::Reserved), nullptr) << "every spot left is held";
+		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity);
+	}
+
 	// A foundation ordered demolished while its builder works it, before ConstructionSystem's pass removes
 	// its Build goal (no ConstructionSystem runs here, so the goal stays Available throughout): no decision
 	// after the order offers the builder that Build, his task ends with its action and lets go of his spot,

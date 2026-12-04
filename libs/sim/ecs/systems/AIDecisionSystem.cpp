@@ -49,6 +49,7 @@
 #include "assets/WorkConfig.h"
 #include "world/chunk/ChunkManager.h"
 
+#include <construction/BuilderSpots.h>
 #include <utils/Log.h>
 
 #include <algorithm>
@@ -1349,18 +1350,6 @@ namespace ecs {
 			goalRegistry.forEachGoalOfType(GoalType::Clear, offerCut);
 		}
 
-		/// How far a builder spot's stand point may sit from the spot: half the way to the nearest other spot,
-		/// so two spots never snap to one stand point. A lone spot has no other and no limit.
-		[[nodiscard]] float builderSpotSlack(std::span<const glm::vec2> spots, std::size_t spot) {
-			float nearest = std::numeric_limits<float>::max();
-			for (std::size_t other = 0; other < spots.size(); ++other) {
-				if (other != spot) {
-					nearest = std::min(nearest, glm::distance(spots[spot], spots[other]));
-				}
-			}
-			return spots.size() < 2 ? nearest : 0.5F * nearest;
-		}
-
 		/// Evaluate build options by querying Build goals from GoalTaskRegistry.
 		/// Goal-driven: ConstructionSystem emits a Build goal once a blueprint's materials are
 		/// staged. We surface it only while the blueprint is actually UnderConstruction (the
@@ -1681,7 +1670,7 @@ namespace ecs {
 			if (snapped.has_value()) {
 				float& slack = buildSite.spotSlack[spot];
 				if (slack < 0.0F) {
-					slack = builderSpotSlack(buildSite.builderSpots, spot);
+					slack = construction::builderSpotSlack(buildSite.builderSpots, spot);
 				}
 				if (glm::distance(*snapped, point) < slack) {
 					stand.point = snapped;

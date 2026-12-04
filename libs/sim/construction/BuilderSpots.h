@@ -4,6 +4,7 @@
 
 #include <glm/vec2.hpp>
 
+#include <cstddef>
 #include <vector>
 
 // Builder work slots on a foundation (WOR-509): how many colonists may build it at once, and the
@@ -37,5 +38,9 @@ namespace construction {
 	/// only a candidate, and the nav mesh decides where the builder stands. Empty for a ring of fewer
 	/// than three vertices or a count below 1.
 	[[nodiscard]] std::vector<glm::vec2> builderSpots(const geometry::Ring& ring, int count, float insetMeters);
+
+	/// How far from spot `spot` of `spots` a builder may stand and still work from it: half the way to the
+	/// nearest other spot, so two spots never share a stand point; with one spot, any distance.
+	[[nodiscard]] float builderSpotSlack(const std::vector<glm::vec2>& spots, std::size_t spot);
 
 } // namespace construction

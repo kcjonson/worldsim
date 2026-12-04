@@ -10,10 +10,15 @@
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
 
+#include "../../GoalTaskRegistry.h"
+
+#include <construction/BuilderSpots.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
 
 #include <utils/Log.h>
+
+#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -21,6 +26,26 @@
 #include <vector>
 
 namespace ecs {
+
+	namespace {
+		// Whether the foundation builder spot `task` holds on `blueprint` is gone from its goal, or now lies further
+		// from where he works than a stand point may sit from its spot: a cut made the floor smaller. His Build ends,
+		// so he decides again and works from a spot on what is left.
+		bool builderSpotLeft(const Task& task, EntityID blueprint) {
+			if (task.type != TaskType::Build || task.builderSlot == kAnySlot) {
+				return false;
+			}
+			const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(blueprint);
+			if (goal == nullptr || goal->type != GoalType::Build || goal->builderSpots.empty()) {
+				return false;
+			}
+			if (task.builderSlot >= goal->builderSpots.size()) {
+				return true;
+			}
+			const glm::vec2 spot = goal->builderSpots[task.builderSlot];
+			return glm::distance(spot, task.targetPosition) >= construction::builderSpotSlack(goal->builderSpots, task.builderSlot);
+		}
+	} // namespace
 
 	bool ActionSystem::completeWork(const WorkRow& row, const Action& action) {
 		if (!action.hasProgressEffect()) {
@@ -94,6 +119,16 @@ namespace ecs {
 			action.clear();
 			return;
 		}
+		if (builderSpotLeft(task, blueprintEntity)) {
+			LOG_DEBUG(
+				Engine,
+				"[Action] Build skipped: builder spot %u on blueprint %llu has left where he stands",
+				static_cast<unsigned>(task.builderSlot),
+				static_cast<unsigned long long>(task.buildBlueprintEntityId)
+			);
+			action.clear();
+			return;
+		}
 
 		// Capture the builder's level in the work row's skill to scale the work rate. Skills is optional; a
 		// colonist without it (or untrained) still builds at the base rate.
@@ -124,7 +159,7 @@ namespace ecs {
 		return blueprint.phase == StructureBlueprint::BuildPhase::UnderConstruction && !blueprint.demolishing;
 	}
 
-	bool ActionSystem::advanceWork(float deltaTime, const WorkRow& row, Action& action) {
+	bool ActionSystem::advanceWork(float deltaTime, const WorkRow& row, Action& action, EntityID worker) {
 		// Transition Starting -> InProgress on the first tick, mirroring processAction.
 		if (action.state == ActionState::Starting) {
 			action.state = ActionState::InProgress;
@@ -164,6 +199,12 @@ namespace ecs {
 			}
 		} else {
 			if (blueprint->phase == StructureBlueprint::BuildPhase::Complete || blueprint->demolishing) {
+				action.clear();
+				return false;
+			}
+			// The spot he works from has left where he stands (a cut made the floor smaller): the start refuses it
+			// next tick, ending his task, and he decides again.
+			if (const auto* task = world->getComponent<Task>(worker); task != nullptr && builderSpotLeft(*task, blueprintEntity)) {
 				action.clear();
 				return false;
 			}
