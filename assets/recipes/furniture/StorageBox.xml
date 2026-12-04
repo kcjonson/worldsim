@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Storage Box Recipe - Craft a wooden chest for raw materials -->
+<!-- Storage Box Recipe - Craft a wooden chest for raw materials and food -->
 <!-- workAmount is required. Left out: an input or output count is 1 (a whole number, 1 or more, when given), innate is false (true or false when given). Each thing, and a station other than none, names a definition. -->
 <RecipeDef>
     <defName>StorageBox</defName>
     <label>Storage Box</label>
-    <description>A wooden chest that holds raw materials.</description>
+    <description>A wooden chest that holds raw materials and food.</description>
 
     <!-- Required materials -->
     <inputs>
