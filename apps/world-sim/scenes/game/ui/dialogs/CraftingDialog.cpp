@@ -40,7 +40,7 @@ namespace world_sim {
 		}
 
 		// A job in the queue: its label and remaining count, over its progress while it runs or a Cancel
-		// while it waits.
+		// while it waits its turn. The current job blocked on a material shows neither: no work is under way.
 		class QueueEntry : public ui::Component {
 		  public:
 			struct Args {
@@ -70,7 +70,10 @@ namespace world_sim {
 				setLayout(layout);
 				label = addChild<ui::Text>({.style = body(theme)});
 				if (job.isInProgress) {
-					progress = addChild<ui::ProgressBar>({.tone = ui::Tone::Info, .controlSize = ui::ControlSize::Sm});
+					// Blocked, its heading says why it waits and there is no work to show.
+					if (job.blockedReason.empty()) {
+						progress = addChild<ui::ProgressBar>({.tone = ui::Tone::Info, .controlSize = ui::ControlSize::Sm});
+					}
 				} else {
 					addChild<ui::Button>({
 						.layout = {.alignSelf = ui::AlignItems::Start},
@@ -248,7 +251,8 @@ namespace world_sim {
 		// The model auto-selects the first recipe on its first refresh after setStation.
 		const CraftingDialogModel::UpdateType change = model.refresh(world, registry);
 		const bool							  full = fresh || change == CraftingDialogModel::UpdateType::Full;
-		// A full refresh can flip a recipe's availability.
+		// The model answers Full whenever a recipe's availability or the selected recipe's materials change, so the
+		// open dialog follows the colony: an axe picked up undims the row and turns the line green.
 		if (full || detailsChanged) {
 			showRecipes();
 			showDetails();
@@ -313,8 +317,7 @@ namespace world_sim {
 		requiresSection.get()->setVisible(!recipe.materials.empty());
 		ui::Component& materialList = *materials.get();
 		const auto	   material = [&](const MaterialRequirement& need) {
-			const std::string line = std::to_string(need.required) + "x " + need.label + (need.hasEnough ? " [OK]" : " [X]");
-			return std::pair{line, body(theme, need.hasEnough ? tokens::color::statusOk : tokens::color::statusCrit)};
+			return std::pair{materialLineText(need), body(theme, need.obtainable ? tokens::color::statusOk : tokens::color::statusCrit)};
 		};
 		materialList.reconcileChildren(
 			recipe.materials,
@@ -345,7 +348,7 @@ namespace world_sim {
 			[&](ui::Component& child, const RecipeOutputItem& output) { static_cast<ui::Text&>(child).setText(produced(output)); }
 		);
 
-		workTime.get()->setText("~" + std::to_string(static_cast<int>(recipe.workTime)) + " seconds");
+		workTime.get()->setText(workTimeText(recipe.workSeconds));
 	}
 
 	void CraftingDialog::showQuantity() {
@@ -369,13 +372,16 @@ namespace world_sim {
 		std::vector<QueueLine> lines;
 		for (std::size_t i = 0; i < queue.size(); ++i) {
 			const QueuedJobItem& job = queue[i];
+			const bool			 blocked = !job.blockedReason.empty();
 			if (i == 0) {
+				// The station panel's words for a job that waits on a material, in place of "In Progress:".
 				lines.push_back(
-					job.isInProgress ? QueueLine{.key = "heading:running", .heading = "In Progress:"}
-									 : QueueLine{.key = "heading:queued", .heading = "Queued:"}
+					blocked ? QueueLine{.key = "heading:blocked:" + job.blockedReason, .heading = "Blocked: " + job.blockedReason}
+					: job.isInProgress ? QueueLine{.key = "heading:running", .heading = "In Progress:"}
+									   : QueueLine{.key = "heading:queued", .heading = "Queued:"}
 				);
 			}
-			lines.push_back({.key = (job.isInProgress ? "running:" : "queued:") + job.recipeDefName, .job = &job});
+			lines.push_back({.key = (blocked ? "blocked:" : job.isInProgress ? "running:" : "queued:") + job.recipeDefName, .job = &job});
 			if (i == 0 && job.isInProgress && queue.size() > 1) {
 				lines.push_back({.key = "heading:queued", .heading = "Queued:"});
 			}

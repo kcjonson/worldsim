@@ -121,9 +121,11 @@ critical", which also stops a slightly hungry colonist dropping an armful it is 
 A craft's progress belongs to the job, as a build's belongs to the blueprint. `CraftingJob` gains
 `workDone`, the work on its unit in progress, in the recipe's own work units (`workAmount`). The
 Craft action becomes open-ended like Build: no duration, and each tick it adds
-`kCraftWorkPerSecond * dt` to the job. That is 100 per second, today's `kWorkTicksPerSecond`, which
-moves out of the `Action::Craft` factory and absorbs the crafting dialog's own copy
-(`kWorkUnitsPerSecond`). When `workDone` reaches the recipe's `workAmount` the unit completes:
+`kCraftWorkPerSecond * dt` to the job. That is 100 per second, the rate `kJobWorkTicksPerSecond`
+holds, which `jobWorkSeconds` divides a work amount by for `Action::Craft`'s duration and for the
+crafting dialog's work time. An open-ended action has no duration to convert, which leaves the
+dialog's work time as the one use of `jobWorkSeconds`. When `workDone` reaches the recipe's
+`workAmount` the unit completes:
 inputs leave the store, outputs are produced, `completed` goes up by one, and `workDone` returns to
 zero. A unit never completes without consuming its inputs: if any is missing at that moment the work
 stays as it is and the option reads as needing materials. (Today a craft with missing inputs logs
@@ -469,7 +471,7 @@ Deleted, each in the change that replaces it:
   work-ticks conversion in the factory. Build's and Deconstruct's `interruptable = false`.
 - `WorkQueue::progress`, the per-tick copy into it in `ActionSystem`, its resets in
   `applyCraft` and `removeJob`, and its two readers (`CraftingAdapter` and
-  `CraftingDialogModel`). `kWorkUnitsPerSecond` in `CraftingDialogModel.cpp`.
+  `CraftingDialogModel`).
 - The decay literals in `Needs.cpp`.
 - Direct calls to `WorkQueue::removeJob` from the game, in favour of `cancelCraftingJob`.
 - The inline sleep quality choice in `NeedActions.cpp`, in favour of `sleepQuality`.

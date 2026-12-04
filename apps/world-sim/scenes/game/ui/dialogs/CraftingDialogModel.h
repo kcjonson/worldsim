@@ -16,16 +16,19 @@
 
 #include <cstdint>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
 namespace world_sim {
+
+struct ObtainableMaterials;
 
 /// A recipe in the list (left column)
 struct RecipeListItem {
 	std::string defName;  ///< Recipe defName for selection
 	std::string label;    ///< Display name
 	bool canCraft;        ///< Has all materials (false = warning indicator)
+
+	bool operator==(const RecipeListItem&) const = default;
 };
 
 /// A job in the queue (right column)
@@ -36,6 +39,9 @@ struct QueuedJobItem {
 	uint32_t completed;         ///< Already done
 	bool isInProgress;          ///< True if this is the current job
 	float progress;             ///< 0-1 progress on current item
+	/// Why the current job waits on a material, in the station panel's words ("needs a tool"); empty
+	/// when it can be provisioned, and for every job behind it.
+	std::string blockedReason;
 };
 
 /// Material requirement with availability (center column)
@@ -43,9 +49,15 @@ struct MaterialRequirement {
 	std::string defName;   ///< Material defName
 	std::string label;     ///< Display name
 	uint32_t required;     ///< How many needed
-	uint32_t available;    ///< How many player has (0 = unknown for now)
-	bool hasEnough;        ///< available >= required
+	bool obtainable;       ///< The colony can source it: stock, a known loose item, or a known harvestable it can cut
+	std::string missingTool;  ///< The tool type the colonists who know a source would have to carry; empty otherwise
+
+	bool operator==(const MaterialRequirement&) const = default;
 };
+
+/// A material's line in the dialog: "6x Wood [OK]" when the colony can source it, "6x Wood [no Axe]" when the
+/// colonists who know a source carry no tool for it, "6x Wood [X]" when no source is known.
+[[nodiscard]] std::string materialLineText(const MaterialRequirement& need);
 
 /// Output item from recipe (center column)
 struct RecipeOutputItem {
@@ -59,9 +71,13 @@ struct SelectedRecipeDetails {
 	std::string description;  ///< Recipe description
 	std::vector<MaterialRequirement> materials;
 	std::vector<RecipeOutputItem> outputs;
-	float workTime;           ///< Approximate seconds to craft
+	float workSeconds;        ///< The craft action's duration
 	bool canCraft;            ///< Has all materials
 };
+
+/// A craft action's duration as the dialog shows it: game time, written as the thought log writes a duration
+/// ("2 min", "1 hour 15 min", "3 days"), and never under a minute for work that takes any time. No work is "0 min".
+[[nodiscard]] std::string workTimeText(float actionSeconds);
 
 /// ViewModel for CraftingDialog
 class CraftingDialogModel {
@@ -69,9 +85,8 @@ class CraftingDialogModel {
 	/// Type of update needed after refresh()
 	enum class UpdateType {
 		None,       ///< No change
-		Queue,      ///< Queue values changed (progress update)
-		Selection,  ///< Selected recipe changed
-		Full,       ///< Station changed or initial load
+		Queue,      ///< Queue values changed (progress, or why the current job waits)
+		Full,       ///< Station changed, initial load, or what a recipe can be made from changed
 	};
 
 	/// Set the station to display recipes for
@@ -114,21 +129,19 @@ class CraftingDialogModel {
 	[[nodiscard]] bool hasQueuedJobs() const { return !queueItems.empty(); }
 
   private:
-	/// Extract recipe list from registry (obtainable = colony material set, built once per refresh)
-	void extractRecipeList(const std::unordered_set<uint32_t>& obtainable, const assets::RecipeRegistry& registry);
+	/// Extract recipe list from registry (materials = what the colony can source, built once per refresh)
+	void extractRecipeList(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry);
 
-	/// Extract selected recipe details (obtainable = colony material set, built once per refresh)
-	void extractSelectedDetails(const std::unordered_set<uint32_t>& obtainable, const assets::RecipeRegistry& registry);
+	/// Extract selected recipe details (materials = what the colony can source, built once per refresh)
+	void extractSelectedDetails(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry);
 
 	/// Extract queue from WorkQueue component
-	void extractQueue(const ecs::World& world, const assets::RecipeRegistry& registry);
+	void extractQueue(const ecs::World& world, const assets::RecipeRegistry& registry, const ObtainableMaterials& materials);
 
-	/// True when every recipe input is in the colony's obtainable-material set (see
+	/// True when the colony can source every recipe input (see
 	/// CraftingAdapter::collectObtainableMaterials/isMaterialObtainable). false marks the recipe
 	/// un-craftable so the dialog dims it and flags the missing inputs.
-	[[nodiscard]] bool checkMaterialAvailability(
-		const std::unordered_set<uint32_t>& obtainable, const assets::RecipeDef& recipe
-	) const;
+	[[nodiscard]] bool checkMaterialAvailability(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) const;
 
 	// State
 	ecs::EntityID currentStationId{0};

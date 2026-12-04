@@ -1,14 +1,32 @@
 #include "CraftingDialogModel.h"
 
 #include "scenes/game/ui/adapters/CraftingAdapter.h"
+#include "scenes/game/ui/models/ThoughtLogModel.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/Entries.h>
 #include <ecs/components/WorkQueue.h>
 
 #include <algorithm>
 #include <cmath>
+#include <format>
+#include <utility>
 
 namespace world_sim {
+
+std::string workTimeText(float actionSeconds) {
+	// An action second is a game minute on the day clock at any speed (TimeSystem::advanceTime).
+	constexpr double kGameMinutesPerHour = 60.0;
+	if (actionSeconds <= 0.0F) {
+		return gameDurationText(0.0);
+	}
+	return gameDurationText(std::max(1.0, static_cast<double>(actionSeconds)) / kGameMinutesPerHour);
+}
+
+std::string materialLineText(const MaterialRequirement& need) {
+	const std::string mark = need.obtainable ? "OK" : need.missingTool.empty() ? "X" : "no " + need.missingTool;
+	return std::format("{}x {} [{}]", need.required, need.label, mark);
+}
 
 void CraftingDialogModel::setStation(ecs::EntityID stationId, const std::string& stationDefName) {
 	currentStationId = stationId;
@@ -57,19 +75,23 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 	bool wasValid = valid;
 	valid = true;
 
-	// Build the colony's obtainable-material set once; reused by every availability check below
+	// Work out what the colony can source once; reused by every availability check below
 	// instead of re-scanning all inventories + memories per recipe input.
-	const auto obtainable = collectObtainableMaterials(world);
+	const ObtainableMaterials materials = collectObtainableMaterials(world);
+
+	const std::vector<RecipeListItem> previousList = std::move(recipeList);
+	const SelectedRecipeDetails previousDetails = std::move(details);
+	const std::string previousBlocked = queueItems.empty() ? std::string{} : queueItems.front().blockedReason;
 
 	// Extract all data
-	extractRecipeList(obtainable, registry);
-	extractSelectedDetails(obtainable, registry);
-	extractQueue(world, registry);
+	extractRecipeList(materials, registry);
+	extractSelectedDetails(materials, registry);
+	extractQueue(world, registry, materials);
 
 	// Auto-select first recipe if none selected
 	if (selectedRecipe.empty() && !recipeList.empty()) {
 		selectedRecipe = recipeList[0].defName;
-		extractSelectedDetails(obtainable, registry);
+		extractSelectedDetails(materials, registry);
 		return UpdateType::Full;
 	}
 
@@ -78,7 +100,13 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 		return UpdateType::Full;
 	}
 
+	// What the colony can source moves while the dialog is open (a tool picked up, a tree seen, a
+	// pile hauled away), and the list's dimming and the selected recipe's lines follow it.
+	const bool availabilityChanged = recipeList != previousList || details.canCraft != previousDetails.canCraft ||
+	                                 details.materials != previousDetails.materials;
+
 	// Check for queue changes
+	bool queueChanged = (queueItems.empty() ? std::string{} : queueItems.front().blockedReason) != previousBlocked;
 	const auto* workQueue = world.getComponent<ecs::WorkQueue>(currentStationId);
 	if (workQueue != nullptr) {
 		// Count total completed across all jobs
@@ -88,20 +116,19 @@ CraftingDialogModel::UpdateType CraftingDialogModel::refresh(
 		}
 
 		// Detect changes
-		bool queueChanged = (workQueue->jobs.size() != prevQueueSize) ||
-		                    (completedTotal != prevCompletedTotal) ||
-		                    (std::abs(workQueue->progress - prevProgress) > 0.01F);
+		queueChanged = queueChanged || (workQueue->jobs.size() != prevQueueSize) ||
+		               (completedTotal != prevCompletedTotal) ||
+		               (std::abs(workQueue->progress - prevProgress) > 0.01F);
 
 		prevQueueSize = workQueue->jobs.size();
 		prevCompletedTotal = completedTotal;
 		prevProgress = workQueue->progress;
-
-		if (queueChanged) {
-			return UpdateType::Queue;
-		}
 	}
 
-	return UpdateType::None;
+	if (availabilityChanged) {
+		return UpdateType::Full;
+	}
+	return queueChanged ? UpdateType::Queue : UpdateType::None;
 }
 
 void CraftingDialogModel::selectRecipe(const std::string& defName) {
@@ -120,7 +147,7 @@ void CraftingDialogModel::adjustQuantity(int delta) {
 	currentQuantity = static_cast<uint32_t>(std::max(1, newQty));
 }
 
-void CraftingDialogModel::extractRecipeList(const std::unordered_set<uint32_t>& obtainable, const assets::RecipeRegistry& registry) {
+void CraftingDialogModel::extractRecipeList(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry) {
 	recipeList.clear();
 
 	auto recipes = registry.getRecipesForStation(currentStationDefName);
@@ -130,7 +157,7 @@ void CraftingDialogModel::extractRecipeList(const std::unordered_set<uint32_t>& 
 		RecipeListItem item;
 		item.defName = recipe->defName;
 		item.label = recipe->label;
-		item.canCraft = checkMaterialAvailability(obtainable, *recipe);
+		item.canCraft = checkMaterialAvailability(materials, *recipe);
 		recipeList.push_back(item);
 	}
 
@@ -143,7 +170,7 @@ void CraftingDialogModel::extractRecipeList(const std::unordered_set<uint32_t>& 
 	});
 }
 
-void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32_t>& obtainable, const assets::RecipeRegistry& registry) {
+void CraftingDialogModel::extractSelectedDetails(const ObtainableMaterials& materials, const assets::RecipeRegistry& registry) {
 	details = {};
 
 	if (selectedRecipe.empty()) {
@@ -157,24 +184,22 @@ void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32
 
 	details.name = recipe->label;
 	details.description = recipe->description;
-	details.canCraft = checkMaterialAvailability(obtainable, *recipe);
+	details.canCraft = checkMaterialAvailability(materials, *recipe);
 
-	// Work time in seconds (workAmount / assumed work rate)
-	// Assume ~100 work units per second as baseline
-	constexpr float kWorkUnitsPerSecond = 100.0F;
-	details.workTime = recipe->workAmount / kWorkUnitsPerSecond;
+	details.workSeconds = assets::jobWorkSeconds(recipe->workAmount);
 
-	// Materials. hasEnough here means "the colony can source this input" (known loose item,
-	// known harvestable, or existing stock), not a counted stockpile - colonists only act on
-	// materials they've discovered, so an unsourced input is what actually blocks the craft.
+	// Materials. obtainable means "the colony can source this input" (known loose item, known
+	// harvestable it holds the tool for, or existing stock), not a counted stockpile - colonists
+	// only act on materials they've discovered and can cut, so an unsourced input is what
+	// actually blocks the craft.
 	details.materials.reserve(recipe->inputs.size());
 	for (const auto& input : recipe->inputs) {
 		MaterialRequirement mat;
 		mat.defName = input.defName;
 		mat.label = assets::AssetRegistry::Get().labelOf(input.defName);
 		mat.required = input.count;
-		mat.available = 0;  // Not a counted stockpile yet; availability is presence-based.
-		mat.hasEnough = isMaterialObtainable(obtainable, input.defName);
+		mat.obtainable = isMaterialObtainable(materials, input.defName);
+		mat.missingTool = missingToolFor(materials, input.defName);
 		details.materials.push_back(mat);
 	}
 
@@ -188,7 +213,9 @@ void CraftingDialogModel::extractSelectedDetails(const std::unordered_set<uint32
 	}
 }
 
-void CraftingDialogModel::extractQueue(const ecs::World& world, const assets::RecipeRegistry& registry) {
+void CraftingDialogModel::extractQueue(
+	const ecs::World& world, const assets::RecipeRegistry& registry, const ObtainableMaterials& materials
+) {
 	queueItems.clear();
 
 	const auto* workQueue = world.getComponent<ecs::WorkQueue>(currentStationId);
@@ -212,16 +239,18 @@ void CraftingDialogModel::extractQueue(const ecs::World& world, const assets::Re
 		item.completed = job.completed;
 		item.isInProgress = firstJob;
 		item.progress = firstJob ? workQueue->progress : 0.0F;
+		// Only the job at the head is provisioned, so only it can wait on a material.
+		if (const auto* recipe = firstJob ? registry.getRecipe(job.recipeDefName) : nullptr) {
+			item.blockedReason = blockedReason(unobtainableInputs(materials, *recipe));
+		}
 
 		queueItems.push_back(item);
 		firstJob = false;
 	}
 }
 
-bool CraftingDialogModel::checkMaterialAvailability(
-	const std::unordered_set<uint32_t>& obtainable, const assets::RecipeDef& recipe
-) const {
-	return unobtainableInputs(obtainable, recipe).empty();
+bool CraftingDialogModel::checkMaterialAvailability(const ObtainableMaterials& materials, const assets::RecipeDef& recipe) const {
+	return unobtainableInputs(materials, recipe).empty();
 }
 
 } // namespace world_sim

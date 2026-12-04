@@ -517,7 +517,7 @@ namespace ecs {
 			const std::vector<std::pair<std::string, uint32_t>>& outputs
 		) {
 			Action action = fromEntry(ActionType::Craft, actions.craft());
-			action.duration = workAmount / assets::kJobWorkTicksPerSecond;
+			action.duration = assets::jobWorkSeconds(workAmount);
 			action.targetPosition = stationPos;
 
 			CraftingEffect craftEff;
