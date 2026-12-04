@@ -83,6 +83,7 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 **test-support/**
 - What every test and benchmark executable shares, built only when tests are: where the checkout is, found from the running executable (`test_support::repoRoot()`, `<test-support/RepoRoot.h>`; [testing/README.md](../testing/README.md#where-tests-find-the-repo)), and a scratch folder of its own under the system's temp folder (`test_support::TempFolder`, `<test-support/TempFolder.h>`; [testing/README.md](../testing/README.md#temp-folders))
 - Only test and benchmark targets link it, never a library
+- Not `libs/assets/test-support/`, the `assets-test-support` target: that one belongs to `assets` and holds what tests of assets, sim, and the game read the shipped asset definitions with (`<assets-testing/...>`), while this one knows nothing about the game and sits below every library
 - Depends on: `foundation`
 
 **renderer/** (salal)

@@ -6,6 +6,7 @@
 #include <worldgen/io/PlanetIO.h>
 
 #include <cstdlib>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <vector>

@@ -9,7 +9,6 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -315,14 +314,14 @@ TEST(CollisionShapeTest, OakTreeRectFollowsTrunkByAgeClass) {
 	namespace fs = std::filesystem;
 
 	auto&	   reg = AssetRegistry::Get();
-	fs::path   p = test_support::repoRoot();
-	fs::path   oak = p / "assets" / "world" / "flora" / "OakTree";
+	const fs::path& repo = test_support::repoRoot();
+	fs::path		oak = repo / "assets" / "world" / "flora" / "OakTree";
 	if (!fs::exists(oak)) {
 		GTEST_SKIP() << "assets/world not found";
 	}
 
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
+	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
 	reg.loadDefinitions((oak / "OakTree.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeOak");
@@ -342,14 +341,14 @@ TEST(CollisionShapeTest, OakGeneratorIsDeterministicPerVariant) {
 	namespace fs = std::filesystem;
 
 	auto&	 reg = AssetRegistry::Get();
-	fs::path p = test_support::repoRoot();
-	fs::path oak = p / "assets" / "world" / "flora" / "OakTree";
+	const fs::path& repo = test_support::repoRoot();
+	fs::path		oak = repo / "assets" / "world" / "flora" / "OakTree";
 	if (!fs::exists(oak)) {
 		GTEST_SKIP() << "assets/world not found";
 	}
 
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
+	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
 	reg.loadDefinitionsFromFolder(oak.string(), assets::AssetChecks::Game);
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeOak");
 	ASSERT_NE(def, nullptr);
@@ -375,14 +374,14 @@ TEST(CollisionShapeTest, MapleTreeRectFollowsTrunkByAgeClass) {
 	namespace fs = std::filesystem;
 
 	auto&	   reg = AssetRegistry::Get();
-	fs::path   p = test_support::repoRoot();
-	fs::path   maple = p / "assets" / "world" / "flora" / "MapleTree";
+	const fs::path& repo = test_support::repoRoot();
+	fs::path		maple = repo / "assets" / "world" / "flora" / "MapleTree";
 	if (!fs::exists(maple)) {
 		GTEST_SKIP() << "assets/world not found";
 	}
 
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
+	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
 	reg.loadDefinitions((maple / "MapleTree.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreeMaple");
@@ -399,14 +398,14 @@ TEST(CollisionShapeTest, PalmTreeHasRectHalfExtent0_06) {
 	namespace fs = std::filesystem;
 
 	auto&	   reg = AssetRegistry::Get();
-	fs::path   p = test_support::repoRoot();
-	fs::path   palm = p / "assets" / "world" / "flora" / "PalmTree";
+	const fs::path& repo = test_support::repoRoot();
+	fs::path		palm = repo / "assets" / "world" / "flora" / "PalmTree";
 	if (!fs::exists(palm)) {
 		GTEST_SKIP() << "assets/world not found";
 	}
 
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
+	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
 	reg.loadDefinitions((palm / "PalmTree.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreePalm");
@@ -420,14 +419,14 @@ TEST(CollisionShapeTest, PineTreeHasRectHalfExtent0_09) {
 	namespace fs = std::filesystem;
 
 	auto&	   reg = AssetRegistry::Get();
-	fs::path   p = test_support::repoRoot();
-	fs::path   pine = p / "assets" / "world" / "flora" / "PineTree";
+	const fs::path& repo = test_support::repoRoot();
+	fs::path		pine = repo / "assets" / "world" / "flora" / "PineTree";
 	if (!fs::exists(pine)) {
 		GTEST_SKIP() << "assets/world not found";
 	}
 
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
+	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
 	reg.loadDefinitions((pine / "PineTree.xml").string(), assets::AssetChecks::Game);
 
 	const AssetDefinition* def = reg.getDefinition("Flora_TreePine");
@@ -456,8 +455,8 @@ TEST(CollisionShapeTest, XmlCollisionWinsOverLuaEmit) {
 	namespace fs = std::filesystem;
 
 	auto&	  reg = AssetRegistry::Get();
-	fs::path  p = test_support::repoRoot();
-	fs::path  sharedScripts = p / "assets" / "shared" / "scripts";
+	const fs::path& repo = test_support::repoRoot();
+	fs::path		sharedScripts = repo / "assets" / "shared" / "scripts";
 	if (!fs::exists(sharedScripts)) {
 		GTEST_SKIP() << "assets/shared/scripts not found";
 	}
@@ -537,14 +536,14 @@ TEST(CollisionShapeTest, BerryBushHasNoCollision) {
 	namespace fs = std::filesystem;
 
 	auto&	  reg = AssetRegistry::Get();
-	fs::path  p = test_support::repoRoot();
-	fs::path  bush = p / "assets" / "world" / "flora" / "BerryBush";
+	const fs::path& repo = test_support::repoRoot();
+	fs::path		bush = repo / "assets" / "world" / "flora" / "BerryBush";
 	if (!fs::exists(bush)) {
 		GTEST_SKIP() << "assets/world not found";
 	}
 
 	reg.clearDefinitions();
-	reg.setSharedScriptsPath(p / "assets" / "shared" / "scripts");
+	reg.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
 	reg.loadDefinitions((bush / "BerryBush.xml").string(), assets::AssetChecks::Game);
 
 	// BerryBush defName - find whatever loaded
@@ -665,8 +664,8 @@ TEST(CollisionShapeTest, BigRockHasRimPolygonFromSvgMetadata) {
 	namespace fs = std::filesystem;
 
 	auto&	 reg = AssetRegistry::Get();
-	fs::path p = test_support::repoRoot();
-	fs::path rock = p / "assets" / "world" / "misc" / "BigRock";
+	const fs::path& repo = test_support::repoRoot();
+	fs::path		rock = repo / "assets" / "world" / "misc" / "BigRock";
 	if (!fs::exists(rock)) {
 		GTEST_SKIP() << "assets/world not found";
 	}

@@ -13,7 +13,6 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
-#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <string>

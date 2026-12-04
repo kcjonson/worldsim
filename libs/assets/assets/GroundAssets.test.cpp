@@ -13,7 +13,6 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>

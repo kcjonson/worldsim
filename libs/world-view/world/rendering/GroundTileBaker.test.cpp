@@ -26,7 +26,6 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>

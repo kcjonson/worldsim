@@ -8,9 +8,7 @@
 
 #include <benchmark/benchmark.h>
 #include <glm/vec2.hpp>
-#include <test-support/RepoRoot.h>
 
-#include <filesystem>
 #include <memory>
 
 namespace bench {

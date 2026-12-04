@@ -11,7 +11,6 @@
 #include <gtest/gtest.h>
 #include <test-support/TempFolder.h>
 
-#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>

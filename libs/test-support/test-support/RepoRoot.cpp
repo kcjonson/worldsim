@@ -31,6 +31,8 @@ namespace test_support {
 			// a Debug build's unhandled exception stops on a dialog that waits for an answer.
 			const std::string reason = "no " + std::string(kRepoRootMarker) + " in any folder above the executable's (" +
 									   executableFolder.string() + "), so it is not inside a checkout\n";
+			// _Exit flushes nothing, so what the run printed so far goes out first, then the reason
+			std::fflush(stdout);
 			std::fputs(reason.c_str(), stderr);
 			std::fflush(stderr);
 			std::_Exit(EXIT_FAILURE);

@@ -11,7 +11,6 @@
 #include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>

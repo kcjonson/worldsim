@@ -12,13 +12,11 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
-#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <random>
 #include <string>
 #include <vector>
 

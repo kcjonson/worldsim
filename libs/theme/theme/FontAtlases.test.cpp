@@ -15,7 +15,6 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
-#include <filesystem>
 #include <fstream>
 #include <memory>
 #include <sstream>

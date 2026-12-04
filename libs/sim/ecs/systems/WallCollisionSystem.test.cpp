@@ -11,7 +11,6 @@
 #include <glm/vec2.hpp>
 
 #include <cmath>
-#include <filesystem>
 #include <string>
 
 #include <gtest/gtest.h>

@@ -9,12 +9,9 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
-#include <atomic>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <random>
 #include <string>
 
 using namespace assets;

@@ -6,7 +6,6 @@
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
 
-#include <filesystem>
 #include <string>
 
 namespace {
