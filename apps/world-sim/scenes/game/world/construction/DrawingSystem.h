@@ -693,10 +693,9 @@ namespace world_sim {
 			const construction::FoundationModifyResult& result
 		);
 
-		/// Why the commit `result` (validateModify's on `target`) would be refused, or empty: its
-		/// validation, the target's state as it is now, then for an addition the ground the piece adds.
-		[[nodiscard]] std::string
-		modifyRefusal(construction::FoundationId target, const construction::FoundationModifyResult& result) const;
+		/// Why the commit `result` (validateModify's) would be refused, or empty: its
+		/// validation, then for an addition the ground the piece adds.
+		[[nodiscard]] std::string modifyRefusal(const construction::FoundationModifyResult& result) const;
 
 		/// Commit the chain the click finishes (the placed points and the snapped point on the
 		/// outline), toast the outcome, and clear the points (the tool stays on).

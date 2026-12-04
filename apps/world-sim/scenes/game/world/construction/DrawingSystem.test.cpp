@@ -2157,6 +2157,9 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.65F, "SlidingDoor", "Wood"));
 	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 sliding door, 1 window")
 		<< "a name of two words reads as two";
+	cut.takenOpenings.push_back(world.addOpening(wall.id, 0.35F, "XLDoor", "Wood"));
+	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Cancels 2 wall blueprints, 2 doors, 1 sliding door, 1 window, 1 xl door")
+		<< "a capital run reads as one word";
 	cut.subtract = false;
 	EXPECT_TRUE(world_sim::cutTakesText(cut, world).empty()) << "an addition takes nothing";
 	EXPECT_TRUE(world_sim::cutTakesText(construction::FoundationModifyResult{.subtract = true}, world).empty());

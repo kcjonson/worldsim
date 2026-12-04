@@ -67,16 +67,22 @@ namespace world_sim {
 	}
 
 	namespace {
-		// The opening type's name as the panel shows it ("Door", "SlidingDoor"), in lower-case words for a
-		// count in a sentence ("door", "sliding door").
+		// The opening type's name as the panel shows it ("Door", "SlidingDoor", "XLDoor"), in lower-case words
+		// for a count in a sentence ("door", "sliding door", "xl door"). A word starts at a capital that follows
+		// a lower-case letter or comes before one.
 		std::string openingTypeWords(const std::string& typeName) {
+			const auto isUpper = [&typeName](std::size_t index) {
+				return index < typeName.size() && std::isupper(static_cast<unsigned char>(typeName[index])) != 0;
+			};
+			const auto isLower = [&typeName](std::size_t index) {
+				return index < typeName.size() && std::islower(static_cast<unsigned char>(typeName[index])) != 0;
+			};
 			std::string words;
 			for (std::size_t index = 0; index < typeName.size(); ++index) {
-				const auto character = static_cast<unsigned char>(typeName[index]);
-				if (index > 0 && std::isupper(character) != 0 && std::islower(static_cast<unsigned char>(typeName[index - 1])) != 0) {
+				if (index > 0 && isUpper(index) && (isLower(index - 1) || (isUpper(index - 1) && isLower(index + 1)))) {
 					words += ' ';
 				}
-				words += static_cast<char>(std::tolower(character));
+				words += static_cast<char>(std::tolower(static_cast<unsigned char>(typeName[index])));
 			}
 			return words;
 		}

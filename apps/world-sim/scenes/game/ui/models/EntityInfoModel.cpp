@@ -224,10 +224,10 @@ EntityInfoModel::UpdateType EntityInfoModel::refresh(
 		}
 	}
 
-	// Handle NoSelection -> hide panel. A selection whose thing is gone (a colonist, station, or
-	// furniture destroyed, a pile hauled down to nothing, a wall, opening, or foundation removed
-	// by a demolish, a cancel, or a cut, a room whose wall went) resolves to none of the content
-	// arms below; treat it like NoSelection so the panel clears rather than showing the stale one.
+	// Handle NoSelection -> hide panel. A colonist, station, or furniture destroyed, a pile hauled down
+	// to nothing, a wall, opening, or foundation removed by a demolish, a cancel, or a cut, and a room
+	// whose wall went resolve to none of the content arms below; treat them like NoSelection so the
+	// panel clears rather than showing the stale one. A world entity (flora, a rock) is not checked here.
 	const bool vanished = (std::holds_alternative<ColonistSelection>(selection) && !isColonist) ||
 						  (std::holds_alternative<CraftingStationSelection>(selection) && !isStation) ||
 						  (std::holds_alternative<FurnitureSelection>(selection) && !isFurniture) ||

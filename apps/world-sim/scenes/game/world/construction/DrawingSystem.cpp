@@ -885,7 +885,7 @@ namespace world_sim {
 		if (activeTool_ == ToolKind::FoundationModify) {
 			// While the click commits, the move validated the chain it finishes into
 			// modifyPreview_; it reads the target's blueprint, so it is not kept with the snap.
-			if (const std::string refusal = modifyRefusal(modifyTarget_, modifyPreview_); !refusal.empty()) {
+			if (const std::string refusal = modifyRefusal(modifyPreview_); !refusal.empty()) {
 				return refusedClose("Can't modify foundation", refusal);
 			}
 			return {};
@@ -1198,13 +1198,18 @@ namespace world_sim {
 	) {
 		FoundationModifyOutcome outcome;
 		outcome.target = target;
-		if (std::string refusal = modifyRefusal(target, result); !refusal.empty()) {
+		if (std::string refusal = modifyRefusal(result); !refusal.empty()) {
 			outcome.reason = std::move(refusal);
 			return outcome;
 		}
 
 		const auto* foundation = constructionWorld_.get(target);
 		if (foundation->state == ec::FoundationState::Built) {
+			// Only an addition becomes an extension: a cut of a built floor is not built yet.
+			if (result.subtract) {
+				outcome.reason = construction::validationReason(construction::ValidationCode::BuiltCannotBeCutYet);
+				return outcome;
+			}
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
 			const ec::CommitResult extension = constructionWorld_.commitExtension(target, result.piece);
 			if (!extension.ok()) {
@@ -1360,17 +1365,9 @@ namespace world_sim {
 		willClose_ = true;
 	}
 
-	std::string DrawingSystem::modifyRefusal(construction::FoundationId target, const construction::FoundationModifyResult& result) const {
+	std::string DrawingSystem::modifyRefusal(const construction::FoundationModifyResult& result) const {
 		if (!result.ok()) {
 			return construction::validationReason(result.validation.code);
-		}
-		// The target's state is judged again at the commit, so a result judged on a blueprint that has
-		// since been built (or supplied, for an addition) never lands on the state it now has.
-		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
-		if (const construction::ValidationResult state =
-				validator.validateModifyTarget(target, result.subtract, foundationBlueprint(target));
-			!state.ok()) {
-			return construction::validationReason(state.code);
 		}
 		if (!result.subtract) {
 			const std::vector<Foundation::Vec2> piece = dequantizeRing(result.piece);
