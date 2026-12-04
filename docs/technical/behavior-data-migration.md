@@ -767,7 +767,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnIdleColonistIsOfferedOnlyTheSiteNotOrderedDemolished`, every test in `BuildAction.test.cpp`,
       `ASwitchToBuildFreesTheHands`; scenarios 03, 04, 15; the bench.
     - Depends on: 34.
-36. Work services extracted (refactor, WOR-1094).
+36. Work services extracted (refactor, WOR-1094, PR 596).
     - Built: the `for_goal` and `carried` amounts, the gathering rank, and the destination reach test,
       as services the old builders call.
     - Deleted: the inline copies of those services in the builders.
