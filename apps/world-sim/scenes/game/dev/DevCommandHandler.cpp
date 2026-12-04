@@ -898,9 +898,16 @@ namespace world_sim {
 		if (colonistSel != nullptr && colonistSel->entityId == id) {
 			m_ctx.selection->clearSelection();
 		}
+		// Foundations, wall segments, openings, and rooms are entities with neither component.
+		std::string removed = "Entity";
+		if (const auto* colonist = m_ctx.world->getComponent<ecs::Colonist>(id)) {
+			removed = colonist->name;
+		} else if (const auto* appearance = m_ctx.world->getComponent<ecs::Appearance>(id)) {
+			removed = assets::AssetRegistry::Get().labelOf(appearance->defName);
+		}
 		ecs::destroyWorldEntity(*m_ctx.world, id);
 		LOG_INFO(Game, "[DevAPI] kill: removed #%llu", static_cast<unsigned long long>(id));
-		m_ctx.ui->pushNotification("Dev", "Colonist removed", ui::ToastSeverity::Info);
+		m_ctx.ui->pushNotification("Dev", removed + " removed", ui::ToastSeverity::Info);
 	}
 
 	DevRefusal DevCommandHandler::devLeaveColony(const app::DevRequest& cmd) {
