@@ -331,7 +331,9 @@ namespace ecs::test {
 		conditions::ConditionVocabulary		  vocabulary;
 		std::vector<assets::ConditionKindDef> kinds;
 		ASSERT_EQ(
-			loadConditionVocabulary(vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), {}, loaded.library.needIds),
+			loadConditionVocabulary(
+				vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), testing::shippedChainIds(), loaded.library.needIds
+			),
 			std::vector<std::string>{}
 		);
 		const conditions::ParseResult parsed = vocabulary.parse("need(wonder) < 5");

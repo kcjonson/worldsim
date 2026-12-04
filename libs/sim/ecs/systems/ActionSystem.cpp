@@ -30,8 +30,8 @@ namespace ecs {
 
 	namespace {
 		bool actsOnArrival(TaskType type) {
-			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::PlacePackaged ||
-				   type == TaskType::Harvest || type == TaskType::Build || type == TaskType::Deconstruct;
+			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::Harvest || type == TaskType::Build ||
+				   type == TaskType::Deconstruct;
 		}
 	} // namespace
 
@@ -197,12 +197,6 @@ namespace ecs {
 		// Handle Haul tasks - pickup from source, then deposit to storage
 		if (task.type == TaskType::Haul) {
 			startHaulAction(entity, task, action, position, memory, inventory);
-			return;
-		}
-
-		// Handle PlacePackaged tasks - pickup packaged item, then place at target
-		if (task.type == TaskType::PlacePackaged) {
-			startPlacePackagedAction(task, action, position, inventory);
 			return;
 		}
 
@@ -436,7 +430,7 @@ namespace ecs {
 		const std::string* depositing = action.hasDepositEffect() ? &action.depositEffect().itemDefName : nullptr;
 		const uint32_t	   heldBeforeDeposit = depositing != nullptr ? ecs::availableQuantity(inventory, *depositing) : 0U;
 
-		const bool took = finishAction(entity, position, action, needs, task, inventory, memory);
+		finishAction(entity, position, action, needs, task, inventory, memory);
 
 		// The claims a deposit leaves name cargo he still holds, which ends with the task (Task::abandoned).
 		if (depositing != nullptr) {
@@ -494,41 +488,6 @@ namespace ecs {
 				task.chainStep,
 				task.haulTargetPosition.x,
 				task.haulTargetPosition.y
-			);
-			return;
-		}
-
-		// Special handling for PlacePackaged tasks - two-phase (PickupPackaged→PlacePackaged)
-		if (task.type == TaskType::PlacePackaged && action.type == ActionType::PickupPackaged) {
-			const auto& placeEffect = action.placePackagedEffect();
-			const auto	packagedEntity = static_cast<EntityID>(placeEffect.packagedEntityId);
-			// A package gone, placed, or in another colonist's hands is not there to lift: the task ends
-			// with the colonist's hands as they were.
-			if (!took) {
-				LOG_DEBUG(
-					Engine, "[Action] Packaged entity %llu is not there to pick up - ending the task", static_cast<unsigned long long>(packagedEntity)
-				);
-				action.clear();
-				task.clear();
-				task.timeSinceEvaluation = 0.0F;
-				return;
-			}
-
-			// Phase 1 complete (PickupPackaged): the take lifted the item. The packaged item is possessed now;
-			// nobody else can take it.
-			claimsToDeliveryLeg(task, 0);
-
-			// Transition to phase 2 - walk to placement target.
-			headTo(entity, task, task.placeTargetPosition);
-			task.chainStep++; // Advance chain: step 0 (PickupPackaged) → step 1 (Place)
-
-			action.clear();
-			LOG_DEBUG(
-				Engine,
-				"[Action] PlacePackaged phase 1 complete (chain step %u), moving to target at (%.1f, %.1f)",
-				task.chainStep,
-				task.placeTargetPosition.x,
-				task.placeTargetPosition.y
 			);
 			return;
 		}

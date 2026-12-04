@@ -12,18 +12,11 @@ void BuildGoalSystem::update(float /*deltaTime*/) {
 		return;
 	}
 
-	// Throttle: only update every N frames
-	frameCounter++;
-	if (frameCounter < updateFrameInterval) {
-		return;
-	}
-	frameCounter = 0;
-
 	auto& registry = GoalTaskRegistry::Get();
 
 	// Track existing goals to detect removed/completed packaged items
 	// Using ownership: only track goals that BuildGoalSystem created
-	std::unordered_set<EntityID> packagesWithGoals;
+	packagesWithGoals.clear();
 	for (const auto* goal : registry.getGoalsByOwner(GoalOwner::BuildGoalSystem)) {
 		packagesWithGoals.insert(goal->destinationEntity);
 	}
@@ -50,7 +43,12 @@ void BuildGoalSystem::update(float /*deltaTime*/) {
 
 		packagesWithGoals.erase(entity);
 		activeGoalCount++;
+		// The goal follows the spot the player gave it, as the placing work reads it.
 		if (existingGoal != nullptr) {
+			if (existingGoal->destinationPosition != *packaged.targetPosition) {
+				const glm::vec2 spot = *packaged.targetPosition;
+				registry.updateGoal(existingGoal->id, [spot](GoalTask& goal) { goal.destinationPosition = spot; });
+			}
 			continue;
 		}
 

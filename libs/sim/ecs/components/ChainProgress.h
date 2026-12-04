@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 namespace ecs {
 
@@ -38,6 +39,8 @@ namespace ecs {
 		uint8_t	 claimSpace = 0;
 		uint64_t claimKey = 0;
 		uint32_t claimQuantity = 0;
+		/// A placement's turn (ecs::Rotation's meaning), taken with its position; unset keeps the thing's own.
+		std::optional<float> turn;
 
 		[[nodiscard]] bool resolved() const { return kind != Kind::None; }
 	};

@@ -310,8 +310,10 @@ namespace ecs {
 		std::unordered_set<uint64_t> fetched;
 		for (auto [colonist, task] : world->view<Task>()) {
 			(void)colonist;
-			if (task.type == TaskType::PlacePackaged) {
-				fetched.insert(task.placePackagedEntityId);
+			// A placement: work on a packaged thing (the loop below reads only packaged things).
+			if (task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work &&
+				task.chain.target.entity != kInvalidEntity) {
+				fetched.insert(static_cast<uint64_t>(task.chain.target.entity));
 			}
 		}
 		struct Lying {

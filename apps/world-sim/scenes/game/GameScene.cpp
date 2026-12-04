@@ -1807,8 +1807,8 @@ namespace {
 		/// Re-package an INSTALLED furniture item (a storage container, say) so it can be moved, then drive the
 		/// existing relocation flow. Re-adds Packaged (targetPosition nullopt = awaiting the player's spot pick) and
 		/// immediately enters placement mode. A storage container's Inventory rides along untouched -- contents survive the move
-		/// (RimWorld-style). Once the player picks the spot, the standard PlacePackaged pipeline carries
-		/// + installs it (Packaged removed, navmesh reclaims the old footprint via the entity-move path).
+		/// (RimWorld-style). Once the player picks the spot, the placing work carries and installs it (Packaged
+		/// removed, navmesh reclaims the old footprint via the entity-move path).
 		void handleMoveFurniture() {
 			const auto& sel = m_selectionSystem->current();
 			auto*		furnitureSel = std::get_if<world_sim::FurnitureSelection>(&sel);

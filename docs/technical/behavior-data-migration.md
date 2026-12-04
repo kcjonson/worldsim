@@ -45,9 +45,15 @@ All of it is on `main` and on this branch.
   gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
   `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
   `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
-  `evaluateDeconstructOptions`, `evaluatePlacePackagedOptions`, the craft station options,
+  `evaluateDeconstructOptions`, the craft station options,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownUnplacedFurniture`. Ticket 30 deleted the wander option, `generateWanderTarget`, and
+  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 33 moved placing a packaged thing to the `place_packaged`
+  work entry (`assets/config/work/placing.xml`, the first `<work>` entry shipped), whose option `offerWork` makes from
+  `BuildGoalSystem`'s placement goals, now kept up every frame; it deleted `evaluatePlacePackagedOptions`,
+  `startPlacePackagedAction`, `TaskType::PlacePackaged` with its `place*` fields and `chainStep` use, the
+  `PickupPackaged` and `PlacePackaged` factories and action types, `SharedWork::packages`, and
+  `setDownUnplacedFurniture`, whose place the set-down hands rule `setDownCarriedPackage` takes, run at any selection; the `work`
+  task group's `place_packaged` names the chain. Ticket 30 deleted the wander option, `generateWanderTarget`, and
   `TaskType::Wander` (with its `current_task` name `wander`): wandering is `common/wandering`'s idle row, which the
   human includes last, so it ranks below gathering food. An idle row whose chain walks first to a place its query draws
   around the creature (`firstGoDrawsAPlace`) is the engine's wander: it is not offered while a nav system has no mesh,
@@ -76,6 +82,13 @@ All of it is on `main` and on this branch.
   `mealUnits` and `sourceAvailability`, the chain runner's meal takes `makeRoomToEat`, and the decision resizes a
   meal its running chain walks to at each decision (`AIDecisionSystem::resizeMeal`). `NearestOfRound` and the
   hand-written search's helpers in `components/MemoryQueries.h` are gone; it holds `kNearestOfCount` alone.
+- Work services: since ticket 36, `WorkServices.{h,cpp}` holds the `for_goal` amount (`netOfOwnCargo`, what a root
+  wants of him net of his own cargo, and `forGoalAmount` over `ForGoalBounds`, the smallest of the need, the source's
+  share or most per cut, the destination's room, and what one take lifts), the `carried` amount (`carriedToward`, his
+  cargo toward a root, and `carriedAmount`, what a carry-in delivers), the gathering rank (`gathersFor`,
+  `deliveringTo`, and `gatheringRank` over `GatheringLeg` and `GatheringStanding`), and the destination reach test
+  (`destinationReachable`). The haul, carry-in, and harvest builders, the selection's deposit gate, and
+  `startHaulAction`'s leg test call them.
 - Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
@@ -147,7 +160,10 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - Idle: the human's `<idle>` rows against the old wander and gather-food builders, until ticket 24 moved gathering
   food and ticket 30 wandering; every idle option is an `<idle>` row since.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
-  entries exist.
+  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone. The hand-written builders
+  size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), which each path's work entries call
+  for `amount="for_goal"`, `amount="carried"`, `gathers`, and the destination gate when it moves, so the two paths
+  share one rule for each.
 - Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
   through one start path, and every other type to the old routines until they are deleted.
 - `TaskType::Chain` is the one task type every chain runs under until phase 7. Its consumers are
@@ -732,7 +748,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 ### Phase 5
 
-33. Place packaged.
+33. Place packaged (WOR-1091, PR 597).
     - Built: the work entry, `install`, the set-down hands rule, `have` met by a packaged thing at its
       target.
     - Deleted: `evaluatePlacePackagedOptions`, `startPlacePackagedAction`, `setDownUnplacedFurniture`,
@@ -744,6 +760,22 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `PickupPackagedOfAStorageContainerAlreadyCarriedTakesNothing`, the `PlacePackaged*` and `PickupPackaged*` tests;
       scenarios 02 step 10 and 03.
     - Depends on: 30.
+    - Settled: `assets/config/work/placing.xml` ships `place_packaged` (the work entry and its chain) and `lift_packaged`,
+      in the `hauling` category. A work entry may give its option's text (`label`, `carrying`) and its card's (`card`),
+      as an idle row may, so the option reads "Placing Storage Box" and "Delivering Storage Box" and the card "Placing",
+      as before. `BuildGoalSystem` runs every frame, so a placement is offered at the decision that first sees its spot,
+      as the hand-written option read the packaged things directly; the option takes the spot and turn from the thing at
+      each decision, offers nothing for a thing another colonist carries, does not age (`ages="false"`), and shows Reserved
+      while another holds the thing's use, which the lift and the install both name, so a thing already at its spot is
+      installed by one colonist (`ChainClaimsTest.CarryingOnePackagedItemDoesNotMakeAnotherOneDelivering`,
+      `ACrateAtItsSpotIsInstalledByOneColonist`). The install puts the thing down at the spot and turn its option took
+      (`PlacePackagedInstallsAtTargetAndUnpackages`). Work on a packaged thing whose spot the player took away is not held
+      against lower rungs, so a cancelled one is set down at the next
+      decision (`FurnitureWhosePlacementIsCancelledIsSetDownPackaged`), where the haul's removed goal holds
+      (`AWorkChainWhoseGoalIsNoLongerAvailableKeepsItsTaskAgainstLowerRungs`). The factories `PickupPackaged` and
+      `PlacePackaged` went with their action types; the entries keep their values. Where colonists differ: a thing given
+      another spot, before or after it is lifted, goes to the new spot, the action line reads "Pick up" and "Place", the details
+      dialog reads the decision's text, and ties between placements go by goal; the spec's addendum lists them.
 34. Deconstruct.
     - Built: `<work>` going down, with the guards.
     - Deleted: `evaluateDeconstructOptions`, Deconstruct in `startBuildAction`.
@@ -758,12 +790,20 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnIdleColonistIsOfferedOnlyTheSiteNotOrderedDemolished`, every test in `BuildAction.test.cpp`,
       `ASwitchToBuildFreesTheHands`; scenarios 03, 04, 15; the bench.
     - Depends on: 34.
-36. Work services extracted (refactor).
+36. Work services extracted (refactor, WOR-1094, PR 596).
     - Built: the `for_goal` and `carried` amounts, the gathering rank, and the destination reach test,
       as services the old builders call.
     - Deleted: the inline copies of those services in the builders.
     - Must pass: suite unchanged, the bench.
     - Depends on: 30. Parallel with 33 to 35, in different regions of one file.
+    - Settled: the builders' differences are kept as the services' inputs. A storage container's pile haul and pull
+      bound the need by its room (`destination`) without netting his cargo out of the room; a stocking cut nets it
+      out of the room (`netOfOwnCargo`) and gates on it instead of bounding the cut. A craft fetch and a build site's
+      pile have no destination bound. A carry-in bounds by a storage container's room alone. The work entries' own
+      sizing (`offerWork`, `sizeWorkOption`) and destination gate (`chainRouteEnd` within `kSameSpotMeters`) differ
+      from the builders' (the entries' need is not net of his cargo, their `carried` has no room bound, and the
+      builders skip the gate only at the very spot), and move onto the services with ticket 39, each difference
+      listed there.
 37. Work categories (WOR-1095, PR 573).
     - Built: `<category>` entries.
     - Deleted: `legacy/work-types.xml`, `WorkTypeRegistry`, `<WorkCategoryOrder>`.
@@ -788,6 +828,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `HaulWhoseDepositIsNotConnectedIsNotPicked`, `OverweightColonistOffersNoHarvest`,
       `InterruptedTwoHandArmfulDropsOnceWithWholeQuantity`, `WorkGatesComeBeforeTheSources`,
       `HaulGoalsOfferEachPileOnce`, `HarvestGoalSeesEveryDefThatYieldsItsItem`; scenario 02; the bench.
+    - Also: moves the data path onto the work services and settles each difference between the two paths: the
+      root's need not net of his cargo in `offerWork` and `sizeWorkOption`, no storage container room cap on
+      `carried`, and the destination test skipped within `kSameSpotMeters` where the builders skip it only at the
+      same point. `offerWork`'s carried branch and `ChainRunnerActions.cpp`'s carried count are `carriedToward`'s
+      rule spelled out by hand, and switch to it here.
     - Depends on: 38.
 40. Pull between storage containers.
     - Built: `pull_from_container`, `below_destination`.

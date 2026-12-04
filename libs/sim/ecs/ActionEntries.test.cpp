@@ -193,28 +193,6 @@ namespace ecs::test {
 			 ActionBound::Work,
 			 kNone,
 			 {"work Construction down"}},
-			{"pickup_packaged",
-			 FactoryAction::PickupPackaged,
-			 Seconds,
-			 1.5F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 kNone,
-			 {"take"}},
-			{"place_packaged",
-			 FactoryAction::PlacePackaged,
-			 Seconds,
-			 2.0F,
-			 false,
-			 true,
-			 Pays::End,
-			 "",
-			 ActionBound::None,
-			 kNone,
-			 {"install"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
@@ -327,6 +305,28 @@ namespace ecs::test {
 			EXPECT_EQ(primaryNeed(values, load.actions.needIds), relief.primary);
 			EXPECT_EQ(values.label, "Toilet");
 		}
+
+		// The placing chain's lift and install, held by their handles, with the values the PickupPackaged and PlacePackaged
+		// factories had.
+		struct Placing {
+			const char*				 id;
+			float					 seconds;
+			std::vector<std::string> rows;
+		};
+		for (const Placing& placing : {Placing{"pickup_packaged", 1.5F, {"take"}}, Placing{"place_packaged", 2.0F, {"install"}}}) {
+			SCOPED_TRACE(placing.id);
+			const ActionValues& values = load.actions.of(loaded().findAction(placing.id));
+			EXPECT_EQ(values.duration, Seconds);
+			EXPECT_FLOAT_EQ(values.seconds, placing.seconds);
+			EXPECT_FALSE(values.interruptable);
+			EXPECT_TRUE(values.freeHands);
+			EXPECT_EQ(values.pays, Pays::End);
+			EXPECT_FLOAT_EQ(values.curve, 1.0F);
+			EXPECT_EQ(values.skill, "");
+			EXPECT_EQ(values.bound, ActionBound::None);
+			EXPECT_EQ(describe(values, load.actions.needIds), placing.rows);
+			EXPECT_EQ(primaryNeed(values, load.actions.needIds), kNone);
+		}
 	}
 
 	TEST_F(ActionEntriesTest, TheNeedAnActionServesIsItsPrimaryRestoreWhereverItIsWritten) {
@@ -385,10 +385,6 @@ namespace ecs::test {
 			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
 			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false" asleep="true">)",
 			 "[actions] carrying.xml: <action id=\"pickup\"> asleep must be left out; the sim's Pickup action is not sleep"},
-			{making,
-			 R"(on="packaged")",
-			 R"(on="storage")",
-			 "[actions] making.xml: <action id=\"pickup_packaged\"> on must be packaged, what the sim's PickupPackaged action works on"},
 			{carrying,
 			 R"(<action id="deposit")",
 			 R"(<action id="deposit" on="storage")",

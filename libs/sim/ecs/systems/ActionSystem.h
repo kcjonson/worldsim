@@ -692,16 +692,6 @@ private:
 		const struct Inventory& inventory
 	);
 
-	/// Start a place packaged action (pickup packaged item, then place at target)
-	/// Two-phase task like Haul: Phase 1 = PickupPackaged at source, Phase 2 = PlacePackaged at target
-	/// Uses both position and inventory state to determine which phase to execute
-	void startPlacePackagedAction(
-		struct Task& task,
-		struct Action& action,
-		const struct Position& position,
-		const struct Inventory& inventory
-	);
-
 	/// Clear colonist hands for two-handed pickup
 	/// Stows items to backpack if possible, drops if not (2-handed or full backpack)
 	/// @param inventory Colonist's inventory to modify

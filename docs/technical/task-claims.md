@@ -453,12 +453,15 @@ packaged item is never put down as a pile (Chain_PlaceItem, below).
 
 ### Chain_PlaceItem
 
-Accept records Use(packaged entity), unless the colonist already carries it. Pickup drops it (the item
-is now possessed). The placement target is fixed on the packaged item, so no slot is needed.
+The placing chain (`place_packaged`) names Use(packaged entity) on its lift, which its `have` runs only while the
+colonist neither carries the item nor finds it already at its spot, and on its install. Both are one claim, taken at
+selection unless he carries the item; the lift completing releases it, since a carried item is possessed, and an item
+already at its spot is held from selection to the install's end. The placement target is fixed on the packaged item, so
+no slot is needed.
 
 A carrier whose decision picks anything but placing the item it carries, or a need whose action leaves
 the hands free (sleep), sets the item down where it stands, still packaged and no longer carried
-(`AIDecisionSystem::setDownUnplacedFurniture`): its placement was cancelled, its target became
+(the set-down hands rule, `AIDecisionSystem::setDownCarriedPackage`): its placement was cancelled, its target became
 unreachable, or other work outranks it. Once a placement is offered again, a colonist picks it up from
 there. The pickup is offered only while the placement target is reachable, so a carrier with no way to
 the target does not pick the item up again only to set it down.
@@ -498,7 +501,7 @@ footprint), its placement, if it has one, unchanged. The move decides "on the fo
 position, while the app's set-down rule tests the packaged footprint centre (the position less 0.375 m
 in y), so an item whose position lies up to 0.375 m outside an edge on the +y side is left in place.
 Three are left where they are: one a colonist
-carries (its position is where it was picked up), one a colonist's PlacePackaged task is on its way to
+carries (its position is where it was picked up), one a colonist's placing chain is on its way to
 fetch (moving it would leave his pickup at the old spot; he carries it off, and once he is carrying it he
 sets it down off the site if he drops the job, but if he drops the job before picking it up it stays
 on the site and is built over), and one whose placement is on the footprint (it is installed there). None of that
@@ -714,7 +717,8 @@ executing would vanish, `isSameTask` would fail, and the switch path would clear
 
 - Root available (item) = remaining need (item) - in-flight (root, item) (`rootAvailable`).
 - What a colonist would still go and get (fetch or cut) also nets out what it carries of the item
-  toward that root (`RootSupply::toAcquire`): its own goods are already on their way. Whether it cuts
+  toward that root (`RootSupply::toAcquire`, through `netOfOwnCargo` in `WorkServices.h`): its own goods are
+  already on their way. Whether it cuts
   more before delivering them is the batching rule above.
 - Source available = live quantity - claimed quantity, for source quantity claims; a Use target is
   available when no other task holds it. Use is exclusive for every cut, clears included: several

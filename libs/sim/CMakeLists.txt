@@ -48,6 +48,7 @@ add_library(sim
     ecs/StoreOrDrop.cpp
     ecs/ThoughtPruning.cpp
     ecs/ThoughtTypes.cpp
+    ecs/WorkServices.cpp
     ecs/WorldSource.cpp
     ecs/components/DecisionTrace.cpp
     ecs/components/Mood.cpp

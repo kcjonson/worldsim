@@ -32,18 +32,18 @@ namespace ecs {
 		ColonyGoalWork(World& world, ClaimIndex& claims);
 
 		/// Colonists whose current task serves the goal, in view order. A cut or a haul serves the goal it
-		/// was picked through (a carry-in and a cut's deposit leg name their root); a build, a teardown, a
-		/// craft, or a placement serves the goal whose destination it works. One lookup by goal id, so a
-		/// Build, Deconstruct, Craft, or PlacePackaged goal lists those working its entity with a task of
-		/// its type together with those delivering toward it. A suspended record is not current work, so a
+		/// was picked through (a carry-in and a cut's deposit leg name their root), and a work chain the goal
+		/// it was offered for; a build, a teardown, or a craft serves the goal whose destination it works. One
+		/// lookup by goal id, so a Build, Deconstruct, or Craft goal lists those working its entity with a task
+		/// of its type together with those delivering toward it. A suspended record is not current work, so a
 		/// colonist seeing to a need serves nothing.
 		[[nodiscard]] std::span<const EntityID> workersOf(const GoalTask& goal) const;
 
 		/// Colonists whose last decision offered work toward the goal, in view order: an option for it
 		/// chosen, available, blocked only by the colonist's own carry (NoRoom), or held by another
-		/// colonist (Reserved). A cut or a haul is for the goal it was picked through; a build, a craft, or a
-		/// placement is for the goal of that type whose destination it works, and a teardown for the
-		/// Deconstruct goal on the structure it tears down.
+		/// colonist (Reserved). A cut or a haul is for the goal it was picked through, and a work chain's for
+		/// the goal it was offered for; a build or a craft is for the goal of that type whose destination it
+		/// works, and a teardown for the Deconstruct goal on the structure it tears down.
 		[[nodiscard]] std::span<const EntityID> offeredTo(uint64_t goalId) const;
 
 		/// Some colonist's last decision found the goal's source held by another (Reserved), and none had

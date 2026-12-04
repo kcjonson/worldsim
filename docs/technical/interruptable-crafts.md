@@ -32,7 +32,7 @@ Read from the code on `main` at 0b12648a.
   `CraftingJob` is `{recipeDefName, quantity, completed}`.
 - **The switch gate.** While an action runs, a non-interruptable one blocks every switch, critical
   needs included; an interruptable one yields to a same or higher rung. Craft, Build, Deconstruct,
-  Harvest, Pickup, Withdraw, Deposit, PickupPackaged, PlacePackaged, Eat, Drink, and Toilet are
+  Harvest, Pickup, Withdraw, Deposit, the placing chain's lift and install, Eat, Drink, and Toilet are
   non-interruptable. Sleep is the only interruptable action.
 - **The AI acts on two of a need's three levels.** Below its seek threshold (hunger and thirst 50,
   energy, bladder and digestion 30) a need is an option on the `ordinary_need` rung. Below its

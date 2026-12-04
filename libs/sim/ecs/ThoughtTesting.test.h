@@ -44,7 +44,7 @@ namespace ecs::testing {
 			: types(vocabulary) {
 			std::vector<assets::ConditionKindDef> kinds;
 			for (const std::string& error :
-				 loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), {}, shippedEntries().needIds)) {
+				 loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), shippedChainIds(), shippedEntries().needIds)) {
 				ADD_FAILURE() << error;
 			}
 
