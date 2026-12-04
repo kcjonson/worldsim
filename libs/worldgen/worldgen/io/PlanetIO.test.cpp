@@ -3,10 +3,12 @@
 #include <utils/WorldHash.h>
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 
 namespace worldgen {
 namespace {
@@ -88,22 +90,8 @@ void flipByteAt(const std::filesystem::path& path, std::streamoff offset) {
 
 class PlanetIOTest : public ::testing::Test {
   protected:
-	void SetUp() override {
-		const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-		filePath = std::filesystem::temp_directory_path() /
-			(std::string("worldsim-planetio-") + info->name() + ".wspl");
-		std::filesystem::remove(filePath);
-	}
-
-	void TearDown() override {
-		std::error_code ec;
-		std::filesystem::remove(filePath, ec);
-		std::filesystem::path tempPath = filePath;
-		tempPath += ".tmp";
-		std::filesystem::remove(tempPath, ec);
-	}
-
-	std::filesystem::path filePath;
+	test_support::TempFolder temporary{"planet-io"};
+	std::filesystem::path	 filePath = temporary.path() / "planet.wspl";
 };
 
 TEST_F(PlanetIOTest, RoundtripPreservesAllFields) {

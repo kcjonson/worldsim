@@ -7,6 +7,8 @@
 #include "assets/ShippedEntries.test.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cctype>
@@ -14,8 +16,10 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <random>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -43,20 +47,6 @@ namespace {
   <fact id="sleep_quality" ground="0.5"/>
 </facts>)";
 
-	std::filesystem::path repoRoot() {
-		// <root>/libs/assets/assets/EntryLoader.test.cpp -> <root>
-		return std::filesystem::path(__FILE__).lexically_normal().parent_path().parent_path().parent_path().parent_path();
-	}
-
-	/// A token unique to this run, so test binaries ctest runs in parallel never share a folder.
-	const std::string& runToken() {
-		static const std::string token = [] {
-			std::random_device device;
-			return std::to_string(device()) + "_" + std::to_string(device());
-		}();
-		return token;
-	}
-
 	/// One case of a table: the text written, and the one error (or warning) it gives.
 	struct Case {
 		std::string written;
@@ -67,18 +57,12 @@ namespace {
 	class EntryLoaderTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			const ::testing::TestInfo* info = ::testing::UnitTest::GetInstance()->current_test_info();
-			root = std::filesystem::temp_directory_path() /
-				   ("worldsim-entries-" + runToken() + "-" + std::string(info->test_suite_name()) + "-" + info->name());
-			std::filesystem::remove_all(root);
 			for (const char* folder : {"behaviors", "actions", "work", "orders", "facts"}) {
 				std::filesystem::create_directories(root / "config" / folder);
 			}
 			std::filesystem::create_directories(root / "creatures");
 			write("config/facts/facts.xml", kFactTuning);
 		}
-
-		void TearDown() override { std::filesystem::remove_all(root); }
 
 		void write(const std::string& relative, const std::string& body) const {
 			std::filesystem::create_directories((root / relative).parent_path());
@@ -133,7 +117,8 @@ namespace {
 			return loaded;
 		}
 
-		std::filesystem::path root;
+		test_support::TempFolder temporary{"entry-loader"};
+		std::filesystem::path	 root = temporary.path();
 	};
 
 	class BehaviorLoaderTest : public EntryLoaderTest {};
@@ -1422,7 +1407,7 @@ namespace {
 } // namespace
 
 TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
-	const std::filesystem::path config = repoRoot() / "assets" / "config";
+	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
 	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"))
 		<< ::testing::PrintToString(PriorityConfig::Get().problems());
 	const auto& definitions = assets::testing::shippedDefinitionNames();
@@ -1492,7 +1477,7 @@ TEST_F(ShippedEntriesTest, TheShippedConfigAndCreaturesLoadClean) {
 }
 
 TEST_F(ShippedEntriesTest, TheShippedWorkCategoriesKeepTheirLabelsOrderAndWhichCanBeTurnedOff) {
-	const std::filesystem::path config = repoRoot() / "assets" / "config";
+	const std::filesystem::path config = test_support::repoRoot() / "assets" / "config";
 	ASSERT_TRUE(PriorityConfig::Get().loadFromFile(config / "arbitration", "priority-tuning.xml"));
 	const EntryLoad loaded = loadEntries(assets::testing::shippedEntrySources(PriorityConfig::Get().rungs()).sources);
 	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);

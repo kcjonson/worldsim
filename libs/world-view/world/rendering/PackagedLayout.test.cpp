@@ -8,6 +8,7 @@
 #include "world/rendering/TemplateBounds.h"
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
 #include <filesystem>
 #include <string>
@@ -106,7 +107,7 @@ TEST(PackagedLayout, LayersStayOrderedThroughDepthSort) {
 // so both pivots are its centre (packagedLayout puts each at the box's centre). Trimming either
 // layer's drawing moves its pivot and misregisters it against the other.
 TEST(PackagedLayout, CrateLayersShareTheCrateBox) {
-	const std::filesystem::path xml = std::filesystem::path(WORLD_VIEW_ASSETS_DIR) / "ui" / "PackagingCrate" / "PackagingCrate.xml";
+	const std::filesystem::path xml = test_support::repoRoot() / "assets" / "world" / "ui" / "PackagingCrate" / "PackagingCrate.xml";
 	ASSERT_TRUE(std::filesystem::exists(xml)) << xml.string();
 	assets::AssetRegistry& registry = assets::AssetRegistry::Get();
 	registry.clearDefinitions();

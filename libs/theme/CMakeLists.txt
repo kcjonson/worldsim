@@ -37,13 +37,14 @@ if(BUILD_TESTING)
         target_link_libraries(theme-tests
             PRIVATE
                 theme
+                test-support
                 GTest::gtest
                 GTest::gtest_main
         )
         # FontAtlases.test.cpp starts the renderer on the null backend, which takes a base
         # shader; the hooks don't matter there, so it gets salal's plain one.
         salal_base_shader(theme-tests)
-        add_test(NAME theme-tests COMMAND theme-tests)
+        worldsim_add_test(theme-tests theme-tests)
         worldsim_test_data(theme-tests fonts)
     endif()
 endif()

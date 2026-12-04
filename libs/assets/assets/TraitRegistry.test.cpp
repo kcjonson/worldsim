@@ -7,6 +7,8 @@
 #include <utils/Log.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <chrono>
@@ -14,32 +16,20 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 using namespace assets;
 
 namespace {
 
 	CreatureConfigFiles shippedHuman() {
-		// <root>/libs/assets/assets/TraitRegistry.test.cpp -> <root>/assets/world/creatures/Human
-		return creatureConfigFiles(
-			std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / "assets" / "world" / "creatures" /
-			"Human"
-		);
+		return creatureConfigFiles(test_support::repoRoot() / "assets" / "world" / "creatures" / "Human");
 	}
 
 	constexpr const char* kCount = R"(<Count min="1" max="3"/>)";
 
 	class TraitRegistryTest : public ::testing::Test {
 	  protected:
-		void SetUp() override {
-			folder = std::filesystem::temp_directory_path() /
-					 ("worldsim-traits-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-			std::filesystem::remove_all(folder);
-			std::filesystem::create_directories(folder);
-		}
-
-		void TearDown() override { std::filesystem::remove_all(folder); }
-
 		void write(const std::string& name, const std::string& body) {
 			std::ofstream file(folder / name);
 			file << "<Traits>" << body << "</Traits>";
@@ -56,7 +46,8 @@ namespace {
 		}
 
 		TraitRegistry		  registry;
-		std::filesystem::path folder;
+		test_support::TempFolder temporary{"trait-registry"};
+		std::filesystem::path	 folder = temporary.path();
 	};
 
 	struct InfoLog {

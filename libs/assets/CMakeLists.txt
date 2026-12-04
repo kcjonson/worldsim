@@ -128,6 +128,7 @@ if(BUILD_TESTING)
             PRIVATE
                 assets
                 assets-test-support
+                test-support
                 world-view
                 OpenGL::GL
                 GLEW::GLEW
@@ -140,7 +141,7 @@ if(BUILD_TESTING)
         else()
             target_compile_options(assets-tests PRIVATE -O0 -g)
         endif()
-        add_test(NAME assets-tests COMMAND assets-tests)
+        worldsim_add_test(assets-tests assets-tests)
         worldsim_test_data(assets-tests assets)
         # TIMEOUT is the only hang guard: the async-load and chunk-placement waits
         # have no deadline of their own (AssetRegistry.test.h).
@@ -164,6 +165,7 @@ if(BUILD_TESTING)
         target_link_libraries(assets-benchmarks
             PRIVATE
                 assets
+                test-support
                 benchmark::benchmark
                 benchmark::benchmark_main
         )
@@ -172,6 +174,6 @@ if(BUILD_TESTING)
         if(NOT MSVC)
             target_compile_options(assets-benchmarks PRIVATE -O3)
         endif()
-        add_test(NAME assets-benchmarks COMMAND assets-benchmarks)
+        worldsim_add_test(assets-benchmarks assets-benchmarks)
     endif()
 endif()

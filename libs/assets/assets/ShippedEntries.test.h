@@ -7,6 +7,7 @@
 #include "assets/EntryLoader.h"
 
 #include <assets-testing/DefinitionNames.h>
+#include <test-support/RepoRoot.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -21,17 +22,12 @@
 
 namespace assets::testing {
 
-	inline std::filesystem::path shippedRepoRoot() {
-		// <root>/libs/assets/assets/ShippedEntries.test.h -> <root>
-		return std::filesystem::path(__FILE__).lexically_normal().parent_path().parent_path().parent_path().parent_path();
-	}
-
 	/// The shipped asset definitions' names, read from every definition file under assets/world, with ids in the order
 	/// found: enough to tell whether an entry names a definition that exists. The ids are not the asset registry's.
 	inline const std::map<std::string, uint32_t, std::less<>>& shippedDefinitionNames() {
 		static const std::map<std::string, uint32_t, std::less<>> names = [] {
 			std::map<std::string, uint32_t, std::less<>> found;
-			for (std::string& name : definitionNamesIn(shippedRepoRoot() / "assets" / "world")) {
+			for (std::string& name : definitionNamesIn(test_support::repoRoot() / "assets" / "world")) {
 				found.try_emplace(std::move(name), static_cast<uint32_t>(found.size()));
 			}
 			return found;
@@ -48,14 +44,14 @@ namespace assets::testing {
 
 	inline ShippedEntrySources shippedEntrySources(std::vector<std::string> rungs) {
 		ShippedEntrySources shipped;
-		shipped.sources.configRoot = shippedRepoRoot() / "assets" / "config";
+		shipped.sources.configRoot = test_support::repoRoot() / "assets" / "config";
 		shipped.sources.rungs = std::move(rungs);
 		shipped.sources.definitionId = [](std::string_view name) -> std::optional<uint32_t> {
 			const auto found = shippedDefinitionNames().find(name);
 			return found == shippedDefinitionNames().end() ? std::nullopt : std::optional<uint32_t>(found->second);
 		};
 		std::vector<std::filesystem::path> folders;
-		for (const auto& folder : std::filesystem::directory_iterator(shippedRepoRoot() / "assets" / "world" / "creatures")) {
+		for (const auto& folder : std::filesystem::directory_iterator(test_support::repoRoot() / "assets" / "world" / "creatures")) {
 			if (folder.is_directory()) {
 				folders.push_back(folder.path());
 			}

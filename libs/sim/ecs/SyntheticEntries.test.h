@@ -10,12 +10,13 @@
 #include <assets/ShippedEntries.test.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
-#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,17 +48,10 @@ namespace ecs::testing {
 	  public:
 		/// An empty config root holding the shipped fact tuning and the folders the loader reads, named for `purpose`.
 		explicit SyntheticEntries(std::string_view purpose, SyntheticEntryOptions options = {})
-			: settings(std::move(options)) {
-			static const std::string runToken = [] {
-				std::random_device device;
-				return std::to_string(device()) + "_" + std::to_string(device());
-			}();
-			static int	roots = 0;
-			const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
-			rootPath = std::filesystem::temp_directory_path() / ("worldsim-" + std::string(purpose) + "-" + runToken + "-" +
-																 (test != nullptr ? test->name() : "") + "-" + std::to_string(++roots));
-			std::filesystem::remove_all(rootPath);
-			const std::filesystem::path shipped = assets::testing::shippedRepoRoot() / "assets" / "config";
+			: settings(std::move(options)),
+			  temporary(purpose),
+			  rootPath(temporary.path()) {
+			const std::filesystem::path shipped = test_support::repoRoot() / "assets" / "config";
 			for (const char* folder : {"behaviors", "actions", "work", "orders", "facts"}) {
 				std::filesystem::create_directories(rootPath / folder);
 			}
@@ -70,14 +64,6 @@ namespace ecs::testing {
 				);
 			}
 		}
-
-		~SyntheticEntries() {
-			std::error_code ignored;
-			std::filesystem::remove_all(rootPath, ignored);
-		}
-
-		SyntheticEntries(const SyntheticEntries&) = delete;
-		SyntheticEntries& operator=(const SyntheticEntries&) = delete;
 
 		[[nodiscard]] const std::filesystem::path& root() const { return rootPath; }
 
@@ -115,6 +101,7 @@ namespace ecs::testing {
 
 	  private:
 		SyntheticEntryOptions settings;
+		test_support::TempFolder temporary;
 		std::filesystem::path rootPath;
 	};
 

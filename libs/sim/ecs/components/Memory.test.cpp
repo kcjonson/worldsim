@@ -16,6 +16,8 @@
 #include <assets/MemoryConfig.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
@@ -411,23 +413,19 @@ namespace {
 	}
 
 	std::filesystem::path shippedMemoryConfig() {
-		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path().parent_path() / "assets" / "world" /
-			   "creatures" / "Human" / "memory.xml";
+		return test_support::repoRoot() / "assets" / "world" / "creatures" / "Human" / "memory.xml";
 	}
 
 	/// The recency window a memory.xml with `gameMinutes` loads, validated.
 	double configuredWindow(const std::string& gameMinutes) {
-		const std::filesystem::path path =
-			std::filesystem::temp_directory_path() /
-			("worldsim-memory-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()) + "-" + gameMinutes +
-			 ".xml");
+		const test_support::TempFolder temporary("memory");
+		const std::filesystem::path	   path = temporary.path() / "memory.xml";
 		{
 			std::ofstream file(path);
 			file << "<Memory><RecentSighting gameMinutes=\"" << gameMinutes << "\"/></Memory>";
 		}
 		assets::MemoryConfig config;
 		EXPECT_TRUE(config.loadFromFile(path.parent_path(), path.filename()));
-		std::filesystem::remove(path);
 		EXPECT_TRUE(assets::ConfigValidator::validateMemory(config)) << gameMinutes;
 		return config.recentSightingGameMinutes();
 	}

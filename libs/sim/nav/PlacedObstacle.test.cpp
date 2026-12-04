@@ -12,9 +12,10 @@
 #include <glm/geometric.hpp>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -30,12 +31,10 @@ namespace {
 	// drawing's. The Lua drawing spans x 1..2, y 0..1 m about the generator's origin; its
 	// collider's corner (2, 1) is the drawing's.
 	struct ColliderDefs {
-		std::filesystem::path root;
+		test_support::TempFolder temporary{"placed-obstacle"};
+		std::filesystem::path	 root = temporary.path();
 
 		ColliderDefs() {
-			static std::atomic<int> counter{0};
-			root = std::filesystem::temp_directory_path() /
-				   ("placed_obstacle_test_" + std::to_string(reinterpret_cast<std::uintptr_t>(&counter)) + "_" + std::to_string(counter++));
 			std::filesystem::create_directories(root / "SvgBlock");
 			std::filesystem::create_directories(root / "LuaBlock");
 			std::ofstream(root / "SvgBlock" / "block.svg")
@@ -61,11 +60,7 @@ namespace {
 			assets::AssetRegistry::Get().loadDefinitionsFromFolder(root.string(), assets::AssetChecks::Game);
 		}
 
-		~ColliderDefs() {
-			assets::AssetRegistry::Get().clearDefinitions();
-			std::error_code ignored;
-			std::filesystem::remove_all(root, ignored);
-		}
+		~ColliderDefs() { assets::AssetRegistry::Get().clearDefinitions(); }
 
 		ColliderDefs(const ColliderDefs&)			 = delete;
 		ColliderDefs& operator=(const ColliderDefs&) = delete;
@@ -177,7 +172,7 @@ TEST(PlacedObstacle, ReachCoversEveryPaddedCollider) {
 // 50 mm pad's corner at that scale (the reach takes the pad whatever the shape).
 // docs/technical/nav-mesh-variable-resolution.md quotes it.
 TEST(PlacedObstacle, ShippedReach) {
-	const std::filesystem::path repo	 = SIM_TEST_REPO_DIR;
+	const std::filesystem::path repo = test_support::repoRoot();
 	assets::AssetRegistry&		registry = assets::AssetRegistry::Get();
 	registry.clearDefinitions();
 	registry.setSharedScriptsPath(repo / "assets" / "shared" / "scripts");
