@@ -961,10 +961,11 @@ namespace ecs::test {
 	}
 
 	// A clearer on his way to a tree the site's outline was cut back from lets the clear go at his next decision: nothing
-	// is left to clear there.
+	// is left to clear there. A tree he does not know holds what is left of the site in Clearing, so no other work of its
+	// rung takes him from the walk.
 	TEST_F(FootprintClearingTest, AClearerLetsGoATreeTheSiteNoLongerStandsOn) {
 		const glm::vec2 at{6.0F, 4.0F};
-		plantTrees({at});
+		plantTrees({at, {2.0F, 4.0F}});
 		const EntityID colonist = createColonist({20.0F, 4.0F}, {at});
 		ASSERT_TRUE(runUntil([&] { return ecs::testing::isRunning(ecs::testing::shippedEntries(), *world->getComponent<Task>(colonist), "clear_site"); }, 60, colonist));
 
