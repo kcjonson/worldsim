@@ -1,6 +1,7 @@
 add_library(geometry
     predicates/Predicates.cpp
     polygon/Polygon.cpp
+    polygon/ChainSplice.cpp
     arrangement/Arrangement.cpp
     arrangement/HalfEdge.cpp
     offset/WallOffset.cpp

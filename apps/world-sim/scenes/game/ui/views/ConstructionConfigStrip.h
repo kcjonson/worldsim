@@ -4,9 +4,9 @@
 // (building-construction D11), hidden otherwise. For the foundation tools, the tool picker (Rectangle,
 // Freeform); then material cards (click to pick), in wall mode the active material's thickness
 // presets, the tool's readouts, and a validity line in a status color.
-// Foundation Add / Subtract shows no material cards (the edited foundation's material is locked), its
-// label instead, and the area the edit would leave with its change. 60% of its parent's width and
-// kHeight tall unless its size says otherwise.
+// Modify shows its Add and Subtract toggle and no material cards (the foundation's material is
+// locked), leads with "Modify foundation (wood)", and reads the area of the outline the commit would
+// leave with its change. 60% of its parent's width and kHeight tall unless its size says otherwise.
 
 #include "scenes/game/world/construction/DrawingSystem.h"
 
@@ -34,6 +34,7 @@ namespace world_sim {
 			std::function<void(assets::FoundationTool)> onFoundationToolSelected; // a tool picker card
 			std::function<void(const std::string&)>		onMaterialSelected;
 			std::function<void(const std::string&)>		onThicknessSelected; // wall mode
+			std::function<void(bool subtract)>			onSubtractToggled;	 // Modify's Add and Subtract toggle
 		};
 
 		explicit ConstructionConfigStrip(const Args& args);
@@ -58,12 +59,15 @@ namespace world_sim {
 		std::function<void(assets::FoundationTool)> onFoundationToolSelected;
 		std::function<void(const std::string&)>		onMaterialSelected;
 		std::function<void(const std::string&)>		onThicknessSelected;
+		std::function<void(bool subtract)>			onSubtractToggled;
 		std::vector<std::pair<std::string, float>>	materials;
 		std::vector<ThicknessPresetInfo>			presets;
 		DrawingStatus								status;
 		ui::ColorToken								messageColor{};
 		ui::Ref<ui::Component>						toolPicker;
 		std::vector<ui::Ref<ui::Component>>			toolCards;
+		ui::Ref<ui::Component>						modifyToggle;
+		std::vector<ui::Ref<ui::Component>>			modifyCards;
 		ui::Ref<ui::Component>						materialCards;
 		ui::Ref<ui::Component>						presetCards;
 		ui::Ref<ui::Component>						readouts;

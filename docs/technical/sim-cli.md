@@ -266,9 +266,9 @@ The game's `DevCommandHandler` becomes an adapter. It turns an HTTP request into
 dispatcher, returns the result as the response body, and pushes one toast from the result (info on
 `ok`, warning with the reason on `rejected`). It keeps the verbs and views that are UI-only or not yet
 moved: `select`, `tunable`, `landing`, `tunables`, `gpuhold`, and in phase 1 the construction verbs
-(`freebuild`, `construction`, `complete`, `foundation`, `foundation-edit`, `walls`, `opening`) and the
+(`freebuild`, `construction`, `complete`, `foundation`, `foundation-modify`, `walls`, `opening`) and the
 `construction` view. The dev API's response shape stays (`{"status":"ok"|"rejected","verb":...}`, as
-`foundation-edit` already answers), but a refusal now says so.
+`foundation-modify` already answers), but a refusal now says so.
 
 ### What moves and what is deleted
 

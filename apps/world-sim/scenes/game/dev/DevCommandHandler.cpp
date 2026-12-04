@@ -5,6 +5,7 @@
 #include "scenes/game/dev/ConstructionStateJson.h"
 #include "scenes/game/dev/DevJson.h"
 #include "scenes/game/dev/DrawingStateJson.h"
+#include "scenes/game/dev/FoundationModifyCommand.h"
 #include "scenes/game/dev/GiveShortfall.h"
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/PointList.h"
@@ -181,9 +182,7 @@ namespace world_sim {
 		verb("opening", &DevCommandHandler::devOpening);
 		verb("craft", &DevCommandHandler::devCraft);
 		verb("tunable", &DevCommandHandler::devTunable);
-		registrations.push_back(server.route("foundation-edit", [this](const app::DevRequest& cmd) {
-			return app::DevResponse{.body = devFoundationEdit(cmd)};
-		}));
+		registrations.push_back(server.route("foundation-modify", [this](const app::DevRequest& cmd) { return devFoundationModify(cmd); }));
 		registrations.push_back(server.route("give", [this](const app::DevRequest& cmd) { return devGive(cmd); }));
 		registrations.push_back(server.route("spawn", [this](const app::DevRequest& cmd) { return devSpawn(cmd); }));
 		registrations.push_back(server.route("flora", [this](const app::DevRequest& cmd) { return devFlora(cmd); }));
@@ -1011,47 +1010,36 @@ namespace world_sim {
 		return {};
 	}
 
-	std::string DevCommandHandler::devFoundationEdit(const app::DevRequest& cmd) {
-		namespace ec = construction;
-		const auto		  target = static_cast<ec::FoundationId>(std::strtoull(param(cmd, "id", "0").c_str(), nullptr, 10));
-		const std::string modeName = param(cmd, "mode", "add");
-		const std::vector<Foundation::Vec2> pts = parsePointList(param(cmd, "pts"));
-
-		DrawingSystem::FoundationEditOutcome outcome;
-		outcome.target = target;
-		if (modeName != "add" && modeName != "subtract") {
-			outcome.reason = "mode must be add or subtract";
-		} else {
-			// The SAME validate + apply path the Add / Subtract tool's close takes.
-			const auto mode = modeName == "add" ? ec::FoundationEditMode::Add : ec::FoundationEditMode::Subtract;
-			outcome = m_ctx.drawing->applyFoundationEdit(target, pts, mode);
+	app::DevResponse DevCommandHandler::devFoundationModify(const app::DevRequest& cmd) {
+		std::string									 error;
+		const std::optional<FoundationModifyCommand> command = parseFoundationModifyCommand(cmd.params, error);
+		if (!command) {
+			LOG_WARNING(Game, "[DevAPI] %s", error.c_str());
+			return app::DevResponse{.status = 400, .body = "{\"error\":\"" + jsonEscape(error) + "\"}"};
 		}
 
+		// The SAME validate + apply path the Modify tool's commit takes.
+		const DrawingSystem::FoundationModifyOutcome outcome =
+			m_ctx.drawing->applyModify(command->target, command->chain, command->subtract);
 		if (outcome.ok) {
 			LOG_INFO(
 				Game,
-				"[DevAPI] foundation-edit: #%llu %s ok (extension %llu, %.1f m^2)",
-				static_cast<unsigned long long>(target),
-				modeName.c_str(),
+				"[DevAPI] foundation-modify: #%llu %s ok (extension %llu, %.1f m^2)",
+				static_cast<unsigned long long>(command->target),
+				command->subtract ? "cut" : "addition",
 				static_cast<unsigned long long>(outcome.extension),
 				static_cast<double>(outcome.areaSquareMeters)
 			);
 		} else {
 			LOG_WARNING(
 				Game,
-				"[DevAPI] foundation-edit: #%llu %s rejected: %s",
-				static_cast<unsigned long long>(target),
-				modeName.c_str(),
+				"[DevAPI] foundation-modify: #%llu %s rejected: %s",
+				static_cast<unsigned long long>(command->target),
+				command->subtract ? "cut" : "addition",
 				outcome.reason.c_str()
 			);
 		}
-
-		std::ostringstream json;
-		json << "{\"status\":\"" << (outcome.ok ? "ok" : "rejected") << "\",\"verb\":\"foundation-edit\",\"mode\":\""
-			 << jsonEscape(modeName) << "\",\"reason\":\"" << jsonEscape(outcome.reason) << "\",\"target\":" << outcome.target
-			 << ",\"extension\":" << outcome.extension << ",\"entity\":" << outcome.entity
-			 << ",\"area\":" << outcome.areaSquareMeters << "}";
-		return json.str();
+		return app::DevResponse{.body = foundationModifyJson(outcome, command->subtract)};
 	}
 
 	app::DevResponse DevCommandHandler::devGround(const app::DevRequest& cmd) {

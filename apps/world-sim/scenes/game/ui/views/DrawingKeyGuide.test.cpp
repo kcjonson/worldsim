@@ -38,10 +38,19 @@ namespace world_sim {
 		}
 
 		constexpr std::array
-			kEveryTool{ToolKind::FoundationRectangle, ToolKind::Foundation, ToolKind::Wall, ToolKind::Opening, ToolKind::FoundationEdit};
+			kEveryTool{ToolKind::FoundationRectangle, ToolKind::Foundation, ToolKind::Wall, ToolKind::Opening, ToolKind::FoundationModify};
 
 		// The words among the keys, which are dim text and never chips.
-		const std::set<std::string> kDimWords{"or", "again", "point 1", "a wall", "a foundation edge", "hides this", "/"};
+		const std::set<std::string> kDimWords{
+			"or",
+			"again",
+			"point 1",
+			"a wall",
+			"a foundation edge",
+			"the edge, points outside, the edge again",
+			"hides this",
+			"/"
+		};
 
 		std::vector<LegendGlyph> glyphs(ToolKind tool, const DrawingSettings& settings) {
 			std::vector<LegendGlyph> shown;
@@ -87,9 +96,9 @@ namespace world_sim {
 		);
 		EXPECT_EQ(rowsRead(ToolKind::Opening), "Click a wall: Place it. Esc / Right-click: Leave the tool.");
 		EXPECT_EQ(
-			rowsRead(ToolKind::FoundationEdit),
-			"Click: Place a point. Click point 1: Close the shape and apply it (the tool stays on for the next). Backspace: "
-			"Undo a point. Esc / Right-click: Cancel the shape. Esc again: Leave the tool. Alt: Hold to turn snapping off."
+			rowsRead(ToolKind::FoundationModify),
+			"Click the edge, points outside, the edge again: Add. Ctrl: Hold to subtract (points inside). Backspace: Undo a "
+			"point. Esc / Right-click: Cancel the edit. Esc again: Stop modifying. Alt: Hold to turn snapping off."
 		);
 	}
 
@@ -148,7 +157,7 @@ namespace world_sim {
 			{DrawingSettings{.roundLengths = true}, {}},
 			{everyHelper(), {Guide, RightAngle, Crossing, CommonLength, AngleArc}},
 		};
-		for (const ToolKind tool : {ToolKind::Foundation, ToolKind::Wall, ToolKind::FoundationEdit}) {
+		for (const ToolKind tool : {ToolKind::Foundation, ToolKind::Wall, ToolKind::FoundationModify}) {
 			for (std::size_t index = 0; index < cases.size(); ++index) {
 				EXPECT_EQ(glyphs(tool, cases[index].first), cases[index].second) << "case " << index << ", tool " << static_cast<int>(tool);
 			}

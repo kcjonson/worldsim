@@ -14,9 +14,11 @@
 //   FoundationRectangle: two opposite corners, by two clicks or a press-drag-release.
 //     snapRectangleCorner / rectangleFromCorners, then the polygon's close checks and
 //     commit on the rectangle's ring.
-//   FoundationEdit: Add / Subtract on one existing foundation (Epic G3). The
-//     same closed-polygon flow; validateEditPoint per point, and the close applies
-//     the edit with the validateFoundationEdit result the move already holds.
+//   FoundationModify: Modify on one existing foundation, drawn in Freeform. An open
+//     chain from the target's edge, outside it (an addition) or inside it (a cut,
+//     with Ctrl held or the strip's toggle); validateModifyPoint per point, and the
+//     point landing on the edge again commits with the validateModify result the
+//     move already holds.
 //   Wall:       a polyline chain on a single host foundation
 //     (building-construction Walls). snapWall() / validateWallPoint /
 //     validateWallSegment / commitSegment per consecutive pair. The chain ends
@@ -82,7 +84,7 @@ namespace world_sim {
 	enum class ToolKind {
 		Foundation,			 // the Freeform tool: a polygon, point by point
 		FoundationRectangle, // the Rectangle tool: two opposite corners (D13)
-		FoundationEdit,		 // Add / Subtract on an existing foundation (Epic G3)
+		FoundationModify,	 // Modify on an existing foundation: an addition, or a cut
 		Wall,
 		Opening,
 	};
@@ -92,12 +94,13 @@ namespace world_sim {
 		bool						  active = false;		  // tool is on (config strip visible)
 		bool						  wall = false;			  // true while the wall tool is active (config strip shows presets)
 		bool						  opening = false;		  // true while the opening tool is active (config strip shows the opening type)
-		bool						  foundationEdit = false; // true while Add / Subtract is active (material locked to the target's)
+		bool								  modify = false;		  // true while Modify is on (material locked to the target's)
+		bool								  modifySubtract = false; // Modify: the next commit cuts (Ctrl held, or the toggle on Subtract)
+		bool								  subtractToggle = false; // Modify: the strip's Add and Subtract toggle on Subtract
 		std::optional<assets::FoundationTool> foundationTool;		  // the Rectangle or Freeform tool while one is on (the strip's picker)
-		std::string					  editLabel;			  // "Add to foundation" / "Subtract from foundation" (foundationEdit only)
 		int							  pointCount = 0;
-		float		areaSquareMeters = 0.0F;	  // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, an edit's outline
-		float		areaDeltaSquareMeters = 0.0F; // edit: resulting area minus the target's current area
+		float areaSquareMeters = 0.0F; // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, Modify's outline
+		float areaDeltaSquareMeters = 0.0F;		  // Modify: the outline the commit would leave minus the target's current area
 		bool		valid = true;				  // current cursor placement / shape validity
 		std::string message;					  // validity reason (empty when valid)
 		std::string material;					  // active material name
@@ -140,8 +143,8 @@ namespace world_sim {
 
 		std::optional<ToolKind>							tool;
 		float											lengthIncrementMeters = 0.0F; // what Round lengths rounds to at the current zoom
-		construction::FoundationId						editTarget = construction::kInvalidFoundation; // the Add / Subtract tool only
-		std::optional<construction::FoundationEditMode> editMode;									   // the Add / Subtract tool only
+		construction::FoundationId						modifyTarget = construction::kInvalidFoundation; // Modify only
+		bool											modifySubtract = false;						   // Modify only: the next commit cuts
 		std::string										openingType;								   // the opening tool only
 		construction::FoundationId						wallHost = construction::kInvalidFoundation;   // the wall tool only
 		bool											followingPointer = false;
@@ -165,17 +168,17 @@ namespace world_sim {
 			std::function<void(const std::string&, const std::string&)> onToast;
 		};
 
-		/// Result of a foundation Add / Subtract, from the tool or the dev verb.
-		/// `extension` is the new extension blueprint's id for an Add onto a Built
+		/// Result of a foundation Modify commit, from the tool or the dev verb.
+		/// `extension` is the new extension blueprint's id for an addition to a Built
 		/// foundation (0 otherwise); `entity` is the blueprint entity that now carries
 		/// the work (the resized target, or the extension).
-		struct FoundationEditOutcome {
+		struct FoundationModifyOutcome {
 			bool							   ok = false;
 			std::string						   reason; // empty when ok
 			construction::FoundationId		   target = construction::kInvalidFoundation;
 			construction::FoundationId		   extension = construction::kInvalidFoundation;
 			ecs::EntityID					   entity = ecs::kInvalidEntity;
-			float							   areaSquareMeters = 0.0F; // the target's outline once the edit lands
+			float							   areaSquareMeters = 0.0F; // the target's outline once the commit lands
 		};
 
 		struct Args {
@@ -220,10 +223,15 @@ namespace world_sim {
 		/// type's own material (v1: no separate material selector for openings).
 		void activateOpeningTool(const std::string& openingType);
 
-		/// Activate foundation Add / Subtract on `target` (from its info panel). The
-		/// same click-by-click polygon flow as the foundation tool; closing the drawn
-		/// polygon applies the edit and the tool stays on for the next one.
-		void activateFoundationEditTool(construction::FoundationId target, construction::FoundationEditMode mode);
+		/// Activate Modify on `target` (its info panel's Modify), in Freeform whatever the
+		/// foundation tool setting, with the toggle back on Add. Each commit is one change;
+		/// the tool stays on the target for the next.
+		void activateModifyTool(construction::FoundationId target);
+
+		/// The strip's Add and Subtract toggle, a click alternative to holding Ctrl. Session
+		/// state, back on Add each time Modify starts. The click lands on the strip, where the
+		/// pointer moves nothing, so the verdict at the last point on the world is judged again.
+		void setSubtractToggle(bool subtract);
 
 		/// Deactivate and discard any in-progress shape.
 		void deactivate();
@@ -258,7 +266,9 @@ namespace world_sim {
 		// --- Input ---
 
 		/// Update the snapped cursor + live validity from a mouse move. Resumes a paused tool.
-		void handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform);
+		/// `freeform` is Alt held and `ctrl` Ctrl held; Modify reads Ctrl as a cut, and reads
+		/// neither when both are held (AltGr).
+		void handleMouseMove(float screenX, float screenY, int viewportW, int viewportH, bool freeform, bool ctrl = false);
 
 		/// The pointer is not with the tool (outside the window, or the window without the
 		/// focus): forget everything it proposed, so nothing follows it and the status strip
@@ -341,28 +351,28 @@ namespace world_sim {
 		/// snap guides, and validity colorize. INTERIM.
 		void renderWallChainPreview(int viewportWidth, int viewportHeight, float uiScale);
 
-		/// Foundation Add / Subtract: the outline the edit would produce (merged or
-		/// remainder), colorized for validity, with the reason next to the cursor.
-		/// Drawn under the regular polygon preview. INTERIM.
-		void renderEditOutlinePreview(int viewportWidth, int viewportHeight, float uiScale);
+		/// Modify: the target highlighted, and while the click would commit the outline it
+		/// would leave, colorized for validity, with the reason next to the cursor. Drawn
+		/// under the chain. INTERIM.
+		void renderModifyPreview(int viewportWidth, int viewportHeight, float uiScale);
 
 		/// The snap feedback (drawSnapFeedback), while the tool follows the pointer.
 		void drawPointerFeedback(int viewportWidth, int viewportHeight, float uiScale) const;
 
 	  public:
-		/// A rejected edit's reason, drawn beside the cursor, where, and how large.
-		struct EditReason {
+		/// A refused Modify commit's reason, drawn beside the cursor, where, and how large.
+		struct ModifyReason {
 			std::string		 text;
 			Foundation::Vec2 position;	// the text's top-left, screen pixels
 			float			 textScale; // the renderer's text scale
 			FeedbackBox		 box;		// the text and its shadow, screen pixels: the snap labels keep off it
 		};
 
-		/// The reason text renderEditOutlinePreview draws, while the outline the edit
-		/// would produce is invalid, sized and placed in ui px of `uiScale` logical px and
-		/// measured with `measure`.
-		[[nodiscard]] std::optional<EditReason>
-		editReason(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const;
+		/// The reason text renderModifyPreview draws, while the commit the click would make
+		/// is refused, sized and placed in ui px of `uiScale` logical px and measured with
+		/// `measure`.
+		[[nodiscard]] std::optional<ModifyReason>
+		modifyReason(int viewportWidth, int viewportHeight, float uiScale, const MeasureTextSize& measure) const;
 
 		/// The snap feedback's input for the current frame, its text measured with `measure`.
 		[[nodiscard]] DrawingFeedbackInput feedbackInput(
@@ -382,20 +392,20 @@ namespace world_sim {
 		/// closeVerdict() as of the last move: a halo means the checks the click runs before
 		/// committing pass (the commit itself can still be refused, with a toast, and the
 		/// picture can lag a world change by a frame). Otherwise both come from the point the
-		/// click would place. The snapped-point marker's red dot, and an Add / Subtract's
+		/// click would place. The snapped-point marker's red dot, and Modify's trial
 		/// outline color and reason text, follow the same verdict.
 		struct PreviewVerdict {
 			bool		valid = true;
 			bool		closeHalo = false;
-			bool		markerInvalid = false;	 // the snapped-point marker's dot takes the invalid color
-			bool		editOutlineValid = true; // the outline an Add / Subtract would produce
-			std::string editReason;				 // why that edit is refused, drawn beside the pointer; empty when it isn't
+			bool		markerInvalid = false;	  // the snapped-point marker's dot takes the invalid color
+			bool		trialOutlineValid = true; // the outline a Modify commit would leave
+			std::string modifyReason;			  // why that commit is refused, drawn beside the pointer; empty when it isn't
 		};
 		[[nodiscard]] PreviewVerdict previewVerdict() const;
 
 		/// What renderPreview draws that follows the pointer, all of it gone while the tool is
 		/// paused: the rubber band (and the wall's band) to the snapped point with the snap
-		/// feedback, an Add or Subtract's trial outline of the foundation it would make with its
+		/// feedback, Modify's trial outline of the foundation the click would leave with its
 		/// reason, and the opening tool's ghost on the wall it snapped to.
 		struct PointerPreview {
 			bool snapFeedback = false;
@@ -448,16 +458,13 @@ namespace world_sim {
 		/// own ring and material (manifest, work, HP). kInvalidEntity for an unknown id.
 		ecs::EntityID spawnBlueprintEntity(construction::FoundationId id);
 
-		/// Validate and apply an Add / Subtract of the closed polygon `drawn` (world
-		/// meters) to `target`. The one edit path: the tool's close and
-		/// /api/dev/foundation-edit both land here. An editable blueprint is edited in
-		/// place (manifest + work resized, back to Clearing); an Add onto a Built
-		/// foundation commits an extension blueprint that merges once built.
-		FoundationEditOutcome applyFoundationEdit(
-			construction::FoundationId			 target,
-			const std::vector<Foundation::Vec2>& drawn,
-			construction::FoundationEditMode	 mode
-		);
+		/// Validate and apply the finished Modify chain `chain` (world meters, both ends on
+		/// `target`'s outline) as an addition, or with `subtract` a cut. The one Modify
+		/// path: the tool's commit and /api/dev/foundation-modify both land here. An
+		/// editable blueprint is reshaped in place (manifest + work resized, back to
+		/// Clearing); an addition to a Built foundation commits an extension blueprint that
+		/// merges once built.
+		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<Foundation::Vec2>& chain, bool subtract);
 
 		/// Merge a just-Built extension into its target: the topology union, and the
 		/// target entity takes over the extension's manifest, work, and HP and
@@ -466,7 +473,7 @@ namespace world_sim {
 		ecs::EntityID mergeExtension(construction::FoundationId extension);
 
 		/// Foundation `id`'s ECS mirror blueprint (deliveries, work, demolish order),
-		/// or nullptr when it has no live entity. The edit validator's ECS input.
+		/// or nullptr when it has no live entity. Modify's validator reads it.
 		[[nodiscard]] const ecs::StructureBlueprint* foundationBlueprint(construction::FoundationId id) const;
 
 	  private:
@@ -582,7 +589,7 @@ namespace world_sim {
 			float								 zoom = 0.0F; // feeds the origin-close radius
 			const assets::ThicknessPreset*		 preset = nullptr; // the wall's thickness, from the material and preset name
 			construction::FoundationId			 wallHost = construction::kInvalidFoundation;
-			construction::FoundationId			 editTarget = construction::kInvalidFoundation;
+			construction::FoundationId			 modifyTarget = construction::kInvalidFoundation;
 			std::uint64_t						 placedItemsRevision = 0; // the wall trial's item check reads the placed items
 
 			bool operator==(const SnapMemoKey&) const = default;
@@ -607,15 +614,15 @@ namespace world_sim {
 		[[nodiscard]] float effectiveOriginCloseRadiusMeters() const;
 
 		/// Whether a close of the placed points passes, or why not: a toast's title and its
-		/// reason. Foundation and Add / Subtract: the checks the closing click runs before it
-		/// commits (commitShape, commitFoundationEdit), refused here exactly when the click
+		/// reason. Foundation and Modify: the checks the closing click runs before it
+		/// commits (commitShape, commitModify), refused here exactly when the click
 		/// refuses. Wall: the chain with the closing point added, accepted only when its ground
 		/// passes and every segment passes the check commitWallChain gives it, so a refusal
 		/// means not all of the chain would be built. The wall click does not run this: it
 		/// refuses a closing segment the commit would skip (wallCommitRefusal_), and builds the
 		/// earlier segments that still pass. The preview, the marker, the status strip, and
-		/// the edit's outline and reason read it while the next click closes. Reads the move
-		/// that just ran (its snap, and for an edit editPreview_), so call it after one.
+		/// Modify's outline and reason read it while the next click closes. Reads the move
+		/// that just ran (its snap, and for Modify modifyPreview_), so call it after one.
 		struct CloseVerdict {
 			bool		accepted = true;
 			std::string title;
@@ -627,7 +634,7 @@ namespace world_sim {
 		/// The part of closeVerdict() that reads only what the snap memo's key covers (the
 		/// points, the snapped point, the world's version, the wall's preset and host), kept
 		/// with the snap while the memo holds. A foundation's ring validation; the wall
-		/// chain's segment checks. Edits have none: theirs reads the target's blueprint.
+		/// chain's segment checks. Modify has none: its check reads the target's blueprint.
 		[[nodiscard]] const CloseVerdict& closedShapeCheck();
 
 		/// The wall chain's segments, committed into `into` the way commitWallChain commits
@@ -653,34 +660,47 @@ namespace world_sim {
 		/// False when no points are placed.
 		[[nodiscard]] bool nearStartVertex(Foundation::Vec2 p, float radiusMeters) const;
 
-		// --- Foundation Add / Subtract tool ---
+		// --- Modify tool ---
 
-		/// validateFoundationEdit of the drawn polygon `drawn` on the active target.
-		[[nodiscard]] construction::FoundationEditResult validateDrawnEdit(const std::vector<Foundation::Vec2>& drawn) const;
+		/// The next commit cuts: Ctrl held (and not with Alt, which together make AltGr), or the
+		/// toggle on Subtract.
+		[[nodiscard]] bool modifySubtracting() const { return subtractHeld_ || subtractToggle_; }
 
-		/// Refresh editPreview_ from the drawn polygon the next click would produce
-		/// (placed points, plus the cursor unless the click closes). `closedEdit`, when the
-		/// move already validated the placed points alone, is that result, taken while closing.
-		void refreshEditPreview(std::optional<construction::FoundationEditResult> closedEdit);
+		/// Where `point` lands on foundation `target`, in millimetres (geometry::attachPoint, in doubles):
+		/// within the edge catch of its outline, on the corner nearest it within the vertex catch or the
+		/// minimum vertex spacing, whichever is larger, else on the edge. Nothing when it is off the outline.
+		[[nodiscard]] std::optional<geometry::Vec2i64>
+		landOnTarget(construction::FoundationId target, Foundation::Vec2 point, const assets::SnappingConfig& snapping) const;
 
-		/// Apply an edit already validated as `result` (validateFoundationEdit of `drawn`),
-		/// refusing it when editRefusal does. applyFoundationEdit validates, then lands here.
-		FoundationEditOutcome applyValidatedFoundationEdit(
-			construction::FoundationId			 target,
-			const std::vector<Foundation::Vec2>& drawn,
-			construction::FoundationEditMode	 mode,
-			const construction::FoundationEditResult& result
+		/// Land the snapped point on Modify's target (landOnTarget), moving it there, and return the
+		/// millimetre it landed on: the chain keeps that, and the float is for drawing.
+		std::optional<geometry::Vec2i64> attachToTarget(construction::SnapResult& snapped, const assets::SnappingConfig& snapping) const;
+
+		/// Modify's chain in millimetres: the first point as it landed, the rest quantized.
+		[[nodiscard]] geometry::Ring modifyChainMm() const;
+
+		/// After the move's snap: refuse every point while the target takes no change in the
+		/// current mode, and while the snapped point lands on the outline after the first,
+		/// validate the chain it would finish into modifyPreview_ and mark the click a commit.
+		void refreshModifyPreview();
+
+		/// Apply a chain already validated as `result` (validateModify of `chain`), refusing it
+		/// when modifyRefusal does. applyModify validates, then lands here.
+		FoundationModifyOutcome applyValidatedModify(
+			construction::FoundationId					target,
+			const std::vector<Foundation::Vec2>&		chain,
+			const construction::FoundationModifyResult& result
 		);
 
-		/// Why the edit `result` (validateFoundationEdit's) would be refused before it
-		/// commits, or empty: its validation, then for an Add the ground it builds on.
-		[[nodiscard]] std::string editRefusal(const construction::FoundationEditResult& result, construction::FoundationEditMode mode) const;
+		/// Why the commit `result` (validateModify's) would be refused, or empty: its
+		/// validation, then for an addition the ground the piece adds.
+		[[nodiscard]] std::string modifyRefusal(const construction::FoundationModifyResult& result) const;
 
-		/// Apply the edit for the closed polygon points_, toast the outcome, and clear
-		/// the points (the tool stays on).
-		void commitFoundationEdit();
+		/// Commit the chain the click finishes (the placed points and the snapped point on the
+		/// outline), toast the outcome, and clear the points (the tool stays on).
+		void commitModify();
 
-		/// Re-size an in-place-edited blueprint's mirror entity to its new ring:
+		/// Re-size the mirror entity of a blueprint reshaped in place to its new ring:
 		/// manifest, work, HP, and position, back to Clearing (the new footprint may
 		/// cover blockers the old one didn't), with its goal tree dropped for the next
 		/// construction tick to rebuild from the new footprint.
@@ -801,7 +821,7 @@ namespace world_sim {
 		bool willClose_ = false;
 
 		// While willClose_: closeVerdict() as of the last move. Drives previewVerdict (the
-		// color and the close halo), the marker, the status strip, and the edit's reason.
+		// color and the close halo), the marker, the status strip, and Modify's reason.
 		CloseVerdict pendingClose_;
 
 		// True when the snapped cursor is at a NON-PLACEABLE point for the active tool (foundation:
@@ -862,13 +882,19 @@ namespace world_sim {
 		construction::OpeningSnap			   openingSnap_;
 		construction::ValidationResult		   openingValidation_;
 
-		// Foundation Add / Subtract: the foundation being edited, the mode, and the
-		// live result for the drawn polygon (outline preview + validity), refreshed
-		// on every move once the drawing closes into a polygon.
-		construction::FoundationId				   editTarget_ = construction::kInvalidFoundation;
-		construction::FoundationEditMode		   editMode_ = construction::FoundationEditMode::Add;
-		construction::FoundationEditResult		   editPreview_;
-		bool									   editPreviewActive_ = false; // >= 3 drawn points to judge
+		// Modify: the foundation being modified; the strip's toggle and Ctrl as the last move
+		// read it; the target's own refusal of the current mode; and the commit the click would
+		// make, validated on every move while the snapped point lands on the outline.
+		construction::FoundationId			 modifyTarget_ = construction::kInvalidFoundation;
+		bool								 subtractToggle_ = false;
+		bool								 subtractHeld_ = false;
+		construction::ValidationResult		 modifyTargetRefusal_;
+		construction::FoundationModifyResult modifyPreview_;
+		// Where the snapped point and the chain's first point landed on the target, in millimetres, and
+		// the memo's copy for the snap it holds. Far from the origin a float moves the millimetre.
+		std::optional<geometry::Vec2i64> cursorAttachMm_;
+		std::optional<geometry::Vec2i64> snapMemoAttachMm_;
+		std::optional<geometry::Vec2i64> modifyStartMm_;
 
 		std::string activeMaterial_ = "Wood";
 		std::string activeThicknessPreset_ = "Standard";
