@@ -783,6 +783,25 @@ namespace assets {
 						continue;
 					}
 
+					// A shape that fills but has no subpath of three points cannot be filled (a line, or a stroke-only element left on
+					// the default fill), and the mesh builder logs a tessellation failure for it each time the view is built.
+					for (const LodSvgShape& loaded : svg.shapes) {
+						const bool fillable = std::any_of(loaded.shape.paths.begin(), loaded.shape.paths.end(), [](const renderer::VectorPath& path) {
+							return path.vertices.size() >= 3;
+						});
+						if (loaded.shape.hasFill && !fillable) {
+							report.add(
+								Severity::Warning,
+								defName,
+								"drawing",
+								"drawing " + inQuotes(file) + ": " + svg.elements[loaded.element].where +
+									" is filled but has fewer than three points, so its fill cannot be drawn; add fill=\"none\" to draw it as a stroke",
+								resolved.string(),
+								fileParts
+							);
+						}
+					}
+
 					std::map<std::pair<long, long>, uint32_t> mappedBySize;
 					bool						   proportionReported = false;
 					std::vector<const DrawingUse*> gradientFailures;
