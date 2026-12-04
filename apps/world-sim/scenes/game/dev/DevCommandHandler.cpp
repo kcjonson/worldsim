@@ -1445,14 +1445,13 @@ namespace world_sim {
 		const std::string	 defName = param(cmd, "item", "*");
 		const std::string	 categoryStr = param(cmd, "category");
 		assets::ItemCategory category = assets::ItemCategory::RawMaterial;
-		if (equalsIgnoreCase(categoryStr, "Food")) {
-			category = assets::ItemCategory::Food;
-		} else if (equalsIgnoreCase(categoryStr, "Tool")) {
-			category = assets::ItemCategory::Tool;
-		} else if (equalsIgnoreCase(categoryStr, "Furniture")) {
-			category = assets::ItemCategory::Furniture;
-		} else if (equalsIgnoreCase(categoryStr, "None")) {
-			category = assets::ItemCategory::None;
+		if (!categoryStr.empty()) {
+			const auto named =
+				std::ranges::find_if(assets::kItemCategoryNames, [&](const char* name) { return equalsIgnoreCase(categoryStr, name); });
+			if (named == assets::kItemCategoryNames.end()) {
+				return reject("unknown category '" + categoryStr + "' (" + assets::itemCategoryNameList() + ")");
+			}
+			category = *assets::itemCategoryFromName(*named);
 		}
 		// A named item's rule is in the item's own category, or it never matches it.
 		if (defName != "*") {
@@ -1465,13 +1464,15 @@ namespace world_sim {
 			}
 			category = def->category;
 		}
-		// As the storage dialog does: a rule stays inside the categories the storage container's definition holds.
+		// The storage dialog's test for the items it offers: a rule names only a category the definition holds.
 		const auto* appearance = m_ctx.world->getComponent<ecs::Appearance>(id);
 		const auto* containerDef = appearance != nullptr ? assets::AssetRegistry::Get().getDefinition(appearance->defName) : nullptr;
-		if (containerDef != nullptr && containerDef->capabilities.storage.has_value() &&
-			!containerDef->capabilities.storage->holds(category)) {
+		if (containerDef == nullptr) {
+			return reject("entity #" + std::to_string(id) + " has no storage container definition");
+		}
+		if (!containerDef->capabilities.storageHolds(category)) {
 			const std::string asked =
-				defName != "*" ? "item '" + defName + "'" : "category " + (categoryStr.empty() ? "RawMaterial" : categoryStr);
+				defName != "*" ? "item '" + defName + "'" : std::string("category ") + assets::itemCategoryName(category);
 			return reject(asked + " is not something a " + containerDef->defName + " holds");
 		}
 
@@ -1898,16 +1899,8 @@ namespace world_sim {
 			for (const auto& rule : storageConfig.rules) {
 				out << (firstRule ? "" : ",");
 				firstRule = false;
-				out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"";
-				switch (rule.category) {
-					case assets::ItemCategory::None: out << "None"; break;
-					case assets::ItemCategory::RawMaterial: out << "RawMaterial"; break;
-					case assets::ItemCategory::Food: out << "Food"; break;
-					case assets::ItemCategory::Tool: out << "Tool"; break;
-					case assets::ItemCategory::Furniture: out << "Furniture"; break;
-					default: out << "Unknown"; break;
-				}
-				out << "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
+				out << "{\"item\":\"" << jsonEscape(rule.defName) << "\",\"category\":\"" << assets::itemCategoryName(rule.category)
+					<< "\",\"priority\":\"" << ecs::storagePriorityToString(rule.priority) << "\",\"min\":" << rule.minAmount
 					<< ",\"max\":" << rule.maxAmount << "}";
 			}
 			out << "]}";

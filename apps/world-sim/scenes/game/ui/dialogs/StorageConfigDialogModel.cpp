@@ -264,6 +264,7 @@ void StorageConfigDialogModel::extractAvailableItems(
 	}
 
 	// Get all asset definitions and filter to storable items
+	const auto* containerDef = registry.getDefinition(currentContainerDefName);
 	const auto& defNames = registry.getDefinitionNames();
 	for (const auto& defName : defNames) {
 		const auto* defPtr = registry.getDefinition(defName);
@@ -271,20 +272,8 @@ void StorageConfigDialogModel::extractAvailableItems(
 			continue;
 		}
 		const auto& def = *defPtr;
-		// Skip items with no category
-		if (def.category == assets::ItemCategory::None) {
-			continue;
-		}
-
-		// Skip items not in our accepted categories
-		bool accepted = false;
-		for (auto category : containerCategories) {
-			if (def.category == category) {
-				accepted = true;
-				break;
-			}
-		}
-		if (!accepted) {
+		// Only items in a category the container's definition holds: the test every rule passes
+		if (containerDef == nullptr || !containerDef->capabilities.storageHolds(def.category)) {
 			continue;
 		}
 

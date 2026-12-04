@@ -324,9 +324,9 @@ TEST(AssetRegistryCapabilityTest, MaskCoversStorageAndCraftableHighBits) {
 	reg.clearDefinitions();
 }
 
-// A storage container holds the categories its definition lists, and every category when it lists none. A list
-// the loader can't read whole (a misspelt element, a category that isn't one) is a load error, never a container
-// that holds everything.
+// A storage container holds the categories its definition lists, and every category only when it has no list. A
+// list the loader can't read whole (a misspelt element, a category that isn't one, an empty or second list) is a
+// load error, never a container that holds everything.
 TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefinitionLists) {
 	auto&				  reg = AssetRegistry::Get();
 	const TempAssetFolder folder;
@@ -342,6 +342,14 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 	container("Sack", "<capacity>5</capacity>");
 	container("Misspelt", "<acceptsCategories><category>Tool</category></acceptsCategories>");
 	container("Misfiled", "<acceptedCategories><category>Tools</category></acceptedCategories>");
+	container("Capitalised", "<acceptedCategories><Category>Tool</Category></acceptedCategories>");
+	container("Mixed", "<acceptedCategories><category>Tool</category><item>Wood</item></acceptedCategories>");
+	container("Emptied", "<acceptedCategories/>");
+	container(
+		"Doubled",
+		"<acceptedCategories><category>Tool</category></acceptedCategories><acceptedCategories><category>Food</category></"
+		"acceptedCategories>"
+	);
 
 	reg.clearDefinitions();
 	reg.loadDefinitionsFromFolder(folder.root.string(), AssetChecks::Game);
@@ -350,9 +358,13 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 		return def != nullptr && def->capabilities.storage.has_value() ? *def->capabilities.storage : StorageCapability{};
 	};
 	const auto storageErrors = [&reg](const std::string& name) {
-		return std::ranges::count_if(reg.getValidationReport().issues, [&name](const ValidationIssue& issue) {
-			return issue.severity == Severity::Error && issue.defName == name && issue.field == "storage";
-		});
+		std::vector<std::string> messages;
+		for (const ValidationIssue& issue : reg.getValidationReport().issues) {
+			if (issue.severity == Severity::Error && issue.defName == name && issue.field == "storage") {
+				messages.push_back(issue.message);
+			}
+		}
+		return messages;
 	};
 
 	EXPECT_EQ(storageOf("ToolRack").categories(), std::vector<ItemCategory>{ItemCategory::Tool});
@@ -364,11 +376,21 @@ TEST(AssetRegistryCapabilityTest, AStorageContainerHoldsTheCategoriesItsDefiniti
 		storageOf("Sack").categories(),
 		(std::vector<ItemCategory>{ItemCategory::RawMaterial, ItemCategory::Food, ItemCategory::Tool, ItemCategory::Furniture})
 	);
+	EXPECT_FALSE(storageOf("Sack").holds(ItemCategory::None));
+	EXPECT_TRUE(reg.getDefinition("Sack")->capabilities.storageHolds(ItemCategory::Food));
+	EXPECT_FALSE(reg.getDefinition("ToolRack")->capabilities.storageHolds(ItemCategory::Food));
 	for (const char* fine : {"ToolRack", "Chest", "Sack"}) {
-		EXPECT_EQ(storageErrors(fine), 0) << fine;
+		EXPECT_TRUE(storageErrors(fine).empty()) << fine;
 	}
-	EXPECT_EQ(storageErrors("Misspelt"), 1);
-	EXPECT_EQ(storageErrors("Misfiled"), 1);
+
+	using Messages = std::vector<std::string>;
+	EXPECT_EQ(storageErrors("Misspelt"), Messages{"<storage> has an unknown element <acceptsCategories>"});
+	EXPECT_EQ(storageErrors("Misfiled"), Messages{"<storage> accepts an unknown category 'Tools' (RawMaterial, Food, Tool, Furniture)"});
+	const std::string noCategory = "<acceptedCategories> lists no <category>; a <storage> without the element holds every category";
+	EXPECT_EQ(storageErrors("Capitalised"), (Messages{"<acceptedCategories> has an unknown element <Category>", noCategory}));
+	EXPECT_EQ(storageErrors("Mixed"), Messages{"<acceptedCategories> has an unknown element <item>"});
+	EXPECT_EQ(storageErrors("Emptied"), Messages{noCategory});
+	EXPECT_EQ(storageErrors("Doubled"), Messages{"<storage> has more than one <acceptedCategories>"});
 
 	reg.clearDefinitions();
 }
