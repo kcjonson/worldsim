@@ -4122,6 +4122,33 @@ namespace ecs::test {
 		EXPECT_EQ(cargoOnClaims(task.suspended->claims, task.suspended->rootGoalId, task.suspended->itemDefNameId), 1U);
 	}
 
+	// Both hands hold tools and the only tool in the pack is the one a suspended record carries: with no hand free it
+	// takes the belt all the same, and he eats. Eating comes before the delivery.
+	TEST_F(MakeRoomToEatTest, WithNoHandFreeAToolARecordCarriesTakesTheBeltAndHeEats) {
+		assets::AssetDefinition hammer;
+		hammer.defName = "Hammer";
+		hammer.label = "Hammer";
+		hammer.handsRequired = 1;
+		hammer.category = assets::ItemCategory::Tool;
+		hammer.itemProperties = assets::ItemProperties{};
+		hammer.itemProperties->stackSize = 1;
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(hammer));
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		pack(colonist).maxCapacity = 1;
+		pack(colonist).addItem("Axe", 1);
+		pack(colonist).leftHand = ItemStack{"Hammer", 1};
+		pack(colonist).rightHand = ItemStack{"Hammer", 1};
+		ASSERT_TRUE(pack(colonist).stowToBelt("Hammer"));
+		ASSERT_NO_FATAL_FAILURE(recordCarryingTheAxe(colonist));
+		berryPile({4.0F, 0.0F}, 3, {colonist});
+		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
+
+		ASSERT_TRUE(walkUntil([&] { return hunger(colonist) >= 50.0F; })) << "he eats";
+		EXPECT_FALSE(pack(colonist).hasItem("Axe"));
+		ASSERT_TRUE(pack(colonist).belt[1].has_value());
+		EXPECT_EQ(pack(colonist).belt[1]->defName, "Axe");
+	}
+
 	// Turning critical on the way to a pile, he keeps the same task but its meal grows to what the
 	// critical hunger needs, and the share of the pile it claims grows with it.
 	TEST_F(HungerWalkTest, AMealGrowsWhenHungerTurnsCriticalOnTheWay) {

@@ -639,7 +639,8 @@ tool (equipment) or food:
 - a slot (the pack has no stack room for the meal): the pack's last stack that is neither a tool nor
   food goes whole; if only tools hold the slots, one moves to a free belt slot or a free hand, which
   keeps it. A tool a suspended record carries moves only when no other tool will do, and then to a
-  free hand, never the belt, where its record would lose count of it;
+  free hand before the belt, where its record would lose count of it; with no hand free it takes the
+  belt all the same, since eating comes before the delivery;
 - weight: just enough units of such goods to carry the meal (or what the slots let in), from the pack's
   last stack first, then the hands; tools weigh nothing as cargo and are never touched;
 - goods under no claim go before cargo a suspended record carries, which goes only when nothing else
@@ -1184,6 +1185,12 @@ Behaviour the code has that no doc should promise otherwise, kept here until fix
   what it lifted ([Cargo whose delivery ends](#cargo-whose-delivery-ends)): the chain ending itself
   (`endChain`), one replacing it (`startChain`), and the decision clearing it. A hand-written deposit
   that takes fewer notes the rest. No shipped work entry has a chain carry a tool.
+- A chain's take that lifts more of a tool than its root still needs claims only the need: what it
+  lifted (`takenQuantity`) is above its claims, and the surplus is noted nowhere when the chain ends, so
+  it stays with the creature as its own.
+- Making room to eat with both hands full and only a tool a suspended record carries left to move puts
+  that tool on the belt, where the record loses count of it: the delivery is lost and the tool stays
+  with the colonist as its own.
 
 ---
 
@@ -1222,8 +1229,8 @@ the goal-system suites. Check for an existing test of the same path before addin
   replaces, and one a chain ends holding leave the lifted tool on the ground and the colonist's own with
   him, and the pile is hauled again; food whose delivery is cancelled stays in the pack; an armful whose
   record ends stays carried; cargo of two items is all settled.
-- A tool carried for a root is never stowed on the belt, by an interruption or by making room to eat;
-  cargo that is no tool takes the belt slot.
+- A tool carried for a root is not stowed on the belt by an interruption, and by making room to eat only
+  when no hand is free, so that he eats; cargo that is no tool takes the belt slot.
 - Storage remaining need is item-counted and matches the storage container's per-item room.
 
 Planned with bumping: critical hunger bumping a storage hauler (its Action cleared, it re-plans and

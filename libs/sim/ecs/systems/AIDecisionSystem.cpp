@@ -3970,11 +3970,18 @@ namespace ecs {
 		if (task.abandoned.empty()) {
 			return;
 		}
-		const auto* position = world->getComponent<Position>(entity);
-		for (const AbandonedCargo& cargo : task.abandoned) {
+		// The list is taken off the task first: setting goods down calls out, and nothing it does may touch the list
+		// being walked.
+		const std::vector<AbandonedCargo> abandoned = std::exchange(task.abandoned, {});
+		const auto*						  standing = world->getComponent<Position>(entity);
+		if (standing == nullptr) {
+			return;
+		}
+		const glm::vec2 position = standing->value;
+		for (const AbandonedCargo& cargo : abandoned) {
 			// Only a tool is set down. Food stays his, as provisions, and anything else stays carried: the carry-in
 			// offers it to whichever root wants it.
-			if (position == nullptr || !setDownWhenAbandoned(m_registry.getDefinitionById(cargo.itemDefNameId))) {
+			if (!setDownWhenAbandoned(m_registry.getDefinitionById(cargo.itemDefNameId))) {
 				continue;
 			}
 			// Only the abandoned count goes: what his claims still carry stays, and so does what was his before.
@@ -3985,13 +3992,12 @@ namespace ecs {
 			if (setDown == 0) {
 				continue;
 			}
-			ecs::storeOrDrop(*world, item, setDown, position->value, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
+			ecs::storeOrDrop(*world, item, setDown, position, onDropResource, [this](EntityID container) { storageContainerChanged(container); });
 			LOG_INFO(
 				Engine, "[AI] Entity %llu: set down %u x %s whose delivery ended", static_cast<unsigned long long>(entity), setDown,
 				item.c_str()
 			);
 		}
-		task.abandoned.clear();
 	}
 
 	void AIDecisionSystem::setDownUnplacedFurniture(EntityID entity, Inventory& inventory, const Position& position, const EvaluatedOption& selected) {
