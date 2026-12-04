@@ -339,30 +339,31 @@ namespace queries {
 		return *records.insert(found, Record{.creature = creature, .query = query, .goal = goal});
 	}
 
+	std::size_t BuilderStands::PlaceHash::operator()(const Place& place) const {
+		std::size_t hash = std::hash<uint64_t>{}(place.goalId);
+		const auto	mix = [&hash](std::size_t value) {
+			 hash ^= value + 0x9e3779b97f4a7c15ULL + (hash << 6U) + (hash >> 2U);
+		};
+		mix(std::hash<std::size_t>{}(place.index));
+		mix(std::hash<float>{}(place.agentRadius));
+		mix(static_cast<std::size_t>(place.side));
+		return hash;
+	}
+
 	std::optional<glm::vec2> BuilderStands::spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
-		for (const Asked& known : asked) {
-			if (known.goalId == goal.goalId && !known.side && known.index == index && known.agentRadius == agentRadius) {
-				return known.point;
-			}
+		const auto [found, added] = asked.try_emplace(Place{.goalId = goal.goalId, .index = index, .agentRadius = agentRadius});
+		if (added) {
+			found->second = navigation.nearestPathablePoint(goal.builderSpots[index], agentRadius);
 		}
-		asked.push_back(
-			{.goalId = goal.goalId, .index = index, .agentRadius = agentRadius, .point = navigation.nearestPathablePoint(goal.builderSpots[index], agentRadius)}
-		);
-		return asked.back().point;
+		return found->second;
 	}
 
 	std::optional<glm::vec2> BuilderStands::side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
-		for (const Asked& known : asked) {
-			if (known.goalId == goal.goalId && known.side && known.index == index && known.agentRadius == agentRadius) {
-				return known.point;
-			}
+		const auto [found, added] = asked.try_emplace(Place{.goalId = goal.goalId, .side = true, .index = index, .agentRadius = agentRadius});
+		if (added) {
+			found->second = ecs::wallStandPoint(goal.wallStands[index], agentRadius, navigation);
 		}
-		asked.push_back({.goalId = goal.goalId,
-						 .side = true,
-						 .index = index,
-						 .agentRadius = agentRadius,
-						 .point = ecs::wallStandPoint(goal.wallStands[index], agentRadius, navigation)});
-		return asked.back().point;
+		return found->second;
 	}
 
 	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food) {

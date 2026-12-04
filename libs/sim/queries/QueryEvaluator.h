@@ -98,14 +98,17 @@ namespace queries {
 		side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
 
 	  private:
-		struct Asked {
-			uint64_t				 goalId = 0;
-			bool					 side = false;
-			std::size_t				 index = 0;
-			float					 agentRadius = 0.0F;
-			std::optional<glm::vec2> point;
+		struct Place {
+			uint64_t	goalId = 0;
+			bool		side = false;
+			std::size_t index = 0;
+			float		agentRadius = 0.0F;
+			bool		operator==(const Place&) const = default;
 		};
-		std::vector<Asked> asked;
+		struct PlaceHash {
+			std::size_t operator()(const Place& place) const;
+		};
+		std::unordered_map<Place, std::optional<glm::vec2>, PlaceHash> asked;
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
