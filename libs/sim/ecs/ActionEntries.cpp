@@ -73,13 +73,6 @@ namespace ecs {
 			 .duration = ActionDuration::OpenEnded,
 			 .pays = Pays::Along,
 			 .performs = Performs::WorkUp},
-			{.id = "deconstruct",
-			 .factory = "Deconstruct",
-			 .file = "actions/making.xml",
-			 .action = FactoryAction::Deconstruct,
-			 .duration = ActionDuration::OpenEnded,
-			 .pays = Pays::Along,
-			 .performs = Performs::WorkDown},
 		}};
 
 		constexpr std::size_t factIndex(std::string_view name) {

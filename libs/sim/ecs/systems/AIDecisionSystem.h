@@ -198,8 +198,17 @@ class StorageContainerRoomCache {
 	std::vector<Slot> slots;
 };
 
+/// A colonist's level in one skill and the bonus it gives a work option's score (priority-config.md).
+struct SkillBonus {
+	float	level = 0.0F;
+	int16_t bonus = 0;
+
+	/// The level `skills` holds in `skillName` and its bonus; none with no skills.
+	[[nodiscard]] static SkillBonus of(const struct Skills* skills, const std::string& skillName);
+};
+
 /// What every colonist deciding in one update reads alike of the colony's work: the stations with a
-/// job and whether their stores hold its inputs, the blueprints ready to build or tear down, and the
+/// job and whether their stores hold its inputs, the blueprints ready to build, and the
 /// lower-priority storage containers a storage goal may pull an item from. Each is worked out the first time a
 /// colonist asks in an update; the colonist's own parts (claims, distance, carry) are applied on top. A colonist inside
 /// the update that puts goods in a storage container (storeOrDrop) changes what feeds them, and has them worked out
@@ -225,8 +234,8 @@ class SharedWork {
 		uint64_t			   goalId = 0;
 		EntityID			   blueprint = kInvalidEntity;
 		glm::vec2			   position{0.0F, 0.0F};
-		std::vector<glm::vec2> builderSpots; // the Build goal's (GoalTask::builderSpots); none on a teardown site
-		std::vector<construction::WallStand> wallStands; // the Build goal's (GoalTask::wallStands); none on a teardown site
+		std::vector<glm::vec2> builderSpots; // the Build goal's (GoalTask::builderSpots)
+		std::vector<construction::WallStand> wallStands; // the Build goal's (GoalTask::wallStands)
 
 		// Worked out by builderSpotStand, a spot at a time as colonists ask.
 		struct SpotStand {
@@ -256,9 +265,6 @@ class SharedWork {
 	[[nodiscard]] std::optional<glm::vec2> wallStandPoint(
 		std::size_t site, std::size_t side, float agentRadius, const NavigationSystem& nav
 	);
-	/// Available Deconstruct goals whose blueprint has work to undo, in goal order.
-	[[nodiscard]] const std::vector<Site>& teardownSites(World& world);
-
 	struct PullSource {
 		EntityID  container = kInvalidEntity;
 		glm::vec2 position{0.0F, 0.0F};
@@ -277,10 +283,8 @@ class SharedWork {
   private:
 	std::vector<Station> stationList;
 	std::vector<Site>	 buildList;
-	std::vector<Site>	 teardownList;
 	bool				 stationsBuilt = false;
 	bool				 buildSitesBuilt = false;
-	bool				 teardownSitesBuilt = false;
 
 	struct PullEntry {
 		uint64_t goalId = 0;
@@ -716,6 +720,11 @@ private:
 		uint8_t claimsOnTarget = 0;
 		/// A step of its chain, or of a chain it runs, installs: it places a packaged thing.
 		bool installs = false;
+		/// The action of the first `do` its chain performs (through `have` and `run` steps) that names one action, whose
+		/// skill its option scores with; and the option target that `do` acts on (its `on`, else what the `go` before it
+		/// walks to), on which a `<work>` is offered only where its guards let it start. Unset when there is none.
+		assets::EntryHandle<assets::ActionEntry> acting;
+		std::optional<assets::StepTarget>		 actingOn;
 		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
 		/// thing), else its category's label.
 		const char* label = "";

@@ -44,10 +44,13 @@ All of it is on `main` and on this branch.
 - Options: `AIDecisionSystem.cpp` (about 3,800 lines; ticket 24 deleted the Hunger option, its food search, and the
   gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
   `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
-  `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
-  `evaluateDeconstructOptions`, the craft station options,
+  `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`, the craft station options,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 33 moved placing a packaged thing to the `place_packaged`
+  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 34 moved taking down a structure to the `deconstruct` work
+  entry (`assets/config/work/deconstructing.xml`), whose option `offerWork` makes from `ConstructionSystem`'s
+  Deconstruct goals; it deleted `evaluateDeconstructOptions`, `SharedWork::teardownSites`, the Deconstruct half of
+  `startBuildAction`, `TaskType::Deconstruct`, `ActionType::Deconstruct`, and the `Deconstruct` factory with its factory
+  row; the `work` task group's `deconstruct` names the chain. Ticket 33 moved placing a packaged thing to the `place_packaged`
   work entry (`assets/config/work/placing.xml`, the first `<work>` entry shipped), whose option `offerWork` makes from
   `BuildGoalSystem`'s placement goals, now kept up every frame; it deleted `evaluatePlacePackagedOptions`,
   `startPlacePackagedAction`, `TaskType::PlacePackaged` with its `place*` fields and `chainStep` use, the
@@ -160,7 +163,8 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - Idle: the human's `<idle>` rows against the old wander and gather-food builders, until ticket 24 moved gathering
   food and ticket 30 wandering; every idle option is an `<idle>` row since.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
-  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone. The hand-written builders
+  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone, and since ticket 34 the
+  Deconstruct goal the `deconstruct` entry's. The hand-written builders
   size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), which each path's work entries call
   for `amount="for_goal"`, `amount="carried"`, `gathers`, and the destination gate when it moves, so the two paths
   share one rule for each.
@@ -776,11 +780,27 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `PlacePackaged` went with their action types; the entries keep their values. Where colonists differ: a thing given
       another spot, before or after it is lifted, goes to the new spot, the action line reads "Pick up" and "Place", the details
       dialog reads the decision's text, and ties between placements go by goal; the spec's addendum lists them.
-34. Deconstruct.
+34. Deconstruct (WOR-1092, PR 598).
     - Built: `<work>` going down, with the guards.
     - Deleted: `evaluateDeconstructOptions`, Deconstruct in `startBuildAction`.
     - Must pass: the deconstruct tests in `BuildAction.test.cpp`, scenario 03 step 10.
     - Depends on: 33.
+    - Settled: `assets/config/work/deconstructing.xml` ships `deconstruct` (the work entry and its chain: go to the
+      destination, `deconstruct`, no claim), in the `construction` category on `committed_work`, `ages="false"`, its
+      option reading "Deconstructing structure" and its card "Deconstructing", as before. Three engine pieces the
+      hand-written option had and the work path lacked: a work option scores with the colonist's level in the skill of the
+      first action its chain performs (Construction here); a structure a chain walks to is worked from the nearest walkable
+      point to its place (`nearestPathablePoint`), its distance its own place's, and is no source with none; and a `<work>`
+      is offered only where its guards let it start (`ActionSystem::workMayStart`), one its guards refuse at its start
+      ending the chain with no refusal (`DoStart::Ended`), so a colonist reaching a structure another finished decides
+      again at once, as the hand-written start cleared his task. These key on the acting action and on the target (a
+      structure), not on the goal type. The colonist card's meter reads the action's own `<work>` target and direction
+      (was the task's blueprint and type). Where colonists differ: the details dialog reads the decision's text, and a
+      teardown tied with a hand-written option on every term ranks after it; the spec's addendum lists them. Nothing
+      guards a teardown beyond main's guards: the cascade gate (openings off a wall, walls off a foundation, an extension
+      first) on the goal, work left to undo, and the blueprint still there; nobody standing on it or anything stored on it
+      stops it, there or before. A demolish order is never taken back in the game. `Task::buildBlueprintEntityId` stays,
+      Build's.
 35. Build.
     - Built: the builder-spot query, slot claims, stand points, the demolish stop.
     - Deleted: `evaluateBuildOptions`, `startBuildAction`, `builderSlot`, `buildBlueprintEntityId`.

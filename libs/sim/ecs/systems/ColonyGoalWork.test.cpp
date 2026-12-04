@@ -1,13 +1,18 @@
 #include "ColonyGoalWork.h"
 
+#include "ChainWiring.test.h"
+
 #include "../ClaimIndex.h"
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
 #include "../World.h"
 #include "../components/Colonist.h"
+#include "../components/Action.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/Memory.h"
 #include "../components/Needs.h"
+#include "../components/Transform.h"
 #include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
 
@@ -111,9 +116,53 @@ namespace ecs::test {
 
 		static std::vector<EntityID> listed(std::span<const EntityID> colonists) { return {colonists.begin(), colonists.end()}; }
 
-		World	   world;
-		ClaimIndex claims;
-		uint32_t   stone = 0;
+		/// A colonist with `options`, tearing `structure` down for `goal` on the shipped deconstruct chain, started as its
+		/// option starts it.
+		EntityID tearingDown(EntityID structure, uint64_t goal, std::vector<EvaluatedOption> options) {
+			if (world.tryGetSystem<ActionSystem>() == nullptr) {
+				world.registerSystem<ActionSystem>(testing::shippedActions(), 42);
+				chains = testing::WiredChains::of(testing::shippedEntries(), testing::shippedActions(), nullptr, testing::shippedVocabulary());
+				EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+				testing::wireChains(world, testing::shippedEntries(), chains);
+			}
+			const EntityID entity = colonist(Task{}, std::move(options));
+			world.addComponent<Position>(entity, Position{{0.0F, 0.0F}});
+			world.addComponent<NeedsComponent>(entity, testing::shippedNeeds());
+			world.addComponent<Memory>(entity, Memory{});
+			world.addComponent<Inventory>(entity, Inventory::createForColonist());
+			world.addComponent<Action>(entity, Action{});
+			ChainTarget target;
+			target.kind = ChainTarget::Kind::Entity;
+			target.entity = structure;
+			target.position = {5.0F, 0.0F};
+			target.goal = target.position;
+			EXPECT_EQ(
+				testing::startChainAt(
+					world, testing::shippedEntries(), entity, "deconstruct", 0,
+					{.destination = target,
+					 .goal = {.goalId = goal},
+					 .entryKind = ChainEntryKind::Work,
+					 .work = testing::shippedEntries().findWork("deconstruct")}
+				),
+				ChainRun::Running
+			);
+			return entity;
+		}
+
+		/// The shipped teardown's option, offered for `goal`.
+		static EvaluatedOption teardownOption(uint64_t goal, OptionStatus status) {
+			EvaluatedOption option;
+			option.taskType = TaskType::Chain;
+			option.chain = testing::shippedEntries().findChain("deconstruct");
+			option.chainGoalId = goal;
+			option.status = status;
+			return option;
+		}
+
+		testing::WiredChains chains;
+		World				 world;
+		ClaimIndex			 claims;
+		uint32_t			 stone = 0;
 	};
 
 	TEST_F(ColonyGoalWorkTest, ListsEveryColonistOfferedAGoalAndCountsItsInFlight) {
@@ -259,11 +308,8 @@ namespace ecs::test {
 		auto&		   registry = GoalTaskRegistry::Get();
 		const EntityID structure = world.createEntity();
 		const uint64_t teardown = make(GoalType::Deconstruct, GoalOwner::ConstructionGoalSystem, structure);
-		EvaluatedOption option;
-		option.taskType = TaskType::Deconstruct;
-		option.buildBlueprintEntityId = static_cast<uint64_t>(structure);
-		option.status = OptionStatus::Available;
-		const EntityID offered = colonist(Task{}, {option});
+		EvaluatedOption option = teardownOption(teardown, OptionStatus::Available);
+		const EntityID	offered = colonist(Task{}, {option});
 		{
 			const ColonyGoalWork work(world, claims);
 			EXPECT_TRUE(work.workersOf(*registry.getGoal(teardown)).empty());
@@ -271,11 +317,8 @@ namespace ecs::test {
 			EXPECT_TRUE(work.hasWork(*registry.getGoal(teardown))) << "its goal system retires it when the teardown ends";
 		}
 
-		Task tearingDown;
-		tearingDown.type = TaskType::Deconstruct;
-		tearingDown.buildBlueprintEntityId = static_cast<uint64_t>(structure);
 		option.status = OptionStatus::Selected;
-		const EntityID worker = colonist(tearingDown, {option});
+		const EntityID worker = tearingDown(structure, teardown, {option});
 		EXPECT_EQ(listed(ColonyGoalWork(world, claims).workersOf(*registry.getGoal(teardown))), (std::vector<EntityID>{worker}));
 	}
 
@@ -292,10 +335,7 @@ namespace ecs::test {
 		colonist(building, {});
 		EXPECT_TRUE(ColonyGoalWork(world, claims).workersOf(*registry.getGoal(teardown)).empty()) << "a builder is not tearing it down";
 
-		Task tearingDown;
-		tearingDown.type = TaskType::Deconstruct;
-		tearingDown.buildBlueprintEntityId = static_cast<uint64_t>(structure);
-		const EntityID demolisher = colonist(tearingDown, {});
+		const EntityID demolisher = tearingDown(structure, teardown, {});
 		EXPECT_EQ(listed(ColonyGoalWork(world, claims).workersOf(*registry.getGoal(teardown))), (std::vector<EntityID>{demolisher}));
 	}
 

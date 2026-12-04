@@ -155,7 +155,10 @@ namespace ecs {
 		} else if (puts) {
 			built = buildPut(actor, step, target, started);
 		} else if (works) {
-			built = buildWork(actor, target, started);
+			const DoStart work = buildWork(actor, target, started);
+			if (work != DoStart::Started) {
+				return work;
+			}
 		} else if (crafts) {
 			built = buildCraft(target, started);
 		} else if (installs) {
@@ -326,12 +329,13 @@ namespace ecs {
 		return true;
 	}
 
-	bool ActionSystem::buildWork(const ChainActor& actor, const ChainTarget& target, Action& started) {
-		const auto* blueprint = target.entity != kInvalidEntity ? world->getComponent<StructureBlueprint>(target.entity) : nullptr;
+	ActionSystem::DoStart ActionSystem::buildWork(const ChainActor& actor, const ChainTarget& target, Action& started) {
+		const bool	alive = target.entity != kInvalidEntity && world->isAlive(target.entity);
+		const auto* blueprint = alive ? world->getComponent<StructureBlueprint>(target.entity) : nullptr;
 		const auto& work = std::get<WorkRow>(started.values->effects[started.values->boundRow]);
 		if (blueprint == nullptr || !workMayStart(work, *blueprint)) {
 			LOG_DEBUG(Engine, "[Chain] Its work's target is no blueprint it may work");
-			return false;
+			return DoStart::Ended;
 		}
 		ProgressEffect progressEffect;
 		progressEffect.targetEntityId = static_cast<uint64_t>(target.entity);
@@ -339,7 +343,7 @@ namespace ecs {
 			progressEffect.skillLevel = skills->getLevel(work.skill);
 		}
 		started.effect = progressEffect;
-		return true;
+		return DoStart::Started;
 	}
 
 	bool ActionSystem::buildCraft(const ChainTarget& target, Action& started) {

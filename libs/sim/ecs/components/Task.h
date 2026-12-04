@@ -229,7 +229,6 @@ enum class TaskType : uint8_t {
 	Craft,		   // Crafting at a station: committed_work
 	Haul,		   // Moving loose items to storage: committed_work if serving a work order, else opportunistic_work
 	Build,		   // Advancing construction on a blueprint: committed_work
-	Deconstruct,   // Tearing down a structure: committed_work
 	Chain		   // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
 };
 
@@ -329,8 +328,8 @@ struct Task {
 	/// just became is not chosen until the decision that follows keeps it.
 	bool deliveryChosen = false;
 
-	/// For Build/Deconstruct tasks: the blueprint entity whose StructureBlueprint is
-	/// advanced. The target position (build work slot) is carried in targetPosition.
+	/// For Build tasks: the blueprint entity whose StructureBlueprint is advanced. The target
+	/// position (build work slot) is carried in targetPosition.
 	uint64_t buildBlueprintEntityId = 0;
 
 	/// For a Build task on a foundation: the index of the builder spot it holds (GoalTask::builderSpots),

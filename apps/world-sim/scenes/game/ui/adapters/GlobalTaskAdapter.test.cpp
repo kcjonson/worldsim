@@ -1,11 +1,24 @@
 #include "GlobalTaskAdapter.h"
 
+#include "ColonistAdapter.h"
+
+#include <assets/AssetRegistry.h>
+#include <assets/RecipeRegistry.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/GoalTaskRegistry.h>
+#include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/Inventory.h>
+#include <ecs/components/Memory.h>
+#include <ecs/components/Needs.h>
 #include <ecs/components/StructureBlueprint.h>
 #include <ecs/components/Task.h>
+#include <ecs/components/Transform.h>
+#include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ChainWiring.test.h>
 
 #include <gtest/gtest.h>
 
@@ -38,20 +51,48 @@ namespace world_sim::adapters {
 			return entity;
 		}
 
+		/// A colonist tearing `target` down on the shipped deconstruct chain, started as its option starts it.
 		ecs::EntityID tearingDown(ecs::EntityID target, const char* name) {
+			if (world.tryGetSystem<ecs::ActionSystem>() == nullptr) {
+				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+				chains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				);
+				EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
+			}
 			const ecs::EntityID entity = world.createEntity();
 			world.addComponent<ecs::Colonist>(entity, ecs::Colonist{.name = name});
-			ecs::Task task;
-			task.type = ecs::TaskType::Deconstruct;
-			task.buildBlueprintEntityId = static_cast<uint64_t>(target);
-			world.addComponent<ecs::Task>(entity, task);
+			world.addComponent<ecs::Position>(entity, ecs::Position{{0.0F, 0.0F}});
+			world.addComponent<ecs::NeedsComponent>(entity, ecs::testing::shippedNeeds());
+			world.addComponent<ecs::Memory>(entity, ecs::Memory{});
+			world.addComponent<ecs::Inventory>(entity, ecs::Inventory::createForColonist());
+			world.addComponent<ecs::Task>(entity, ecs::Task{});
+			world.addComponent<ecs::Action>(entity, ecs::Action{});
+			ecs::ChainTarget structure;
+			structure.kind = ecs::ChainTarget::Kind::Entity;
+			structure.entity = target;
+			structure.position = {5.0F, 0.0F};
+			structure.goal = structure.position;
+			const ecs::GoalTask* goal = ecs::GoalTaskRegistry::Get().getGoalByDestination(target);
+			EXPECT_EQ(
+				ecs::testing::startChainAt(
+					world, ecs::testing::shippedEntries(), entity, "deconstruct", 0,
+					{.destination = structure,
+					 .goal = {.goalId = goal != nullptr ? goal->id : 0U},
+					 .entryKind = ecs::ChainEntryKind::Work,
+					 .work = ecs::testing::shippedEntries().findWork("deconstruct")}
+				),
+				ecs::ChainRun::Running
+			);
 			return entity;
 		}
 
 		std::vector<GlobalTaskDisplayData> panel() { return getGlobalTasks(world, claims, {0.0F, 0.0F}); }
 
-		ecs::World	   world;
-		ecs::ClaimIndex claims;
+		ecs::testing::WiredChains chains; // outlives the world whose actions read it
+		ecs::World				  world;
+		ecs::ClaimIndex			  claims;
 	};
 
 	TEST_F(GlobalTaskAdapterTest, ATeardownWithAWorkerIsOneRowReadingDeconstructing) {
@@ -77,6 +118,24 @@ namespace world_sim::adapters {
 		const ecs::EntityID gone = structure(40.0F);
 		world.removeComponent<ecs::StructureBlueprint>(gone);
 		EXPECT_TRUE(panel().empty()) << "its blueprint is removed";
+	}
+
+	// The colonist card of one tearing a structure down reads "Deconstructing", its meter empty on the walk and, once at
+	// work, the share of the structure taken down.
+	TEST_F(GlobalTaskAdapterTest, ATeardownersCardReadsDeconstructingWithTheShareTakenDown) {
+		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 7U);
+		const ecs::EntityID target = structure(25.0F);
+		const ecs::EntityID worker = tearingDown(target, "Mara");
+		ColonistActivity	walking = getColonistActivity(world, worker);
+		EXPECT_EQ(walking.label, "Deconstructing");
+		EXPECT_FLOAT_EQ(walking.progress, -1.0F);
+
+		world.getComponent<ecs::Position>(worker)->value = {5.0F, 0.0F};
+		world.getComponent<ecs::Task>(worker)->state = ecs::TaskState::Arrived;
+		world.getSystem<ecs::ActionSystem>().update(0.0F);
+		const ColonistActivity working = getColonistActivity(world, worker);
+		EXPECT_EQ(working.label, "Deconstructing");
+		EXPECT_FLOAT_EQ(working.progress, 0.75F);
 	}
 
 	namespace {

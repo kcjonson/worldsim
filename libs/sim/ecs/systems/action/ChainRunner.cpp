@@ -641,6 +641,9 @@ namespace ecs {
 				case DoStart::Refused:
 					refuseChain(actor, "its do step started nothing");
 					return;
+				case DoStart::Ended:
+					endChain(actor, "its work may not start");
+					return;
 				case DoStart::AlreadyHeld:
 					if (doStepDone(actor, *doStep, alreadyHeld, true)) {
 						nextStep(task);

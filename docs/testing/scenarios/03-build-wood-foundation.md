@@ -1,7 +1,7 @@
 # Scenario 03: Build wood foundation over trees
 
 **Status:** ready  
-**Last verified:** 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
+**Last verified:** 2026-12-04, steps 10 and 11 on a foundation made built with `/api/dev/foundation?built=1` in place of step 8's (Demolish pressed on its panel; the Tasks row and its share read from `/api/ui/tree`, the dossier's Known work list not looked at). 2026-11-30, steps 12 to 16 by injected input at the default zoom 3 with every helper on (the 0.5 m step: `snap.point` (44, 7), `4 m x 3 m`). Steps 1 to 11 rely on the 2026-11-20 run at (18, 7) to (21, 10) and X=26, Y=1.5, which did not see step 4 (the cleared trees' logs covered all 18 Wood), step 2 with a generated bush, or step 8's packaged storage container; steps 17 to 61 rely on the earlier 2026-11-20 run (44 and 53 are person-only and were not run).
 
 Verifies the full foundation construction lifecycle: a colonist clears on-footprint trees, chops
 for materials, and builds a `Wood` foundation to completion, unaided, without freezing.

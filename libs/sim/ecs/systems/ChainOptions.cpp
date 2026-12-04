@@ -12,6 +12,7 @@
 #include "TimeSystem.h"
 
 #include "../ActionEntries.h"
+#include "../ChainEntries.h"
 #include "../ColonyMembership.h"
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
@@ -25,8 +26,10 @@
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
 #include "../components/PlayerOrder.h"
+#include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/StructureBlueprint.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
 
@@ -521,11 +524,14 @@ namespace ecs {
 		for (const assets::WorkEntry& work : entries.work) {
 			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
 			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
+			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle);
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
 				.claimsOnTarget = claimsOn(entries, work.chain.handle, assets::StepTarget::Target, 0),
 				.installs = installsIn(entries, work.chain.handle, 0),
+				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
+				.actingOn = acting.has_value() ? acting->on : std::nullopt,
 				.label = label,
 				.carrying = work.carrying.empty() ? label : work.carrying.c_str(),
 				.wholeLabel = !work.label.empty(),
@@ -1071,8 +1077,33 @@ namespace ecs {
 			offer.goal.quantity = std::min(offer.goal.quantity, carried);
 			offer.goal.carried = true;
 		}
-		EvaluatedOption	  option;
-		const WorkChains& resolved = workChains[workIndex];
+		const WorkChains&		   resolved = workChains[workIndex];
+		const assets::ActionEntry* acting = resolved.acting.valid() ? &library->actions[resolved.acting.index] : nullptr;
+		const assets::WorkEffect*  works = nullptr;
+		if (acting != nullptr) {
+			for (const assets::EffectRow& row : acting->effects) {
+				works = works != nullptr ? works : std::get_if<assets::WorkEffect>(&row);
+			}
+		}
+		// A `<work>` is offered only on a target its guards let it start on, so no option is made of work its start would
+		// end at once (a teardown with no work left to undo).
+		if (works != nullptr && resolved.actingOn.has_value() && *resolved.actingOn != assets::StepTarget::Source) {
+			const ChainTarget& worked = *resolved.actingOn == assets::StepTarget::Destination ? offer.destination : offer.target;
+			const bool		   alive = worked.entity != kInvalidEntity && world->isAlive(worked.entity);
+			const auto*		   blueprint = alive ? world->getComponent<StructureBlueprint>(worked.entity) : nullptr;
+			const WorkRow	   guarded{.skill = works->rate, .down = works->direction == assets::WorkDirection::Down};
+			if (blueprint == nullptr || !ActionSystem::workMayStart(guarded, *blueprint)) {
+				return;
+			}
+		}
+		EvaluatedOption option;
+		// Scored with the colonist's level in the skill its acting action works at: its `<work>`'s, else its duration's.
+		const std::string* skillName = works != nullptr ? &works->rate : acting != nullptr ? &acting->skill : nullptr;
+		if (skillName != nullptr && !skillName->empty()) {
+			const SkillBonus skill = SkillBonus::of(world->getComponent<Skills>(decision.entity), *skillName);
+			option.skillLevel = skill.level;
+			option.skillBonus = skill.bonus;
+		}
 		option.chainGoalId = goal.id;
 		option.reason = carriesThing ? resolved.carrying : resolved.label;
 		option.wholeReason = carriesThing ? resolved.wholeCarrying : resolved.wholeLabel;
@@ -1284,6 +1315,29 @@ namespace ecs {
 		if (!first.resolved()) {
 			return;
 		}
+		// A structure is worked from the nearest point a creature stands on, its own place where that is walkable (a
+		// built wall's line reads as clear ground, and the route asked for it ends beside the wall); with none, it is no
+		// source. That point is the target from here on: reach-tested, its route verdict kept, and its route asked, as
+		// any target there. Its distance is its own place's.
+		const bool structure = first.kind == ChainTarget::Kind::Entity && first.entity != kInvalidEntity && world->isAlive(first.entity) &&
+							   world->hasComponent<StructureBlueprint>(first.entity);
+		std::optional<glm::vec2> structurePlace;
+		if (structure && decision.haveMesh) {
+			structurePlace = first.position;
+			option.targetPosition = first.position;
+			option.distanceToTarget = glm::distance(decision.position.value, first.position);
+			const std::optional<glm::vec2> stand = m_navSystem->nearestPathablePoint(first.position);
+			if (!stand.has_value()) {
+				return;
+			}
+			first.position = *stand;
+			first.goal = *stand;
+			ChainTarget& walked = reached.go == nullptr || !reached.go->to || *reached.go->to == assets::StepTarget::Target ? offer.target
+								  : *reached.go->to == assets::StepTarget::Destination									  ? offer.destination
+																														  : offer.source;
+			walked.position = *stand;
+			walked.goal = *stand;
+		}
 		// A start of this option on this target failed a short while ago; a kept place is the running chain's own.
 		if (!keepsPlace && chainRefused(decision.entity, offer, first)) {
 			option.targetDefNameId = first.defNameId;
@@ -1320,12 +1374,12 @@ namespace ecs {
 		}
 		offer.first = first;
 		option.status = OptionStatus::Available;
-		option.targetPosition = first.goal != first.position ? first.goal : *end;
+		option.targetPosition = structurePlace.has_value() || first.goal != first.position ? first.goal : *end;
 		option.targetReachable = true;
 		option.targetDefNameId = first.defNameId;
 		option.sourceKey = first.kind == ChainTarget::Kind::Thing || first.kind == ChainTarget::Kind::StorageContainer ? first.key : 0U;
 		option.targetIsPlace = first.kind == ChainTarget::Kind::Place;
-		option.distanceToTarget = glm::distance(decision.position.value, first.position);
+		option.distanceToTarget = glm::distance(decision.position.value, structurePlace.value_or(first.position));
 	}
 
 	AIDecisionSystem::Arrival AIDecisionSystem::reconsiderOnArrival(EntityID entity) {

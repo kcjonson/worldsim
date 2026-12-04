@@ -14,7 +14,9 @@
 // - a `<do>` step's action (each member of a group) has a label, which the player sees it by while it runs;
 // - a `<do>` whose action acts on a target has `on` or a `<go>` before it, and an action naming what it acts on is not
 //   used on what its `<go>`'s query never returns (a harvest after a query of piles);
-// - a `<drop>` has a take before it, and `held_gone` ends only a `<do>`.
+// - a `<drop>` has a take before it, and `held_gone` ends only a `<do>`;
+// - a work entry whose acting step (actingStepOf) performs a `<work>` acts on its option's `target` or `destination`,
+//   which the decision reads the `<work>`'s guards on before it offers the work.
 //
 // See /docs/technical/queries-and-chains.md (Chains, The runner).
 
@@ -55,6 +57,15 @@ namespace ecs {
 		ChainEntries			 chains;
 		std::vector<std::string> errors;
 	};
+
+	/// The first `do` of a chain, or of a chain it runs or fetches with, that names one action (not a group), and the
+	/// option target it acts on: its `on`, else what the `go` before it in its own chain walks to, none when a chain run
+	/// or fetched with between them walks (the runner acts on what that walk reached).
+	struct ActingStep {
+		assets::EntryHandle<assets::ActionEntry> action;
+		std::optional<assets::StepTarget>		 on;
+	};
+	[[nodiscard]] std::optional<ActingStep> actingStepOf(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
 	/// Every chain of `library` with its steps resolved, and one error for each fault the runner's rules (above) find.
 	/// `thoughts` resolves `<think>` steps; with none, a `<think>` step is an error.

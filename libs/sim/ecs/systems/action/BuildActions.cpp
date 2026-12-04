@@ -62,36 +62,26 @@ namespace ecs {
 		if (blueprint == nullptr) {
 			LOG_WARNING(
 				Engine,
-				"[Action] %s task targets entity %llu with no StructureBlueprint - clearing",
-				task.type == TaskType::Deconstruct ? "Deconstruct" : "Build",
+				"[Action] Build task targets entity %llu with no StructureBlueprint - clearing",
 				static_cast<unsigned long long>(task.buildBlueprintEntityId)
 			);
 			action.clear();
 			return;
 		}
 
-		const bool			deconstruct = (task.type == TaskType::Deconstruct);
-		const ActionValues& values = deconstruct ? actionEntries.deconstruct() : actionEntries.build();
+		const ActionValues& values = actionEntries.build();
 		const auto&			work = std::get<WorkRow>(values.effects[values.boundRow]);
 
 		// A start the guards refuse clears the action so the colonist re-evaluates rather than spinning on a
 		// finished or not-yet-ready blueprint.
 		if (!workMayStart(work, *blueprint)) {
-			if (work.down) {
-				LOG_DEBUG(
-					Engine,
-					"[Action] Deconstruct skipped: blueprint %llu has no work to undo",
-					static_cast<unsigned long long>(task.buildBlueprintEntityId)
-				);
-			} else {
-				LOG_DEBUG(
-					Engine,
-					"[Action] Build skipped: blueprint %llu not buildable (phase %d, demolishing %d)",
-					static_cast<unsigned long long>(task.buildBlueprintEntityId),
-					static_cast<int>(blueprint->phase),
-					blueprint->demolishing ? 1 : 0
-				);
-			}
+			LOG_DEBUG(
+				Engine,
+				"[Action] Build skipped: blueprint %llu not buildable (phase %d, demolishing %d)",
+				static_cast<unsigned long long>(task.buildBlueprintEntityId),
+				static_cast<int>(blueprint->phase),
+				blueprint->demolishing ? 1 : 0
+			);
 			action.clear();
 			return;
 		}
@@ -103,13 +93,11 @@ namespace ecs {
 			skillLevel = skills->getLevel(work.skill);
 		}
 
-		action = deconstruct ? Action::Deconstruct(actionEntries, task.buildBlueprintEntityId, task.targetPosition, skillLevel)
-							 : Action::Build(actionEntries, task.buildBlueprintEntityId, task.targetPosition, skillLevel);
+		action = Action::Build(actionEntries, task.buildBlueprintEntityId, task.targetPosition, skillLevel);
 
 		LOG_DEBUG(
 			Engine,
-			"[Action] Starting %s action on blueprint %llu (skill %.1f, rate %.1f/s, workDone %.1f/%.1f)",
-			deconstruct ? "Deconstruct" : "Build",
+			"[Action] Starting Build action on blueprint %llu (skill %.1f, rate %.1f/s, workDone %.1f/%.1f)",
 			static_cast<unsigned long long>(task.buildBlueprintEntityId),
 			skillLevel,
 			constructionWorkRate(skillLevel),
