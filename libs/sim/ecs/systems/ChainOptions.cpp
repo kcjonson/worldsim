@@ -176,21 +176,35 @@ namespace ecs {
 				   entry.on->capability == assets::CapabilityType::Harvestable;
 		}
 
-		/// A `do` of the chain, or of a chain it runs or fetches with, performs an action that installs.
-		[[nodiscard]] bool installsIn(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
+		/// A `do` of the chain, or of a chain it runs or fetches with, is one `matches` accepts.
+		template <typename Matches>
+		[[nodiscard]] bool anyDoStep(
+			const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth, const Matches& matches
+		) {
 			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
 				return false;
 			}
 			return std::ranges::any_of(library.chains[chain.index].steps, [&](const assets::ChainStep& step) {
 				if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
-					return performs<assets::InstallEffect>(library, doStep->action.handle);
+					return matches(*doStep);
 				}
 				if (const auto* have = std::get_if<assets::HaveStep>(&step.step)) {
-					return installsIn(library, have->fetch.handle, static_cast<uint8_t>(depth + 1));
+					return anyDoStep(library, have->fetch.handle, static_cast<uint8_t>(depth + 1), matches);
 				}
 				const auto* run = std::get_if<assets::RunStep>(&step.step);
-				return run != nullptr && installsIn(library, run->chain.handle, static_cast<uint8_t>(depth + 1));
+				return run != nullptr && anyDoStep(library, run->chain.handle, static_cast<uint8_t>(depth + 1), matches);
 			});
+		}
+
+		/// A `do` of the chain, or of a chain it runs or fetches with, performs an action that installs.
+		[[nodiscard]] bool installsIn(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
+			return anyDoStep(library, chain, 0, [&](const assets::DoStep& step) { return performs<assets::InstallEffect>(library, step.action.handle); });
+		}
+
+		/// A `do` of the chain, or of a chain it runs or fetches with, names an inbound claim: it brings goods to its goal.
+		[[nodiscard]] bool bringsGoodsIn(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
+			constexpr auto kInbound = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Inbound));
+			return anyDoStep(library, chain, 0, [](const assets::DoStep& step) { return (step.claims & kInbound) != 0; });
 		}
 
 		/// The first `<work>` row of a work entry's acting action; none for an entry whose acting action works nothing.
@@ -613,19 +627,30 @@ namespace ecs {
 			const bool weighsTrip = source != nullptr && std::ranges::any_of(source->rows, [](const assets::FactRow& row) {
 										return row.kind == assets::FactRowKind::Weigh && row.fact.fact == queries::fact::kDestinationDistance;
 									});
+			const bool takes = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action);
+			const bool cuts = takes && worksOnHarvestables(entries, acting->action);
+			// The leg of a gathering an entry with `gathers` makes, by its chain's shape: what it acts on first.
+			std::optional<GatheringLeg> leg;
+			if (work.gathers) {
+				leg = work.sourceCarried ? std::optional(GatheringLeg::CarryIn)
+					  : cuts			 ? std::optional(GatheringLeg::Cut)
+					  : takes			 ? std::optional(GatheringLeg::Pile)
+										 : std::nullopt;
+			}
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
 				.walksToDestination = walksTo(entries, work.chain.handle, assets::StepTarget::Destination, 0),
 				.claimsOnTarget = claimsOn(entries, work.chain.handle, assets::StepTarget::Target, 0),
-				.installs = installsIn(entries, work.chain.handle, 0),
+				.installs = installsIn(entries, work.chain.handle),
 				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
 				.actingOn = acting.has_value() ? acting->on : std::nullopt,
 				.skill = skill != nullptr && !skill->empty() ? skill : nullptr,
-				.cutsSource = acting.has_value() && acting->on == assets::StepTarget::Source && performs<assets::TakeEffect>(entries, acting->action) &&
-							  worksOnHarvestables(entries, acting->action),
+				.cutsSource = cuts,
 				.clearsBlockers = readsBlockers,
 				.ranksByTrip = weighsTrip,
+				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
+				.gatheringLeg = leg,
 				.label = label,
 				.carrying = work.carrying.empty() ? label : work.carrying.c_str(),
 				.wholeLabel = !work.label.empty(),
@@ -789,9 +814,7 @@ namespace ecs {
 		});
 	}
 
-	void AIDecisionSystem::offerChain(
-		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, DecisionTrace& trace
-	) {
+	void AIDecisionSystem::fileChainOffer(ChainOffer&& offer, EvaluatedOption& option, uint64_t stableKey) {
 		const auto index = static_cast<uint16_t>(chainOffers.size());
 		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
@@ -800,6 +823,12 @@ namespace ecs {
 		// hand-written option tied with one ranks first (higherPriority).
 		option.tiebreakId = (stableKey << 16) | index;
 		chainOffers.push_back(std::move(offer));
+	}
+
+	void AIDecisionSystem::offerChain(
+		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption option, uint64_t stableKey, DecisionTrace& trace
+	) {
+		fileChainOffer(std::move(offer), option, stableKey);
 		if (chainOffers.back().deferred) {
 			option.status = OptionStatus::Available;
 		} else {
@@ -1108,6 +1137,31 @@ namespace ecs {
 			   !goal->clearFootprint->blockedBy(m_registry, source.defNameId, source.position);
 	}
 
+	bool AIDecisionSystem::runsGathering(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		return task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && library != nullptr &&
+			   work.valid() && work.index < library->work.size() && library->work[work.index].gathers;
+	}
+
+	bool AIDecisionSystem::onGatheringDelivery(const Task& task) const {
+		return runsGathering(task) && (task.chain.goal.carried || task.chain.goodsTaken);
+	}
+
+	uint32_t AIDecisionSystem::gatheringCargo(const ChainOffer& offer, const Task& task) const {
+		const uint64_t root = offer.goal.rootGoalId;
+		const uint32_t item = offer.goal.item;
+		const bool	   cuts = offer.gatheringLeg == GatheringLeg::Cut;
+		// A cut takes on what a gathering's chain carries toward the root; a pile only while he gathers for it (its rank).
+		if (runsGathering(task) && (cuts || (offer.gatheringLeg == GatheringLeg::Pile && gathersFor(task, root, item)))) {
+			return cargoOnClaims(task.claims, root, item);
+		}
+		// A cut takes on a chain's suspended record of the same goods.
+		if (cuts && task.suspended && adoptsSuspended(*task.suspended, offer.goal, offer.destination.entity)) {
+			return cargoOnClaims(task.suspended->claims, root, item);
+		}
+		return 0;
+	}
+
 	bool AIDecisionSystem::cutsYield(const EvaluatedOption& option, uint32_t item) const {
 		if (option.taskType == TaskType::Harvest) {
 			return option.harvestYieldDefNameId == item;
@@ -1132,8 +1186,9 @@ namespace ecs {
 
 	void AIDecisionSystem::addWorkOptions(const ChainDecision& decision, DecisionTrace& trace) {
 		// Each work entry once per goal of its type and, for goals that take items, per item the goal still wants, in goal
-		// id order.
+		// id order: an available goal, and one waiting on its materials for work that brings goods to it.
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+		const std::size_t		firstOffer = chainOffers.size();
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
 			const assets::WorkEntry& work = library->work[workIndex];
 			const WorkChains&		 resolved = workChains[workIndex];
@@ -1141,11 +1196,14 @@ namespace ecs {
 			if (!roots && !resolved.goalType.has_value()) {
 				continue;
 			}
+			const auto offered = [&resolved](GoalStatus status) {
+				return status == GoalStatus::Available || (resolved.bringsGoods && status == GoalStatus::Blocked);
+			};
 			goalOrder.clear();
 			for (const GoalType type : kGoalTypes) {
 				if (roots || type == *resolved.goalType) {
 					goals.forEachGoalOfType(type, [&](const GoalTask& goal) {
-						if (goal.status == GoalStatus::Available && (!roots || !goal.parentGoalId.has_value())) {
+						if (offered(goal.status) && (!roots || !goal.parentGoalId.has_value())) {
 							goalOrder.push_back(goal.id);
 						}
 					});
@@ -1167,6 +1225,29 @@ namespace ecs {
 				}
 			}
 		}
+		rankGatheringLegs(decision.currentTask, firstOffer, trace);
+	}
+
+	void AIDecisionSystem::rankGatheringLegs(const Task& task, std::size_t firstOffer, DecisionTrace& trace) {
+		for (EvaluatedOption& option : trace.options) {
+			if (option.chainOffer >= chainOffers.size() || option.chainOffer < firstOffer || !chainOffers[option.chainOffer].gatheringLeg) {
+				continue;
+			}
+			const ChainOffer& offer = chainOffers[option.chainOffer];
+			const uint64_t	  root = offer.goal.rootGoalId;
+			const uint32_t	  item = offer.goal.item;
+			// Every pile of this decision is offered by now, the hand-written builder's and the chain entries', so a cut
+			// waits for any of them.
+			const bool pileServes = *offer.gatheringLeg == GatheringLeg::Cut && std::ranges::any_of(m_offeredPiles, [&](const RootItem& pile) {
+										return pile.root == root && pile.item == item;
+									});
+			option.gatheringRank = gatheringRank(
+				*offer.gatheringLeg,
+				{.gathering = gathersFor(task, root, item),
+				 .pileServes = pileServes,
+				 .deliveryChosen = deliveringTo(task, root, item) && deliveryDestination(task) == static_cast<uint64_t>(offer.destination.entity)}
+			);
+		}
 	}
 
 	void AIDecisionSystem::offerWork(
@@ -1187,9 +1268,13 @@ namespace ecs {
 		if (!work.sourceCarried && netOfOwnCargo(rootLeft, cargo) == 0) {
 			return;
 		}
+		const WorkChains& resolved = workChains[workIndex];
 		ChainOffer offer{.chain = work.chain.handle, .kind = ChainEntryKind::Work, .work = {static_cast<uint32_t>(workIndex)}, .carriesIn = work.sourceCarried};
 		offer.goal = {.goalId = goal.id, .rootGoalId = root.id, .item = item, .quantity = item != 0 ? netOfOwnCargo(rootLeft, cargo) : 1U};
 		offer.ages = work.ages;
+		offer.gatheringLeg = resolved.gatheringLeg;
+		const bool cuts = resolved.gatheringLeg == GatheringLeg::Cut;
+		const bool picksUp = resolved.gatheringLeg == GatheringLeg::Pile;
 		// A goal whose destination is a packaged thing has the thing, where it lies, as the option's target, and the spot
 		// and turn the player gave it, as they stand at this decision, as its destination. A thing another colonist
 		// carries, or one with no spot, is no work of his. By design this holds for any work goal whose destination is a
@@ -1210,6 +1295,7 @@ namespace ecs {
 		} else {
 			offer.destination = destinationOf(goal);
 		}
+		offer.goal.cargo = gatheringCargo(offer, decision.currentTask);
 		// A storage container's room net of others' inbound, asked only toward a storage root and only while it wants some.
 		const bool	   toContainer = root.owner == GoalOwner::StorageGoalSystem && item != 0;
 		const auto	   containerRoom = [&] { return m_storageContainerRooms.roomNetOfInbound(*world, m_registry, m_claims, self, root.destinationEntity, item); };
@@ -1224,13 +1310,25 @@ namespace ecs {
 			offer.goal.quantity = carried;
 			offer.goal.carried = true;
 		} else if (toContainer) {
-			// Nothing is fetched or cut for a storage container with no room left, before any source is asked.
-			room = containerRoom();
+			// Nothing is fetched or cut for a storage container with no room left, before any source is asked. A gathering's
+			// cut counts what he carries toward it as already there: its yield lands beside those goods.
+			room = cuts ? netOfOwnCargo(containerRoom(), cargo) : containerRoom();
 			if (room == 0) {
 				return;
 			}
 		}
-		const WorkChains&		  resolved = workChains[workIndex];
+		// A gathering's cut is taken only from a source whose yield the storage container takes (its room beside his goods
+		// against the smaller of what it still asks and the most a cut gives), and, while he gathers for the root, whose
+		// yield his carry takes; the source query's definition gate asks both (askChainQuery).
+		const uint32_t carryRoom = cuts || picksUp ? pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry))
+												   : std::numeric_limits<uint32_t>::max();
+		const bool gathering = (cuts || picksUp) && gathersFor(decision.currentTask, root.id, item);
+		if (cuts) {
+			offer.cutRoom = {
+				.carry = gathering ? carryRoom : std::numeric_limits<uint32_t>::max(),
+				.container = room,
+			};
+		}
 		const assets::WorkEffect* works = workOf(*library, resolved.acting);
 		// A `<work>` is offered only on a target its guards let it start on, so no option is made of work its start would
 		// end at once (a teardown with no work left to undo, a site ordered demolished).
@@ -1260,14 +1358,41 @@ namespace ecs {
 		option.wholeReason = carriesThing ? resolved.wholeCarrying : resolved.wholeLabel;
 		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
 		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
+		// A gathering's take with no room to carry what it lifts is shown as no room, before any source is asked.
+		if ((cuts || picksUp) && carryRoom == 0) {
+			option.status = OptionStatus::NoRoom;
+			fileChainOffer(std::move(offer), option, goal.id);
+			trace.options.push_back(std::move(option));
+			return;
+		}
 		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (chainOffers.back().knowsNoSource) {
+			// Every source the cut could take was too big for the room left: the option says no room, with no source.
+			if (chainOffers.back().roomGated) {
+				EvaluatedOption& gated = trace.options.back();
+				gated.status = OptionStatus::NoRoom;
+				gated.targetPosition.reset();
+				gated.targetDefNameId.reset();
+				return;
+			}
 			trace.options.pop_back();
 			chainOffers.pop_back();
 			return;
 		}
-		if (item != 0 && !work.sourceCarried) {
-			sizeWorkOption(decision, item, room, trace.options.back(), chainOffers.back());
+		if (item != 0 && !work.sourceCarried &&
+			!sizeWorkOption(decision, item, room, picksUp && gathering, trace.options.back(), chainOffers.back())) {
+			trace.options.pop_back();
+			chainOffers.pop_back();
+			return;
+		}
+		// A pile he is connected to holds a fresh cut for the same root and item back (rankGatheringLegs).
+		if (const ChainOffer& offered = chainOffers.back();
+			picksUp && offered.firstConnected && trace.options.back().status != OptionStatus::NoRoom) {
+			m_offeredPiles.push_back({.root = root.id, .item = item});
+		}
+		// Stocking a storage container ranks by the storage container's priority for the item (populatePriorityBonuses).
+		if (toContainer) {
+			chainOffers.back().stocks = true;
 		}
 		if (const ChainOffer& offered = chainOffers.back(); offered.heldAhead.has_value()) {
 			EvaluatedOption held = trace.options.back();
@@ -1284,11 +1409,11 @@ namespace ecs {
 		}
 	}
 
-	void AIDecisionSystem::sizeWorkOption(
-		const ChainDecision& decision, uint32_t item, uint32_t containerRoom, EvaluatedOption& option, ChainOffer& offer
+	bool AIDecisionSystem::sizeWorkOption(
+		const ChainDecision& decision, uint32_t item, uint32_t containerRoom, bool topUp, EvaluatedOption& option, ChainOffer& offer
 	) {
 		if (option.status != OptionStatus::Available || !offer.source.resolved()) {
-			return;
+			return true;
 		}
 		// The planned amount (`for_goal`): the root's need net of his cargo, what the source has left, and, for a pickup,
 		// a storage container's room net of others' inbound and what the creature can lift. A cut's expected yield, the
@@ -1307,6 +1432,11 @@ namespace ecs {
 		} else {
 			bounds.destination = containerRoom;
 			bounds.carry = pickupUnitsThatFit(decision.inventory, m_registry, item, carriedCargoMassKg(decision.inventory, m_registry));
+			// A pile toward a root he gathers for tops his trip up only with room for all it gives him toward the root:
+			// with less, it is no leg of this trip.
+			if (topUp && bounds.carry < std::min(bounds.need, bounds.source)) {
+				return false;
+			}
 			planned = forGoalAmount(bounds);
 			// The share its query gave is what the take asks for and claims: no more than the plan.
 			if (offer.source.claimKind == assets::ClaimKind::SourceQuantity && planned > 0) {
@@ -1315,9 +1445,10 @@ namespace ecs {
 		}
 		if (planned == 0) {
 			option.status = OptionStatus::NoRoom;
-			return;
+			return true;
 		}
 		offer.goal.quantity = planned;
+		return true;
 	}
 
 	std::optional<glm::vec2> AIDecisionSystem::chainRouteEnd(const ChainDecision& decision, const ChainTarget& target) {
@@ -1335,7 +1466,7 @@ namespace ecs {
 
 	queries::QueryResult AIDecisionSystem::askChainQuery(
 		const ChainDecision&					decision,
-		const ChainOffer&						offer,
+		ChainOffer&								offer,
 		const EvaluatedOption&					option,
 		assets::EntryHandle<assets::QueryEntry> query,
 		uint8_t									kinds,
@@ -1372,15 +1503,26 @@ namespace ecs {
 		request.keepKey = keep;
 		request.keepSpot = keepSpot;
 		// The source a work entry's take cuts is none of a creature's without the tool its cut needs: colonists never
-		// fetch tools.
-		const auto holdsTool = [&](uint32_t definition) {
+		// fetch tools. Nor is one whose cut his carry or the storage container has too little room for (ChainOffer::cutRoom):
+		// the smaller of what the option plans and the most a cut gives.
+		const auto cuttable = [&](uint32_t definition) {
 			const assets::AssetDefinition* source = m_registry.getDefinitionById(definition);
-			return source == nullptr || !source->capabilities.harvestable.has_value() ||
-				   inventoryHoldsToolType(decision.inventory, m_registry, source->capabilities.harvestable->requiredToolType);
+			if (source == nullptr || !source->capabilities.harvestable.has_value()) {
+				return true;
+			}
+			if (!inventoryHoldsToolType(decision.inventory, m_registry, source->capabilities.harvestable->requiredToolType)) {
+				return false;
+			}
+			const uint32_t lands = forGoalAmount({.need = offer.goal.quantity, .source = source->capabilities.harvestable->amountMax});
+			if (offer.cutRoom.carry < lands || offer.cutRoom.container < lands) {
+				offer.roomGated = true;
+				return false;
+			}
+			return true;
 		};
 		const assets::WorkEntry* work = offer.work.valid() ? &library->work[offer.work.index] : nullptr;
 		if (work != nullptr && work->source.has_value() && work->source->handle == query && workChains[offer.work.index].cutsSource) {
-			request.gate = queries::DefinitionGate::of(holdsTool);
+			request.gate = queries::DefinitionGate::of(cuttable);
 		}
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
@@ -1590,6 +1732,7 @@ namespace ecs {
 		if (!end.has_value()) {
 			return;
 		}
+		offer.firstConnected = true;
 		// A destination nothing walks to (a structure worked from a spot beside it) is not tested.
 		const bool walksToDestination = !offer.work.valid() || workChains[offer.work.index].walksToDestination;
 		if (walksToDestination && offer.destination.resolved() &&
@@ -1684,7 +1827,7 @@ namespace ecs {
 			// Set down before the attempt, as any selection does; a failed one leaves it down, which only loses a carry.
 			setDownCarriedPackage(entity, *inventory, *position, *best);
 			m_claims.retire(task->instanceId);
-			startChainOption(entity, *task, *movementTarget, *best, *position, *memory);
+			startChainOption(entity, *task, *movementTarget, *best, *position, *memory, std::nullopt);
 			if (chainRefusals.size() > refusals) {
 				*task = arrived;
 				chainRefusals.resize(refusals);
@@ -1701,35 +1844,61 @@ namespace ecs {
 	}
 
 	void AIDecisionSystem::startChainOption(
-		EntityID entity, Task& task, MovementTarget& movementTarget, const EvaluatedOption& selected, const Position& position, const Memory& memory
+		EntityID						   entity,
+		Task&							   task,
+		MovementTarget&					   movementTarget,
+		const EvaluatedOption&			   selected,
+		const Position&					   position,
+		const Memory&					   memory,
+		const std::optional<SuspendedWork>& handedCargo
 	) {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
+		// A gathering's cut or carry-in takes on a chain's suspended record of the same goods (same root, item, and
+		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below,
+		// as acceptClaims does for a hand-written leg.
+		std::optional<SuspendedWork> cargo = handedCargo;
+		const bool adoptingLeg = offer.gatheringLeg == GatheringLeg::Cut || offer.gatheringLeg == GatheringLeg::CarryIn;
+		if (!cargo && adoptingLeg && task.suspended && adoptsSuspended(*task.suspended, offer.goal, offer.destination.entity)) {
+			cargo = task.suspended;
+			task.abandonSuspended();
+		}
 		// A need or an order keeps the suspended record; any other selection abandons it.
 		if (task.suspended && !keepsSuspendedWork(offer)) {
 			m_claims.retire(task.suspended->instanceId);
 			task.abandonSuspended();
 		}
+		// A cut or a pickup carries the handed goods along beside what it takes; a carry-in's plan is the goods themselves.
+		ChainGoal goal = offer.goal;
+		goal.cargo = cargo && !offer.carriesIn ? cargoOnClaims(cargo->claims, goal.rootGoalId, goal.item) : 0U;
 		const ChainStart start{
 			.chain = offer.chain,
 			.target = offer.target,
 			.source = offer.source,
 			.destination = offer.destination,
-			.goal = offer.goal,
+			.goal = goal,
 			.tier = selected.tier,
 			.entryKind = offer.kind,
 			.work = offer.work,
 			.order = offer.order,
 			.needs = offer.needs,
 			.idleRow = offer.idleRow,
+			.handed = cargo ? &*cargo : nullptr,
 		};
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
 		// it replaces carried: that much of what that task's clear() noted is abandoned no longer, as acceptClaims
 		// nets it for a hand-written carry-in. The chain holds that amount from here on (ChainGoal::carried), so
-		// ending undelivered it notes the same amount again (Task::abandonCargo).
+		// ending undelivered it notes the same amount again (Task::abandonCargo). A cut or a pickup handed cargo nets what
+		// its claims carry of it.
 		if (run == ChainRun::Running && offer.carriesIn) {
 			carryAbandonedOn(task, offer.goal.item, offer.goal.quantity);
+		} else if (run == ChainRun::Running && cargo) {
+			carryAbandonedOn(task);
+		}
+		// Choosing a gathering's carry-in is choosing the delivery: no further leg turns it back.
+		if (run == ChainRun::Running && offer.carriesIn && offer.gatheringLeg) {
+			task.deliveryChosen = true;
 		}
 		if (task.suspended) {
 			m_claims.suspend(entity, task);

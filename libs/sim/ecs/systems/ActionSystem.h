@@ -99,6 +99,10 @@ struct ChainStart {
 	NeedMask								needs = 0;
 	/// The idle row its option came from; none for every other entry.
 	const assets::IdleRow* idleRow = nullptr;
+	/// The cargo an earlier leg of a gathering hands the chain (a chain's, never a hand-written task's): the chain runs
+	/// under its instance id and claim sequence, so the goods are never uncommitted between the legs, and sizes its claims
+	/// from `goal`, whose `cargo` the caller sets to what is handed. None starts a fresh instance.
+	const SuspendedWork* handed = nullptr;
 };
 
 /// How running a chain's steps left it.
@@ -474,9 +478,13 @@ private:
 	[[nodiscard]] uint32_t carriedForChain(const ChainActor& actor, uint32_t item) const;
 
 	/// A `do` step completed with its effect taken: its own claims drop, and after a take the claims that follow the
-	/// goods are rewritten to what it lifted, capped at the root's live need plus the handed cargo. False when the chain
+	/// goods are rewritten to what it lifted, capped at the root's live need plus the handed cargo. A gathering's take that
+	/// lifted its goods by a cut, or onto cargo it already carried, asks for a decision at once. False when the chain
 	/// ends there: a take that lifted nothing with no cargo on its claims, or a root that is gone.
 	bool doStepDone(const ChainActor& actor, const assets::DoStep& step, ChainLift lifted, bool took);
+
+	/// `task` runs a work entry with `gathers`: its legs are a gathering's.
+	[[nodiscard]] bool gathers(const Task& task) const;
 
 	/// The claims `step` names drop: its use or source share on its target, its slot, and the goods it delivered.
 	void releaseStepClaims(struct Task& task, const assets::DoStep& step) const;

@@ -173,9 +173,14 @@ namespace ecs {
 		task->decideAtInterval = false;
 		task->priorityTier = start.tier;
 		task->reason = kRunningChainLabel;
-		const uint64_t sequence = GoalTaskRegistry::Get().allocateClaimSeq();
-		task->instanceId = sequence;
-		task->claimSeq = sequence;
+		if (start.handed != nullptr) {
+			task->instanceId = start.handed->instanceId;
+			task->claimSeq = start.handed->claimSeq;
+		} else {
+			const uint64_t sequence = GoalTaskRegistry::Get().allocateClaimSeq();
+			task->instanceId = sequence;
+			task->claimSeq = sequence;
+		}
 		ChainProgress& progress = task->chain;
 		progress.frames[0] = {.chain = start.chain, .step = start.step};
 		progress.depth = 1;
@@ -1049,7 +1054,20 @@ namespace ecs {
 		}
 		task.claims.eraseIf([](const Claim& claim) { return claim.quantity() == 0; });
 		fileClaims(actor);
+		// A leg of a gathering ends where its goods are lifted: a landed cut, or a pickup that adds to cargo already carried.
+		// He decides again at once, so a further leg may come before the walk in, and the decision that keeps the walk
+		// chooses the delivery.
+		const bool cut = assets::AssetRegistry::Get().hasCapability(doTarget(task, step).defNameId, assets::CapabilityType::Harvestable);
+		if (goods && (cut || cargo > 0) && gathers(task)) {
+			requestDecision(task);
+		}
 		return true;
+	}
+
+	bool ActionSystem::gathers(const Task& task) const {
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		return task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < chainWiring.library->work.size() &&
+			   chainWiring.library->work[work.index].gathers;
 	}
 
 	bool ActionSystem::stepEndEvent(const ChainActor& actor, uint8_t ends) const {

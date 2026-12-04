@@ -22,6 +22,7 @@
 #include "../ISystem.h"
 #include "../NeedLevels.h"
 #include "../SetDownSpotCallback.h"
+#include "../WorkServices.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
@@ -320,6 +321,24 @@ struct ChainOffer {
 	/// holder: shown beside the option as its own Reserved row.
 	std::optional<queries::QueryCandidate> heldAhead;
 	EntityID							   heldAheadBy = kInvalidEntity;
+	/// The leg of a gathering its entry's chain makes (an entry with `gathers`): a take that cuts its source, a take from
+	/// a pile, or the carry-in of what the creature carries. None for every other option.
+	std::optional<GatheringLeg> gatheringLeg;
+	/// Its first target has no route verdict and he is connected to where a route to it ends: a pile leg so tested holds
+	/// a fresh cut for the same root and item back (offeredPiles), whatever its destination's reach.
+	bool firstConnected = false;
+	/// What a gathering's cut must fit, each unbounded when nothing bounds it: his carry room for the yield while he
+	/// gathers for the root, and a storage root's room beside the goods he carries toward it. A source definition whose
+	/// cut the smaller of the planned amount and its most per cut does not fit in either is no source of the option.
+	struct CutRoom {
+		uint32_t carry = std::numeric_limits<uint32_t>::max();
+		uint32_t container = std::numeric_limits<uint32_t>::max();
+	};
+	CutRoom cutRoom;
+	/// Its source query passed a remembered definition over for want of room (cutRoom).
+	bool roomGated = false;
+	/// It stocks a storage container: ranked within its rung by the storage container's priority for the item.
+	bool stocks = false;
 };
 
 /// A need's chain or a player's order keeps the colonist's suspended work record, so he goes back to that work after it;
@@ -465,6 +484,18 @@ public:
 	/// `option`, of this decision, cuts a source whose yield is `item`: a hand-written cut toward it, or a work chain
 	/// whose take cuts a remembered harvestable yielding it.
 	[[nodiscard]] bool cutsYield(const EvaluatedOption& option, uint32_t item) const;
+
+	/// `task` runs a gathering's chain: a work entry with `gathers`.
+	[[nodiscard]] bool runsGathering(const Task& task) const;
+
+	/// `task` runs a gathering's chain on its delivery: a carry-in, or past its take of the goods. Kept by a decision, it is
+	/// the delivery he has chosen (Task::deliveryChosen).
+	[[nodiscard]] bool onGatheringDelivery(const Task& task) const;
+
+	/// The cargo `offer`, a gathering's cut or pile, takes on from `task` if selected (nextGatheringLeg, or a chain's
+	/// suspended record a cut adopts): what its chain counts as handed (ChainGoal::cargo), so a `have` is met only by goods
+	/// beyond it. 0 for any other option.
+	[[nodiscard]] uint32_t gatheringCargo(const ChainOffer& offer, const Task& task) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -742,6 +773,12 @@ private:
 		/// Its source query weighs `destination_distance`, ranking its sources by the whole trip to the source and on to
 		/// the goal's destination: its option is as far as that whole trip.
 		bool ranksByTrip = false;
+		/// A step of its chain, or of a chain it runs, names an inbound claim: it brings goods to its goal, so it is offered
+		/// for a goal waiting on its materials (Blocked) as for an available one.
+		bool bringsGoods = false;
+		/// The leg of a gathering an entry with `gathers` makes, by its chain's shape: a take that cuts its source, any
+		/// other take of its source, or the carry-in of what the creature carries. None for an entry without `gathers`.
+		std::optional<GatheringLeg> gatheringLeg;
 		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
 		/// thing), else its category's label.
 		const char* label = "";
@@ -816,8 +853,14 @@ private:
 	);
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
-	/// storage root's room net of others' inbound, unbounded toward any other root.
-	void sizeWorkOption(const ChainDecision& decision, uint32_t item, uint32_t containerRoom, EvaluatedOption& option, ChainOffer& offer);
+	/// storage root's room net of others' inbound, unbounded toward any other root. `topUp`: a pile toward the root he
+	/// gathers for, which is no option (false) when his carry cannot take all it gives him toward the root.
+	[[nodiscard]] bool sizeWorkOption(
+		const ChainDecision& decision, uint32_t item, uint32_t containerRoom, bool topUp, EvaluatedOption& option, ChainOffer& offer
+	);
+
+	/// File `offer` as the decision's next chain offer, and link `option`, its trace row, to it.
+	void fileChainOffer(ChainOffer&& offer, EvaluatedOption& option, uint64_t stableKey);
 
 	/// File `offer` as the decision's next chain offer, `option` its trace row with its first target resolved.
 	void offerChain(
@@ -837,9 +880,11 @@ private:
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
 	/// (a thing or a storage container) or `keepSpot` (the goal's spot he holds) first; the colony's storage containers
-	/// listed only when the query reads them. A step that takes a meal wants one sized to `mealShortfall`.
+	/// listed only when the query reads them. A step that takes a meal wants one sized to `mealShortfall`. A work entry's
+	/// source query is gated on what each definition its take cuts asks (the tool, and the room its cut needs), and notes
+	/// on `offer` a definition gated for want of room (ChainOffer::roomGated).
 	[[nodiscard]] queries::QueryResult askChainQuery(
-		const ChainDecision& decision, const ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
+		const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
 		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep, std::optional<uint16_t> keepSpot, std::optional<float> mealShortfall
 	);
 
@@ -849,11 +894,31 @@ private:
 	/// Start the selected chain option: ActionSystem::startChain with the option's targets, goal, and rung, its suspended
 	/// record kept for a need or discarded, the task filed with the claim index, and its route asked. A chain that does
 	/// not start, or finished at once, leaves no task, and the next decision waits for the interval; one that does not
-	/// start is refused on its first target (chainRefusals).
+	/// start is refused on its first target (chainRefusals). A gathering leg runs on with `handedCargo`, the cargo the task
+	/// before it hands on (nextGatheringLeg), or takes on a chain's suspended record of the same goods (a cut or the
+	/// carry-in), and a carry-in of a gathering is a chosen delivery.
 	void startChainOption(
 		EntityID entity, Task& task, struct MovementTarget& movementTarget, const EvaluatedOption& selected, const struct Position& position,
-		const struct Memory& memory
+		const struct Memory& memory, const std::optional<SuspendedWork>& handedCargo
 	);
+
+	/// The cargo `task` hands to `selected` when it is the next leg of the same gathering: a cut, a pile pickup toward the
+	/// root he gathers for, or the carry-in, for the root and item the task carries goods toward. A hand-written task hands
+	/// only to a hand-written option and a gathering's chain only to a gathering's chain option, so no cargo passes between
+	/// the two runners.
+	[[nodiscard]] std::optional<SuspendedWork> nextGatheringLeg(const EvaluatedOption& selected, const Task& task) const;
+
+	/// `option`, of this decision, carries goods of `item` the colonist holds in: a hand-written carry-in, or a work chain's
+	/// whose source is what he carries.
+	[[nodiscard]] bool carriesIn(const EvaluatedOption& option, uint32_t item) const;
+
+	/// The root a carry-in `option` (carriesIn) of this decision delivers toward.
+	[[nodiscard]] uint64_t carryInRoot(const EvaluatedOption& option) const;
+
+	/// Each gathering option of this decision's work, from `firstOffer` on, takes its rank (gatheringRank) as `task`, the
+	/// colonist's, stands toward its root and item: a cut a known, connected pile for the same root and item also serves
+	/// (offeredPiles) waits for the pile.
+	void rankGatheringLegs(const Task& task, std::size_t firstOffer, struct DecisionTrace& trace);
 
 	/// A need's chain that finished as it started leaves a need it serves unmet: warn once per creature and chain.
 	void warnIfFinishedUnmet(EntityID entity, const ChainOffer& offer);

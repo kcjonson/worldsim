@@ -19,8 +19,20 @@ namespace ecs {
 	}
 
 	bool deliveringTo(const Task& task, uint64_t root, uint32_t item) {
-		return task.deliveryChosen && task.type == TaskType::Haul && GoalTaskRegistry::Get().rootOf(task.haulGoalId) == root &&
-			   task.haulItemDefNameId == item;
+		if (!task.deliveryChosen) {
+			return false;
+		}
+		if (task.type == TaskType::Chain) {
+			return task.chain.goal.rootGoalId == root && task.chain.goal.item == item;
+		}
+		return task.type == TaskType::Haul && GoalTaskRegistry::Get().rootOf(task.haulGoalId) == root && task.haulItemDefNameId == item;
+	}
+
+	uint64_t deliveryDestination(const Task& task) {
+		if (task.type == TaskType::Chain) {
+			return static_cast<uint64_t>(task.chain.destination.entity);
+		}
+		return task.type == TaskType::Haul ? task.haulDestinationId : 0U;
 	}
 
 	bool gathersFor(const Task& task, uint64_t root, uint32_t item) {
