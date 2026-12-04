@@ -805,8 +805,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       teardown tied with a hand-written option on every term ranks after it; the spec's addendum lists them. Nothing
       guards a teardown beyond main's guards: the cascade gate (openings off a wall, walls off a foundation, an extension
       first) on the goal, work left to undo, and the blueprint still there; nobody standing on it or anything stored on it
-      stops it, there or before. A demolish order is never taken back in the game. `Task::buildBlueprintEntityId` stays,
-      Build's.
+      stops it, there or before. A demolish order is never taken back in the game. `Task::buildBlueprintEntityId` stayed,
+      Build's, until ticket 35 deleted it.
 35. Build (WOR-1093, PR 599).
     - Built: the builder-spot query, slot claims, stand points, the demolish stop.
     - Deleted: `evaluateBuildOptions`, `startBuildAction`, `builderSlot`, `buildBlueprintEntityId`.

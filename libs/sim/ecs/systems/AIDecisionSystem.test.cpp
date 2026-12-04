@@ -268,6 +268,20 @@ namespace ecs::test {
 			world->getSystem<AIDecisionSystem>().handleChainInterruption(entity, task, inventory, position, selected);
 		}
 
+		/// The shipped chain `chain`, refused to `colonist` for `goalId` on builder spot `spot`, as a failed start of it
+		/// there leaves it.
+		void refuseSpot(EntityID colonist, std::string_view chain, uint64_t goalId, uint64_t spot) {
+			auto& ai = world->getSystem<AIDecisionSystem>();
+			ai.chainRefusals.push_back({
+				.creature = colonist,
+				.chain = ecs::testing::shippedEntries().findChain(std::string(chain)).index,
+				.goalId = goalId,
+				.kind = ChainTarget::Kind::Place,
+				.target = spot,
+				.until = ai.m_tick + AIDecisionSystem::kChainRefusalTicks,
+			});
+		}
+
 		/// The same for a switch to the shipped work entry `work` on `destination`, offered as the decision offers it.
 		void callHandleChainInterruptionForWork(
 			EntityID entity, Task& task, Inventory& inventory, const Position& position, std::string_view work, const ChainTarget& destination
@@ -4182,6 +4196,31 @@ namespace ecs::test {
 			EXPECT_NE(option.tier, rungs.committedWork);
 			EXPECT_NE(option.tier, rungs.opportunisticWork);
 		}
+	}
+
+	// A builder refused on the nearest spot of a foundation takes the next free one: a refused spot is passed over alone.
+	TEST_F(AIDecisionSystemTest, ABuilderRefusedOnASpotTakesTheNextFreeOne) {
+		const EntityID colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		const EntityID blueprint = world->createEntity();
+		world->addComponent<Position>(blueprint, Position{{1.5F, 7.0F}});
+		StructureBlueprint site;
+		site.phase = StructureBlueprint::BuildPhase::UnderConstruction;
+		site.workTotal = 1000.0F;
+		world->addComponent<StructureBlueprint>(blueprint, site);
+		GoalTask goal;
+		goal.type = GoalType::Build;
+		goal.owner = GoalOwner::ConstructionGoalSystem;
+		goal.destinationEntity = blueprint;
+		goal.destinationPosition = {1.5F, 7.0F};
+		goal.status = GoalStatus::Available;
+		goal.builderSpots = {{0.0F, 6.0F}, {3.0F, 6.0F}};
+		const uint64_t goalId = GoalTaskRegistry::Get().createGoal(std::move(goal));
+		refuseSpot(colonist, "build", goalId, 0);
+
+		world->update(0.016F);
+		ASSERT_TRUE(running(colonist, "build"));
+		EXPECT_EQ(getTask(colonist)->chain.source.key, 1U) << "the refused nearer spot is passed over for the free one";
 	}
 
 	// He keeps his needs and meets them: leaving the colony takes nothing from the person.

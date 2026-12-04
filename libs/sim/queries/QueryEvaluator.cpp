@@ -965,6 +965,15 @@ namespace queries {
 			return plan.sources.front();
 		}
 
+		/// The stand points of the goals' spots and sides, which a request asking them on a mesh must be given.
+		[[nodiscard]] BuilderStands& standsOf() const {
+			if (world.builderStands == nullptr) {
+				LOG_ERROR(Engine, "[Queries] A goal's spots were asked on a mesh with no BuilderStands to keep their stand points");
+				std::abort();
+			}
+			return *world.builderStands;
+		}
+
 		/// A place a goal is worked from: a builder spot another holds is passed over before anything is asked of it; one
 		/// the mesh gives no stand point for within its share of the ground is passed over, and the stand point is where
 		/// it is walked to. Where he does not stand already, it is tested there: a route verdict, then whether he is
@@ -977,9 +986,7 @@ namespace queries {
 			const bool numbered = candidate.claimKind == assets::ClaimKind::Slot;
 			if (numbered && haveMesh) {
 				const std::size_t			   index = static_cast<std::size_t>(candidate.key);
-				const std::optional<glm::vec2> stand =
-					world.builderStands != nullptr ? world.builderStands->spot(*request.goal, index, request.agentRadius, *world.navigation)
-												   : BuilderStands::spotStand(request.goal->builderSpots, index, request.agentRadius, *world.navigation);
+				const std::optional<glm::vec2> stand = standsOf().spot(*request.goal, index, request.agentRadius, *world.navigation);
 				if (!stand.has_value()) {
 					spotFreeButPassedOver = true;
 					return PassOverReason::Unreachable;
@@ -1600,9 +1607,8 @@ namespace queries {
 			if (!goal.wallStands.empty()) {
 				for (std::size_t index = 0; index < goal.wallStands.size(); ++index) {
 					const std::optional<glm::vec2> stand =
-						!haveMesh ? std::optional(goal.wallStands[index].standPoint(request.agentRadius))
-						: world.builderStands != nullptr ? world.builderStands->side(goal, index, request.agentRadius, *world.navigation)
-														 : ecs::wallStandPoint(goal.wallStands[index], request.agentRadius, *world.navigation);
+						haveMesh ? standsOf().side(goal, index, request.agentRadius, *world.navigation)
+								 : std::optional(goal.wallStands[index].standPoint(request.agentRadius));
 					anyCandidate = true;
 					if (stand.has_value()) {
 						QueryCandidate candidate = directCandidate(CandidateKind::Spot, source, fallbackPhase, *stand);

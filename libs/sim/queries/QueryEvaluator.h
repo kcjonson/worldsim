@@ -94,11 +94,10 @@ namespace queries {
 		[[nodiscard]] std::optional<glm::vec2>
 		side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
 
-		/// A spot's stand point, asked of the mesh with nothing kept.
+	  private:
 		[[nodiscard]] static std::optional<glm::vec2>
 		spotStand(std::span<const glm::vec2> spots, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
 
-	  private:
 		struct Asked {
 			uint64_t				 goalId = 0;
 			bool					 side = false;
@@ -226,8 +225,8 @@ namespace queries {
 		/// The deciding creature's route ends, read and filled by every query of one decision; none asks each
 		/// evaluation afresh. Valid only while every request it serves stands at one position with one radius.
 		RouteEnds* routeEnds = nullptr;
-		/// The stand points of the goals' spots and sides, kept for every creature deciding in one update; none asks the
-		/// mesh at each evaluation.
+		/// The stand points of the goals' spots and sides, kept for every creature asking in one update; a request asking a
+		/// goal's spots on a mesh must have them (the game stops with a logged error otherwise).
 		BuilderStands* builderStands = nullptr;
 	};
 

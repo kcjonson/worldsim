@@ -306,7 +306,8 @@ namespace ecs::test {
 			EXPECT_EQ(primaryNeed(values, load.actions.needIds), kNone);
 		}
 
-		// The build chain's action, held by its handle, with the values the Build factory had.
+		// The build chain's action, held by its handle: open-ended, non-interruptable, hands free, paying along, its work
+		// counted up at the Construction rate.
 		const ActionValues& build = load.actions.of(loaded().findAction("build"));
 		EXPECT_TRUE(build.entry.valid());
 		EXPECT_EQ(build.duration, OpenEnded);
@@ -321,7 +322,8 @@ namespace ecs::test {
 		EXPECT_EQ(describe(build, load.actions.needIds), std::vector<std::string>{"work Construction up"});
 		EXPECT_EQ(primaryNeed(build, load.actions.needIds), kNone);
 
-		// The deconstruct chain's action, held by its handle, with the values the Deconstruct factory had.
+		// The deconstruct chain's action, held by its handle: open-ended, non-interruptable, hands free, paying along, its
+		// work counted down at the Construction rate.
 		const ActionValues& deconstruct = load.actions.of(loaded().findAction("deconstruct"));
 		EXPECT_TRUE(deconstruct.entry.valid());
 		EXPECT_EQ(deconstruct.duration, OpenEnded);

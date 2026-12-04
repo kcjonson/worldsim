@@ -80,7 +80,7 @@ namespace ecs {
 		};
 
 		/// A chain target's identity in a refusal (AIDecisionSystem::chainRefusals): a thing's memory key, a storage container's key
-		/// and item, a creature or an entity, a place's spot.
+		/// and item, a creature or an entity, a builder spot's index, a place's spot.
 		[[nodiscard]] uint64_t refusalKeyOf(const ChainTarget& target) {
 			switch (target.kind) {
 				case ChainTarget::Kind::Thing:
@@ -91,10 +91,19 @@ namespace ecs {
 				case ChainTarget::Kind::Entity:
 					return static_cast<uint64_t>(target.entity);
 				case ChainTarget::Kind::Place:
+					if (target.claimKind == assets::ClaimKind::Slot) {
+						return target.key;
+					}
+					break;
 				case ChainTarget::Kind::None:
 					break;
 			}
 			return hashWorldEntity(target.position, 0);
+		}
+
+		/// A refusal on a place other than a builder spot refuses the chain any place: places are drawn or picked afresh.
+		[[nodiscard]] bool isAnyPlace(const ChainTarget& target) {
+			return target.kind == ChainTarget::Kind::Place && target.claimKind != assets::ClaimKind::Slot;
 		}
 
 		/// The claim kinds the steps acting on the option's target `which` name: the `do` after a `go to` it with no `on`,
@@ -732,7 +741,7 @@ namespace ecs {
 		const uint64_t target = refusalKeyOf(first);
 		return std::ranges::any_of(chainRefusals, [&](const ChainRefusal& refusal) {
 			return refusal.creature == entity && refusal.chain == offer.chain.index && refusal.goalId == offer.goal.goalId &&
-				   refusal.kind == first.kind && (first.kind == ChainTarget::Kind::Place || refusal.target == target);
+				   refusal.kind == first.kind && (isAnyPlace(first) || refusal.target == target);
 		});
 	}
 
@@ -1305,12 +1314,27 @@ namespace ecs {
 		if (work != nullptr && work->source.has_value()) {
 			const bool					  holdsSpot = sameEntry && running.source.resolved() && running.source.claimKind == assets::ClaimKind::Slot;
 			const std::optional<uint16_t> keptSpot = holdsSpot ? std::optional(static_cast<uint16_t>(running.source.key)) : std::nullopt;
-			const queries::QueryResult	  picked = askChainQuery(
-				   decision, offer, option, work->source->handle, workChains[offer.work.index].claimsOnSource, 0, keptKey(running.source), keptSpot,
-				   std::nullopt
-			   );
+			const uint8_t			   kinds = workChains[offer.work.index].claimsOnSource;
+			const queries::QueryResult picked =
+				askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keptKey(running.source), keptSpot, std::nullopt);
 			if (!takeQueryPick(picked, offer.source, option)) {
 				return;
+			}
+			// A refused pick gives way to the next candidate the query ranks that is not refused, as a `go`'s query does; the
+			// query is asked again, keeping every survivor and nothing kept, only when the pick is refused.
+			const auto refused = [&](const queries::QueryCandidate& candidate) {
+				return chainRefused(decision.entity, offer, chainTargetOf(candidate));
+			};
+			if (refused(picked.ranked.front())) {
+				const std::size_t		   survivors = std::max<std::size_t>(picked.visits, 1);
+				const queries::QueryResult ranked =
+					askChainQuery(decision, offer, option, work->source->handle, kinds, survivors, std::nullopt, std::nullopt, std::nullopt);
+				const auto next = std::ranges::find_if_not(ranked.ranked, refused);
+				if (next == ranked.ranked.end()) {
+					option.targetDefNameId = offer.source.defNameId;
+					return;
+				}
+				offer.source = chainTargetOf(*next);
 			}
 		}
 		if (reached.go != nullptr && reached.go->to == assets::StepTarget::Source) {

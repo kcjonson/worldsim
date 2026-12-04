@@ -523,6 +523,8 @@ private:
 
 	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`.
 	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers);
+	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
+	queries::BuilderStands builderStands;
 
 	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.
 	[[nodiscard]] double clockSeconds() const;

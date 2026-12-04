@@ -44,6 +44,7 @@ namespace ecs {
 		}
 		const float scaledDt = deltaTime * timeScale;
 		forgetGoneWalls();
+		builderStands.clear();
 
 		// Process all colonists with the required components.
 		//

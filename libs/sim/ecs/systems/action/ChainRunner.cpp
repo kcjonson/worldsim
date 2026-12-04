@@ -832,6 +832,7 @@ namespace ecs {
 		query.now = clockSeconds();
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;
 		query.generator = &m_rng;
+		query.builderStands = &builderStands;
 		return query;
 	}
 
