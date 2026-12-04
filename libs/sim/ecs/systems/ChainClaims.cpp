@@ -50,7 +50,7 @@ namespace ecs {
 	} // namespace
 
 	uint32_t claimedCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId) {
-		uint32_t cargo = task.type == TaskType::FulfillNeed ? 0U : cargoOnClaims(task.claims, rootGoalId, itemDefNameId);
+		uint32_t cargo = cargoOnClaims(task.claims, rootGoalId, itemDefNameId);
 		if (task.suspended && task.suspended->rootGoalId == rootGoalId && task.suspended->itemDefNameId == itemDefNameId) {
 			cargo += cargoOnClaims(task.suspended->claims, rootGoalId, itemDefNameId);
 		}
@@ -100,7 +100,6 @@ namespace ecs {
 			case TaskType::Chain:
 				return task.chain.goal.item;
 			case TaskType::None:
-			case TaskType::FulfillNeed:
 			case TaskType::Craft:
 			case TaskType::PlacePackaged:
 			case TaskType::Build:
@@ -184,20 +183,6 @@ namespace ecs {
 				break;
 			case TaskType::Craft:
 				push(task, Claim::slot(task.targetStationId));
-				break;
-			case TaskType::FulfillNeed:
-				// Food the colonist walks to: a bush it will cut, or one meal from a pile or storage container. Food in its
-				// own pack is possessed, and water is unbounded.
-				if (task.needToFulfill != NeedType::Hunger) {
-					break;
-				}
-				if (task.needSourceStorageId != 0) {
-					push(task, Claim::sourceQuantity(TargetKind::Entity, task.needSourceStorageId, task.needItemDefNameId, task.needQuantity));
-				} else if (task.needItemDefNameId != 0) {
-					push(task, Claim::sourceQuantity(TargetKind::WorldKey, task.needSourceKey, task.needItemDefNameId, task.needQuantity));
-				} else if (task.needSourceKey != 0) {
-					push(task, Claim::use(TargetKind::WorldKey, task.needSourceKey));
-				}
 				break;
 			case TaskType::Build:
 				// A foundation's builder spot; a structure with no spots caps no builders.

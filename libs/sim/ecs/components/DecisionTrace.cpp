@@ -52,7 +52,7 @@ namespace ecs {
 		}
 
 		/// A chain option names its entry by the entry's label (the need, the work's category, the idle row's behavior). A
-		/// need's reads as a hand-written need's; any other names its target when the target's definition has a label.
+		/// need's reads as describeNeed words it; any other names its target when the target's definition has a label.
 		std::string describeChain(const World& world, const assets::AssetRegistry& registry, const EvaluatedOption& option) {
 			const bool needs = option.needsServed > 0 || option.status == OptionStatus::Satisfied;
 			if (needs && option.status != OptionStatus::NoRowApplies) {
@@ -123,7 +123,6 @@ namespace ecs {
 					const std::string name = appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item");
 					return std::vformat(option.reason, std::make_format_args(name));
 				}
-				case TaskType::FulfillNeed:
 				case TaskType::Build:
 				case TaskType::Deconstruct:
 				case TaskType::Wander:

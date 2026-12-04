@@ -215,7 +215,7 @@ Built, each by a chain that runs today:
 - The craft station slot, from Craft selection, held while the Craft task lives.
 - A foundation's builder spots, one numbered slot on the blueprint each, from Build selection, held
   while the Build task lives (Build and Deconstruct, below).
-- Need tasks claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
+- Need chains claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
   storage container), so two hungry colonists do not converge on the last berries.
 - Sleep claiming its bed (Use on the bed, `claims="use"` on the sleep step), from selection until the sleep
   or the chain ends, so one sleeper lies in a bed; the ground is a place and is never claimed.
@@ -619,12 +619,12 @@ A built door's centre is walkable, so a door ordered demolished is worked from t
 still a blueprint is not inside anything solid, so its delivery goes to its own place; once the wall is
 built, the next route asked for it finds the band and its two sides.
 
-### Need tasks
+### Need chains' claims
 
-Eat records Use on a bush or SourceQuantity of one meal on a pile or storage container; food already in the pack is
-possessed and takes none, and the gather-food option claims its bush like Eat. Drink takes no claim
-from unbounded water. Sleep records Use on the bed it walks to and none on the ground. Planned: toilet slots
-come with toilets.
+A need chain's claims are named on its `do` steps. `human/fetch_food`'s take claims Use on a bush, or SourceQuantity
+of one meal on a pile or storage container; `human/eat_from_pack` takes none, since food in the pack is possessed;
+and `human/gather_food`, an idle row's chain, claims its bush the same way. Drinking takes no claim from unbounded
+water. Sleep claims Use on the bed it walks to and none on the ground. Planned: toilet slots come with toilets.
 
 A hungry colonist with no food in its pack asks one query (`human/food_to_eat`, the `human/fetch_food` chain's),
 nearest reachable first: a ready harvestable whose yield is edible, a loose pile of an edible item it remembers,
@@ -881,7 +881,7 @@ thing (the `player_order` rung, a separate epic) take nothing from anyone today;
 ### Bumping (planned)
 
 Nothing in this section is built. A task's claims are never taken by another colonist; the only
-related behaviour is the food rule under [Need tasks](#need-tasks), where a more urgent eater treats a
+related behaviour is the food rule under [Need chains' claims](#need-chains-claims), where a more urgent eater treats a
 less urgent eater's claim as held rather than taken.
 
 **Rank.** A claim's rank is the rung of its task (`priorityTier` in the code), read at each index

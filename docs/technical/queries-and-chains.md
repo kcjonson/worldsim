@@ -87,7 +87,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `clear`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a clear is its own type, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
 | a suspended record filed as a haul | `TaskType::Haul` | the record's root, item, and destination |
-| `ClaimIndex::addSuspended`'s sleeper rule | `needToFulfill == Energy` | the running action's `asleep` property |
+| `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
 | `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
 | `SourceReachMemo::roundWidening`, `FoodWait`, `lastToiletSpot` | a need slot, hunger, the toilet | the query entry |
@@ -714,8 +714,8 @@ tie of score (they ask one query, so with none of them running they tie), and on
 by serving more needs, and a running sibling keeps its in-progress bonus against it. So when Bladder
 and Digestion are both below seek, `relieve_both` is offered once and wins over `relieve_bladder` and
 `relieve_bowels` at a fresh decision; when only one is below seek, `relieve_both` is not offered. It is
-shown by the need that set its rung, a critical one first and then the earliest in the hand-written
-code's need order, so Bladder and Digestion both below seek read as Bladder.
+shown by the need that set its rung, a critical one first and then the earliest in the `NeedType`
+order (hunger, thirst, energy, bladder, digestion, hygiene, recreation, temperature), so Bladder and Digestion both below seek read as Bladder.
 
 Any known latrine is taken before a spot on the ground, at any distance. With none, the grid's spots
 off the shore are scored as the toilet finder scores them; a spot with a route verdict is passed over
@@ -1005,7 +1005,7 @@ one that does neither is a load error, since nothing would end its search (see
 [Evaluation](#evaluation)). A query only counted (`count_of`), which no `go` step, work `<source>`, or
 low-mood `<target>` names, ranks nothing and is exempt.
 
-`<prefer fact="held"/>` is the food rule of [Task claims](./task-claims.md#need-tasks): free
+`<prefer fact="held"/>` is the food rule of [Task claims](./task-claims.md#need-chains-claims): free
 food first at any distance, held food only when no free food is known, and food that is taken never.
 
 ### Picking: the best, or a weighted draw
@@ -1104,7 +1104,7 @@ builder spot another holds, a storage container with no room for the item once o
 creature's own task and suspended record are left out of what it reads (`ClaimExclusion`), so its own
 claim never reads as taken (colony work requirement 3).
 
-For food the line between taken and held follows the holder, as [Task claims](./task-claims.md#need-tasks)
+For food the line between taken and held follows the holder, as [Task claims](./task-claims.md#need-chains-claims)
 says. An eater is a holder whose option serves the same need on a rung no lower than this creature's
 option: an eater takes the food, and anything else only holds it, which `held` reads. The holder carries
 the needs its option serves: a query for an option serving a need reads a holder of food as taking it only
@@ -1347,8 +1347,7 @@ The loader refuses, besides the rules above:
   not apply leaves the order of the other idle rows as written. A need with a `<satisfiedBy>` row is the
   chains' to meet whether or not a row applies at the decision, so its decision on critical is not delayed by
   a row's `when`. A need below seek none of whose rows applies offers nothing, and the decision's trace lists
-  it as having no row that applies. A need at or above seek is listed as satisfied, as a hand-written need is,
-  and asks no query.
+  it as having no row that applies. A need at or above seek is listed as satisfied and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
@@ -1364,7 +1363,7 @@ The loader refuses, besides the rules above:
   `go` the chain reaches, through `run` and unmet `have` steps. Each round of it that found no known way
   doubles the next, and a round that is routed starts it over.
 - An option's label is its entry's: the need's, the work's category's, the idle row's behavior's. A need's
-  option reads as a hand-written need's does, its level and how far its target is, and names no target; any
+  option reads as its need's level and how far its target is, and names no target; any
   other option names its target by the target definition's label, and names none whose definition has no
   label.
 - A creature's idle rows that apply are always offered, ranked by their order, and each is given its target only when the
@@ -1373,9 +1372,8 @@ The loader refuses, besides the rules above:
 - A running chain matches an option by the identity rule (The runner). A need's or an idle row's option is
   identified by its chain alone, so its target is not compared: a nearer source for the same chain does not
   displace the one chosen (Evaluation rule 4 keeps it), and the hysteresis margin works between chains.
-- A need option's query asks first the remembered source the creature's running need task heads for, another
-  need's included (a hand-written need's source, or a need chain's step target), and takes it alone while it
-  survives; the hand-written needs read a need chain's step target the same way. So two needs met at one
+- A need option's query asks first the remembered source the creature's running need chain heads for, another
+  need's included (its step target), and takes it alone while it survives. So two needs met at one
   place keep the place the creature walks to: walking to a shore to drink, a wash goes to that shore, and the
   reverse.
 - A running chain's option whose first `go` asks a query and whose target is a place keeps that place while
@@ -1404,8 +1402,8 @@ The loader refuses, besides the rules above:
   a step with no target) need not be about that target, and the hand-written options and the queries read
   verdicts.
 - Two options serving needs, tied on every term of the ranking before the tie-break id, rank by the need each
-  is shown by, in the hand-written code's need order (hunger, thirst, energy, bladder, digestion, hygiene,
-  recreation, temperature, then the needs it does not name), whichever path meets each. Otherwise a
+  is shown by, in the `NeedType` order (hunger, thirst, energy, bladder, digestion, hygiene, recreation,
+  temperature, then the needs `NeedType` does not name, which tie with one another). Otherwise a
   hand-written option and a chain option tied on those terms rank the hand-written one first, whatever their
   ids, since the two kinds make their ids apart.
 - A creature decides at once when any need it acts on crosses into critical, the needs its chains meet
@@ -1467,7 +1465,7 @@ A step names its claim kinds ([Claims on steps](#claims-on-steps)), and a query 
 what claims take ([Claims and the query](#claims-and-the-query)). Taken at selection, visible to later
 deciders in the same update, self-excluded, tier-aware for food, dying with the task, and only carried
 cargo held by a task whose route failed: [Task claims, Model](./task-claims.md#model),
-[Availability](./task-claims.md#availability), [Need tasks](./task-claims.md#need-tasks),
+[Availability](./task-claims.md#availability), [Need chains' claims](./task-claims.md#need-chains-claims),
 [Stale memory](./task-claims.md#stale-memory), and [The claim index](./task-claims.md#the-claim-index).
 
 #### Amounts
@@ -1484,7 +1482,7 @@ A `do` step that takes or puts has an amount, given by `amount`:
   No goal keeps a counter.
 - `meal`: what takes the need back to its seek level at the item's nutrition, at least one unit,
   capped by what a pile or storage container has left for the creature; a bush is cut whole
-  ([Need tasks](./task-claims.md#need-tasks)). A take toward a meal makes room in a full pack first.
+  ([Need chains' claims](./task-claims.md#need-chains-claims)). A take toward a meal makes room in a full pack first.
 - `carried`: what the creature carries toward the root.
 
 A take asks for its amount and takes what is there up to it; the claims that follow the goods are
@@ -1512,7 +1510,7 @@ the same item. A creature about to idle with a two-hand armful no root wants put
 take toward a meal makes room in a full pack, never at the cost of a tool or food
 ([Interruption](./task-claims.md#interruption-by-the-colonists-own-needs),
 [Carry-in from possession](./task-claims.md#carry-in-from-possession),
-[Chain_PlaceItem](./task-claims.md#chain_placeitem), [Need tasks](./task-claims.md#need-tasks),
+[Chain_PlaceItem](./task-claims.md#chain_placeitem), [Need chains' claims](./task-claims.md#need-chains-claims),
 [Task chains](../design/game-systems/colonists/task-chains.md)).
 
 #### Legs

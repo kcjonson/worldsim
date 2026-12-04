@@ -831,8 +831,8 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, TimerIncrementsWhenNotReEvaluating) {
 		auto colonist = createHuman({0.0F, 0.0F});
 
-		// A reachable water source + actionable thirst -> a FulfillNeed task (Moving). Unlike wander
-		// (which now re-evaluates every tick), a moving need task is not re-evaluated, so its
+		// A reachable water source + actionable thirst -> a need chain (Moving). Unlike wander
+		// (which re-evaluates every tick), a moving need chain is not re-evaluated, so its
 		// timeSinceEvaluation accumulates between the periodic re-evals.
 		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
@@ -3019,7 +3019,7 @@ namespace ecs::test {
 		EXPECT_FALSE(atShippedLevels->critical);
 		EXPECT_EQ(atShippedLevels->tier, rungNamed("ordinary_need")) << "12% is above Hunger's shipped critical threshold of 10";
 
-		world->getComponent<NeedsComponent>(colonist)->hunger().criticalThreshold = 15.0F;
+		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).criticalThreshold = 15.0F;
 		const auto* raised = hungerOption();
 		ASSERT_NE(raised, nullptr);
 		EXPECT_TRUE(raised->critical);
@@ -3517,7 +3517,7 @@ namespace ecs::test {
 		ASSERT_NE(needs, nullptr);
 
 		// If the bug exists, hunger won't be restored because the action was interrupted
-		EXPECT_GT(needs->hunger().value, 20.0F)
+		EXPECT_GT(needs->get(NeedType::Hunger).value, 20.0F)
 			<< "Hunger should have been restored by completed eat action, but action was interrupted";
 	}
 
@@ -3543,7 +3543,7 @@ namespace ecs::test {
 		}
 
 		auto* needs = getNeeds(colonist);
-		EXPECT_GT(needs->hunger().value, initialHunger) << "Hunger should have been restored by eat action";
+		EXPECT_GT(needs->get(NeedType::Hunger).value, initialHunger) << "Hunger should have been restored by eat action";
 	}
 
 	/// A hungry colonist whose only known food is a bush it cut a moment ago neither starts a harvest that
@@ -3623,7 +3623,7 @@ namespace ecs::test {
 		}
 		EXPECT_FALSE(bushReady()) << "the harvest took the bush, starting its next regrowth";
 		EXPECT_TRUE(
-			world->getComponent<Inventory>(colonist)->getQuantity("Berry") > 0 || getNeeds(colonist)->hunger().value > 40.0F
+			world->getComponent<Inventory>(colonist)->getQuantity("Berry") > 0 || getNeeds(colonist)->get(NeedType::Hunger).value > 40.0F
 		) << "and paid its berries";
 	}
 
@@ -4898,7 +4898,7 @@ namespace ecs::test {
 		auto colonist = createHuman({0.0F, 0.0F});
 		addKnownEntity(colonist, {8.0F, 3.0F}, kWaterDefId, assets::CapabilityType::Drinkable);
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
-		setNeedValue(colonist, NeedType::Thirst, 40.0F); // actionable: normally picks a FulfillNeed task
+		setNeedValue(colonist, NeedType::Thirst, 40.0F); // actionable: normally picks the drinking chain
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
 		setNeedValue(colonist, NeedType::Bladder, 100.0F);
 
@@ -7181,10 +7181,9 @@ namespace ecs::test {
 		World	   claimWorld;
 		ClaimIndex claims;
 		const EntityID eaterEntity = claimWorld.createEntity();
-		claimWorld.addComponent<NeedsComponent>(eaterEntity, testing::shippedNeeds());
 		Task& eater = claimWorld.addComponent<Task>(eaterEntity);
-		eater.type = TaskType::FulfillNeed;
-		eater.needToFulfill = NeedType::Thirst;
+		eater.type = TaskType::Chain;
+		eater.chain.needs = testing::shippedNeeds().bitOf(NeedType::Thirst);
 		eater.instanceId = 1;
 		eater.priorityTier = rungNamed("critical_need");
 		ASSERT_TRUE(eater.claims.push(Claim::use(TargetKind::WorldKey, hashWorldEntity(kReachable, kWaterDefId))));
@@ -11472,16 +11471,14 @@ namespace ecs::test {
 		EXPECT_EQ(onLeg, (std::vector<glm::vec2>{{3.0F, 0.0F}, {10.0F, 0.0F}, {10.0F, 10.0F}}));
 	}
 
-	// Clearing a task forgets its route failure, the source it was for, and the sources it was choosing among.
+	// Clearing a task forgets its route failure and the sources it was choosing among.
 	TEST(TaskClear, ForgetsTheFailedRoute) {
 		Task task;
-		task.navState	   = NavState::CantFindWayTo;
-		task.needSourceKey = 42;
+		task.navState = NavState::CantFindWayTo;
 		task.sourceChoices.push({.sourceKey = 42});
 		task.sourceChoices.push({.sourceKey = 43});
 		task.clear();
 		EXPECT_EQ(task.navState, NavState::Traveling);
-		EXPECT_EQ(task.needSourceKey, 0U);
 		EXPECT_TRUE(task.sourceChoices.empty());
 	}
 

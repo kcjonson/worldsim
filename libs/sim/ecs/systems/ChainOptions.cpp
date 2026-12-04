@@ -711,8 +711,8 @@ namespace ecs {
 				continue;
 			}
 			// On the rung of the most pressing need it serves, and shown by the need that set that rung: a critical need
-			// before any other, the earliest in the hand-written code's need order within that (as two tied hand-written
-			// needs rank), then the earliest in the creature's list.
+			// before any other, the earliest in NeedType order within that (as two tied need options rank), then the
+			// earliest in the creature's list.
 			const Need* shown = nullptr;
 			std::size_t shownSlot = 0;
 			const char* label = "";
@@ -744,7 +744,7 @@ namespace ecs {
 			offerChain(decision, {.chain = served.chain, .kind = ChainEntryKind::Need, .needs = served.needs}, option, served.chain.index, trace);
 		}
 		// A seeking need no row of which applies offers nothing; its trace row says so, so it is not a need silently
-		// left unmet. A met need has a satisfied row, as a hand-written need has, on the idle rung, asking no query.
+		// left unmet. A met need has a satisfied row on the idle rung, asking no query.
 		auto unmet = static_cast<NeedMask>(seekingNeeds & ~offeredNeeds);
 		NeedMask shown = 0;
 		for (std::size_t index = 0; index < creature.needChains.size(); ++index) {
@@ -1163,8 +1163,8 @@ namespace ecs {
 			offer.target = first;
 		} else if (reached.go != nullptr && reached.go->query.has_value()) {
 			// A chain whose first `go` asks a query picks its first target, a need's with a nearest-of round. A need's
-			// query also asks first the source another need's task heads for, as the hand-written needs do, so two needs
-			// met at one place keep the place he walks to.
+			// query also asks first the source another need's chain heads for, so two needs met at one place keep the
+			// place he walks to.
 			// On a later leg of this chain the target walked to is that leg's, not one this query picked: nothing is kept.
 			offer.onLaterLeg = sameEntry && running.depth == 1 && !atFirstGo(*library, running, offer.chain, reached);
 			std::optional<uint64_t> keep = offer.onLaterLeg ? std::nullopt : keptKey(running.stepTarget);

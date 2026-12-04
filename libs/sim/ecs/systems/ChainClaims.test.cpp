@@ -1750,7 +1750,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_FALSE(inventory.isHolding("Axe"));
 		EXPECT_EQ(inventory.getQuantity("Axe"), 1U);
 		ASSERT_TRUE(task.suspended.has_value());
@@ -1772,7 +1772,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_FALSE(inventory.isHolding("Stick"));
 		ASSERT_TRUE(inventory.belt[0].has_value());
 		EXPECT_EQ(inventory.belt[0]->defName, "Stick");
@@ -1890,7 +1890,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_EQ(dropped("Axe"), 1U);
 		EXPECT_FALSE(task.suspended.has_value()) << "a drop keeps no record";
 		decide(colonist);
@@ -1933,7 +1933,7 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
 		decide(colonist);
-		ASSERT_EQ(task.type, TaskType::FulfillNeed);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
 		EXPECT_EQ(dropped("Axe"), 1U);
 		decide(colonist);
 		EXPECT_EQ(dropped("Axe"), 1U) << "no second axe follows it";

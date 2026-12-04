@@ -275,7 +275,6 @@ void selectTaskFromTrace(EntityID entity, Task& task, const DecisionTrace& trace
     for (const auto& option : trace.options) {
         if (option.status == EvaluatedOption::Status::Selected) {
             task.type = option.taskType;
-            task.needToFulfill = option.needType;
             task.targetPosition = option.targetPosition.value_or(glm::vec2{0, 0});
             task.reason = option.reason;  // Populated from trace
             return;

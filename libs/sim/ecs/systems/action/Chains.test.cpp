@@ -128,7 +128,7 @@ namespace ecs::test {
 </colonyWork>)";
 
 		/// A creature's needs met by chains, one chain named by both, and an idle row: what the decision offers as chain
-		/// options. Recreation and temperature are outside the hand-written needs loop, so nothing else offers them.
+		/// options. Only a need's own rows offer it, so every option for these two is one of these chains.
 		constexpr const char* kTending = R"(<behavior id="tending" label="Tending">
   <need id="recreation" label="Recreation" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="unwind"/><satisfiedBy chain="bask"/></need>
   <need id="temperature" label="Temperature" seek="50" urgent="25" critical="10"><drains perGameMinute="0.01"/><satisfiedBy chain="bask"/></need>
@@ -991,8 +991,6 @@ namespace ecs::test {
 
 	// --- Re-checked on arrival ---
 
-	// A need met by something else on the way: where the walk ends the trip is no longer needed, so its action does not
-	// start, the chain ends, and he decides again at once.
 	// A need's chain on its second leg is still its option: the decision's pick for the first `go` is not the target the
 	// second leg walks to, so it neither keeps it nor sends him back to the first leg.
 	TEST_F(ChainsTest, ANeedChainOnItsSecondLegKeepsItsWalk) {
@@ -1012,6 +1010,8 @@ namespace ecs::test {
 		EXPECT_EQ(startedCount("test/sip"), 1U) << "one trip to the pond";
 	}
 
+	// A need met by something else on the way: where the walk ends the trip is no longer needed, so its action does not
+	// start, the chain ends, and he decides again at once.
 	TEST_F(ChainsTest, ANeedMetOnTheWayIsNotActedOnWhereTheWalkEnds) {
 		const EntityID colonist = createTester({0.0F, 0.0F}, "Pairer");
 		setNeed(colonist, NeedType::Recreation, 25.0F);

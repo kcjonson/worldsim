@@ -168,7 +168,7 @@ namespace ecs::test {
 		EXPECT_EQ(describeOption(world, gather), "Gathering food (inventory empty)");
 	}
 
-	// A need met by a chain reads as a hand-written need's option, naming no target; any other chain names its target only
+	// A need met by a chain reads as its need's level and distance, naming no target; any other chain names its target only
 	// by a definition's label, never its name.
 	TEST_F(DecisionTraceTextTest, AChainOptionReadsAsTheNeedItServesAndNamesNoUnlabelledTarget) {
 		EvaluatedOption wash;

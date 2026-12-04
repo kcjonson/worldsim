@@ -128,7 +128,7 @@ namespace ecs::test {
 			return rows;
 		}
 
-		/// The need the action serves: its primary row's, as the hand-written code names it.
+		/// The need the action serves: its primary row's, by NeedType (Count for a need NeedType does not name).
 		[[nodiscard]] NeedType primaryNeed(const ActionValues& values, const std::vector<std::string>& needIds) {
 			return values.primaryRow == kNoRow
 					   ? NeedType::Count
@@ -445,7 +445,7 @@ namespace ecs::test {
 			EXPECT_EQ(resolved().errors, std::vector<std::string>{tried.error});
 		}
 
-		// A restore may move any need a behavior brings, one the hand-written code does not name included.
+		// A restore may move any need a behavior brings, one NeedType does not name included.
 		TearDown();
 		SetUp();
 		write(
