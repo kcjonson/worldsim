@@ -2,22 +2,29 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
 #include <font/FontRenderer.h>
 #include <primitives/Primitives.h>
+#include <ui/Context.h>
+#include <ui/theme/Tokens.h>
 #include <utils/Log.h>
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace asset_manager {
 
 	namespace {
 		// Room round the farthest thing drawn, so nothing touches the box's edge.
 		constexpr float kFitMargin = 1.06F;
-		// A preview at least this wide gives a refused view's note in full; a sheet cell gives a short one, smaller.
-		constexpr float kFullNoteWidth = 240.0F;
+		// A preview at least this wide is the large one: it gives a refused view's note in full and edges a marked
+		// placement with the thick line. A sheet cell gives a short note, smaller, and the thin line.
+		constexpr float kLargeWidth = 240.0F;
 		constexpr float kCellNoteScale = 0.75F;
+		// How strongly a marked placement is washed with its colour: the art under it still reads.
+		constexpr float kMarkedWashAlpha = 0.35F;
 
 		const assets::ItemOverlayStyle& look() {
 			return assets::ConstructionRegistry::Get().rendering().itemOverlays;
@@ -53,7 +60,8 @@ namespace asset_manager {
 		  turnQuanta(args.turnQuanta),
 		  overlays(args.overlays),
 		  fixedLevel(args.level),
-		  labels(args.labels) {}
+		  labels(args.labels),
+		  marked(args.marked) {}
 
 	void PartsPreview::setTurn(uint32_t value) {
 		turnQuanta = value;
@@ -61,6 +69,11 @@ namespace asset_manager {
 
 	void PartsPreview::setOverlays(const PartsOverlays& value) {
 		overlays = value;
+	}
+
+	void PartsPreview::setMarked(std::vector<uint32_t> placements) {
+		marked = std::move(placements);
+		markedStale = true;
 	}
 
 	const assets::AssetDefinition* PartsPreview::refresh() {
@@ -74,22 +87,33 @@ namespace asset_manager {
 		const uint64_t generation = registry.generation();
 		const uint8_t  level = partsPreviewLevel(*def, fixedLevel);
 		const bool	   fresh = hasView && builtGeneration == generation;
-		if (fresh && built.turnQuanta == turnQuanta && built.level == level) {
-			return def;
+		const assets::ViewConfig& config = assets::GameViewConfig::Get().config();
+		if (!fresh || built.turnQuanta != turnQuanta || built.level != level) {
+			if (!fresh) {
+				fitRadiusMeters = partsFitRadiusMeters(*def);
+			}
+			if (!fresh || geometry.turnQuanta != turnQuanta) {
+				geometry = assets::itemOverlays(*def, turnQuanta, look().hatchSpacingMeters);
+			}
+			// A refused view is logged once while this turn, level, and load stay, and noted on the preview.
+			built = assets::buildItemMesh(*def, turnQuanta, level, config);
+			if (!built.error.empty()) {
+				LOG_ERROR(Engine, "%s", built.error.c_str());
+			}
+			builtGeneration = generation;
+			hasView = true;
+			markedStale = true;
 		}
-		if (!fresh) {
-			fitRadiusMeters = partsFitRadiusMeters(*def);
+		if (markedStale) {
+			markedRegions.clear();
+			for (const uint32_t placement : marked) {
+				std::vector<glm::vec2> region = assets::placementRegion(*def->parts, placement, assets::turnRadiansFromQuanta(turnQuanta), config);
+				if (region.size() >= 3) {
+					markedRegions.push_back(std::move(region));
+				}
+			}
+			markedStale = false;
 		}
-		if (!fresh || geometry.turnQuanta != turnQuanta) {
-			geometry = assets::itemOverlays(*def, turnQuanta, look().hatchSpacingMeters);
-		}
-		// A refused view is logged once while this turn, level, and load stay, and noted on the preview.
-		built = assets::buildItemMesh(*def, turnQuanta, level, assets::GameViewConfig::Get().config());
-		if (!built.error.empty()) {
-			LOG_ERROR(Engine, "%s", built.error.c_str());
-		}
-		builtGeneration = generation;
-		hasView = true;
 		return def;
 	}
 
@@ -106,6 +130,7 @@ namespace asset_manager {
 			geometry, frame, {.useAreas = overlays.useAreas, .clearance = overlays.clearance, .footprints = false, .collider = false}, look(), style
 		);
 		worldview::drawItemView(built.mesh, frame, look(), style);
+		drawMarked(frame, size);
 		worldview::drawItemOverlays(
 			geometry, frame, {.useAreas = false, .clearance = false, .footprints = overlays.footprints, .collider = overlays.collider}, look(), style
 		);
@@ -117,10 +142,49 @@ namespace asset_manager {
 		}
 	}
 
+	void PartsPreview::drawMarked(const worldview::ItemScreenFrame& frame, Foundation::Vec2 size) {
+		if (markedRegions.empty()) {
+			return;
+		}
+		// The footprint overlay's colour: a mark is a footprint, lifted to where its part draws. The theme's accent, which
+		// picks the row out in the list, is an amber that is lost on wood.
+		const ui::Theme&  theme = getContext()->getTheme();
+		Foundation::Color edge = worldview::colorOf(look().footprintColor);
+		edge.a = opacity();
+		Foundation::Color wash = edge;
+		wash.a *= kMarkedWashAlpha;
+		const float					  width = theme.get(size.x >= kLargeWidth ? ui::tokens::lineWidth::thick : ui::tokens::lineWidth::thin);
+		std::vector<Foundation::Vec2> points;
+		std::vector<uint16_t>		  fan;
+		for (const std::vector<glm::vec2>& region : markedRegions) {
+			points.clear();
+			fan.clear();
+			for (const glm::vec2& point : region) {
+				points.push_back(frame.toScreen(point));
+			}
+			// Convex, so a fan from its first corner fills it.
+			for (size_t corner = 1; corner + 1 < points.size(); ++corner) {
+				fan.insert(fan.end(), {uint16_t{0}, static_cast<uint16_t>(corner), static_cast<uint16_t>(corner + 1)});
+			}
+			Renderer::Primitives::drawTriangles({
+				.vertices = points.data(),
+				.indices = fan.data(),
+				.vertexCount = points.size(),
+				.indexCount = fan.size(),
+				.color = wash,
+				.id = "parts_preview_marked",
+				.key = drawKey(),
+			});
+			Renderer::Primitives::drawPolyline(
+				{.points = points, .width = width, .color = edge, .closed = true, .id = "parts_preview_marked", .key = drawKey()}
+			);
+		}
+	}
+
 	void PartsPreview::drawRefusedNote(Foundation::Vec2 size) {
 		// The full reason is the validation list's and the log's; the preview says only why it is blank, shorter in a sheet cell.
-		const std::string text = size.x >= kFullNoteWidth ? "No view at this turn: over " + std::to_string(assets::kMaxViewVertices) + " vertices" : "No view";
-		const float		  scale = size.x >= kFullNoteWidth ? 1.0F : kCellNoteScale;
+		const std::string text = size.x >= kLargeWidth ? "No view at this turn: over " + std::to_string(assets::kMaxViewVertices) + " vertices" : "No view";
+		const float		  scale = size.x >= kLargeWidth ? 1.0F : kCellNoteScale;
 		glm::vec2		  measured{0.0F};
 		if (const Renderer::FontRenderer* fonts = Renderer::Primitives::getFontRenderer()) {
 			measured = fonts->MeasureText(text, scale);

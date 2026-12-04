@@ -48,8 +48,16 @@ Preconditions: asset-manager running with World selected and the search box empt
 30. Read VALIDATION: `box` and `item` read `no issues`.
 31. In `clear.svg`, change the path's `L130 100 L30 100` to `L80 100`, then click Reload: the apron is a hatched triangle in the large view and every small one.
 32. Put `clear.svg` back and click Reload: the apron is a trapezoid again.
-33. Click Sandbox, then Workbench: the level picker offers 8, 24 and 60 px/m with 60 picked, and the vise and toolbox stand on the worktop in every small view.
-34. Change `carcass-front.svg`'s viewBox to `0 0 300 72` and click Reload: the summary turns red with `1 error`.
-35. Read DRAWINGS: `carcass-front.svg` reads `off` in red with `5.6% off`.
-36. Read VALIDATION: the proportion error is listed under `carcass`, and nothing else is listed.
-37. Put `carcass-front.svg` back and click Reload: `0 errors`.
+33. Type `CraftingArea` in search and click it. Read PARTS - METRES: one part, `patch`, its footprint `round (0,0) radius 0.75, 24 sides`, its height `flat at 0`, `outline  none`, one placement at `(0,0)`, and a top, `patch-top.svg`, with no faces under it.
+34. Clear the search, click Sandbox, then Workbench: the level picker offers 8, 24 and 60 px/m with 60 picked, and the vise and toolbox stand on the worktop in every small view.
+35. Read PARTS - METRES: `carcass`, `worktop`, `vise` and `toolbox`, each with a footprint, a height, a placement, a top, and the faces `back`, `right`, `front` and `left`. `carcass` reads `rect (-1.42,-0.42) to (1.42,0.42)` and `2.84 x 0.84 across`, height `0 to 0.72`, its top `plain #9A6A3F` beside a brown swatch, and its front `carcass-front.svg, 2.84 x 0.72`. The worktop's back and front read `plain #B38654`, and the vise's placement `(1.18,0.39)`.
+36. `/api/ui/lint`: `"count":0`.
+37. Click the `vise` row: it shows selected, and the vise is washed and outlined in violet in the large view and every small one.
+38. Click `+15`: the mark turns with the item.
+39. Click the carcass's `placement` row: the mark moves to the carcass, showing through the worktop over it. Click `8 px/m`: the row is still selected and the carcass still marked.
+40. Click the row again: nothing is selected and nothing is marked.
+41. Change `carcass-front.svg`'s viewBox to `0 0 300 72` and click Reload: the summary turns red with `1 error`.
+42. Read PARTS: the carcass's `front` reads `carcass-front.svg, 2.84 x 0.72` and `not drawn: see the drawings`, in red.
+43. Read DRAWINGS: `carcass-front.svg` reads `off` in red with `5.6% off`.
+44. Read VALIDATION: the proportion error is listed under `carcass`, and nothing else is listed.
+45. Put `carcass-front.svg` back and click Reload: `0 errors`.

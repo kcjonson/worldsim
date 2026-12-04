@@ -115,6 +115,8 @@ namespace assets {
 	struct PartDefinition {
 		std::string			   name;
 		std::vector<glm::vec2> footprint; ///< in the part's frame, vertex angle increasing from +X toward +Y
+		/// The footprint as written (or as the script set it): a rect's corners, or a round's centre, radius, and sides.
+		AuthoredFootprint authoredFootprint;
 		glm::vec2			   boundsMin{0.0F};
 		glm::vec2			   boundsMax{0.0F};
 		float				   bottomMeters = 0.0F;
@@ -167,6 +169,7 @@ namespace assets {
 		Kind					kind = Kind::Face;
 		std::string				covers;		 ///< what it maps onto, as validation names it: "face front of part 'carcass'"
 		std::optional<uint32_t> part;		 ///< the part whose top or face it is; unset for an area's drawing
+		std::optional<uint32_t> face;		 ///< for a face's drawing, which of its part's faces
 		glm::vec2				coversMeters{0.0F};
 		glm::vec2				viewBoxSize{0.0F}; ///< in the drawing's own units; zero when Unread
 		/// |viewBox width / height over covered width / height - 1|, the number rule 7 holds within aspectTolerance.
@@ -246,8 +249,14 @@ namespace assets {
 	/// The def elements a parts def may not have (rule 1).
 	inline constexpr std::array<const char*, 6> kElementsPartsRefuses = {"svgPath", "worldHeight", "variantCount", "placement", "collision", "generator"};
 
+	/// A rect footprint's faces by name, in the order of its edges (PartDefinition::faces). A round's faces have no names.
+	inline constexpr std::array<const char*, 4> kRectFaceNames = {"back", "right", "front", "left"};
+
 	/// A colour written `#RRGGBB`, opaque; nothing when it is written any other way.
 	[[nodiscard]] std::optional<Foundation::Color> parseRgbHexColor(std::string_view text);
+
+	/// A colour as parseRgbHexColor reads it: `#RRGGBB` in capitals, its alpha left out.
+	[[nodiscard]] std::string formatRgbHexColor(const Foundation::Color& color);
 
 	/// The convex hull of points, vertex angle increasing from +X toward +Y (monotone chain).
 	[[nodiscard]] std::vector<glm::vec2> convexHull(std::vector<glm::vec2> points);

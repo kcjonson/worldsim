@@ -11,10 +11,12 @@
 // A parts def (rotatable-placed-items.md, section 16) shows its item view at a turn instead: step buttons, a
 // degrees entry, and Left / Right (Alt for 1 degree) once the preview has focus; overlay toggles that are the
 // legend; a level picker; and a sheet of the item every 15 degrees, a click on one turning the large view to it.
-// Its right column lists its counts, every drawing use with what it maps onto, its size in metres and its
-// proportion check, and the validation issues by part.
+// Its right column lists its counts, its parts (PartsListView: a part or a placement picked there is marked in the
+// large view and the sheet), its use areas and clearance, every drawing use with what it maps onto, its size in
+// metres and its proportion check, and the validation issues by part.
 
 #include "AssetThumbnail.h"
+#include "PartsListView.h"
 #include "PartsPreview.h"
 
 #include <ui/Component.h>
@@ -64,6 +66,7 @@ namespace asset_manager {
 		void partsInfo(ui::Ref<ui::Component> column);
 		void definitionWell(ui::Ref<ui::Component> column, bool fill);
 		void applyOverlays();
+		void applyMarked();
 		void applyVariantSeeds();
 		void randomize(); // advance to the next set of variant seeds
 
@@ -84,6 +87,7 @@ namespace asset_manager {
 		uint32_t						 partsTurnQuanta = 0;
 		PartsOverlays					 partsOverlays;
 		std::optional<uint8_t>			 partsLevel; // unset: the finest
+		std::optional<PartsPick>		 partsPick;	 // the parts list's pick, kept across a reload while the item has it
 		bool							 pendingBuild = false; // a level picked: rebuilt after the event that picked it
 		ui::Ref<PartsPreview>			 largePreview;
 		std::vector<ui::Ref<PartsPreview>> sheetPreviews;
