@@ -641,6 +641,9 @@ namespace ecs {
 				case DoStart::Refused:
 					refuseChain(actor, "its do step started nothing");
 					return;
+				case DoStart::Ended:
+					endChain(actor, "its work may not start");
+					return;
 				case DoStart::AlreadyHeld:
 					if (doStepDone(actor, *doStep, alreadyHeld, true)) {
 						nextStep(task);
@@ -719,7 +722,7 @@ namespace ecs {
 		const GoalTask*	 served = goal.goalId != 0 ? GoalTaskRegistry::Get().getGoal(goal.goalId) : nullptr;
 		queries::QueryGoal queryGoal;
 		if (served != nullptr) {
-			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), *served, goal.item);
+			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item);
 			request.goal = &queryGoal;
 		}
 		const queries::QueryResult result =
@@ -829,6 +832,7 @@ namespace ecs {
 		query.now = clockSeconds();
 		query.recentSightingGameMinutes = chainWiring.recentSightingGameMinutes;
 		query.generator = &m_rng;
+		query.builderStands = &builderStands;
 		return query;
 	}
 

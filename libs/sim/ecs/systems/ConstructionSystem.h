@@ -183,6 +183,24 @@ namespace ecs {
 		/// footprint, manifest, and position; used when a foundation is reshaped in place.
 		void resetBlueprintGoals(EntityID blueprintEntity);
 
+		/// Follow a foundation blueprint reshaped in place: its goal tree keeps its identity, so the claims
+		/// and deliveries in flight on it stay good, and takes the site's new position; the clear goal takes
+		/// the new footprint, and an umbrella holding builder spots takes spots for the new ring. Claims hold
+		/// spots by index, so a builder keeps his index and works from where it now lies, and one whose index
+		/// the smaller ring no longer has picks afresh at his next decision.
+		void followReshapedFoundation(EntityID blueprintEntity);
+
+		/// Cancel blueprint `blueprintEntity` now, in the caller's frame, the way a cancel order with no work
+		/// to undo is carried out on a tick (removeCancelled): marked demolishing, everything delivered to it
+		/// dropped at its site, its goals dropped, and the deconstructed callback taking it out of the
+		/// topology, a wall's openings with it. Work done on it is lost, as for any cancelled blueprint. A
+		/// blueprint foundation's cut cancels the walls it takes through here, so none outlives its ground.
+		void cancelBlueprint(EntityID blueprintEntity);
+
+		/// Drop what `blueprintEntity` holds beyond its requirement at `at`, through the drop a cancelled
+		/// blueprint's deliveries take, and keep the rest. A blueprint foundation cut smaller drops its excess so.
+		void dropDeliveredBeyondRequired(EntityID blueprintEntity, glm::vec2 at);
+
 		/// DEV/TEST ONLY. Credit `amount` of `defName` onto the delivered[] manifests of all
 		/// active (non-Complete) build sites, capped at each site's outstanding need so no
 		/// site is over-filled, and stops once `amount` is exhausted. Returns the total
@@ -266,20 +284,39 @@ namespace ecs {
 		/// Build umbrella+children for the entity are dropped first (it's being torn down, not
 		/// built). Returns void; it drives the Deconstruct goal as a side effect.
 		///
-		/// Edge case: a blueprint with workDone <= 0 has no work to undo (startBuildAction would
-		/// reject it), so there is nothing for a colonist to deconstruct. Such a structure is
+		/// Edge case: a blueprint with workDone <= 0 has no work to undo (the `<work>` guards would
+		/// refuse it), so there is nothing for a colonist to deconstruct. Such a structure is
 		/// removed immediately via the deconstructed-completion callback (the SAME removal path a
 		/// worked deconstruct fires on completion), instead of emitting an un-actionable goal. Its
 		/// staged materials are dumped here at order-time (100%, delivered[] cleared) rather than at
 		/// the callback, since the site vanishes at once.
+		///
+		/// A floor removal with no work to undo still waits on its gate, then fires the deconstructed callback (which
+		/// salvages its share) rather than being dumped as a cancelled site.
+		///
+		/// A structure whose topology record is already gone (cancelled outside a tick by
+		/// cancelBlueprint or a removal's cancel, its entity waiting for the deferred destroy) keeps no goal.
 		void decideDeconstruct(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint);
+
+		/// Remove a demolishing blueprint at once: a wall's openings cancelled with their deliveries returned,
+		/// its own deliveries dumped, its goals dropped, and the deconstructed callback fired. The no-work
+		/// branch of decideDeconstruct, and cancelBlueprint.
+		void removeCancelled(EntityID blueprintEntity, const Structure& structure, StructureBlueprint& blueprint);
+
+		/// Whether the structure still has its topology record. One the deconstructed callback has taken
+		/// out waits for its entity's deferred destroy, and is not removed again. True with no topology wired.
+		[[nodiscard]] bool hasTopologyRecord(const Structure& structure) const;
+
+		/// Drop each material `blueprint` holds beyond what it keeps (its requirement when
+		/// `keepRequired`, else nothing) at `at`, and keep the rest on its manifest.
+		void dropDelivered(StructureBlueprint& blueprint, glm::vec2 at, bool keepRequired);
 
 		/// Dump ALL of a demolished blueprint's staged delivered[] materials to the ground as loose,
 		/// haulable piles at its position (via the drop-resource callback, which splits each quantity
-		/// into stacks and scatters them), then clear delivered[]. The no-work cancel branch calls
-		/// it for the blueprint itself and, through cancelOpeningsOnWall, for each opening on a
-		/// cancelled wall: there's no structure to tear down, so the site is removed promptly and
-		/// its in-flight materials go loose at once. A worked/built teardown does NOT call this; its salvage drop
+		/// into stacks and scatters them), then clear delivered[]. A cancel (removeCancelled: the
+		/// no-work branch of decideDeconstruct, and cancelBlueprint) calls it for the blueprint itself
+		/// and, through cancelOpeningsOnWall, for each opening on a cancelled wall: the site is removed
+		/// promptly and its in-flight materials go loose at once. A worked/built teardown does NOT call this; its salvage drop
 		/// happens at deconstruct-COMPLETION (the structure is removed) via GameScene's deconstructed
 		/// callback, which reads the still-intact delivered[] and returns only the refundPercent% cut.
 		/// No-op when delivered[] is empty or no drop callback is wired (headless); delivered[] is
@@ -294,8 +331,9 @@ namespace ecs {
 
 		/// Cascade gate: true once a demolishing structure's dependents are gone, so its
 		/// Deconstruct goal may go Available. A foundation waits until no wall is hosted on it and
-		/// no extension waits to merge into it; a wall waits until no opening sits on it; an
-		/// opening has no dependents (always cleared).
+		/// no extension waits to merge into it; a wall waits until no opening sits on it; a floor
+		/// removal waits until no wall on its foundation reaches over the part
+		/// (construction::wallsOutsideOutline); an opening has no dependents (always cleared).
 		/// True (ungated) when there is no ConstructionWorld wired (headless contexts).
 		[[nodiscard]] bool deconstructDependentsCleared(const Structure& structure) const;
 
@@ -358,15 +396,23 @@ namespace ecs {
 		std::vector<FootprintBounds> m_sitesEnteringConstruction;
 		static constexpr float		 kPileMoveMargin = 0.5F;
 
+		/// Parts of floors whose removal work opened this pass, cleared by clearRemovedParts
+		std::vector<FootprintBounds> partsOpeningForRemoval;
+
 		/// Bare the ground of each site entering construction, so nothing is built over. Harvestables
 		/// are gone by then (they hold the site in Clearing). Something to carry, a loose pile or a
 		/// placed stone, is dropped again just outside; with no drop path wired it stays where it is.
 		/// A packaged item lying there is set down just outside the same way. Every other placed static
 		/// (groundcover, a rock) is removed.
 		void bareSites();
+		/// Set the piles and packaged items lying on each part of a floor whose removal work opened this
+		/// pass down just outside it, as bareSites does for a site (a built floor holds no other static).
+		void clearRemovedParts();
+		/// Queue removal order `structure`'s part for clearRemovedParts, as its floor work opens. Nothing with no topology wired.
+		void queuePartForClearing(const Structure& structure);
 		void removeStaticsFromSites();
-		void movePilesOffSites();
-		void movePackagedOffSites();
+		void movePilesOffSites(const std::vector<FootprintBounds>& sites);
+		void movePackagedOffSites(const std::vector<FootprintBounds>& sites);
 
 		// Throttle like the other goal systems: lifecycle changes are slow relative to frames.
 		int					 m_frameCounter = 0;
@@ -374,7 +420,8 @@ namespace ecs {
 	};
 
 	/// The footprint of every foundation that is not built yet (a blueprint being cleared, awaiting
-	/// materials, or under construction), in the world's foundation order.
-	[[nodiscard]] std::vector<FootprintBounds> unbuiltFootprints(const construction::ConstructionWorld& world);
+	/// materials, or under construction), in the world's foundation order, then every part of a floor a
+	/// pending removal is taking off: the ground a drop keeps off and furniture is never set up on.
+	[[nodiscard]] std::vector<FootprintBounds> constructionSiteFootprints(const construction::ConstructionWorld& world);
 
 } // namespace ecs

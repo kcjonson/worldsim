@@ -33,7 +33,7 @@ namespace world_sim {
 			return where() + "is a station, storage, or furniture with no <parts>, so it can't be placed (rule 14)";
 		}
 		if (PlacementSystem::isPartsDef(def)) {
-			if (placement.insideUnbuiltSite(at)) {
+			if (placement.insideConstructionSite(at)) {
 				return where() + "is inside a foundation that is not built yet";
 			}
 			const std::optional<construction::PlacementRefusal> refusal = placement.refusalAt(def, at, turnQuanta, ecs::kInvalidEntity, PlacementSystem::PlacementRules::Dev);

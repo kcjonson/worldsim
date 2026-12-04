@@ -10,6 +10,8 @@
 
 #include <conditions/RowConditions.h>
 
+#include <construction/WallStand.h>
+#include <polygon/Polygon.h>
 #include <ecs/ClaimIndex.h>
 #include <ecs/EntityID.h>
 
@@ -42,6 +44,7 @@ namespace ecs {
 	class NavigationSystem;
 	class PlacedItemIndex;
 	class World;
+	struct FootprintBounds;
 	struct Memory;
 	struct SourceReachMemo;
 } // namespace ecs
@@ -64,17 +67,51 @@ namespace queries {
 		bool nowhereToStand = false;
 	};
 
-	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, and
-	/// `below_destination`.
+	/// The goal a work option serves, for `<from goal>` rows, the `goal` item argument, `below_destination`, and
+	/// `destination_distance`.
 	struct QueryGoal {
 		uint64_t				   goalId = 0;
 		ecs::EntityID			   destination = ecs::kInvalidEntity;
 		glm::vec2				   destinationPosition{0.0F, 0.0F};
 		uint32_t				   item = 0;
 		uint8_t					   destinationPriority = 0;
+		/// A foundation's builder spots, each a numbered slot on the destination.
 		std::span<const glm::vec2> builderSpots;
+		/// The foundation's outline, which a lone spot's stand point is judged against; none when it is not known.
+		const geometry::Ring* outline = nullptr;
+		/// The sides of a wall its builders may stand on, when it has no builder spots.
+		std::span<const construction::WallStand> wallStands;
+		/// The footprint a site clear's goal removes what stands on (ecs::FootprintBounds::blockedBy); none for any other goal.
+		const ecs::FootprintBounds* footprint = nullptr;
 		/// The goal, or its root, is ecs::GoalStatus::NowhereToStand: its destination is no candidate.
 		bool nowhereToStand = false;
+	};
+
+	/// Where builders stand to work a goal's spots and a wall's sides. The stand point depends on the place and the
+	/// builder's radius, not on who asks, so the mesh is asked once per goal, spot or side, and radius while it is kept
+	/// (one update), the first time a creature needs it. A spot's is the mesh's nearest point its disc fits, whether it
+	/// serves the spot being the query's (construction::standServesBuilderSpot); a side's is ecs::wallStandPoint. None when
+	/// the mesh has none.
+	class BuilderStands {
+	  public:
+		void clear() { asked.clear(); }
+		[[nodiscard]] std::optional<glm::vec2>
+		spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
+		[[nodiscard]] std::optional<glm::vec2>
+		side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation);
+
+	  private:
+		struct Place {
+			uint64_t	goalId = 0;
+			bool		side = false;
+			std::size_t index = 0;
+			float		agentRadius = 0.0F;
+			bool		operator==(const Place&) const = default;
+		};
+		struct PlaceHash {
+			std::size_t operator()(const Place& place) const;
+		};
+		std::unordered_map<Place, std::optional<glm::vec2>, PlaceHash> asked;
 	};
 
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
@@ -154,6 +191,9 @@ namespace queries {
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
 		std::optional<uint64_t> keepKey;
+		/// The goal's builder spot the creature holds, by its index: asked first and taken alone when it survives, as the
+		/// kept target is.
+		std::optional<uint16_t> keepSpot;
 		DefinitionGate			gate{};
 	};
 
@@ -191,6 +231,9 @@ namespace queries {
 		/// The deciding creature's route ends, read and filled by every query of one decision; none asks each
 		/// evaluation afresh. Valid only while every request it serves stands at one position with one radius.
 		RouteEnds* routeEnds = nullptr;
+		/// The stand points of the goals' spots and sides, kept for every creature asking in one update; a request asking a
+		/// goal's spots on a mesh must have them (the game stops with a logged error otherwise).
+		BuilderStands* builderStands = nullptr;
 	};
 
 	enum class CandidateKind : uint8_t { Thing, StorageContainer, Mover, Place, Destination, Spot };
@@ -203,6 +246,8 @@ namespace queries {
 		/// The first `<from>` row that names it, by its position among the query's rows.
 		uint16_t sourceRow = 0;
 		bool	 fallback = false;
+		/// Found by a `<from goal="blockers"/>` row: removed whatever it would give, so never passed over for regrowing.
+		bool blocker = false;
 		/// 0 when every prefer row keeps it, 1 when one would exclude it.
 		uint8_t preferClass = 0;
 		/// A thing's memory key, a storage container's world key, a mover's entity id, a grid point's scan index, an `around`

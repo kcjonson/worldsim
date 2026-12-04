@@ -2,6 +2,7 @@
 
 #include <ecs/ColonyMembership.h>
 #include <ecs/FoodServices.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
@@ -10,8 +11,12 @@
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/UseRoom.h>
+#include <ecs/systems/WallStandPoint.h>
 
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
+
+#include <construction/BuilderSpots.h>
 
 #include <world/chunk/ChunkCoordinate.h>
 #include <world/chunk/ChunkManager.h>
@@ -166,8 +171,8 @@ namespace queries {
 		/// The value a fact has at every place, when it is the same at all of them; none when it depends on
 		/// where the place is.
 		[[nodiscard]] std::optional<float> placeConstant(uint16_t factIndex, const assets::EntryLibrary& library) {
-			if (factIndex == fact::kDistance || factIndex == fact::kOnShore || factIndex == fact::kWasteNearby ||
-				factIndex == fact::kFoodNearby) {
+			if (factIndex == fact::kDistance || factIndex == fact::kDestinationDistance || factIndex == fact::kOnShore ||
+				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kIsPlace) {
@@ -309,6 +314,9 @@ namespace queries {
 					source.spacing = from.spacing;
 					source.count = from.count;
 					break;
+				case assets::CandidateSource::GoalBlockers:
+					source.required = assets::CapabilityType::Harvestable;
+					break;
 				case assets::CandidateSource::GoalDestination:
 				case assets::CandidateSource::GoalSpots:
 					break;
@@ -333,6 +341,33 @@ namespace queries {
 			return *found;
 		}
 		return *records.insert(found, Record{.creature = creature, .query = query, .goal = goal});
+	}
+
+	std::size_t BuilderStands::PlaceHash::operator()(const Place& place) const {
+		std::size_t hash = std::hash<uint64_t>{}(place.goalId);
+		const auto	mix = [&hash](std::size_t value) {
+			 hash ^= value + 0x9e3779b97f4a7c15ULL + (hash << 6U) + (hash >> 2U);
+		};
+		mix(std::hash<std::size_t>{}(place.index));
+		mix(std::hash<float>{}(place.agentRadius));
+		mix(static_cast<std::size_t>(place.side));
+		return hash;
+	}
+
+	std::optional<glm::vec2> BuilderStands::spot(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
+		const auto [found, added] = asked.try_emplace(Place{.goalId = goal.goalId, .index = index, .agentRadius = agentRadius});
+		if (added) {
+			found->second = navigation.nearestPathablePoint(goal.builderSpots[index], agentRadius);
+		}
+		return found->second;
+	}
+
+	std::optional<glm::vec2> BuilderStands::side(const QueryGoal& goal, std::size_t index, float agentRadius, const ecs::NavigationSystem& navigation) {
+		const auto [found, added] = asked.try_emplace(Place{.goalId = goal.goalId, .side = true, .index = index, .agentRadius = agentRadius});
+		if (added) {
+			found->second = ecs::wallStandPoint(goal.wallStands[index], agentRadius, navigation);
+		}
+		return found->second;
 	}
 
 	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food) {
@@ -445,7 +480,9 @@ namespace queries {
 				}
 			}
 			result.ranked = evaluator.ranked;
-			if (bestClaimed.has_value() && (chosen.empty() || ranksAhead(*bestClaimed, chosen.front()))) {
+			// A goal's builder spots read reserved only while others hold every one of them: with one free that does not
+			// serve him, there is no source.
+			if (bestClaimed.has_value() && (chosen.empty() ? !spotFreeButPassedOver : ranksAhead(*bestClaimed, chosen.front()))) {
 				result.reserved = bestClaimed;
 				result.reservedBy = bestClaimedHolder;
 			}
@@ -576,8 +613,18 @@ namespace queries {
 						std::bit_cast<uint32_t>(goal.destinationPosition.y)
 				);
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority);
+				const auto point = [](glm::vec2 at) { return (uint64_t{std::bit_cast<uint32_t>(at.x)} << 32) | std::bit_cast<uint32_t>(at.y); };
 				for (const glm::vec2 spot : goal.builderSpots) {
-					stamp = combined(stamp, (uint64_t{std::bit_cast<uint32_t>(spot.x)} << 32) | std::bit_cast<uint32_t>(spot.y));
+					stamp = combined(stamp, point(spot));
+				}
+				// A footprint cut smaller, or a scan that found other things reaching over its edge, is other blockers.
+				if (goal.footprint != nullptr) {
+					for (const geometry::Vec2i64& corner : goal.footprint->ring) {
+						stamp = combined(stamp, (static_cast<uint64_t>(corner.x) << 32) ^ static_cast<uint64_t>(corner.y));
+					}
+					for (const ecs::FootprintBounds::Reacher& reacher : goal.footprint->reachers) {
+						stamp = combined(combined(stamp, reacher.defNameId), point(reacher.position));
+					}
 				}
 			}
 			requestStamp = stamp;
@@ -729,6 +776,9 @@ namespace queries {
 			if (factIndex == fact::kHeld) {
 				return candidate.held;
 			}
+			if (factIndex == fact::kDestinationDistance) {
+				return request.goal != nullptr ? glm::length(candidate.position - request.goal->destinationPosition) : 0.0F;
+			}
 			if (isPlaceFact(factIndex) && candidate.kind != CandidateKind::Place) {
 				return 0.0F;
 			}
@@ -835,8 +885,9 @@ namespace queries {
 				return PassOverReason::None;
 			}
 			if (candidate.kind == CandidateKind::Spot) {
-				candidate.claimKind = assets::ClaimKind::Slot;
-				candidate.claimTarget = {.kind = ecs::TargetKind::Entity, .key = request.goal->destination};
+				if (candidate.claimKind != assets::ClaimKind::Slot) {
+					return PassOverReason::None;
+				}
 				const auto slotHolder = claims != nullptr
 											? claims->slotHolder(candidate.claimTarget, static_cast<uint16_t>(candidate.key), reading.self)
 											: std::nullopt;
@@ -920,9 +971,57 @@ namespace queries {
 			return plan.sources.front();
 		}
 
+		/// The stand points of the goals' spots and sides, which a request asking them on a mesh must be given.
+		[[nodiscard]] BuilderStands& standsOf() const {
+			if (world.builderStands == nullptr) {
+				LOG_ERROR(Engine, "[Queries] A goal's spots were asked on a mesh with no BuilderStands to keep their stand points");
+				std::abort();
+			}
+			return *world.builderStands;
+		}
+
+		/// A place a goal is worked from: a builder spot another holds is passed over before anything is asked of it; one
+		/// whose stand point (the mesh's, else the spot itself) does not serve it (construction::standServesBuilderSpot:
+		/// within its share of the ground, and a lone spot's on or just off the floor) is passed over, and the stand point
+		/// is where it is walked to. Where he does not stand already, it is tested there: a route verdict, then whether he
+		/// is joined to it.
+		[[nodiscard]] PassOverReason passOverSpot(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
+			const PassOverReason claimed = readClaims(candidate, holder);
+			if (claimed != PassOverReason::None) {
+				return claimed;
+			}
+			const bool numbered = candidate.claimKind == assets::ClaimKind::Slot;
+			if (numbered) {
+				const QueryGoal&			   goal = *request.goal;
+				const std::size_t			   index = static_cast<std::size_t>(candidate.key);
+				const std::optional<glm::vec2> stand =
+					haveMesh ? standsOf().spot(goal, index, request.agentRadius, *world.navigation) : std::optional(goal.builderSpots[index]);
+				const float minimumSpacing = assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters;
+				if (!stand.has_value() || !construction::standServesBuilderSpot(goal.builderSpots, index, *stand, goal.outline, minimumSpacing)) {
+					spotFreeButPassedOver = true;
+					return PassOverReason::Unreachable;
+				}
+				candidate.position = *stand;
+			}
+			candidate.goal = candidate.position;
+			if (candidate.position != request.position) {
+				const PassOverReason reach = hasVerdict(0, candidate.position) ? PassOverReason::Verdict
+											 : !routeEnd(candidate.position).has_value() ? PassOverReason::Unreachable
+																						 : PassOverReason::None;
+				if (reach != PassOverReason::None) {
+					spotFreeButPassedOver = spotFreeButPassedOver || numbered;
+					return reach;
+				}
+			}
+			return PassOverReason::None;
+		}
+
 		/// The pass-overs in order: a route verdict, a packaged storage container, not joined, regrowing (so the regrowing
 		/// source shown is the nearest the creature can reach), and the claims.
 		[[nodiscard]] PassOverReason passOver(QueryCandidate& candidate, std::optional<ecs::ClaimHolder>& holder) {
+			if (candidate.kind == CandidateKind::Spot) {
+				return passOverSpot(candidate, holder);
+			}
 			if (candidate.kind == CandidateKind::Place) {
 				if (sourceOf(candidate).source != assets::CandidateSource::PlaceHere && hasVerdict(0, candidate.position)) {
 					return PassOverReason::Verdict;
@@ -942,7 +1041,8 @@ namespace queries {
 				return PassOverReason::Unreachable;
 			}
 			candidate.goal = *end;
-			if (candidate.kind == CandidateKind::Thing && world.regrowth != nullptr && *world.regrowth) {
+			// A blocker is removed whatever it would give, so one regrowing is no less a blocker.
+			if (candidate.kind == CandidateKind::Thing && !candidate.blocker && world.regrowth != nullptr && *world.regrowth) {
 				const ecs::KnownWorldEntity* known = memory.getWorldEntity(candidate.key);
 				if ((known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0) {
 					if (const std::optional<double> readyAt = (*world.regrowth)(candidate.defNameId, candidate.position, world.now)) {
@@ -1036,7 +1136,12 @@ namespace queries {
 				waitingOn = candidate;
 				waitingOnReason = reason;
 			}
-			if (reason == PassOverReason::Claimed && (!bestClaimed.has_value() || ranksAhead(candidate, *bestClaimed))) {
+			// A goal's builder spots name the holder of the first of them held.
+			const auto shownAhead = [&candidate](const QueryCandidate& shown) {
+				return candidate.kind == CandidateKind::Spot && shown.kind == CandidateKind::Spot ? candidate.key < shown.key
+																								   : ranksAhead(candidate, shown);
+			};
+			if (reason == PassOverReason::Claimed && (!bestClaimed.has_value() || shownAhead(*bestClaimed))) {
 				bestClaimed = candidate;
 				bestClaimedHolder = holder.has_value() ? holder->colonist : ecs::kInvalidEntity;
 			}
@@ -1050,11 +1155,35 @@ namespace queries {
 		/// walk goes on and passes it by, so it is asked once, and a kept target in the lower class is still the
 		/// pick when nothing of the upper class survives (run()).
 		bool considerKept() {
+			// The builder spot he holds, while the goal still has it, so a builder never hops.
+			if (request.keepSpot.has_value() && request.goal != nullptr && *request.keepSpot < request.goal->builderSpots.size()) {
+				for (const SourcePlan& source : plan.sources) {
+					if (source.source == assets::CandidateSource::GoalSpots && !source.fallback) {
+						waitable = false;
+						consider(builderSpot(source, false, *request.keepSpot), nullptr);
+						keptConsidered = *request.keepSpot;
+						keptKind = CandidateKind::Spot;
+						return !evaluator.upperClass.empty();
+					}
+				}
+			}
 			if (!request.keepKey.has_value()) {
 				return false;
 			}
 			const uint64_t keepKey = *request.keepKey;
-			if (const ecs::KnownWorldEntity* known = memory.getWorldEntity(keepKey)) {
+			const ecs::KnownWorldEntity* keptThing = memory.getWorldEntity(keepKey);
+			const bool					 footprint = request.goal != nullptr && request.goal->footprint != nullptr;
+			for (const SourcePlan& source : plan.sources) {
+				if (source.source == assets::CandidateSource::GoalBlockers && !source.fallback && keptThing != nullptr && footprint) {
+					if (blocks(*keptThing)) {
+						considerBlocker(source, false, keepKey, *keptThing);
+					}
+					keptConsidered = keepKey;
+					keptKind = CandidateKind::Thing;
+					return !evaluator.upperClass.empty();
+				}
+			}
+			if (const ecs::KnownWorldEntity* known = keptThing) {
 				collectSeeds(false);
 				const auto seed = std::ranges::lower_bound(evaluator.seeds, known->defNameId, {}, &Seed::definition);
 				const std::optional<std::size_t> row = seed != evaluator.seeds.end() && seed->definition == known->defNameId
@@ -1475,6 +1604,139 @@ namespace queries {
 			return considerDefined(candidate, fallbackPhase);
 		}
 
+		/// A foundation's builder spot `index`, at the spot itself, which its distance is measured to: a numbered slot on
+		/// the goal's destination.
+		[[nodiscard]] QueryCandidate builderSpot(const SourcePlan& source, bool fallbackPhase, std::size_t index) const {
+			QueryCandidate candidate = directCandidate(CandidateKind::Spot, source, fallbackPhase, request.goal->builderSpots[index]);
+			candidate.key = index;
+			candidate.claimKind = assets::ClaimKind::Slot;
+			candidate.claimTarget = {.kind = ecs::TargetKind::Entity, .key = request.goal->destination};
+			return candidate;
+		}
+
+		/// The places the goal is worked from: a foundation's builder spots; else the sides of a wall its builders may
+		/// stand on, each at its stand point; else the destination's nearest walkable point. Only a builder spot is a
+		/// place another may hold.
+		void considerSpots(const SourcePlan& source, bool fallbackPhase) {
+			// Where the mesh lets a builder stand is asked afresh at each evaluation: no stamp covers it.
+			waitable = false;
+			const QueryGoal& goal = *request.goal;
+			if (!goal.builderSpots.empty()) {
+				for (std::size_t index = 0; index < goal.builderSpots.size(); ++index) {
+					consider(builderSpot(source, fallbackPhase, index), nullptr);
+				}
+				return;
+			}
+			if (!goal.wallStands.empty()) {
+				for (std::size_t index = 0; index < goal.wallStands.size(); ++index) {
+					const std::optional<glm::vec2> stand =
+						haveMesh ? standsOf().side(goal, index, request.agentRadius, *world.navigation)
+								 : std::optional(goal.wallStands[index].standPoint(request.agentRadius));
+					anyCandidate = true;
+					if (stand.has_value()) {
+						QueryCandidate candidate = directCandidate(CandidateKind::Spot, source, fallbackPhase, *stand);
+						candidate.key = index;
+						consider(candidate, nullptr);
+					}
+				}
+				return;
+			}
+			const std::optional<glm::vec2> stand =
+				haveMesh ? world.navigation->nearestPathablePoint(goal.destinationPosition) : std::optional(goal.destinationPosition);
+			anyCandidate = true;
+			if (stand.has_value()) {
+				consider(directCandidate(CandidateKind::Spot, source, fallbackPhase, *stand), nullptr);
+			}
+		}
+
+		/// The remembered thing `known` stands on the goal's footprint (ecs::FootprintBounds::blockedBy: a harvestable
+		/// inside it, or one the last scan found reaching over its edge).
+		[[nodiscard]] bool blocks(const ecs::KnownWorldEntity& known) const {
+			return (known.capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0 &&
+				   request.goal->footprint->blockedBy(evaluator.registry, known.defNameId, known.position);
+		}
+
+		/// The remembered thing `known` (under `key`) as a candidate of the goal's blockers row `source`.
+		void considerBlocker(const SourcePlan& source, bool fallbackPhase, uint64_t key, const ecs::KnownWorldEntity& known) {
+			QueryCandidate candidate{.kind = CandidateKind::Thing, .sourceRow = source.row, .fallback = fallbackPhase};
+			candidate.key = key;
+			candidate.defNameId = known.defNameId;
+			candidate.item = evaluator.registry.harvestYieldId(known.defNameId);
+			candidate.position = known.position;
+			candidate.goal = known.position;
+			candidate.distance = glm::length(known.position - request.position);
+			candidate.blocker = true;
+			considerDefined(candidate, fallbackPhase);
+		}
+
+		/// What stands on the goal's footprint that the creature remembers: the memory cells under the footprint's box, then
+		/// the cell of each thing the last scan found reaching over its edge from outside the box. Only those cells are
+		/// opened, of each harvestable definition the creature remembers. The blockers are then asked nearest first, each
+		/// only while it is within the horizon of what is already kept, so a site's far blockers cost no reach test.
+		void considerBlockers(const SourcePlan& source, bool fallbackPhase) {
+			const ecs::FootprintBounds& footprint = *request.goal->footprint;
+			const int32_t				minX = ecs::memoryCellCoordinate(footprint.min.x);
+			const int32_t				maxX = ecs::memoryCellCoordinate(footprint.max.x);
+			const int32_t				minY = ecs::memoryCellCoordinate(footprint.min.y);
+			const int32_t				maxY = ecs::memoryCellCoordinate(footprint.max.y);
+			const auto					inBox = [&](int32_t cellX, int32_t cellY) {
+				  return cellX >= minX && cellX <= maxX && cellY >= minY && cellY <= maxY;
+			};
+			std::vector<ThingStep>& found = evaluator.thingSteps;
+			found.clear();
+			const auto considerCell = [&](const ecs::RememberedOfDefinition& remembered, int32_t cellX, int32_t cellY) {
+				++cellsTouched;
+				if (const ecs::MemoryCell* cell = remembered.cellAt(cellX, cellY)) {
+					for (const uint64_t key : cell->keys) {
+						const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
+						if (blocks(known)) {
+							const glm::vec2 offset = known.position - request.position;
+							found.push_back({.distanceSquared = glm::dot(offset, offset), .key = key});
+						}
+					}
+				}
+			};
+			for (const uint32_t definition : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
+				const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(definition);
+				for (int32_t cellY = minY; cellY <= maxY; ++cellY) {
+					for (int32_t cellX = minX; cellX <= maxX; ++cellX) {
+						considerCell(remembered, cellX, cellY);
+					}
+				}
+				// A reacher's cell outside the box, once for every reacher of this definition there.
+				for (std::size_t index = 0; index < footprint.reachers.size(); ++index) {
+					const ecs::FootprintBounds::Reacher& reacher = footprint.reachers[index];
+					if (reacher.defNameId != definition) {
+						continue;
+					}
+					const int32_t cellX = ecs::memoryCellCoordinate(reacher.position.x);
+					const int32_t cellY = ecs::memoryCellCoordinate(reacher.position.y);
+					const bool opened = inBox(cellX, cellY) || std::any_of(footprint.reachers.begin(), footprint.reachers.begin() + static_cast<std::ptrdiff_t>(index), [&](const auto& earlier) {
+											return earlier.defNameId == definition && ecs::memoryCellCoordinate(earlier.position.x) == cellX &&
+												   ecs::memoryCellCoordinate(earlier.position.y) == cellY;
+										});
+					if (!opened) {
+						considerCell(remembered, cellX, cellY);
+					}
+				}
+			}
+			std::ranges::sort(found, [](const ThingStep& first, const ThingStep& second) {
+				return first.distanceSquared != second.distanceSquared ? first.distanceSquared < second.distanceSquared : first.key < second.key;
+			});
+			for (const ThingStep& step : found) {
+				const ecs::KnownWorldEntity& known = *memory.getWorldEntity(step.key);
+				if (!counting) {
+					const DefinitionTerms& terms = termsOf(known.defNameId);
+					const float reach = horizon(terms.score + itemBound, thresholdFor(fallbackPhase, !fallbackPhase && terms.preferredBelow));
+					if (std::sqrt(step.distanceSquared) > reach + kHorizonSlackMeters) {
+						anyCandidate = true;
+						continue;
+					}
+				}
+				considerBlocker(source, fallbackPhase, step.key, known);
+			}
+		}
+
 		/// The phase's candidates that are not remembered things: storage containers, movers, the goal's, and places (only
 		/// those of `placesBelow`).
 		void considerDirect(bool fallbackPhase, bool placesBelow) {
@@ -1524,12 +1786,12 @@ namespace queries {
 						break;
 					case assets::CandidateSource::GoalSpots:
 						if (!placesBelow && request.goal != nullptr) {
-							for (std::size_t spot = 0; spot < request.goal->builderSpots.size(); ++spot) {
-								QueryCandidate candidate =
-									directCandidate(CandidateKind::Spot, source, fallbackPhase, request.goal->builderSpots[spot]);
-								candidate.key = spot;
-								consider(candidate, nullptr);
-							}
+							considerSpots(source, fallbackPhase);
+						}
+						break;
+					case assets::CandidateSource::GoalBlockers:
+						if (!placesBelow && request.goal != nullptr && request.goal->footprint != nullptr) {
+							considerBlockers(source, fallbackPhase);
 						}
 						break;
 					case assets::CandidateSource::PlaceHere:
@@ -1713,6 +1975,8 @@ namespace queries {
 		bool						  passedOverClaimed = false;
 		bool						  passedOverAny = false;
 		bool						  passedOverUnreachable = false;
+		/// A builder spot nobody else holds was passed over (no stand point, a verdict, not joined).
+		bool						  spotFreeButPassedOver = false;
 		bool						  waitable = true;
 		bool						  gated = false;
 		bool						  liveCountRead = false;

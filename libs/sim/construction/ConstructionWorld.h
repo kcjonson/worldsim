@@ -82,8 +82,10 @@ namespace construction {
 		DegenerateArea,	   // zero signed area
 		OverlapsExisting,  // interior overlaps an already-committed foundation
 		UnknownFoundation, // edit referenced an id not in the store
-		TargetNotBuilt,	   // extension: the target is still a blueprint (edit it in place instead)
-		ExtensionPending,  // extension: the target already has an unmerged extension
+		TargetNotBuilt,	   // extension or removal: the target is still a blueprint (edit it in place instead)
+		ExtensionPending,  // extension or removal: the target already has an unmerged extension
+		RemovalPending,	   // extension or removal: the target already has a part waiting to be removed
+		UnknownRemoval,	   // the removal id is not in the store
 		NotAnExtension,	   // merge: the id is not a pending extension
 		ExtensionNotBuilt, // merge: the extension is still a blueprint
 		// Union failures, forwarded from geometry::BooleanStatus:
@@ -96,6 +98,31 @@ namespace construction {
 	struct CommitResult {
 		CommitStatus status = CommitStatus::TooFewVertices;
 		FoundationId id = kInvalidFoundation; // valid only when status == Ok
+
+		bool ok() const { return status == CommitStatus::Ok; }
+	};
+
+	// --- Floor removal (a cut on a built foundation) -------------------------
+	//
+	// A pending order to take a part of a built foundation's floor off. The foundation keeps its
+	// whole outline, and hosts its walls, until the order's work is done; then its outline becomes
+	// `outline`. Its own id space, so it is never a second foundation over the target's ground.
+
+	using RemovalId = std::uint64_t;
+
+	constexpr RemovalId kInvalidRemoval = 0;
+
+	struct FloorRemoval {
+		RemovalId	   id = kInvalidRemoval;
+		FoundationId   target = kInvalidFoundation;
+		geometry::Ring piece;	// the part taken off, CCW integer mm
+		geometry::Ring outline; // the target's outline once it is gone, CCW integer mm
+		ecs::EntityID  entity = ecs::kInvalidEntity;
+	};
+
+	struct RemovalCommitResult {
+		CommitStatus status = CommitStatus::UnknownFoundation;
+		RemovalId	 id = kInvalidRemoval; // valid only when status == Ok
 
 		bool ok() const { return status == CommitStatus::Ok; }
 	};
@@ -222,7 +249,8 @@ namespace construction {
 		// `ring` is the added region alone, sharing its stretch of outline exactly
 		// with the target's ring, and takes the target's material.
 		// Rejects an unknown or unbuilt target, a target that already has a pending
-		// extension (one at a time, so merges never depend on order), a ring that
+		// extension (one at a time, so merges never depend on order) or a pending
+		// removal (its outline is frozen until the removal completes), a ring that
 		// fails the structural invariants or overlaps another foundation, and a ring
 		// whose union with the target is not one simple hole-free outline, so the
 		// later merge cannot fail. The extension is exempt from the overlap check
@@ -238,12 +266,42 @@ namespace construction {
 		// The unmerged extension attached to `target`, or kInvalidFoundation.
 		FoundationId pendingExtensionOf(FoundationId target) const;
 
-		// Whole-foundation demolish (the only removal the design spec allows).
-		// Returns false if the id is unknown. An extension still attached to the
-		// removed foundation keeps its record as an ordinary foundation (mergeTarget
-		// cleared) so no id dangles; gameplay never gets here, since the demolish
-		// cascade tears a pending extension down before its target.
+		// Whole-foundation demolish. Returns false if the id is unknown. An extension
+		// still attached to the removed foundation keeps its record as an ordinary
+		// foundation (mergeTarget cleared) so no id dangles; gameplay never gets here,
+		// since the demolish cascade tears a pending extension down before its target.
+		// A removal pending on it is dropped with it.
 		bool removeFoundation(FoundationId id);
+
+		// A pending order to take `piece` off BUILT foundation `target`, leaving
+		// `outline` (both integer mm, the pair geometry::spliceChain gives for a cut).
+		// The target's ring is not changed now. Rejects an unknown or unbuilt target,
+		// one with a pending extension or removal, and a piece or outline that fails
+		// the structural invariants (the outline judged against every other
+		// foundation). While the order is pending the target's ring is frozen (no
+		// extension, no second removal), so completing it cannot fail.
+		RemovalCommitResult commitRemoval(FoundationId target, geometry::Ring piece, geometry::Ring outline);
+
+		// The order's work is done: the target's ring becomes the stored outline and
+		// the record is erased. The caller despawns the order's entity.
+		CommitStatus completeRemoval(RemovalId id);
+
+		// Drop the order with the target left whole. False for an unknown id.
+		bool removeRemoval(RemovalId id);
+
+		// The removal pending on `target`, or kInvalidRemoval.
+		RemovalId pendingRemovalOf(FoundationId target) const;
+
+		const FloorRemoval*				 getRemoval(RemovalId id) const;
+		const std::vector<FloorRemoval>& removals() const { return removals_; }
+		bool							 setRemovalEntity(RemovalId id, ecs::EntityID entity);
+
+		// The removal whose piece holds `point` strictly inside, or kInvalidRemoval.
+		RemovalId removalAt(const geometry::Vec2i64& point) const;
+
+		// The first removal whose piece shares area with `ring` (sharing an edge or
+		// a point does not count), or kInvalidRemoval.
+		RemovalId removalMeeting(const geometry::Ring& ring) const;
 
 		// --- Queries --------------------------------------------------------
 
@@ -436,6 +494,9 @@ namespace construction {
 		std::vector<Foundation> foundations_; // stable insertion order
 		FoundationId			nextFoundationId_ = 1;
 		std::uint64_t			version_ = 0;
+
+		std::vector<FloorRemoval> removals_; // stable insertion order
+		RemovalId				  nextRemovalId_ = 1;
 
 		std::vector<Vertex>		 vertices_; // ascending id order (see getVertex)
 		std::vector<WallSegment> segments_; // ascending id order (see getSegment)

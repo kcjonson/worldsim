@@ -1,16 +1,20 @@
 #include "../ActionSystem.h"
 
+#include "../../ChainEntries.h"
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
 #include "../../components/Packaged.h"
 #include "../../components/PlayerControlled.h"
-#include "../../components/Skills.h"
 #include "../../components/Structure.h"
 #include "../../components/StructureBlueprint.h"
 #include "../../components/Task.h"
 #include "../../components/Transform.h"
 
+#include "../../GoalTaskRegistry.h"
+
+#include <assets/ConstructionRegistry.h>
+#include <construction/BuilderSpots.h>
 #include <construction/ConstructionWorld.h>
 #include <construction/WallSides.h>
 
@@ -56,65 +60,25 @@ namespace ecs {
 		return true;
 	}
 
-	void ActionSystem::startBuildAction(EntityID entity, Task& task, Action& action) {
-		auto blueprintEntity = static_cast<EntityID>(task.buildBlueprintEntityId);
-		auto* blueprint = world->getComponent<StructureBlueprint>(blueprintEntity);
-		if (blueprint == nullptr) {
-			LOG_WARNING(
-				Engine,
-				"[Action] %s task targets entity %llu with no StructureBlueprint - clearing",
-				task.type == TaskType::Deconstruct ? "Deconstruct" : "Build",
-				static_cast<unsigned long long>(task.buildBlueprintEntityId)
-			);
-			action.clear();
-			return;
+	bool ActionSystem::builderSpotLeft(World& world, const construction::ConstructionWorld* topology, const Task& task) {
+		const ChainTarget& spot = task.chain.source;
+		if (task.type != TaskType::Chain || !task.chain.active() || spot.kind != ChainTarget::Kind::Place ||
+			spot.claimKind != assets::ClaimKind::Slot) {
+			return false;
 		}
-
-		const bool			deconstruct = (task.type == TaskType::Deconstruct);
-		const ActionValues& values = deconstruct ? actionEntries.deconstruct() : actionEntries.build();
-		const auto&			work = std::get<WorkRow>(values.effects[values.boundRow]);
-
-		// A start the guards refuse clears the action so the colonist re-evaluates rather than spinning on a
-		// finished or not-yet-ready blueprint.
-		if (!workMayStart(work, *blueprint)) {
-			if (work.down) {
-				LOG_DEBUG(
-					Engine,
-					"[Action] Deconstruct skipped: blueprint %llu has no work to undo",
-					static_cast<unsigned long long>(task.buildBlueprintEntityId)
-				);
-			} else {
-				LOG_DEBUG(
-					Engine,
-					"[Action] Build skipped: blueprint %llu not buildable (phase %d, demolishing %d)",
-					static_cast<unsigned long long>(task.buildBlueprintEntityId),
-					static_cast<int>(blueprint->phase),
-					blueprint->demolishing ? 1 : 0
-				);
-			}
-			action.clear();
-			return;
+		const GoalTask* goal = GoalTaskRegistry::Get().getGoal(task.chain.goal.goalId);
+		if (goal == nullptr || goal->builderSpots.empty()) {
+			return false;
 		}
-
-		// Capture the builder's level in the work row's skill to scale the work rate. Skills is optional; a
-		// colonist without it (or untrained) still builds at the base rate.
-		float skillLevel = 0.0F;
-		if (const auto* skills = world->getComponent<Skills>(entity)) {
-			skillLevel = skills->getLevel(work.skill);
-		}
-
-		action = deconstruct ? Action::Deconstruct(actionEntries, task.buildBlueprintEntityId, task.targetPosition, skillLevel)
-							 : Action::Build(actionEntries, task.buildBlueprintEntityId, task.targetPosition, skillLevel);
-
-		LOG_DEBUG(
-			Engine,
-			"[Action] Starting %s action on blueprint %llu (skill %.1f, rate %.1f/s, workDone %.1f/%.1f)",
-			deconstruct ? "Deconstruct" : "Build",
-			static_cast<unsigned long long>(task.buildBlueprintEntityId),
-			skillLevel,
-			constructionWorkRate(skillLevel),
-			blueprint->workDone,
-			blueprint->workTotal
+		const EntityID blueprint = task.chain.destination.entity;
+		const auto*	   structure = blueprint != kInvalidEntity && world.isAlive(blueprint) ? world.getComponent<Structure>(blueprint) : nullptr;
+		const auto*	   foundation = topology != nullptr && structure != nullptr ? topology->get(structure->graphId) : nullptr;
+		return !construction::standServesBuilderSpot(
+			goal->builderSpots,
+			static_cast<std::size_t>(spot.key),
+			spot.goal,
+			foundation != nullptr ? &foundation->ring : nullptr,
+			assets::ConstructionRegistry::Get().constraints().builderSpotMinSpacingMeters
 		);
 	}
 
@@ -125,7 +89,7 @@ namespace ecs {
 		return blueprint.phase == StructureBlueprint::BuildPhase::UnderConstruction && !blueprint.demolishing;
 	}
 
-	bool ActionSystem::advanceWork(float deltaTime, const WorkRow& row, Action& action) {
+	bool ActionSystem::advanceWork(float deltaTime, const WorkRow& row, Action& action, EntityID worker) {
 		// Transition Starting -> InProgress on the first tick, mirroring processAction.
 		if (action.state == ActionState::Starting) {
 			action.state = ActionState::InProgress;
@@ -165,6 +129,12 @@ namespace ecs {
 			}
 		} else {
 			if (blueprint->phase == StructureBlueprint::BuildPhase::Complete || blueprint->demolishing) {
+				action.clear();
+				return false;
+			}
+			// The spot he works from has left where he stands (a cut made the floor smaller): the start refuses it
+			// next tick, ending his chain, and he decides again.
+			if (const auto* task = world->getComponent<Task>(worker); task != nullptr && builderSpotLeft(*world, constructionWorld, *task)) {
 				action.clear();
 				return false;
 			}
@@ -226,8 +196,35 @@ namespace ecs {
 		}
 	} // namespace
 
-	bool ActionSystem::buildsAWall(const Task& task) const {
-		const auto* structure = task.type == TaskType::Build ? world->getComponent<Structure>(static_cast<EntityID>(task.buildBlueprintEntityId)) : nullptr;
+	EntityID ActionSystem::raisedBy(const Task& task) const {
+		const assets::EntryLibrary* library = chainWiring.library;
+		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
+			!work.valid() || work.index >= library->work.size()) {
+			return kInvalidEntity;
+		}
+		const std::optional<ActingStep> acting = actingStepOf(*library, library->work[work.index].chain.handle);
+		if (!acting.has_value() || !acting->on.has_value()) {
+			return kInvalidEntity;
+		}
+		const ActionValues& values = actionEntries.of(acting->action);
+		if (values.bound != ActionBound::Work || std::get<WorkRow>(values.effects[values.boundRow]).down) {
+			return kInvalidEntity;
+		}
+		switch (*acting->on) {
+			case assets::StepTarget::Source:
+				return task.chain.source.entity;
+			case assets::StepTarget::Destination:
+				return task.chain.destination.entity;
+			case assets::StepTarget::Target:
+				break;
+		}
+		return task.chain.target.entity;
+	}
+
+	bool ActionSystem::raisesAWall(const Task& task) const {
+		const EntityID raised = raisedBy(task);
+		const auto*	   structure = raised != kInvalidEntity ? world->getComponent<Structure>(raised) : nullptr;
 		return structure != nullptr && structure->kind == StructureKind::Wall;
 	}
 
@@ -282,13 +279,13 @@ namespace ecs {
 			if (!closure.shutsIn(position.value)) {
 				continue;
 			}
-			if (task.type == TaskType::Build && task.buildBlueprintEntityId == static_cast<uint64_t>(blueprintEntity)) {
+			if (raisedBy(task) == blueprintEntity) {
 				shutsInSomeone = true;
 				if (auto* work = world->getComponent<Action>(colonist)) {
 					work->clear();
 				}
 			} else if (world->getComponent<PlayerControlled>(colonist) == nullptr &&
-					   ((task.navState != NavState::CantFindWayTo && buildsAWall(task)) || leaving(*world, task, closure))) {
+					   ((task.navState != NavState::CantFindWayTo && raisesAWall(task)) || leaving(*world, task, closure))) {
 				shutsInSomeone = true;
 			}
 		}

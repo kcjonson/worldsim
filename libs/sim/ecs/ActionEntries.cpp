@@ -12,7 +12,7 @@ namespace ecs {
 	namespace {
 
 		/// The one effect besides `<restore>` an action's factory performs, required exactly once.
-		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, WorkUp, WorkDown };
+		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, Work };
 
 		using assets::ActionDuration;
 		using assets::ActionTarget;
@@ -26,7 +26,6 @@ namespace ecs {
 			std::string_view			file;
 			FactoryAction				action = FactoryAction::Count;
 			ActionDuration				duration = ActionDuration::Seconds;
-			Pays						pays = Pays::End;
 			std::optional<ActionTarget> on;
 			Performs					performs = Performs::Nothing;
 		};
@@ -66,20 +65,6 @@ namespace ecs {
 			 .file = "actions/carrying.xml",
 			 .action = FactoryAction::Deposit,
 			 .performs = Performs::Put},
-			{.id = "build",
-			 .factory = "Build",
-			 .file = "actions/making.xml",
-			 .action = FactoryAction::Build,
-			 .duration = ActionDuration::OpenEnded,
-			 .pays = Pays::Along,
-			 .performs = Performs::WorkUp},
-			{.id = "deconstruct",
-			 .factory = "Deconstruct",
-			 .file = "actions/making.xml",
-			 .action = FactoryAction::Deconstruct,
-			 .duration = ActionDuration::OpenEnded,
-			 .pays = Pays::Along,
-			 .performs = Performs::WorkDown},
 		}};
 
 		constexpr std::size_t factIndex(std::string_view name) {
@@ -150,8 +135,7 @@ namespace ecs {
 					return "craft";
 				case Performs::Install:
 					return "install";
-				case Performs::WorkUp:
-				case Performs::WorkDown:
+				case Performs::Work:
 					return "work";
 				case Performs::Nothing:
 					break;
@@ -175,8 +159,8 @@ namespace ecs {
 			if (std::holds_alternative<assets::InstallEffect>(row)) {
 				return Performs::Install;
 			}
-			if (const auto* work = std::get_if<assets::WorkEffect>(&row)) {
-				return work->direction == assets::WorkDirection::Down ? Performs::WorkDown : Performs::WorkUp;
+			if (std::holds_alternative<assets::WorkEffect>(row)) {
+				return Performs::Work;
 			}
 			return Performs::Nothing;
 		}
@@ -184,7 +168,7 @@ namespace ecs {
 		/// A row that can take nothing, which stops the rows after it and leaves the action unfinished.
 		[[nodiscard]] bool canFail(const assets::EffectRow& row) {
 			const Performs performs = performedBy(row);
-			return performs != Performs::Nothing && performs != Performs::WorkUp && performs != Performs::WorkDown;
+			return performs != Performs::Nothing && performs != Performs::Work;
 		}
 
 		[[nodiscard]] std::string whereOf(const assets::ActionEntry& entry) {
@@ -405,11 +389,8 @@ namespace ecs {
 				if (entry.duration != expected.duration) {
 					// An open-ended entry pays along by definition; the duration is the one fault.
 					refuse("takes " + std::string(durationName(expected.duration)) + " in the sim's " + factory + " action");
-				} else if (entry.pays != expected.pays && !engineRefusesAlong(entry)) {
-					refuse(
-						expected.pays == Pays::End ? "pays must be end; the sim's " + factory + " action pays when it completes"
-												   : "pays must be along; the sim's " + factory + " action advances its work as it goes"
-					);
+				} else if (entry.pays != Pays::End && !engineRefusesAlong(entry)) {
+					refuse("pays must be end; the sim's " + factory + " action pays when it completes");
 				}
 				if (entry.asleep) {
 					refuse("asleep must be left out; the sim's " + factory + " action is not sleep");

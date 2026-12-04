@@ -155,7 +155,10 @@ namespace ecs {
 		} else if (puts) {
 			built = buildPut(actor, step, target, started);
 		} else if (works) {
-			built = buildWork(actor, target, started);
+			const DoStart work = buildWork(actor, target, started);
+			if (work != DoStart::Started) {
+				return work;
+			}
 		} else if (crafts) {
 			built = buildCraft(target, started);
 		} else if (installs) {
@@ -192,8 +195,9 @@ namespace ecs {
 		}
 
 		// The goods already carried beyond what the chain was handed and has taken: the take is done as having lifted them,
-		// before anything about the source is asked.
-		if (progress.goal.rootGoalId != 0 && target.item != 0) {
+		// before anything about the source is asked. A chain whose goal wants no item (a site clear) carries nothing toward
+		// it, so whatever it holds is never its take.
+		if (progress.goal.rootGoalId != 0 && progress.goal.item != 0 && target.item != 0) {
 			const uint32_t taken = progress.takenItem == target.item ? progress.takenQuantity : 0U;
 			const uint32_t carried = carriedForChain(actor, target.item);
 			if (carried > progress.goal.cargo + taken) {
@@ -326,12 +330,17 @@ namespace ecs {
 		return true;
 	}
 
-	bool ActionSystem::buildWork(const ChainActor& actor, const ChainTarget& target, Action& started) {
-		const auto* blueprint = target.entity != kInvalidEntity ? world->getComponent<StructureBlueprint>(target.entity) : nullptr;
+	ActionSystem::DoStart ActionSystem::buildWork(const ChainActor& actor, const ChainTarget& target, Action& started) {
+		const bool	alive = target.entity != kInvalidEntity && world->isAlive(target.entity);
+		const auto* blueprint = alive ? world->getComponent<StructureBlueprint>(target.entity) : nullptr;
 		const auto& work = std::get<WorkRow>(started.values->effects[started.values->boundRow]);
 		if (blueprint == nullptr || !workMayStart(work, *blueprint)) {
 			LOG_DEBUG(Engine, "[Chain] Its work's target is no blueprint it may work");
-			return false;
+			return DoStart::Ended;
+		}
+		if (builderSpotLeft(*world, constructionWorld, actor.task)) {
+			LOG_DEBUG(Engine, "[Chain] The builder spot it works from has left where it stands");
+			return DoStart::Ended;
 		}
 		ProgressEffect progressEffect;
 		progressEffect.targetEntityId = static_cast<uint64_t>(target.entity);
@@ -339,7 +348,7 @@ namespace ecs {
 			progressEffect.skillLevel = skills->getLevel(work.skill);
 		}
 		started.effect = progressEffect;
-		return true;
+		return DoStart::Started;
 	}
 
 	bool ActionSystem::buildCraft(const ChainTarget& target, Action& started) {

@@ -220,7 +220,52 @@ namespace ecs {
 			}
 		}
 
+		/// Whether `chain`, or a chain it runs or fetches with, has a `go`.
+		[[nodiscard]] bool walksWithin(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
+			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
+				return false;
+			}
+			return std::ranges::any_of(library.chains[chain.index].steps, [&](const assets::ChainStep& step) {
+				const assets::EntryHandle<assets::ChainEntry> inner = nested(step);
+				return std::holds_alternative<assets::GoStep>(step.step) ||
+					   (inner.valid() && walksWithin(library, inner, static_cast<uint8_t>(depth + 1)));
+			});
+		}
+
+		[[nodiscard]] std::optional<ActingStep>
+		actingStepWithin(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain, uint8_t depth) {
+			if (!chain.valid() || depth >= ChainProgress::kMaxDepth) {
+				return std::nullopt;
+			}
+			std::optional<assets::StepTarget> walked;
+			for (const assets::ChainStep& step : library.chains[chain.index].steps) {
+				std::optional<ActingStep> found;
+				if (const auto* go = std::get_if<assets::GoStep>(&step.step)) {
+					walked = go->to;
+				} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
+					if (!library.actions[doStep->action.handle.index].group) {
+						found = ActingStep{.action = doStep->action.handle, .on = doStep->on ? doStep->on : walked};
+					}
+				} else if (const assets::EntryHandle<assets::ChainEntry> inner = nested(step); inner.valid()) {
+					found = actingStepWithin(library, inner, static_cast<uint8_t>(depth + 1));
+					// A `go` in a chain it runs (or a `have` may run) moves what a later `do` with no `on` acts on, to
+					// whatever that walk reached: no option target the decision can name.
+					if (!found.has_value() && walksWithin(library, inner, static_cast<uint8_t>(depth + 1))) {
+						walked.reset();
+					}
+				}
+				if (found.has_value()) {
+					return found;
+				}
+			}
+			return std::nullopt;
+		}
+
 	} // namespace
+
+	std::optional<ActingStep> actingStepOf(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain) {
+		return actingStepWithin(library, chain, 0);
+	}
 
 	ChainEntriesLoad resolveChainEntries(const assets::EntryLibrary& library, const ActionEntries& actions, const ThoughtTypes* thoughts) {
 		ChainEntriesLoad	  load;
@@ -258,6 +303,20 @@ namespace ecs {
 			}
 			checkNesting(library, {static_cast<uint32_t>(&chain - library.chains.data())}, running, load.errors, chain);
 			running.clear();
+		}
+		// The decision reads a `<work>`'s guards on the option target it acts on before offering it; one acting on nothing
+		// the option names would be offered, started, and ended at every decision.
+		for (const assets::WorkEntry& work : library.work) {
+			const std::optional<ActingStep> acting = actingStepOf(library, work.chain.handle);
+			if (!acting.has_value() || (targetDataOf(actions.of(acting->action)) & dataBit(TargetData::Work)) == 0) {
+				continue;
+			}
+			if (!acting->on.has_value() || *acting->on == assets::StepTarget::Source) {
+				load.errors.push_back(
+					work.file + ": <work id=\"" + std::string(shortOf(work.id)) + "\"> performs \"" + library.actions[acting->action.index].id +
+					"\", a <work>, on no target its option names; it acts on its `target` or `destination` (an `on`, or a <go> to one before it with no walk between)"
+				);
+			}
 		}
 		return load;
 	}

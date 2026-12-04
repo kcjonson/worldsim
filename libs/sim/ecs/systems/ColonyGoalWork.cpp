@@ -17,8 +17,8 @@ namespace ecs {
 		const auto addWorker = [](std::unordered_map<uint64_t, std::vector<EntityID>>& byKey, uint64_t key, EntityID colonist) {
 			byKey[key].push_back(colonist);
 		};
-		// A task or an option that works an entity (a station, a site, a structure being torn down) serves the
-		// goal of its own type whose destination that is: its worker, or an offer toward it.
+		// A craft task or option serves the Craft goal whose destination is its station: its worker, or an offer
+		// toward it.
 		const auto goalWorking = [](uint64_t entity, GoalType type) -> uint64_t {
 			const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(static_cast<EntityID>(entity));
 			return goal != nullptr && goal->type == type ? goal->id : 0U;
@@ -30,12 +30,6 @@ namespace ecs {
 					break;
 				case TaskType::Haul:
 					addWorker(workersByGoal, task.haulGoalId, colonist);
-					break;
-				case TaskType::Build:
-					addWorker(workersByGoal, goalWorking(task.buildBlueprintEntityId, GoalType::Build), colonist);
-					break;
-				case TaskType::Deconstruct:
-					addWorker(workersByGoal, goalWorking(task.buildBlueprintEntityId, GoalType::Deconstruct), colonist);
 					break;
 				case TaskType::Craft:
 					addWorker(workersByGoal, goalWorking(task.targetStationId, GoalType::Craft), colonist);
@@ -68,12 +62,6 @@ namespace ecs {
 						break;
 					case TaskType::Harvest:
 						goal = option.harvestGoalId;
-						break;
-					case TaskType::Build:
-						goal = goalWorking(option.buildBlueprintEntityId, GoalType::Build);
-						break;
-					case TaskType::Deconstruct:
-						goal = goalWorking(option.buildBlueprintEntityId, GoalType::Deconstruct);
 						break;
 					case TaskType::Craft:
 						goal = goalWorking(option.stationEntityId, GoalType::Craft);

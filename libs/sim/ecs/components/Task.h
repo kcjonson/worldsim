@@ -228,8 +228,6 @@ enum class TaskType : uint8_t {
 	Harvest,	   // Harvesting resources: committed_work if serving a work order, else opportunistic_work
 	Craft,		   // Crafting at a station: committed_work
 	Haul,		   // Moving loose items to storage: committed_work if serving a work order, else opportunistic_work
-	Build,		   // Advancing construction on a blueprint: committed_work
-	Deconstruct,   // Tearing down a structure: committed_work
 	Chain		   // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
 };
 
@@ -328,15 +326,6 @@ struct Task {
 	/// further leg of a gathering turns it back (task-claims.md, Batching). A leg a landed cut or pickup
 	/// just became is not chosen until the decision that follows keeps it.
 	bool deliveryChosen = false;
-
-	/// For Build/Deconstruct tasks: the blueprint entity whose StructureBlueprint is
-	/// advanced. The target position (build work slot) is carried in targetPosition.
-	uint64_t buildBlueprintEntityId = 0;
-
-	/// For a Build task on a foundation: the index of the builder spot it holds (GoalTask::builderSpots),
-	/// claimed as that numbered slot on the blueprint while the task lives. kAnySlot for a structure with
-	/// no spots (a wall, an opening) and for every other task.
-	uint16_t builderSlot = kAnySlot;
 
 	/// Step within a haul's two legs (pickup then deposit): 0 on the first leg, 1 once the goods are in hand. A mid-chain provisioning task is classified on
 	/// committed_work in the (tier, score) arbitration (see colonist-task-arbitration.md).
@@ -510,8 +499,6 @@ struct Task {
 		haulTargetPosition = glm::vec2{0.0F, 0.0F};
 		haulFromInventory = false;
 		deliveryChosen = false;
-		buildBlueprintEntityId = 0;
-		builderSlot = kAnySlot;
 		chainStep = 0;
 		chain = ChainProgress{};
 		boundForSleep = false;

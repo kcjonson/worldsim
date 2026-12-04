@@ -101,6 +101,7 @@ namespace world_sim {
 		int							  pointCount = 0;
 		float areaSquareMeters = 0.0F; // the shape's area: the closed polygon (0 until >= 3 pts), the pending rectangle, Modify's outline
 		float areaDeltaSquareMeters = 0.0F;		  // Modify: the outline the commit would leave minus the target's current area
+		std::string modifyTakes;				  // Modify: what the cut the click would commit cancels (cutTakesText), empty when nothing
 		bool		valid = true;				  // current cursor placement / shape validity
 		std::string message;					  // validity reason (empty when valid)
 		std::string material;					  // active material name
@@ -170,13 +171,15 @@ namespace world_sim {
 
 		/// Result of a foundation Modify commit, from the tool or the dev verb.
 		/// `extension` is the new extension blueprint's id for an addition to a Built
-		/// foundation (0 otherwise); `entity` is the blueprint entity that now carries
-		/// the work (the resized target, or the extension).
+		/// foundation (0 otherwise); `removal` is the pending removal's id for a cut on a
+		/// Built foundation (0 otherwise); `entity` is the entity that now carries the
+		/// work (the resized target, the extension, or the removal order).
 		struct FoundationModifyOutcome {
 			bool							   ok = false;
 			std::string						   reason; // empty when ok
 			construction::FoundationId		   target = construction::kInvalidFoundation;
 			construction::FoundationId		   extension = construction::kInvalidFoundation;
+			construction::RemovalId			   removal = construction::kInvalidRemoval;
 			ecs::EntityID					   entity = ecs::kInvalidEntity;
 			float							   areaSquareMeters = 0.0F; // the target's outline once the commit lands
 		};
@@ -426,6 +429,7 @@ namespace world_sim {
 		struct DevWallCommit {
 			int committed = 0;
 			int skippedOnOpening = 0;
+			int skippedOnRemoval = 0; // spans on a part being removed, or splitting a wall marked for demolition
 		};
 
 		/// Commit a wall chain straight to the topology, bypassing the draw tool and
@@ -460,10 +464,11 @@ namespace world_sim {
 
 		/// Validate and apply the finished Modify chain `chain` (world meters, both ends on
 		/// `target`'s outline) as an addition, or with `subtract` a cut. The one Modify
-		/// path: the tool's commit and /api/dev/foundation-modify both land here. An
-		/// editable blueprint is reshaped in place (manifest + work resized, back to
-		/// Clearing); an addition to a Built foundation commits an extension blueprint that
-		/// merges once built.
+		/// path: the tool's commit and /api/dev/foundation-modify both land here. A
+		/// blueprint is reshaped in place (resizeBlueprintEntity), a cut cancelling the
+		/// wall blueprints it takes; an addition to a Built foundation commits an extension
+		/// blueprint that merges once built; a cut on a Built foundation places a pending
+		/// removal order (spawnRemovalOrder) and takes its walls down (takeDownWalls).
 		FoundationModifyOutcome applyModify(construction::FoundationId target, const std::vector<Foundation::Vec2>& chain, bool subtract);
 
 		/// Merge a just-Built extension into its target: the topology union, and the
@@ -471,6 +476,26 @@ namespace world_sim {
 		/// re-centers on the merged outline. Returns the extension's entity for the
 		/// caller to despawn (deferred), or kInvalidEntity when the merge is refused.
 		ecs::EntityID mergeExtension(construction::FoundationId extension);
+
+		/// Materials by defName and quantity.
+		using Manifest = std::vector<std::pair<std::string, uint32_t>>;
+
+		/// A removal order's floor work is done: the target's outline becomes the one the cut left,
+		/// and the target entity keeps the manifest, work, and HP of what is left (the order took the
+		/// rest) and re-centers on it. Returns the salvage for the caller to drop, the whole floor's
+		/// salvage less what is left's, so the two refunds sum to the whole's; the caller then
+		/// despawns the order (deferred). Nothing, with the record untouched, when the removal is
+		/// unknown or a wall stands over the part again, which sends the order back to waiting with its
+		/// work to do again; the caller then keeps the order.
+		std::optional<Manifest> completeRemoval(construction::RemovalId removal);
+
+		/// Cancel the removal pending on `target` outright, with its foundation left whole: the
+		/// record dropped and the order's goals with it, and the order emptied of its share and its
+		/// work so nothing finishes or salvages it before it is destroyed. Not a cancelled blueprint:
+		/// the order holds a share of the target's materials, not deliveries of its own, so nothing
+		/// drops and the target keeps its whole manifest. Returns the order's entity for the caller to
+		/// despawn (deferred), or kInvalidEntity when none is pending.
+		ecs::EntityID cancelRemoval(construction::FoundationId target);
 
 		/// Foundation `id`'s ECS mirror blueprint (deliveries, work, demolish order),
 		/// or nullptr when it has no live entity. Modify's validator reads it.
@@ -700,11 +725,31 @@ namespace world_sim {
 		/// outline), toast the outcome, and clear the points (the tool stays on).
 		void commitModify();
 
-		/// Re-size the mirror entity of a blueprint reshaped in place to its new ring:
-		/// manifest, work, HP, and position, back to Clearing (the new footprint may
-		/// cover blockers the old one didn't), with its goal tree dropped for the next
-		/// construction tick to rebuild from the new footprint.
-		void resizeBlueprintEntity(construction::FoundationId id);
+		/// Re-size the mirror entity of a blueprint reshaped in place by `result` from `areaBefore`
+		/// square metres to its new ring: manifest, HP, and position, its goal tree following the new
+		/// footprint in place (ConstructionSystem::followReshapedFoundation). An addition goes back to
+		/// Clearing (the added ground may hold blockers). A cut keeps its phase for the construction
+		/// tick to re-decide, drops the materials beyond the smaller manifest on the ground it freed,
+		/// and keeps the share of the work done that the area it keeps holds.
+		void resizeBlueprintEntity(construction::FoundationId id, float areaBefore, const construction::FoundationModifyResult& result);
+
+		/// Take down the walls a cut takes (result.takenWalls), blueprint and built cuts alike: a built
+		/// wall is marked for demolition (its openings follow through the demolition path), and a wall
+		/// blueprint or a wall still being built is cancelled now, in the commit's frame, with the
+		/// openings on it, through ConstructionSystem::cancelBlueprint: a construction tick later would
+		/// leave a wall outside its host until then.
+		void takeDownWalls(const construction::FoundationModifyResult& result);
+
+		/// Spawn the entity of removal `removal` on its Built foundation: at a point inside the
+		/// part, demolishing, Complete, its work and materials the target's less what the outline the
+		/// cut leaves would need (sizeFoundation), so the remainder keeps exactly its own share.
+		ecs::EntityID spawnRemovalOrder(construction::RemovalId removal);
+
+		/// Whether the span `start`->`end` (world meters) would split a wall of `world` marked for
+		/// demolition, an end landing on its interior. The split halves would come back unmarked with
+		/// full work, so such a join is refused ("the wall is being demolished").
+		[[nodiscard]] bool
+		spanSplitsDemolishingWall(const construction::ConstructionWorld& world, Foundation::Vec2 start, Foundation::Vec2 end) const;
 
 		// --- Wall tool ---
 
@@ -716,6 +761,8 @@ namespace world_sim {
 		/// Resolve the active thickness preset for the active material, or nullptr if
 		/// the material has no wall presets (the wall tool can't commit then).
 		[[nodiscard]] const assets::ThicknessPreset* activePreset() const;
+		/// The placed item index (installed items and pending install targets), or null with no placed item system.
+		[[nodiscard]] const ecs::PlacedItemIndex* placedItems() const;
 		/// Whether the last segment of `chain`, a wall of `preset`, would meet a placed item's body or clearance, installed
 		/// or pending, anywhere in its outline as the offsetter resolves it among the walls of `world` and the chain's
 		/// earlier segments (construction::drawnWallOutline, rotatable-placed-items 13). False with no placed item index.
@@ -757,7 +804,7 @@ namespace world_sim {
 		void handleOpeningMove(Foundation::Vec2 world);
 
 		/// Whether the wall segment's blueprint is marked for demolition (it takes no new opening).
-		[[nodiscard]] bool openingHostIsDemolishing(construction::SegmentId segment) const;
+		[[nodiscard]] bool wallIsDemolishing(construction::SegmentId segment) const;
 
 		/// Click handling for the opening tool: commit the opening at the current snap if
 		/// valid, spawn its blueprint entity, and stay in the tool. Returns whether the

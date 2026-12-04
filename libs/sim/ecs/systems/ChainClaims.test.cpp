@@ -3,24 +3,8 @@
 // test drives the two systems one at a time, so it can read the claims between stages; every AI
 // update here also runs the development-build validator, which aborts on a violation.
 
-#include "AIDecisionSystem.h"
-#include "ShippedPriorityConfig.test.h"
-#include "ActionSystem.h"
-#include "BuildGoalSystem.h"
 #include "ChainClaims.h"
-#include "ChainWiring.test.h"
-#include "CollisionSystem.h"
 #include "../ColonyMembership.h"
-#include "ColonyGoalWork.h"
-#include "CraftingGoalSystem.h"
-#include "FootprintRectangle.test.h"
-#include "MovementSystem.h"
-#include "NavigationSystem.h"
-#include "WallCollisionSystem.h"
-#include "PhysicsSystem.h"
-#include "PlacedNothing.test.h"
-#include "StorageGoalSystem.h"
-#include "TimeSystem.h"
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
@@ -41,10 +25,27 @@
 #include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/StorageConfiguration.h"
+#include "../components/Structure.h"
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
 #include "../components/WorkQueue.h"
+#include "AIDecisionSystem.h"
+#include "ActionSystem.h"
+#include "BuildGoalSystem.h"
+#include "ChainWiring.test.h"
+#include "CollisionSystem.h"
+#include "ColonyGoalWork.h"
+#include "CraftingGoalSystem.h"
+#include "FootprintRectangle.test.h"
+#include "MovementSystem.h"
+#include "NavigationSystem.h"
+#include "PhysicsSystem.h"
+#include "PlacedNothing.test.h"
+#include "ShippedPriorityConfig.test.h"
+#include "StorageGoalSystem.h"
+#include "TimeSystem.h"
+#include "WallCollisionSystem.h"
 #include "assets/AssetRegistry.h"
 #include "assets/ConstructionRegistry.h"
 #include "assets/PriorityConfig.h"
@@ -321,13 +322,35 @@ namespace ecs::test {
 			return nullptr;
 		}
 
-		/// Whether the colonist's trace holds a Build option of any status on `blueprint`.
+		/// The first build option (the shipped `build` work entry's) in the colonist's trace of this status, or nullptr.
+		const EvaluatedOption* buildOptionOf(EntityID colonist, OptionStatus status) const {
+			const auto build = ecs::testing::shippedEntries().findChain("build");
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				if (option.taskType == TaskType::Chain && option.chain == build && option.status == status) {
+					return &option;
+				}
+			}
+			return nullptr;
+		}
+
+		/// Whether the colonist's trace holds a build option of any status on `blueprint`.
 		bool offersBuildOf(EntityID colonist, EntityID blueprint) const {
+			const auto	build = ecs::testing::shippedEntries().findChain("build");
 			const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
 			return std::any_of(options.begin(), options.end(), [&](const EvaluatedOption& option) {
-				return option.taskType == TaskType::Build && option.buildBlueprintEntityId == blueprint;
+				const GoalTask* goal = option.chainGoalId != 0 ? GoalTaskRegistry::Get().getGoal(option.chainGoalId) : nullptr;
+				return option.taskType == TaskType::Chain && option.chain == build && goal != nullptr && goal->destinationEntity == blueprint;
 			});
 		}
+
+		/// The builder spot the colonist's build holds, by its index; kAnySlot for a build that holds none, or no build.
+		uint16_t spotOf(EntityID colonist) {
+			const ChainTarget& source = getTask(colonist)->chain.source;
+			return running(colonist, "build") && source.claimKind == assets::ClaimKind::Slot ? static_cast<uint16_t>(source.key) : kAnySlot;
+		}
+
+		/// The blueprint the colonist's build works on; kInvalidEntity for no build.
+		EntityID buildingOf(EntityID colonist) { return running(colonist, "build") ? getTask(colonist)->chain.destination.entity : kInvalidEntity; }
 
 		size_t indexedClaimsOf(EntityID colonist) const {
 			size_t count = 0;
@@ -579,7 +602,7 @@ namespace ecs::test {
 
 		decide(colonist);
 		const Task& task = *getTask(colonist);
-		ASSERT_EQ(task.type, TaskType::Harvest);
+		ASSERT_TRUE(running(colonist, "clear_site"));
 		ASSERT_EQ(task.claims.size(), 1);
 		EXPECT_EQ(task.claims[0].kind(), ClaimKind::Use);
 	}
@@ -3295,7 +3318,7 @@ namespace ecs::test {
 		bool clearTookTheGoods = false;
 		ASSERT_TRUE(run([&] {
 			const Task& task = *getTask(colonist);
-			if (!cleared && task.type == TaskType::Harvest && task.harvestGoalId == clearGoal) {
+			if (!cleared && running(colonist, "clear_site") && task.chain.goal.goalId == clearGoal) {
 				cleared = true;
 				clearTookTheGoods = task.instanceId == gathering || claimOf(task, ClaimKind::Inbound).has_value();
 			}
@@ -3800,17 +3823,17 @@ namespace ecs::test {
 		std::array<EntityID, 3> holders{kInvalidEntity, kInvalidEntity, kInvalidEntity};
 		for (const EntityID colonist : {colonists[0], colonists[1], colonists[2]}) {
 			const Task& task = *getTask(colonist);
-			ASSERT_EQ(task.type, TaskType::Build) << "colonist " << colonist;
-			ASSERT_LT(task.builderSlot, spots.size());
-			EXPECT_EQ(holders[task.builderSlot], kInvalidEntity) << "two builders on spot " << task.builderSlot;
-			holders[task.builderSlot] = colonist;
-			EXPECT_EQ(task.targetPosition, spots[task.builderSlot]) << "no mesh: he works from the spot itself";
-			EXPECT_EQ(spotHolder(site.blueprint, task.builderSlot), colonist);
+			ASSERT_TRUE(running(colonist, "build")) << "colonist " << colonist;
+			ASSERT_LT(spotOf(colonist), spots.size());
+			EXPECT_EQ(holders[spotOf(colonist)], kInvalidEntity) << "two builders on spot " << spotOf(colonist);
+			holders[spotOf(colonist)] = colonist;
+			EXPECT_EQ(task.targetPosition, spots[spotOf(colonist)]) << "no mesh: he works from the spot itself";
+			EXPECT_EQ(spotHolder(site.blueprint, spotOf(colonist)), colonist);
 		}
-		EXPECT_EQ(getTask(colonists[0])->builderSlot, 1U) << "the nearest spot to the first to decide";
+		EXPECT_EQ(spotOf(colonists[0]), 1U) << "the nearest spot to the first to decide";
 
-		EXPECT_NE(getTask(colonists[3])->type, TaskType::Build);
-		const EvaluatedOption* reserved = optionOf(colonists[3], TaskType::Build, OptionStatus::Reserved);
+		EXPECT_FALSE(running(colonists[3], "build"));
+		const EvaluatedOption* reserved = buildOptionOf(colonists[3], OptionStatus::Reserved);
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_NE(std::find(holders.begin(), holders.end(), reserved->reservedBy), holders.end());
 	}
@@ -3822,13 +3845,13 @@ namespace ecs::test {
 		const Site					 site = buildSite({0.0F, 6.0F}, spots);
 		const EntityID				 builder = createColonist({-1.0F, 0.0F});
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
-		ASSERT_EQ(getTask(builder)->builderSlot, 0U);
+		ASSERT_TRUE(running(builder, "build"));
+		ASSERT_EQ(spotOf(builder), 0U);
 		const uint64_t instance = getTask(builder)->instanceId;
 
 		world->getComponent<Position>(builder)->value = {2.0F, 5.0F};
 		decide(builder);
-		EXPECT_EQ(getTask(builder)->builderSlot, 0U);
+		EXPECT_EQ(spotOf(builder), 0U);
 		EXPECT_EQ(getTask(builder)->instanceId, instance) << "kept as the same task";
 		EXPECT_EQ(getTask(builder)->targetPosition, spots[0]);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), builder);
@@ -3843,9 +3866,9 @@ namespace ecs::test {
 		const EntityID	builder = createColonist({0.0F, 0.0F});
 		const EntityID	waiting = createColonist({0.5F, 0.0F});
 		decideAll({builder, waiting});
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
-		ASSERT_NE(getTask(waiting)->type, TaskType::Build);
-		const EvaluatedOption* reserved = optionOf(waiting, TaskType::Build, OptionStatus::Reserved);
+		ASSERT_TRUE(running(builder, "build"));
+		ASSERT_FALSE(running(waiting, "build"));
+		const EvaluatedOption* reserved = buildOptionOf(waiting, OptionStatus::Reserved);
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_EQ(reserved->reservedBy, builder);
 
@@ -3854,8 +3877,8 @@ namespace ecs::test {
 		world->getComponent<NeedsComponent>(builder)->get(NeedType::Hunger).value = 5.0F;
 		decideAll({builder, waiting});
 		ASSERT_TRUE(running(builder, "human/fetch_food"));
-		ASSERT_EQ(getTask(waiting)->type, TaskType::Build);
-		EXPECT_EQ(getTask(waiting)->builderSlot, 0U);
+		ASSERT_TRUE(running(waiting, "build"));
+		EXPECT_EQ(spotOf(waiting), 0U);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), waiting);
 	}
 
@@ -3868,8 +3891,8 @@ namespace ecs::test {
 		const EntityID second = createColonist({0.5F, 0.0F});
 		decideAll({first, second});
 		for (const EntityID colonist : {first, second}) {
-			ASSERT_EQ(getTask(colonist)->type, TaskType::Build);
-			EXPECT_EQ(getTask(colonist)->builderSlot, kAnySlot);
+			ASSERT_TRUE(running(colonist, "build"));
+			EXPECT_EQ(spotOf(colonist), kAnySlot);
 			EXPECT_EQ(getTask(colonist)->targetPosition, centre);
 			EXPECT_EQ(indexedClaimsOf(colonist), 0U);
 		}
@@ -3883,17 +3906,271 @@ namespace ecs::test {
 		const Site					 site = buildSite({0.0F, 6.0F}, spots);
 		const EntityID				 builder = createColonist({4.0F, 0.0F});
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->builderSlot, 2U);
+		ASSERT_EQ(spotOf(builder), 2U);
 		const uint64_t instance = getTask(builder)->instanceId;
 
 		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = {{4.2F, 6.0F}};
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
-		EXPECT_EQ(getTask(builder)->builderSlot, 0U);
+		ASSERT_TRUE(running(builder, "build"));
+		EXPECT_EQ(spotOf(builder), 0U);
 		EXPECT_NE(getTask(builder)->instanceId, instance) << "a fresh pick, not the same task";
 		EXPECT_EQ(getTask(builder)->targetPosition, glm::vec2(4.2F, 6.0F));
 		EXPECT_EQ(spotHolder(site.blueprint, 0), builder);
 		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity);
+	}
+
+	// Three builders on a foundation's three spots, then a cut leaves a smaller floor whose umbrella, kept,
+	// takes two spots on what is left (ConstructionSystem::followReshapedFoundation), the old east spot on
+	// the part cut away. At their next decisions no spot has two builders, each builder works from a spot
+	// of the new ring, the one whose index the ring no longer has holds no spot and sees the Build taken,
+	// and nobody is left working toward the ground the cut took.
+	TEST_F(ChainClaimsTest, BuildersOfAFoundationCutSmallerEachTakeASpotOfWhatIsLeft) {
+		const std::vector<glm::vec2>  spots{{-2.0F, 6.0F}, {0.0F, 6.0F}, {4.0F, 6.0F}};
+		const Site					  site = buildSite({0.0F, 6.0F}, spots);
+		const std::array<EntityID, 3> builders{createColonist({-2.0F, 0.0F}), createColonist({0.0F, 0.0F}), createColonist({4.0F, 0.0F})};
+		decideAll({builders[0], builders[1], builders[2]});
+		for (const EntityID builder : builders) {
+			ASSERT_TRUE(running(builder, "build"));
+		}
+		ASSERT_EQ(spotOf(builders[2]), 2U) << "on the east spot, which the cut takes";
+
+		const std::vector<glm::vec2> left{{-2.5F, 6.0F}, {0.5F, 6.0F}};
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = left;
+		for (int round = 0; round < 3; ++round) {
+			decideAll({builders[0], builders[1], builders[2]});
+		}
+
+		std::array<EntityID, 2> holders{kInvalidEntity, kInvalidEntity};
+		int						building = 0;
+		for (const EntityID builder : builders) {
+			if (!running(builder, "build")) {
+				EXPECT_EQ(indexedClaimsOf(builder), 0U) << "a builder with no spot holds no claim";
+				continue;
+			}
+			++building;
+			const uint16_t spot = spotOf(builder);
+			ASSERT_LT(spot, left.size()) << "builder " << builder;
+			EXPECT_EQ(holders[spot], kInvalidEntity) << "two builders on spot " << spot;
+			holders[spot] = builder;
+			EXPECT_EQ(getTask(builder)->targetPosition, left[spot]) << "he works from the spot's new place";
+			EXPECT_EQ(spotHolder(site.blueprint, spot), builder);
+		}
+		EXPECT_EQ(building, 2);
+		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity) << "no claim is left on the spot the cut took";
+	}
+
+	// Three builders at work on a foundation's three spots when a cut leaves two: spot 0 moves 3 cm, spot 1 moves
+	// 3 m, spot 2 is gone. The builder on spot 0 keeps working. The other two stop as their action next advances,
+	// their tasks end with their claims, and the work done stays on the site. Deciding again, the one on spot 1
+	// works from its new place, and the third, with no spot free, takes other work.
+	TEST_F(ChainClaimsTest, ABuilderWhoseSpotACutMovesAwayOrTakesStopsAndDecidesAgain) {
+		const std::vector<glm::vec2>  spots{{-2.0F, 6.0F}, {0.0F, 6.0F}, {4.0F, 6.0F}};
+		const Site					  site = buildSite({0.0F, 6.0F}, spots);
+		const std::array<EntityID, 3> builders{createColonist({-2.0F, 0.0F}), createColonist({0.0F, 0.0F}), createColonist({4.0F, 0.0F})};
+		decideAll({builders[0], builders[1], builders[2]});
+		for (std::size_t index = 0; index < builders.size(); ++index) {
+			Task& task = *getTask(builders[index]);
+			ASSERT_TRUE(running(builders[index], "build"));
+			ASSERT_EQ(spotOf(builders[index]), index);
+			world->getComponent<Position>(builders[index])->value = task.targetPosition;
+			task.state = TaskState::Arrived;
+		}
+		actions->update(0.25F);
+		actions->update(0.25F);
+		for (const EntityID builder : builders) {
+			ASSERT_TRUE(world->getComponent<Action>(builder)->isActive()) << "builder " << builder << " at work";
+		}
+		const float workBefore = world->getComponent<StructureBlueprint>(site.blueprint)->workDone;
+		ASSERT_GT(workBefore, 0.0F);
+
+		const std::vector<glm::vec2> left{{-2.03F, 6.0F}, {3.0F, 6.0F}};
+		GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = left;
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_TRUE(world->getComponent<Action>(builders[0])->isActive()) << "a spot moved 3 cm keeps its builder";
+		EXPECT_TRUE(running(builders[0], "build"));
+		for (const EntityID builder : {builders[1], builders[2]}) {
+			EXPECT_FALSE(world->getComponent<Action>(builder)->isActive()) << "builder " << builder;
+			EXPECT_FALSE(getTask(builder)->isActive()) << "builder " << builder << "'s task ends";
+		}
+		EXPECT_GE(world->getComponent<StructureBlueprint>(site.blueprint)->workDone, workBefore) << "no work done is lost";
+
+		decideAll({builders[0], builders[1], builders[2]});
+		EXPECT_EQ(spotOf(builders[0]), 0U);
+		ASSERT_TRUE(running(builders[1], "build"));
+		EXPECT_EQ(spotOf(builders[1]), 1U);
+		EXPECT_EQ(getTask(builders[1])->targetPosition, left[1]);
+		EXPECT_FALSE(running(builders[2], "build"));
+		EXPECT_NE(buildOptionOf(builders[2], OptionStatus::Reserved), nullptr) << "every spot left is held";
+		EXPECT_EQ(spotHolder(site.blueprint, 2), kInvalidEntity);
+	}
+
+	// A foundation with builder spots on a real floor, its builders at work, and the cut that leaves one spot.
+	class LoneBuilderSpotTest : public ChainClaimsTest {
+	  protected:
+		/// The site on `floor` (metres) with `spots`, its blueprint a foundation the topology holds.
+		Site floorSite(glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
+			const Site site = buildSite({(lowCorner.x + highCorner.x) / 2.0F, (lowCorner.y + highCorner.y) / 2.0F}, std::move(spots));
+			const auto committed = topology.commitFoundation(ring(lowCorner, highCorner), "Wood");
+			EXPECT_TRUE(committed.ok());
+			foundation = committed.id;
+			world->addComponent<Structure>(site.blueprint, Structure{StructureKind::Foundation, foundation});
+			world->getComponent<StructureBlueprint>(site.blueprint)->workTotal = 1.0e6F; // never finished here
+			actions->setConstructionWorld(&topology);
+			ai->setConstructionWorld(&topology);
+			return site;
+		}
+		static geometry::Ring ring(glm::vec2 lowCorner, glm::vec2 highCorner) {
+			const auto millimetres = [](float meters) {
+				return static_cast<std::int64_t>(std::lround(meters * 1000.0F));
+			};
+			return {
+				{millimetres(lowCorner.x), millimetres(lowCorner.y)},
+				{millimetres(highCorner.x), millimetres(lowCorner.y)},
+				{millimetres(highCorner.x), millimetres(highCorner.y)},
+				{millimetres(lowCorner.x), millimetres(highCorner.y)}
+			};
+		}
+		/// Each builder decides, takes the spot it is given, stands at it, and works a few ticks.
+		void startBuilding(std::initializer_list<EntityID> builders) {
+			decideAll(builders);
+			for (const EntityID builder : builders) {
+				Task& task = *getTask(builder);
+				ASSERT_TRUE(running(builder, "build"));
+				world->getComponent<Position>(builder)->value = task.targetPosition;
+				task.state = TaskState::Arrived;
+			}
+			actions->update(0.25F);
+			actions->update(0.25F);
+			for (const EntityID builder : builders) {
+				ASSERT_TRUE(world->getComponent<Action>(builder)->isActive());
+			}
+		}
+		/// The cut: the floor becomes `lowCorner` to `highCorner` and the umbrella takes `spots`, as
+		/// ConstructionSystem::followReshapedFoundation leaves it.
+		void cut(const Site& site, glm::vec2 lowCorner, glm::vec2 highCorner, std::vector<glm::vec2> spots) {
+			ASSERT_EQ(topology.reshapeFoundation(foundation, ring(lowCorner, highCorner)), construction::CommitStatus::Ok);
+			GoalTaskRegistry::Get().getGoalMutable(site.umbrella)->builderSpots = std::move(spots);
+		}
+		[[nodiscard]] bool working(EntityID builder) {
+			return world->getComponent<Action>(builder)->isActive() && running(builder, "build");
+		}
+
+		construction::ConstructionWorld topology;
+		construction::FoundationId		foundation = construction::kInvalidFoundation;
+	};
+
+	// Two builders, a cut that leaves one spot at the far end: the one whose index is gone stops, and so does
+	// the one keeping index 0, whose spot is now metres from where he stands, off the floor.
+	TEST_F(LoneBuilderSpotTest, ACutFromTwoSpotsToOneStopsTheBuilderLeftOffTheFloor) {
+		const Site	   site = floorSite({-4.0F, 4.0F}, {8.0F, 8.0F}, {{-2.0F, 6.0F}, {2.0F, 6.0F}});
+		const EntityID west = createColonist({-2.0F, 0.0F});
+		const EntityID east = createColonist({2.0F, 0.0F});
+		startBuilding({west, east});
+		ASSERT_EQ(spotOf(west), 0U);
+
+		cut(site, {4.0F, 4.0F}, {8.0F, 8.0F}, {{6.0F, 6.0F}});
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_FALSE(working(west)) << "index 0 kept, but he stands off the floor that is left";
+		EXPECT_FALSE(working(east)) << "index 1 is gone";
+	}
+
+	// One builder on a floor's lone spot; a cut moves the spot metres away and leaves him off the floor.
+	TEST_F(LoneBuilderSpotTest, ALoneSpotACutMovesFarStopsItsBuilder) {
+		const Site	   site = floorSite({-2.0F, 4.0F}, {8.0F, 8.0F}, {{0.0F, 6.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		startBuilding({builder});
+		cut(site, {4.0F, 4.0F}, {8.0F, 8.0F}, {{6.0F, 6.0F}});
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_FALSE(working(builder));
+		decide(builder);
+		ASSERT_TRUE(running(builder, "build"));
+		EXPECT_EQ(getTask(builder)->targetPosition, glm::vec2(6.0F, 6.0F)) << "he takes the spot where it now lies";
+	}
+
+	// A cut that moves a lone spot a few centimetres, the builder still on the floor: he keeps working.
+	TEST_F(LoneBuilderSpotTest, ALoneSpotACutBarelyMovesKeepsItsBuilder) {
+		const Site	   site = floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		startBuilding({builder});
+		// The floor's edge now runs 3 cm short of him, and his spot moves 1 m off where he stands.
+		cut(site, {-2.0F, 4.0F}, {-0.03F, 8.0F}, {{-1.0F, 6.0F}});
+		for (int tick = 0; tick < 8; ++tick) {
+			actions->update(0.25F);
+		}
+		EXPECT_TRUE(working(builder));
+	}
+
+	// The edge of the rule: a lone builder left 0.4 m off the floor's edge works on, and one left 0.6 m off it
+	// stops, half the minimum spot spacing (1 m) being the most a lone spot's stand point may lie off it.
+	TEST_F(LoneBuilderSpotTest, ALoneBuilderWorksOnUpToHalfTheSpotSpacingOffTheFloor) {
+		const Site	   site = floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 4.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		startBuilding({builder});
+		ASSERT_EQ(getTask(builder)->targetPosition, glm::vec2(0.0F, 4.0F)) << "he stands on the floor's south edge";
+
+		cut(site, {-2.0F, 4.4F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
+		for (int tick = 0; tick < 8; ++tick) {
+			actions->update(0.25F);
+		}
+		EXPECT_TRUE(working(builder)) << "0.4 m off the edge";
+
+		cut(site, {-2.0F, 4.6F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
+		actions->update(0.25F);
+		actions->update(0.25F);
+		EXPECT_FALSE(working(builder)) << "0.6 m off the edge";
+	}
+
+	// A lone spot whose only stand point lies 2 m off the floor is not offered, and the colonist, deciding and
+	// acting tick after tick, never starts a Build there: the selection takes no spot the build would end.
+	TEST_F(LoneBuilderSpotTest, ALoneSpotWithNoStandPointOnTheFloorIsNotOfferedAndNothingLoops) {
+		floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 10.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		int			   buildStarts = 0;
+		bool		   wasBuilding = false;
+		for (int tick = 0; tick < 60; ++tick) {
+			decide(colonist);
+			Task& task = *getTask(colonist);
+			if (task.isActive()) {
+				world->getComponent<Position>(colonist)->value = task.targetPosition;
+				task.state = TaskState::Arrived;
+			}
+			actions->update(0.25F);
+			const bool building = world->getComponent<Action>(colonist)->isActive() && running(colonist, "build");
+			if (building && !wasBuilding) {
+				++buildStarts;
+			}
+			wasBuilding = building;
+		}
+		EXPECT_EQ(buildStarts, 0);
+		EXPECT_EQ(buildOptionOf(colonist, OptionStatus::Selected), nullptr);
+	}
+
+	// Several spots keep the selection's slack, untouched by the lone spot's floor rule: a builder whose spot
+	// moves 1 m (under the 2 m slack of spots 4 m apart) works on, though he stands off the floor that is left.
+	TEST_F(LoneBuilderSpotTest, SeveralSpotsKeepTheSlackRule) {
+		const Site	   site = floorSite({-4.0F, 4.0F}, {4.0F, 8.0F}, {{-2.0F, 4.0F}, {2.0F, 4.0F}});
+		const EntityID builder = createColonist({-2.0F, 0.0F});
+		startBuilding({builder});
+		ASSERT_EQ(spotOf(builder), 0U);
+		cut(site, {-4.0F, 5.0F}, {4.0F, 8.0F}, {{-2.0F, 5.0F}, {2.0F, 5.0F}});
+		for (int tick = 0; tick < 8; ++tick) {
+			actions->update(0.25F);
+		}
+		EXPECT_TRUE(working(builder));
+	}
+
+	// A lone builder on a floor nobody cuts works on, tick after tick.
+	TEST_F(LoneBuilderSpotTest, ALoneBuilderOnAnUntouchedFloorKeepsWorking) {
+		floorSite({-2.0F, 4.0F}, {2.0F, 8.0F}, {{0.0F, 6.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		startBuilding({builder});
+		for (int tick = 0; tick < 200; ++tick) {
+			actions->update(0.25F);
+			ASSERT_TRUE(working(builder)) << "tick " << tick;
+		}
 	}
 
 	// A foundation ordered demolished while its builder works it, before ConstructionSystem's pass removes
@@ -3905,14 +4182,14 @@ namespace ecs::test {
 		const Site		site = buildSite({0.0F, 7.0F}, {spot});
 		const EntityID	builder = createColonist({0.0F, 0.0F});
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
+		ASSERT_TRUE(running(builder, "build"));
 		ASSERT_EQ(spotHolder(site.blueprint, 0), builder);
 		world->getComponent<Position>(builder)->value = spot;
 		getTask(builder)->state = TaskState::Arrived;
 		actions->update(0.25F);
 		actions->update(0.25F);
 		auto* blueprint = world->getComponent<StructureBlueprint>(site.blueprint);
-		ASSERT_EQ(world->getComponent<Action>(builder)->type, ActionType::Build);
+		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(builder), "build"));
 		ASSERT_GT(blueprint->workDone, 0.0F);
 
 		blueprint->demolishing = true;
@@ -3926,7 +4203,7 @@ namespace ecs::test {
 			world->update(0.016F);
 			EXPECT_FALSE(offersBuildOf(builder, site.blueprint)) << "update " << update;
 			const Task& task = *getTask(builder);
-			if (task.type == TaskType::Build) {
+			if (running(builder, "build")) {
 				EXPECT_EQ(buildEndedAt, -1) << "Build selected again at update " << update;
 				EXPECT_EQ(task.instanceId, buildInstance) << "update " << update;
 			} else {
@@ -3951,9 +4228,143 @@ namespace ecs::test {
 		decide(colonist);
 		EXPECT_FALSE(offersBuildOf(colonist, demolished.blueprint));
 		EXPECT_TRUE(offersBuildOf(colonist, standing.blueprint));
-		ASSERT_EQ(getTask(colonist)->type, TaskType::Build);
-		EXPECT_EQ(getTask(colonist)->buildBlueprintEntityId, standing.blueprint);
+		ASSERT_TRUE(running(colonist, "build"));
+		EXPECT_EQ(buildingOf(colonist), standing.blueprint);
 		EXPECT_EQ(spotHolder(demolished.blueprint, 0), kInvalidEntity);
+	}
+
+	// A builder still walking to a site when it is ordered demolished lets it go at his next decision, though its Build
+	// goal is still Available: no work is left to hold him to it, and his spot is free.
+	TEST_F(ChainClaimsTest, AWalkingBuilderLetsGoOfASiteOrderedDemolishedAtHisNextDecision) {
+		const Site	   site = buildSite({0.0F, 21.0F}, {{0.0F, 20.0F}});
+		const EntityID builder = createColonist({0.0F, 0.0F});
+		decide(builder);
+		ASSERT_TRUE(running(builder, "build"));
+		ASSERT_EQ(getTask(builder)->state, TaskState::Moving);
+		ASSERT_EQ(spotHolder(site.blueprint, 0), builder);
+
+		world->getComponent<StructureBlueprint>(site.blueprint)->demolishing = true;
+		decide(builder);
+		ASSERT_EQ(GoalTaskRegistry::Get().getGoal(site.umbrella)->status, GoalStatus::Available) << "still in the gap";
+		EXPECT_FALSE(running(builder, "build"));
+		EXPECT_EQ(spotHolder(site.blueprint, 0), kInvalidEntity);
+	}
+
+	// A build is committed work scored with the colonist's Construction skill and not raised by its goal's age, at the
+	// distance of the structure's own place, not of the spot he works it from; it reads "Building structure", and its
+	// card "Building".
+	TEST_F(ChainClaimsTest, ABuildIsCommittedWorkScoredBySkillNotAgeAtItsStructuresDistance) {
+		ai->update(600.0F); // the goals made next are ten minutes old to the decision
+		ASSERT_GT(assets::PriorityConfig::Get().calculateTaskAgeBonus(600.0F), 0) << "test setup: an aging option would rise";
+		buildSite({0.0F, 6.0F}, {{-2.0F, 6.0F}});
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Skills		   skills;
+		skills.setLevel("Construction", 5.0F);
+		world->addComponent<Skills>(colonist, skills);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "build"));
+		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+		ASSERT_NE(selected, nullptr);
+		EXPECT_EQ(selected->tier, assets::PriorityConfig::Get().decisionRungs().committedWork);
+		EXPECT_FLOAT_EQ(selected->skillLevel, 5.0F);
+		EXPECT_EQ(selected->skillBonus, 50);
+		EXPECT_EQ(selected->taskAgeBonus, 0);
+		EXPECT_FLOAT_EQ(selected->distanceToTarget, 6.0F) << "the structure's place, 6 m off, not the spot's 6.3 m";
+		EXPECT_EQ(describeOption(*world, *selected), "Building structure");
+		const std::string* card = ai->workCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Building");
+	}
+
+	// A foundation's spots read Reserved only while others hold every one of them, and the row names the holder of the
+	// first spot, not of the one nearest the colonist.
+	TEST_F(ChainClaimsTest, AFoundationsSpotsAllHeldReadReservedNamingTheFirstSpotsHolder) {
+		const std::vector<glm::vec2>  spots{{-2.0F, 6.0F}, {0.0F, 6.0F}, {2.0F, 6.0F}};
+		const Site					  site = buildSite({0.0F, 6.0F}, spots);
+		const std::array<EntityID, 3> builders{createColonist({0.0F, 0.0F}), createColonist({0.5F, 0.0F}), createColonist({-0.5F, 0.0F})};
+		decideAll({builders[0], builders[1], builders[2]});
+		ASSERT_EQ(spotHolder(site.blueprint, 1), builders[0]);
+		ASSERT_EQ(spotHolder(site.blueprint, 2), builders[1]);
+		ASSERT_EQ(spotHolder(site.blueprint, 0), builders[2]);
+
+		// As near the first's spot (1) as the second's (2): either could be named, and the first spot's holder is.
+		const EntityID late = createColonist({1.0F, 0.0F});
+		decide(late);
+		const EvaluatedOption* reserved = buildOptionOf(late, OptionStatus::Reserved);
+		ASSERT_NE(reserved, nullptr);
+		EXPECT_EQ(reserved->reservedBy, builders[2]);
+	}
+
+	// A structure ordered demolished with `workDone` of its work left to undo, and its Available Deconstruct goal (what
+	// ConstructionSystem emits once nothing stands on it).
+	EntityID teardownSite(glm::vec2 centre, float workDone, World& world) {
+		const EntityID blueprint = world.createEntity();
+		world.addComponent<Position>(blueprint, Position{centre});
+		StructureBlueprint structure;
+		structure.phase = StructureBlueprint::BuildPhase::Complete;
+		structure.workTotal = 50.0F;
+		structure.workDone = workDone;
+		structure.demolishing = true;
+		world.addComponent<StructureBlueprint>(blueprint, std::move(structure));
+		GoalTask teardown;
+		teardown.type = GoalType::Deconstruct;
+		teardown.owner = GoalOwner::ConstructionGoalSystem;
+		teardown.destinationEntity = blueprint;
+		teardown.destinationPosition = centre;
+		teardown.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(teardown));
+		return blueprint;
+	}
+
+	// A teardown is committed work scored with the colonist's Construction skill and not raised by its goal's age, read
+	// as "Deconstructing structure" with the card "Deconstructing", and takes no claim, so a second colonist takes the
+	// same structure down beside him.
+	TEST_F(ChainClaimsTest, ATeardownIsCommittedWorkScoredBySkillNotAgeAndTakesNoClaim) {
+		ai->update(600.0F); // the goals made next are ten minutes old to the decision
+		ASSERT_GT(assets::PriorityConfig::Get().calculateTaskAgeBonus(600.0F), 0) << "test setup: an aging option would rise";
+		const EntityID structure = teardownSite({0.0F, 6.0F}, 50.0F, *world);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		Skills		   skills;
+		skills.setLevel("Construction", 5.0F);
+		world->addComponent<Skills>(colonist, skills);
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity, structure);
+		const EvaluatedOption* selected = world->getComponent<DecisionTrace>(colonist)->getSelected();
+		ASSERT_NE(selected, nullptr);
+		EXPECT_EQ(selected->tier, assets::PriorityConfig::Get().decisionRungs().committedWork);
+		EXPECT_FLOAT_EQ(selected->skillLevel, 5.0F);
+		EXPECT_EQ(selected->skillBonus, 50);
+		EXPECT_EQ(selected->taskAgeBonus, 0);
+		EXPECT_EQ(describeOption(*world, *selected), "Deconstructing structure");
+		const std::string* card = ai->workCardOf(*getTask(colonist));
+		ASSERT_NE(card, nullptr);
+		EXPECT_EQ(*card, "Deconstructing");
+		EXPECT_EQ(indexedClaimsOf(colonist), 0U);
+
+		const EntityID second = createColonist({1.0F, 0.0F});
+		decide(second);
+		EXPECT_TRUE(running(second, "deconstruct")) << "nothing holds the structure";
+	}
+
+	// A structure with no work left to undo is offered nobody; a colonist arriving at one whose teardown another finished
+	// ends his chain and decides again at once, with no refusal.
+	TEST_F(ChainClaimsTest, ATeardownWithNoWorkLeftIsNotOfferedAndOneFinishedMeanwhileEndsAtOnce) {
+		const EntityID done = teardownSite({0.0F, 6.0F}, 0.0F, *world);
+		const EntityID colonist = createColonist({0.0F, 0.0F});
+		decide(colonist);
+		const auto&	   options = world->getComponent<DecisionTrace>(colonist)->options;
+		const auto	   teardown = ecs::testing::shippedEntries().findChain("deconstruct");
+		EXPECT_TRUE(std::ranges::none_of(options, [&](const EvaluatedOption& option) { return option.chain == teardown; }));
+		EXPECT_FALSE(running(colonist, "deconstruct"));
+		world->getComponent<StructureBlueprint>(done)->workDone = 20.0F;
+
+		decide(colonist);
+		ASSERT_TRUE(running(colonist, "deconstruct"));
+		world->getComponent<StructureBlueprint>(done)->workDone = 0.0F;
+		act(colonist, {0.0F, 6.0F});
+		EXPECT_FALSE(getTask(colonist)->isActive());
+		EXPECT_FALSE(getTask(colonist)->decideAtInterval) << "he decides again at once";
 	}
 
 	// A hungry colonist's food is held only by someone who will eat it. A bush a worker is cutting for a
@@ -5315,8 +5726,8 @@ namespace ecs::test {
 
 		const Site site = buildSite({1.0F, 2.0F}, spots);
 		decide(builder);
-		ASSERT_EQ(getTask(builder)->type, TaskType::Build);
-		EXPECT_EQ(getTask(builder)->builderSlot, 1U);
+		ASSERT_TRUE(running(builder, "build"));
+		EXPECT_EQ(spotOf(builder), 1U);
 		EXPECT_EQ(getTask(builder)->targetPosition, *standPoint);
 		EXPECT_EQ(spotHolder(site.blueprint, 1), builder);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), kInvalidEntity);
@@ -5358,15 +5769,61 @@ namespace ecs::test {
 		const Site site = buildSite({1.0F, 2.0F}, spots);
 		decideAll({first, second, narrow});
 		for (const EntityID colonist : {first, second, narrow}) {
-			ASSERT_EQ(getTask(colonist)->type, TaskType::Build) << "colonist " << colonist;
+			ASSERT_TRUE(running(colonist, "build")) << "colonist " << colonist;
 		}
-		EXPECT_EQ(getTask(first)->builderSlot, 1U);
+		EXPECT_EQ(spotOf(first), 1U);
 		EXPECT_EQ(getTask(first)->targetPosition, *nextStand);
-		EXPECT_EQ(getTask(second)->builderSlot, 2U);
+		EXPECT_EQ(spotOf(second), 2U);
 		EXPECT_EQ(getTask(second)->targetPosition, *farStand);
-		EXPECT_EQ(getTask(narrow)->builderSlot, 0U);
+		EXPECT_EQ(spotOf(narrow), 0U);
 		EXPECT_EQ(getTask(narrow)->targetPosition, *narrowStand);
 		EXPECT_EQ(spotHolder(site.blueprint, 0), narrow);
+	}
+
+	// The site above with its first spot on the wall: once a builder holds the other, a second of his radius finds one
+	// spot free but not serving him and the other held. That is no source for him, not Reserved: Reserved is every spot
+	// held by others.
+	TEST_F(ClaimsOnRealRoutesTest, AFreeSpotThatDoesNotServeHimMakesTheBuildNoSourceNotReserved) {
+		const auto wall =
+			construction.commitSegment({1000, 0}, {3000, 0}, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+		ASSERT_TRUE(wall.ok());
+		for (const auto id : wall.createdSegments) {
+			construction.setSegmentState(id, construction::FoundationState::Built);
+		}
+		const EntityID first = createColonist({0.0F, -3.0F});
+		const EntityID second = createColonist({-0.5F, -3.0F});
+		nav->finishPendingBuilds();
+		world->update(kTick);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+
+		const Site site = buildSite({1.0F, 2.0F}, {{2.0F, 0.0F}, {2.0F, 0.7F}});
+		decideAll({first, second});
+		ASSERT_EQ(spotHolder(site.blueprint, 1), first);
+		EXPECT_FALSE(running(second, "build"));
+		EXPECT_NE(buildOptionOf(second, OptionStatus::NoSource), nullptr);
+		EXPECT_EQ(buildOptionOf(second, OptionStatus::Reserved), nullptr);
+	}
+
+	// A foundation whose own place holds a route verdict of his, its one spot clear of any: he works it from the spot.
+	// The place itself is never walked to, so it is not tested.
+	TEST_F(ClaimsOnRealRoutesTest, ASiteWhosePlaceHeCannotReachIsBuiltFromASpotHeCan) {
+		const EntityID builder = createColonist({0.0F, -3.0F});
+		nav->finishPendingBuilds();
+		world->update(kTick);
+		nav->finishPendingBuilds();
+		ASSERT_TRUE(nav->hasMesh());
+		const glm::vec2 centre{6.0F, 0.0F};
+		world->getComponent<SourceReachMemo>(builder)->recordVerdict(
+			hashWorldEntity(centre, 0),
+			{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = world->getComponent<Memory>(builder)->beliefVersion}, 0
+		);
+
+		const Site site = buildSite(centre, {{4.0F, 0.0F}});
+		decide(builder);
+		ASSERT_TRUE(running(builder, "build"));
+		EXPECT_EQ(spotOf(builder), 0U);
+		EXPECT_EQ(spotHolder(site.blueprint, 0), builder);
 	}
 
 	// A hungry colonist in a walled room knows three berry piles; the nearest lies in the room's inner corner, closer

@@ -3,6 +3,7 @@
 // bound, phase transition to Complete, progress() reflection, and the completion callbacks.
 
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 
 #include "../ColonyMembership.h"
 #include "../ShippedConfig.test.h"
@@ -65,37 +66,6 @@ namespace ecs::test {
 	}
 
 	// =============================================================================
-	// Action factories
-	// =============================================================================
-
-	TEST(BuildActionFactoryTest, BuildActionCreation) {
-		auto action = Action::Build(ecs::testing::shippedActions(), 42, {3.0F, 4.0F}, 5.0F);
-
-		EXPECT_EQ(action.type, ActionType::Build);
-		EXPECT_EQ(action.state, ActionState::Starting);
-		EXPECT_FALSE(action.interruptable);
-		EXPECT_FLOAT_EQ(action.targetPosition.x, 3.0F);
-		EXPECT_FLOAT_EQ(action.targetPosition.y, 4.0F);
-
-		ASSERT_TRUE(action.hasProgressEffect());
-		const auto& eff = action.progressEffect();
-		EXPECT_EQ(eff.targetEntityId, 42U);
-		EXPECT_FLOAT_EQ(eff.skillLevel, 5.0F);
-		EXPECT_FALSE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
-	}
-
-	TEST(BuildActionFactoryTest, DeconstructActionCreation) {
-		auto action = Action::Deconstruct(ecs::testing::shippedActions(), 7, {1.0F, 2.0F}, 12.0F);
-
-		EXPECT_EQ(action.type, ActionType::Deconstruct);
-		ASSERT_TRUE(action.hasProgressEffect());
-		const auto& eff = action.progressEffect();
-		EXPECT_EQ(eff.targetEntityId, 7U);
-		EXPECT_FLOAT_EQ(eff.skillLevel, 12.0F);
-		EXPECT_TRUE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
-	}
-
-	// =============================================================================
 	// Integration: Build/Deconstruct through ActionSystem
 	// =============================================================================
 
@@ -137,43 +107,123 @@ namespace ecs::test {
 			return entity;
 		}
 
-		/// Assign a Build task on the given blueprint to a builder, arrived at the work slot.
-		void assignBuildTask(EntityID builder, EntityID blueprint) {
-			auto* task = world->getComponent<Task>(builder);
-			task->type = TaskType::Build;
-			task->state = TaskState::Arrived;
-			task->buildBlueprintEntityId = blueprint;
-			task->targetPosition = {0.0F, 0.0F};
+		/// The shipped chains wired into the world's ActionSystem, once.
+		void wireShippedChains() {
+			if (chains.evaluator == nullptr) {
+				chains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				);
+				ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+				ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
+			}
 		}
 
-		void assignDeconstructTask(EntityID builder, EntityID blueprint) {
-			auto* task = world->getComponent<Task>(builder);
-			task->type = TaskType::Deconstruct;
-			task->state = TaskState::Arrived;
-			task->buildBlueprintEntityId = blueprint;
-			task->targetPosition = {0.0F, 0.0F};
+		/// The blueprint as a chain's option target, where it stands.
+		ChainTarget structureTarget(EntityID blueprint) {
+			ChainTarget structure;
+			structure.kind = ChainTarget::Kind::Entity;
+			structure.entity = blueprint;
+			structure.position = world->getComponent<Position>(blueprint)->value;
+			structure.goal = structure.position;
+			return structure;
 		}
 
-		std::unique_ptr<World> world;
-		ActionSystem*		   actionSystem = nullptr;
+		/// Start the shipped build chain on a builder, as the decision's build option starts it with a place to work the
+		/// blueprint from (a spot of no foundation, so no claim): at work where he stands, or, `walking`, on his way to
+		/// the blueprint's own place.
+		void startBuild(EntityID builder, EntityID blueprint, bool walking = false) {
+			wireShippedChains();
+			ChainTarget place;
+			place.kind = ChainTarget::Kind::Place;
+			place.position = walking ? world->getComponent<Position>(blueprint)->value : world->getComponent<Position>(builder)->value;
+			place.goal = place.position;
+			ASSERT_EQ(
+				ecs::testing::startChainAt(
+					*world, ecs::testing::shippedEntries(), builder, "build", walking ? 0 : 1,
+					{.source = place,
+					 .destination = structureTarget(blueprint),
+					 .entryKind = ChainEntryKind::Work,
+					 .work = ecs::testing::shippedEntries().findWork("build")}
+				),
+				ChainRun::Running
+			);
+		}
+
+		/// Start the shipped deconstruct chain on a builder standing at the blueprint, as the decision's teardown
+		/// option starts it: the structure is the option's destination.
+		void startDeconstruct(EntityID builder, EntityID blueprint) {
+			wireShippedChains();
+			ASSERT_EQ(
+				ecs::testing::startChainAt(
+					*world, ecs::testing::shippedEntries(), builder, "deconstruct", 0,
+					{.destination = structureTarget(blueprint),
+					 .entryKind = ChainEntryKind::Work,
+					 .work = ecs::testing::shippedEntries().findWork("deconstruct")}
+				),
+				ChainRun::Running
+			);
+		}
+
+		ecs::testing::WiredChains chains;
+		std::unique_ptr<World>	  world;
+		ActionSystem*			  actionSystem = nullptr;
 	};
+
+	// The build action a chain starts is the shipped entry's, non-interruptable, at its blueprint, counting its work up
+	// at the builder's skill.
+	TEST_F(BuildActionSystemTest, BuildActionCreation) {
+		auto builder = createBuilder(5.0F, {3.0F, 4.0F});
+		auto blueprint = createBlueprint(100.0F, {3.0F, 4.0F});
+		startBuild(builder, blueprint);
+		world->update(0.0F);
+
+		const auto& action = *world->getComponent<Action>(builder);
+		EXPECT_TRUE(ecs::testing::isPerforming(action, "build"));
+		EXPECT_FALSE(action.interruptable);
+		EXPECT_FLOAT_EQ(action.targetPosition.x, 3.0F);
+		EXPECT_FLOAT_EQ(action.targetPosition.y, 4.0F);
+
+		ASSERT_TRUE(action.hasProgressEffect());
+		const auto& eff = action.progressEffect();
+		EXPECT_EQ(eff.targetEntityId, blueprint);
+		EXPECT_FLOAT_EQ(eff.skillLevel, 5.0F);
+		EXPECT_FALSE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
+	}
+
+	// The deconstruct action a chain starts is the shipped entry's, counting the work of its structure down at the
+	// builder's skill.
+	TEST_F(BuildActionSystemTest, DeconstructActionCreation) {
+		auto builder = createBuilder(12.0F);
+		auto blueprint = createBlueprint(100.0F);
+		world->getComponent<StructureBlueprint>(blueprint)->workDone = 50.0F;
+		startDeconstruct(builder, blueprint);
+		world->update(0.0F);
+
+		const auto& action = *world->getComponent<Action>(builder);
+		EXPECT_TRUE(ecs::testing::isPerforming(action, "deconstruct"));
+		ASSERT_TRUE(action.hasProgressEffect());
+		const auto& eff = action.progressEffect();
+		EXPECT_EQ(eff.targetEntityId, blueprint);
+		EXPECT_FLOAT_EQ(eff.skillLevel, 12.0F);
+		EXPECT_TRUE(std::get<WorkRow>(action.values->effects[action.values->boundRow]).down);
+	}
 
 	TEST_F(BuildActionSystemTest, StartsBuildActionOnArrival) {
 		auto builder = createBuilder(0.0F);
 		auto blueprint = createBlueprint(100.0F);
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 
 		world->update(0.1F);
 
 		auto* action = world->getComponent<Action>(builder);
-		EXPECT_EQ(action->type, ActionType::Build);
+		EXPECT_TRUE(ecs::testing::isPerforming(*action, "build"));
 		EXPECT_TRUE(action->hasProgressEffect());
 	}
 
 	TEST_F(BuildActionSystemTest, WorkAdvancesAtBaseRateForUntrained) {
 		auto builder = createBuilder(0.0F);
 		auto blueprint = createBlueprint(1000.0F);
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 
 		// One 1.0s tick at base rate 10/s advances workDone by 10.
 		world->update(1.0F);
@@ -188,8 +238,8 @@ namespace ecs::test {
 		auto blueprintHigh = createBlueprint(10000.0F);
 		auto novice = createBuilder(0.0F);
 		auto master = createBuilder(20.0F);
-		assignBuildTask(novice, blueprintLow);
-		assignBuildTask(master, blueprintHigh);
+		startBuild(novice, blueprintLow);
+		startBuild(master, blueprintHigh);
 
 		world->update(1.0F);
 
@@ -203,7 +253,7 @@ namespace ecs::test {
 	TEST_F(BuildActionSystemTest, WorkClampsAtWorkTotalAndCompletes) {
 		auto builder = createBuilder(0.0F);
 		auto blueprint = createBlueprint(15.0F); // base rate 10/s -> done after ~1.5s
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 
 		world->update(0.1F); // start + first tick
 		world->update(5.0F); // overshoot the work bound
@@ -219,11 +269,11 @@ namespace ecs::test {
 		actionSystem->addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 		auto builder = createBuilder(0.0F);
 		auto blueprint = createBlueprint(1000.0F);
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 		world->update(1.0F);
 		ASSERT_EQ(heard.size(), 1U);
 		EXPECT_EQ(heard[0].moment, ActionMoment::Started);
-		EXPECT_EQ(heard[0].type, ActionType::Build);
+		EXPECT_EQ(heard[0].action, ecs::testing::shippedEntries().findAction("build"));
 		EXPECT_EQ(heard[0].aboutDefinition, 0U) << "a build is about no kind of thing";
 
 		float afterFirst = world->getComponent<StructureBlueprint>(blueprint)->workDone;
@@ -231,7 +281,7 @@ namespace ecs::test {
 		// Simulate the colonist leaving and a fresh build session later: clear action/task,
 		// re-assign, and tick again. workDone must accumulate, not reset.
 		world->getComponent<Action>(builder)->clear();
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 		world->update(1.0F);
 
 		auto* bp = world->getComponent<StructureBlueprint>(blueprint);
@@ -250,7 +300,7 @@ namespace ecs::test {
 
 		auto builder = createBuilder(0.0F);
 		auto blueprint = createBlueprint(10.0F);
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 
 		world->update(0.1F);
 		world->update(2.0F); // complete
@@ -274,8 +324,8 @@ namespace ecs::test {
 		auto blueprint = createBlueprint(10.0F); // base rate 10/s
 		auto builderA = createBuilder(0.0F);
 		auto builderB = createBuilder(0.0F);
-		assignBuildTask(builderA, blueprint);
-		assignBuildTask(builderB, blueprint);
+		startBuild(builderA, blueprint);
+		startBuild(builderB, blueprint);
 
 		world->update(0.1F); // both start + first tick
 		world->update(2.0F); // both overshoot the bound on the same update
@@ -287,8 +337,8 @@ namespace ecs::test {
 		EXPECT_EQ(notified, blueprint);
 
 		// A further tick with both still assigned (the redundant-builder path) must not fire again.
-		assignBuildTask(builderA, blueprint);
-		assignBuildTask(builderB, blueprint);
+		startBuild(builderA, blueprint);
+		startBuild(builderB, blueprint);
 		world->update(1.0F);
 		EXPECT_EQ(callbackCount, 1) << "no completion callback once already Complete";
 	}
@@ -297,7 +347,7 @@ namespace ecs::test {
 		auto builder = createBuilder(0.0F);
 		auto blueprint = createBlueprint(100.0F);
 		world->getComponent<StructureBlueprint>(blueprint)->phase = StructureBlueprint::BuildPhase::AwaitingMaterials;
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 
 		world->update(0.5F);
 
@@ -308,14 +358,14 @@ namespace ecs::test {
 	TEST_F(BuildActionSystemTest, BuilderMidActionStopsWhenSiteOrderedDemolished) {
 		auto builder = createBuilder(0.0F);
 		auto blueprint = createBlueprint(1000.0F);
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 		const Inventory inventoryBefore = *world->getComponent<Inventory>(builder);
 
 		world->update(1.0F);
 		auto* bp = world->getComponent<StructureBlueprint>(blueprint);
 		const float workAtOrder = bp->workDone;
 		ASSERT_GT(workAtOrder, 0.0F);
-		ASSERT_EQ(world->getComponent<Action>(builder)->type, ActionType::Build);
+		ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(builder), "build"));
 
 		bp->demolishing = true;
 		world->update(1.0F);
@@ -335,7 +385,7 @@ namespace ecs::test {
 
 		auto builder = createBuilder(0.0F);
 		auto blueprint = createBlueprint(15.0F);
-		assignBuildTask(builder, blueprint);
+		startBuild(builder, blueprint);
 		world->update(1.0F); // 10 of 15
 
 		// The order lands before the tick whose work would reach the bound.
@@ -351,8 +401,8 @@ namespace ecs::test {
 	TEST_F(BuildActionSystemTest, WalkingBuilderDoesNotStartOnDemolishedSite) {
 		auto builder = createBuilder(0.0F, {5.0F, 0.0F});
 		auto blueprint = createBlueprint(1000.0F);
-		assignBuildTask(builder, blueprint);
-		world->getComponent<Task>(builder)->state = TaskState::Moving;
+		startBuild(builder, blueprint, true);
+		ASSERT_EQ(world->getComponent<Task>(builder)->state, TaskState::Moving);
 		world->update(0.1F);
 		ASSERT_FALSE(world->getComponent<Action>(builder)->isActive()) << "still walking";
 
@@ -378,7 +428,7 @@ namespace ecs::test {
 		auto* bp = world->getComponent<StructureBlueprint>(blueprint);
 		bp->phase = StructureBlueprint::BuildPhase::Complete;
 		bp->workDone = 20.0F; // a fully built structure being torn down
-		assignDeconstructTask(builder, blueprint);
+		startDeconstruct(builder, blueprint);
 
 		world->update(1.0F); // 10 units removed
 		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(blueprint)->workDone, 10.0F);
@@ -399,15 +449,15 @@ namespace ecs::test {
 		auto* halfBuilt = world->getComponent<StructureBlueprint>(blueprint);
 		halfBuilt->workDone = 50.0F;
 		halfBuilt->demolishing = true;
-		assignDeconstructTask(builder, blueprint);
+		startDeconstruct(builder, blueprint);
 
 		world->update(1.0F);
 		ASSERT_EQ(heard.size(), 1U);
-		EXPECT_EQ(heard[0].type, ActionType::Deconstruct);
+		EXPECT_EQ(heard[0].action, ecs::testing::shippedEntries().findAction("deconstruct"));
 		EXPECT_EQ(heard[0].moment, ActionMoment::Started);
 
 		world->getComponent<Action>(builder)->clear();
-		assignDeconstructTask(builder, blueprint);
+		startDeconstruct(builder, blueprint);
 		world->update(1.0F);
 		EXPECT_EQ(heard.size(), 1U) << "resuming the teardown is no new start";
 
@@ -448,7 +498,7 @@ namespace ecs::test {
 		bp->phase = StructureBlueprint::BuildPhase::Complete;
 		bp->workDone = 20.0F;				// a fully built structure being torn down
 		bp->delivered = {{"Wood", 30}};		// built: delivered == required, the salvage source
-		assignDeconstructTask(builder, blueprint);
+		startDeconstruct(builder, blueprint);
 
 		world->update(1.0F); // 10 of 20 removed: mid-teardown, NOT complete
 		EXPECT_FLOAT_EQ(world->getComponent<StructureBlueprint>(blueprint)->workDone, 10.0F);
@@ -502,7 +552,7 @@ namespace ecs::test {
 			world->getComponent<StructureBlueprint>(blueprint)->workDone = 9.0F;
 			world->addComponent<Structure>(blueprint, Structure{.kind = StructureKind::Wall, .graphId = segment});
 			builder = createBuilder(0.0F, builderAt);
-			assignBuildTask(builder, blueprint);
+			startBuild(builder, blueprint);
 			world->getComponent<Task>(builder)->targetPosition = builderAt;
 			return blueprint;
 		}
@@ -685,14 +735,9 @@ namespace ecs::test {
 		world->addComponent<Task>(controlled, walkOut);
 		const EntityID otherWall = createBlueprint(1000.0F);
 		world->addComponent<Structure>(otherWall, Structure{.kind = StructureKind::Wall, .graphId = wall({1.0F, 1.0F}, {1.0F, 3.0F}, false)});
-		const EntityID strandedBuilder = colonistAt({2.0F, 3.0F}, false);
-		Task buildOther;
-		buildOther.type = TaskType::Build;
-		buildOther.state = TaskState::Moving;
-		buildOther.navState = NavState::CantFindWayTo;
-		buildOther.buildBlueprintEntityId = otherWall;
-		buildOther.targetPosition = {1.6F, 2.0F};
-		world->addComponent<Task>(strandedBuilder, buildOther);
+		const EntityID strandedBuilder = createBuilder(0.0F, {2.0F, 3.0F});
+		startBuild(strandedBuilder, otherWall, true);
+		world->getComponent<Task>(strandedBuilder)->navState = NavState::CantFindWayTo;
 
 		world->update(0.5F);
 		EXPECT_EQ(phaseOf(blueprint), StructureBlueprint::BuildPhase::Complete);
@@ -705,7 +750,7 @@ namespace ecs::test {
 		const EntityID otherWall = createBlueprint(1000.0F);
 		world->addComponent<Structure>(otherWall, Structure{.kind = StructureKind::Wall, .graphId = wall({1.0F, 1.0F}, {1.0F, 3.0F}, false)});
 		const EntityID otherBuilder = createBuilder(0.0F, {1.6F, 2.0F});
-		assignBuildTask(otherBuilder, otherWall);
+		startBuild(otherBuilder, otherWall);
 		world->getComponent<Task>(otherBuilder)->targetPosition = {1.6F, 2.0F};
 
 		world->update(0.5F);

@@ -77,15 +77,10 @@ namespace ecs {
 		uint64_t harvestGoalId = 0;			 // Goal being fulfilled
 		uint32_t harvestYieldDefNameId = 0;	 // What item will be yielded
 
-		// Build-specific fields (for Build tasks)
-		uint64_t buildBlueprintEntityId = 0; // Blueprint entity whose workDone is advanced
-		uint16_t builderSlot = kAnySlot;	 // The foundation's builder spot chosen at selection, kAnySlot for none
-
-		// True when this Haul/Harvest/Build provisions or performs an active work order
-		// (a child of a Craft goal with a queued job, a construction material delivery, or the
-		// Build action on a ready blueprint). This is committed work, not a loose chore:
+		// True when this Haul/Harvest provisions an active work order (a child of a Craft goal with a
+		// queued job, or a construction material delivery). This is committed work, not a loose chore:
 		// classifyTier() promotes it to committed_work (active work orders), above opportunistic work and
-		// idle, so a far material source or build site can't make the colonist abandon started work.
+		// idle, so a far material source can't make the colonist abandon started work.
 		bool servesActiveWorkOrder = false;
 
 		// True when this Haul/Harvest exists only to top up a storage container toward its
@@ -164,6 +159,9 @@ namespace ecs {
 		// The reason is the option's whole text, an idle row's own for its status or a work entry's own, with nothing added
 		// but a holder; a work entry's `{}` names the thing its goal works on.
 		bool wholeReason = false;
+		// A work entry's `{}` names the option's source (its target), as the entry's source query picked it (a blocker it
+		// clears), and not the thing its goal works on.
+		bool namesSource = false;
 
 		// Reserved: the highest-ranked other colonist whose claim holds the target.
 		EntityID reservedBy = kInvalidEntity;

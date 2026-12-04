@@ -2,6 +2,9 @@
 
 #include "scenes/game/dev/DevJson.h"
 
+#include <construction/ConstructionValidator.h>
+
+#include <cmath>
 #include <sstream>
 
 namespace world_sim {
@@ -14,12 +17,33 @@ namespace world_sim {
 
 	} // namespace
 
-	std::string foundationCornersJson(const construction::Foundation& foundation) {
+	std::string cornersJson(const geometry::Ring& ring) {
 		std::ostringstream out;
 		out << "[";
-		for (std::size_t corner = 0; corner < foundation.ring.size(); ++corner) {
-			out << (corner == 0 ? "" : ",") << "{\"x\":" << jsonNumber(toMeters(static_cast<double>(foundation.ring[corner].x)))
-				<< ",\"y\":" << jsonNumber(toMeters(static_cast<double>(foundation.ring[corner].y))) << "}";
+		for (std::size_t corner = 0; corner < ring.size(); ++corner) {
+			out << (corner == 0 ? "" : ",") << "{\"x\":" << jsonNumber(toMeters(static_cast<double>(ring[corner].x)))
+				<< ",\"y\":" << jsonNumber(toMeters(static_cast<double>(ring[corner].y))) << "}";
+		}
+		out << "]";
+		return out.str();
+	}
+
+	std::string removalsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment) {
+		std::ostringstream out;
+		out << "[";
+		bool first = true;
+		for (const construction::FloorRemoval& removal : world.removals()) {
+			const std::size_t wallsLeft = construction::wallsOutsideOutline(world, removal.target, removal.outline).size();
+			out << (first ? "" : ",") << "{\"id\":" << removal.id << ",\"target\":" << removal.target
+				<< ",\"entity\":" << static_cast<unsigned long long>(removal.entity)
+				<< ",\"area\":" << jsonNumber(std::abs(geometry::signedAreaSquareMeters(removal.piece))) << ",\"wallsLeft\":" << wallsLeft
+				<< ",\"state\":\"" << (wallsLeft > 0 ? "waitingOnWalls" : "removing") << "\",\"corners\":" << cornersJson(removal.piece)
+				<< ",\"outline\":" << cornersJson(removal.outline);
+			if (removal.entity != ecs::kInvalidEntity) {
+				out << blueprintFragment(removal.entity);
+			}
+			out << "}";
+			first = false;
 		}
 		out << "]";
 		return out.str();

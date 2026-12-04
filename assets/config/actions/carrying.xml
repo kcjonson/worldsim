@@ -4,6 +4,11 @@
   <action id="harvest" label="Harvest" on="harvestable" workFrom="durability" skill="Harvesting" hands="free" interruptable="false">
     <take/>
   </action>
+  <!-- A site clear's cut: whatever it would give, its source is removed, and what he cannot carry drops just off the
+       footprint. It is in no group with harvest; a site clear is its own chain. -->
+  <action id="clear" label="Harvest" on="harvestable" workFrom="durability" skill="Harvesting" hands="free" interruptable="false">
+    <take clears="true"/>
+  </action>
   <action id="pickup" label="Pick up" on="loose_item" seconds="0.5" hands="free" interruptable="false">
     <take/>
   </action>

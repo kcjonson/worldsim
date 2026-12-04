@@ -44,10 +44,24 @@ All of it is on `main` and on this branch.
 - Options: `AIDecisionSystem.cpp` (about 3,800 lines; ticket 24 deleted the Hunger option, its food search, and the
   gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
   `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
-  `evaluateCarryInOptions`, `evaluateHarvestOptions`, `evaluateBuildOptions`,
-  `evaluateDeconstructOptions`, the craft station options,
+  `evaluateCarryInOptions`, `evaluateHarvestOptions`, the craft station options,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 33 moved placing a packaged thing to the `place_packaged`
+  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 38 moved clearing a build site to the `clear_site` work entry
+  (`assets/config/work/clearing.xml`), whose source query `blocker` (`<from goal="blockers"/>`, ranked by the whole trip
+  with `destination_distance`) picks what stands on a clear goal's footprint, gated on the tool its cut needs; it deleted
+  the clear branch of `evaluateHarvestOptions`, `WorkKind::Clear`, `WorkSources::clearableHarvestables`, the clear in
+  `startHarvestAction` with `CollectionEffect::clearsSource`, and the Clear checks of `nextGatheringLeg`,
+  `recordChainClaims`, and `adoptsSuspended`; the `work` task group's `clear_site` names the chain. Ticket 35 moved raising a structure to the `build` work entry
+  (`assets/config/work/building.xml`), whose source query `builder_spot` (`<from goal="spots"/>`) picks the place a
+  builder works from: a foundation's builder spot, held as its numbered slot; a wall's allowed side; or the
+  structure's nearest walkable point. It deleted `evaluateBuildOptions`, `startBuildAction`, `SharedWork::buildSites`
+  with its stand points (now `queries::BuilderStands`), `TaskType::Build` with `Task::builderSlot` and
+  `Task::buildBlueprintEntityId`, `ActionType::Build`, and the `Build` factory with its factory row; the `work` task
+  group's `build` names the chain. Ticket 34 moved taking down a structure to the `deconstruct` work
+  entry (`assets/config/work/deconstructing.xml`), whose option `offerWork` makes from `ConstructionSystem`'s
+  Deconstruct goals; it deleted `evaluateDeconstructOptions`, `SharedWork::teardownSites`, the Deconstruct half of
+  `startBuildAction`, `TaskType::Deconstruct`, `ActionType::Deconstruct`, and the `Deconstruct` factory with its factory
+  row; the `work` task group's `deconstruct` names the chain. Ticket 33 moved placing a packaged thing to the `place_packaged`
   work entry (`assets/config/work/placing.xml`, the first `<work>` entry shipped), whose option `offerWork` makes from
   `BuildGoalSystem`'s placement goals, now kept up every frame; it deleted `evaluatePlacePackagedOptions`,
   `startPlacePackagedAction`, `TaskType::PlacePackaged` with its `place*` fields and `chainStep` use, the
@@ -160,7 +174,9 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - Idle: the human's `<idle>` rows against the old wander and gather-food builders, until ticket 24 moved gathering
   food and ticket 30 wandering; every idle option is an `<idle>` row since.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
-  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone. The hand-written builders
+  entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone, since ticket 34 the
+  Deconstruct goal the `deconstruct` entry's, since ticket 35 the Build goal the `build` entry's, and since ticket 38
+  the Clear goal the `clear_site` entry's; the harvest builder offers the Harvest goal alone. The hand-written builders
   size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), which each path's work entries call
   for `amount="for_goal"`, `amount="carried"`, `gathers`, and the destination gate when it moves, so the two paths
   share one rule for each.
@@ -776,12 +792,28 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `PlacePackaged` went with their action types; the entries keep their values. Where colonists differ: a thing given
       another spot, before or after it is lifted, goes to the new spot, the action line reads "Pick up" and "Place", the details
       dialog reads the decision's text, and ties between placements go by goal; the spec's addendum lists them.
-34. Deconstruct.
+34. Deconstruct (WOR-1092, PR 598).
     - Built: `<work>` going down, with the guards.
     - Deleted: `evaluateDeconstructOptions`, Deconstruct in `startBuildAction`.
     - Must pass: the deconstruct tests in `BuildAction.test.cpp`, scenario 03 step 10.
     - Depends on: 33.
-35. Build.
+    - Settled: `assets/config/work/deconstructing.xml` ships `deconstruct` (the work entry and its chain: go to the
+      destination, `deconstruct`, no claim), in the `construction` category on `committed_work`, `ages="false"`, its
+      option reading "Deconstructing structure" and its card "Deconstructing", as before. Three engine pieces the
+      hand-written option had and the work path lacked: a work option scores with the colonist's level in the skill of the
+      first action its chain performs (Construction here); a structure a chain walks to is worked from the nearest walkable
+      point to its place (`nearestPathablePoint`), its distance its own place's, and is no source with none; and a `<work>`
+      is offered only where its guards let it start (`ActionSystem::workMayStart`), one its guards refuse at its start
+      ending the chain with no refusal (`DoStart::Ended`), so a colonist reaching a structure another finished decides
+      again at once, as the hand-written start cleared his task. These key on the acting action and on the target (a
+      structure), not on the goal type. The colonist card's meter reads the action's own `<work>` target and direction
+      (was the task's blueprint and type). Where colonists differ: the details dialog reads the decision's text, and a
+      teardown tied with a hand-written option on every term ranks after it; the spec's addendum lists them. Nothing
+      guards a teardown beyond main's guards: the cascade gate (openings off a wall, walls off a foundation, an extension
+      first) on the goal, work left to undo, and the blueprint still there; nobody standing on it or anything stored on it
+      stops it, there or before. A demolish order is never taken back in the game. `Task::buildBlueprintEntityId` stayed,
+      Build's, until ticket 35 deleted it.
+35. Build (WOR-1093, PR 599).
     - Built: the builder-spot query, slot claims, stand points, the demolish stop.
     - Deleted: `evaluateBuildOptions`, `startBuildAction`, `builderSlot`, `buildBlueprintEntityId`.
     - Must pass: `EachBuilderOfAFoundationHoldsItsOwnSpot`, `ABuilderDecidingAgainKeepsItsSpot`,
@@ -790,6 +822,28 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `AnIdleColonistIsOfferedOnlyTheSiteNotOrderedDemolished`, every test in `BuildAction.test.cpp`,
       `ASwitchToBuildFreesTheHands`; scenarios 03, 04, 15; the bench.
     - Depends on: 34.
+    - Settled: `assets/config/work/building.xml` ships `build` (the work entry and its chain `build`: go to the source,
+      `build` on the destination with `claims="slot"`) and the `builder_spot` query (`<from goal="spots"/>`, nearest
+      first), in the `construction` category on `committed_work`, `ages="false"`, its option reading "Building structure"
+      and its card "Building", as before. The builder-spot query is the query engine's `<from goal="spots"/>` source: a
+      foundation's spots, each a numbered slot, passed over when another holds it, then when the mesh gives no stand
+      point that serves it (`construction::standServesBuilderSpot`, the test a running build is held to by
+      `ActionSystem::builderSpotLeft`), then on a route verdict or not joined at that stand point; a wall's
+      allowed sides at their stand points; else the structure's nearest walkable point (`queries::BuilderStands` keeps
+      the stand points per goal, place, and radius for an update, as `SharedWork` did). The spot he holds is asked first
+      (`QueryRequest::keepSpot`), and the spots read Reserved only while others hold every one, naming the first
+      spot's holder. The slot claim is the chain runner's (`takeStepClaims`, numbered by the source), read by the source
+      query because any step's `slot` is the source's (`claimsOn`). Three engine pieces the hand-written option had and
+      the work path lacked: a `<work>` on a structure is at the structure's own distance (`ChainOffer::workedAt`); a
+      destination no step walks to is not reach-tested (`WorkChains::walksToDestination`); and a work chain whose
+      `<work>` its guards refuse is not held against lower rungs (`AIDecisionSystem::workRefused`), so a builder walking
+      to a site ordered demolished lets it go at his next decision, the demolish stop with the offer gate and
+      `DoStart::Ended` from ticket 34; so does one whose spot a cut took or moved off where he would stand
+      (`ActionSystem::builderSpotLeft`), and a spot moved half a metre or more is another walk. The wall closing check finds a wall's builders by `ActionSystem::raisedBy` (a work
+      chain whose `<work>` counts up, on its acting target). Where colonists differ: the details dialog reads the
+      decision's text, a build tied with a hand-written option on every term ranks after it, the in-progress margin
+      goes to his own spot's option alone, and the log and dev tools name the action `build`; the spec's addendum lists
+      them.
 36. Work services extracted (refactor, WOR-1094, PR 596).
     - Built: the `for_goal` and `carried` amounts, the gathering rank, and the destination reach test,
       as services the old builders call.
@@ -809,12 +863,38 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: `legacy/work-types.xml`, `WorkTypeRegistry`, `<WorkCategoryOrder>`.
     - Must pass: assets-tests.
     - Depends on: 9.
-38. Site clear.
+38. Site clear (WOR-1096, PR 601).
     - Built: `clear_site`.
     - Deleted: the clear branch in the harvest builder.
     - Must pass: `ABuildSiteClearIsNeverTheNextLegOfAGathering`, the `ClearHarvestTest` and
       `FootprintClearingTest` tests, scenario 03.
     - Depends on: 35, 36.
+    - Settled: `assets/config/work/clearing.xml` ships `clear_site` (the work entry and its chain: go to the source, `clear`
+      with `claims="use"`) and the `blocker` query, in the `construction` category on `committed_work`, rising with its
+      goal's age, its option reading "Clearing {} from build site" with `{}` the blocker it picked and its card
+      "Harvesting", as before; the `clear` action (`assets/config/actions/carrying.xml`, `<take clears="true">`) reads
+      "Harvest" on the action line and takes its time from the blocker's durability at Harvesting, as the factory did.
+      Engine pieces the hand-written clear had and the work path lacked: `<from goal="blockers"/>`, what stands on the
+      footprint (`FootprintBounds::blockedBy`: inside it, or one the last scan found reaching over its edge), read from the
+      memory cells under the footprint's box and each reacher's, a regrowing one not passed over; the fact
+      `destination_distance`, so the blockers rank by the whole trip to the blocker and on to the goal's interior point, and
+      a work option whose source query weighs it and whose chain walks first to that source is as far as that trip
+      (`cutTrip`); a work entry's `skill`, so the clear scores with Farming, as the harvest builder did, while its cut is
+      timed at Harvesting;
+      the tool the cut needs as the query request's definition gate; no option and no row for a work entry whose take cuts
+      its source when its query knows of none he could cut; a Reserved row of its own for a remembered thing another holds
+      ahead of the pick; `{}` naming the picked source; `AIDecisionSystem::blockerGone`, so a clearer walking to a tree
+      the outline was cut back from, or whose site is cancelled or ordered demolished, lets it go at his next decision, as
+      he did (a walk to a tree he learns is gone ends at once, the runner's rule for a forgotten thing); `AIDecisionSystem::cutsYield`, so the two-hand guard holds a delivery of Wood against
+      a clear of trees as against a cut for Wood; and a take toward a goal that wants no item never finds its yield already
+      held, so a clearer with full arms still cuts. A clear is never a
+      gathering's next leg because `nextGatheringLeg` and `adoptsSuspended` read no chain option, which ticket 39 changes
+      with the entries' `gathers`. Where colonists differ: the details dialog reads the decision's text, a clear tied with a
+      hand-written option on every term ranks after it, the log and dev tools name the action `clear`, the blocker he walks
+      to is kept while it survives (main gave it the in-progress margin), and a start refused at the tree (the tree gone,
+      the axe lost) decides again at the interval; the spec's addendum lists them. The yield's drop just outside the
+      footprint stays in the take's start (`ActionSystem::buildTake`), keyed on the `clears` row and the clear goal's
+      footprint.
 39. The gathering: cut, pile haul, and carry-in.
     - Built: the entries with `gathers`, the cargo handoff between tasks (a start form carrying the handed
       claims and the instance identity), the decision at once after a landed cut or a gathering pickup

@@ -213,8 +213,8 @@ Built, each by a chain that runs today:
 - Inbound at storage containers, crafting station stores, and blueprint manifests.
 - In-flight toward storage, craft, and construction root goals.
 - The craft station slot, from Craft selection, held while the Craft task lives.
-- A foundation's builder spots, one numbered slot on the blueprint each, from Build selection, held
-  while the Build task lives (Build and Deconstruct, below).
+- A foundation's builder spots, one numbered slot on the blueprint each, from the build option's selection,
+  held while its chain lives (Build and Deconstruct, below).
 - Need chains claiming the food they walk to (Use on a bush, source quantity of one meal on a pile or
   storage container), so two hungry colonists do not converge on the last berries.
 - Sleep claiming its bed (Use on the bed, `claims="use"` on the sleep step), from selection until the sleep
@@ -485,8 +485,10 @@ Use(patient), Slot(medical bed). Pickup drops the Use; the bed slot stays until 
 
 ### Build-site clear
 
-A Harvest serving a construction Clear goal records Use(source) only: it removes what stands in the footprint and
-brings nothing toward a need, so it has no in-flight. What the clearer can't carry drops just outside
+The site clear (`clear_site`) names Use(source) on its cut, taken at selection and ending with the chain: it removes what
+stands in the footprint and brings nothing toward a need, so it has no in-flight, takes no cargo over, and is never a
+leg of a gathering. Its source query (`<from goal="blockers"/>`) passes over a blocker another holds, so two colonists
+never cut one, and several clear one site, each his own. What the clearer can't carry drops just outside
 the footprint (`FootprintBounds::nearestOutside`), and the game's drop planner never lays a pile on the
 footprint of a foundation not yet built. A loose pile already on a footprint does not hold the site in
 Clearing (only harvestables do); as the foundation enters construction, `ConstructionSystem` drops it
@@ -529,26 +531,32 @@ on the ring where that would not be inside; `construction/BuilderSpots.h`; the c
 `builderCapBase`, `builderCapPerSquareMeter`, and `builderSpotMinSpacingMeters`), set as the goal turns
 Available and kept until it stops being Available, so an index names one spot for that whole time.
 
-A Build option on such a goal is for one spot, chosen at selection: the spot the colonist already holds
-on that blueprint first, so a builder mid-walk or mid-work never hops, then the free spots (no other
-task holds their slot) nearest first. A spot serves when `nearestPathablePoint(spot, agentRadius)`
-gives a stand point less than half the distance to the nearest other spot away from it, so two spots
-never share one, and the colonist can get to that point; one that doesn't serve is passed over for the
-next, in the same decision, and the first that serves is taken. A lone spot has no other spot, so its
-stand point may lie any distance off; at the shipped values (one spot, plus one per whole 10 m2)
-every foundation under 10 m2 has exactly one spot, so that is a common case. The stand point depends
-on the spot and the colonist's radius, not on who asks, so it is worked out the first time a colonist
-of that radius needs it in an update and shared with every colonist of that radius deciding later in
-the same update (`SharedWork::builderSpotStand`); whether he can get to it stays his own test. The
-task carries the spot's index (`Task::builderSlot`), its target is the stand point, and its claims
-hold `Claim::slot(blueprint, builderSlot)`. With no mesh yet, the spot itself is the target and no
-test is asked. A builder deciding again keeps the task only for the same spot (`isSameTask` compares the
-index), and his own spot comes first only while its index is one the goal has now, so a stored index
-the goal no longer has (it left Available and came back with fewer spots) is never read and the
-decision is a fresh pick.
+The `build` work entry's option on such a goal is for one spot, its source, picked by the `builder_spot`
+query (`<from goal="spots"/>`) at each decision: the spot the colonist already holds on that goal first, so
+a builder mid-walk or mid-work never hops, then the free spots (no other task holds their slot) nearest
+first. A spot serves when `nearestPathablePoint(spot, agentRadius)` gives a stand point that
+`construction::standServesBuilderSpot` accepts, and the colonist can get to that point; one that doesn't
+serve is passed over for the next, in the same decision, and the first that serves is taken. With more than
+one spot, the stand point lies within `construction::builderSpotSlack` of its spot (less than half the
+distance to the nearest other spot), so two spots never share one. A lone spot has no other spot to share
+with, so its stand point must lie on the floor or no further off its edge than half
+`builderSpotMinSpacingMeters`; at the shipped values (one spot, plus one per whole 10 m2) every foundation
+under 10 m2 has exactly one spot, so that is a common case. A lone spot with no stand point that passes is
+never offered, and its site waits. The same test holds a running build (`ActionSystem::builderSpotLeft`),
+so the query never takes a spot the build would end, and a builder walking to a spot that fails it is
+not held to it (`AIDecisionSystem::workRefused`). The stand point depends on the spot and the colonist's radius, not on who asks, so
+it is worked out the first time a colonist of that radius needs it in an update and shared with every
+colonist of that radius deciding later in the same update (`queries::BuilderStands`); whether he can get to
+it stays his own test. The chain's source is the spot (its key the spot's index), walked to at its stand
+point, and the build step's `slot` claim holds `Claim::slot(blueprint, index)`. With no mesh yet, the spot
+itself is the target and no test is asked. A builder deciding again keeps the task only for the same spot
+(the running chain is the option only while its source is the same spot, less than half a metre from where it
+lay), and his own spot comes first only
+while its index is one the goal has now, so a stored index the goal no longer has (it left Available and
+came back with fewer spots) is never read and the decision is a fresh pick.
 
-With every spot held by others the option reads Reserved and names a holder, as a taken station does,
-and the colonist takes other work. With spots free but none serving him it is NoSource. The slot is
+With every spot held by others the option reads Reserved and names the holder of the first of them, as a
+taken station does, and the colonist takes other work. With spots free but none serving him it is NoSource. The slot is
 released only by the task going away (finished, replaced by a need or other work, or its route failing,
 which leaves only carried goods indexed); no construction code releases it.
 
@@ -567,7 +575,8 @@ first and then toward each end, held a stand offset short of either end; the sid
 for the first of them it serves: on that side, no farther from that stand point than that offset, and
 level with the segment, never across its line or past its end, and not in the room the wall would shut in (`construction::WallStand::serves`,
 `ecs::wallStandPoint`; worked out once per site, side, and radius in an update,
-`SharedWork::wallStandPoint`). With none, the option is NoSource, and when no allowed side can be stood
+`queries::BuilderStands`). The sides are the `builder_spot` query's candidates for a wall's goal, and a
+side is no slot. With none, the option is NoSource, and when no allowed side can be stood
 on at all by a builder of the default radius, the selected wall's panel, which asks the mesh itself,
 reads "No ground to build from" (`ecs::noGroundToBuildFrom`).
 With no mesh yet the stand point itself is the target. A wall's goal with no construction world wired
@@ -579,9 +588,9 @@ A wall whose work reaches its total completes only on a tick in which time passe
 (`ActionSystem::clearWallToComplete`; what it would close is worked out once per topology change,
 `construction::WallClosure`). Four things hold it, and while any does nobody is moved. In the region it
 would shut in (`WallClosure::shutsIn`: the side with no way out, when the other side has one; another
-sealed room elsewhere is not its): a builder of it (a colonist whose Build task is on it, at work or
-walking there), whose action ends so that he decides again and goes to a side it allows; a colonist not
-under the player's control whose Build task is on another wall, his work left going (waited for until that work ends, his route
+sealed room elsewhere is not its): a builder of it (a colonist whose build chain raises it, at work or
+walking there; `ActionSystem::raisedBy`), whose action ends so that he decides again and goes to a side it
+allows; a colonist not under the player's control whose build chain raises another wall, his work left going (waited for until that work ends, his route
 not found wanting); and anyone else not under the player's control who is on the way out. And a
 colonist under the player's control in its band (the band `WallCollisionSystem` pushes out of once it is
 built), which raises one "Wall waiting" toast naming them as the hold begins, and again only after a
@@ -596,13 +605,15 @@ a same-tier option that wins its hysteresis margin. Once nothing holds it, any o
 steps out of it as it completes, to the allowed side he is on, or to the allowed side when he is on the
 other. The dev tools' free build and forced completion do not wait.
 
-A site ordered demolished takes no more build work: a Build action on it ends on the next tick it
+A site ordered demolished takes no more build work: a build action on it ends on the next tick it
 would add work, before it could complete, and a builder still walking there starts nothing on arrival.
-Either way the Build task ends and the colonist decides again (`ActionSystem::advanceWork`
-and `startBuildAction`, the same path a blueprint removed mid-build takes). From the next decision it is
-no longer offered as build work, though its Build goal stays Available until `ConstructionSystem`'s next
-pass removes it (`SharedWork::buildSites`), so no colonist selects it again and no builder spot on it is
-taken. A builder carries nothing for a Build, so nothing is stowed or dropped.
+Either way the build chain ends and the colonist decides again (`ActionSystem::advanceWork`, and the
+`<work>` start's guards ending the chain with no refusal, the same path a blueprint removed mid-build
+takes). From the next decision it is no longer offered as build work, though its Build goal stays
+Available until `ConstructionSystem`'s next pass removes it (the offer gate: a `<work>` is offered only
+where its guards let it start), so no colonist selects it again and no builder spot on it is taken; a
+builder walking there is not held to it against lower rungs either (`AIDecisionSystem::workRefused`). A
+builder carries nothing for a build, so nothing is stowed or dropped.
 
 An opening's place, and a built wall's own, is on the wall's centreline. In a built wall that is inside
 the band, where no route ends: its delivery, its Build, and a Deconstruct of it or of the wall are routed
@@ -1042,9 +1053,11 @@ so a headless run repeats exactly. Tests assert that exactly one colonist wins, 
 
 The harvest and haul evaluators emit one option per (goal, item, kind), visiting only the remembered
 entries of the defs that give the goal's item (Memory's per-def lists). The kinds are a cut toward an
-item, a construction clear (its footprint's blockers, whatever they yield), the loose piles of an item
-(a haul to storage, a craft fetch, or a build-site fetch), and the lower-priority storage containers a storage goal
-pulls an item from. Everything the arbitration compares except the trip, a cut's hysteresis, and the
+item, the loose piles of an item (a haul to storage, a craft fetch, or a build-site fetch), and the lower-priority
+storage containers a storage goal pulls an item from. The site clear's one option per clear goal is its work entry's:
+its source query ranks the footprint's blockers by the same whole trip, passes over those whose claims take them, shows
+one held ahead of its pick as a Reserved row of its own, and offers no row for a goal none of whose blockers the
+colonist knows or holds the tool to cut. Everything the arbitration compares except the trip, a cut's hysteresis, and the
 tiebreak id (the goal's id mixed with the source's key) is the same for every source of one group, so the sources are ranked off the trace (`WorkGroup`, a heap of
 `RankedSource`) by the score each would have as its own option, and the option shows the best one
 offered.
@@ -1091,10 +1104,10 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
 - Workers: the task panel's "Working" status names every colonist whose current task serves the row,
   in view order, one or two names joined with ", " and more as the first two then "+N" ("Alice, Bob
   +2"). A cut or a haul serves the goal it was picked through (a carry-in and a cut's deposit leg name
-  their root); a build, teardown, craft, or placement serves the goal of its own type whose
-  destination it works, so the Build umbrella names its builders, a Deconstruct row those tearing
-  its structure down, a Craft row its crafter, and a clear row its clearers. A suspended record is
-  not current work.
+  their root); a build or craft serves the goal of its own type whose destination it works, and a
+  work chain (a teardown, a placement) the goal it was offered for, so the Build umbrella names its
+  builders, a Deconstruct row those tearing its structure down, a Craft row its crafter, and a clear
+  row its clearers. A suspended record is not current work.
 - Quantities: a cut or haul row toward one item adds what is on its way toward its root and what the
   root still needs beyond that. On the way is the claim index's in-flight for the root and item
   (`ClaimIndex::inFlight`, excluding no one), so it is what the AI counts as coming: a sleeping
@@ -1107,9 +1120,9 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
 - Known to: a row nobody works names the colonists whose last decision offered work toward it, "known
   to Alice, Bob", by the same two-then-"+N" rule. Offered means an option for the goal chosen,
   available, held by another colonist, or blocked only by the colonist's own carry. A cut or a haul is
-  for the goal it was picked through; a build, craft, or placement is for the goal of its type whose
-  destination it works, the goal the Working status names it under. A teardown is counted the same way
-  toward the Deconstruct goal on its structure.
+  for the goal it was picked through; a build or craft is for the goal of its type whose destination it
+  works, and a work chain's option (a teardown's, a placement's) for the goal it was offered for, the
+  goal the Working status names it under.
 - Teardown: a structure ordered torn down shows one "Deconstruct structure" row, its Deconstruct goal,
   from the next ConstructionSystem pass after the order (it creates and retires the goal) until the
   work is done; a Deconstruct goal whose blueprint is gone or has no work left is not listed, even

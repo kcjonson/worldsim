@@ -101,8 +101,6 @@ namespace ecs {
 				return task.chain.goal.item;
 			case TaskType::None:
 			case TaskType::Craft:
-			case TaskType::Build:
-			case TaskType::Deconstruct:
 				return 0;
 		}
 		return 0;
@@ -127,9 +125,8 @@ namespace ecs {
 				const uint32_t item = task.harvestYieldDefNameId;
 				const uint32_t handedOver = takeCargoClaims(task, item);
 				push(task, Claim::use(TargetKind::WorldKey, task.harvestTargetKey));
-				// A footprint clear removes what stands there and brings nothing toward a need.
 				const GoalTask* goal = goals.getGoal(task.harvestGoalId);
-				if (goal == nullptr || goal->type == GoalType::Clear || item == 0) {
+				if (goal == nullptr || item == 0) {
 					break;
 				}
 				const GoalTask* root = goals.getGoal(goals.rootOf(goal->id));
@@ -176,13 +173,6 @@ namespace ecs {
 			case TaskType::Craft:
 				push(task, Claim::slot(task.targetStationId));
 				break;
-			case TaskType::Build:
-				// A foundation's builder spot; a structure with no spots caps no builders.
-				if (task.builderSlot != kAnySlot) {
-					push(task, Claim::slot(task.buildBlueprintEntityId, task.builderSlot));
-				}
-				break;
-			case TaskType::Deconstruct:
 			case TaskType::None:
 				break;
 			case TaskType::Chain:
@@ -314,9 +304,8 @@ namespace ecs {
 		const uint64_t	goalId = task.type == TaskType::Haul ? task.haulGoalId : task.harvestGoalId;
 		const GoalTask* goal = goals.getGoal(goalId);
 		const GoalTask* root = goals.getGoal(goals.rootOf(goalId));
-		// A build-site clear brings nothing toward a need, so it never carries a gathering's goods on.
-		const bool carries = (task.type == TaskType::Haul && task.haulFromInventory) ||
-							 (task.type == TaskType::Harvest && goal != nullptr && goal->type != GoalType::Clear);
+		// A chain adopts none, so a build-site clear, which brings nothing toward a need, never carries a gathering's goods on.
+		const bool carries = (task.type == TaskType::Haul && task.haulFromInventory) || (task.type == TaskType::Harvest && goal != nullptr);
 		if (!carries || root == nullptr || root->id != task.suspended->rootGoalId || chainItem(task) != task.suspended->itemDefNameId) {
 			return false;
 		}

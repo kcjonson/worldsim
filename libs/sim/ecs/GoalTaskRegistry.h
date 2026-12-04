@@ -40,8 +40,8 @@ namespace ecs {
 	enum class NeedBasis : uint8_t { Stock, Harvest };
 
 	/// What colony work a goal stands for, separate from the task a colonist runs to serve it. A Clear removes
-	/// every harvestable on a site's footprint (clearFootprint's blockedBy) and a Harvest cuts toward the one item it
-	/// names; a colonist serves both with a Harvest task.
+	/// every harvestable on a site's footprint (clearFootprint's blockedBy), which the `clear_site` work entry serves, and a
+	/// Harvest cuts toward the one item it names.
 	enum class GoalType : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged };
 
 	/// Goal status for task hierarchy and dependency tracking

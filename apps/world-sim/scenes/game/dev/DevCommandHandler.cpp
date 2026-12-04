@@ -992,7 +992,18 @@ namespace world_sim {
 		}
 		const std::string material = param(cmd, "material", "Wood");
 
-		auto&	   constructionWorld = m_ctx.drawing->world();
+		auto& constructionWorld = m_ctx.drawing->world();
+		// The one shape rule the verb keeps: nothing new flush against a part a removal is taking off, as the tools refuse.
+		geometry::Ring ring;
+		for (const Foundation::Vec2 point : pts) {
+			ring.push_back(geometry::quantize(point));
+		}
+		geometry::ensureCounterClockwise(ring);
+		const construction::ConstructionValidator validator(assets::ConstructionRegistry::Get().constraints(), constructionWorld);
+		if (const construction::ValidationResult clear = validator.checkClearOfRemovals(ring, construction::kInvalidFoundation);
+			!clear.ok()) {
+			return refuse("foundation: " + construction::validationReason(clear.code));
+		}
 		const auto commit = constructionWorld.commitFoundation(pts, material);
 		if (!commit.ok()) {
 			return refuse("foundation: commit rejected (status " + std::to_string(static_cast<int>(commit.status)) + ")");
@@ -1312,11 +1323,15 @@ namespace world_sim {
 		if (n == 0) {
 			return refuse(
 				"walls: no wall segment was committed (every span was rejected, for example one that duplicates an existing wall; " +
-				std::to_string(outcome.skippedOnOpening) + " ended on a door or window)"
+				std::to_string(outcome.skippedOnOpening) + " ended on a door or window, " + std::to_string(outcome.skippedOnRemoval) +
+				" were on a part being removed or split a wall being demolished)"
 			);
 		}
 		m_ctx.ui->pushNotification("Dev", std::to_string(n) + (built ? " built wall(s)" : " wall blueprint(s)"), ui::ToastSeverity::Info);
-		return {.okFields = ",\"committed\":" + std::to_string(n) + ",\"skippedOnOpening\":" + std::to_string(outcome.skippedOnOpening)};
+		return {
+			.okFields = ",\"committed\":" + std::to_string(n) + ",\"skippedOnOpening\":" + std::to_string(outcome.skippedOnOpening) +
+						",\"skippedOnRemoval\":" + std::to_string(outcome.skippedOnRemoval)
+		};
 	}
 
 	DevRefusal DevCommandHandler::devOpening(const app::DevRequest& cmd) {
@@ -1375,7 +1390,10 @@ namespace world_sim {
 
 		const construction::OpeningId id = m_ctx.drawing->devCommitOpening(segment, t, type, built);
 		if (id == construction::kInvalidOpening) {
-			return refuse("opening: commit rejected (segment #" + std::to_string(segment) + ", type " + type + ")");
+			return refuse(
+				"opening: commit rejected (segment #" + std::to_string(segment) + ", type " + type +
+				"; a wall being demolished takes no opening)"
+			);
 		}
 
 		LOG_INFO(
@@ -1754,7 +1772,7 @@ namespace world_sim {
 				os << (firstDel ? "" : ",") << "\"" << jsonEscape(defName) << "\":" << qty;
 				firstDel = false;
 			}
-			os << "},\"progress\":" << bp.progress();
+			os << "},\"progress\":" << bp.progress() << ",\"workDone\":" << bp.workDone << ",\"workTotal\":" << bp.workTotal;
 		};
 
 		// The phase a blueprint is in, as the foundation and opening entries name it.
@@ -1772,7 +1790,7 @@ namespace world_sim {
 		const BlueprintFragment blueprintFragment = [&](ecs::EntityID entity) {
 			std::ostringstream fragment;
 			if (const auto* bp = m_ctx.world->getComponent<ecs::StructureBlueprint>(entity)) {
-				fragment << ",\"phase\":\"" << phaseName(bp->phase) << "\"";
+				fragment << ",\"phase\":\"" << phaseName(bp->phase) << "\",\"demolishing\":" << (bp->demolishing ? "true" : "false");
 				emitMaterialProgress(fragment, *bp);
 			}
 			return fragment.str();
@@ -1788,7 +1806,7 @@ namespace world_sim {
 				<< "\",\"state\":\"" << (foundation.state == construction::FoundationState::Built ? "Built" : "Blueprint")
 				<< "\",\"entity\":" << static_cast<unsigned long long>(foundation.entity) << ",\"area\":" << cworld.areaSquareMeters(foundation.id);
 
-			out << ",\"corners\":" << foundationCornersJson(foundation);
+			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id);
 
 			// Include material progress from the ECS mirror entity's StructureBlueprint
 			if (foundation.entity != ecs::kInvalidEntity) {
@@ -1820,6 +1838,7 @@ namespace world_sim {
 			// Material progress from ECS mirror entity's StructureBlueprint
 			if (seg.entity != ecs::kInvalidEntity) {
 				if (const auto* bp = m_ctx.world->getComponent<ecs::StructureBlueprint>(seg.entity)) {
+					out << ",\"demolishing\":" << (bp->demolishing ? "true" : "false");
 					emitMaterialProgress(out, *bp);
 				}
 			}
@@ -1828,7 +1847,8 @@ namespace world_sim {
 		}
 
 		// Openings: the wall each is on, where along it, that point in world meters, its build state and, with an entity, its phase and progress.
-		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << "}";
+		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << ",\"removals\":" << removalsJson(cworld, blueprintFragment)
+			<< "}";
 	}
 
 	void DevCommandHandler::serializeStations(std::ostringstream& out) {

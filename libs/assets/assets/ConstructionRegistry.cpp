@@ -533,6 +533,7 @@ namespace assets {
 			cfg.preview.drawingColor = color(p, "drawingColor", cfg.preview.drawingColor);
 			cfg.preview.subtractColor = color(p, "subtractColor", cfg.preview.subtractColor);
 			cfg.preview.fillPreviewAlpha = number(p, "fillPreviewAlpha", cfg.preview.fillPreviewAlpha);
+			cfg.preview.removalFillAlpha = number(p, "removalFillAlpha", cfg.preview.removalFillAlpha);
 			cfg.preview.bandPreviewAlpha = number(p, "bandPreviewAlpha", cfg.preview.bandPreviewAlpha);
 			cfg.preview.lineWidth = number(p, "lineWidth", cfg.preview.lineWidth);
 			cfg.preview.guideWidth = number(p, "guideWidth", cfg.preview.guideWidth);

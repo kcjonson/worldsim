@@ -396,6 +396,10 @@ namespace world_sim {
 		if (pendingExtension != construction::kInvalidFoundation) {
 			content.slots.push_back(TextSlot{"Extension", "#" + std::to_string(pendingExtension) + " under construction"});
 		}
+		const bool removalPending = constructionWorld.pendingRemovalOf(selection.id) != construction::kInvalidRemoval;
+		if (removalPending) {
+			content.slots.push_back(TextSlot{"Removal", "part being demolished"});
+		}
 
 		std::ostringstream areaText;
 		// "m\xC2\xB2" is UTF-8 for "m²" (matches ConstructionConfigStrip's readout).
@@ -420,10 +424,11 @@ namespace world_sim {
 
 		// Modify. Like Demolish below, a button that doesn't apply is left out
 		// (ActionButtonSlot has no disabled flag): a pending extension itself is
-		// cancel-and-redraw, and nothing marked for demolition is modified. What the
-		// tool then refuses (delivered materials, a pending extension) it says itself.
+		// cancel-and-redraw, nothing marked for demolition is modified, and a foundation
+		// losing a part waits for it to go. What the tool then refuses (delivered
+		// materials, a pending extension) it says itself.
 		const bool demolishing = blueprint != nullptr && blueprint->demolishing;
-		if (foundation != nullptr && !isExtension && !demolishing && actions.onModify) {
+		if (foundation != nullptr && !isExtension && !demolishing && !removalPending && actions.onModify) {
 			content.slots.push_back(ActionButtonSlot{.label = "Modify", .onClick = actions.onModify});
 		}
 

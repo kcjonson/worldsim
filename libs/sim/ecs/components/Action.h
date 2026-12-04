@@ -53,10 +53,6 @@ namespace ecs {
 		Craft,	 // Creating items at workbench
 		Deposit, // Depositing items into storage container
 
-		// Construction Actions
-		Build,		 // Advancing construction work on a blueprint (UnderConstruction phase)
-		Deconstruct, // Tearing down a structure (mirrors Build, counts work down)
-
 		// A chain's `do` step: any action entry, started by the one chain start path with no factory
 		Chain,
 	};
@@ -74,7 +70,7 @@ namespace ecs {
 
 	/// Construction work units produced per second at a given Construction skill level.
 	///
-	/// Pure function (no state, easily unit-tested) used by Build and Deconstruct actions
+	/// Pure function (no state, easily unit-tested) used by the `build` and `deconstruct` actions
 	/// to advance StructureBlueprint.workDone: workDone += constructionWorkRate(skill) x dt.
 	///
 	/// Linear in skill: a level-0 (untrained) builder still works at the base rate, and the
@@ -167,11 +163,6 @@ namespace ecs {
 
 		/// If destroySource is false and this > 0, entity enters cooldown (regrowth)
 		float regrowthTime = 0.0F;
-
-		/// Construction footprint clear, set by the harvest factory for a clear goal (a `<take clears="true">` row
-		/// clears too): the source is removed by this action whatever kind it is (regrowing, pooled) and however much
-		/// the colonist can carry; the uncarried yield drops as a loose pile.
-		bool clearsSource = false;
 
 		/// Where the yield the colonist can't carry drops: beside the source when unset; a footprint
 		/// clear drops it just outside the footprint, off the ground the site will stand on.
@@ -539,60 +530,16 @@ namespace ecs {
 
 			return action;
 		}
-
-		/// Factory: Build action - advance construction work on a blueprint.
-		///
-		/// Continuous model: this action has no fixed duration. ActionSystem advances the
-		/// target blueprint's StructureBlueprint.workDone by constructionWorkRate(skill) x dt
-		/// each tick and ends the action when workDone reaches workTotal (firing the
-		/// structure-completion callback). A level-0 builder still makes progress; higher
-		/// Construction skill builds faster. See building-construction-architecture.md D7.
-		/// @param blueprintEntityId Entity carrying the StructureBlueprint to build
-		/// @param blueprintPos Position of the build work slot
-		/// @param skillLevel Builder's Construction skill (0-20)
-		static Action Build(const ActionEntries& actions, uint64_t blueprintEntityId, glm::vec2 blueprintPos, float skillLevel) {
-			// Open-ended: completion is gated by workDone >= workTotal, not elapsed time, so the duration is 0.
-			Action action = fromEntry(ActionType::Build, actions.build());
-			action.targetPosition = blueprintPos;
-
-			ProgressEffect progressEff;
-			progressEff.targetEntityId = blueprintEntityId;
-			progressEff.skillLevel = skillLevel;
-			action.effect = progressEff;
-
-			return action;
-		}
-
-		/// Factory: Deconstruct action - tear down a structure (mirror of Build).
-		///
-		/// Counts the blueprint's workDone back down toward 0 at constructionWorkRate(skill) x dt
-		/// each tick, ending when workDone reaches 0 (firing the structure-removed callback).
-		/// @param blueprintEntityId Entity carrying the StructureBlueprint to deconstruct
-		/// @param blueprintPos Position of the deconstruct work slot
-		/// @param skillLevel Builder's Construction skill (0-20)
-		static Action Deconstruct(const ActionEntries& actions, uint64_t blueprintEntityId, glm::vec2 blueprintPos, float skillLevel) {
-			Action action = fromEntry(ActionType::Deconstruct, actions.deconstruct());
-			action.targetPosition = blueprintPos;
-
-			ProgressEffect progressEff;
-			progressEff.targetEntityId = blueprintEntityId;
-			progressEff.skillLevel = skillLevel;
-			action.effect = progressEff;
-
-			return action;
-		}
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 9> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 7> kActionTypeNames = {{
 		{ActionType::None, "None"},
 		{ActionType::Pickup, "Pickup"},
 		{ActionType::Harvest, "Harvest"},
 		{ActionType::Withdraw, "Withdraw"},
 		{ActionType::Craft, "Craft"},
 		{ActionType::Deposit, "Deposit"},
-		{ActionType::Build, "Build"},
-		{ActionType::Deconstruct, "Deconstruct"},
 		{ActionType::Chain, "Chain"},
 	}};
 

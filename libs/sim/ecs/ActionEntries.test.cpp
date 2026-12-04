@@ -171,28 +171,6 @@ namespace ecs::test {
 			 {"take"}},
 			{"craft", FactoryAction::Craft, FromJob, 0.0F, false, true, Pays::End, "", ActionBound::None, kNone, {"craft"}},
 			{"deposit", FactoryAction::Deposit, Seconds, 1.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
-			{"build",
-			 FactoryAction::Build,
-			 OpenEnded,
-			 0.0F,
-			 false,
-			 true,
-			 Pays::Along,
-			 "Construction",
-			 ActionBound::Work,
-			 kNone,
-			 {"work Construction up"}},
-			{"deconstruct",
-			 FactoryAction::Deconstruct,
-			 OpenEnded,
-			 0.0F,
-			 false,
-			 true,
-			 Pays::Along,
-			 "Construction",
-			 ActionBound::Work,
-			 kNone,
-			 {"work Construction down"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
@@ -327,6 +305,38 @@ namespace ecs::test {
 			EXPECT_EQ(describe(values, load.actions.needIds), placing.rows);
 			EXPECT_EQ(primaryNeed(values, load.actions.needIds), kNone);
 		}
+
+		// The build chain's action, held by its handle: open-ended, non-interruptable, hands free, paying along, its work
+		// counted up at the Construction rate.
+		const ActionValues& build = load.actions.of(loaded().findAction("build"));
+		EXPECT_TRUE(build.entry.valid());
+		EXPECT_EQ(build.duration, OpenEnded);
+		EXPECT_FLOAT_EQ(build.seconds, 0.0F);
+		EXPECT_FALSE(build.interruptable);
+		EXPECT_TRUE(build.freeHands);
+		EXPECT_EQ(build.pays, Pays::Along);
+		EXPECT_FLOAT_EQ(build.curve, 1.0F);
+		EXPECT_EQ(build.skill, "Construction");
+		EXPECT_EQ(build.bound, ActionBound::Work);
+		EXPECT_EQ(build.effects.size(), 1U);
+		EXPECT_EQ(describe(build, load.actions.needIds), std::vector<std::string>{"work Construction up"});
+		EXPECT_EQ(primaryNeed(build, load.actions.needIds), kNone);
+
+		// The deconstruct chain's action, held by its handle: open-ended, non-interruptable, hands free, paying along, its
+		// work counted down at the Construction rate.
+		const ActionValues& deconstruct = load.actions.of(loaded().findAction("deconstruct"));
+		EXPECT_TRUE(deconstruct.entry.valid());
+		EXPECT_EQ(deconstruct.duration, OpenEnded);
+		EXPECT_FLOAT_EQ(deconstruct.seconds, 0.0F);
+		EXPECT_FALSE(deconstruct.interruptable);
+		EXPECT_TRUE(deconstruct.freeHands);
+		EXPECT_EQ(deconstruct.pays, Pays::Along);
+		EXPECT_FLOAT_EQ(deconstruct.curve, 1.0F);
+		EXPECT_EQ(deconstruct.skill, "Construction");
+		EXPECT_EQ(deconstruct.bound, ActionBound::Work);
+		EXPECT_EQ(deconstruct.effects.size(), 1U);
+		EXPECT_EQ(describe(deconstruct, load.actions.needIds), std::vector<std::string>{"work Construction down"});
+		EXPECT_EQ(primaryNeed(deconstruct, load.actions.needIds), kNone);
 	}
 
 	TEST_F(ActionEntriesTest, TheNeedAnActionServesIsItsPrimaryRestoreWhereverItIsWritten) {

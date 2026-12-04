@@ -25,7 +25,8 @@ namespace world_sim {
 	parseFoundationModifyCommand(const std::map<std::string, std::string>& params, std::string& error);
 
 	/// The answer: status ok or rejected, the reason, the target, the extension (0 unless an addition to a
-	/// built foundation), the entity carrying the work, and the outline's area.
+	/// built foundation), the removal (0 unless a cut on a built foundation), the entity carrying the work, and
+	/// the outline's area.
 	std::string foundationModifyJson(const DrawingSystem::FoundationModifyOutcome& outcome, bool subtract);
 
 } // namespace world_sim

@@ -34,6 +34,7 @@
 
 #include <assets/Entries.h>
 #include <assets/PriorityConfig.h>
+#include <construction/ConstructionWorld.h>
 #include <nav/MeshComponents.h>
 #include <queries/QueryEvaluator.h>
 
@@ -92,10 +93,9 @@ struct RootItem {
 	uint32_t item = 0;
 };
 
-/// How a work option's sources are told apart: a cut toward an item, a construction clear's blockers
-/// (whatever they yield), the loose piles of an item a fetch takes up, or the lower-priority storage containers a
-/// storage goal pulls an item from.
-enum class WorkKind : std::uint8_t { Cut, Clear, Pile, Pull };
+/// How a work option's sources are told apart: a cut toward an item, the loose piles of an item a fetch takes up, or
+/// the lower-priority storage containers a storage goal pulls an item from.
+enum class WorkKind : std::uint8_t { Cut, Pile, Pull };
 
 /// One remembered source of a work group, ranked as its own option would be within the group: its
 /// score, then the option's tiebreak, then its key, a total order.
@@ -117,14 +117,14 @@ struct RankedSource {
 	}
 };
 
-/// The sources one work option stands for (a goal's cut or clear, or a fetch's piles or pulls of one
-/// item), held off the trace. Its candidates are a heap in AIDecisionSystem's ranked storage, popped to
+/// The sources one work option stands for (a goal's cut, or a fetch's piles or pulls of one item), held
+/// off the trace. Its candidates are a heap in AIDecisionSystem's ranked storage, popped to
 /// the tail of their range in rank order: the option shows the best one offered, and the walk takes the
 /// next when it fails.
 struct WorkGroup {
 	WorkKind  kind = WorkKind::Cut;
 	uint64_t  goalId = 0;
-	uint32_t  item = 0; // the cut's yield or the fetch's item; 0 for a clear
+	uint32_t  item = 0; // the cut's yield or the fetch's item
 	glm::vec2 destination{0.0F, 0.0F};
 	uint32_t  begin = 0;	// its candidates: [begin, end)
 	uint32_t  end = 0;
@@ -198,9 +198,17 @@ class StorageContainerRoomCache {
 	std::vector<Slot> slots;
 };
 
+/// A colonist's level in one skill and the bonus it gives a work option's score (priority-config.md).
+struct SkillBonus {
+	float	level = 0.0F;
+	int16_t bonus = 0;
+
+	/// The level `skills` holds in `skillName` and its bonus; none with no skills.
+	[[nodiscard]] static SkillBonus of(const struct Skills* skills, const std::string& skillName);
+};
+
 /// What every colonist deciding in one update reads alike of the colony's work: the stations with a
-/// job and whether their stores hold its inputs, the blueprints ready to build or tear down, and the
-/// lower-priority storage containers a storage goal may pull an item from. Each is worked out the first time a
+/// job and whether their stores hold its inputs, and the lower-priority storage containers a storage goal may pull an item from. Each is worked out the first time a
 /// colonist asks in an update; the colonist's own parts (claims, distance, carry) are applied on top. A colonist inside
 /// the update that puts goods in a storage container (storeOrDrop) changes what feeds them, and has them worked out
 /// again.
@@ -221,44 +229,6 @@ class SharedWork {
 	/// Stations whose next job names a known recipe, in view order.
 	[[nodiscard]] const std::vector<Station>& stations(World& world, const assets::RecipeRegistry& recipes);
 
-	struct Site {
-		uint64_t			   goalId = 0;
-		EntityID			   blueprint = kInvalidEntity;
-		glm::vec2			   position{0.0F, 0.0F};
-		std::vector<glm::vec2> builderSpots; // the Build goal's (GoalTask::builderSpots); none on a teardown site
-		std::vector<construction::WallStand> wallStands; // the Build goal's (GoalTask::wallStands); none on a teardown site
-
-		// Worked out by builderSpotStand, a spot at a time as colonists ask.
-		struct SpotStand {
-			bool					 asked = false;
-			std::optional<glm::vec2> point; // nullopt: the spot cannot be served at this radius
-		};
-		struct StandsAtRadius {
-			float				   agentRadius = 0.0F;
-			std::vector<SpotStand> stands; // one per builder spot
-		};
-		std::vector<float>			spotSlack; // one per builder spot, negative until asked
-		std::vector<StandsAtRadius> standsByRadius;
-		std::vector<StandsAtRadius> wallStandsByRadius; // one per wall side, worked out by wallStandPoint
-	};
-	/// Available Build goals whose blueprint is UnderConstruction, in goal order.
-	[[nodiscard]] const std::vector<Site>& buildSites(World& world);
-	/// Where a builder of `agentRadius` stands to work spot `spot` of build site `site` (an index into
-	/// buildSites): the mesh's stand point for the spot, when it lies less than half the way to the nearest
-	/// other spot (a lone spot has no limit), so two spots never share one; nullopt when the spot cannot be
-	/// served. The mesh is asked once per spot and radius in an update, the first time a colonist needs it.
-	[[nodiscard]] std::optional<glm::vec2> builderSpotStand(
-		std::size_t site, std::size_t spot, float agentRadius, const NavigationSystem& nav
-	);
-	/// Where a builder of `agentRadius` stands to work side `side` of build site `site`'s wall: the mesh's
-	/// stand point for it, when it serves that side (construction::WallStand::serves); nullopt otherwise.
-	/// The mesh is asked once per side and radius in an update.
-	[[nodiscard]] std::optional<glm::vec2> wallStandPoint(
-		std::size_t site, std::size_t side, float agentRadius, const NavigationSystem& nav
-	);
-	/// Available Deconstruct goals whose blueprint has work to undo, in goal order.
-	[[nodiscard]] const std::vector<Site>& teardownSites(World& world);
-
 	struct PullSource {
 		EntityID  container = kInvalidEntity;
 		glm::vec2 position{0.0F, 0.0F};
@@ -276,11 +246,7 @@ class SharedWork {
 
   private:
 	std::vector<Station> stationList;
-	std::vector<Site>	 buildList;
-	std::vector<Site>	 teardownList;
 	bool				 stationsBuilt = false;
-	bool				 buildSitesBuilt = false;
-	bool				 teardownSitesBuilt = false;
 
 	struct PullEntry {
 		uint64_t goalId = 0;
@@ -307,6 +273,9 @@ struct ChainOffer {
 	/// Its destination is the spot a player gave a packaged thing: the running chain is this option only while it
 	/// walks to that very spot, so a spot moved by any distance is another trip.
 	bool exactDestination = false;
+	/// The place of the structure its chain's `<work>` acts on, which its distance is measured to wherever the
+	/// creature stands to work it; none for an option that works no structure.
+	std::optional<glm::vec2> workedAt;
 	/// The needs it serves, a bit per slot of the colonist's need list.
 	NeedMask needs = 0;
 	/// The first step's target the decision resolved, and a work option's source and destination.
@@ -336,6 +305,14 @@ struct ChainOffer {
 	bool onLaterLeg = false;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
+	/// A work entry whose take cuts its source found no source its query knows of (it remembers none, or every one is
+	/// excluded or needs a tool he does not hold): no option and no row, since a goal he could never cut for is no work of
+	/// his and would fill every colonist's trace with a row for each site.
+	bool knowsNoSource = false;
+	/// The source its query passed over because another's claim takes it, ranking ahead of the source it picked, and its
+	/// holder: shown beside the option as its own Reserved row.
+	std::optional<queries::QueryCandidate> heldAhead;
+	EntityID							   heldAheadBy = kInvalidEntity;
 };
 
 /// A need's chain or a player's order keeps the colonist's suspended work record, so he goes back to that work after it;
@@ -354,8 +331,10 @@ struct ChainOffer {
 [[nodiscard]] bool firstGoDrawsAPlace(const assets::EntryLibrary& library, assets::EntryHandle<assets::ChainEntry> chain);
 
 /// The goal a query of work for `goal` and `item` reads: its id, destination, the destination's priority for the item,
-/// and its builder spots.
-[[nodiscard]] queries::QueryGoal queryGoalOf(World& world, const assets::AssetRegistry& registry, const GoalTask& goal, uint32_t item);
+/// its builder spots, and its foundation's outline in `topology` (none when that is null or holds no foundation for it).
+[[nodiscard]] queries::QueryGoal queryGoalOf(
+	World& world, const assets::AssetRegistry& registry, const construction::ConstructionWorld* topology, const GoalTask& goal, uint32_t item
+);
 
 /// The storage containers the colony knows, each with one item it holds, as a query's `<from container>` rows read them, into
 /// `containers`; the number returned moves whenever what they list does.
@@ -389,6 +368,10 @@ public:
 	/// The running game always wires this; null is only for headless tests, where movement is a
 	/// direct MovementTarget follow (no mesh exists to path over).
 	void setNavigationSystem(NavigationSystem* navSystem) { m_navSystem = navSystem; }
+
+	/// Set the topology a foundation's outline is read from, to judge a lone builder spot's stand point
+	/// (construction::standServesBuilderSpot). Null leaves a lone spot's stand point unjudged.
+	void setConstructionWorld(const construction::ConstructionWorld* topology) { m_constructionWorld = topology; }
 
 	/// Set the colony origin: the validated, entity-cleared walkable clearing the colonist spawned
 	/// into (the home anchor, owned by GameWorldState::Colony and pushed here because the engine
@@ -460,6 +443,21 @@ public:
 
 	/// `task` runs a work entry whose chain installs (a placement).
 	[[nodiscard]] bool installsWork(const Task& task) const;
+
+	/// `task` runs a work entry whose `<work>` its guards would refuse to start on the structure it acts on: built,
+	/// ordered demolished, back to waiting on its clearing or materials, torn down, or gone; or whose builder spot it
+	/// has lost (ActionSystem::builderSpotLeft). No work is left to hold the chain to.
+	[[nodiscard]] bool workRefused(const Task& task) const;
+
+	/// `task` runs a work entry whose source is one of its goal's blockers (`<from goal="blockers"/>`), and that source
+	/// stands off the goal's footprint (cut smaller) or the goal is gone (the site cancelled or ordered demolished): nothing
+	/// is left to clear there. A blocker gone from his memory needs no rule here: the runner ends a walk to a thing he has
+	/// forgotten at once.
+	[[nodiscard]] bool blockerGone(const Task& task) const;
+
+	/// `option`, of this decision, cuts a source whose yield is `item`: a hand-written cut toward it, or a work chain
+	/// whose take cuts a remembered harvestable yielding it.
+	[[nodiscard]] bool cutsYield(const EvaluatedOption& option, uint32_t item) const;
 
 	/// Every colonist's claims, as of the last update in which a colonist decided. Readers outside
 	/// this system (ActionSystem) see it that stale.
@@ -710,12 +708,33 @@ private:
 	struct WorkChains {
 		/// The goal type it offers itself for; none for a care goal, which the sim does not make.
 		std::optional<GoalType> goalType;
-		/// The claim kinds the step acting on its source names, as bits of assets::ClaimKind.
+		/// The claim kinds the step acting on its source names, as bits of assets::ClaimKind, with a slot any step names: a
+		/// slot is numbered by the source (a builder spot), whatever the step acts on.
 		uint8_t claimsOnSource = 0;
+		/// A `go` of its chain, or of a chain it runs, walks to the option's destination, which is then reach-tested at
+		/// selection with its first target.
+		bool walksToDestination = false;
 		/// The claim kinds the steps acting on the option's target name, as bits of assets::ClaimKind.
 		uint8_t claimsOnTarget = 0;
 		/// A step of its chain, or of a chain it runs, installs: it places a packaged thing.
 		bool installs = false;
+		/// The action of the first `do` its chain performs (through `have` and `run` steps) that names one action, whose
+		/// skill its option scores with; and the option target that `do` acts on (its `on`, else what the `go` before it
+		/// walks to), on which a `<work>` is offered only where its guards let it start. Unset when there is none.
+		assets::EntryHandle<assets::ActionEntry> acting;
+		std::optional<assets::StepTarget>		 actingOn;
+		/// The skill its option scores with: the entry's `skill`, else the acting action's (its `<work>`'s rate, else its
+		/// duration's); none when neither names one.
+		const std::string* skill = nullptr;
+		/// The acting `do` cuts the option's source: a take whose action works on harvestables (every member's, for a group). A
+		/// definition he holds no tool to cut is no source of it, and with no source he could cut the entry leaves no row.
+		bool cutsSource = false;
+		/// Its source query reads the goal's blockers (`<from goal="blockers"/>`): a running chain whose source no longer
+		/// stands on the goal's footprint, or whose goal is gone, has nothing left to clear.
+		bool clearsBlockers = false;
+		/// Its source query weighs `destination_distance`, ranking its sources by the whole trip to the source and on to
+		/// the goal's destination: its option is as far as that whole trip.
+		bool ranksByTrip = false;
 		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
 		/// thing), else its category's label.
 		const char* label = "";
@@ -809,11 +828,11 @@ private:
 	void settleChainOption(const ChainDecision& decision, const ChainOffer& offer, EvaluatedOption& option);
 
 	/// Run `query` for `offer` as its step reads claims (`kinds`), keeping `alternates` ranked survivors and asking `keep`
-	/// first; the colony's storage containers listed only when the query reads them. A step that takes a meal wants one
-	/// sized to `mealShortfall`.
+	/// (a thing or a storage container) or `keepSpot` (the goal's spot he holds) first; the colony's storage containers
+	/// listed only when the query reads them. A step that takes a meal wants one sized to `mealShortfall`.
 	[[nodiscard]] queries::QueryResult askChainQuery(
 		const ChainDecision& decision, const ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
-		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep, std::optional<float> mealShortfall
+		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep, std::optional<uint16_t> keepSpot, std::optional<float> mealShortfall
 	);
 
 	/// Where a route to `target` ends for the deciding creature, none under a verdict or with no known way.
@@ -934,6 +953,9 @@ private:
 	/// NavigationSystem for navmesh path queries (null only in headless tests: direct movement)
 	NavigationSystem* m_navSystem = nullptr;
 
+	/// Foundation outlines for the lone builder spot rule (null in tests that have none)
+	const construction::ConstructionWorld* m_constructionWorld = nullptr;
+
 	/// Colony origin: the validated walkable clearing the colonist spawned into, read from the
 	/// single source (GameWorldState::Colony) via setColonyOrigin. Last-resort snap target for the
 	/// off-mesh recovery. Unset until GameScene wires it; the recovery only uses it once a real
@@ -953,9 +975,8 @@ private:
 	/// no known way), so no target is tested twice in one decision. Reused across colonists.
 	std::vector<std::pair<glm::vec2, std::optional<glm::vec2>>> m_routeEnds;
 
-	/// A foundation's free builder spots in the order the deciding colonist tries them (distance, slot).
-	/// Reused across colonists.
-	std::vector<std::pair<float, uint16_t>> builderSpotOrder;
+	/// Where builders stand to work each goal's spots and a wall's sides, shared by every colonist deciding in an update.
+	queries::BuilderStands builderStands;
 
 	/// The deciding colonist's remembered work sources, reused across colonists
 	WorkSources m_workSources;

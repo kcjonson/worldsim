@@ -24,6 +24,7 @@
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/World.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
@@ -32,6 +33,8 @@
 #include <ecs/components/Task.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/AIDecisionSystem.h>
+#include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ChainWiring.test.h>
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -217,8 +220,10 @@ namespace world_sim::testing {
 				}
 				world.addComponent<ecs::Memory>(spawned.colonist, std::move(memory));
 
-				// Structures part torn down, each a Deconstruct goal with work left; the colonist works on the first.
+				// Structures part torn down, each a Deconstruct goal with work left; the colonist works on the first, on the
+				// shipped deconstruct chain, as the decision starts it.
 				ecs::EntityID worked{0};
+				uint64_t	  workedGoal = 0;
 				for (int index = 0; index < 8; ++index) {
 					const ecs::EntityID		structure = world.createEntity();
 					ecs::StructureBlueprint blueprint;
@@ -230,15 +235,37 @@ namespace world_sim::testing {
 					goal.owner = ecs::GoalOwner::ConstructionGoalSystem;
 					goal.destinationEntity = structure;
 					goal.destinationPosition = {static_cast<float>(index) * 5.0F, -8.0F};
-					ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
+					const uint64_t goalId = ecs::GoalTaskRegistry::Get().createGoal(std::move(goal));
 					if (index == 0) {
 						worked = structure;
+						workedGoal = goalId;
 					}
 				}
-				ecs::Task task;
-				task.type = ecs::TaskType::Deconstruct;
-				task.buildBlueprintEntityId = static_cast<uint64_t>(worked);
-				world.addComponent<ecs::Task>(spawned.colonist, task);
+				world.addComponent<ecs::Task>(spawned.colonist, ecs::Task{});
+				world.addComponent<ecs::Action>(spawned.colonist, ecs::Action{});
+				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+				chains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				);
+				for (const std::string& error : chains.errors) {
+					ADD_FAILURE() << error;
+				}
+				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
+				ecs::ChainTarget tornDown;
+				tornDown.kind = ecs::ChainTarget::Kind::Entity;
+				tornDown.entity = worked;
+				tornDown.position = {0.0F, -8.0F};
+				tornDown.goal = tornDown.position;
+				EXPECT_EQ(
+					ecs::testing::startChainAt(
+						world, ecs::testing::shippedEntries(), spawned.colonist, "deconstruct", 0,
+						{.destination = tornDown,
+						 .goal = {.goalId = workedGoal},
+						 .entryKind = ecs::ChainEntryKind::Work,
+						 .work = ecs::testing::shippedEntries().findWork("deconstruct")}
+					),
+					ecs::ChainRun::Running
+				);
 
 				// A few low needs, each a row of the mood breakdown.
 				ecs::NeedsComponent& needs = *world.getComponent<ecs::NeedsComponent>(spawned.colonist);
@@ -267,6 +294,7 @@ namespace world_sim::testing {
 			bool							 wireBarCallbacks;
 			assets::TraitRegistry			 traits; // none: these colonists have no Traits
 			ecs::testing::TestThoughtTypes	 thoughtTypes{kHudThoughts};
+			ecs::testing::WiredChains		 chains; // outlives the world whose decision and actions read it
 			ecs::World						 world;
 			world::WorldCamera				 camera;
 			world::ChunkManager				 chunks{std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{})};

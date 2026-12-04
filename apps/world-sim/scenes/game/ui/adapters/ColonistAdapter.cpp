@@ -20,8 +20,6 @@ namespace world_sim::adapters {
 				case ecs::TaskType::Craft:         return "Crafting";
 				case ecs::TaskType::Haul:          return "Hauling";
 				case ecs::TaskType::Harvest:       return "Harvesting";
-				case ecs::TaskType::Build:         return "Building";
-				case ecs::TaskType::Deconstruct:   return "Deconstructing";
 				case ecs::TaskType::Chain:
 					// By the kind of entry its option came from, as the hand-written tasks are named by type.
 					switch (task.chain.entryKind) {
@@ -63,13 +61,12 @@ namespace world_sim::adapters {
 		float progress = -1.0F;
 		if (const auto* action = world.getComponent<ecs::Action>(colonist); action != nullptr && action->isActive()) {
 			if (action->hasProgressEffect()) {
-				// Build/Deconstruct advance the blueprint's workDone, not the action clock.
-				// Deconstruct counts workDone DOWN, so its meter is the complement (see
-				// StructureBlueprint::displayProgress) -- raw progress() would run backwards.
-				if (task->buildBlueprintEntityId != 0) {
-					if (const auto* bp = world.getComponent<ecs::StructureBlueprint>(static_cast<ecs::EntityID>(task->buildBlueprintEntityId))) {
-						progress = bp->displayProgress(task->type == ecs::TaskType::Deconstruct);
-					}
+				// A `<work>` advances its blueprint's workDone, not the action clock. Work counting
+				// down (a teardown) shows the complement (StructureBlueprint::displayProgress), or
+				// raw progress() would run backwards.
+				const auto& work = std::get<ecs::WorkRow>(action->values->effects[action->values->boundRow]);
+				if (const auto* bp = world.getComponent<ecs::StructureBlueprint>(static_cast<ecs::EntityID>(action->progressEffect().targetEntityId))) {
+					progress = bp->displayProgress(work.down);
 				}
 			} else {
 				progress = action->progress();

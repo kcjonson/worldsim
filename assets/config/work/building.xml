@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Raising a structure whose materials are all in: worked from one of the places its goal is worked from (a
+  foundation's builder spots, a wall's allowed sides, else its nearest walkable point), its work counted up to its
+  total, when it is built. Offered only while the structure is under construction and not ordered demolished. See
+  /docs/technical/queries-and-chains.md (The build).
+-->
+<colonyWork>
+  <work id="build" goal="build" category="construction" rung="committed_work"
+        label="Building structure" card="Building" ages="false">
+    <source query="builder_spot"/>
+    <chain id="build"/>
+  </work>
+
+  <!-- A foundation's builder holds his numbered spot from selection to the end of his work; a spot of a wall or an
+       opening is nobody's, so any number build it. -->
+  <chain id="build">
+    <go to="source"/>
+    <do action="build" on="destination" claims="slot"/>
+  </chain>
+
+  <query id="builder_spot">
+    <from goal="spots"/>
+    <weigh fact="distance" by="-1"/>
+  </query>
+</colonyWork>

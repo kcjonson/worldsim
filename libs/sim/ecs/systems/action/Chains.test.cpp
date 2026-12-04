@@ -1611,6 +1611,26 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "the idle stroll did not take it from its chain";
 	}
 
+	// A work entry that picks up from a pile, with no pile known, still shows its no-source row; one whose take cuts its
+	// source, with nothing known to cut, leaves none.
+	TEST_F(ChainWorkTest, APileEntryWithNoPileKnownShowsItsNoSourceRowAndACutEntryNone) {
+		const EntityID colonist = createTester();
+		buildRoot("Stick", 2, {8.0F, 0.0F});
+		world->update(kTick);
+		const auto rowsOf = [&](std::string_view chain) {
+			const assets::EntryHandle<assets::ChainEntry> handle = library.findChain(chainId(std::string(chain)));
+			std::vector<OptionStatus> statuses;
+			for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+				if (option.chain == handle) {
+					statuses.push_back(option.status);
+				}
+			}
+			return statuses;
+		};
+		EXPECT_EQ(rowsOf("haul_from_pile"), (std::vector<OptionStatus>{OptionStatus::NoSource})) << "the pile entry's no-source row";
+		EXPECT_TRUE(rowsOf("cut_and_deliver").empty()) << "a row for a cut with nothing known to cut";
+	}
+
 	// A work chain whose goal becomes NowhereToStand (its item has no room in its use areas, rotatable-placed-items 12) is
 	// offered no more, is dropped though only lower rungs are left, and its claims go with it.
 	TEST_F(ChainWorkTest, AWorkChainWhoseGoalHasNowhereToStandIsDroppedAndItsClaimsGo) {
@@ -2035,6 +2055,39 @@ namespace ecs::test {
 			std::string::npos
 		) << all;
 		EXPECT_NE(all.find("<chain id=\\\"held_walk\\\"> step 1 <go> ends on held_gone"), std::string::npos) << all;
+	}
+
+	// A work entry whose <work> acts on no target its option names is refused, naming the entry and the action: the
+	// decision could not read the work's guards before offering it, so a refused start would be offered again at every
+	// decision. One acting on its destination loads.
+	TEST_F(ChainsTest, TheLoadRefusesAWorkEntryWhoseWorkActsOnNoTargetItsOptionNames) {
+		entries->write("work/test_teardowns.xml", R"(<colonyWork>
+  <category id="tearing" label="Tearing" order="5"/>
+  <work id="tear_at_pick" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_pick"/></work>
+  <work id="tear_at_source" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_source"/></work>
+  <work id="tear_at_destination" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_at_destination"/></work>
+  <work id="tear_after_a_detour" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_after_a_detour"/></work>
+  <work id="tear_named_after_a_detour" goal="deconstruct" category="tearing" rung="committed_work"><chain id="tear_named_after_a_detour"/></work>
+  <query id="any_water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
+  <chain id="to_water"><go query="any_water"/></chain>
+  <chain id="tear_after_a_detour"><go to="destination"/><run chain="to_water"/><do action="deconstruct"/></chain>
+  <chain id="tear_named_after_a_detour"><go to="destination"/><run chain="to_water"/><go to="destination"/><do action="deconstruct" on="destination"/></chain>
+  <chain id="tear_at_pick"><go query="any_water"/><do action="deconstruct"/></chain>
+  <chain id="tear_at_source"><go to="destination"/><do action="deconstruct" on="source"/></chain>
+  <chain id="tear_at_destination"><go to="destination"/><do action="deconstruct"/></chain>
+</colonyWork>)");
+		const assets::EntryLoad loaded = entries->load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
+		const std::string		all = ::testing::PrintToString(chains.errors);
+		const std::string		refusal = "\\\"> performs \\\"deconstruct\\\", a <work>, on no target its option names";
+		EXPECT_NE(all.find("<work id=\\\"tear_at_pick" + refusal), std::string::npos) << all;
+		EXPECT_NE(all.find("<work id=\\\"tear_at_source" + refusal), std::string::npos) << all;
+		EXPECT_NE(all.find("<work id=\\\"tear_after_a_detour" + refusal), std::string::npos) << "a chain it runs walks elsewhere: " << all;
+		EXPECT_EQ(all.find("<work id=\\\"tear_at_destination\\\">"), std::string::npos) << all;
+		EXPECT_EQ(all.find("<work id=\\\"tear_named_after_a_detour\\\">"), std::string::npos) << all;
+		EXPECT_EQ(chains.errors.size(), 3U) << all;
 	}
 
 	// An action a chain runs is shown to the player by its label, so one without is refused, naming the chain, the step,
