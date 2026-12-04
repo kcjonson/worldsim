@@ -46,7 +46,12 @@ All of it is on `main` and on this branch.
   `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), `evaluateHaulOptions`,
   `evaluateCarryInOptions`, `evaluateHarvestOptions`, the craft station options,
   `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 35 moved raising a structure to the `build` work entry
+  `putDownUnwantedArmful`, `setDownCarriedPackage`. Ticket 38 moved clearing a build site to the `clear_site` work entry
+  (`assets/config/work/clearing.xml`), whose source query `blocker` (`<from goal="blockers"/>`, ranked by the whole trip
+  with `destination_distance`) picks what stands on a clear goal's footprint, gated on the tool its cut needs; it deleted
+  the clear branch of `evaluateHarvestOptions`, `WorkKind::Clear`, `WorkSources::clearableHarvestables`, the clear in
+  `startHarvestAction` with `CollectionEffect::clearsSource`, and the Clear checks of `nextGatheringLeg`,
+  `recordChainClaims`, and `adoptsSuspended`; the `work` task group's `clear_site` names the chain. Ticket 35 moved raising a structure to the `build` work entry
   (`assets/config/work/building.xml`), whose source query `builder_spot` (`<from goal="spots"/>`) picks the place a
   builder works from: a foundation's builder spot, held as its numbered slot; a wall's allowed side; or the
   structure's nearest walkable point. It deleted `evaluateBuildOptions`, `startBuildAction`, `SharedWork::buildSites`
@@ -170,7 +175,8 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   food and ticket 30 wandering; every idle option is an `<idle>` row since.
 - Work: per goal type and source, by which `evaluate*Options` call remains against which `<work>`
   entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone, since ticket 34 the
-  Deconstruct goal the `deconstruct` entry's, and since ticket 35 the Build goal the `build` entry's. The hand-written builders
+  Deconstruct goal the `deconstruct` entry's, since ticket 35 the Build goal the `build` entry's, and since ticket 38
+  the Clear goal the `clear_site` entry's; the harvest builder offers the Harvest goal alone. The hand-written builders
   size, rank, and reach-test through the work services (`WorkServices.{h,cpp}`), which each path's work entries call
   for `amount="for_goal"`, `amount="carried"`, `gathers`, and the destination gate when it moves, so the two paths
   share one rule for each.
@@ -857,12 +863,38 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Deleted: `legacy/work-types.xml`, `WorkTypeRegistry`, `<WorkCategoryOrder>`.
     - Must pass: assets-tests.
     - Depends on: 9.
-38. Site clear.
+38. Site clear (WOR-1096, PR 601).
     - Built: `clear_site`.
     - Deleted: the clear branch in the harvest builder.
     - Must pass: `ABuildSiteClearIsNeverTheNextLegOfAGathering`, the `ClearHarvestTest` and
       `FootprintClearingTest` tests, scenario 03.
     - Depends on: 35, 36.
+    - Settled: `assets/config/work/clearing.xml` ships `clear_site` (the work entry and its chain: go to the source, `clear`
+      with `claims="use"`) and the `blocker` query, in the `construction` category on `committed_work`, rising with its
+      goal's age, its option reading "Clearing {} from build site" with `{}` the blocker it picked and its card
+      "Harvesting", as before; the `clear` action (`assets/config/actions/carrying.xml`, `<take clears="true">`) reads
+      "Harvest" on the action line and takes its time from the blocker's durability at Harvesting, as the factory did.
+      Engine pieces the hand-written clear had and the work path lacked: `<from goal="blockers"/>`, what stands on the
+      footprint (`FootprintBounds::blockedBy`: inside it, or one the last scan found reaching over its edge), read from the
+      memory cells under the footprint's box and each reacher's, a regrowing one not passed over; the fact
+      `destination_distance`, so the blockers rank by the whole trip to the blocker and on to the goal's interior point, and
+      a work option whose source query weighs it and whose chain walks first to that source is as far as that trip
+      (`cutTrip`); a work entry's `skill`, so the clear scores with Farming, as the harvest builder did, while its cut is
+      timed at Harvesting;
+      the tool the cut needs as the query request's definition gate; no option and no row for a work entry whose take cuts
+      its source when its query knows of none he could cut; a Reserved row of its own for a remembered thing another holds
+      ahead of the pick; `{}` naming the picked source; `AIDecisionSystem::blockerGone`, so a clearer walking to a tree
+      the outline was cut back from, or whose site is cancelled or ordered demolished, lets it go at his next decision, as
+      he did (a walk to a tree he learns is gone ends at once, the runner's rule for a forgotten thing); `AIDecisionSystem::cutsYield`, so the two-hand guard holds a delivery of Wood against
+      a clear of trees as against a cut for Wood; and a take toward a goal that wants no item never finds its yield already
+      held, so a clearer with full arms still cuts. A clear is never a
+      gathering's next leg because `nextGatheringLeg` and `adoptsSuspended` read no chain option, which ticket 39 changes
+      with the entries' `gathers`. Where colonists differ: the details dialog reads the decision's text, a clear tied with a
+      hand-written option on every term ranks after it, the log and dev tools name the action `clear`, the blocker he walks
+      to is kept while it survives (main gave it the in-progress margin), and a start refused at the tree (the tree gone,
+      the axe lost) decides again at the interval; the spec's addendum lists them. The yield's drop just outside the
+      footprint stays in the take's start (`ActionSystem::buildTake`), keyed on the `clears` row and the clear goal's
+      footprint.
 39. The gathering: cut, pile haul, and carry-in.
     - Built: the entries with `gathers`, the cargo handoff between tasks (a start form carrying the handed
       claims and the instance identity), the decision at once after a landed cut or a gathering pickup

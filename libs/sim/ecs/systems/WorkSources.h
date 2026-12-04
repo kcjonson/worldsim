@@ -6,7 +6,6 @@
 // same entries, so an answer one goal works out about a source (Lazy) serves every other.
 
 #include "../EntityID.h"
-#include "../GoalTaskRegistry.h"
 #include "../components/Memory.h"
 
 #include <assets/AssetDefinition.h>
@@ -110,11 +109,6 @@ namespace ecs {
 		/// evaluation; valid until the next query fills another.
 		[[nodiscard]] std::span<HarvestSource> harvestablesYielding(uint32_t yieldDefNameId);
 
-		/// Every harvestable inside `footprint` that this colonist holds the tool for, whatever fits: a clear
-		/// removes its blocker and drops what the pack can't take, so a full pack never stalls a site.
-		/// Filled on every ask; valid until the next query fills another.
-		[[nodiscard]] std::span<HarvestSource> clearableHarvestables(const FootprintBounds& footprint);
-
 		/// A source by its index in this evaluation's storage of its kind: an index stays valid while later
 		/// queries fill more, a span does not.
 		[[nodiscard]] HarvestSource& harvest(uint32_t index) { return m_harvest[index]; }
@@ -142,7 +136,7 @@ namespace ecs {
 			bool						   yieldFits = false;
 		};
 		const HarvestDef& harvestDef(uint32_t defNameId);
-		void appendHarvestables(uint32_t defNameId, const HarvestDef& resolved, const FootprintBounds* inside = nullptr);
+		void appendHarvestables(uint32_t defNameId, const HarvestDef& resolved);
 
 		/// Where one item's sources lie in this evaluation's storage, indexed by item id and stamped with
 		/// the evaluation that filled it.

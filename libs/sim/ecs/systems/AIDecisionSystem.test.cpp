@@ -322,6 +322,27 @@ namespace ecs::test {
 			return keys;
 		}
 
+		/// The memory keys of what `colonist` knows standing on clear goal `goalId`'s footprint: the shipped site clear's
+		/// source query (`blocker`) asked for every candidate it keeps.
+		std::vector<uint64_t> blockerKeys(EntityID colonist, uint64_t goalId) {
+			const GoalTask*			 goal = GoalTaskRegistry::Get().getGoal(goalId);
+			const queries::QueryGoal asked = queryGoalOf(*world, assets::AssetRegistry::Get(), nullptr, *goal, 0);
+			const queries::QueryResult result = shippedChains.evaluator->evaluate(
+				{.query = ecs::testing::shippedEntries().findQuery("blocker"),
+				 .creature = colonist,
+				 .position = world->getComponent<Position>(colonist)->value,
+				 .memory = world->getComponent<Memory>(colonist),
+				 .alternates = 16,
+				 .goal = &asked},
+				{}
+			);
+			std::vector<uint64_t> keys;
+			for (const queries::QueryCandidate& candidate : result.ranked) {
+				keys.push_back(candidate.key);
+			}
+			return keys;
+		}
+
 		/// Nav's "no known way" answer to his task's route, as the decision takes it (failRoute).
 		void failRouteOf(EntityID entity) {
 			world->getSystem<AIDecisionSystem>().failRoute(
@@ -4559,7 +4580,7 @@ namespace ecs::test {
 		registry.registerTestDefinition(std::move(treeDef));
 		const uint32_t treeId = registry.getDefNameId("Flora_TestTree");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
@@ -4584,16 +4605,58 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->type, TaskType::Harvest);
-		EXPECT_EQ(task->harvestTargetKey, hashWorldEntity(inside, bushId)) << "only a blocker inside the footprint serves a clear";
+		ASSERT_TRUE(running(colonist, "clear_site"));
+		EXPECT_EQ(task->chain.source.key, hashWorldEntity(inside, bushId)) << "only a blocker inside the footprint serves a clear";
 		const auto& options = getTrace(colonist)->options;
-		EXPECT_EQ(std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return o.taskType == TaskType::Harvest; }), 1)
+		EXPECT_EQ(std::count_if(options.begin(), options.end(), [&](const EvaluatedOption& o) { return o.chainGoalId == clearGoal; }), 1)
 			<< "one option stands for the clear";
-		std::vector<uint64_t> offered = workGroupKeys(clearGoal);
+		std::vector<uint64_t> offered = blockerKeys(colonist, clearGoal);
 		std::sort(offered.begin(), offered.end());
 		std::vector<uint64_t> expected{hashWorldEntity(inside, bushId), hashWorldEntity(treeInside, treeId)};
 		std::sort(expected.begin(), expected.end());
 		EXPECT_EQ(offered, expected) << "both blockers inside, and nothing else";
+	}
+
+	// A clear removes its blocker whatever it would give, so a bush regrowing from an earlier cut is cleared all the same.
+	TEST_F(AIDecisionSystemTest, ARegrowingBlockerIsClearedAllTheSame) {
+		auto&					registry = assets::AssetRegistry::Get();
+		assets::AssetDefinition bushDef;
+		bushDef.defName = "Flora_TestBush";
+		bushDef.label = "Test Bush";
+		bushDef.capabilities.harvestable = assets::HarvestableCapability{};
+		bushDef.capabilities.harvestable->yieldDefName = "Berry";
+		bushDef.capabilities.harvestable->destructive = false;
+		bushDef.capabilities.harvestable->regrowthTime = 60.0F;
+		bushDef.capabilities.harvestable->amountMin = 2;
+		bushDef.capabilities.harvestable->amountMax = 2;
+		bushDef.capabilities.harvestable->durability = 10.0F;
+		registry.registerTestDefinition(std::move(bushDef));
+		const uint32_t bushId = registry.getDefNameId("Flora_TestBush");
+		world->registerSystem<TimeSystem>(); // the bush regrows on the game clock
+		world->getSystem<AIDecisionSystem>().setSourceRegrowthCallback([](uint32_t, glm::vec2, double) -> std::optional<double> { return 1.0e9; });
+
+		// He stands at the bush, so the clear starts where he is.
+		auto colonist = createHuman({20.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		const glm::vec2 inside{20.0F, 0.0F};
+		addKnownEntity(colonist, inside, bushId, assets::CapabilityType::Harvestable);
+		GoalTask clear;
+		clear.type = GoalType::Clear;
+		clear.owner = GoalOwner::ConstructionGoalSystem;
+		clear.destinationPosition = inside;
+		clear.clearFootprint = rectangleFootprint({16.0F, -4.0F}, {24.0F, 4.0F});
+		clear.status = GoalStatus::Available;
+		GoalTaskRegistry::Get().createGoal(std::move(clear));
+
+		world->update(0.016F);
+
+		ASSERT_TRUE(running(colonist, "clear_site")) << "a regrowing bush was passed over";
+		EXPECT_EQ(getTask(colonist)->chain.source.key, hashWorldEntity(inside, bushId));
+		for (int tick = 0; tick < 40 && running(colonist, "clear_site"); ++tick) {
+			world->update(0.1F);
+		}
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Berry"), 2U) << "the clear's cut landed";
+		EXPECT_FALSE(world->getComponent<Memory>(colonist)->knowsWorldEntity(inside, bushId)) << "the cleared bush is forgotten";
 	}
 
 	// Two defs that yield the same item both serve a harvest goal for it, and a third that yields
@@ -10573,6 +10636,7 @@ namespace ecs::test {
 
 		const EntityID colonist = createColonist(centre + glm::vec2{-16.5F, 0.0F});
 		world->addComponent<Action>(colonist, Action{});
+		wireShippedChains();
 		satisfyAllNeeds(*getNeeds(colonist));
 		for (const glm::vec2 p : inFootprint) {
 			addKnownEntity(colonist, p, oakId, assets::CapabilityType::Harvestable);
@@ -10599,11 +10663,10 @@ namespace ecs::test {
 			ASSERT_FALSE(nav->inSimArea(here) && !nav->isOnMesh(here)) << "the stranded recovery would fire at (" << here.x << ", " << here.y
 																	   << "), tick " << i;
 			const Task& task = *getTask(colonist);
-			if (task.type == TaskType::Harvest && task.instanceId != 0) {
+			if (running(colonist, "clear_site") && task.instanceId != 0) {
 				harvestTasks.insert(task.instanceId);
 			}
-			const Action& action	 = *world->getComponent<Action>(colonist);
-			const bool	  harvesting = action.isActive() && action.type == ActionType::Harvest;
+			const bool harvesting = performing(colonist, "clear");
 			harvestsStarted += harvesting && !wasHarvesting ? 1 : 0;
 			wasHarvesting = harvesting;
 		}

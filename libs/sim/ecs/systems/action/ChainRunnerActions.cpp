@@ -195,8 +195,9 @@ namespace ecs {
 		}
 
 		// The goods already carried beyond what the chain was handed and has taken: the take is done as having lifted them,
-		// before anything about the source is asked.
-		if (progress.goal.rootGoalId != 0 && target.item != 0) {
+		// before anything about the source is asked. A chain whose goal wants no item (a site clear) carries nothing toward
+		// it, so whatever it holds is never its take.
+		if (progress.goal.rootGoalId != 0 && progress.goal.item != 0 && target.item != 0) {
 			const uint32_t taken = progress.takenItem == target.item ? progress.takenQuantity : 0U;
 			const uint32_t carried = carriedForChain(actor, target.item);
 			if (carried > progress.goal.cargo + taken) {

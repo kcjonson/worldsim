@@ -2,6 +2,7 @@
 
 #include <ecs/ColonyMembership.h>
 #include <ecs/FoodServices.h>
+#include <ecs/GoalTaskRegistry.h>
 #include <ecs/LoosePileIndex.h>
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
@@ -170,8 +171,8 @@ namespace queries {
 		/// The value a fact has at every place, when it is the same at all of them; none when it depends on
 		/// where the place is.
 		[[nodiscard]] std::optional<float> placeConstant(uint16_t factIndex, const assets::EntryLibrary& library) {
-			if (factIndex == fact::kDistance || factIndex == fact::kOnShore || factIndex == fact::kWasteNearby ||
-				factIndex == fact::kFoodNearby) {
+			if (factIndex == fact::kDistance || factIndex == fact::kDestinationDistance || factIndex == fact::kOnShore ||
+				factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kIsPlace) {
@@ -312,6 +313,9 @@ namespace queries {
 					source.minRadius = from.minRadius;
 					source.spacing = from.spacing;
 					source.count = from.count;
+					break;
+				case assets::CandidateSource::GoalBlockers:
+					source.required = assets::CapabilityType::Harvestable;
 					break;
 				case assets::CandidateSource::GoalDestination:
 				case assets::CandidateSource::GoalSpots:
@@ -609,8 +613,18 @@ namespace queries {
 						std::bit_cast<uint32_t>(goal.destinationPosition.y)
 				);
 				stamp = combined(stamp, (uint64_t{goal.item} << 8) | goal.destinationPriority);
+				const auto point = [](glm::vec2 at) { return (uint64_t{std::bit_cast<uint32_t>(at.x)} << 32) | std::bit_cast<uint32_t>(at.y); };
 				for (const glm::vec2 spot : goal.builderSpots) {
-					stamp = combined(stamp, (uint64_t{std::bit_cast<uint32_t>(spot.x)} << 32) | std::bit_cast<uint32_t>(spot.y));
+					stamp = combined(stamp, point(spot));
+				}
+				// A footprint cut smaller, or a scan that found other things reaching over its edge, is other blockers.
+				if (goal.footprint != nullptr) {
+					for (const geometry::Vec2i64& corner : goal.footprint->ring) {
+						stamp = combined(stamp, (static_cast<uint64_t>(corner.x) << 32) ^ static_cast<uint64_t>(corner.y));
+					}
+					for (const ecs::FootprintBounds::Reacher& reacher : goal.footprint->reachers) {
+						stamp = combined(combined(stamp, reacher.defNameId), point(reacher.position));
+					}
 				}
 			}
 			requestStamp = stamp;
@@ -761,6 +775,9 @@ namespace queries {
 			}
 			if (factIndex == fact::kHeld) {
 				return candidate.held;
+			}
+			if (factIndex == fact::kDestinationDistance) {
+				return request.goal != nullptr ? glm::length(candidate.position - request.goal->destinationPosition) : 0.0F;
 			}
 			if (isPlaceFact(factIndex) && candidate.kind != CandidateKind::Place) {
 				return 0.0F;
@@ -1024,7 +1041,8 @@ namespace queries {
 				return PassOverReason::Unreachable;
 			}
 			candidate.goal = *end;
-			if (candidate.kind == CandidateKind::Thing && world.regrowth != nullptr && *world.regrowth) {
+			// A blocker is removed whatever it would give, so one regrowing is no less a blocker.
+			if (candidate.kind == CandidateKind::Thing && !candidate.blocker && world.regrowth != nullptr && *world.regrowth) {
 				const ecs::KnownWorldEntity* known = memory.getWorldEntity(candidate.key);
 				if ((known->capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0) {
 					if (const std::optional<double> readyAt = (*world.regrowth)(candidate.defNameId, candidate.position, world.now)) {
@@ -1153,7 +1171,19 @@ namespace queries {
 				return false;
 			}
 			const uint64_t keepKey = *request.keepKey;
-			if (const ecs::KnownWorldEntity* known = memory.getWorldEntity(keepKey)) {
+			const ecs::KnownWorldEntity* keptThing = memory.getWorldEntity(keepKey);
+			const bool					 footprint = request.goal != nullptr && request.goal->footprint != nullptr;
+			for (const SourcePlan& source : plan.sources) {
+				if (source.source == assets::CandidateSource::GoalBlockers && !source.fallback && keptThing != nullptr && footprint) {
+					if (blocks(*keptThing)) {
+						considerBlocker(source, false, keepKey, *keptThing);
+					}
+					keptConsidered = keepKey;
+					keptKind = CandidateKind::Thing;
+					return !evaluator.upperClass.empty();
+				}
+			}
+			if (const ecs::KnownWorldEntity* known = keptThing) {
 				collectSeeds(false);
 				const auto seed = std::ranges::lower_bound(evaluator.seeds, known->defNameId, {}, &Seed::definition);
 				const std::optional<std::size_t> row = seed != evaluator.seeds.end() && seed->definition == known->defNameId
@@ -1619,6 +1649,94 @@ namespace queries {
 			}
 		}
 
+		/// The remembered thing `known` stands on the goal's footprint (ecs::FootprintBounds::blockedBy: a harvestable
+		/// inside it, or one the last scan found reaching over its edge).
+		[[nodiscard]] bool blocks(const ecs::KnownWorldEntity& known) const {
+			return (known.capabilityMask & capabilityBit(assets::CapabilityType::Harvestable)) != 0 &&
+				   request.goal->footprint->blockedBy(evaluator.registry, known.defNameId, known.position);
+		}
+
+		/// The remembered thing `known` (under `key`) as a candidate of the goal's blockers row `source`.
+		void considerBlocker(const SourcePlan& source, bool fallbackPhase, uint64_t key, const ecs::KnownWorldEntity& known) {
+			QueryCandidate candidate{.kind = CandidateKind::Thing, .sourceRow = source.row, .fallback = fallbackPhase};
+			candidate.key = key;
+			candidate.defNameId = known.defNameId;
+			candidate.item = evaluator.registry.harvestYieldId(known.defNameId);
+			candidate.position = known.position;
+			candidate.goal = known.position;
+			candidate.distance = glm::length(known.position - request.position);
+			candidate.blocker = true;
+			considerDefined(candidate, fallbackPhase);
+		}
+
+		/// What stands on the goal's footprint that the creature remembers: the memory cells under the footprint's box, then
+		/// the cell of each thing the last scan found reaching over its edge from outside the box. Only those cells are
+		/// opened, of each harvestable definition the creature remembers. The blockers are then asked nearest first, each
+		/// only while it is within the horizon of what is already kept, so a site's far blockers cost no reach test.
+		void considerBlockers(const SourcePlan& source, bool fallbackPhase) {
+			const ecs::FootprintBounds& footprint = *request.goal->footprint;
+			const int32_t				minX = ecs::memoryCellCoordinate(footprint.min.x);
+			const int32_t				maxX = ecs::memoryCellCoordinate(footprint.max.x);
+			const int32_t				minY = ecs::memoryCellCoordinate(footprint.min.y);
+			const int32_t				maxY = ecs::memoryCellCoordinate(footprint.max.y);
+			const auto					inBox = [&](int32_t cellX, int32_t cellY) {
+				  return cellX >= minX && cellX <= maxX && cellY >= minY && cellY <= maxY;
+			};
+			std::vector<ThingStep>& found = evaluator.thingSteps;
+			found.clear();
+			const auto considerCell = [&](const ecs::RememberedOfDefinition& remembered, int32_t cellX, int32_t cellY) {
+				++cellsTouched;
+				if (const ecs::MemoryCell* cell = remembered.cellAt(cellX, cellY)) {
+					for (const uint64_t key : cell->keys) {
+						const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
+						if (blocks(known)) {
+							const glm::vec2 offset = known.position - request.position;
+							found.push_back({.distanceSquared = glm::dot(offset, offset), .key = key});
+						}
+					}
+				}
+			};
+			for (const uint32_t definition : memory.definitionsWith(assets::CapabilityType::Harvestable)) {
+				const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(definition);
+				for (int32_t cellY = minY; cellY <= maxY; ++cellY) {
+					for (int32_t cellX = minX; cellX <= maxX; ++cellX) {
+						considerCell(remembered, cellX, cellY);
+					}
+				}
+				// A reacher's cell outside the box, once for every reacher of this definition there.
+				for (std::size_t index = 0; index < footprint.reachers.size(); ++index) {
+					const ecs::FootprintBounds::Reacher& reacher = footprint.reachers[index];
+					if (reacher.defNameId != definition) {
+						continue;
+					}
+					const int32_t cellX = ecs::memoryCellCoordinate(reacher.position.x);
+					const int32_t cellY = ecs::memoryCellCoordinate(reacher.position.y);
+					const bool opened = inBox(cellX, cellY) || std::any_of(footprint.reachers.begin(), footprint.reachers.begin() + static_cast<std::ptrdiff_t>(index), [&](const auto& earlier) {
+											return earlier.defNameId == definition && ecs::memoryCellCoordinate(earlier.position.x) == cellX &&
+												   ecs::memoryCellCoordinate(earlier.position.y) == cellY;
+										});
+					if (!opened) {
+						considerCell(remembered, cellX, cellY);
+					}
+				}
+			}
+			std::ranges::sort(found, [](const ThingStep& first, const ThingStep& second) {
+				return first.distanceSquared != second.distanceSquared ? first.distanceSquared < second.distanceSquared : first.key < second.key;
+			});
+			for (const ThingStep& step : found) {
+				const ecs::KnownWorldEntity& known = *memory.getWorldEntity(step.key);
+				if (!counting) {
+					const DefinitionTerms& terms = termsOf(known.defNameId);
+					const float reach = horizon(terms.score + itemBound, thresholdFor(fallbackPhase, !fallbackPhase && terms.preferredBelow));
+					if (std::sqrt(step.distanceSquared) > reach + kHorizonSlackMeters) {
+						anyCandidate = true;
+						continue;
+					}
+				}
+				considerBlocker(source, fallbackPhase, step.key, known);
+			}
+		}
+
 		/// The phase's candidates that are not remembered things: storage containers, movers, the goal's, and places (only
 		/// those of `placesBelow`).
 		void considerDirect(bool fallbackPhase, bool placesBelow) {
@@ -1669,6 +1787,11 @@ namespace queries {
 					case assets::CandidateSource::GoalSpots:
 						if (!placesBelow && request.goal != nullptr) {
 							considerSpots(source, fallbackPhase);
+						}
+						break;
+					case assets::CandidateSource::GoalBlockers:
+						if (!placesBelow && request.goal != nullptr && request.goal->footprint != nullptr) {
+							considerBlockers(source, fallbackPhase);
 						}
 						break;
 					case assets::CandidateSource::PlaceHere:

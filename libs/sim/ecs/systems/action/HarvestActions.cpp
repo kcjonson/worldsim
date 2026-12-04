@@ -1,6 +1,5 @@
 #include "../ActionSystem.h"
 
-#include "../../GoalTaskRegistry.h"
 #include "../../InventoryMass.h"
 #include "../../StorageChanges.h"
 #include "../../World.h"
@@ -65,8 +64,7 @@ namespace ecs {
 		if (!action.hasCollectionEffect()) {
 			return refuseWithoutTarget(action, "take");
 		}
-		// The harvest factory clears for a footprint clear goal; the site clear's own entry says it in its row.
-		return takeFromSource(row.clears || action.collectionEffect().clearsSource, action, colonistPosition, inventory, memory);
+		return takeFromSource(row.clears, action, colonistPosition, inventory, memory);
 	}
 
 	bool ActionSystem::takeFromSource(bool clears, const Action& action, glm::vec2 colonistPosition, Inventory& inventory, Memory& memory) {
@@ -434,12 +432,6 @@ namespace ecs {
 		// What he can't carry drops where he stands to work the source (task.targetPosition, the stand point
 		// beside its collider), not at its centre, which no route ends in while it stands.
 		action.collectionEffect().dropAt = task.targetPosition;
-		// A footprint clear removes its source whatever kind it is: regrowing, pooled, or single-shot.
-		const auto* goal = GoalTaskRegistry::Get().getGoal(task.harvestGoalId);
-		if (goal != nullptr && goal->type == GoalType::Clear) {
-			action.collectionEffect().clearsSource = true;
-			action.collectionEffect().dropAt = goal->clearFootprint->nearestOutside(entity.position, kClearDropMargin);
-		}
 		LOG_DEBUG(
 			Engine,
 			"[Action] Starting goal-driven Harvest action for %s from %s at (%.1f, %.1f) (durability %.0f, goal %llu)",

@@ -485,8 +485,10 @@ Use(patient), Slot(medical bed). Pickup drops the Use; the bed slot stays until 
 
 ### Build-site clear
 
-A Harvest serving a construction Clear goal records Use(source) only: it removes what stands in the footprint and
-brings nothing toward a need, so it has no in-flight. What the clearer can't carry drops just outside
+The site clear (`clear_site`) names Use(source) on its cut, taken at selection and ending with the chain: it removes what
+stands in the footprint and brings nothing toward a need, so it has no in-flight, takes no cargo over, and is never a
+leg of a gathering. Its source query (`<from goal="blockers"/>`) passes over a blocker another holds, so two colonists
+never cut one, and several clear one site, each his own. What the clearer can't carry drops just outside
 the footprint (`FootprintBounds::nearestOutside`), and the game's drop planner never lays a pile on the
 footprint of a foundation not yet built. A loose pile already on a footprint does not hold the site in
 Clearing (only harvestables do); as the foundation enters construction, `ConstructionSystem` drops it
@@ -1051,9 +1053,11 @@ so a headless run repeats exactly. Tests assert that exactly one colonist wins, 
 
 The harvest and haul evaluators emit one option per (goal, item, kind), visiting only the remembered
 entries of the defs that give the goal's item (Memory's per-def lists). The kinds are a cut toward an
-item, a construction clear (its footprint's blockers, whatever they yield), the loose piles of an item
-(a haul to storage, a craft fetch, or a build-site fetch), and the lower-priority storage containers a storage goal
-pulls an item from. Everything the arbitration compares except the trip, a cut's hysteresis, and the
+item, the loose piles of an item (a haul to storage, a craft fetch, or a build-site fetch), and the lower-priority
+storage containers a storage goal pulls an item from. The site clear's one option per clear goal is its work entry's:
+its source query ranks the footprint's blockers by the same whole trip, passes over those whose claims take them, shows
+one held ahead of its pick as a Reserved row of its own, and offers no row for a goal none of whose blockers the
+colonist knows or holds the tool to cut. Everything the arbitration compares except the trip, a cut's hysteresis, and the
 tiebreak id (the goal's id mixed with the source's key) is the same for every source of one group, so the sources are ranked off the trace (`WorkGroup`, a heap of
 `RankedSource`) by the score each would have as its own option, and the option shows the best one
 offered.

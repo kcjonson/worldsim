@@ -56,7 +56,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 26> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 27> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -83,6 +83,7 @@ namespace assets {
 		{.name = "built_by_self", .takesArgument = false, .tuning = {}},
 		{.name = "flammable", .takesArgument = false, .tuning = {}},
 		{.name = "colony_stock", .takesArgument = false, .tuning = {}},
+		{.name = "destination_distance", .takesArgument = false, .tuning = {}},
 	}};
 
 	/// The providers the sim implements that set a need's level each tick (`<setBy provider>`).
@@ -117,7 +118,8 @@ namespace assets {
 		PlaceAround,
 		PlaceGrid,
 		GoalDestination,
-		GoalSpots
+		GoalSpots,
+		GoalBlockers
 	};
 
 	struct FromRow {
@@ -455,6 +457,8 @@ namespace assets {
 		std::string card;
 		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
 		bool ages = true;
+		/// The skill its option scores with, as the sim names it; left out, the skill of the first action its chain performs.
+		std::string skill;
 	};
 
 	struct OrderTarget {

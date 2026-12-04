@@ -52,12 +52,17 @@ namespace ecs {
 			return text;
 		}
 
-		/// An entry's own text for its option, its `{}` naming the thing the option's goal works on (a packaged thing, by
-		/// its label), or "item" when that thing has no appearance.
+		/// An entry's own text for its option, its `{}` naming the source its query picked (a blocker, by its label) for an
+		/// entry with a source query, else the thing the option's goal works on (a packaged thing, by its label), or "item"
+		/// when that thing has no appearance.
 		std::string entryText(const World& world, const assets::AssetRegistry& registry, const EvaluatedOption& option) {
 			std::string		  text = option.reason;
 			const std::size_t at = text.find("{}");
 			if (at == std::string::npos) {
+				return text;
+			}
+			if (option.namesSource) {
+				text.replace(at, 2, labelOf(registry, option.targetDefNameId.value_or(0)));
 				return text;
 			}
 			const GoalTask* goal = option.chainGoalId != 0 ? GoalTaskRegistry::Get().getGoal(option.chainGoalId) : nullptr;

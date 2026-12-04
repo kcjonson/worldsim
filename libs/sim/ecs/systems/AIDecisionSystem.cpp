@@ -256,13 +256,12 @@ namespace ecs {
 		}
 
 		/// The cargo `task` hands to `selected` when it is the next leg of the same gathering: a cut, a
-		/// pile pickup, or the carry-in, for the root and item the task carries goods toward.
+		/// pile pickup, or the carry-in, for the root and item the task carries goods toward. A chain option
+		/// takes none: a site clear brings nothing toward a need, so it is never a leg of a gathering.
 		[[nodiscard]] std::optional<SuspendedWork> nextGatheringLeg(const EvaluatedOption& selected, const Task& task) {
 			const auto& goals = GoalTaskRegistry::Get();
 			if (selected.taskType == TaskType::Harvest) {
-				// A clear brings nothing toward a need, so it is never a leg of a gathering.
-				const GoalTask* goal = goals.getGoal(selected.harvestGoalId);
-				if (goal == nullptr || goal->type == GoalType::Clear) {
+				if (goals.getGoal(selected.harvestGoalId) == nullptr) {
 					return std::nullopt;
 				}
 				return handOverCargo(task, goals.rootOf(selected.harvestGoalId), selected.harvestYieldDefNameId);
@@ -604,7 +603,6 @@ namespace ecs {
 				const uint32_t index = ranked[at].index;
 				switch (group.kind) {
 					case WorkKind::Cut:
-					case WorkKind::Clear:
 						return holderOf(sources.harvest(index), supply.claims, supply.self) == kInvalidEntity ? Admission::Offered : Admission::Held;
 					case WorkKind::Pile: {
 						CarrySource&   pile = sources.carry(index);
@@ -648,7 +646,6 @@ namespace ecs {
 				const uint32_t index = ranked[at].index;
 				switch (group.kind) {
 					case WorkKind::Cut:
-					case WorkKind::Clear:
 						fillCut(option, sources.harvest(index), group);
 						return;
 					case WorkKind::Pile: {
@@ -1136,10 +1133,9 @@ namespace ecs {
 			});
 		}
 
-		/// Evaluate harvest options by querying Harvest and Clear goals from GoalTaskRegistry.
-		/// Goal-driven: a Harvest goal names the item it needs (yieldDefNameId), a Clear goal the
-		/// footprint whose harvestables it removes (clearFootprint); Memory provides the sources. A goal
-		/// that names an item is offered while its root still wants that item (RootSupply::toAcquire).
+		/// Evaluate harvest options by querying Harvest goals from GoalTaskRegistry.
+		/// Goal-driven: a Harvest goal names the item it needs (yieldDefNameId); Memory provides the
+		/// sources. A goal is offered while its root still wants that item (RootSupply::toAcquire).
 		/// @param supply What each root still wants, for this colonist
 		/// @param pickupRoom What a pickup of the yield would lift now
 		/// @param skills The colonist's skill bonuses
@@ -1165,11 +1161,9 @@ namespace ecs {
 					return;
 				}
 
-				// A Clear goal is served by any harvestable inside its footprint, whatever it yields. A
-				// Harvest goal names the item it needs (yieldDefNameId) and is served by a harvestable that
+				// A Harvest goal names the item it needs (yieldDefNameId) and is served by a harvestable that
 				// yields it, while its root wants more than is already on its way.
-				const bool clearing = goal->type == GoalType::Clear;
-				if (!clearing && goal->yieldDefNameId == 0) {
+				if (goal->yieldDefNameId == 0) {
 					return; // No yield specified
 				}
 				const GoalTask* root = goalRegistry.getGoal(goalRegistry.rootOf(goal->id));
@@ -1178,20 +1172,18 @@ namespace ecs {
 				}
 				// A cut that would land nothing in the colonist's hands or pack (a full armful of something
 				// else, a full pack) brings nothing toward the root, and standing at the source it would win
-				// again every decision. A clear is exempt: it removes its blocker and drops what doesn't fit.
-				const uint32_t room = clearing ? 0U : pickupRoom(goal->yieldDefNameId);
-				const bool	   roomToCarry = clearing || room > 0;
+				// again every decision.
+				const uint32_t room = pickupRoom(goal->yieldDefNameId);
+				const bool	   roomToCarry = room > 0;
 				// What it could cut, before asking what the root needs: most goals have no known source.
 				// With no room to carry the yield no source is listed (WorkSources gates on the fit), so the
 				// need is asked to show why the cut is not taken.
-				const auto harvestables = clearing	  ? sources.clearableHarvestables(*goal->clearFootprint)
-										  : roomToCarry ? sources.harvestablesYielding(goal->yieldDefNameId)
-														: std::span<HarvestSource>{};
+				const auto harvestables = roomToCarry ? sources.harvestablesYielding(goal->yieldDefNameId) : std::span<HarvestSource>{};
 				if (roomToCarry && harvestables.empty()) {
 					return;
 				}
-				const uint32_t want = clearing ? 0U : supply.toAcquire(root->id, goal->yieldDefNameId, harvestBasis(*root));
-				if (!clearing && want == 0) {
+				const uint32_t want = supply.toAcquire(root->id, goal->yieldDefNameId, harvestBasis(*root));
+				if (want == 0) {
 					return;
 				}
 				// What the storage container has room for beside the goods the colonist already carries toward it, net of
@@ -1199,7 +1191,7 @@ namespace ecs {
 				// the storage container can take what it lands.
 				uint32_t containerRoom = UINT32_MAX;
 				uint32_t containerAsks = 0;
-				if (!clearing && root->owner == GoalOwner::StorageGoalSystem) {
+				if (root->owner == GoalOwner::StorageGoalSystem) {
 					const uint32_t spare = supply.storageRoom(root->destinationEntity, goal->yieldDefNameId);
 					containerRoom = netOfOwnCargo(spare, supply.cargo(root->id, goal->yieldDefNameId));
 					if (containerRoom == 0) {
@@ -1232,16 +1224,15 @@ namespace ecs {
 				const bool servesStocking = goal->owner == GoalOwner::StorageGoalSystem;
 				// A cut toward a root the colonist gathers for tops its trip up; one toward a root and item a
 				// known pile also serves waits for the pile to be taken up first.
-				const bool gathering = !clearing && gathersFor(supply.task, root->id, goal->yieldDefNameId);
-				const bool pileServes = !clearing && std::any_of(offeredPiles.begin(), offeredPiles.end(), [&](const RootItem& pile) {
+				const bool gathering = gathersFor(supply.task, root->id, goal->yieldDefNameId);
+				const bool pileServes = std::any_of(offeredPiles.begin(), offeredPiles.end(), [&](const RootItem& pile) {
 					return pile.root == root->id && pile.item == goal->yieldDefNameId;
 				});
 				const int8_t rank = gatheringRank(GatheringLeg::Cut, {.gathering = gathering, .pileServes = pileServes});
 
-				// One option stands for the goal's sources (a clear's blockers inside its footprint, the same
-				// test the build gate applies, or the harvestables that yield its item), ranked as each would
-				// rank as its own option: everything the arbitration compares but the trip and the hysteresis
-				// is the goal's, worked out once on the option itself.
+				// One option stands for the goal's sources (the harvestables that yield its item), ranked as each
+				// would rank as its own option: everything the arbitration compares but the trip and the
+				// hysteresis is the goal's, worked out once on the option itself.
 				EvaluatedOption cut;
 				cut.taskType = TaskType::Harvest;
 				cut.needType = NeedType::Count;
@@ -1254,13 +1245,13 @@ namespace ecs {
 				cut.gatheringRank = rank;
 				cut.status = OptionStatus::Available;
 				applySkill(cut, skills.farming);
-				cut.reason = clearing ? "Clearing {} from build site" : "Cutting {} for {}";
+				cut.reason = "Cutting {} for {}";
 				priority(cut);
 
 				WorkGroup group;
-				group.kind = clearing ? WorkKind::Clear : WorkKind::Cut;
+				group.kind = WorkKind::Cut;
 				group.goalId = goal->id;
-				group.item = clearing ? 0U : goal->yieldDefNameId;
+				group.item = goal->yieldDefNameId;
 				group.destination = goal->destinationPosition;
 				group.begin = static_cast<uint32_t>(candidates.ranked.size());
 
@@ -1298,8 +1289,7 @@ namespace ecs {
 				}
 
 				// A source another colonist is cutting is its alone: Use is exclusive, so two colonists never
-				// cut one plant. Several may still clear one site, each its own plant. One held ahead of
-				// every source offered is shown as the goal's Reserved row.
+				// cut one plant. One held ahead of every source offered is shown as the goal's Reserved row.
 				const WorkCandidates::Shown shown = candidates.show(group, cut);
 				if (shown.held.has_value()) {
 					EvaluatedOption reserved = cut;
@@ -1314,7 +1304,6 @@ namespace ecs {
 				candidates.groups.push_back(group);
 			};
 			goalRegistry.forEachGoalOfType(GoalType::Harvest, offerCut);
-			goalRegistry.forEachGoalOfType(GoalType::Clear, offerCut);
 		}
 
 	} // namespace
@@ -1808,14 +1797,15 @@ namespace ecs {
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
 				// offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
 				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, an order's
-				// whose order he no longer holds (a new order ends the old one's claim on him), and work its guards
-				// would refuse on the structure it acts on (a site ordered demolished): no work is left to hold it to.
+				// whose order he no longer holds (a new order ends the old one's claim on him), work its guards
+				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker
+				// stands off its site, or whose site is gone: no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool unofferedChainHolds =
 					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) &&
+					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
@@ -1863,9 +1853,10 @@ namespace ecs {
 				};
 				if (shouldSwitch && !leftColonyWork && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
 					rootStillWants()) {
-					// Case 1: a Harvest of the same yield (e.g. a construction material Harvest for Wood). Held regardless of tier -- the chop->drop->chop loop it forms is the
-					// original two-hand-drop bug this guard was built for.
-					const bool sameYieldHarvest = selected->taskType == TaskType::Harvest && selected->harvestYieldDefNameId == chainGoods;
+					// Case 1: a cut of the same yield (e.g. a construction material Harvest for Wood, or a site clear of a
+					// tree). Held regardless of tier -- the chop->drop->chop loop it forms is the original two-hand-drop bug
+					// this guard was built for.
+					const bool sameYieldHarvest = cutsYield(*selected, chainGoods);
 					// Case 2: ANY same-or-lower-priority challenger. A two-hand carry must finish its deposit
 					// before taking on any task that does not outrank it -- an idle wander included. Two
 					// ways this fires: (a) the storage-priority pull, where mid-carry evaluateHaulOptions'
@@ -2323,22 +2314,22 @@ namespace ecs {
 				}
 			}
 			WorkGroup* const	 group = workGroupOf(option);
-			const bool			 harvests = group != nullptr && (group->kind == WorkKind::Cut || group->kind == WorkKind::Clear);
+			const bool			 harvests = group != nullptr && group->kind == WorkKind::Cut;
 			HarvestSource* const cut = harvests ? &m_workSources.harvest(m_ranked[group->current].index) : nullptr;
 			CarrySource* const	 pile = group != nullptr && group->kind == WorkKind::Pile ? &m_workSources.carry(m_ranked[group->current].index) : nullptr;
 			bool				 failsEverySource = false; // the failure holds for every source of the group alike
 			const OptionStatus	 tested = [&] {
 				const bool needsTarget = option.targetPosition.has_value();
 				// A harvest of a regrowing source would pay nothing at completion: pass it over for the next
-				// source, and it is chosen again once ready. A clear removes its source whatever its state.
-				// Asked before the snap moves the target off the source's own position.
-				if (cut != nullptr && group->kind == WorkKind::Cut && cut->regrowing.get([&] {
+				// source, and it is chosen again once ready. Asked before the snap moves the target off the
+				// source's own position.
+				if (cut != nullptr && cut->regrowing.get([&] {
 						return sourceRegrowingUntil(cut->entity->defNameId, cut->entity->position).has_value();
 					})) {
 					return OptionStatus::Regrowing;
 				}
 				// Snap only the task type whose action looks its target up by its memory key and so is
-				// satisfied by arriving ADJACENT: Harvest (incl. footprint clearing). Its stored target is a
+				// satisfied by arriving ADJACENT: Harvest. Its stored target is a
 				// CENTER that can sit inside a tree's collider, which no route ends in. A harvest stands just
 				// outside the target's collider on the colonist's side, read from the placement data so it is
 				// the same spot on camera and off. Any other target (a pile, a need source, a storage
@@ -2796,15 +2787,15 @@ namespace ecs {
 	}
 
 	WorkGroup* AIDecisionSystem::workGroupOf(const EvaluatedOption& option) {
-		// A Harvest goal has one group, its cut or its clear, so its id names it. A fetch has one per item
-		// and kind, piles or pulls; the carry-in has none.
+		// A Harvest goal has one group, its cut, so its id names it. A fetch has one per item and kind, piles
+		// or pulls; the carry-in has none.
 		const bool harvest = option.taskType == TaskType::Harvest;
 		if (!harvest && (option.taskType != TaskType::Haul || option.haulFromInventory)) {
 			return nullptr;
 		}
 		const bool pulls = option.haulSourceStorageId != 0;
 		for (WorkGroup& group : m_workGroups) {
-			const bool cuts = group.kind == WorkKind::Cut || group.kind == WorkKind::Clear;
+			const bool cuts = group.kind == WorkKind::Cut;
 			if (harvest ? cuts && group.goalId == option.harvestGoalId
 						: !cuts && group.goalId == option.haulGoalId && group.item == option.haulItemDefNameId &&
 							  (group.kind == WorkKind::Pull) == pulls) {
