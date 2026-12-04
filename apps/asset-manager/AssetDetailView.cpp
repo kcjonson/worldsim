@@ -8,6 +8,7 @@
 #include <assets/ConstructionRegistry.h>
 #include <assets/ItemView.h>
 #include <assets/PartsAsset.h>
+#include <assets/PartsList.h>
 #include <assets/TurnQuanta.h>
 #include <assets/ViewConfig.h>
 #include <input/InputTypes.h>
@@ -171,8 +172,9 @@ namespace asset_manager {
 		});
 
 		if (parts) {
-			// A reload may have taken the picked part or placement away, or left the part out of the item.
-			if (pickedPlacements(*def->parts, partsPick).empty()) {
+			// The pick is held by name and placement, and found again in the def as it is now: a reload may have moved the
+			// picked part or placement, taken it away, or left the part out of the item.
+			if (!pickedRow().has_value()) {
 				partsPick.reset();
 			}
 			ui::Ref<ui::Component> columns = content.addChild<ui::Component>({.minSize = {ui::kAuto, 0.0F}, .layout = flex(ui::FlexDirection::Row, 20.0F, 1.0F)});
@@ -338,6 +340,7 @@ namespace asset_manager {
 	void AssetDetailView::partsPreview(ui::Ref<ui::Component> column) {
 		const assets::AssetDefinition&	def = *assets::AssetRegistry::Get().getDefinition(defName);
 		const assets::ItemOverlayStyle& look = assets::ConstructionRegistry::Get().rendering().itemOverlays;
+		const std::vector<uint32_t>		marked = pickedPlacements(*def.parts, pickedRow());
 
 		ui::Ref<ui::Component> controls = column.addChild<ui::Component>({.layout = row(kGap)});
 		controls.addChild<ui::Button>({
@@ -436,7 +439,7 @@ namespace asset_manager {
 			.turnQuanta = partsTurnQuanta,
 			.overlays = partsOverlays,
 			.level = partsLevel,
-			.marked = pickedPlacements(*def.parts, partsPick),
+			.marked = marked,
 		});
 
 		ui::Ref<ui::Component> sheet = column.addChild<ui::Component>(
@@ -466,7 +469,7 @@ namespace asset_manager {
 					.overlays = partsOverlays,
 					.level = partsLevel,
 					.kind = PartsPreview::Kind::SheetCell,
-					.marked = pickedPlacements(*def.parts, partsPick),
+					.marked = marked,
 				}));
 			}
 		}
@@ -543,10 +546,15 @@ namespace asset_manager {
 			.id = "am_parts_list",
 			.layout = kKeepHeight,
 			.defName = defName,
-			.picked = partsPick,
+			.picked = pickedRow(),
 			.onPress =
-				[this](PartsPick row) {
-					partsPick = partsPick == std::optional<PartsPick>(row) ? std::nullopt : std::optional<PartsPick>(row);
+				[this](assets::PartsListPick row) {
+					const assets::AssetDefinition* shown = assets::AssetRegistry::Get().getDefinition(defName);
+					if (shown == nullptr || shown->parts == nullptr) {
+						return;
+					}
+					const bool again = pickedRow() == std::optional<assets::PartsListPick>(row);
+					partsPick = again ? std::nullopt : assets::pickIdentity(assets::partsList(*shown->parts), row);
 					applyMarked();
 				},
 		});
@@ -656,15 +664,24 @@ namespace asset_manager {
 		}
 	}
 
+	std::optional<assets::PartsListPick> AssetDetailView::pickedRow() const {
+		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
+		if (!partsPick.has_value() || def == nullptr || def->parts == nullptr) {
+			return std::nullopt;
+		}
+		return assets::resolvePick(assets::partsList(*def->parts), *partsPick);
+	}
+
 	void AssetDetailView::applyMarked() {
 		const assets::AssetDefinition* def = assets::AssetRegistry::Get().getDefinition(defName);
 		if (def == nullptr || def->parts == nullptr) {
 			return;
 		}
+		const std::optional<assets::PartsListPick> row = pickedRow();
 		if (PartsListView* list = partsList.get()) {
-			list->showPicked(partsPick);
+			list->showPicked(row);
 		}
-		const std::vector<uint32_t> marked = pickedPlacements(*def->parts, partsPick);
+		const std::vector<uint32_t> marked = pickedPlacements(*def->parts, row);
 		if (PartsPreview* shown = largePreview.get()) {
 			shown->setMarked(marked);
 		}

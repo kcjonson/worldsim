@@ -1,5 +1,6 @@
 #include "assets/PartsList.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -79,6 +80,40 @@ namespace assets {
 			}
 		}
 		return rows;
+	}
+
+	std::optional<PartsPickIdentity> pickIdentity(const std::vector<PartRow>& rows, const PartsListPick& pick) {
+		if (pick.part >= rows.size() || !rows[pick.part].canBePicked()) {
+			return std::nullopt;
+		}
+		const PartRow& part = rows[pick.part];
+		if (!pick.placement.has_value()) {
+			return PartsPickIdentity{.partName = part.name, .place = std::nullopt};
+		}
+		for (const PartPlacementRow& placement : part.placements) {
+			if (placement.placement == *pick.placement) {
+				return PartsPickIdentity{
+					.partName = part.name, .place = PartsPickIdentity::Place{.offsetMeters = placement.offsetMeters, .turnDegrees = placement.turnDegrees}
+				};
+			}
+		}
+		return std::nullopt;
+	}
+
+	std::optional<PartsListPick> resolvePick(const std::vector<PartRow>& rows, const PartsPickIdentity& identity) {
+		const auto named = std::find_if(rows.begin(), rows.end(), [&identity](const PartRow& row) { return row.name == identity.partName; });
+		if (named == rows.end() || !named->canBePicked()) {
+			return std::nullopt;
+		}
+		if (!identity.place.has_value()) {
+			return PartsListPick{.part = named->part, .placement = std::nullopt};
+		}
+		for (const PartPlacementRow& placement : named->placements) {
+			if (placement.offsetMeters == identity.place->offsetMeters && placement.turnDegrees == identity.place->turnDegrees) {
+				return PartsListPick{.part = named->part, .placement = placement.placement};
+			}
+		}
+		return std::nullopt;
 	}
 
 } // namespace assets

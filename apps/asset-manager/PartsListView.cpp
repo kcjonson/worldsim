@@ -81,7 +81,7 @@ namespace asset_manager {
 
 	} // namespace
 
-	std::vector<uint32_t> pickedPlacements(const assets::PartsAsset& item, const std::optional<PartsPick>& pick) {
+	std::vector<uint32_t> pickedPlacements(const assets::PartsAsset& item, const std::optional<assets::PartsListPick>& pick) {
 		std::vector<uint32_t> placements;
 		if (!pick.has_value()) {
 			return placements;
@@ -159,7 +159,7 @@ namespace asset_manager {
 				line.addChild<ui::Text>(valueText(value, style));
 			};
 			// A row that can be pressed where pressing it marks something, and a plain one where it would mark nothing.
-			const auto pressable = [&](bool marks, const std::string& id, const std::string& key, const std::string& value, const PartsPick& row) {
+			const auto pressable = [&](bool marks, const std::string& id, const std::string& key, const std::string& value, const assets::PartsListPick& row) {
 				if (!marks) {
 					fact(key, value);
 					return;
@@ -167,7 +167,7 @@ namespace asset_manager {
 				rows.emplace_back(
 					row,
 					block.addChild<PartsListRow>(
-						{.id = id, .key = key, .value = value, .selected = pickedAtStart == std::optional<PartsPick>(row), .onPress = [this, row] {
+						{.id = id, .key = key, .value = value, .selected = pickedAtStart == std::optional<assets::PartsListPick>(row), .onPress = [this, row] {
 							 if (onPress) {
 								 onPress(row);
 							 }
@@ -198,8 +198,7 @@ namespace asset_manager {
 				value.addChild<ui::Rectangle>({.size = {kSwatch, kSwatch}, .layout = {.flexShrink = 0.0F}, .style = {.backgroundColor = row.color}});
 			};
 
-			const bool built = !part.leftOut;
-			pressable(built && !part.placements.empty(), std::format("am_part_{}", part.part), "part", part.name, {.part = part.part});
+			pressable(part.canBePicked(), std::format("am_part_{}", part.part), "part", part.name, {.part = part.part});
 			fact("footprint", footprintText(part));
 			fact("height", heightText(part));
 			if (!part.outlined) {
@@ -210,10 +209,11 @@ namespace asset_manager {
 			}
 			for (const assets::PartPlacementRow& placement : part.placements) {
 				pressable(
-					built, std::format("am_placement_{}", placement.placement), "place", placeText(placement), {.part = part.part, .placement = placement.placement}
+					part.canBePicked(), std::format("am_placement_{}", placement.placement), "place", placeText(placement),
+					{.part = part.part, .placement = placement.placement}
 				);
 			}
-			if (!built) {
+			if (part.leftOut) {
 				fact("built", "left out of the item: see the validation issues", crit);
 				continue;
 			}
@@ -224,10 +224,10 @@ namespace asset_manager {
 		}
 	}
 
-	void PartsListView::showPicked(const std::optional<PartsPick>& pick) {
+	void PartsListView::showPicked(const std::optional<assets::PartsListPick>& pick) {
 		for (const auto& [target, shown] : rows) {
 			if (PartsListRow* control = shown.get()) {
-				control->setSelected(pick == std::optional<PartsPick>(target));
+				control->setSelected(pick == std::optional<assets::PartsListPick>(target));
 			}
 		}
 	}

@@ -66,3 +66,6 @@ Preconditions: asset-manager running with World selected and the search box empt
 48. Read DRAWINGS: `carcass-front.svg` reads `off` in red with `5.6% off`.
 49. Read VALIDATION: the proportion error is listed under `carcass`, and nothing else is listed.
 50. Put `carcass-front.svg` back and click Reload: `0 errors`.
+51. Click the `part` row reading `vise` (`am_part_2`): it is the one active row and the vise is marked.
+52. In the sandbox's `Workbench.xml`, delete the `carcass` part and its `<place part="carcass"/>`, then click Reload: the list starts at `worktop`, the `part` row reading `vise` is now `am_part_1` and is still the one active row, and the vise is still marked. The summary reads `0 errors, 3 warnings`, the carcass's three drawings now unused.
+53. Put `Workbench.xml` back and click Reload: `0 errors, 0 warnings`, the `part` row reading `vise` is `am_part_2` again, still the one active row, and the vise still marked.

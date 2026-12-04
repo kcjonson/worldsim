@@ -209,3 +209,81 @@ TEST_F(PartsListTest, APlacementsRegionIsItsFootprintLiftedFromItsBottomToItsTop
 	EXPECT_NEAR(turnedHigh.x, 0.2F, 1e-4F);
 	EXPECT_NEAR(turnedHigh.y, 1.5F - 0.5F * config.heightRatio, 1e-4F);
 }
+
+TEST_F(PartsListTest, APickIsHeldByNameAndPlacementAndFoundAgainAfterTheDefChanges) {
+	// The list's rows after a load of these parts and placements.
+	const auto rowsOf = [this](const std::string& parts, const std::string& placements) {
+		writeDef("Rack", "<parts>" + parts + "</parts><placements>" + placements + "</placements>");
+		const AssetDefinition* def = load("Rack");
+		return def != nullptr && def->parts != nullptr ? partsList(*def->parts) : std::vector<PartRow>{};
+	};
+	// Three parts in a row, the peg placed twice.
+	const std::string base = block("base", -0.5F, -0.5F, 0.5F, 0.5F, 0.0F, 0.2F);
+	const std::string peg = block("peg", -0.1F, -0.1F, 0.1F, 0.1F, 0.0F, 0.5F);
+	const std::string cap = block("cap", -0.2F, -0.2F, 0.2F, 0.2F, 0.0F, 0.3F);
+	const std::string placeBase = place("base");
+	const std::string nearPeg = place("peg", 2.0F, 0.0F);
+	const std::string farPeg = place("peg", 3.0F, 0.0F, 30.0F);
+	const std::string placeCap = place("cap", 5.0F, 0.0F);
+	const auto		  row = [](uint32_t part, std::optional<uint32_t> placement = std::nullopt) {
+		   return std::optional<PartsListPick>(PartsListPick{.part = part, .placement = placement});
+	};
+
+	const std::vector<PartRow> loaded = rowsOf(base + peg + cap, placeBase + nearPeg + farPeg + placeCap);
+	ASSERT_EQ(loaded.size(), 3U);
+	const std::optional<PartsPickIdentity> pegPick = pickIdentity(loaded, *row(1));
+	const std::optional<PartsPickIdentity> farPegPick = pickIdentity(loaded, *row(1, 2U));
+	ASSERT_TRUE(pegPick.has_value());
+	ASSERT_TRUE(farPegPick.has_value());
+	EXPECT_EQ(pegPick->partName, "peg");
+	EXPECT_FALSE(pegPick->place.has_value());
+	ASSERT_TRUE(farPegPick->place.has_value());
+	EXPECT_FLOAT_EQ(farPegPick->place->offsetMeters.x, 3.0F);
+	EXPECT_FALSE(pickIdentity(loaded, *row(7)).has_value()) << "no such row";
+	EXPECT_FALSE(pickIdentity(loaded, *row(1, 0U)).has_value()) << "the base's placement is not one of the peg's";
+
+	// Nothing changed: the same rows.
+	EXPECT_EQ(resolvePick(loaded, *pegPick), row(1));
+	EXPECT_EQ(resolvePick(loaded, *farPegPick), row(1, 2U));
+
+	// The part ahead of the picked one deleted: every index moves down, and the pick is still the peg and its far placement.
+	const std::vector<PartRow> baseGone = rowsOf(peg + cap, nearPeg + farPeg + placeCap);
+	EXPECT_EQ(resolvePick(baseGone, *pegPick), row(0));
+	EXPECT_EQ(resolvePick(baseGone, *farPegPick), row(0, 1U));
+
+	// The picked part renamed: no part has the name, so there is no pick, though index 1 still holds a part.
+	const std::vector<PartRow> renamed = rowsOf(
+		base + block("dowel", -0.1F, -0.1F, 0.1F, 0.1F, 0.0F, 0.5F) + cap, placeBase + place("dowel", 2.0F, 0.0F) + place("dowel", 3.0F, 0.0F, 30.0F) + placeCap
+	);
+	EXPECT_FALSE(resolvePick(renamed, *pegPick).has_value());
+	EXPECT_FALSE(resolvePick(renamed, *farPegPick).has_value());
+
+	// The placements written in another order: the far peg is found where it now stands.
+	const std::vector<PartRow> reordered = rowsOf(base + peg + cap, farPeg + placeCap + placeBase + nearPeg);
+	EXPECT_EQ(resolvePick(reordered, *farPegPick), row(1, 0U));
+	EXPECT_EQ(resolvePick(reordered, *pegPick), row(1));
+
+	// The picked placement moved, or turned another way: it is another placement, so that pick is gone; the part's stays.
+	const std::vector<PartRow> moved = rowsOf(base + peg + cap, placeBase + nearPeg + place("peg", 3.5F, 0.0F, 30.0F) + placeCap);
+	EXPECT_FALSE(resolvePick(moved, *farPegPick).has_value());
+	EXPECT_EQ(resolvePick(moved, *pegPick), row(1));
+	const std::vector<PartRow> turned = rowsOf(base + peg + cap, placeBase + nearPeg + place("peg", 3.0F, 0.0F, 45.0F) + placeCap);
+	EXPECT_FALSE(resolvePick(turned, *farPegPick).has_value());
+
+	// Two placements the same in offset and turn mark one region: the first of them.
+	const std::vector<PartRow> doubled = rowsOf(base + peg + cap, placeBase + nearPeg + farPeg + farPeg + placeCap);
+	EXPECT_EQ(resolvePick(doubled, *farPegPick), row(1, 2U));
+
+	// A part that can't be picked has no pick: placed nowhere, or left out of the item.
+	const std::vector<PartRow> unplaced = rowsOf(base + peg + cap, placeBase + placeCap);
+	EXPECT_FALSE(resolvePick(unplaced, *pegPick).has_value());
+	const std::vector<PartRow> leftOut = rowsOf(base + block("peg", 0.1F, -0.1F, -0.1F, 0.1F, 0.0F, 0.5F) + cap, placeBase + nearPeg + farPeg + placeCap);
+	EXPECT_FALSE(resolvePick(leftOut, *pegPick).has_value());
+	EXPECT_FALSE(resolvePick(leftOut, *farPegPick).has_value());
+
+	// Two parts of one name: loading gives the name's placements to the first, and the pick names the first too.
+	const std::vector<PartRow> twins = rowsOf(base + peg + peg + cap, placeBase + nearPeg + farPeg + placeCap);
+	ASSERT_EQ(twins.size(), 4U);
+	EXPECT_TRUE(twins[2].placements.empty());
+	EXPECT_EQ(resolvePick(twins, *pegPick), row(1));
+}
