@@ -343,6 +343,16 @@ the file that includes it, so a worktree handed that object reads another worktr
 Every ctest entry is added with `worldsim_add_test(<name> <command>...)` (`cmake/test-data.cmake`),
 which runs it from the build root, where no app's assets, fonts or planet are staged.
 
+### Temp folders
+
+A test or benchmark that writes files makes a `test_support::TempFolder`
+(`<test-support/TempFolder.h>`) and writes inside it. Each is a folder of its own under the
+system's temp folder, named `worldsim-<purpose>-<process id>-<count>-<random>` and removed with
+its contents when the object goes away. Runs of one test executable at the same time, from one
+worktree or several, never share a folder. No test names a temp folder or file of its own, by test
+name or any other way: a name two processes can both arrive at is one they delete under each
+other.
+
 ### Pre-generated world
 
 A worktree needs `planets/quickstart.wsplanet` (~1.3 GiB, gitignored). Junction it from the main

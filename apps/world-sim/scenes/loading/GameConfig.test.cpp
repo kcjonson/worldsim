@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <filesystem>
 #include <fstream>
@@ -26,7 +27,6 @@ namespace {
 	class GameConfigTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			root = std::filesystem::temp_directory_path() / ("worldsim-game-config-" + std::to_string(std::random_device{}()));
 			human = root / "creatures" / "Human";
 			std::filesystem::create_directories(human);
 			std::filesystem::copy(shippedHuman(), human, std::filesystem::copy_options::recursive);
@@ -35,10 +35,7 @@ namespace {
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(shippedHuman(), "mood.xml"));
 		}
 
-		void TearDown() override {
-			std::filesystem::remove_all(root);
-			assets::MoodConfig::Get().clear();
-		}
+		void TearDown() override { assets::MoodConfig::Get().clear(); }
 
 		static std::filesystem::path shippedHuman() { return test_support::repoRoot() / "assets" / "world" / "creatures" / "Human"; }
 
@@ -47,7 +44,8 @@ namespace {
 			return world_sim::loadGameConfig(root / "no-such-config", root / "creatures");
 		}
 
-		std::filesystem::path root;
+		test_support::TempFolder temporary{"game-config"};
+		std::filesystem::path	 root = temporary.path();
 		std::filesystem::path human;
 	};
 

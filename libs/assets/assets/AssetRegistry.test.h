@@ -17,6 +17,7 @@
 #include <predicates/Predicates.h>
 #include <silhouette/Silhouette.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <atomic>
@@ -127,26 +128,14 @@ namespace assets {
 	// <Name>/<Name>.xml, the layout loadDefinitionsFromFolder reads.
 	class TempAssetFolder {
 	  public:
-		TempAssetFolder() {
-			static std::atomic<int> counter{0};
-			root = std::filesystem::temp_directory_path() /
-				   ("asset_folder_" + std::to_string(reinterpret_cast<uintptr_t>(&counter)) + "_" + std::to_string(counter++));
-			std::filesystem::create_directories(root);
-		}
-		~TempAssetFolder() {
-			std::error_code ec;
-			std::filesystem::remove_all(root, ec);
-		}
-		TempAssetFolder(const TempAssetFolder&) = delete;
-		TempAssetFolder& operator=(const TempAssetFolder&) = delete;
-
 		void write(const std::string& relPath, const std::string& content) const {
 			const std::filesystem::path p = root / relPath;
 			std::filesystem::create_directories(p.parent_path());
 			std::ofstream(p) << content;
 		}
 
-		std::filesystem::path root;
+		test_support::TempFolder temporary{"asset-folder"};
+		std::filesystem::path	 root = temporary.path();
 	};
 
 	// The shipped config root, <root>/assets/config.

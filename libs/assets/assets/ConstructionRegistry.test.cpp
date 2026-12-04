@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <pugixml.hpp>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <atomic>
 #include <cstdio>
@@ -44,24 +45,11 @@ class ConstructionRegistryTest : public ::testing::Test {
 	void TearDown() override {
 		ConstructionRegistry::Get().clear();
 		ConfigValidator::clearErrors();
-		for (const auto& f : tempFiles) {
-			std::remove(f.c_str());
-		}
-		tempFiles.clear();
 	}
 
 	std::string writeTempFile(const std::string& content, const std::string& suffix) {
-		static const std::string token = [] {
-			std::random_device rd;
-			return std::to_string(rd()) + "_" + std::to_string(rd());
-		}();
-		static std::atomic<int> counter{0};
-		std::filesystem::path	path =
-			std::filesystem::temp_directory_path() / ("construction_" + token + "_" + std::to_string(counter++) + suffix);
-		std::ofstream f(path);
-		f << content;
-		f.close();
-		tempFiles.push_back(path.string());
+		const std::filesystem::path path = temporary.path() / ("file-" + std::to_string(filesWritten++) + suffix);
+		std::ofstream(path) << content;
 		return path.string();
 	}
 
@@ -106,7 +94,8 @@ class ConstructionRegistryTest : public ::testing::Test {
 		ConfigValidator::clearErrors();
 	}
 
-	std::vector<std::string> tempFiles;
+	test_support::TempFolder temporary{"construction-registry"};
+	int						 filesWritten = 0;
 };
 
 // ---------------------------------------------------------------------------

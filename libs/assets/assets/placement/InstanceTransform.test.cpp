@@ -9,6 +9,7 @@
 #include <world/chunk/ChunkCoordinate.h>
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <atomic>
 #include <cmath>
@@ -28,12 +29,10 @@ namespace {
 
 	// A temporary folder holding one simple def whose drawing is off its own origin.
 	struct TempSimpleDef {
-		std::filesystem::path root;
+		test_support::TempFolder temporary{"instance-transform"};
+		std::filesystem::path	 root = temporary.path();
 
 		TempSimpleDef() {
-			static std::atomic<int> counter{0};
-			root = std::filesystem::temp_directory_path() /
-				   ("instance_transform_test_" + std::to_string(reinterpret_cast<std::uintptr_t>(&counter)) + "_" + std::to_string(counter++));
 			std::filesystem::create_directories(root / "Block");
 			std::ofstream(root / "Block" / "block.svg")
 				<< "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\" width=\"100\" height=\"100\">"
@@ -45,11 +44,7 @@ namespace {
 			assets::AssetRegistry::Get().loadDefinitionsFromFolder(root.string(), assets::AssetChecks::Game);
 		}
 
-		~TempSimpleDef() {
-			assets::AssetRegistry::Get().clearDefinitions();
-			std::error_code ignored;
-			std::filesystem::remove_all(root, ignored);
-		}
+		~TempSimpleDef() { assets::AssetRegistry::Get().clearDefinitions(); }
 
 		TempSimpleDef(const TempSimpleDef&)			   = delete;
 		TempSimpleDef& operator=(const TempSimpleDef&) = delete;

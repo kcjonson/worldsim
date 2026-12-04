@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cstring>
@@ -25,15 +26,6 @@ namespace {
 
 	class ConditionConfigTest : public ::testing::Test {
 	  protected:
-		void SetUp() override {
-			folder = std::filesystem::temp_directory_path() /
-					 ("worldsim-condition-config-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-			std::filesystem::remove_all(folder);
-			std::filesystem::create_directories(folder);
-		}
-
-		void TearDown() override { std::filesystem::remove_all(folder); }
-
 		void write(const std::string& name, const std::string& body) {
 			std::filesystem::create_directories((folder / name).parent_path());
 			std::ofstream file(folder / name);
@@ -44,7 +36,8 @@ namespace {
 			return std::ranges::any_of(errors, [&](const std::string& error) { return error.find(text) != std::string::npos; });
 		}
 
-		std::filesystem::path folder;
+		test_support::TempFolder temporary{"condition-config"};
+		std::filesystem::path	 folder = temporary.path();
 	};
 
 } // namespace

@@ -25,6 +25,7 @@
 #include <utils/Log.h>
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cstring>
@@ -67,10 +68,8 @@ namespace {
 
 	/// The shipped vocabulary with one more file, as a mod would add it.
 	assets::ConditionConfigLoad loadWithMod(const std::string& body) {
-		const std::filesystem::path folder =
-			std::filesystem::temp_directory_path() /
-			("worldsim-conditions-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-		std::filesystem::remove_all(folder);
+		const test_support::TempFolder temporary("conditions");
+		const std::filesystem::path	   folder = temporary.path() / "conditions";
 		std::filesystem::copy(shippedConditions(), folder, std::filesystem::copy_options::recursive);
 		std::filesystem::create_directories(folder / "mods" / "test");
 		{
@@ -78,7 +77,6 @@ namespace {
 			mod << "<ConditionVocabulary>" << body << "</ConditionVocabulary>";
 		}
 		assets::ConditionConfigLoad load = assets::loadConditionConfig(folder);
-		std::filesystem::remove_all(folder);
 		return load;
 	}
 

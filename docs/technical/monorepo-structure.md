@@ -14,7 +14,7 @@ The monorepo is organized by dependency layers, from foundation to high-level:
 
 ```
 libs/
-├── test-support/        # What test and benchmark executables share: where the checkout is
+├── test-support/        # What test and benchmark executables share: where the checkout is, scratch folders
 ├── geometry/            # Exact integer-mm 2D geometry (predicates, arrangement, booleans, offsetting)
 ├── theme/               # Worldsim's design system on salal's ui: the theme's tokens, the icon set
 ├── worldgen/            # Planet generation and 3D-to-2D sampling
@@ -81,7 +81,7 @@ The game's own libraries keep the simulation away from the screen: `world` and `
 - Depends on: `foundation`
 
 **test-support/**
-- What every test and benchmark executable shares, built only when tests are: where the checkout is, found from the running executable (`test_support::repoRoot()`, `<test-support/RepoRoot.h>`; [testing/README.md](../testing/README.md#where-tests-find-the-repo))
+- What every test and benchmark executable shares, built only when tests are: where the checkout is, found from the running executable (`test_support::repoRoot()`, `<test-support/RepoRoot.h>`; [testing/README.md](../testing/README.md#where-tests-find-the-repo)), and a scratch folder of its own under the system's temp folder (`test_support::TempFolder`, `<test-support/TempFolder.h>`; [testing/README.md](../testing/README.md#temp-folders))
 - Only test and benchmark targets link it, never a library
 - Depends on: `foundation`
 

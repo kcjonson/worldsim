@@ -59,6 +59,7 @@
 
 #include <benchmark/benchmark.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <array>
@@ -338,13 +339,9 @@ namespace {
 
 	std::unique_ptr<ChainLibrary> loadChainLibrary() {
 		auto loaded = std::make_unique<ChainLibrary>();
-		// A folder of this process's own, so two runs at once never write or remove each other's library.
-		const auto root = std::filesystem::temp_directory_path() /
-						  ("worldsim-chain-bench-" + std::to_string(std::random_device{}()) + "-" +
-						   std::to_string(Clock::now().time_since_epoch().count()));
-		const auto			  shipped = test_support::repoRoot() / "assets" / "config";
-		std::error_code		  ignored;
-		std::filesystem::remove_all(root, ignored);
+		const test_support::TempFolder temporary("chain-bench");
+		const std::filesystem::path&   root = temporary.path();
+		const auto					   shipped = test_support::repoRoot() / "assets" / "config";
 		for (const char* folder : {"behaviors/bench", "actions", "work", "orders", "facts", "creatures/BenchChain"}) {
 			std::filesystem::create_directories(root / folder);
 		}
@@ -386,7 +383,6 @@ namespace {
 			return shipped != assets::testing::shippedDefinitionNames().end() ? std::optional<uint32_t>(shipped->second) : std::nullopt;
 		};
 		assets::EntryLoad entries = assets::loadEntries(sources);
-		std::filesystem::remove_all(root, ignored);
 		loaded->errors = std::move(entries.errors);
 		if (!loaded->errors.empty()) {
 			return loaded;

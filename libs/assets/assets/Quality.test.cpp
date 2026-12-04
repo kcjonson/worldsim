@@ -4,6 +4,7 @@
 #include "assets/AssetRegistry.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <atomic>
@@ -19,20 +20,8 @@ namespace {
 
 	/// An asset folder of one def per call, removed with the object.
 	struct QualityAssets {
-		fs::path root;
-
-		QualityAssets() {
-			static std::atomic<int> counter{0};
-			root = fs::temp_directory_path() / ("quality_test_" + std::to_string(counter++));
-			fs::remove_all(root);
-			fs::create_directories(root);
-		}
-		~QualityAssets() {
-			std::error_code ignored;
-			fs::remove_all(root, ignored);
-		}
-		QualityAssets(const QualityAssets&) = delete;
-		QualityAssets& operator=(const QualityAssets&) = delete;
+		test_support::TempFolder temporary{"quality"};
+		fs::path				 root = temporary.path();
 
 		/// A food whose edible capability is written `edible`, as the item's and the entity's.
 		void food(const std::string& name, const std::string& edible) const {

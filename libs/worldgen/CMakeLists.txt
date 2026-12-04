@@ -60,6 +60,7 @@ if(BUILD_TESTING)
         target_link_libraries(worldgen-tests
             PRIVATE
                 worldgen
+                test-support
                 GTest::gtest
                 GTest::gtest_main
         )

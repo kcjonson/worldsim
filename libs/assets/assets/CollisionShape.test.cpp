@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <atomic>
@@ -23,23 +24,8 @@ namespace {
 	namespace fs = std::filesystem;
 
 	struct TempAssets {
-		fs::path root;
-
-		TempAssets() {
-			static std::atomic<int> counter{0};
-			const std::string		token =
-				std::to_string(reinterpret_cast<uintptr_t>(&counter)) + "_" + std::to_string(counter++);
-			root = fs::temp_directory_path() / ("collision_test_" + token);
-			fs::create_directories(root);
-		}
-
-		~TempAssets() {
-			std::error_code ec;
-			fs::remove_all(root, ec);
-		}
-
-		TempAssets(const TempAssets&)			 = delete;
-		TempAssets& operator=(const TempAssets&) = delete;
+		test_support::TempFolder temporary{"collision-shape"};
+		fs::path				 root = temporary.path();
 
 		// Write <root>/<folder>/<folder>.xml so the registry's primary-file filter accepts it.
 		void writeXml(const std::string& folder, const std::string& body) {

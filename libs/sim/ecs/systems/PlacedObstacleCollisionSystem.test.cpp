@@ -45,6 +45,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 using namespace ecs;
 using assets::AssetDefinition;
@@ -98,10 +99,8 @@ namespace {
 
 	// Loads the def from a temporary folder and returns its template id.
 	std::uint32_t loadFarColliderDef(AssetRegistry& registry) {
-		static std::atomic<int>		counter{0};
-		const std::filesystem::path root =
-			std::filesystem::temp_directory_path() /
-			("placed_obstacle_collision_test_" + std::to_string(reinterpret_cast<std::uintptr_t>(&counter)) + "_" + std::to_string(counter++));
+		const test_support::TempFolder temporary("placed-obstacle-collision");
+		const std::filesystem::path&   root = temporary.path();
 		const std::filesystem::path folder = root / kFarColliderDefName;
 		std::filesystem::create_directories(folder);
 		std::ofstream(folder / "shape.svg") << "<?xml version=\"1.0\"?>"
@@ -119,8 +118,6 @@ namespace {
 																			   "</AssetDef></AssetDefinitions>";
 		registry.loadDefinitionsFromFolder(root.string(), assets::AssetChecks::Game);
 		const std::uint32_t templateId = registry.templateId(kFarColliderDefName, {});
-		std::error_code		ignored;
-		std::filesystem::remove_all(root, ignored);
 		return templateId;
 	}
 

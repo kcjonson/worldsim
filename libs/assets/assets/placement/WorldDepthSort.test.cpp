@@ -16,6 +16,7 @@
 #include <vector/Types.h>
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <filesystem>
 #include <fstream>
@@ -96,8 +97,8 @@ namespace assets {
 	// quarter its lower edge is its 20/60 m half width.
 	TEST(WorldDepthSort, SimpleDefAnchorsAtItsMetadataColliderAboutThePivot) {
 		namespace fs = std::filesystem;
-		const fs::path root = fs::temp_directory_path() / "world_depth_sort_simple_anchor";
-		fs::remove_all(root);
+		const test_support::TempFolder temporary("world-depth-sort");
+		const fs::path&				   root = temporary.path();
 		fs::create_directories(root / "Boulder");
 		std::ofstream(root / "Boulder" / "boulder.svg")
 			<< "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\" width=\"200\" height=\"200\">"
@@ -119,7 +120,6 @@ namespace assets {
 		EXPECT_NEAR(anchorLocalY(def, 0, mesh, 3.14159265F / 2.0F), 20.0F / 60.0F, 1e-5F);
 
 		registry.clearDefinitions();
-		fs::remove_all(root);
 	}
 
 	// Tall or short routing is one answer per def, from its mature variant 0 at its

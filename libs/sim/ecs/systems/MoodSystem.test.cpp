@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <array>
 #include <filesystem>
@@ -104,20 +105,10 @@ namespace ecs::test {
 			world.update(0.0F);
 		}
 
-		void TearDown() override {
-			for (const auto& path : tempFiles) {
-				std::filesystem::remove(path);
-			}
-			assets::ConfigValidator::clearErrors();
-		}
+		void TearDown() override { assets::ConfigValidator::clearErrors(); }
 
 		bool loadConfig(const std::string& xml) {
-			static const std::string token = [] {
-				std::random_device entropy;
-				return std::to_string(entropy()) + "_" + std::to_string(entropy());
-			}();
-			const std::filesystem::path path =
-				std::filesystem::temp_directory_path() / ("moodconfig_" + token + "_" + std::to_string(tempFiles.size()) + ".xml");
+			const std::filesystem::path path = temporary.path() / ("mood-" + std::to_string(tempFiles.size()) + ".xml");
 			std::ofstream(path) << xml;
 			tempFiles.push_back(path);
 			return config.loadFromFile(path.parent_path(), path.filename());
@@ -192,6 +183,7 @@ namespace ecs::test {
 		// Hunger and thirst cost 50 each and every other need 0, so an empty need is -50 and a need at
 		// 50 is -7.5 (penalty (70 - 50) / (70 - 30) x 0.3 = 0.15 of its cost).
 		CostByNeed						   spawnCosts = costsOf({{NeedType::Hunger, 50.0F}, {NeedType::Thirst, 50.0F}});
+		test_support::TempFolder		   temporary{"mood-config"};
 		std::vector<std::filesystem::path> tempFiles;
 		World							   world;
 		TimeSystem*						   time = nullptr;

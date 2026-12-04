@@ -49,6 +49,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 using namespace ecs;
 using assets::AssetRegistry;
@@ -87,8 +88,8 @@ namespace {
 	// neither movement nor sight: the config folder copied with the type added to its materials.
 	bool loadWithAShutter() {
 		const std::filesystem::path shipped = constructionConfigFolder();
-		const std::filesystem::path folder =
-			std::filesystem::temp_directory_path() / ("vision-system-shutter-" + std::to_string(std::random_device{}()));
+		const test_support::TempFolder temporary("vision-shutter");
+		const std::filesystem::path	   folder = temporary.path() / "construction";
 		std::filesystem::copy(shipped, folder);
 		std::ifstream real(shipped / "materials.xml");
 		std::string	  materials((std::istreambuf_iterator<char>(real)), std::istreambuf_iterator<char>());
@@ -108,7 +109,6 @@ namespace {
 		std::ofstream(folder / "materials.xml", std::ios::trunc) << materials;
 		ConstructionRegistry::Get().clear();
 		const bool loaded = ConstructionRegistry::Get().load(folder.string());
-		std::filesystem::remove_all(folder);
 		return loaded && ConstructionRegistry::Get().getOpeningType("Shutter") != nullptr;
 	}
 

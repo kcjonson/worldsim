@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <cctype>
@@ -44,15 +45,6 @@ namespace {
   <fact id="sleep_quality" ground="0.5"/>
 </facts>)";
 
-	/// A token unique to this run, so test binaries ctest runs in parallel never share a folder.
-	const std::string& runToken() {
-		static const std::string token = [] {
-			std::random_device device;
-			return std::to_string(device()) + "_" + std::to_string(device());
-		}();
-		return token;
-	}
-
 	/// One case of a table: the text written, and the one error (or warning) it gives.
 	struct Case {
 		std::string written;
@@ -63,18 +55,12 @@ namespace {
 	class EntryLoaderTest : public ::testing::Test {
 	  protected:
 		void SetUp() override {
-			const ::testing::TestInfo* info = ::testing::UnitTest::GetInstance()->current_test_info();
-			root = std::filesystem::temp_directory_path() /
-				   ("worldsim-entries-" + runToken() + "-" + std::string(info->test_suite_name()) + "-" + info->name());
-			std::filesystem::remove_all(root);
 			for (const char* folder : {"behaviors", "actions", "work", "orders", "facts"}) {
 				std::filesystem::create_directories(root / "config" / folder);
 			}
 			std::filesystem::create_directories(root / "creatures");
 			write("config/facts/facts.xml", kFactTuning);
 		}
-
-		void TearDown() override { std::filesystem::remove_all(root); }
 
 		void write(const std::string& relative, const std::string& body) const {
 			std::filesystem::create_directories((root / relative).parent_path());
@@ -129,7 +115,8 @@ namespace {
 			return loaded;
 		}
 
-		std::filesystem::path root;
+		test_support::TempFolder temporary{"entry-loader"};
+		std::filesystem::path	 root = temporary.path();
 	};
 
 	class BehaviorLoaderTest : public EntryLoaderTest {};

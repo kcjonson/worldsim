@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <atomic>
 #include <cstdio>
@@ -36,31 +37,10 @@ class WorkConfigTest : public ::testing::Test {
 		ConfigValidator::clearErrors();
 	}
 
-	void TearDown() override {
-		// Clean up temp files
-		for (const auto& file : tempFiles) {
-			std::remove(file.c_str());
-		}
-		tempFiles.clear();
-	}
-
-	// Write content to a temp file and return path. The name includes a
-	// process-unique random token so test binaries ctest runs in parallel
-	// don't collide, and so stale files from a prior crashed run aren't reused.
+	// Writes content to a file of its own in this test's temp folder and returns its path.
 	std::string writeTempFile(const std::string& content, const std::string& suffix) {
-		static const std::string token = [] {
-			std::random_device rd;
-			return std::to_string(rd()) + "_" + std::to_string(rd());
-		}();
-		static std::atomic<int> counter{0};
-		std::filesystem::path	path =
-			std::filesystem::temp_directory_path() / ("workconfig_" + token + "_" + std::to_string(counter++) + suffix);
-
-		std::ofstream file(path);
-		file << content;
-		file.close();
-
-		tempFiles.push_back(path.string());
+		const std::filesystem::path path = temporary.path() / ("file-" + std::to_string(filesWritten++) + suffix);
+		std::ofstream(path) << content;
 		return path.string();
 	}
 
@@ -73,7 +53,8 @@ class WorkConfigTest : public ::testing::Test {
 
 	static std::string fileNameOf(const std::string& path) { return std::filesystem::path(path).filename().string(); }
 
-	std::vector<std::string> tempFiles;
+	test_support::TempFolder temporary{"work-config"};
+	int						 filesWritten = 0;
 };
 
 // ============================================================================

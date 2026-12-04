@@ -4,6 +4,7 @@
 #include "worldgen/debug/DebugImageExporter.h"
 
 #include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <chrono>
@@ -263,8 +264,9 @@ TEST(DebugImageExporter, WritesValidBmp) {
 	const auto& world = observedRun().world;
 	ASSERT_NE(world, nullptr) << describeFailure(observedRun());
 
-	const char* elevPath = "test_debug_elevation.bmp";
-	const char* biomePath = "test_debug_biome.bmp";
+	const test_support::TempFolder temporary("debug-image-exporter");
+	const std::string			   elevPath = (temporary.path() / "elevation.bmp").string();
+	const std::string			   biomePath = (temporary.path() / "biome.bmp").string();
 
 	EXPECT_TRUE(exportEquirectangularBmp(*world, WorldFieldOrMode::Elevation, elevPath, 512));
 	EXPECT_TRUE(exportEquirectangularBmp(*world, WorldFieldOrMode::Biome, biomePath, 512));
@@ -286,8 +288,8 @@ TEST(DebugImageExporter, WritesValidBmp) {
 		return w == expectedWidth && h == expectedWidth / 2;
 	};
 
-	EXPECT_TRUE(checkBmp(elevPath, 512));
-	EXPECT_TRUE(checkBmp(biomePath, 512));
+	EXPECT_TRUE(checkBmp(elevPath.c_str(), 512));
+	EXPECT_TRUE(checkBmp(biomePath.c_str(), 512));
 }
 
 // ============================================================================

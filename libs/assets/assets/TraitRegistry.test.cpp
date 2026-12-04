@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
+#include <test-support/TempFolder.h>
 
 #include <algorithm>
 #include <chrono>
@@ -28,15 +29,6 @@ namespace {
 
 	class TraitRegistryTest : public ::testing::Test {
 	  protected:
-		void SetUp() override {
-			folder = std::filesystem::temp_directory_path() /
-					 ("worldsim-traits-" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-			std::filesystem::remove_all(folder);
-			std::filesystem::create_directories(folder);
-		}
-
-		void TearDown() override { std::filesystem::remove_all(folder); }
-
 		void write(const std::string& name, const std::string& body) {
 			std::ofstream file(folder / name);
 			file << "<Traits>" << body << "</Traits>";
@@ -53,7 +45,8 @@ namespace {
 		}
 
 		TraitRegistry		  registry;
-		std::filesystem::path folder;
+		test_support::TempFolder temporary{"trait-registry"};
+		std::filesystem::path	 folder = temporary.path();
 	};
 
 	struct InfoLog {
