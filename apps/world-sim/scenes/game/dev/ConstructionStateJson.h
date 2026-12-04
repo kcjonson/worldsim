@@ -16,8 +16,15 @@ namespace world_sim {
 	/// material progress), or empty when the entity carries no blueprint.
 	using BlueprintFragment = std::function<std::string(ecs::EntityID entity)>;
 
-	/// The foundation's ring as a JSON array of corners, in the ring's order, the first not repeated at the end.
-	std::string foundationCornersJson(const construction::Foundation& foundation);
+	/// A ring (a foundation's, a removal's part) as a JSON array of corners, in the ring's order, the first not
+	/// repeated at the end.
+	std::string cornersJson(const geometry::Ring& ring);
+
+	/// Every pending floor removal as a JSON array: its foundation (`target`), the part's area and corners, the
+	/// outline it leaves, how many walls on the foundation still reach over the part (`wallsLeft`), `state`
+	/// ("waitingOnWalls" while any does, then "removing"), and with an entity its blueprint fragment, whose
+	/// workDone counts down as the floor is taken off.
+	std::string removalsJson(const construction::ConstructionWorld& world, const BlueprintFragment& blueprintFragment);
 
 	/// Every opening as a JSON array: its wall, `fractionAlongWall` (0 at the wall's first vertex, 1 at its
 	/// second) and the point that is on the wall, in world meters, with the blueprint fragment of an opening that has an entity.

@@ -1757,7 +1757,7 @@ namespace world_sim {
 		const BlueprintFragment blueprintFragment = [&](ecs::EntityID entity) {
 			std::ostringstream fragment;
 			if (const auto* bp = m_ctx.world->getComponent<ecs::StructureBlueprint>(entity)) {
-				fragment << ",\"phase\":\"" << phaseName(bp->phase) << "\"";
+				fragment << ",\"phase\":\"" << phaseName(bp->phase) << "\",\"demolishing\":" << (bp->demolishing ? "true" : "false");
 				emitMaterialProgress(fragment, *bp);
 			}
 			return fragment.str();
@@ -1773,7 +1773,7 @@ namespace world_sim {
 				<< "\",\"state\":\"" << (foundation.state == construction::FoundationState::Built ? "Built" : "Blueprint")
 				<< "\",\"entity\":" << static_cast<unsigned long long>(foundation.entity) << ",\"area\":" << cworld.areaSquareMeters(foundation.id);
 
-			out << ",\"corners\":" << foundationCornersJson(foundation);
+			out << ",\"corners\":" << cornersJson(foundation.ring) << ",\"pendingRemoval\":" << cworld.pendingRemovalOf(foundation.id);
 
 			// Include material progress from the ECS mirror entity's StructureBlueprint
 			if (foundation.entity != ecs::kInvalidEntity) {
@@ -1805,6 +1805,7 @@ namespace world_sim {
 			// Material progress from ECS mirror entity's StructureBlueprint
 			if (seg.entity != ecs::kInvalidEntity) {
 				if (const auto* bp = m_ctx.world->getComponent<ecs::StructureBlueprint>(seg.entity)) {
+					out << ",\"demolishing\":" << (bp->demolishing ? "true" : "false");
 					emitMaterialProgress(out, *bp);
 				}
 			}
@@ -1813,7 +1814,8 @@ namespace world_sim {
 		}
 
 		// Openings: the wall each is on, where along it, that point in world meters, its build state and, with an entity, its phase and progress.
-		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << "}";
+		out << "],\"openings\":" << openingsJson(cworld, blueprintFragment) << ",\"removals\":" << removalsJson(cworld, blueprintFragment)
+			<< "}";
 	}
 
 	void DevCommandHandler::serializeStations(std::ostringstream& out) {

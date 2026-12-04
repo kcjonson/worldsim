@@ -77,7 +77,7 @@ namespace world_sim {
 		  navigation(args.navigation),
 		  worldSeed(args.worldSeed),
 		  callbacks(args.callbacks),
-		  unbuiltSites(args.unbuiltSites) {
+		  constructionSites(args.constructionSites) {
 		placementMode = PlacementMode{PlacementMode::Args{.onPlace = [this](const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) {
 			lastTurns[defName] = turnQuanta;
 			if (relocatingEntityId != ecs::EntityID{0}) {
@@ -301,12 +301,12 @@ namespace world_sim {
 		placementMode.updateGhost({position.x, position.y}, turnQuanta, !refusal.has_value());
 	}
 
-	bool PlacementSystem::insideUnbuiltSite(Foundation::Vec2 worldPos) const {
-		return unbuiltSites && ecs::anyFootprintContains(unbuiltSites(), {worldPos.x, worldPos.y});
+	bool PlacementSystem::insideConstructionSite(Foundation::Vec2 worldPos) const {
+		return constructionSites && ecs::anyFootprintContains(constructionSites(), {worldPos.x, worldPos.y});
 	}
 
 	bool PlacementSystem::footprintBuildableNow(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta) const {
-		if (navigation == nullptr || insideUnbuiltSite(worldPos)) {
+		if (navigation == nullptr || insideConstructionSite(worldPos)) {
 			return false;
 		}
 		// Taken in by the flush tolerance: an item may stand flush against another, or against a wall.
@@ -319,8 +319,8 @@ namespace world_sim {
 		const ecs::PlacedItemIndex*				   items = placedItems();
 		const std::vector<std::vector<glm::vec2>>& walls = wallRings();
 		std::vector<std::vector<glm::vec2>>		   sites;
-		if (unbuiltSites) {
-			for (const ecs::FootprintBounds& site : unbuiltSites()) {
+		if (constructionSites) {
+			for (const ecs::FootprintBounds& site : constructionSites()) {
 				std::vector<glm::vec2>& ring = sites.emplace_back();
 				for (const geometry::Vec2i64& point : site.ring) {
 					ring.emplace_back(
@@ -336,7 +336,7 @@ namespace world_sim {
 			const glm::vec2 upper = center + halfCrate;
 			return std::vector<glm::vec2>{lower, {upper.x, lower.y}, upper, {lower.x, upper.y}};
 		};
-		// The crate's drawn box around a footprint center meets an unbuilt site, a wall, or an item's reserved region (its
+		// The crate's drawn box around a footprint center meets a construction site, a wall, or an item's reserved region (its
 		// body among it), flat footprint, or use area.
 		const auto kept = [&](glm::vec2 center) {
 			const auto meetsCrate = [crate = crateBox(center)](const std::vector<glm::vec2>& ring) {
@@ -457,6 +457,9 @@ namespace world_sim {
 				return Refusal{.reason = *body};
 			}
 		}
+		if (constructionWorld != nullptr && construction::bodyMeetsRemoval(*constructionWorld, held)) {
+			return Refusal{.reason = construction::PlacementRefusal::BeingRemoved};
+		}
 		if (!footprintBuildableNow(defName, worldPos, turnQuanta)) {
 			return Refusal{.reason = construction::PlacementRefusal::NotBuildableGround};
 		}
@@ -483,7 +486,7 @@ namespace world_sim {
 		if (navigation == nullptr) {
 			return std::nullopt;
 		}
-		// Rule 6: some use area of its own has room, with its collider and the walls, blueprints among them, counted.
+		// Rule 7: some use area of its own has room, with its collider and the walls, blueprints among them, counted.
 		const ecs::UseInputs own{.navigation = *navigation, .items = items, .visibility = visibility, .extraObstacles = wallRings(), .self = ignore, .ignore = ignore};
 		switch (ecs::judgeUse(own, held, position, turnRadians).use) {
 			case ecs::UseState::Blocked:
@@ -493,7 +496,7 @@ namespace world_sim {
 			case ecs::UseState::Usable:
 				break;
 		}
-		// Rule 7: no other item that has room now is left with none once this collider stands here.
+		// Rule 8: no other item that has room now is left with none once this collider stands here.
 		if (held.collider.empty()) {
 			return std::nullopt;
 		}

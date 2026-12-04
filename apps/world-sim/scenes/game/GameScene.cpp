@@ -355,7 +355,7 @@ namespace {
 					.onHideBuildMenu = [this]() { gameUI->hideBuildMenu(); },
 					.onSelectionCleared = [this]() { m_selectionSystem->clearSelection(); }
 				},
-				.unbuiltSites = [this] { return unbuiltSites(); }
+				.constructionSites = [this] { return constructionSites(); }
 			});
 
 			// Initialize DrawingSystem (foundation tool). Sibling of PlacementSystem;
@@ -499,11 +499,8 @@ namespace {
 						const float		refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
 						const auto*		position = ecsWorld->getComponent<ecs::Position>(blueprintEntity);
 						const glm::vec2 dropPos = position != nullptr ? position->value : glm::vec2{0.0F, 0.0F};
-						for (const auto& [defName, qty] : blueprint->delivered) {
-							const auto salvageQty = static_cast<uint32_t>(std::floor(static_cast<float>(qty) * refundPercent / 100.0F));
-							if (salvageQty > 0) {
-								m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, dropPos});
-							}
+						for (const auto& [defName, salvageQty] : blueprint->salvage(refundPercent)) {
+							m_pendingSpawns.push_back({defName, dropPos.x, dropPos.y, salvageQty, /*packaged=*/false, dropPos});
 						}
 					}
 
@@ -546,6 +543,14 @@ namespace {
 									static_cast<unsigned long long>(structure->graphId),
 									static_cast<uint32_t>(blueprintEntity)
 								);
+								break;
+							case ecs::StructureKind::FloorRemoval:
+								// The salvage above was the removed part's share; the foundation keeps the rest.
+								if (m_drawingSystem->completeRemoval(structure->graphId)) {
+									gameUI->pushNotification(
+										"Demolition complete", "Part of the foundation removed", ui::ToastSeverity::Info
+									);
+								}
 								break;
 						}
 					}
@@ -1902,7 +1907,7 @@ namespace {
 			LOG_INFO(Game, "Canceled job '%s' at station '%s'", recipeDefName.c_str(), stationSel->defName.c_str());
 		}
 
-		/// What a ground drop keeps off and spaces around: every unbuilt footprint, and every pile and
+		/// What a ground drop keeps off and spaces around: every construction site, and every pile and
 		/// set-down crate (footprints from the shared layouts, so spacing matches what's drawn). Only
 		/// a pile of `dropDef` off the sites can take a top-up; an empty `dropDef` tops up nothing.
 		struct GroundSurvey {
@@ -1914,10 +1919,10 @@ namespace {
 			[[nodiscard]] bool onSite(glm::vec2 p) const { return ecs::anyFootprintContains(sites, p); }
 		};
 
-		/// The footprint of every foundation that is not built yet: what a ground drop keeps off and
+		/// Every construction site (ecs::constructionSiteFootprints): what a ground drop keeps off and
 		/// what furniture is never set up on.
-		std::vector<ecs::FootprintBounds> unbuiltSites() const {
-			return m_drawingSystem ? ecs::unbuiltFootprints(m_drawingSystem->world()) : std::vector<ecs::FootprintBounds>{};
+		std::vector<ecs::FootprintBounds> constructionSites() const {
+			return m_drawingSystem ? ecs::constructionSiteFootprints(m_drawingSystem->world()) : std::vector<ecs::FootprintBounds>{};
 		}
 
 		GroundSurvey surveyGround(const std::string& dropDef) {
@@ -1941,7 +1946,7 @@ namespace {
 			};
 
 			GroundSurvey survey;
-			survey.sites = unbuiltSites();
+			survey.sites = constructionSites();
 
 			// Every pile and crate, not a radius around the drop: the spiral has no fixed reach, so
 			// any cutoff could leave out something a crowded drop ends up next to.
@@ -1999,7 +2004,7 @@ namespace {
 		/// Lay `quantity` x `defName` on the ground at `at` as loose, haulable ResourceStack piles
 		/// (not Packaged). Same-def piles near the spot are topped up to the item's stackSize first,
 		/// then the rest spawns as new stack-capped piles on walkable spots (isValidPosition) off every
-		/// unbuilt footprint and clear of every pile and packaged crate around, searched outward from
+		/// construction site and clear of every pile and packaged crate around, searched outward from
 		/// `at`, then from `fallback` (resourcePileDrops). No def / no itemProperties means unbounded
 		/// -> one pile. The SINGLE loose-drop path: every sim drop callback, the cancelled site's
 		/// salvage, and the dev `give where=loose` route through it.
@@ -2049,6 +2054,14 @@ namespace {
 			}
 			blueprint->demolishing = true;
 			return true;
+		}
+
+		/// A foundation being demolished whole takes its pending removal with it: the order is dropped, its
+		/// entity queued for removal, and the foundation's own teardown refunds the whole floor once.
+		void cancelPendingRemoval(construction::FoundationId foundation) {
+			if (const ecs::EntityID order = m_drawingSystem->cancelRemoval(foundation); order != ecs::kInvalidEntity) {
+				m_pendingEntityRemoval.push_back(order);
+			}
 		}
 
 		/// `id` plus its pending extension, if any: what demolishing that foundation takes down.
@@ -2148,6 +2161,7 @@ namespace {
 					LOG_WARNING(Game, "Demolish foundation: extension #%llu has no blueprint", static_cast<unsigned long long>(id));
 				}
 			}
+			cancelPendingRemoval(foundationSel->id);
 
 			LOG_INFO(Game, "Marked foundation #%llu for demolition", static_cast<unsigned long long>(foundationSel->id));
 			gameUI->pushNotification("Marked for demolition", "Foundation", ui::ToastSeverity::Info);
@@ -2219,6 +2233,7 @@ namespace {
 					LOG_WARNING(Game, "Demolish building: foundation #%llu has no blueprint", static_cast<unsigned long long>(id));
 				}
 			}
+			cancelPendingRemoval(foundationSel->id);
 
 			LOG_INFO(
 				Game,

@@ -46,7 +46,8 @@ namespace world_sim {
 		json << "{\"status\":\"" << (outcome.ok ? "ok" : "rejected")
 			 << "\",\"verb\":\"foundation-modify\",\"subtract\":" << (subtract ? "true" : "false") << ",\"reason\":\""
 			 << jsonEscape(outcome.reason) << "\",\"target\":" << outcome.target << ",\"extension\":" << outcome.extension
-			 << ",\"entity\":" << outcome.entity << ",\"area\":" << jsonNumber(static_cast<double>(outcome.areaSquareMeters)) << "}";
+			 << ",\"removal\":" << outcome.removal << ",\"entity\":" << outcome.entity
+			 << ",\"area\":" << jsonNumber(static_cast<double>(outcome.areaSquareMeters)) << "}";
 		return json.str();
 	}
 

@@ -82,14 +82,14 @@ TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInTheCreekAndTakesItOnTheBank) {
 // Furniture is not spawned inside a foundation still to be built, and is on bare ground beside it.
 TEST_F(GroundRefusalTest, SpawnRefusesFurnitureInsideAnUnbuiltFoundation) {
 	const std::vector<ecs::FootprintBounds> sites{ecs::FootprintBounds{geometry::Ring{{2000, 6000}, {10000, 6000}, {10000, 10000}, {2000, 10000}}}};
-	world_sim::PlacementSystem				gated{world_sim::PlacementSystem::Args{
-		   .world = &world,
-		   .camera = nullptr,
-		   .placementExecutor = nullptr,
-		   .navigation = &navigation,
-		   .worldSeed = 7,
-		   .callbacks = {},
-		   .unbuiltSites = [&sites] { return sites; }
+	world_sim::PlacementSystem gated{world_sim::PlacementSystem::Args{
+		.world = &world,
+		.camera = nullptr,
+		.placementExecutor = nullptr,
+		.navigation = &navigation,
+		.worldSeed = 7,
+		.callbacks = {},
+		.constructionSites = [&sites] { return sites; }
 	}};
 	const std::string refusal = world_sim::spawnGroundRefusal(gated, &navigation, kStorageContainer, {5.0F, 8.0F}, 0);
 	EXPECT_NE(refusal.find("not built yet"), std::string::npos) << refusal;

@@ -36,10 +36,10 @@ TEST(FoundationModifyCommand, RefusesWhatItCannotRead) {
 
 TEST(FoundationModifyCommand, AnswersTheOutcome) {
 	const std::string rejected =
-		world_sim::foundationModifyJson({.ok = false, .reason = "built foundations can't be cut yet", .target = 3}, true);
+		world_sim::foundationModifyJson({.ok = false, .reason = "finish the pending removal first", .target = 3}, true);
 	EXPECT_EQ(
 		rejected,
-		R"({"status":"rejected","verb":"foundation-modify","subtract":true,"reason":"built foundations can't be cut yet","target":3,"extension":0,"entity":0,"area":0.000})"
+		R"({"status":"rejected","verb":"foundation-modify","subtract":true,"reason":"finish the pending removal first","target":3,"extension":0,"removal":0,"entity":0,"area":0.000})"
 	);
 	const std::string placed =
 		world_sim::foundationModifyJson({.ok = true, .target = 3, .extension = 4, .entity = 12, .areaSquareMeters = 124.0F}, false);

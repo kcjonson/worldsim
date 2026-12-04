@@ -39,6 +39,9 @@ namespace world_sim {
 		using assets::StyleColor;
 		namespace ec = construction;
 
+		// Why nothing new is built onto a wall marked for demolition: no opening on it, no wall splitting it.
+		constexpr const char* kWallBeingDemolished = "the wall is being demolished";
+
 		// StyleColor (engine config, float rgba) -> Foundation::Color (renderer rgba).
 		Foundation::Color toColor(StyleColor c) {
 			return {c.r, c.g, c.b, c.a};
@@ -172,6 +175,18 @@ namespace world_sim {
 					into.emplace_back(defName, qty);
 				}
 			}
+		}
+
+		// Take `from`'s quantities out of `into`, per defName, none below zero; an entry left at zero goes.
+		void
+		subtractManifest(std::vector<std::pair<std::string, uint32_t>>& into, const std::vector<std::pair<std::string, uint32_t>>& from) {
+			for (const auto& [defName, qty] : from) {
+				auto it = std::find_if(into.begin(), into.end(), [&defName](const auto& entry) { return entry.first == defName; });
+				if (it != into.end()) {
+					it->second -= std::min(it->second, qty);
+				}
+			}
+			std::erase_if(into, [](const auto& entry) { return entry.second == 0; });
 		}
 
 	} // namespace
@@ -939,7 +954,7 @@ namespace world_sim {
 				return {.valid = false, .reason = "the area is unexplored"};
 			}
 			if (openingHostDemolishing_) {
-				return {.valid = false, .reason = "the wall is being demolished"};
+				return {.valid = false, .reason = kWallBeingDemolished};
 			}
 			if (openingValidation_.code == construction::ValidationCode::OpeningOverlap && restsOnLastPlacement()) {
 				return {.proposed = false};
@@ -1158,16 +1173,126 @@ namespace world_sim {
 		constructionSystem.followReshapedFoundation(foundation->entity);
 	}
 
-	void DrawingSystem::cancelTakenWalls(const construction::FoundationModifyResult& result) {
+	void DrawingSystem::takeDownWalls(const construction::FoundationModifyResult& result) {
 		if (ecsWorld_ == nullptr) {
 			return;
 		}
 		auto& constructionSystem = ecsWorld_->getSystem<ecs::ConstructionSystem>();
 		for (const ec::SegmentId wall : result.takenWalls) {
-			if (const ec::WallSegment* segment = constructionWorld_.getSegment(wall); segment != nullptr) {
+			const ec::WallSegment* segment = constructionWorld_.getSegment(wall);
+			if (segment == nullptr) {
+				continue;
+			}
+			if (ec::isBuilt(*segment)) {
+				if (auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(segment->entity)) {
+					blueprint->demolishing = true;
+				}
+			} else {
 				constructionSystem.cancelBlueprint(segment->entity);
 			}
 		}
+	}
+
+	ecs::EntityID DrawingSystem::spawnRemovalOrder(ec::RemovalId removalId) {
+		const ec::FloorRemoval* removal = constructionWorld_.getRemoval(removalId);
+		const ec::Foundation*	target = removal != nullptr ? constructionWorld_.get(removal->target) : nullptr;
+		const auto*				targetBlueprint =
+			target != nullptr && ecsWorld_ != nullptr ? ecsWorld_->getComponent<ecs::StructureBlueprint>(target->entity) : nullptr;
+		if (targetBlueprint == nullptr) {
+			return ecs::kInvalidEntity;
+		}
+
+		// The remainder keeps exactly what sizeFoundation gives its outline; the order holds the rest, so the
+		// target's teardown later and the order's salvage now refund each share once.
+		const auto				remainderArea = static_cast<float>(geometry::signedAreaSquareMeters(removal->outline));
+		const FoundationSizing	remainder = sizeFoundation(remainderArea, target->material);
+		ecs::StructureBlueprint order;
+		order.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+		order.demolishing = true;
+		for (const auto& [defName, quantity] : targetBlueprint->required) {
+			const uint32_t kept = defName == target->material ? std::min(quantity, remainder.requiredQty) : quantity;
+			if (quantity > kept) {
+				order.required.emplace_back(defName, quantity - kept);
+				order.delivered.emplace_back(defName, quantity - kept);
+			}
+		}
+		order.workTotal = std::max(targetBlueprint->workTotal - remainder.workTotal, 0.0F);
+		order.workDone = order.workTotal;
+
+		const ecs::EntityID	   entity = ecsWorld_->createEntity();
+		const Foundation::Vec2 site = sitePosition(removal->piece);
+		ecsWorld_->addComponent<ecs::Position>(entity, ecs::Position{{site.x, site.y}});
+		ecsWorld_->addComponent<ecs::Structure>(entity, ecs::Structure{ecs::StructureKind::FloorRemoval, removalId});
+		ecsWorld_->addComponent<ecs::StructureBlueprint>(entity, std::move(order));
+		constructionWorld_.setRemovalEntity(removalId, entity);
+		return entity;
+	}
+
+	bool DrawingSystem::completeRemoval(ec::RemovalId removalId) {
+		const ec::FloorRemoval* removal = constructionWorld_.getRemoval(removalId);
+		if (removal == nullptr) {
+			return false;
+		}
+		const ec::FoundationId targetId = removal->target;
+		const ecs::EntityID	   orderEntity = removal->entity;
+		const ec::CommitStatus status = constructionWorld_.completeRemoval(removalId);
+		if (status != ec::CommitStatus::Ok) {
+			LOG_ERROR(
+				Game,
+				"Removal #%llu failed to reshape foundation #%llu (status %d)",
+				static_cast<unsigned long long>(removalId),
+				static_cast<unsigned long long>(targetId),
+				static_cast<int>(status)
+			);
+			return false;
+		}
+		const ec::Foundation* target = constructionWorld_.get(targetId);
+		if (ecsWorld_ != nullptr && target != nullptr) {
+			auto*		targetBlueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(target->entity);
+			const auto* order = ecsWorld_->getComponent<ecs::StructureBlueprint>(orderEntity);
+			if (targetBlueprint != nullptr && order != nullptr) {
+				subtractManifest(targetBlueprint->required, order->required);
+				subtractManifest(targetBlueprint->delivered, order->required);
+				targetBlueprint->workTotal = std::max(targetBlueprint->workTotal - order->workTotal, 0.0F);
+				targetBlueprint->workDone = std::min(targetBlueprint->workDone, targetBlueprint->workTotal);
+			}
+			if (auto* health = ecsWorld_->getComponent<ecs::StructureHealth>(target->entity)) {
+				const FoundationSizing sizing = sizeFoundation(constructionWorld_.areaSquareMeters(targetId), target->material);
+				const float			   share = health->maxHp > 0.0F ? health->hp / health->maxHp : 1.0F;
+				*health = ecs::StructureHealth{sizing.maxHp * share, sizing.maxHp};
+			}
+			if (auto* position = ecsWorld_->getComponent<ecs::Position>(target->entity)) {
+				const Foundation::Vec2 site = sitePosition(target->ring);
+				position->value = {site.x, site.y};
+			}
+		}
+		LOG_INFO(
+			Game,
+			"Removal #%llu done: foundation #%llu now %.1f m^2",
+			static_cast<unsigned long long>(removalId),
+			static_cast<unsigned long long>(targetId),
+			static_cast<double>(constructionWorld_.areaSquareMeters(targetId))
+		);
+		return true;
+	}
+
+	ecs::EntityID DrawingSystem::cancelRemoval(ec::FoundationId target) {
+		const ec::RemovalId removalId = constructionWorld_.pendingRemovalOf(target);
+		if (removalId == ec::kInvalidRemoval) {
+			return ecs::kInvalidEntity;
+		}
+		const ecs::EntityID entity = constructionWorld_.getRemoval(removalId)->entity;
+		if (ecsWorld_ != nullptr && entity != ecs::kInvalidEntity) {
+			ecsWorld_->getSystem<ecs::ConstructionSystem>().resetBlueprintGoals(entity);
+		}
+		constructionWorld_.removeRemoval(removalId);
+		LOG_INFO(
+			Game,
+			"Removal #%llu on foundation #%llu cancelled",
+			static_cast<unsigned long long>(removalId),
+			static_cast<unsigned long long>(target)
+		);
+		return entity;
 	}
 
 	const ecs::StructureBlueprint* DrawingSystem::foundationBlueprint(ec::FoundationId id) const {
@@ -1187,7 +1312,7 @@ namespace world_sim {
 			chainMm.front() = landOnTarget(target, chain.front(), snapping).value_or(chainMm.front());
 			chainMm.back() = landOnTarget(target, chain.back(), snapping).value_or(chainMm.back());
 		}
-		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
+		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, placedItems());
 		return applyValidatedModify(target, chain, validator.validateModify(target, chainMm, subtract, foundationBlueprint(target)));
 	}
 
@@ -1204,12 +1329,17 @@ namespace world_sim {
 		}
 
 		const auto* foundation = constructionWorld_.get(target);
-		if (foundation->state == ec::FoundationState::Built) {
-			// Only an addition becomes an extension: a cut of a built floor is not built yet.
-			if (result.subtract) {
-				outcome.reason = construction::validationReason(construction::ValidationCode::BuiltCannotBeCutYet);
+		if (foundation->state == ec::FoundationState::Built && result.subtract) {
+			// The built outline stays as it is until the order's floor work is done.
+			const ec::RemovalCommitResult removal = constructionWorld_.commitRemoval(target, result.piece, result.outline);
+			if (!removal.ok()) {
+				outcome.reason = "removal rejected";
 				return outcome;
 			}
+			outcome.removal = removal.id;
+			outcome.entity = spawnRemovalOrder(removal.id);
+			takeDownWalls(result);
+		} else if (foundation->state == ec::FoundationState::Built) {
 			// The built outline stays as it is; the merge finds the stretch the piece shares with it.
 			const ec::CommitResult extension = constructionWorld_.commitExtension(target, result.piece);
 			if (!extension.ok()) {
@@ -1224,21 +1354,23 @@ namespace world_sim {
 				outcome.reason = "modify rejected";
 				return outcome;
 			}
-			cancelTakenWalls(result);
+			takeDownWalls(result);
 			resizeBlueprintEntity(target, areaBefore, result);
 			outcome.entity = constructionWorld_.get(target)->entity;
 		}
 
 		outcome.ok = true;
-		outcome.areaSquareMeters = static_cast<float>(std::abs(geometry::signedAreaSquareMeters(result.outline)));
+		outcome.areaSquareMeters = constructionWorld_.areaSquareMeters(target);
 		LOG_INFO(
 			Game,
-			"Foundation #%llu modified (%s, %zu points): outline %.1f m^2%s, %zu wall and %zu opening blueprints cancelled",
+			"Foundation #%llu modified (%s, %zu points): outline %.1f m^2%s, %zu walls and %zu openings taken",
 			static_cast<unsigned long long>(target),
 			result.subtract ? "cut" : "addition",
 			chain.size(),
 			static_cast<double>(outcome.areaSquareMeters),
-			outcome.extension != ec::kInvalidFoundation ? " (extension blueprint)" : "",
+			outcome.extension != ec::kInvalidFoundation ? " (extension blueprint)"
+			: outcome.removal != ec::kInvalidRemoval	? " (removal pending)"
+														: "",
 			result.takenWalls.size(),
 			result.takenOpenings.size()
 		);
@@ -1347,7 +1479,7 @@ namespace world_sim {
 	}
 
 	void DrawingSystem::refreshModifyPreview() {
-		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
+		const construction::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_, placedItems());
 		const bool								  subtract = modifySubtracting();
 		modifyPreview_ = {};
 		// The target's refusal of the mode outranks the point's: no point is placed while it holds.
@@ -1401,6 +1533,8 @@ namespace world_sim {
 		if (callbacks_.onToast) {
 			if (outcome.extension != ec::kInvalidFoundation) {
 				callbacks_.onToast("Extension placed", "merges into the foundation once built");
+			} else if (outcome.removal != ec::kInvalidRemoval) {
+				callbacks_.onToast("Removal placed", "the part goes once its walls are down");
 			} else {
 				callbacks_.onToast("Foundation reshaped", modifyPreview_.subtract ? "area removed" : "area added");
 			}
@@ -1425,15 +1559,50 @@ namespace world_sim {
 		return ConstructionRegistry::Get().getThicknessPreset(activeMaterial_, activeThicknessPreset_);
 	}
 
+	const ecs::PlacedItemIndex* DrawingSystem::placedItems() const {
+		const ecs::PlacedItemSystem* items = ecsWorld_ != nullptr ? ecsWorld_->tryGetSystem<ecs::PlacedItemSystem>() : nullptr;
+		return items != nullptr ? &items->items() : nullptr;
+	}
+
 	bool DrawingSystem::wallMeetsItems(
 		const construction::ConstructionWorld& world, const std::vector<Foundation::Vec2>& chain, const assets::ThicknessPreset& preset
 	) const {
-		const ecs::PlacedItemSystem* items = ecsWorld_ != nullptr ? ecsWorld_->tryGetSystem<ecs::PlacedItemSystem>() : nullptr;
+		const ecs::PlacedItemIndex* items = placedItems();
 		if (items == nullptr) {
 			return false;
 		}
-		return construction::wallMeetsItems(items->items(), construction::drawnWallOutline(world, Foundation::toGlmVec2(chain), preset.halfThicknessMm));
+		return construction::wallMeetsItems(
+			*items, construction::drawnWallOutline(world, Foundation::toGlmVec2(chain), preset.halfThicknessMm)
+		);
 	}
+
+	bool DrawingSystem::spanSplitsDemolishingWall(
+		const construction::ConstructionWorld& world,
+		Foundation::Vec2					   start,
+		Foundation::Vec2					   end
+	) const {
+		if (ecsWorld_ == nullptr) {
+			return false;
+		}
+		for (const geometry::Vec2i64& point : {geometry::quantize(start), geometry::quantize(end)}) {
+			if (world.vertexAt(point) != ec::kInvalidVertex) {
+				continue;
+			}
+			for (const ec::WallSegment& wall : world.segments()) {
+				const ec::Vertex* from = world.getVertex(wall.v0);
+				const ec::Vertex* to = world.getVertex(wall.v1);
+				if (from == nullptr || to == nullptr || wall.entity == ecs::kInvalidEntity || !pointOnSegment(from->pos, to->pos, point)) {
+					continue;
+				}
+				const auto* blueprint = ecsWorld_->getComponent<ecs::StructureBlueprint>(wall.entity);
+				if (blueprint != nullptr && blueprint->demolishing) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	void DrawingSystem::handleWallMove(Foundation::Vec2 world, bool freeform) {
 		auto& registry = ConstructionRegistry::Get();
 
@@ -1668,6 +1837,10 @@ namespace world_sim {
 				skip(construction::validationReason(check.code));
 				continue;
 			}
+			if (spanSplitsDemolishingWall(into, start, end)) {
+				skip(kWallBeingDemolished);
+				continue;
+			}
 			// The earlier segments are in `into` by now, so the segment is resolved among them.
 			if (wallMeetsItems(into, {start, end}, preset)) {
 				skip(construction::validationReason(construction::ValidationCode::MeetsPlacedItem));
@@ -1813,9 +1986,13 @@ namespace world_sim {
 			wallMeetsItems(constructionWorld_, {bestA, bestB}, *preset)) {
 			code = construction::ValidationCode::MeetsPlacedItem;
 		}
-		if (code != construction::ValidationCode::Ok) {
+		std::string refusal = code != construction::ValidationCode::Ok ? construction::validationReason(code) : std::string{};
+		if (refusal.empty() && spanSplitsDemolishingWall(constructionWorld_, bestA, bestB)) {
+			refusal = kWallBeingDemolished;
+		}
+		if (!refusal.empty()) {
 			if (callbacks_.onToast) {
-				callbacks_.onToast("Edge fill rejected", construction::validationReason(code));
+				callbacks_.onToast("Edge fill rejected", refusal);
 			}
 			return false;
 		}
@@ -1987,7 +2164,7 @@ namespace world_sim {
 		return ConstructionRegistry::Get().getOpeningType(activeOpeningType_);
 	}
 
-	bool DrawingSystem::openingHostIsDemolishing(ec::SegmentId segment) const {
+	bool DrawingSystem::wallIsDemolishing(ec::SegmentId segment) const {
 		const ec::WallSegment* host = constructionWorld_.getSegment(segment);
 		if (ecsWorld_ == nullptr || host == nullptr || host->entity == ecs::kInvalidEntity) {
 			return false;
@@ -2009,7 +2186,7 @@ namespace world_sim {
 		openingSnap_ = snap.snapOpening(world, type->widthMeters);
 		cursor_ = openingSnap_.point;
 		openingUnexplored_ = openingSnap_.valid && !openingSeen(type->widthMeters);
-		openingHostDemolishing_ = openingSnap_.valid && openingHostIsDemolishing(openingSnap_.segment);
+		openingHostDemolishing_ = openingSnap_.valid && wallIsDemolishing(openingSnap_.segment);
 
 		if (openingSnap_.valid) {
 			ec::ConstructionValidator validator(ConstructionRegistry::Get().constraints(), constructionWorld_);
@@ -2046,7 +2223,7 @@ namespace world_sim {
 		}
 		if (openingHostDemolishing_) {
 			if (callbacks_.onToast) {
-				callbacks_.onToast("Can't build here", "opening: the wall is being demolished");
+				callbacks_.onToast("Can't build here", std::string("opening: ") + kWallBeingDemolished);
 			}
 			return true;
 		}
@@ -2429,6 +2606,38 @@ namespace world_sim {
 					.style = {.color = outline, .width = g.built ? fs.outlineWidthBuilt : fs.outlineWidthBlueprint},
 					.id = "committed_foundation_edge",
 					.key = 52,
+				});
+			}
+		}
+
+		// A part a pending removal is taking off: the cut's look over the floor it still is.
+		const auto&				removalStyle = ConstructionRegistry::Get().rendering().preview;
+		const Foundation::Color removalFill = toColor(removalStyle.subtractColor, removalStyle.removalFillAlpha);
+		const Foundation::Color removalEdge = toColor(removalStyle.subtractColor);
+		for (const auto& g : committedCache_.removals()) {
+			if (!g.aabb.intersects(visibleWorld)) {
+				continue;
+			}
+			fill.clear();
+			for (const auto& v : g.fillVertices) {
+				fill.push_back(toScreen(v));
+			}
+			Renderer::Primitives::drawTriangles({
+				.vertices = fill.data(),
+				.indices = g.fillIndices.data(),
+				.vertexCount = fill.size(),
+				.indexCount = g.fillIndices.size(),
+				.color = removalFill,
+				.id = "committed_removal_fill",
+				.key = 53,
+			});
+			for (std::size_t i = 0; i < g.ring.size(); ++i) {
+				Renderer::Primitives::drawLine({
+					.start = toScreen(g.ring[i]),
+					.end = toScreen(g.ring[(i + 1) % g.ring.size()]),
+					.style = {.color = removalEdge, .width = removalStyle.lineWidth},
+					.id = "committed_removal_edge",
+					.key = 54,
 				});
 			}
 		}

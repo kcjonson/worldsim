@@ -78,8 +78,8 @@ class PlacementSystem {
 		ecs::NavigationSystem*			 navigation;		  // where furniture may go (isAreaBuildableNow)
 		uint64_t						 worldSeed;		  // for the traits of a spawned entity (computeTreeTraits)
 		Callbacks						 callbacks;
-		/// The footprints of the foundations that are not built yet, as they stand now. Empty = there are none.
-		std::function<std::vector<ecs::FootprintBounds>()> unbuiltSites{};
+		/// The construction sites as they stand now (ecs::constructionSiteFootprints). Empty = there are none.
+		std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
 	};
 
 	PlacementSystem() = default;
@@ -161,13 +161,14 @@ class PlacementSystem {
 	/// Used by the placement workflow, the dev verbs, and spawnCrate
 	ecs::EntityID spawnEntity(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta);
 
-	/// Whether `worldPos` lies inside the footprint of a foundation that is not built yet (a blueprint
-	/// being cleared, awaiting materials, or under construction). Furniture is never set up there: the
-	/// structure would be built around it. A built foundation's floor is fine.
-	[[nodiscard]] bool insideUnbuiltSite(Foundation::Vec2 worldPos) const;
+	/// Whether `worldPos` lies inside a construction site: a foundation that is not built yet (a blueprint
+	/// being cleared, awaiting materials, or under construction), or a part of a floor being removed.
+	/// Furniture is never set up there: the structure would be built around it, or the floor taken from
+	/// under it. A built foundation's floor is fine.
+	[[nodiscard]] bool insideConstructionSite(Foundation::Vec2 worldPos) const;
 
-	/// Whether `defName` may be set up at `worldPos` turned `turnQuanta`: not on an unbuilt foundation
-	/// (insideUnbuiltSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
+	/// Whether `defName` may be set up at `worldPos` turned `turnQuanta`: not on a construction site
+	/// (insideConstructionSite), and its footprint, taken in by the flush tolerance (construction::takenIn) so it may stand
 	/// flush against an obstacle or a wall, is clear ground out of any ford (NavigationSystem::isAreaBuildableNow).
 	/// The footprint is every footprint the item covers: its collider rings and its flat parts'. False with no nav system.
 	/// The ground rule of refusalAt.
@@ -195,7 +196,7 @@ class PlacementSystem {
 	[[nodiscard]] std::optional<Refusal>
 	refusedAt(const std::string& defName, Foundation::Vec2 worldPos, uint32_t turnQuanta, ecs::EntityID ignore, PlacementRules rules) const;
 
-	/// Rules 6 and 7 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
+	/// Rules 7 and 8 of rotatable-placed-items 14.2 for an item whose outlines in the world are `held`, at `position` and
 	/// `turnRadians`: NoRoomToUse when no use area of its own has room with its collider and the walls counted,
 	/// UseAreaUnexplored when it would have some were the unseen and unmeshed ground open, and BlocksAnotherItem when an
 	/// item, installed or pending, that has room now would have none with `held`'s collider standing here
@@ -209,7 +210,7 @@ class PlacementSystem {
 	/// Where a crate set down at `at` (a colonist's feet, the spot a crafter worked from) goes, by the loose-drop rule
 	/// (ecs::resourcePileDrops): its drawn box on ground buildable now (off water and fords) on the colonist's side
 	/// (connected to `at` over the mesh, and in a straight line from it that crosses no built wall but one `at` stands in,
-	/// a doorway), off every unbuilt foundation, clear of `occupants` (the piles and crates already down), of every wall,
+	/// a doorway), off every construction site, clear of `occupants` (the piles and crates already down), of every wall,
 	/// planned or built, and of every placed item's reserved region, flat footprint, and use areas, installed or pending,
 	/// so it never sits in a stream, against a wall, beyond one, or in a station's work spot. With no such ground in
 	/// reach, reachable clear ground (isValidPosition at its centre), then any clear ground, whose search's own last
@@ -232,7 +233,7 @@ class PlacementSystem {
 	ecs::NavigationSystem*			   navigation = nullptr;
 	uint64_t						   worldSeed = 0;
 	Callbacks						   callbacks;
-	std::function<std::vector<ecs::FootprintBounds>()> unbuiltSites{};
+	std::function<std::vector<ecs::FootprintBounds>()> constructionSites{};
 	const construction::ConstructionWorld* constructionWorld = nullptr;
 
 	PlacementMode placementMode;

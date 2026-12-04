@@ -19,6 +19,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Structure.h>
 #include <ecs/components/StructureBlueprint.h>
+#include <ecs/components/StructureHealth.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/ConstructionSystem.h>
 
@@ -1532,20 +1533,30 @@ TEST_F(DrawingCloseTest, AnAdditionOntoUnexploredGroundIsRefused) {
 	EXPECT_EQ(lastToast(), "Can't modify foundation: the area is unexplored");
 }
 
-// A cut on a built foundation is refused, for now, from the first point: the state alone refuses it.
-TEST_F(DrawingCloseTest, ABuiltCutIsRefusedWithTheInterimText) {
+// A cut on a built foundation with a removal pending is refused from the first point, in either mode: the state
+// alone refuses it.
+TEST_F(DrawingCloseTest, ABuiltFoundationWithARemovalPendingTakesNoChange) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
 	drawing->activateModifyTool(target);
 	drawing->setSubtractToggle(true);
 	hoverFreeform({4.0F, 0.0F});
+	EXPECT_TRUE(drawing->status().valid) << "a cut on a built floor starts: " << drawing->status().message;
+	ASSERT_TRUE(drawing->world()
+					.commitRemoval(
+						target,
+						{{6000, 0}, {8000, 0}, {8000, 2000}, {6000, 2000}},
+						{{0, 0}, {6000, 0}, {6000, 2000}, {8000, 2000}, {8000, 8000}, {0, 8000}}
+					)
+					.ok());
+	hoverFreeform({4.0F, 0.0F});
 	EXPECT_FALSE(drawing->status().valid);
-	EXPECT_EQ(drawing->status().message, "built foundations can't be cut yet");
+	EXPECT_EQ(drawing->status().message, "finish the pending removal first");
 	place({{4.0F, 0.0F}});
 	EXPECT_EQ(drawing->status().pointCount, 0);
-	EXPECT_EQ(lastToast(), "Can't modify foundation: built foundations can't be cut yet");
+	EXPECT_EQ(lastToast(), "Can't modify foundation: finish the pending removal first");
 	drawing->setSubtractToggle(false);
-	hoverFreeform({4.0F, 0.0F});
-	EXPECT_TRUE(drawing->status().valid) << "an addition to it is fine: " << drawing->status().message;
+	hoverFreeform({8.0F, 4.0F});
+	EXPECT_EQ(drawing->status().message, "finish the pending removal first") << "an addition too";
 }
 
 // The side the chain runs on already tells an addition from a cut, so the mode confirms it: points go
@@ -1851,8 +1862,28 @@ namespace {
 					drawing->world().removeSegment(structure->graphId);
 				} else if (structure->kind == ecs::StructureKind::Opening) {
 					drawing->world().removeOpening(structure->graphId);
+				} else if (structure->kind == ecs::StructureKind::FloorRemoval) {
+					drawing->completeRemoval(structure->graphId);
 				}
 			});
+		}
+
+		// The 8 m blueprint floor, built as the last build tick leaves it: everything delivered, all its work done.
+		construction::FoundationId builtSite() {
+			const construction::FoundationId target = blueprintFloor();
+			ecs::StructureBlueprint&		 site = siteOf(target);
+			site.delivered = site.required;
+			site.workDone = site.workTotal;
+			site.phase = ecs::StructureBlueprint::BuildPhase::Complete;
+			EXPECT_TRUE(drawing->world().setState(target, construction::FoundationState::Built));
+			return target;
+		}
+
+		void runConstruction(int frames) {
+			auto& construction = seen.world.getSystem<ecs::ConstructionSystem>();
+			for (int frame = 0; frame < frames; ++frame) {
+				construction.update(0.016F);
+			}
 		}
 
 		construction::SegmentId wallBlueprint(construction::FoundationId host, glm::vec2 from, glm::vec2 to) {
@@ -1937,6 +1968,171 @@ TEST_F(DrawingCutTest, ACutOnASuppliedBlueprintCancelsTheWallsItTakesAndKeepsWha
 	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 44.0F, 1e-3F) << lastToast();
 	EXPECT_NE(drawing->world().getSegment(kept), nullptr);
 	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
+}
+
+// A cut on a built floor, the mirror of building it. Before the click the strip lists what it takes. The click places a
+// pending removal and leaves the outline whole: the built walls over the part, the stretch of one on the kept floor too,
+// are marked for demolition, and the wall blueprint there is cancelled at once. The order holds the part's share of the
+// floor's materials and work, its work opening once no wall reaches over the part. When the floor work is done the outline
+// is what the cut left, the floor keeps exactly the smaller floor's manifest, and the part's share and the rest each
+// refund once.
+TEST_F(DrawingCutTest, ABuiltCutPlacesARemovalThatTakesItsWallsDownThenTheFloor) {
+	const construction::FoundationId target = builtSite();
+	ASSERT_EQ(drawing->devCommitWalls({{5.0F, 1.0F}, {7.0F, 1.0F}}, "Wood", "Standard", target, true).committed, 1);
+	const construction::SegmentId inCut = drawing->world().segments().back().id;
+	ASSERT_EQ(drawing->devCommitWalls({{5.0F, 4.05F}, {7.5F, 4.05F}}, "Wood", "Standard", target, true).committed, 1);
+	const construction::SegmentId straddling = drawing->world().segments().back().id;
+	const construction::OpeningId door = drawing->devCommitOpening(straddling, 0.5F, "Door", true);
+	ASSERT_NE(door, construction::kInvalidOpening);
+	const construction::SegmentId plan = wallBlueprint(target, {5.0F, 2.5F}, {7.0F, 2.5F});
+	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 6.0F}, {4.0F, 6.0F}}, "Wood", "Standard", target, true).committed, 1);
+	const construction::SegmentId kept = drawing->world().segments().back().id;
+
+	// Read afresh each time: spawning the order moves the component pools.
+	const auto site = [&]() -> const ecs::StructureBlueprint& {
+		return siteOf(target);
+	};
+	const float workBefore = site().workTotal;
+	const float hitPointsBefore = seen.world.getComponent<ecs::StructureHealth>(drawing->world().get(target)->entity)->maxHp;
+
+	drawing->activateModifyTool(target);
+	drawing->setSubtractToggle(true);
+	place({{4.0F, 0.0F}, {4.0F, 4.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 2) << lastToast();
+	hover({8.0F, 4.0F});
+	ASSERT_TRUE(drawing->previewVerdict().valid) << drawing->previewVerdict().modifyReason;
+	EXPECT_EQ(drawing->status().modifyTakes, "Demolishes 2 wall segments, 1 door; cancels 1 wall blueprint");
+
+	click({8.0F, 4.0F});
+	EXPECT_EQ(lastToast(), "Removal placed: the part goes once its walls are down");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F) << "the outline is whole until the floor goes";
+	const construction::RemovalId removal = drawing->world().pendingRemovalOf(target);
+	ASSERT_NE(removal, construction::kInvalidRemoval);
+	const ecs::EntityID order = drawing->world().getRemoval(removal)->entity;
+	ASSERT_NE(order, ecs::kInvalidEntity);
+	const auto* orderKind = seen.world.getComponent<ecs::Structure>(order);
+	ASSERT_NE(orderKind, nullptr);
+	EXPECT_EQ(orderKind->kind, ecs::StructureKind::FloorRemoval);
+	EXPECT_EQ(orderKind->graphId, removal);
+	EXPECT_TRUE(
+		ecs::FootprintBounds(drawing->world().getRemoval(removal)->piece).contains(seen.world.getComponent<ecs::Position>(order)->value)
+	);
+	const ecs::StructureBlueprint orderSite = *seen.world.getComponent<ecs::StructureBlueprint>(order);
+	const uint32_t				  share = requiredFor(64.0F) - requiredFor(48.0F);
+	EXPECT_EQ(orderSite.required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", share}}));
+	EXPECT_EQ(orderSite.delivered, orderSite.required);
+	EXPECT_NEAR(orderSite.workTotal, workBefore * 0.25F, 1e-3F);
+	EXPECT_EQ(orderSite.workDone, orderSite.workTotal);
+	EXPECT_TRUE(orderSite.demolishing);
+	EXPECT_EQ(orderSite.phase, ecs::StructureBlueprint::BuildPhase::Complete);
+
+	const auto demolishing = [&](construction::SegmentId wall) {
+		return seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(wall)->entity)->demolishing;
+	};
+	ASSERT_NE(drawing->world().getSegment(inCut), nullptr) << "a built wall comes down as work, not at the click";
+	EXPECT_TRUE(demolishing(inCut));
+	EXPECT_TRUE(demolishing(straddling)) << "the whole segment";
+	EXPECT_FALSE(demolishing(kept));
+	EXPECT_EQ(drawing->world().getSegment(plan), nullptr) << "the wall blueprint is cancelled at once";
+	EXPECT_TRUE(drops.empty()) << "it held nothing";
+	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
+	EXPECT_EQ(site().required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}))
+		<< "untouched until the floor goes";
+
+	runConstruction(30);
+	const auto* goal = ecs::GoalTaskRegistry::Get().getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->type, ecs::GoalType::Deconstruct);
+	EXPECT_EQ(goal->status, ecs::GoalStatus::Blocked) << "the walls go first";
+	EXPECT_TRUE(seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getOpening(door)->entity)->demolishing)
+		<< "the door on a wall coming down follows it";
+
+	// The door and the walls taken down, as their demolition work leaves them.
+	ASSERT_TRUE(drawing->world().removeSegment(straddling));
+	ASSERT_TRUE(drawing->world().removeSegment(inCut));
+	runConstruction(30);
+	goal = ecs::GoalTaskRegistry::Get().getGoalByDestination(order);
+	ASSERT_NE(goal, nullptr);
+	EXPECT_EQ(goal->status, ecs::GoalStatus::Available) << "the wall on the kept floor does not hold it";
+
+	const float refundPercent = assets::ConstructionRegistry::Get().constraints().refundPercent;
+	const auto	orderSalvage = orderSite.salvage(refundPercent);
+	ASSERT_TRUE(drawing->completeRemoval(removal));
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 48.0F, 1e-3F);
+	EXPECT_EQ(drawing->world().pendingRemovalOf(target), construction::kInvalidRemoval);
+	EXPECT_EQ(site().required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(48.0F)}}));
+	EXPECT_EQ(site().delivered, site().required) << "the floor keeps exactly its own share";
+	EXPECT_NEAR(site().workTotal, workBefore * 0.75F, 1e-3F);
+	EXPECT_EQ(site().workDone, site().workTotal);
+	EXPECT_NEAR(seen.world.getComponent<ecs::StructureHealth>(drawing->world().get(target)->entity)->maxHp, hitPointsBefore * 0.75F, 1e-2F);
+	EXPECT_TRUE(
+		ecs::FootprintBounds(drawing->world().get(target)->ring)
+			.contains(seen.world.getComponent<ecs::Position>(drawing->world().get(target)->entity)->value)
+	);
+	EXPECT_NE(drawing->world().getSegment(kept), nullptr);
+	EXPECT_TRUE(construction::wall_host_test::wallsInsideHostsAndOpeningsOnWalls(drawing->world()));
+
+	const auto floorSalvage = site().salvage(refundPercent);
+	ASSERT_EQ(orderSalvage.size(), 1U);
+	ASSERT_EQ(floorSalvage.size(), 1U);
+	EXPECT_EQ(orderSalvage.front().second, static_cast<uint32_t>(static_cast<float>(share) * refundPercent / 100.0F));
+	EXPECT_EQ(floorSalvage.front().second, static_cast<uint32_t>(static_cast<float>(requiredFor(48.0F)) * refundPercent / 100.0F))
+		<< "the part's share refunds with the order, the rest with the floor, each once";
+}
+
+// Demolishing the foundation, or the building, cancels its pending removal outright: the order is dropped with its goals
+// and handed back to be destroyed, and the floor keeps its whole manifest, so its own teardown refunds it once.
+TEST_F(DrawingCutTest, CancellingARemovalLeavesTheWholeFloorToItsOwnTeardown) {
+	const construction::FoundationId target = builtSite();
+	const auto						 outcome = drawing->applyModify(target, {{4.0F, 0.0F}, {4.0F, 4.0F}, {8.0F, 4.0F}}, true);
+	ASSERT_TRUE(outcome.ok) << outcome.reason;
+	ASSERT_NE(outcome.removal, construction::kInvalidRemoval);
+	runConstruction(30);
+	ASSERT_NE(ecs::GoalTaskRegistry::Get().getGoalByDestination(outcome.entity), nullptr);
+
+	EXPECT_EQ(drawing->cancelRemoval(target), outcome.entity);
+	EXPECT_EQ(drawing->world().pendingRemovalOf(target), construction::kInvalidRemoval);
+	EXPECT_EQ(ecs::GoalTaskRegistry::Get().getGoalByDestination(outcome.entity), nullptr);
+	EXPECT_EQ(drawing->cancelRemoval(target), ecs::kInvalidEntity) << "nothing left to cancel";
+	EXPECT_TRUE(drops.empty()) << "the order's share was never delivered to it; nothing drops";
+	const ecs::StructureBlueprint& site = siteOf(target);
+	EXPECT_EQ(site.required, (std::vector<std::pair<std::string, uint32_t>>{{"Wood", requiredFor(64.0F)}}));
+	EXPECT_EQ(site.delivered, site.required);
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+
+	seen.world.destroyEntity(outcome.entity);
+	runConstruction(30);
+	std::size_t orders = 0;
+	for (auto [entity, structure] : seen.world.view<ecs::Structure>()) {
+		orders += structure.kind == ecs::StructureKind::FloorRemoval ? 1 : 0;
+	}
+	EXPECT_EQ(orders, 0U);
+}
+
+// A wall drawn to end on the interior of a wall marked for demolition would split it, and the halves would come back
+// unmarked with all their work: the join is refused in the preview and at the click.
+TEST_F(DrawingCutTest, AWallJoiningAWallBeingDemolishedIsRefused) {
+	const construction::FoundationId target = builtSite();
+	ASSERT_EQ(drawing->devCommitWalls({{1.0F, 6.0F}, {7.0F, 6.0F}}, "Wood", "Standard", target, true).committed, 1);
+	const construction::SegmentId bar = drawing->world().segments().back().id;
+	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->demolishing = true;
+
+	drawing->activateWallTool();
+	place({{4.0F, 2.0F}});
+	ASSERT_EQ(drawing->status().pointCount, 1) << lastToast();
+	hoverFreeform({4.0F, 6.0F});
+	EXPECT_FALSE(drawing->status().valid);
+	EXPECT_EQ(drawing->status().message, "the wall is being demolished");
+	place({{4.0F, 6.0F}});
+	EXPECT_EQ(drawing->status().pointCount, 1);
+	EXPECT_EQ(lastToast(), "Invalid point: the wall is being demolished");
+	ASSERT_NE(drawing->world().getSegment(bar), nullptr) << "not split";
+	EXPECT_TRUE(seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->demolishing);
+
+	seen.world.getComponent<ecs::StructureBlueprint>(drawing->world().getSegment(bar)->entity)->demolishing = false;
+	hoverFreeform({4.0F, 6.05F});
+	hoverFreeform({4.0F, 6.0F});
+	EXPECT_TRUE(drawing->status().valid) << "a wall standing takes the join: " << drawing->status().message;
 }
 
 // An addition to a blueprint with materials delivered stays refused, from the first point.
@@ -2087,9 +2283,9 @@ TEST_F(DrawingCutTest, ACutWhileBuildingKeepsTheSitesGoalsAndMovesTheirSpots) {
 	EXPECT_EQ(followed->destinationPosition, position->value);
 }
 
-// A cut hovered on a blueprint being built, which is built before the click: the click is refused and
-// nothing lands, neither a cut nor the removed piece as an extension of the built floor.
-TEST_F(DrawingCutTest, ACutHoveredOnABlueprintBuiltBeforeTheClickPlacesNothing) {
+// A cut hovered on a blueprint being built, which is built before the click: the click lands as a cut on
+// the built floor, a pending removal, and never as the removed piece extending it.
+TEST_F(DrawingCutTest, ACutHoveredOnABlueprintBuiltBeforeTheClickPlacesARemoval) {
 	const construction::FoundationId target = blueprintFloor();
 	ecs::StructureBlueprint&		 site = siteOf(target);
 	site.delivered = site.required;
@@ -2103,8 +2299,9 @@ TEST_F(DrawingCutTest, ACutHoveredOnABlueprintBuiltBeforeTheClickPlacesNothing) 
 	site.phase = ecs::StructureBlueprint::BuildPhase::Complete;
 	ASSERT_TRUE(drawing->world().setState(target, construction::FoundationState::Built));
 	click({8.0F, 4.0F});
-	EXPECT_EQ(lastToast(), "Can't modify foundation: built foundations can't be cut yet");
-	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F);
+	EXPECT_EQ(lastToast(), "Removal placed: the part goes once its walls are down");
+	EXPECT_NEAR(drawing->world().areaSquareMeters(target), 64.0F, 1e-3F) << "the floor stays until the work is done";
+	EXPECT_NE(drawing->world().pendingRemovalOf(target), construction::kInvalidRemoval);
 	EXPECT_EQ(drawing->world().foundations().size(), 1U) << "no extension";
 	EXPECT_EQ(drawing->world().pendingExtensionOf(target), construction::kInvalidFoundation);
 }
@@ -2161,6 +2358,32 @@ TEST(DrawingCutText, CountsTheWallsAndTheOpeningsByType) {
 	cut.subtract = false;
 	EXPECT_TRUE(world_sim::cutTakesText(cut, world).empty()) << "an addition takes nothing";
 	EXPECT_TRUE(world_sim::cutTakesText(construction::FoundationModifyResult{.subtract = true}, world).empty());
+}
+
+// On a built floor what is built is demolished and what is not is cancelled, each list in its own clause.
+TEST(DrawingCutText, ABuiltCutSaysWhatItDemolishesThenWhatItCancels) {
+	construction::ConstructionWorld world;
+	const auto						host =
+		world.commitFoundation(std::vector<Foundation::Vec2>{{0.0F, 0.0F}, {20.0F, 0.0F}, {20.0F, 20.0F}, {0.0F, 20.0F}}, "Wood");
+	ASSERT_TRUE(host.ok());
+	const auto built = world.commitSegment({1000, 1000}, {9000, 1000}, "Wood", "Standard", host.id, world.version());
+	const auto alsoBuilt = world.commitSegment({1000, 4000}, {9000, 4000}, "Wood", "Standard", host.id, world.version());
+	const auto planned = world.commitSegment({1000, 7000}, {9000, 7000}, "Wood", "Standard", host.id, world.version());
+	ASSERT_TRUE(built.ok() && alsoBuilt.ok() && planned.ok());
+	ASSERT_TRUE(world.setSegmentState(built.id, construction::FoundationState::Built));
+	ASSERT_TRUE(world.setSegmentState(alsoBuilt.id, construction::FoundationState::Built));
+	const construction::OpeningId door = world.addOpening(built.id, 0.5F, "Door", "Wood");
+	ASSERT_TRUE(world.setOpeningState(door, construction::FoundationState::Built));
+	const construction::OpeningId plannedWindow = world.addOpening(alsoBuilt.id, 0.5F, "Window", "Wood");
+
+	construction::FoundationModifyResult cut;
+	cut.subtract = true;
+	cut.takenWalls = {built.id, alsoBuilt.id, planned.id};
+	cut.takenOpenings = {door, plannedWindow};
+	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Demolishes 2 wall segments, 1 door; cancels 1 wall blueprint, 1 window");
+	cut.takenWalls = {built.id};
+	cut.takenOpenings = {door};
+	EXPECT_EQ(world_sim::cutTakesText(cut, world), "Demolishes 1 wall segment, 1 door");
 }
 
 // The preview's input carries the scene's accent, the registry's merge distance, Alt as the
@@ -3780,6 +4003,7 @@ TEST_F(DrawingSnapshotTest, AModifyChainEndingOnItsFirstPointReportsTheReasonItI
 
 TEST_F(DrawingSnapshotTest, ABuiltCutReportsItsModeAndTheReasonItIsRefused) {
 	const construction::FoundationId target = builtFloor({{0.0F, 0.0F}, {8.0F, 0.0F}, {8.0F, 8.0F}, {0.0F, 8.0F}});
+	ASSERT_TRUE(drawing->world().commitExtension(target, {{8000, 2000}, {12000, 2000}, {12000, 6000}, {8000, 6000}}).ok());
 	drawing->activateModifyTool(target);
 	drawing->setSubtractToggle(true);
 	hover({4.0F, 0.0F});
@@ -3787,7 +4011,7 @@ TEST_F(DrawingSnapshotTest, ABuiltCutReportsItsModeAndTheReasonItIsRefused) {
 	EXPECT_EQ(shot.modifyTarget, target);
 	EXPECT_TRUE(shot.modifySubtract);
 	EXPECT_FALSE(shot.verdict.valid);
-	EXPECT_EQ(shot.verdict.reason, "built foundations can't be cut yet");
+	EXPECT_EQ(shot.verdict.reason, "finish the pending extension first");
 	EXPECT_EQ(shot.verdict.reason, drawing->status().message);
 }
 
