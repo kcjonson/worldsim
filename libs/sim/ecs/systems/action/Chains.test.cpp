@@ -2195,11 +2195,9 @@ namespace ecs::test {
 			<< "offered again";
 	}
 
-	// PORT-PENDING
-#if 0
-	TEST_F(ChainWorkTest, AnIdleRowIsReachedWhenAnOptionAboveItFailsItsSourceTestAfterTheSort) {
-		// Every bush regrows: the hand-written cut is Available when offered and found regrowing only once the selection
-		// tests it, after the sort.
+	TEST_F(ChainWorkTest, AnIdleRowIsReachedWhenTheCutAboveItIsRegrowing) {
+		// Every bush regrows: the cut for the site is offered, regrowing, and the idle row is resolved only once the
+		// selection reaches it past the cut.
 		ai->setSourceRegrowthCallback([](uint32_t, glm::vec2, double) -> std::optional<double> { return 1.0e9; });
 		const EntityID colonist = createTester();
 		const Root	   site = buildRoot("Stick", 2, {8.0F, 0.0F});
@@ -2213,13 +2211,15 @@ namespace ecs::test {
 		GoalTaskRegistry::Get().createGoal(cut);
 		remember(colonist, {3.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
 		world->update(kTick);
-		const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
-		const auto	harvest = std::ranges::find(options, TaskType::Harvest, &EvaluatedOption::taskType);
-		ASSERT_NE(harvest, options.end()) << "the hand-written cut was offered";
+		const assets::EntryHandle<assets::ChainEntry> cutChain = library.findChain(chainId("cut_and_deliver"));
+		const std::vector<EvaluatedOption>			  options = chainOptionsOf(colonist);
+		const auto harvest = std::ranges::find_if(options, [&](const EvaluatedOption& option) {
+			return option.chain == cutChain && option.chainGoalId == site.goal;
+		});
+		ASSERT_NE(harvest, options.end()) << "the cut was offered";
 		EXPECT_EQ(harvest->status, OptionStatus::Regrowing);
 		EXPECT_TRUE(running(colonist, "stroll")) << "the idle row below it was offered, reached, and taken";
 	}
-#endif
 
 	// An entry giving its carrying text and no label reads that text whole while the thing is carried, its `{}` filled.
 	TEST_F(ChainWorkTest, ACarryingTextWithNoLabelReadsWholeWhileCarried) {
