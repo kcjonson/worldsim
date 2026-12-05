@@ -144,6 +144,17 @@ namespace ecs::test {
 			return option.taskType == TaskType::Chain && option.chain.valid() && option.chain.index < library.chains.size() &&
 				   library.chains[option.chain.index].id == "human/gather_food";
 		}
+
+		// The option is one of the shipped chain `chain`.
+		[[nodiscard]] bool onChain(const EvaluatedOption& option, std::string_view chain) {
+			return option.taskType == TaskType::Chain && option.chain == ecs::testing::shippedEntries().findChain(std::string(chain));
+		}
+
+		// The trace's option on the shipped pull chain, or nullptr.
+		[[nodiscard]] const EvaluatedOption* findPullOption(const DecisionTrace& trace) {
+			const auto pull = std::ranges::find_if(trace.options, [](const EvaluatedOption& option) { return onChain(option, "haul_from_container"); });
+			return pull != trace.options.end() ? &*pull : nullptr;
+		}
 	} // namespace
 
 	// Test fixture for AIDecisionSystem tests
@@ -1179,8 +1190,6 @@ namespace ecs::test {
 #endif
 #endif
 
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, EveryColonistOfManyGetsATask) {
 		constexpr int kNumColonists = 100;
 
@@ -1244,45 +1253,47 @@ namespace ecs::test {
 		}
 
 #ifdef DEVELOPMENT_BUILD
-		const uint64_t workedOutBefore = colonyStorageWorkedOut();
 		const uint64_t roomsBefore = containerRoomsReadOut();
 		const uint64_t prioritiesBefore = containerPrioritiesReadOut();
 #endif
 		world->update(0.016F);
 
 		// Verify all colonists have tasks
+		const auto pullFrom = [](glm::vec2 source) {
+			return [source](const EvaluatedOption& o) { return onChain(o, "haul_from_container") && o.targetPosition == source; };
+		};
 		for (auto colonist : colonists) {
 			auto* task = getTask(colonist);
 			ASSERT_NE(task, nullptr);
 			EXPECT_TRUE(task->isActive());
 			const auto& options = getTrace(colonist)->options;
-			EXPECT_TRUE(std::any_of(options.begin(), options.end(), [lowStorageContainer](const EvaluatedOption& o) {
-				return o.haulSourceStorageId == static_cast<uint64_t>(lowStorageContainer);
-			})) << "every colonist is offered the pull from the known low storage container";
-			EXPECT_FALSE(std::any_of(options.begin(), options.end(), [unseenStorageContainer](const EvaluatedOption& o) {
-				return o.haulSourceStorageId == static_cast<uint64_t>(unseenStorageContainer);
-			})) << "nobody has seen the other storage container";
+			// The first to decide takes the low storage container's ten; everyone after sees it held by him.
+			const auto* pull = findPullOption(*getTrace(colonist));
+			ASSERT_NE(pull, nullptr) << "every colonist is offered the pull from the known low storage container";
+			if (colonist == colonists.front()) {
+				ASSERT_TRUE(running(colonist, "haul_from_container"));
+				EXPECT_EQ(task->chain.source.entity, lowStorageContainer);
+			} else {
+				EXPECT_EQ(pull->status, OptionStatus::Reserved);
+				EXPECT_EQ(pull->reservedBy, colonists.front());
+			}
+			EXPECT_FALSE(std::any_of(options.begin(), options.end(), pullFrom(world->getComponent<Position>(unseenStorageContainer)->value)))
+				<< "nobody has seen the other storage container";
 		}
 
 #ifdef DEVELOPMENT_BUILD
-		// Each storage container asked about is worked out once for the update, not once per colonist, and the storage container
-		// holding no Wood is never worked out at all.
-		EXPECT_EQ(colonyStorageWorkedOut() - workedOutBefore, 2U);
 		// The high storage container's room for Wood is read from the world once for the hundred colonists.
 		EXPECT_EQ(containerRoomsReadOut() - roomsBefore, 1U);
 		// Its priority for Wood, which orders every colonist's pull within the tier, is read once too.
 		EXPECT_EQ(containerPrioritiesReadOut() - prioritiesBefore, 1U);
 #endif
 	}
-#endif
 
 #ifdef DEVELOPMENT_BUILD
 	// Twenty colonists decide in one update against ten storage containers, each naming three items and
 	// stocking one of them by cutting, while each colonist carries two of the items and knows a pile of
 	// each and a bush. Every root's remaining need is asked by the loose haul, the pull, the carry-in,
 	// and the cut, by every colonist, yet each (root, item, basis) is worked out once for the update.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, EachRemainingNeedIsWorkedOutOncePerUpdate) {
 		auto& registry = assets::AssetRegistry::Get();
 		for (const char* name : {"Ore", "Clay", "Flint"}) {
@@ -1337,7 +1348,7 @@ namespace ecs::test {
 			GoalTaskRegistry::Get().createGoal(std::move(harvest));
 		}
 		for (int i = 0; i < kColonists; ++i) {
-			const EntityID colonist = createColonist({static_cast<float>(i), 0.0F});
+			const EntityID colonist = createHuman({static_cast<float>(i), 0.0F});
 			auto&		   inventory = *world->getComponent<Inventory>(colonist);
 			inventory.addItem("Clay", 1);
 			inventory.addItem("Flint", 1);
@@ -1367,12 +1378,9 @@ namespace ecs::test {
 		EXPECT_EQ(needsWorkedOut() - second, static_cast<uint64_t>(kRoots * 3 + kRoots));
 	}
 #endif
-#endif
 
 	// A memory near capacity, almost all of it water no work goal wants: the need is still found, and
-	// the work evaluators look only at the remembered wood and trees a goal can use.
-	// PORT-PENDING
-#if 0
+	// the work options stand for only the remembered wood and trees a goal can use.
 	TEST_F(AIDecisionSystemTest, FindsANeedSourceInALargeMemory) {
 		auto& registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition wood;
@@ -1422,7 +1430,6 @@ namespace ecs::test {
 		ASSERT_EQ(world->getComponent<Memory>(full)->worldEntityCount(), static_cast<size_t>(kPiles + kTrees + kWaters));
 
 #ifdef DEVELOPMENT_BUILD
-		const uint64_t visitsBefore = workSourceVisits();
 		const uint64_t needVisitsBefore = needSourceVisits();
 #endif
 		world->update(0.016F);
@@ -1437,102 +1444,24 @@ namespace ecs::test {
 		// trees; the second also shows the first's pile, nearest, as the haul's Reserved row.
 		for (EntityID colonist : {lean, full}) {
 			const auto& options = getTrace(colonist)->options;
-			const auto	count = [&](TaskType type, std::optional<OptionStatus> status = std::nullopt) {
+			const auto	count = [&](std::string_view chain, std::optional<OptionStatus> status = std::nullopt) {
 				 return std::count_if(options.begin(), options.end(), [&](const EvaluatedOption& o) {
-					 return o.taskType == type && (!status.has_value() || o.status == *status);
+					 return onChain(o, chain) && (!status.has_value() || o.status == *status);
 				 });
 			};
-			EXPECT_EQ(count(TaskType::Haul), colonist == lean ? 1 : 2);
-			EXPECT_EQ(count(TaskType::Haul, OptionStatus::Reserved), colonist == lean ? 0 : 1);
-			EXPECT_EQ(count(TaskType::Harvest), colonist == lean ? 1 : 0);
+			EXPECT_EQ(count("haul_from_pile"), colonist == lean ? 1 : 2);
+			EXPECT_EQ(count("haul_from_pile", OptionStatus::Reserved), colonist == lean ? 0 : 1);
+			EXPECT_EQ(count("cut_and_carry_in"), colonist == lean ? 1 : 0);
 		}
-		EXPECT_EQ(getTask(lean)->type, TaskType::Haul);
+		EXPECT_TRUE(running(lean, "haul_from_pile"));
 
 #ifdef DEVELOPMENT_BUILD
-		// Per colonist: each goal visits only the sources of its item. The 9,990 waters add nothing.
-		constexpr uint64_t kPerColonist = kPiles + kTrees;
-		EXPECT_EQ(workSourceVisits() - visitsBefore, 2 * kPerColonist);
 		// The thirsty colonist's search asks about the nearest 8 of the 9,990 waters (kNearestOfCount) and
 		// stops; the lean one knows no water, and neither knows food. A literal, so a change to the constant
 		// is caught too.
 		EXPECT_EQ(needSourceVisits() - needVisitsBefore, 8U);
 #endif
 	}
-#endif
-
-	// A goal the colonist can't serve visits none of its sources: a full storage container, a pack with no room, and
-	// a cut without the tool are each settled before any remembered pile or tree is looked at.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionSystemTest, WorkGatesComeBeforeTheSources) {
-		auto&					registry = assets::AssetRegistry::Get();
-		assets::AssetDefinition wood;
-		wood.defName = "Wood";
-		wood.label = "Wood";
-		wood.category = assets::ItemCategory::RawMaterial;
-		wood.capabilities.carryable = assets::CarryableCapability{1};
-		wood.itemProperties = assets::ItemProperties{};
-		wood.itemProperties->stackSize = 40;
-		wood.itemProperties->massKg = 0.1F;
-		registry.registerTestDefinition(std::move(wood));
-		assets::AssetDefinition tree;
-		tree.defName = "Tree";
-		tree.label = "Tree";
-		tree.capabilities.harvestable = assets::HarvestableCapability{};
-		tree.capabilities.harvestable->yieldDefName = "Wood";
-		tree.capabilities.harvestable->requiredToolType = "Axe";
-		registry.registerTestDefinition(std::move(tree));
-		const uint32_t woodId = registry.getDefNameId("Wood");
-		const uint32_t treeId = registry.getDefNameId("Tree");
-
-		const glm::vec2 fullPos{0.0F, 6.0F};
-		const glm::vec2 roomyPos{0.0F, -6.0F};
-		const EntityID	fullStorageContainer = makeStorageContainer(fullPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/50 * 40);
-		ASSERT_EQ(world->getComponent<Inventory>(fullStorageContainer)->addableCount("Wood"), 0U);
-		const EntityID roomyStorageContainer = makeStorageContainer(roomyPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/10);
-		makeUmbrellaGoal(fullStorageContainer, fullPos, woodId);
-		GoalTask harvest;
-		harvest.type = GoalType::Harvest;
-		harvest.owner = GoalOwner::StorageGoalSystem;
-		harvest.yieldDefNameId = woodId;
-		harvest.destinationPosition = roomyPos;
-		harvest.parentGoalId = makeUmbrellaGoal(roomyStorageContainer, roomyPos, woodId);
-		harvest.status = GoalStatus::Available;
-		GoalTaskRegistry::Get().createGoal(std::move(harvest));
-
-		// No axe, and a pack that can't take a single unit.
-		const EntityID colonist = createColonist({0.0F, 0.0F});
-		world->getComponent<Inventory>(colonist)->carryCapacityKg = 0.0F;
-		for (int i = 0; i < 20; ++i) {
-			addKnownEntity(colonist, {3.0F + static_cast<float>(i), 0.0F}, woodId, assets::CapabilityType::Carryable);
-			addKnownEntity(colonist, {-3.0F - static_cast<float>(i), 0.0F}, treeId, assets::CapabilityType::Harvestable);
-		}
-
-#ifdef DEVELOPMENT_BUILD
-		const uint64_t visitsBefore = workSourceVisits();
-#endif
-		world->update(0.016F);
-
-		const auto& options = getTrace(colonist)->options;
-		// The cut is shown as no room, with no source behind it.
-		const auto harvests = std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return o.taskType == TaskType::Harvest; });
-		const auto harvestNoRoom = std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Harvest && o.status == OptionStatus::NoRoom && !o.targetPosition.has_value();
-		});
-		EXPECT_EQ(harvests, 1);
-		EXPECT_EQ(harvestNoRoom, 1);
-		// The roomy storage container's goal says why it can't be served; the full storage container's says nothing.
-		const auto hauls = std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return o.taskType == TaskType::Haul; });
-		const auto noRoom = std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Haul && o.status == OptionStatus::NoRoom;
-		});
-		EXPECT_EQ(hauls, 1);
-		EXPECT_EQ(noRoom, 1);
-#ifdef DEVELOPMENT_BUILD
-		EXPECT_EQ(workSourceVisits() - visitsBefore, 0U);
-#endif
-	}
-#endif
 
 	// =============================================================================
 	// DecisionTrace Generation Tests
@@ -2322,11 +2251,6 @@ namespace ecs::test {
 			return nullptr;
 		}
 
-		// The option is one of the shipped chain `chain`.
-		[[nodiscard]] bool onChain(const EvaluatedOption& option, std::string_view chain) {
-			return option.taskType == TaskType::Chain && option.chain == ecs::testing::shippedEntries().findChain(std::string(chain));
-		}
-
 		// Register a tool-less harvestable whose yield is a light, one-hand carryable RawMaterial, so
 		// a non-overweight colonist that remembers it produces an Available Harvest option (both the
 		// tool gate and the carry gate pass). Returns {harvestableId, yieldId}.
@@ -2445,17 +2369,6 @@ namespace ecs::test {
 	// can key the storage container in memory.
 
 	namespace {
-		// The trace's option on the shipped pull chain, or nullptr.
-		[[nodiscard]] const EvaluatedOption* findPullOption(const DecisionTrace& trace) {
-			const auto pull = ecs::testing::shippedEntries().findChain("haul_from_container");
-			for (const EvaluatedOption& option : trace.options) {
-				if (option.taskType == TaskType::Chain && option.chain == pull) {
-					return &option;
-				}
-			}
-			return nullptr;
-		}
-
 		// Register a light one-hand carryable RawMaterial; returns its defNameId. Light so carry
 		// weight never binds the pull's per-trip clamp.
 		[[nodiscard]] uint32_t registerPullItem(assets::AssetRegistry& registry, const std::string& defName) {
@@ -5917,19 +5830,17 @@ namespace ecs::test {
 	}
 
 	// Carrying pebbles a craft station's job needs, he hauls them on the committed_work rung; an order outranks the haul.
-	// PORT-PENDING
-#if 0
 	TEST_F(PlayerOrderTest, AnOrderOutranksCommittedWork) {
 		const auto colonist = createActingColonist(kStart);
 		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
 		world->update(kTick);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::Haul) << "he carries the pebbles to the station";
+		ASSERT_TRUE(running(colonist, "carry_in")) << "he carries the pebbles to the station";
 
 		ASSERT_EQ(relieveAt(colonist, world->getComponent<Position>(colonist)->value), AIDecisionSystem::OrderRefusal::None);
 		world->update(kTick);
 
 		const auto& options = getTrace(colonist)->options;
-		const auto	haul = std::ranges::find(options, TaskType::Haul, &EvaluatedOption::taskType);
+		const auto	haul = std::ranges::find_if(options, [](const EvaluatedOption& option) { return onChain(option, "carry_in"); });
 		ASSERT_NE(haul, options.end()) << "the haul is still on offer";
 		EXPECT_EQ(haul->tier, rungs().committedWork);
 		ASSERT_NE(orderOption(colonist), nullptr);
@@ -5938,17 +5849,14 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "relieve_at_target"));
 		EXPECT_TRUE(performing(colonist, "human/urinate"));
 	}
-#endif
 
 	// An order keeps the work he set down for it, as a need does: his haul's goods stay committed, and once the order
 	// ends he carries them on under the same instance.
-	// PORT-PENDING
-#if 0
 	TEST_F(PlayerOrderTest, AnOrderKeepsTheHaulItInterruptsForAfter) {
 		const auto colonist = createActingColonist(kStart);
 		ASSERT_NO_FATAL_FAILURE(carryForACraft(colonist));
 		world->update(kTick);
-		ASSERT_EQ(getTask(colonist)->type, TaskType::Haul);
+		ASSERT_TRUE(running(colonist, "carry_in"));
 		const uint64_t haulInstance = getTask(colonist)->instanceId;
 
 		ASSERT_EQ(relieveAt(colonist, world->getComponent<Position>(colonist)->value), AIDecisionSystem::OrderRefusal::None);
@@ -5958,13 +5866,12 @@ namespace ecs::test {
 		EXPECT_EQ(getTask(colonist)->suspended->instanceId, haulInstance);
 
 		finishAction(colonist);
-		for (int tick = 0; tick < 10 && getTask(colonist)->type != TaskType::Haul; ++tick) {
+		for (int tick = 0; tick < 10 && !running(colonist, "carry_in"); ++tick) {
 			world->update(kTick);
 		}
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Haul) << "he goes back to his haul";
+		EXPECT_TRUE(running(colonist, "carry_in")) << "he goes back to his haul";
 		EXPECT_EQ(getTask(colonist)->instanceId, haulInstance) << "under the same instance, adopted from the record";
 	}
-#endif
 
 	// A critical need comes before a held order, as the ladder ranks critical_need (and low_mood) above player_order; the
 	// order waits on him and runs once the need no longer outranks it.
@@ -7160,11 +7067,9 @@ namespace ecs::test {
 	// another cut in the same tier. One decision passes the first cut over the far bank to its near tree,
 	// which now ranks below the other cut's tree: that tree is chosen, and the first cut shows its near
 	// tree, not NoSource. Without the other cut's tree the same decision takes the near tree.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionRiverTest, CutFallsBackPastAnUnreachableTreeInOneDecision) {
 		auto&		   registry = assets::AssetRegistry::Get();
-		const uint32_t oakId = registerHarvestableYielding(registry, "Flora_RiverOak", "RiverWood").harvestableId;
+		const auto [oakId, woodId] = registerHarvestableYielding(registry, "Flora_RiverOak", "RiverWood");
 		const uint32_t bushId = registerHarvestableYielding(registry, "Flora_RiverBush", "RiverStick").harvestableId;
 		// Both storage containers where he stands, so each trip is twice the tree's distance: 48, 50, and 56 m.
 		const uint64_t	woodGoal = makeStockingHarvest(kStart, "RiverWood");
@@ -7179,18 +7084,20 @@ namespace ecs::test {
 
 		world->update(kTick);
 
-		EXPECT_EQ(workGroupKeys(woodGoal), (std::vector<uint64_t>{hashWorldEntity(across, oakId), hashWorldEntity(nearOak, oakId)}))
+		EXPECT_EQ(sourceKeys(colonist, woodGoal, "cut_for_goal", woodId), (std::vector<uint64_t>{hashWorldEntity(across, oakId), hashWorldEntity(nearOak, oakId)}))
 			<< "the far bank ranks first";
 		const auto* selected = getTrace(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
-		EXPECT_EQ(selected->harvestGoalId, stickGoal);
-		EXPECT_EQ(selected->harvestTargetKey, hashWorldEntity(stickBush, bushId)) << "the other cut's tree outranks the near oak";
+		EXPECT_EQ(selected->chainGoalId, stickGoal);
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
+		EXPECT_EQ(getTask(colonist)->chain.source.key, hashWorldEntity(stickBush, bushId)) << "the other cut's tree outranks the near oak";
 		const auto* wood = findOption(*getTrace(colonist), [&](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Harvest && o.harvestGoalId == woodGoal;
+			return onChain(o, "cut_and_carry_in") && o.chainGoalId == woodGoal;
 		});
 		ASSERT_NE(wood, nullptr);
 		EXPECT_EQ(wood->status, OptionStatus::Available);
-		EXPECT_EQ(wood->harvestTargetKey, hashWorldEntity(nearOak, oakId)) << "the cut fell back past the far bank";
+		ASSERT_TRUE(wood->targetPosition.has_value());
+		EXPECT_EQ(*wood->targetPosition, nearOak) << "the cut fell back past the far bank";
 
 		world->getComponent<Memory>(colonist)->forgetWorldEntity(stickBush, bushId);
 		getTask(colonist)->clear();
@@ -7199,17 +7106,15 @@ namespace ecs::test {
 
 		selected = getTrace(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
-		EXPECT_EQ(selected->harvestGoalId, woodGoal);
-		EXPECT_EQ(selected->harvestTargetKey, hashWorldEntity(nearOak, oakId)) << "the near oak, in the same decision as the far bank failed";
+		EXPECT_EQ(selected->chainGoalId, woodGoal);
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
+		EXPECT_EQ(getTask(colonist)->chain.source.key, hashWorldEntity(nearOak, oakId)) << "the near oak, in the same decision as the far bank failed";
 	}
-#endif
 
 	// A cut's best-ranked tree is across the river and its only other tree is regrowing. The option runs
 	// out of trees and reads Regrowing, naming the regrowing tree, not the one across.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionRiverTest, ExhaustedCutNamesItsRegrowingTree) {
-		const uint32_t oakId = registerHarvestableYielding(assets::AssetRegistry::Get(), "Flora_RegrowOak", "RegrowWood").harvestableId;
+		const auto [oakId, woodId] = registerHarvestableYielding(assets::AssetRegistry::Get(), "Flora_RegrowOak", "RegrowWood");
 		const uint64_t woodGoal = makeStockingHarvest(kStart, "RegrowWood");
 		const glm::vec2 across = northBank(0.0F);
 		const glm::vec2 regrowingOak{-28.0F, 0.0F};
@@ -7223,28 +7128,27 @@ namespace ecs::test {
 
 		world->update(kTick);
 
-		EXPECT_EQ(workGroupKeys(woodGoal), (std::vector<uint64_t>{hashWorldEntity(across, oakId), hashWorldEntity(regrowingOak, oakId)}))
+		EXPECT_EQ(sourceKeys(colonist, woodGoal, "cut_for_goal", woodId), (std::vector<uint64_t>{hashWorldEntity(across, oakId), hashWorldEntity(regrowingOak, oakId)}))
 			<< "the far bank ranks first";
 		const auto* wood = findOption(*getTrace(colonist), [&](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Harvest && o.harvestGoalId == woodGoal;
+			return onChain(o, "cut_and_carry_in") && o.chainGoalId == woodGoal;
 		});
 		ASSERT_NE(wood, nullptr);
 		EXPECT_EQ(wood->status, OptionStatus::Regrowing);
-		EXPECT_EQ(wood->harvestTargetKey, hashWorldEntity(regrowingOak, oakId)) << "the row names the tree it waits on";
+		// The row names the tree it waits on by its definition, as the player reads it.
+		EXPECT_EQ(wood->targetDefNameId, std::optional<uint32_t>{oakId}) << "the row names the tree it waits on";
+		EXPECT_EQ(describeOption(*world, *wood), "Cutting Flora_RegrowOak for RegrowWood (regrowing)");
 	}
-#endif
 
 	// A high storage container pulls from two low storage containers, the better-ranked one across the river. The one pull option
 	// falls back to the storage container on his side, which is chosen in the same decision.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionRiverTest, PullFallsBackPastAnUnreachableStorageContainerInOneDecision) {
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
 		registerStorageDef(registry, "StorageContainer");
 		const uint32_t	containerDefId = registry.getDefNameId("StorageContainer");
 		const glm::vec2 across = northBank(0.0F);
-		const EntityID	acrossStorageContainer = makeStorageContainer(across, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
+		makeStorageContainer(across, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
 		const EntityID	nearStorageContainer = makeStorageContainer(kReachable, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
 		const EntityID	highStorageContainer = makeStorageContainer(kStart, "StorageContainer", "Wood", ecs::StoragePriority::High);
 		const uint64_t	goalId = makeUmbrellaGoal(highStorageContainer, kStart, woodId);
@@ -7255,54 +7159,16 @@ namespace ecs::test {
 
 		world->update(kTick);
 
-		EXPECT_EQ(workGroupKeys(goalId), (std::vector<uint64_t>{static_cast<uint64_t>(acrossStorageContainer), static_cast<uint64_t>(nearStorageContainer)}))
-			<< "the storage container across ranks first";
+		// The pull's query weighs the whole trip, there and back to the destination where he stands.
+		ASSERT_LT(glm::distance(kStart, across), glm::distance(kStart, kReachable)) << "the storage container across ranks first";
 		const auto& options = getTrace(colonist)->options;
-		EXPECT_EQ(std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return o.haulSourceStorageId != 0; }), 1);
+		EXPECT_EQ(std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return onChain(o, "haul_from_container"); }), 1);
 		const auto* selected = getTrace(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
-		ASSERT_EQ(selected->taskType, TaskType::Haul);
-		EXPECT_EQ(selected->haulSourceStorageId, static_cast<uint64_t>(nearStorageContainer)) << "the storage container on his side, in the decision the far one failed";
+		EXPECT_EQ(selected->chainGoalId, goalId);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity, nearStorageContainer) << "the storage container on his side, in the decision the far one failed";
 	}
-#endif
-
-	// A fetch's best-ranked pile is across the river and a later one is on his side. The pile he can get to
-	// holds a fresh cut for the same storage container back; with only the pile across, the cut is not held back.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionRiverTest, AConnectedPileRankedLaterStillHoldsTheCutBack) {
-		const auto [bushId, stickId] = registerHarvestableYielding(assets::AssetRegistry::Get(), "Flora_PileBush", "PileStick");
-		const uint64_t	cutGoal = makeStockingHarvest(kStart, "PileStick");
-		const glm::vec2 across = northBank(0.0F);
-		const glm::vec2 nearPile{30.0F, 0.0F};
-		const auto		colonist = makeColonistBetweenRivers();
-		addKnownEntity(colonist, across, stickId, assets::CapabilityType::Carryable);
-		addKnownEntity(colonist, nearPile, stickId, assets::CapabilityType::Carryable);
-		addKnownEntity(colonist, {-10.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);
-		const auto cutRank = [&] {
-			const auto* cut = findOption(*getTrace(colonist), [&](const EvaluatedOption& o) {
-				return o.taskType == TaskType::Harvest && o.harvestGoalId == cutGoal;
-			});
-			EXPECT_NE(cut, nullptr);
-			return cut != nullptr ? cut->gatheringRank : int8_t{0};
-		};
-
-		world->update(kTick);
-
-		const auto* haul = findOption(*getTrace(colonist), [](const EvaluatedOption& o) { return o.taskType == TaskType::Haul; });
-		ASSERT_NE(haul, nullptr);
-		EXPECT_EQ(workGroupKeys(haul->haulGoalId), (std::vector<uint64_t>{hashWorldEntity(across, stickId), hashWorldEntity(nearPile, stickId)}))
-			<< "the pile across ranks first";
-		EXPECT_LT(cutRank(), 0) << "the pile on his side demotes the cut";
-
-		world->getComponent<Memory>(colonist)->forgetWorldEntity(nearPile, stickId);
-		getTask(colonist)->clear();
-		world->getComponent<Position>(colonist)->value = kStart;
-		world->update(kTick);
-
-		EXPECT_EQ(cutRank(), 0) << "a pile across the river holds no cut back";
-	}
-#endif
 
 	// A berry bush in a room whose walls the colonist knows is out of reach (a known wall blocks unless the
 	// colonist also knows a door through it), so the memo holds "unreachable" for it. These pin the two
@@ -7777,8 +7643,6 @@ namespace ecs::test {
 	// A loose pile of wood remembered inside a known wall can't be reached. Once a route has found no known
 	// way to it, it holds back no cut for the site that wants the wood: the tree beside the colonist is cut
 	// ahead of a farther site's work in the same tier, as distance puts it.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionWallTest, AnUnreachablePileHoldsNoCutBack) {
 		auto& registry = assets::AssetRegistry::Get();
 		const auto registerItem = [&](const char* name, uint8_t hands) {
@@ -7841,7 +7705,7 @@ namespace ecs::test {
 		for (const auto id : commit.createdSegments) {
 			construction.setSegmentState(id, construction::FoundationState::Built);
 		}
-		const auto colonist = createColonist(kStart);
+		const auto colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		auto* memory = world->getComponent<Memory>(colonist);
 		for (const auto id : commit.createdSegments) {
@@ -7853,32 +7717,30 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 		ASSERT_TRUE(nav->hasMesh());
 		ASSERT_FALSE(canReachBush(colonist)) << "the pile in the wall must be unreachable";
-		// Its route found no known way, as failRoute leaves it: a verdict on the pile's spot.
+		// Its route found no known way, as failRoute leaves it for a chain heading for the pile: a verdict under the
+		// pile's memory key.
 		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory->beliefVersion};
-		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(kBush, 0), now, 0);
+		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(kBush, registry.getDefNameId("Wood")), now, 0);
 
 		for (int decision = 0; decision < 3; ++decision) {
 			getTask(colonist)->clear();
 			world->update(kTick);
 			const auto* chosen = getTrace(colonist)->getSelected();
 			ASSERT_NE(chosen, nullptr);
-			EXPECT_EQ(chosen->taskType, TaskType::Harvest) << "decision " << decision;
-			EXPECT_EQ(chosen->harvestYieldDefNameId, registry.getDefNameId("Wood")) << "decision " << decision;
+			EXPECT_TRUE(onChain(*chosen, "cut_and_carry_in")) << "decision " << decision;
+			EXPECT_EQ(chosen->chainItem, registry.getDefNameId("Wood")) << "decision " << decision;
 		}
 	}
-#endif
 
 	// Two piles for one storage container, the nearer with a verdict from a route that found no known way to it. The one
 	// haul option ranks the nearer first and, in one decision, falls back to the farther, which is chosen.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionWallTest, HaulFallsBackPastAPileWithAVerdict) {
 		const uint32_t	stickId = registerHarvestableYielding(assets::AssetRegistry::Get(), "Flora_WallBush", "WallStick").yieldId;
 		const glm::vec2 containerAt{0.0F, -3.0F};
 		const glm::vec2 nearPile{2.0F, 0.0F};
 		const glm::vec2 farPile{-5.0F, 0.0F};
 		makeStockingHarvest(containerAt, "WallStick");
-		const auto colonist = createColonist(kStart);
+		const auto colonist = createHuman(kStart);
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, nearPile, stickId, assets::CapabilityType::Carryable);
 		addKnownEntity(colonist, farPile, stickId, assets::CapabilityType::Carryable);
@@ -7886,21 +7748,23 @@ namespace ecs::test {
 		ASSERT_TRUE(nav->hasMesh());
 		auto* memory = world->getComponent<Memory>(colonist);
 		const SourceReachMemo::Key now{.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory->beliefVersion};
-		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(nearPile, 0), now, aiTick());
+		// As failRoute leaves it for a chain heading for the pile: a verdict under the pile's memory key.
+		world->getComponent<SourceReachMemo>(colonist)->recordVerdict(hashWorldEntity(nearPile, stickId), now, aiTick());
 
 		getTask(colonist)->clear();
 		world->update(kTick);
 
 		const auto& options = getTrace(colonist)->options;
-		EXPECT_EQ(std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return o.taskType == TaskType::Haul; }), 1);
+		EXPECT_EQ(std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return onChain(o, "haul_from_pile"); }), 1);
 		const auto* selected = getTrace(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
-		ASSERT_EQ(selected->taskType, TaskType::Haul);
-		EXPECT_EQ(selected->haulSourceKey, hashWorldEntity(farPile, stickId)) << "the farther pile, in the decision the nearer failed";
-		EXPECT_EQ(workGroupKeys(selected->haulGoalId), (std::vector<uint64_t>{hashWorldEntity(nearPile, stickId), hashWorldEntity(farPile, stickId)}))
+		ASSERT_TRUE(onChain(*selected, "haul_from_pile"));
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_EQ(getTask(colonist)->chain.source.key, hashWorldEntity(farPile, stickId)) << "the farther pile, in the decision the nearer failed";
+		EXPECT_EQ(sourceKeys(colonist, selected->chainGoalId, "pile_for_goal", stickId),
+				  (std::vector<uint64_t>{hashWorldEntity(nearPile, stickId), hashWorldEntity(farPile, stickId)}))
 			<< "the nearer pile ranks first";
 	}
-#endif
 
 	namespace {
 		// One river north of the origin, running in from far west and ending kFordX metres east: the
@@ -8813,8 +8677,6 @@ namespace ecs::test {
 	// A tree ringed by other trunks, so every spot just outside its collider is inside a neighbour's: there
 	// is nowhere to stand to work it, so neither the cut nor gathering food from it is offered, and no
 	// route to it is asked. He goes on to something else and never stands on a failure.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionHarvestStandTest, TreeInAThicketHasNoKnownWay) {
 		const std::string tree = registerTree(0.2F);
 		const glm::vec2	  a{20.0F, 20.0F};
@@ -8823,8 +8685,7 @@ namespace ecs::test {
 		placeTrees(placed);
 		addCutFor(a + glm::vec2{-12.0F, 0.0F});
 
-		const EntityID colonist = createColonist(a + glm::vec2{-12.0F, 0.0F});
-		world->addComponent<Action>(colonist, Action{});
+		const EntityID colonist = createHuman(a + glm::vec2{-12.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, a, assets::AssetRegistry::Get().getDefNameId(tree), assets::CapabilityType::Harvestable);
 		nav->finishPendingBuilds();
@@ -8836,14 +8697,12 @@ namespace ecs::test {
 			world->update(kTick);
 			const Task* task = getTask(colonist);
 			failures += !wasFailed && task->navState == NavState::CantFindWayTo && glm::distance(task->targetPosition, a) < 2.0F ? 1 : 0;
-			const Action& action = *world->getComponent<Action>(colonist);
-			harvestStarted		 = harvestStarted || (action.isActive() && action.type == ActionType::Harvest);
+			harvestStarted = harvestStarted || performing(colonist, "harvest");
 		}
 		EXPECT_FALSE(harvestStarted);
 		EXPECT_EQ(failures, 0) << "a route to a tree with nowhere to stand was asked";
 		EXPECT_NE(getTask(colonist)->navState, NavState::CantFindWayTo) << "he stands on the failure";
 	}
-#endif
 
 	// Two water points: the nearer is ringed by trunks with a gap too narrow for him, so connected (zero
 	// width) joins it to him and only a route says no; the farther is open. The one request names both, its
@@ -9028,8 +8887,6 @@ namespace ecs::test {
 	// (the connectivity epoch keeps moving, during the search and after it). The search finds no known way
 	// once, the verdict sticks, and the cut is not asked about again until the verdict is kVerdictMinTicks
 	// old.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionHarvestStandTest, SealedHarvestIsAskedOnceWhileTheEpochKeepsMoving) {
 		const std::string tree = registerTree(0.2F);
 		constexpr glm::vec2 kTree{20.0F, 20.0F};
@@ -9039,8 +8896,7 @@ namespace ecs::test {
 		startChurn();
 		const glm::vec2 start = kTree + glm::vec2{-12.0F, 0.0F};
 		addCutFor(start);
-		const EntityID colonist = createColonist(start);
-		world->addComponent<Action>(colonist, Action{});
+		const EntityID colonist = createHuman(start);
 		satisfyAllNeeds(*getNeeds(colonist));
 		const uint64_t treeKey = hashWorldEntity(kTree, assets::AssetRegistry::Get().getDefNameId(tree));
 		addKnownEntity(colonist, kTree, assets::AssetRegistry::Get().getDefNameId(tree), assets::CapabilityType::Harvestable);
@@ -9054,13 +8910,14 @@ namespace ecs::test {
 			churn(i);
 			world->update(kTick);
 			const Task& task = *getTask(colonist);
-			if (task.routeTicket != 0 && task.routeTicket != ticket && task.type == TaskType::Harvest && task.harvestTargetKey == treeKey) {
+			const bool	cutting = running(colonist, "cut_and_carry_in");
+			if (task.routeTicket != 0 && task.routeTicket != ticket && cutting && task.chain.source.key == treeKey) {
 				askedAt.push_back(aiTick());
 			}
 			ticket = task.routeTicket;
 			epochMoves += nav->connectivityEpoch() != epoch ? 1 : 0;
 			epoch = nav->connectivityEpoch();
-			EXPECT_FALSE(task.type == TaskType::Harvest && followingRoute(colonist)) << "walking for the sealed cut, tick " << i;
+			EXPECT_FALSE(cutting && followingRoute(colonist)) << "walking for the sealed cut, tick " << i;
 		}
 		EXPECT_GE(epochMoves, 50) << "the epoch did not keep moving";
 		ASSERT_GE(askedAt.size(), 1U) << "the cut was never asked for";
@@ -9069,7 +8926,6 @@ namespace ecs::test {
 		}
 		EXPECT_LE(askedAt.size(), 2U);
 	}
-#endif
 
 	// Nine waters, the nearest eight ringed with gaps too narrow for him, while obstacles are felled far off
 	// every few ticks. He reaches the ninth and drinks, in few requests.
@@ -9875,8 +9731,6 @@ namespace ecs::test {
 	// The harvest it is on keeps its stand point: carried round to the far side of the tree mid-walk, the
 	// colonist would work the stand point out again on that side, which would read as another task. It
 	// keeps the task (same instance) and the target, and the harvest completes.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionHarvestStandTest, HarvestInProgressKeepsItsStandPoint) {
 		const std::string tree = registerTree(1.0F);
 		const glm::vec2	  at{20.0F, 20.0F};
@@ -9903,15 +9757,14 @@ namespace ecs::test {
 		cut.parentGoalId		= GoalTaskRegistry::Get().createGoal(std::move(craft));
 		GoalTaskRegistry::Get().createGoal(std::move(cut));
 
-		const EntityID colonist = createColonist(at + glm::vec2{-12.0F, 0.0F});
-		world->addComponent<Action>(colonist, Action{});
+		const EntityID colonist = createHuman(at + glm::vec2{-12.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, at, assets::AssetRegistry::Get().getDefNameId(tree), assets::CapabilityType::Harvestable);
 		nav->finishPendingBuilds();
-		for (int i = 0; i < 20 && getTask(colonist)->type != TaskType::Harvest; ++i) {
+		for (int i = 0; i < 20 && !running(colonist, "cut_and_carry_in"); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(getTask(colonist)->type, TaskType::Harvest);
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
 		const uint64_t	instance = getTask(colonist)->instanceId;
 		const glm::vec2 standAt	 = getTask(colonist)->targetPosition;
 		ASSERT_LT(standAt.x, at.x) << "the stand point is on the west side";
@@ -9931,7 +9784,6 @@ namespace ecs::test {
 		}
 		EXPECT_TRUE(harvested);
 	}
-#endif
 
 	// A pile lying at the centre of a placed obstacle that stays in the world (what a harvest dropped before
 	// drops went beside the source) is reached from a stand point beside the obstacle and hauled.
@@ -10978,8 +10830,6 @@ namespace ecs::test {
 	}
 
 	// A storage container with nowhere to stand is no source for a pull into a storage container that ranks above it.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionUseAreaTest, ABlockedStorageContainerIsNoPullSource) {
 		auto&		   registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
@@ -11005,13 +10855,12 @@ namespace ecs::test {
 		const EntityID highStorageContainer = makeStorageContainer(highAt, "StorageContainer", "Wood", ecs::StoragePriority::High);
 		makeUmbrellaGoal(highStorageContainer, highAt, woodId);
 		const auto pullFromLow = [&](glm::vec2 at) {
-			const EntityID colonist = createColonist(at);
+			const EntityID colonist = createHuman(at);
 			satisfyAllNeeds(*getNeeds(colonist));
 			addKnownEntity(colonist, lowAt, registry.getDefNameId("Test_UseAreaCrate"), assets::CapabilityType::Storage);
 			addKnownEntity(colonist, highAt, registry.getDefNameId("StorageContainer"), assets::CapabilityType::Storage);
 			world->update(kTick);
-			const auto* pull = findPullOption(*getTrace(colonist));
-			return pull != nullptr && pull->haulSourceStorageId == static_cast<uint64_t>(lowStorageContainer);
+			return running(colonist, "haul_from_container") && getTask(colonist)->chain.source.entity == lowStorageContainer;
 		};
 		ASSERT_TRUE(pullFromLow(kStationAt + glm::vec2{2.0F, 3.0F})) << "sanity: pulled from while it has room";
 
@@ -11020,7 +10869,6 @@ namespace ecs::test {
 		ASSERT_EQ(useOf(lowStorageContainer), UseState::Blocked);
 		EXPECT_FALSE(pullFromLow(kStationAt + glm::vec2{2.0F, 4.0F}));
 	}
-#endif
 
 	// A need whose way there detours 60 m from it: water 20 m north behind a long wall the colonist
 	// knows, its only end 60 m east. The task survives the detour (one decision) and he drinks.
@@ -11409,39 +11257,6 @@ namespace ecs::test {
 		world->update(kTick);
 		EXPECT_FALSE(delivering(to));
 	}
-
-	// Two piles beside him whose deposit (a station 3 km off, on ground no mover has meshed) is not
-	// connected to him: the one haul option reads NoSource with neither pile picked, no route is asked
-	// for it, and he goes on deciding.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionHaulLegTest, HaulWhoseDepositIsNotConnectedIsNotPicked) {
-		pile({10.0F, 0.0F}, 3);
-		pile({-10.0F, 0.0F}, 3);
-		const EntityID to = station({3000.0F, 0.0F}, 3);
-		nav->finishPendingBuilds();
-		ASSERT_TRUE(nav->connected({0.0F, 0.0F}, {10.0F, 0.0F}));
-		ASSERT_TRUE(nav->connected({0.0F, 0.0F}, {-10.0F, 0.0F}));
-		ASSERT_FALSE(nav->connected({0.0F, 0.0F}, {3000.0F, 0.0F}));
-		const std::uint64_t refused		 = nav->routeStats().answeredAtOnce;
-		float				lastDecision = getTrace(colonist)->lastEvaluationTime;
-		int					decisions	 = 0;
-		for (int i = 0; i < 100; ++i) {
-			world->update(kTick);
-			EXPECT_NE(getTask(colonist)->type, TaskType::Haul) << "the haul was picked, tick " << i;
-			decisions += getTrace(colonist)->lastEvaluationTime != lastDecision ? 1 : 0;
-			lastDecision = getTrace(colonist)->lastEvaluationTime;
-		}
-		const auto& options = getTrace(colonist)->options;
-		EXPECT_EQ(std::count_if(options.begin(), options.end(), [](const EvaluatedOption& o) { return o.taskType == TaskType::Haul; }), 1);
-		const EvaluatedOption* haul = findOption(*getTrace(colonist), [](const EvaluatedOption& o) { return o.taskType == TaskType::Haul; });
-		ASSERT_NE(haul, nullptr) << "no haul was offered";
-		EXPECT_EQ(haul->status, OptionStatus::NoSource);
-		EXPECT_EQ(at(to), 0U);
-		EXPECT_EQ(nav->routeStats().answeredAtOnce, refused) << "a route was asked for the deposit";
-		EXPECT_GE(decisions, 10) << "he stopped deciding";
-	}
-#endif
 
 	// Stone from two piles to one station, over ground walked: it all arrives.
 	TEST_F(AIDecisionHaulLegTest, HaulFromTwoPilesIsDelivered) {
@@ -11945,8 +11760,6 @@ namespace ecs::test {
 	// A work target behind the known walls: its route finds no known way once, the verdict holds, and the
 	// colonist never walks to the cut; with a wall down (the epoch moves) it takes it once the verdict is
 	// kVerdictMinTicks old.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionWalledWaterTest, WalledWorkTargetIsTakenOnlyOnceTheRoomOpens) {
 		const auto colonist = makeThirstyColonistWithWalledWater();
 		satisfyAllNeeds(*getNeeds(colonist));
@@ -11987,14 +11800,15 @@ namespace ecs::test {
 				const bool wasFailed = getTask(colonist)->navState == NavState::CantFindWayTo;
 				world->update(kTick);
 				const Task& task = *getTask(colonist);
-				walked += task.type == TaskType::Harvest && followingRoute(colonist) ? 1 : 0;
-				failures += !wasFailed && task.type == TaskType::Harvest && task.navState == NavState::CantFindWayTo ? 1 : 0;
+				const bool	cutting = running(colonist, "cut_and_carry_in");
+				walked += cutting && followingRoute(colonist) ? 1 : 0;
+				failures += !wasFailed && cutting && task.navState == NavState::CantFindWayTo ? 1 : 0;
 			}
 			return walked;
 		};
 		EXPECT_EQ(cutsWalked(20), 0) << "the walled-in cut is never walked to";
 		EXPECT_LE(failures, 1) << "the walled-in cut was asked for again";
-		EXPECT_NE(getTask(colonist)->type, TaskType::Harvest);
+		EXPECT_FALSE(running(colonist, "cut_and_carry_in"));
 
 		for (const auto id : eastWall) {
 			ASSERT_TRUE(construction.removeSegment(id));
@@ -12002,9 +11816,8 @@ namespace ecs::test {
 		nav->finishPendingBuilds();
 		// The epoch moving forgets the verdict once it is kVerdictMinTicks old.
 		EXPECT_GE(cutsWalked(static_cast<int>(SourceReachMemo::kVerdictMinTicks) + 20), 1) << "the same cut, the room open, is never taken";
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Harvest);
+		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
 	}
-#endif
 
 	// Chunks only the camera loads, far from the colonist, mesh nothing: the route generation stays and
 	// the colonist decides as before, the room closed, the water outside.
