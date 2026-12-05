@@ -218,33 +218,35 @@ TEST_F(SimTermsTest, AttributeReadsTheAttributes) {
 }
 
 TEST_F(SimTermsTest, CurrentTaskMatchesATypeOrATaskGroup) {
-	task().type = ecs::TaskType::Craft;
-	EXPECT_EQ(evaluate("current_task(craft)"), Truth::True);
+	// The shipped `work` group names the craft's chain, and the `haul` group the pile haul's.
+	const std::vector<std::string> chainIds = ecs::testing::shippedChainIds();
+	const auto					   craftAtStation = std::ranges::find(chainIds, "craft_at_station");
+	const auto					   haulFromPile = std::ranges::find(chainIds, "haul_from_pile");
+	ASSERT_NE(craftAtStation, chainIds.end());
+	task().type = ecs::TaskType::Chain;
+	task().chain.frames[0] = {.chain = {static_cast<uint32_t>(craftAtStation - chainIds.begin())}, .step = 0};
+	task().chain.depth = 1;
+	EXPECT_EQ(evaluate("current_task(craft_at_station)"), Truth::True);
 	EXPECT_EQ(evaluate("current_task(work)"), Truth::True);
 	EXPECT_EQ(evaluate("current_task(haul)"), Truth::False);
 
-	// The shipped `haul` group names the pile haul's chain.
-	const std::vector<std::string> chainIds = ecs::testing::shippedChainIds();
-	const auto					   haulFromPile = std::ranges::find(chainIds, "haul_from_pile");
 	ASSERT_NE(haulFromPile, chainIds.end());
-	task().type = ecs::TaskType::Chain;
 	task().chain.frames[0] = {.chain = {static_cast<uint32_t>(haulFromPile - chainIds.begin())}, .step = 0};
-	task().chain.depth = 1;
-	EXPECT_EQ(evaluate("current_task(craft)"), Truth::False);
+	EXPECT_EQ(evaluate("current_task(craft_at_station)"), Truth::False);
 	EXPECT_EQ(evaluate("current_task(haul)"), Truth::True);
 
 	task().clear();
 	EXPECT_EQ(evaluate("current_task(work)"), Truth::False);
 }
 
-// current_task takes a chain id, a name whose parts are joined by `/`, and a task group may list it beside task types; a
-// running chain matches its own id and no task type name.
+// current_task takes a chain id, a name whose parts are joined by `/`, and a task group may list it beside other chains; a
+// running chain matches its own id and no other chain's.
 TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
-	const assets::ConditionConfigLoad load = loadWithMod(R"(<TaskGroup name="pastime">craft human/wash</TaskGroup>)");
+	const assets::ConditionConfigLoad load = loadWithMod(R"(<TaskGroup name="pastime">craft_at_station human/wash</TaskGroup>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	// The work chains are the shipped `work`, `harvest`, and `haul` groups'.
-	const std::vector<std::string> chainIds{"human/drink",	   "human/wash",		  "place_packaged",		 "build", "deconstruct",
-											"clear_site",	   "cut_and_carry_in", "haul_from_pile", "haul_from_container", "carry_in"};
+	const std::vector<std::string> chainIds{"human/drink",		"human/wash",	  "place_packaged",		 "build",	 "deconstruct", "clear_site",
+											"cut_and_carry_in", "haul_from_pile", "haul_from_container", "carry_in", "craft_at_station"};
 	ConditionVocabulary			   vocabulary;
 	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), chainIds, ecs::testing::shippedEntries().needIds).empty());
 	ecs::World			world;
@@ -261,20 +263,24 @@ TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
 	EXPECT_EQ(evaluate("current_task(human/wash)"), Truth::True);
 	EXPECT_EQ(evaluate("current_task(human/drink)"), Truth::False);
 	EXPECT_EQ(evaluate("current_task(pastime)"), Truth::True);
-	EXPECT_EQ(evaluate("current_task(craft)"), Truth::False) << "a running chain matches no task type name";
+	EXPECT_EQ(evaluate("current_task(craft_at_station)"), Truth::False) << "a running chain matches no other chain's id";
 	EXPECT_FALSE(vocabulary.parse("current_task(human/)").ok()) << "a `/` joins two parts";
 }
 
 TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 	EXPECT_EQ(evaluate("mid_craft"), Truth::False);
 
-	task().type = ecs::TaskType::Craft;
-	task().craftRecipeDefName = "StoneAxe";
-	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
-
 	ecs::GoalTaskRegistry& goals = ecs::GoalTaskRegistry::Get();
 	const uint64_t		   craftGoal =
 		goals.createGoal({.type = ecs::GoalType::Craft, .destinationEntity = 101, .owner = ecs::GoalOwner::CraftingGoalSystem});
+
+	// The craft at its station: the shipped craft's chain, for the craft goal.
+	const std::vector<std::string> chainIds = ecs::testing::shippedChainIds();
+	task().type = ecs::TaskType::Chain;
+	task().chain.frames[0] = {.chain = {static_cast<uint32_t>(std::ranges::find(chainIds, "craft_at_station") - chainIds.begin())}, .step = 0};
+	task().chain.depth = 1;
+	task().chain.goal = {.goalId = craftGoal, .rootGoalId = craftGoal};
+	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
 	ecs::GoalTask haulForCraft{.type = ecs::GoalType::Haul, .owner = ecs::GoalOwner::CraftingGoalSystem};
 	haulForCraft.parentGoalId = craftGoal;
 	const uint64_t inputGoal = goals.createGoal(haulForCraft);
@@ -494,7 +500,7 @@ TEST(SimTermsData, AModAddsNamesToTheSetsTheConditionsFilesFill) {
 
 TEST(SimTermsData, TaskGroupMistakesAreReportedWhenTheSimBinds) {
 	const assets::ConditionConfigLoad load =
-		loadWithMod(R"(<TaskGroup name="busy">haul_from_pile dance</TaskGroup><TaskGroup name="craft">build</TaskGroup>)");
+		loadWithMod(R"(<TaskGroup name="busy">haul_from_pile dance</TaskGroup><TaskGroup name="craft_at_station">build</TaskGroup>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ConditionVocabulary			   vocabulary;
 	const std::vector<std::string> errors = buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::shippedChainIds(), ecs::testing::shippedEntries().needIds);
@@ -502,6 +508,6 @@ TEST(SimTermsData, TaskGroupMistakesAreReportedWhenTheSimBinds) {
 		return std::ranges::any_of(errors, [&](const std::string& error) { return error.find(text) != std::string::npos; });
 	};
 	EXPECT_TRUE(mentions("task group 'busy': the sim has no task type 'dance'")) << ::testing::PrintToString(errors);
-	EXPECT_TRUE(mentions("task group 'craft': its name is already a task type")) << ::testing::PrintToString(errors);
+	EXPECT_TRUE(mentions("task group 'craft_at_station': its name is already a chain")) << ::testing::PrintToString(errors);
 	EXPECT_EQ(errors.size(), 2U) << ::testing::PrintToString(errors);
 }

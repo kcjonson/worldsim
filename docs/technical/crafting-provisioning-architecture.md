@@ -24,8 +24,8 @@ stayed in the hauler's pack and the craft consumed them from the colonist's inve
 - The deposit effect's craft-station branch moves carried material from the colonist into the
   station store (the pack empties), mirroring the build-site branch, and credits the parent Craft
   goal by what physically landed.
-- `applyCraft` / `startCraftAction` consume and validate against the station store, not
-  the colonist. The Craft option in the AI gates on the station holding every input.
+- `applyCraft` and the craft's start (`craftReady`) consume and validate against the station store, not
+  the colonist. The craft work entry's option gates on the station holding every input (`craftInputsHeld`).
 - `CraftingGoalSystem` is store-aware: materials already in the store count as delivered (only the
   shortfall is provisioned), and an input a colonist already carries resolves to a Haul (deliver
   it) rather than a fresh Harvest.

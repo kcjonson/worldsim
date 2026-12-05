@@ -19,8 +19,6 @@
 #include "../EntityID.h"
 #include "Needs.h"
 
-#include <assets/Entries.h>
-
 #include <glm/vec2.hpp>
 
 #include <algorithm>
@@ -43,8 +41,7 @@ namespace ecs {
 	/// Action types that colonists can perform
 	enum class ActionType : uint8_t {
 		None = 0,
-		Craft, // Creating items at workbench
-		// A chain's `do` step: any action entry, started by the one chain start path with no factory
+		// A chain's `do` step: any action entry, started by the one chain start path
 		Chain,
 	};
 
@@ -183,8 +180,8 @@ namespace ecs {
 		float skillLevel = 0.0F;
 	};
 
-	/// Effect for crafting actions (Craft at station)
-	/// Consumes inputs from inventory and produces outputs.
+	/// What a `<craft>` row makes: the station's current job, its inputs spent from the station's store and its outputs
+	/// made, as read when the craft starts.
 	struct CraftingEffect {
 		/// Recipe being crafted
 		std::string recipeDefName;
@@ -353,14 +350,8 @@ namespace ecs {
 			effect = std::monostate{};
 		}
 
-		// --- Factory methods for creating actions ---
-		//
-		// Each factory takes its duration, interruptability, amounts, and effect rows from its action entry
-		// (ActionEntries), and sets the context and targets the rows act on.
-
 		/// An action of `type` starting, running the entry `values` (which must outlive it), with its fixed duration
-		/// and interruptability. The factories start from it; an action with no factory sets its own context and
-		/// targets.
+		/// and interruptability; the chain's `do` sets the context and targets its rows act on.
 		static Action fromEntry(ActionType type, const ActionValues& values) {
 			Action action;
 			action.type = type;
@@ -370,44 +361,14 @@ namespace ecs {
 			action.interruptable = values.interruptable;
 			return action;
 		}
-
-		/// Factory: Craft action - craft items at a station, for the job's work amount at the fixed rate of `workFrom="job"`.
-		/// @param recipeDefName Recipe to craft
-		/// @param stationEntityId Entity ID of the crafting station
-		/// @param stationPos Position of the station
-		/// @param workAmount Work ticks to complete (converted to seconds)
-		/// @param inputs Input items to consume (defName -> count)
-		/// @param outputs Output items to produce (defName -> count)
-		static Action Craft(
-			const ActionEntries&								 actions,
-			const std::string&									 recipeDefName,
-			uint64_t											 stationEntityId,
-			glm::vec2											 stationPos,
-			float												 workAmount,
-			const std::vector<std::pair<std::string, uint32_t>>& inputs,
-			const std::vector<std::pair<std::string, uint32_t>>& outputs
-		) {
-			Action action = fromEntry(ActionType::Craft, actions.craft());
-			action.duration = assets::jobWorkSeconds(workAmount);
-			action.targetPosition = stationPos;
-
-			CraftingEffect craftEff;
-			craftEff.recipeDefName = recipeDefName;
-			craftEff.stationEntityId = stationEntityId;
-			craftEff.inputs = inputs;
-			craftEff.outputs = outputs;
-			action.effect = craftEff;
-
-			return action;
-		}
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 3> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 2> kActionTypeNames = {{
 		{ActionType::None, "None"},
-		{ActionType::Craft, "Craft"},
 		{ActionType::Chain, "Chain"},
 	}};
+	static_assert(kActionTypeNames.size() == static_cast<std::size_t>(ActionType::Chain) + 1, "a name for every action type");
 
 	/// The action type's name.
 	[[nodiscard]] inline const char* actionTypeName(ActionType type) {
@@ -415,8 +376,7 @@ namespace ecs {
 		return found == kActionTypeNames.end() ? "Unknown" : found->second.data();
 	}
 
-	/// What the logs and the dev tools call a running action: a factory's action by its type, a chain's by the entry it
-	/// runs.
+	/// What the logs and the dev tools call a running action: a chain's by the entry it runs, none by its type.
 	[[nodiscard]] inline const char* actionName(const Action& action) {
 		return action.type == ActionType::Chain && action.values != nullptr ? action.values->id.c_str() : actionTypeName(action.type);
 	}

@@ -39,8 +39,6 @@ namespace world_sim {
 			switch (task.type) {
 				case ecs::TaskType::None:
 					return "None";
-				case ecs::TaskType::Craft:
-					return "Crafting";
 				case ecs::TaskType::Chain:
 					return ecs::kRunningChainLabel;
 			}

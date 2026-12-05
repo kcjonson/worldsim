@@ -1,5 +1,5 @@
 // resolveActionEntries: the shipped entries resolve to the values the hand-written factories used, and each entry
-// content a factory does not read is refused with its exact text.
+// content the engine's rules refuse is refused with its exact text.
 
 #include "ActionEntries.h"
 
@@ -163,7 +163,7 @@ namespace ecs::test {
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
-		EXPECT_EQ(load.actions.of(FactoryAction::Craft).entry, loaded().findAction("craft")) << "the craft factory's entry";
+		EXPECT_EQ(load.actions.of(loaded().findAction("craft")).entry, loaded().findAction("craft")) << "the craft's entry, held by its handle";
 		for (const Values& want : expected) {
 			SCOPED_TRACE(want.name);
 			const ActionValues& got = load.actions.of(loaded().findAction(want.name));
@@ -380,6 +380,18 @@ namespace ecs::test {
 			 "<craft/>",
 			 "<craft/><craft/>",
 			 "[actions] making.xml: <action id=\"craft\"> effect 2 <craft> is a second <craft>; the sim's Craft action performs one"},
+			{making,
+			 "<craft/>",
+			 R"(<craft/><restore need="hygiene" amount="5"/>)",
+			 "[actions] making.xml: <action id=\"craft\"> effect 2 <restore> is not an effect the sim's Craft action performs"},
+			{making,
+			 R"(workFrom="job")",
+			 R"(workFrom="job" asleep="true")",
+			 "[actions] making.xml: <action id=\"craft\"> asleep must be left out; the sim's Craft action is not sleep"},
+			{making,
+			 R"(workFrom="job")",
+			 R"(workFrom="job" on="storage")",
+			 "[actions] making.xml: <action id=\"craft\"> on must be left out; the sim's Craft action is chosen by no target"},
 			// Consume.
 			{eating,
 			 R"(capability="edible")",

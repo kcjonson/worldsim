@@ -13,9 +13,9 @@
                                   open="true" set takes any name; one nothing answers reads Unknown.
                                   The owned sets are closed and never declared here: <Kind> fills
                                   "kind", the trait files (creatures/Human/traits.xml) fill "trait", the sim
-                                  fills "need" and "attribute", and the sim's task types and
-                                  <TaskGroup> fill "task".
-  <TaskGroup name>tasks</TaskGroup>  a name current_task() takes for several task types.
+                                  fills "need" and "attribute", and the behavior library's chain
+                                  ids and <TaskGroup> fill "task".
+  <TaskGroup name>tasks</TaskGroup>  a name current_task() takes for several chains.
   <Night start end/>              the hours is_night is true.
 
   See /docs/design/game-systems/colonists/mood.md (Conditions).
@@ -29,7 +29,7 @@
   <Symbols name="resource">food water</Symbols>
   <Symbols name="scarcity_level">plenty tight short</Symbols>
 
-  <TaskGroup name="work">craft cut_and_carry_in haul_from_pile haul_from_container carry_in place_packaged build deconstruct clear_site</TaskGroup>
+  <TaskGroup name="work">craft_at_station cut_and_carry_in haul_from_pile haul_from_container carry_in place_packaged build deconstruct clear_site</TaskGroup>
   <TaskGroup name="harvest">cut_and_carry_in</TaskGroup>
   <TaskGroup name="haul">haul_from_pile haul_from_container carry_in</TaskGroup>
 

@@ -6,6 +6,7 @@
 #include "../World.h"
 #include "Appearance.h"
 #include "Colonist.h"
+#include "WorkQueue.h"
 #include "assets/AssetRegistry.h"
 #include "assets/RecipeDef.test.h"
 #include "assets/RecipeRegistry.h"
@@ -42,6 +43,21 @@ namespace ecs::test {
 			GoalTaskRegistry::Get().clear();
 			assets::RecipeRegistry::Get().clear();
 			assets::AssetRegistry::Get().clearDefinitions();
+		}
+
+		/// The shipped craft's option, `reason` its text, for the craft goal of a station whose current job is the Stone Axe.
+		EvaluatedOption craftOption(const char* reason) {
+			const EntityID station = world.createEntity();
+			world.addComponent<WorkQueue>(station).addJob("Recipe_Axe", 1);
+			GoalTask craft;
+			craft.type = GoalType::Craft;
+			craft.destinationEntity = station;
+			EvaluatedOption option;
+			option.taskType = TaskType::Chain;
+			option.chainGoalId = GoalTaskRegistry::Get().createGoal(std::move(craft));
+			option.wholeReason = true;
+			option.reason = reason;
+			return option;
 		}
 
 		World	 world;
@@ -86,10 +102,8 @@ namespace ecs::test {
 		cutNoRoom.reason = "Cutting for {item} (no room to carry it)";
 		EXPECT_EQ(describeOption(world, cutNoRoom), "Cutting for Wood log (no room to carry it)");
 
-		EvaluatedOption craft;
-		craft.taskType = TaskType::Craft;
-		craft.craftRecipeDefName = "Recipe_Axe";
-		craft.reason = "Crafting {} (awaiting materials)";
+		EvaluatedOption craft = craftOption("Crafting {} (awaiting materials)");
+		craft.status = OptionStatus::NoSource;
 		EXPECT_EQ(describeOption(world, craft), "Crafting Stone Axe (awaiting materials)");
 
 		const EntityID crate = world.createEntity();
@@ -121,12 +135,10 @@ namespace ecs::test {
 		cut.reservedBy = alice;
 		EXPECT_EQ(describeOption(world, cut), "Cutting Oak Tree for Wood log (reserved by Alice)");
 
-		EvaluatedOption craft;
-		craft.taskType = TaskType::Craft;
-		craft.craftRecipeDefName = "Recipe_Axe";
-		craft.reason = "Crafting {}";
+		EvaluatedOption craft = craftOption("Crafting {}");
 		craft.status = OptionStatus::Reserved;
 		craft.reservedBy = alice;
+		craft.stationInUse = true;
 		EXPECT_EQ(describeOption(world, craft), "Crafting Stone Axe (station in use by Alice)");
 
 		EvaluatedOption hunger;

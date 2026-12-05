@@ -9,7 +9,6 @@
 #include "../LoosePileIndex.h"
 #include "../StoreOrDrop.h"
 #include "../WorkServices.h"
-#include "../WorkingStation.h"
 #include "../World.h"
 #include "../components/Action.h"
 #include "../components/AgentRadius.h"
@@ -30,7 +29,6 @@
 #include "../components/StructureBlueprint.h"
 #include "../components/Task.h"
 #include "../components/Transform.h"
-#include "../components/WorkQueue.h"
 #include "ActionSystem.h"
 #include "ChainClaims.h"
 #include "NavigationSystem.h"
@@ -42,14 +40,13 @@
 #include "assets/AssetRegistry.h"
 #include "assets/ItemProperties.h"
 #include "assets/PriorityConfig.h"
-#include "assets/RecipeDef.h"
-#include "assets/RecipeRegistry.h"
 #include "assets/WorkConfig.h"
 #include "world/chunk/ChunkManager.h"
 
 #include <utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
@@ -61,33 +58,21 @@ namespace ecs {
 
 	namespace {
 
-		/// Whether `task` is colony work: a work chain, or a hand-written craft.
+		/// Whether `task` is colony work: a work chain.
 		[[nodiscard]] bool isColonyWork(const Task& task) {
-			switch (task.type) {
-				case TaskType::Craft:
-					return true;
-				case TaskType::Chain:
-					return task.chain.entryKind == ChainEntryKind::Work;
-				default:
-					return false;
-			}
+			return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work;
 		}
 
-		/// Whether `task` serves a goal that is, or whose root is, NowhereToStand, or works at an item with nowhere to
-		/// stand: the craft at its item, or a chain with such a goal or target.
+		/// Whether `task` is a chain serving a goal that is, or whose root is, NowhereToStand, or working at an item with
+		/// nowhere to stand.
 		[[nodiscard]] bool servesNowhereToStand(World& world, const Task& task) {
-			const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
-			const auto				atItem = [&goals](uint64_t entity) {
-				 const GoalTask* goal = entity != 0 ? goals.getGoalByDestination(static_cast<EntityID>(entity)) : nullptr;
-				 return goal != nullptr && goal->status == GoalStatus::NowhereToStand;
-			};
-			if (task.type == TaskType::Chain) {
-				const ChainProgress& chain = task.chain;
-				return goals.nowhereToStand(chain.goal.goalId) || goals.nowhereToStand(chain.goal.rootGoalId) ||
-					   nowhereToStand(world, chain.target.entity) || nowhereToStand(world, chain.source.entity) ||
-					   nowhereToStand(world, chain.destination.entity);
+			if (task.type != TaskType::Chain) {
+				return false;
 			}
-			return atItem(task.targetStationId);
+			const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
+			const ChainProgress&	chain = task.chain;
+			return goals.nowhereToStand(chain.goal.goalId) || goals.nowhereToStand(chain.goal.rootGoalId) || nowhereToStand(world, chain.target.entity) ||
+				   nowhereToStand(world, chain.source.entity) || nowhereToStand(world, chain.destination.entity);
 		}
 
 		/// Whether `task`, a placement (`installs`: a work chain whose entry installs), places a thing that no longer waits for
@@ -122,33 +107,6 @@ namespace ecs {
 			return mask;
 		}
 
-		/// The entry of the action a task performs first, for the hands rule; none for a task with no action.
-		[[nodiscard]] const ActionValues* firstAction(const ActionEntries& actions, TaskType taskType) {
-			switch (taskType) {
-				case TaskType::Craft:
-					return &actions.craft();
-				case TaskType::None:
-					return nullptr;
-				case TaskType::Chain:
-					// A chain option's hands key is its offer's (AIDecisionSystem::needsFreeHands).
-					return nullptr;
-			}
-			return nullptr;
-		}
-
-		/// Whether a task's first action needs free hands, as its action entry says (task-chains.md).
-		[[nodiscard]] bool taskFirstActionNeedsHands(const ActionEntries& actions, TaskType taskType) {
-			const ActionValues* action = firstAction(actions, taskType);
-			if (action == nullptr) {
-				// A hand-written option's task with no first action may be a missing case in firstAction.
-				LOG_WARNING(
-					Engine, "taskFirstActionNeedsHands: no first action for TaskType %d; assuming no hands needed", static_cast<int>(taskType)
-				);
-				return false;
-			}
-			return action->freeHands;
-		}
-
 		/// The key a route's verdict is held under in SourceReachMemo: a remembered source by its Memory key,
 		/// else the target point itself (a pickup, a deposit, a toilet spot, a work site), quantized like
 		/// Memory keys so the same point picked again maps to the same verdict.
@@ -167,15 +125,10 @@ namespace ecs {
 			return verdictKey(0U, task.workTarget());
 		}
 
-		/// The skill the hand-written craft option scores with.
-		constexpr const char* kSkillCrafting = "Crafting";
-
-		/// Classify an option's rung, as its ladder position (the option's tier; a lower one outranks a higher): a craft is
-		/// committed_work; a chain option carries the rung it was offered on.
+		/// Classify an option's rung, as its ladder position (the option's tier; a lower one outranks a higher): a chain
+		/// option carries the rung it was offered on.
 		[[nodiscard]] uint8_t classifyTier(const EvaluatedOption& option, const assets::DecisionRungs& rungs) {
 			switch (option.taskType) {
-				case TaskType::Craft:
-					return rungs.committedWork;
 				case TaskType::None:
 					return rungs.idle;
 				case TaskType::Chain:
@@ -190,19 +143,7 @@ namespace ecs {
 			if (!currentTask.isActive() || option.status != OptionStatus::Available) {
 				return false;
 			}
-			if (option.taskType != currentTask.type) {
-				return false;
-			}
-
-			switch (option.taskType) {
-				case TaskType::Craft:
-					return option.craftRecipeDefName == currentTask.craftRecipeDefName &&
-						   option.stationEntityId == currentTask.targetStationId;
-				case TaskType::Chain:
-					return option.chainOffer < offers.size() && chainMatches(offers[option.chainOffer], currentTask);
-				default:
-					return false;
-			}
+			return option.chainOffer < offers.size() && chainMatches(offers[option.chainOffer], currentTask);
 		}
 
 		/// The in-progress margin of an option that matches the current task, else 0.
@@ -407,50 +348,6 @@ namespace ecs {
 					 .freeSlots = store->freeSlots()};
 	}
 
-	void SharedWork::invalidate() {
-		stationsBuilt = false;
-	}
-
-	void SharedWork::storageContainerChanged() {
-		stationsBuilt = false;
-	}
-
-	const std::vector<SharedWork::Station>& SharedWork::stations(World& world, const assets::RecipeRegistry& recipes) {
-		if (stationsBuilt) {
-			return stationList;
-		}
-		stationsBuilt = true;
-		stationList.clear();
-		for (auto [stationEntity, stationPos, workQueue] : world.view<Position, WorkQueue>()) {
-			if (!workQueue.hasPendingWork() || !isWorkingStation(world, stationEntity)) {
-				continue;
-			}
-			const CraftingJob* nextJob = workQueue.getNextJob();
-			if (nextJob == nullptr) {
-				continue;
-			}
-			const auto* recipe = recipes.getRecipe(nextJob->recipeDefName);
-			if (recipe == nullptr) {
-				continue;
-			}
-			// Does the STATION's store already hold every input? Materials are hauled into the
-			// station during provisioning (mirroring construction); the craft work is only
-			// available once they're all physically present in the station, not in the colonist.
-			const auto* stationStore = world.getComponent<Inventory>(stationEntity);
-			bool		hasAllInputs = stationStore != nullptr;
-			if (hasAllInputs) {
-				for (const auto& input : recipe->inputs) {
-					if (stationStore->getQuantity(input.defName) < input.count) {
-						hasAllInputs = false;
-						break;
-					}
-				}
-			}
-			stationList.push_back({.entity = stationEntity, .position = stationPos.value, .recipeDefName = nextJob->recipeDefName, .hasAllInputs = hasAllInputs});
-		}
-		return stationList;
-	}
-
 	std::vector<glm::vec2> joinRoute(std::vector<glm::vec2> waypoints, glm::vec2 at) {
 		if (waypoints.size() < 2) {
 			return waypoints;
@@ -484,15 +381,9 @@ namespace ecs {
 		return waypoints;
 	}
 
-	AIDecisionSystem::AIDecisionSystem(
-		const assets::AssetRegistry&  registry,
-		const assets::RecipeRegistry& recipeRegistry,
-		const ActionEntries&		  actions,
-		uint32_t					  rngSeed
-	)
+	AIDecisionSystem::AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry, uint32_t rngSeed)
 		: m_registry(registry),
 		  m_recipeRegistry(recipeRegistry),
-		  actionEntries(actions),
 		  m_rng(rngSeed) {}
 
 	void AIDecisionSystem::update(float deltaTime) {
@@ -502,7 +393,7 @@ namespace ecs {
 		m_rungs = assets::PriorityConfig::Get().decisionRungs();
 		m_needs.invalidate();
 		m_storageContainerRooms.invalidate();
-		m_sharedWork.invalidate();
+		m_craftStations.clear();
 		builderStands.clear();
 		m_claimsBuilt = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();
@@ -664,8 +555,7 @@ namespace ecs {
 			// Direct player control: skip autonomous task selection entirely. The player drives this
 			// colonist via issuePlayerMoveOrder, which sets a Moving task that the route blocks above
 			// (answers, asking again, replan-on-discovery) carry exactly like an AI route;
-			// the colonist otherwise stands and waits. Only buildDecisionTrace/selectTaskFromTrace are
-			// suppressed -- off-mesh recovery and repath still run, and VisionSystem is independent, so
+			// the colonist otherwise stands and waits. Only the decision is suppressed -- off-mesh recovery and repath still run, and VisionSystem is independent, so
 			// discovery keeps working.
 			if (world->getComponent<PlayerControlled>(entity) != nullptr) {
 				task.timeSinceEvaluation = 0.0F;
@@ -712,16 +602,15 @@ namespace ecs {
 			auto* trace = world->getComponent<DecisionTrace>(entity);
 			auto* sourceReach = world->getComponent<SourceReachMemo>(entity);
 			if (trace != nullptr && sourceReach != nullptr) {
-				// Get optional Skills component for skill bonus calculation
-				auto* skills = world->getComponent<Skills>(entity);
-
 				ensureClaimIndex();
 
 				// Build full decision trace (always, for UI updates)
-				buildDecisionTrace(entity, position, needs, memory, task, inventory, skills, *sourceReach, *trace);
+				buildDecisionTrace(entity, position, needs, memory, task, inventory, *sourceReach, *trace);
 
 				// Get the best option's (tier, score) key
 				const auto* selected = trace->getSelected();
+				// Every option a decision may select is a chain's, filed with its offer.
+				assert(selected == nullptr || selected->chainOffer < chainOffers.size());
 				settleUnstartedOrder(entity, *trace, selected);
 				uint8_t		newTier = (selected != nullptr) ? selected->tier : m_rungs.idle;
 				float		newScore = (selected != nullptr) ? selected->score : 0.0F;
@@ -732,25 +621,7 @@ namespace ecs {
 					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick. So is
 					// a wander waiting on ground still to be meshed, which takes the fresh point its option drew.
 					const bool wanderAwaitsGround = task.navState == NavState::AwaitingMesh && walksToADrawnPlace(task);
-					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && selected->chainOffer < chainOffers.size() &&
-								 chainMatches(chainOffers[selected->chainOffer], task);
-				} else if (selected != nullptr && task.isActive()) {
-					// Compare task type
-					bool sameType = (task.type == selected->taskType);
-					bool sameTarget = false;
-					if (selected->targetPosition.has_value()) {
-						// Within 0.5 m is the same target; a target moved to a stand point is the same as the
-						// target it stands beside. The world origin is a target like any other: an eater
-						// there must keep its meal, which a switch would clear.
-						const auto& selectedPos = selected->targetPosition.value();
-						sameTarget = glm::distance(task.targetPosition, selectedPos) < 0.5F ||
-									 glm::distance(task.workTarget(), selectedPos) < 0.5F;
-					}
-					// A task whose route failed is always a fresh pick. Its target holds a verdict, so it is
-					// offered again only once the verdict is forgotten (SourceReachMemo::keep), and keeping
-					// it then would leave him stopped with a stale failure and no new route request.
-					const bool failed = task.navState == NavState::CantFindWayTo;
-					isSameTask = sameType && sameTarget && !failed;
+					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && chainMatches(chainOffers[selected->chainOffer], task);
 				}
 
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
@@ -764,8 +635,11 @@ namespace ecs {
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool rootGone = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
 									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
+				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
+				const bool crafts = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
+									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					!leftColonyWork && !rootGone && !crafts && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
@@ -897,10 +771,10 @@ namespace ecs {
 					task.clear();
 					task.timeSinceEvaluation = 0.0F;
 					const bool idles = selected == nullptr || selected->tier == m_rungs.idle;
-					if (selected != nullptr && selected->chainOffer != EvaluatedOption::kNoChainOffer) {
+					if (selected != nullptr) {
 						startChainOption(entity, task, movementTarget, *selected, position, memory, handedCargo);
 					} else {
-						selectTaskFromTrace(entity, task, movementTarget, *trace, position, memory);
+						holdWithNoOption(task, movementTarget);
 						task.priorityTier = newTier; // Store the (tier, score) key for future comparisons
 						task.priority = newScore;
 						acceptClaims(entity, task);
@@ -956,13 +830,12 @@ namespace ecs {
 		const uint64_t seq = GoalTaskRegistry::Get().allocateClaimSeq();
 		task.instanceId = seq;
 		task.claimSeq = seq;
-		// A craft, or the hold with no option, takes no goods on: the suspended record goes, its cargo abandoned. Its claims
-		// are indexed under its own instance id, so they leave through the index.
+		// The hold takes no goods on: the suspended record goes, its cargo abandoned. Its claims are indexed under its own
+		// instance id, so they leave through the index.
 		if (task.suspended) {
 			m_claims.retire(task.suspended->instanceId);
 			task.abandonSuspended();
 		}
-		recordCraftSlotClaim(task);
 		m_claims.append(entity, task);
 	}
 
@@ -1039,7 +912,6 @@ namespace ecs {
 		const Memory&		  memory,
 		const Task&			  currentTask,
 		const Inventory&	  inventory,
-		const Skills*		  skills,
 		SourceReachMemo&	  sourceReach,
 		DecisionTrace&		  trace
 	) {
@@ -1077,65 +949,6 @@ namespace ecs {
 			return haveMesh ? routeEndFor(position.value, hisLabel, agentRadius, target) : std::optional<glm::vec2>(target);
 		};
 		const auto canGetTo = [&](const glm::vec2& target) { return routeEnd(target).has_value(); };
-		const ClaimExclusion self = ClaimExclusion::of(currentTask);
-		// Colony work is offered to colony members alone.
-		const bool member = isColonyMember(*world, entity);
-
-		// The craft at each station with pending work, scoring with the colonist's Crafting.
-		if (member) {
-			static const std::string kCrafting = kSkillCrafting;
-			const SkillBonus		 crafting = SkillBonus::of(skills, kCrafting);
-			for (const SharedWork::Station& station : m_sharedWork.stations(*world, m_recipeRegistry)) {
-				const EntityID	 stationEntity = station.entity;
-				const glm::vec2& stationPos = station.position;
-				// No craft at a station with nowhere to stand; its bills wait on it.
-				if (const GoalTask* craft = GoalTaskRegistry::Get().getGoalByDestination(stationEntity);
-					craft != nullptr && craft->status == GoalStatus::NowhereToStand) {
-					continue;
-				}
-
-				// Add craft option with skill bonus
-				EvaluatedOption craftOption;
-				craftOption.taskType = TaskType::Craft;
-				craftOption.needType = NeedType::Count; // N/A for crafting
-				craftOption.needValue = 100.0F;			// Not a need
-				craftOption.threshold = 0.0F;
-				craftOption.targetPosition = stationPos;
-				craftOption.distanceToTarget = glm::distance(position.value, stationPos);
-				craftOption.craftRecipeDefName = station.recipeDefName;
-				craftOption.stationEntityId = static_cast<uint64_t>(stationEntity);
-				craftOption.tiebreakId = static_cast<uint64_t>(stationEntity);
-
-				craftOption.skillLevel = crafting.level;
-				craftOption.skillBonus = crafting.bonus;
-
-				// Provisioning the materials is the gathering's work, for the craft goal's children; the Craft
-				// option is the crafting WORK, workable only once the station holds every input.
-				if (station.hasAllInputs) {
-					craftOption.status = OptionStatus::Available;
-					craftOption.reason = "Crafting {}";
-					// Another crafter on its way holds the station's slot from its Craft selection.
-					if (const auto holder = m_claims.slotHolder(
-							{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(stationEntity)}, kAnySlot, self
-						)) {
-						craftOption.status = OptionStatus::Reserved;
-						craftOption.reservedBy = holder->colonist;
-					}
-				} else {
-					craftOption.status = OptionStatus::NoSource;
-					craftOption.reason = "Crafting {} (awaiting materials)";
-				}
-				// No room on seen ground, but maybe on ground nobody has seen: the option says so, and is not taken.
-				if (const PlacedItemSystem* placed = world->tryGetSystem<PlacedItemSystem>()) {
-					if (const PlacedItemIndex::Entry* item = placed->items().find(stationEntity); item != nullptr && item->use == UseState::Unexplored) {
-						craftOption.status = OptionStatus::NoSource;
-						craftOption.reason = "Crafting {} (use area unexplored)";
-					}
-				}
-
-				trace.options.push_back(std::move(craftOption));
-			}
-		}
 		// Goal createdAt is always 0, so a goal's age is m_elapsedTime, monotonic, which is all the
 		// within-tier age term needs.
 		const OptionPriority priority{
@@ -1227,52 +1040,13 @@ namespace ecs {
 		trace.lastEvaluationTime = m_elapsedTime;
 	}
 
-	void AIDecisionSystem::selectTaskFromTrace(
-		EntityID			 entity,
-		Task&				 task,
-		MovementTarget&		 movementTarget,
-		const DecisionTrace& trace,
-		const Position&		 position,
-		const Memory&		 memory
-	) {
-		const auto* selected = trace.getSelected();
-		if (selected == nullptr) {
-			// Nothing to navigate to right now -- typically all needs are met and the navmesh isn't built yet, so
-			// the wander was withheld on purpose. Hold: stand in place with no task and movement off, deciding
-			// again at the interval, not every frame; the colonist takes the first option a decision offers once
-			// the mesh lands.
-			task.decideAtInterval = true;
-			task.reason = "Waiting for the area to settle";
-			movementTarget.active = false;
-			return;
-		}
-
-		task.type = selected->taskType;
-		task.targetPosition = selected->targetPosition.value_or(position.value);
-		task.reason = describeOption(*world, *selected);
-
-		// Copy crafting-specific fields for Craft tasks
-		if (selected->taskType == TaskType::Craft) {
-			task.craftRecipeDefName = selected->craftRecipeDefName;
-			task.targetStationId = selected->stationEntityId;
-		}
-
-		movementTarget.target = task.targetPosition;
-
-		// Check if ground fallback (already at target)
-		bool isGroundFallback = (task.targetPosition == position.value);
-		if (isGroundFallback) {
-			movementTarget.active = false;
-			task.state = TaskState::Arrived;
-			// Already at the goal: drop any stale route from a prior task.
-			if (auto* navPath = world->getComponent<NavPath>(entity)) {
-				navPath->valid = false;
-			}
-		} else {
-			movementTarget.active = true;
-			task.state = TaskState::Moving;
-			requestRoute(entity, task, position, memory, movementTarget, false);
-		}
+	void AIDecisionSystem::holdWithNoOption(Task& task, MovementTarget& movementTarget) {
+		// Nothing to navigate to right now -- typically all needs are met and the navmesh isn't built yet, so the wander
+		// was withheld on purpose. Hold: stand in place with no task and movement off, deciding again at the interval, not
+		// every frame; the colonist takes the first option a decision offers once the mesh lands.
+		task.decideAtInterval = true;
+		task.reason = "Waiting for the area to settle";
+		movementTarget.active = false;
 	}
 
 	void AIDecisionSystem::requestRoute(EntityID entity, Task& task, const Position& position, const Memory& memory,
@@ -1585,9 +1359,6 @@ namespace ecs {
 	}
 
 	std::optional<SuspendedWork> AIDecisionSystem::nextGatheringLeg(const EvaluatedOption& selected, const Task& task) const {
-		if (selected.chainOffer == EvaluatedOption::kNoChainOffer) {
-			return std::nullopt;
-		}
 		// A gathering's leg (a pile toward the root he gathers for, a cut, or the carry-in) takes the cargo of a gathering's
 		// chain, or of any work chain on its delivery (a pull past its withdraw). A site clear brings nothing toward a need,
 		// so it is never a leg.
@@ -1613,9 +1384,6 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {
-		if (option.chainOffer == EvaluatedOption::kNoChainOffer) {
-			return taskFirstActionNeedsHands(actionEntries, option.taskType);
-		}
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[option.chainOffer];
 		return actions != nullptr &&
@@ -1639,7 +1407,7 @@ namespace ecs {
 		// record, so the goods stay committed to where they were going. Called on every path that keeps
 		// them; a drop keeps none, and the pile it leaves is an ordinary source with no claims.
 		const auto keepGoods = [&]() {
-			const bool keeps = selected.chainOffer != EvaluatedOption::kNoChainOffer && keepsSuspendedWork(chainOffers[selected.chainOffer]);
+			const bool keeps = keepsSuspendedWork(chainOffers[selected.chainOffer]);
 			if (!keeps) {
 				return;
 			}
@@ -1658,7 +1426,7 @@ namespace ecs {
 		};
 
 		// A carry-in delivers what the colonist holds, so it needs no free hands: the goods ride along to it.
-		const bool carriesIn = selected.chainOffer != EvaluatedOption::kNoChainOffer && chainOffers[selected.chainOffer].carriesIn;
+		const bool carriesIn = chainOffers[selected.chainOffer].carriesIn;
 		if (carriesIn || !needsFreeHands(entity, selected)) {
 			keepGoods();
 			return;
@@ -1765,12 +1533,11 @@ namespace ecs {
 		}
 		// The placement of the thing he carries keeps it.
 		const uint64_t carried = *inventory.carryingPackagedEntity;
-		if (selected.chainOffer != EvaluatedOption::kNoChainOffer &&
-			chainOffers[selected.chainOffer].target.entity == static_cast<EntityID>(carried)) {
+		if (chainOffers[selected.chainOffer].target.entity == static_cast<EntityID>(carried)) {
 			return;
 		}
 		// Sleep and other hands-free needs keep it, and the placement resumes after.
-		const bool servesNeed = selected.chainOffer != EvaluatedOption::kNoChainOffer && chainOffers[selected.chainOffer].needs != 0;
+		const bool servesNeed = chainOffers[selected.chainOffer].needs != 0;
 		if (servesNeed && !needsFreeHands(entity, selected)) {
 			return;
 		}
@@ -1819,7 +1586,6 @@ namespace ecs {
 
 	void AIDecisionSystem::storageContainerChanged(EntityID container) {
 		m_storageContainerRooms.refresh(*world, m_registry, container);
-		m_sharedWork.storageContainerChanged();
 		if (const GoalTask* root = GoalTaskRegistry::Get().getGoalByDestination(container)) {
 			m_needs.refresh(*world, root->id);
 		}

@@ -4,6 +4,7 @@
 #include "../World.h"
 #include "Appearance.h"
 #include "Colonist.h"
+#include "WorkQueue.h"
 
 #include "assets/AssetRegistry.h"
 #include "assets/RecipeRegistry.h"
@@ -109,18 +110,7 @@ namespace ecs {
 		}
 
 		std::string describeBase(const World& world, const EvaluatedOption& option) {
-			const auto& registry = assets::AssetRegistry::Get();
-			switch (option.taskType) {
-				case TaskType::Craft: {
-					const std::string label = assets::RecipeRegistry::Get().labelOf(option.craftRecipeDefName);
-					return std::vformat(option.reason, std::make_format_args(label));
-				}
-				case TaskType::None:
-					break;
-				case TaskType::Chain:
-					return describeChain(world, registry, option);
-			}
-			return option.reason;
+			return option.taskType == TaskType::Chain ? describeChain(world, assets::AssetRegistry::Get(), option) : std::string(option.reason);
 		}
 
 	} // namespace
@@ -139,7 +129,13 @@ namespace ecs {
 				return source();
 			}
 			const GoalTask* goal = names.goalId != 0 ? GoalTaskRegistry::Get().getGoal(names.goalId) : nullptr;
-			const auto*		appearance = goal != nullptr ? world.getComponent<Appearance>(goal->destinationEntity) : nullptr;
+			// What a craft works on is its station's current job, by its recipe's label.
+			if (goal != nullptr && goal->type == GoalType::Craft) {
+				const auto*		   queue = world.getComponent<WorkQueue>(goal->destinationEntity);
+				const CraftingJob* job = queue != nullptr ? queue->getNextJob() : nullptr;
+				return job != nullptr ? assets::RecipeRegistry::Get().labelOf(job->recipeDefName) : std::string("item");
+			}
+			const auto* appearance = goal != nullptr ? world.getComponent<Appearance>(goal->destinationEntity) : nullptr;
 			return appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item");
 		};
 		// One pass, left to right: a name put in is never read for a placeholder again.
@@ -174,7 +170,7 @@ namespace ecs {
 		const bool needNamesHolder = option.taskType == TaskType::Chain && option.needsServed > 0;
 		if (option.status == OptionStatus::Reserved && !needNamesHolder) {
 			const std::string holder = holderName(world, option);
-			text += option.taskType == TaskType::Craft ? std::format(" (station in use by {})", holder) : std::format(" (reserved by {})", holder);
+			text += option.stationInUse ? std::format(" (station in use by {})", holder) : std::format(" (reserved by {})", holder);
 		}
 		return text;
 	}

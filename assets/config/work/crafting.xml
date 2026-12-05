@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Making a station's current job: worked standing at the station once its store holds every input of the job, which the
+  gathering brings in for the craft goal's children. The crafter holds the station's one slot from his choice to the
+  craft's end, so two colonists never walk to one station. The craft takes the job's work amount at a fixed rate and
+  is not interrupted once it starts. See /docs/technical/queries-and-chains.md (The craft and its carry-ins).
+-->
+<colonyWork>
+  <work id="craft" goal="craft" category="crafting" rung="committed_work" skill="Crafting" ages="false"
+        label="Crafting {}" awaiting="Crafting {} (awaiting materials)" unexplored="Crafting {} (use area unexplored)"
+        card="Crafting">
+    <chain id="craft_at_station"/>
+  </work>
+
+  <chain id="craft_at_station">
+    <go to="destination"/>
+    <do action="craft" claims="slot"/>
+  </chain>
+</colonyWork>

@@ -172,6 +172,20 @@ ChainTarget destinationAt(EntityID entity, glm::vec2 at) {
 	return destination;
 }
 
+/// `action`, built as a chain's `do` builds it, run on `colonist` in the place of the shipped chain `chain`'s `do` at
+/// `step`: the chain started there, its action the one given.
+void runAsDo(World& world, ecs::testing::WiredChains& chains, EntityID colonist, std::string_view chain, uint8_t step, Action action) {
+	wireShippedChains(world, chains);
+	ASSERT_EQ(ecs::testing::startChainAt(world, ecs::testing::shippedEntries(), colonist, chain, step), ChainRun::Running);
+	*world.getComponent<Action>(colonist) = std::move(action);
+}
+
+/// The shipped craft started on `colonist`, standing at `station`, as the decision's craft option starts it: its action
+/// starts at the next update.
+ChainRun startCraft(World& world, ecs::testing::WiredChains& chains, EntityID colonist, EntityID station) {
+	return startShippedWork(world, chains, colonist, "craft", {.destination = destinationAt(station, world.getComponent<Position>(station)->value)});
+}
+
 /// The task walks its chain's goods to the destination: its outermost chain is at its `go to="destination"`, past any
 /// take.
 bool walksToDestination(const Task& task) {
@@ -2089,17 +2103,11 @@ class FellingTest : public ::testing::Test {
 		return entity;
 	}
 
-	// Drive a pre-built destructive two-hand Harvest of `yield` Wood to completion, on a task that runs whatever action
-	// it holds.
+	// Drive a pre-built destructive two-hand Harvest of `yield` Wood to completion, run as the cut's `do` runs it.
 	void fell(EntityID colonist, uint32_t yield) {
-		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::Craft;
-		task->state = TaskState::Arrived;
-		task->targetPosition = {1.0F, 1.0F};
-
-		auto* action = world->getComponent<Action>(colonist);
-		*action = shippedTake("harvest", "Wood", yield, {1.0F, 1.0F}, "Flora_TreeOak", /*destroySource=*/true);
-		action->duration = 1.0F;
+		Action harvest = shippedTake("harvest", "Wood", yield, {1.0F, 1.0F}, "Flora_TreeOak", /*destroySource=*/true);
+		harvest.duration = 1.0F;
+		runAsDo(*world, placing, colonist, "cut_and_carry_in", 1, std::move(harvest));
 
 		world->update(0.1F); // start
 		world->update(2.0F); // complete (duration 1s)
@@ -2508,13 +2516,7 @@ class LoosePileHaulTest : public ::testing::Test {
 	// cap is what binds (the storage-haul / take-what-you-can-carry case). A metered craft fetch
 	// would instead pass its exact remaining need here.
 	void pickUpPile(EntityID colonist, glm::vec2 pilePos) {
-		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::Craft; // a task that runs whatever action it holds
-		task->state = TaskState::Arrived;
-		task->targetPosition = pilePos;
-
-		auto* action = world->getComponent<Action>(colonist);
-		*action = shippedTake("pickup", "Wood", UINT32_MAX, pilePos, "Wood", /*destroySource=*/true);
+		runAsDo(*world, chains, colonist, "pick_up_for_goal", 1, shippedTake("pickup", "Wood", UINT32_MAX, pilePos, "Wood", /*destroySource=*/true));
 
 		world->update(0.1F); // start
 		world->update(1.0F); // complete (Pickup duration 0.5s)
@@ -2565,11 +2567,7 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	EXPECT_EQ(pickupUnitsThatFit(*pullerInventory, registry, "Wood", carriedCargoMassKg(*pullerInventory, registry)), kArmful)
 		<< "the gate offers the pull";
 
-	auto* task = world->getComponent<Task>(puller);
-	task->type = TaskType::Craft; // a task that runs whatever action it holds
-	task->state = TaskState::Arrived;
-	task->targetPosition = containerPos;
-	*world->getComponent<Action>(puller) = shippedWithdraw("Wood", UINT32_MAX, container, containerPos);
+	runAsDo(*world, chains, puller, "withdraw_for_goal", 1, shippedWithdraw("Wood", UINT32_MAX, container, containerPos));
 	world->update(0.1F);
 	world->update(1.0F);
 	EXPECT_EQ(handHeldQuantity(*pullerInventory, "Wood"), kArmful) << "the Withdraw lifts the armful the gate promised";
@@ -2802,7 +2800,14 @@ class HandMaterialActionTest : public ::testing::Test {
 		inventory.rightHand = ItemStack{"Wood", count};
 	}
 
-	std::unique_ptr<World> world;
+	// The shipped deposit of `quantity` Wood into `storage` at the colonist's feet, run as a carry-in's `do` runs it.
+	void deposit(EntityID colonist, uint32_t quantity, uint64_t storage) {
+		runAsDo(*world, chains, colonist, "carry_in", 1, shippedDeposit("Wood", quantity, storage, {0.0F, 0.0F}));
+	}
+
+	/// The shipped chains, wired into the actions by the first chain a test starts; kept past the world.
+	ecs::testing::WiredChains chains;
+	std::unique_ptr<World>	  world;
 };
 
 // 14-Wood armful deposited into a single-slot storage already holding 32 Wood (Wood's stack
@@ -2821,13 +2826,7 @@ TEST_F(HandMaterialActionTest, DepositFromHandsBouncesStorageFullRemainderToBoth
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 14);
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->targetPosition = {0.0F, 0.0F};
-
-	auto* action = world->getComponent<Action>(colonist);
-	*action = shippedDeposit("Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
+	deposit(colonist, 14, static_cast<uint64_t>(storage));
 
 	world->update(0.1F); // start
 	world->update(2.0F); // complete (deposit duration 1s)
@@ -2863,11 +2862,7 @@ TEST_F(HandMaterialActionTest, DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFin
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 14);
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->targetPosition = {0.0F, 0.0F};
-	*world->getComponent<Action>(colonist) = shippedDeposit("Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
+	deposit(colonist, 14, static_cast<uint64_t>(storage));
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -2892,13 +2887,7 @@ TEST_F(HandMaterialActionTest, DepositFromHandsToMissingStorageReturnsAllToBothH
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 14);
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->targetPosition = {0.0F, 0.0F};
-
-	auto* action = world->getComponent<Action>(colonist);
-	*action = shippedDeposit("Wood", 14, kMissingStorage, {0.0F, 0.0F});
+	deposit(colonist, 14, kMissingStorage);
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -2940,13 +2929,7 @@ TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndBouncesOver
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 14);
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->targetPosition = {0.0F, 0.0F};
-
-	auto* action = world->getComponent<Action>(colonist);
-	*action = shippedDeposit("Wood", 14, static_cast<uint64_t>(buildSite), {0.0F, 0.0F});
+	deposit(colonist, 14, static_cast<uint64_t>(buildSite));
 
 	world->update(0.1F); // start
 	world->update(2.0F); // complete (deposit duration 1s)
@@ -2993,13 +2976,7 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 50); // 50 Wood in hands (more than one 40-stack)
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->targetPosition = {0.0F, 0.0F};
-
-	auto* action = world->getComponent<Action>(colonist);
-	*action = shippedDeposit("Wood", 50, static_cast<uint64_t>(storage), {0.0F, 0.0F});
+	deposit(colonist, 50, static_cast<uint64_t>(storage));
 
 	world->update(0.1F); // start
 	world->update(2.0F); // complete (deposit duration 1s)
@@ -3026,13 +3003,7 @@ TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 14);
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->targetPosition = {0.0F, 0.0F};
-
-	auto* action = world->getComponent<Action>(colonist);
-	*action = shippedDeposit("Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
+	deposit(colonist, 14, static_cast<uint64_t>(storage));
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -3072,13 +3043,8 @@ TEST_F(HandMaterialActionTest, CraftConsumesWoodFromStationStoreAndProducesOutpu
 	auto* inventory = world->getComponent<Inventory>(colonist);
 
 	const auto craftOne = [&] {
-		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::Craft;
-		task->state = TaskState::Arrived;
-		task->craftRecipeDefName = "Recipe_Plank";
-		task->targetStationId = static_cast<uint64_t>(station);
-		task->targetPosition = {0.0F, 0.0F};
-		world->update(0.1F); // startCraftAction builds the Craft action (readiness gate sees station Wood)
+		ASSERT_EQ(startCraft(*world, chains, colonist, station), ChainRun::Running);
+		world->update(0.1F); // the craft's `do` builds the craft action (readiness gate sees station Wood)
 	};
 
 	craftOne();
@@ -3129,23 +3095,15 @@ TEST_F(HandMaterialActionTest, CraftWhoseRecipeListsAnItemTwiceNeedsTheTotal) {
 	stationInv.addItem("Wood", 3);
 	world->addComponent<Inventory>(station, stationInv);
 
-	auto  colonist = createColonist({0.0F, 0.0F});
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->craftRecipeDefName = "Recipe_Plank";
-	task->targetStationId = static_cast<uint64_t>(station);
-	task->targetPosition = {0.0F, 0.0F};
+	auto colonist = createColonist({0.0F, 0.0F});
+	startCraft(*world, chains, colonist, station);
 	world->update(0.1F);
 	EXPECT_FALSE(world->getComponent<Action>(colonist)->hasCraftingEffect()) << "3 Wood is short of the 4 the two lines total";
+	EXPECT_FALSE(world->getComponent<Task>(colonist)->isActive()) << "a craft with nothing to make ends";
+	EXPECT_FALSE(world->getComponent<Task>(colonist)->decideAtInterval) << "with no refusal: he decides again at once";
 
 	world->getComponent<Inventory>(station)->addItem("Wood", 1);
-	task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->craftRecipeDefName = "Recipe_Plank";
-	task->targetStationId = static_cast<uint64_t>(station);
-	task->targetPosition = {0.0F, 0.0F};
+	startCraft(*world, chains, colonist, station);
 	world->update(0.1F);
 	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftingEffect());
 	world->getComponent<Inventory>(station)->removeItem("Wood", 1);
@@ -3179,13 +3137,8 @@ TEST_F(HandMaterialActionTest, CraftWhoseInputsLeftTheStationMakesNothing) {
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 
-	auto  colonist = createColonist({0.0F, 0.0F});
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->craftRecipeDefName = "Recipe_Plank";
-	task->targetStationId = static_cast<uint64_t>(station);
-	task->targetPosition = {0.0F, 0.0F};
+	auto colonist = createColonist({0.0F, 0.0F});
+	startCraft(*world, chains, colonist, station);
 	world->update(0.1F);
 	ASSERT_TRUE(world->getComponent<Action>(colonist)->hasCraftingEffect());
 
@@ -3240,7 +3193,7 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	const glm::vec2 stationPos{3.0F, 7.0F};
 	EntityID station = world->createEntity();
 	world->addComponent<Position>(station, Position{stationPos});
-	world->addComponent<WorkQueue>(station, WorkQueue{});
+	world->addComponent<WorkQueue>(station).addJob("StorageBox", 1);
 	auto stationInv = Inventory::createForStorage();
 	stationInv.addItem("Wood", 10);
 	world->addComponent<Inventory>(station, stationInv);
@@ -3248,14 +3201,9 @@ TEST_F(HandMaterialActionTest, CraftFurnitureOutputLeavesHandsEmptyAndFiresSpawn
 	auto  colonist = createColonist(stationPos);
 	auto* inventory = world->getComponent<Inventory>(colonist);
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->craftRecipeDefName = "StorageBox";
-	task->targetStationId = static_cast<uint64_t>(station);
-	task->targetPosition = stationPos;
+	startCraft(*world, chains, colonist, station);
 
-	world->update(0.1F); // startCraftAction
+	world->update(0.1F); // the craft's `do` starts it
 	world->update(1.0F); // complete the 0.5s craft
 
 	// The storage container is NOT in the colonist's inventory -- it went out packaged via the callback.
@@ -3308,7 +3256,7 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 
 	EntityID station = world->createEntity();
 	world->addComponent<Position>(station, Position{{0.0F, 0.0F}});
-	world->addComponent<WorkQueue>(station, WorkQueue{});
+	world->addComponent<WorkQueue>(station).addJob("Recipe_AxePrimitive", 1);
 	auto stationInv = Inventory::createForStorage();
 	stationInv.addItem("Wood", 10);
 	world->addComponent<Inventory>(station, stationInv);
@@ -3316,12 +3264,7 @@ TEST_F(HandMaterialActionTest, CraftToolOutputStillRoutesToColonistInventory) {
 	auto  colonist = createColonist({0.0F, 0.0F});
 	auto* inventory = world->getComponent<Inventory>(colonist);
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Craft;
-	task->state = TaskState::Arrived;
-	task->craftRecipeDefName = "Recipe_AxePrimitive";
-	task->targetStationId = static_cast<uint64_t>(station);
-	task->targetPosition = {0.0F, 0.0F};
+	startCraft(*world, chains, colonist, station);
 
 	world->update(0.1F);
 	world->update(1.0F);

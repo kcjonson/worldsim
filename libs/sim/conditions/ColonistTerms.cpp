@@ -14,11 +14,8 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/TraitRegistry.h>
-#include <assets/WorkConfig.h>
 
 #include <algorithm>
-#include <cctype>
-#include <limits>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -28,18 +25,6 @@ namespace conditions {
 	namespace {
 
 		using AttributeMember = float ecs::Attributes::*;
-
-		/// One bit per TaskType: the task types a current_task() name stands for.
-		using TaskMask = uint16_t;
-		static_assert(
-			static_cast<unsigned>(ecs::TaskType::Chain) < std::numeric_limits<TaskMask>::digits,
-			"TaskMask has a bit for every TaskType"
-		);
-		// Every task type but Chain has a name: a running chain matches no task type name.
-		static_assert(
-			assets::kTaskTypeNames.size() + 1 == static_cast<std::size_t>(ecs::TaskType::Chain),
-			"a name for every TaskType but Chain"
-		);
 
 		/// The engine's names for `term`'s first parameter, added to its symbol set and bound to their values.
 		/// The set is owned (assets::kOwnedSymbolSets), so these are all the names it holds.
@@ -73,18 +58,6 @@ namespace conditions {
 				attributes.emplace_back(std::string(field.id), field.value);
 			}
 			return attributes;
-		}
-
-		TaskMask maskOf(ecs::TaskType type) {
-			return static_cast<TaskMask>(1U << static_cast<unsigned>(type));
-		}
-
-		std::vector<std::pair<std::string, TaskMask>> engineTaskTypes() {
-			std::vector<std::pair<std::string, TaskMask>> types;
-			for (std::size_t index = 0; index < assets::kTaskTypeNames.size(); ++index) {
-				types.emplace_back(conditionName(assets::kTaskTypeNames[index]), maskOf(static_cast<ecs::TaskType>(index + 1)));
-			}
-			return types;
 		}
 
 		void record(std::vector<std::string>& errors, std::optional<std::string> refused) {
@@ -148,21 +121,17 @@ namespace conditions {
 			}));
 		}
 
-		/// What a current_task() name stands for: task types, and chains of the behavior library by index (sorted). A
-		/// running chain matches by its chain id, never by a task type name.
+		/// What a current_task() name stands for: chains of the behavior library by index (sorted), matched by a running
+		/// chain's id.
 		struct TaskKinds {
-			TaskMask			  mask = 0;
 			std::vector<uint32_t> chains;
 
 			[[nodiscard]] bool matches(const ecs::Task& task) const {
-				if (task.type == ecs::TaskType::Chain) {
-					return task.chain.active() && std::ranges::binary_search(chains, task.chain.frames[0].chain.index);
-				}
-				return (mask & maskOf(task.type)) != 0;
+				return task.type == ecs::TaskType::Chain && task.chain.active() && std::ranges::binary_search(chains, task.chain.frames[0].chain.index);
 			}
 		};
 
-		/// Each task group's kinds, from the engine task types and the chain ids it names; mistakes in a group are errors.
+		/// Each task group's kinds, from the chain ids it names; mistakes in a group are errors.
 		std::vector<std::pair<std::string, TaskKinds>> taskGroups(
 			const assets::ConditionConfig&						  config,
 			const std::vector<std::pair<std::string, TaskKinds>>& named,
@@ -172,7 +141,7 @@ namespace conditions {
 			for (const assets::ConditionTaskGroupDef& group : config.taskGroups) {
 				const std::string where = "task group '" + group.name + "'";
 				if (const auto taken = std::ranges::find(named, group.name, &std::pair<std::string, TaskKinds>::first); taken != named.end()) {
-					errors.push_back(where + (taken->second.chains.empty() ? ": its name is already a task type" : ": its name is already a chain"));
+					errors.push_back(where + ": its name is already a chain");
 					continue;
 				}
 				TaskKinds kinds;
@@ -182,7 +151,6 @@ namespace conditions {
 						errors.push_back(where + ": the sim has no task type '" + task + "'");
 						continue;
 					}
-					kinds.mask |= found->second.mask;
 					kinds.chains.insert(kinds.chains.end(), found->second.chains.begin(), found->second.chains.end());
 				}
 				std::ranges::sort(kinds.chains);
@@ -198,11 +166,8 @@ namespace conditions {
 			std::vector<std::string>&	   errors
 		) {
 			std::vector<std::pair<std::string, TaskKinds>> names;
-			for (const auto& [name, mask] : engineTaskTypes()) {
-				names.emplace_back(name, TaskKinds{.mask = mask, .chains = {}});
-			}
 			for (std::size_t chain = 0; chain < chainIds.size(); ++chain) {
-				names.emplace_back(chainIds[chain], TaskKinds{.mask = 0, .chains = {static_cast<uint32_t>(chain)}});
+				names.emplace_back(chainIds[chain], TaskKinds{.chains = {static_cast<uint32_t>(chain)}});
 			}
 			std::vector<std::pair<std::string, TaskKinds>> groups = taskGroups(config, names, errors);
 			names.insert(names.end(), std::make_move_iterator(groups.begin()), std::make_move_iterator(groups.end()));
@@ -218,21 +183,12 @@ namespace conditions {
 		}
 
 		/// A craft is under way while the colonist works its recipe at the station, and while he harvests or
-		/// hauls inputs for a craft goal.
+		/// hauls inputs for a craft goal: a chain whose root goal is a craft.
 		bool isMidCraft(const ecs::Task& task) {
-			const auto servesCraft = [](uint64_t goalId) {
-				const ecs::GoalTaskRegistry& goals = ecs::GoalTaskRegistry::Get();
-				const ecs::GoalTask*		 root = goalId == 0 ? nullptr : goals.getGoal(goals.rootOf(goalId));
-				return root != nullptr && root->type == ecs::GoalType::Craft;
-			};
-			switch (task.type) {
-				case ecs::TaskType::Craft:
-					return !task.craftRecipeDefName.empty();
-				case ecs::TaskType::Chain:
-					return servesCraft(task.chain.goal.rootGoalId);
-				default:
-					return false;
-			}
+			const ecs::GoalTaskRegistry& goals = ecs::GoalTaskRegistry::Get();
+			const uint64_t				 goalId = task.type == ecs::TaskType::Chain ? task.chain.goal.rootGoalId : 0U;
+			const ecs::GoalTask*		 root = goalId == 0 ? nullptr : goals.getGoal(goals.rootOf(goalId));
+			return root != nullptr && root->type == ecs::GoalType::Craft;
 		}
 
 		void provideMidCraft(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
@@ -258,20 +214,6 @@ namespace conditions {
 		}
 
 	} // namespace
-
-	std::string conditionName(std::string_view engineName) {
-		std::string name;
-		for (const char character : engineName) {
-			const bool upper = std::isupper(static_cast<unsigned char>(character)) != 0;
-			if ((character == ' ' || upper) && !name.empty() && name.back() != '_') {
-				name += '_';
-			}
-			if (character != ' ') {
-				name += static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-			}
-		}
-		return name;
-	}
 
 	void provideColonistTerms(
 		ConditionVocabulary&		   vocabulary,

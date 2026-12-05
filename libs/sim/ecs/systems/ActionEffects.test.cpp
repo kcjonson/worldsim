@@ -4,6 +4,7 @@
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
+#include "ChainWiring.test.h"
 
 #include "../InventoryMass.h"
 #include "../ShippedConfig.test.h"
@@ -171,22 +172,24 @@ namespace ecs::test {
 				return entity;
 			}
 
-			/// Start `action` on `colonist`, who has arrived where he works, on a task the actions advance where he stands
-			/// and end when it completes.
+			/// Start `action` on `colonist`, who has arrived where he works, as a chain's last `do` runs it: advanced where he
+			/// stands, and its task ended when it completes.
 			void start(EntityID colonist, const Action& action) {
-				auto* task = world->getComponent<Task>(colonist);
-				task->type = TaskType::Craft;
-				task->state = TaskState::Arrived;
-				task->targetPosition = world->getComponent<Position>(colonist)->value;
+				if (chains.evaluator == nullptr) {
+					chains = ecs::testing::WiredChains::of(
+						ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+					);
+					ASSERT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+					ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
+				}
+				ASSERT_EQ(ecs::testing::startChainAt(*world, ecs::testing::shippedEntries(), colonist, "carry_in", 1), ChainRun::Running);
 				*world->getComponent<Action>(colonist) = action;
 			}
 
 			/// Take control of `colonist`, as the player does: the real path that abandons a task and its action.
 			void takeControl(EntityID colonist) {
 				if (ai == nullptr) {
-					ai = &world->registerSystem<AIDecisionSystem>(
-						assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 42U
-					);
+					ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
 				}
 				ai->enterControl(colonist);
 			}
@@ -203,6 +206,8 @@ namespace ecs::test {
 			std::optional<ecs::testing::SyntheticEntries> entries;
 			assets::EntryLibrary					   library;
 			std::vector<std::unique_ptr<ActionValues>> resolvedValues;
+			/// The shipped chains, wired into the actions by the first action a test starts; kept past the world.
+			ecs::testing::WiredChains				   chains;
 			std::unique_ptr<World>					   world;
 			ActionSystem*							   actionSystem = nullptr;
 			AIDecisionSystem*						   ai = nullptr;
@@ -520,7 +525,7 @@ namespace ecs::test {
 		world->addComponent<Inventory>(station, std::move(store));
 
 		const auto crafting = [&](const ActionValues& values) {
-			Action action = Action::fromEntry(ActionType::Craft, values);
+			Action action = Action::fromEntry(ActionType::Chain, values);
 			action.duration = 1.0F;
 			CraftingEffect craft;
 			craft.recipeDefName = "Recipe_Test";

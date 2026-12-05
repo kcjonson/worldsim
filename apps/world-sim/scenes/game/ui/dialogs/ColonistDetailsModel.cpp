@@ -6,7 +6,6 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/MoodConfig.h>
-#include <assets/RecipeRegistry.h>
 #include <cassert>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Inventory.h>
@@ -211,9 +210,6 @@ namespace world_sim {
 						std::string dest;
 						std::string wholeText;
 						switch (task->type) {
-							case ecs::TaskType::Craft:
-								dest = "crafting station";
-								break;
 							case ecs::TaskType::Chain:
 								// A chain serving no need reads as the decision named it, as it does at its spot.
 								if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
@@ -235,9 +231,6 @@ namespace world_sim {
 			} else {
 				// Not moving (Pending/Arrived or non-nav tasks)
 				switch (task->type) {
-					case ecs::TaskType::Craft:
-						bioData.currentTask = "Crafting " + assets::RecipeRegistry::Get().labelOf(task->craftRecipeDefName);
-						break;
 					case ecs::TaskType::Chain:
 						// A need chain by the need it serves, an order by its label; any other, the option it was started
 						// from, as the decision named it.

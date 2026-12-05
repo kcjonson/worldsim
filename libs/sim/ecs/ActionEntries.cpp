@@ -11,33 +11,12 @@ namespace ecs {
 
 	namespace {
 
-		/// The one effect besides `<restore>` an action's factory performs, required exactly once.
+		/// The effect besides `<restore>` and `<spawn>` a row performs, which can take nothing (all but `<work>`).
 		enum class Performs : uint8_t { Nothing, Consume, Take, Put, Craft, Install, Work };
 
 		using assets::ActionDuration;
-		using assets::ActionTarget;
 		using assets::CapabilityType;
 		using assets::Pays;
-
-		/// Everything a factory reads from its entry, the only shape its entry may have.
-		struct Expected {
-			std::string_view			id;
-			std::string_view			factory;
-			std::string_view			file;
-			FactoryAction				action = FactoryAction::Count;
-			ActionDuration				duration = ActionDuration::Seconds;
-			std::optional<ActionTarget> on;
-			Performs					performs = Performs::Nothing;
-		};
-
-		constexpr std::array<Expected, static_cast<std::size_t>(FactoryAction::Count)> kExpected = {{
-			{.id = "craft",
-			 .factory = "Craft",
-			 .file = "actions/making.xml",
-			 .action = FactoryAction::Craft,
-			 .duration = ActionDuration::FromJob,
-			 .performs = Performs::Craft},
-		}};
 
 		constexpr std::size_t factIndex(std::string_view name) {
 			for (std::size_t index = 0; index < assets::kFacts.size(); ++index) {
@@ -63,56 +42,6 @@ namespace ecs {
 		[[nodiscard]] std::string_view shortOf(std::string_view id) {
 			const std::size_t slash = id.rfind('/');
 			return slash == std::string_view::npos ? id : id.substr(slash + 1);
-		}
-
-		[[nodiscard]] std::string targetName(const ActionTarget& target) {
-			switch (target.kind) {
-				case ActionTarget::Kind::LooseItem:
-					return "loose_item";
-				case ActionTarget::Kind::Packaged:
-					return "packaged";
-				case ActionTarget::Kind::Capability:
-					break;
-			}
-			return assets::capabilityName(target.capability);
-		}
-
-		[[nodiscard]] bool sameTarget(const ActionTarget& left, const ActionTarget& right) {
-			return left.kind == right.kind && (left.kind != ActionTarget::Kind::Capability || left.capability == right.capability);
-		}
-
-		[[nodiscard]] const char* durationName(ActionDuration duration) {
-			switch (duration) {
-				case ActionDuration::Seconds:
-					return "a fixed duration (seconds)";
-				case ActionDuration::FromDurability:
-					return "a duration from the target's durability (workFrom=\"durability\")";
-				case ActionDuration::FromJob:
-					return "a duration from the job's work amount (workFrom=\"job\")";
-				case ActionDuration::OpenEnded:
-					break;
-			}
-			return "no duration, running until its <work> reaches its bound";
-		}
-
-		[[nodiscard]] const char* performedElement(Performs performs) {
-			switch (performs) {
-				case Performs::Consume:
-					return "consume";
-				case Performs::Take:
-					return "take";
-				case Performs::Put:
-					return "put";
-				case Performs::Craft:
-					return "craft";
-				case Performs::Install:
-					return "install";
-				case Performs::Work:
-					return "work";
-				case Performs::Nothing:
-					break;
-			}
-			return "";
 		}
 
 		[[nodiscard]] Performs performedBy(const assets::EffectRow& row) {
@@ -257,9 +186,30 @@ namespace ecs {
 			}
 		}
 
-		/// The engine refuses the entry's paying along: it is fixed-duration and has a row that can take nothing.
-		[[nodiscard]] bool engineRefusesAlong(const assets::ActionEntry& entry) {
-			return entry.duration != ActionDuration::OpenEnded && entry.pays == Pays::Along && std::ranges::any_of(entry.effects, canFail);
+		/// A craft makes its station's job and nothing else: it is not sleep, its station is its chain's, and it has no
+		/// other effect. Its paying along the engine refuses already, since its `<craft>` can take nothing.
+		void checkCraftShape(const assets::ActionEntry& entry, const std::string& where, std::vector<std::string>& errors) {
+			if (entry.asleep) {
+				errors.push_back(where + " asleep must be left out; the sim's Craft action is not sleep");
+			}
+			if (entry.on) {
+				errors.push_back(where + " on must be left out; the sim's Craft action is chosen by no target");
+			}
+			bool paying = false;
+			for (std::size_t index = 0; index < entry.effects.size(); ++index) {
+				const assets::EffectRow& row = entry.effects[index];
+				const std::string effect = where + " effect " + std::to_string(index + 1) + " <" + kEffectElements[row.index()] + ">";
+				// A row that can take nothing written after a restore or spawn, and a damage, are the engine's errors to report.
+				const bool engineRefusesOrder = canFail(row) && paying;
+				const bool pays = std::holds_alternative<assets::RestoreEffect>(row) || std::holds_alternative<assets::SpawnEffect>(row);
+				paying = paying || pays;
+				if (std::holds_alternative<assets::DamageEffect>(row)) {
+					continue;
+				}
+				if (pays || (performedBy(row) != Performs::Craft && !engineRefusesOrder)) {
+					errors.push_back(effect + " is not an effect the sim's Craft action performs");
+				}
+			}
 		}
 
 		/// The engine's rules for one action entry.
@@ -268,8 +218,15 @@ namespace ecs {
 			const bool				   fixedAlong = entry.duration != ActionDuration::OpenEnded && entry.pays == Pays::Along;
 			const char*				   paying = nullptr;
 			std::size_t				   bounds = 0;
+			std::size_t				   crafts = 0;
 			bool					   fromNutrition = false;
 			std::optional<std::string> countedConsume;
+			// A craft makes the station's current job, so its time is that job's work amount.
+			const bool makesJob =
+				std::ranges::any_of(entry.effects, [](const assets::EffectRow& row) { return std::holds_alternative<assets::CraftEffect>(row); });
+			if (makesJob && entry.duration != ActionDuration::FromJob) {
+				errors.push_back(where + " takes a duration from the job's work amount (workFrom=\"job\") in the sim's Craft action");
+			}
 			for (std::size_t index = 0; index < entry.effects.size(); ++index) {
 				const assets::EffectRow& row = entry.effects[index];
 				const char*				 element = kEffectElements[row.index()];
@@ -314,6 +271,9 @@ namespace ecs {
 					} else if (consume->count != 1) {
 						countedConsume = effect;
 					}
+				} else if (std::holds_alternative<assets::CraftEffect>(row) && ++crafts > 1) {
+					// One craft makes one unit of the job.
+					errors.push_back(effect + " is a second <craft>; the sim's Craft action performs one");
 				}
 				if (const std::optional<EffectRow> resolved = resolveRow(row);
 					resolved && boundOf(*resolved) != ActionBound::None && ++bounds > 1) {
@@ -323,101 +283,10 @@ namespace ecs {
 			if (fromNutrition && countedConsume) {
 				errors.push_back(*countedConsume + " count must be 1; a restore from nutrition credits one unit's");
 			}
+			if (makesJob) {
+				checkCraftShape(entry, where, errors);
+			}
 		}
-
-		/// The factories' shapes, a layer over the engine's rules: what those refuse is not refused again here.
-		class Resolver {
-		  public:
-			Resolver(const assets::EntryLibrary& newLibrary, std::vector<std::string>& newErrors)
-				: library(newLibrary),
-				  errors(newErrors) {}
-
-			/// The factory's entry, checked against its shape; none when it is missing or an action group.
-			assets::EntryHandle<assets::ActionEntry> check(const Expected& expected) {
-				const assets::EntryHandle<assets::ActionEntry> handle = library.findAction(expected.id);
-				if (!handle.valid()) {
-					errors.push_back(
-						"action \"" + std::string(expected.id) + "\" is missing; the sim's " + std::string(expected.factory) +
-						" action reads it from " + std::string(expected.file)
-					);
-					return {};
-				}
-				const assets::ActionEntry& entry = library.actions[handle.index];
-				factory = expected.factory;
-				where = whereOf(entry);
-				if (entry.group) {
-					refuse("is an action group; the sim's " + factory + " action reads one action");
-					return {};
-				}
-				readEntry(entry, expected);
-				readEffects(entry, expected);
-				return handle;
-			}
-
-		  private:
-			void refuse(const std::string& problem) { errors.push_back(where + " " + problem); }
-
-			void readEntry(const assets::ActionEntry& entry, const Expected& expected) {
-				if (entry.duration != expected.duration) {
-					// An open-ended entry pays along by definition; the duration is the one fault.
-					refuse("takes " + std::string(durationName(expected.duration)) + " in the sim's " + factory + " action");
-				} else if (entry.pays != Pays::End && !engineRefusesAlong(entry)) {
-					refuse("pays must be end; the sim's " + factory + " action pays when it completes");
-				}
-				if (entry.asleep) {
-					refuse("asleep must be left out; the sim's " + factory + " action is not sleep");
-				}
-				if (expected.on && (!entry.on || !sameTarget(*entry.on, *expected.on))) {
-					refuse("on must be " + targetName(*expected.on) + ", what the sim's " + factory + " action works on");
-				} else if (!expected.on && entry.on) {
-					refuse("on must be left out; the sim's " + factory + " action is chosen by no target");
-				}
-			}
-
-			void readEffects(const assets::ActionEntry& entry, const Expected& expected) {
-				std::size_t performed = 0;
-				bool		paying = false;
-				for (std::size_t index = 0; index < entry.effects.size(); ++index) {
-					const assets::EffectRow& row = entry.effects[index];
-					const std::string		 effect = "effect " + std::to_string(index + 1) + " <" + kEffectElements[row.index()] + ">";
-					const Performs			 performs = performedBy(row);
-					const bool				 engineRefusesOrder = canFail(row) && paying;
-					paying =
-						paying || std::holds_alternative<assets::RestoreEffect>(row) || std::holds_alternative<assets::SpawnEffect>(row);
-					if (std::holds_alternative<assets::RestoreEffect>(row) || std::holds_alternative<assets::SpawnEffect>(row)) {
-						refuse(effect + " is not an effect the sim's " + factory + " action performs");
-					} else if (std::holds_alternative<assets::DamageEffect>(row)) {
-						continue;
-					} else if (performs == Performs::Nothing || performs != expected.performs) {
-						// A row that can take nothing written after a restore or spawn is the engine's error to report.
-						if (!engineRefusesOrder) {
-							refuse(effect + " is not an effect the sim's " + factory + " action performs");
-						}
-					} else if (++performed > 1) {
-						refuse(effect + " is a second <" + performedElement(performs) + ">; the sim's " + factory + " action performs one");
-					} else {
-						readPerformed(row, effect);
-					}
-				}
-				if (expected.performs != Performs::Nothing && performed == 0) {
-					refuse(
-						"has no <" + std::string(performedElement(expected.performs)) + "> effect; the sim's " + factory +
-						" action performs one"
-					);
-				}
-			}
-
-			void readPerformed(const assets::EffectRow& row, const std::string& effect) {
-				if (const auto* take = std::get_if<assets::TakeEffect>(&row); take != nullptr && take->clears) {
-					refuse(effect + " clears must be left out; the sim's " + factory + " action takes without clearing");
-				}
-			}
-
-			const assets::EntryLibrary& library;
-			std::vector<std::string>&	errors;
-			std::string					where;
-			std::string					factory;
-		};
 
 	} // namespace
 
@@ -446,10 +315,6 @@ namespace ecs {
 			ActionValuesLoad resolved = resolveAction(library, {index});
 			load.errors.insert(load.errors.end(), resolved.errors.begin(), resolved.errors.end());
 			load.actions.entries.push_back(std::move(resolved.values));
-		}
-		Resolver resolver(library, load.errors);
-		for (const Expected& expected : kExpected) {
-			load.actions.factories[static_cast<std::size_t>(expected.action)] = resolver.check(expected);
 		}
 		load.actions.groundSleepQuality = library.factTuning[kSleepQualityFact];
 		load.actions.needIds = library.needIds;

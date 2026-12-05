@@ -186,7 +186,7 @@ namespace ecs::test {
 
 			// Register system with deterministic RNG seed for reproducible tests
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
-			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 		}
 
 		void TearDown() override {
@@ -262,16 +262,15 @@ namespace ecs::test {
 		uint64_t storageContainerListBuilds() { return world->getSystem<AIDecisionSystem>().storageContainerListBuilds; }
 #endif
 
-		/// Drive the private chain-interruption handler directly. This fixture is a friend of
-		/// AIDecisionSystem (derived fixtures are not), so the seam lives here.
-		void callHandleChainInterruption(
-			EntityID entity, Task& task, Inventory& inventory, const Position& position,
-			TaskType newTaskType, NeedType newNeedType
-		) {
-			EvaluatedOption selected;
-			selected.taskType = newTaskType;
-			selected.needType = newNeedType;
-			world->getSystem<AIDecisionSystem>().handleChainInterruption(entity, task, inventory, position, selected);
+		/// An entity at `at` as a work chain's destination: a station a craft is switched to.
+		ChainTarget stationAt(glm::vec2 at) {
+			ChainTarget station;
+			station.kind = ChainTarget::Kind::Entity;
+			station.entity = world->createEntity();
+			world->addComponent<Position>(station.entity, Position{at});
+			station.position = at;
+			station.goal = at;
+			return station;
 		}
 
 		/// The shipped chain `chain`, refused to `colonist` for `goalId` on builder spot `spot`, as a failed start of it
@@ -288,7 +287,9 @@ namespace ecs::test {
 			});
 		}
 
-		/// The same for a switch to the shipped work entry `work` on `destination`, offered as the decision offers it.
+		/// Drive the private chain-interruption handler directly for a switch to the shipped work entry `work` on
+		/// `destination`, offered as the decision offers it. This fixture is a friend of AIDecisionSystem (derived fixtures
+		/// are not), so the seam lives here.
 		void callHandleChainInterruptionForWork(
 			EntityID entity, Task& task, Inventory& inventory, const Position& position, std::string_view work, const ChainTarget& destination
 		) {
@@ -429,6 +430,18 @@ namespace ecs::test {
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 			world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
 			world->addComponent<Inventory>(station, Inventory::createForStorage());
+		}
+
+		/// The station's craft goal, waiting on its materials, as the crafting goal system makes it for a station with a
+		/// job.
+		uint64_t craftGoalAt(EntityID station) {
+			GoalTask craft;
+			craft.type = GoalType::Craft;
+			craft.owner = GoalOwner::CraftingGoalSystem;
+			craft.destinationEntity = station;
+			craft.destinationPosition = world->getComponent<Position>(station)->value;
+			craft.status = GoalStatus::Blocked;
+			return GoalTaskRegistry::Get().createGoal(std::move(craft));
 		}
 
 		/// The shipped behaviors' chains wired into the decision, and into the ActionSystem when one is registered, as
@@ -791,9 +804,7 @@ namespace ecs::test {
 	TEST_F(AIDecisionSystemTest, WanderSequenceFollowsSeed) {
 		auto wanderTargets = [this](uint32_t seed) {
 			world = std::make_unique<World>();
-			world->registerSystem<AIDecisionSystem>(
-				assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), seed
-			);
+			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), seed);
 			// The new world is wired afresh (makeHuman).
 			shippedChains = ecs::testing::WiredChains{};
 			auto colonist = createHuman({0.0F, 0.0F});
@@ -1056,7 +1067,7 @@ namespace ecs::test {
 		world = std::make_unique<World>();
 		auto& registry = assets::AssetRegistry::Get();
 		auto& recipeRegistry = assets::RecipeRegistry::Get();
-		world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, ecs::testing::shippedActions(), kTestRngSeed);
+		world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 		// The new world is wired afresh (makeHuman).
 		shippedChains = ecs::testing::WiredChains{};
 
@@ -2028,7 +2039,7 @@ namespace ecs::test {
 	// compared first, with no floor constant.
 	TEST_F(AIDecisionSystemTest, TierDominanceWorkOrderBeatsNearerNeed) {
 		EvaluatedOption farWorkOrder;
-		farWorkOrder.taskType = TaskType::Craft;
+		farWorkOrder.taskType = TaskType::Chain;
 		farWorkOrder.status = OptionStatus::Available;
 		farWorkOrder.tier = rungNamed("committed_work");
 		farWorkOrder.distanceFactor = distanceFactorAt(59.0F); // ~5: nearly out of range
@@ -2064,7 +2075,7 @@ namespace ecs::test {
 		opportunisticHaul.score = opportunisticHaul.computeScore();
 
 		EvaluatedOption farWorkOrder;
-		farWorkOrder.taskType = TaskType::Craft;
+		farWorkOrder.taskType = TaskType::Chain;
 		farWorkOrder.status = OptionStatus::Available;
 		farWorkOrder.tier = rungNamed("committed_work");
 		farWorkOrder.distanceFactor = distanceFactorAt(55.0F); // far
@@ -3136,7 +3147,7 @@ namespace ecs::test {
 			// Register BOTH systems to test their interaction
 			// This is critical - the bug only manifests when both systems run
 			auto& recipeRegistry = assets::RecipeRegistry::Get();
-			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<AIDecisionSystem>(registry, recipeRegistry, kTestRngSeed);
 			world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 			shippedChains = ecs::testing::WiredChains::of(
 				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
@@ -3511,11 +3522,12 @@ namespace ecs::test {
 			return handHeldQuantity(inventory, "Stick") + beltUnits(inventory, "Stick") + inventory.getQuantity("Stick") + droppedTotal;
 		}
 
-		// Drive the real handler for a switch to hands-needing work (a craft, whose action needs free hands).
+		// Drive the real handler for a switch to hands-needing work (the shipped craft, whose action needs free hands).
 		void interruptForHarvest(EntityID colonist, Task& task) {
 			auto* inventory = world->getComponent<Inventory>(colonist);
 			auto* position = world->getComponent<Position>(colonist);
-			callHandleChainInterruption(colonist, task, *inventory, *position, TaskType::Craft, NeedType::Count);
+			makeHuman(colonist);
+			callHandleChainInterruptionForWork(colonist, task, *inventory, *position, "craft", stationAt({8.0F, 5.0F}));
 		}
 	};
 
@@ -3692,7 +3704,7 @@ namespace ecs::test {
 		// The hands rule reads whether a task's first action needs free hands from that action's entry.
 		const ActionEntries& actions = ecs::testing::shippedActions();
 		EXPECT_TRUE(actions.of(ecs::testing::shippedEntries().findAction("pickup")).freeHands) << "Pickup action should need hands";
-		EXPECT_TRUE(actions.craft().freeHands) << "Craft action should need hands";
+		EXPECT_TRUE(actions.of(ecs::testing::shippedEntries().findAction("craft")).freeHands) << "Craft action should need hands";
 		EXPECT_TRUE(actions.of(ecs::testing::shippedEntries().findAction("harvest")).freeHands) << "Harvest action should need hands";
 		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/sleep")).freeHands) << "Sleep action should NOT need hands";
 		EXPECT_FALSE(actions.of(ecs::testing::shippedEntries().findAction("human/urinate")).freeHands) << "Relieving should NOT need hands";
@@ -3816,13 +3828,11 @@ namespace ecs::test {
 		const EntityID station = world->createEntity();
 		world->addComponent<Position>(station, Position{{0.0F, 4.0F}});
 		makeStationNeed(station, "Pellet", 2);
+		craftGoalAt(station);
 
 		world->update(0.016F);
 
-		const auto offers = [&](EntityID colonist, TaskType type) {
-			return std::ranges::any_of(getTrace(colonist)->options, [type](const EvaluatedOption& option) { return option.taskType == type; });
-		};
-		// The teardown and the build are the shipped deconstruct and build work entries' chains.
+		// The teardown, the build, and the craft are the shipped deconstruct, build, and craft work entries' chains.
 		const auto offersChain = [&](EntityID colonist, std::string_view id) {
 			const auto chain = ecs::testing::shippedEntries().findChain(std::string(id));
 			return std::ranges::any_of(getTrace(colonist)->options, [chain](const EvaluatedOption& option) {
@@ -3836,10 +3846,8 @@ namespace ecs::test {
 		// The pile haul is the shipped pile entry's chain.
 		EXPECT_TRUE(offersChain(member, "haul_from_pile")) << "the member is offered the pile haul";
 		EXPECT_FALSE(offersChain(leaver, "haul_from_pile")) << "the leaver is offered the pile haul";
-		for (const TaskType type : {TaskType::Craft}) {
-			EXPECT_TRUE(offers(member, type)) << "the member is offered task type " << static_cast<int>(type);
-			EXPECT_FALSE(offers(leaver, type)) << "the leaver is offered task type " << static_cast<int>(type);
-		}
+		EXPECT_TRUE(offersChain(member, "craft_at_station")) << "the member is offered the craft";
+		EXPECT_FALSE(offersChain(leaver, "craft_at_station")) << "the leaver is offered the craft";
 		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
 		for (const EvaluatedOption& option : getTrace(leaver)->options) {
 			EXPECT_NE(option.tier, rungs.committedWork);
@@ -4940,7 +4948,7 @@ namespace ecs::test {
 	};
 
 	// With no mesh (the chunks aren't ready yet) an idle colonist (needs met, no known sources) has
-	// nothing it can navigate to, so selectTaskFromTrace parks the no-option hold: no task, movement
+	// nothing it can navigate to, so the decision parks the no-option hold: no task, movement
 	// off. Once the mesh lands the re-eval offers a real, reachable wander, and he takes it.
 	TEST_F(AIDecisionFirstMeshTest, IdleHoldTakesLiveWanderOnceMeshLands) {
 		const auto colonist = createHuman({0.0F, 0.0F});
@@ -10211,6 +10219,10 @@ namespace ecs::test {
 			AIDecisionHarvestStandTest::SetUp();
 			world->registerSystem<PlacedItemSystem>().setBlockedCallback([this](EntityID, const std::string&) { ++blockedToasts; });
 			world->registerSystem<CraftingGoalSystem>();
+			// The craft is the shipped work entry's chain, offered to colony members.
+			if (shippedChains.evaluator == nullptr) {
+				wireShippedChains();
+			}
 			registerUseAreaDefs();
 			assets::RecipeDef recipe;
 			recipe.defName = "Recipe_Nothing";
@@ -10307,7 +10319,7 @@ namespace ecs::test {
 		for (int i = 0; i < 1500 && !craftedFrom.has_value(); ++i) {
 			world->update(kTick);
 			const Action* action = world->getComponent<Action>(colonist);
-			if (getTask(colonist)->type == TaskType::Craft && action->isActive()) {
+			if (running(colonist, "craft_at_station") && action->isActive()) {
 				craftedFrom = world->getComponent<Position>(colonist)->value;
 			}
 		}
@@ -10332,7 +10344,7 @@ namespace ecs::test {
 		satisfyAllNeeds(*getNeeds(colonist));
 		for (int i = 0; i < 600; ++i) {
 			world->update(kTick);
-			ASSERT_NE(getTask(colonist)->type, TaskType::Craft) << "tick " << i;
+			ASSERT_FALSE(running(colonist, "craft_at_station")) << "tick " << i;
 		}
 		const WorkQueue* queue = world->getComponent<WorkQueue>(station);
 		ASSERT_EQ(queue->jobs.size(), 1U);
@@ -10350,10 +10362,10 @@ namespace ecs::test {
 		const EntityID colonist = createColonist(kStationAt + glm::vec2{-8.0F, 3.0F});
 		world->addComponent<Action>(colonist, Action{});
 		satisfyAllNeeds(*getNeeds(colonist));
-		for (int i = 0; i < 200 && getTask(colonist)->type != TaskType::Craft; ++i) {
+		for (int i = 0; i < 200 && !running(colonist, "craft_at_station"); ++i) {
 			world->update(kTick);
 		}
-		ASSERT_EQ(getTask(colonist)->type, TaskType::Craft) << "never set off to craft";
+		ASSERT_TRUE(running(colonist, "craft_at_station")) << "never set off to craft";
 		const uint64_t craftInstance = getTask(colonist)->instanceId;
 		const auto	   claimsOfCraft = [&] {
 			std::size_t count = 0;
@@ -10369,7 +10381,7 @@ namespace ecs::test {
 		for (int i = 0; i < 200; ++i) {
 			world->update(kTick);
 			EXPECT_NE(craftStatus(station), GoalStatus::Blocked);
-			dropped = dropped || getTask(colonist)->type != TaskType::Craft;
+			dropped = dropped || !running(colonist, "craft_at_station");
 		}
 		// Only lower rungs are left to him (idle), and his claims still go.
 		EXPECT_EQ(claimsOfCraft(), 0U) << "the dropped craft's claims stayed";
@@ -10377,7 +10389,7 @@ namespace ecs::test {
 		EXPECT_EQ(blockedToasts, 1) << "told once, not every tick";
 		EXPECT_EQ(craftStatus(station), GoalStatus::NowhereToStand);
 		EXPECT_TRUE(dropped) << "kept walking to a station with nowhere to stand";
-		EXPECT_NE(getTask(colonist)->type, TaskType::Craft);
+		EXPECT_FALSE(running(colonist, "craft_at_station"));
 		ASSERT_FALSE(world->getComponent<WorkQueue>(station)->jobs.empty()) << "the bills went";
 		EXPECT_EQ(world->getComponent<WorkQueue>(station)->jobs.front().completed, 0U);
 
@@ -10601,14 +10613,17 @@ namespace ecs::test {
 
 		world->addComponent<Action>(knower, Action{});
 		world->getComponent<Inventory>(knower)->addItem(kStone, 3);
-		// The shipped deposit and withdraw, on a task that runs whatever action it holds.
+		if (shippedChains.evaluator == nullptr) {
+			wireShippedChains();
+		}
+		// The shipped deposit and withdraw, each run as its chain's `do` runs it.
 		const auto shippedAction = [](const char* id) {
 			return Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
 		};
-		Task& task = *getTask(knower);
-		task.type = TaskType::Craft;
-		task.state = TaskState::Arrived;
-		task.targetPosition = at;
+		const auto atItsDo = [&](std::string_view chain) {
+			ASSERT_EQ(ecs::testing::startChainAt(*world, ecs::testing::shippedEntries(), knower, chain, 1), ChainRun::Running);
+		};
+		atItsDo("carry_in");
 		Action		  deposit = shippedAction("deposit");
 		DepositEffect put;
 		put.itemDefName = kStone;
@@ -10622,9 +10637,7 @@ namespace ecs::test {
 		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kStone), 8U);
 		EXPECT_EQ(listed(container)->quantity, 8U) << "the deposit";
 
-		task.type = TaskType::Craft;
-		task.state = TaskState::Arrived;
-		task.targetPosition = at;
+		atItsDo("withdraw_for_goal");
 		Action			 withdraw = shippedAction("withdraw");
 		CollectionEffect take;
 		take.itemDefName = kStone;
@@ -10677,7 +10690,8 @@ namespace ecs::test {
 		task.chain.entryKind = ChainEntryKind::Work;
 		task.chain.goal.item = assets::AssetRegistry::Get().getDefNameId(kLog);
 		task.state = TaskState::Moving;
-		callHandleChainInterruption(knower, task, inventory, *world->getComponent<Position>(knower), TaskType::Craft, NeedType::Count);
+		makeHuman(knower);
+		callHandleChainInterruptionForWork(knower, task, inventory, *world->getComponent<Position>(knower), "craft", stationAt({8.0F, 0.0F}));
 		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kLog), 9U) << "the armful went into the storage container within reach";
 
 		EXPECT_EQ(listed(container)->quantity, 9U);
@@ -10749,7 +10763,7 @@ namespace ecs::test {
 		const EntityID colonist = createColonist(kStationAt + glm::vec2{-4.0F, 3.0F});
 		world->addComponent<Action>(colonist, Action{});
 		satisfyAllNeeds(*getNeeds(colonist));
-		const auto crafting = [&] { return getTask(colonist)->type == TaskType::Craft && world->getComponent<Action>(colonist)->isActive(); };
+		const auto crafting = [&] { return running(colonist, "craft_at_station") && world->getComponent<Action>(colonist)->isActive(); };
 		for (int i = 0; i < 1500 && !crafting(); ++i) {
 			world->update(kTick);
 		}
@@ -10761,7 +10775,7 @@ namespace ecs::test {
 		run(400);
 		EXPECT_EQ(useOf(station), UseState::Blocked);
 		EXPECT_EQ(completed(), before + 1) << "the craft under way finishes, and only it";
-		EXPECT_NE(getTask(colonist)->type, TaskType::Craft);
+		EXPECT_FALSE(running(colonist, "craft_at_station"));
 		for (const Claim& claim : getTask(colonist)->claims) {
 			EXPECT_NE(claim.target(), static_cast<uint64_t>(station)) << "a claim on the station outlived the task";
 		}
@@ -11222,9 +11236,11 @@ namespace ecs::test {
 		}
 
 		[[nodiscard]] uint32_t at(EntityID e) { return world->getComponent<Inventory>(e)->getQuantity("Stone"); }
-		[[nodiscard]] bool	   delivering(EntityID to) {
-			  const Task& task = *getTask(colonist);
-			  return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity == to;
+		/// He runs work bringing goods to `to`: a work chain toward it that is not the craft made there.
+		[[nodiscard]] bool delivering(EntityID to) {
+			const Task& task = *getTask(colonist);
+			return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.destination.entity == to &&
+				   !running(colonist, "craft_at_station");
 		}
 
 		// Runs until `done`, for at most `ticks` updates.
@@ -11930,7 +11946,7 @@ namespace ecs::test {
 		const auto lookupsForOneDecision = [&](int perKind) {
 			GoalTaskRegistry::Get().clear();
 			world = std::make_unique<World>();
-			world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), kTestRngSeed);
+			world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kTestRngSeed);
 			// The fresh world's systems are wired with the chains afresh, as the first Human made in it asks.
 			shippedChains = ecs::testing::WiredChains{};
 

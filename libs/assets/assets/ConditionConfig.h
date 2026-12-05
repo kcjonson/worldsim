@@ -76,7 +76,7 @@ namespace assets {
 		std::string					  mover;
 	};
 
-	/// A name current_task() takes that stands for several task types.
+	/// A name current_task() takes that stands for several chains.
 	struct ConditionTaskGroupDef {
 		std::string				 name;
 		std::vector<std::string> tasks;

@@ -478,6 +478,10 @@ namespace assets {
 		std::string noContainerRoomForCut;
 		/// What the player reads it as while every source it knows is regrowing; left out, `label`.
 		std::string regrowing;
+		/// What the player reads a craft's option as while its station's store lacks an input of the job, and while the
+		/// room to stand at the station is on ground nobody has seen; each left out, `label`.
+		std::string awaiting;
+		std::string unexplored;
 		/// The option's text for goals whose root is of a kind, at most one row a kind.
 		std::vector<WorkRootText> rootTexts;
 		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any work chain.

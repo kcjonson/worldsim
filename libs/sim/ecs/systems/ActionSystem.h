@@ -37,6 +37,10 @@ namespace construction {
 	using SegmentId = std::uint64_t;
 } // namespace construction
 
+namespace assets {
+	struct RecipeDef;
+} // namespace assets
+
 namespace ecs {
 
 class World;
@@ -278,6 +282,10 @@ public:
 	/// teardown needs work done above 0. The decision offers a `<work>` only where they pass.
 	[[nodiscard]] static bool workMayStart(const WorkRow& row, const struct StructureBlueprint& blueprint);
 
+	/// The `<craft>` guard a start passes: the station's store (none: no store) holds every input of `recipe`, an item on
+	/// several lines summed. The decision offers a craft only where it passes.
+	[[nodiscard]] static bool craftInputsHeld(const struct Inventory* store, const assets::RecipeDef& recipe);
+
 	/// Whether `task`, a work chain whose source is a foundation's builder spot, has lost that spot: the goal no longer
 	/// has its index, or where he stands for it no longer serves it by the rule the query accepted it by
 	/// (construction::standServesBuilderSpot), `topology` holding the foundation's outline. A cut made the floor
@@ -460,8 +468,10 @@ private:
 	bool buildPut(const ChainActor& actor, const assets::DoStep& step, const ChainTarget& target, Action& started);
 	/// `<work>`: Started on a blueprint its guards let it start on, else Ended.
 	DoStart buildWork(const ChainActor& actor, const ChainTarget& target, Action& started);
-	bool buildCraft(const ChainTarget& target, Action& started);
-	bool buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
+	/// `<craft>`: Started on the station's current job while its store holds every input of it, else Ended, as the
+	/// station holds nothing to make.
+	DoStart buildCraft(const ChainTarget& target, Action& started);
+	bool	buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started);
 
 	/// Units of `item` the creature carries toward the chain's root: all it holds of anything but food and tools, of
 	/// those only what its claims carry; all it holds when the chain has no root.
@@ -542,17 +552,6 @@ private:
 	/// A held food's nutrition (0-1 scale), 0.3 for one whose definition gives none.
 	[[nodiscard]] static float nutritionOf(const std::string& food);
 
-	/// Complete an action and apply effects
-	void completeAction(
-		EntityID entity,
-		const struct Position& position,
-		struct Action& action,
-		struct NeedsComponent& needs,
-		struct Task& task,
-		struct Inventory& inventory,
-		struct Memory& memory
-	);
-
 	/// Point the task at its next leg's target, Moving, for the AI to route: its MovementTarget follows,
 	/// and the old leg's route and any route still out for it are dropped. Every change of a task's
 	/// target in action code goes through here.
@@ -614,7 +613,7 @@ private:
 	/// action has no work target.
 	bool completeWork(const WorkRow& row, const struct Action& action);
 
-	/// `<craft>`: the completion service (see startCraftAction for its start). Checks again that the station's store
+	/// `<craft>`: the completion service (see craftReady for its start). Checks again that the station's store
 	/// holds every input, spends them, makes the outputs (furniture packaged through the deferred spawn queue, anything
 	/// else to the crafter's hands, belt, pack, then stored or dropped), fires the item-crafted event, and advances the
 	/// job. False, making and spending nothing, when the store no longer holds every input.
@@ -633,15 +632,11 @@ private:
 	struct CraftReady {
 		CraftingEffect effect;
 		float		   workAmount = 0.0F;
-		std::string	   label;
 	};
 
 	/// The `<craft>` service's start: the recipe at the station, when the station's store holds every input; none
 	/// (logged) otherwise.
 	[[nodiscard]] std::optional<CraftReady> craftReady(const std::string& recipeDefName, uint64_t stationEntityId) const;
-
-	/// Start a crafting action on the task's recipe, as craftReady lets it.
-	void startCraftAction(struct Task& task, struct Action& action);
 
 	/// `<work>` paying along: advance the work on the action's blueprint by the rate of the skill level it started
 	/// with x dt, up or down as the row says, clamped at its bound, Complete when the bound is crossed. Keeps the

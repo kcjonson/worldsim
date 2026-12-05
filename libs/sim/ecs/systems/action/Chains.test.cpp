@@ -445,9 +445,7 @@ namespace ecs::test {
 
 				world = std::make_unique<World>();
 				world->registerSystem<TimeSystem>();
-				ai = &world->registerSystem<AIDecisionSystem>(
-					assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 42U
-				);
+				ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
 				world->registerSystem<MovementSystem>();
 				world->registerSystem<PhysicsSystem>();
 				actionSystem = &world->registerSystem<ActionSystem>(actionEntries, 42U);
@@ -2289,7 +2287,7 @@ namespace ecs::test {
 		// Another creature's task takes the near bed.
 		const EntityID other = world->createEntity();
 		Task&		   taking = world->addComponent<Task>(other, Task{});
-		taking.type = TaskType::Craft;
+		taking.type = TaskType::Chain;
 		taking.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
 		taking.claimSeq = taking.instanceId;
 		taking.priorityTier = assets::PriorityConfig::Get().decisionRungs().opportunisticWork;
@@ -4040,6 +4038,25 @@ namespace ecs::test {
 		const std::string		all = ::testing::PrintToString(chains.errors);
 		EXPECT_NE(all.find("<work id=\\\"clear_and_gather\\\"> has gathers=\\\"true\\\" but its take clears its source"), std::string::npos) << all;
 		EXPECT_EQ(all.find("cut_and_gather"), std::string::npos) << "a cut may gather: " << all;
+	}
+
+	// A craft's waiting texts belong to a craft, and a craft to a craft goal.
+	TEST_F(ChainsTest, TheLoadRefusesACraftsTextsOnOtherWorkAndACraftForAnotherGoal) {
+		entries->write("work/test_crafting.xml", R"xml(<colonyWork>
+  <category id="crafting" label="Crafting" order="4"/>
+  <work id="craft_here" goal="craft" category="crafting" rung="committed_work" awaiting="Waiting" unexplored="Unseen"><chain id="test/craft"/></work>
+  <work id="cut_waiting" goal="harvest" category="crafting" rung="committed_work" awaiting="Waiting"><source query="yields_here"/><chain id="test/cut_and_deliver"/></work>
+  <work id="craft_for_haul" goal="haul" category="crafting" rung="committed_work"><chain id="test/craft"/></work>
+  <query id="yields_here"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
+</colonyWork>)xml");
+		const assets::EntryLoad loaded = entries->load();
+		ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+		const ActionEntriesLoad actions = resolveActionEntries(loaded.library);
+		const ChainEntriesLoad	chains = resolveChainEntries(loaded.library, actions.actions, &thoughts->types);
+		const std::string		all = ::testing::PrintToString(chains.errors);
+		EXPECT_NE(all.find("<work id=\\\"cut_waiting\\\"> gives awaiting or unexplored"), std::string::npos) << all;
+		EXPECT_NE(all.find("<work id=\\\"craft_for_haul\\\"> crafts"), std::string::npos) << all;
+		EXPECT_EQ(all.find("craft_here"), std::string::npos) << "a craft for a craft goal may wait: " << all;
 	}
 
 	// A withdraw from a storage container is no leg of a gathering, whatever its entry says: while he gathers for the root it

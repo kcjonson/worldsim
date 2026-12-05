@@ -17,8 +17,6 @@
 
 #include <utils/Log.h>
 
-#include <glm/geometric.hpp>
-
 #include <algorithm>
 #include <variant>
 
@@ -62,69 +60,10 @@ namespace ecs {
 				continue;
 			}
 
-			if (task.state == TaskState::Moving && task.type == TaskType::Craft && !task.standsInUseArea &&
-				glm::distance(position.value, task.targetPosition) <= kActionReachMeters) {
-				task.state = TaskState::Arrived;
-				if (auto* movementTarget = world->getComponent<MovementTarget>(entity)) {
-					movementTarget->active = false;
-				}
-				if (auto* navPath = world->getComponent<NavPath>(entity)) {
-					navPath->valid = false;
-				}
-			}
-
-			if (task.state != TaskState::Arrived) {
-				continue;
-			}
-
-			if (task.type != TaskType::Craft) {
-				// A task with no action (a player's move order) just clears when arrived
+			// A task with no action (a player's move order) just clears when arrived.
+			if (task.state == TaskState::Arrived) {
 				task.clear();
 				task.timeSinceEvaluation = 0.0F;
-				continue;
-			}
-
-			// Start action if not already active
-			if (!action.isActive()) {
-				startCraftAction(task, action);
-
-				// Only a genuine start counts: the craft declines when the station's store no longer holds every input.
-				if (action.isActive()) {
-					actionStarted(entity, task, action, memory);
-				}
-
-				// A craft that starts nothing cannot be done, so the task ends and the colonist decides again instead of
-				// standing on an Arrived task with no action.
-				if (!action.isActive()) {
-					LOG_DEBUG(
-						Engine, "[Action] Entity %llu: nothing to start for its task (type %d) - ending it",
-						static_cast<unsigned long long>(entity), static_cast<int>(task.type)
-					);
-					task.clear();
-					task.timeSinceEvaluation = 0.0F;
-					continue;
-				}
-			}
-
-			// Every action's first tick, factory-started or not: where it started is where its spawn lands.
-			if (action.state == ActionState::Starting) {
-				action.startPosition = position.value;
-			}
-			const Actor actor{.entity = entity, .position = position.value, .needs = needs, .inventory = inventory, .memory = memory};
-			advanceAction(scaledDt, actor, action);
-
-			// Update WorkQueue progress for craft actions (for UI progress bar)
-			if (action.hasCraftingEffect() && action.isActive()) {
-				const auto& craftEff = action.craftingEffect();
-				auto*		workQueue = world->getComponent<WorkQueue>(static_cast<EntityID>(craftEff.stationEntityId));
-				if (workQueue != nullptr) {
-					workQueue->progress = action.progress();
-				}
-			}
-
-			// Complete action if done
-			if (action.isComplete()) {
-				completeAction(entity, position, action, needs, task, inventory, memory);
 			}
 		}
 
@@ -357,23 +296,6 @@ namespace ecs {
 			reportAction(entity, action, ActionMoment::Finished, task, memory);
 		}
 		return took;
-	}
-
-	void ActionSystem::completeAction(
-		EntityID		entity,
-		const Position& position,
-		Action&			action,
-		NeedsComponent& needs,
-		Task&			task,
-		Inventory&		inventory,
-		Memory&			memory
-	) {
-		finishAction(entity, position, action, needs, task, inventory, memory);
-
-		// Clear the action and task
-		action.clear();
-		task.clear();
-		task.timeSinceEvaluation = 0.0F;
 	}
 
 	void ActionSystem::reportAction(EntityID entity, const Action& action, ActionMoment moment, const Task& task, const Memory& memory) {

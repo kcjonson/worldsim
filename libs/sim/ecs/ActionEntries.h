@@ -9,27 +9,18 @@
 // sleep_quality, no `<damage>`, a `<consume>` of edible units, one unit when a restore credits its nutrition, the rows
 // that can take nothing (consume, take, put, craft, install) written before every restore and spawn, none of them in a
 // fixed-duration action paying along, one bound for an open-ended action, an open-ended restore that moves its need,
-// and a ground `<spawn>` only of a definition with no capability that needs components.
+// a ground `<spawn>` only of a definition with no capability that needs components, and a craft timed by the job
+// (`workFrom="job"`) with one `<craft>` and no other effect, no `asleep`, and no `on`.
 //
-// resolveActionEntries resolves every entry with it, then checks the entries the hand-written action factories and the
-// hands rule start against the one shape each factory reads, a layer over those rules. An entry never says one thing
-// while the sim does another: anything else in a factory's entry is a load error naming the file, the entry, and the
-// element. Every entry's `interruptable` and `hands` (left out, any) are read as written. Besides those, each reads:
-//
-// - craft (Craft): `workFrom="job"`; one `<craft>`.
-//
-// Every other entry, the ones chains run, is checked by the engine's rules only and read as written. Any other effect,
-// attribute, or value is refused.
+// resolveActionEntries resolves every entry with it, each read as written.
 
 #include "components/Needs.h"
 
 #include <assets/Entries.h>
 
-#include <array>
 #include <cassert>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -128,18 +119,10 @@ namespace ecs {
 		std::vector<std::string> errors;
 	};
 
-	/// The actions a hand-written factory, or the hands rule, starts.
-	enum class FactoryAction : uint8_t {
-		Craft,
-		Count
-	};
-
-	/// Every action entry of the library, resolved, and the ones the factories start.
+	/// Every action entry of the library, resolved.
 	struct ActionEntries {
 		/// Each action entry's values, by its handle's index; an action group's slot holds nothing.
 		std::vector<ActionValues> entries;
-		/// The entry each factory starts.
-		std::array<assets::EntryHandle<assets::ActionEntry>, static_cast<std::size_t>(FactoryAction::Count)> factories{};
 		/// The bare ground's sleep quality (the sleep_quality fact's `ground` tuning), which scales a sleep's restore.
 		float groundSleepQuality = 0.0F;
 		/// The library's need ids by NeedId index, which the rows' needs are matched to a creature's need list by.
@@ -149,9 +132,6 @@ namespace ecs {
 			assert(action.valid() && action.index < entries.size() && "an action entry of a table that resolved without errors");
 			return entries[action.index];
 		}
-		[[nodiscard]] const ActionValues& of(FactoryAction action) const { return of(factories[static_cast<std::size_t>(action)]); }
-
-		[[nodiscard]] const ActionValues& craft() const { return of(FactoryAction::Craft); }
 	};
 
 	struct ActionEntriesLoad {

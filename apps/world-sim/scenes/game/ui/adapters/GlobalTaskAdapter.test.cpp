@@ -123,7 +123,7 @@ namespace world_sim::adapters {
 	// The colonist card of one tearing a structure down reads "Deconstructing", its meter empty on the walk and, once at
 	// work, the share of the structure taken down.
 	TEST_F(GlobalTaskAdapterTest, ATeardownersCardReadsDeconstructingWithTheShareTakenDown) {
-		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 7U);
+		world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 7U);
 		const ecs::EntityID target = structure(25.0F);
 		const ecs::EntityID worker = tearingDown(target, "Mara");
 		ColonistActivity	walking = getColonistActivity(world, worker);

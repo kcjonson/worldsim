@@ -17,28 +17,13 @@ namespace ecs {
 		const auto addWorker = [](std::unordered_map<uint64_t, std::vector<EntityID>>& byKey, uint64_t key, EntityID colonist) {
 			byKey[key].push_back(colonist);
 		};
-		// A craft task or option serves the Craft goal whose destination is its station: its worker, or an offer
-		// toward it.
-		const auto goalWorking = [](uint64_t entity, GoalType type) -> uint64_t {
-			const GoalTask* goal = GoalTaskRegistry::Get().getGoalByDestination(static_cast<EntityID>(entity));
-			return goal != nullptr && goal->type == type ? goal->id : 0U;
-		};
 		for (auto [colonist, identity, task] : world.view<Colonist, Task>()) {
-			switch (task.type) {
-				case TaskType::Craft:
-					addWorker(workersByGoal, goalWorking(task.targetStationId, GoalType::Craft), colonist);
-					break;
-				case TaskType::Chain:
-					// A work chain works for the goal it was offered for, and a cut whose goods are lifted for its root,
-					// where it carries them.
-					if (task.chain.goal.goalId != 0) {
-						const ChainGoal& goal = task.chain.goal;
-						const bool		 delivering = goal.expectedYield > 0 && task.chain.goodsTaken && goal.rootGoalId != 0;
-						addWorker(workersByGoal, delivering ? goal.rootGoalId : goal.goalId, colonist);
-					}
-					break;
-				case TaskType::None:
-					break;
+			// A work chain works for the goal it was offered for, and a cut whose goods are lifted for its root, where it
+			// carries them.
+			if (task.type == TaskType::Chain && task.chain.goal.goalId != 0) {
+				const ChainGoal& goal = task.chain.goal;
+				const bool		 delivering = goal.expectedYield > 0 && task.chain.goodsTaken && goal.rootGoalId != 0;
+				addWorker(workersByGoal, delivering ? goal.rootGoalId : goal.goalId, colonist);
 			}
 
 			const auto* trace = world.getComponent<DecisionTrace>(colonist);
@@ -52,17 +37,7 @@ namespace ecs {
 				if (!offered && !sourceFree) {
 					continue;
 				}
-				uint64_t goal = 0;
-				switch (option.taskType) {
-					case TaskType::Craft:
-						goal = goalWorking(option.stationEntityId, GoalType::Craft);
-						break;
-					case TaskType::None:
-						break;
-					case TaskType::Chain:
-						goal = option.chainGoalId;
-						break;
-				}
+				const uint64_t goal = option.chainGoalId;
 				if (goal == 0) {
 					continue;
 				}

@@ -774,14 +774,16 @@ TEST_F(ActionLoaderTest, GroupAndFolderMistakesNameTheFileAndTheEntry) {
 // --- Work ------------------------------------------------------------------------------------------------
 
 TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
-	write("config/work/placing.xml", R"(<colonyWork>
+	write("config/work/placing.xml", R"xml(<colonyWork>
   <category id="hauling" label="Hauling" order="6"/>
   <work id="place" goal="place_packaged" category="hauling" rung="opportunistic_work" label="Placing {}" carrying="Delivering {}" card="Placing" ages="false">
     <chain id="walk"/>
   </work>
   <work id="plain" goal="place_packaged" category="hauling" rung="opportunistic_work"><chain id="walk"/></work>
+  <work id="craft" goal="craft" category="hauling" rung="opportunistic_work" label="Crafting {}"
+        awaiting="Crafting {} (awaiting materials)" unexplored="Crafting {} (use area unexplored)"><chain id="walk"/></work>
   <chain id="walk"><go to="destination"/></chain>
-</colonyWork>)");
+</colonyWork>)xml");
 
 	const EntryLibrary& library = clean().library;
 	ASSERT_TRUE(library.findWork("place").valid() && library.findWork("plain").valid());
@@ -792,7 +794,11 @@ TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	EXPECT_FALSE(place.ages);
 	const WorkEntry& plain = library.work[library.findWork("plain").index];
 	EXPECT_TRUE(plain.label.empty() && plain.carrying.empty() && plain.card.empty());
+	EXPECT_TRUE(plain.awaiting.empty() && plain.unexplored.empty());
 	EXPECT_TRUE(plain.ages);
+	const WorkEntry& craft = library.work[library.findWork("craft").index];
+	EXPECT_EQ(craft.awaiting, "Crafting {} (awaiting materials)");
+	EXPECT_EQ(craft.unexplored, "Crafting {} (use area unexplored)");
 }
 
 TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKindGivenTwiceIsRefused) {
@@ -858,6 +864,8 @@ TEST_F(WorkLoaderTest, AWorkOrIdleTextNamesOnlyThePlaceholdersItCanFill) {
 	written(R"(regrowing="Cutting {source}")", "");
 	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> regrowing names \"{source}\", which is none of {}, {item}")
 		<< "an entry with no source query has no source to name";
+	written(R"(awaiting="Crafting {source}")", "");
+	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> awaiting names \"{source}\", which is none of {}, {item}");
 	written(R"(card="Cutting {item}")", R"(<source query="spot"/>)");
 	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> card names \"{item}\", which is no placeholder: this text takes none");
 

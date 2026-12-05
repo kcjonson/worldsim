@@ -225,7 +225,7 @@ first). Not code — engine touch-points are named so the work is concrete.
 
 - **Haul** (`AIDecisionSystem` evaluate + `ActionSystem::startHaulAction`): recognize hand-held
   wood and loose piles as sources; size pickups by weight (armful), not `carryable.quantity`.
-- **Craft input** (`startCraftAction` check + `completeAction` consume): read/remove two-hand
+- **Craft input** (`craftReady` check + `applyCraft` consume): read/remove two-hand
   materials from the **hands** as well as the pack (`hasQuantity`/`removeItem` are backpack-only
   today).
 - **Deposit** (`completeAction` deposit branch): move a hand-carried armful into storage, capping
