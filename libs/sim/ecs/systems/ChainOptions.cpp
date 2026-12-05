@@ -1427,19 +1427,25 @@ namespace ecs {
 			trace.options.push_back(std::move(option));
 			return;
 		}
-		offerChain(decision, std::move(offer), option, goal.id, trace);
-		// A gathering's pickup with no room to carry what it lifts is shown as no room, with no source, when he knows a pile
-		// of the item; knowing none, its row says there is no source.
+		// So is a gathering's pickup with no room to carry what it lifts, before any pile is visited: no room when he knows a
+		// pile of the item (a carryable item, something of it remembered as carryable), no source when he knows none.
 		if (picksUp && carryRoom == 0) {
-			EvaluatedOption& row = trace.options.back();
-			if (chainOffers.back().source.resolved() || row.status == OptionStatus::Reserved) {
-				row.status = OptionStatus::NoRoom;
-				row.targetPosition.reset();
-				row.targetDefNameId.reset();
-				row.reservedBy = kInvalidEntity;
-			}
+			const auto knowsPile = [&] {
+				if (!m_registry.hasCapability(item, assets::CapabilityType::Carryable)) {
+					return false;
+				}
+				const uint32_t carryable = 1U << static_cast<uint32_t>(assets::CapabilityType::Carryable);
+				return std::ranges::any_of(decision.memory.worldEntitiesOfDef(item), [&](uint64_t key) {
+					const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
+					return known != nullptr && (known->capabilityMask & carryable) != 0;
+				});
+			};
+			option.status = knowsPile() ? OptionStatus::NoRoom : OptionStatus::NoSource;
+			fileChainOffer(std::move(offer), option, goal.id);
+			trace.options.push_back(std::move(option));
 			return;
 		}
+		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (chainOffers.back().noPileFits) {
 			trace.options.pop_back();
 			chainOffers.pop_back();
