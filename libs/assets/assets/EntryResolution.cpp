@@ -481,39 +481,46 @@ namespace assets::entry_loading {
 
 	void Loader::checkLowMood() {
 		const EntryLibrary& library = result.library;
-		// Whether a chain uses `target`, through the chains it runs and the fetches of its `have` steps; each chain is walked
-		// once, and checkChains has refused any chain that runs itself. A think step's target is what the last go of its
-		// chain walked to, so one to `target` uses the option's target only before any go.
-		std::vector<std::optional<bool>> usesTarget(library.chains.size());
-		const auto						 uses = [&](auto& self, EntryHandle<ChainEntry> chain) -> bool {
-			if (!chain.valid()) {
-				return false;
-			}
-			if (usesTarget[chain.index]) {
-				return *usesTarget[chain.index];
-			}
-			bool found = false;
+		// Whether a chain uses `target`, through the chains it runs and the fetches of its `have` steps, and whether a go has
+		// walked by its end. A think step's target is what the last go walked to, so one to `target` uses the option's target
+		// only before any go, the go steps of the chain running it before its `<run>` included. Each chain is walked once for
+		// each way it can be entered, walked or not; checkChains has refused any chain that runs itself. A fetch runs only
+		// while its `have` is unmet, so a go inside it is not taken as having walked.
+		struct Walk {
+			bool usesTarget = false;
 			bool walked = false;
+		};
+		std::vector<std::optional<Walk>> walks(library.chains.size() * 2);
+		const auto						 walk = [&](auto& self, EntryHandle<ChainEntry> chain, bool walkedBefore) -> Walk {
+			if (!chain.valid()) {
+				return {.walked = walkedBefore};
+			}
+			std::optional<Walk>& kept = walks[(chain.index * 2) + (walkedBefore ? 1U : 0U)];
+			if (kept) {
+				return *kept;
+			}
+			Walk found{.walked = walkedBefore};
 			for (const ChainStep& step : library.chains[chain.index].steps) {
 				if (const auto* go = std::get_if<GoStep>(&step.step)) {
-					found = go->to == StepTarget::Target;
-					walked = true;
+					found.usesTarget = go->to == StepTarget::Target;
+					found.walked = true;
 				} else if (const auto* think = std::get_if<ThinkStep>(&step.step)) {
-					found = !walked && think->to == ThoughtRecipient::Target;
+					found.usesTarget = !found.walked && think->to == ThoughtRecipient::Target;
 				} else if (const auto* act = std::get_if<DoStep>(&step.step)) {
-					found = act->on == StepTarget::Target;
+					found.usesTarget = act->on == StepTarget::Target;
 				} else if (const auto* run = std::get_if<RunStep>(&step.step)) {
-					found = self(self, run->chain.handle);
+					found = self(self, run->chain.handle, found.walked);
 				} else if (const auto* have = std::get_if<HaveStep>(&step.step)) {
-					found = self(self, have->fetch.handle);
+					found.usesTarget = self(self, have->fetch.handle, found.walked).usesTarget;
 				}
-				if (found) {
+				if (found.usesTarget) {
 					break;
 				}
 			}
-			usesTarget[chain.index] = found;
+			kept = found;
 			return found;
 		};
+		const auto uses = [&](EntryHandle<ChainEntry> chain) { return walk(walk, chain, false).usesTarget; };
 		for (const BehaviorEntry& behavior : library.behaviors) {
 			if (!behavior.lowMood) {
 				continue;
@@ -526,7 +533,7 @@ namespace assets::entry_loading {
 					" picks the best; a low-mood behavior's target is a weighted draw (pick=\"weighted\")"
 				);
 			}
-			if (!lowMood.target && uses(uses, lowMood.effect.handle)) {
+			if (!lowMood.target && uses(lowMood.effect.handle)) {
 				fail(label + " <effect> chain " + inQuotes(lowMood.effect.written) + " uses target, and the behavior has no <target> to draw one");
 			}
 		}
@@ -665,6 +672,14 @@ namespace assets {
 						inQuotes(think->thought) + " names no thought type"
 					);
 				}
+			}
+		}
+		for (const BehaviorEntry& behavior : library.behaviors) {
+			if (behavior.lowMood && !behavior.lowMood->reliefThought.empty() && !names.isThought(behavior.lowMood->reliefThought)) {
+				errors.push_back(
+					behavior.file + ": " + entryLabel("behavior", behavior.id) + " <lowMood> <relief> thought " +
+					inQuotes(behavior.lowMood->reliefThought) + " names no thought type"
+				);
 			}
 		}
 		return errors;

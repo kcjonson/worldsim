@@ -43,8 +43,8 @@ namespace ecs::testing {
 		explicit TestThoughtTypes(std::string_view body, std::string_view laterBody = {})
 			: types(vocabulary) {
 			std::vector<assets::ConditionKindDef> kinds;
-			for (const std::string& error :
-				 loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), shippedChainIds(), shippedEntries().needIds)) {
+			const LibraryNames					  names = LibraryNames::of(shippedEntries());
+			for (const std::string& error : loadConditionVocabulary(vocabulary, kinds, repoConfig() / "conditions", shippedTraits(), names.names())) {
 				ADD_FAILURE() << error;
 			}
 

@@ -1,0 +1,65 @@
+#pragma once
+
+// A colonist's mood episodes: the one he is in, and what his episodes have made of him with the roll's clock. The
+// decision is their only writer, but for the chain runner marking an episode's chain finished.
+// See /docs/design/game-systems/colonists/mood.md (The episode cycle, Affinity) and
+// /docs/technical/queries-and-chains.md (Low-mood behaviors).
+
+#include "ChainProgress.h"
+
+#include <assets/Entries.h>
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace ecs {
+
+	/// The episode a colonist is in, held from the roll's pick until it ends: offered on the low_mood rung at each of his
+	/// decisions meanwhile, as an order is (PlayerOrder). It ends when its chain does, finished or taken over by a
+	/// critical need, and is never resumed.
+	struct LowMoodEpisode {
+		assets::EntryHandle<assets::BehaviorEntry> behavior;
+		/// What its `<target>` drew; none for a behavior without one.
+		ChainTarget target;
+		/// His task has run its chain; from then on the episode is held only while his task still runs it.
+		bool started = false;
+		/// Its chain ran to its last step: the episode gives its relief as it ends.
+		bool chainFinished = false;
+	};
+
+	/// One colonist's affinity for one low-mood behavior.
+	struct BehaviorAffinity {
+		assets::EntryHandle<assets::BehaviorEntry> behavior;
+		float									   affinity = 0.0F;
+	};
+
+	/// The whole values mood is recorded at, 0 to 100 (time_below).
+	inline constexpr std::size_t kMoodLevels = 101;
+
+	/// What a colonist's episodes have made of him, and the roll's clock: added the first time the roll sees him.
+	struct MoodTendencies {
+		/// One per low-mood behavior his creature includes, in its order.
+		std::vector<BehaviorAffinity> affinities;
+		/// The behavior the last episode picked, and how many episodes in a row picked it.
+		assets::EntryHandle<assets::BehaviorEntry> lastPicked;
+		uint32_t								   inARow = 0;
+		/// When the roll last looked at him (it looks once a game hour on his own clock), and when his cooldown ends; both
+		/// on TimeSystem::simulationSeconds.
+		double lookedAt = 0.0;
+		double cooldownEndsAt = 0.0;
+		/// When mood was last at or above each whole value, as of the roll's last look at him.
+		std::array<double, kMoodLevels> lastAtOrAbove{};
+
+		/// His affinity for `behavior`; none for a behavior his creature does not include.
+		[[nodiscard]] const BehaviorAffinity* affinityFor(assets::EntryHandle<assets::BehaviorEntry> behavior) const {
+			for (const BehaviorAffinity& held : affinities) {
+				if (held.behavior == behavior) {
+					return &held;
+				}
+			}
+			return nullptr;
+		}
+	};
+
+} // namespace ecs

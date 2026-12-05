@@ -9,10 +9,151 @@
 
 #include <algorithm>
 #include <cassert>
+#include <initializer_list>
+#include <iterator>
 #include <string_view>
 #include <utility>
 
 namespace assets {
+
+	namespace {
+
+		/// Each attribute of `node` not among `allowed`, one problem each, naming the element as ConfigReader does.
+		void attributesOnly(
+			const pugi::xml_node& node, const char* element, std::initializer_list<std::string_view> allowed, const std::string& source,
+			std::vector<std::string>& problems
+		) {
+			for (const pugi::xml_attribute attribute : node.attributes()) {
+				if (std::ranges::find(allowed, std::string_view(attribute.name())) == allowed.end()) {
+					problems.push_back(source + ": " + ConfigReader::describe(node, element) + ": unknown attribute '" + attribute.name() + "'");
+				}
+			}
+		}
+
+		/// Each child element of `node` not among `allowed`, one problem each.
+		void childrenOnly(
+			const pugi::xml_node& node, const char* element, std::initializer_list<std::string_view> allowed, const std::string& source,
+			std::vector<std::string>& problems
+		) {
+			for (const pugi::xml_node child : node.children()) {
+				if (child.type() == pugi::node_element && std::ranges::find(allowed, std::string_view(child.name())) == allowed.end()) {
+					problems.push_back(source + ": <" + element + ">: unknown element <" + child.name() + ">");
+				}
+			}
+		}
+
+		/// A child `<name>` written exactly once, else a problem and an empty node.
+		pugi::xml_node onlyChild(const pugi::xml_node& parent, const char* parentName, const char* name, const std::string& source, std::vector<std::string>& problems) {
+			const auto		  children = parent.children(name);
+			const std::size_t count = static_cast<std::size_t>(std::distance(children.begin(), children.end()));
+			if (count != 1) {
+				problems.push_back(source + ": <" + parentName + "> has " + std::to_string(count) + " <" + name + ">; it takes exactly one");
+				return {};
+			}
+			return parent.child(name);
+		}
+
+		/// `<Episodes>`: every element once but the shift's rows, every number given and at least 0 but a shift row's, the
+		/// roll's span above 0 and its chance at most 1, and the affinity's cap at or above where it starts.
+		MoodEpisodes readEpisodes(const pugi::xml_node& node, ConfigReader& reader, const std::string& source, std::vector<std::string>& problems) {
+			MoodEpisodes episodes;
+			attributesOnly(node, "Episodes", {}, source, problems);
+			childrenOnly(node, "Episodes", {"Roll", "Cooldown", "Shift", "Relief", "Affinity", "Refusal"}, source, problems);
+			// A name the element must give: missing or empty is a problem here, not a name nothing matches later.
+			const auto required = [&](const pugi::xml_node& element, const char* name, const char* attribute) -> std::string {
+				const std::string text = element.attribute(attribute).as_string();
+				if (text.empty()) {
+					reader.refuseAttribute(ConfigReader::describe(element, name), element, attribute, "a name");
+				}
+				return text;
+			};
+			const auto atLeastZero = [&](const pugi::xml_node& element, const char* name, const char* attribute) {
+				const float value = reader.attributeNumber(element, name, attribute);
+				if (value < 0.0F) {
+					reader.refuseAttribute(ConfigReader::describe(element, name), element, attribute, "0 or more");
+				}
+				return value;
+			};
+			if (const pugi::xml_node roll = onlyChild(node, "Episodes", "Roll", source, problems)) {
+				attributesOnly(roll, "Roll", {"below", "span", "exponent", "maxChance"}, source, problems);
+				episodes.roll = {
+					.below = atLeastZero(roll, "Roll", "below"),
+					.span = atLeastZero(roll, "Roll", "span"),
+					.exponent = atLeastZero(roll, "Roll", "exponent"),
+					.maxChance = atLeastZero(roll, "Roll", "maxChance"),
+				};
+				if (episodes.roll.span == 0.0F) {
+					reader.refuseAttribute("<Roll>", roll, "span", "above 0");
+				}
+				if (episodes.roll.maxChance > 1.0F) {
+					reader.refuseAttribute("<Roll>", roll, "maxChance", "at most 1");
+				}
+			}
+			if (const pugi::xml_node cooldown = onlyChild(node, "Episodes", "Cooldown", source, problems)) {
+				attributesOnly(cooldown, "Cooldown", {"gameHours"}, source, problems);
+				episodes.cooldownGameHours = atLeastZero(cooldown, "Cooldown", "gameHours");
+			}
+			if (const pugi::xml_node shift = onlyChild(node, "Episodes", "Shift", source, problems)) {
+				attributesOnly(shift, "Shift", {"most"}, source, problems);
+				childrenOnly(shift, "Shift", {"Attribute", "Trait"}, source, problems);
+				episodes.shift.most = atLeastZero(shift, "Shift", "most");
+				for (const pugi::xml_node attribute : shift.children("Attribute")) {
+					attributesOnly(attribute, "Attribute", {"name", "at", "pointsPerLevel"}, source, problems);
+					const std::string name = required(attribute, "Attribute", "name");
+					if (!name.empty() && std::ranges::find(episodes.shift.attributes, name, &EpisodeShiftAttribute::attribute) != episodes.shift.attributes.end()) {
+						problems.push_back(source + ": <Shift> <Attribute name=\"" + name + "\"> is given twice");
+					}
+					episodes.shift.attributes.push_back({
+						.attribute = name,
+						.at = reader.attributeNumber(attribute, "Attribute", "at"),
+						.pointsPerLevel = reader.attributeNumber(attribute, "Attribute", "pointsPerLevel"),
+					});
+				}
+				for (const pugi::xml_node trait : shift.children("Trait")) {
+					attributesOnly(trait, "Trait", {"id", "points"}, source, problems);
+					const std::string id = required(trait, "Trait", "id");
+					if (!id.empty() && std::ranges::find(episodes.shift.traits, id, &EpisodeShiftTrait::trait) != episodes.shift.traits.end()) {
+						problems.push_back(source + ": <Shift> <Trait id=\"" + id + "\"> is given twice");
+					}
+					episodes.shift.traits.push_back({.trait = id, .points = reader.attributeNumber(trait, "Trait", "points")});
+				}
+			}
+			if (const pugi::xml_node relief = onlyChild(node, "Episodes", "Relief", source, problems)) {
+				attributesOnly(relief, "Relief", {"ends"}, source, problems);
+				childrenOnly(relief, "Relief", {"Small", "Medium", "Large"}, source, problems);
+				episodes.reliefEnds = required(relief, "Relief", "ends");
+				std::size_t amount = 1;
+				for (const char* size : {"Small", "Medium", "Large"}) {
+					if (const pugi::xml_node row = onlyChild(relief, "Relief", size, source, problems)) {
+						attributesOnly(row, size, {"mood", "gameHours"}, source, problems);
+						episodes.relief[amount] = {.mood = atLeastZero(row, size, "mood"), .gameHours = atLeastZero(row, size, "gameHours")};
+					}
+					++amount;
+				}
+			}
+			if (const pugi::xml_node affinity = onlyChild(node, "Episodes", "Affinity", source, problems)) {
+				attributesOnly(affinity, "Affinity", {"start", "rise", "most", "driftPerGameHour"}, source, problems);
+				episodes.affinity = {
+					.start = atLeastZero(affinity, "Affinity", "start"),
+					.rise = atLeastZero(affinity, "Affinity", "rise"),
+					.most = atLeastZero(affinity, "Affinity", "most"),
+					.driftPerGameHour = atLeastZero(affinity, "Affinity", "driftPerGameHour"),
+				};
+				if (episodes.affinity.most < episodes.affinity.start) {
+					reader.refuseAttribute("<Affinity>", affinity, "most", "at least start");
+				}
+			}
+			if (const pugi::xml_node refusal = onlyChild(node, "Episodes", "Refusal", source, problems)) {
+				attributesOnly(refusal, "Refusal", {"text"}, source, problems);
+				episodes.refusalText = refusal.attribute("text").as_string();
+				if (episodes.refusalText.empty()) {
+					reader.refuseAttribute("<Refusal>", refusal, "text", "what the player is told");
+				}
+			}
+			return episodes;
+		}
+
+	} // namespace
 
 	MoodConfig& MoodConfig::Get() {
 		static MoodConfig instance;
@@ -37,9 +178,12 @@ namespace assets {
 				continue;
 			}
 			const std::string_view element = node.name();
-			if (element != "Easing" && element != "NeedPenalty" && element != "Bands") {
+			if (element != "Easing" && element != "NeedPenalty" && element != "Bands" && element != "Episodes") {
 				elementProblems.push_back(source + ": unknown element <" + std::string(element) + ">");
 			}
+		}
+		if (const pugi::xml_node episodes = onlyChild(root, "Mood", "Episodes", source, elementProblems)) {
+			episodeTuning = readEpisodes(episodes, reader, source, elementProblems);
 		}
 
 		easingPointsPerGameHour = reader.attributeNumber(root.child("Easing"), "Easing", "pointsPerGameHour");
@@ -77,6 +221,7 @@ namespace assets {
 		easingPointsPerGameHour = 0.0F;
 		penaltyCurve = {};
 		bandList.clear();
+		episodeTuning = {};
 		problemList.clear();
 	}
 

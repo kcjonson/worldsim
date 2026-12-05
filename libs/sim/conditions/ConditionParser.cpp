@@ -113,6 +113,24 @@ namespace conditions {
 		return {.condition = std::move(condition), .error = std::nullopt};
 	}
 
+	ParseResult ConditionParser::parseNumberTerm() {
+		if (tokenize()) {
+			if (!at(TokenKind::Name)) {
+				fail(peek().position, "expected a term that answers a number");
+			} else if (const std::optional<Operand> root = parseTerm(); root.has_value()) {
+				if (root->type != ValueType::Number) {
+					fail(root->position, "'" + vocabulary.signature(*root->term).name + "' does not answer a number");
+				} else if (!at(TokenKind::End)) {
+					fail(peek().position, "unexpected '" + std::string(peek().spelling) + "'");
+				}
+			}
+		}
+		if (error.has_value()) {
+			return {.condition = {}, .error = std::move(error)};
+		}
+		return {.condition = std::move(condition), .error = std::nullopt};
+	}
+
 	bool ConditionParser::tokenize() {
 		std::size_t index = 0;
 		while (index < text.size()) {

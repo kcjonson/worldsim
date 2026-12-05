@@ -38,6 +38,10 @@ namespace conditions {
 
 		[[nodiscard]] ParseResult parse();
 
+		/// The expression as one term that answers a Number, with its arguments (`in_a_row(human/hold_it_together)`): what a
+		/// weight row's `per` names. Anything else (a literal, a comparison, a term of another type) is an error.
+		[[nodiscard]] ParseResult parseNumberTerm();
+
 		/// The names the parsed condition gives a provided term that nothing answers, quoted and joined
 		/// for a log line; empty when there are none.
 		[[nodiscard]] const std::string& unansweredNames() const { return unanswered; }

@@ -46,6 +46,9 @@ namespace ecs {
 		EntityID		   colonist = kInvalidEntity;
 		ThoughtEventTypeId eventType = 0;
 		ThoughtSubject	   subject{};
+		/// The mood effect it carries in place of its feeling's: what an episode's relief sizes from the relief table, the
+		/// type giving only its words and feeling. None takes the feeling's.
+		std::optional<MoodEffect> moodEffect;
 	};
 
 	/// Priority 11: right after the clock, so every later system in the tick sees effects that ran out
@@ -72,6 +75,8 @@ namespace ecs {
 		/// Ends the held thought of this event type about this subject. False when none is held or the
 		/// colonist is gone.
 		bool endByCause(EntityID colonist, ThoughtEventTypeId eventType, const ThoughtSubject& subject);
+		/// Ends every held thought of this event type, whatever its subject; how many it ended.
+		std::size_t endEveryHeld(EntityID colonist, ThoughtEventTypeId eventType);
 
 		void addArrivedObserver(ThoughtArrivedObserver observer);
 		void addEndedObserver(ThoughtEndedObserver observer);

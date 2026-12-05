@@ -30,22 +30,15 @@ namespace conditions {
 	/// condition that does not parse (a term or a name the vocabulary lacks, a type that does not fit) is one error
 	/// naming the file, the entry, the row, and the column, as is a query with more than kMaxConditionalQueryRows
 	/// conditional rows. Two `<satisfiedBy>` rows of one need, or two `<idle>` rows of one behavior, whose conditions
-	/// are exact negations of each other are one warning naming both. A `<lowMood>` row naming `target` in a behavior
-	/// with no `<target>` is an error, since it could only read Unknown, as is a `per` that names no Number term taking
-	/// no argument.
+	/// are exact negations of each other are one warning naming both. A `<lowMood>` `<weight>` or `<requires>` row naming
+	/// `target` in a behavior with no `<target>` is an error, since it could only read Unknown, as is an `<affinity>` row
+	/// naming it at all (it is asked before anything is drawn), and a `per` that is not one term answering a Number.
 	[[nodiscard]] RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary);
 
 	/// Whether `first` and `second`, parsed by one vocabulary, are exact negations of each other: one is `not` of the
 	/// other, or both are one comparison of the same two operands with complementary operators (`<` and `>=`, `<=` and
 	/// `>`, `==` and `!=`). Nothing else counts, however equivalent.
 	[[nodiscard]] bool exactNegations(const Condition& first, const Condition& second);
-
-	/// A term of the vocabulary, by its index there (ConditionVocabulary::findTerm): its own type, so it is never taken
-	/// for a compiled condition and passed to RowConditions::holds.
-	struct VocabularyTerm {
-		uint32_t			  index = 0;
-		friend constexpr bool operator==(VocabularyTerm, VocabularyTerm) = default;
-	};
 
 	class RowConditions {
 	  public:
@@ -76,9 +69,9 @@ namespace conditions {
 			return found(lowMoodWeightRows, behavior, row);
 		}
 
-		/// The vocabulary's term a `per` row names (a Number term with no argument), of `<weight>` row `row` of the
-		/// behavior at `behavior`'s `<lowMood>`; none for a `when` row.
-		[[nodiscard]] std::optional<VocabularyTerm> perTermOfLowMoodWeight(std::size_t behavior, std::size_t row) const {
+		/// The term a `per` row names (one term answering a Number), of `<weight>` row `row` of the behavior at
+		/// `behavior`'s `<lowMood>`, for number(); none for a `when` row.
+		[[nodiscard]] std::optional<uint32_t> perOfLowMoodWeight(std::size_t behavior, std::size_t row) const {
 			return found(lowMoodPerTerms, behavior, row);
 		}
 
@@ -87,10 +80,19 @@ namespace conditions {
 			return found(lowMoodRequirementRows, behavior, row);
 		}
 
+		/// The condition of `<affinity>` row `row` of the behavior at `behavior`'s `<lowMood>`.
+		[[nodiscard]] std::optional<uint32_t> ofLowMoodAffinity(std::size_t behavior, std::size_t row) const {
+			return found(lowMoodAffinityRows, behavior, row);
+		}
+
 		/// Whether the row applies: its condition is true of the context's creature, with the context's target bound as
 		/// `target`. False and Unknown both say no, so a `<requires>` that is Unknown fails and a `<weight>` that is
 		/// Unknown is not applied. Does not allocate.
 		[[nodiscard]] bool holds(uint32_t condition, const ConditionContext& context) const;
+
+		/// The value of a `per` row's term (perOfLowMoodWeight) for the context's creature; none when it is Unknown. Does
+		/// not allocate.
+		[[nodiscard]] std::optional<double> number(uint32_t per, const ConditionContext& context) const;
 
 	  private:
 		friend RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary);
@@ -108,12 +110,13 @@ namespace conditions {
 		std::vector<Rows>			   queryRows;
 		std::vector<std::vector<Rows>> satisfiedByRows;
 		std::vector<Rows>			   idleRows;
-		using TermRows = std::vector<std::optional<VocabularyTerm>>;
 
-		/// One entry per behavior; an entry is empty for a behavior with no `<lowMood>`.
-		std::vector<Rows>	  lowMoodWeightRows;
-		std::vector<TermRows> lowMoodPerTerms;
-		std::vector<Rows>	  lowMoodRequirementRows;
+		/// One entry per behavior; an entry is empty for a behavior with no `<lowMood>`. A `per` term is compiled beside
+		/// the conditions, its root a Number term.
+		std::vector<Rows> lowMoodWeightRows;
+		std::vector<Rows> lowMoodPerTerms;
+		std::vector<Rows> lowMoodRequirementRows;
+		std::vector<Rows> lowMoodAffinityRows;
 	};
 
 	struct RowConditionsLoad {

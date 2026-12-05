@@ -1350,7 +1350,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         `QueryWorld::generator`), and `QueryEvaluator::count`, which a counted query answers. The `<think>` and
         `<leave_colony/>` steps. Mood (`Mood`, `MoodSystem`: the target, the easing, the cause as a need slot or a
         thought id), thoughts with subjects, and the stacking `bottled_up` thought. The vocabulary declares the mood
-        terms (`mood`, `mood_cause`, `holds_in_a_row`, `affinity`, `time_below`, `observed`, `colony_mood`) and the
+        terms (`mood`, `mood_cause`, `in_a_row(behavior)` (question 6), `affinity`, `time_below`, `observed`, `colony_mood`) and the
         relationship and ownership terms, and answers none of them; the fact `mood_source` is declared and unanswered.
         Nothing rolls, no shipped behavior holds a `<lowMood>`, and no `<lowMood>` row's condition is parsed.
       - Load (stage 1). A `<lowMood>`'s `<weight when>` and `<requires when>` parse against the vocabulary with the
@@ -1459,7 +1459,32 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            `mood.xml` (question 2), `LowMoodEpisode` and `MoodTendencies`, the option on the `low_mood` rung, relief,
            affinity, the cooldown, the refusals of orders and direct control, the stage 2 terms and facts on `target`
            (after questions 1 and 6), and a roll case in the decision bench. No shipped behavior, so nothing rolls in the
-           game.
+           game. Built in two changes. (a) Built (2026-12-05): `<Episodes>` in the human's `mood.xml` (`MoodEpisodes`:
+           the roll, the cooldown, the shift rows, the relief table and the thought type relief ends, the affinity, and
+           the refusal's text); `<relief amount thought>`, the thought required for any relief; `<affinity when add>`
+           rows, compiled with no `target` (`RowConditions::ofLowMoodAffinity`); `per` as one term answering a Number,
+           with its arguments (`ConditionVocabulary::parseNumberTerm`, `RowConditions::perOfLowMoodWeight` and `number`);
+           `low_mood` as a rung the decision ranks on (`DecisionRungs::lowMood`); `MoodTendencies` and `LowMoodEpisode`;
+           the roll, the pick, the episode option (`ChainEntryKind::LowMood`), relief, the cooldown, and
+           `OrderRefusal::InEpisode` from `issueOrder` and `enterControl` (`LowMoodEpisodes.cpp`); the terms
+           `mood_cause`, `colony_mood`, `time_below`, `affinity`, and `in_a_row` (`MoodTerms.cpp`), with `behavior` and
+           `mood_cause` owned sets the low-mood behaviors and the need and thought type ids fill; and `BM_EpisodeRoll`.
+           `Loader::checkLowMood` reads a chain a `<run>` starts with the walking state of the chain that runs it.
+           (b) To build: `observed`, `count_of(query)`, the facts as terms on `target`, the fact for a human candidate's
+           mood (question 19), and `<ends hours>` and `<ends when>` with an engine term for any urgent need (question 9).
+           A term on `target` is checked at load against the kinds the target query's `<from>` rows can draw: one no
+           kind of them answers is a load error, and one only some kinds answer reads Unknown for the others.
+           Shipped numbers: the roll's line 45, span 40, exponent 2, and 30% cap, the 10-point limit on the shift, the
+           relief table, and the affinity's start 1.0, rise 0.15, and cap 3.0 are the design's; the 4-hour cooldown
+           (question 3), Sanity's slide from +10 at 0 to -10 at 20 and Volatile's +5 (question 4), and the 0.01 a game
+           hour drift (question 5) are this plan's recommendations, all data the owner may change. No `<affinity>` row
+           ships (the design gives no nudge sizes), and the refusal's text ("Needs a moment before taking orders") waits
+           on the owner's words (question 20). Under direct control the roll records his mood and drifts his affinities,
+           and rolls nothing (question 21); the last picked behavior holds its affinity (question 24). An episode
+           offered and beaten by a higher rung before it starts is over, as one taken over after it starts; one a
+           non-interruptable action on a lower rung holds off waits for that action. The colonist card reads the
+           behavior's label during an episode; the badge, the marker, and `{target}` in the label are stage 3's.
+           Nothing is serialized: the game has no save.
         3. The five real behaviors and what the player sees (behavior change): their entries and thought types, the task
            line, card, badge, Log, toasts, tendencies, the dev verb, and scenario 18's steps.
         4. The partly real behaviors, two changes: (a) vent, snipe, argue; (b) dawdle, wander off alone, eat the last of
@@ -1487,9 +1512,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            Settled (2026-12-05, the owner may overrule): the full id.
         2. Where the roll's numbers live (the line 45, the span 40, the exponent 2, the 30% cap, the cooldown, the
            personality shift, the relief table, the affinity rates): an `<Episodes>` element of the human's `mood.xml`, or a
-           shared file under `assets/config/`. Recommended: the human's `mood.xml`, so another creature with a mood tunes
-           its own.
-           Settled (2026-12-05, the owner may overrule): an `<Episodes>` element in the creature's `mood.xml`.
+           shared file under `assets/config/`. Recommended: the human's `mood.xml`.
+           Settled (2026-12-05, the owner may overrule): an `<Episodes>` element in the human's `mood.xml`, read into
+           `MoodConfig`, which is one config as mood is one creature's.
         3. The cooldown's length, "a few hours": recommended 4 game hours from the end of the episode.
         4. How personality slides the curve: recommended Sanity 0 to 20 maps to +10 to -10 points (10 is no shift),
            Volatile adds +5, the sum held within 10 either way; or Volatile alone a full +10.
@@ -1548,7 +1573,22 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             mood (0 to 1), read as a term on `target`.
             Settled (2026-12-05, the owner may overrule): a fact for a human candidate's mood, read on `target`.
 
-        Questions 3, 4, 5, and 12 to 18 stay open for the owner. For stage 2: a term applied to a target whose kind cannot
+        20. What the player is told when he would take direct control of a colonist in an episode: the design gives no
+            words. Built as the colonist's name over `<Refusal text>` in `<Episodes>`, "Needs a moment before taking
+            orders"; the owner's words replace it.
+        21. Whether a colonist under direct control can have an episode. Built as no: the roll skips him (his mood is still
+            recorded and his affinities drift); the alternative is an episode that takes him from the player.
+        22. Mood's text and the settled forms: its Conditions list names `holds_in_a_row`, its Data example writes
+            `<relief amount="medium"/>` with no thought, and it says five name sets close and that behaviors and mood causes
+            are open, where `in_a_row(behavior)` (question 6), `<relief amount thought>` (question 7), and seven owned sets
+            filled by the engine are built. Mood's edit is the owner's.
+        23. A nudge at creation drifts back to 1.0 as the design words it ("the others drift slowly back toward 1.0"), so a
+            personality nudge fades within about two game days at the drift rate of question 5. The alternative is drift
+            toward each colonist's nudged value, so a nudge is a lasting lean.
+        24. Which affinities drift. Rule (2026-12-05, the coordinator's, the owner may overrule): the behavior most recently
+            picked holds its affinity; every other drifts back toward the start.
+
+        Questions 3, 4, 5, 12 to 18, and 20 to 24 stay open for the owner. For stage 2: a term applied to a target whose kind cannot
         answer it (a fact of things on a human, say) reads Unknown silently; stage 2 decides whether the load can catch it.
 
 ### Phase 7

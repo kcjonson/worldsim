@@ -15,6 +15,7 @@
 #include "../../components/AgentRadius.h"
 #include "../../components/DecisionTrace.h"
 #include "../../components/Inventory.h"
+#include "../../components/LowMood.h"
 #include "../../components/Memory.h"
 #include "../../components/Movement.h"
 #include "../../components/NavPath.h"
@@ -206,6 +207,7 @@ namespace ecs {
 		progress.entryKind = start.entryKind;
 		progress.work = start.work;
 		progress.order = start.order;
+		progress.lowMood = start.lowMood;
 		progress.needs = start.needs;
 		progress.idleRow = start.idleRow;
 		// Bound for sleep from the choice on, the walk to a bed included, so the record holds nothing from the decision.
@@ -441,6 +443,12 @@ namespace ecs {
 			const assets::ChainEntry& chain = chainWiring.library->chains[frame.chain.index];
 			if (frame.step >= chain.steps.size()) {
 				if (--progress.depth == 0) {
+					// Only an episode's chain that runs to its end gives relief, so the decision is told which way it ended.
+					if (progress.entryKind == ChainEntryKind::LowMood) {
+						if (auto* episode = world->getComponent<LowMoodEpisode>(actor.entity); episode != nullptr && episode->behavior == progress.lowMood) {
+							episode->chainFinished = true;
+						}
+					}
 					endChain(actor, "finished");
 					return ChainRun::Finished;
 				}

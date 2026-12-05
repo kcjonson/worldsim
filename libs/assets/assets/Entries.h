@@ -392,6 +392,9 @@ namespace assets {
 		std::string card;
 	};
 
+	/// The most a `<lowMood>` `<weight>` row multiplies by.
+	inline constexpr float kMostLowMoodMultiply = 100.0F;
+
 	struct WeightRow {
 		std::string when;
 		/// A number term the multiplier is raised to.
@@ -400,6 +403,13 @@ namespace assets {
 	};
 
 	enum class Relief : uint8_t { None, Small, Medium, Large };
+
+	/// An `<affinity>` row: a colonist for whom `when` holds as he is first seen by the roll starts with `add` more
+	/// affinity for the behavior (mood.md, Affinity: nudged at creation by attributes and traits).
+	struct AffinityRow {
+		std::string when;
+		float		add = 0.0F;
+	};
 
 	struct LowMoodEntry {
 		float									  rampStart = 0.0F;
@@ -413,6 +423,9 @@ namespace assets {
 		/// `<ends after="task">`: the run ends with its chain.
 		bool   endsAfterTask = false;
 		Relief relief = Relief::None;
+		/// The thought type a finished run's relief is given as, its size and hours the relief table's; empty for none.
+		std::string reliefThought;
+		std::vector<AffinityRow> affinities;
 	};
 
 	struct BehaviorEntry {

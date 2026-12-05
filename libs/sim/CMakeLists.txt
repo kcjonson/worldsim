@@ -9,6 +9,7 @@ add_library(sim
     ecs/systems/VisionSystem.cpp
     ecs/systems/AIDecisionSystem.cpp
     ecs/systems/ChainOptions.cpp
+    ecs/systems/LowMoodEpisodes.cpp
     ecs/systems/ActionSystem.cpp
     ecs/systems/action/NeedActions.cpp
     ecs/systems/action/HarvestActions.cpp
@@ -58,6 +59,7 @@ add_library(sim
     conditions/ColonistTerms.cpp
     conditions/ConditionParser.cpp
     conditions/ConditionVocabulary.cpp
+    conditions/MoodTerms.cpp
     conditions/NearbyTerms.cpp
     conditions/RowConditions.cpp
     conditions/SimTerms.cpp

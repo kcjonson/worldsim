@@ -34,7 +34,18 @@
 // to a drawn place is withheld only where a nav system has no mesh, and a world with no nav system has none; the
 // bench depends on it.
 //
-// Both report the update's mean, p99, and worst time, its mean per colonist, and the options in the
+// BM_EpisodeRoll: range(0) Humans at mood 0 with every need met, the shipped library with two low-mood behaviors of
+// the bench's own added to the human (a copy of the config and the human's folder in a temporary root): one acting
+// where he stands, one walking to a place its weighted query draws around him. The episode tuning is the shipped one
+// with the roll's chance at 1 and no cooldown, so every look hits. Every timed update asks each colonist to decide.
+// range(1) picks the path:
+// - 0, between looks: the clock stands still, so the roll costs each colonist its one comparison of the clock.
+// - 1, every update a look: the clock moves a game hour before each update, so each colonist's roll records his mood,
+//   drifts his affinities, rolls, draws the walking behavior's target, picks, and holds the episode his decision then
+//   offers on the low_mood rung.
+// The run fails if a colonist never held an episode in the looking path, or held one in the other.
+//
+// Every bench reports the update's mean, p99, and worst time, its mean per colonist, and the options in the
 // first colonist's decision trace after the last decision.
 
 #include "AIDecisionSystem.h"
@@ -42,6 +53,9 @@
 #include "ChainWiring.test.h"
 #include "ShippedPriorityConfig.test.h"
 
+#include "TimeSystem.h"
+
+#include "../ActionEntries.h"
 #include "../ColonyMembership.h"
 #include "../GoalTaskRegistry.h"
 #include "../ShippedConfig.test.h"
@@ -52,8 +66,10 @@
 #include "../components/Colonist.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/LowMood.h"
 #include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
+#include "../components/Mood.h"
 #include "../components/Movement.h"
 #include "../components/Needs.h"
 #include "../components/SourceReachMemo.h"
@@ -61,7 +77,10 @@
 #include "../components/Transform.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
+#include <assets/ShippedEntries.test.h>
+#include <test-support/TempFolder.h>
 #include <utils/Log.h>
 
 #include <benchmark/benchmark.h>
@@ -71,7 +90,11 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace {
@@ -463,7 +486,127 @@ namespace {
 		ecs::GoalTaskRegistry::Get().clear();
 	}
 
+	// The text of `path`, with `from` replaced by `to`; false when `from` is not in it.
+	bool replaceInFile(const std::filesystem::path& path, const std::string& from, const std::string& to) {
+		std::ifstream in(path);
+		std::string	  text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		in.close();
+		const std::size_t at = text.find(from);
+		if (at == std::string::npos) {
+			return false;
+		}
+		text.replace(at, from.size(), to);
+		std::ofstream(path) << text;
+		return true;
+	}
+
+	// The shipped library with BM_EpisodeRoll's two low-mood behaviors added to the human, under `root`, and the episode
+	// tuning that hits at every look loaded; none when it does not load.
+	std::optional<assets::EntryLibrary> episodeLibrary(const std::filesystem::path& root) {
+		const std::filesystem::path repo = test_support::repoRoot() / "assets";
+		std::filesystem::copy(repo / "config", root / "config", std::filesystem::copy_options::recursive);
+		std::filesystem::copy(repo / "world" / "creatures" / "Human", root / "Human", std::filesystem::copy_options::recursive);
+		std::filesystem::create_directories(root / "config" / "behaviors" / "bench");
+		std::ofstream(root / "config" / "behaviors" / "bench" / "brood.xml") << R"(<behavior id="brood" label="Brooding">
+  <lowMood rampStart="100" rampFull="0" base="10"><effect chain="brood_here"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="brood_here"><need id="recreation" change="1"/></chain>
+</behavior>)";
+		std::ofstream(root / "config" / "behaviors" / "bench" / "walk_off.xml") << R"(<behavior id="walk_off" label="Walking off">
+  <lowMood rampStart="100" rampFull="0" base="10"><target query="away"/><effect chain="walk_away"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="walk_away"><go to="target"/></chain>
+  <query id="away" pick="weighted"><from place="around" minRadius="4" radius="12" count="8"/><exclude fact="distance" above="12"/></query>
+</behavior>)";
+		if (!replaceInFile(root / "Human" / "Human.xml", R"(<creature mood="true">)", R"(<creature mood="true"><behavior id="bench/brood"/><behavior id="bench/walk_off"/>)") ||
+			!replaceInFile(root / "Human" / "mood.xml", R"(maxChance="0.3")", R"(maxChance="1")") ||
+			!replaceInFile(root / "Human" / "mood.xml", R"(<Cooldown gameHours="4"/>)", R"(<Cooldown gameHours="0"/>)") ||
+			!assets::MoodConfig::Get().loadFromFile(root / "Human", "mood.xml")) {
+			return std::nullopt;
+		}
+		assets::testing::ShippedEntrySources shipped = assets::testing::shippedEntrySources(assets::PriorityConfig::Get().rungs());
+		shipped.sources.configRoot = root / "config";
+		for (assets::CreatureConfigFiles& creature : shipped.sources.creatures) {
+			if (creature.folder.filename() == "Human") {
+				creature = assets::creatureConfigFiles(root / "Human");
+			}
+		}
+		assets::EntryLoad load = assets::loadEntries(shipped.sources);
+		if (!load.errors.empty()) {
+			return std::nullopt;
+		}
+		return std::move(load.library);
+	}
+
+	void BM_EpisodeRoll(benchmark::State& state) {
+		const int		colonistCount = static_cast<int>(state.range(0));
+		const bool		looking = state.range(1) == 1;
+		const QuietLogs quiet;
+		registerDefs();
+		if (!ecs::loadShippedPriorityConfig()) {
+			state.SkipWithError("priority-tuning.xml did not load");
+			return;
+		}
+		const test_support::TempFolder		 temporary("bench-episode-roll");
+		const std::optional<assets::EntryLibrary> library = episodeLibrary(temporary.path());
+		if (!library.has_value()) {
+			state.SkipWithError("the bench's episode library did not load");
+			return;
+		}
+		ecs::ActionEntriesLoad actions = ecs::resolveActionEntries(*library);
+		ecs::testing::WiredChains wired = ecs::testing::WiredChains::of(*library, actions.actions, nullptr, ecs::testing::shippedVocabulary());
+		if (!actions.errors.empty() || !wired.errors.empty()) {
+			state.SkipWithError("the bench's episode library did not resolve");
+			return;
+		}
+
+		for (auto _ : state) {
+			ecs::GoalTaskRegistry::Get().clear();
+			ecs::World			   world;
+			ecs::TimeSystem&	   time = world.registerSystem<ecs::TimeSystem>();
+			ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
+			world.registerSystem<ecs::ActionSystem>(actions.actions, 1234U);
+			ecs::testing::wireChains(world, *library, wired);
+			std::vector<ecs::EntityID> colonists;
+			const ecs::Memory		   nothing;
+			for (int index = 0; index < colonistCount; ++index) {
+				const ecs::EntityID colonist = addColonist(world, {static_cast<float>(index) * 30.0F, 0.0F}, nothing);
+				world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 0.0F});
+				colonists.push_back(colonist);
+			}
+			decisions.update(kTickSeconds);
+
+			const UpdateTimes times = timeUpdates(
+				decisions,
+				[&] {
+					if (looking) {
+						time.skipTime(60.0F);
+					}
+					for (const ecs::EntityID colonist : colonists) {
+						ecs::requestDecision(*world.getComponent<ecs::Task>(colonist));
+					}
+				},
+				[] { return true; }
+			);
+			const bool rolled = std::all_of(colonists.begin(), colonists.end(), [&](ecs::EntityID colonist) {
+				const auto* tendencies = world.getComponent<ecs::MoodTendencies>(colonist);
+				return tendencies != nullptr && tendencies->lastPicked.valid();
+			});
+			const bool rolledNone = std::none_of(colonists.begin(), colonists.end(), [&](ecs::EntityID colonist) {
+				const auto* tendencies = world.getComponent<ecs::MoodTendencies>(colonist);
+				return tendencies == nullptr || tendencies->lastPicked.valid();
+			});
+			if (looking ? !rolled : !rolledNone) {
+				state.SkipWithError(looking ? "a colonist never held an episode though every look hits" : "a colonist rolled with the clock standing still");
+				break;
+			}
+			report(state, times, colonistCount, *world.getComponent<ecs::DecisionTrace>(colonists.front()));
+			state.counters["looking"] = looking ? 1.0 : 0.0;
+		}
+		ecs::GoalTaskRegistry::Get().clear();
+		assets::MoodConfig::Get().clear();
+	}
+
 } // namespace
 
 BENCHMARK(BM_NeedDecision)->ArgsProduct({{1, 8}, {0, 1}})->Iterations(1)->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_IdleDecision)->ArgsProduct({{1, 8}, {1000, 10000}})->Iterations(1)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_EpisodeRoll)->ArgsProduct({{1, 8}, {0, 1}})->Iterations(1)->Unit(benchmark::kMillisecond);

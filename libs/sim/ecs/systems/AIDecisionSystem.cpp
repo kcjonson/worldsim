@@ -15,6 +15,7 @@
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
 #include "../components/Inventory.h"
+#include "../components/LowMood.h"
 #include "../components/Memory.h"
 #include "../components/MemoryQueries.h"
 #include "../components/Movement.h"
@@ -43,6 +44,7 @@
 #include "assets/WorkConfig.h"
 #include "world/chunk/ChunkManager.h"
 
+#include <random/SplitMix64.h>
 #include <utils/Log.h>
 
 #include <algorithm>
@@ -57,6 +59,9 @@
 namespace ecs {
 
 	namespace {
+
+		/// The stream of the decision's seed the episode roll's generator is derived from.
+		constexpr uint64_t kEpisodeRollStream = 1;
 
 		/// Whether `task` is colony work: a work chain.
 		[[nodiscard]] bool isColonyWork(const Task& task) {
@@ -384,7 +389,8 @@ namespace ecs {
 	AIDecisionSystem::AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry, uint32_t rngSeed)
 		: m_registry(registry),
 		  m_recipeRegistry(recipeRegistry),
-		  m_rng(rngSeed) {}
+		  m_rng(rngSeed),
+		  m_rollRng(static_cast<uint32_t>(foundation::deriveSeed(rngSeed, kEpisodeRollStream))) {}
 
 	void AIDecisionSystem::update(float deltaTime) {
 		// Advance this system's monotonic clock (used for lastEvaluationTime + within-tier task age).
@@ -419,6 +425,9 @@ namespace ecs {
 			refreshSuspended(*world, m_needs, m_registry, inventory, task);
 			setDownAbandonedCargo(entity, task, inventory);
 		}
+
+		const auto*	 clock = rollsEpisodes ? world->tryGetSystem<TimeSystem>() : nullptr;
+		const double now = clock != nullptr ? clock->simulationSeconds() : 0.0;
 
 		// Process all entities with the required components
 		for (auto [entity, position, needs, memory, task, movementTarget, inventory] :
@@ -557,7 +566,13 @@ namespace ecs {
 			// (answers, asking again, replan-on-discovery) carry exactly like an AI route;
 			// the colonist otherwise stands and waits. Only the decision is suppressed -- off-mesh recovery and repath still run, and VisionSystem is independent, so
 			// discovery keeps working.
-			if (world->getComponent<PlayerControlled>(entity) != nullptr) {
+			// The episode roll keeps its own clock, so it runs whether or not he decides in this update; a hit asks for a
+			// decision at once. Without a clock no game hour ever passes.
+			const bool controlled = world->getComponent<PlayerControlled>(entity) != nullptr;
+			if (clock != nullptr) {
+				rollLowMood(entity, position, memory, task, now, controlled);
+			}
+			if (controlled) {
 				task.timeSinceEvaluation = 0.0F;
 				continue;
 			}
@@ -612,6 +627,7 @@ namespace ecs {
 				// Every option a decision may select is a chain's, filed with its offer.
 				assert(selected == nullptr || selected->chainOffer < chainOffers.size());
 				settleUnstartedOrder(entity, *trace, selected);
+				settleUnstartedEpisode(entity, *trace);
 				uint8_t		newTier = (selected != nullptr) ? selected->tier : m_rungs.idle;
 				float		newScore = (selected != nullptr) ? selected->score : 0.0F;
 
@@ -1591,7 +1607,11 @@ namespace ecs {
 		}
 	}
 
-	void AIDecisionSystem::enterControl(EntityID entity) {
+	AIDecisionSystem::OrderRefusal AIDecisionSystem::enterControl(EntityID entity) {
+		// The player cannot take over a colonist in an episode until it ends.
+		if (world->hasComponent<LowMoodEpisode>(entity)) {
+			return OrderRefusal::InEpisode;
+		}
 		if (world->getComponent<PlayerControlled>(entity) == nullptr) {
 			world->addComponent<PlayerControlled>(entity);
 		}
@@ -1629,6 +1649,7 @@ namespace ecs {
 		if (auto* mt = world->getComponent<MovementTarget>(entity)) {
 			mt->active = false;
 		}
+		return OrderRefusal::None;
 	}
 
 	void AIDecisionSystem::releaseControl(EntityID entity) {

@@ -157,10 +157,15 @@ TEST_F(ConditionConfigTest, TheShippedVocabularyListsNoEngineNames) {
 	EXPECT_TRUE(sets.at("attribute").names.empty());
 	EXPECT_TRUE(sets.at("trait").names.empty());
 	EXPECT_EQ(sets.at("task").names, (std::vector<std::string>{"work", "harvest", "haul"}));
-	for (const char* open : {"behavior", "event", "mood_cause"}) {
-		EXPECT_TRUE(sets.at(open).open) << open;
-		EXPECT_TRUE(sets.at(open).names.empty()) << open;
+	// The behaviors and the mood causes are filled by their own definitions, the low-mood behaviors and the needs and
+	// thought types, so a misspelled name in a condition fails the load.
+	for (const char* filled : {"behavior", "mood_cause"}) {
+		EXPECT_FALSE(sets.at(filled).open) << filled;
+		EXPECT_TRUE(std::ranges::any_of(kOwnedSymbolSets, [filled](const OwnedSymbolSet& owned) { return owned.name == filled; })) << filled;
+		EXPECT_TRUE(sets.at(filled).names.empty()) << filled;
 	}
+	EXPECT_TRUE(sets.at("event").open);
+	EXPECT_TRUE(sets.at("event").names.empty());
 	EXPECT_FALSE(sets.at("resource").open);
 	const auto colonist = std::ranges::find(load.config.kinds, "colonist", &ConditionKindDef::name);
 	ASSERT_NE(colonist, load.config.kinds.end());

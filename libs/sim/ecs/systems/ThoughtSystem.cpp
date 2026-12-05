@@ -132,13 +132,14 @@ namespace ecs {
 			);
 			return {};
 		}
-		const ThoughtFeeling& feeling = type.feelings[*typeFeeling];
-		const TimeSystem&	  time = world->getSystem<TimeSystem>();
-		const double		  now = time.simulationSeconds();
+		const ThoughtFeeling&			 feeling = type.feelings[*typeFeeling];
+		const std::optional<MoodEffect> moodEffect = args.moodEffect.has_value() ? args.moodEffect : feeling.moodEffect;
+		const TimeSystem&				 time = world->getSystem<TimeSystem>();
+		const double					 now = time.simulationSeconds();
 
 		// A repeat the colonist feels nothing about ends what he held. Ending it may run observers and its
 		// <ends> thought, so the record is looked up after.
-		if (Thoughts* existing = world->getComponent<Thoughts>(args.colonist); existing != nullptr && !feeling.moodEffect.has_value()) {
+		if (Thoughts* existing = world->getComponent<Thoughts>(args.colonist); existing != nullptr && !moodEffect.has_value()) {
 			if (Thought* held = findHeld(*existing, args.eventType, args.subject, now); held != nullptr) {
 				endHeld(args.colonist, *existing, *held, now);
 				if (!world->isAlive(args.colonist)) {
@@ -164,7 +165,7 @@ namespace ecs {
 		const std::optional<uint32_t> subjectNameIndex = subjectName.has_value() ? std::optional(internSubjectName(*thoughts, *subjectName)) : std::nullopt;
 		const double				  nextCheckAt = now + thoughtTypes.whileCheckSimulationSeconds();
 
-		if (feeling.moodEffect.has_value()) {
+		if (moodEffect.has_value()) {
 			if (Thought* held = findHeld(*thoughts, args.eventType, args.subject, now); held != nullptr) {
 				if (type.stacks) {
 					++held->count;
@@ -173,11 +174,11 @@ namespace ecs {
 				held->typeFeeling = *typeFeeling;
 				held->line = line;
 				held->subjectName = subjectNameIndex;
-				held->moodEffect = feeling.moodEffect;
+				held->moodEffect = moodEffect;
 				held->importance = type.importance;
 				held->lastRepeatedAt = now;
 				held->lastRepeatedClock = time.clockTime();
-				held->expiresAt = expiryFor(*feeling.moodEffect, now);
+				held->expiresAt = expiryFor(*moodEffect, now);
 				held->nextCheckAt = nextCheckAt;
 				++thoughts->revision;
 				// Observers get a copy: one that creates a thought of its own may grow the record under them.
@@ -197,13 +198,13 @@ namespace ecs {
 			.typeFeeling = *typeFeeling,
 			.line = line,
 			.subjectName = subjectNameIndex,
-			.moodEffect = feeling.moodEffect,
+			.moodEffect = moodEffect,
 			.importance = type.importance,
 			.arrivedAt = now,
 			.arrivedClock = time.clockTime(),
 			.lastRepeatedAt = now,
 			.lastRepeatedClock = time.clockTime(),
-			.expiresAt = feeling.moodEffect.has_value() ? expiryFor(*feeling.moodEffect, now) : 0.0,
+			.expiresAt = moodEffect.has_value() ? expiryFor(*moodEffect, now) : 0.0,
 			.nextCheckAt = nextCheckAt,
 		};
 		if (thought.moodEffect.has_value()) {
@@ -295,6 +296,24 @@ namespace ecs {
 		}
 		endHeld(colonist, *thoughts, *thought, now);
 		return true;
+	}
+
+	std::size_t ThoughtSystem::endEveryHeld(EntityID colonist, ThoughtEventTypeId eventType) {
+		std::size_t ended = 0;
+		const double now = world->getSystem<TimeSystem>().simulationSeconds();
+		// Ending one may run observers and its <ends> thought, which can change the record, so it is searched again each time.
+		for (;;) {
+			Thoughts* thoughts = world->getComponent<Thoughts>(colonist);
+			if (thoughts == nullptr) {
+				return ended;
+			}
+			const auto held = std::ranges::find_if(thoughts->heldIds, [&](ThoughtId id) { return findThought(*thoughts, id)->eventType == eventType; });
+			if (held == thoughts->heldIds.end()) {
+				return ended;
+			}
+			endHeld(colonist, *thoughts, *findThought(*thoughts, *held), now);
+			++ended;
+		}
 	}
 
 	void ThoughtSystem::addArrivedObserver(ThoughtArrivedObserver observer) {

@@ -1,0 +1,623 @@
+// The episode roll, the pick, the episode on the low_mood rung, relief, affinity, the cooldown, and the refusals, on
+// low-mood behaviors of the tests' own through the real decision. See /docs/design/game-systems/colonists/mood.md (The
+// episode cycle) and /docs/technical/queries-and-chains.md (Low-mood behaviors).
+
+#include "AIDecisionSystem.h"
+#include "ActionSystem.h"
+#include "ChainWiring.test.h"
+#include "ShippedPriorityConfig.test.h"
+#include "ThoughtSystem.h"
+#include "TimeSystem.h"
+
+#include "../ActionEntries.h"
+#include "../ColonyMembership.h"
+#include "../GoalTaskRegistry.h"
+#include "../ShippedConfig.test.h"
+#include "../SyntheticEntries.test.h"
+#include "../ThoughtTesting.test.h"
+#include "../World.h"
+#include "../components/Action.h"
+#include "../components/AgentRadius.h"
+#include "../components/Appearance.h"
+#include "../components/Attributes.h"
+#include "../components/DecisionTrace.h"
+#include "../components/Inventory.h"
+#include "../components/LowMood.h"
+#include "../components/Memory.h"
+#include "../components/Mood.h"
+#include "../components/Movement.h"
+#include "../components/PlayerControlled.h"
+#include "../components/PlayerOrder.h"
+#include "../components/SourceReachMemo.h"
+#include "../components/Task.h"
+#include "../components/Thoughts.h"
+#include "../components/Traits.h"
+#include "../components/Transform.h"
+
+#include <assets/AssetRegistry.h>
+#include <assets/MoodConfig.h>
+#include <assets/RecipeRegistry.h>
+
+#include <gtest/gtest.h>
+#include <test-support/TempFolder.h>
+
+#include <glm/vec2.hpp>
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ecs::test {
+
+	namespace {
+
+		constexpr uint32_t kSeed = 20261205;
+
+		/// The thought types the tests' behaviors give: the stack holding it together builds, the relief's words, and a
+		/// momentary thought each think-only behavior gives, which the tests count its picks by.
+		constexpr const char* kThoughts = R"(
+  <thought id="bottled_up" label="Bottled up" importance="normal" stacks="true"><feeling is="resigned" mood="-2" hours="24"/></thought>
+  <thought id="test_relieved" label="Felt better" importance="normal"><feeling is="relieved" mood="+1" hours="1"/></thought>
+  <thought id="test_held" label="Held it in" importance="normal"><feeling is="content"/></thought>
+  <thought id="test_sighed" label="Sighed" importance="normal"><feeling is="content"/></thought>
+  <thought id="test_out" label="Never picked" importance="normal"><feeling is="content"/></thought>
+)";
+
+		/// A think-only behavior `id` of `base`, giving `thought`, with `rows` inside its `<lowMood>`.
+		std::pair<std::string, std::string> thinker(const std::string& id, int base, const std::string& thought, const std::string& rows = "") {
+			return {id, R"(<behavior id=")" + id + R"(" label="Test"><lowMood rampStart="100" rampFull="0" base=")" + std::to_string(base) + R"(">)" +
+							rows + R"(<effect chain=")" + id + R"(_chain"/><ends after="task"/><relief amount="none"/></lowMood><chain id=")" + id +
+							R"(_chain"><think thought=")" + thought + R"(" to="self"/></chain></behavior>)"};
+		}
+
+		/// Sulking where he stands for 30 s, an interruptable action, with small relief.
+		const std::pair<std::string, std::string> kSulk = {
+			"sulk", R"(<behavior id="sulk" label="Sulking">
+  <lowMood rampStart="100" rampFull="0" base="10"><effect chain="sulk_here"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <chain id="sulk_here"><do action="sulk"/></chain>
+</behavior>)"
+		};
+
+		constexpr const char* kActions = R"(<actions>
+  <action id="sulk" label="Sulk" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
+  <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
+</actions>)";
+
+		constexpr const char* kOrders = R"(<orders>
+  <order id="dawdle_here" label="Dawdle" on="ground" chain="dawdle_at_target"/>
+  <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
+</orders>)";
+
+	} // namespace
+
+	class LowMoodTest : public ::testing::Test {
+	  protected:
+		void SetUp() override {
+			GoalTaskRegistry::Get().clear();
+			ASSERT_TRUE(loadShippedPriorityConfig());
+			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(testing::repoHuman(), "mood.xml"));
+			assets::AssetDefinition berry;
+			berry.defName = "Berry";
+			berry.label = "Berry";
+			berry.itemProperties = assets::ItemProperties{};
+			berry.itemProperties->stackSize = 20;
+			berry.itemProperties->edible = assets::EdibleCapability{0.3F, 50.0F, true};
+			assets::AssetRegistry::Get().registerTestDefinition(std::move(berry));
+			start(kSeed);
+		}
+
+		void TearDown() override {
+			world.reset();
+			assets::MoodConfig::Get().clear();
+			assets::AssetRegistry::Get().clearDefinitions();
+			GoalTaskRegistry::Get().clear();
+		}
+
+		/// A fresh world with the clock and the decision, seeded with `seed`.
+		void start(uint32_t seed) {
+			world = std::make_unique<World>();
+			time = &world->registerSystem<TimeSystem>();
+			world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), seed);
+			rngSeed = seed;
+		}
+
+		/// The shipped episode tuning with the roll's most chance, the cooldown, and the affinity's rise replaced.
+		void useEpisodes(float maxChance, float cooldownGameHours, float rise = 0.15F) {
+			std::ifstream			  shipped(testing::repoHuman() / "mood.xml");
+			std::string				  text((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
+			const auto				  replace = [&text](const std::string& from, const std::string& to) {
+				  const std::size_t at = text.find(from);
+				  ASSERT_NE(at, std::string::npos) << from;
+				  text.replace(at, from.size(), to);
+			};
+			replace("maxChance=\"0.3\"", "maxChance=\"" + std::to_string(maxChance) + "\"");
+			replace("<Cooldown gameHours=\"4\"/>", "<Cooldown gameHours=\"" + std::to_string(cooldownGameHours) + "\"/>");
+			replace("rise=\"0.15\"", "rise=\"" + std::to_string(rise) + "\"");
+			std::ofstream(moodFolder.path() / "mood.xml") << text;
+			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(moodFolder.path(), "mood.xml")) << ::testing::PrintToString(assets::MoodConfig::Get().problems());
+		}
+
+		/// The library of the shipped behaviors and actions with `behaviors` (file stem, body) under behaviors/test/, the
+		/// tests' actions and orders, and the creature Moody, who includes eating, wandering, and each of `behaviors`;
+		/// wired into the world with its actions, the thought types, and a vocabulary that names its low-mood behaviors.
+		void load(const std::vector<std::pair<std::string, std::string>>& behaviors) {
+			entries = std::make_unique<testing::SyntheticEntries>(
+				"low-mood",
+				testing::SyntheticEntryOptions{
+					.definitions = testing::SyntheticDefinitions::RegistryThenShipped, .shippedFolders = {"behaviors", "actions"}, .creatures = {"Moody"}
+				}
+			);
+			std::string included;
+			for (const auto& [stem, body] : behaviors) {
+				entries->write("behaviors/test/" + stem + ".xml", body);
+				included += R"(<behavior id="test/)" + stem + R"("/>)";
+			}
+			entries->write("actions/test.xml", kActions);
+			entries->write("orders/orders.xml", kOrders);
+			entries->write(
+				"creatures/Moody/Moody.xml",
+				R"(<AssetDefinitions><AssetDef><defName>Moody</defName><assetType>simple</assetType><creature mood="true">)"
+				R"(<behavior id="human/eating"/><behavior id="common/wandering"/>)" +
+					included + R"(<moodCost need="hunger" cost="25"/></creature></AssetDef></AssetDefinitions>)"
+			);
+			loaded = entries->load();
+			ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
+			actions = resolveActionEntries(loaded.library);
+			ASSERT_TRUE(actions.errors.empty()) << ::testing::PrintToString(actions.errors);
+			world->registerSystem<ActionSystem>(actions.actions, rngSeed);
+			thoughtTypes = std::make_unique<testing::TestThoughtTypes>(kThoughts);
+			ASSERT_TRUE(thoughtTypes->errors.empty()) << ::testing::PrintToString(thoughtTypes->errors);
+			world->registerSystem<ThoughtSystem>(thoughtTypes->types, rngSeed);
+			testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
+			names.lowMoodBehaviors = conditions::lowMoodBehaviorsOf(loaded.library);
+			vocabulary = std::make_unique<conditions::ConditionVocabulary>();
+			std::vector<assets::ConditionKindDef> kinds;
+			const std::vector<std::string> vocabularyErrors =
+				loadConditionVocabulary(*vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), names.names());
+			ASSERT_TRUE(vocabularyErrors.empty()) << ::testing::PrintToString(vocabularyErrors);
+			wired = testing::WiredChains::of(loaded.library, actions.actions, &thoughtTypes->types, *vocabulary);
+			ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
+			testing::wireChains(*world, loaded.library, wired);
+		}
+
+		/// A colony member of the creature Moody at `mood`, which nothing changes (no MoodSystem runs).
+		EntityID colonist(float mood, glm::vec2 at = {0.0F, 0.0F}) {
+			const EntityID entity = world->createEntity();
+			world->addComponent<Position>(entity, Position{at});
+			world->addComponent<AgentRadius>(entity, AgentRadius{});
+			world->addComponent<Velocity>(entity, Velocity{{0.0F, 0.0F}});
+			world->addComponent<MovementTarget>(entity, MovementTarget{{0.0F, 0.0F}, 2.0F, false});
+			world->addComponent<NeedsComponent>(entity, testing::shippedNeeds());
+			world->addComponent<Memory>(entity, Memory{});
+			world->addComponent<Inventory>(entity, Inventory::createForColonist());
+			world->addComponent<Task>(entity, Task{});
+			world->addComponent<DecisionTrace>(entity, DecisionTrace{});
+			world->addComponent<SourceReachMemo>(entity, SourceReachMemo{});
+			world->addComponent<Appearance>(entity, Appearance{"Moody"});
+			world->addComponent<Action>(entity, Action{});
+			world->addComponent<Mood>(entity, Mood{.value = mood});
+			joinColony(*world, entity);
+			return entity;
+		}
+
+		/// The roll looks at him at the next update, as a game hour since its last look does.
+		void lookNow(EntityID entity) {
+			MoodTendencies* tendencies = world->getComponent<MoodTendencies>(entity);
+			ASSERT_NE(tendencies, nullptr) << "the roll has not seen him";
+			tendencies->lookedAt = time->simulationSeconds() - kSimulationSecondsPerGameHour;
+		}
+
+		/// `count` game hours, in `steps` updates each.
+		void hours(int count, int steps = 1) {
+			for (int hour = 0; hour < count * steps; ++hour) {
+				time->skipTime(60.0F / static_cast<float>(steps));
+				world->update(0.016F);
+			}
+		}
+
+		/// The thoughts of type `thought` he has had.
+		[[nodiscard]] std::size_t thoughtsOf(EntityID entity, const char* thought) const {
+			const auto* thoughts = world->getComponent<Thoughts>(entity);
+			const ThoughtEventTypeId type = thoughtTypes->type(thought);
+			return thoughts == nullptr ? 0U : static_cast<std::size_t>(std::ranges::count(thoughts->record, type, &Thought::eventType));
+		}
+
+		[[nodiscard]] const Thought* heldThought(EntityID entity, const char* thought) const {
+			const auto* thoughts = world->getComponent<Thoughts>(entity);
+			const ThoughtEventTypeId type = thoughtTypes->type(thought);
+			for (const ThoughtId id : thoughts != nullptr ? thoughts->heldIds : std::vector<ThoughtId>{}) {
+				if (const Thought* held = findThought(*thoughts, id); held != nullptr && held->eventType == type) {
+					return held;
+				}
+			}
+			return nullptr;
+		}
+
+		[[nodiscard]] bool running(EntityID entity, std::string_view chain) const {
+			return testing::isRunning(loaded.library, *world->getComponent<Task>(entity), chain);
+		}
+
+		[[nodiscard]] ChainTarget placeAt(glm::vec2 at) const {
+			ChainTarget place;
+			place.kind = ChainTarget::Kind::Place;
+			place.position = at;
+			place.goal = at;
+			return place;
+		}
+
+		std::unique_ptr<World>						world;
+		TimeSystem*									time = nullptr;
+		uint32_t									rngSeed = kSeed;
+		test_support::TempFolder					moodFolder{"low-mood-tuning"};
+		std::unique_ptr<testing::SyntheticEntries> entries;
+		assets::EntryLoad							loaded;
+		ActionEntriesLoad							actions;
+		std::unique_ptr<testing::TestThoughtTypes> thoughtTypes;
+		std::unique_ptr<conditions::ConditionVocabulary> vocabulary;
+		testing::WiredChains						wired;
+	};
+
+	// The chance per game hour follows the design's curve, ((45 - mood) / 40)^2 x 30% and never more, and personality slides
+	// it along the mood axis: Sanity 0 to 20 from +10 to -10, Volatile +5, held within 10 either way.
+	TEST_F(LowMoodTest, TheChanceFollowsTheCurveAndPersonalitySlidesIt) {
+		const assets::MoodEpisodes& episodes = assets::MoodConfig::Get().episodes();
+		EXPECT_DOUBLE_EQ(episodeChance(episodes.roll, 45.0F, 0.0F), 0.0);
+		EXPECT_DOUBLE_EQ(episodeChance(episodes.roll, 60.0F, 0.0F), 0.0);
+		EXPECT_NEAR(episodeChance(episodes.roll, 35.0F, 0.0F), 0.01875, 1e-6);
+		EXPECT_NEAR(episodeChance(episodes.roll, 20.0F, 0.0F), 0.1171875, 1e-6);
+		EXPECT_NEAR(episodeChance(episodes.roll, 5.0F, 0.0F), 0.3, 1e-6);
+		EXPECT_NEAR(episodeChance(episodes.roll, 0.0F, 0.0F), 0.3, 1e-6) << "never more than 30%";
+		EXPECT_NEAR(episodeChance(episodes.roll, 50.0F, 10.0F), episodeChance(episodes.roll, 40.0F, 0.0F), 1e-9) << "a slide up of 10";
+
+		const EntityID steady = world->createEntity();
+		EXPECT_FLOAT_EQ(episodeShift(*world, steady, episodes.shift), 0.0F) << "no attributes or traits, no slide";
+		world->addComponent<Attributes>(steady, testing::attributesAt(10.0F, {{&Attributes::sanity, 20.0F}}));
+		EXPECT_FLOAT_EQ(episodeShift(*world, steady, episodes.shift), -10.0F);
+		const EntityID shaky = world->createEntity();
+		world->addComponent<Attributes>(shaky, testing::attributesAt(10.0F, {{&Attributes::sanity, 8.0F}}));
+		world->addComponent<Traits>(shaky, Traits{.ids = {"volatile"}});
+		EXPECT_FLOAT_EQ(episodeShift(*world, shaky, episodes.shift), 7.0F);
+		world->getComponent<Attributes>(shaky)->sanity = 0.0F;
+		EXPECT_FLOAT_EQ(episodeShift(*world, shaky, episodes.shift), 10.0F) << "held within 10";
+	}
+
+	// No roll at or above the line; at most one look a game hour on his own clock; and none within the cooldown after an
+	// episode ends.
+	TEST_F(LowMoodTest, NoRollAtTheLineOrMoreThanOnceAnHourOrWithinTheCooldown) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		load({thinker("hold", 30, "test_held")});
+		const EntityID content = colonist(45.0F);
+		const EntityID low = colonist(0.0F, {20.0F, 0.0F});
+		world->update(0.016F);
+		ASSERT_NE(world->getComponent<MoodTendencies>(low), nullptr) << "the roll has seen him";
+		hours(10, 3);
+		EXPECT_EQ(thoughtsOf(content, "test_held"), 0U) << "at the line nothing rolls";
+		const std::size_t episodes = thoughtsOf(low, "test_held");
+		EXPECT_GE(episodes, 9U);
+		EXPECT_LE(episodes, 10U) << "one look a game hour, though he was asked every 20 minutes";
+		EXPECT_EQ(world->getComponent<MoodTendencies>(low)->inARow, episodes);
+
+		useEpisodes(1.0F, 4.0F, 0.0F);
+		const std::size_t before = thoughtsOf(low, "test_held");
+		hours(20);
+		const std::size_t cooled = thoughtsOf(low, "test_held") - before;
+		EXPECT_GE(cooled, 3U);
+		EXPECT_LE(cooled, 5U) << "a 4-hour cooldown after each episode";
+		world.reset();
+	}
+
+	// One behavior is picked in proportion to its weight; a requirement false or Unknown keeps a behavior out, a weight
+	// whose condition is false or Unknown is not applied, a per row raises its multiplier to its term's value, and a
+	// behavior with a target and none drawn is out.
+	TEST_F(LowMoodTest, TheWeightsDecideThePick) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		load({
+			thinker("hold", 30, "test_held", R"(<weight when="need(hunger) &lt; 0" multiply="100"/><weight when="observed" multiply="100"/>)"),
+			thinker("sigh", 10, "test_sighed", R"(<weight per="carried_food" multiply="3"/>)"),
+			thinker("never", 1000, "test_out", R"(<requires when="need(hunger) &lt; 0"/>)"),
+			thinker("unknown", 1000, "test_out", R"(<requires when="observed"/>)"),
+			{"beds", R"(<behavior id="beds" label="Test"><lowMood rampStart="100" rampFull="0" base="1000"><target query="bed"/>
+  <effect chain="beds_chain"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="beds_chain"><think thought="test_out" to="self"/></chain>
+  <query id="bed" pick="weighted"><from capability="sleepable"/><exclude fact="distance" above="15"/></query></behavior>)"},
+		});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		hours(100);
+		EXPECT_EQ(thoughtsOf(low, "test_out"), 0U) << "kept out: a requirement false, one Unknown, a target none drawn";
+		const std::size_t sighs = thoughtsOf(low, "test_sighed");
+		EXPECT_EQ(thoughtsOf(low, "test_held") + sighs, 100U) << "one episode a game hour";
+		EXPECT_GE(sighs, 13U);
+		EXPECT_LE(sighs, 37U) << "about a quarter: 10 against 30";
+
+		world->getComponent<Inventory>(low)->addItem("Berry", 2);
+		hours(100);
+		const std::size_t raised = thoughtsOf(low, "test_sighed") - sighs;
+		EXPECT_GE(raised, 60U);
+		EXPECT_LE(raised, 90U) << "about three quarters: 10 x 3^2 against 30";
+		world.reset();
+	}
+
+	// The episode is held like an order on the low_mood rung: it outranks an order he holds, which waits behind it; a
+	// critical need takes him from it, and an episode left is over, with no relief, never resumed; the order then runs.
+	TEST_F(LowMoodTest, TheEpisodeOutranksAnOrderAndYieldsToACriticalNeed) {
+		useEpisodes(1.0F, 4.0F);
+		load({kSulk});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(low, loaded.library.findOrder("dawdle_here"), placeAt({3.0F, 0.0F})), AIDecisionSystem::OrderRefusal::None);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr);
+		EXPECT_TRUE(running(low, "test/sulk_here"));
+		EXPECT_EQ(world->getComponent<Task>(low)->priorityTier, rungNamed("low_mood"));
+		EXPECT_LT(rungNamed("low_mood"), rungNamed("player_order"));
+		EXPECT_LT(rungNamed("low_mood"), rungNamed("committed_work"));
+		ASSERT_NE(world->getComponent<PlayerOrder>(low), nullptr) << "the order waits behind the episode";
+		EXPECT_FALSE(world->getComponent<PlayerOrder>(low)->started);
+
+		world->getComponent<Inventory>(low)->addItem("Berry", 3);
+		world->getComponent<NeedsComponent>(low)->get(NeedType::Hunger).value = 5.0F;
+		world->update(0.016F);
+		EXPECT_TRUE(running(low, "human/eat_from_pack")) << "a critical need takes him from the episode";
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an episode left is over";
+		bool ordered = false;
+		for (int tick = 0; tick < 400 && !ordered; ++tick) {
+			world->update(0.1F);
+			EXPECT_FALSE(running(low, "test/sulk_here")) << "never resumed";
+			ordered = running(low, "dawdle_at_target");
+		}
+		EXPECT_TRUE(ordered) << "the order runs once the episode is over";
+		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr) << "no relief from an episode left unfinished";
+		world.reset();
+	}
+
+	// Relief comes from a finished chain: a timed thought sized by the relief table (small: +3 for 6 h), its words the
+	// behavior's thought type; it ends every held bottled_up, and the cooldown begins.
+	TEST_F(LowMoodTest, AFinishedEpisodeGivesItsReliefAndEndsTheBottledUpStack) {
+		useEpisodes(1.0F, 4.0F);
+		load({kSulk});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		auto& thoughts = world->getSystem<ThoughtSystem>();
+		for (int stack = 0; stack < 3; ++stack) {
+			thoughts.create({.colonist = low, .eventType = thoughtTypes->type("bottled_up")});
+		}
+		ASSERT_NE(heldThought(low, "bottled_up"), nullptr);
+		EXPECT_EQ(heldThought(low, "bottled_up")->count, 3U);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/sulk_here"));
+		for (int second = 0; second < 40 && world->getComponent<LowMoodEpisode>(low) != nullptr; ++second) {
+			world->update(1.0F);
+		}
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr);
+		const Thought* relief = heldThought(low, "test_relieved");
+		ASSERT_NE(relief, nullptr);
+		ASSERT_TRUE(relief->moodEffect.has_value());
+		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 3.0F);
+		EXPECT_FLOAT_EQ(relief->moodEffect->durationGameHours, 6.0F);
+		EXPECT_EQ(heldThought(low, "bottled_up"), nullptr) << "relief ends the stack";
+		EXPECT_NEAR(world->getComponent<MoodTendencies>(low)->cooldownEndsAt, time->simulationSeconds() + (4.0 * kSimulationSecondsPerGameHour), 2.0);
+		world.reset();
+	}
+
+	// Each affinity starts at 1.0 with the behavior's <affinity> rows that hold for him nudging it; the picked behavior's
+	// rises by 0.15, and every other drifts back toward 1.0 by 0.01 a game hour while the last picked holds.
+	TEST_F(LowMoodTest, AffinityIsNudgedAtCreationRisesAtThePickAndDriftsBack) {
+		useEpisodes(1.0F, 0.0F);
+		load({
+			thinker("hold", 30, "test_held", R"(<affinity when="attribute(sanity) &lt; 8" add="0.5"/>)"),
+			thinker("sigh", 30, "test_sighed", R"(<affinity when="attribute(sanity) &gt; 15" add="0.5"/>)"),
+		});
+		const EntityID low = colonist(0.0F);
+		world->addComponent<Attributes>(low, testing::attributesAt(10.0F, {{&Attributes::sanity, 5.0F}}));
+		world->update(0.016F);
+		const MoodTendencies& tendencies = *world->getComponent<MoodTendencies>(low);
+		const auto			  affinityOf = [&](const char* behavior) {
+			return tendencies.affinityFor(loaded.library.findBehavior(behavior))->affinity;
+		};
+		EXPECT_FLOAT_EQ(affinityOf("test/hold"), 1.5F) << "low Sanity nudges holding it together";
+		EXPECT_FLOAT_EQ(affinityOf("test/sigh"), 1.0F);
+
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(tendencies.lastPicked.valid());
+		const bool held = tendencies.lastPicked == loaded.library.findBehavior("test/hold");
+		EXPECT_NEAR(affinityOf("test/hold"), held ? 1.5F - 0.01F + 0.15F : 1.5F - 0.01F, 1e-5);
+		EXPECT_NEAR(affinityOf("test/sigh"), held ? 1.0F : 1.15F, 1e-5);
+
+		world->getComponent<Mood>(low)->value = 80.0F;
+		const float hold = affinityOf("test/hold");
+		const float sigh = affinityOf("test/sigh");
+		hours(10);
+		EXPECT_NEAR(affinityOf("test/hold"), held ? hold : hold - 0.1F, 1e-4) << "ten quiet game hours drift the other 0.1 toward 1.0";
+		EXPECT_NEAR(affinityOf("test/sigh"), held ? std::max(sigh - 0.1F, 1.0F) : sigh, 1e-4) << "the last picked holds";		world.reset();
+	}
+
+	// The roll draws from a generator of its own: the same seed rolls the same episodes, and the decision's draws (a
+	// wander's places) come out as they would with no episode at all.
+	TEST_F(LowMoodTest, TheSameSeedRollsTheSameEpisodesAndTheWanderDrawsAreUnchanged) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		struct Run {
+			std::vector<ThoughtEventTypeId> episodes;
+			std::vector<glm::vec2>			wanders;
+		};
+		const auto run = [&](uint32_t seed, bool withEpisodes) {
+			start(seed);
+			if (withEpisodes) {
+				load({thinker("hold", 30, "test_held"), thinker("sigh", 20, "test_sighed")});
+			} else {
+				load({});
+			}
+			const EntityID low = colonist(0.0F);
+			for (auto need : {NeedType::Hunger, NeedType::Thirst, NeedType::Energy, NeedType::Bladder}) {
+				world->getComponent<NeedsComponent>(low)->get(need).value = 100.0F;
+			}
+			Run result;
+			for (int step = 0; step < 80 && result.wanders.size() < 8; ++step) {
+				time->skipTime(15.0F);
+				world->update(0.6F);
+				Task& task = *world->getComponent<Task>(low);
+				if (running(low, "common/wander")) {
+					result.wanders.push_back(task.targetPosition);
+					task.state = TaskState::Arrived;
+				}
+			}
+			if (const auto* thoughts = world->getComponent<Thoughts>(low)) {
+				for (const Thought& thought : thoughts->record) {
+					result.episodes.push_back(thought.eventType);
+				}
+			}
+			world.reset();
+			return result;
+		};
+		const Run quiet = run(kSeed, false);
+		const Run moody = run(kSeed, true);
+		ASSERT_EQ(quiet.wanders.size(), 8U);
+		ASSERT_GE(moody.episodes.size(), 5U) << "episodes came between the wanders";
+		EXPECT_EQ(moody.wanders, quiet.wanders) << "the wanders drew the same places";
+		EXPECT_EQ(run(kSeed, true).episodes, moody.episodes) << "the same seed rolls the same episodes";
+	}
+
+	// While an episode is held, orders and direct control are refused, and nothing about him changes.
+	TEST_F(LowMoodTest, OrdersAndDirectControlAreRefusedDuringAnEpisode) {
+		useEpisodes(1.0F, 4.0F);
+		load({kSulk});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/sulk_here"));
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		EXPECT_EQ(decisions.issueOrder(low, loaded.library.findOrder("dawdle_here"), placeAt({3.0F, 0.0F})), AIDecisionSystem::OrderRefusal::InEpisode);
+		EXPECT_EQ(world->getComponent<PlayerOrder>(low), nullptr);
+		EXPECT_EQ(decisions.enterControl(low), AIDecisionSystem::OrderRefusal::InEpisode);
+		EXPECT_EQ(world->getComponent<PlayerControlled>(low), nullptr);
+		EXPECT_TRUE(running(low, "test/sulk_here")) << "he goes on with the episode";
+		const std::string* label = decisions.lowMoodLabelOf(*world->getComponent<Task>(low));
+		ASSERT_NE(label, nullptr);
+		EXPECT_EQ(*label, "Sulking") << "his card reads the behavior's label";
+		world.reset();
+	}
+
+	// An episode offered while a higher rung wins the decision is over before it began, as one taken over after it began
+	// is: no relief, and the cooldown starts. One a non-interruptable action on a lower rung holds off waits for it alone.
+	TEST_F(LowMoodTest, AnEpisodeAHigherRungBeatsIsOverAndOneAnActionHoldsOffWaits) {
+		useEpisodes(1.0F, 4.0F);
+		load({kSulk});
+		const EntityID starving = colonist(0.0F);
+		const EntityID peckish = colonist(0.0F, {30.0F, 0.0F});
+		world->getComponent<Inventory>(starving)->addItem("Berry", 3);
+		world->getComponent<Inventory>(peckish)->addItem("Berry", 3);
+		world->getComponent<NeedsComponent>(starving)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(peckish)->get(NeedType::Hunger).value = 40.0F;
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(starving, "human/eat_from_pack"));
+		ASSERT_TRUE(running(peckish, "human/eat_from_pack"));
+		const Action& eating = *world->getComponent<Action>(peckish);
+		ASSERT_TRUE(eating.isActive());
+		ASSERT_FALSE(eating.interruptable);
+
+		lookNow(starving);
+		lookNow(peckish);
+		world->update(0.016F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(starving), nullptr) << "a critical need won the decision: the episode is over";
+		EXPECT_GT(world->getComponent<MoodTendencies>(starving)->cooldownEndsAt, time->simulationSeconds()) << "and the cooldown runs";
+		EXPECT_EQ(heldThought(starving, "test_relieved"), nullptr);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(peckish), nullptr) << "it waits for his meal to end";
+		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(peckish)->started);
+		bool sulked = false;
+		for (int tick = 0; tick < 300 && !sulked; ++tick) {
+			world->update(0.1F);
+			sulked = running(peckish, "test/sulk_here");
+		}
+		EXPECT_TRUE(sulked) << "the episode starts once the action that held it off is done";
+		world.reset();
+	}
+
+	// Under the player's direct control nothing rolls, and his mood is still recorded; the episode ends when he leaves the
+	// colony.
+	TEST_F(LowMoodTest, NoRollUnderDirectControlAndAnEpisodeEndsWhenHeLeavesTheColony) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		load({kSulk});
+		const EntityID driven = colonist(0.0F);
+		const EntityID leaving = colonist(0.0F, {30.0F, 0.0F});
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().enterControl(driven), AIDecisionSystem::OrderRefusal::None);
+		lookNow(leaving);
+		world->update(0.016F);
+		ASSERT_TRUE(running(leaving, "test/sulk_here"));
+		hours(5);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(driven), nullptr) << "nothing rolls for a colonist the player drives";
+		const MoodTendencies& tendencies = *world->getComponent<MoodTendencies>(driven);
+		EXPECT_GT(tendencies.lookedAt, time->simulationSeconds() - kSimulationSecondsPerGameHour) << "his clock goes on";
+		EXPECT_DOUBLE_EQ(tendencies.lastAtOrAbove[0], tendencies.lookedAt) << "and his mood is recorded at each look";
+
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(leaving), nullptr);
+		leaveColony(*world, leaving);
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(leaving), nullptr) << "a colonist who left holds no episode";
+		world.reset();
+	}
+
+	// An episode whose chain fails part way is over: no relief, and the cooldown starts.
+	TEST_F(LowMoodTest, AnEpisodeWhoseChainFailsPartWayGivesNoRelief) {
+		useEpisodes(1.0F, 4.0F);
+		load({{"sulk_then_lie_down", R"(<behavior id="sulk_then_lie_down" label="Sulking">
+  <lowMood rampStart="100" rampFull="0" base="10"><effect chain="sulk_then_bed"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <chain id="sulk_then_bed"><do action="sulk"/><go query="bed"/></chain>
+  <query id="bed"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
+</behavior>)"}});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/sulk_then_bed"));
+		for (int second = 0; second < 40 && world->getComponent<LowMoodEpisode>(low) != nullptr; ++second) {
+			world->update(1.0F);
+		}
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "no bed is known, so its walk fails and the episode is over";
+		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr) << "no relief from a chain that did not finish";
+		EXPECT_GT(world->getComponent<MoodTendencies>(low)->cooldownEndsAt, time->simulationSeconds());
+		world.reset();
+	}
+
+	// An affinity stops at its cap of 3.0, and in_a_row counts the episodes in a row that picked a behavior, starting over
+	// at 1 when another is picked.
+	TEST_F(LowMoodTest, AffinityStopsAtItsCapAndARunStartsOverWhenAnotherIsPicked) {
+		useEpisodes(1.0F, 0.0F, 1.0F);
+		load({thinker("hold", 30, "test_held"), thinker("sigh", 30, "test_sighed")});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		const MoodTendencies& tendencies = *world->getComponent<MoodTendencies>(low);
+		assets::EntryHandle<assets::BehaviorEntry> previous;
+		uint32_t								   run = 0;
+		bool									   switched = false;
+		for (int hour = 0; hour < 24; ++hour) {
+			hours(1);
+			ASSERT_TRUE(tendencies.lastPicked.valid());
+			const bool same = tendencies.lastPicked == previous;
+			switched = switched || (previous.valid() && !same);
+			EXPECT_EQ(tendencies.inARow, same ? run + 1 : 1U);
+			previous = tendencies.lastPicked;
+			run = tendencies.inARow;
+		}
+		EXPECT_TRUE(switched) << "the picks changed behavior at least once";
+		float highest = 0.0F;
+		for (const BehaviorAffinity& held : tendencies.affinities) {
+			EXPECT_LE(held.affinity, 3.0F);
+			highest = std::max(highest, held.affinity);
+		}
+		EXPECT_FLOAT_EQ(highest, 3.0F) << "a rise of 1.0 a pick reaches the cap and stops there";
+		world.reset();
+	}
+
+} // namespace ecs::test

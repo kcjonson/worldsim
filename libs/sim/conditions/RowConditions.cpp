@@ -132,6 +132,12 @@ namespace conditions {
 		return vocabulary->evaluate(compiled[condition], context) == Truth::True;
 	}
 
+	std::optional<double> RowConditions::number(uint32_t per, const ConditionContext& context) const {
+		assert(vocabulary != nullptr && per < compiled.size() && "a per term these row conditions compiled");
+		const TermValue value = vocabulary->evaluateNumber(compiled[per], context);
+		return value.known() ? std::optional<double>(value.number()) : std::nullopt;
+	}
+
 	bool RowConditions::compiledFrom(const assets::EntryLibrary& library) const {
 		if (queryRows.size() != library.queries.size() || idleRows.size() != library.behaviors.size() ||
 			satisfiedByRows.size() != library.creatures.size()) {
@@ -145,9 +151,12 @@ namespace conditions {
 			}
 		}
 		if (lowMoodWeightRows.size() != library.behaviors.size() || lowMoodPerTerms.size() != library.behaviors.size() ||
-			lowMoodRequirementRows.size() != library.behaviors.size()) {
+			lowMoodRequirementRows.size() != library.behaviors.size() || lowMoodAffinityRows.size() != library.behaviors.size()) {
 			return false;
 		}
+		const auto everyRow = [](const Rows& rows, std::size_t count) {
+			return rows.size() == count && std::ranges::all_of(rows, [](const std::optional<uint32_t>& row) { return row.has_value(); });
+		};
 		for (std::size_t behavior = 0; behavior < library.behaviors.size(); ++behavior) {
 			const assets::BehaviorEntry& entry = library.behaviors[behavior];
 			if (!conditionsWhereWritten(idleRows[behavior], entry.idle)) {
@@ -155,11 +164,12 @@ namespace conditions {
 			}
 			const std::vector<assets::WeightRow> noWeights;
 			const std::vector<std::string>		 noRequirements;
+			const std::vector<assets::AffinityRow> noAffinities;
 			const std::vector<assets::WeightRow>& weights = entry.lowMood ? entry.lowMood->weights : noWeights;
 			const std::vector<std::string>&		  requirements = entry.lowMood ? entry.lowMood->requirements : noRequirements;
+			const std::vector<assets::AffinityRow>& affinities = entry.lowMood ? entry.lowMood->affinities : noAffinities;
 			if (!conditionsWhereWritten(lowMoodWeightRows[behavior], weights) || lowMoodPerTerms[behavior].size() != weights.size() ||
-				lowMoodRequirementRows[behavior].size() != requirements.size() ||
-				std::ranges::any_of(lowMoodRequirementRows[behavior], [](const std::optional<uint32_t>& row) { return !row.has_value(); })) {
+				!everyRow(lowMoodRequirementRows[behavior], requirements.size()) || !everyRow(lowMoodAffinityRows[behavior], affinities.size())) {
 				return false;
 			}
 			for (std::size_t row = 0; row < weights.size(); ++row) {
@@ -229,19 +239,21 @@ namespace conditions {
 		// none could only read Unknown.
 		const auto compileLowMood = [&](const assets::BehaviorEntry& behavior, const std::string& entry) {
 			RowConditions::Rows weights;
-			RowConditions::TermRows perTerms;
+			RowConditions::Rows perTerms;
 			RowConditions::Rows requirements;
+			RowConditions::Rows affinities;
 			if (behavior.lowMood) {
 				const assets::LowMoodEntry& lowMood = *behavior.lowMood;
 				const std::string			where = entry + " <lowMood>";
-				const auto					bindsTarget = [&](std::optional<uint32_t> compiled, const std::string& row) {
-					 if (!compiled.has_value() || lowMood.target.has_value()) {
-						 return;
-					 }
-					 const std::vector<ConditionNode>& nodes = conditions.compiled[*compiled].nodes;
-					 if (std::ranges::any_of(nodes, [](const ConditionNode& node) { return node.kind == NodeKind::BoundTarget; })) {
-						 load.errors.push_back(row + " names target, and the behavior has no <target> to draw one");
-					 }
+				const auto					namesTarget = [&](std::optional<uint32_t> compiled) {
+					 return compiled.has_value() && std::ranges::any_of(conditions.compiled[*compiled].nodes, [](const ConditionNode& node) {
+								return node.kind == NodeKind::BoundTarget;
+							});
+				};
+				const auto bindsTarget = [&](std::optional<uint32_t> compiled, const std::string& row) {
+					if (!lowMood.target.has_value() && namesTarget(compiled)) {
+						load.errors.push_back(row + " names target, and the behavior has no <target> to draw one");
+					}
 				};
 				for (std::size_t row = 0; row < lowMood.weights.size(); ++row) {
 					const assets::WeightRow& weight = lowMood.weights[row];
@@ -249,16 +261,15 @@ namespace conditions {
 					const std::optional<uint32_t> compiled = compile(weight.when, [&] { return label; });
 					bindsTarget(compiled, label);
 					weights.push_back(compiled);
-					std::optional<VocabularyTerm> term;
+					std::optional<uint32_t> term;
 					if (!weight.per.empty()) {
-						const std::optional<uint32_t> named = vocabulary.findTerm(weight.per);
-						if (named.has_value() && vocabulary.signature(*named).result == ValueType::Number &&
-							vocabulary.signature(*named).parameters.empty()) {
-							term = VocabularyTerm{.index = *named};
+						ParseResult parsed = vocabulary.parseNumberTerm(weight.per);
+						if (parsed.ok()) {
+							conditions.compiled.push_back(std::move(parsed.condition));
+							term = static_cast<uint32_t>(conditions.compiled.size() - 1);
+							bindsTarget(term, label);
 						} else {
-							load.errors.push_back(
-								label + " per \"" + weight.per + "\" must name a Number term of the vocabulary that takes no argument"
-							);
+							load.errors.push_back(label + " per: " + parsed.error->describe());
 						}
 					}
 					perTerms.push_back(term);
@@ -269,10 +280,20 @@ namespace conditions {
 					bindsTarget(compiled, label);
 					requirements.push_back(compiled);
 				}
+				// An affinity row is asked once, as the roll first sees the colonist, before anything is drawn.
+				for (std::size_t row = 0; row < lowMood.affinities.size(); ++row) {
+					const std::string			  label = where + " " + rowLabel(row, "affinity");
+					const std::optional<uint32_t> compiled = compile(lowMood.affinities[row].when, [&] { return label; });
+					if (namesTarget(compiled)) {
+						load.errors.push_back(label + " names target, which an affinity row is asked before any is drawn");
+					}
+					affinities.push_back(compiled);
+				}
 			}
 			conditions.lowMoodWeightRows.push_back(std::move(weights));
 			conditions.lowMoodPerTerms.push_back(std::move(perTerms));
 			conditions.lowMoodRequirementRows.push_back(std::move(requirements));
+			conditions.lowMoodAffinityRows.push_back(std::move(affinities));
 		};
 
 		for (const assets::QueryEntry& query : library.queries) {

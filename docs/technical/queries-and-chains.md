@@ -2261,7 +2261,7 @@ chain, in the same behavior:
     <weight when="not observed" multiply="2"/>
     <effect chain="soil_bed"/>
     <ends after="task"/>
-    <relief amount="medium"/>
+    <relief amount="medium" thought="got_even"/>
   </lowMood>
 
   <query id="bed_to_soil" pick="weighted">
@@ -2325,18 +2325,50 @@ target query weighs `mood_source` upward where a snipe's weighs it down.
 
 | Table entry | Expressed as |
 |---|---|
-| x0.8 per consecutive hold | a weight row that applies once per count of a number term: `<weight per="holds_in_a_row" multiply="0.8"/>` |
+| x0.8 per consecutive hold | a weight row that applies once per count of a number term: `<weight per="in_a_row(human/hold_it_together)" multiply="0.8"/>` |
 | a food type with 1 or 2 left | the low-mood behavior's target query: `<from capability="edible"/>` with `<exclude fact="colony_stock" above="2"/>` |
-| no liked colonists, liked colonist near | a query `<from kind="colonist"/>` excluding `opinion` below the like line (and `distance` above the radius for "near"), read by the condition term `count_of(query)`: `<weight when="count_of(liked_colonist_near) > 0" multiply="1.5"/>` |
+| no liked colonists, liked colonist near | a query `<from kind="colonist"/>` excluding `opinion` below the like line (and `distance` above the radius for "near"), read by the condition term `count_of(query)`: `<weight when="count_of(human/liked_colonist_near) > 0" multiply="1.5"/>` |
 | built it themselves | the fact `built_by_self`, read as `built_by_self(target)` in the weight row |
 | flammable structure near | `count_of` over a query `<from kind="structure"/>` excluding `flammable` below 1 and `distance` above 5 |
 | confined indoors | the self term `hours_indoors`, game hours since the colonist was last outside: `<weight when="hours_indoors > 6" multiply="2"/>` |
 | just failed a task, craft interrupted | recent events about self, the declared `recent_event(self, event, within)`, with the events `task_failed` and `craft_interrupted` |
-| has a sleep spot | `count_of(sleep_spot) > 0`, a query over `<from kind="bed"/>` and `<from place="here"/>` |
-| no bed | `count_of(own_bed) < 1`, a query over `<from kind="bed"/>` excluding `owned_by_self` below 1 |
+| has a sleep spot | `count_of(human/sleep_spot) > 0`, a query over `<from kind="bed"/>` and `<from place="here"/>` |
+| no bed | `count_of(human/own_bed) < 1`, a query over `<from kind="bed"/>` excluding `owned_by_self` below 1 |
 
-`per` on a weight row names a number term and raises the multiplier to its value. `count_of(query)`
-counts the candidates that survive a query's exclusions, scoring none of them.
+`per` on a weight row names one term that answers a Number, with its arguments, and raises the multiplier
+to its value; anything else in `per` is a load error. `count_of(query)` counts the candidates that survive
+a query's exclusions, scoring none of them. A condition names a behavior or a query by its full id
+(`in_a_row(human/hold_it_together)`), as `current_task` names a chain.
+
+The roll and its weights, the episode, relief, and affinity:
+
+- Each colony member with a mood and a low-mood behavior is looked at once a game hour on his own clock,
+  his first look a drawn fraction of an hour after the roll first sees him, so a colony never rolls in one
+  frame. A look records his mood (`time_below` reads that record), drifts every affinity but the last
+  picked behavior's toward its start, and, with no episode held, his cooldown over, and the player not
+  driving him, rolls at the curve's chance. The numbers are the
+  creature's `<Episodes>` in its `mood.xml`: the roll's line, span, exponent, and most chance; the
+  cooldown; the shift rows personality slides the curve by (an attribute's level against a point, a
+  trait's points), held within a most; the relief sizes and the thought type any relief ends; the
+  affinity's start, rise, cap, and drift; and what the player is told when he would take over a colonist
+  in an episode.
+- The roll, its target draws, and its pick draw from a generator of their own, seeded from the sim's seed,
+  never from the decision's.
+- A behavior's weight is `base x ramp(mood) x affinity`, times each `<weight when>` multiplier whose
+  condition is true, times each `per` multiplier raised to its term's value; 0 when a `<requires>` is false
+  or Unknown. One with a `<target>` draws it first, and takes no part when none is drawn. One behavior is
+  drawn in proportion to its weight.
+- The pick is held on the colonist and offered at each of his decisions on the `low_mood` rung, its chain
+  the `<effect>` and its target the drawn one. Orders and direct control are refused while it is held. A
+  critical need takes him from it, before it starts or after; an episode left is over, never resumed. One
+  a non-interruptable action holds off waits for that action alone.
+- An episode whose chain runs to its last step gives its relief: a timed thought of the `<relief thought>`
+  type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. The
+  cooldown starts when an episode ends, however it ends.
+- Each affinity starts at the tuning's start, plus each `<affinity when add>` row of the behavior that
+  holds for the colonist when the roll first sees him; the picked behavior's rises by the tuning's rise, to
+  its cap. `in_a_row(behavior)` is how many episodes in a row picked it; a roll that misses does not break
+  the run.
 
 ---
 

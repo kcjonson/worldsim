@@ -303,17 +303,20 @@ owns it beside the vocabulary and the thought types, so whatever needs it (the c
 Bio tab) takes it from the rules the world was built with. The conditions take their `trait` names from it.
 Its errors are prefixed `[traits]` and reach the loading scene the same way as theirs.
 
-Five condition symbol sets are owned, listed in `assets::kOwnedSymbolSets` (libs/assets/assets/ConditionConfig.h)
+Seven condition symbol sets are owned, listed in `assets::kOwnedSymbolSets` (libs/assets/assets/ConditionConfig.h)
 with their owners: `kind` (the `<Kind>` declarations), `trait` (the trait registry), `need` (every need id the behavior library loaded),
-`attribute` (`ecs::kAttributeFields`), and `task` (the sim's task types, `assets::kTaskTypeNames`, and the `<TaskGroup>`
-declarations). The condition loader declares each one closed and empty before filling `kind` and `task` from their
+`attribute` (`ecs::kAttributeFields`), `task` (the sim's task types, `assets::kTaskTypeNames`, and the `<TaskGroup>`
+declarations), `behavior` (the full ids of the library's behaviors that hold a `<lowMood>`), and `mood_cause` (every
+need id the library loaded and every thought type id, the thought config being read before the vocabulary is built).
+The condition loader declares each one closed and empty before filling `kind` and `task` from their
 declarations, and a conditions file declaring any of them with `<Symbols>`, to add names or to open it, is an error
-naming that file. The sim adds the rest when it builds the vocabulary (`conditions::buildSimVocabulary`), and
-`ConditionVocabulary::addSymbols` refuses a set that is not owned, so the sim never adds to a set the conditions files
-fill. A condition naming a need, attribute, trait, or task the owner lacks is a parse error, and the thought loader
-reports it naming the file, the thought, and the feeling or line that holds the condition, with the set's valid names.
-The other sets (`event`, `behavior`, `mood_cause`, `resource`, `scarcity_level`) are the conditions files' own: any file
-may add names, and the open ones take any name.
+naming that file. The sim adds the rest when it builds the vocabulary (`conditions::buildSimVocabulary`), through
+`ConditionVocabulary::addSymbols` for a set a term's parameter takes and `addOwnedSymbols` for one a term gives as its
+result (`mood_cause`); both refuse a set that is not owned, so the sim never adds to a set the conditions files fill. A
+condition naming a need, attribute, trait, task, low-mood behavior, or mood cause the owner lacks is a parse error, and
+the thought loader reports it naming the file, the thought, and the feeling or line that holds the condition, with the
+set's valid names. The other sets (`event`, `resource`, `scarcity_level`) are the conditions files' own: any file may
+add names, and the open ones take any name.
 
 ### Mod Paths (Future)
 

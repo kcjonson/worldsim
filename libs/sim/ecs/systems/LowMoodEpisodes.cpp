@@ -1,0 +1,355 @@
+// The decision's mood episodes: the roll once a game hour, the pick among the low-mood behaviors, the episode offered on
+// the low_mood rung, and its end with relief and the cooldown. See /docs/design/game-systems/colonists/mood.md (The
+// episode cycle) and /docs/technical/queries-and-chains.md (Low-mood behaviors).
+
+#include "AIDecisionSystem.h"
+
+#include "../ColonyMembership.h"
+#include "../World.h"
+#include "../components/AgentRadius.h"
+#include "../components/Attributes.h"
+#include "../components/LowMood.h"
+#include "../components/Mood.h"
+#include "../components/SourceReachMemo.h"
+#include "../components/Traits.h"
+#include "../components/Transform.h"
+#include "ActionSystem.h"
+#include "PlacedItemSystem.h"
+#include "ThoughtSystem.h"
+#include "TimeSystem.h"
+
+#include <assets/MemoryConfig.h>
+#include <assets/MoodConfig.h>
+
+#include <utils/Log.h>
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <random>
+
+namespace ecs {
+
+	float episodeShift(const World& world, EntityID entity, const assets::EpisodeShift& shift) {
+		float		points = 0.0F;
+		const auto* attributes = world.getComponent<Attributes>(entity);
+		for (const assets::EpisodeShiftAttribute& row : shift.attributes) {
+			const auto field = std::ranges::find(kAttributeFields, std::string_view(row.attribute), &AttributeField::id);
+			if (attributes != nullptr && field != kAttributeFields.end()) {
+				points += ((*attributes).*(field->value) - row.at) * row.pointsPerLevel;
+			}
+		}
+		const auto* traits = world.getComponent<Traits>(entity);
+		for (const assets::EpisodeShiftTrait& row : shift.traits) {
+			if (traits != nullptr && std::ranges::find(traits->ids, row.trait) != traits->ids.end()) {
+				points += row.points;
+			}
+		}
+		return std::clamp(points, -shift.most, shift.most);
+	}
+
+	double episodeChance(const assets::EpisodeRoll& roll, float mood, float shift) {
+		const double under = (static_cast<double>(roll.below) - mood + shift) / roll.span;
+		if (under <= 0.0) {
+			return 0.0;
+		}
+		return std::min(std::pow(under, static_cast<double>(roll.exponent)) * roll.maxChance, static_cast<double>(roll.maxChance));
+	}
+
+	namespace {
+
+		/// The most weight one behavior takes part in a roll with, so the weights' sum stays finite.
+		constexpr double kMostEpisodeWeight = 1.0e12;
+
+		/// A behavior's ramp at `mood`: 0 above its rampStart, 1 at or below its rampFull, linear between.
+		[[nodiscard]] double rampAt(const assets::LowMoodEntry& entry, float mood) {
+			if (mood <= entry.rampFull) {
+				return 1.0;
+			}
+			if (mood >= entry.rampStart) {
+				return 0.0;
+			}
+			return static_cast<double>(entry.rampStart - mood) / static_cast<double>(entry.rampStart - entry.rampFull);
+		}
+
+		/// What a thought about a drawn target is about: the entity it is, else its kind of thing, else nothing.
+		[[nodiscard]] ThoughtSubject subjectOf(const ChainTarget& target) {
+			if (target.entity != kInvalidEntity) {
+				return ThoughtSubject::aboutEntity(target.entity);
+			}
+			return target.defNameId != 0 ? ThoughtSubject::aboutKind(target.defNameId) : ThoughtSubject::aboutNothing();
+		}
+
+	} // namespace
+
+	void AIDecisionSystem::rollLowMood(EntityID entity, const Position& position, const Memory& memory, Task& task, double now, bool controlled) {
+		// Between looks this comparison is all the roll costs him.
+		auto* tendencies = world->getComponent<MoodTendencies>(entity);
+		if (tendencies != nullptr && now - tendencies->lookedAt < kSimulationSecondsPerGameHour) {
+			return;
+		}
+		const CreatureChains* creature = creatureOf(entity);
+		const auto*			  mood = world->getComponent<Mood>(entity);
+		if (creature == nullptr || creature->lowMood.empty() || mood == nullptr || !isColonyMember(*world, entity)) {
+			return;
+		}
+		const assets::MoodConfig& config = assets::MoodConfig::Get();
+		if (!config.loaded()) {
+			if (!reportedNoEpisodeTuning) {
+				LOG_ERROR(Engine, "[AI] A creature has low-mood behaviors and no mood config is loaded; nothing rolls");
+				reportedNoEpisodeTuning = true;
+			}
+			return;
+		}
+		const assets::MoodEpisodes& episodes = config.episodes();
+		if (tendencies == nullptr) {
+			// Each affinity starts where the tuning says, nudged by the behavior's own rows that hold for him now.
+			MoodTendencies started;
+			for (const CreatureChains::LowMoodBehavior& behavior : creature->lowMood) {
+				float affinity = episodes.affinity.start;
+				const std::vector<assets::AffinityRow>& rows = library->behaviors[behavior.behavior.index].lowMood->affinities;
+				for (std::size_t row = 0; row < rows.size(); ++row) {
+					const std::optional<uint32_t> condition = rowConditions->ofLowMoodAffinity(behavior.behavior.index, row);
+					if (condition.has_value() && rowConditions->holds(*condition, {.world = *world, .colonist = entity})) {
+						affinity += rows[row].add;
+					}
+				}
+				started.affinities.push_back({.behavior = behavior.behavior, .affinity = std::clamp(affinity, 0.0F, episodes.affinity.most)});
+			}
+			started.lastAtOrAbove.fill(now);
+			const double firstHourIn = std::uniform_real_distribution<double>(0.0, kSimulationSecondsPerGameHour)(m_rollRng);
+			started.lookedAt = now - kSimulationSecondsPerGameHour + firstHourIn;
+			world->addComponent<MoodTendencies>(entity, std::move(started));
+			return;
+		}
+		const double sinceLook = now - tendencies->lookedAt;
+		tendencies->lookedAt = now;
+		for (std::size_t level = 0; level < kMoodLevels && static_cast<float>(level) <= mood->value; ++level) {
+			tendencies->lastAtOrAbove[level] = now;
+		}
+		// The behavior he last picked holds its affinity; every other drifts back toward the start.
+		const float drift = episodes.affinity.driftPerGameHour * static_cast<float>(sinceLook / kSimulationSecondsPerGameHour);
+		for (BehaviorAffinity& held : tendencies->affinities) {
+			if (held.behavior == tendencies->lastPicked) {
+				continue;
+			}
+			held.affinity = held.affinity > episodes.affinity.start ? std::max(held.affinity - drift, episodes.affinity.start)
+																	: std::min(held.affinity + drift, episodes.affinity.start);
+		}
+		// Under the player's direct control his mood is still recorded, and nothing is rolled.
+		if (controlled || world->hasComponent<LowMoodEpisode>(entity) || now < tendencies->cooldownEndsAt) {
+			return;
+		}
+		const double chance = episodeChance(episodes.roll, mood->value, episodeShift(*world, entity, episodes.shift));
+		if (chance <= 0.0 || std::uniform_real_distribution<double>(0.0, 1.0)(m_rollRng) >= chance) {
+			return;
+		}
+		ChainTarget													  drawn;
+		const std::optional<assets::EntryHandle<assets::BehaviorEntry>> picked =
+			pickLowMood(entity, *creature, position, memory, task, mood->value, now, drawn);
+		if (!picked.has_value()) {
+			return;
+		}
+		// The picked behavior grows on him, and a run of the same behavior counts on whatever rolls missed between.
+		for (BehaviorAffinity& held : tendencies->affinities) {
+			if (held.behavior == *picked) {
+				held.affinity = std::min(held.affinity + episodes.affinity.rise, episodes.affinity.most);
+			}
+		}
+		tendencies->inARow = tendencies->lastPicked == *picked ? tendencies->inARow + 1 : 1;
+		tendencies->lastPicked = *picked;
+		world->addComponent<LowMoodEpisode>(entity, LowMoodEpisode{.behavior = *picked, .target = drawn});
+		requestDecision(task);
+		LOG_INFO(
+			Engine, "[AI] Entity %llu: episode %s begins at mood %.0f", static_cast<unsigned long long>(entity),
+			library->behaviors[picked->index].id.c_str(), mood->value
+		);
+	}
+
+	std::optional<assets::EntryHandle<assets::BehaviorEntry>> AIDecisionSystem::pickLowMood(
+		EntityID entity, const CreatureChains& creature, const Position& position, const Memory& memory, const Task& task, float mood, double now,
+		ChainTarget& drawn
+	) {
+		lowMoodCandidates.clear();
+		ensureClaimIndex();
+		evaluator->beginDecision();
+		const auto* tendencies = world->getComponent<MoodTendencies>(entity);
+		const auto* radius = world->getComponent<AgentRadius>(entity);
+		const auto* traits = world->getComponent<Traits>(entity);
+		for (const CreatureChains::LowMoodBehavior& behavior : creature.lowMood) {
+			const std::size_t			index = behavior.behavior.index;
+			const assets::LowMoodEntry& entry = *library->behaviors[index].lowMood;
+			LowMoodCandidate			candidate{.behavior = behavior.behavior};
+			// A behavior that acts on something takes part once, with the target its query draws; with none drawn it is out.
+			if (entry.target.has_value()) {
+				queries::QueryRequest request;
+				request.query = entry.target->handle;
+				request.creature = entity;
+				request.position = position.value;
+				request.agentRadius = radius != nullptr ? radius->radiusMeters : request.agentRadius;
+				request.memory = &memory;
+				request.reach = world->getComponent<SourceReachMemo>(entity);
+				if (traits != nullptr) {
+					request.traits = traits->ids;
+				}
+				request.claims = {.kinds = behavior.claimsOnTarget, .tier = m_rungs.lowMood, .self = ClaimExclusion::of(task)};
+				queries::QueryWorld queryWorld{
+					.navigation = m_navSystem,
+					.chunks = m_chunkManager,
+					.claims = &m_claims,
+					.world = world,
+					.piles = m_loosePiles,
+					.regrowth = onSourceRegrowth ? &decisionRegrowth : nullptr,
+					.now = now,
+					.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
+					.generator = &m_rollRng,
+					.builderStands = &builderStands,
+				};
+				if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
+					queryWorld.placedItems = &items->items();
+				}
+				if (evaluator->readsStorageContainers(request.query)) {
+					queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
+				}
+				const queries::QueryResult result = evaluator->evaluate(request, queryWorld);
+				if (result.target() == nullptr) {
+					continue;
+				}
+				candidate.target = chainTargetOf(*result.target());
+			}
+			const BehaviorAffinity* affinity = tendencies != nullptr ? tendencies->affinityFor(behavior.behavior) : nullptr;
+			double					weight = entry.base * rampAt(entry, mood) * (affinity != nullptr ? affinity->affinity : 1.0F);
+			const conditions::ConditionContext asked{.world = *world, .colonist = entity, .target = candidate.target.entity};
+			// A weight row applies only while its condition is true, and a per row raises its multiplier to its term's
+			// value; an Unknown applies neither.
+			for (std::size_t row = 0; row < entry.weights.size() && weight > 0.0; ++row) {
+				if (const std::optional<uint32_t> condition = rowConditions->ofLowMoodWeight(index, row)) {
+					weight *= rowConditions->holds(*condition, asked) ? entry.weights[row].multiply : 1.0F;
+				} else if (const std::optional<uint32_t> per = rowConditions->perOfLowMoodWeight(index, row)) {
+					const std::optional<double> times = rowConditions->number(*per, asked);
+					weight *= times.has_value() ? std::pow(static_cast<double>(entry.weights[row].multiply), *times) : 1.0;
+				}
+			}
+			// A requirement false or Unknown keeps the behavior out of the roll.
+			for (std::size_t row = 0; row < entry.requirements.size() && weight > 0.0; ++row) {
+				const std::optional<uint32_t> requirement = rowConditions->ofLowMoodRequirement(index, row);
+				assert(requirement.has_value() && "the row conditions compiled from this library hold every requirement");
+				if (!requirement.has_value() || !rowConditions->holds(*requirement, asked)) {
+					weight = 0.0;
+				}
+			}
+			// A per row raised to a large value could leave the weight unbounded, which no draw can be made over.
+			if (weight > 0.0) {
+				candidate.weight = std::min(weight, kMostEpisodeWeight);
+				lowMoodCandidates.push_back(candidate);
+			}
+		}
+		if (lowMoodCandidates.empty()) {
+			return std::nullopt;
+		}
+		double total = 0.0;
+		for (const LowMoodCandidate& candidate : lowMoodCandidates) {
+			total += candidate.weight;
+		}
+		double drawnWeight = std::uniform_real_distribution<double>(0.0, total)(m_rollRng);
+		for (const LowMoodCandidate& candidate : lowMoodCandidates) {
+			if (drawnWeight < candidate.weight || &candidate == &lowMoodCandidates.back()) {
+				drawn = candidate.target;
+				return candidate.behavior;
+			}
+			drawnWeight -= candidate.weight;
+		}
+		return std::nullopt;
+	}
+
+	void AIDecisionSystem::addLowMoodOption(const ChainDecision& decision, DecisionTrace& trace) {
+		auto* held = world->getComponent<LowMoodEpisode>(decision.entity);
+		if (held == nullptr) {
+			return;
+		}
+		const assets::BehaviorEntry& behavior = library->behaviors[held->behavior.index];
+		const Task&					 task = decision.currentTask;
+		const bool runs = task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::LowMood &&
+						  task.chain.lowMood == held->behavior;
+		// An episode is never resumed: once its chain has run, it ends with it, finished or taken over by a critical need.
+		if (held->started && !runs) {
+			endEpisode(decision.entity, held->chainFinished ? "its chain finished" : "its chain ended unfinished");
+			return;
+		}
+		held->started = held->started || runs;
+		EvaluatedOption option;
+		option.tier = m_rungs.lowMood;
+		option.reason = behavior.label.empty() ? behavior.id.c_str() : behavior.label.c_str();
+		const assets::EntryHandle<assets::ChainEntry> effect = behavior.lowMood->effect.handle;
+		offerChain(decision, {.chain = effect, .kind = ChainEntryKind::LowMood, .lowMood = held->behavior, .target = held->target}, option, effect.index, trace);
+		if (trace.options.back().status != OptionStatus::Available) {
+			endEpisode(decision.entity, "it cannot be done");
+		}
+	}
+
+	void AIDecisionSystem::settleUnstartedEpisode(EntityID colonist, const DecisionTrace& trace) {
+		const auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr || held->started) {
+			return;
+		}
+		const auto offered = std::ranges::find_if(trace.options, [this](const EvaluatedOption& option) {
+			return option.taskType == TaskType::Chain && option.chainOffer < chainOffers.size() &&
+				   chainOffers[option.chainOffer].kind == ChainEntryKind::LowMood;
+		});
+		// A pick waits for nothing but an action that cannot be interrupted: one a higher rung takes, or that cannot be had
+		// once offered, is over, as one taken over after it began is.
+		if (offered != trace.options.end() && offered->status != OptionStatus::Selected) {
+			endEpisode(colonist, "a higher rung took him before it began");
+		}
+	}
+
+	const std::string* AIDecisionSystem::lowMoodLabelOf(const Task& task) const {
+		const assets::EntryHandle<assets::BehaviorEntry> behavior = task.chain.lowMood;
+		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
+			!behavior.valid() || behavior.index >= library->behaviors.size()) {
+			return nullptr;
+		}
+		const assets::BehaviorEntry& entry = library->behaviors[behavior.index];
+		return entry.label.empty() ? &entry.id : &entry.label;
+	}
+
+	void AIDecisionSystem::endEpisode(EntityID colonist, const char* why) {
+		const auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr) {
+			return;
+		}
+		const LowMoodEpisode		ended = *held;
+		const assets::LowMoodEntry& entry = *library->behaviors[ended.behavior.index].lowMood;
+		world->removeComponent<LowMoodEpisode>(colonist);
+		LOG_INFO(
+			Engine, "[AI] Entity %llu: episode %s ends (%s)", static_cast<unsigned long long>(colonist),
+			library->behaviors[ended.behavior.index].id.c_str(), why
+		);
+		const assets::MoodEpisodes& episodes = assets::MoodConfig::Get().episodes();
+		const auto*					time = world->tryGetSystem<TimeSystem>();
+		const double				now = time != nullptr ? time->simulationSeconds() : 0.0;
+		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
+			tendencies->cooldownEndsAt = now + (episodes.cooldownGameHours * kSimulationSecondsPerGameHour);
+		}
+		// Relief comes only from a chain that ran to its end, and any relief ends the stack holding it together builds.
+		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
+		if (!ended.chainFinished || entry.relief == assets::Relief::None || thoughts == nullptr) {
+			return;
+		}
+		const std::optional<ThoughtEventTypeId> relief = thoughts->types().findType(entry.reliefThought);
+		const std::optional<ThoughtEventTypeId> stack = thoughts->types().findType(episodes.reliefEnds);
+		if (!relief.has_value() || !stack.has_value()) {
+			LOG_ERROR(Engine, "[AI] Relief names a thought type the thought types lack (%s, %s)", entry.reliefThought.c_str(), episodes.reliefEnds.c_str());
+			return;
+		}
+		thoughts->endEveryHeld(colonist, *stack);
+		const assets::ReliefSize& size = episodes.relief[static_cast<std::size_t>(entry.relief)];
+		thoughts->create({
+			.colonist = colonist,
+			.eventType = *relief,
+			.subject = subjectOf(ended.target),
+			.moodEffect = MoodEffect::timed(size.mood, size.gameHours),
+		});
+	}
+
+} // namespace ecs

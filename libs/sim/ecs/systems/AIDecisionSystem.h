@@ -32,6 +32,7 @@
 #include "StandPoints.h"
 
 #include <assets/Entries.h>
+#include <assets/MoodConfig.h>
 #include <assets/PriorityConfig.h>
 #include <construction/ConstructionWorld.h>
 #include <nav/MeshComponents.h>
@@ -165,8 +166,9 @@ struct SkillBonus {
 struct ChainOffer {
 	assets::EntryHandle<assets::ChainEntry> chain;
 	ChainEntryKind							kind = ChainEntryKind::None;
-	assets::EntryHandle<assets::WorkEntry>	work;
-	assets::EntryHandle<assets::OrderEntry> order;
+	assets::EntryHandle<assets::WorkEntry>	   work;
+	assets::EntryHandle<assets::OrderEntry>	   order;
+	assets::EntryHandle<assets::BehaviorEntry> lowMood;
 	/// The work entry takes its source from what the creature carries toward the root (the carry-in).
 	bool carriesIn = false;
 	/// A work option rises within its rung with its goal's age; a work entry with `ages="false"` does not.
@@ -245,10 +247,10 @@ struct ChainOffer {
 	bool stocks = false;
 };
 
-/// A need's chain or a player's order keeps the colonist's suspended work record, so he goes back to that work after it;
-/// any other chain discards it.
+/// A need's chain, a player's order, or an episode keeps the colonist's suspended work record, so he goes back to that
+/// work after it; any other chain discards it.
 [[nodiscard]] inline bool keepsSuspendedWork(const ChainOffer& offer) {
-	return offer.needs != 0 || offer.kind == ChainEntryKind::Order;
+	return offer.needs != 0 || offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood;
 }
 
 /// The running chain is the offered option by the identity rule (queries-and-chains.md, The runner): the entry, the goal,
@@ -271,6 +273,15 @@ struct ChainOffer {
 uint64_t listStorageContainers(
 	World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& knowledge, std::vector<queries::KnownStorageContainer>& containers
 );
+
+/// The chance per game hour of an episode at `mood`, the curve slid up the mood axis by `shift`: 0 at the roll's line
+/// (plus the shift) and above, ((below - mood + shift) / span)^exponent x maxChance under it, at most maxChance (mood.md,
+/// When a colonist rolls).
+[[nodiscard]] double episodeChance(const assets::EpisodeRoll& roll, float mood, float shift);
+
+/// How far `entity`'s personality slides the roll's curve up the mood axis: the shift rows summed, held within the
+/// tuning's most either way. A colonist without attributes or traits takes no row of them.
+[[nodiscard]] float episodeShift(const World& world, EntityID entity, const assets::EpisodeShift& shift);
 
 namespace test {
 class AIDecisionSystemTest;
@@ -322,12 +333,29 @@ public:
 	using SourceRegrowthCallback = std::function<std::optional<double>(uint32_t defNameId, glm::vec2 position, double now)>;
 	void setSourceRegrowthCallback(SourceRegrowthCallback callback) { onSourceRegrowth = std::move(callback); }
 
+	/// Why an order or direct control was not given.
+	enum class OrderRefusal : uint8_t {
+		None,
+		/// Only a colony member is the player's to order.
+		NotAMember,
+		/// Direct control wins over an order: the player drives him.
+		UnderDirectControl,
+		/// The order is none of the wired library's.
+		NoSuchOrder,
+		/// The target is not what the order is given on: a place for an order on the ground, a remembered thing with the
+		/// capability for an order on one.
+		WrongTarget,
+		/// He is in an episode, which the player cannot direct or take over until it ends (mood.md, The episode cycle).
+		InEpisode,
+	};
+
 	/// Enter direct player control: suspend this colonist's autonomous task selection. While the
 	/// PlayerControlled tag is present, update() skips task (re)selection, so the colonist stands
 	/// and waits until the player issues a move order. Abandons the current task and its suspended
 	/// record, whose claims go with them, so the work returns to the pool at once; any carried items
-	/// ride along uncommitted. Vision is a separate system and keeps running.
-	void enterControl(EntityID entity);
+	/// ride along uncommitted. Vision is a separate system and keeps running. Refused (InEpisode, nothing changed) while
+	/// he is in an episode.
+	OrderRefusal enterControl(EntityID entity);
 
 	/// Leave direct player control: remove the tag and clear the player-issued task so the next
 	/// update() re-selects autonomously from a clean slate.
@@ -340,26 +368,16 @@ public:
 	/// reachable is near the click (no order issued).
 	[[nodiscard]] std::optional<glm::vec2> issuePlayerMoveOrder(EntityID entity, glm::vec2 worldGoal);
 
-	/// Why an order was not given.
-	enum class OrderRefusal : uint8_t {
-		None,
-		/// Only a colony member is the player's to order.
-		NotAMember,
-		/// Direct control wins over an order: the player drives him.
-		UnderDirectControl,
-		/// The order is none of the wired library's.
-		NoSuchOrder,
-		/// The target is not what the order is given on: a place for an order on the ground, a remembered thing with the
-		/// capability for an order on one.
-		WrongTarget,
-	};
-
 	/// Give `colonist` the player's order `order` on `target`, replacing any order he holds; he decides at his next update.
 	/// The order is offered on the player_order rung until its chain ends (queries-and-chains.md, Idle and player orders).
+	/// Refused while he is in an episode.
 	[[nodiscard]] OrderRefusal issueOrder(EntityID colonist, assets::EntryHandle<assets::OrderEntry> order, const ChainTarget& target);
 
 	/// The label of the order whose chain `task` runs; none for any other task.
 	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
+
+	/// The label of the low-mood behavior whose episode `task` runs (its id when it gives none); none for any other task.
+	[[nodiscard]] const std::string* lowMoodLabelOf(const Task& task) const;
 
 	/// The card text of the idle row whose chain `task` runs; none for any other task, or a row that gives none.
 	[[nodiscard]] const std::string* idleCardOf(const Task& task) const;
@@ -636,6 +654,13 @@ private:
 			bool drawsPlace = false;
 		};
 		std::vector<IdleChain> idleChains;
+		/// The low-mood behaviors it includes, in its order, each with the claim kinds the steps acting on its target name,
+		/// which its target's query reads others' claims by.
+		struct LowMoodBehavior {
+			assets::EntryHandle<assets::BehaviorEntry> behavior;
+			uint8_t									   claimsOnTarget = 0;
+		};
+		std::vector<LowMoodBehavior> lowMood;
 	};
 
 	/// Per work entry, what its options read beyond the entry, resolved once when the library is wired.
@@ -765,6 +790,33 @@ private:
 	void addOrderOption(const ChainDecision& decision, struct DecisionTrace& trace);
 	/// Drop the order `colonist` holds, saying why in the log.
 	void dropOrder(EntityID colonist, const char* why);
+
+	// --- Low-mood episodes (LowMoodEpisodes.cpp) ---
+
+	/// Once a game hour on his own clock, for a colony member with a mood and low-mood behaviors: record his mood, drift
+	/// his affinities, and, with no episode held and his cooldown over, roll for one at the curve's chance; on a hit, pick
+	/// a behavior and hold it as his episode, and decide at once. A colonist the roll has not seen is given his tendencies,
+	/// his first hour a drawn fraction of an hour away so a colony never rolls in one frame. `now` is
+	/// TimeSystem::simulationSeconds. Under the player's direct control (`controlled`) his mood is recorded and his
+	/// affinities drift, and nothing is rolled.
+	void rollLowMood(EntityID entity, const struct Position& position, const struct Memory& memory, struct Task& task, double now, bool controlled);
+
+	/// The episode `colonist` holds and has not started, whose option in `trace` was not selected: a higher rung took the
+	/// decision, or it could not be had, so it is over. A selected one a non-interruptable action holds off waits.
+	void settleUnstartedEpisode(EntityID colonist, const struct DecisionTrace& trace);
+
+	/// The behavior his roll picks, each low-mood behavior of `creature` drawing its target first and taking part with its
+	/// weight, in proportion to it; none when every weight is 0. The drawn target goes to `drawn`.
+	[[nodiscard]] std::optional<assets::EntryHandle<assets::BehaviorEntry>> pickLowMood(
+		EntityID entity, const CreatureChains& creature, const struct Position& position, const struct Memory& memory, const struct Task& task,
+		float mood, double now, ChainTarget& drawn
+	);
+
+	/// The episode he holds, on the low_mood rung; an episode whose chain has ended, or that cannot be done, ends instead.
+	void addLowMoodOption(const ChainDecision& decision, struct DecisionTrace& trace);
+
+	/// End the episode `colonist` holds, saying why in the log: relief when its chain finished, and his cooldown begins.
+	void endEpisode(EntityID colonist, const char* why);
 	/// Drop the order `colonist` holds and has not started when its option in `trace` cannot be done and nothing above
 	/// its rung was selectable (`selected`, none or on a rung no higher), so it was what he would do; behind a higher
 	/// rung it waits.
@@ -878,6 +930,17 @@ private:
 	const conditions::RowConditions* rowConditions = nullptr;
 	/// The library offers some chain: a creature's need or idle row names one, or a work entry exists.
 	bool offersChains = false;
+	/// Some creature includes a low-mood behavior, so the roll runs; with none it costs an update this one test.
+	bool rollsEpisodes = false;
+	/// What a roll weighed: each behavior that took part with its drawn target and weight; reused across colonists.
+	struct LowMoodCandidate {
+		assets::EntryHandle<assets::BehaviorEntry> behavior;
+		ChainTarget								   target;
+		double									   weight = 0.0;
+	};
+	std::vector<LowMoodCandidate> lowMoodCandidates;
+	/// The missing mood config has been reported, so it is reported once.
+	bool reportedNoEpisodeTuning = false;
 	/// Some work entry is a leg of a gathering (WorkChains::gatheringLeg), so a decision ranks the legs.
 	bool gathersAny = false;
 	/// The deciding colonist's chains its seeking needs name, with the needs naming each; reused across colonists.
@@ -1040,6 +1103,10 @@ private:
 
 	/// The sim's seeded generator, which the decision's queries draw from (`place="around"`, `pick="weighted"`)
 	std::mt19937 m_rng;
+
+	/// The episode roll's own generator, seeded from the sim's seed: the roll, its target draws, and its pick draw only
+	/// from this, so an episode leaves every draw of the decision as it was and the same game rolls the same episodes.
+	std::mt19937 m_rollRng;
 
 	/// Callback for dropping items on the ground (when chain is interrupted)
 	DropResourceCallback onDropResource = nullptr;

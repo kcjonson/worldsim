@@ -211,11 +211,20 @@ namespace {
 							m_controlledColonist = 0;
 							m_moveMarkerTtl = 0.0F;
 						} else {
-							// One colonist is controlled at a time; release any prior one first.
+							// A colonist in an episode cannot be taken over until it ends; the player is told so, and whoever he
+							// controls stays his.
+							if (ai.enterControl(entityId) == ecs::AIDecisionSystem::OrderRefusal::InEpisode) {
+								const auto* person = ecsWorld->getComponent<ecs::Colonist>(entityId);
+								gameUI->pushNotification(
+									person != nullptr && !person->name.empty() ? person->name : "A colonist", assets::MoodConfig::Get().episodes().refusalText,
+									ui::ToastSeverity::Info
+								);
+								return;
+							}
+							// One colonist is controlled at a time; the prior one is let go.
 							if (m_controlledColonist != 0) {
 								ai.releaseControl(m_controlledColonist);
 							}
-							ai.enterControl(entityId);
 							m_controlledColonist = entityId;
 						}
 					},

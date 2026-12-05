@@ -3525,9 +3525,10 @@ namespace ecs::test {
 		// Drive the real handler for a switch to hands-needing work (the shipped craft, whose action needs free hands).
 		void interruptForHarvest(EntityID colonist, Task& task) {
 			auto* inventory = world->getComponent<Inventory>(colonist);
-			auto* position = world->getComponent<Position>(colonist);
 			makeHuman(colonist);
-			callHandleChainInterruptionForWork(colonist, task, *inventory, *position, "craft", stationAt({8.0F, 5.0F}));
+			// The station's Position may move every Position in the pool, so his is read after it is made.
+			const ChainTarget station = stationAt({8.0F, 5.0F});
+			callHandleChainInterruptionForWork(colonist, task, *inventory, *world->getComponent<Position>(colonist), "craft", station);
 		}
 	};
 
@@ -10691,7 +10692,10 @@ namespace ecs::test {
 		task.chain.goal.item = assets::AssetRegistry::Get().getDefNameId(kLog);
 		task.state = TaskState::Moving;
 		makeHuman(knower);
-		callHandleChainInterruptionForWork(knower, task, inventory, *world->getComponent<Position>(knower), "craft", stationAt({8.0F, 0.0F}));
+		// The station's Position may move every Position in the pool, so his is read after it is made: as one argument
+		// beside the other, which C++ evaluates in no set order, it could be read first and left dangling.
+		const ChainTarget station = stationAt({8.0F, 0.0F});
+		callHandleChainInterruptionForWork(knower, task, inventory, *world->getComponent<Position>(knower), "craft", station);
 		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity(kLog), 9U) << "the armful went into the storage container within reach";
 
 		EXPECT_EQ(listed(container)->quantity, 9U);

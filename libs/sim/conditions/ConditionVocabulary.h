@@ -60,8 +60,15 @@ namespace conditions {
 		/// Refused before the freeze.
 		[[nodiscard]] ParseResult parse(std::string_view text) const;
 
+		/// Parse one term that answers a Number, with its arguments (ConditionParser::parseNumberTerm), at load. Refused
+		/// before the freeze.
+		[[nodiscard]] ParseResult parseNumberTerm(std::string_view text) const;
+
 		/// Run a condition this vocabulary parsed. Does not allocate.
 		[[nodiscard]] Truth evaluate(const Condition& condition, const ConditionContext& context) const;
+
+		/// The value of a term parseNumberTerm parsed: a Number, or Unknown. Does not allocate.
+		[[nodiscard]] TermValue evaluateNumber(const Condition& condition, const ConditionContext& context) const;
 
 		/// The names a declared term's Symbol parameter takes, with their ids; empty for anything else.
 		/// Providers bind to these when they provide.
@@ -72,6 +79,15 @@ namespace conditions {
 		/// Symbol parameter, a set the conditions files fill, a name a condition cannot use, the vocabulary
 		/// frozen), or nothing.
 		std::optional<std::string> addSymbols(std::string_view term, std::size_t parameter, std::span<const std::string> names);
+
+		/// Add the names a system knows to the owned set (assets::kOwnedSymbolSets) declared as `set`, for a set a term
+		/// gives as its result (`mood_cause is hunger`) and not as a parameter; names already there are kept. Returns why it
+		/// was refused (not declared, a set the conditions files fill, a name a condition cannot use, the vocabulary frozen),
+		/// or nothing.
+		std::optional<std::string> addOwnedSymbols(std::string_view set, std::span<const std::string> names);
+
+		/// The names an owned set holds, with their ids, by its name; empty for a set not declared.
+		[[nodiscard]] std::span<const DeclaredSymbol> namedSymbols(std::string_view set) const;
 
 		/// Record each name the term's Symbol parameter takes that `bindings` leaves without a value; a
 		/// condition naming one is logged when parsed. Called by a provider once it has bound.
@@ -114,8 +130,10 @@ namespace conditions {
 
 		void declareSymbolSet(const std::string& name, const assets::ConditionSymbolSetDef& declared, std::vector<std::string>& errors);
 		void addSymbol(SymbolSet& set, const std::string& name);
+		std::optional<std::string> addToSet(SymbolSet& set, std::string_view forWhat, std::span<const std::string> names);
 		SymbolId intern(const std::string& name);
 
+		[[nodiscard]] ParseResult parseAs(std::string_view text, bool numberTerm) const;
 		[[nodiscard]] Truth		truthOf(const Condition& condition, uint16_t node, const ConditionContext& context) const;
 		[[nodiscard]] TermValue valueOf(const Condition& condition, uint16_t node, const ConditionContext& context) const;
 

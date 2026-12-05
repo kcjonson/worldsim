@@ -831,7 +831,10 @@ namespace {
 				rig.world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Walker"});
 				ecs::joinColony(rig.world, e);
 				rig.world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{kAgentRadius, 1.0F});
-				ai.enterControl(e);
+				if (ai.enterControl(e) != ecs::AIDecisionSystem::OrderRefusal::None) {
+					state.SkipWithError("a walker was refused direct control");
+					return;
+				}
 				static_cast<void>(ai.issuePlayerMoveOrder(e, at + glm::vec2{80.0F, 0.0F}));
 				rig.movers.push_back(e);
 			}
