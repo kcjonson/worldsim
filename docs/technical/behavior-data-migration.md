@@ -1195,6 +1195,42 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         - The connected half of the pile walk, masked until (3) (Remaining differences, builder order).
         - The build-root form of the mid-gathering route failure (Inbound on the blueprint, the carry-in toward the site
           under the gathering's instance): the hand-written carry-in wins the tie while both run.
+      - Shipped (stage 3, 2026-12-04, with ticket 40): `assets/config/work/gathering.xml` holds `cut_for_goal`
+        (`skill="Farming"`, chain `cut_and_carry_in`), `haul_pile`, `haul_pile_to_site` (the build-site pile entry,
+        `goal="build"`, label "Fetching {item} for a build site"), and `carry_in`, all four with `gathers`, on
+        `opportunistic_work`, with the texts part C lists; `pull_from_container` is in `pulling.xml`. The pile, cut, and
+        pull queries weigh `destination_distance` beside `distance`, so sources rank by the whole trip. The task groups
+        `harvest` (`cut_and_carry_in`) and `haul` (`haul_from_pile`, `haul_from_container`, `carry_in`) are declared in
+        the conditions vocabulary, so `current_task(harvest)` and `current_task(haul)` read the chains.
+      - Deleted (stage 3, 2026-12-04): the hand-written cut, pile haul, carry-in, and pull: `WorkSources`, the builders
+        and `WorkCandidates`, `WorkKind`, `WorkGroup`, `RankedSource`, `RootSupply`, `PickupRoom`, `PileReach`,
+        `SharedWork`'s pull sources, `startHarvestAction`, `startHaulAction`, `headToDeposit`, `carryHarvestIn`,
+        `startAction`, the harvest and haul task fields, `chainStep`, `haulFromInventory`, `SuspendedWork::chainCargo`,
+        `takeOverCargo`, `harvestToDeliveryLeg`, `claimsToDeliveryLeg`, `TaskType::Harvest` and `Haul`, `ActionType`'s
+        and `FactoryAction`'s pickup, withdraw, harvest, and deposit, `DecisionTrace`'s haul and harvest fields and
+        `servesActiveWorkOrder`/`servesStorageStocking`, and `BM_WorkDecision`.
+      - Stays for the craft (ticket 41): `TaskType::Craft`, `startCraftAction`, the craft option, `recordChainClaims`'
+        slot claim, the craft factory entry, and `WorkSkills`' craft bonus, read as `SkillBonus::of(skills, "Crafting")`.
+      - Fixed in stage 3 (2026-12-04), found in the game: a carry-in toward a craft root was never offered, since a
+        craft goal names no accepted items; the carry-in is offered for each item he carries, whatever the goal names
+        (`collectWorkItems`). And a `have` of his own food or tools was met by his provisions or equipment, so a haul
+        from a pile of axes delivered his own axe and left the loose one; a `have` of the goal's item, when it is food
+        or a tool, counts only the cargo the chain was handed (`haveMet`, `carriedAsOwn`). The builder-order mask on `pileConnected` is gone with
+        the builders.
+      - Differences found in stage 3 (2026-12-04), beside the accepted ones: the action log names the action entry
+        ("Started withdraw action"), where main's named the action type ("Withdraw"), which scenario 24 step 4 reads; a
+        hauler whose pile another empties ends his haul when his chain sees the pile gone, where main's walked to the
+        empty pile and ended there; the leaving rule of `BuildActions` asks whether a work chain with a resolved
+        destination delivers goods (its goal names an item and its take has lifted them, or it plans no cut) or places
+        a packaged thing, where main asked the haul and harvest task types; a tool a storage container takes only part
+        of stays with him after the deposit, where main set the surplus down on his next decision
+        (`AToolTheContainerDoesNotTakeIsSetDown`, wrapped).
+      - Ported or left in stage 3 (2026-12-04): the tests that read deleted symbols were ported where a chain reads
+        the same (the shipped entries replacing the hand-written tasks and factories), and the rest wrapped
+        `// PORT-PENDING` / `#if 0`, body unchanged, until ported: 92 tests, 40 in `AIDecisionSystem.test.cpp`, 35 in
+        `ChainClaims.test.cpp` (one block holds the `ArmfulBetweenCutsTest` fixture's 3), 16 in `ActionSystem.test.cpp`
+        (two blocks hold the harvest-time and harvest-locate fixtures' 4), and 1 in `Chains.test.cpp`. The PR is not ready
+        while any is left.
       - The must-pass tests with no chain twin: every one the list above names, about 113 by name (87 in
         `ChainClaims.test.cpp` whose names read gathering, haul, carry-in, cut, harvest, pile, provisions, suspended,
         route, deliver, cargo, fetch, deposit, or stock; 20 haul and harvest tests in `ActionSystem.test.cpp`; and
@@ -1214,6 +1250,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Its engine pieces are built and proven on a test entry in ticket 39's stage 2b part A (ticket 39, Settled): the
       source read above its own minimum, the claims, the withdraw's commit, the Reserved row, the two-hand carry, and
       the carry-in taking its record on. What is left is the entry itself with its option text, and the deletion.
+    - Shipped (2026-12-04, with ticket 39's stage 3): `pull_from_container` in `assets/config/work/pulling.xml`, chain
+      `haul_from_container` (`have item="goal" fetch="withdraw_for_goal"`, then the deposit), its query
+      `container_to_pull_from` (`below_destination` below 1, weighing `distance` and `destination_distance`), on
+      `opportunistic_work` with the texts ticket 39's part C lists; the hand-written pull, `headToDeposit`, `chainStep`,
+      and the haul fields deleted. Its tests are in ticket 39's stage 3 list.
 41. Craft.
     - Built: the craft work entry, the fixed-duration `craft` action with the `<craft>` effect, the
       slot claim.

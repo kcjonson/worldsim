@@ -1498,14 +1498,14 @@ The gathering and the pull, with their texts:
 
 ```xml
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true"
+  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming"
         label="Cutting {source} for {item}" noRoom="Cutting for {item} (no room to carry it)"
         noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting"
         delivering="Delivering {item}" deliveringCard="Hauling">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_deliver"/>
+    <chain id="cut_and_carry_in"/>
   </work>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="craft" label="Fetching {item} for crafting" noRoom="Fetching for crafting ({item}: no room to carry it)"/>
@@ -1513,11 +1513,16 @@ The gathering and the pull, with their texts:
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
   </work>
+  <work id="haul_pile_to_site" goal="build" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling"
+        label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)">
+    <source query="pile_for_goal"/>
+    <chain id="haul_from_pile"/>
+  </work>
   <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Delivering {item} to build site"/>
     <text root="craft" label="Delivering {item} to crafting station"/>
     <text root="storage" label="Stocking {item} into storage"/>
-    <chain id="deliver_carried"/>
+    <chain id="carry_in"/>
   </work>
   <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" card="Hauling"
         label="Pulling {item} from lower-priority storage"
@@ -1608,7 +1613,8 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   one, adopts the cargo under the same instance id, its claims sized from that cargo: a cut adds use and
   raises in-flight by its expected yield; a pile adds source quantity Q and raises inbound and in-flight
   to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
-  only by goods beyond it. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
+  only by goods beyond it; of the goal's item, the creature's own food and tools never meet it, only the cargo the
+  chain was handed. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
   of its source that works on harvestables, a pile pickup any other take of a source its query finds
   loose. A take whose source query reads storage containers, alone or beside piles, is no leg, and
   `gathers` on a site clear is a load error. The runner keys its gathering rules on the same leg, so a
@@ -1696,11 +1702,13 @@ builder stand changes with nothing a wait stamps. The spots, their stand points,
   <query id="pile_for_goal">
     <from pile="goal"/>
     <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
   </query>
   <query id="container_to_pull_from">
     <from container="goal"/>
     <exclude fact="below_destination" below="1"/>
     <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
   </query>
 </colonyWork>
 ```
@@ -1724,7 +1732,7 @@ which the carry-in takes on.
 
 ```xml
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="farming" rung="opportunistic_work" gathers="true">
+  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming">
     <source query="cut_for_goal"/>
     <chain id="cut_and_carry_in"/>
   </work>
@@ -1737,9 +1745,13 @@ which the carry-in takes on.
   <query id="cut_for_goal">
     <from yields="goal"/>
     <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
   </query>
 </colonyWork>
 ```
+
+The sources of the cut, the pile pickup, and the pull rank by the whole trip: the walk to the source and the walk
+from it to the goal's destination.
 
 The inbound and in-flight on the deposit are sized at selection from the cut's expected yield, and
 rewritten when the cut lands to what it landed, capped at the root's need: the in-flight is what keeps
