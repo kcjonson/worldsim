@@ -308,7 +308,9 @@ namespace queries {
 		uint16_t row = 0;
 		/// Candidates whose pass-overs were asked (verdicts, regrowth, reach, claims).
 		uint32_t visits = 0;
-		/// Memory cells the walk opened or looked for while walking outward in rings.
+		/// Memory cells this evaluation opened or looked for while walking outward in rings. A walk is shared by the
+		/// decision's queries, so this depends on what was asked before in the decision: cells another query opened
+		/// are not counted again, and the rings it looked in count toward when the walk opens every occupied cell left.
 		uint32_t cellsTouched = 0;
 		/// The answer is the creature's recorded wait: nothing it read has changed, so nothing was walked.
 		bool fromWait = false;

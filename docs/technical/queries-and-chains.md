@@ -1095,8 +1095,9 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    query over the same food) share one walk of its things nearest first, by distance and then key, from where the
    creature stands; each query then takes from that order what its own rows, gate, claims, goal, kept target, and
    horizon let through, so it answers exactly what it would asked alone. The walk is made only as far as some
-   query has asked: a cell is opened when a query needs what it can hold, so a shared walk is no longer than the
-   longest any one query walks alone, and a query asked alone does the work it always did. The memo is keyed by
+   query has asked: a cell is opened when a query needs what it can hold, so a shared walk opens at most the cells
+   the longest of its queries would open alone, and a query asked alone opens the cells and visits the things its
+   own horizon reaches. The memo is keyed by
    the definition and holds for one creature at one position over one memory version; the decision starts a new
    one as it starts, beside its route ends and regrowth answers, and any request from another creature, place, or
    memory version starts a new one too. What the walk shares is where things are, never what a query reads of

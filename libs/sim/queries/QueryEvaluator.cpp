@@ -392,6 +392,10 @@ namespace queries {
 	void QueryEvaluator::forget(ecs::EntityID creature) {
 		const auto first = std::ranges::lower_bound(records, creature, {}, &Record::creature);
 		records.erase(first, std::ranges::upper_bound(first, records.end(), creature, {}, &Record::creature));
+		// A recycled id could stand where the gone creature stood over a memory with an equal version.
+		if (memo.creature == creature) {
+			beginDecision();
+		}
 	}
 
 	void QueryEvaluator::beginDecision() {

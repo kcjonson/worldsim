@@ -1432,25 +1432,64 @@ namespace queries::test {
 			}
 			EXPECT_EQ(shared.waitingOnReason, alone.waitingOnReason) << context;
 		}
+
+		/// What a query's record holds after a pass, read by asking it again in a new decision: whether it replays a wait,
+		/// and what that wait shows.
+		struct Waited {
+			bool		   fromWait = false;
+			PassOverReason reason = PassOverReason::None;
+			uint64_t	   waitingOnKey = 0;
+			bool		   operator==(const Waited&) const = default;
+		};
+
+		/// The orders a shared pass asks in: as written, reversed (the long asks first), and one shuffle from a fixed seed,
+		/// drawn by hand so every platform shuffles alike.
+		[[nodiscard]] std::vector<std::vector<std::size_t>> askOrders(std::size_t count) {
+			std::vector<std::size_t> written(count);
+			for (std::size_t index = 0; index < count; ++index) {
+				written[index] = index;
+			}
+			std::vector<std::size_t> reversed(written.rbegin(), written.rend());
+			std::vector<std::size_t> shuffled = written;
+			std::mt19937			 shuffler(1234);
+			for (std::size_t index = count - 1; index > 0; --index) {
+				std::swap(shuffled[index], shuffled[shuffler() % (index + 1)]);
+			}
+			return {written, reversed, shuffled};
+		}
 	} // namespace
 
-	// Every goal's pile and cut of one item, and a query over every food, asked in one decision: each remembered
-	// definition is walked once, the walks reach as far as the longest ask needs (a round of 8 after a pick of 1), and
-	// each query answers exactly what it answers asked alone, by its own goal's destination. Berries and bushes cover
-	// more than 32 cells each, so their walks go out in rings; the stew's few cells are opened at once.
+	// Every goal's pile and cut of one item, a query over every food, and a query bounded by distance, asked in one
+	// decision in three orders (as written, reversed so the long rounds extend the walks before the short asks read
+	// them, and shuffled): each remembered definition is walked once, and each query answers exactly what it answers
+	// asked alone on an evaluator of its own, by its own goal, kept target, claims, and bound, and records the same wait.
+	// Berries and bushes cover more than 32 cells each, so their walks go out in rings; the stew's and the thorns' few
+	// cells are opened at once. The world holds what an order bug would show: a berry and a stew at one distance, a
+	// berry in his own cell at the very distance of the cell a stew stands on the edge of, a claimed bush, a kept pile,
+	// and thorns that all regrow, so their cut waits.
 	TEST_F(QueriesTest, QueriesOfOneItemInOneDecisionWalkHisMemoryOnce) {
 		behaviorQuery = false;
 		load(
 			"",
 			R"(<query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/><weigh fact="destination_distance" by="-2"/></query>
 			<query id="cut_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/><weigh fact="destination_distance" by="-2"/></query>
+			<query id="near_piles"><from pile="goal"/><exclude fact="distance" above="20"/><weigh fact="distance" by="-1"/></query>
+			<query id="nearest_cut"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
 			<query id="food_piles"><from pile="edible"/><weigh fact="distance" by="-1"/></query>)"
 		);
-		std::mt19937 generator(29);
-		const auto	 scatter = [&generator](float extent) {
-			  const float x = static_cast<float>(generator() % 20000) / 20000.0F * extent - extent / 2.0F;
-			  const float y = static_cast<float>(generator() % 20000) / 20000.0F * extent - extent / 2.0F;
-			  return glm::vec2{x, y};
+		assets::AssetDefinition thornDef;
+		thornDef.defName = "ThornBush";
+		thornDef.capabilities.harvestable = assets::HarvestableCapability{};
+		thornDef.capabilities.harvestable->yieldDefName = "Stew";
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(thornDef));
+		const uint32_t thorn = assets::AssetRegistry::Get().getDefNameId("ThornBush");
+
+		const glm::vec2 here{8.0F, -4.0F};
+		std::mt19937	generator(29);
+		const auto		scatter = [&generator](float extent) {
+			 const float x = static_cast<float>(generator() % 20000) / 20000.0F * extent - extent / 2.0F;
+			 const float y = static_cast<float>(generator() % 20000) / 20000.0F * extent - extent / 2.0F;
+			 return glm::vec2{x, y};
 		};
 		for (int index = 0; index < 300; ++index) {
 			remember(scatter(240.0F), berry, assets::CapabilityType::Carryable);
@@ -1459,6 +1498,25 @@ namespace queries::test {
 		for (int index = 0; index < 12; ++index) {
 			remember(scatter(40.0F), stew, assets::CapabilityType::Carryable);
 		}
+		// One distance, two definitions: 6 and 8 metres off each way.
+		remember(here + glm::vec2{6.0F, 8.0F}, berry, assets::CapabilityType::Carryable);
+		remember(here + glm::vec2{8.0F, 6.0F}, stew, assets::CapabilityType::Carryable);
+		// 8 m off in his own cell, and 8 m off on the near edge of the next cell east, whose nearest point is 8 m off.
+		remember({0.0F, -4.0F}, berry, assets::CapabilityType::Carryable);
+		remember({16.0F, -4.0F}, stew, assets::CapabilityType::Carryable);
+		ASSERT_EQ(ecs::memoryCellCoordinate(16.0F), 1);
+		const glm::vec2 claimedBush{11.0F, -4.0F};
+		remember(claimedBush, bush, assets::CapabilityType::Harvestable);
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(claimedBush, bush)), ecs::TaskType::Harvest, "opportunistic_work");
+		const glm::vec2 keptPile{33.0F, -4.0F};
+		remember(keptPile, berry, assets::CapabilityType::Carryable);
+		for (const glm::vec2 at : {glm::vec2{20.0F, 10.0F}, glm::vec2{-15.0F, 5.0F}, glm::vec2{5.0F, 30.0F}}) {
+			remember(at, thorn, assets::CapabilityType::Harvestable);
+		}
+		const RegrowthQuery thornsRegrow = [thorn](uint32_t definition, glm::vec2, double) -> std::optional<double> {
+			return definition == thorn ? std::optional<double>(500.0) : std::nullopt;
+		};
+		world.regrowth = &thornsRegrow;
 		ASSERT_GT(memory.rememberedOfDefinition(berry)->cells.size(), 32U);
 		ASSERT_GT(memory.rememberedOfDefinition(bush)->cells.size(), 32U);
 		ASSERT_LE(memory.rememberedOfDefinition(stew)->cells.size(), 32U);
@@ -1467,46 +1525,111 @@ namespace queries::test {
 			{.goalId = 1, .destination = 71, .destinationPosition = {60.0F, 20.0F}, .item = berry},
 			{.goalId = 2, .destination = 72, .destinationPosition = {-80.0F, 10.0F}, .item = berry},
 			{.goalId = 3, .destination = 73, .destinationPosition = {5.0F, -90.0F}, .item = berry},
+			{.goalId = 4, .destination = 74, .destinationPosition = {30.0F, -30.0F}, .item = berry},
+			{.goalId = 5, .destination = 75, .destinationPosition = {-20.0F, 40.0F}, .item = berry},
+			{.goalId = 6, .destination = 76, .destinationPosition = {0.0F, 50.0F}, .item = stew},
+			{.goalId = 7, .destination = 77, .destinationPosition = {40.0F, 40.0F}, .item = berry},
 		};
 		struct Ask {
-			std::string		 name;
-			const QueryGoal* goal = nullptr;
-			std::size_t		 alternates = 0;
+			std::string				name;
+			const QueryGoal*		goal = nullptr;
+			std::size_t				alternates = 0;
+			bool					readsClaims = false;
+			std::optional<uint64_t> keep;
 		};
-		std::vector<Ask> asks;
-		for (const QueryGoal& goal : goals) {
-			asks.push_back({.name = "pile_for_goal", .goal = &goal});
-			asks.push_back({.name = "cut_for_goal", .goal = &goal});
-		}
-		asks.push_back({.name = "pile_for_goal", .goal = &goals[1], .alternates = ecs::kNearestOfCount - 1});
-		asks.push_back({.name = "food_piles", .alternates = ecs::kNearestOfCount - 1});
-		asks.push_back({.name = "cut_for_goal", .goal = &goals[2], .alternates = ecs::kNearestOfCount - 1});
-		const auto requestFor = [&](const Ask& ask) {
-			QueryRequest asked = request(ask.name);
-			asked.position = {7.0F, -3.0F};
-			asked.goal = ask.goal;
-			asked.alternates = ask.alternates;
-			return asked;
+		const std::size_t	   round = ecs::kNearestOfCount - 1;
+		const std::vector<Ask> asks = {
+			{.name = "pile_for_goal", .goal = &goals[0]},
+			{.name = "cut_for_goal", .goal = &goals[0], .readsClaims = true},
+			{.name = "pile_for_goal", .goal = &goals[1], .keep = keyOf(keptPile, berry)},
+			{.name = "cut_for_goal", .goal = &goals[1]},
+			{.name = "pile_for_goal", .goal = &goals[3], .alternates = round},
+			{.name = "food_piles", .alternates = round},
+			{.name = "cut_for_goal", .goal = &goals[2], .alternates = round, .readsClaims = true},
+			{.name = "near_piles", .goal = &goals[6]},
+			{.name = "near_piles", .goal = &goals[4], .alternates = round},
+			{.name = "cut_for_goal", .goal = &goals[5]},
+			{.name = "pile_for_goal", .goal = &goals[2]},
+			{.name = "nearest_cut", .goal = &goals[4], .readsClaims = true},
 		};
-
-		std::vector<Answer> alone;
-		uint64_t			walksAlone = 0;
-		for (const Ask& ask : asks) {
+		const std::size_t regrowingAsk = 9;
+		const auto		  requestFor = [&](const Ask& ask) {
+			   QueryRequest asked = request(ask.name);
+			   asked.position = here;
+			   asked.goal = ask.goal;
+			   asked.alternates = ask.alternates;
+			   asked.keepKey = ask.keep;
+			   if (ask.readsClaims) {
+				   asked.claims = ClaimReading{.kinds = kUseClaim};
+			   }
+			   return asked;
+		};
+		const auto waitedOf = [&](const Ask& ask) {
 			evaluator->beginDecision();
-			const uint64_t before = evaluator->memoryWalks;
-			alone.push_back(answerOf(run(requestFor(ask))));
-			walksAlone += evaluator->memoryWalks - before;
-			EXPECT_EQ(alone.back().outcome, QueryOutcome::Found) << ask.name;
-		}
+			const QueryResult again = run(requestFor(ask));
+			return Waited{
+				.fromWait = again.fromWait,
+				.reason = again.waitingOnReason,
+				.waitingOnKey = again.waitingOn.has_value() ? again.waitingOn->key : 0U,
+			};
+		};
+		const auto freshEvaluator = [this] { evaluator.emplace(library, assets::AssetRegistry::Get(), kinds, rowConditions); };
 
-		evaluator->beginDecision();
-		const uint64_t before = evaluator->memoryWalks;
-		for (std::size_t index = 0; index < asks.size(); ++index) {
-			expectSameAnswer(answerOf(run(requestFor(asks[index]))), alone[index], asks[index].name + " " + std::to_string(index));
+		// Alone: each ask on an evaluator of its own, so no other ask's records or walks are there.
+		std::vector<Answer> alone;
+		std::vector<Waited> waitedAlone;
+		for (const Ask& ask : asks) {
+			freshEvaluator();
+			evaluator->beginDecision();
+			alone.push_back(answerOf(run(requestFor(ask))));
+			waitedAlone.push_back(waitedOf(ask));
 		}
-		EXPECT_EQ(evaluator->memoryWalks - before, 3U) << "the berries, the bushes, and the stew, once each";
-		EXPECT_EQ(walksAlone, asks.size() + 1) << "asked alone, each query walks its own (the food query two)";
-		EXPECT_NE(alone[0].ranked.front().key, alone[2].ranked.front().key) << "each goal's destination picks its own pile";
+		for (std::size_t index = 0; index < asks.size(); ++index) {
+			EXPECT_EQ(alone[index].outcome, index == regrowingAsk ? QueryOutcome::AllPassedOver : QueryOutcome::Found) << index;
+		}
+		EXPECT_TRUE(waitedAlone[regrowingAsk].fromWait) << "the thorns' cut records a wait";
+		EXPECT_EQ(waitedAlone[regrowingAsk].reason, PassOverReason::Regrowing);
+		ASSERT_TRUE(alone[11].reserved.has_value());
+		EXPECT_EQ(alone[11].reserved->key, keyOf(claimedBush, bush)) << "the claimed bush is the nearest cut's Reserved row";
+		ASSERT_EQ(alone[2].ranked.size(), 1U);
+		EXPECT_EQ(alone[2].ranked[0].key, keyOf(keptPile, berry)) << "the kept pile is taken alone";
+		EXPECT_NE(alone[0].ranked.front().key, alone[10].ranked.front().key) << "each goal's destination picks its own pile";
+		// The walk's order itself, which alone and shared share: the food round is the eight nearest piles of either
+		// food by distance then key, a brute-force sort's, and visits those eight alone.
+		std::vector<std::pair<float, uint64_t>> piles;
+		for (const auto& [key, known] : memory.knownWorldEntities) {
+			if (known.defNameId == berry || known.defNameId == stew) {
+				const glm::vec2 offset = known.position - here;
+				piles.emplace_back(glm::dot(offset, offset), key);
+			}
+		}
+		std::ranges::sort(piles);
+		ASSERT_EQ(alone[5].ranked.size(), ecs::kNearestOfCount);
+		for (std::size_t index = 0; index < ecs::kNearestOfCount; ++index) {
+			EXPECT_EQ(alone[5].ranked[index].key, piles[index].second) << index;
+		}
+		EXPECT_EQ(alone[5].visits, ecs::kNearestOfCount);
+
+		for (const std::vector<std::size_t>& order : askOrders(asks.size())) {
+			freshEvaluator();
+			evaluator->beginDecision();
+#ifdef DEVELOPMENT_BUILD
+			const uint64_t before = evaluator->memoryWalks;
+#endif
+			std::string orderName;
+			for (const std::size_t index : order) {
+				orderName += std::to_string(index) + " ";
+			}
+			for (const std::size_t index : order) {
+				expectSameAnswer(answerOf(run(requestFor(asks[index]))), alone[index], "order " + orderName + "ask " + std::to_string(index));
+			}
+#ifdef DEVELOPMENT_BUILD
+			EXPECT_EQ(evaluator->memoryWalks - before, 4U) << "the berries, the bushes, the stew, and the thorns, once each; order " << orderName;
+#endif
+			for (std::size_t index = 0; index < asks.size(); ++index) {
+				EXPECT_EQ(waitedOf(asks[index]), waitedAlone[index]) << "order " << orderName << "ask " << index;
+			}
+		}
 	}
 
 	// A walk serves one decision of one creature from one place over one memory: a decision begun afresh walks again,
@@ -1517,15 +1640,28 @@ namespace queries::test {
 		remember({6.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({-5.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 
+		// A query's cellsTouched counts the cells its own asks opened: asked again in the decision, it opens none.
 		evaluator->beginDecision();
+#ifdef DEVELOPMENT_BUILD
 		uint64_t before = evaluator->memoryWalks;
-		EXPECT_EQ(pickOf(run("piles")).key, keyOf({2.0F, 0.0F}, berry));
-		EXPECT_EQ(pickOf(run("piles")).key, keyOf({2.0F, 0.0F}, berry));
-		EXPECT_EQ(evaluator->memoryWalks - before, 1U) << "one decision, one walk";
+#endif
+		const QueryResult first = run("piles");
+		EXPECT_EQ(pickOf(first).key, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_GT(first.cellsTouched, 0U);
+		const QueryResult again = run("piles");
+		EXPECT_EQ(pickOf(again).key, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_EQ(again.cellsTouched, 0U) << "the walk the first ask made";
 		evaluator->beginDecision();
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(evaluator->memoryWalks - before, 1U) << "one decision, one walk";
 		before = evaluator->memoryWalks;
-		EXPECT_EQ(pickOf(run("piles")).key, keyOf({2.0F, 0.0F}, berry));
+#endif
+		const QueryResult nextDecision = run("piles");
+		EXPECT_EQ(pickOf(nextDecision).key, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_GT(nextDecision.cellsTouched, 0U) << "the next decision walks again";
+#ifdef DEVELOPMENT_BUILD
 		EXPECT_EQ(evaluator->memoryWalks - before, 1U) << "the next decision walks again";
+#endif
 
 		// Forgotten between two asks, as the chain runner asks between decisions.
 		memory.forgetWorldEntity({2.0F, 0.0F}, berry);
@@ -1546,6 +1682,10 @@ namespace queries::test {
 		otherCreature.creature = kSelf + 1;
 		otherCreature.memory = &other;
 		EXPECT_EQ(pickOf(run(otherCreature)).key, keyOf({9.0F, 0.0F}, berry));
+
+		// A creature forgotten takes its walks with it, so an id used again never reads them.
+		evaluator->forget(kSelf + 1);
+		EXPECT_GT(run(otherCreature).cellsTouched, 0U);
 	}
 
 	// A gate and a claim reading are each query's own, read against the shared walk: the plain ask takes the nearest bush,
@@ -1569,8 +1709,10 @@ namespace queries::test {
 		claimed.gate = DefinitionGate::of(noPiles);
 		const std::vector<QueryRequest> asks = {plain, gated, claimed};
 
+		const auto freshEvaluator = [this] { evaluator.emplace(library, assets::AssetRegistry::Get(), kinds, rowConditions); };
 		std::vector<Answer> alone;
 		for (const QueryRequest& asked : asks) {
+			freshEvaluator();
 			evaluator->beginDecision();
 			alone.push_back(answerOf(run(asked)));
 		}
@@ -1583,12 +1725,22 @@ namespace queries::test {
 		ASSERT_TRUE(alone[2].reserved.has_value());
 		EXPECT_EQ(alone[2].reserved->key, keyOf({1.0F, 0.0F}, bush));
 
-		evaluator->beginDecision();
-		const uint64_t before = evaluator->memoryWalks;
-		for (std::size_t index = 0; index < asks.size(); ++index) {
-			expectSameAnswer(answerOf(run(asks[index])), alone[index], "ask " + std::to_string(index));
-		}
-		EXPECT_EQ(evaluator->memoryWalks - before, 2U) << "the bushes and the piles, once each";
+		// Every order of the three.
+		std::vector<std::size_t> order = {0, 1, 2};
+		do {
+			freshEvaluator();
+			evaluator->beginDecision();
+#ifdef DEVELOPMENT_BUILD
+			const uint64_t before = evaluator->memoryWalks;
+#endif
+			const std::string orderName = std::to_string(order[0]) + std::to_string(order[1]) + std::to_string(order[2]);
+			for (const std::size_t index : order) {
+				expectSameAnswer(answerOf(run(asks[index])), alone[index], "order " + orderName + " ask " + std::to_string(index));
+			}
+#ifdef DEVELOPMENT_BUILD
+			EXPECT_EQ(evaluator->memoryWalks - before, 2U) << "the bushes and the piles, once each; order " << orderName;
+#endif
+		} while (std::ranges::next_permutation(order).found);
 	}
 
 	// A query that draws places draws what it draws asked alone, from the same seed, after another query of the decision
@@ -1613,10 +1765,14 @@ namespace queries::test {
 		std::mt19937 sharedGenerator(77);
 		world.generator = &sharedGenerator;
 		evaluator->beginDecision();
+#ifdef DEVELOPMENT_BUILD
 		const uint64_t before = evaluator->memoryWalks;
+#endif
 		EXPECT_EQ(pickOf(run("water")).key, keyOf({5.0F, 0.0F}, kWater));
 		expectSameAnswer(answerOf(run(draws)), alone, "drawn after a shared walk");
+#ifdef DEVELOPMENT_BUILD
 		EXPECT_EQ(evaluator->memoryWalks - before, 1U);
+#endif
 		EXPECT_EQ(sharedGenerator(), aloneGenerator()) << "the same draws, no more";
 	}
 
