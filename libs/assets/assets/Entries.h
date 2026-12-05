@@ -441,6 +441,10 @@ namespace assets {
 	enum class WorkRoot : uint8_t { Build, Craft, Storage };
 	inline constexpr std::size_t kWorkRootKinds = 3;
 
+	/// The placeholders a work entry's text may name: the thing its goal works on, the source its query picked, and the
+	/// item the goal wants. Any other `{...}` in a work or idle text is a load error.
+	inline constexpr std::array<std::string_view, 3> kWorkTextPlaceholders = {"{}", "{source}", "{item}"};
+
 	/// A `<text root>` row: the option's text for goals whose root is of its kind. Each one left out reads as the entry's.
 	struct WorkRootText {
 		WorkRoot	root = WorkRoot::Build;

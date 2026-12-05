@@ -313,9 +313,9 @@ struct ChainOffer {
 	bool onLaterLeg = false;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
-	/// A work entry whose take cuts its source found no source its query knows of (it remembers none, or every one is
-	/// excluded or needs a tool he does not hold): no option and no row, since a goal he could never cut for is no work of
-	/// his and would fill every colonist's trace with a row for each site.
+	/// A work entry whose take draws from its source (a cut, a pickup, a withdraw) found no source its query knows of (it
+	/// remembers none, or every one is excluded or needs a tool he does not hold): no option and no row, since a goal he
+	/// knows nothing to fetch or cut for is no work of his and would fill every colonist's trace with a row for each goal.
 	bool knowsNoSource = false;
 	/// The source its query passed over because another's claim takes it, ranking ahead of the source it picked, and its
 	/// holder: shown beside the option as its own Reserved row.
@@ -806,6 +806,8 @@ private:
 		/// other take of its source that its query finds loose (a pile), or the carry-in of what the creature carries. None
 		/// for an entry without `gathers`, and for a withdraw from a storage container (a pull).
 		std::optional<GatheringLeg> gatheringLeg;
+		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
+		bool withdraws = false;
 		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
 		/// and why it waits (its category's label).
 		struct Text {
@@ -1001,6 +1003,11 @@ private:
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
+	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
+	std::vector<uint32_t> workItems;
+	/// Into workItems, the items work is offered for toward `goal`: each item it names once, and toward a storage container
+	/// with a category rule, each item of the category he carries (a carry-in, `carriesIn`) or remembers (a pickup).
+	void collectWorkItems(const ChainDecision& decision, const WorkChains& resolved, bool carriesIn, const GoalTask& goal);
 	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read
 	/// only by chain options: why a start fails (a claim on another step, a step with no target) need not be about that
 	/// target, so it is no route verdict, and the hand-written options and queries never read it. A place target is

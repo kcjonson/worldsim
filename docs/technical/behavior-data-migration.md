@@ -1080,15 +1080,22 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         which no entry to ship uses.
     - Remaining differences, each between the chain pieces and the hand-written rules, closed by (2b) parts B and C, and
       (3):
-      - Rows, for an owner decision: a pickup or a pull knowing no source is the entry's no-source row (Settled, stage
-        2b part A), where the builders show nothing; a Reserved row carries its option's size (it is never selected and
-        shows no size), where the builders size a pile's at `forGoalAmount(need, carry)` and a pull's at
-        `cargoUnitsPerTrip`; a Reserved row naming a chain holder, which the builders do not show as held.
-      - Text, for an owner decision: a landed cut reads "Delivering <item>" by the item's label (`delivering`), where
-        `carryHarvestIn` names its definition ("Delivering PlantFiber"); the details dialog reads the decision's text
-        for a chain, where the builders' tasks read "Going to <definition>", "Going to resource", "Hauling <item>", and
-        "Harvesting" (accepted); the action line reads each action entry's label ("Pick up" for the pickup), where the
-        builders' read the action type ("Pickup"); the score line beside each row (distance, skill, age) is the chain's.
+      - Rows: a Reserved row carries its option's size (it is never selected and shows no size), where the builders
+        size a pile's at `forGoalAmount(need, carry)` and a pull's at `cargoUnitsPerTrip`; a pile held ranked behind a
+        pile too big for a top-up shows no Reserved row, where the builders show the first held in rank order (the chain
+        shows one held ahead of its pick); a pull's NoRoom row stands whenever its plan sizes to 0, where the builders'
+        stands only for no carry room, though with the destination's room and the source's share asked before sizing his
+        carry is the one bound left that can make it 0.
+      - Accepted (2026-12-04): a landed cut reads "Delivering <item>" by the item's label (`delivering`), where
+        `carryHarvestIn` names its definition ("Delivering PlantFiber"); the action line reads each action entry's label
+        ("Pick up" for the pickup), where the builders' read the action type ("Pickup"); the details dialog reads the
+        decision's text for a chain, where the builders' tasks read "Going to <definition>", "Going to resource",
+        "Hauling <item>", and "Harvesting"; a Reserved row names a chain holder, which the builders' rows do not.
+      - The score line beside each row (distance, skill, age) is the chain's.
+      - The rungs (3) ships its entries on: `cut_for_goal`, `haul_pile`, the build-site pile entry, `carry_in`, and
+        `pull_from_container` on `opportunistic_work`, raised to `committed_work` toward a craft or a build root by the
+        engine's rule, as the builders put a storage haul, a pull, and a stocking cut on the stocking rung and a craft or
+        build fetch, cut, and carry-in on committed work (`ChainTextFallbackTest`).
       - A pile top-up is sized against the root's need net of his cargo; the builder's against that need capped at a
         storage container's room (`DestWant`). Input: need 10, storage room 2, carry 3, a pile of 5: the builder takes
         it, the entry passes it over.
@@ -1118,8 +1125,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         no-room and regrowing texts, `<text root>` rows by root kind, and `delivering` with `deliveringCard` for a landed
         cut; a no-room row names no source and stands without a Reserved row, and a pile held ahead stays as its
         Reserved row when no pile fits a top-up; a work chain's cut works for its root in the task panel once its goods
-        are lifted. Proven against the builders' rows on the test library's text entries (`Chains.test.cpp`,
-        `ChainTextTest`; `ColonyGoalWork.test.cpp`). The pull's `cargoUnitsPerTrip` 0 case is none: it is at least 1. The
+        are lifted. With its fix round: work drawing from a source leaves no row with nothing known (a pickup and a pull
+        as a cut), a storage container's category rule is worked for each item of it, work for any root serves a build
+        site, a crafting station, or a storage container alone, and texts are checked for their placeholders at load.
+        Proven against the builders' rows on the test library's text entries (`Chains.test.cpp`, `ChainTextTest`,
+        `ChainTextFallbackTest`; `ColonyGoalWork.test.cpp`). The pull's `cargoUnitsPerTrip` 0 case is none: it is at least 1. The
         entries (3) ships carry these texts:
         `cut_for_goal` label "Cutting {source} for {item}", noRoom "Cutting for {item} (no room to carry it)",
         noRoomForCut "Cutting for {item} (too little room left for another cut)", noContainerRoomForCut "Cutting for

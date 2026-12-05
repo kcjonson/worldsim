@@ -804,9 +804,11 @@ TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKind
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting" delivering="Delivering {item}" deliveringCard="Hauling">
     <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
     <text root="build" label="Fetching {item} for a build site"/>
+    <source query="spot"/>
     <chain id="walk"/>
   </work>
   <chain id="walk"><go to="destination"/></chain>
+  <query id="spot"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
 </colonyWork>)xml");
 
 	const EntryLibrary& library = clean().library;
@@ -837,6 +839,38 @@ TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKind
 	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> <text> gives root \"craft\" a second time; give one row a root kind");
 	written(R"(<text root="station" label="A"/>)");
 	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> <text> root must be one of build, craft, storage, got \"station\"");
+}
+
+TEST_F(WorkLoaderTest, AWorkOrIdleTextNamesOnlyThePlaceholdersItCanFill) {
+	const auto written = [&](const std::string& attributes, const char* source) {
+		write(
+			"config/work/cutting.xml",
+			std::string(R"(<colonyWork><category id="hauling" label="Hauling" order="6"/><chain id="walk"><go to="destination"/></chain>)"
+						R"(<query id="spot"><from pile="goal"/><weigh fact="distance" by="-1"/></query>)"
+						R"(<work id="cut" goal="harvest" category="hauling" rung="opportunistic_work" )") +
+				attributes + ">" + source + R"(<chain id="walk"/></work></colonyWork>)"
+		);
+	};
+	written(R"(label="Cutting {source} for {item}" noRoom="Placing {}")", R"(<source query="spot"/>)");
+	EXPECT_TRUE(clean().library.findWork("cut").valid());
+	written(R"(label="Cutting {source} for {yield}")", R"(<source query="spot"/>)");
+	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> label names \"{yield}\", which is none of {}, {source}, {item}");
+	written(R"(regrowing="Cutting {source}")", "");
+	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> regrowing names \"{source}\", which is none of {}, {item}")
+		<< "an entry with no source query has no source to name";
+	written(R"(card="Cutting {item}")", R"(<source query="spot"/>)");
+	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> card names \"{item}\", which is no placeholder: this text takes none");
+
+	std::filesystem::remove(root / "config/work/cutting.xml");
+	write(
+		"config/behaviors/test/idling.xml",
+		R"(<behavior id="idling"><idle chain="go_there" label="Going to {item}"/><chain id="go_there"><go query="spot"/></chain>)"
+		R"(<query id="spot"><from place="here"/><weigh fact="distance" by="-1"/></query></behavior>)"
+	);
+	EXPECT_EQ(
+		onlyError(),
+		"[behaviors] test/idling.xml: <behavior id=\"idling\"> row 1 <idle> label names \"{item}\", which is no placeholder: this text takes none"
+	);
 }
 
 TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {

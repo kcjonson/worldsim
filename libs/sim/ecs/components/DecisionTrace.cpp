@@ -52,19 +52,6 @@ namespace ecs {
 			return text;
 		}
 
-		/// Every `placeholder` in `text` replaced by what `name` gives, asked only when there is one.
-		template <typename Name>
-		void fillPlaceholder(std::string& text, std::string_view placeholder, const Name& name) {
-			std::size_t at = text.find(placeholder);
-			if (at == std::string::npos) {
-				return;
-			}
-			const std::string named = name();
-			for (; at != std::string::npos; at = text.find(placeholder, at + named.size())) {
-				text.replace(at, placeholder.size(), named);
-			}
-		}
-
 		/// An entry's own text for its option (workEntryText).
 		std::string entryText(const World& world, const EvaluatedOption& option) {
 			return workEntryText(
@@ -153,18 +140,44 @@ namespace ecs {
 
 	std::string workEntryText(const World& world, std::string_view written, const WorkTextNames& names) {
 		const auto& registry = assets::AssetRegistry::Get();
-		std::string text(written);
 		const auto	source = [&] { return labelOf(registry, names.source); };
-		fillPlaceholder(text, "{source}", source);
-		fillPlaceholder(text, "{item}", [&] { return labelOf(registry, names.item); });
-		fillPlaceholder(text, "{}", [&] {
+		const auto	named = [&](std::string_view placeholder) {
+			if (placeholder == "{source}") {
+				return source();
+			}
+			if (placeholder == "{item}") {
+				return labelOf(registry, names.item);
+			}
 			if (names.namesSource) {
 				return source();
 			}
 			const GoalTask* goal = names.goalId != 0 ? GoalTaskRegistry::Get().getGoal(names.goalId) : nullptr;
 			const auto*		appearance = goal != nullptr ? world.getComponent<Appearance>(goal->destinationEntity) : nullptr;
 			return appearance != nullptr ? registry.labelOf(appearance->defName) : std::string("item");
-		});
+		};
+		// One pass, left to right: a name put in is never read for a placeholder again.
+		std::string text;
+		std::size_t from = 0;
+		while (from < written.size()) {
+			const std::size_t open = written.find('{', from);
+			if (open == std::string_view::npos) {
+				break;
+			}
+			text.append(written, from, open - from);
+			const auto placeholder = std::ranges::find_if(assets::kWorkTextPlaceholders, [&](std::string_view candidate) {
+				return written.substr(open).starts_with(candidate);
+			});
+			if (placeholder == assets::kWorkTextPlaceholders.end()) {
+				text.push_back('{');
+				from = open + 1;
+				continue;
+			}
+			text += named(*placeholder);
+			from = open + placeholder->size();
+		}
+		if (from < written.size()) {
+			text.append(written, from);
+		}
 		return text;
 	}
 

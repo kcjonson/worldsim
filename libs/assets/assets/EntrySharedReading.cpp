@@ -116,6 +116,28 @@ namespace assets::entry_loading {
 			attributesOnly(row, {"query"}, label + " <source>");
 			entry.source = reference<QueryEntry>(row, "query", label + " <source>");
 		}
+		// `{source}` names the source a query picked, so only an entry with a source query may name it; a card names none.
+		static constexpr std::array<std::string_view, 2> kNoSourcePlaceholders = {"{}", "{item}"};
+		const std::span<const std::string_view>			 placeholders =
+			entry.source.has_value() ? std::span<const std::string_view>(kWorkTextPlaceholders) : std::span<const std::string_view>(kNoSourcePlaceholders);
+		const std::pair<const char*, const std::string*> texts[] = {
+			{"label", &entry.label},
+			{"carrying", &entry.carrying},
+			{"noRoom", &entry.noRoom},
+			{"noRoomForCut", &entry.noRoomForCut},
+			{"noContainerRoomForCut", &entry.noContainerRoomForCut},
+			{"regrowing", &entry.regrowing},
+			{"delivering", &entry.delivering},
+		};
+		for (const auto& [attribute, text] : texts) {
+			placeholdersOnly(*text, placeholders, attribute, label);
+		}
+		for (const WorkRootText& row : entry.rootTexts) {
+			placeholdersOnly(row.label, placeholders, "label", label + " <text>");
+			placeholdersOnly(row.noRoom, placeholders, "noRoom", label + " <text>");
+		}
+		placeholdersOnly(entry.card, {}, "card", label);
+		placeholdersOnly(entry.deliveringCard, {}, "deliveringCard", label);
 		const auto chains = node.children("chain");
 		if (std::distance(chains.begin(), chains.end()) != 1) {
 			failAt(label + " has " + std::to_string(std::distance(chains.begin(), chains.end())) + " <chain> rows; it names exactly one");

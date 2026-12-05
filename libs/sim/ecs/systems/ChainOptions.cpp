@@ -57,13 +57,13 @@ namespace ecs {
 		/// The kind of root a goal is, by its index in WorkChains::texts: a build site, a crafting station, a storage
 		/// container, or none of them.
 		[[nodiscard]] std::size_t workRootKindOf(const GoalTask& root) {
-			if (root.type == GoalType::Build) {
+			if (root.type == GoalType::Build && root.owner == GoalOwner::ConstructionGoalSystem) {
 				return static_cast<std::size_t>(assets::WorkRoot::Build);
 			}
 			if (root.type == GoalType::Craft) {
 				return static_cast<std::size_t>(assets::WorkRoot::Craft);
 			}
-			if (root.owner == GoalOwner::StorageGoalSystem) {
+			if (root.type == GoalType::Haul && root.owner == GoalOwner::StorageGoalSystem) {
 				return static_cast<std::size_t>(assets::WorkRoot::Storage);
 			}
 			return assets::kWorkRootKinds;
@@ -732,6 +732,7 @@ namespace ecs {
 				.ranksByTrip = weighsTrip,
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
+				.withdraws = withdraws,
 				.texts = texts,
 				.carrying = given(work.carrying, label),
 			});
@@ -1293,7 +1294,9 @@ namespace ecs {
 			for (const GoalType type : kGoalTypes) {
 				if (roots || type == *resolved.goalType) {
 					goals.forEachGoalOfType(type, [&](const GoalTask& goal) {
-						if (offered(goal) && (!roots || !goal.parentGoalId.has_value())) {
+						// Work for any root serves a build site, a crafting station, or a storage container.
+						const bool servedRoot = !roots || (!goal.parentGoalId.has_value() && workRootKindOf(goal) != assets::kWorkRootKinds);
+						if (offered(goal) && servedRoot) {
 							goalOrder.push_back(goal.id);
 						}
 					});
@@ -1306,22 +1309,66 @@ namespace ecs {
 				if (goal == nullptr || root == nullptr || root->status == GoalStatus::NowhereToStand) {
 					continue;
 				}
-				if (work.sourceCarried || !goal->acceptedDefNameIds.empty()) {
-					// A repeated id names the same item once; work that fetches goods fetches only what can be carried.
-					const std::vector<uint32_t>& accepted = goal->acceptedDefNameIds;
-					for (auto item = accepted.begin(); item != accepted.end(); ++item) {
-						if (std::find(accepted.begin(), item, *item) != item ||
-							(resolved.fetches && !m_registry.hasCapability(*item, assets::CapabilityType::Carryable))) {
-							continue;
-						}
-						offerWork(decision, workIndex, *goal, *root, *item, trace);
-					}
-				} else {
+				const bool stocking = goal->owner == GoalOwner::StorageGoalSystem;
+				if (!work.sourceCarried && !stocking && goal->acceptedDefNameIds.empty()) {
 					offerWork(decision, workIndex, *goal, *root, goal->yieldDefNameId, trace);
+					continue;
+				}
+				collectWorkItems(decision, resolved, work.sourceCarried, *goal);
+				for (const uint32_t item : workItems) {
+					offerWork(decision, workIndex, *goal, *root, item, trace);
 				}
 			}
 		}
 		rankGatheringLegs(decision.currentTask, firstOffer, trace);
+	}
+
+	void AIDecisionSystem::collectWorkItems(const ChainDecision& decision, const WorkChains& resolved, bool carriesIn, const GoalTask& goal) {
+		workItems.clear();
+		// Work that fetches goods fetches only what can be carried.
+		const auto take = [&](uint32_t item) {
+			if (item != 0 && std::ranges::find(workItems, item) == workItems.end() &&
+				(!resolved.fetches || m_registry.hasCapability(item, assets::CapabilityType::Carryable))) {
+				workItems.push_back(item);
+			}
+		};
+		for (const uint32_t item : goal.acceptedDefNameIds) {
+			take(item);
+		}
+		// A storage container's category rule takes any item of the category: a carry-in delivers what he carries of it, and a
+		// pickup fetches each remembered item of it, in item id order. A withdraw from another storage container fetches the
+		// items its rules name alone.
+		if (goal.owner != GoalOwner::StorageGoalSystem || goal.acceptedCategory == assets::ItemCategory::None || resolved.withdraws) {
+			return;
+		}
+		const std::size_t named = workItems.size();
+		const auto		  ofCategory = [&](uint32_t item) {
+			   const assets::AssetDefinition* definition = m_registry.getDefinitionById(item);
+			   return definition != nullptr && definition->category == goal.acceptedCategory;
+		};
+		if (carriesIn) {
+			const auto note = [&](const ItemStack& stack) {
+				const uint32_t item = stack.quantity > 0 ? m_registry.getDefNameId(stack.defName) : 0U;
+				if (ofCategory(item)) {
+					take(item);
+				}
+			};
+			for (const std::optional<ItemStack>& hand : {decision.inventory.leftHand, decision.inventory.rightHand}) {
+				if (hand.has_value()) {
+					note(*hand);
+				}
+			}
+			for (const ItemStack& stack : decision.inventory.items) {
+				note(stack);
+			}
+		} else if (resolved.fetches) {
+			for (const uint32_t item : decision.memory.definitionsWith(assets::CapabilityType::Carryable)) {
+				if (ofCategory(item)) {
+					take(item);
+				}
+			}
+		}
+		std::sort(workItems.begin() + static_cast<std::ptrdiff_t>(named), workItems.end());
 	}
 
 	void AIDecisionSystem::rankGatheringLegs(const Task& task, std::size_t firstOffer, DecisionTrace& trace) {
@@ -1489,12 +1536,14 @@ namespace ecs {
 			readAs(trace.options.back(), texts.regrowing);
 		}
 		// A gathering's pickup with no room to carry what it lifts is shown as no room, with no source, when he knows a pile
-		// of the item; knowing none, its row says there is no source.
+		// of the item; knowing none, it leaves no row.
 		if (picksUp && carryRoom == 0) {
-			EvaluatedOption& row = trace.options.back();
-			if (chainOffers.back().source.resolved() || row.status == OptionStatus::Reserved) {
-				noRoom(row, texts.noRoom);
+			if (chainOffers.back().knowsNoSource) {
+				trace.options.pop_back();
+				chainOffers.pop_back();
+				return;
 			}
+			noRoom(trace.options.back(), texts.noRoom);
 			return;
 		}
 		// The Reserved row of a source another holds ahead of the pick, beside the option or, with no pile fitting a top-up,
@@ -1735,8 +1784,11 @@ namespace ecs {
 			const uint8_t			   kinds = workChains[offer.work.index].claimsOnSource;
 			const queries::QueryResult picked =
 				askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keptKey(running.source), keptSpot, std::nullopt);
-			offer.knowsNoSource = workChains[offer.work.index].cutsSource &&
-								  (picked.outcome == queries::QueryOutcome::NothingKnown || picked.outcome == queries::QueryOutcome::AllExcluded);
+			// A query that cannot answer names no source either: its row would name none.
+			const WorkChains& resolved = workChains[offer.work.index];
+			offer.knowsNoSource = (resolved.cutsSource || resolved.fetches) &&
+								  (picked.outcome == queries::QueryOutcome::NothingKnown || picked.outcome == queries::QueryOutcome::AllExcluded ||
+								   picked.outcome == queries::QueryOutcome::FactNotAnswered);
 			if (!takeQueryPick(picked, offer.source, option)) {
 				return;
 			}
