@@ -2223,9 +2223,13 @@ namespace ecs::test {
 
 		ASSERT_NO_FATAL_FAILURE(startHaulHandedAnAxe());
 		ASSERT_TRUE(running(colonist, "haul_from_pile"));
-		ASSERT_EQ(claimOf(task, ClaimKind::SourceQuantity)->quantity(), 1U);
-		ASSERT_EQ(claimOf(task, ClaimKind::Inbound)->quantity(), 2U);
-		ASSERT_EQ(claimOf(task, ClaimKind::InFlight)->quantity(), 2U);
+		const auto claimed = [&task](ClaimKind kind) {
+			const std::optional<Claim> claim = claimOf(task, kind);
+			return claim.has_value() ? claim->quantity() : 0U;
+		};
+		ASSERT_EQ(claimed(ClaimKind::SourceQuantity), 1U);
+		ASSERT_EQ(claimed(ClaimKind::Inbound), 2U);
+		ASSERT_EQ(claimed(ClaimKind::InFlight), 2U);
 		ASSERT_EQ(taskCargo(task), 1U);
 		world->getComponent<NeedsComponent>(colonist)->get(NeedType::Hunger).value = 5.0F;
 
