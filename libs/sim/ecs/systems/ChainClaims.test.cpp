@@ -40,6 +40,7 @@
 #include "FootprintRectangle.test.h"
 #include "MovementSystem.h"
 #include "NavigationSystem.h"
+#include "OpenLand.test.h"
 #include "PhysicsSystem.h"
 #include "PlacedNothing.test.h"
 #include "ShippedPriorityConfig.test.h"
@@ -53,8 +54,6 @@
 #include "assets/RecipeRegistry.h"
 
 #include <construction/ConstructionWorld.h>
-#include <world/chunk/ChunkManager.h>
-#include <world/chunk/SyntheticWorldSampler.h>
 
 #include <gtest/gtest.h>
 #include <test-support/RepoRoot.h>
@@ -5374,7 +5373,7 @@ namespace ecs::test {
 			ChainClaimsTest::SetUp();
 			world->registerSystem<TimeSystem>();
 			nav = &world->registerSystem<NavigationSystem>();
-			nav->setChunkManager(openLand());
+			nav->setChunkManager(ecs::testing::openLandChunks());
 			nav->setPlacementData(&emptyPlacement.executor, &emptyPlacement.processed);
 			nav->setConstructionWorld(&construction);
 			ai->setNavigationSystem(nav);
@@ -5385,19 +5384,6 @@ namespace ecs::test {
 		void TearDown() override {
 			ChainClaimsTest::TearDown();
 			assets::ConstructionRegistry::Get().clear();
-		}
-
-		// Generated once per process: nothing here writes to it.
-		static world::ChunkManager* openLand() {
-			static const std::unique_ptr<world::ChunkManager> chunks = [] {
-				auto manager = std::make_unique<world::ChunkManager>(std::make_unique<world::SyntheticWorldSampler>(7U, world::SyntheticMap{}));
-				manager->setLoadRadius(2);
-				manager->setUnloadRadius(4);
-				manager->update({0.0F, 0.0F});
-				manager->finishPendingGeneration();
-				return manager;
-			}();
-			return chunks.get();
 		}
 
 		// Built walls around [min, max] (millimetres) that `colonist` knows. Returns the west side's segments.

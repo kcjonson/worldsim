@@ -1531,20 +1531,30 @@ namespace ecs {
 			trace.options.push_back(std::move(option));
 			return;
 		}
+		// So is a gathering's pickup with no room to carry what it lifts, before any pile is visited: no room when he knows a
+		// pile of the item (a carryable item, something of it remembered as carryable); knowing none, it leaves no row.
+		if (picksUp && carryRoom == 0) {
+			const auto knowsPile = [&] {
+				if (!m_registry.hasCapability(item, assets::CapabilityType::Carryable)) {
+					return false;
+				}
+				const uint32_t carryable = 1U << static_cast<uint32_t>(assets::CapabilityType::Carryable);
+				return std::ranges::any_of(decision.memory.worldEntitiesOfDef(item), [&](uint64_t key) {
+					const KnownWorldEntity* known = decision.memory.getWorldEntity(key);
+					return known != nullptr && (known->capabilityMask & carryable) != 0;
+				});
+			};
+			if (!knowsPile()) {
+				return;
+			}
+			noRoom(option, texts.noRoom);
+			fileChainOffer(std::move(offer), option, goal.id);
+			trace.options.push_back(std::move(option));
+			return;
+		}
 		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (trace.options.back().status == OptionStatus::Regrowing) {
 			readAs(trace.options.back(), texts.regrowing);
-		}
-		// A gathering's pickup with no room to carry what it lifts is shown as no room, with no source, when he knows a pile
-		// of the item; knowing none, it leaves no row.
-		if (picksUp && carryRoom == 0) {
-			if (chainOffers.back().knowsNoSource) {
-				trace.options.pop_back();
-				chainOffers.pop_back();
-				return;
-			}
-			noRoom(trace.options.back(), texts.noRoom);
-			return;
 		}
 		// The Reserved row of a source another holds ahead of the pick, beside the option or, with no pile fitting a top-up,
 		// alone, so the player sees why none is taken.
