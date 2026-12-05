@@ -4357,6 +4357,38 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(piles.front().targetPosition->x, 3.0F);
 	}
 
+	// Three sticks he carries that no claim of his carries, toward a storage container that wants five: the pile's
+	// stocking pickup (committed work here, ahead of the carry-in) walks to the pile for its plan of two beyond them, as
+	// main's pile haul fetched what the root still wanted, and never delivers the sticks he held in place of the pickup.
+	TEST_F(ChainGatheringTest, APileHaulPicksUpItsPlanBeyondTheGoodsHeCarries) {
+		const EntityID colonist = createTester();
+		inventory(colonist).addItem("Stick", 3);
+		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High, 0, 5);
+		EntityID		  pile = kInvalidEntity;
+		pileAt(colonist, {4.0F, 0.0F}, "Stick", 5, 5, &pile);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_pile"));
+		EXPECT_EQ(task(colonist).chain.goal.quantity, 2U);
+		EXPECT_EQ(task(colonist).chain.depth, 2) << "the pickup was skipped for the sticks he holds";
+		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(high.container)->getQuantity("Stick") >= 5U; }));
+		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 3U) << "the pile gave the plan";
+	}
+
+	// The same for a withdraw from another storage container (committed work here, ahead of the carry-in).
+	TEST_F(ChainGatheringTest, AWithdrawTakesItsPlanBeyondTheGoodsHeCarries) {
+		const EntityID colonist = createTester();
+		inventory(colonist).addItem("Stick", 3);
+		const EntityID	  low = ruledContainer(colonist, {4.0F, 0.0F}, "Stick", 6, StoragePriority::Low);
+		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High, 0, 5);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(task(colonist).chain.goal.quantity, 2U);
+		EXPECT_EQ(task(colonist).chain.depth, 2) << "the withdraw was skipped for the sticks he holds";
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		EXPECT_EQ(world->getComponent<Inventory>(low)->getQuantity("Stick"), 4U) << "the source gave the plan";
+		EXPECT_EQ(inventory(colonist).getQuantity("Stick"), 5U);
+	}
+
 	// --- The texts of the gathering's and the pull's rows, each beside the builders' row for the same goal ---
 
 	// A cut reads "Cutting <source> for <item>", with the holder of a source held ahead of the pick after it, and
@@ -5031,9 +5063,8 @@ namespace ecs::test {
 		EXPECT_NE(GoalTaskRegistry::Get().getGoal(high.goal), nullptr) << "the storage goal went with one delivery";
 	}
 
-	// Goods of the item he already holds that are no cargo of the work (his own berries here) never stand in for a fetch:
-	// the pull withdraws its whole plan, as main's pull fetched what the root still wanted, and his own stay with him.
-	TEST_F(ChainPullTest, APullWithdrawsItsPlanWhateverOfTheItemHeAlreadyHolds) {
+	// His own food never stands in for a fetch: the pull withdraws its whole plan and his berries stay with him.
+	TEST_F(ChainPullTest, APullWithdrawsItsPlanBeyondTheFoodHeCarries) {
 		const EntityID colonist = createTester();
 		inventory(colonist).addItem("Berry", 3);
 		const EntityID	  low = ruledContainer(colonist, {4.0F, 0.0F}, "Berry", 6, StoragePriority::Low);
@@ -5043,21 +5074,6 @@ namespace ecs::test {
 		EXPECT_EQ(task(colonist).chain.depth, 2) << "the withdraw was skipped for the berries he holds";
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(high.container)->getQuantity("Berry") >= 2U; }));
 		EXPECT_EQ(world->getComponent<Inventory>(low)->getQuantity("Berry"), 4U);
-		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 3U) << "his own berries went in";
-	}
-
-	// The same for a pile: the pickup goes for its whole plan, and the berries he holds stay his.
-	TEST_F(ChainPullTest, APileHaulPicksUpItsPlanWhateverOfTheItemHeAlreadyHolds) {
-		const EntityID colonist = createTester();
-		inventory(colonist).addItem("Berry", 3);
-		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Berry", 0, StoragePriority::High, 0, 2);
-		EntityID		  pile = kInvalidEntity;
-		pileAt(colonist, {4.0F, 0.0F}, "Berry", 5, 5, &pile);
-		world->update(kTick);
-		ASSERT_TRUE(running(colonist, "haul_from_pile"));
-		EXPECT_EQ(task(colonist).chain.depth, 2) << "the pickup was skipped for the berries he holds";
-		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(high.container)->getQuantity("Berry") >= 2U; }));
-		EXPECT_EQ(world->getComponent<ResourceStack>(pile)->quantity, 3U);
 		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 3U) << "his own berries went in";
 	}
 

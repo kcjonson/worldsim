@@ -109,7 +109,7 @@ All of it is on `main` and on this branch.
   `gathers` rank by `gatheringRank` (`rankGatheringLegs`), hand their cargo from chain to chain under one instance
   (`nextGatheringLeg`, `ChainStart::handed`, `gatheringCargo`), decide again when a leg lands, and carry the gathering's
   gates; `deliveringTo` and `deliveryDestination` read chain tasks.
-- Claims: `systems/ChainClaims.{h,cpp}` (`recordChainClaims` per chain shape), `ClaimIndex.{h,cpp}`,
+- Claims: `systems/ChainClaims.{h,cpp}` (`recordCraftSlotClaim`, the craft's slot), `ClaimIndex.{h,cpp}`,
   `Task.h` (claims, `SuspendedWork`, the per-type fields, `chainStep`, `deliveryChosen`).
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
   `CraftingGoalSystem`, `BuildGoalSystem`, `ConstructionSystem`, `ColonyGoalWork.cpp` for the panel.
@@ -1216,7 +1216,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         (`collectWorkItems`). And a `have` of his own food or tools was met by his provisions or equipment, so a haul
         from a pile of axes delivered his own axe and left the loose one, and goods of another work's suspended record
         met a pile or pull's fetch too, so he delivered them without fetching the remainder main fetched; a `have` is
-        met only by goods beyond what he held when the work was offered (`ChainGoal::heldAtOffer`, `haveMet`). The
+        met only by goods beyond what he held when the work was offered (`ChainGoal::heldAtOffer`, `haveMet`), and a take at
+        the source finds already held only goods beyond them too (`buildTake`), where it took his goods as the withdraw. The
         two-hand guard counts a fetch or carry-in chain before its take, as main's counted a Haul task. The builder-order mask on `pileConnected` is gone with
         the builders.
       - Differences found in stage 3 (2026-12-04), beside the accepted ones: the action log names the action entry

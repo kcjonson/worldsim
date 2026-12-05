@@ -195,14 +195,15 @@ namespace ecs {
 			return DoStart::Started;
 		}
 
-		// The goods already carried beyond what the chain was handed and has taken: the take is done as having lifted them,
-		// before anything about the source is asked. A chain whose goal wants no item (a site clear) carries nothing toward
-		// it, so whatever it holds is never its take.
+		// The goods already carried beyond what the chain was handed, what he held when the work was offered, and what it
+		// has taken: the take is done as having lifted them, before anything about the source is asked. A chain whose goal
+		// wants no item (a site clear) carries nothing toward it, so whatever it holds is never its take.
 		if (progress.goal.rootGoalId != 0 && progress.goal.item != 0 && target.item != 0) {
 			const uint32_t taken = progress.takenItem == target.item ? progress.takenQuantity : 0U;
 			const uint32_t carried = carriedForChain(actor, target.item);
-			if (carried > progress.goal.cargo + taken) {
-				alreadyHeld = {.item = target.item, .quantity = carried - progress.goal.cargo - taken};
+			const uint32_t before = std::max(progress.goal.cargo, progress.goal.heldAtOffer) + taken;
+			if (carried > before) {
+				alreadyHeld = {.item = target.item, .quantity = carried - before};
 				return DoStart::AlreadyHeld;
 			}
 		}

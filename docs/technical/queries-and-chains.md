@@ -1614,7 +1614,8 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   raises in-flight by its expected yield; a pile adds source quantity Q and raises inbound and in-flight
   to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
   only by goods beyond it and beyond whatever else of the item the creature held when the work was offered (his own
-  food and tools, another work's goods), so a fetch always goes for its plan. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
+  food and tools, another work's goods), so a fetch always goes for its plan; the take at its source finds already held
+  only goods beyond them too. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
   of its source that works on harvestables, a pile pickup any other take of a source its query finds
   loose. A take whose source query reads storage containers, alone or beside piles, is no leg, and
   `gathers` on a site clear is a load error. The runner keys its gathering rules on the same leg, so a
