@@ -185,7 +185,14 @@ namespace ecs {
 	}
 
 	bool ActionSystem::craftInputsHeld(const Inventory* store, const assets::RecipeDef& recipe) {
-		return store != nullptr && firstMissingInput(*store, craftInputs(recipe)) == nullptr;
+		// Asked per colonist and craft at each decision, so it sums each item's lines in place rather than building them.
+		return store != nullptr && std::ranges::all_of(recipe.inputs, [&](const assets::RecipeInput& input) {
+				   uint32_t total = 0;
+				   for (const assets::RecipeInput& line : recipe.inputs) {
+					   total += line.defName == input.defName ? line.count : 0U;
+				   }
+				   return store->getQuantity(input.defName) >= total;
+			   });
 	}
 
 } // namespace ecs

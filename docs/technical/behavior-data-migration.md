@@ -1282,8 +1282,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         move order still clears on arrival), and the factory layer of `resolveActionEntries` (`FactoryAction`, its
         shapes), whose last factory the craft was. `CraftingEffect` stays: it is the `<craft>` row's target data, as
         `CollectionEffect` is the `<take>`'s, until ticket 44 deletes the effect variant.
-      - Left for ticket 44: `TaskType` is `None` and `Chain`, `ActionType` `None` and `Chain`, `kTaskTypeNames` empty, and
-        `EvaluatedOption::taskType` with `classifyTier`'s two cases.
+      - Left for ticket 44: `TaskType` is `None` and `Chain`, `ActionType` `None` and `Chain`, and `EvaluatedOption::taskType`
+        with `classifyTier`'s two cases, the claim holder's task type, and `Action::fromEntry`'s type parameter.
+        `kTaskTypeNames` and `current_task`'s task type names went with the craft, none being left.
       - Every player-facing string of main's craft, and where it is read from:
 
         | Where | Main's text | From |
@@ -1341,7 +1342,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
 
 44. Delete the closed lists.
     - Built: nothing new.
-    - Deleted: `TaskType`, `kTaskTypeNames`, `ActionType`, `kActionTypeNames`, the effect variant, the
+    - Deleted: `TaskType`, `ActionType` with `Action::fromEntry`'s type parameter, `kActionTypeNames`, the effect variant, the
       factories, `FactoryAction` and the factory shape layer of `resolveActionEntries` (every entry's
       resolution stays), the claim holder's task type,
       `EvaluatedOption::taskType` and `needType`, the rest of `classifyTier`, `ConfigValidator`'s work

@@ -186,6 +186,32 @@ namespace ecs {
 			}
 		}
 
+		/// A craft makes its station's job and nothing else: it is not sleep, its station is its chain's, and it has no
+		/// other effect. Its paying along the engine refuses already, since its `<craft>` can take nothing.
+		void checkCraftShape(const assets::ActionEntry& entry, const std::string& where, std::vector<std::string>& errors) {
+			if (entry.asleep) {
+				errors.push_back(where + " asleep must be left out; the sim's Craft action is not sleep");
+			}
+			if (entry.on) {
+				errors.push_back(where + " on must be left out; the sim's Craft action is chosen by no target");
+			}
+			bool paying = false;
+			for (std::size_t index = 0; index < entry.effects.size(); ++index) {
+				const assets::EffectRow& row = entry.effects[index];
+				const std::string effect = where + " effect " + std::to_string(index + 1) + " <" + kEffectElements[row.index()] + ">";
+				// A row that can take nothing written after a restore or spawn, and a damage, are the engine's errors to report.
+				const bool engineRefusesOrder = canFail(row) && paying;
+				const bool pays = std::holds_alternative<assets::RestoreEffect>(row) || std::holds_alternative<assets::SpawnEffect>(row);
+				paying = paying || pays;
+				if (std::holds_alternative<assets::DamageEffect>(row)) {
+					continue;
+				}
+				if (pays || (performedBy(row) != Performs::Craft && !engineRefusesOrder)) {
+					errors.push_back(effect + " is not an effect the sim's Craft action performs");
+				}
+			}
+		}
+
 		/// The engine's rules for one action entry.
 		void checkEngineRules(const assets::ActionEntry& entry, std::vector<std::string>& errors) {
 			const std::string		   where = whereOf(entry);
@@ -196,8 +222,9 @@ namespace ecs {
 			bool					   fromNutrition = false;
 			std::optional<std::string> countedConsume;
 			// A craft makes the station's current job, so its time is that job's work amount.
-			if (std::ranges::any_of(entry.effects, [](const assets::EffectRow& row) { return std::holds_alternative<assets::CraftEffect>(row); }) &&
-				entry.duration != ActionDuration::FromJob) {
+			const bool makesJob =
+				std::ranges::any_of(entry.effects, [](const assets::EffectRow& row) { return std::holds_alternative<assets::CraftEffect>(row); });
+			if (makesJob && entry.duration != ActionDuration::FromJob) {
 				errors.push_back(where + " takes a duration from the job's work amount (workFrom=\"job\") in the sim's Craft action");
 			}
 			for (std::size_t index = 0; index < entry.effects.size(); ++index) {
@@ -255,6 +282,9 @@ namespace ecs {
 			}
 			if (fromNutrition && countedConsume) {
 				errors.push_back(*countedConsume + " count must be 1; a restore from nutrition credits one unit's");
+			}
+			if (makesJob) {
+				checkCraftShape(entry, where, errors);
 			}
 		}
 

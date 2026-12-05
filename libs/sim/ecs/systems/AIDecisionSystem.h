@@ -14,7 +14,6 @@
 // See /docs/design/game-systems/colonists/ai-behavior.md for the design intent.
 // See /docs/design/game-systems/colonists/decision-trace.md for task queue display.
 
-#include "../ActionEntries.h"
 #include "../ClaimIndex.h"
 #include "../DropResourceCallback.h"
 #include "../EntityID.h"

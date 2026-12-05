@@ -46,6 +46,15 @@ namespace ecs {
 			});
 		}
 
+		/// The action, or a member of the group, makes a station's job (`<craft>`).
+		[[nodiscard]] bool craftsAtItsTarget(const assets::EntryLibrary& library, assets::EntryHandle<assets::ActionEntry> action) {
+			const assets::ActionEntry& entry = library.actions[action.index];
+			if (entry.group) {
+				return std::ranges::any_of(entry.members, [&](const auto& member) { return craftsAtItsTarget(library, member.handle); });
+			}
+			return std::ranges::any_of(entry.effects, [](const assets::EffectRow& row) { return std::holds_alternative<assets::CraftEffect>(row); });
+		}
+
 		[[nodiscard]] uint8_t bit(assets::ClaimKind kind) {
 			return static_cast<uint8_t>(1U << static_cast<unsigned>(kind));
 		}
@@ -326,6 +335,15 @@ namespace ecs {
 					work.file + ": <work id=\"" + std::string(shortOf(work.id)) + "\"> has gathers=\"true\" but its take clears its source (\"" +
 					library.actions[acting->action.index].id + "\"), which brings nothing toward a need"
 				);
+			}
+			// A craft's waiting texts are read only by a craft, and a craft reads its station from a craft goal alone.
+			const bool		  crafts = acting.has_value() && craftsAtItsTarget(library, acting->action);
+			const std::string label = work.file + ": <work id=\"" + std::string(shortOf(work.id)) + "\">";
+			if (!crafts && (!work.awaiting.empty() || !work.unexplored.empty())) {
+				load.errors.push_back(label + " gives awaiting or unexplored, which only a craft's option reads, and its chain crafts nothing");
+			}
+			if (crafts && work.goal != assets::WorkGoal::Craft) {
+				load.errors.push_back(label + " crafts (\"" + library.actions[acting->action.index].id + "\") for a goal other than craft");
 			}
 			if (!acting.has_value() || (targetDataOf(actions.of(acting->action)) & dataBit(TargetData::Work)) == 0) {
 				continue;

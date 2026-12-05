@@ -214,6 +214,7 @@ namespace {
 	constexpr const char* kTreeDef = "BenchWork_Tree";
 	constexpr const char* kStorageContainerDef  = "BenchWork_StorageContainer";
 	constexpr const char* kRecipe  = "BenchWork_Recipe";
+	constexpr const char* kSmallRecipe = "BenchWork_SmallRecipe";
 
 	// The defs and the recipe every work decision run shares, registered once.
 	void registerWorkDefs() {
@@ -252,9 +253,38 @@ namespace {
 			recipe.inputs.push_back({kWoodDef, 0, 400});
 			recipe.workAmount = assets::kTestRecipeWorkAmount;
 			assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+			assets::RecipeDef small;
+			small.defName = kSmallRecipe;
+			small.label	  = kSmallRecipe;
+			small.inputs.push_back({kWoodDef, 0, 2});
+			small.workAmount = assets::kTestRecipeWorkAmount;
+			assets::RecipeRegistry::Get().registerTestRecipe(small);
 			return true;
 		}();
 		(void)registered;
+	}
+
+	// `count` more stations, each with its craft goal: every other one's store holds its job's inputs, so its craft is
+	// offered, and the rest wait on their materials.
+	void craftAt(ecs::World& world, int count) {
+		for (int index = 0; index < count; ++index) {
+			const glm::vec2		at{-20.0F + 4.0F * static_cast<float>(index), 20.0F};
+			const ecs::EntityID station = world.createEntity();
+			world.addComponent<ecs::Position>(station, ecs::Position{at});
+			world.addComponent<ecs::WorkQueue>(station).addJob(kSmallRecipe, 1);
+			ecs::Inventory store = ecs::Inventory::createForStorage();
+			if (index % 2 == 0) {
+				store.addItem(kWoodDef, 2);
+			}
+			world.addComponent<ecs::Inventory>(station, std::move(store));
+			ecs::GoalTask craft;
+			craft.type				  = ecs::GoalType::Craft;
+			craft.owner				  = ecs::GoalOwner::CraftingGoalSystem;
+			craft.destinationEntity	  = station;
+			craft.destinationPosition = at;
+			craft.status			  = index % 2 == 0 ? ecs::GoalStatus::Available : ecs::GoalStatus::Blocked;
+			ecs::GoalTaskRegistry::Get().createGoal(std::move(craft));
+		}
 	}
 
 	// The three goals that want wood, each a root and the Harvest child that cuts for it.
@@ -409,7 +439,7 @@ namespace {
 	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
 	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
 	// shipped work entries' options.
-	void runWorkDecision(benchmark::State& state, BenchChains wiredChains) {
+	void runWorkDecision(benchmark::State& state, BenchChains wiredChains, int craftStations = 0) {
 		const int colonistCount = static_cast<int>(state.range(0));
 		const int treeCount		= static_cast<int>(state.range(1));
 		registerWorkDefs();
@@ -432,6 +462,7 @@ namespace {
 			world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
 			ecs::testing::wireChains(world, chains->library, chains->wired);
 			wantWood(world);
+			craftAt(world, craftStations);
 
 			// One memory of trees within 100 m of the colony, which every colonist holds. Memory keys a
 			// tree by its decimeter cell, so a draw landing in a known tree's cell is drawn again.
@@ -558,6 +589,11 @@ namespace {
 		runWorkDecision(state, BenchChains::Gathering);
 	}
 
+	// The gathering's colony with eight more stations, half of whose crafts are offered and half waiting on materials.
+	void BM_CraftDecision(benchmark::State& state) {
+		runWorkDecision(state, BenchChains::Gathering, 8);
+	}
+
 } // namespace
 
 BENCHMARK(BM_ClaimIndexRebuild)->Iterations(1)->Unit(benchmark::kMillisecond);
@@ -569,3 +605,4 @@ BENCHMARK(BM_ChainGatheringDecision)
 	->ArgsProduct({{1, 8}, {100, 1000, 5000}})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_CraftDecision)->Args({8, 1000})->Iterations(1)->Unit(benchmark::kMillisecond);

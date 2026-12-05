@@ -3909,6 +3909,7 @@ namespace ecs::test {
 		const EvaluatedOption* reserved = chainOptionOf(other, "craft_at_station", OptionStatus::Reserved);
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_EQ(reserved->reservedBy, crafter);
+		EXPECT_EQ(describeOption(*world, *reserved), "Crafting Recipe_Stone (station in use by another colonist)") << "the station's slot reads in use";
 	}
 
 	// The craft reads its station at each decision, its goal kept up only at its system's poll: a store short of the
@@ -3940,6 +3941,25 @@ namespace ecs::test {
 		world->addComponent<Packaged>(station, Packaged{});
 		decide(other);
 		EXPECT_FALSE(offersCraft(other)) << "a station in its crate is no craft";
+	}
+
+	// A crafter walking to a station whose job is cancelled on the way holds nothing against a lower rung: his next
+	// decision takes what is left, as an idle row.
+	TEST_F(ChainClaimsTest, ACraftWhoseJobIsCancelledOnTheWayIsLetGoForALowerRung) {
+		const glm::vec2 stationPos{0.0F, 20.0F};
+		const EntityID	station = world->createEntity();
+		world->addComponent<Position>(station, Position{stationPos});
+		craftRoot(station, stationPos, "Stone", 2);
+		world->getComponent<Inventory>(station)->addItem("Stone", 2);
+		const EntityID crafter = createColonist({0.0F, 0.0F});
+		decide(crafter);
+		ASSERT_TRUE(running(crafter, "craft_at_station"));
+		ASSERT_EQ(getTask(crafter)->state, TaskState::Moving);
+
+		world->getComponent<WorkQueue>(station)->jobs.clear();
+		decide(crafter);
+		EXPECT_FALSE(running(crafter, "craft_at_station")) << "no craft is offered, so the walk is let go";
+		EXPECT_EQ(getTask(crafter)->chain.entryKind, ChainEntryKind::Idle) << "for the idle row it ranked behind";
 	}
 
 	// Four colonists deciding in one update on a foundation with three builder spots: each of the first

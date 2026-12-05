@@ -46,6 +46,7 @@
 #include <utils/Log.h>
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
@@ -607,6 +608,8 @@ namespace ecs {
 
 				// Get the best option's (tier, score) key
 				const auto* selected = trace->getSelected();
+				// Every option a decision may select is a chain's, filed with its offer.
+				assert(selected == nullptr || selected->chainOffer < chainOffers.size());
 				settleUnstartedOrder(entity, *trace, selected);
 				uint8_t		newTier = (selected != nullptr) ? selected->tier : m_rungs.idle;
 				float		newScore = (selected != nullptr) ? selected->score : 0.0F;
@@ -617,8 +620,7 @@ namespace ecs {
 					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick. So is
 					// a wander waiting on ground still to be meshed, which takes the fresh point its option drew.
 					const bool wanderAwaitsGround = task.navState == NavState::AwaitingMesh && walksToADrawnPlace(task);
-					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && selected->chainOffer < chainOffers.size() &&
-								 chainMatches(chainOffers[selected->chainOffer], task);
+					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && chainMatches(chainOffers[selected->chainOffer], task);
 				}
 
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
@@ -632,8 +634,11 @@ namespace ecs {
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
 				const bool rootGone = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
 									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
+				// A craft no option of this decision names holds nothing: its next decision picks freely, on any rung.
+				const bool crafts = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
+									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					!leftColonyWork && !rootGone && !crafts && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
@@ -1353,9 +1358,6 @@ namespace ecs {
 	}
 
 	std::optional<SuspendedWork> AIDecisionSystem::nextGatheringLeg(const EvaluatedOption& selected, const Task& task) const {
-		if (selected.chainOffer == EvaluatedOption::kNoChainOffer) {
-			return std::nullopt;
-		}
 		// A gathering's leg (a pile toward the root he gathers for, a cut, or the carry-in) takes the cargo of a gathering's
 		// chain, or of any work chain on its delivery (a pull past its withdraw). A site clear brings nothing toward a need,
 		// so it is never a leg.
@@ -1381,9 +1383,6 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::needsFreeHands(EntityID entity, const EvaluatedOption& option) {
-		if (option.chainOffer == EvaluatedOption::kNoChainOffer) {
-			return false;
-		}
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[option.chainOffer];
 		return actions != nullptr &&
@@ -1407,7 +1406,7 @@ namespace ecs {
 		// record, so the goods stay committed to where they were going. Called on every path that keeps
 		// them; a drop keeps none, and the pile it leaves is an ordinary source with no claims.
 		const auto keepGoods = [&]() {
-			const bool keeps = selected.chainOffer != EvaluatedOption::kNoChainOffer && keepsSuspendedWork(chainOffers[selected.chainOffer]);
+			const bool keeps = keepsSuspendedWork(chainOffers[selected.chainOffer]);
 			if (!keeps) {
 				return;
 			}
@@ -1426,7 +1425,7 @@ namespace ecs {
 		};
 
 		// A carry-in delivers what the colonist holds, so it needs no free hands: the goods ride along to it.
-		const bool carriesIn = selected.chainOffer != EvaluatedOption::kNoChainOffer && chainOffers[selected.chainOffer].carriesIn;
+		const bool carriesIn = chainOffers[selected.chainOffer].carriesIn;
 		if (carriesIn || !needsFreeHands(entity, selected)) {
 			keepGoods();
 			return;
@@ -1533,12 +1532,11 @@ namespace ecs {
 		}
 		// The placement of the thing he carries keeps it.
 		const uint64_t carried = *inventory.carryingPackagedEntity;
-		if (selected.chainOffer != EvaluatedOption::kNoChainOffer &&
-			chainOffers[selected.chainOffer].target.entity == static_cast<EntityID>(carried)) {
+		if (chainOffers[selected.chainOffer].target.entity == static_cast<EntityID>(carried)) {
 			return;
 		}
 		// Sleep and other hands-free needs keep it, and the placement resumes after.
-		const bool servesNeed = selected.chainOffer != EvaluatedOption::kNoChainOffer && chainOffers[selected.chainOffer].needs != 0;
+		const bool servesNeed = chainOffers[selected.chainOffer].needs != 0;
 		if (servesNeed && !needsFreeHands(entity, selected)) {
 			return;
 		}

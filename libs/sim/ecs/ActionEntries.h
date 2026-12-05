@@ -10,7 +10,7 @@
 // that can take nothing (consume, take, put, craft, install) written before every restore and spawn, none of them in a
 // fixed-duration action paying along, one bound for an open-ended action, an open-ended restore that moves its need,
 // a ground `<spawn>` only of a definition with no capability that needs components, and a craft timed by the job
-// (`workFrom="job"`) with one `<craft>`.
+// (`workFrom="job"`) with one `<craft>` and no other effect, no `asleep`, and no `on`.
 //
 // resolveActionEntries resolves every entry with it, each read as written.
 
