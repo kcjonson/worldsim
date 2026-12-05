@@ -41,8 +41,6 @@ namespace world_sim {
 					return "None";
 				case ecs::TaskType::Craft:
 					return "Crafting";
-				case ecs::TaskType::Haul:
-					return "Hauling";
 				case ecs::TaskType::Chain:
 					return ecs::kRunningChainLabel;
 			}

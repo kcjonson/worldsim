@@ -1,8 +1,8 @@
 #pragma once
 
-// The engine services colony work is decided through, asked by whoever offers work toward a root goal (the hand-written
-// work builders and their starts, and the work entries' chains): the `for_goal` and `carried` amounts, where a leg of a
-// gathering ranks, and the destination reach test. See /docs/technical/queries-and-chains.md (Engine services) and
+// The engine services colony work is decided through, asked by whoever offers work toward a root goal (the work
+// entries' options and their chains): the `for_goal` and `carried` amounts, where a leg of a gathering ranks, and the
+// destination reach test. See /docs/technical/queries-and-chains.md (Engine services) and
 // /docs/technical/task-claims.md (Availability, Batching).
 
 #include <glm/vec2.hpp>
@@ -71,11 +71,10 @@ namespace ecs {
 		World& world, const assets::AssetRegistry& registry, const ClaimIndex& claims, ClaimExclusion self, const GoalTask& root, uint32_t item
 	);
 
-	/// Has the colonist chosen to walk his goods of `item` to `root` (Task::deliveryChosen), on a hand-written haul or a
-	/// work chain?
+	/// Has the colonist chosen to walk his goods of `item` to `root` on a work chain (Task::deliveryChosen)?
 	[[nodiscard]] bool deliveringTo(const Task& task, uint64_t root, uint32_t item);
 
-	/// The entity a task's goods go to: a haul's destination, a chain's destination; 0 for any other task.
+	/// The entity a task's goods go to: a chain's destination; 0 for any other task.
 	[[nodiscard]] uint64_t deliveryDestination(const Task& task);
 
 	/// Is the colonist gathering for `root` and `item`: does his task or suspended record carry goods toward it, while he

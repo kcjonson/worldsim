@@ -1249,9 +1249,6 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::cutsYield(const EvaluatedOption& option, uint32_t item) const {
-		if (option.taskType == TaskType::Harvest) {
-			return option.harvestYieldDefNameId == item;
-		}
 		if (option.chainOffer >= chainOffers.size()) {
 			return false;
 		}
@@ -1382,8 +1379,7 @@ namespace ecs {
 			const ChainOffer& offer = chainOffers[option.chainOffer];
 			const uint64_t	  root = offer.goal.rootGoalId;
 			const uint32_t	  item = offer.goal.item;
-			// Every pile of this decision is offered by now, the hand-written builder's and the chain entries', so a cut
-			// waits for any of them.
+			// Every pile of this decision is offered by now, so a cut waits for any of them.
 			const bool pileServes = *offer.gatheringLeg == GatheringLeg::Cut && std::ranges::any_of(m_offeredPiles, [&](const RootItem& pile) {
 										return pile.root == root && pile.item == item;
 									});
@@ -2093,8 +2089,7 @@ namespace ecs {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
 		// A gathering's cut or carry-in takes on a chain's suspended record of the same goods (same root, item, and
-		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below,
-		// as acceptClaims does for a hand-written leg.
+		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below.
 		std::optional<SuspendedWork> cargo = handedCargo;
 		const bool adoptingLeg = offer.gatheringLeg == GatheringLeg::Cut || offer.gatheringLeg == GatheringLeg::CarryIn;
 		if (!cargo && adoptingLeg && task.suspended && adoptsSuspended(*task.suspended, offer.goal, offer.destination.entity)) {
@@ -2130,8 +2125,8 @@ namespace ecs {
 		};
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
-		// it replaces carried: that much of what that task's clear() noted is abandoned no longer, as acceptClaims
-		// nets it for a hand-written carry-in. The chain holds that amount from here on (ChainGoal::carried), so
+		// it replaces carried: that much of what that task's clear() noted is abandoned no longer. The chain holds that
+		// amount from here on (ChainGoal::carried), so
 		// ending undelivered it notes the same amount again (Task::abandonCargo). A cut or a pickup handed cargo nets what
 		// its claims carry of it. A leg handed cargo that does not run ends under that cargo's instance, so its end retires the
 		// cargo's claims (ActionSystem::endChain files the emptied task, ClaimIndex::append): the goods stay noted as

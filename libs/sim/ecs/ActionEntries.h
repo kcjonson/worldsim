@@ -16,11 +16,7 @@
 // while the sim does another: anything else in a factory's entry is a load error naming the file, the entry, and the
 // element. Every entry's `interruptable` and `hands` (left out, any) are read as written. Besides those, each reads:
 //
-// - pickup, withdraw (Pickup, Withdraw): `seconds`; one `<take>` without `clears`; `on` of loose_item and storage.
-// - harvest (Harvest): `workFrom="durability"` with `skill`; one `<take>` without `clears` (the site clear's own entry
-//   carries it); `on="harvestable"`.
 // - craft (Craft): `workFrom="job"`; one `<craft>`.
-// - deposit (Deposit): `seconds`; one `<put>`.
 //
 // Every other entry, the ones chains run, is checked by the engine's rules only and read as written. Any other effect,
 // attribute, or value is refused.
@@ -134,11 +130,7 @@ namespace ecs {
 
 	/// The actions a hand-written factory, or the hands rule, starts.
 	enum class FactoryAction : uint8_t {
-		Pickup,
-		Withdraw,
-		Harvest,
 		Craft,
-		Deposit,
 		Count
 	};
 
@@ -159,11 +151,7 @@ namespace ecs {
 		}
 		[[nodiscard]] const ActionValues& of(FactoryAction action) const { return of(factories[static_cast<std::size_t>(action)]); }
 
-		[[nodiscard]] const ActionValues& pickup() const { return of(FactoryAction::Pickup); }
-		[[nodiscard]] const ActionValues& withdraw() const { return of(FactoryAction::Withdraw); }
-		[[nodiscard]] const ActionValues& harvest() const { return of(FactoryAction::Harvest); }
 		[[nodiscard]] const ActionValues& craft() const { return of(FactoryAction::Craft); }
-		[[nodiscard]] const ActionValues& deposit() const { return of(FactoryAction::Deposit); }
 	};
 
 	struct ActionEntriesLoad {

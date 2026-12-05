@@ -4,7 +4,6 @@
 #include "../GoalTaskRegistry.h"
 #include "../InventoryMass.h"
 #include "../components/Inventory.h"
-#include "../components/Memory.h"
 
 #include "assets/AssetRegistry.h"
 
@@ -16,35 +15,6 @@ namespace ecs {
 
 		void push(Task& task, const Claim& claim) {
 			[[maybe_unused]] const bool pushed = task.claims.push(claim);
-		}
-
-		/// The most one cut of the remembered harvestable gives, capped by what the colonist can still
-		/// carry of the yield. Over-estimating only makes another colonist briefly see less available;
-		/// under-estimating would let it re-cut.
-		uint32_t mostPerCut(const assets::AssetRegistry& registry, const Memory& memory, const Inventory& inventory, const Task& task) {
-			const KnownWorldEntity* source = memory.getWorldEntity(task.harvestTargetKey);
-			if (source == nullptr) {
-				return 0;
-			}
-			const auto* def = registry.getDefinitionById(source->defNameId);
-			if (def == nullptr || !def->capabilities.harvestable.has_value()) {
-				return 0;
-			}
-			const uint32_t room = ecs::pickupUnitsThatFit(inventory, registry, task.harvestYieldDefNameId, ecs::carriedCargoMassKg(inventory, registry));
-			return std::min(def->capabilities.harvestable->amountMax, room);
-		}
-
-		/// The Inbound quantity of `item` the task took over with its cargo, removing that cargo's
-		/// claims so the chain records them afresh.
-		uint32_t takeCargoClaims(Task& task, uint32_t item) {
-			uint32_t carried = 0;
-			for (const Claim& claim : task.claims) {
-				if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == item) {
-					carried += claim.quantity();
-				}
-			}
-			task.claims.eraseIf([](const Claim& claim) { return claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight; });
-			return carried;
 		}
 
 		/// The record's goods go to `root` and `destination` as `item`.
@@ -85,7 +55,6 @@ namespace ecs {
 			.claimSeq = task.claimSeq,
 			.rootGoalId = rootGoalId,
 			.itemDefNameId = itemDefNameId,
-			.chainCargo = task.type == TaskType::Chain,
 		};
 		for (const Claim& claim : task.claims) {
 			if (claim.kind() == ClaimKind::Inbound && claim.itemDefNameId() == itemDefNameId) {
@@ -108,18 +77,7 @@ namespace ecs {
 	}
 
 	uint32_t chainItem(const Task& task) {
-		switch (task.type) {
-			case TaskType::Haul:
-				return task.haulItemDefNameId;
-			case TaskType::Harvest:
-				return task.harvestYieldDefNameId;
-			case TaskType::Chain:
-				return task.chain.goal.item;
-			case TaskType::None:
-			case TaskType::Craft:
-				return 0;
-		}
-		return 0;
+		return task.type == TaskType::Chain ? task.chain.goal.item : 0U;
 	}
 
 	uint32_t rootAvailable(uint32_t need, const ClaimIndex& claims, uint64_t rootGoalId, uint32_t itemDefNameId, ClaimExclusion exclude) {
@@ -131,95 +89,14 @@ namespace ecs {
 		return root.owner == GoalOwner::StorageGoalSystem ? NeedBasis::Harvest : NeedBasis::Stock;
 	}
 
-	void recordChainClaims(
-		World& world, RemainingNeedCache& needs, const ClaimIndex& claims, const assets::AssetRegistry& registry, const Memory& memory,
-		const Inventory& inventory, Task& task
-	) {
-		const auto& goals = GoalTaskRegistry::Get();
-		switch (task.type) {
-			case TaskType::Harvest: {
-				const uint32_t item = task.harvestYieldDefNameId;
-				const uint32_t handedOver = takeCargoClaims(task, item);
-				push(task, Claim::use(TargetKind::WorldKey, task.harvestTargetKey));
-				const GoalTask* goal = goals.getGoal(task.harvestGoalId);
-				if (goal == nullptr || item == 0) {
-					break;
-				}
-				const GoalTask* root = goals.getGoal(goals.rootOf(goal->id));
-				if (root == nullptr) {
-					break;
-				}
-				// The cut's in-flight covers what the colonist already carries toward the root as well as
-				// what this cut lands, so its goods stay committed between cuts and nobody re-cuts them.
-				// Food or a tool it carries that no earlier cut handed on is its own (carriedAsOwn).
-				const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(item));
-				const bool	   asOwn = carriedAsOwn(registry.getDefinitionById(item));
-				const uint32_t wanted =
-					rootAvailable(needs.get(world, root->id, item, harvestBasis(*root)), claims, root->id, item, ClaimExclusion::of(task));
-				const uint32_t carried = std::min({handedOver > 0 ? handedOver : asOwn ? 0U : held, held, wanted});
-				const uint32_t expected = std::min(mostPerCut(registry, memory, inventory, task), wanted - carried);
-				if (carried > 0) {
-					push(task, Claim::inbound(static_cast<uint64_t>(root->destinationEntity), item, carried));
-				}
-				if (carried + expected > 0) {
-					push(task, Claim::inFlight(root->id, item, carried + expected));
-				}
-				break;
-			}
-			case TaskType::Haul: {
-				const uint32_t item = task.haulItemDefNameId;
-				const uint64_t root = goals.rootOf(task.haulGoalId);
-				const uint32_t handedOver = takeCargoClaims(task, item);
-				if (item == 0 || root == 0 || task.haulQuantity == 0) {
-					break;
-				}
-				if (!task.haulFromInventory) {
-					if (task.haulSourceStorageId != 0) {
-						push(task, Claim::sourceQuantity(TargetKind::Entity, task.haulSourceStorageId, item, task.haulQuantity));
-					} else {
-						push(task, Claim::sourceQuantity(TargetKind::WorldKey, hashWorldEntity(task.haulSourcePosition, item), item, task.haulQuantity));
-					}
-					// A pile pickup that took a gathering over delivers what it carries with what it lifts.
-					task.haulQuantity += handedOver;
-				}
-				push(task, Claim::inbound(task.haulDestinationId, item, task.haulQuantity));
-				push(task, Claim::inFlight(root, item, task.haulQuantity));
-				break;
-			}
-			case TaskType::Craft:
-				push(task, Claim::slot(task.targetStationId));
-				break;
-			case TaskType::None:
-				break;
-			case TaskType::Chain:
-				// A chain's claims are named on its steps, and the runner takes them (ActionSystem::startChain).
-				break;
+	void recordChainClaims(Task& task) {
+		if (task.type == TaskType::Craft) {
+			push(task, Claim::slot(task.targetStationId));
 		}
-	}
-
-	void claimsToDeliveryLeg(Task& task, uint32_t carried) {
-		for (Claim& claim : task.claims) {
-			if (claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) {
-				claim.setQuantity(std::min(claim.quantity(), carried));
-			}
-		}
-		task.claims.eraseIf([](const Claim& claim) {
-			return claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity || claim.quantity() == 0;
-		});
-		if (task.type == TaskType::Haul) {
-			task.haulQuantity = std::min(task.haulQuantity, carried);
-		}
-	}
-
-	void harvestToDeliveryLeg(Task& task, uint64_t rootGoalId, EntityID destination, uint32_t itemDefNameId, uint32_t quantity) {
-		task.claims.clear();
-		push(task, Claim::inbound(static_cast<uint64_t>(destination), itemDefNameId, quantity));
-		push(task, Claim::inFlight(rootGoalId, itemDefNameId, quantity));
 	}
 
 	std::optional<SuspendedWork> suspendableWork(const Task& task, uint32_t held) {
-		if ((task.type != TaskType::Haul && task.type != TaskType::Harvest && task.type != TaskType::Chain) || held == 0 ||
-			task.instanceId == 0) {
+		if (task.type != TaskType::Chain || held == 0 || task.instanceId == 0) {
 			return std::nullopt;
 		}
 		const uint32_t item = chainItem(task);
@@ -312,34 +189,8 @@ namespace ecs {
 		return definition != nullptr && definition->category == assets::ItemCategory::Tool;
 	}
 
-	bool adoptsSuspended(const Task& task) {
-		// A chain's cargo is a chain's to take on (adoptsSuspended of a chain's goal), never a hand-written task's.
-		if (!task.suspended.has_value() || task.suspended->chainCargo) {
-			return false;
-		}
-		const auto&		goals = GoalTaskRegistry::Get();
-		const uint64_t	goalId = task.type == TaskType::Haul ? task.haulGoalId : task.harvestGoalId;
-		const GoalTask* goal = goals.getGoal(goalId);
-		const GoalTask* root = goals.getGoal(goals.rootOf(goalId));
-		const bool		carries = (task.type == TaskType::Haul && task.haulFromInventory) || (task.type == TaskType::Harvest && goal != nullptr);
-		if (!carries || root == nullptr) {
-			return false;
-		}
-		const uint64_t destination = task.type == TaskType::Haul ? task.haulDestinationId : static_cast<uint64_t>(root->destinationEntity);
-		return recordGoesTo(*task.suspended, root->id, chainItem(task), destination);
-	}
-
 	bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination) {
-		return record.chainCargo && recordGoesTo(record, goal.rootGoalId, goal.item, static_cast<uint64_t>(destination));
-	}
-
-	void takeOverCargo(Task& task, const SuspendedWork& cargo) {
-		task.instanceId = cargo.instanceId;
-		task.claimSeq = cargo.claimSeq;
-		task.claims.clear();
-		for (const Claim& claim : cargo.claims) {
-			push(task, claim);
-		}
+		return recordGoesTo(record, goal.rootGoalId, goal.item, static_cast<uint64_t>(destination));
 	}
 
 } // namespace ecs

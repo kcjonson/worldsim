@@ -1,10 +1,6 @@
 #include "ActionSystem.h"
 
-#include "AIDecisionSystem.h"
-#include "../GoalTaskRegistry.h"
-#include "../InventoryMass.h"
 #include "../World.h"
-#include "ChainClaims.h"
 #include "NavigationSystem.h"
 #include "TimeSystem.h"
 #include "../components/Action.h"
@@ -27,12 +23,6 @@
 #include <variant>
 
 namespace ecs {
-
-	namespace {
-		bool actsOnArrival(TaskType type) {
-			return type == TaskType::Craft || type == TaskType::Haul || type == TaskType::Harvest;
-		}
-	} // namespace
 
 	void ActionSystem::update(float deltaTime) {
 		// Actions advance on game time, so fast-forward (3x/10x) speeds up work and pause
@@ -72,7 +62,7 @@ namespace ecs {
 				continue;
 			}
 
-			if (task.state == TaskState::Moving && actsOnArrival(task.type) && !task.standsInUseArea &&
+			if (task.state == TaskState::Moving && task.type == TaskType::Craft && !task.standsInUseArea &&
 				glm::distance(position.value, task.targetPosition) <= kActionReachMeters) {
 				task.state = TaskState::Arrived;
 				if (auto* movementTarget = world->getComponent<MovementTarget>(entity)) {
@@ -87,7 +77,7 @@ namespace ecs {
 				continue;
 			}
 
-			if (!actsOnArrival(task.type)) {
+			if (task.type != TaskType::Craft) {
 				// A task with no action (a player's move order) just clears when arrived
 				task.clear();
 				task.timeSinceEvaluation = 0.0F;
@@ -96,28 +86,22 @@ namespace ecs {
 
 			// Start action if not already active
 			if (!action.isActive()) {
-				startAction(entity, task, action, position, memory, inventory);
+				startCraftAction(task, action);
 
-				// Only a genuine start counts. A start routine may decline to start an action (no reachable pickup,
-				// or a chain handoff that re-points the task), leaving it None.
+				// Only a genuine start counts: the craft declines when the station's store no longer holds every input.
 				if (action.isActive()) {
 					actionStarted(entity, task, action, memory);
 				}
 
-				// A start routine that starts nothing has either handed the task to its next leg (a haul
-				// arriving at its source already carrying the item heads to the deposit, state Moving), or
-				// found it cannot be done (the target gone from memory or no longer what it was, the tool
-				// missing, a storage container packaged). A handoff drives itself on; anything else ends the task, so the
-				// colonist decides again instead of standing on an Arrived task with no action.
+				// A craft that starts nothing cannot be done, so the task ends and the colonist decides again instead of
+				// standing on an Arrived task with no action.
 				if (!action.isActive()) {
-					if (task.state != TaskState::Moving) {
-						LOG_DEBUG(
-							Engine, "[Action] Entity %llu: nothing to start for its task (type %d) - ending it",
-							static_cast<unsigned long long>(entity), static_cast<int>(task.type)
-						);
-						task.clear();
-						task.timeSinceEvaluation = 0.0F;
-					}
+					LOG_DEBUG(
+						Engine, "[Action] Entity %llu: nothing to start for its task (type %d) - ending it",
+						static_cast<unsigned long long>(entity), static_cast<int>(task.type)
+					);
+					task.clear();
+					task.timeSinceEvaluation = 0.0F;
 					continue;
 				}
 			}
@@ -173,32 +157,6 @@ namespace ecs {
 		);
 		if (!continuesWork(action)) {
 			reportAction(entity, action, ActionMoment::Started, task, memory);
-		}
-	}
-
-	void ActionSystem::startAction(
-		EntityID			  entity,
-		Task&				  task,
-		Action&				  action,
-		const Position&		  position,
-		Memory&				  memory,
-		Inventory&			  inventory
-	) {
-		// Handle Craft tasks separately
-		if (task.type == TaskType::Craft) {
-			startCraftAction(task, action);
-			return;
-		}
-
-		// Handle Haul tasks - pickup from source, then deposit to storage
-		if (task.type == TaskType::Haul) {
-			startHaulAction(entity, task, action, position, memory, inventory);
-			return;
-		}
-
-		// Handle Harvest tasks (goal-driven harvesting for crafting materials)
-		if (task.type == TaskType::Harvest) {
-			startHarvestAction(task, action, memory, inventory);
 		}
 	}
 
@@ -410,91 +368,7 @@ namespace ecs {
 		Inventory&		inventory,
 		Memory&			memory
 	) {
-		// What a cut or a pickup lands is what its collection adds to the colonist; what it held of the
-		// item before is not this chain's.
-		const bool cutLands = task.type == TaskType::Harvest && action.type == ActionType::Harvest;
-		const bool haulLifts = task.type == TaskType::Haul && (action.type == ActionType::Pickup || action.type == ActionType::Withdraw);
-		const std::string& yieldDefName = assets::AssetRegistry::Get().getDefName(cutLands ? task.harvestYieldDefNameId : 0U);
-		const uint32_t	   heldBefore = cutLands ? ecs::availableQuantity(inventory, yieldDefName)
-										: haulLifts
-											? ecs::availableQuantity(inventory, assets::AssetRegistry::Get().getDefName(task.haulItemDefNameId))
-											: 0U;
-		// Goods a pile pickup took over from earlier legs of a gathering ride along with what it lifts.
-		const uint32_t carriedBefore = haulLifts ? std::min(taskCargo(task), heldBefore) : 0U;
-		// What a deposit takes off the colonist is what it put in, and what it had to drop for want of anywhere on him
-		// to give it back to; what bounced back to him is not counted.
-		const std::string* depositing = action.hasDepositEffect() ? &action.depositEffect().itemDefName : nullptr;
-		const uint32_t	   heldBeforeDeposit = depositing != nullptr ? ecs::availableQuantity(inventory, *depositing) : 0U;
-
 		finishAction(entity, position, action, needs, task, inventory, memory);
-
-		// The claims a deposit leaves name cargo he still holds, which ends with the task (Task::abandoned).
-		if (depositing != nullptr) {
-			const uint32_t heldAfterDeposit = ecs::availableQuantity(inventory, *depositing);
-			cargoGone(
-				task, assets::AssetRegistry::Get().getDefNameId(*depositing),
-				heldBeforeDeposit > heldAfterDeposit ? heldBeforeDeposit - heldAfterDeposit : 0U
-			);
-		}
-
-		// Special handling for Haul tasks - may need to continue to deposit phase
-		// NOTE: This intentionally returns early WITHOUT clearing the task. Haul is a
-		// two-phase task (Pickup→Deposit), so after phase 1 we set up phase 2 and return.
-		// The action is cleared but the task persists. This differs from single-phase
-		// tasks that clear both action and task at the end of this function.
-		if (haulLifts) {
-			// Of food or a tool, only what this pickup lifted is cargo; what the colonist already had is its own
-			// provisions and equipment. Anything else it holds of the item rides along.
-			const auto&	   registry = assets::AssetRegistry::Get();
-			const uint32_t held = ecs::availableQuantity(inventory, registry.getDefName(task.haulItemDefNameId));
-			const uint32_t cargo = carriedAsOwn(registry.getDefinitionById(task.haulItemDefNameId))
-									   ? (held > heldBefore ? held - heldBefore : 0U) + carriedBefore
-									   : held;
-			// Nothing came off the source (gone, emptied by another hauler, or no room to take it):
-			// there is nothing to deliver, so the haul ends here instead of walking to storage empty.
-			if (cargo == 0) {
-				LOG_DEBUG(
-					Engine,
-					"[Action] Haul pickup of %s at (%.1f, %.1f) collected nothing - ending the haul",
-					registry.getDefName(task.haulItemDefNameId).c_str(),
-					task.haulSourcePosition.x,
-					task.haulSourcePosition.y
-				);
-				action.clear();
-				task.clear();
-				task.timeSinceEvaluation = 0.0F;
-				return;
-			}
-
-			// The source claim is spent; the cargo is what the deposit leg commits.
-			claimsToDeliveryLeg(task, cargo);
-
-			// Phase 1 complete (Pickup, or Withdraw for a storage->storage pull): the same task carries on
-			// as its deposit leg, so AIDecisionSystem keeps it (isSameTask) and never reselects it.
-			headToDeposit(entity, task);
-			if (carriedBefore > 0) {
-				// A leg of a gathering: decided again at once, as after a cut (task-claims.md, Batching).
-				requestDecision(task);
-			}
-
-			action.clear();
-			LOG_DEBUG(
-				Engine,
-				"[Action] Haul phase 1 complete (chain step %u), moving to storage at (%.1f, %.1f)",
-				task.chainStep,
-				task.haulTargetPosition.x,
-				task.haulTargetPosition.y
-			);
-			return;
-		}
-
-		if (cutLands) {
-			const uint32_t heldAfterCut = ecs::availableQuantity(inventory, yieldDefName);
-			if (carryHarvestIn(entity, position, task, inventory, heldAfterCut > heldBefore ? heldAfterCut - heldBefore : 0U)) {
-				action.clear();
-				return;
-			}
-		}
 
 		// Clear the action and task
 		action.clear();
@@ -543,11 +417,6 @@ namespace ecs {
 		return false;
 	}
 
-	void ActionSystem::headToDeposit(EntityID entity, Task& task) {
-		headTo(entity, task, task.haulTargetPosition);
-		task.chainStep = 1;
-	}
-
 	void ActionSystem::headTo(EntityID entity, Task& task, glm::vec2 target) {
 		// A route still out was asked for the leg just finished.
 		if (task.routeTicket != 0) {
@@ -569,74 +438,6 @@ namespace ecs {
 		if (auto* navPath = world->getComponent<NavPath>(entity)) {
 			navPath->valid = false;
 		}
-	}
-
-	bool ActionSystem::carryHarvestIn(EntityID entity, const Position& position, Task& task, const Inventory& inventory, uint32_t landed) {
-		// The in-flight claim taken at acceptance names the root, which outlives the Harvest child the
-		// cut was picked through (a goal system may retire it while the colonist works).
-		uint64_t rootId = 0;
-		uint32_t accepted = 0;
-		for (const Claim& claim : task.claims) {
-			if (claim.kind() == ClaimKind::InFlight) {
-				rootId = claim.target();
-				accepted = claim.quantity();
-			}
-		}
-		const auto&		goals = GoalTaskRegistry::Get();
-		const GoalTask* root = goals.getGoal(rootId);
-		if (root == nullptr) {
-			return false;
-		}
-		auto&			   registry = assets::AssetRegistry::Get();
-		const uint32_t	   item = task.harvestYieldDefNameId;
-		const std::string& itemDefName = registry.getDefName(item);
-		// The cargo is what earlier cuts of this gathering carry plus what this one landed; anything else
-		// of the yield the colonist holds is not this task's to deliver.
-		const uint32_t cargo = std::min(cargoOnClaims(task.claims, rootId, item) + landed, ecs::availableQuantity(inventory, itemDefName));
-		if (cargo == 0) {
-			return false;
-		}
-		// The index is the one the AI last built, so this commits no more than this task's own in-flight
-		// there: another colonist converting a cut in this same update read that figure, and the two
-		// together never pass the need. The need itself is read now, past every deposit already landed.
-		static const ClaimIndex kNoClaims;
-		const auto*				ai = decisionSystem();
-		const uint32_t			quantity = std::min(
-			 {cargo, accepted,
-			  rootAvailable(goals.remainingNeed(*world, rootId, item, harvestBasis(*root)), ai != nullptr ? ai->claimIndex() : kNoClaims, rootId,
-							item, ClaimExclusion::of(task))}
-		 );
-		if (quantity == 0) {
-			return false;
-		}
-
-		task.type = TaskType::Haul;
-		task.haulItemDefNameId = item;
-		task.haulQuantity = quantity;
-		task.haulFromInventory = true;
-		task.haulSourceStorageId = 0;
-		task.haulSourcePosition = position.value;
-		task.haulDestinationId = static_cast<uint64_t>(root->destinationEntity);
-		task.haulTargetPosition = root->destinationPosition;
-		task.haulGoalId = rootId;
-		task.harvestTargetKey = 0;
-		task.harvestGoalId = 0;
-		task.harvestYieldDefNameId = 0;
-		task.reason = "Delivering " + itemDefName;
-		harvestToDeliveryLeg(task, rootId, root->destinationEntity, item, quantity);
-		headToDeposit(entity, task);
-		// Decided again at once rather than after a step toward the destination: a further cut may come
-		// first (task-claims.md, Batching).
-		requestDecision(task);
-		LOG_DEBUG(
-			Engine,
-			"[Action] Harvest landed %u x %s; carrying %u toward goal %llu",
-			landed,
-			itemDefName.c_str(),
-			quantity,
-			static_cast<unsigned long long>(rootId)
-		);
-		return true;
 	}
 
 } // namespace ecs

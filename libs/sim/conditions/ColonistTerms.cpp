@@ -228,10 +228,6 @@ namespace conditions {
 			switch (task.type) {
 				case ecs::TaskType::Craft:
 					return !task.craftRecipeDefName.empty();
-				case ecs::TaskType::Haul:
-					return servesCraft(task.haulGoalId);
-				case ecs::TaskType::Harvest:
-					return servesCraft(task.harvestGoalId);
 				case ecs::TaskType::Chain:
 					return servesCraft(task.chain.goal.rootGoalId);
 				default:

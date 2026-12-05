@@ -111,19 +111,6 @@ namespace ecs {
 		std::string describeBase(const World& world, const EvaluatedOption& option) {
 			const auto& registry = assets::AssetRegistry::Get();
 			switch (option.taskType) {
-				case TaskType::Haul: {
-					const std::string item = labelOf(registry, option.haulItemDefNameId);
-					return std::vformat(option.reason, std::make_format_args(item));
-				}
-				case TaskType::Harvest: {
-					const std::string& source = labelOf(registry, option.targetDefNameId.value_or(0));
-					const std::string& yield = labelOf(registry, option.harvestYieldDefNameId);
-					std::string		   text = std::vformat(option.reason, std::make_format_args(source, yield));
-					if (option.status == OptionStatus::Regrowing) {
-						text += " (regrowing)";
-					}
-					return text;
-				}
 				case TaskType::Craft: {
 					const std::string label = assets::RecipeRegistry::Get().labelOf(option.craftRecipeDefName);
 					return std::vformat(option.reason, std::make_format_args(label));

@@ -43,16 +43,7 @@ namespace ecs {
 	/// Action types that colonists can perform
 	enum class ActionType : uint8_t {
 		None = 0,
-
-		// Resource Collection Actions
-		Pickup,	  // Pick up ground item directly into inventory
-		Harvest,  // Harvest from entity (bush, plant) into inventory
-		Withdraw, // Take items out of a storage container's inventory into the colonist's (storage->storage pull)
-
-		// Work Actions
-		Craft,	 // Creating items at workbench
-		Deposit, // Depositing items into storage container
-
+		Craft, // Creating items at workbench
 		// A chain's `do` step: any action entry, started by the one chain start path with no factory
 		Chain,
 	};
@@ -143,8 +134,8 @@ namespace ecs {
 	// Effect Types: the targets and items each effect row acts on
 	// ============================================================================
 
-	/// Effect for item collection actions (Pickup, Harvest)
-	/// Adds items to inventory and optionally affects the source entity.
+	/// What a `<take>` from a source acts on (a harvestable, a loose pile, a storage container): adds items to
+	/// inventory and optionally affects the source entity.
 	struct CollectionEffect {
 		/// Item definition name to add to inventory
 		std::string itemDefName;
@@ -168,10 +159,10 @@ namespace ecs {
 		/// clear drops it just outside the footprint, off the ground the site will stand on.
 		std::optional<glm::vec2> dropAt;
 
-		/// Storage-to-storage pull only (ActionType::Withdraw): the SOURCE storage container entity to take items
-		/// FROM. When non-zero the collection removes `quantity` of `itemDefName` from that storage container's
-		/// Inventory (clamped to the live quantity) instead of touching a ground entity; the pile/pool/
-		/// single-shot ground paths are bypassed. 0 for a ground Pickup or a Harvest.
+		/// A take from a storage container: the SOURCE storage container entity to take items FROM. When non-zero the
+		/// collection removes `quantity` of `itemDefName` from that storage container's Inventory (clamped to the live
+		/// quantity) instead of touching a ground entity; the pile/pool/single-shot ground paths are bypassed. 0 for a
+		/// take from the ground.
 		uint64_t sourceStorageId = 0;
 	};
 
@@ -380,99 +371,6 @@ namespace ecs {
 			return action;
 		}
 
-		/// Factory: Pickup action - instantly pick up a ground item
-		/// @param itemDefName Item definition to add to inventory
-		/// @param quantity Number of items to pick up
-		/// @param sourcePos Position of the source entity
-		/// @param sourceDefName DefName of the source entity (for removal)
-		static Action Pickup(
-			const ActionEntries& actions,
-			const std::string&	 itemDefName,
-			uint32_t			 quantity,
-			glm::vec2			 sourcePos,
-			const std::string&	 sourceDefName
-		) {
-			Action action = fromEntry(ActionType::Pickup, actions.pickup());
-			action.targetPosition = sourcePos;
-
-			CollectionEffect collEff;
-			collEff.itemDefName = itemDefName;
-			collEff.quantity = quantity;
-			collEff.sourcePosition = sourcePos;
-			collEff.sourceDefName = sourceDefName;
-			collEff.destroySource = true; // Picking up removes the ground item
-			collEff.regrowthTime = 0.0F;
-			action.effect = collEff;
-
-			return action;
-		}
-
-		/// Factory: Withdraw action - take items out of a storage container into the colonist's
-		/// inventory (the pickup leg of a storage->storage pull). Mirrors Pickup, but the source is a
-		/// storage container's Inventory (sourceStorageId), not a ground entity: the effect removes from that storage container
-		/// (clamped to its live quantity) and never destroys it.
-		/// @param itemDefName Item to take from the source storage container and add to inventory
-		/// @param quantity Number of items to withdraw
-		/// @param sourceStorageId Entity ID of the source storage container
-		/// @param sourcePos Position of the source storage container (the walk-to target)
-		static Action Withdraw(
-			const ActionEntries& actions,
-			const std::string&	 itemDefName,
-			uint32_t			 quantity,
-			uint64_t			 sourceStorageId,
-			glm::vec2			 sourcePos
-		) {
-			Action action = fromEntry(ActionType::Withdraw, actions.withdraw());
-			action.targetPosition = sourcePos;
-
-			CollectionEffect collEff;
-			collEff.itemDefName = itemDefName;
-			collEff.quantity = quantity;
-			collEff.sourcePosition = sourcePos;
-			collEff.sourceDefName = itemDefName; // unused by the storage container-withdraw path, but kept consistent
-			collEff.destroySource = false; // never destroy the storage container
-			collEff.regrowthTime = 0.0F;
-			collEff.sourceStorageId = sourceStorageId;
-			action.effect = collEff;
-
-			return action;
-		}
-
-		/// Factory: Harvest action - harvest items from an entity. Its duration is the source's durability in work
-		/// units, which ActionSystem turns into seconds at the work rate of the entry's skill when it starts.
-		/// @param itemDefName Item definition to yield
-		/// @param quantity Number of items to harvest
-		/// @param durability The source's durability (work units)
-		/// @param sourcePos Position of the source entity
-		/// @param sourceDefName DefName of the source entity
-		/// @param destructive If true, entity is destroyed after harvest
-		/// @param regrowthTime If not destructive, time until harvestable again
-		static Action Harvest(
-			const ActionEntries& actions,
-			const std::string&	 itemDefName,
-			uint32_t			 quantity,
-			float				 durability,
-			glm::vec2			 sourcePos,
-			const std::string&	 sourceDefName,
-			bool				 destructive,
-			float				 regrowthTime
-		) {
-			Action action = fromEntry(ActionType::Harvest, actions.harvest());
-			action.duration = durability;
-			action.targetPosition = sourcePos;
-
-			CollectionEffect collEff;
-			collEff.itemDefName = itemDefName;
-			collEff.quantity = quantity;
-			collEff.sourcePosition = sourcePos;
-			collEff.sourceDefName = sourceDefName;
-			collEff.destroySource = destructive;
-			collEff.regrowthTime = regrowthTime;
-			action.effect = collEff;
-
-			return action;
-		}
-
 		/// Factory: Craft action - craft items at a station, for the job's work amount at the fixed rate of `workFrom="job"`.
 		/// @param recipeDefName Recipe to craft
 		/// @param stationEntityId Entity ID of the crafting station
@@ -502,44 +400,12 @@ namespace ecs {
 
 			return action;
 		}
-
-		/// Factory: Deposit action - deposit items into a storage container
-		/// @param itemDefName Item to deposit from inventory
-		/// @param quantity Number of items to deposit
-		/// @param storageEntityId Entity ID of the target storage container
-		/// @param storagePos Position of the storage container
-		/// @param deliverToCraftStation If true, the target is a crafting station: items stay
-		///        in inventory and the deposit only marks them delivered (see DepositEffect).
-		static Action Deposit(
-			const ActionEntries& actions,
-			const std::string&	 itemDefName,
-			uint32_t			 quantity,
-			uint64_t			 storageEntityId,
-			glm::vec2			 storagePos,
-			bool				 deliverToCraftStation = false
-		) {
-			Action action = fromEntry(ActionType::Deposit, actions.deposit());
-			action.targetPosition = storagePos;
-
-			DepositEffect depEff;
-			depEff.itemDefName = itemDefName;
-			depEff.quantity = quantity;
-			depEff.storageEntityId = storageEntityId;
-			depEff.deliverToCraftStation = deliverToCraftStation;
-			action.effect = depEff;
-
-			return action;
-		}
 	};
 
 	/// Every action type with its name.
-	inline constexpr std::array<std::pair<ActionType, std::string_view>, 7> kActionTypeNames = {{
+	inline constexpr std::array<std::pair<ActionType, std::string_view>, 3> kActionTypeNames = {{
 		{ActionType::None, "None"},
-		{ActionType::Pickup, "Pickup"},
-		{ActionType::Harvest, "Harvest"},
-		{ActionType::Withdraw, "Withdraw"},
 		{ActionType::Craft, "Craft"},
-		{ActionType::Deposit, "Deposit"},
 		{ActionType::Chain, "Chain"},
 	}};
 
