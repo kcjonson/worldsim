@@ -680,3 +680,19 @@ TEST(SimTermsData, TaskGroupMistakesAreReportedWhenTheSimBinds) {
 	EXPECT_TRUE(mentions("task group 'craft_at_station': its name is already a chain")) << ::testing::PrintToString(errors);
 	EXPECT_EQ(errors.size(), 2U) << ::testing::PrintToString(errors);
 }
+
+// A term the sim answers with names, misspelled in the files, is one error: the names it would take go nowhere.
+TEST(SimTermsData, AMisspelledTermTheSimNamesIsOneError) {
+	for (const auto& [term, misspelled] : {std::pair{"need", "ned"}, std::pair{"count_of", "count_off"}}) {
+		assets::ConditionConfigLoad load = assets::loadConditionConfig(shippedConditions());
+		ASSERT_TRUE(load.errors.empty()) << load.errors.front();
+		const auto declared = std::ranges::find(load.config.terms, std::string(term), &assets::ConditionTermDef::name);
+		ASSERT_NE(declared, load.config.terms.end()) << term;
+		declared->name = misspelled;
+		ConditionVocabulary vocabulary;
+		EXPECT_EQ(
+			buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::LibraryNames::of(ecs::testing::shippedEntries()).names()),
+			std::vector<std::string>{"'" + std::string(term) + "' is not declared in the condition vocabulary"}
+		);
+	}
+}

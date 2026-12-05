@@ -125,13 +125,17 @@ namespace world_sim {
 		if (entriesLoaded && colonistRules.errors.empty()) {
 			const ecs::ColonistRules&	  rules = load.rules;
 			const std::optional<uint32_t> kindSet = rules.vocabulary->findSymbolSet("kind");
+			bool						  kindsKnown = true;
 			const assets::EntryNameSets	  names{
 				  .isTrait = [&rules](std::string_view name) { return rules.traits->find(name) != nullptr; },
 				  .isKind =
-					  [&rules, kindSet](std::string_view name) {
-						  return kindSet && std::ranges::any_of(rules.vocabulary->symbolSet(*kindSet), [name](const auto& symbol) {
-									 return symbol.name == name;
-								 });
+					  [&rules, kindSet, &kindsKnown](std::string_view name) {
+						  const bool known =
+							  kindSet && std::ranges::any_of(rules.vocabulary->symbolSet(*kindSet), [name](const auto& symbol) {
+								  return symbol.name == name;
+							  });
+						  kindsKnown = kindsKnown && known;
+						  return known;
 					  },
 				  .isThought = [&rules](std::string_view name) { return rules.thoughtTypes->findType(name).has_value(); },
 			  };
@@ -146,14 +150,16 @@ namespace world_sim {
 			conditions::RowConditionsLoad rowConditions = conditions::compileRowConditions(load.entries, *load.rules.vocabulary);
 			load.errors.insert(load.errors.end(), rowConditions.errors.begin(), rowConditions.errors.end());
 			entryWarnings.insert(entryWarnings.end(), rowConditions.warnings.begin(), rowConditions.warnings.end());
-			// The checks below read the kinds and thought types the entries name, so they run only once every name is known:
-			// a wrong name is the name check's one error.
-			if (namesKnown) {
-				// A low-mood row's facts read the candidate its <target> query drew, which the query's <from kind> rows decide.
+			// The checks below read names the entries give, so each runs only once those names are known: a wrong name is
+			// the name check's one error. A low-mood row's facts read the candidate its <target> query drew, which the
+			// query's <from kind> rows decide.
+			if (kindsKnown) {
 				for (std::string& error :
 					 queries::targetFactErrors(load.entries, rowConditions.conditions, *load.rules.vocabulary, load.rules.kinds)) {
 					load.errors.push_back(std::move(error));
 				}
+			}
+			if (namesKnown) {
 				// The chain runner's rules, checked here so a chain it cannot run never loads; its <think> steps name thought types.
 				ecs::ChainEntriesLoad chains = ecs::resolveChainEntries(load.entries, load.actions, load.rules.thoughtTypes.get());
 				for (std::string& error : chains.errors) {

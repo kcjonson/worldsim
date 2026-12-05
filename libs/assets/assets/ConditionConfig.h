@@ -50,7 +50,7 @@ namespace assets {
 		{.name = kTraitSymbols, .owner = "the trait definitions (creatures/Human/traits.xml)"},
 		{.name = kNeedSymbols, .owner = "every need id the behavior library loaded"},
 		{.name = kAttributeSymbols, .owner = "the sim's attributes"},
-		{.name = kTaskSymbols, .owner = "the sim's task types and the <TaskGroup> declarations"},
+		{.name = kTaskSymbols, .owner = "the chain ids the behavior library loaded and the <TaskGroup> declarations"},
 		{.name = kBehaviorSymbols, .owner = "the low-mood behaviors the behavior library loaded, by their full ids"},
 		{.name = kMoodCauseSymbols, .owner = "every need id the behavior library loaded and every thought type id"},
 		{.name = kQuerySymbols, .owner = "the queries the behavior library loaded, by their full ids"},
@@ -101,7 +101,7 @@ namespace assets {
 	};
 
 	/// The loader declares every owned set (kOwnedSymbolSets) closed: every <Kind> is a name in "kind" and
-	/// every <TaskGroup> a name in "task", and the sim adds the rest (needs, attributes, traits, task types).
+	/// every <TaskGroup> a name in "task", and the sim adds the rest (needs, attributes, traits, chain ids, low-mood behaviors, queries, mood causes).
 	struct ConditionConfig {
 		std::vector<ConditionTermDef>				 terms;
 		std::map<std::string, ConditionSymbolSetDef> symbolSets;

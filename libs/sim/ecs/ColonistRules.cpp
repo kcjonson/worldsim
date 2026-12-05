@@ -143,9 +143,14 @@ namespace ecs {
 		const std::filesystem::path		thoughtFolder = configRoot / "thoughts";
 		const assets::ThoughtConfigLoad thoughts = assets::loadThoughtConfig(thoughtFolder);
 		addErrors(load.errors, "thoughts", thoughts.errors);
+		if (!load.errors.empty()) {
+			return load;
+		}
 		// The vocabulary checks names the library supplies (a task group's chains, a condition's need): with no library
-		// they are unknown, not wrong, so neither it nor the thought types written in it are built.
-		if (!load.errors.empty() || library == nullptr) {
+		// they are unknown, not wrong, so the conditions files' own mistakes are all that is reported, and neither the
+		// vocabulary nor the thought types written in it are built.
+		if (library == nullptr) {
+			addErrors(load.errors, "conditions", assets::loadConditionConfig(configRoot / "conditions").errors);
 			return load;
 		}
 		std::vector<std::string> thoughtTypeIds;

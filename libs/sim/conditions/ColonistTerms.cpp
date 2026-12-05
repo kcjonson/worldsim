@@ -36,6 +36,11 @@ namespace conditions {
 			const std::vector<std::pair<std::string, Value>>& engineNames,
 			std::vector<std::string>&							errors
 		) {
+			auto bindings = std::make_shared<SymbolBindings<Value>>();
+			// A term the files never declared is refused once, by its provide.
+			if (!vocabulary.findTerm(term).has_value()) {
+				return bindings;
+			}
 			std::vector<std::string> names;
 			for (const auto& [name, value] : engineNames) {
 				names.push_back(name);
@@ -43,7 +48,6 @@ namespace conditions {
 			if (const std::optional<std::string> refused = vocabulary.addSymbols(term, 0, names)) {
 				errors.push_back(*refused);
 			}
-			auto bindings = std::make_shared<SymbolBindings<Value>>();
 			for (const DeclaredSymbol& symbol : vocabulary.parameterSymbols(term, 0)) {
 				const auto found = std::ranges::find(engineNames, symbol.name, &std::pair<std::string, Value>::first);
 				if (found != engineNames.end()) {

@@ -142,23 +142,35 @@ TEST_F(GameConfigNamesTest, EntriesNamingAnUnknownKindTraitOrThoughtFailTheLoad)
 // A low-mood target query's <from kind> decides what its rows' facts may read, so a kind that names nothing is the name
 // check's one error, and the facts are checked only once every name is known.
 TEST_F(GameConfigNamesTest, AnUnknownKindInALowMoodTargetIsOneError) {
-	const auto lowMoodDrawing = [this](const std::string& kind) {
+	const auto lowMoodDrawing = [this](const std::string& kind, const std::string& trait) {
 		std::filesystem::create_directories(root / "config" / "behaviors" / "test");
 		std::ofstream(root / "config" / "behaviors" / "test" / "sulking.xml") << R"(<behavior id="sulking">
   <lowMood base="6"><target query="drawn"/><weight when="human_mood(target) &lt; 0.3" multiply="2"/>
     <effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
-  <query id="drawn" pick="weighted"><from kind=")" << kind << R"("/><exclude fact="distance" above="5"/></query>
+  <query id="drawn" pick="weighted"><from kind=")" << kind << R"("/><exclude fact="distance" above="5"/><scale trait=")"
+																		  << trait << R"(" fact="distance" by="2"/></query>
   <chain id="sulk"><leave_colony/></chain>
 </behavior>)";
 	};
-	lowMoodDrawing("colonist");
+	lowMoodDrawing("colonist", "night_owl");
 	const world_sim::GameConfigLoad known = loadAll();
 	EXPECT_TRUE(known.errors.empty()) << ::testing::PrintToString(known.errors);
 
-	lowMoodDrawing("colonst");
+	lowMoodDrawing("colonst", "night_owl");
 	EXPECT_EQ(
 		loadAll().errors,
 		std::vector<std::string>{"[behaviors] test/sulking.xml: <query id=\"drawn\"> row 1 <from> kind \"colonst\" names no kind"}
+	);
+
+	// The facts read only the kinds, so a wrong trait leaves them checked: a bed draws no mover, two mistakes, two errors.
+	lowMoodDrawing("bed", "night_owel");
+	EXPECT_EQ(
+		loadAll().errors,
+		(std::vector<std::string>{
+			"[behaviors] test/sulking.xml: <query id=\"drawn\"> row 3 <scale> trait \"night_owel\" names no trait",
+			"[behaviors] test/sulking.xml: <behavior id=\"sulking\"> <lowMood> row 1 <weight> reads human_mood(target), which describes "
+			"movers, and query \"test/drawn\" draws none of them",
+		})
 	);
 }
 
@@ -167,6 +179,14 @@ TEST_F(GameConfigNamesTest, AnUnknownKindInALowMoodTargetIsOneError) {
 TEST_F(GameConfigNamesTest, AFailedLibraryOrWorkConfigIsTheLoadsOnlyError) {
 	std::ofstream(root / "config" / "work" / "stray.xml") << R"(<colonyWork><chain id="go"><go query="nowhere"/></chain></colonyWork>)";
 	EXPECT_EQ(loadAll().errors, std::vector<std::string>{"[work] stray.xml: <chain id=\"go\"> step 1 <go> query \"nowhere\" names no query"});
+	// A conditions file's own mistake needs no library to find, so it is reported beside the library's.
+	std::ofstream(root / "config" / "conditions" / "stray.xml") << "<ConditionVocabulary><Bogus/></ConditionVocabulary>";
+	const world_sim::GameConfigLoad both = loadAll();
+	ASSERT_EQ(both.errors.size(), 2U) << ::testing::PrintToString(both.errors);
+	EXPECT_EQ(both.errors[0], "[work] stray.xml: <chain id=\"go\"> step 1 <go> query \"nowhere\" names no query");
+	EXPECT_EQ(both.errors[1].rfind("[conditions] ", 0), 0U) << both.errors[1];
+	EXPECT_NE(both.errors[1].find("unknown element <Bogus>"), std::string::npos) << both.errors[1];
+	std::filesystem::remove(root / "config" / "conditions" / "stray.xml");
 	std::filesystem::remove(root / "config" / "work" / "stray.xml");
 
 	std::ofstream(root / "config" / "arbitration" / "rungs.xml") << "<arbitration/>";

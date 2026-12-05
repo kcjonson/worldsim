@@ -261,10 +261,11 @@ with errors. The traits load first, then the attribute ranges. Then the conditio
 and frozen, then the thought types are read and their conditions parsed against it
 (`loadConditionVocabulary` and `loadThoughtTypes`, which the tests use too). The vocabulary takes names the behavior
 library supplies (chain ids, need ids, low-mood behaviors, query ids), so when the library failed to load those names are
-unknown, not wrong: the vocabulary and the thought types are not built, and the library's own errors are the load's. Each
+unknown, not wrong: the condition and thought files are still read and report their own mistakes, but the vocabulary
+and the thought types are not built, so nothing is checked against the missing names. Each
 check after them follows the same rule, running only once every stage it reads has loaded clean, so one mistake is one
-error: the episode names wait on the thought types, and the low-mood target facts and the chain runner's rules on the
-entries' names (a `<from kind>`, a `<think thought>`) checking clean. Each of `conditions/` and
+error: the episode names wait on the thought types, the low-mood target facts on the entries' `<from kind>` names
+checking clean, and the chain runner's rules on all the entries' names (a `<think thought>` among them). Each of `conditions/` and
 `thoughts/` loads its own files before its subfolders' (`assets::configFilesIn`), so a mod adds or
 replaces by adding a file there; the human's files load in file name order, so a later file replaces in
 the same way. A clean load logs its counts at info level (traits; terms; feelings, thought types,

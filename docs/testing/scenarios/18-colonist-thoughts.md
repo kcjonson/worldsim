@@ -77,7 +77,7 @@ A fresh launch at the splash, `world-sim --background --no-settings`, port 8081.
 
 ### Pruning
 
-A separate run on a fresh launch with a small record: a limit of 60 prunes at 54 thoughts (0.9) and stops at 48 (0.8), and a thought is recent for 12 game hours (`recentDays="0.5"`). `ID` is Bob's id from `/api/state?what=colonists`, and giving a thought means `curl "http://127.0.0.1:8081/api/dev/thought?colonist=ID&type=<type>"`. Bob may have an idle musing of his own in either 20-hour skip, one or two in all, so the steps fill the record to a size rather than by a fixed count of thoughts.
+A separate run on a fresh launch with a small record: a limit of 60 prunes at 54 thoughts (0.9) and stops at 48 (0.8), and a thought is recent for 12 game hours (`recentDays="0.5"`). `ID` is Bob's id from `/api/state?what=colonists`, and giving a thought means `curl "http://127.0.0.1:8081/api/dev/thought?colonist=ID&type=<type>"`. Bob may have an idle musing of his own in a 20-hour skip, none or one in each skip, so the steps fill the record to a size rather than by a fixed count of thoughts.
 
 1. Exit the game: `curl "http://127.0.0.1:8081/api/control?action=exit"` answers `"shutdown":"complete"`.
 2. Write `build/apps/world-sim/RelWithDebInfo/assets/config/thoughts/mods/prune-test.xml` holding `<thoughts><tuning maxLineLength="48" maxSubjectNameLength="16" whileCheckMinutes="15"><kept limit="60" pruneStartsAt="0.9" pruneStopsAt="0.8" recentDays="0.5" trivialWeight="1" normalWeight="3"/></tuning></thoughts>`.
