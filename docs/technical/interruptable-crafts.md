@@ -28,7 +28,7 @@ Read from the code on `main` at 0b12648a.
 - **A job of N units is N Craft tasks.** The store is metered to one unit's bill of materials, so
   each unit is provisioned, crafted, and counted, and the Craft task ends after each one.
 - **The station is held by the Craft task's Slot claim**, taken at selection
-  (`recordChainClaims`). The claim dies with the task. Nothing else records who is crafting:
+  (`recordCraftSlotClaim`). The claim dies with the task. Nothing else records who is crafting:
   `CraftingJob` is `{recipeDefName, quantity, completed}`.
 - **The switch gate.** While an action runs, a non-interruptable one blocks every switch, critical
   needs included; an interruptable one yields to a same or higher rung. Craft, Build, Deconstruct,

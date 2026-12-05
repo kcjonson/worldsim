@@ -239,18 +239,18 @@ poll. The construction umbrella names in `acceptedDefNameIds` the materials that
 while clearing or while a wall or opening waits on its host), and its remaining need is zero for
 anything else, so goods are not carried to a site before it wants them.
 
-The carry-in after a harvest is part of the harvest task, not a separate goal: harvest completion
-converts the task in place into its deposit leg (`ActionSystem::carryHarvestIn`), the way a haul's
-Pickup becomes its Deposit, so the cut yield never sits in the colonist's hands with no task and no
-claim. Every way into a deposit leg (pickup, withdraw, arriving at the source already carrying, a
-landed cut) takes one handoff, `ActionSystem::headToDeposit`. So:
+The carry-in after a harvest is part of the harvest task, not a separate goal: the cut's chain
+(`cut_and_carry_in`) goes on from the landed cut to its deposit in place, the way a haul's pickup
+goes on to its deposit, so the cut yield never sits in the colonist's hands with no task and no
+claim. Every way into a deposit (a pickup, a withdraw, goods already held, a landed cut) is the next
+step of the same chain. So:
 
 - There is no separate carry-in goal after a harvest, and construction has no per-material
   inventory-source Haul goals.
 - Goals carry no `targetAmount`/`deliveredAmount`; the root's need and in-flight decide whether
   another cut is wanted.
 - Craft fetch Haul children stay (they open fetch-from-stock), with no counters.
-- One carry-in-from-possession option (`evaluateCarryInOptions`) serves every root: for any root goal
+- One carry-in-from-possession option (the `carry_in` work entry) serves every root: for any root goal
   still wanting an item the colonist carries, offer to deliver it. This covers plain storage, and goods
   left over after a cut, an interruption, or a switch. The colonist's provisions and equipment (below)
   are offered to no root. The option is sized to the smaller of the
@@ -337,7 +337,8 @@ left, then the pack, then any free hand, and what fits nowhere on the colonist g
 
 ## Chain claims
 
-What each chain records at acceptance (`recordChainClaims`) and when each claim drops. Q is the
+What each chain claims at acceptance (named on its steps; the craft's slot by `recordCraftSlotClaim`) and when each
+claim drops. Q is the
 quantity the option was sized to.
 
 ### Harvest with carry-in
@@ -1171,8 +1172,9 @@ planned either; a full storage container leaves the panel.
 The figures below are targets. Two benchmarks in `libs/sim/ecs/systems/AIDecision.bench.cpp` time the
 parts a decision owns: `BM_ClaimIndexRebuild` rebuilds the claim index for 200 colonists across 300
 goals, each colonist holding a task with claims, and reports the rebuild's mean, p99, and maximum;
-`BM_WorkDecision` times AI updates for colonists that all remember the same trees (100 to 5,000), and
-reports the update's mean, p99, and maximum, the mean per colonist, and the trace's size. No reading
+`BM_ChainGatheringDecision` times AI updates for colonists that all remember the same trees (100 to 5,000), offered
+the shipped work entries, and reports the update's mean, p99, and maximum, the mean per colonist, and the queries and
+memory walks a decision asks. No reading
 from an idle machine is recorded yet. The tests named here count work, not time.
 
 - AI update cost (`AIDecisionSystem::update`, mean and p99) shows no regression against `main`

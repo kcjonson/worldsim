@@ -115,7 +115,7 @@ open dialog follows it. An input is obtainable when it is
 - a loose pile a colony member remembers, or
 - the yield of a harvestable that one colony member both remembers and holds the tool to cut, in a
   hand, on the belt, or in the pack (`inventoryHoldsToolType` on that member's inventory). These are
-  the memory and inventory `WorkSources` reads for the colonist deciding a cut, so a tree one
+  the memory and inventory the cut's source query reads for the colonist deciding a cut, so a tree one
   colonist knows and an axe another carries are no source, and neither is a harvestable a human
   outside the colony remembers or a tool such a human holds. Colonists never fetch a tool, so one in
   a storage container or on the ground unblocks nothing.

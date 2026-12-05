@@ -60,7 +60,7 @@ namespace assets {
 		explicit ConfigReader(std::string fileName)
 			: file(std::move(fileName)) {}
 
-		/// How a problem names an element: `<Task name="Haul">`, `<Chain defName="Chain_Haul">`, or `<Bonuses>`.
+		/// How a problem names an element: `<Task name="Craft">`, `<Chain defName="Chain_Craft">`, or `<Bonuses>`.
 		[[nodiscard]] static std::string describe(const pugi::xml_node& element, const char* elementName) {
 			std::string label = std::string("<") + elementName;
 			for (const char* key : {"name", "defName"}) {

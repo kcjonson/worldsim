@@ -99,7 +99,7 @@ struct ChainStart {
 	NeedMask								needs = 0;
 	/// The idle row its option came from; none for every other entry.
 	const assets::IdleRow* idleRow = nullptr;
-	/// The cargo an earlier leg of a gathering hands the chain (a chain's, never a hand-written task's): the chain runs
+	/// The cargo an earlier leg of a gathering hands the chain: the chain runs
 	/// under its instance id and claim sequence, so the goods are never uncommitted between the legs, and sizes its claims
 	/// from `goal`, whose `cargo` the caller sets to what is handed. None starts a fresh instance.
 	const SuspendedWork* handed = nullptr;

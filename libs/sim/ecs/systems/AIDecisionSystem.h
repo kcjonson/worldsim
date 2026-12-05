@@ -923,7 +923,7 @@ private:
 	void collectWorkItems(const ChainDecision& decision, const WorkChains& resolved, bool carriesIn, const GoalTask& goal);
 	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read
 	/// only by chain options: why a start fails (a claim on another step, a step with no target) need not be about that
-	/// target, so it is no route verdict, and the hand-written options and queries never read it. A place target is
+	/// target, so it is no route verdict, and the craft option and queries never read it. A place target is
 	/// refused whatever the place, since a drawn place (`place="around"`) is another point at every decision.
 	struct ChainRefusal {
 		EntityID		  creature = kInvalidEntity;

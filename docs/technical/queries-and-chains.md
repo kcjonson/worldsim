@@ -45,8 +45,8 @@ The code that hard-wires what a creature can do and how each thing is done:
 - The per-type fields on `Task` (`needToFulfill`, `harvestTargetKey`, `craftRecipeDefName`,
   `haulItemDefNameId`, `placePackagedEntityId` and the rest), replaced by the chain's progress and its
   step targets.
-- The per-chain-shape claim recording in `ChainClaims.cpp` (`recordChainClaims`), replaced by claims
-  named on steps.
+- The per-chain-shape claim recording in `ChainClaims.cpp`, replaced by claims named on steps; the craft's station
+  slot (`recordCraftSlotClaim`) is the part the craft's own entry replaces.
 - The fixed need list: `NeedType`, `kNeedLabels`, the fixed-size array in `NeedsComponent`,
   `kActionableNeeds`, `needToCapability`, `firstAction`, the decay literals in `Needs.cpp`,
   `findToiletLocation`, whose rules become facts of a query, and every `switch` over a need.
@@ -86,7 +86,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 |---|---|---|
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `clear`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a clear is its own type, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
-| a suspended record filed as a haul | `TaskType::Haul` | the record's root, item, and destination |
+| a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
 | `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
 | `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
@@ -1613,8 +1613,8 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   one, adopts the cargo under the same instance id, its claims sized from that cargo: a cut adds use and
   raises in-flight by its expected yield; a pile adds source quantity Q and raises inbound and in-flight
   to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
-  only by goods beyond it; of the goal's item, the creature's own food and tools never meet it, only the cargo the
-  chain was handed. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
+  only by goods beyond it and beyond whatever else of the item the creature held when the work was offered (his own
+  food and tools, another work's goods), so a fetch always goes for its plan. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
   of its source that works on harvestables, a pile pickup any other take of a source its query finds
   loose. A take whose source query reads storage containers, alone or beside piles, is no leg, and
   `gathers` on a site clear is a load error. The runner keys its gathering rules on the same leg, so a

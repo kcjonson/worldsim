@@ -78,7 +78,7 @@ All of it is on `main` and on this branch.
   idle outcome (an idle row's chain or the hold).
 - Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
   variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
-  (the start routines, `headToDeposit`, `headTo`, `carryHarvestIn`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
+  (the craft's start routine, `headTo`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
   and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
   ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), and since ticket 22
   `human/sleep` (labelled Sleep; from the choice of its chain until it ends `Task::boundForSleep` is set, which
@@ -145,7 +145,7 @@ All of it is on `main` and on this branch.
   `AIDecisionSystem.test.cpp`, `ActionSystem.test.cpp`, `BuildAction.test.cpp`, `ClaimIndex.test.cpp`,
   `GoalTaskRegistry.test.cpp`, `StoreOrDrop.test.cpp`, the goal-system suites, and the benches in
   `AIDecision.bench.cpp`. The tests hold about 310 `== TaskType::X` asserts and 104 hand assignments of
-  `task.type`. `BM_WorkDecision` sets every need to 100, so no bench covers the needs path.
+  `task.type`. The work decision benches set every need to 100, so they cover no needs path.
 - Scenarios: 22 covers sleep, 23 relieving (and the bio pile), and 24 the pull between storage containers. Scenario 19
   breaks the need entries in `assets/config/behaviors/` and the human's `<creature>` block; scenario 21
   expects Recreation under Needs with the six acted on and Temperature alone dimmed under Comfort;
@@ -1209,13 +1209,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         `takeOverCargo`, `harvestToDeliveryLeg`, `claimsToDeliveryLeg`, `TaskType::Harvest` and `Haul`, `ActionType`'s
         and `FactoryAction`'s pickup, withdraw, harvest, and deposit, `DecisionTrace`'s haul and harvest fields and
         `servesActiveWorkOrder`/`servesStorageStocking`, and `BM_WorkDecision`.
-      - Stays for the craft (ticket 41): `TaskType::Craft`, `startCraftAction`, the craft option, `recordChainClaims`'
-        slot claim, the craft factory entry, and `WorkSkills`' craft bonus, read as `SkillBonus::of(skills, "Crafting")`.
+      - Stays for the craft (ticket 41): `TaskType::Craft`, `startCraftAction`, the craft option, `recordCraftSlotClaim`'s
+        slot claim, the craft factory entry, and the craft's skill bonus, read as `SkillBonus::of(skills, "Crafting")`.
       - Fixed in stage 3 (2026-12-04), found in the game: a carry-in toward a craft root was never offered, since a
         craft goal names no accepted items; the carry-in is offered for each item he carries, whatever the goal names
         (`collectWorkItems`). And a `have` of his own food or tools was met by his provisions or equipment, so a haul
-        from a pile of axes delivered his own axe and left the loose one; a `have` of the goal's item, when it is food
-        or a tool, counts only the cargo the chain was handed (`haveMet`, `carriedAsOwn`). The builder-order mask on `pileConnected` is gone with
+        from a pile of axes delivered his own axe and left the loose one, and goods of another work's suspended record
+        met a pile or pull's fetch too, so he delivered them without fetching the remainder main fetched; a `have` is
+        met only by goods beyond what he held when the work was offered (`ChainGoal::heldAtOffer`, `haveMet`). The
+        two-hand guard counts a fetch or carry-in chain before its take, as main's counted a Haul task. The builder-order mask on `pileConnected` is gone with
         the builders.
       - Differences found in stage 3 (2026-12-04), beside the accepted ones: the action log names the action entry
         ("Started withdraw action"), where main's named the action type ("Withdraw"), which scenario 24 step 4 reads; a
@@ -1259,7 +1261,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Built: the craft work entry, the fixed-duration `craft` action with the `<craft>` effect, the
       slot claim.
     - Deleted: the craft options, `startCraftAction`, `CraftingEffect`, the craft fields,
-      `recordChainClaims`.
+      `recordCraftSlotClaim`.
     - Must pass: `AStationsSlotIsHeldByTheCrafterThatSelectedIt`,
       `MultiUnitCraftWithFetchedAndHarvestedInputsCompletes`, `CraftFetchCountsTowardTheCraftRoot`,
       `TheLastUnitOfAnIngredientIsFetchedOnce`, `CraftDepositMetersToRecipeNeedAndKeepsSurplus`, the
@@ -1335,7 +1337,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
   after, a capture scoped with `--zooms` and `--no-scroll` only when it reads `idle` or `mostly-idle`,
   the verdict from `node scripts/perf.mjs compare`, and a `Perf:` line in each PR. A worse number on a
   machine that was not idle is "worse under load, unconfirmed", and the nightly batch settles it.
-  `BM_WorkDecision`, `BM_ClaimIndexRebuild`, `BM_NeedDecision`, and `BM_IdleDecision` run on every path
+  `BM_ChainGatheringDecision`, `BM_ClaimIndexRebuild`, `BM_NeedDecision`, and `BM_IdleDecision` run on every path
   that touches the decision, and the counted tests (`FindsANeedSourceInALargeMemory`,
   `WorkGatesComeBeforeTheSources`, `EachRemainingNeedIsWorkedOutOncePerUpdate`) keep their counts.
 
