@@ -1,9 +1,10 @@
 #pragma once
 
-// The `when` of every `<satisfiedBy>`, `<idle>`, and query row of the behavior library, parsed once at load against
-// the condition vocabulary. The decision and the query evaluator look a row's condition up when the library is wired
-// and ask it for the deciding creature; a row whose condition is false or Unknown does not apply.
-// See /docs/technical/queries-and-chains.md (Data rule).
+// The `when` of every `<satisfiedBy>`, `<idle>`, query, and `<lowMood>` row of the behavior library, parsed once at load
+// against the condition vocabulary. The decision and the query evaluator look a row's condition up when the library is
+// wired and ask it for the deciding creature; a row whose condition is false or Unknown does not apply. A `<lowMood>`'s
+// rows are the one place `target` is bound: the behavior's drawn target. See /docs/technical/queries-and-chains.md (Data
+// rule, Low-mood behaviors).
 
 #include "Condition.h"
 #include "TermSignature.h"
@@ -29,7 +30,9 @@ namespace conditions {
 	/// condition that does not parse (a term or a name the vocabulary lacks, a type that does not fit) is one error
 	/// naming the file, the entry, the row, and the column, as is a query with more than kMaxConditionalQueryRows
 	/// conditional rows. Two `<satisfiedBy>` rows of one need, or two `<idle>` rows of one behavior, whose conditions
-	/// are exact negations of each other are one warning naming both.
+	/// are exact negations of each other are one warning naming both. A `<lowMood>` row naming `target` in a behavior
+	/// with no `<target>` is an error, since it could only read Unknown, as is a `per` that names no Number term taking
+	/// no argument.
 	[[nodiscard]] RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary);
 
 	/// Whether `first` and `second`, parsed by one vocabulary, are exact negations of each other: one is `not` of the
@@ -61,8 +64,25 @@ namespace conditions {
 		/// The condition of `<idle>` row `row` of the behavior at `behavior` in the library.
 		[[nodiscard]] std::optional<uint32_t> ofIdle(std::size_t behavior, std::size_t row) const { return found(idleRows, behavior, row); }
 
-		/// Whether the row applies: its condition is true of the context's creature. False and Unknown both say no. Does
-		/// not allocate.
+		/// The condition of `<weight>` row `row` of the behavior at `behavior`'s `<lowMood>`; none for a `per` row.
+		[[nodiscard]] std::optional<uint32_t> ofLowMoodWeight(std::size_t behavior, std::size_t row) const {
+			return found(lowMoodWeightRows, behavior, row);
+		}
+
+		/// The vocabulary's term a `per` row names (a Number term with no argument), of `<weight>` row `row` of the
+		/// behavior at `behavior`'s `<lowMood>`; none for a `when` row.
+		[[nodiscard]] std::optional<uint32_t> perTermOfLowMoodWeight(std::size_t behavior, std::size_t row) const {
+			return found(lowMoodPerTerms, behavior, row);
+		}
+
+		/// The condition of `<requires>` row `row` of the behavior at `behavior`'s `<lowMood>`.
+		[[nodiscard]] std::optional<uint32_t> ofLowMoodRequirement(std::size_t behavior, std::size_t row) const {
+			return found(lowMoodRequirementRows, behavior, row);
+		}
+
+		/// Whether the row applies: its condition is true of the context's creature, with the context's target bound as
+		/// `target`. False and Unknown both say no, so a `<requires>` that is Unknown fails and a `<weight>` that is
+		/// Unknown is not applied. Does not allocate.
 		[[nodiscard]] bool holds(uint32_t condition, const ConditionContext& context) const;
 
 	  private:
@@ -79,6 +99,10 @@ namespace conditions {
 		std::vector<Rows>			   queryRows;
 		std::vector<std::vector<Rows>> satisfiedByRows;
 		std::vector<Rows>			   idleRows;
+		/// By behavior; empty for a behavior with no `<lowMood>`.
+		std::vector<Rows> lowMoodWeightRows;
+		std::vector<Rows> lowMoodPerTerms;
+		std::vector<Rows> lowMoodRequirementRows;
 	};
 
 	struct RowConditionsLoad {

@@ -8,6 +8,7 @@
 #include <ecs/World.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Inventory.h>
+#include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
@@ -213,6 +214,14 @@ namespace conditions {
 			}));
 		}
 
+		/// How the colonist feels, 0 to 100 (ecs::Mood::value); Unknown for a creature with no mood.
+		void provideMood(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {
+			record(errors, vocabulary.provide("mood", ValueType::Number, {}, [](const TermCall& call) {
+				const ecs::Mood* mood = call.context.world.getComponent<ecs::Mood>(call.context.colonist);
+				return mood == nullptr ? TermValue::unknown() : TermValue::fromNumber(mood->value);
+			}));
+		}
+
 	} // namespace
 
 	void provideColonistTerms(
@@ -229,6 +238,7 @@ namespace conditions {
 		provideCurrentTask(vocabulary, config, chainIds, errors);
 		provideMidCraft(vocabulary, errors);
 		provideCarriedFood(vocabulary, errors);
+		provideMood(vocabulary, errors);
 	}
 
 } // namespace conditions

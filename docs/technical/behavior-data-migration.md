@@ -1442,7 +1442,10 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         to the edge and the unload, likes and desires, a shared conversation, the builder record, and doors.
       - Stages, each shippable alone:
         1. Engine, load and the stage 1 terms: the `<lowMood>` row conditions and the load checks above, the term `mood`,
-           the fact `mood_source`. No shipped entry; nothing a player sees changes.
+           the fact `mood_source`. No shipped entry; nothing a player sees changes. Built (2026-12-05):
+           `RowConditions::ofLowMoodWeight`, `perTermOfLowMoodWeight`, and `ofLowMoodRequirement`, checked by
+           `compiledFrom`; `Loader::checkLowMood`; the `mood` term in `ColonistTerms`; `mood_source` in the query evaluator.
+           The `per` value and the weight are read by the roll in stage 2, which calls them.
         2. The roll and the episode, proven on the test library's low-mood entries: the roll tuning in the human's
            `mood.xml` (question 2), `LowMoodEpisode` and `MoodTendencies`, the option on the `low_mood` rung, relief,
            affinity, the cooldown, the refusals of orders and direct control, the stage 2 terms and facts on `target`
