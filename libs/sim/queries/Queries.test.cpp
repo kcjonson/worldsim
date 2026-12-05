@@ -1372,6 +1372,254 @@ namespace queries::test {
 		EXPECT_EQ(result.visits, 8U);
 	}
 
+	// --- The candidate memo ----------------------------------------------------------------------------------------
+
+	namespace {
+		/// Everything a caller reads of an answer, copied out of the evaluator's scratch.
+		struct Answer {
+			QueryOutcome				  outcome = QueryOutcome::NothingKnown;
+			std::vector<QueryCandidate>	  ranked;
+			std::optional<QueryCandidate> reserved;
+			ecs::EntityID				  reservedBy = ecs::kInvalidEntity;
+			std::optional<QueryCandidate> waitingOn;
+			PassOverReason				  waitingOnReason = PassOverReason::None;
+			uint32_t					  visits = 0;
+		};
+
+		[[nodiscard]] Answer answerOf(const QueryResult& result) {
+			return Answer{
+				.outcome = result.outcome,
+				.ranked = {result.ranked.begin(), result.ranked.end()},
+				.reserved = result.reserved,
+				.reservedBy = result.reservedBy,
+				.waitingOn = result.waitingOn,
+				.waitingOnReason = result.waitingOnReason,
+				.visits = result.visits,
+			};
+		}
+
+		void expectSameCandidate(const QueryCandidate& shared, const QueryCandidate& alone, const std::string& context) {
+			EXPECT_EQ(shared.kind, alone.kind) << context;
+			EXPECT_EQ(shared.key, alone.key) << context;
+			EXPECT_EQ(shared.sourceRow, alone.sourceRow) << context;
+			EXPECT_EQ(shared.defNameId, alone.defNameId) << context;
+			EXPECT_EQ(shared.item, alone.item) << context;
+			EXPECT_EQ(shared.position, alone.position) << context;
+			EXPECT_EQ(shared.goal, alone.goal) << context;
+			EXPECT_EQ(shared.distance, alone.distance) << context;
+			EXPECT_EQ(shared.score, alone.score) << context;
+			EXPECT_EQ(shared.held, alone.held) << context;
+			EXPECT_EQ(shared.left, alone.left) << context;
+			EXPECT_EQ(shared.preferClass, alone.preferClass) << context;
+			EXPECT_EQ(shared.claimQuantity, alone.claimQuantity) << context;
+		}
+
+		void expectSameAnswer(const Answer& shared, const Answer& alone, const std::string& context) {
+			EXPECT_EQ(shared.outcome, alone.outcome) << context;
+			EXPECT_EQ(shared.visits, alone.visits) << context;
+			ASSERT_EQ(shared.ranked.size(), alone.ranked.size()) << context;
+			for (std::size_t index = 0; index < alone.ranked.size(); ++index) {
+				expectSameCandidate(shared.ranked[index], alone.ranked[index], context + " ranked " + std::to_string(index));
+			}
+			ASSERT_EQ(shared.reserved.has_value(), alone.reserved.has_value()) << context;
+			if (alone.reserved.has_value()) {
+				expectSameCandidate(*shared.reserved, *alone.reserved, context + " reserved");
+			}
+			EXPECT_EQ(shared.reservedBy, alone.reservedBy) << context;
+			ASSERT_EQ(shared.waitingOn.has_value(), alone.waitingOn.has_value()) << context;
+			if (alone.waitingOn.has_value()) {
+				expectSameCandidate(*shared.waitingOn, *alone.waitingOn, context + " waiting on");
+			}
+			EXPECT_EQ(shared.waitingOnReason, alone.waitingOnReason) << context;
+		}
+	} // namespace
+
+	// Every goal's pile and cut of one item, and a query over every food, asked in one decision: each remembered
+	// definition is walked once, the walks reach as far as the longest ask needs (a round of 8 after a pick of 1), and
+	// each query answers exactly what it answers asked alone, by its own goal's destination. Berries and bushes cover
+	// more than 32 cells each, so their walks go out in rings; the stew's few cells are opened at once.
+	TEST_F(QueriesTest, QueriesOfOneItemInOneDecisionWalkHisMemoryOnce) {
+		behaviorQuery = false;
+		load(
+			"",
+			R"(<query id="pile_for_goal"><from pile="goal"/><weigh fact="distance" by="-1"/><weigh fact="destination_distance" by="-2"/></query>
+			<query id="cut_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/><weigh fact="destination_distance" by="-2"/></query>
+			<query id="food_piles"><from pile="edible"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		std::mt19937 generator(29);
+		const auto	 scatter = [&generator](float extent) {
+			  const float x = static_cast<float>(generator() % 20000) / 20000.0F * extent - extent / 2.0F;
+			  const float y = static_cast<float>(generator() % 20000) / 20000.0F * extent - extent / 2.0F;
+			  return glm::vec2{x, y};
+		};
+		for (int index = 0; index < 300; ++index) {
+			remember(scatter(240.0F), berry, assets::CapabilityType::Carryable);
+			remember(scatter(240.0F), bush, assets::CapabilityType::Harvestable);
+		}
+		for (int index = 0; index < 12; ++index) {
+			remember(scatter(40.0F), stew, assets::CapabilityType::Carryable);
+		}
+		ASSERT_GT(memory.rememberedOfDefinition(berry)->cells.size(), 32U);
+		ASSERT_GT(memory.rememberedOfDefinition(bush)->cells.size(), 32U);
+		ASSERT_LE(memory.rememberedOfDefinition(stew)->cells.size(), 32U);
+
+		const std::vector<QueryGoal> goals = {
+			{.goalId = 1, .destination = 71, .destinationPosition = {60.0F, 20.0F}, .item = berry},
+			{.goalId = 2, .destination = 72, .destinationPosition = {-80.0F, 10.0F}, .item = berry},
+			{.goalId = 3, .destination = 73, .destinationPosition = {5.0F, -90.0F}, .item = berry},
+		};
+		struct Ask {
+			std::string		 name;
+			const QueryGoal* goal = nullptr;
+			std::size_t		 alternates = 0;
+		};
+		std::vector<Ask> asks;
+		for (const QueryGoal& goal : goals) {
+			asks.push_back({.name = "pile_for_goal", .goal = &goal});
+			asks.push_back({.name = "cut_for_goal", .goal = &goal});
+		}
+		asks.push_back({.name = "pile_for_goal", .goal = &goals[1], .alternates = ecs::kNearestOfCount - 1});
+		asks.push_back({.name = "food_piles", .alternates = ecs::kNearestOfCount - 1});
+		asks.push_back({.name = "cut_for_goal", .goal = &goals[2], .alternates = ecs::kNearestOfCount - 1});
+		const auto requestFor = [&](const Ask& ask) {
+			QueryRequest asked = request(ask.name);
+			asked.position = {7.0F, -3.0F};
+			asked.goal = ask.goal;
+			asked.alternates = ask.alternates;
+			return asked;
+		};
+
+		std::vector<Answer> alone;
+		uint64_t			walksAlone = 0;
+		for (const Ask& ask : asks) {
+			evaluator->beginDecision();
+			const uint64_t before = evaluator->memoryWalks;
+			alone.push_back(answerOf(run(requestFor(ask))));
+			walksAlone += evaluator->memoryWalks - before;
+			EXPECT_EQ(alone.back().outcome, QueryOutcome::Found) << ask.name;
+		}
+
+		evaluator->beginDecision();
+		const uint64_t before = evaluator->memoryWalks;
+		for (std::size_t index = 0; index < asks.size(); ++index) {
+			expectSameAnswer(answerOf(run(requestFor(asks[index]))), alone[index], asks[index].name + " " + std::to_string(index));
+		}
+		EXPECT_EQ(evaluator->memoryWalks - before, 3U) << "the berries, the bushes, and the stew, once each";
+		EXPECT_EQ(walksAlone, asks.size() + 1) << "asked alone, each query walks its own (the food query two)";
+		EXPECT_NE(alone[0].ranked.front().key, alone[2].ranked.front().key) << "each goal's destination picks its own pile";
+	}
+
+	// A walk serves one decision of one creature from one place over one memory: a decision begun afresh walks again,
+	// and another creature, another place, or a thing forgotten since is never read from a walk made before.
+	TEST_F(QueriesTest, AWalkIsNeverReadByAnotherDecisionCreatureOrPlace) {
+		load(R"(<query id="piles"><from pile="Berry"/><weigh fact="distance" by="-1"/></query>)");
+		remember({2.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		remember({6.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		remember({-5.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+
+		evaluator->beginDecision();
+		uint64_t before = evaluator->memoryWalks;
+		EXPECT_EQ(pickOf(run("piles")).key, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_EQ(pickOf(run("piles")).key, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_EQ(evaluator->memoryWalks - before, 1U) << "one decision, one walk";
+		evaluator->beginDecision();
+		before = evaluator->memoryWalks;
+		EXPECT_EQ(pickOf(run("piles")).key, keyOf({2.0F, 0.0F}, berry));
+		EXPECT_EQ(evaluator->memoryWalks - before, 1U) << "the next decision walks again";
+
+		// Forgotten between two asks, as the chain runner asks between decisions.
+		memory.forgetWorldEntity({2.0F, 0.0F}, berry);
+		EXPECT_EQ(pickOf(run("piles")).key, keyOf({-5.0F, 0.0F}, berry));
+
+		QueryRequest elsewhere = request("piles");
+		elsewhere.position = {7.0F, 0.0F};
+		EXPECT_EQ(pickOf(run(elsewhere)).key, keyOf({6.0F, 0.0F}, berry)) << "another place";
+
+		// Another creature, as many things remembered (the same memory version), standing where the first stood.
+		ecs::Memory other;
+		for (const float x : {9.0F, 12.0F, 15.0F, 18.0F}) {
+			other.rememberWorldEntity({x, 0.0F}, berry, bitOf(assets::CapabilityType::Carryable));
+		}
+		ASSERT_EQ(other.worldEntityVersion, memory.worldEntityVersion);
+		EXPECT_EQ(pickOf(run("piles")).key, keyOf({-5.0F, 0.0F}, berry));
+		QueryRequest otherCreature = request("piles");
+		otherCreature.creature = kSelf + 1;
+		otherCreature.memory = &other;
+		EXPECT_EQ(pickOf(run(otherCreature)).key, keyOf({9.0F, 0.0F}, berry));
+	}
+
+	// A gate and a claim reading are each query's own, read against the shared walk: the plain ask takes the nearest bush,
+	// one gated off bushes the nearest pile, and one whose claims pass the nearest bush over, gated off piles, the next
+	// bush with the first as its Reserved row. Each answers as it does asked alone.
+	TEST_F(QueriesTest, AQueryWithItsOwnGateOrClaimsTakesItsOwnAnswerFromTheSharedWalk) {
+		load(R"(<query id="food"><from yields="Berry"/><from pile="Berry"/><weigh fact="distance" by="-1"/></query>)");
+		remember({1.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
+		remember({2.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
+		remember({4.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({1.0F, 0.0F}, bush)), ecs::TaskType::Harvest, "opportunistic_work");
+		const auto noBushes = [this](uint32_t definition) { return definition != bush; };
+		const auto noPiles = [this](uint32_t definition) { return definition != berry; };
+
+		QueryRequest plain = request("food");
+		QueryRequest gated = request("food");
+		gated.gate = DefinitionGate::of(noBushes);
+		QueryRequest claimed = request("food");
+		claimed.claims = ClaimReading{.kinds = kUseClaim};
+		claimed.gate = DefinitionGate::of(noPiles);
+		const std::vector<QueryRequest> asks = {plain, gated, claimed};
+
+		std::vector<Answer> alone;
+		for (const QueryRequest& asked : asks) {
+			evaluator->beginDecision();
+			alone.push_back(answerOf(run(asked)));
+		}
+		ASSERT_EQ(alone[0].ranked.size(), 1U);
+		EXPECT_EQ(alone[0].ranked[0].key, keyOf({1.0F, 0.0F}, bush));
+		ASSERT_EQ(alone[1].ranked.size(), 1U);
+		EXPECT_EQ(alone[1].ranked[0].key, keyOf({2.0F, 0.0F}, berry));
+		ASSERT_EQ(alone[2].ranked.size(), 1U);
+		EXPECT_EQ(alone[2].ranked[0].key, keyOf({3.0F, 0.0F}, bush));
+		ASSERT_TRUE(alone[2].reserved.has_value());
+		EXPECT_EQ(alone[2].reserved->key, keyOf({1.0F, 0.0F}, bush));
+
+		evaluator->beginDecision();
+		const uint64_t before = evaluator->memoryWalks;
+		for (std::size_t index = 0; index < asks.size(); ++index) {
+			expectSameAnswer(answerOf(run(asks[index])), alone[index], "ask " + std::to_string(index));
+		}
+		EXPECT_EQ(evaluator->memoryWalks - before, 2U) << "the bushes and the piles, once each";
+	}
+
+	// A query that draws places draws what it draws asked alone, from the same seed, after another query of the decision
+	// walked the memory it also reads: no walk draws, and the draws are never shared.
+	TEST_F(QueriesTest, AQueryThatDrawsPlacesDrawsAsItDoesAlone) {
+		load(
+			R"(<chain id="wander"><go query="water_or_ring"/></chain>
+			<query id="water"><from capability="drinkable"/><weigh fact="distance" by="-1"/></query>
+			<query id="water_or_ring" pick="weighted"><from capability="drinkable"/><from place="around" minRadius="2" radius="8" count="5"/><exclude fact="distance" above="12"/><weigh fact="distance" by="-1"/></query>)"
+		);
+		remember({5.0F, 0.0F}, kWater, assets::CapabilityType::Drinkable);
+		remember({-7.0F, 3.0F}, kWater, assets::CapabilityType::Drinkable);
+		QueryRequest draws = request("water_or_ring");
+		draws.alternates = 6;
+
+		std::mt19937 aloneGenerator(77);
+		world.generator = &aloneGenerator;
+		evaluator->beginDecision();
+		const Answer alone = answerOf(run(draws));
+		ASSERT_EQ(alone.outcome, QueryOutcome::Found);
+
+		std::mt19937 sharedGenerator(77);
+		world.generator = &sharedGenerator;
+		evaluator->beginDecision();
+		const uint64_t before = evaluator->memoryWalks;
+		EXPECT_EQ(pickOf(run("water")).key, keyOf({5.0F, 0.0F}, kWater));
+		expectSameAnswer(answerOf(run(draws)), alone, "drawn after a shared walk");
+		EXPECT_EQ(evaluator->memoryWalks - before, 1U);
+		EXPECT_EQ(sharedGenerator(), aloneGenerator()) << "the same draws, no more";
+	}
+
 	// --- Facts nothing answers -------------------------------------------------------------------------------------
 
 	// An exclude or prefer row on a fact nothing answers would decide on a value the sim does not have: the answer
