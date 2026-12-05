@@ -1634,41 +1634,58 @@ namespace ecs {
 	void AIDecisionSystem::offerCraft(
 		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption& option, const GoalTask& goal, DecisionTrace& trace
 	) {
-		// Read from the station at each decision, as its goal is kept up only at its system's poll: a crated station, or
-		// one with no job left, is no craft.
-		const EntityID			 station = goal.destinationEntity;
-		const auto*				 queue = world->isAlive(station) && isWorkingStation(*world, station) ? world->getComponent<WorkQueue>(station) : nullptr;
-		const CraftingJob*		 job = queue != nullptr ? queue->getNextJob() : nullptr;
-		const assets::RecipeDef* recipe = job != nullptr ? m_recipeRegistry.getRecipe(job->recipeDefName) : nullptr;
-		if (recipe == nullptr) {
+		const EntityID			   station = goal.destinationEntity;
+		const CraftStationReading& reading = craftStationReading(station, goal.destinationPosition);
+		if (reading.state == CraftStationReading::State::NoCraft) {
 			return;
 		}
 		const WorkChains& resolved = workChains[offer.work.index];
 		// A craft that waits is shown at the station, as far as the station is, and is not taken.
 		const auto waits = [&](const WorkChains::Text& text) {
-			const auto*		at = world->getComponent<Position>(station);
-			const glm::vec2 stationAt = at != nullptr ? at->value : goal.destinationPosition;
 			option.status = OptionStatus::NoSource;
-			option.targetPosition = stationAt;
-			option.distanceToTarget = glm::distance(decision.position.value, stationAt);
+			option.targetPosition = reading.position;
+			option.distanceToTarget = glm::distance(decision.position.value, reading.position);
 			readAs(option, text);
 			fileChainOffer(std::move(offer), option, goal.id);
 			trace.options.push_back(option);
 		};
-		// No room on seen ground, but maybe on ground nobody has seen.
-		const auto* placed = world->tryGetSystem<PlacedItemSystem>();
-		const auto* item = placed != nullptr ? placed->items().find(station) : nullptr;
-		if (item != nullptr && item->use == UseState::Unexplored) {
+		if (reading.state == CraftStationReading::State::Unexplored) {
 			waits(resolved.unexplored);
 			return;
 		}
-		// Provisioning is the gathering's, for the craft goal's children; the craft is workable once the store holds every
-		// input of the job.
-		if (!ActionSystem::craftInputsHeld(world->getComponent<Inventory>(station), *recipe)) {
+		if (reading.state == CraftStationReading::State::Awaiting) {
 			waits(resolved.awaiting);
 			return;
 		}
 		offerChain(decision, std::move(offer), option, goal.id, trace);
+	}
+
+	const AIDecisionSystem::CraftStationReading& AIDecisionSystem::craftStationReading(EntityID station, glm::vec2 goalPosition) {
+		for (const auto& [read, reading] : m_craftStations) {
+			if (read == station) {
+				return reading;
+			}
+		}
+		// Read from the station, as its goal is kept up only at its system's poll: a crated station, or one with no job left,
+		// is no craft. Nothing inside an update moves a station's job or store, so every colonist deciding in it reads alike.
+		CraftStationReading		 reading;
+		const auto*				 queue = world->isAlive(station) && isWorkingStation(*world, station) ? world->getComponent<WorkQueue>(station) : nullptr;
+		const CraftingJob*		 job = queue != nullptr ? queue->getNextJob() : nullptr;
+		const assets::RecipeDef* recipe = job != nullptr ? m_recipeRegistry.getRecipe(job->recipeDefName) : nullptr;
+		if (recipe != nullptr) {
+			const auto* at = world->getComponent<Position>(station);
+			reading.position = at != nullptr ? at->value : goalPosition;
+			// No room on seen ground, but maybe on ground nobody has seen.
+			const auto* placed = world->tryGetSystem<PlacedItemSystem>();
+			const auto* item = placed != nullptr ? placed->items().find(station) : nullptr;
+			// Provisioning is the gathering's, for the craft goal's children; the craft is workable once the store holds
+			// every input of the job.
+			reading.state = item != nullptr && item->use == UseState::Unexplored									  ? CraftStationReading::State::Unexplored
+							: !ActionSystem::craftInputsHeld(world->getComponent<Inventory>(station), *recipe) ? CraftStationReading::State::Awaiting
+																												  : CraftStationReading::State::Ready;
+		}
+		m_craftStations.emplace_back(station, reading);
+		return m_craftStations.back().second;
 	}
 
 	void AIDecisionSystem::sizeWorkOption(

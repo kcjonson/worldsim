@@ -393,6 +393,7 @@ namespace ecs {
 		m_rungs = assets::PriorityConfig::Get().decisionRungs();
 		m_needs.invalidate();
 		m_storageContainerRooms.invalidate();
+		m_craftStations.clear();
 		builderStands.clear();
 		m_claimsBuilt = false;
 		auto* actionSystem = world->tryGetSystem<ActionSystem>();

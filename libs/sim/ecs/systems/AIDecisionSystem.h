@@ -783,6 +783,16 @@ private:
 	/// option, offered through the chain.
 	void offerCraft(const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption& option, const GoalTask& goal, struct DecisionTrace& trace);
 
+	/// What a craft's row reads of its station: no craft, the room to stand at it unexplored, waiting on its job's
+	/// inputs, or ready; and where it stands.
+	struct CraftStationReading {
+		enum class State : uint8_t { NoCraft, Unexplored, Awaiting, Ready };
+		State	  state = State::NoCraft;
+		glm::vec2 position{0.0F, 0.0F};
+	};
+	/// The station's reading, worked out the first time a colonist asks in an update (m_craftStations).
+	const CraftStationReading& craftStationReading(EntityID station, glm::vec2 goalPosition);
+
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
 	/// storage root's room net of others' inbound, unbounded toward any other root.
 	void sizeWorkOption(const ChainDecision& decision, uint32_t item, uint32_t containerRoom, EvaluatedOption& option, ChainOffer& offer);
@@ -993,6 +1003,9 @@ private:
 
 	/// Each storage container's room per item, read from the world at most once per update
 	StorageContainerRoomCache m_storageContainerRooms;
+
+	/// Each station's craft reading this update, read once whichever colonist asks first; cleared as each update starts.
+	std::vector<std::pair<EntityID, CraftStationReading>> m_craftStations;
 
 	/// The roots and items the deciding colonist was offered a loose pile connected to him for, reused across colonists
 	std::vector<RootItem> m_offeredPiles;
