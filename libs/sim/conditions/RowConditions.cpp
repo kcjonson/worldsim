@@ -199,7 +199,29 @@ namespace conditions {
 		RowConditionsLoad load;
 		RowConditions&	  conditions = load.conditions;
 		conditions.vocabulary = &vocabulary;
-		const auto compile = [&](const std::string& when, const auto& where) -> std::optional<uint32_t> {
+		// Only a <lowMood>'s rows are asked with the query engine, so count_of or a fact anywhere else could only read
+		// Unknown; in a <lowMood>'s rows a fact is of the candidate the behavior drew, so it takes `target`.
+		const auto checkQueryTerms = [&](uint32_t compiled, const std::string& label, bool lowMoodRow) {
+			const Condition& condition = conditions.compiled[compiled];
+			if (!lowMoodRow) {
+				if (const std::optional<std::string> name = vocabulary.queryTermIn(condition)) {
+					load.errors.push_back(label + " reads " + *name + ", which only a <lowMood> row is asked with");
+				}
+				return;
+			}
+			for (const ConditionNode& node : condition.nodes) {
+				const bool ofTarget = node.childCount == 1 && condition.nodes[condition.children[node.firstChild]].kind == NodeKind::BoundTarget;
+				if (node.kind == NodeKind::Term && vocabulary.queryUse(node.term) == QueryUse::TargetFact && !ofTarget) {
+					const std::string& name = vocabulary.signature(node.term).name;
+					load.errors.push_back(
+						label + " reads the fact " + name + " of something other than target; a fact is of the candidate the <target> drew, as " +
+						name + "(target)"
+					);
+					return;
+				}
+			}
+		};
+		const auto compile = [&](const std::string& when, const auto& where, bool lowMoodRow) -> std::optional<uint32_t> {
 			if (when.empty()) {
 				return std::nullopt;
 			}
@@ -209,7 +231,9 @@ namespace conditions {
 				return std::nullopt;
 			}
 			conditions.compiled.push_back(std::move(parsed.condition));
-			return static_cast<uint32_t>(conditions.compiled.size() - 1);
+			const auto index = static_cast<uint32_t>(conditions.compiled.size() - 1);
+			checkQueryTerms(index, where(), lowMoodRow);
+			return index;
 		};
 		// Rows that each add an option are never alternatives: a pair written as each other's else is named.
 		const auto warnOfNegations = [&](const RowConditions::Rows& rows, const std::string& entry, std::string_view element) {
@@ -233,7 +257,7 @@ namespace conditions {
 		const auto satisfiedBy = [&](const std::vector<assets::SatisfiedBy>& written, const std::string& need) {
 			RowConditions::Rows rows;
 			for (std::size_t row = 0; row < written.size(); ++row) {
-				rows.push_back(compile(written[row].when, [&] { return need + " " + rowLabel(row, "satisfiedBy"); }));
+				rows.push_back(compile(written[row].when, [&] { return need + " " + rowLabel(row, "satisfiedBy"); }, false));
 			}
 			warnOfNegations(rows, need, "satisfiedBy");
 			return rows;
@@ -262,7 +286,7 @@ namespace conditions {
 				for (std::size_t row = 0; row < lowMood.weights.size(); ++row) {
 					const assets::WeightRow& weight = lowMood.weights[row];
 					const std::string		 label = where + " " + rowLabel(row, "weight");
-					const std::optional<uint32_t> compiled = compile(weight.when, [&] { return label; });
+					const std::optional<uint32_t> compiled = compile(weight.when, [&] { return label; }, true);
 					bindsTarget(compiled, label);
 					weights.push_back(compiled);
 					std::optional<uint32_t> term;
@@ -271,6 +295,7 @@ namespace conditions {
 						if (parsed.ok()) {
 							conditions.compiled.push_back(std::move(parsed.condition));
 							term = static_cast<uint32_t>(conditions.compiled.size() - 1);
+							checkQueryTerms(*term, label + " per", true);
 							bindsTarget(term, label);
 						} else {
 							load.errors.push_back(label + " per: " + parsed.error->describe());
@@ -280,14 +305,14 @@ namespace conditions {
 				}
 				for (std::size_t row = 0; row < lowMood.requirements.size(); ++row) {
 					const std::string			  label = where + " " + rowLabel(row, "requires");
-					const std::optional<uint32_t> compiled = compile(lowMood.requirements[row], [&] { return label; });
+					const std::optional<uint32_t> compiled = compile(lowMood.requirements[row], [&] { return label; }, true);
 					bindsTarget(compiled, label);
 					requirements.push_back(compiled);
 				}
 				// An affinity row is asked once, as the roll first sees the colonist, before anything is drawn.
 				for (std::size_t row = 0; row < lowMood.affinities.size(); ++row) {
 					const std::string			  label = where + " " + rowLabel(row, "affinity");
-					const std::optional<uint32_t> compiled = compile(lowMood.affinities[row].when, [&] { return label; });
+					const std::optional<uint32_t> compiled = compile(lowMood.affinities[row].when, [&] { return label; }, true);
 					if (namesTarget(compiled)) {
 						load.errors.push_back(label + " names target, which an affinity row is asked before any is drawn");
 					}
@@ -296,7 +321,7 @@ namespace conditions {
 				// An end is asked of the colonist alone at each of his decisions; the target was drawn for the roll.
 				for (std::size_t row = 0; row < lowMood.endsWhen.size(); ++row) {
 					const std::string			  label = where + " " + rowLabel(row, "ends when");
-					const std::optional<uint32_t> compiled = compile(lowMood.endsWhen[row], [&] { return label; });
+					const std::optional<uint32_t> compiled = compile(lowMood.endsWhen[row], [&] { return label; }, true);
 					if (namesTarget(compiled)) {
 						load.errors.push_back(label + " names target, which an end is not asked with");
 					}
@@ -314,7 +339,7 @@ namespace conditions {
 			const std::string	entry = query.file + ": <query id=\"" + std::string(shortOf(query.id)) + "\">";
 			RowConditions::Rows rows;
 			for (const assets::FactRow& row : query.rows) {
-				rows.push_back(compile(row.when, [&] { return entry + " " + rowLabel(row.row, elementOf(row.kind)); }));
+				rows.push_back(compile(row.when, [&] { return entry + " " + rowLabel(row.row, elementOf(row.kind)); }, false));
 			}
 			const auto conditional =
 				static_cast<std::size_t>(std::ranges::count_if(query.rows, [](const assets::FactRow& row) { return !row.when.empty(); }));
@@ -331,7 +356,7 @@ namespace conditions {
 			const std::string	entry = behavior.file + ": <behavior id=\"" + std::string(shortOf(behavior.id)) + "\">";
 			RowConditions::Rows rows;
 			for (std::size_t row = 0; row < behavior.idle.size(); ++row) {
-				rows.push_back(compile(behavior.idle[row].when, [&] { return entry + " " + rowLabel(row, "idle"); }));
+				rows.push_back(compile(behavior.idle[row].when, [&] { return entry + " " + rowLabel(row, "idle"); }, false));
 			}
 			warnOfNegations(rows, entry, "idle");
 			conditions.idleRows.push_back(std::move(rows));

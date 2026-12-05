@@ -31,6 +31,10 @@ namespace conditions {
 		SymbolId	id{};
 	};
 
+	/// What a term reads of the query engine (QueryAccess), which only a `<lowMood>`'s rows are asked with: nothing, a
+	/// count (`count_of`), or a fact of the drawn target (`distance(target)`).
+	enum class QueryUse : uint8_t { None, Count, TargetFact };
+
 	/// Every term a condition may name, and the systems that answer them. It is built in two steps and then
 	/// frozen: the terms and symbol sets are declared from data (assets/config/conditions), then each system
 	/// provides the terms it answers. Conditions are parsed only once it is frozen.
@@ -52,6 +56,16 @@ namespace conditions {
 		/// declared, a type mismatch, already provided, the vocabulary frozen), or nothing when it was taken.
 		std::optional<std::string>
 		provide(std::string_view name, ValueType result, std::vector<ValueType> parameters, TermProvider provider);
+
+		/// Mark a declared term as one that reads the query engine. Returns why it was refused (not declared, the vocabulary
+		/// frozen), or nothing.
+		std::optional<std::string> markQueryUse(std::string_view name, QueryUse use);
+
+		[[nodiscard]] QueryUse queryUse(uint32_t term) const { return terms[term].queryUse; }
+
+		/// The name of the first term of `condition` that reads the query engine; none when no term does. A condition asked
+		/// where no engine is given (anywhere but a `<lowMood>`'s rows) checks this at load.
+		[[nodiscard]] std::optional<std::string> queryTermIn(const Condition& condition) const;
 
 		void			   freeze() { frozen = true; }
 		[[nodiscard]] bool isFrozen() const { return frozen; }
@@ -120,6 +134,7 @@ namespace conditions {
 		struct Term {
 			TermSignature signature;
 			TermProvider  provider;
+			QueryUse	  queryUse = QueryUse::None;
 		};
 
 		struct SymbolSet {

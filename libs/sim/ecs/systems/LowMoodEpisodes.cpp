@@ -26,6 +26,7 @@
 #include <utils/Log.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <random>
@@ -60,6 +61,9 @@ namespace ecs {
 
 	namespace {
 
+		/// A game minute on TimeSystem::simulationSeconds.
+		constexpr double kOneGameMinute = kSimulationSecondsPerGameHour / 60.0;
+
 		/// The most weight one behavior takes part in a roll with, so the weights' sum stays finite.
 		constexpr double kMostEpisodeWeight = 1.0e12;
 
@@ -88,7 +92,8 @@ namespace ecs {
 	/// count_of for the colonist where he stands, and the facts of the target his behavior drew, as its query weighed them.
 	/// Neither draws from a generator, so a row naming them leaves every draw as it was. A count costs one walk of the
 	/// remembered things its query's `<from>` rows read (at most ecs::Memory::kMaxWorldEntities) with its movers and
-	/// storage containers; a fact one evaluation's setup. Both are asked only by a row that names them.
+	/// storage containers, and the same query asked again in its life is counted once (it asks for one colonist, standing,
+	/// at one moment); a fact one evaluation's setup. Both are asked only by a row that names them.
 	///
 	/// It refers to the caller's requests, which must outlive its use, and copies only the drawn candidate.
 	class AIDecisionSystem::EpisodeQueries final : public conditions::QueryAccess {
@@ -111,27 +116,44 @@ namespace ecs {
 		}
 
 		std::optional<uint32_t> count(uint32_t query, const conditions::ConditionContext& /*context*/) override {
+			const auto known = std::ranges::find(counts.begin(), counts.begin() + static_cast<std::ptrdiff_t>(countsHeld), query, &Counted::query);
+			if (known != counts.begin() + static_cast<std::ptrdiff_t>(countsHeld)) {
+				return known->survivors;
+			}
 			queries::QueryRequest request = asker;
 			request.query = assets::EntryHandle<assets::QueryEntry>{query};
-			const queries::QueryCount counted = decisions.evaluator->count(request, decisions.lowMoodQueryWorld(request.query, now, nullptr));
-			if (counted.outcome == queries::QueryOutcome::FactNotAnswered) {
-				return std::nullopt;
+			const queries::QueryCount counted =
+				decisions.evaluator->count(request, decisions.lowMoodQueryWorld(decisions.evaluator->readsStorageContainers(request.query), now, nullptr));
+			const std::optional<uint32_t> survivors =
+				counted.outcome == queries::QueryOutcome::FactNotAnswered ? std::nullopt : std::optional<uint32_t>(counted.survivors);
+			if (countsHeld < counts.size()) {
+				counts[countsHeld++] = {.query = query, .survivors = survivors};
 			}
-			return counted.survivors;
+			return survivors;
 		}
 
 		std::optional<double> targetFact(uint16_t fact, const conditions::ConditionContext& /*context*/) override {
 			if (drawRequest == nullptr || !drawn.has_value()) {
 				return std::nullopt;
 			}
-			return decisions.evaluator->factOf(*drawRequest, decisions.lowMoodQueryWorld(drawRequest->query, now, nullptr), *drawn, fact);
+			// What the fact reads is listed for it, whatever the target's own query reads.
+			const bool storage = queries::kFactSpecs[fact].readsStorageContainers || decisions.evaluator->readsStorageContainers(drawRequest->query);
+			return decisions.evaluator->factOf(*drawRequest, decisions.lowMoodQueryWorld(storage, now, nullptr), *drawn, fact);
 		}
 
 	  private:
+		/// A count already made, kept for the queries asked again; a fixed few, so keeping them never allocates.
+		struct Counted {
+			uint32_t				query = 0;
+			std::optional<uint32_t> survivors;
+		};
+
 		AIDecisionSystem&					   decisions;
 		const queries::QueryRequest&		   asker;
 		const queries::QueryRequest*		   drawRequest = nullptr;
 		std::optional<queries::QueryCandidate> drawn;
+		std::array<Counted, 8>				   counts{};
+		std::size_t							   countsHeld = 0;
 		double								   now = 0.0;
 	};
 
@@ -150,7 +172,7 @@ namespace ecs {
 		return request;
 	}
 
-	queries::QueryWorld AIDecisionSystem::lowMoodQueryWorld(assets::EntryHandle<assets::QueryEntry> query, double now, std::mt19937* generator) {
+	queries::QueryWorld AIDecisionSystem::lowMoodQueryWorld(bool listsStorageContainers, double now, std::mt19937* generator) {
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
 			.chunks = m_chunkManager,
@@ -166,7 +188,7 @@ namespace ecs {
 		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
 			queryWorld.placedItems = &items->items();
 		}
-		if (evaluator->readsStorageContainers(query)) {
+		if (listsStorageContainers) {
 			queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
 		}
 		return queryWorld;
@@ -280,7 +302,8 @@ namespace ecs {
 				drawnBy = asker;
 				drawnBy.query = entry.target->handle;
 				drawnBy.claims = {.kinds = behavior.claimsOnTarget, .tier = m_rungs.lowMood, .self = ClaimExclusion::of(task)};
-				const queries::QueryResult result = evaluator->evaluate(drawnBy, lowMoodQueryWorld(drawnBy.query, now, &m_rollRng));
+				const queries::QueryResult result =
+					evaluator->evaluate(drawnBy, lowMoodQueryWorld(evaluator->readsStorageContainers(drawnBy.query), now, &m_rollRng));
 				if (result.target() == nullptr) {
 					continue;
 				}
@@ -359,19 +382,22 @@ namespace ecs {
 			endEpisode(decision.entity, "it did not start in time");
 			return;
 		}
+		// The behavior's own ends bound it once it has begun, and a run that reaches one ran its course, so it gives its relief.
 		if (held->started && entry.endsHours.has_value() && decision.now - held->startedAt >= *entry.endsHours * kSimulationSecondsPerGameHour) {
-			endEpisode(decision.entity, "its hours are up");
+			endEpisode(decision.entity, "its hours are up", true);
 			return;
 		}
-		// An end is asked of him alone: its rows name no target.
-		if (!entry.endsWhen.empty()) {
+		// An end is asked of him alone (its rows name no target), and at most once a game minute: a count_of or observed in it
+		// costs what it costs once a minute, not at every decision.
+		if (held->started && !entry.endsWhen.empty() && decision.now - held->endsAskedAt >= kOneGameMinute) {
+			held->endsAskedAt = decision.now;
 			const queries::QueryRequest asker = askerOf(decision.entity, decision.position, decision.memory);
 			EpisodeQueries				engine(*this, asker, decision.now);
 			for (std::size_t row = 0; row < entry.endsWhen.size(); ++row) {
 				const std::optional<uint32_t> condition = rowConditions->ofLowMoodEnd(held->behavior.index, row);
 				assert(condition.has_value() && "the row conditions compiled from this library hold every end");
 				if (condition.has_value() && rowConditions->holds(*condition, {.world = *world, .colonist = decision.entity, .queries = &engine})) {
-					endEpisode(decision.entity, "an end it names came");
+					endEpisode(decision.entity, "an end it names came", true);
 					return;
 				}
 			}
@@ -422,7 +448,7 @@ namespace ecs {
 		return entry.label.empty() ? &entry.id : &entry.label;
 	}
 
-	void AIDecisionSystem::endEpisode(EntityID colonist, const char* why) {
+	void AIDecisionSystem::endEpisode(EntityID colonist, const char* why, bool ranItsCourse) {
 		const auto* held = world->getComponent<LowMoodEpisode>(colonist);
 		if (held == nullptr) {
 			return;
@@ -440,9 +466,10 @@ namespace ecs {
 		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
 			tendencies->cooldownEndsAt = now + (episodes.cooldownGameHours * kSimulationSecondsPerGameHour);
 		}
-		// Relief comes only from a chain that ran to its end, and any relief ends the stack holding it together builds.
+		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption,
+		// and any relief ends the stack holding it together builds.
 		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
-		if (!ended.chainFinished || entry.relief == assets::Relief::None || thoughts == nullptr) {
+		if (!(ended.chainFinished || ranItsCourse) || entry.relief == assets::Relief::None || thoughts == nullptr) {
 			return;
 		}
 		const std::optional<ThoughtEventTypeId> relief = thoughts->types().findType(entry.reliefThought);

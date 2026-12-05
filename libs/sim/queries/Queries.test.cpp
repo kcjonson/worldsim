@@ -2048,51 +2048,89 @@ namespace queries::test {
 		) << "an end is asked of the colonist alone";
 	}
 
-	// A fact a low-mood row reads of the drawn target is checked against the target query at load: a fact is of the
-	// candidate drawn, so it takes target; and one only a human candidate answers needs a <from> row that draws movers.
-	// With some rows that do, it loads, and reads Unknown on anything else drawn.
-	TEST_F(QueriesTest, TheFactsALowMoodRowReadsOfItsTargetAreCheckedAtLoad) {
-		const auto errorsOf = [this](const std::string& rows, const std::string& from) {
+	// The terms that read the query engine are checked at load. A fact is of the candidate a behavior drew, so in every
+	// row of a <lowMood> it takes target; a fact on target describes some kind of candidate the target query draws (with
+	// some rows that do, it loads, and reads Unknown on anything else drawn); and outside a <lowMood>, which alone is asked
+	// with the engine, a fact or count_of is an error.
+	TEST_F(QueriesTest, TheTermsThatReadTheQueryEngineAreCheckedAtLoad) {
+		const auto errorsOf = [this](const std::string& rows, const std::string& from, bool targeted = true, const std::string& beside = "") {
 			const assets::EntryLibrary written = test_entries::loadQueryEntries(
-				R"(<lowMood base="6"><target query="drawn"/>)" + rows +
+				std::string(R"(<lowMood base="6">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
 				R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="drawn" pick="weighted">)" +
-				from + R"(<exclude fact="distance" above="5"/></query><chain id="sulk"><leave_colony/></chain>)"
+				from + R"(<exclude fact="distance" above="5"/></query><chain id="sulk"><leave_colony/></chain>)" + beside
 			);
 			const conditions::RowConditionsLoad compiled = conditions::compileRowConditions(written, ecs::testing::shippedVocabulary());
-			EXPECT_TRUE(compiled.errors.empty()) << ::testing::PrintToString(compiled.errors);
-			return queries::targetFactErrors(written, compiled.conditions, ecs::testing::shippedVocabulary(), kinds);
+			std::vector<std::string> errors = compiled.errors;
+			const std::vector<std::string> facts = queries::targetFactErrors(written, compiled.conditions, ecs::testing::shippedVocabulary(), kinds);
+			errors.insert(errors.end(), facts.begin(), facts.end());
+			return errors;
 		};
 		const std::string where = "[behaviors] test/sample.xml: <behavior id=\"sample\"> <lowMood> ";
 		const std::string colonists = R"(<from kind="colonist"/>)";
 		const std::string beds = R"(<from kind="bed"/>)";
+		const auto		  other = [](const std::string& row, const std::string& fact) {
+			 return row + " reads the fact " + fact + " of something other than target; a fact is of the candidate the <target> drew, as " + fact + "(target)";
+		};
 
 		EXPECT_TRUE(errorsOf(R"xml(<weight when="human_mood(target) &lt; 0.3" multiply="2"/><requires when="distance(target) &lt; 3"/>)xml", colonists).empty());
 		EXPECT_EQ(
 			errorsOf(R"xml(<weight when="human_mood(target) &lt; 0.3" multiply="2"/>)xml", beds),
-			std::vector<std::string>{where + "row 1 <weight> reads human_mood(target), which only a human candidate answers, and query \"test/drawn\" draws none"}
+			std::vector<std::string>{where + "row 1 <weight> reads human_mood(target), which describes movers, and query \"test/drawn\" draws none of them"}
+		);
+		EXPECT_EQ(
+			errorsOf(R"xml(<requires when="on_shore(target) &gt; 0"/>)xml", beds),
+			std::vector<std::string>{where + "row 1 <requires> reads on_shore(target), which describes places, and query \"test/drawn\" draws none of them"}
+		) << "a place's fact on a target that is always a thing";
+		EXPECT_EQ(
+			errorsOf(R"xml(<requires when="destination_distance(target) &lt; 3"/>)xml", beds),
+			std::vector<std::string>{
+				where + "row 1 <requires> reads destination_distance(target), which reads the goal a work option serves, and an episode serves none"
+			}
 		);
 		EXPECT_TRUE(errorsOf(R"xml(<weight when="human_mood(target) &lt; 0.3" multiply="2"/>)xml", beds + colonists).empty())
 			<< "some rows draw humans: it reads Unknown on a bed";
+
+		// A fact takes target in every row of a <lowMood>, a behavior with no <target> included.
+		EXPECT_EQ(errorsOf(R"xml(<requires when="distance(self) &lt; 3"/>)xml", beds), std::vector<std::string>{other(where + "row 1 <requires>", "distance")});
 		EXPECT_EQ(
-			errorsOf(R"xml(<requires when="distance(self) &lt; 3"/>)xml", beds),
-			std::vector<std::string>{
-				where + "row 1 <requires> reads the fact distance of something other than target; a fact is of the candidate the <target> drew, as distance(target)"
-			}
+			errorsOf(R"xml(<weight per="sleep_quality(self)" multiply="2"/>)xml", beds), std::vector<std::string>{other(where + "row 1 <weight> per", "sleep_quality")}
 		);
 		EXPECT_EQ(
-			errorsOf(R"xml(<weight per="sleep_quality(self)" multiply="2"/>)xml", beds),
-			std::vector<std::string>{
-				where + "row 1 <weight> per reads the fact sleep_quality of something other than target; a fact is of the candidate the <target> drew, as sleep_quality(target)"
-			}
+			errorsOf(R"xml(<weight when="built_by_self(owner(target)) &gt; 0" multiply="2"/>)xml", beds),
+			std::vector<std::string>{other(where + "row 1 <weight>", "built_by_self")}
+		) << "a fact nothing answers is still a fact";
+		EXPECT_EQ(
+			errorsOf(R"xml(<affinity when="quality(self) &gt; 0" add="1"/>)xml", beds), std::vector<std::string>{other(where + "row 1 <affinity>", "quality")}
 		);
-		EXPECT_TRUE(errorsOf(R"xml(<weight when="built_by_self(owner(target)) &gt; 0" multiply="2"/>)xml", beds).empty())
-			<< "a fact nothing answers reads Unknown wherever it is applied";
+		EXPECT_EQ(
+			errorsOf(R"xml(<ends when="human_mood(self) &gt; 0.5"/>)xml", beds), std::vector<std::string>{other(where + "row 1 <ends when>", "human_mood")}
+		);
+		EXPECT_EQ(
+			errorsOf(R"xml(<requires when="distance(self) &lt; 3"/>)xml", beds, false), std::vector<std::string>{other(where + "row 1 <requires>", "distance")}
+		) << "a behavior with no <target>";
+		// The shipped vocabulary names the shipped library's queries.
+		EXPECT_TRUE(
+			errorsOf(R"xml(<requires when="count_of(human/food_to_eat) &gt; 0"/><ends when="count_of(human/food_to_eat) &lt; 1"/>)xml", beds, false).empty()
+		) << "count_of in any row of a <lowMood>";
+
+		// Outside a <lowMood> no row is asked with the engine.
+		EXPECT_EQ(
+			errorsOf("", beds, true, R"xml(<idle chain="sulk" when="count_of(human/food_to_eat) &gt; 0"/>)xml"),
+			std::vector<std::string>{"[behaviors] test/sample.xml: <behavior id=\"sample\"> row 1 <idle> reads count_of, which only a <lowMood> row is asked with"}
+		);
+		EXPECT_EQ(
+			errorsOf(
+				"", beds, true,
+				R"xml(<query id="spot"><from place="here"/><weigh fact="distance" by="-1"/><weigh fact="is_place" by="1" when="distance(self) &lt; 3"/></query>)xml"
+			),
+			std::vector<std::string>{"[behaviors] test/sample.xml: <query id=\"spot\"> row 3 <weigh> reads distance, which only a <lowMood> row is asked with"}
+		);
 	}
 
 	// human_mood: a human candidate's mood over its 100 points, which a query weighs and a low-mood row reads of its drawn
-	// target; factOf reads a candidate's fact as its query weighs it, none for a fact nothing answers or one only a human
-	// answers of anything else.
+	// target; factOf reads a candidate's fact as its query weighs it, none for a fact nothing answers, one that does not
+	// describe the candidate's kind, and one that reads a goal none was asked with.
 	TEST_F(QueriesTest, HumanMoodReadsAHumanCandidatesMoodAndFactOfReadsACandidate) {
 		load(R"(<query id="lowest" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="10"/><weigh fact="human_mood" by="-10"/></query>)");
 		world.now = 105.0;
@@ -2127,6 +2165,9 @@ namespace queries::test {
 			<< "a place has no mood";
 		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(CandidateKind::Place, ecs::kInvalidEntity), fact::kIsPlace), std::optional<double>(1.0));
 		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, factIndex("built_by_self")), std::nullopt) << "answered by nothing";
+		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, fact::kQuality), std::nullopt) << "a mover is no item to have a quality";
+		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, fact::kWasteNearby), std::nullopt) << "a fact of places";
+		EXPECT_EQ(evaluator->factOf(asked, world, glumCandidate, fact::kDestinationDistance), std::nullopt) << "no goal is asked";
 		const ecs::EntityID moodless = humanSeenAt({2.0F, 0.0F}, 100.0);
 		EXPECT_EQ(evaluator->factOf(asked, world, candidateOf(CandidateKind::Mover, moodless), fact::kHumanMood), std::nullopt)
 			<< "a human with no mood";

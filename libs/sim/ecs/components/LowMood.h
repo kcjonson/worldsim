@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace ecs {
@@ -26,6 +27,8 @@ namespace ecs {
 		/// When the roll picked it and when its chain started, on TimeSystem::simulationSeconds.
 		double pickedAt = 0.0;
 		double startedAt = 0.0;
+		/// When its `<ends when>` rows were last asked, which they are at most once a game minute.
+		double endsAskedAt = -std::numeric_limits<double>::infinity();
 		/// His task has run its chain; from then on the episode is held only while his task still runs it.
 		bool started = false;
 		/// Its chain ran to its last step: the episode gives its relief as it ends.

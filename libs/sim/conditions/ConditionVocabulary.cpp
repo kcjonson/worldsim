@@ -167,6 +167,27 @@ namespace conditions {
 		return std::nullopt;
 	}
 
+	std::optional<std::string> ConditionVocabulary::markQueryUse(std::string_view name, QueryUse use) {
+		if (frozen) {
+			return "the condition vocabulary is frozen; '" + std::string(name) + "' cannot be marked now";
+		}
+		const std::optional<uint32_t> term = findTerm(name);
+		if (!term.has_value()) {
+			return "'" + std::string(name) + "' is not declared in the condition vocabulary";
+		}
+		terms[*term].queryUse = use;
+		return std::nullopt;
+	}
+
+	std::optional<std::string> ConditionVocabulary::queryTermIn(const Condition& condition) const {
+		for (const ConditionNode& node : condition.nodes) {
+			if (node.kind == NodeKind::Term && terms[node.term].queryUse != QueryUse::None) {
+				return terms[node.term].signature.name;
+			}
+		}
+		return std::nullopt;
+	}
+
 	ParseResult ConditionVocabulary::parse(std::string_view text) const {
 		return parseAs(text, false);
 	}
@@ -303,6 +324,10 @@ namespace conditions {
 					return Truth::Unknown;
 				}
 				if (left.type() == ValueType::Target) {
+					// A drawn thing or place is no entity, so which entity it is cannot be compared.
+					if (left.target() == ecs::kInvalidEntity || right.target() == ecs::kInvalidEntity) {
+						return Truth::Unknown;
+					}
 					const bool same = left.target() == right.target();
 					return same == (current.comparison == Comparison::Equal) ? Truth::True : Truth::False;
 				}

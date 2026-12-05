@@ -89,6 +89,24 @@ namespace queries {
 				   factIndex == fact::kIsPlace;
 		}
 
+		/// The kind of candidate as FactSpec::describes names it; a goal's destination may be any.
+		[[nodiscard]] uint8_t describedKind(CandidateKind kind) {
+			switch (kind) {
+				case CandidateKind::Thing:
+					return describes::kThing;
+				case CandidateKind::StorageContainer:
+					return describes::kStorageContainer;
+				case CandidateKind::Mover:
+					return describes::kMover;
+				case CandidateKind::Place:
+				case CandidateKind::Spot:
+					return describes::kPlace;
+				case CandidateKind::Destination:
+					break;
+			}
+			return describes::kAny;
+		}
+
 		/// The total rank order: no fallback first, then the prefer class, the score, the distance, and the keys.
 		[[nodiscard]] bool ranksAhead(const QueryCandidate& first, const QueryCandidate& second) {
 			if (first.fallback != second.fallback) {
@@ -533,11 +551,11 @@ namespace queries {
 			return counted;
 		}
 
-		/// Fact `factIndex` of `candidate` as the query weighs it; none for a fact nothing answers, one only a human
-		/// candidate answers of anything else, and a human's mood when he has none.
+		/// Fact `factIndex` of `candidate` as the query weighs it; none for a fact nothing answers, one that does not describe
+		/// the candidate's kind, one that reads a goal with none asked, and a human's mood when he has none.
 		[[nodiscard]] std::optional<double> factOf(uint16_t factIndex, const QueryCandidate& candidate) {
 			const FactSpec& spec = kFactSpecs[factIndex];
-			if (!spec.answered || (spec.humansOnly && candidate.kind != CandidateKind::Mover)) {
+			if (!spec.answered || (spec.describes & describedKind(candidate.kind)) == 0 || (spec.readsGoal && request.goal == nullptr)) {
 				return std::nullopt;
 			}
 			if (factIndex == fact::kHumanMood) {

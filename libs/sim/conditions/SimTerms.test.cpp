@@ -650,6 +650,7 @@ TEST_F(SimTermsTest, TheFactsAndCountOfReadTheContextsQueryEngine) {
 	EXPECT_EQ(evaluateWith("count_of(" + query + ") == 2 and distance(target) == 0 and human_mood(target) == " + human, &engine), Truth::True)
 		<< "a drawn thing is no entity, and its facts still answer";
 	EXPECT_EQ(evaluateWith("count_of(" + query + ") > 0", nullptr), Truth::Unknown);
+	EXPECT_EQ(evaluateWith("target != self or target == target", &engine), Truth::Unknown) << "a drawn thing is no entity to compare";
 	EXPECT_EQ(evaluateWith("distance(target) >= 0", nullptr), Truth::Unknown);
 	EXPECT_EQ(evaluateWith("built_by_self(target) >= 0", &engine), Truth::Unknown) << "answered by nothing";
 	EXPECT_EQ(evaluateWith("opinion(target) >= 0", &engine), Truth::Unknown) << "the files' relationships term";

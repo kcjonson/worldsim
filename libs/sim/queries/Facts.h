@@ -27,6 +27,17 @@ namespace queries {
 	/// depends on the one thing.
 	enum class FactScope : uint8_t { Definition, Item };
 
+	/// The kinds of candidate a fact describes, as bits. A query row reads a fact's defined value (often 0) on any
+	/// candidate; read as a term on `target`, a fact of a kind it does not describe is Unknown.
+	namespace describes {
+		inline constexpr uint8_t kThing = 1U << 0U;
+		inline constexpr uint8_t kStorageContainer = 1U << 1U;
+		inline constexpr uint8_t kMover = 1U << 2U;
+		inline constexpr uint8_t kPlace = 1U << 3U;
+		inline constexpr uint8_t kItems = kThing | kStorageContainer;
+		inline constexpr uint8_t kAny = kThing | kStorageContainer | kMover | kPlace;
+	} // namespace describes
+
 	struct FactSpec {
 		std::string_view name;
 		FactScope		 scope;
@@ -35,9 +46,12 @@ namespace queries {
 		/// False for a fact whose input no system holds: a `weigh` row on it reads 0 for every candidate, an
 		/// `exclude` or `prefer` row on it makes the query answer FactNotAnswered, and the load logs each row.
 		bool answered;
-		/// A fact about a human candidate (a mover): a query row reads 0 on any other candidate, and the fact as a term on
-		/// `target` reads Unknown there.
-		bool humansOnly = false;
+		/// The kinds of candidate it describes (describes::), which the load checks a fact on a drawn target against.
+		uint8_t describes = describes::kAny;
+		/// It reads the goal a work option serves, so with none it describes nothing.
+		bool readsGoal = false;
+		/// It reads the colony's storage containers, which a query world must list for it.
+		bool readsStorageContainers = false;
 	};
 
 	inline constexpr float kUnbounded = std::numeric_limits<float>::infinity();
@@ -45,32 +59,50 @@ namespace queries {
 	inline constexpr std::array<FactSpec, assets::kFacts.size()> kFactSpecs = {{
 		{.name = "distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true},
 		{.name = "held", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true},
-		{.name = "on_shore", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true},
-		{.name = "waste_nearby", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true},
-		{.name = "food_nearby", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true},
+		{.name = "on_shore", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kPlace},
+		{.name = "waste_nearby", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true, .describes = describes::kPlace},
+		{.name = "food_nearby", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true, .describes = describes::kPlace},
 		{.name = "is_place", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true},
-		{.name = "sleep_quality", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true},
-		{.name = "below_destination", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true},
-		{.name = "quality", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = true},
-		{.name = "liking", .scope = FactScope::Definition, .low = -1.0F, .high = 1.0F, .answered = false},
-		{.name = "against_diet", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "contains", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "eaten_recently", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "freshness", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "maker_opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false},
-		{.name = "fits_meal_time", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "comfort", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false, .humansOnly = true},
-		{.name = "mood_source", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = true, .humansOnly = true},
-		{.name = "human_mood", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .humansOnly = true},
-		{.name = "owner_opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false},
-		{.name = "has_owner", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "owned_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "owner_present", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "built_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "flammable", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "colony_stock", .scope = FactScope::Definition, .low = 0.0F, .high = kUnbounded, .answered = true},
-		{.name = "destination_distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true},
+		{.name = "sleep_quality",
+		 .scope = FactScope::Item,
+		 .low = 0.0F,
+		 .high = 1.0F,
+		 .answered = true,
+		 .describes = describes::kThing | describes::kPlace},
+		{.name = "below_destination",
+		 .scope = FactScope::Item,
+		 .low = 0.0F,
+		 .high = 1.0F,
+		 .answered = true,
+		 .describes = describes::kStorageContainer,
+		 .readsGoal = true,
+		 .readsStorageContainers = true},
+		{.name = "quality", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kItems},
+		{.name = "liking", .scope = FactScope::Definition, .low = -1.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "against_diet", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "contains", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "eaten_recently", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "freshness", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "maker_opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "fits_meal_time", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "comfort", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kThing},
+		{.name = "opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false, .describes = describes::kMover},
+		{.name = "mood_source", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
+		{.name = "human_mood", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .describes = describes::kMover},
+		{.name = "owner_opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "has_owner", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "owned_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "owner_present", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "built_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "flammable", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false, .describes = describes::kItems},
+		{.name = "colony_stock",
+		 .scope = FactScope::Definition,
+		 .low = 0.0F,
+		 .high = kUnbounded,
+		 .answered = true,
+		 .describes = describes::kItems,
+		 .readsStorageContainers = true},
+		{.name = "destination_distance", .scope = FactScope::Item, .low = 0.0F, .high = kUnbounded, .answered = true, .readsGoal = true},
 	}};
 
 	/// The index of the fact named `name` in kFactSpecs (and assets::kFacts); kFactSpecs.size() for none.
@@ -112,12 +144,13 @@ namespace queries {
 	/// Every fact as the condition vocabulary names it, each a term on `target` (conditions::provideQueryTerms).
 	[[nodiscard]] std::vector<conditions::FactTerm> factTerms();
 
-	/// The load's check of the facts a `<lowMood>`'s weight and requirement rows read of its drawn target, one error each
-	/// naming the file, the behavior, and the row: an answered fact applied to anything but `target` (a fact is of a
-	/// candidate of the behavior's target query), and a fact only a human candidate answers (FactSpec::humansOnly) when no
-	/// `<from>` row of the target query draws movers. A target query with some rows that draw movers loads, and the fact reads
-	/// Unknown on any other target it draws. `kinds` are the condition vocabulary's `<Kind>` declarations, which `<from kind>`
-	/// rows name; `rowConditions` and `vocabulary` are what compiled `library`'s rows.
+	/// The load's check of the facts a `<lowMood>`'s weight, `per`, and requirement rows read of its drawn target, one error
+	/// each naming the file, the behavior, and the row: an answered fact that describes no kind of candidate the target
+	/// query's `<from>` rows draw (FactSpec::describes), and one that reads a work option's goal. A target query with some
+	/// rows that draw a kind the fact describes loads, and the fact reads Unknown on any other target it draws. A fact on
+	/// anything but `target`, and a fact or `count_of` outside a `<lowMood>`, are compileRowConditions' errors. `kinds` are
+	/// the condition vocabulary's `<Kind>` declarations, which `<from kind>` rows name; `rowConditions` and `vocabulary` are
+	/// what compiled `library`'s rows.
 	[[nodiscard]] std::vector<std::string> targetFactErrors(
 		const assets::EntryLibrary&				  library,
 		const conditions::RowConditions&		  rowConditions,

@@ -33,7 +33,9 @@ namespace conditions {
 	/// are exact negations of each other are one warning naming both. A `<lowMood>` `<weight>` or `<requires>` row naming
 	/// `target` in a behavior with no `<target>` is an error, since it could only read Unknown, as is an `<affinity>` or
 	/// `<ends when>` row naming it at all (an affinity is asked before anything is drawn, an end of the colonist alone at
-	/// each decision), and a `per` that is not one term answering a Number.
+	/// each decision), and a `per` that is not one term answering a Number. A term reading the query engine
+	/// (ConditionVocabulary::queryUse: `count_of`, a fact) in any row outside a `<lowMood>` is an error, since only a
+	/// `<lowMood>`'s rows are asked with the engine, as is a fact applied to anything but `target` in a `<lowMood>`'s rows.
 	[[nodiscard]] RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary);
 
 	/// Whether `first` and `second`, parsed by one vocabulary, are exact negations of each other: one is `not` of the

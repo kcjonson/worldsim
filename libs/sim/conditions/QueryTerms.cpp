@@ -35,22 +35,30 @@ namespace conditions {
 			}
 			const std::vector<std::string> refused = vocabulary.declare(declared);
 			errors.insert(errors.end(), refused.begin(), refused.end());
+			// A fact term is one the sim declared or answers: an unanswered one a conditions file declares (opinion,
+			// owner_present) is the file's own term.
+			for (const assets::ConditionTermDef& fact : declared.terms) {
+				record(errors, vocabulary.markQueryUse(fact.name, QueryUse::TargetFact));
+			}
 			for (const FactTerm& fact : facts) {
 				if (!fact.answered) {
 					continue;
 				}
-				const uint16_t index = fact.fact;
-				record(errors, vocabulary.provide(fact.name, ValueType::Number, {ValueType::Target}, [index](const TermCall& call) {
-					QueryAccess*				queries = call.context.queries;
-					const std::optional<double> value = queries != nullptr ? queries->targetFact(index, call.context) : std::nullopt;
-					return value.has_value() ? TermValue::fromNumber(*value) : TermValue::unknown();
-				}));
+				const uint16_t					 index = fact.fact;
+				const std::optional<std::string> refusedProvide =
+					vocabulary.provide(fact.name, ValueType::Number, {ValueType::Target}, [index](const TermCall& call) {
+						QueryAccess*				queries = call.context.queries;
+						const std::optional<double> value = queries != nullptr ? queries->targetFact(index, call.context) : std::nullopt;
+						return value.has_value() ? TermValue::fromNumber(*value) : TermValue::unknown();
+					});
+				record(errors, refusedProvide.has_value() ? refusedProvide : vocabulary.markQueryUse(fact.name, QueryUse::TargetFact));
 			}
 		}
 
 		/// count_of(query), the query by its full id.
 		void provideCountOf(ConditionVocabulary& vocabulary, std::span<const std::string> queryIds, std::vector<std::string>& errors) {
 			record(errors, vocabulary.addOwnedSymbols(assets::kQuerySymbols, queryIds));
+			record(errors, vocabulary.markQueryUse("count_of", QueryUse::Count));
 			auto bindings = std::make_shared<SymbolBindings<uint32_t>>();
 			for (const DeclaredSymbol& symbol : vocabulary.namedSymbols(assets::kQuerySymbols)) {
 				const auto found = std::ranges::find(queryIds, symbol.name);

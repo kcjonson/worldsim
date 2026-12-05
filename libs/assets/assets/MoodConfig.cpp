@@ -96,6 +96,10 @@ namespace assets {
 			if (const pugi::xml_node start = onlyChild(node, "Episodes", "Start", source, problems)) {
 				attributesOnly(start, "Start", {"withinGameHours"}, source, problems);
 				episodes.startWithinGameHours = atLeastZero(start, "Start", "withinGameHours");
+				// None would end every pick an action holds off at once.
+				if (episodes.startWithinGameHours == 0.0F) {
+					reader.refuseAttribute("<Start>", start, "withinGameHours", "above 0");
+				}
 			}
 			if (const pugi::xml_node shift = onlyChild(node, "Episodes", "Shift", source, problems)) {
 				attributesOnly(shift, "Shift", {"most"}, source, problems);

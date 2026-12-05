@@ -29,6 +29,7 @@
 #include "../components/PlayerControlled.h"
 #include "../components/PlayerOrder.h"
 #include "../components/SourceReachMemo.h"
+#include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
 #include "../components/Thoughts.h"
 #include "../components/Traits.h"
@@ -99,6 +100,7 @@ namespace ecs::test {
   <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
   <action id="brood" label="Brood" seconds="100000" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
   <action id="slumber" label="Slumber" seconds="100000" hands="any" interruptable="false"><restore need="energy" amount="1"/></action>
+  <action id="nap" label="Nap" seconds="5" hands="any" interruptable="false"><restore need="energy" amount="1"/></action>
 </actions>)";
 
 		constexpr const char* kOrders = R"(<orders>
@@ -731,8 +733,8 @@ namespace ecs::test {
 		world.reset();
 	}
 
-	// An episode ends when its <ends hours> are up from when its chain started, its chain cut short with no relief, and
-	// the cooldown begins; before then it goes on.
+	// An episode ends when its <ends hours> are up from when its chain started: it ran its course, so it gives its relief,
+	// his task leaves the chain, and the cooldown begins; before then it goes on.
 	TEST_F(LowMoodTest, AnEpisodeEndsWhenItsHoursAreUp) {
 		useEpisodes(1.0F, 4.0F);
 		load({brooder(R"(<ends after="task"/><ends hours="1"/>)")});
@@ -749,14 +751,42 @@ namespace ecs::test {
 		world->update(0.6F);
 		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour in, it is over";
 		EXPECT_FALSE(running(low, "test/brood_here")) << "and his task with it";
-		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr) << "relief comes only from a finished chain";
+		const Thought* relief = heldThought(low, "test_relieved");
+		ASSERT_NE(relief, nullptr) << "a run that reached its own end ran its course";
+		ASSERT_TRUE(relief->moodEffect.has_value());
+		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 3.0F);
 		EXPECT_GT(world->getComponent<MoodTendencies>(low)->cooldownEndsAt, time->simulationSeconds());
 		world.reset();
 	}
 
-	// An episode ends at the first decision an <ends when> row holds at; any_need_urgent is the engine's term for any
-	// need below its urgent level.
+	// An <ends when> row is asked once the episode has begun, so one already true at the pick does not stop it before it
+	// starts; it then ends the run with its relief. any_need_urgent reads the urgent level, and the need here is not
+	// critical, so no critical need took him.
 	TEST_F(LowMoodTest, AnEpisodeEndsWhenAnEndItNamesComes) {
+		useEpisodes(1.0F, 4.0F);
+		load({brooder(R"(<ends after="task"/><ends when="any_need_urgent"/>)")});
+		const EntityID low = colonist(0.0F);
+		NeedsComponent& needs = *world->getComponent<NeedsComponent>(low);
+		for (Need& need : needs.all()) {
+			need.value = 100.0F;
+		}
+		Need& thirst = needs.get(NeedType::Thirst);
+		thirst.value = thirst.urgentThreshold - 1.0F;
+		ASSERT_GT(thirst.value, thirst.criticalThreshold) << "urgent, not critical";
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_here")) << "an end true at the pick does not stop it before it begins";
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr);
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "asked once begun, the urgent need ends it";
+		EXPECT_FALSE(running(low, "test/brood_here"));
+		EXPECT_NE(heldThought(low, "test_relieved"), nullptr) << "it reached its own end, so its relief";
+		world.reset();
+	}
+
+	// An episode's <ends when> rows are asked at most once a game minute, so what they read costs that and no more.
+	TEST_F(LowMoodTest, AnEndIsAskedAtMostOnceAGameMinute) {
 		useEpisodes(1.0F, 4.0F);
 		load({brooder(R"(<ends after="task"/><ends when="any_need_urgent"/>)")});
 		const EntityID low = colonist(0.0F);
@@ -769,13 +799,78 @@ namespace ecs::test {
 		world->update(0.016F);
 		ASSERT_TRUE(running(low, "test/brood_here"));
 		world->update(0.6F);
-		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "no need is urgent";
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "asked, and no need is urgent";
 		Need& thirst = world->getComponent<NeedsComponent>(low)->get(NeedType::Thirst);
 		thirst.value = thirst.urgentThreshold - 1.0F;
 		world->update(0.6F);
-		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an urgent need ends it";
-		EXPECT_FALSE(running(low, "test/brood_here"));
-		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr);
+		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "0.6 game minutes since it was asked";
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "a game minute on, it is asked again";
+		world.reset();
+	}
+
+	// An end that comes while an action that cannot be interrupted runs ends the episode at once, with its relief; the
+	// action runs on, and when it ends no further step of the chain starts.
+	TEST_F(LowMoodTest, AnEndDuringAnUninterruptableActionStartsNoFurtherStep) {
+		useEpisodes(1.0F, 4.0F);
+		load({{"nap", R"(<behavior id="nap" label="Napping"><lowMood base="10"><effect chain="nap_then_sigh"/><ends after="task"/>
+  <ends when="any_need_urgent"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <chain id="nap_then_sigh"><do action="nap"/><think thought="test_out" to="self"/></chain></behavior>)"}});
+		const EntityID low = colonist(0.0F);
+		NeedsComponent& needs = *world->getComponent<NeedsComponent>(low);
+		for (Need& need : needs.all()) {
+			need.value = 100.0F;
+		}
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/nap_then_sigh"));
+		ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "nap"));
+		Need& thirst = world->getComponent<NeedsComponent>(low)->get(NeedType::Thirst);
+		thirst.value = thirst.urgentThreshold - 1.0F;
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "the end ends the episode at once";
+		EXPECT_NE(heldThought(low, "test_relieved"), nullptr);
+		EXPECT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "nap")) << "the nap cannot be interrupted";
+		for (int tick = 0; tick < 40; ++tick) {
+			world->update(0.6F);
+		}
+		EXPECT_FALSE(testing::isPerforming(*world->getComponent<Action>(low), "nap"));
+		EXPECT_FALSE(running(low, "test/nap_then_sigh")) << "his task left the chain";
+		EXPECT_EQ(thoughtsOf(low, "test_out"), 0U) << "no further step started";
+		world.reset();
+	}
+
+	// A fact read on the drawn target reads what it means whatever its own query reads: colony_stock counts the storage
+	// containers the colony knows though the target query lists none.
+	TEST_F(LowMoodTest, AFactOfTheTargetReadsWhatTheFactNeeds) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		load({
+			thinker("hold", 30, "test_held"),
+			thinker(
+				"hoard", 10, "test_sighed", R"(<target query="berry"/><weight when="colony_stock(target) &gt; 4" multiply="100"/>)",
+				R"(rampStart="100" rampFull="0")", R"(<query id="berry" pick="weighted"><from item="Berry"/><exclude fact="distance" above="10"/></query>)"
+			),
+		});
+		const EntityID low = colonist(0.0F);
+		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		world->getComponent<Memory>(low)->rememberWorldEntity(
+			{2.0F, 0.0F}, berry, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+		);
+		const uint16_t storageBit = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
+		assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
+		const glm::vec2 shelfAt{5.0F, 5.0F};
+		const EntityID	shelf = world->createEntity();
+		world->addComponent<Position>(shelf, Position{shelfAt});
+		world->addComponent<Appearance>(shelf, Appearance{"Test_LowMoodStorage"});
+		world->addComponent<Inventory>(shelf, Inventory::createForStorage());
+		world->addComponent<StorageConfiguration>(shelf, StorageConfiguration{});
+		world->getComponent<Inventory>(shelf)->addItem("Berry", 5);
+		const uint32_t shelfDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
+		world->getComponent<Memory>(low)->rememberWorldEntity(shelfAt, shelfDefinition, storageBit);
+		world->update(0.016F);
+		hours(40);
+		EXPECT_GE(thoughtsOf(low, "test_sighed"), 34U) << "five berries in store: 10 x 100 against 30";
 		world.reset();
 	}
 

@@ -825,13 +825,14 @@ private:
 	/// What a query asked for `entity` where he stands reads of him, with no query, claims, or goal yet.
 	[[nodiscard]] queries::QueryRequest askerOf(EntityID entity, const struct Position& position, const struct Memory& memory) const;
 
-	/// The world a low-mood query reads at `now`: the colony's storage containers only for a `query` that reads them, and
-	/// `generator` the one its weighted draw takes (none for a count or a fact, which draw nothing).
-	[[nodiscard]] queries::QueryWorld
-	lowMoodQueryWorld(assets::EntryHandle<assets::QueryEntry> query, double now, std::mt19937* generator);
+	/// The world a low-mood query reads at `now`: the colony's storage containers only when what is asked reads them
+	/// (`listsStorageContainers`), and `generator` the one its weighted draw takes (none for a count or a fact, which draw
+	/// nothing).
+	[[nodiscard]] queries::QueryWorld lowMoodQueryWorld(bool listsStorageContainers, double now, std::mt19937* generator);
 
-	/// End the episode `colonist` holds, saying why in the log: relief when its chain finished, and his cooldown begins.
-	void endEpisode(EntityID colonist, const char* why);
+	/// End the episode `colonist` holds, saying why in the log: relief when its chain finished or it reached one of its own
+	/// ends (`ranItsCourse`), none for an interruption, and his cooldown begins.
+	void endEpisode(EntityID colonist, const char* why, bool ranItsCourse = false);
 	/// Drop the order `colonist` holds and has not started when its option in `trace` cannot be done and nothing above
 	/// its rung was selectable (`selected`, none or on a rung no higher), so it was what he would do; behind a higher
 	/// rung it waits.

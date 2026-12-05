@@ -895,6 +895,14 @@ namespace ecs::test {
 		ASSERT_EQ(errors.size(), 1U);
 		EXPECT_TRUE(mentions(errors, "thoughts.xml: thought 'a' feeling 1 ('content') when: ")) << errors.front();
 		EXPECT_TRUE(mentions(errors, "at column 22 in 'attribute(sanity) >= '")) << errors.front();
+
+		// A thought is asked with no query engine, which only a low-mood behavior's rows are given.
+		const std::vector<std::string> engine =
+			testing::TestThoughtTypes(R"(<thought id="b" label="B" importance="normal"><feeling is="content" when="distance(self) > 1"/></thought>)")
+				.errors;
+		ASSERT_EQ(engine.size(), 1U);
+		EXPECT_TRUE(mentions(engine, "thought 'b' feeling 1 ('content') when: 'distance(self) > 1' reads distance, which only a <lowMood> row is asked with"))
+			<< engine.front();
 	}
 
 	TEST(ThoughtTypeDefinitions, AnUnknownSimNameIsAnErrorNamingTheFileTheThoughtAndTheNames) {

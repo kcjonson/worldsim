@@ -259,6 +259,10 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"4\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
 		std::vector<std::string>{"<Episodes> has 0 <Start>; it takes exactly one"}
 	) << "the most a picked episode waits to start";
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"4\"/><Start withinGameHours=\"0\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
+		std::vector<std::string>{"<Start> withinGameHours must be above 0, got \"0\""}
+	) << "none would end every pick an action holds off";
 	const auto replaced = [&rest](const std::string& from, const std::string& to) {
 		std::string text = rest;
 		text.replace(text.find(from), from.size(), to);

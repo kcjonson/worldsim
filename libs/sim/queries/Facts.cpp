@@ -5,6 +5,7 @@
 #include <ecs/ColonyMembership.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace queries {
 
@@ -63,14 +64,59 @@ namespace queries {
 
 	namespace {
 
-		/// Whether a `<from>` row draws movers: a `<from kind>` the vocabulary maps to a mover's definition, or the colonist
-		/// kind it maps to nothing, which the engine answers with the colony's humans.
-		[[nodiscard]] bool drawsMovers(const assets::FromRow& row, std::span<const assets::ConditionKindDef> kinds) {
-			if (row.source != assets::CandidateSource::Kind) {
-				return false;
+		/// The kinds of candidate a `<from>` row draws (describes::): a `<from kind>` the vocabulary maps to a capability draws
+		/// things, one mapped to a mover's definition (or the colonist kind it maps to nothing) movers, and one mapped to
+		/// neither nothing.
+		[[nodiscard]] uint8_t kindsDrawn(const assets::FromRow& row, std::span<const assets::ConditionKindDef> kinds) {
+			switch (row.source) {
+				case assets::CandidateSource::Capability:
+				case assets::CandidateSource::Item:
+				case assets::CandidateSource::Yields:
+				case assets::CandidateSource::Pile:
+				case assets::CandidateSource::GoalBlockers:
+					return describes::kThing;
+				case assets::CandidateSource::StorageContainer:
+					return describes::kStorageContainer;
+				case assets::CandidateSource::PlaceHere:
+				case assets::CandidateSource::PlaceAround:
+				case assets::CandidateSource::PlaceGrid:
+				case assets::CandidateSource::GoalSpots:
+					return describes::kPlace;
+				case assets::CandidateSource::GoalDestination:
+					return describes::kAny;
+				case assets::CandidateSource::Kind:
+					break;
 			}
 			const auto kind = std::ranges::find(kinds, row.kind, &assets::ConditionKindDef::name);
-			return kind != kinds.end() && !kind->capability.has_value() && (!kind->mover.empty() || kind->name == ecs::kColonistKind);
+			if (kind == kinds.end()) {
+				return 0;
+			}
+			if (kind->capability.has_value()) {
+				return describes::kThing;
+			}
+			return !kind->mover.empty() || kind->name == ecs::kColonistKind ? describes::kMover : uint8_t{0};
+		}
+
+		/// "things, storage containers, and places", for the kinds `bits` names.
+		[[nodiscard]] std::string kindsText(uint8_t bits) {
+			static constexpr std::array<std::pair<uint8_t, std::string_view>, 4> kNames = {{
+				{describes::kThing, "things"},
+				{describes::kStorageContainer, "storage containers"},
+				{describes::kMover, "movers"},
+				{describes::kPlace, "places"},
+			}};
+			std::vector<std::string_view> named;
+			for (const auto& [bit, name] : kNames) {
+				if ((bits & bit) != 0) {
+					named.push_back(name);
+				}
+			}
+			std::string text;
+			for (std::size_t index = 0; index < named.size(); ++index) {
+				const bool last = index + 1 == named.size();
+				text += std::string(index == 0 ? "" : (last ? (named.size() > 2 ? ", and " : " and ") : ", ")) + std::string(named[index]);
+			}
+			return text;
 		}
 
 	} // namespace
@@ -88,16 +134,21 @@ namespace queries {
 				continue;
 			}
 			const assets::QueryEntry& target = library.queries[entry.lowMood->target->handle.index];
-			const bool movers = std::ranges::any_of(target.from, [kinds](const assets::FromRow& row) { return drawsMovers(row, kinds); });
+			uint8_t					  drawn = 0;
+			for (const assets::FromRow& row : target.from) {
+				drawn |= kindsDrawn(row, kinds);
+			}
 			const std::string_view shortId = std::string_view(entry.id).substr(entry.id.rfind('/') + 1);
 			const std::string	   where = entry.file + ": <behavior id=\"" + std::string(shortId) + "\"> <lowMood> ";
-			const auto			   check = [&](std::optional<uint32_t> compiled, const std::string& row) {
+			// Only the weight, per, and requirement rows may name target (the compile refuses it elsewhere), and a fact on
+			// anything but target is the compile's error too.
+			const auto check = [&](std::optional<uint32_t> compiled, const std::string& row) {
 				if (!compiled.has_value()) {
 					return;
 				}
 				const conditions::Condition& condition = rowConditions.condition(*compiled);
 				for (const conditions::ConditionNode& node : condition.nodes) {
-					if (node.kind != conditions::NodeKind::Term) {
+					if (node.kind != conditions::NodeKind::Term || vocabulary.queryUse(node.term) != conditions::QueryUse::TargetFact) {
 						continue;
 					}
 					const std::string& name = vocabulary.signature(node.term).name;
@@ -105,17 +156,13 @@ namespace queries {
 					if (fact >= kFactSpecs.size() || !kFactSpecs[fact].answered) {
 						continue;
 					}
-					const bool ofTarget =
-						node.childCount == 1 && condition.nodes[condition.children[node.firstChild]].kind == conditions::NodeKind::BoundTarget;
-					if (!ofTarget) {
+					const FactSpec& spec = kFactSpecs[fact];
+					if (spec.readsGoal) {
+						errors.push_back(where + row + " reads " + name + "(target), which reads the goal a work option serves, and an episode serves none");
+					} else if ((spec.describes & drawn) == 0) {
 						errors.push_back(
-							where + row + " reads the fact " + name + " of something other than target; a fact is of the candidate the <target> drew, as " +
-							name + "(target)"
-						);
-					} else if (kFactSpecs[fact].humansOnly && !movers) {
-						errors.push_back(
-							where + row + " reads " + name + "(target), which only a human candidate answers, and query \"" + target.id +
-							"\" draws none"
+							where + row + " reads " + name + "(target), which describes " + kindsText(spec.describes) + ", and query \"" + target.id +
+							"\" draws none of them"
 						);
 					}
 				}
