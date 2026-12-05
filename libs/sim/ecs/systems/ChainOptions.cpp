@@ -54,6 +54,28 @@ namespace ecs {
 
 	namespace {
 
+		/// The kind of root a goal is, by its index in WorkChains::texts: a build site, a crafting station, a storage
+		/// container, or none of them.
+		[[nodiscard]] std::size_t workRootKindOf(const GoalTask& root) {
+			if (root.type == GoalType::Build) {
+				return static_cast<std::size_t>(assets::WorkRoot::Build);
+			}
+			if (root.type == GoalType::Craft) {
+				return static_cast<std::size_t>(assets::WorkRoot::Craft);
+			}
+			if (root.owner == GoalOwner::StorageGoalSystem) {
+				return static_cast<std::size_t>(assets::WorkRoot::Storage);
+			}
+			return assets::kWorkRootKinds;
+		}
+
+		/// `option` reads as `text` (AIDecisionSystem::WorkChains::Text).
+		template <typename Text>
+		void readAs(EvaluatedOption& option, const Text& text) {
+			option.reason = text.text;
+			option.wholeReason = text.whole;
+		}
+
 		[[nodiscard]] std::optional<GoalType> goalTypeOf(assets::WorkGoal goal) {
 			switch (goal) {
 				case assets::WorkGoal::Haul:
@@ -640,7 +662,9 @@ namespace ecs {
 		gathersAny = false;
 		for (const assets::WorkEntry& work : entries.work) {
 			const assets::CategoryEntry& category = entries.categories[work.category.handle.index];
-			const char* label = !work.label.empty() ? work.label.c_str() : category.label.empty() ? category.id.c_str() : category.label.c_str();
+			const WorkChains::Text		 label = !work.label.empty()	? WorkChains::Text{work.label.c_str(), true}
+												 : category.label.empty() ? WorkChains::Text{category.id.c_str(), false}
+																		  : WorkChains::Text{category.label.c_str(), false};
 			const std::optional<ActingStep> acting = actingStepOf(entries, work.chain.handle);
 			const assets::ActionEntry*		actingEntry = acting.has_value() ? &entries.actions[acting->action.index] : nullptr;
 			const assets::WorkEffect*		works = acting.has_value() ? workOf(entries, acting->action) : nullptr;
@@ -671,6 +695,28 @@ namespace ecs {
 												: std::nullopt;
 			}
 			gathersAny = gathersAny || leg.has_value();
+			// Each status's text falls back as WorkChains::Texts says, a `<text>` row's over the entry's.
+			const auto given = [](const std::string& text, WorkChains::Text otherwise) {
+				return text.empty() ? otherwise : WorkChains::Text{text.c_str(), true};
+			};
+			const auto textsFor = [&](const assets::WorkRootText* row) {
+				WorkChains::Texts texts;
+				texts.label = row != nullptr ? given(row->label, label) : label;
+				texts.noRoom = given(work.noRoom, texts.label);
+				if (row != nullptr) {
+					texts.noRoom = given(row->noRoom, texts.noRoom);
+				}
+				texts.noRoomForCut = given(work.noRoomForCut, texts.noRoom);
+				texts.noContainerRoomForCut = given(work.noContainerRoomForCut, texts.noRoom);
+				texts.regrowing = given(work.regrowing, texts.label);
+				return texts;
+			};
+			std::array<WorkChains::Texts, assets::kWorkRootKinds + 1> texts;
+			for (std::size_t kind = 0; kind < assets::kWorkRootKinds; ++kind) {
+				const auto row = std::ranges::find(work.rootTexts, static_cast<assets::WorkRoot>(kind), &assets::WorkRootText::root);
+				texts[kind] = textsFor(row != work.rootTexts.end() ? &*row : nullptr);
+			}
+			texts[assets::kWorkRootKinds] = textsFor(nullptr);
 			workChains.push_back({
 				.goalType = goalTypeOf(work.goal),
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
@@ -686,10 +732,8 @@ namespace ecs {
 				.ranksByTrip = weighsTrip,
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
 				.gatheringLeg = leg,
-				.label = label,
-				.carrying = work.carrying.empty() ? label : work.carrying.c_str(),
-				.wholeLabel = !work.label.empty(),
-				.wholeCarrying = !work.carrying.empty() || !work.label.empty(),
+				.texts = texts,
+				.carrying = given(work.carrying, label),
 			});
 		}
 		offersChains = !workChains.empty() || !entries.orders.empty() || std::ranges::any_of(creatureChains, [](const CreatureChains& chains) {
@@ -1217,12 +1261,15 @@ namespace ecs {
 	}
 
 	const std::string* AIDecisionSystem::workCardOf(const Task& task) const {
-		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
+		const assets::EntryHandle<assets::WorkEntry> handle = task.chain.work;
 		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Work || library == nullptr ||
-			!work.valid() || work.index >= library->work.size() || library->work[work.index].card.empty()) {
+			!handle.valid() || handle.index >= library->work.size()) {
 			return nullptr;
 		}
-		return &library->work[work.index].card;
+		// Once a take has lifted the goal's goods, the card reads the entry's `deliveringCard` where it gives one.
+		const assets::WorkEntry& work = library->work[handle.index];
+		const std::string&		 card = task.chain.goodsTaken && !work.deliveringCard.empty() ? work.deliveringCard : work.card;
+		return card.empty() ? nullptr : &card;
 	}
 
 	void AIDecisionSystem::addWorkOptions(const ChainDecision& decision, DecisionTrace& trace) {
@@ -1415,63 +1462,46 @@ namespace ecs {
 			option.skillBonus = skill.bonus;
 		}
 		option.chainGoalId = goal.id;
+		option.chainItem = item;
 		option.namesSource = work.source.has_value();
-		option.reason = carriesThing ? resolved.carrying : resolved.label;
-		option.wholeReason = carriesThing ? resolved.wholeCarrying : resolved.wholeLabel;
+		// Its text by its status, from the entry's texts for the kind of root the goal serves.
+		const WorkChains::Texts& texts = resolved.texts[workRootKindOf(root)];
+		readAs(option, carriesThing ? resolved.carrying : texts.label);
 		// Work whose root is a craft or a build, and work on a packaged thing he carries, is committed.
 		option.tier = root.type == GoalType::Craft || root.type == GoalType::Build || carriesThing ? m_rungs.committedWork : work.rung;
+		// A no-room row names no source and no holder: the want of room is his, whichever source he would take.
+		const auto noRoom = [](EvaluatedOption& row, const WorkChains::Text& text) {
+			row.status = OptionStatus::NoRoom;
+			row.targetPosition.reset();
+			row.targetDefNameId.reset();
+			row.reservedBy = kInvalidEntity;
+			readAs(row, text);
+		};
 		// A gathering's cut with no room to carry what it lands is shown as no room, before any source is asked.
 		if (cuts && carryRoom == 0) {
-			option.status = OptionStatus::NoRoom;
+			noRoom(option, texts.noRoom);
 			fileChainOffer(std::move(offer), option, goal.id);
 			trace.options.push_back(std::move(option));
 			return;
 		}
 		offerChain(decision, std::move(offer), option, goal.id, trace);
+		if (trace.options.back().status == OptionStatus::Regrowing) {
+			readAs(trace.options.back(), texts.regrowing);
+		}
 		// A gathering's pickup with no room to carry what it lifts is shown as no room, with no source, when he knows a pile
 		// of the item; knowing none, its row says there is no source.
 		if (picksUp && carryRoom == 0) {
 			EvaluatedOption& row = trace.options.back();
 			if (chainOffers.back().source.resolved() || row.status == OptionStatus::Reserved) {
-				row.status = OptionStatus::NoRoom;
-				row.targetPosition.reset();
-				row.targetDefNameId.reset();
-				row.reservedBy = kInvalidEntity;
+				noRoom(row, texts.noRoom);
 			}
 			return;
 		}
-		if (chainOffers.back().noPileFits) {
-			trace.options.pop_back();
-			chainOffers.pop_back();
-			return;
-		}
-		if (chainOffers.back().knowsNoSource) {
-			// Every source the cut could take was too big for the room left: the option says no room, with no source.
-			if (chainOffers.back().roomGated) {
-				EvaluatedOption& gated = trace.options.back();
-				gated.status = OptionStatus::NoRoom;
-				gated.targetPosition.reset();
-				gated.targetDefNameId.reset();
-				return;
-			}
-			trace.options.pop_back();
-			chainOffers.pop_back();
-			return;
-		}
-		if (item != 0 && !work.sourceCarried) {
-			sizeWorkOption(decision, item, room, trace.options.back(), chainOffers.back());
-		}
-		// A pile he is connected to holds a fresh cut for the same root and item back (rankGatheringLegs).
-		if (const ChainOffer& offered = chainOffers.back();
-			picksUp && offered.pileConnected && trace.options.back().status != OptionStatus::NoRoom) {
-			m_offeredPiles.push_back({.root = root.id, .item = item});
-		}
-		// Stocking a storage container ranks by the storage container's priority for the item (populatePriorityBonuses).
-		if (toContainer) {
-			chainOffers.back().stocks = true;
-		}
-		if (const ChainOffer& offered = chainOffers.back(); offered.heldAhead.has_value()) {
-			EvaluatedOption held = trace.options.back();
+		// The Reserved row of a source another holds ahead of the pick, beside the option or, with no pile fitting a top-up,
+		// alone, so the player sees why none is taken.
+		const auto heldRow = [&] {
+			const ChainOffer& offered = chainOffers.back();
+			EvaluatedOption	  held = trace.options.back();
 			held.status = OptionStatus::Reserved;
 			held.reservedBy = offered.heldAheadBy;
 			held.targetDefNameId = offered.heldAhead->defNameId;
@@ -1481,7 +1511,45 @@ namespace ecs {
 			const bool trip = resolved.ranksByTrip && offered.destination.resolved();
 			held.distanceToTarget = glm::distance(decision.position.value, offered.heldAhead->position) +
 									(trip ? glm::distance(offered.heldAhead->position, offered.destination.position) : 0.0F);
-			trace.options.push_back(std::move(held));
+			return held;
+		};
+		if (chainOffers.back().noPileFits) {
+			if (chainOffers.back().heldAhead.has_value()) {
+				trace.options.back() = heldRow();
+				return;
+			}
+			trace.options.pop_back();
+			chainOffers.pop_back();
+			return;
+		}
+		if (const ChainOffer& offered = chainOffers.back(); offered.knowsNoSource) {
+			// Every source the cut could take was too big for the room left: the option says no room, with no source, by
+			// the room his carry is asked for first.
+			if (offered.carryGated || offered.containerGated) {
+				noRoom(trace.options.back(), offered.carryGated ? texts.noRoomForCut : texts.noContainerRoomForCut);
+				return;
+			}
+			trace.options.pop_back();
+			chainOffers.pop_back();
+			return;
+		}
+		if (item != 0 && !work.sourceCarried) {
+			sizeWorkOption(decision, item, room, trace.options.back(), chainOffers.back());
+		}
+		if (trace.options.back().status == OptionStatus::NoRoom) {
+			noRoom(trace.options.back(), texts.noRoom);
+			return;
+		}
+		// A pile he is connected to holds a fresh cut for the same root and item back (rankGatheringLegs).
+		if (picksUp && chainOffers.back().pileConnected) {
+			m_offeredPiles.push_back({.root = root.id, .item = item});
+		}
+		// Stocking a storage container ranks by the storage container's priority for the item (populatePriorityBonuses).
+		if (toContainer) {
+			chainOffers.back().stocks = true;
+		}
+		if (chainOffers.back().heldAhead.has_value()) {
+			trace.options.push_back(heldRow());
 		}
 	}
 
@@ -1592,9 +1660,12 @@ namespace ecs {
 				return true;
 			}
 			const uint32_t most = source->capabilities.harvestable->amountMax;
-			if (offer.cutRoom.carry < forGoalAmount({.need = offer.goal.quantity, .source = most}) ||
-				offer.cutRoom.container < forGoalAmount({.need = offer.cutRoom.asks, .source = most})) {
-				offer.roomGated = true;
+			if (offer.cutRoom.carry < forGoalAmount({.need = offer.goal.quantity, .source = most})) {
+				offer.carryGated = true;
+				return false;
+			}
+			if (offer.cutRoom.container < forGoalAmount({.need = offer.cutRoom.asks, .source = most})) {
+				offer.containerGated = true;
 				return false;
 			}
 			return true;

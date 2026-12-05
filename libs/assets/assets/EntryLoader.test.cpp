@@ -795,6 +795,50 @@ TEST_F(WorkLoaderTest, AWorkEntryGivesItsOptionsTextAndItsCardOrLeavesThemOut) {
 	EXPECT_TRUE(plain.ages);
 }
 
+TEST_F(WorkLoaderTest, AWorkEntrysTextsAreReadByStatusAndByTheKindOfRootAndAKindGivenTwiceIsRefused) {
+	write("config/work/cutting.xml", R"xml(<colonyWork>
+  <category id="hauling" label="Hauling" order="6"/>
+  <work id="cut" goal="harvest" category="hauling" rung="opportunistic_work" label="Cutting {source} for {item}"
+        noRoom="Cutting for {item} (no room to carry it)" noRoomForCut="Cutting for {item} (too little room left for another cut)"
+        noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
+        regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting" delivering="Delivering {item}" deliveringCard="Hauling">
+    <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
+    <text root="build" label="Fetching {item} for a build site"/>
+    <chain id="walk"/>
+  </work>
+  <chain id="walk"><go to="destination"/></chain>
+</colonyWork>)xml");
+
+	const EntryLibrary& library = clean().library;
+	ASSERT_TRUE(library.findWork("cut").valid());
+	const WorkEntry& cut = library.work[library.findWork("cut").index];
+	EXPECT_EQ(cut.noRoom, "Cutting for {item} (no room to carry it)");
+	EXPECT_EQ(cut.noRoomForCut, "Cutting for {item} (too little room left for another cut)");
+	EXPECT_EQ(cut.noContainerRoomForCut, "Cutting for {item} (too little room in the storage container for another cut)");
+	EXPECT_EQ(cut.regrowing, "Cutting {source} for {item} (regrowing)");
+	EXPECT_EQ(cut.delivering, "Delivering {item}");
+	EXPECT_EQ(cut.deliveringCard, "Hauling");
+	ASSERT_EQ(cut.rootTexts.size(), 2U);
+	EXPECT_EQ(cut.rootTexts[0].root, WorkRoot::Storage);
+	EXPECT_EQ(cut.rootTexts[0].label, "Hauling {item} to storage");
+	EXPECT_EQ(cut.rootTexts[0].noRoom, "Hauling to storage ({item}: no room to carry it)");
+	EXPECT_EQ(cut.rootTexts[1].root, WorkRoot::Build);
+	EXPECT_TRUE(cut.rootTexts[1].noRoom.empty()) << "a text the row leaves out reads as the entry's";
+
+	const auto written = [&](const char* rows) {
+		write(
+			"config/work/cutting.xml",
+			std::string(R"(<colonyWork><category id="hauling" label="Hauling" order="6"/><chain id="walk"><go to="destination"/></chain>)"
+						R"(<work id="cut" goal="harvest" category="hauling" rung="opportunistic_work">)") +
+				rows + R"(<chain id="walk"/></work></colonyWork>)"
+		);
+	};
+	written(R"(<text root="craft" label="A"/><text root="craft" label="B"/>)");
+	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> <text> gives root \"craft\" a second time; give one row a root kind");
+	written(R"(<text root="station" label="A"/>)");
+	EXPECT_EQ(onlyError(), "[work] cutting.xml: <work id=\"cut\"> <text> root must be one of build, craft, storage, got \"station\"");
+}
+
 TEST_F(WorkLoaderTest, TheSpecsHaulAndACareEntryLoadWithTheirRungsAndSources) {
 	write("config/actions/shared.xml", kSharedActions);
 	write("config/work/hauling.xml", R"(<colonyWork>

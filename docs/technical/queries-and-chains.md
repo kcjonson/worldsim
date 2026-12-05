@@ -1469,10 +1469,23 @@ per goal, item, and work entry to every colony member.
   whose root goal is a craft or a build, and work carrying a packaged thing to its placement, is on the
   `committed_work` rung.
 - `gathers="true"` puts the entry's legs in a gathering ([Legs](#legs)).
-- `label` is what the player reads the entry's option as, whatever its status, with `{}` naming the thing its goal
-  works on (a packaged thing by its label); `carrying` is its text while the creature carries the goal's packaged
-  thing; `card` is the colonist card's text while its chain runs. Left out, the option reads as its category's label
-  and its target, and the card as any work chain's.
+- `label` is what the player reads the entry's option as, whatever its status but those below, with `{}` naming the
+  thing its goal works on (a packaged thing by its label, or the source its query picked for an entry with a source
+  query), `{source}` the source its query picked, and `{item}` the item the goal wants (a cut's yield), each by its
+  label; `carrying` is its text while the creature carries the goal's packaged thing; `card` is the colonist card's
+  text while its chain runs. Left out, the option reads as its category's label and its target, and the card as any
+  work chain's.
+- The other statuses' texts: `noRoom` when its take has no room to carry what it lifts, `noRoomForCut` when every
+  source a gathering's cut knows gives more than his carry has left while he gathers (his carry asked first), and
+  `noContainerRoomForCut` when every one gives more than the storage container has room for; each of the two left out
+  reads as `noRoom`, and `noRoom` as `label`. A no-room row names no source and has no Reserved row beside it.
+  `regrowing` is its text while every source it knows regrows; left out, `label`. A Reserved row reads `label` with
+  its holder after it, and a no-source row reads `label`.
+- `<text root="...">` rows give `label` and `noRoom` for goals whose root is a build site (`build`), a crafting
+  station (`craft`), or a storage container (`storage`), one row a kind; what a row leaves out reads as the entry's.
+- `delivering` is what the task reads from the take that lifts the goal's goods on, with the same placeholders, and
+  `deliveringCard` the card's text from then on; left out, the task keeps the text it was started with and the card
+  reads `card`.
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
@@ -2932,6 +2945,16 @@ Made in closing the gathering's and the pull's engine pieces before their entrie
 Made in building the decision's candidate memo:
 
 - 2026-12-04: The queries of one decision share one walk of each remembered definition they read, made only as far as some query asks, and keyed by the definition for one creature, position, and memory version; every answer is the one the query gives asked alone, and a walk never draws. A query's `cellsTouched` counts the cells its own asks opened, so a query reading a walk another opened counts fewer.
+
+Made in building the work entries' texts, so the gathering's and the pull's rows read as the hand-written ones:
+
+- 2026-12-04: A work entry's text names `{source}`, the source its query picked, and `{item}`, the item the goal wants, each by its label; `{}` keeps its meaning.
+- 2026-12-04: A work entry gives its option's text for no room (`noRoom`), for a gathering's cut too big for his carry's room left (`noRoomForCut`) or the storage container's (`noContainerRoomForCut`), and while its sources regrow (`regrowing`); a Reserved row and a no-source row read `label`.
+- 2026-12-04: A `<text root>` row gives `label` and `noRoom` for goals whose root is a build site, a crafting station, or a storage container.
+- 2026-12-04: A work option's no-room row names no source and has no Reserved row beside it.
+- 2026-12-04: A pile held by another ahead of the pick is shown as its Reserved row when no pile fits a top-up while he gathers.
+- 2026-12-04: A work entry may give the task's text and the card's from the take that lifts the goal's goods on (`delivering`, `deliveringCard`), so a landed cut reads "Delivering <item>" and "Hauling" as the haul a hand-written cut became; the item is named by its label.
+- 2026-12-04: A work chain's cut works for its root in the task panel once its take has lifted the goods.
 
 Choices made in writing this document, not put to the owner:
 

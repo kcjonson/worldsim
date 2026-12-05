@@ -1080,15 +1080,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         which no entry to ship uses.
     - Remaining differences, each between the chain pieces and the hand-written rules, closed by (2b) parts B and C, and
       (3):
-      - Text: a chain option reads its entry's label or its category's, not "Cutting {source} for {yield}", "Fetching
-        {item} for a build site", "Fetching {item} for crafting", "Hauling {item} to storage", "Delivering {item} to
-        build site", "Stocking {item} into storage", "Delivering {item} to crafting station", "Pulling {} from
-        lower-priority storage", nor the NoRoom rows "(no room to carry it)", "(too little room left for another cut)",
-        "(too little room in the storage container for another cut)", the pile haul's three, and the pull's.
-      - Rows, for part C and an owner decision: a pull with no carry room is a NoRoom row naming its source, the
-        builder's names none; a pull whose colonist cannot carry one unit even empty (`cargoUnitsPerTrip` 0) is a
-        NoRoom row, the builder offers none; a pull's Reserved row is sized as its option, the builder's reads
-        `cargoUnitsPerTrip`.
+      - Rows, for an owner decision: a pickup or a pull knowing no source is the entry's no-source row (Settled, stage
+        2b part A), where the builders show nothing; a Reserved row carries its option's size (it is never selected and
+        shows no size), where the builders size a pile's at `forGoalAmount(need, carry)` and a pull's at
+        `cargoUnitsPerTrip`; a Reserved row naming a chain holder, which the builders do not show as held.
+      - Text, for an owner decision: a landed cut reads "Delivering <item>" by the item's label (`delivering`), where
+        `carryHarvestIn` names its definition ("Delivering PlantFiber"); the details dialog reads the decision's text
+        for a chain, where the builders' tasks read "Going to <definition>", "Going to resource", "Hauling <item>", and
+        "Harvesting" (accepted); the action line reads each action entry's label ("Pick up" for the pickup), where the
+        builders' read the action type ("Pickup"); the score line beside each row (distance, skill, age) is the chain's.
       - A pile top-up is sized against the root's need net of his cargo; the builder's against that need capped at a
         storage container's room (`DestWant`). Input: need 10, storage room 2, carry 3, a pile of 5: the builder takes
         it, the entry passes it over.
@@ -1114,8 +1114,24 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         tree walks from 2 to 1 (5 queries a decision) and BM_ChainWorkDecision's from 3 to 1 (4 queries: its three
         harvest goals and the need query, over one tree definition). Timings are in PR 604's `Perf:` line. Storage
         container rows are no memory walk and are outside it.
-      - C: the option text above (two placeholders, the item label, and the variants by root kind) with the NoRoom rows,
-        and the sized Reserved row of a pile ("(reserved by <name>)" at `forGoalAmount(need, carry)`) and of a pull.
+      - C, done (2026-12-04): the work entry's texts (queries-and-chains.md, A work entry): `{source}` and `{item}`, the
+        no-room and regrowing texts, `<text root>` rows by root kind, and `delivering` with `deliveringCard` for a landed
+        cut; a no-room row names no source and stands without a Reserved row, and a pile held ahead stays as its
+        Reserved row when no pile fits a top-up; a work chain's cut works for its root in the task panel once its goods
+        are lifted. Proven against the builders' rows on the test library's text entries (`Chains.test.cpp`,
+        `ChainTextTest`; `ColonyGoalWork.test.cpp`). The pull's `cargoUnitsPerTrip` 0 case is none: it is at least 1. The
+        entries (3) ships carry these texts:
+        `cut_for_goal` label "Cutting {source} for {item}", noRoom "Cutting for {item} (no room to carry it)",
+        noRoomForCut "Cutting for {item} (too little room left for another cut)", noContainerRoomForCut "Cutting for
+        {item} (too little room in the storage container for another cut)", regrowing "Cutting {source} for {item}
+        (regrowing)", card "Harvesting", delivering "Delivering {item}", deliveringCard "Hauling"; `haul_pile` with
+        `<text root="craft">` "Fetching {item} for crafting" / "Fetching for crafting ({item}: no room to carry it)" and
+        `<text root="storage">` "Hauling {item} to storage" / "Hauling to storage ({item}: no room to carry it)", card
+        "Hauling"; the build-site pile entry label "Fetching {item} for a build site", noRoom "Fetching {item} for a
+        build site (no room to carry it)", card "Hauling"; `carry_in` with `<text root>` rows "Delivering {item} to
+        build site", "Delivering {item} to crafting station", "Stocking {item} into storage", card "Hauling";
+        `pull_from_container` label "Pulling {item} from lower-priority storage", noRoom "Pulling from lower-priority
+        storage ({item}: no room to carry it)", card "Hauling".
       - Rules with no chain twin proven yet, for (3) to port. They need a nav-mesh fixture for the chain test entries
         (the library has no mesh and makes no refusal), not yet built: `AFailedRouteHoldsNothingItHasNotReached`, the
         failed route that then succeeds taking its claims back, the failure past the pickup keeping its cargo claimed,

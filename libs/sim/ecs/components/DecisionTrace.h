@@ -116,6 +116,8 @@ namespace ecs {
 		assets::EntryHandle<assets::ChainEntry> chain;
 		// The goal a chain option of work serves, for the task panel; 0 for every other option.
 		uint64_t chainGoalId = 0;
+		// The item a chain option of work serves its goal with, which its entry's `{item}` names; 0 for every other option.
+		uint32_t chainItem = 0;
 
 		// --- (tier, score) arbitration key ---
 		// tier: the position of the option's rung in the ladder, compared FIRST. Lower number = higher
@@ -157,7 +159,7 @@ namespace ecs {
 		// shown after the need while it can be done.
 		const char* fromWhere = "";
 		// The reason is the option's whole text, an idle row's own for its status or a work entry's own, with nothing added
-		// but a holder; a work entry's `{}` names the thing its goal works on.
+		// but a holder; a work entry's `{}` names the thing its goal works on, `{source}` its source, and `{item}` its item.
 		bool wholeReason = false;
 		// A work entry's `{}` names the option's source (its target), as the entry's source query picked it (a blocker it
 		// clears), and not the thing its goal works on.
@@ -248,5 +250,19 @@ namespace ecs {
 	/// composed from its fixed reason and ids, naming the holder when it is Reserved. Built when drawn or when the option is accepted, never
 	/// while options are evaluated.
 	[[nodiscard]] std::string describeOption(const World& world, const EvaluatedOption& option);
+
+	/// What a work entry's text names: its source and item by definition id, the goal it works for, and whether its `{}`
+	/// names the source (an entry with a source query).
+	struct WorkTextNames {
+		uint32_t source = 0;
+		uint32_t item = 0;
+		uint64_t goalId = 0;
+		bool	 namesSource = false;
+	};
+
+	/// A work entry's text as the player reads it: `{source}` names the source by its label, `{item}` the item by its
+	/// label, and `{}` the source for an entry with a source query, else the thing the goal works on (a packaged thing, by
+	/// its label), or "item" when that thing has no appearance.
+	[[nodiscard]] std::string workEntryText(const World& world, std::string_view written, const WorkTextNames& names);
 
 } // namespace ecs

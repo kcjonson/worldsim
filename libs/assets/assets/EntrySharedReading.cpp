@@ -23,20 +23,63 @@ namespace assets::entry_loading {
 		const std::string shortId = declaredId(node, "work");
 		const std::string label = entryLabel("work", shortId);
 		attributesOnly(
-			node, {"id", "goal", "need", "category", "rung", "gathers", "source", "label", "carrying", "card", "ages", "skill", "script"}, label
+			node,
+			{"id",
+			 "goal",
+			 "need",
+			 "category",
+			 "rung",
+			 "gathers",
+			 "source",
+			 "label",
+			 "carrying",
+			 "noRoom",
+			 "noRoomForCut",
+			 "noContainerRoomForCut",
+			 "regrowing",
+			 "card",
+			 "delivering",
+			 "deliveringCard",
+			 "ages",
+			 "skill",
+			 "script"},
+			label
 		);
-		childrenOnly(node, {"source", "chain"}, label);
+		childrenOnly(node, {"source", "chain", "text"}, label);
 		reserveScript(node, label);
 		WorkEntry  entry{.id = shortId, .file = source};
-		const auto optional = [&](const char* name, std::string& into) {
-			if (!node.attribute(name).empty()) {
-				into = required(node, name, label);
+		const auto optional = [&](pugi::xml_node from, const char* name, std::string& into, const std::string& where) {
+			if (!from.attribute(name).empty()) {
+				into = required(from, name, where);
 			}
 		};
-		optional("label", entry.label);
-		optional("carrying", entry.carrying);
-		optional("card", entry.card);
-		optional("skill", entry.skill);
+		optional(node, "label", entry.label, label);
+		optional(node, "carrying", entry.carrying, label);
+		optional(node, "noRoom", entry.noRoom, label);
+		optional(node, "noRoomForCut", entry.noRoomForCut, label);
+		optional(node, "noContainerRoomForCut", entry.noContainerRoomForCut, label);
+		optional(node, "regrowing", entry.regrowing, label);
+		optional(node, "card", entry.card, label);
+		optional(node, "delivering", entry.delivering, label);
+		optional(node, "deliveringCard", entry.deliveringCard, label);
+		for (const pugi::xml_node row : node.children("text")) {
+			const std::string where = label + " <text>";
+			attributesOnly(row, {"root", "label", "noRoom"}, where);
+			childrenOnly(row, {}, where);
+			const std::optional<std::size_t> root = choice(row, "root", where, kWorkRootNames, true);
+			if (!root) {
+				continue;
+			}
+			WorkRootText text{.root = static_cast<WorkRoot>(*root)};
+			if (std::ranges::any_of(entry.rootTexts, [&text](const WorkRootText& given) { return given.root == text.root; })) {
+				failAt(where + " gives root " + inQuotes(std::string(kWorkRootNames[*root])) + " a second time; give one row a root kind");
+				continue;
+			}
+			optional(row, "label", text.label, where);
+			optional(row, "noRoom", text.noRoom, where);
+			entry.rootTexts.push_back(std::move(text));
+		}
+		optional(node, "skill", entry.skill, label);
 		entry.ages = boolean(node, "ages", label).value_or(true);
 		const std::optional<std::size_t> goal = choice(node, "goal", label, kWorkGoalNames, true);
 		if (goal) {

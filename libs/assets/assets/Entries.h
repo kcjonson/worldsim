@@ -436,6 +436,18 @@ namespace assets {
 
 	enum class WorkGoal : uint8_t { Haul, Harvest, Clear, Craft, Build, Deconstruct, PlacePackaged, Care, Root };
 
+	/// The kind of root goal a work option serves, which a `<text root>` row names: a build site, a crafting station, or
+	/// a storage container.
+	enum class WorkRoot : uint8_t { Build, Craft, Storage };
+	inline constexpr std::size_t kWorkRootKinds = 3;
+
+	/// A `<text root>` row: the option's text for goals whose root is of its kind. Each one left out reads as the entry's.
+	struct WorkRootText {
+		WorkRoot	root = WorkRoot::Build;
+		std::string label;
+		std::string noRoom;
+	};
+
 	struct WorkEntry {
 		std::string					  id;
 		std::string					  file;
@@ -448,13 +460,29 @@ namespace assets {
 		std::optional<EntryReference<QueryEntry>> source;
 		bool									  sourceCarried = false;
 		EntryReference<ChainEntry>				  chain;
-		/// What the player reads the entry's option as, whatever its status; `{}` names the thing the goal works on. Left
-		/// out, the option reads as its category's label and its target.
+		/// What the player reads the entry's option as, whatever its status but those below; `{}` names the thing the goal
+		/// works on, `{source}` the source its query picked, and `{item}` the item the goal wants. Left out, the option reads
+		/// as its category's label and its target.
 		std::string label;
 		/// What the player reads it as while the creature carries the goal's packaged thing; left out, `label`.
 		std::string carrying;
+		/// What the player reads it as when it cannot be done for want of room: no room to carry what its take lifts, a
+		/// cut too big for the room left in his carry while he gathers, and a cut too big for the storage container's room.
+		/// `noRoom` left out reads as `label`, and each cut's left out as `noRoom`.
+		std::string noRoom;
+		std::string noRoomForCut;
+		std::string noContainerRoomForCut;
+		/// What the player reads it as while every source it knows is regrowing; left out, `label`.
+		std::string regrowing;
+		/// The option's text for goals whose root is of a kind, at most one row a kind.
+		std::vector<WorkRootText> rootTexts;
 		/// The short text a colonist's card reads while its chain runs; left out, the card reads as any work chain.
 		std::string card;
+		/// What the task reads once a take has lifted the goal's goods, on the way in with them (`{item}` and `{source}` as
+		/// in `label`); left out, it keeps the text it was started with.
+		std::string delivering;
+		/// The card's text once a take has lifted the goal's goods; left out, `card`.
+		std::string deliveringCard;
 		/// Its option rises within its rung with its goal's age (`ages`, true when left out).
 		bool ages = true;
 		/// The skill its option scores with, as the sim names it; left out, the skill of the first action its chain performs.

@@ -344,8 +344,10 @@ struct ChainOffer {
 		uint32_t asks = std::numeric_limits<uint32_t>::max();
 	};
 	CutRoom cutRoom;
-	/// Its source query passed a remembered definition over for want of room (cutRoom).
-	bool roomGated = false;
+	/// Its source query passed a remembered definition over for want of room (cutRoom): of his carry, which is asked
+	/// first, or of the storage container.
+	bool carryGated = false;
+	bool containerGated = false;
 	/// It stocks a storage container: ranked within its rung by the storage container's priority for the item.
 	bool stocks = false;
 };
@@ -804,13 +806,26 @@ private:
 		/// other take of its source that its query finds loose (a pile), or the carry-in of what the creature carries. None
 		/// for an entry without `gathers`, and for a withdraw from a storage container (a pull).
 		std::optional<GatheringLeg> gatheringLeg;
-		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
-		/// thing), else its category's label.
-		const char* label = "";
-		const char* carrying = "";
-		/// The option reads as its text whole, the entry giving it: `label`, and `carrying` while he carries the thing.
-		bool wholeLabel = false;
-		bool wholeCarrying = false;
+		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
+		/// and why it waits (its category's label).
+		struct Text {
+			const char* text = "";
+			bool		whole = false;
+		};
+		/// Its option's texts by status for goals whose root is of one kind: `label` (the root kind's `<text>` row's, else
+		/// the entry's, else its category's label), `noRoom` (else `label`), the two cut gates' (else `noRoom`), and
+		/// `regrowing` (else `label`).
+		struct Texts {
+			Text label;
+			Text noRoom;
+			Text noRoomForCut;
+			Text noContainerRoomForCut;
+			Text regrowing;
+		};
+		/// By the root's kind (assets::WorkRoot), then for a root of no kind a `<text>` row names.
+		std::array<Texts, assets::kWorkRootKinds + 1> texts;
+		/// Its text while the creature carries the goal's packaged thing: the entry's `carrying`, else its own label.
+		Text carrying;
 	};
 
 	/// One chain a deciding colonist's seeking needs name, and the needs that name it.
@@ -904,7 +919,7 @@ private:
 	/// (a thing or a storage container) or `keepSpot` (the goal's spot he holds) first; the colony's storage containers
 	/// listed only when the query reads them. A step that takes a meal wants one sized to `mealShortfall`. A work entry's
 	/// source query is gated on what each definition its take cuts asks (the tool, and the room its cut needs), and notes
-	/// on `offer` a definition gated for want of room (ChainOffer::roomGated).
+	/// on `offer` a definition gated for want of room (ChainOffer::carryGated, ChainOffer::containerGated).
 	[[nodiscard]] queries::QueryResult askChainQuery(
 		const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
 		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep, std::optional<uint16_t> keepSpot, std::optional<float> mealShortfall
