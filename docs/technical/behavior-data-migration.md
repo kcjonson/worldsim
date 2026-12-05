@@ -1037,8 +1037,9 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       - The pile walk: while he gathers, a pile too big for his carry is passed over for the next pile in rank order that
         fits (`WorkCandidates::admit`), and with none that fits there is no option (`ChainOffer::noPileFits`); a pile
         holds a fresh cut back when any pile the leg would take, in rank order, is connected to him, its start refused
-        or not (`pushPileHauls`' walk to `offeredPiles`); a pickup with no room is a NoRoom row only when he knows a
-        pile of the item (`emitLooseHauls`, the build-site and craft fetches).
+        or not (`pushPileHauls`' walk to `offeredPiles`); a pickup with no room is settled before any source is asked, a
+        NoRoom row when he knows a pile of the item (the item carryable and something of it remembered as carryable,
+        `WorkSources::knownCarryable`), else a NoSource row (`addWorkOptions`; the build-site and craft fetches).
       - Goals: work that brings goods is offered for a root waiting on its materials, never a child goal waiting
         (`evaluateHarvestOptions` skips a Blocked goal, the craft fetch a goal not Available); nothing is offered for a
         goal whose root's status is NowhereToStand (`addWorkOptions` reads the root's status; the builders ask
@@ -1077,31 +1078,36 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         - On real ground (`ChainEntryMeshTest`, `Chains.test.cpp`: a NavigationSystem over open land, a route made to
           fail by a ring of built walls only the walker knows, which splits no component, so the option is offered and its
           route asked): `ACutWhoseRouteFailsHoldsNothingAndItsSourceGoesToAnother` twins
-          `AFailedRouteHoldsNothingItHasNotReached`; `ACutWhoseRouteSucceedsAfterFailingTakesItsClaimsBack` twins
+          `AFailedRouteHoldsNothingItHasNotReached` (a routed cut, then its failed state set by hand as the original sets
+          it, another colonist deciding while it stands); `ACutWhoseRouteSucceedsAfterFailingTakesItsClaimsBack` twins
           `AFailedRouteThatSucceedsTakesItsClaimsBack` (the route succeeds once he sees the walls go);
           `APickupWalledOffFromItsStorageContainerLetsTheDeliveryGoAndTakesItUpOnceTheWayOpens` twins
-          `AWalledOffHaulerLetsTheDeliveryGoAndTakesItUpOnceTheWayOpens`, the real-route form of
-          `AFailedRoutePastThePickupKeepsItsCargoClaimed`; `ARouteFailureMidGatheringCarriesInWhatHeHasAndFreesTheTree`
+          `AWalledOffHaulerLetsTheDeliveryGoAndTakesItUpOnceTheWayOpens`; `ARouteFailureMidGatheringCarriesInWhatHeHasAndFreesTheTree`
           twins `ARouteFailureMidGatheringDeliversWhatHeHas` (a storage root: on a build root the hand-written carry-in
           wins the tie, Remaining differences); `APileWhoseSiteIsNotConnectedIsNotPicked` twins
           `HaulWhoseDepositIsNotConnectedIsNotPicked`; `AConnectedPileBeyondAnUnconnectedOneHoldsTheCutBackAndNoneConnectedDoesNot`
-          twins main's `pushPileHauls` walk; `ADestinationAStepFromTheFirstTargetIsReachTestedAndOneAtItIsNot` pins
-          `destinationReachable` through `resolveChainTarget` (a hand-recorded verdict on the destination);
-          `AWalkingPullWhoseSourceBecomesUnreachableEndsAndHoldsNothing` pins the pull whose source goes out of reach.
-        - With no mesh: `HisOwnFoodAndToolAreNeitherCarriedInNorClaimedAsCargo` twins `AColonistsOwnFoodIsNeverDelivered`
-          and `ACutCarriesInOnlyWhatItLanded`; `WorkGatesComeBeforeTheSourcesAndNoSourceIsWalked` twins
-          `WorkGatesComeBeforeTheSources` (the evaluator's `memoryWalks` and per-goal records unchanged);
-          `AnInterruptedTwoHandArmfulIsDroppedOnceWhole` twins `InterruptedTwoHandArmfulDropsOnceWithWholeQuantity` (the
-          drop is `handleChainInterruption`, one function for both runners; the twin shows a chain reaches it);
+          twins `AConnectedPileRankedLaterStillHoldsTheCutBack` (the unconnected pile nearer; the query passes it over,
+          so the chain trace names only the connected pile it takes). Its connected half cannot fail while the
+          hand-written pile builder also demotes the cut; (3) re-checks it with the builders gone.
+          `ADestinationAStepFromTheFirstTargetIsReachTestedAndOneAtItIsNot` pins `destinationReachable` through
+          `resolveChainTarget` (a hand-recorded verdict on the destination);
+          `AWalkingPullWhoseSourceBecomesUnreachableEndsAndHoldsNothing` pins the pull whose source goes out of reach: its
+          route fails through the same `requestRoute` and `failRoute` as main's pull, whose selection reads the verdict.
+        - With no mesh: `AGatheringPickupWhoseRouteFailsPastItsTakeKeepsItsCargoClaimed` twins
+          `AFailedRoutePastThePickupKeepsItsCargoClaimed` for a gathering pickup's claim shape (the failed state set by
+          hand: on real routes a work chain's failed route leaves a verdict under its step target's key, `verdictKeyOf`,
+          and the decision it has at once drops the chain, so no update ends with it standing);
+          `HisOwnFoodAndToolAreNeitherCarriedInNorClaimedAsCargo` twins `AColonistsOwnFoodIsNeverDelivered` and
+          `ACutCarriesInOnlyWhatItLanded`, read from the claim index, with goods that are neither food nor a tool as the
+          control; `WorkGatesComeBeforeTheSourcesAndNoSourceIsWalked` twins `WorkGatesComeBeforeTheSources` (no memory
+          walk across the three gates, the tool gate alone for a colonist with room to carry; the NoRoom rows stay
+          `AGatheringTakeWithNoRoomToCarryShowsNoRoomBeforeAnySource`'s);
           `AnySelectionButANeedOrTheCarryInDiscardsAChainsRecord` twins `AnySelectionButANeedOrTheCarryInDiscardsTheRecord`.
-        - The three failed-route tests of `ChainClaims.test.cpp` set the failed state by hand and let another colonist
-          decide while it stands. On real routes that window does not outlive the failing colonist's own decision: a
-          work chain's failed route leaves a verdict under its step target's key (`verdictKeyOf`), and the decision it
-          has at once passes the target over and drops the chain, so the twins pin what follows a real failure. The
-          hand-set window on a chain is pinned by `AHaulerWhoseRouteToItsDestinationFailsKeepsItsCargoClaimedAndDeliversOnceItRoutes`.
+        - `InterruptedTwoHandArmfulDropsOnceWithWholeQuantity` needs no chain twin: the drop is
+          `handleChainInterruption`, one function for both runners, which the hand-written test pins.
         - Fixed by the twins (2026-12-04): a gathering's pickup with no room to carry asked its source query (a walk of
-          memory and a kept record) before turning its row NoRoom; it is now settled before any source is asked, NoRoom
-          when he remembers any of the item and NoSource when he remembers none (`addWorkOptions`).
+          memory and a kept record) before turning its row NoRoom; it is now settled before any source is asked, on the
+          condition the Goals line above states.
       - The claim rule stage 3's entries need: `cut_for_goal`, `haul_pile`, the build-site pile entry, and `carry_in`
         have `gathers` and take the gathering's rules; `pull_from_container` has none and takes the withdraw's rule
         above. A non-gathering take of a pile keeps stage 1's rule (capped at the root's need plus its handed cargo),
@@ -1139,6 +1145,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         gathering's instance (shown on a storage root, where the entries outrank the builders).
       - The entries ask the storage container's room before any source is known; the builders ask it once, after a
         source is (cost only).
+      - A gathering's pickup toward a storage root with no room to carry, knowing no pile of the item, is a NoSource row;
+        the storage builder offers no row (`emitLooseHauls` is reached only when `knownCarryable`).
       - `bringsGoods` reads an inbound claim through `have` and `run` chains: a fetch chain's inbound names the option's
         destination, so it brings goods to the goal as the entry's own steps do; no shipped or test entry names one there.
     - (2b) parts B and C, before (3):
@@ -1151,10 +1159,16 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         container rows are no memory walk and are outside it.
       - C: the option text above (two placeholders, the item label, and the variants by root kind) with the NoRoom rows,
         and the sized Reserved row of a pile ("(reserved by <name>)" at `forGoalAmount(need, carry)`) and of a pull.
-      - Rules with no chain twin proven yet, for (3) to port: a refused pick (a chain start refused at a pile,
-        `chainRefused`) giving way to the next ranked pile and still counting for `pileConnected` when connected (built,
-        untested: no world makes a work chain's start fail at a pile, and the test library has no seam to file a
-        refusal); the connected half of the pile walk, masked until (3) (Remaining differences, builder order).
+      - Rules with no chain twin proven yet, for (3) to port:
+        - A refused pick (a chain start refused at a pile, `chainRefused`) giving way to the next ranked pile and still
+          counting for `pileConnected` when connected: built, and unreachable with valid data. A refusal comes only from
+          `startChain` failing (a creature lacking its components, an unwired library, `takeKnownClaims` or `claimForGo`
+          failing on a full claim list or an Inbound claim with no root goal, item, or destination entity, a `go` with
+          no target, nesting too deep); another colonist's claim cannot refuse a start, since the second decider sees the
+          first's claims. Each of these fails every pile of the goal alike, so none refuses one pile and takes the next.
+        - The connected half of the pile walk, masked until (3) (Remaining differences, builder order).
+        - The build-root form of the mid-gathering route failure (Inbound on the blueprint, the carry-in toward the site
+          under the gathering's instance): the hand-written carry-in wins the tie while both run.
       - The must-pass tests with no chain twin: every one the list above names, about 113 by name (87 in
         `ChainClaims.test.cpp` whose names read gathering, haul, carry-in, cut, harvest, pile, provisions, suspended,
         route, deliver, cargo, fetch, deposit, or stock; 20 haul and harvest tests in `ActionSystem.test.cpp`; and
