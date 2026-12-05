@@ -10854,20 +10854,26 @@ namespace ecs::test {
 		world->addComponent<Rotation>(lowStorageContainer, Rotation{0.0F});
 		const EntityID highStorageContainer = makeStorageContainer(highAt, "StorageContainer", "Wood", ecs::StoragePriority::High);
 		makeUmbrellaGoal(highStorageContainer, highAt, woodId);
-		const auto pullFromLow = [&](glm::vec2 at) {
+		const auto pullerAt = [&](glm::vec2 at) {
 			const EntityID colonist = createHuman(at);
 			satisfyAllNeeds(*getNeeds(colonist));
 			addKnownEntity(colonist, lowAt, registry.getDefNameId("Test_UseAreaCrate"), assets::CapabilityType::Storage);
 			addKnownEntity(colonist, highAt, registry.getDefNameId("StorageContainer"), assets::CapabilityType::Storage);
 			world->update(kTick);
+			return colonist;
+		};
+		const auto pullsFromLow = [&](EntityID colonist) {
 			return running(colonist, "haul_from_container") && getTask(colonist)->chain.source.entity == lowStorageContainer;
 		};
-		ASSERT_TRUE(pullFromLow(kStationAt + glm::vec2{2.0F, 3.0F})) << "sanity: pulled from while it has room";
+		const EntityID first = pullerAt(kStationAt + glm::vec2{2.0F, 3.0F});
+		ASSERT_TRUE(pullsFromLow(first)) << "sanity: pulled from while it has room";
+		// He goes, and his claim with him, so only the storage container's own state can keep the next from it.
+		world->destroyEntity(first);
 
 		addPending(kTable, lowAt + glm::vec2{0.0F, 0.7F});
 		run(5);
 		ASSERT_EQ(useOf(lowStorageContainer), UseState::Blocked);
-		EXPECT_FALSE(pullFromLow(kStationAt + glm::vec2{2.0F, 4.0F}));
+		EXPECT_FALSE(pullsFromLow(pullerAt(kStationAt + glm::vec2{2.0F, 4.0F})));
 	}
 
 	// A need whose way there detours 60 m from it: water 20 m north behind a long wall the colonist
