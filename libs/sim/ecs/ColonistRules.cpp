@@ -8,7 +8,9 @@
 
 #include <utils/Log.h>
 
+#include <algorithm>
 #include <cassert>
+#include <string_view>
 
 namespace ecs {
 
@@ -42,46 +44,73 @@ namespace ecs {
 		std::vector<assets::ConditionKindDef>& kinds,
 		const std::filesystem::path&			folder,
 		const assets::TraitRegistry&			traits,
-		std::span<const std::string>			chainIds,
-		std::span<const std::string>			needIds
+		const conditions::SimNames&				names
 	) {
 		const assets::ConditionConfigLoad config = assets::loadConditionConfig(folder);
 		if (!config.errors.empty()) {
 			return config.errors;
 		}
 		kinds = config.config.kinds;
-		std::vector<std::string> errors = conditions::buildSimVocabulary(vocabulary, config.config, traits, chainIds, needIds);
+		std::vector<std::string> errors = conditions::buildSimVocabulary(vocabulary, config.config, traits, names);
 		if (errors.empty()) {
 			LOG_INFO(Engine, "Loaded condition vocabulary from %s: %zu terms", folder.generic_string().c_str(), vocabulary.termCount());
 		}
 		return errors;
 	}
 
+	namespace {
+		std::vector<std::string> buildThoughtTypes(ThoughtTypes& types, const assets::ThoughtConfig& config, const std::filesystem::path& folder) {
+			std::vector<std::string> errors = types.load(config);
+			if (errors.empty()) {
+				LOG_INFO(
+					Engine,
+					"Loaded thought config from %s: %zu feelings, %zu thought types, %zu sources",
+					folder.generic_string().c_str(),
+					config.feelings.size(),
+					types.typeCount(),
+					types.sources().size()
+				);
+			}
+			return errors;
+		}
+	} // namespace
+
 	std::vector<std::string> loadThoughtTypes(ThoughtTypes& types, const std::filesystem::path& folder) {
 		const assets::ThoughtConfigLoad config = assets::loadThoughtConfig(folder);
 		if (!config.errors.empty()) {
 			return config.errors;
 		}
-		std::vector<std::string> errors = types.load(config.config);
-		if (errors.empty()) {
-			LOG_INFO(
-				Engine,
-				"Loaded thought config from %s: %zu feelings, %zu thought types, %zu sources",
-				folder.generic_string().c_str(),
-				config.config.feelings.size(),
-				types.typeCount(),
-				types.sources().size()
-			);
+		return buildThoughtTypes(types, config.config, folder);
+	}
+
+	std::vector<std::string> chainIdsOf(const assets::EntryLibrary& library) {
+		std::vector<std::string> ids;
+		for (const assets::ChainEntry& chain : library.chains) {
+			ids.push_back(chain.id);
+		}
+		return ids;
+	}
+
+	std::vector<std::string> checkEpisodeNames(const assets::MoodEpisodes& episodes, const ColonistRules& rules) {
+		std::vector<std::string> errors;
+		const std::string		 where = "[creatures] mood.xml: <Episodes> ";
+		for (const assets::EpisodeShiftAttribute& row : episodes.shift.attributes) {
+			if (std::ranges::find(kAttributeFields, std::string_view(row.attribute), &AttributeField::id) == kAttributeFields.end()) {
+				errors.push_back(where + "<Shift> <Attribute> name \"" + row.attribute + "\" names no attribute");
+			}
+		}
+		for (const assets::EpisodeShiftTrait& row : episodes.shift.traits) {
+			if (rules.traits->find(row.trait) == nullptr) {
+				errors.push_back(where + "<Shift> <Trait> id \"" + row.trait + "\" names no trait");
+			}
+		}
+		if (!rules.thoughtTypes->findType(episodes.reliefEnds).has_value()) {
+			errors.push_back(where + "<Relief> ends \"" + episodes.reliefEnds + "\" names no thought type");
 		}
 		return errors;
 	}
 
-	ColonistRulesLoad loadColonistRules(
-		const std::filesystem::path&	   configRoot,
-		const assets::CreatureConfigFiles& human,
-		std::span<const std::string>	   chainIds,
-		std::span<const std::string>	   needIds
-	) {
+	ColonistRulesLoad loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, const assets::EntryLibrary& library) {
 		assert(human.errors.empty() && "loadColonistRules takes a human folder with no errors; its errors are the load's");
 		assert(!human.traits.empty() && !human.attributes.empty() && "loadColonistRules reads every kind it loads");
 		ColonistRulesLoad load;
@@ -100,13 +129,28 @@ namespace ecs {
 		if (!load.errors.empty()) {
 			return load;
 		}
-		addErrors(
-			load.errors, "conditions", loadConditionVocabulary(*load.rules.vocabulary, load.rules.kinds, configRoot / "conditions", traits, chainIds, needIds)
-		);
+		// The thought types are written in the vocabulary, and their ids are mood causes it names: their file is read first,
+		// and built once the vocabulary is frozen.
+		const std::filesystem::path		thoughtFolder = configRoot / "thoughts";
+		const assets::ThoughtConfigLoad thoughts = assets::loadThoughtConfig(thoughtFolder);
+		addErrors(load.errors, "thoughts", thoughts.errors);
 		if (!load.errors.empty()) {
 			return load;
 		}
-		addErrors(load.errors, "thoughts", loadThoughtTypes(*load.rules.thoughtTypes, configRoot / "thoughts"));
+		std::vector<std::string> thoughtTypeIds;
+		for (const assets::ThoughtTypeDef& type : thoughts.config.types) {
+			thoughtTypeIds.push_back(type.id);
+		}
+		const std::vector<std::string>				  chainIds = chainIdsOf(library);
+		const std::vector<conditions::NamedBehavior> lowMoodBehaviors = conditions::lowMoodBehaviorsOf(library);
+		const conditions::SimNames					  names{
+							 .chainIds = chainIds, .needIds = library.needIds, .thoughtTypeIds = thoughtTypeIds, .lowMoodBehaviors = lowMoodBehaviors
+		 };
+		addErrors(load.errors, "conditions", loadConditionVocabulary(*load.rules.vocabulary, load.rules.kinds, configRoot / "conditions", traits, names));
+		if (!load.errors.empty()) {
+			return load;
+		}
+		addErrors(load.errors, "thoughts", buildThoughtTypes(*load.rules.thoughtTypes, thoughts.config, thoughtFolder));
 		return load;
 	}
 

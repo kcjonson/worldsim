@@ -27,6 +27,7 @@
 #include "../components/Needs.h"
 #include "../components/Packaged.h"
 #include "../components/PlayerControlled.h"
+#include "../components/LowMood.h"
 #include "../components/PlayerOrder.h"
 #include "../components/Skills.h"
 #include "../components/SourceReachMemo.h"
@@ -432,10 +433,12 @@ namespace ecs {
 		if (task.type != TaskType::Chain || !progress.active()) {
 			return false;
 		}
-		// An order is identified by its target too, so a second order of the same entry on another spot replaces the first.
+		// An order is identified by its target too, so a second order of the same entry on another spot replaces the first; so
+		// is an episode, by the target its behavior drew.
+		const bool targeted = offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood;
 		const bool sameEntry = progress.entryKind == offer.kind && progress.frames[0].chain == offer.chain && progress.work == offer.work &&
-							   progress.order == offer.order &&
-							   (offer.kind != ChainEntryKind::Order || sameChainTarget(progress.target, offer.target));
+							   progress.order == offer.order && progress.lowMood == offer.lowMood &&
+							   (!targeted || sameChainTarget(progress.target, offer.target));
 		// A need's chain walking to a remembered thing or storage container is another trip once its query picks another:
 		// the one it walks to no longer survives (regrowing, held, gone), as its query asks it first.
 		const auto keyed = [](const ChainTarget& target) {
@@ -609,15 +612,31 @@ namespace ecs {
 			for (auto [entity, memo] : world->view<SourceReachMemo>()) {
 				memo.queryRoundWidening.clear();
 			}
-			// A held order names its entry by its index in the library being replaced too.
-			std::vector<EntityID> ordered;
+			// A held order, an episode, and the affinities name their entries by index in the library being replaced too, so
+			// they go; the roll sees each colonist afresh.
+			std::vector<EntityID> held;
 			for (auto [entity, order] : world->view<PlayerOrder>()) {
-				ordered.push_back(entity);
+				held.push_back(entity);
 			}
-			for (const EntityID entity : ordered) {
+			for (const EntityID entity : held) {
 				world->removeComponent<PlayerOrder>(entity);
 			}
+			held.clear();
+			for (auto [entity, episode] : world->view<LowMoodEpisode>()) {
+				held.push_back(entity);
+			}
+			for (const EntityID entity : held) {
+				world->removeComponent<LowMoodEpisode>(entity);
+			}
+			held.clear();
+			for (auto [entity, tendencies] : world->view<MoodTendencies>()) {
+				held.push_back(entity);
+			}
+			for (const EntityID entity : held) {
+				world->removeComponent<MoodTendencies>(entity);
+			}
 		}
+		rollsEpisodes = false;
 		std::size_t mostNeedChains = 0;
 		for (std::size_t creatureIndex = 0; creatureIndex < entries.creatures.size(); ++creatureIndex) {
 			const assets::CreatureEntry& creature = entries.creatures[creatureIndex];
@@ -646,6 +665,10 @@ namespace ecs {
 			}
 			for (const assets::EntryHandle<assets::BehaviorEntry> behavior : creature.behaviors) {
 				const assets::BehaviorEntry& entry = entries.behaviors[behavior.index];
+				if (entry.lowMood) {
+					chains.lowMood.push_back({.behavior = behavior, .claimsOnTarget = claimsOn(entries, entry.lowMood->effect.handle, assets::StepTarget::Target, 0)});
+					rollsEpisodes = true;
+				}
 				for (std::size_t rowIndex = 0; rowIndex < entry.idle.size(); ++rowIndex) {
 					const assets::IdleRow&		  row = entry.idle[rowIndex];
 					const std::optional<uint32_t> condition = conditions.ofIdle(behavior.index, rowIndex);
@@ -747,7 +770,8 @@ namespace ecs {
 				.unexplored = given(work.unexplored, label),
 			});
 		}
-		offersChains = !workChains.empty() || !entries.orders.empty() || std::ranges::any_of(creatureChains, [](const CreatureChains& chains) {
+		offersChains = !workChains.empty() || !entries.orders.empty() || rollsEpisodes ||
+					   std::ranges::any_of(creatureChains, [](const CreatureChains& chains) {
 						   return !chains.needChains.empty() || !chains.idleChains.empty();
 					   });
 	}
@@ -816,10 +840,16 @@ namespace ecs {
 			addNeedOptions(decision, *creature, trace);
 		}
 		if (isColonyMember(*world, decision.entity)) {
+			addLowMoodOption(decision, trace);
 			addOrderOption(decision, trace);
 			addWorkOptions(decision, trace);
-		} else if (world->hasComponent<PlayerOrder>(decision.entity)) {
-			dropOrder(decision.entity, "he is no colony member");
+		} else {
+			if (world->hasComponent<PlayerOrder>(decision.entity)) {
+				dropOrder(decision.entity, "he is no colony member");
+			}
+			if (world->hasComponent<LowMoodEpisode>(decision.entity)) {
+				endEpisode(decision.entity, "he is no colony member");
+			}
 		}
 		if (creature != nullptr) {
 			addIdleOptions(decision, *creature, trace);
@@ -1144,6 +1174,9 @@ namespace ecs {
 		}
 		if (world->hasComponent<PlayerControlled>(colonist)) {
 			return OrderRefusal::UnderDirectControl;
+		}
+		if (world->hasComponent<LowMoodEpisode>(colonist)) {
+			return OrderRefusal::InEpisode;
 		}
 		// An order on the ground takes a place; one on a capability, a thing he remembers, by its memory key, whose
 		// definition has it.
@@ -2226,6 +2259,7 @@ namespace ecs {
 			.entryKind = offer.kind,
 			.work = offer.work,
 			.order = offer.order,
+			.lowMood = offer.lowMood,
 			.needs = offer.needs,
 			.idleRow = offer.idleRow,
 			.handed = cargo ? &*cargo : nullptr,
@@ -2262,8 +2296,16 @@ namespace ecs {
 				dropOrder(entity, run == ChainRun::Failed ? "its chain was refused" : "its chain finished as it started");
 			}
 		}
-		// A refused order is dropped, so a refusal on its target would refuse only the next order the player gives there.
-		if (run == ChainRun::Failed && offer.kind == ChainEntryKind::Order) {
+		// An episode whose chain runs to its end as it starts (a thought alone) ends there with its relief; one refused is over.
+		if (offer.kind == ChainEntryKind::LowMood) {
+			if (run == ChainRun::Running) {
+				world->getComponent<LowMoodEpisode>(entity)->started = true;
+			} else {
+				endEpisode(entity, run == ChainRun::Failed ? "its chain was refused" : "its chain finished as it started");
+			}
+		}
+		// A refused order or episode is dropped, so a refusal on its target would refuse only the next one there.
+		if (run == ChainRun::Failed && (offer.kind == ChainEntryKind::Order || offer.kind == ChainEntryKind::LowMood)) {
 			return;
 		}
 		if (run == ChainRun::Failed) {

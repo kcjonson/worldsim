@@ -165,7 +165,8 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.getTaskAgeConfig().maxBonus, 100);
 	EXPECT_TRUE(config.decisionRungProblems().empty());
 	const DecisionRungs& rungs = config.decisionRungs();
-	EXPECT_LT(rungs.criticalNeed, rungs.playerOrder);
+	EXPECT_LT(rungs.criticalNeed, rungs.lowMood);
+	EXPECT_LT(rungs.lowMood, rungs.playerOrder);
 	EXPECT_LT(rungs.playerOrder, rungs.committedWork);
 	EXPECT_LT(rungs.committedWork, rungs.ordinaryNeed);
 	EXPECT_LT(rungs.ordinaryNeed, rungs.opportunisticWork);
@@ -175,6 +176,7 @@ TEST_F(WorkConfigTest, PriorityConfig_ShippedValuesArePinned) {
 	EXPECT_EQ(config.rungs()[config.decisionRungs().opportunisticWork], "opportunistic_work");
 	EXPECT_EQ(config.rungs()[config.decisionRungs().idle], "idle");
 	EXPECT_EQ(config.rungs()[config.decisionRungs().criticalNeed], "critical_need");
+	EXPECT_EQ(config.rungs()[config.decisionRungs().lowMood], "low_mood");
 	EXPECT_EQ(config.rungs()[config.decisionRungs().playerOrder], "player_order");
 }
 
@@ -188,6 +190,71 @@ TEST_F(WorkConfigTest, MoodConfig_ShippedValuesArePinned) {
 	EXPECT_FLOAT_EQ(config.needPenaltyCurve().penaltyAtWarning, 0.3F);
 	ASSERT_EQ(config.bands().size(), 4U);
 	EXPECT_FLOAT_EQ(config.bands().front().from, 55.0F);
+	// The design's roll curve, relief table, and affinity, with the plan's cooldown, drift, and slide of the curve.
+	const MoodEpisodes& episodes = config.episodes();
+	EXPECT_FLOAT_EQ(episodes.roll.below, 45.0F);
+	EXPECT_FLOAT_EQ(episodes.roll.span, 40.0F);
+	EXPECT_FLOAT_EQ(episodes.roll.exponent, 2.0F);
+	EXPECT_FLOAT_EQ(episodes.roll.maxChance, 0.3F);
+	EXPECT_FLOAT_EQ(episodes.cooldownGameHours, 4.0F);
+	EXPECT_FLOAT_EQ(episodes.shift.most, 10.0F);
+	ASSERT_EQ(episodes.shift.attributes.size(), 1U);
+	EXPECT_EQ(episodes.shift.attributes[0].attribute, "sanity");
+	EXPECT_FLOAT_EQ(episodes.shift.attributes[0].at, 10.0F);
+	EXPECT_FLOAT_EQ(episodes.shift.attributes[0].pointsPerLevel, -1.0F);
+	ASSERT_EQ(episodes.shift.traits.size(), 1U);
+	EXPECT_EQ(episodes.shift.traits[0].trait, "volatile");
+	EXPECT_FLOAT_EQ(episodes.shift.traits[0].points, 5.0F);
+	EXPECT_EQ(episodes.reliefEnds, "bottled_up");
+	EXPECT_FLOAT_EQ(episodes.relief[0].mood, 0.0F);
+	EXPECT_FLOAT_EQ(episodes.relief[1].mood, 3.0F);
+	EXPECT_FLOAT_EQ(episodes.relief[1].gameHours, 6.0F);
+	EXPECT_FLOAT_EQ(episodes.relief[2].mood, 8.0F);
+	EXPECT_FLOAT_EQ(episodes.relief[2].gameHours, 12.0F);
+	EXPECT_FLOAT_EQ(episodes.relief[3].mood, 15.0F);
+	EXPECT_FLOAT_EQ(episodes.relief[3].gameHours, 24.0F);
+	EXPECT_FLOAT_EQ(episodes.affinity.start, 1.0F);
+	EXPECT_FLOAT_EQ(episodes.affinity.rise, 0.15F);
+	EXPECT_FLOAT_EQ(episodes.affinity.most, 3.0F);
+	EXPECT_FLOAT_EQ(episodes.affinity.driftPerGameHour, 0.01F);
+	EXPECT_EQ(episodes.refusalText, "Needs a moment before taking orders");
+}
+
+TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
+	const auto problemsFor = [this](const std::string& episodes) {
+		const std::string path = writeTempFile(
+			"<Mood><Easing pointsPerGameHour=\"5\"/><NeedPenalty comfortable=\"70\" warning=\"30\" penaltyAtWarning=\"0.3\"/>"
+			"<Bands><Band name=\"Content\" from=\"0\"/></Bands>" +
+				episodes + "</Mood>",
+			".xml"
+		);
+		MoodConfig config;
+		EXPECT_FALSE(loadTemp(config, path));
+		std::vector<std::string> problems = config.problems();
+		for (std::string& problem : problems) {
+			problem.erase(0, fileNameOf(path).size() + 2);
+		}
+		return problems;
+	};
+	const std::string roll = "<Roll below=\"45\" span=\"40\" exponent=\"2\" maxChance=\"0.3\"/>";
+	const std::string rest = "<Cooldown gameHours=\"4\"/><Shift most=\"10\"/><Relief ends=\"bottled_up\"><Small mood=\"3\" gameHours=\"6\"/>"
+							 "<Medium mood=\"8\" gameHours=\"12\"/><Large mood=\"15\" gameHours=\"24\"/></Relief>"
+							 "<Affinity start=\"1\" rise=\"0.15\" most=\"3\" driftPerGameHour=\"0.01\"/><Refusal text=\"Not now\"/>";
+	EXPECT_EQ(problemsFor(""), std::vector<std::string>{"<Mood> has 0 <Episodes>; it takes exactly one"});
+	EXPECT_EQ(problemsFor("<Episodes>" + rest + "</Episodes>"), std::vector<std::string>{"<Episodes> has 0 <Roll>; it takes exactly one"});
+	EXPECT_EQ(
+		problemsFor("<Episodes><Roll below=\"45\" span=\"0\" exponent=\"2\" maxChance=\"1.5\" odds=\"2\"/>" + rest + "</Episodes>"),
+		(std::vector<std::string>{
+			"<Roll>: unknown attribute 'odds'", "<Roll> span must be above 0, got \"0\"", "<Roll> maxChance must be at most 1, got \"1.5\""
+		})
+	);
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + rest + "<Moods/></Episodes>"), std::vector<std::string>{"<Episodes>: unknown element <Moods>"}
+	);
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"-1\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
+		std::vector<std::string>{"<Cooldown> gameHours must be 0 or more, got \"-1\""}
+	);
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_BadNumbersAreErrorsNamingFileElementAndAttribute) {
@@ -397,41 +464,41 @@ TEST_F(WorkConfigTest, PriorityConfig_TheDecisionsRungsKeepTheirOrder) {
 
 	EXPECT_TRUE(
 		problemsFor(
-			rung("critical_need") + rung("survival") + rung("player_order") + rung("committed_work") + rung("low_mood") +
+			rung("critical_need") + rung("survival") + rung("low_mood") + rung("player_order") + rung("urgent_need") + rung("committed_work") +
 			rung("ordinary_need") + rung("opportunistic_work") + rung("idle") + rung("after_idle")
 		)
 			.empty()
 	) << "other rungs may sit anywhere among the decision's";
+	const std::string order = "; the decision ranks options on critical_need, low_mood, player_order, committed_work, ordinary_need, "
+							  "opportunistic_work, and idle, in that order";
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("critical_need") + rung("player_order") + rung("committed_work") + rung("ordinary_need") +
+			rung("survival") + rung("critical_need") + rung("low_mood") + rung("player_order") + rung("committed_work") + rung("ordinary_need") +
 			rung("idle") + rung("opportunistic_work")
 		),
-		std::vector<std::string>{
-			"<ladder> has \"idle\" above \"opportunistic_work\"; the decision ranks options on critical_need, player_order, "
-			"committed_work, ordinary_need, opportunistic_work, and idle, in that order"
-		}
+		std::vector<std::string>{"<ladder> has \"idle\" above \"opportunistic_work\"" + order}
 	);
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("ordinary_need") + rung("critical_need") + rung("player_order") + rung("committed_work") +
+			rung("survival") + rung("ordinary_need") + rung("critical_need") + rung("low_mood") + rung("player_order") + rung("committed_work") +
 			rung("opportunistic_work") + rung("idle")
 		),
-		std::vector<std::string>{
-			"<ladder> has \"ordinary_need\" above \"committed_work\"; the decision ranks options on critical_need, player_order, "
-			"committed_work, ordinary_need, opportunistic_work, and idle, in that order"
-		}
+		std::vector<std::string>{"<ladder> has \"ordinary_need\" above \"committed_work\"" + order}
 	) << "one error, naming the first two out of order";
 	EXPECT_EQ(
 		problemsFor(
-			rung("survival") + rung("critical_need") + rung("committed_work") + rung("player_order") + rung("ordinary_need") +
+			rung("survival") + rung("critical_need") + rung("low_mood") + rung("committed_work") + rung("player_order") + rung("ordinary_need") +
 			rung("opportunistic_work") + rung("idle")
 		),
-		std::vector<std::string>{
-			"<ladder> has \"committed_work\" above \"player_order\"; the decision ranks options on critical_need, player_order, "
-			"committed_work, ordinary_need, opportunistic_work, and idle, in that order"
-		}
+		std::vector<std::string>{"<ladder> has \"committed_work\" above \"player_order\"" + order}
 	) << "an order outranks committed work";
+	EXPECT_EQ(
+		problemsFor(
+			rung("survival") + rung("critical_need") + rung("player_order") + rung("low_mood") + rung("committed_work") + rung("ordinary_need") +
+			rung("opportunistic_work") + rung("idle")
+		),
+		std::vector<std::string>{"<ladder> has \"player_order\" above \"low_mood\"" + order}
+	) << "an episode outranks an order, since the player cannot order a colonist in one";
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_TaskAgeBonusIsCappedAtAnyAge) {

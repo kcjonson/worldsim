@@ -1459,7 +1459,28 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            `mood.xml` (question 2), `LowMoodEpisode` and `MoodTendencies`, the option on the `low_mood` rung, relief,
            affinity, the cooldown, the refusals of orders and direct control, the stage 2 terms and facts on `target`
            (after questions 1 and 6), and a roll case in the decision bench. No shipped behavior, so nothing rolls in the
-           game.
+           game. Built in two changes. (a) Built (2026-12-05): `<Episodes>` in the human's `mood.xml` (`MoodEpisodes`:
+           the roll, the cooldown, the shift rows, the relief table and the thought type relief ends, the affinity, and
+           the refusal's text); `<relief amount thought>`, the thought required for any relief; `<affinity when add>`
+           rows, compiled with no `target` (`RowConditions::ofLowMoodAffinity`); `per` as one term answering a Number,
+           with its arguments (`ConditionVocabulary::parseNumberTerm`, `RowConditions::perOfLowMoodWeight` and `number`);
+           `low_mood` as a rung the decision ranks on (`DecisionRungs::lowMood`); `MoodTendencies` and `LowMoodEpisode`;
+           the roll, the pick, the episode option (`ChainEntryKind::LowMood`), relief, the cooldown, and
+           `OrderRefusal::InEpisode` from `issueOrder` and `enterControl` (`LowMoodEpisodes.cpp`); the terms
+           `mood_cause`, `colony_mood`, `time_below`, `affinity`, and `in_a_row` (`MoodTerms.cpp`), with `behavior` and
+           `mood_cause` owned sets the low-mood behaviors and the need and thought type ids fill; and `BM_EpisodeRoll`.
+           `Loader::checkLowMood` reads a chain a `<run>` starts with the walking state of the chain that runs it.
+           (b) To build: `observed`, `count_of(query)`, the facts as terms on `target`, the fact for a human candidate's
+           mood (question 19), and `<ends hours>` and `<ends when>` with an engine term for any urgent need (question 9).
+           A term on `target` is checked at load against the kinds the target query's `<from>` rows can draw: one no
+           kind of them answers is a load error, and one only some kinds answer reads Unknown for the others.
+           Shipped numbers: the roll's line 45, span 40, exponent 2, and 30% cap, the 10-point limit on the shift, the
+           relief table, and the affinity's start 1.0, rise 0.15, and cap 3.0 are the design's; the 4-hour cooldown
+           (question 3), Sanity's slide from +10 at 0 to -10 at 20 and Volatile's +5 (question 4), and the 0.01 a game
+           hour drift (question 5) are this plan's recommendations, all data the owner may change. No `<affinity>` row
+           ships (the design gives no nudge sizes), and the refusal's text ("Needs a moment before taking orders") waits
+           on the owner's words. The roll skips a colonist under direct control. Nothing is serialized: the game has no
+           save.
         3. The five real behaviors and what the player sees (behavior change): their entries and thought types, the task
            line, card, badge, Log, toasts, tendencies, the dev verb, and scenario 18's steps.
         4. The partly real behaviors, two changes: (a) vent, snipe, argue; (b) dawdle, wander off alone, eat the last of

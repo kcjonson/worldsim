@@ -966,6 +966,8 @@ namespace world_sim {
 				return refuse("order: no order named \"" + name + "\"");
 			case ecs::AIDecisionSystem::OrderRefusal::WrongTarget:
 				return refuse("order: \"" + name + "\" is given on a thing; this verb gives orders on the ground");
+			case ecs::AIDecisionSystem::OrderRefusal::InEpisode:
+				return refuse("order: #" + param(cmd, "colonist") + " is in an episode");
 		}
 		LOG_INFO(Game, "[DevAPI] order: #%llu %s at (%.1f, %.1f)", static_cast<unsigned long long>(id), name.c_str(), at.x, at.y);
 		return {};

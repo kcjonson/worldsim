@@ -74,6 +74,14 @@ namespace ecs::test {
     <Band name="Very low" from="12"/>
     <Band name="Collapsing" from="0"/>
   </Bands>
+  <Episodes>
+    <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
+    <Cooldown gameHours="4"/>
+    <Shift most="10"/>
+    <Relief ends="bottled_up"><Small mood="3" gameHours="6"/><Medium mood="8" gameHours="12"/><Large mood="15" gameHours="24"/></Relief>
+    <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01"/>
+    <Refusal text="Not now"/>
+  </Episodes>
 </Mood>)";
 
 		constexpr const char* kOtherConfig = R"(<?xml version="1.0"?>
@@ -85,6 +93,14 @@ namespace ecs::test {
     <Band name="High" from="80"/>
     <Band name="Middling" from="40"/>
   </Bands>
+  <Episodes>
+    <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
+    <Cooldown gameHours="4"/>
+    <Shift most="10"/>
+    <Relief ends="bottled_up"><Small mood="3" gameHours="6"/><Medium mood="8" gameHours="12"/><Large mood="15" gameHours="24"/></Relief>
+    <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01"/>
+    <Refusal text="Not now"/>
+  </Episodes>
 </Mood>)";
 
 		std::filesystem::path shippedMoodConfig() {
@@ -446,6 +462,14 @@ namespace ecs::test {
   <Easing pointsPerGameHour="5"/>
   <NeedPenalty comfortable="30" warning="70" penaltyAtWarning="0.3"/>
   <Bands><Band name="Content" from="55"/></Bands>
+  <Episodes>
+    <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
+    <Cooldown gameHours="4"/>
+    <Shift most="10"/>
+    <Relief ends="bottled_up"><Small mood="3" gameHours="6"/><Medium mood="8" gameHours="12"/><Large mood="15" gameHours="24"/></Relief>
+    <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01"/>
+    <Refusal text="Not now"/>
+  </Episodes>
 </Mood>)"));
 		assets::ConfigValidator::clearErrors();
 		EXPECT_FALSE(assets::ConfigValidator::validateMood(config));

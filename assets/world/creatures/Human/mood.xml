@@ -21,4 +21,31 @@
     <Band name="Very low" from="12"/>
     <Band name="Collapsing" from="0"/>
   </Bands>
+
+  <!-- Episodes: the roll, the cooldown, personality's slide of the curve, relief, and affinity. A colonist rolls once
+       a game hour on his own clock, at a chance of ((below - mood + shift) / span)^exponent x maxChance, at most
+       maxChance. Nothing rolls without a low-mood behavior (a <lowMood> entry under assets/config/behaviors).
+       See mood.md (The episode cycle, Affinity) and queries-and-chains.md (Low-mood behaviors). -->
+  <Episodes>
+    <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
+    <!-- From the end of an episode to the next roll. -->
+    <Cooldown gameHours="4"/>
+    <!-- Each row slides the curve up (more episodes) by its points; the sum is held within most either way. An
+         <Attribute> row gives (level - at) x pointsPerLevel points; a <Trait> row its points when he has the trait. -->
+    <Shift most="10">
+      <Attribute name="sanity" at="10" pointsPerLevel="-1"/>
+      <Trait id="volatile" points="5"/>
+    </Shift>
+    <!-- A finished episode's relief, by the size its behavior gives; any relief ends every held thought of ends. -->
+    <Relief ends="bottled_up">
+      <Small mood="3" gameHours="6"/>
+      <Medium mood="8" gameHours="12"/>
+      <Large mood="15" gameHours="24"/>
+    </Relief>
+    <!-- Each affinity starts at start (with the behavior's own <affinity> nudges), rises by rise when its behavior is
+         picked, to at most most, and every other drifts back toward start by driftPerGameHour. -->
+    <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01"/>
+    <!-- What the player is told, beside the colonist's name, when he would take direct control of one in an episode. -->
+    <Refusal text="Needs a moment before taking orders"/>
+  </Episodes>
 </Mood>

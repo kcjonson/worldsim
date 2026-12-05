@@ -10,6 +10,8 @@
 
 #include <assets/MoodConfig.h>
 
+#include <optional>
+
 namespace ecs {
 
 	/// Priority 12: after ThoughtSystem, so the target counts this frame's held thoughts.
@@ -26,12 +28,16 @@ namespace ecs {
 		[[nodiscard]] int		  priority() const override { return 12; }
 		[[nodiscard]] const char* name() const override { return "Mood"; }
 
+		/// The colony members' average mood as of the last update (colony_mood); none with no member.
+		[[nodiscard]] std::optional<float> colonyMood() const { return averageMemberMood; }
+
 	  private:
 		/// Sets the contributions, target, and cause from the colonist's needs and held thoughts.
 		void refreshTarget(EntityID colonist, const NeedsComponent& needs, Mood& mood) const;
 		[[nodiscard]] double now() const;
 
 		const assets::MoodConfig& config;
+		std::optional<float>	  averageMemberMood;
 	};
 
 } // namespace ecs

@@ -112,7 +112,7 @@ namespace assets::entry_loading {
 	std::optional<LowMoodEntry> FileReader::lowMood(pugi::xml_node node, const std::string& behaviorLabel) {
 		const std::string label = behaviorLabel + " <lowMood>";
 		attributesOnly(node, {"rampStart", "rampFull", "base"}, label);
-		childrenOnly(node, {"target", "weight", "requires", "effect", "ends", "relief"}, label);
+		childrenOnly(node, {"target", "weight", "requires", "effect", "ends", "relief", "affinity"}, label);
 		LowMoodEntry entry;
 		entry.rampStart = boundedNumber(node, "rampStart", label, 0.0F, 100.0F);
 		entry.rampFull = boundedNumber(node, "rampFull", label, 0.0F, 100.0F);
@@ -179,11 +179,28 @@ namespace assets::entry_loading {
 				entry.endsAfterTask = true;
 			}
 		}
+		// Relief is a thought the colonist is given, so any relief names the thought type that gives its words.
 		if (const pugi::xml_node relief = exactlyOne("relief", true)) {
-			attributesOnly(relief, {"amount"}, label + " <relief>");
-			if (const std::optional<std::size_t> amount = choice(relief, "amount", label + " <relief>", kReliefNames, true)) {
+			const std::string where = label + " <relief>";
+			attributesOnly(relief, {"amount", "thought"}, where);
+			if (const std::optional<std::size_t> amount = choice(relief, "amount", where, kReliefNames, true)) {
 				entry.relief = static_cast<Relief>(*amount);
+				const bool named = !relief.attribute("thought").empty();
+				if (entry.relief == Relief::None && named) {
+					refuse(where, relief, "thought", "left out for amount \"none\", which gives no relief");
+				} else if (entry.relief != Relief::None) {
+					entry.reliefThought = required(relief, "thought", where);
+				}
 			}
+		}
+		row = 0;
+		for (const pugi::xml_node affinity : node.children("affinity")) {
+			const std::string where = label + " " + rowLabel(row++, "affinity");
+			attributesOnly(affinity, {"when", "add"}, where);
+			entry.affinities.push_back({
+				.when = required(affinity, "when", where),
+				.add = number(affinity, "add", where),
+			});
 		}
 		return entry;
 	}

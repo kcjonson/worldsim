@@ -36,6 +36,7 @@ namespace world_sim::adapters {
 								return *label;
 							}
 							break;
+						case ecs::ChainEntryKind::LowMood:
 						case ecs::ChainEntryKind::None: break;
 					}
 					return ecs::kRunningChainLabel;

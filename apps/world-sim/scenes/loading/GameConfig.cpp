@@ -3,6 +3,7 @@
 #include <assets/AssetRegistry.h>
 #include <assets/CreatureConfigFiles.h>
 #include <assets/EntryLoader.h>
+#include <assets/MoodConfig.h>
 #include <assets/PriorityConfig.h>
 #include <assets/TraitRegistry.h>
 #include <assets/WorkConfig.h>
@@ -105,14 +106,16 @@ namespace world_sim {
 			}
 		}
 		const bool entriesLoaded = workConfigLoaded && load.errors.empty();
-		// current_task takes the chains' ids, and need the needs'.
-		std::vector<std::string> chainIds;
-		for (const assets::ChainEntry& chain : load.entries.chains) {
-			chainIds.push_back(chain.id);
-		}
-		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human, chainIds, load.entries.needIds);
+		// current_task takes the chains' ids, need the needs', and affinity the low-mood behaviors'.
+		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human, load.entries);
 		load.errors.insert(load.errors.end(), colonistRules.errors.begin(), colonistRules.errors.end());
 		load.rules = std::move(colonistRules.rules);
+		// The episodes name attributes, traits, and a thought type, which the colonist rules just loaded.
+		if (workConfigLoaded && colonistRules.errors.empty()) {
+			for (std::string& error : ecs::checkEpisodeNames(assets::MoodConfig::Get().episodes(), load.rules)) {
+				load.errors.push_back(std::move(error));
+			}
+		}
 
 		// Entries name traits, kinds, and thought types, which the colonist rules load after them.
 		if (entriesLoaded && colonistRules.errors.empty()) {

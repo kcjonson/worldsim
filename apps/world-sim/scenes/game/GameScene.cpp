@@ -214,8 +214,17 @@ namespace {
 							// One colonist is controlled at a time; release any prior one first.
 							if (m_controlledColonist != 0) {
 								ai.releaseControl(m_controlledColonist);
+								m_controlledColonist = 0;
 							}
-							ai.enterControl(entityId);
+							// A colonist in an episode cannot be taken over until it ends; the player is told so.
+							if (ai.enterControl(entityId) == ecs::AIDecisionSystem::OrderRefusal::InEpisode) {
+								const auto* person = ecsWorld->getComponent<ecs::Colonist>(entityId);
+								gameUI->pushNotification(
+									person != nullptr && !person->name.empty() ? person->name : "A colonist", assets::MoodConfig::Get().episodes().refusalText,
+									ui::ToastSeverity::Info
+								);
+								return;
+							}
 							m_controlledColonist = entityId;
 						}
 					},

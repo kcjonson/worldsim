@@ -112,9 +112,27 @@ namespace conditions {
 			return "argument " + std::to_string(parameter + 1) + " of '" + std::string(term) + "' takes names from \"" + set.name +
 				   "\", which the conditions files fill, not the sim";
 		}
+		return addToSet(set, term, names);
+	}
+
+	std::optional<std::string> ConditionVocabulary::addOwnedSymbols(std::string_view set, std::span<const std::string> names) {
+		if (frozen) {
+			return "the condition vocabulary is frozen; names for \"" + std::string(set) + "\" cannot be added now";
+		}
+		const std::optional<uint32_t> index = findSymbolSet(set);
+		if (!index.has_value()) {
+			return "symbol set \"" + std::string(set) + "\" is not declared";
+		}
+		if (std::ranges::find(assets::kOwnedSymbolSets, set, &assets::OwnedSymbolSet::name) == assets::kOwnedSymbolSets.end()) {
+			return "symbol set \"" + std::string(set) + "\" is filled by the conditions files, not the sim";
+		}
+		return addToSet(symbolSets[*index], set, names);
+	}
+
+	std::optional<std::string> ConditionVocabulary::addToSet(SymbolSet& set, std::string_view forWhat, std::span<const std::string> names) {
 		for (const std::string& name : names) {
 			if (!isConditionName(name)) {
-				return "'" + name + "' for '" + std::string(term) + "' is not a name a condition can use";
+				return "'" + name + "' for '" + std::string(forWhat) + "' is not a name a condition can use";
 			}
 			addSymbol(set, name);
 		}
@@ -150,6 +168,14 @@ namespace conditions {
 	}
 
 	ParseResult ConditionVocabulary::parse(std::string_view text) const {
+		return parseAs(text, false);
+	}
+
+	ParseResult ConditionVocabulary::parseNumberTerm(std::string_view text) const {
+		return parseAs(text, true);
+	}
+
+	ParseResult ConditionVocabulary::parseAs(std::string_view text, bool numberTerm) const {
 		if (!frozen) {
 			return {
 				.condition = {},
@@ -161,7 +187,7 @@ namespace conditions {
 			};
 		}
 		ConditionParser parser(*this, text);
-		ParseResult		result = parser.parse();
+		ParseResult		result = numberTerm ? parser.parseNumberTerm() : parser.parse();
 		if (!result.ok()) {
 			return result;
 		}
@@ -205,6 +231,11 @@ namespace conditions {
 		return symbolSets[*declared.parameters[parameter].symbolSet].symbols;
 	}
 
+	std::span<const DeclaredSymbol> ConditionVocabulary::namedSymbols(std::string_view set) const {
+		const std::optional<uint32_t> index = findSymbolSet(set);
+		return index.has_value() ? std::span<const DeclaredSymbol>(symbolSets[*index].symbols) : std::span<const DeclaredSymbol>{};
+	}
+
 	std::optional<uint32_t> ConditionVocabulary::findSymbolSet(std::string_view name) const {
 		const auto existing = symbolSetsByName.find(std::string(name));
 		if (existing == symbolSetsByName.end()) {
@@ -232,6 +263,11 @@ namespace conditions {
 	Truth ConditionVocabulary::evaluate(const Condition& condition, const ConditionContext& context) const {
 		assert(!condition.nodes.empty() && "evaluating a condition that did not parse");
 		return truthOf(condition, condition.root(), context);
+	}
+
+	TermValue ConditionVocabulary::evaluateNumber(const Condition& condition, const ConditionContext& context) const {
+		assert(!condition.nodes.empty() && condition.nodes[condition.root()].kind == NodeKind::Term && "a term parseNumberTerm parsed");
+		return valueOf(condition, condition.root(), context);
 	}
 
 	Truth ConditionVocabulary::truthOf(const Condition& condition, uint16_t node, const ConditionContext& context) const {

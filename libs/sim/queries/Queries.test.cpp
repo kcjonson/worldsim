@@ -1963,37 +1963,36 @@ namespace queries::test {
 		[[nodiscard]] std::string lowMoodBehavior(const std::string& rows, bool targeted) {
 			const std::string target = targeted ? R"(<target query="someone"/>)" : "";
 			return R"(<lowMood rampStart="40" rampFull="30" base="6">)" + target + rows +
-				   R"(<effect chain="sulk"/><ends after="task"/><relief amount="small"/></lowMood>
+				   R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="5"/></query>
 				<chain id="sulk"><leave_colony/></chain>)";
 		}
 	} // namespace
 
 	// A low-mood behavior's rows parse at load with the rest, and are asked with its drawn target bound as `target`;
-	// `per` names the Number term its multiplier is raised to.
+	// `per` names the Number term, with its arguments, its multiplier is raised to.
 	TEST_F(QueriesTest, LowMoodRowsParseWithTheTargetBound) {
 		load(lowMoodBehavior(
 			R"xml(<weight when="need(hunger) &lt; 30" multiply="2"/><weight per="carried_food" multiply="0.8"/><requires when="target != self"/>
-			<weight per="holds_in_a_row" multiply="0.8"/>)xml",
+			<weight per="hours_worked(24)" multiply="0.8"/>)xml",
 			true
 		));
 		ASSERT_TRUE(rowConditions.compiledFrom(library));
-		const conditions::ConditionVocabulary& vocabulary = ecs::testing::shippedVocabulary();
-		const std::size_t					   behavior = library.findBehavior("test/sample").index;
+		const std::size_t behavior = library.findBehavior("test/sample").index;
 		EXPECT_TRUE(rowConditions.ofLowMoodWeight(behavior, 0).has_value());
-		EXPECT_FALSE(rowConditions.perTermOfLowMoodWeight(behavior, 0).has_value());
+		EXPECT_FALSE(rowConditions.perOfLowMoodWeight(behavior, 0).has_value());
 		EXPECT_FALSE(rowConditions.ofLowMoodWeight(behavior, 1).has_value()) << "a per row has no condition";
-		const std::optional<conditions::VocabularyTerm> carried = rowConditions.perTermOfLowMoodWeight(behavior, 1);
+		const std::optional<uint32_t> carried = rowConditions.perOfLowMoodWeight(behavior, 1);
 		ASSERT_TRUE(carried.has_value());
-		EXPECT_EQ(carried->index, vocabulary.findTerm("carried_food"));
 		// A declared term nothing answers loads: it reads Unknown, so its weight does not apply.
-		const std::optional<conditions::VocabularyTerm> holds = rowConditions.perTermOfLowMoodWeight(behavior, 2);
-		ASSERT_TRUE(holds.has_value());
-		EXPECT_FALSE(vocabulary.isProvided(holds->index));
+		const std::optional<uint32_t> worked = rowConditions.perOfLowMoodWeight(behavior, 2);
+		ASSERT_TRUE(worked.has_value());
 		const std::optional<uint32_t> requirement = rowConditions.ofLowMoodRequirement(behavior, 0);
 		ASSERT_TRUE(requirement.has_value());
 
 		const ecs::EntityID colonist = askForACreatureWithNeeds();
+		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::nullopt) << "no pack, no answer";
+		EXPECT_EQ(rowConditions.number(*worked, {.world = conditionWorld, .colonist = colonist}), std::nullopt);
 		const ecs::EntityID other = conditionWorld.createEntity();
 		EXPECT_TRUE(rowConditions.holds(*requirement, {.world = conditionWorld, .colonist = colonist, .target = other}));
 		EXPECT_FALSE(rowConditions.holds(*requirement, {.world = conditionWorld, .colonist = colonist, .target = colonist}));
@@ -2002,7 +2001,8 @@ namespace queries::test {
 	}
 
 	// A low-mood row that cannot be read is a load error naming the file, the behavior, and the row: one that does not
-	// parse, one naming target in a behavior that draws none, and a per naming no Number term without an argument.
+	// parse, one naming target in a behavior that draws none, an affinity row naming target at all, and a per that is
+	// not one term answering a Number.
 	TEST_F(QueriesTest, ALowMoodRowThatCannotBeReadIsALoadError) {
 		const auto errorsOf = [](const std::string& rows, bool targeted) {
 			const assets::EntryLibrary written = test_entries::loadQueryEntries(lowMoodBehavior(rows, targeted));
@@ -2017,13 +2017,26 @@ namespace queries::test {
 		EXPECT_EQ(errorsOf(R"(<requires when="target != self"/>)", false), std::vector<std::string>{where + "row 1 <requires> names target, and the behavior has no <target> to draw one"});
 		EXPECT_TRUE(errorsOf(R"(<requires when="target != self"/>)", true).empty()) << "the same row in a behavior that draws a target";
 
-		const std::string perError = " must name a Number term of the vocabulary that takes no argument";
-		EXPECT_EQ(errorsOf(R"(<weight per="observed" multiply="0.8"/>)", true), std::vector<std::string>{where + "row 1 <weight> per \"observed\"" + perError})
-			<< "a Truth term";
-		EXPECT_EQ(errorsOf(R"(<weight per="hours_worked" multiply="0.8"/>)", true), std::vector<std::string>{where + "row 1 <weight> per \"hours_worked\"" + perError})
-			<< "a term that takes an argument";
-		EXPECT_EQ(errorsOf(R"(<weight per="bad_days" multiply="0.8"/>)", true), std::vector<std::string>{where + "row 1 <weight> per \"bad_days\"" + perError})
-			<< "no term of the vocabulary";
+		EXPECT_EQ(
+			errorsOf(R"(<weight per="observed" multiply="0.8"/>)", true),
+			std::vector<std::string>{where + "row 1 <weight> per: 'observed' does not answer a number at column 1 in 'observed'"}
+		) << "a Truth term";
+		EXPECT_EQ(
+			errorsOf(R"(<weight per="hours_worked" multiply="0.8"/>)", true),
+			std::vector<std::string>{where + "row 1 <weight> per: 'hours_worked' takes 1 arguments at column 1 in 'hours_worked'"}
+		) << "a term without the argument it takes";
+		EXPECT_EQ(
+			errorsOf(R"(<weight per="bad_days" multiply="0.8"/>)", true),
+			std::vector<std::string>{where + "row 1 <weight> per: unknown term 'bad_days' at column 1 in 'bad_days'"}
+		) << "no term of the vocabulary";
+		EXPECT_EQ(
+			errorsOf(R"(<weight per="carried_food &gt; 2" multiply="0.8"/>)", true),
+			std::vector<std::string>{where + "row 1 <weight> per: unexpected '>' at column 14 in 'carried_food > 2'"}
+		) << "a comparison";
+		EXPECT_EQ(
+			errorsOf(R"(<affinity when="target != self" add="0.5"/>)", true),
+			std::vector<std::string>{where + "row 1 <affinity> names target, which an affinity row is asked before any is drawn"}
+		);
 	}
 
 	// mood_source: how much of what the creature feels is about a human candidate, and which way, so a snipe's query

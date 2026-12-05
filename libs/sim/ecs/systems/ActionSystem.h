@@ -97,10 +97,11 @@ struct ChainStart {
 	/// The rung whoever selected it ranked it on, as a ladder position.
 	uint8_t tier = kUnrankedTier;
 	/// The entry its option came from, and the needs it serves (ChainProgress's fields of the same names).
-	ChainEntryKind							entryKind = ChainEntryKind::None;
-	assets::EntryHandle<assets::WorkEntry>	work;
-	assets::EntryHandle<assets::OrderEntry> order;
-	NeedMask								needs = 0;
+	ChainEntryKind							   entryKind = ChainEntryKind::None;
+	assets::EntryHandle<assets::WorkEntry>	   work;
+	assets::EntryHandle<assets::OrderEntry>	   order;
+	assets::EntryHandle<assets::BehaviorEntry> lowMood;
+	NeedMask								   needs = 0;
 	/// The idle row its option came from; none for every other entry.
 	const assets::IdleRow* idleRow = nullptr;
 	/// The cargo an earlier leg of a gathering hands the chain: the chain runs

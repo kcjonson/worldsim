@@ -330,12 +330,9 @@ namespace ecs::test {
 
 		conditions::ConditionVocabulary		  vocabulary;
 		std::vector<assets::ConditionKindDef> kinds;
-		ASSERT_EQ(
-			loadConditionVocabulary(
-				vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), testing::shippedChainIds(), loaded.library.needIds
-			),
-			std::vector<std::string>{}
-		);
+		testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
+		names.needIds = loaded.library.needIds;
+		ASSERT_EQ(loadConditionVocabulary(vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), names.names()), std::vector<std::string>{});
 		const conditions::ParseResult parsed = vocabulary.parse("need(wonder) < 5");
 		ASSERT_TRUE(parsed.ok()) << parsed.error->describe();
 		EXPECT_EQ(vocabulary.evaluate(parsed.condition, {.world = world, .colonist = human}), conditions::Truth::True);

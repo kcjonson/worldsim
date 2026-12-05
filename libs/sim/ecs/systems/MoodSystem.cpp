@@ -1,5 +1,6 @@
 #include "MoodSystem.h"
 
+#include "../ColonyMembership.h"
 #include "../World.h"
 #include "../components/Thoughts.h"
 #include "TimeSystem.h"
@@ -13,18 +14,25 @@ namespace ecs {
 
 	void MoodSystem::update(float /*deltaTime*/) {
 		const double currentTime = now();
+		double		 memberMood = 0.0;
+		std::size_t	 members = 0;
 		for (auto [colonist, needs] : world->view<NeedsComponent>()) {
 			Mood* mood = world->getComponent<Mood>(colonist);
 			if (mood == nullptr) {
-				startMood(colonist);
-				continue;
+				mood = &startMood(colonist);
+			} else {
+				refreshTarget(colonist, needs, *mood);
+				const auto	elapsedGameHours = static_cast<float>((currentTime - mood->easedAt) / kSimulationSecondsPerGameHour);
+				const float largestStep = config.pointsPerGameHour() * elapsedGameHours;
+				mood->value += std::clamp(mood->target - mood->value, -largestStep, largestStep);
+				mood->easedAt = currentTime;
 			}
-			refreshTarget(colonist, needs, *mood);
-			const auto	elapsedGameHours = static_cast<float>((currentTime - mood->easedAt) / kSimulationSecondsPerGameHour);
-			const float largestStep = config.pointsPerGameHour() * elapsedGameHours;
-			mood->value += std::clamp(mood->target - mood->value, -largestStep, largestStep);
-			mood->easedAt = currentTime;
+			if (isColonyMember(*world, colonist)) {
+				memberMood += mood->value;
+				++members;
+			}
 		}
+		averageMemberMood = members > 0 ? std::optional<float>(static_cast<float>(memberMood / static_cast<double>(members))) : std::nullopt;
 	}
 
 	Mood& MoodSystem::startMood(EntityID colonist) {

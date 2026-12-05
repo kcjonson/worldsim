@@ -44,7 +44,7 @@ namespace assets {
 		std::function<bool(std::string_view)> isThought;
 	};
 
-	/// Every `<scale trait>`, `<from kind>`, and `<think thought>` in `library` that names nothing in `names`, one error
+	/// Every `<scale trait>`, `<from kind>`, `<think thought>`, and low-mood `<relief thought>` in `library` that names nothing in `names`, one error
 	/// each, in the loaders' form. Run once the traits, the vocabulary, and the thought types have loaded.
 	[[nodiscard]] std::vector<std::string> checkEntryNames(const EntryLibrary& library, const EntryNameSets& names);
 

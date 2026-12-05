@@ -67,22 +67,39 @@ namespace ecs::testing {
 
 	/// The shipped library's chain ids, by index, which current_task() and the task groups name.
 	inline std::vector<std::string> shippedChainIds() {
-		std::vector<std::string> ids;
-		for (const assets::ChainEntry& chain : shippedEntries().chains) {
-			ids.push_back(chain.id);
-		}
-		return ids;
+		return chainIdsOf(shippedEntries());
 	}
 
-	/// The shipped condition vocabulary with the shipped library's chain ids and need ids, built once for the binary.
+	/// The shipped library's names for the vocabulary's owned sets: its chain ids, need ids, and low-mood behaviors, with
+	/// `thoughtTypeIds` as the thought types; each a copy the result's spans read, kept while it is.
+	struct LibraryNames {
+		std::vector<std::string>				 chainIds;
+		std::vector<std::string>				 needIds;
+		std::vector<std::string>				 thoughtTypeIds;
+		std::vector<conditions::NamedBehavior> lowMoodBehaviors;
+
+		[[nodiscard]] static LibraryNames of(const assets::EntryLibrary& library, std::vector<std::string> thoughtTypeIds = {}) {
+			return {
+				.chainIds = chainIdsOf(library),
+				.needIds = library.needIds,
+				.thoughtTypeIds = std::move(thoughtTypeIds),
+				.lowMoodBehaviors = conditions::lowMoodBehaviorsOf(library),
+			};
+		}
+
+		[[nodiscard]] conditions::SimNames names() const {
+			return {.chainIds = chainIds, .needIds = needIds, .thoughtTypeIds = thoughtTypeIds, .lowMoodBehaviors = lowMoodBehaviors};
+		}
+	};
+
+	/// The shipped condition vocabulary with the shipped library's names and no thought type as a mood cause, built once
+	/// for the binary.
 	inline const conditions::ConditionVocabulary& shippedVocabulary() {
 		static const std::unique_ptr<conditions::ConditionVocabulary> vocabulary = [] {
 			auto								  built = std::make_unique<conditions::ConditionVocabulary>();
 			std::vector<assets::ConditionKindDef> kinds;
-			stopOnErrors(
-				"condition vocabulary",
-				loadConditionVocabulary(*built, kinds, repoConfig() / "conditions", shippedTraits(), shippedChainIds(), shippedEntries().needIds)
-			);
+			const LibraryNames					  names = LibraryNames::of(shippedEntries());
+			stopOnErrors("condition vocabulary", loadConditionVocabulary(*built, kinds, repoConfig() / "conditions", shippedTraits(), names.names()));
 			return built;
 		}();
 		return *vocabulary;

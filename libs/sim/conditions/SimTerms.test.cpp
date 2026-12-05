@@ -7,21 +7,26 @@
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
+#include <ecs/ThoughtTesting.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
+#include <ecs/components/LowMood.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
 #include <ecs/components/Transform.h>
+#include <ecs/systems/MoodSystem.h>
+#include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
 #include <assets/ConditionConfig.h>
 #include <assets/MemoryConfig.h>
+#include <assets/MoodConfig.h>
 
 #include <utils/Log.h>
 
@@ -116,15 +121,22 @@ namespace {
 			assets::AssetRegistry::Get().clearDefinitions();
 		}
 
+		/// The shipped library's names, with two low-mood behaviors and two thought types of the test's own.
 		void build(const std::filesystem::path& folder) {
 			const assets::ConditionConfigLoad load = assets::loadConditionConfig(folder);
 			for (const std::string& error : load.errors) {
 				ADD_FAILURE() << error;
 			}
-			for (const std::string& error : buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::shippedChainIds(), ecs::testing::shippedEntries().needIds)) {
+			names = ecs::testing::LibraryNames::of(ecs::testing::shippedEntries(), {"bottled_up", "slept_on_ground"});
+			names.lowMoodBehaviors = {{.id = "human/hold_it_together", .index = kHoldItTogether}, {.id = "human/hoard", .index = kHoard}};
+			for (const std::string& error : buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), names.names())) {
 				ADD_FAILURE() << error;
 			}
 		}
+
+		/// The library indices the test's low-mood behaviors stand at.
+		static constexpr uint32_t kHoldItTogether = 40;
+		static constexpr uint32_t kHoard = 41;
 
 		ecs::EntityID spawnColonist(glm::vec2 position) {
 			const ecs::EntityID entity = world.createEntity();
@@ -148,9 +160,10 @@ namespace {
 
 		Truth evaluate(std::string_view text) { return evaluate(text, colonist); }
 
-		ecs::World			world;
-		ecs::EntityID		colonist = ecs::kInvalidEntity;
-		ConditionVocabulary vocabulary;
+		ecs::World					 world;
+		ecs::EntityID				 colonist = ecs::kInvalidEntity;
+		ecs::testing::LibraryNames	 names;
+		ConditionVocabulary			 vocabulary;
 	};
 
 } // namespace
@@ -160,7 +173,7 @@ TEST_F(SimTermsTest, TheShippedVocabularyDeclaresEveryTermTheSpecsName) {
 							 "observed",	   "owner",		   "owner_present", "opinion",		  "likes",
 							 "dislikes",	   "recent_event", "mood",			"mood_cause",	  "need",		   "seeking",
 							 "attribute",	   "trait",		   "current_task",	"mid_craft",	  "hours_worked",
-							 "holds_in_a_row", "affinity",	   "time_below",	"scarcity",		  "colony_mood",
+							 "in_a_row",	   "affinity",	   "time_below",	"scarcity",		  "colony_mood",
 							 "hour",		   "is_night",	   "wetness",		"feels_hot",	  "feels_cold"}) {
 		EXPECT_TRUE(vocabulary.findTerm(name).has_value()) << name;
 	}
@@ -182,7 +195,7 @@ TEST_F(SimTermsTest, TheSpecsExamplesParse) {
 		"recent_event(target, argument, 24)",
 		"time_below(12, 48)",
 		"hours_worked(24) > 10 and not is_night",
-		"affinity(hoard) >= 2 or holds_in_a_row > 3",
+		"affinity(human/hoard) >= 2 or in_a_row(human/hold_it_together) > 3",
 		"mood_cause is hunger and colony_mood < 30 and hour >= 22",
 		"in_room and room_occupants > 3 or unexplored_in_sight",
 		"current_task(work) and not mid_craft and opinion(target) < -20",
@@ -208,6 +221,55 @@ TEST_F(SimTermsTest, MoodReadsTheColonistsMood) {
 	world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 38.0F, .target = 90.0F});
 	EXPECT_EQ(evaluate("mood < 40 and mood > 36"), Truth::True);
 	EXPECT_EQ(evaluate("mood >= 90"), Truth::False);
+}
+
+// mood_cause names the largest negative contributor, a need by its id or a held thought by its type's; affinity and
+// in_a_row read the roll's tendencies; time_below reads its record of when mood was last at or above each value; and
+// colony_mood is the members' average MoodSystem keeps.
+TEST_F(SimTermsTest, TheMoodTermsReadTheCauseTheTendenciesAndTheColony) {
+	ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
+	EXPECT_EQ(evaluate("mood_cause is hunger"), Truth::Unknown) << "no mood yet given";
+	ecs::Mood&				   mood = world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 10.0F});
+	const std::optional<size_t> hungerSlot = world.getComponent<ecs::NeedsComponent>(colonist)->slotOf(ecs::NeedType::Hunger);
+	ASSERT_TRUE(hungerSlot.has_value());
+	mood.cause = {.kind = ecs::MoodCauseKind::Need, .needSlot = static_cast<uint8_t>(*hungerSlot)};
+	EXPECT_EQ(evaluate("mood_cause is hunger"), Truth::True);
+	EXPECT_EQ(evaluate("mood_cause is thirst"), Truth::False);
+
+	const ecs::testing::TestThoughtTypes types(
+		R"(<thought id="slept_on_ground" label="Slept on the ground" importance="normal"><feeling is="miserable" mood="-10" hours="24"/></thought>)"
+	);
+	ASSERT_TRUE(types.errors.empty()) << ::testing::PrintToString(types.errors);
+	auto&					 thoughts = world.registerSystem<ecs::ThoughtSystem>(types.types, 1U);
+	const ecs::ThoughtHandle held = thoughts.create({.colonist = colonist, .eventType = types.type("slept_on_ground")});
+	mood.cause = {.kind = ecs::MoodCauseKind::Thought, .thought = held.thought};
+	EXPECT_EQ(evaluate("mood_cause is slept_on_ground"), Truth::True);
+	EXPECT_EQ(evaluate("mood_cause is hunger"), Truth::False);
+
+	EXPECT_EQ(evaluate("affinity(human/hoard) > 0"), Truth::Unknown) << "before the roll first sees him";
+	EXPECT_EQ(evaluate("time_below(12, 1)"), Truth::Unknown);
+	ecs::MoodTendencies& tendencies = world.addComponent<ecs::MoodTendencies>(colonist);
+	tendencies.affinities = {{.behavior = {kHoldItTogether}, .affinity = 1.3F}, {.behavior = {kHoard}, .affinity = 2.0F}};
+	tendencies.lastPicked = {kHoldItTogether};
+	tendencies.inARow = 3;
+	EXPECT_EQ(evaluate("affinity(human/hoard) >= 2 and affinity(human/hold_it_together) < 1.5"), Truth::True);
+	EXPECT_EQ(evaluate("in_a_row(human/hold_it_together) == 3 and in_a_row(human/hoard) == 0"), Truth::True);
+
+	tendencies.lastAtOrAbove.fill(time.simulationSeconds());
+	time.skipTime(48.0F * 60.0F);
+	EXPECT_EQ(evaluate("time_below(12, 48)"), Truth::True);
+	EXPECT_EQ(evaluate("time_below(12, 49)"), Truth::False) << "under 12 for 48 game hours, not 49";
+	EXPECT_EQ(evaluate("time_below(9, 1)"), Truth::False) << "mood is not under 9";
+
+	ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(ecs::testing::repoHuman(), "mood.xml"));
+	world.registerSystem<ecs::MoodSystem>(assets::MoodConfig::Get());
+	const ecs::EntityID stranger = world.createEntity();
+	world.addComponent<ecs::NeedsComponent>(stranger, ecs::testing::shippedNeeds());
+	EXPECT_EQ(evaluate("colony_mood > 0"), Truth::Unknown) << "before MoodSystem has run";
+	world.update(0.0F);
+	ASSERT_LT(world.getComponent<ecs::Mood>(colonist)->value, world.getComponent<ecs::Mood>(stranger)->value);
+	EXPECT_EQ(evaluate("colony_mood == mood"), Truth::True) << "the one member's, not the stranger's";
+	assets::MoodConfig::Get().clear();
 }
 
 TEST_F(SimTermsTest, SeekingIsTrueWhileTheNeedIsBelowItsSeekLevel) {
@@ -257,7 +319,7 @@ TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
 	const std::vector<std::string> chainIds{"human/drink",		"human/wash",	  "place_packaged",		 "build",	 "deconstruct", "clear_site",
 											"cut_and_carry_in", "haul_from_pile", "haul_from_container", "carry_in", "craft_at_station"};
 	ConditionVocabulary			   vocabulary;
-	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), chainIds, ecs::testing::shippedEntries().needIds).empty());
+	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), {.chainIds = chainIds, .needIds = ecs::testing::shippedEntries().needIds}).empty());
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
 	ecs::Task&			task = world.addComponent<ecs::Task>(colonist, ecs::Task{});
@@ -436,9 +498,10 @@ TEST_F(SimTermsTest, TraitNamesComeFromTheRegistry) {
 }
 
 TEST_F(SimTermsTest, OpenSetsTakeAnyName) {
-	EXPECT_EQ(evaluate("affinity(made_up_behavior) > 1"), Truth::Unknown);
 	EXPECT_EQ(evaluate("recent_event(self, any_event, 24)"), Truth::Unknown);
-	EXPECT_EQ(evaluate("mood_cause is anything"), Truth::Unknown);
+	// The behaviors and the mood causes are filled by their own definitions, so a name none of them gives fails the load.
+	EXPECT_FALSE(vocabulary.parse("affinity(made_up_behavior) > 1").ok());
+	EXPECT_FALSE(vocabulary.parse("mood_cause is anything").ok());
 	EXPECT_FALSE(vocabulary.parse("trait(self)").ok());
 	EXPECT_FALSE(vocabulary.parse("trait(5)").ok());
 	EXPECT_FALSE(vocabulary.parse("scarcity(gold) is short").ok());
@@ -465,7 +528,7 @@ TEST(SimTermsData, AKindAddedThroughDataWorksWithNear) {
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 
 	ConditionVocabulary vocabulary;
-	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::shippedChainIds(), ecs::testing::shippedEntries().needIds).empty());
+	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::LibraryNames::of(ecs::testing::shippedEntries()).names()).empty());
 
 	ecs::World			world;
 	const ecs::EntityID colonist = world.createEntity();
@@ -482,7 +545,7 @@ TEST_F(SimTermsTest, AMoverKindAddedThroughDataWorksWithNear) {
 	const assets::ConditionConfigLoad load = loadWithMod(R"(<Kind name="deer" mover="Deer"/><Kind name="unicorn" mover="Unicorn"/>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ConditionVocabulary modded;
-	ASSERT_TRUE(buildSimVocabulary(modded, load.config, ecs::testing::shippedTraits(), ecs::testing::shippedChainIds(), ecs::testing::shippedEntries().needIds).empty());
+	ASSERT_TRUE(buildSimVocabulary(modded, load.config, ecs::testing::shippedTraits(), names.names()).empty());
 
 	const ecs::TimeSystem& time = world.registerSystem<ecs::TimeSystem>();
 	memory().rememberDynamicEntity(world.createEntity(), defId("Deer"), {3.0F, 0.0F}, time.simulationSeconds());
@@ -498,11 +561,11 @@ TEST_F(SimTermsTest, AMoverKindAddedThroughDataWorksWithNear) {
 
 TEST(SimTermsData, AModAddsNamesToTheSetsTheConditionsFilesFill) {
 	const assets::ConditionConfigLoad load =
-		loadWithMod(R"(<Symbols name="behavior">hoard</Symbols><Symbols name="resource">wood</Symbols>)");
+		loadWithMod(R"(<Symbols name="event">argument</Symbols><Symbols name="resource">wood</Symbols>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ConditionVocabulary vocabulary;
-	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::shippedChainIds(), ecs::testing::shippedEntries().needIds).empty());
-	const ParseResult result = vocabulary.parse("affinity(hoard) >= 2 or scarcity(wood) is short");
+	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::LibraryNames::of(ecs::testing::shippedEntries()).names()).empty());
+	const ParseResult result = vocabulary.parse("recent_event(self, argument, 24) or scarcity(wood) is short");
 	EXPECT_TRUE(result.ok()) << result.error->describe();
 	EXPECT_FALSE(vocabulary.parse("scarcity(stone) is short").ok());
 }
@@ -512,7 +575,8 @@ TEST(SimTermsData, TaskGroupMistakesAreReportedWhenTheSimBinds) {
 		loadWithMod(R"(<TaskGroup name="busy">haul_from_pile dance</TaskGroup><TaskGroup name="craft_at_station">build</TaskGroup>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ConditionVocabulary			   vocabulary;
-	const std::vector<std::string> errors = buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::shippedChainIds(), ecs::testing::shippedEntries().needIds);
+	const std::vector<std::string> errors =
+		buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::LibraryNames::of(ecs::testing::shippedEntries()).names());
 	const auto					   mentions = [&](const std::string& text) {
 		return std::ranges::any_of(errors, [&](const std::string& error) { return error.find(text) != std::string::npos; });
 	};
