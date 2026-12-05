@@ -1202,7 +1202,13 @@ namespace ecs {
 		uint32_t	held = 0;
 		if (step.item && step.item->kind != assets::ItemArgument::Kind::Capability) {
 			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? goal.item : step.item->defNameId;
-			held = item != 0 ? ecs::availableQuantity(inventory, registry.getDefName(item)) : 0U;
+			const std::string& name = registry.getDefName(item);
+			held = item != 0 ? ecs::availableQuantity(inventory, name) : 0U;
+			// His food and tools are his own until a task carries them toward a root: of the goal's item, only the cargo
+			// the chain was handed counts, so a fetch for a goal is never met by his provisions or equipment.
+			if (step.item->kind == assets::ItemArgument::Kind::Goal && held > 0 && carriedAsOwn(registry.getDefinition(name))) {
+				held = std::min(held, goal.cargo);
+			}
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
 			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
