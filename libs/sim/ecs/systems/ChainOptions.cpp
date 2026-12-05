@@ -1329,26 +1329,11 @@ namespace ecs {
 				workItems.push_back(item);
 			}
 		};
-		for (const uint32_t item : goal.acceptedDefNameIds) {
-			take(item);
-		}
-		// A storage container's category rule takes any item of the category: a carry-in delivers what he carries of it, and a
-		// pickup fetches each remembered item of it, in item id order. A withdraw from another storage container fetches the
-		// items its rules name alone.
-		if (goal.owner != GoalOwner::StorageGoalSystem || goal.acceptedCategory == assets::ItemCategory::None || resolved.withdraws) {
-			return;
-		}
-		const std::size_t named = workItems.size();
-		const auto		  ofCategory = [&](uint32_t item) {
-			   const assets::AssetDefinition* definition = m_registry.getDefinitionById(item);
-			   return definition != nullptr && definition->category == goal.acceptedCategory;
-		};
+		// A carry-in is offered for each item he carries, in item id order, whatever the goal names (a craft's goal names no
+		// item: its station's recipe says what it still needs); the root's need decides whether it wants it.
 		if (carriesIn) {
 			const auto note = [&](const ItemStack& stack) {
-				const uint32_t item = stack.quantity > 0 ? m_registry.getDefNameId(stack.defName) : 0U;
-				if (ofCategory(item)) {
-					take(item);
-				}
+				take(stack.quantity > 0 ? m_registry.getDefNameId(stack.defName) : 0U);
 			};
 			for (const std::optional<ItemStack>& hand : {decision.inventory.leftHand, decision.inventory.rightHand}) {
 				if (hand.has_value()) {
@@ -1358,7 +1343,23 @@ namespace ecs {
 			for (const ItemStack& stack : decision.inventory.items) {
 				note(stack);
 			}
-		} else if (resolved.fetches) {
+			std::ranges::sort(workItems);
+			return;
+		}
+		for (const uint32_t item : goal.acceptedDefNameIds) {
+			take(item);
+		}
+		// A storage container's category rule takes any item of the category: a pickup fetches each remembered item of it, in
+		// item id order. A withdraw from another storage container fetches the items its rules name alone.
+		if (goal.owner != GoalOwner::StorageGoalSystem || goal.acceptedCategory == assets::ItemCategory::None || resolved.withdraws) {
+			return;
+		}
+		const std::size_t named = workItems.size();
+		const auto		  ofCategory = [&](uint32_t item) {
+			   const assets::AssetDefinition* definition = m_registry.getDefinitionById(item);
+			   return definition != nullptr && definition->category == goal.acceptedCategory;
+		};
+		if (resolved.fetches) {
 			for (const uint32_t item : decision.memory.definitionsWith(assets::CapabilityType::Carryable)) {
 				if (ofCategory(item)) {
 					take(item);

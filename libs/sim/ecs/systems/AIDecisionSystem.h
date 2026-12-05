@@ -917,8 +917,9 @@ private:
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
 	std::vector<uint32_t> workItems;
-	/// Into workItems, the items work is offered for toward `goal`: each item it names once, and toward a storage container
-	/// with a category rule, each item of the category he carries (a carry-in, `carriesIn`) or remembers (a pickup).
+	/// Into workItems, the items work is offered for toward `goal`: for a carry-in (`carriesIn`), each item he carries;
+	/// else each item it names once, and toward a storage container with a category rule, each item of the category he
+	/// remembers (a pickup).
 	void collectWorkItems(const ChainDecision& decision, const WorkChains& resolved, bool carriesIn, const GoalTask& goal);
 	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read
 	/// only by chain options: why a start fails (a claim on another step, a step with no target) need not be about that
