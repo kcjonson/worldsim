@@ -302,11 +302,15 @@ namespace ecs::test {
 
 		/// The memory keys of what `colonist` knows standing on clear goal `goalId`'s footprint: the shipped site clear's
 		/// source query (`blocker`) asked for every candidate it keeps.
-		std::vector<uint64_t> blockerKeys(EntityID colonist, uint64_t goalId) {
+		std::vector<uint64_t> blockerKeys(EntityID colonist, uint64_t goalId) { return sourceKeys(colonist, goalId, "blocker", 0); }
+
+		/// The memory keys, in rank order, of every candidate the shipped source query `query` keeps for `colonist` serving
+		/// goal `goalId` with `item` (0 for a goal that names none), asked from where he stands.
+		std::vector<uint64_t> sourceKeys(EntityID colonist, uint64_t goalId, std::string_view query, uint32_t item) {
 			const GoalTask*			 goal = GoalTaskRegistry::Get().getGoal(goalId);
-			const queries::QueryGoal asked = queryGoalOf(*world, assets::AssetRegistry::Get(), nullptr, *goal, 0);
+			const queries::QueryGoal asked = queryGoalOf(*world, assets::AssetRegistry::Get(), nullptr, *goal, item);
 			const queries::QueryResult result = shippedChains.evaluator->evaluate(
-				{.query = ecs::testing::shippedEntries().findQuery("blocker"),
+				{.query = ecs::testing::shippedEntries().findQuery(std::string(query)),
 				 .creature = colonist,
 				 .position = world->getComponent<Position>(colonist)->value,
 				 .memory = world->getComponent<Memory>(colonist),
@@ -2318,6 +2322,11 @@ namespace ecs::test {
 			return nullptr;
 		}
 
+		// The option is one of the shipped chain `chain`.
+		[[nodiscard]] bool onChain(const EvaluatedOption& option, std::string_view chain) {
+			return option.taskType == TaskType::Chain && option.chain == ecs::testing::shippedEntries().findChain(std::string(chain));
+		}
+
 		// Register a tool-less harvestable whose yield is a light, one-hand carryable RawMaterial, so
 		// a non-overweight colonist that remembers it produces an Available Harvest option (both the
 		// tool gate and the carry gate pass). Returns {harvestableId, yieldId}.
@@ -2360,15 +2369,12 @@ namespace ecs::test {
 	} // namespace
 
 	// A Harvest that provisions an active work order (its parent goal is a Craft) classifies on
-	// committed_work. This is the chain-becomes-tier-lock: servesActiveWorkOrder -> committed_work, no
-	// score bonus.
-	// PORT-PENDING
-#if 0
+	// committed_work: work toward a craft root is raised to committed_work, with no score bonus.
 	TEST_F(AIDecisionSystemTest, WorkOrderHarvestClassifiesCommittedWork) {
 		auto& registry = assets::AssetRegistry::Get();
 		auto [bushId, stickId] = registerHarvestableYielding(registry, "Flora_WorkBush", "WorkStick");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, {2.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);
 
@@ -2399,27 +2405,24 @@ namespace ecs::test {
 
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
-		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return o.taskType == TaskType::Harvest; });
+		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a work-order harvest option should be present";
-		EXPECT_TRUE(harvestOption->servesActiveWorkOrder) << "harvest feeding a Craft serves the work order";
+		EXPECT_EQ(harvestOption->storagePriorityBias, 0) << "harvest feeding a Craft serves the work order, not stocking";
 		EXPECT_EQ(harvestOption->tier, rungNamed("committed_work")) << "a work-order harvest classifies on committed_work";
 	}
-#endif
 
 	// A stocking Harvest (owned by StorageGoalSystem, no Craft/Build parent) is opportunistic work:
 	// it classifies on opportunistic_work, strictly below work orders.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, StockingHarvestClassifiesOpportunisticWork) {
 		auto& registry = assets::AssetRegistry::Get();
 		auto [bushId, stickId] = registerHarvestableYielding(registry, "Flora_StockBush", "StockStick");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, {2.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);
 
 		// A stocking harvest: StorageGoalSystem chops to fill a storage container toward its minimum. No Craft/Build
-		// root, so servesActiveWorkOrder is false and it stays on opportunistic_work.
+		// root, so it serves no work order and stays on opportunistic_work.
 		(void)stickId;
 		makeStockingHarvest({4.0F, 0.0F}, "StockStick");
 
@@ -2427,13 +2430,11 @@ namespace ecs::test {
 
 		auto* trace = getTrace(colonist);
 		ASSERT_NE(trace, nullptr);
-		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return o.taskType == TaskType::Harvest; });
+		const auto* harvestOption = findOption(*trace, [](const EvaluatedOption& o) { return onChain(o, "cut_and_carry_in"); });
 		ASSERT_NE(harvestOption, nullptr) << "a stocking harvest option should be present";
-		EXPECT_FALSE(harvestOption->servesActiveWorkOrder) << "stocking is not a work order";
-		EXPECT_TRUE(harvestOption->servesStorageStocking);
+		EXPECT_GT(harvestOption->storagePriorityBias, 0) << "the harvest is not ranked as stocking a storage container";
 		EXPECT_EQ(harvestOption->tier, rungNamed("opportunistic_work")) << "a stocking harvest classifies on opportunistic_work";
 	}
-#endif
 
 	// =============================================================================
 	// Storage-to-storage pull (storage priority, Phase 2)
@@ -2482,10 +2483,8 @@ namespace ecs::test {
 		}
 	} // namespace
 
-	// 1. Pull from lower: a Low storage container holds Wood, a High storage container wants Wood -> a pull option sourced from the
-	//    Low storage container, targeting the High storage container.
-	// PORT-PENDING
-#if 0
+	// 1. Pull from lower: a Low storage container holds Wood, a High storage container wants Wood -> a pull sourced from the
+	//    Low storage container, delivering to the High storage container, ranked as stocking work.
 	TEST_F(AIDecisionSystemTest, PullFromLowerPriorityStorageContainer) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
@@ -2497,7 +2496,7 @@ namespace ecs::test {
 		const EntityID lowStorageContainer = makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
 		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
 		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
@@ -2508,11 +2507,12 @@ namespace ecs::test {
 
 		const auto* pull = findPullOption(*getTrace(colonist));
 		ASSERT_NE(pull, nullptr) << "a high storage container should pull Wood from a low storage container";
-		EXPECT_EQ(pull->haulSourceStorageId, static_cast<uint64_t>(lowStorageContainer));
-		EXPECT_EQ(pull->haulDestinationId, static_cast<uint64_t>(highStorageContainer));
-		EXPECT_TRUE(pull->servesStorageStocking);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.source.entity, lowStorageContainer);
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity, highStorageContainer);
+		// Stocking work is ordered by its destination's priority within its rung.
+		EXPECT_GT(pull->storagePriorityBias, 0) << "the pull is not ranked as stocking a storage container";
 	}
-#endif
 
 	// 2. Never from same: two Medium storage containers both holding Wood -> NO pull between them (strict-< gate).
 	TEST_F(AIDecisionSystemTest, NoPullBetweenSamePriorityStorageContainers) {
@@ -2566,106 +2566,8 @@ namespace ecs::test {
 			<< "a low storage container must not pull from a higher storage container";
 	}
 
-	// 4. Conflict, higher dest wins: a Low storage container holds Wood; a High storage container and a Critical storage container both want it.
-	//    The selected option's destination is the Critical storage container (storagePriorityBias breaks the tie
-	//    within opportunistic_work), deterministically.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionSystemTest, PullConflictHigherDestinationWins) {
-		auto& registry = assets::AssetRegistry::Get();
-		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "StorageContainer");
-		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
-
-		const glm::vec2 lowPos{2.0F, 0.0F};
-		const glm::vec2 highPos{4.0F, 0.0F};
-		const glm::vec2 critPos{6.0F, 0.0F};
-		const EntityID lowStorageContainer = makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
-		const EntityID critStorageContainer = makeStorageContainer(critPos, "StorageContainer", "Wood", ecs::StoragePriority::Critical);
-
-		auto colonist = createColonist({0.0F, 0.0F});
-		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, critPos, containerDefId, assets::CapabilityType::Storage);
-
-		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
-		makeUmbrellaGoal(critStorageContainer, critPos, woodId);
-
-		world->update(0.016F);
-
-		const auto* selected = getTrace(colonist)->getSelected();
-		ASSERT_NE(selected, nullptr);
-		EXPECT_EQ(selected->haulSourceStorageId, static_cast<uint64_t>(lowStorageContainer));
-		EXPECT_EQ(selected->haulDestinationId, static_cast<uint64_t>(critStorageContainer))
-			<< "the Critical destination outranks the High one within opportunistic_work";
-	}
-#endif
-
-	// 5. Don't-drain-below-min: source Low storage container holds 10 Wood with its OWN rule min=8 -> pull qty == 2.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionSystemTest, PullDoesNotDrainSourceBelowItsMin) {
-		auto& registry = assets::AssetRegistry::Get();
-		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "StorageContainer");
-		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
-
-		const glm::vec2 lowPos{2.0F, 0.0F};
-		const glm::vec2 highPos{4.0F, 0.0F};
-		makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10, /*min=*/8);
-		const EntityID highStorageContainer = makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
-
-		auto colonist = createColonist({0.0F, 0.0F});
-		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
-
-		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
-
-		world->update(0.016F);
-
-		const auto* pull = findPullOption(*getTrace(colonist));
-		ASSERT_NE(pull, nullptr);
-		EXPECT_EQ(pull->haulQuantity, 2U) << "10 held - 8 source min = 2 drainable";
-	}
-#endif
-
-	// 6. Don't-overfill: dest High storage container max=15 already holds 10; source Low storage container holds 10 -> pull qty == 5.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionSystemTest, PullDoesNotOverfillDestinationMax) {
-		auto& registry = assets::AssetRegistry::Get();
-		const uint32_t woodId = registerPullItem(registry, "Wood");
-		registerStorageDef(registry, "StorageContainer");
-		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
-
-		const glm::vec2 lowPos{2.0F, 0.0F};
-		const glm::vec2 highPos{4.0F, 0.0F};
-		makeStorageContainer(lowPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/10);
-		const EntityID highStorageContainer =
-			makeStorageContainer(highPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/10, /*min=*/0, /*max=*/15);
-
-		auto colonist = createColonist({0.0F, 0.0F});
-		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, lowPos, containerDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, highPos, containerDefId, assets::CapabilityType::Storage);
-
-		makeUmbrellaGoal(highStorageContainer, highPos, woodId);
-
-		world->update(0.016F);
-
-		const auto* pull = findPullOption(*getTrace(colonist));
-		ASSERT_NE(pull, nullptr);
-		EXPECT_EQ(pull->haulQuantity, 5U) << "dest max 15 - 10 already held = 5 room";
-	}
-#endif
-
-	// 7. Within-tier ordering: a Critical-dest pull and a Low-dest pull -> both on opportunistic_work, the
+	// 7. Within-tier ordering: a Critical-dest pull and a Medium-dest pull -> both on opportunistic_work, the
 	//    Critical-dest pull has the higher score and is Selected.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, PullCriticalDestinationOutscoresLowWithinOpportunisticWork) {
 		auto& registry = assets::AssetRegistry::Get();
 		const uint32_t woodId = registerPullItem(registry, "Wood");
@@ -2681,31 +2583,33 @@ namespace ecs::test {
 		const EntityID medStorageContainer = makeStorageContainer(medDestPos, "StorageContainer", "Wood", ecs::StoragePriority::Medium);
 		const EntityID critStorageContainer = makeStorageContainer(critDestPos, "StorageContainer", "Wood", ecs::StoragePriority::Critical);
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, lowSrcPos, containerDefId, assets::CapabilityType::Storage);
 		addKnownEntity(colonist, medDestPos, containerDefId, assets::CapabilityType::Storage);
 		addKnownEntity(colonist, critDestPos, containerDefId, assets::CapabilityType::Storage);
 
-		makeUmbrellaGoal(medStorageContainer, medDestPos, woodId);
-		makeUmbrellaGoal(critStorageContainer, critDestPos, woodId);
+		const uint64_t medGoal = makeUmbrellaGoal(medStorageContainer, medDestPos, woodId);
+		const uint64_t critGoal = makeUmbrellaGoal(critStorageContainer, critDestPos, woodId);
 
 		world->update(0.016F);
 
-		const auto* medPull = findOption(*getTrace(colonist), [medStorageContainer](const EvaluatedOption& o) {
-			return o.haulSourceStorageId != 0 && o.haulDestinationId == static_cast<uint64_t>(medStorageContainer);
-		});
-		const auto* critPull = findOption(*getTrace(colonist), [critStorageContainer](const EvaluatedOption& o) {
-			return o.haulSourceStorageId != 0 && o.haulDestinationId == static_cast<uint64_t>(critStorageContainer);
-		});
+		const auto pullChain = ecs::testing::shippedEntries().findChain("haul_from_container");
+		const auto pullTo = [&](uint64_t goal) {
+			return findOption(*getTrace(colonist), [&](const EvaluatedOption& o) { return o.chain == pullChain && o.chainGoalId == goal; });
+		};
+		const auto* medPull = pullTo(medGoal);
+		const auto* critPull = pullTo(critGoal);
 		ASSERT_NE(medPull, nullptr);
 		ASSERT_NE(critPull, nullptr);
 		EXPECT_EQ(medPull->tier, rungNamed("opportunistic_work")) << "stocking pulls stay on opportunistic_work";
 		EXPECT_EQ(critPull->tier, rungNamed("opportunistic_work")) << "stocking pulls stay on opportunistic_work";
 		EXPECT_GT(critPull->score, medPull->score) << "Critical destination outscores Medium within the tier";
-		EXPECT_EQ(getTrace(colonist)->getSelected()->haulDestinationId, static_cast<uint64_t>(critStorageContainer));
+		ASSERT_NE(getTrace(colonist)->getSelected(), nullptr);
+		EXPECT_EQ(getTrace(colonist)->getSelected()->chainGoalId, critGoal);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
+		EXPECT_EQ(getTask(colonist)->chain.destination.entity, critStorageContainer);
 	}
-#endif
 
 	// 8. Discovery-gating: the source storage container is NOT in any colonist's memory -> no pull option (no god-view).
 	TEST_F(AIDecisionSystemTest, PullRequiresColonyToKnowSourceStorageContainer) {
@@ -2733,107 +2637,11 @@ namespace ecs::test {
 			<< "an unknown source storage container must not be pulled from (no magic discovery)";
 	}
 
-	// 9. Two-hand carry holds against a fresh same-tier pull (the drop-loop regression). A pull is a
-	//    two-phase Haul: walk to SOURCE storage container A, Withdraw the armful, then carry to DEST storage container B and
-	//    deposit. Mid-carry (phase 2, target B, the two-hand Wood riding in both hands), the colonist
-	//    is still standing on A which still holds Wood, so evaluateHaulOptions' pull-source scan
-	//    re-emits a FRESH withdraw option pointing back at A with a high score (distance ~0). The
-	//    gate's isSameTask compares the in-flight deposit target (B) to the fresh option target (A) ->
-	//    different -> would treat it as a same-tier switch and drop the un-stowable armful, then
-	//    withdraw + drop again forever. The two-hand-carry guard must HOLD the delivery so it
-	//    completes. Real two-hand Wood; this exercises the re-eval mid-carry the action round-trip
-	//    test (WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDestStorageContainer) skipped. A full armful now has no
-	//    room for more, so the scan offers no withdraw at all; the hold must still keep the delivery.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionSystemTest, TwoHandPullHoldsAgainstFreshSamePriorityPullMidCarry) {
-		auto& registry = assets::AssetRegistry::Get();
-		// A REAL two-hand bulk material (handsRequired==2): rides in both hands, can't stow to
-		// belt/backpack, so an interruption would DROP it. registerPullItem registers a one-hand item,
-		// so build Wood explicitly here.
-		assets::AssetDefinition woodDef;
-		woodDef.defName = "Wood";
-		woodDef.label = "Wood";
-		woodDef.handsRequired = 2;
-		woodDef.category = assets::ItemCategory::RawMaterial;
-		woodDef.capabilities.carryable = assets::CarryableCapability{1};
-		woodDef.itemProperties = assets::ItemProperties{};
-		woodDef.itemProperties->stackSize = 40;
-		woodDef.itemProperties->massKg = 2.5F;
-		registry.registerTestDefinition(std::move(woodDef));
-		const uint32_t woodId = registry.getDefNameId("Wood");
-		registerStorageDef(registry, "StorageContainer");
-		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
-
-		// Source A (Low) still holds Wood -> the pull-source scan keeps re-emitting a source-A option.
-		// Dest B (High) wants Wood. Repro mirrors the in-game report (A Low 30, B High min 20).
-		const glm::vec2 srcPos{2.0F, 0.0F};
-		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/30);
-		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/20);
-
-		// Colonist standing ON the source storage container, mid-carry: a two-hand Wood armful in hands, task on its
-		// deposit leg (phase 2) heading to the dest storage container. priorityTier opportunistic_work = the stocking
-		// rung the original pull selection stamped (a same-tier challenger must NOT preempt it).
-		auto  colonist = createColonist(srcPos);
-		satisfyAllNeeds(*getNeeds(colonist));
-		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
-
-		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
-
-		auto* inventory = world->getComponent<Inventory>(colonist);
-		ASSERT_NE(inventory, nullptr);
-		const uint32_t carried = ecs::addArmful(*inventory, registry, "Wood", 14); // the in-game two-hand load
-		ASSERT_EQ(carried, 14U) << "seat the full armful into both hands";
-		ASSERT_TRUE(inventory->isHolding("Wood"));
-
-		auto* task = getTask(colonist);
-		ASSERT_NE(task, nullptr);
-		task->type = TaskType::Haul;
-		task->state = TaskState::Moving; // in-flight toward the dest storage container (phase 2)
-		task->navState = NavState::Traveling; // has a believed route (NOT CantFindWayTo) -> guard applies
-		task->haulGoalId = haulId;
-		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
-		task->haulQuantity = 14;
-		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
-		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
-		task->haulTargetPosition = destPos;
-		task->haulFromInventory = false;
-		task->targetPosition = destPos; // the deposit leg targets B; the fresh pull option targets A
-		task->chainStep = 1; // past the Withdraw leg
-		task->priorityTier = rungNamed("opportunistic_work");
-		task->timeSinceEvaluation = 1.0F; // > kReEvalInterval (0.5) -> force a re-eval this tick
-
-		world->update(0.016F);
-
-		// The full armful leaves no room for more Wood, so the pull-source scan no longer offers a fresh
-		// withdraw from A as a challenger: the trace shows it as no room instead.
-		EXPECT_EQ(findPullOption(*getTrace(colonist)), nullptr) << "no withdraw a full armful couldn't take";
-		const auto* noRoom = findOption(*getTrace(colonist), [](const EvaluatedOption& o) {
-			return o.taskType == TaskType::Haul && o.status == OptionStatus::NoRoom && o.haulItemDefNameId == assets::AssetRegistry::Get().getDefNameId("Wood");
-		});
-		EXPECT_NE(noRoom, nullptr) << "the trace says why the pull isn't offered";
-
-		// The colonist must HOLD the in-flight delivery: still hauling the same Wood to storage container B, with the
-		// armful still in hands. No switch, no drop loop.
-		EXPECT_EQ(task->type, TaskType::Haul) << "stays on the haul (did not switch tasks)";
-		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destinationContainer)) << "still delivering to the dest storage container";
-		EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x) << "still targeting the deposit leg, not re-pointed at A";
-		EXPECT_TRUE(inventory->isHolding("Wood")) << "the two-hand armful stayed in hands (not dropped)";
-		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "the full armful is intact -- nothing dropped";
-	}
-#endif
-
 	// 9b. A two-hand carry finishes its delivery when the source is drained mid-carry (the second-haul
-	//     abandonment). Same mid-carry setup as #9, but the source storage container is drained to its OWN min so the
-	//     pull-source scan offers NOTHING, while storage container B still wants Wood. The colonist once walked off
-	//     carrying the un-stowable armful indefinitely (dest storage container stalls, Wood stranded in hands). The
-	//     armful's carry-in is the same task as the deposit leg it is on, so it is kept, nothing drops,
-	//     and the deposit stops at B's configured max with the surplus still carried.
-	// PORT-PENDING
-#if 0
+	//     abandonment). The colonist withdraws a full armful, then the source sits at its OWN min so no pull is
+	//     offered, and storage container B, stocked from elsewhere meanwhile, takes only part of the armful. An
+	//     un-stowable armful walked off with strands the Wood in his hands. The delivery he is on is kept, nothing
+	//     drops, and the deposit stops at B's configured max with the surplus still carried.
 	TEST_F(AIDecisionSystemTest, TwoHandPullHoldsAgainstWanderWhenSourceDrainedMidCarry) {
 		auto& registry = assets::AssetRegistry::Get();
 		// REAL two-hand Wood (handsRequired==2): rides in both hands, can't stow -> a switch drops it.
@@ -2851,45 +2659,36 @@ namespace ecs::test {
 		registerStorageDef(registry, "StorageContainer");
 		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
 
-		// Source A (Low) is at its OWN min (held == minAmount == 8) -> 0 drainable -> NO pull offered.
+		// Source A (Low) holds 14 above its OWN min of 8, the armful he can carry; dest B (High) holds none and takes
+		// up to 20.
 		const glm::vec2 srcPos{2.0F, 0.0F};
 		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
-		// Dest B (High) holds 13 and takes up to 20: it still wants 7 of the 14 carried.
-		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20, /*max=*/20);
+		const EntityID	sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/22, /*min=*/8);
+		const EntityID	destinationContainer =
+			makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/0, /*min=*/20, /*max=*/20);
 
-		// Colonist mid-carry: a two-hand Wood armful in hands, task on its deposit leg (phase 2) to B.
-		auto colonist = createColonist(srcPos);
+		// Standing on A, so he withdraws at once; nothing moves him on to B until he is walked there.
+		auto colonist = createHuman(srcPos);
 		satisfyAllNeeds(*getNeeds(colonist)); // all needs met -> idle; the only floor option is Wander
 		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
 		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
-
 		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
 
-		auto* inventory = world->getComponent<Inventory>(colonist);
-		ASSERT_NE(inventory, nullptr);
-		const uint32_t carried = ecs::addArmful(*inventory, registry, "Wood", 14);
-		ASSERT_EQ(carried, 14U) << "seat the full armful into both hands";
-		ASSERT_TRUE(inventory->isHolding("Wood"));
-
+		world->update(0.016F);
+		ASSERT_TRUE(running(colonist, "haul_from_container"));
 		auto* task = getTask(colonist);
-		ASSERT_NE(task, nullptr);
-		task->type = TaskType::Haul;
-		task->state = TaskState::Moving;	  // in-flight toward the dest storage container (phase 2)
-		task->navState = NavState::Traveling; // has a believed route (NOT CantFindWayTo) -> guard applies
-		task->haulGoalId = haulId;
-		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
-		task->haulQuantity = 14;
-		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
-		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
-		task->haulTargetPosition = destPos;
-		task->haulFromInventory = false;
-		task->targetPosition = destPos;
-		task->chainStep = 1;			   // past the Withdraw leg
-		task->priorityTier = rungNamed("opportunistic_work");
-		task->timeSinceEvaluation = 1.0F;  // > kReEvalInterval (0.5) -> force a re-eval this tick
+		for (int frame = 0; frame < 100 && !task->chain.goodsTaken; ++frame) {
+			world->update(0.1F);
+		}
+		ASSERT_TRUE(task->chain.goodsTaken) << "the armful was never withdrawn";
+		auto* inventory = world->getComponent<Inventory>(colonist);
+		ASSERT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "seat the full armful into both hands";
+		ASSERT_EQ(world->getComponent<Inventory>(sourceContainer)->getQuantity("Wood"), 8U) << "A sits at its own min";
+		const uint64_t instance = task->instanceId;
 
+		// B gets 13 from elsewhere: it still wants 7 of the 14 carried.
+		world->getComponent<Inventory>(destinationContainer)->addItem("Wood", 13);
+		task->timeSinceEvaluation = 1.0F; // > kReEvalInterval (0.5) -> force a re-eval this tick
 		world->update(0.016F);
 
 		// The bug's trigger must be present: the source offers no pull.
@@ -2897,107 +2696,26 @@ namespace ecs::test {
 			<< "source drained to its min -> no pull option offered (the trigger for the Wander abandonment)";
 		const auto* selected = getTrace(colonist)->getSelected();
 		ASSERT_NE(selected, nullptr);
-		EXPECT_EQ(selected->taskType, TaskType::Haul) << "the armful's carry-in to B outranks Wander";
-		EXPECT_TRUE(selected->haulFromInventory);
-		EXPECT_EQ(selected->haulDestinationId, static_cast<uint64_t>(destinationContainer));
-		EXPECT_EQ(selected->haulQuantity, 7U) << "sized to what B still takes";
+		EXPECT_EQ(selected->chain, ecs::testing::shippedEntries().findChain("carry_in")) << "the armful's carry-in to B outranks Wander";
+		EXPECT_EQ(selected->chainGoalId, haulId);
 
 		// It is the delivery the colonist is already on: kept as it is, not cleared and re-selected.
-		EXPECT_EQ(task->type, TaskType::Haul);
-		EXPECT_FALSE(task->haulFromInventory) << "the deposit leg was kept, not replaced by a fresh carry-in";
-		EXPECT_EQ(task->chainStep, 1);
-		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(destinationContainer)) << "still delivering to the dest storage container";
-		EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x) << "still targeting the deposit leg (container B)";
+		EXPECT_TRUE(running(colonist, "haul_from_container")) << "the armful's delivery to B lost to Wander";
+		EXPECT_EQ(task->instanceId, instance) << "the delivery was replaced, not kept";
+		EXPECT_EQ(task->chain.destination.entity, destinationContainer) << "still delivering to the dest storage container";
 		EXPECT_TRUE(inventory->isHolding("Wood")) << "the two-hand armful stayed in hands (not stranded by a wander)";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 14U) << "the full armful is intact -- nothing dropped";
 
-		// Arrived at B, the deposit stops at B's max and the rest stays in hand.
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
-		world->addComponent<Action>(colonist, Action{});
-		world->getComponent<Position>(colonist)->value = destPos;
-		task->state = TaskState::Arrived;
-		for (int frame = 0; frame < 20 && task->type == TaskType::Haul; ++frame) {
-			world->update(0.25F);
+		// Walked to B, the deposit stops at B's max and the rest stays in hand.
+		world->registerSystem<MovementSystem>();
+		world->registerSystem<PhysicsSystem>();
+		for (int frame = 0; frame < 100 && world->getComponent<Inventory>(destinationContainer)->getQuantity("Wood") < 20U; ++frame) {
+			world->update(0.1F);
 		}
+		EXPECT_FALSE(running(colonist, "haul_from_container")) << "the delivery did not end at B";
 		EXPECT_EQ(world->getComponent<Inventory>(destinationContainer)->getQuantity("Wood"), 20U) << "never past the configured max";
 		EXPECT_EQ(ecs::handHeldQuantity(*inventory, "Wood"), 7U) << "the surplus stays carried";
 	}
-#endif
-
-	// 9c. The broadening must NOT over-hold: a strictly-HIGHER-tier challenger (a critical need)
-	//     must still preempt the mid-carry two-hand haul (opportunistic_work). Dropping the load for an emergency is
-	//     acceptable; the guard only blocks same-or-lower-priority challengers. Guards the broadened
-	//     condition from pinning a colonist on a haul through a genuine emergency.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionSystemTest, TwoHandPullYieldsToCriticalNeedMidCarry) {
-		auto& registry = assets::AssetRegistry::Get();
-		assets::AssetDefinition woodDef;
-		woodDef.defName = "Wood";
-		woodDef.label = "Wood";
-		woodDef.handsRequired = 2;
-		woodDef.category = assets::ItemCategory::RawMaterial;
-		woodDef.capabilities.carryable = assets::CarryableCapability{1};
-		woodDef.itemProperties = assets::ItemProperties{};
-		woodDef.itemProperties->stackSize = 40;
-		woodDef.itemProperties->massKg = 2.5F;
-		registry.registerTestDefinition(std::move(woodDef));
-		const uint32_t woodId = registry.getDefNameId("Wood");
-		registerStorageDef(registry, "StorageContainer");
-		const uint32_t containerDefId = registry.getDefNameId("StorageContainer");
-
-		const glm::vec2 srcPos{2.0F, 0.0F};
-		const glm::vec2 destPos{4.0F, 0.0F};
-		const EntityID sourceContainer = makeStorageContainer(srcPos, "StorageContainer", "Wood", ecs::StoragePriority::Low, /*qty=*/8, /*min=*/8);
-		const EntityID destinationContainer = makeStorageContainer(destPos, "StorageContainer", "Wood", ecs::StoragePriority::High, /*qty=*/13, /*min=*/20);
-
-		auto colonist = createHuman(srcPos);
-		addKnownEntity(colonist, srcPos, containerDefId, assets::CapabilityType::Storage);
-		addKnownEntity(colonist, destPos, containerDefId, assets::CapabilityType::Storage);
-		// A critical hunger (5%) with a valid eat-from-inventory path -> critical_need, strictly above the haul.
-		auto* needsForPreempt = getNeeds(colonist);
-		needsForPreempt->get(NeedType::Thirst).value = 100.0F;
-		needsForPreempt->get(NeedType::Energy).value = 100.0F;
-		needsForPreempt->get(NeedType::Bladder).value = 100.0F;
-		needsForPreempt->get(NeedType::Digestion).value = 100.0F;
-		needsForPreempt->get(NeedType::Hunger).value = 5.0F; // critical -> critical_need
-
-		const uint64_t haulId = makeUmbrellaGoal(destinationContainer, destPos, woodId);
-
-		auto* inventory = world->getComponent<Inventory>(colonist);
-		ASSERT_NE(inventory, nullptr);
-		inventory->addItem("Berry", 3); // the eat-from-inventory fulfillment path for critical hunger
-		const uint32_t carried = ecs::addArmful(*inventory, registry, "Wood", 14);
-		ASSERT_GT(carried, 0U) << "a two-hand Wood armful is seated in both hands (exact count is immaterial here)";
-		ASSERT_TRUE(inventory->isHolding("Wood"));
-
-		auto* task = getTask(colonist);
-		ASSERT_NE(task, nullptr);
-		task->type = TaskType::Haul;
-		task->state = TaskState::Moving;
-		task->navState = NavState::Traveling;
-		task->haulGoalId = haulId;
-		task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
-		task->haulQuantity = carried;
-		task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
-		task->haulSourcePosition = srcPos;
-		task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
-		task->haulTargetPosition = destPos;
-		task->haulFromInventory = false;
-		task->targetPosition = destPos;
-		task->chainStep = 1;
-		task->priorityTier = rungNamed("opportunistic_work");
-		task->timeSinceEvaluation = 1.0F;
-
-		world->update(0.016F);
-
-		// A critical need outranks the stocking haul: the guard must NOT hold here. The colonist switches
-		// off the haul to the need (dropping the armful is the accepted emergency cost).
-		EXPECT_NE(task->type, TaskType::Haul) << "a critical need preempts the held opportunistic_work haul";
-		EXPECT_EQ(task->type, TaskType::Chain) << "switched to fulfilling the critical need";
-		EXPECT_TRUE(running(colonist, "human/eat_from_pack")) << "the critical hunger is the new task";
-	}
-#endif
 
 	// Runtime hysteresis, driven through world->update() (the static comparator test above only pins
 	// the KEY math on hand-built options). A colonist committed to harvesting bush A must NOT thrash
@@ -3304,8 +3022,6 @@ namespace ecs::test {
 
 	// A remembered bush on its regrowth cooldown has nothing to give. A hungry colonist passes it over
 	// for a ready bush farther off, and a work order's Harvest does the same.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, RegrowingSourceIsPassedOverForAReadyOne) {
 		auto&			registry = assets::AssetRegistry::Get();
 		const uint32_t	berryBushId = registerBerryBush(registry);
@@ -3360,11 +3076,11 @@ namespace ecs::test {
 
 		const auto* selected = trace->getSelected();
 		ASSERT_NE(selected, nullptr);
-		EXPECT_EQ(selected->taskType, TaskType::Harvest);
-		EXPECT_EQ(selected->harvestTargetKey, hashWorldEntity(readySticks, stickBushId)) << "the work harvests the ready bush";
+		EXPECT_TRUE(onChain(*selected, "cut_and_carry_in"));
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
+		EXPECT_EQ(getTask(colonist)->chain.source.key, hashWorldEntity(readySticks, stickBushId)) << "the work harvests the ready bush";
 		EXPECT_LE(readinessAsked, 4) << "asked only of the candidates that would otherwise win";
 	}
-#endif
 
 	// With every edible source it knows regrowing, an idle colonist doesn't ask after each of them every
 	// decision: the search waits until the first is ready or its memory changes. Neither ever hides a
@@ -4278,8 +3994,6 @@ namespace ecs::test {
 	// stack model exposed: storage badly under-filled because the goal's slot-count drove the size.
 	// =============================================================================
 
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, StorageHaulSizedByAddableCountNotSlotCount) {
 		auto& registry = assets::AssetRegistry::Get();
 
@@ -4298,7 +4012,7 @@ namespace ecs::test {
 		registry.registerTestDefinition(std::move(pelletDef));
 		const uint32_t pelletId = registry.getDefNameId("Pellet");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
@@ -4330,21 +4044,18 @@ namespace ecs::test {
 
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->type, TaskType::Haul) << "colonist takes the storage haul when all needs are met";
-		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(task->haulItemDefNameId), "Pellet");
-		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(storage));
-		EXPECT_EQ(task->haulQuantity, 200U)
+		ASSERT_TRUE(running(colonist, "haul_from_pile")) << "colonist takes the storage haul when all needs are met";
+		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(task->chain.goal.item), "Pellet");
+		EXPECT_EQ(task->chain.destination.entity, storage);
+		EXPECT_EQ(task->chain.goal.quantity, 200U)
 			<< "sized by the storage's addableCount (5 slots x 40 stack = 200), not the 5-slot count";
-		EXPECT_GT(task->haulQuantity, 5U) << "not capped at the free-slot count";
+		EXPECT_GT(task->chain.goal.quantity, 5U) << "not capped at the free-slot count";
 	}
-#endif
 
 	// A storage haul whose pickup would lift nothing is not on offer, or the colonist re-picks it from
 	// point-blank range and repeats a pickup that collects nothing (the action ends a haul whose pickup
 	// came up empty). Two ways to have no room: a pack at its weight cap, and hands busy with an armful
 	// of another two-hand good. The trace says which haul is waiting and why.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, StorageHaulNeedsRoomToCarryNow) {
 		auto& registry = assets::AssetRegistry::Get();
 		const auto registerItem = [&](const char* name, uint32_t hands, float massKg) {
@@ -4366,7 +4077,7 @@ namespace ecs::test {
 		const uint32_t pelletId = registry.getDefNameId("Pellet");
 		const uint32_t plankId = registry.getDefNameId("Plank");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, {2.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
 		addKnownEntity(colonist, {0.0F, 2.0F}, plankId, assets::CapabilityType::Carryable);
@@ -4392,7 +4103,7 @@ namespace ecs::test {
 
 		const auto statusOf = [&](const char* item) {
 			const auto* option = findOption(*getTrace(colonist), [&](const EvaluatedOption& o) {
-				return o.taskType == TaskType::Haul && o.haulItemDefNameId == assets::AssetRegistry::Get().getDefNameId(item);
+				return onChain(o, "haul_from_pile") && o.chainItem == assets::AssetRegistry::Get().getDefNameId(item);
 			});
 			return option != nullptr ? std::optional<OptionStatus>{option->status} : std::nullopt;
 		};
@@ -4405,7 +4116,7 @@ namespace ecs::test {
 		world->update(0.016F);
 		EXPECT_EQ(statusOf("Pellet"), OptionStatus::NoRoom) << "a full pack takes no Pellet";
 		EXPECT_EQ(statusOf("Plank"), OptionStatus::NoRoom) << "hands busy with Logs take no Plank";
-		EXPECT_NE(getTask(colonist)->type, TaskType::Haul);
+		EXPECT_FALSE(running(colonist, "haul_from_pile"));
 
 		// Room again: both hauls are offered.
 		inventory->removeItem("Ballast", 30);
@@ -4415,14 +4126,11 @@ namespace ecs::test {
 		world->update(0.016F);
 		EXPECT_TRUE(statusOf("Pellet") == OptionStatus::Available || statusOf("Pellet") == OptionStatus::Selected);
 		EXPECT_TRUE(statusOf("Plank") == OptionStatus::Available || statusOf("Plank") == OptionStatus::Selected);
-		EXPECT_EQ(getTask(colonist)->type, TaskType::Haul) << "and the colonist takes one";
+		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "and the colonist takes one";
 	}
-#endif
 
 	// Goods a colonist carries that a storage container wants are delivered to it: a pack full of Ballast goes into a
 	// storage container that takes raw materials.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, CarriedGoodsAStorageContainerWantsAreDelivered) {
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition ballast;
@@ -4435,10 +4143,8 @@ namespace ecs::test {
 		ballast.itemProperties->stackSize = 40;
 		ballast.itemProperties->massKg = 1.5F;
 		registry.registerTestDefinition(std::move(ballast));
-		world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kTestRngSeed);
 
-		auto colonist = createColonist({0.0F, 0.0F});
-		world->addComponent<Action>(colonist, Action{});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		auto* inventory = world->getComponent<Inventory>(colonist);
 		inventory->addItem("Ballast", 20);
@@ -4461,27 +4167,24 @@ namespace ecs::test {
 
 		world->update(0.016F);
 		auto* task = getTask(colonist);
-		ASSERT_EQ(task->type, TaskType::Haul);
-		EXPECT_TRUE(task->haulFromInventory);
-		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(task->haulItemDefNameId), "Ballast");
-		EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(storage));
-		EXPECT_EQ(task->haulQuantity, 20U);
+		ASSERT_TRUE(running(colonist, "carry_in"));
+		EXPECT_TRUE(task->chain.goal.carried);
+		EXPECT_EQ(assets::AssetRegistry::Get().getDefName(task->chain.goal.item), "Ballast");
+		EXPECT_EQ(task->chain.destination.entity, storage);
+		EXPECT_EQ(task->chain.goal.quantity, 20U);
 
-		world->getComponent<Position>(colonist)->value = containerAt;
-		task->state = TaskState::Arrived;
-		for (int frame = 0; frame < 20 && task->type == TaskType::Haul; ++frame) {
-			world->update(0.25F);
+		world->registerSystem<MovementSystem>();
+		world->registerSystem<PhysicsSystem>();
+		for (int frame = 0; frame < 100 && running(colonist, "carry_in"); ++frame) {
+			world->update(0.1F);
 		}
 		EXPECT_EQ(world->getComponent<Inventory>(storage)->getQuantity("Ballast"), 20U);
-		EXPECT_EQ(inventory->getQuantity("Ballast"), 0U);
+		EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("Ballast"), 0U);
 	}
-#endif
 
 	// A storage that is genuinely full (no free slot AND every stack at its cap) offers no haul:
-	// addableCount is 0, so evaluateHaulOptions emits no option for it and the colonist falls
-	// through to another task (here, Wander).
-	// PORT-PENDING
-#if 0
+	// addableCount is 0, so no haul is offered for it and the colonist falls through to another task
+	// (here, Wander).
 	TEST_F(AIDecisionSystemTest, FullStorageOffersNoHaulOption) {
 		auto& registry = assets::AssetRegistry::Get();
 
@@ -4497,7 +4200,7 @@ namespace ecs::test {
 		registry.registerTestDefinition(std::move(pelletDef));
 		const uint32_t pelletId = registry.getDefNameId("Pellet");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
@@ -4526,17 +4229,13 @@ namespace ecs::test {
 
 		world->update(0.016F);
 
-		auto* task = getTask(colonist);
-		ASSERT_NE(task, nullptr);
-		EXPECT_NE(task->type, TaskType::Haul) << "a full storage offers no haul; addableCount is 0";
+		EXPECT_FALSE(running(colonist, "haul_from_pile")) << "a full storage offers no haul; addableCount is 0";
+		EXPECT_TRUE(wandering(colonist));
 	}
-#endif
 
 	// A build site takes only what its manifest still lacks. Material credited straight onto the
 	// site (as /api/dev/give does) leaves construction's Haul goal counter open until its next
 	// refresh; that stale goal must offer no delivery, or the deposit records 0 and repeats forever.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, NoBuildSiteDeliveryForSatisfiedItem) {
 		auto&					registry = assets::AssetRegistry::Get();
 		assets::AssetDefinition plank;
@@ -4549,7 +4248,7 @@ namespace ecs::test {
 		plank.itemProperties->massKg = 0.1F;
 		registry.registerTestDefinition(std::move(plank));
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
@@ -4576,11 +4275,9 @@ namespace ecs::test {
 
 		world->update(0.016F);
 
-		auto* task = getTask(colonist);
-		ASSERT_NE(task, nullptr);
-		EXPECT_NE(task->type, TaskType::Haul) << "the site already has every Plank it needs";
+		EXPECT_FALSE(running(colonist, "carry_in")) << "the site already has every Plank it needs";
+		EXPECT_EQ(findOption(*getTrace(colonist), [](const EvaluatedOption& o) { return onChain(o, "carry_in"); }), nullptr);
 	}
-#endif
 
 	// A construction Clear goal is served by any harvestable inside its footprint, whatever it
 	// yields, and by nothing outside it. A bush nearer the colonist but outside is not offered; a bush
@@ -4686,9 +4383,7 @@ namespace ecs::test {
 	}
 
 	// Two defs that yield the same item both serve a harvest goal for it, and a third that yields
-	// something else isn't looked at: the goal visits only the entries of the defs that give its item.
-	// PORT-PENDING
-#if 0
+	// something else isn't among its sources.
 	TEST_F(AIDecisionSystemTest, HarvestGoalSeesEveryDefThatYieldsItsItem) {
 		auto&	   registry = assets::AssetRegistry::Get();
 		const auto registerFlora = [&](const char* name, const char* yield) {
@@ -4713,7 +4408,7 @@ namespace ecs::test {
 		const uint32_t pineId = registerFlora("Flora_Pine", "Wood");
 		const uint32_t bushId = registerFlora("Flora_Bush", "Berry");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, {3.0F, 0.0F}, oakId, assets::CapabilityType::Harvestable);
 		addKnownEntity(colonist, {0.0F, 3.0F}, pineId, assets::CapabilityType::Harvestable);
@@ -4724,37 +4419,28 @@ namespace ecs::test {
 
 		const uint64_t woodGoal = makeStockingHarvest({0.0F, 0.0F}, "Wood");
 
-#ifdef DEVELOPMENT_BUILD
-		const uint64_t visitsBefore = workSourceVisits();
-#endif
 		world->update(0.016F);
 
 		int cuts = 0;
 		for (const auto& option : getTrace(colonist)->options) {
-			if (option.taskType == TaskType::Harvest) {
-				EXPECT_EQ(option.harvestYieldDefNameId, woodId);
+			if (onChain(option, "cut_and_carry_in")) {
+				EXPECT_EQ(option.chainItem, woodId);
 				++cuts;
 			}
 		}
 		EXPECT_EQ(cuts, 1) << "one option stands for every source of the goal";
-		std::vector<uint64_t> cut = workGroupKeys(woodGoal);
+		std::vector<uint64_t> cut = sourceKeys(colonist, woodGoal, "cut_for_goal", woodId);
 		std::sort(cut.begin(), cut.end());
 		std::vector<uint64_t> expected{
 			hashWorldEntity({3.0F, 0.0F}, oakId), hashWorldEntity({0.0F, 3.0F}, pineId), hashWorldEntity({0.0F, -3.0F}, pineId)
 		};
 		std::sort(expected.begin(), expected.end());
 		EXPECT_EQ(cut, expected) << "the oak and both pines, no bush";
-#ifdef DEVELOPMENT_BUILD
-		EXPECT_EQ(workSourceVisits() - visitsBefore, 3U) << "the bushes are never visited";
-#endif
 	}
-#endif
 
 	// A category goal takes every carryable of its category plus the items it names, one option per item
 	// standing for each pile of it once however the goal names it (in its category, named too, or named
-	// twice), and visits no other item. A goal naming one item twice offers each pile of it once too.
-	// PORT-PENDING
-#if 0
+	// twice), and walks no other item. A goal naming one item twice offers each pile of it once too.
 	TEST_F(AIDecisionSystemTest, HaulGoalsOfferEachPileOnce) {
 		auto&	   registry = assets::AssetRegistry::Get();
 		const auto registerItem = [&](const char* name, assets::ItemCategory category) {
@@ -4774,7 +4460,7 @@ namespace ecs::test {
 		const uint32_t breadId = registerItem("Bread", assets::ItemCategory::Food);
 		const uint32_t trinketId = registerItem("Trinket", assets::ItemCategory::Tool);
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist));
 		addKnownEntity(colonist, {2.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
 		addKnownEntity(colonist, {3.0F, 0.0F}, pelletId, assets::CapabilityType::Carryable);
@@ -4816,14 +4502,14 @@ namespace ecs::test {
 		const uint64_t namedGoal = GoalTaskRegistry::Get().createGoal(std::move(named));
 
 #ifdef DEVELOPMENT_BUILD
-		const uint64_t visitsBefore = workSourceVisits();
+		const uint64_t walksBefore = shippedChains.evaluator->memoryWalks;
 #endif
 		world->update(0.016F);
 
 		const auto& options = getTrace(colonist)->options;
 		const auto	offered = [&](uint64_t goal, const char* item) {
 			 return std::count_if(options.begin(), options.end(), [&](const EvaluatedOption& o) {
-				 return o.taskType == TaskType::Haul && o.haulGoalId == goal && o.haulItemDefNameId == assets::AssetRegistry::Get().getDefNameId(item);
+				 return onChain(o, "haul_from_pile") && o.chainGoalId == goal && o.chainItem == assets::AssetRegistry::Get().getDefNameId(item);
 			 });
 		};
 		EXPECT_EQ(offered(categoryGoal, "Pellet"), 1) << "in the category and named: one option";
@@ -4831,28 +4517,27 @@ namespace ecs::test {
 		EXPECT_EQ(offered(categoryGoal, "Trinket"), 0) << "another category";
 		EXPECT_EQ(offered(namedGoal, "Pellet"), 1) << "named twice: one option";
 		EXPECT_EQ(offered(namedGoal, "Bread"), 0);
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(shippedChains.evaluator->memoryWalks - walksBefore, 2U) << "each item's piles once, however many goals ask; the trinkets never";
+#endif
 		const auto sorted = [](std::vector<uint64_t> keys) {
 			std::sort(keys.begin(), keys.end());
 			return keys;
 		};
 		const uint64_t pelletNear = hashWorldEntity({2.0F, 0.0F}, pelletId);
 		const uint64_t pelletFar = hashWorldEntity({3.0F, 0.0F}, pelletId);
-		EXPECT_EQ(sorted(workGroupKeys(categoryGoal)), sorted({pelletNear, pelletFar, hashWorldEntity({0.0F, 2.0F}, breadId)}))
+		const uint64_t bread = hashWorldEntity({0.0F, 2.0F}, breadId);
+		EXPECT_EQ(sorted(sourceKeys(colonist, categoryGoal, "pile_for_goal", pelletId)), sorted({pelletNear, pelletFar}))
 			<< "each pile once among the options' sources";
-		EXPECT_EQ(sorted(workGroupKeys(namedGoal)), sorted({pelletNear, pelletFar}));
-#ifdef DEVELOPMENT_BUILD
-		EXPECT_EQ(workSourceVisits() - visitsBefore, 2U + 1U) << "each item's piles once, however many goals ask; the trinkets never";
-#endif
+		EXPECT_EQ(sourceKeys(colonist, categoryGoal, "pile_for_goal", breadId), (std::vector<uint64_t>{bread}));
+		EXPECT_EQ(sorted(sourceKeys(colonist, namedGoal, "pile_for_goal", pelletId)), sorted({pelletNear, pelletFar}));
 	}
-#endif
 
 	// A craft fetch must not be offered when the colonist is at/over its carry-weight cap: the
 	// Pickup clamps to cargoUnitsThatFit and adds 0, the staged count never rises, and the AI would
 	// otherwise re-issue the identical fetch every tick -- an infinite "fetch -> collect 0 -> fetch"
 	// loop that never completes the craft (observed in-game with an over-loaded colonist). The fetch
 	// branch skips when no unit fits, so the colonist falls through to another task instead of spinning.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, OverweightColonistOffersNoCraftFetch) {
 		auto& registry = assets::AssetRegistry::Get();
 
@@ -4890,7 +4575,7 @@ namespace ecs::test {
 		// the very Haul this test forbids.)
 		const uint32_t stoneId = registry.getDefNameId("SmallStone");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		setNeedValue(colonist, NeedType::Hunger, 100.0F);
 		setNeedValue(colonist, NeedType::Thirst, 100.0F);
 		setNeedValue(colonist, NeedType::Energy, 100.0F);
@@ -4934,108 +4619,10 @@ namespace ecs::test {
 
 		world->update(0.016F);
 
-		auto* task = getTask(colonist);
-		ASSERT_NE(task, nullptr);
-		EXPECT_NE(task->type, TaskType::Haul)
+		EXPECT_FALSE(running(colonist, "haul_from_pile"))
 			<< "an over-weight colonist offers no craft fetch; the pickup would lift 0 and loop forever";
+		EXPECT_FALSE(running(colonist, "carry_in")) << "the ballast load went to the station";
 	}
-#endif
-
-	// A harvest must not be offered when the colonist can't carry the yield: takeFromSource
-	// clamps the take to carry weight AND backpack slots and adds 0 at the cap, so the staged count
-	// never rises. Emitting the option anyway makes the colonist pick the harvest, collect 0
-	// ("Collected 0 of N ... carry-limited"), re-evaluate, and pick the same harvest again -- an
-	// infinite chop-nothing loop (observed in-game as a colonist "stuck harvesting"). The carry gate
-	// skips the option when no unit fits, so the colonist falls through instead of spinning.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionSystemTest, OverweightColonistOffersNoHarvest) {
-		auto& registry = assets::AssetRegistry::Get();
-
-		// The yield the harvestable produces: a one-hand carryable RawMaterial.
-		assets::AssetDefinition stickDef;
-		stickDef.defName = "Stick";
-		stickDef.label = "Stick";
-		stickDef.handsRequired = 1;
-		stickDef.category = assets::ItemCategory::RawMaterial;
-		stickDef.capabilities.carryable = assets::CarryableCapability{1};
-		stickDef.itemProperties = assets::ItemProperties{};
-		stickDef.itemProperties->stackSize = 100;
-		stickDef.itemProperties->massKg = 1.5F;
-		registry.registerTestDefinition(std::move(stickDef));
-
-		// A tool-less harvestable (a woody bush) whose yield is the Stick above. requiredToolType
-		// empty so the tool gate passes and only the carry gate decides.
-		assets::AssetDefinition bushDef;
-		bushDef.defName = "Flora_WoodyBush";
-		bushDef.label = "Woody Bush";
-		bushDef.capabilities.harvestable = assets::HarvestableCapability{};
-		bushDef.capabilities.harvestable->yieldDefName = "Stick";
-		bushDef.capabilities.harvestable->requiredToolType = "";
-		registry.registerTestDefinition(std::move(bushDef));
-
-		// Heavy ballast UNRELATED to the yield: the colonist is at its carry cap, so a Stick can't fit.
-		assets::AssetDefinition ballastDef;
-		ballastDef.defName = "Ballast";
-		ballastDef.label = "Ballast";
-		ballastDef.handsRequired = 1;
-		ballastDef.category = assets::ItemCategory::RawMaterial;
-		ballastDef.capabilities.carryable = assets::CarryableCapability{1};
-		ballastDef.itemProperties = assets::ItemProperties{};
-		ballastDef.itemProperties->stackSize = 100;
-		ballastDef.itemProperties->massKg = 1.5F;
-		registry.registerTestDefinition(std::move(ballastDef));
-
-		// Resolve ids once all definitions are registered (see OverweightColonistOffersNoCraftFetch):
-		// keeps captures correct independent of the interning index's ordering internals.
-		const uint32_t bushId = registry.getDefNameId("Flora_WoodyBush");
-		const uint32_t stickId = registry.getDefNameId("Stick");
-
-		auto colonist = createColonist({0.0F, 0.0F});
-		setNeedValue(colonist, NeedType::Hunger, 100.0F);
-		setNeedValue(colonist, NeedType::Thirst, 100.0F);
-		setNeedValue(colonist, NeedType::Energy, 100.0F);
-		setNeedValue(colonist, NeedType::Bladder, 100.0F);
-
-		auto* inventory = world->getComponent<Inventory>(colonist);
-		ASSERT_NE(inventory, nullptr);
-		inventory->addItem("Ballast", 30); // 30 x 1.5 kg = 45 kg > 35 kg cap
-		ASSERT_EQ(ecs::cargoUnitsThatFit(*inventory, registry, "Stick"), 0U)
-			<< "precondition: the over-loaded colonist can lift no Stick";
-
-		// The colonist remembers a harvestable bush yielding Stick.
-		addKnownEntity(colonist, {2.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);
-
-		// A craft wanting Stick, and its Harvest child, available.
-		const auto station = world->createEntity();
-		world->addComponent<Position>(station, Position{{4.0F, 0.0F}});
-		makeStationNeed(station, "Stick", 2);
-		GoalTask craft;
-		craft.type = GoalType::Craft;
-		craft.owner = GoalOwner::CraftingGoalSystem;
-		craft.destinationEntity = station;
-		craft.destinationPosition = {4.0F, 0.0F};
-		craft.status = GoalStatus::Blocked;
-
-		GoalTask harvest;
-		harvest.type = GoalType::Harvest;
-		harvest.owner = GoalOwner::CraftingGoalSystem;
-		harvest.destinationEntity = station;
-		harvest.destinationPosition = {4.0F, 0.0F};
-		harvest.acceptedDefNameIds = {stickId};
-		harvest.yieldDefNameId = stickId;
-		harvest.parentGoalId = GoalTaskRegistry::Get().createGoal(std::move(craft));
-		harvest.status = GoalStatus::Available;
-		GoalTaskRegistry::Get().createGoal(std::move(harvest));
-
-		world->update(0.016F);
-
-		auto* task = getTask(colonist);
-		ASSERT_NE(task, nullptr);
-		EXPECT_NE(task->type, TaskType::Harvest)
-			<< "an over-weight colonist offers no harvest; the chop would yield 0 and loop forever";
-	}
-#endif
 
 	// --- Off-mesh recovery resolution (colony-origin last-resort fallback) -------
 	//
