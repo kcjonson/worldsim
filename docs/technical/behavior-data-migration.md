@@ -1309,6 +1309,12 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         recipe on the way; a station with no known way reads NoSource at every row, where main tested only down to the
         selection; a recipe naming one item on two lines waits for their sum, where main offered it on each line alone and
         could not start it.
+      - Tests (2026-12-05): ported with their expectations, two excepted for want of any task type name: `current_task`
+        and a task group named like an existing name are checked against `craft_at_station` (a chain), where they named
+        the `craft` task type. Setup added where the hand-written option needed none: a craft goal where a test world had
+        no crafting goal system, the shipped chains wired for colonists given no creature, and a queued job where a craft
+        test named its recipe on the task. A take or a deposit once run on a Craft task runs on a chain at its `do`. New:
+        `ACraftReadsItsStationAsItStandsAtEachDecision`. No assertion drops.
 42. Interruptable crafts (behavior change, the AI and action half of WOR-822, Interruptable crafts:
     saved progress, what interrupts, and the crafter's hold on the station).
     - Built: craft progress on the job as `<work>`, which needs the work primitive's target generalized
