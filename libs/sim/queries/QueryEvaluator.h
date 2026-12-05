@@ -29,6 +29,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace assets {
@@ -307,7 +308,9 @@ namespace queries {
 		uint16_t row = 0;
 		/// Candidates whose pass-overs were asked (verdicts, regrowth, reach, claims).
 		uint32_t visits = 0;
-		/// Memory cells the walk opened or looked for while walking outward in rings.
+		/// Memory cells this evaluation opened or looked for while walking outward in rings. A walk is shared by the
+		/// decision's queries, so this depends on what was asked before in the decision: cells another query opened
+		/// are not counted again, and the rings it looked in count toward when the walk opens every occupied cell left.
 		uint32_t cellsTouched = 0;
 		/// The answer is the creature's recorded wait: nothing it read has changed, so nothing was walked.
 		bool fromWait = false;
@@ -324,7 +327,9 @@ namespace queries {
 	};
 
 	/// Runs queries. One evaluator serves every creature: it owns the scratch every evaluation reuses, so none
-	/// allocates once warm, and per creature and query the definition cache and the recorded wait.
+	/// allocates once warm, per creature and query the definition cache and the recorded wait, and for the deciding
+	/// creature the candidate memo: each remembered definition its queries read is walked once a decision, however many
+	/// queries and goals read it.
 	class QueryEvaluator {
 	  public:
 		/// `kinds` are the condition vocabulary's `<Kind>` declarations, which `<from kind>` rows name.
@@ -362,7 +367,14 @@ namespace queries {
 		[[nodiscard]] bool waits(ecs::EntityID creature) const {
 			return std::ranges::any_of(records, [creature](const Record& record) { return record.creature == creature && record.wait.has_value(); });
 		}
+		/// Walks of one remembered definition begun since construction: tests read them to show the queries of one
+		/// decision that read a definition walk it once.
+		uint64_t memoryWalks = 0;
 #endif
+
+		/// Start a decision: no walk of memory made before it is read again. The decision calls it as it starts, beside
+		/// its other per-decision caches.
+		void beginDecision();
 
 		/// Drop what is kept for `creature` (its definition caches and waits) once it is gone; the owner of the
 		/// evaluator calls it whenever an entity is destroyed, and an entity that kept nothing costs one search.
@@ -473,16 +485,15 @@ namespace queries {
 			uint32_t			   rows = 0; // bits by index in Plan::sources
 			float				   bound = 0.0F;
 			const DefinitionTerms* terms = nullptr;
-			/// Cells looked for while walking outward in rings, which stops once it would cost more than
-			/// opening every occupied cell.
-			uint32_t ringLookups = 0;
+			/// Its definition's walk in the candidate memo, and how far along that walk's ordered things this evaluation is.
+			uint32_t	walk = 0;
+			std::size_t next = 0;
 		};
 
-		/// An occupied cell of a seed's definition (`ring` negative), or the next ring of cells around the
-		/// creature to look in, keyed by the nearest any of it can be.
+		/// An occupied cell of a definition (`ring` negative), or the next ring of cells around the creature to look
+		/// in, keyed by the nearest any of it can be.
 		struct CellStep {
 			float	 distanceSquared = 0.0F;
-			uint32_t seed = 0;
 			uint32_t cell = 0;
 			int32_t	 ring = -1;
 		};
@@ -490,7 +501,41 @@ namespace queries {
 		struct ThingStep {
 			float	 distanceSquared = 0.0F;
 			uint64_t key = 0;
+		};
+
+		/// What one seed offers the evaluation next: its next thing (`ordered`), or the nearest its next cell can hold.
+		struct SeedStep {
+			float	 distanceSquared = 0.0F;
+			uint64_t key = 0;
 			uint32_t seed = 0;
+			bool	 ordered = false;
+		};
+
+		/// The remembered things of one definition nearest first from where the deciding creature stands (by distance,
+		/// then key), ordered only as far as some query of the decision has asked: what every query reading the
+		/// definition shares. Which of them a query takes (its rows, gate, claims, horizon, and goal) is its own.
+		struct DefinitionWalk {
+			uint32_t			   definition = 0;
+			std::vector<CellStep>  cells;	// heap: occupied cells and rings not yet opened
+			std::vector<ThingStep> opened;	// heap: things of opened cells not yet ordered
+			std::vector<ThingStep> ordered; // nearest first
+			/// Cells looked for while walking outward in rings, which stops once it would cost more than opening every
+			/// occupied cell.
+			uint32_t ringLookups = 0;
+		};
+
+		/// The walks of one decision: one per remembered definition its queries read, valid while the same creature asks
+		/// from the same place over the same remembered things. The walks are kept and cleared, never freed, so a warm
+		/// decision allocates nothing.
+		struct CandidateMemo {
+			ecs::EntityID	   creature = ecs::kInvalidEntity;
+			const ecs::Memory* memory = nullptr;
+			uint64_t		   memoryVersion = 0;
+			glm::vec2		   position{0.0F, 0.0F};
+			std::vector<DefinitionWalk> walks; // the first `used` are this decision's
+			std::size_t					used = 0;
+			/// (definition, walk), sorted by definition.
+			std::vector<std::pair<uint32_t, uint32_t>> byDefinition;
 		};
 
 		struct Proximity {
@@ -520,8 +565,9 @@ namespace queries {
 
 		// Scratch, reused by every evaluation.
 		std::vector<Seed>			seeds;
-		std::vector<CellStep>		cellSteps;
+		std::vector<SeedStep>		seedSteps;
 		std::vector<ThingStep>		thingSteps;
+		CandidateMemo				memo;
 		std::vector<QueryCandidate> upperClass;
 		std::vector<QueryCandidate> lowerClass;
 		std::vector<QueryCandidate> fallbackClass;

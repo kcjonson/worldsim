@@ -392,6 +392,17 @@ namespace queries {
 	void QueryEvaluator::forget(ecs::EntityID creature) {
 		const auto first = std::ranges::lower_bound(records, creature, {}, &Record::creature);
 		records.erase(first, std::ranges::upper_bound(first, records.end(), creature, {}, &Record::creature));
+		// A recycled id could stand where the gone creature stood over a memory with an equal version.
+		if (memo.creature == creature) {
+			beginDecision();
+		}
+	}
+
+	void QueryEvaluator::beginDecision() {
+		memo.creature = ecs::kInvalidEntity;
+		memo.memory = nullptr;
+		memo.used = 0;
+		memo.byDefinition.clear();
 	}
 
 	// --- One evaluation ------------------------------------------------------------------------------------------
@@ -1357,45 +1368,144 @@ namespace queries {
 			return candidate;
 		}
 
-		void pushCell(const ecs::RememberedOfDefinition& remembered, uint32_t seedIndex, uint32_t cell) {
+		// --- The candidate memo ---
+
+		[[nodiscard]] static bool cellFarther(const CellStep& first, const CellStep& second) {
+			return first.distanceSquared > second.distanceSquared;
+		}
+
+		[[nodiscard]] static bool thingFarther(const ThingStep& first, const ThingStep& second) {
+			return first.distanceSquared != second.distanceSquared ? first.distanceSquared > second.distanceSquared : first.key > second.key;
+		}
+
+		/// Nearest first; at one distance a cell opens before a thing is taken (a nearer key may lie in it), then the
+		/// lower key.
+		[[nodiscard]] static bool seedStepLater(const SeedStep& first, const SeedStep& second) {
+			if (first.distanceSquared != second.distanceSquared) {
+				return first.distanceSquared > second.distanceSquared;
+			}
+			if (first.ordered != second.ordered) {
+				return first.ordered;
+			}
+			return first.key > second.key;
+		}
+
+		/// The memo, its walks begun afresh when another creature asks, from another place, or over other remembered
+		/// things than they were made for: a walk's order follows where the creature stands and what it remembers alone.
+		CandidateMemo& memoNow() {
+			CandidateMemo& memo = evaluator.memo;
+			if (memo.creature != request.creature || memo.memory != &memory || memo.memoryVersion != memory.worldEntityVersion ||
+				memo.position != request.position) {
+				evaluator.beginDecision();
+				memo.creature = request.creature;
+				memo.memory = &memory;
+				memo.memoryVersion = memory.worldEntityVersion;
+				memo.position = request.position;
+			}
+			return memo;
+		}
+
+		/// The memo's walk of `definition`, begun when no query of the decision has read it: every occupied cell queued
+		/// when it has few, else the creature's own ring of cells.
+		uint32_t walkOf(CandidateMemo& memo, uint32_t definition, const ecs::RememberedOfDefinition& remembered) {
+			const auto found = std::ranges::lower_bound(memo.byDefinition, definition, {}, &std::pair<uint32_t, uint32_t>::first);
+			if (found != memo.byDefinition.end() && found->first == definition) {
+				return found->second;
+			}
+			if (memo.used == memo.walks.size()) {
+				memo.walks.emplace_back();
+			}
+			const auto index = static_cast<uint32_t>(memo.used++);
+			memo.byDefinition.insert(found, {definition, index});
+			DefinitionWalk& walk = memo.walks[index];
+			walk.definition = definition;
+			walk.cells.clear();
+			walk.opened.clear();
+			walk.ordered.clear();
+			walk.ringLookups = 0;
+			if (remembered.cells.size() <= kCellsOpenedAtOnce) {
+				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
+					pushCell(walk, remembered, cell);
+				}
+				std::ranges::make_heap(walk.cells, cellFarther);
+			} else {
+				walk.cells.push_back({.distanceSquared = 0.0F, .ring = 0});
+			}
+#ifdef DEVELOPMENT_BUILD
+			++evaluator.memoryWalks;
+#endif
+			return index;
+		}
+
+		void pushCell(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, uint32_t cell) {
 			const ecs::MemoryCell& memoryCell = remembered.cells[cell];
-			evaluator.cellSteps.push_back(
-				{.distanceSquared = distanceSquaredToCell(request.position, memoryCell.x, memoryCell.y), .seed = seedIndex, .cell = cell}
-			);
+			walk.cells.push_back({.distanceSquared = distanceSquaredToCell(request.position, memoryCell.x, memoryCell.y), .cell = cell});
 			++cellsTouched;
 		}
 
-		/// The ring `ring` of cells around the creature's cell, for `seed`: the occupied ones become cell steps
-		/// and the next ring is queued, until looking costs more than opening every occupied cell left, which
-		/// are then opened at once.
-		void openRing(uint32_t seedIndex, int32_t ring, std::vector<CellStep>& cells) {
-			Seed&							   seed = evaluator.seeds[seedIndex];
-			const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(seed.definition);
-			const uint32_t					   ringCells = ring == 0 ? 1U : 8U * static_cast<uint32_t>(ring);
-			const auto						   cellFarther = [](const CellStep& first, const CellStep& second) {
-				return first.distanceSquared > second.distanceSquared;
+		/// Open the walk's nearest cell: an occupied cell's things are queued to be ordered, a ring is looked in.
+		void openNearestCell(DefinitionWalk& walk) {
+			const ecs::RememberedOfDefinition& remembered = *memory.rememberedOfDefinition(walk.definition);
+			std::ranges::pop_heap(walk.cells, cellFarther);
+			const CellStep step = walk.cells.back();
+			walk.cells.pop_back();
+			if (step.ring >= 0) {
+				openRing(walk, remembered, step.ring);
+				return;
+			}
+			for (const uint64_t key : remembered.cells[step.cell].keys) {
+				const glm::vec2 offset = memory.getWorldEntity(key)->position - request.position;
+				walk.opened.push_back({.distanceSquared = glm::dot(offset, offset), .key = key});
+				std::ranges::push_heap(walk.opened, thingFarther);
+			}
+		}
+
+		/// What seed `seedIndex` offers next: the next thing of its walk, ordered now when no cell left can hold a nearer
+		/// one, or the nearest its next cell can hold; none once its walk is done.
+		[[nodiscard]] std::optional<SeedStep> nextStepOf(uint32_t seedIndex) {
+			const Seed&		seed = evaluator.seeds[seedIndex];
+			DefinitionWalk& walk = evaluator.memo.walks[seed.walk];
+			if (seed.next == walk.ordered.size() && !walk.opened.empty() &&
+				(walk.cells.empty() || walk.opened.front().distanceSquared < walk.cells.front().distanceSquared)) {
+				std::ranges::pop_heap(walk.opened, thingFarther);
+				walk.ordered.push_back(walk.opened.back());
+				walk.opened.pop_back();
+			}
+			if (seed.next < walk.ordered.size()) {
+				const ThingStep& thing = walk.ordered[seed.next];
+				return SeedStep{.distanceSquared = thing.distanceSquared, .key = thing.key, .seed = seedIndex, .ordered = true};
+			}
+			if (walk.cells.empty()) {
+				return std::nullopt;
+			}
+			return SeedStep{.distanceSquared = walk.cells.front().distanceSquared, .seed = seedIndex};
+		}
+
+		/// The ring `ring` of cells around the creature's cell, for `walk`: the occupied ones become cell steps and the
+		/// next ring is queued, until looking costs more than opening every occupied cell left, which are then opened
+		/// at once.
+		void openRing(DefinitionWalk& walk, const ecs::RememberedOfDefinition& remembered, int32_t ring) {
+			std::vector<CellStep>& cells = walk.cells;
+			const uint32_t		   ringCells = ring == 0 ? 1U : 8U * static_cast<uint32_t>(ring);
+			const auto			   ringOf = [&](int32_t cellX, int32_t cellY) {
+				  return std::max(std::abs(static_cast<int64_t>(cellX) - centerX), std::abs(static_cast<int64_t>(cellY) - centerY));
 			};
-			const auto ringOf = [&](int32_t cellX, int32_t cellY) {
-				return std::max(std::abs(static_cast<int64_t>(cellX) - centerX), std::abs(static_cast<int64_t>(cellY) - centerY));
-			};
-			if (seed.ringLookups + ringCells > remembered.cells.size()) {
+			if (walk.ringLookups + ringCells > remembered.cells.size()) {
 				for (uint32_t cell = 0; cell < remembered.cells.size(); ++cell) {
 					if (ringOf(remembered.cells[cell].x, remembered.cells[cell].y) >= ring) {
-						pushCell(remembered, seedIndex, cell);
-						std::push_heap(cells.begin(), cells.end(), cellFarther);
+						pushCell(walk, remembered, cell);
+						std::ranges::push_heap(cells, cellFarther);
 					}
 				}
 				return;
 			}
-			seed.ringLookups += ringCells;
+			walk.ringLookups += ringCells;
 			cellsTouched += ringCells;
 			const auto lookIn = [&](int32_t cellX, int32_t cellY) {
 				if (const ecs::MemoryCell* found = remembered.cellAt(cellX, cellY)) {
 					const auto cell = static_cast<uint32_t>(found - remembered.cells.data());
-					cells.push_back(
-						{.distanceSquared = distanceSquaredToCell(request.position, cellX, cellY), .seed = seedIndex, .cell = cell}
-					);
-					std::push_heap(cells.begin(), cells.end(), cellFarther);
+					cells.push_back({.distanceSquared = distanceSquaredToCell(request.position, cellX, cellY), .cell = cell});
+					std::ranges::push_heap(cells, cellFarther);
 				}
 			};
 			if (ring == 0) {
@@ -1417,24 +1527,21 @@ namespace queries {
 				 ringOf(remembered.maxCellX, remembered.minCellY)}
 			);
 			if (ring < outermost) {
-				cells.push_back(
-					{.distanceSquared = distanceSquaredToRing(request.position, centerX, centerY, ring + 1),
-					 .seed = seedIndex,
-					 .ring = ring + 1}
-				);
-				std::push_heap(cells.begin(), cells.end(), cellFarther);
+				cells.push_back({.distanceSquared = distanceSquaredToRing(request.position, centerX, centerY, ring + 1), .ring = ring + 1});
+				std::ranges::push_heap(cells, cellFarther);
 			}
 		}
 
 		/// The phase's remembered things nearest first, each definition only out to its horizon, ending when the
-		/// next is beyond every horizon.
+		/// next is beyond every horizon. Each definition's things come in its walk's order, which the decision's other
+		/// queries share: a walk opens a cell only when some query needs what the cell can hold, so a walk shared is no
+		/// longer than the longest any one query would walk alone.
 		void walkMemory(bool fallbackPhase) {
 			collectSeeds(fallbackPhase);
-			std::vector<Seed>&		seeds = evaluator.seeds;
-			std::vector<CellStep>&	cells = evaluator.cellSteps;
-			std::vector<ThingStep>& things = evaluator.thingSteps;
-			cells.clear();
-			things.clear();
+			CandidateMemo&		   memo = memoNow();
+			std::vector<Seed>&	   seeds = evaluator.seeds;
+			std::vector<SeedStep>& steps = evaluator.seedSteps;
+			steps.clear();
 			float maxBound = -kInfinity;
 			for (uint32_t index = 0; index < seeds.size(); ++index) {
 				Seed&							   seed = seeds[index];
@@ -1449,67 +1556,43 @@ namespace queries {
 				}
 				seed.bound = seed.terms->score + itemBound;
 				maxBound = std::max(maxBound, seed.bound);
-				if (remembered->cells.size() <= kCellsOpenedAtOnce) {
-					for (uint32_t cell = 0; cell < remembered->cells.size(); ++cell) {
-						pushCell(*remembered, index, cell);
-					}
-				} else {
-					cells.push_back({.distanceSquared = 0.0F, .seed = index, .ring = 0});
+				seed.walk = walkOf(memo, seed.definition, *remembered);
+				seed.next = 0;
+				if (const std::optional<SeedStep> step = nextStepOf(index)) {
+					steps.push_back(*step);
 				}
 			}
-			const auto cellFarther = [](const CellStep& first, const CellStep& second) {
-				return first.distanceSquared > second.distanceSquared;
-			};
-			const auto thingFarther = [](const ThingStep& first, const ThingStep& second) {
-				return first.distanceSquared != second.distanceSquared ? first.distanceSquared > second.distanceSquared
-																	   : first.key > second.key;
-			};
-			std::make_heap(cells.begin(), cells.end(), cellFarther);
+			std::ranges::make_heap(steps, seedStepLater);
 
-			while (!cells.empty() || !things.empty()) {
-				const float nextCell = cells.empty() ? kInfinity : cells.front().distanceSquared;
-				const float nextThing = things.empty() ? kInfinity : things.front().distanceSquared;
+			while (!steps.empty()) {
 				const float everyHorizon =
 					std::max(horizon(maxBound, thresholdFor(fallbackPhase, false)), horizon(maxBound, thresholdFor(fallbackPhase, true)));
-				if (std::sqrt(std::min(nextCell, nextThing)) > everyHorizon + kHorizonSlackMeters) {
+				if (std::sqrt(steps.front().distanceSquared) > everyHorizon + kHorizonSlackMeters) {
 					break;
 				}
-				if (nextThing < nextCell) {
-					std::pop_heap(things.begin(), things.end(), thingFarther);
-					const ThingStep step = things.back();
-					things.pop_back();
-					const Seed& seed = seeds[step.seed];
-					const float distance = std::sqrt(step.distanceSquared);
-					if (distance > seedHorizon(seed, fallbackPhase) + kHorizonSlackMeters) {
-						continue;
-					}
-					const ecs::KnownWorldEntity&	 known = *memory.getWorldEntity(step.key);
-					const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask);
-					QueryCandidate					 candidate = thingCandidate(known, step.key, *row, fallbackPhase);
-					candidate.distance = distance;
-					consider(candidate, seed.terms);
-					continue;
-				}
-				std::pop_heap(cells.begin(), cells.end(), cellFarther);
-				const CellStep step = cells.back();
-				cells.pop_back();
-				const Seed& seed = seeds[step.seed];
+				std::ranges::pop_heap(steps, seedStepLater);
+				const SeedStep step = steps.back();
+				steps.pop_back();
+				Seed& seed = seeds[step.seed];
+				// Horizons only shrink as survivors are kept, and nothing a seed offers later is nearer than this step,
+				// so a step past its seed's horizon ends the seed.
 				if (std::sqrt(step.distanceSquared) > seedHorizon(seed, fallbackPhase) + kHorizonSlackMeters) {
 					continue;
 				}
-				if (step.ring >= 0) {
-					openRing(step.seed, step.ring, cells);
-					continue;
-				}
-				const ecs::MemoryCell& cell = memory.rememberedOfDefinition(seed.definition)->cells[step.cell];
-				for (const uint64_t key : cell.keys) {
-					const ecs::KnownWorldEntity& known = *memory.getWorldEntity(key);
-					if (!rowAccepting(seed.rows, known.capabilityMask).has_value()) {
-						continue;
+				if (step.ordered) {
+					++seed.next;
+					const ecs::KnownWorldEntity& known = *memory.getWorldEntity(step.key);
+					if (const std::optional<std::size_t> row = rowAccepting(seed.rows, known.capabilityMask)) {
+						QueryCandidate candidate = thingCandidate(known, step.key, *row, fallbackPhase);
+						candidate.distance = std::sqrt(step.distanceSquared);
+						consider(candidate, seed.terms);
 					}
-					const glm::vec2 offset = known.position - request.position;
-					things.push_back({.distanceSquared = glm::dot(offset, offset), .key = key, .seed = step.seed});
-					std::push_heap(things.begin(), things.end(), thingFarther);
+				} else {
+					openNearestCell(memo.walks[seed.walk]);
+				}
+				if (const std::optional<SeedStep> next = nextStepOf(step.seed)) {
+					steps.push_back(*next);
+					std::ranges::push_heap(steps, seedStepLater);
 				}
 			}
 		}
