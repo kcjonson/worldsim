@@ -21,6 +21,7 @@
 #include "../../components/Packaged.h"
 #include "../../components/ResourceStack.h"
 #include "../../components/SourceReachMemo.h"
+#include "../../components/StorageConfiguration.h"
 #include "../../components/Task.h"
 #include "../../components/Thoughts.h"
 #include "../../components/Traits.h"
@@ -731,8 +732,10 @@ namespace ecs {
 			queryGoal = queryGoalOf(*world, assets::AssetRegistry::Get(), constructionWorld, *served, goal.item);
 			request.goal = &queryGoal;
 		}
-		const queries::QueryResult result =
-			chainWiring.evaluator->evaluate(request, chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query)));
+		const queries::QueryResult result = chainWiring.evaluator->evaluate(
+			request,
+			chainQueryWorld(chainWiring.evaluator->readsStorageContainers(request.query), actor.task.chain.entryKind == ChainEntryKind::Work)
+		);
 		const queries::QueryCandidate* pick = result.target();
 		return pick != nullptr ? chainTargetOf(*pick) : ChainTarget{};
 	}
@@ -779,12 +782,17 @@ namespace ecs {
 		if ((acting->claims & bit(assets::ClaimKind::SourceQuantity)) == 0) {
 			return false;
 		}
-		// A pile or a storage container is taken when the takers' shares leave nothing of what it holds.
+		// A pile or a storage container is taken when the takers' shares leave nothing of what it holds: for work, of what a
+		// storage container holds above the minimum its own rules keep.
 		std::optional<uint32_t> live;
 		const std::string&		item = assets::AssetRegistry::Get().getDefName(target.item);
 		if (target.kind == ChainTarget::Kind::StorageContainer) {
 			const auto* store = world->isAlive(target.entity) ? world->getComponent<Inventory>(target.entity) : nullptr;
-			live = store != nullptr ? std::optional<uint32_t>(store->getQuantity(item)) : std::nullopt;
+			const auto* config = actor.task.chain.entryKind == ChainEntryKind::Work ? world->getComponent<StorageConfiguration>(target.entity) : nullptr;
+			const auto* itemDef = assets::AssetRegistry::Get().getDefinitionById(target.item);
+			const uint32_t kept = config != nullptr && itemDef != nullptr ? config->getMinAmountFor(item, itemDef->category) : 0U;
+			const uint32_t held = store != nullptr ? store->getQuantity(item) : 0U;
+			live = store != nullptr ? std::optional<uint32_t>(held > kept ? held - kept : 0U) : std::nullopt;
 		} else if (const EntityID pile = m_loosePiles.find(*world, target.item, target.position); pile != kInvalidEntity) {
 			live = world->getComponent<ResourceStack>(pile)->quantity;
 		}
@@ -819,14 +827,15 @@ namespace ecs {
 		return true;
 	}
 
-	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers) {
+	queries::QueryWorld ActionSystem::chainQueryWorld(bool readsStorageContainers, bool work) {
 		queries::QueryWorld query;
 		query.navigation = world->tryGetSystem<NavigationSystem>();
 		query.chunks = chainWiring.chunks;
 		if (auto* ai = decisionSystem()) {
 			query.claims = &ai->claimIndex();
 			if (readsStorageContainers) {
-				query.storageContainers = ai->storageContainers(query.storageContainersStamp);
+				query.storageContainers = work ? ai->storageContainersAboveMinimum(query.storageContainersStamp)
+											   : ai->storageContainers(query.storageContainersStamp);
 			}
 		}
 		query.world = world;
@@ -1030,9 +1039,12 @@ namespace ecs {
 			 lifted.item,
 			 ClaimExclusion::of(task)
 		 );
-		const bool gathering = goods && gathers(task);
-		const bool cut =
-			gathering && assets::AssetRegistry::Get().hasCapability(doTarget(task, step).defNameId, assets::CapabilityType::Harvestable);
+		const bool		   gathering = goods && gathers(task);
+		const ChainTarget& source = doTarget(task, step);
+		const bool		   cut = gathering && assets::AssetRegistry::Get().hasCapability(source.defNameId, assets::CapabilityType::Harvestable);
+		// A withdraw of the goods from a storage container (a pull) was sized to its source and destination as a gathering's
+		// pickup was, gathering or not.
+		const bool withdraw = goods && source.kind == ChainTarget::Kind::StorageContainer;
 		uint32_t carried = std::min(handed + progress.takenQuantity, need + handed);
 		// A gathering's landed cut commits the goods it holds (what it was handed and what it took, no more than he holds),
 		// no more than the cut accepted at its start, and no more than the root still needs with nothing of his counted: a
@@ -1049,9 +1061,9 @@ namespace ecs {
 				endChain(actor, "the root needs none of what its cut landed");
 				return false;
 			}
-		} else if (gathering) {
-			// A gathering's pickup commits what it holds of the goods, no more than its claims named: the root's need is
-			// not read again, as the pile was sized to it.
+		} else if (gathering || withdraw) {
+			// A gathering's pickup, and a withdraw, commits what it holds of the goods, no more than its claims named: the
+			// root's need is not read again, as the source was sized to it.
 			uint32_t named = std::numeric_limits<uint32_t>::max();
 			for (const Claim& claim : task.claims) {
 				if ((claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight) && claim.itemDefNameId() == lifted.item) {
@@ -1097,10 +1109,9 @@ namespace ecs {
 		return true;
 	}
 
-	bool ActionSystem::gathers(const Task& task) const {
-		const assets::EntryHandle<assets::WorkEntry> work = task.chain.work;
-		return task.chain.entryKind == ChainEntryKind::Work && work.valid() && work.index < chainWiring.library->work.size() &&
-			   chainWiring.library->work[work.index].gathers;
+	bool ActionSystem::gathers(const Task& task) {
+		const AIDecisionSystem* ai = decisionSystem();
+		return ai != nullptr && ai->runsGathering(task);
 	}
 
 	bool ActionSystem::stepEndEvent(const ChainActor& actor, uint8_t ends) const {
