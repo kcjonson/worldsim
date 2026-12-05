@@ -4,30 +4,23 @@
 // scenarios are independent of each other and of --benchmark_filter.
 //
 // BM_ClaimIndexRebuild: 200 colonists across 300 goals, each holding a task with claims of the
-// usual shapes, half a harvest carried in (Use on a tree, Inbound at the goal's destination,
+// usual shapes, half a work chain cutting and carrying in (Use on a tree, Inbound at the goal's destination,
 // InFlight toward its root), half a fetch from stock (SourceQuantity on a storage container, Inbound, InFlight),
 // and every fourth with a suspended record (Inbound, InFlight). Times one warm ClaimIndex::rebuild.
 // A warm rebuild allocates only if its entry, group, or table storage moves or grows, so each
 // rebuild compares their data pointers and capacities before and after (storageChanges).
 //
-// BM_WorkDecision: range(0) colonists, each remembering the same range(1) trees that yield wood,
-// with three goals that want wood: a storage container stocking it by cutting, a craft whose recipe needs it, and
-// a build site that needs it. Every timed AIDecisionSystem::update re-decides every colonist (as
-// BM_NeedDecisionRouted does), and fails the run if one did not. Development builds include the claim
-// index validator the update runs. Reports the options in the first colonist's decision trace
-// after the last decision, all of them and the harvests among them: one option per cut goal, which
-// stands for every tree it could cut, plus a Reserved row for a goal whose best-ranked tree another
-// colonist holds, so the counts don't grow with the trees.
+// The work decision: range(0) colonists, each remembering the same range(1) trees that yield wood, with three goals that
+// want wood: a storage container stocking it by cutting, a craft whose recipe needs it, and a build site that needs it.
+// Every timed AIDecisionSystem::update re-decides every colonist (as BM_NeedDecisionRouted does), and fails the run if
+// one did not. Development builds include the claim index validator the update runs, and report the queries each
+// colonist's decision asks and the remembered definitions walked for them.
 //
-// BM_ChainWorkDecision: BM_WorkDecision's colony with a behavior library wired to the decision and the chain runner,
-// each colonist of a creature whose low recreation a chain to a tree meets, with an idle row and a work entry cutting
-// wood for each harvest goal: what chain options add to a decision.
+// BM_ChainWorkDecision: the work decision's colony, each colonist of a creature whose low recreation a chain to a tree
+// meets, with an idle row and a work entry cutting wood for each harvest goal.
 //
-// BM_ChainGatheringDecision: BM_WorkDecision's colony with the gathering as work entries with `gathers` wired beside the
-// hand-written builders (a cut per Harvest goal, a pile pickup for the build site and the storage container, the
-// carry-in), each colonist a BenchChain with no chain of its own: against BM_WorkDecision at the same arguments, what
-// chain gathering adds to a decision, so the hand-written gathering and its entries are timed on one machine in one run.
-// Development builds report the queries each colonist's decision asks and the remembered definitions walked for them.
+// BM_ChainGatheringDecision: the work decision's colony with the shipped work entries (the gathering, the pull, and the
+// rest), each colonist a BenchChain with no chain of its own: what the colony's work costs a decision.
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
@@ -169,14 +162,14 @@ namespace {
 				const uint64_t		dest	 = kDestBase + goal;
 				task.instanceId				 = static_cast<uint64_t>(c) + 1;
 				task.claimSeq				 = static_cast<uint64_t>(c) + 1;
+				task.type					 = ecs::TaskType::Chain;
+				task.chain.entryKind		 = ecs::ChainEntryKind::Work;
 				if (c % 2 == 0) {
-					task.type		  = ecs::TaskType::Harvest;
 					task.priorityTier = committedWork;
 					(void)task.claims.push(ecs::Claim::use(ecs::TargetKind::WorldKey, kTreeBase + static_cast<uint64_t>(c)));
 					(void)task.claims.push(ecs::Claim::inbound(dest, kWood, 3));
 					(void)task.claims.push(ecs::Claim::inFlight(goal, kWood, 3));
 				} else {
-					task.type		  = ecs::TaskType::Haul;
 					task.priorityTier = opportunisticWork;
 					(void)task.claims.push(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, kStockBase + static_cast<uint64_t>(c % 20), kStone, 5));
 					(void)task.claims.push(ecs::Claim::inbound(dest, kStone, 5));
@@ -222,7 +215,7 @@ namespace {
 	constexpr const char* kStorageContainerDef  = "BenchWork_StorageContainer";
 	constexpr const char* kRecipe  = "BenchWork_Recipe";
 
-	// The defs and the recipe every BM_WorkDecision run shares, registered once.
+	// The defs and the recipe every work decision run shares, registered once.
 	void registerWorkDefs() {
 		static const bool registered = [] {
 			auto&					registry = assets::AssetRegistry::Get();
@@ -343,27 +336,9 @@ namespace {
 
 	constexpr const char* kChainCreature = "BenchChain";
 
-	/// What a run wires beside the hand-written builders: nothing, BM_ChainWorkDecision's resting creature and cut, or
-	/// BM_ChainGatheringDecision's gathering entries for a creature with no chain of its own.
-	enum class BenchChains : uint8_t { None, RestingAndCutting, Gathering };
-
-	/// The gathering as work entries with `gathers`, the shapes the test library proves (Chains.test.cpp): a cut for each
-	/// Harvest goal, as the hand-written builder cuts for each (the storage container's, the craft's, and the build
-	/// site's, all wood), a pile pickup for the build site and for the storage container, and the carry-in toward any
-	/// root.
-	constexpr const char* kGatheringWork = R"(<colonyWork>
-  <category id="gathering" label="Gathering" order="1"/>
-  <work id="harvest_cut" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true"><source query="gathered_cut"/><chain id="cut_and_deliver"/></work>
-  <work id="gather_pile" goal="build" category="gathering" rung="opportunistic_work" gathers="true"><source query="gathered_pile"/><chain id="haul_from_pile"/></work>
-  <work id="stock_from_pile" goal="haul" category="gathering" rung="committed_work" gathers="true"><source query="gathered_pile"/><chain id="haul_from_pile"/></work>
-  <work id="gather_in" goal="root" source="carried" category="gathering" rung="opportunistic_work" gathers="true"><chain id="deliver_carried"/></work>
-  <query id="gathered_cut"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
-  <query id="gathered_pile"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
-  <chain id="cut_and_deliver"><go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
-  <chain id="deliver_carried"><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
-  <chain id="fetch_for_goal"><go to="source"/><do action="pickup" claims="source_quantity"/></chain>
-  <chain id="haul_from_pile"><have item="goal" fetch="fetch_for_goal"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
-</colonyWork>)";
+	/// What a run wires: BM_ChainWorkDecision's resting creature and cut, or BM_ChainGatheringDecision's shipped work
+	/// entries for a creature with no chain of its own.
+	enum class BenchChains : uint8_t { RestingAndCutting, Gathering };
 
 	std::unique_ptr<ChainLibrary> loadChainLibrary(BenchChains wired) {
 		auto loaded = std::make_unique<ChainLibrary>();
@@ -388,7 +363,7 @@ namespace {
 </behavior>)";
 		std::ofstream(root / "behaviors" / "bench" / "working.xml") << R"(<behavior id="working" label="Working"/>)";
 		if (wired == BenchChains::Gathering) {
-			std::ofstream(root / "work" / "bench.xml") << kGatheringWork;
+			std::filesystem::copy(shipped / "work", root / "work", std::filesystem::copy_options::recursive);
 		} else {
 			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
   <category id="farming" label="Farming" order="1"/>
@@ -431,11 +406,10 @@ namespace {
 		return loaded;
 	}
 
-	// BM_WorkDecision's colony; with chains wired, each colonist is a BenchChain: resting, its recreation low, so every
-	// decision also offers a need chain (its query over the trees) and a work option per harvest goal (a source query
-	// each); gathering, the gathering entries' options. The hand-written options are offered beside them either way.
+	// The work decision's colony, each colonist a BenchChain: resting, its recreation low, so every decision also offers a
+	// need chain (its query over the trees) and a work option per harvest goal (a source query each); gathering, the
+	// shipped work entries' options.
 	void runWorkDecision(benchmark::State& state, BenchChains wiredChains) {
-		const bool withChains = wiredChains != BenchChains::None;
 		const int colonistCount = static_cast<int>(state.range(0));
 		const int treeCount		= static_cast<int>(state.range(1));
 		registerWorkDefs();
@@ -445,13 +419,10 @@ namespace {
 		}
 		const uint32_t treeId = assets::AssetRegistry::Get().getDefNameId(kTreeDef);
 		const auto	   harvestableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Harvestable));
-		std::unique_ptr<ChainLibrary> chains;
-		if (withChains) {
-			chains = loadChainLibrary(wiredChains);
-			if (!chains->errors.empty()) {
-				state.SkipWithError(chains->errors.front().c_str());
-				return;
-			}
+		const std::unique_ptr<ChainLibrary> chains = loadChainLibrary(wiredChains);
+		if (!chains->errors.empty()) {
+			state.SkipWithError(chains->errors.front().c_str());
+			return;
 		}
 
 		for (auto _ : state) {
@@ -460,10 +431,8 @@ namespace {
 			ecs::AIDecisionSystem&	ai = world.registerSystem<ecs::AIDecisionSystem>(
 				 assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 1234U
 			 );
-			if (chains != nullptr) {
-				world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
-				ecs::testing::wireChains(world, chains->library, chains->wired);
-			}
+			world.registerSystem<ecs::ActionSystem>(chains->actions, 1234U);
+			ecs::testing::wireChains(world, chains->library, chains->wired);
 			wantWood(world);
 
 			// One memory of trees within 100 m of the colony, which every colonist holds. Memory keys a
@@ -501,10 +470,8 @@ namespace {
 				world.addComponent<ecs::Colonist>(e, ecs::Colonist{"Worker"});
 				ecs::joinColony(world, e);
 				world.addComponent<ecs::AgentRadius>(e, ecs::AgentRadius{0.3F, 1.0F});
-				if (chains != nullptr) {
-					world.addComponent<ecs::Appearance>(e, ecs::Appearance{kChainCreature, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
-					world.addComponent<ecs::Action>(e, ecs::Action{});
-				}
+				world.addComponent<ecs::Appearance>(e, ecs::Appearance{kChainCreature, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
+				world.addComponent<ecs::Action>(e, ecs::Action{});
 				if (wiredChains == BenchChains::RestingAndCutting) {
 					world.getComponent<ecs::NeedsComponent>(e)->get(ecs::NeedType::Recreation).value = 20.0F;
 				}
@@ -538,8 +505,8 @@ namespace {
 			std::vector<double> updateUs;
 			updateUs.reserve(kDecisions);
 #ifdef DEVELOPMENT_BUILD
-			const uint64_t queriesBefore = chains != nullptr ? chains->wired.evaluator->evaluations : 0;
-			const uint64_t walksBefore = chains != nullptr ? chains->wired.evaluator->memoryWalks : 0;
+			const uint64_t queriesBefore = chains->wired.evaluator->evaluations;
+			const uint64_t walksBefore = chains->wired.evaluator->memoryWalks;
 #endif
 			for (int i = 0; i < kDecisions && allDecided; ++i) {
 				const std::optional<double> us = decide();
@@ -552,7 +519,6 @@ namespace {
 			}
 
 			const auto& options	 = world.getComponent<ecs::DecisionTrace>(colonists.front())->options;
-			const auto	harvests = std::count_if(options.begin(), options.end(), [](const ecs::EvaluatedOption& option) { return option.taskType == ecs::TaskType::Harvest; });
 			double		optionsAll = 0.0;
 			double		chainOptions = 0.0;
 			for (const ecs::EntityID e : colonists) {
@@ -562,18 +528,16 @@ namespace {
 					return option.taskType == ecs::TaskType::Chain;
 				}));
 			}
-			if (withChains && chainOptions == 0.0) {
+			if (chainOptions == 0.0) {
 				state.SkipWithError("the library offered no chain option, so nothing of chains was timed");
 				break;
 			}
 #ifdef DEVELOPMENT_BUILD
 			// Per colonist decision: the queries asked, and the remembered definitions walked for them (the candidate memo
 			// walks each once a decision, however many queries read it).
-			if (chains != nullptr) {
-				const double decisions = static_cast<double>(kDecisions) * static_cast<double>(colonistCount);
-				state.counters["queriesPerDecision"] = static_cast<double>(chains->wired.evaluator->evaluations - queriesBefore) / decisions;
-				state.counters["walksPerDecision"] = static_cast<double>(chains->wired.evaluator->memoryWalks - walksBefore) / decisions;
-			}
+			const double decisions = static_cast<double>(kDecisions) * static_cast<double>(colonistCount);
+			state.counters["queriesPerDecision"] = static_cast<double>(chains->wired.evaluator->evaluations - queriesBefore) / decisions;
+			state.counters["walksPerDecision"] = static_cast<double>(chains->wired.evaluator->memoryWalks - walksBefore) / decisions;
 #endif
 			state.counters["chainOptions"] = chainOptions;
 			state.counters["colonists"]			 = colonistCount;
@@ -583,24 +547,15 @@ namespace {
 			state.counters["updateMaxUs"]		 = atPercentile(updateUs, 1.0);
 			state.counters["perColonistMeanUs"] = meanOf(updateUs) / static_cast<double>(colonistCount);
 			state.counters["options"]			 = static_cast<double>(options.size());
-			state.counters["harvestOptions"]	 = static_cast<double>(harvests);
 			state.counters["optionsMeanPerCol"] = optionsAll / static_cast<double>(colonistCount);
 		}
 		ecs::GoalTaskRegistry::Get().clear();
 	}
 
-	void BM_WorkDecision(benchmark::State& state) {
-		runWorkDecision(state, BenchChains::None);
-	}
-
-	// BM_WorkDecision's colony with the behavior library's chains wired; compare the two at the same arguments for what
-	// chain options cost a decision.
 	void BM_ChainWorkDecision(benchmark::State& state) {
 		runWorkDecision(state, BenchChains::RestingAndCutting);
 	}
 
-	// BM_WorkDecision's colony with the gathering's work entries wired beside the hand-written builders; compare it with
-	// BM_WorkDecision at the same arguments for what chain gathering costs a decision.
 	void BM_ChainGatheringDecision(benchmark::State& state) {
 		runWorkDecision(state, BenchChains::Gathering);
 	}
@@ -608,10 +563,6 @@ namespace {
 } // namespace
 
 BENCHMARK(BM_ClaimIndexRebuild)->Iterations(1)->Unit(benchmark::kMillisecond);
-BENCHMARK(BM_WorkDecision)
-	->ArgsProduct({{1, 8}, {100, 1000, 5000}})
-	->Iterations(1)
-	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ChainWorkDecision)
 	->ArgsProduct({{1, 8}, {100, 1000, 5000}})
 	->Iterations(1)
