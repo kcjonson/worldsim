@@ -606,6 +606,9 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<lowMood rampStart="25" rampFull="15" base="4"><effect chain="outer"/><ends after="task"/><relief amount="small"/></lowMood><chain id="outer"><leave_colony/><run chain="c"/></chain>)" +
 			 lowMood,
 		 "<behavior id=\"sample\"> <lowMood> <effect> chain \"outer\" uses target, and the behavior has no <target> to draw one"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4"><effect chain="sneer"/><ends after="task"/><relief amount="small"/></lowMood><chain id="sneer"><think thought="sneered_at" to="target"/></chain>)" +
+			 lowMood,
+		 "<behavior id=\"sample\"> <lowMood> <effect> chain \"sneer\" uses target, and the behavior has no <target> to draw one"},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);
@@ -615,7 +618,8 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 }
 
 // A query no go step, work source, or low-mood target names can only be counted (count_of), which ranks
-// nothing and walks nothing nearest first, so it need not bound distance; named by a go step, it must.
+// nothing and walks nothing nearest first, so it need not bound distance. A low-mood target ranks: it is a weighted
+// draw, which always bounds distance, and so may draw points around the creature as a counted query may not.
 TEST_F(BehaviorLoaderTest, OnlyARankedQueryMustBoundDistance) {
 	const std::string counted = R"(<query id="liked_near"><from capability="drinkable"/><exclude fact="held"/></query>)";
 	sample(counted);
@@ -623,12 +627,12 @@ TEST_F(BehaviorLoaderTest, OnlyARankedQueryMustBoundDistance) {
 	EXPECT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);
 	EXPECT_TRUE(loaded.library.findQuery("test/liked_near").valid());
 
-	sample(counted + R"(<idle chain="c"/><chain id="c"><go query="liked_near"/></chain>)");
-	EXPECT_EQ(
-		onlyError(),
-		"[behaviors] test/sample.xml: <query id=\"liked_near\"> neither weighs distance by a negative number nor excludes it "
-		"above a bound, so nothing ends its search"
+	sample(
+		R"(<lowMood rampStart="25" rampFull="15" base="4"><target query="spot"/><effect chain="c"/><ends after="task"/><relief amount="small"/></lowMood><chain id="c"><go to="target"/></chain>)"
+		R"(<query id="spot" pick="weighted"><from place="around" radius="8" count="4"/></query>)"
 	);
+	const EntryLoad drawn = load();
+	EXPECT_TRUE(drawn.errors.empty()) << ::testing::PrintToString(drawn.errors);
 
 	// Counting random points would draw from the sim's generator and count a different set each time.
 	sample(R"(<query id="spots_near"><from place="around" radius="8" count="4"/><exclude fact="distance" above="8"/></query>)");

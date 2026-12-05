@@ -40,6 +40,13 @@ namespace conditions {
 	/// `>`, `==` and `!=`). Nothing else counts, however equivalent.
 	[[nodiscard]] bool exactNegations(const Condition& first, const Condition& second);
 
+	/// A term of the vocabulary, by its index there (ConditionVocabulary::findTerm): its own type, so it is never taken
+	/// for a compiled condition and passed to RowConditions::holds.
+	struct VocabularyTerm {
+		uint32_t			  index = 0;
+		friend constexpr bool operator==(VocabularyTerm, VocabularyTerm) = default;
+	};
+
 	class RowConditions {
 	  public:
 		/// The conditions of a library with no entries.
@@ -71,7 +78,7 @@ namespace conditions {
 
 		/// The vocabulary's term a `per` row names (a Number term with no argument), of `<weight>` row `row` of the
 		/// behavior at `behavior`'s `<lowMood>`; none for a `when` row.
-		[[nodiscard]] std::optional<uint32_t> perTermOfLowMoodWeight(std::size_t behavior, std::size_t row) const {
+		[[nodiscard]] std::optional<VocabularyTerm> perTermOfLowMoodWeight(std::size_t behavior, std::size_t row) const {
 			return found(lowMoodPerTerms, behavior, row);
 		}
 
@@ -90,7 +97,9 @@ namespace conditions {
 
 		using Rows = std::vector<std::optional<uint32_t>>;
 
-		[[nodiscard]] static std::optional<uint32_t> found(const std::vector<Rows>& table, std::size_t entry, std::size_t row) {
+		template <typename Value>
+		[[nodiscard]] static std::optional<Value>
+		found(const std::vector<std::vector<std::optional<Value>>>& table, std::size_t entry, std::size_t row) {
 			return entry < table.size() && row < table[entry].size() ? table[entry][row] : std::nullopt;
 		}
 
@@ -99,10 +108,12 @@ namespace conditions {
 		std::vector<Rows>			   queryRows;
 		std::vector<std::vector<Rows>> satisfiedByRows;
 		std::vector<Rows>			   idleRows;
-		/// By behavior; empty for a behavior with no `<lowMood>`.
-		std::vector<Rows> lowMoodWeightRows;
-		std::vector<Rows> lowMoodPerTerms;
-		std::vector<Rows> lowMoodRequirementRows;
+		using TermRows = std::vector<std::optional<VocabularyTerm>>;
+
+		/// One entry per behavior; an entry is empty for a behavior with no `<lowMood>`.
+		std::vector<Rows>	  lowMoodWeightRows;
+		std::vector<TermRows> lowMoodPerTerms;
+		std::vector<Rows>	  lowMoodRequirementRows;
 	};
 
 	struct RowConditionsLoad {

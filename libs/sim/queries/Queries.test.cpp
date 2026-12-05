@@ -1973,15 +1973,23 @@ namespace queries::test {
 	// `per` names the Number term its multiplier is raised to.
 	TEST_F(QueriesTest, LowMoodRowsParseWithTheTargetBound) {
 		load(lowMoodBehavior(
-			R"xml(<weight when="need(hunger) &lt; 30" multiply="2"/><weight per="carried_food" multiply="0.8"/><requires when="target != self"/>)xml",
+			R"xml(<weight when="need(hunger) &lt; 30" multiply="2"/><weight per="carried_food" multiply="0.8"/><requires when="target != self"/>
+			<weight per="holds_in_a_row" multiply="0.8"/>)xml",
 			true
 		));
 		ASSERT_TRUE(rowConditions.compiledFrom(library));
-		const std::size_t behavior = library.findBehavior("test/sample").index;
+		const conditions::ConditionVocabulary& vocabulary = ecs::testing::shippedVocabulary();
+		const std::size_t					   behavior = library.findBehavior("test/sample").index;
 		EXPECT_TRUE(rowConditions.ofLowMoodWeight(behavior, 0).has_value());
 		EXPECT_FALSE(rowConditions.perTermOfLowMoodWeight(behavior, 0).has_value());
 		EXPECT_FALSE(rowConditions.ofLowMoodWeight(behavior, 1).has_value()) << "a per row has no condition";
-		EXPECT_EQ(rowConditions.perTermOfLowMoodWeight(behavior, 1), ecs::testing::shippedVocabulary().findTerm("carried_food"));
+		const std::optional<conditions::VocabularyTerm> carried = rowConditions.perTermOfLowMoodWeight(behavior, 1);
+		ASSERT_TRUE(carried.has_value());
+		EXPECT_EQ(carried->index, vocabulary.findTerm("carried_food"));
+		// A declared term nothing answers loads: it reads Unknown, so its weight does not apply.
+		const std::optional<conditions::VocabularyTerm> holds = rowConditions.perTermOfLowMoodWeight(behavior, 2);
+		ASSERT_TRUE(holds.has_value());
+		EXPECT_FALSE(vocabulary.isProvided(holds->index));
 		const std::optional<uint32_t> requirement = rowConditions.ofLowMoodRequirement(behavior, 0);
 		ASSERT_TRUE(requirement.has_value());
 

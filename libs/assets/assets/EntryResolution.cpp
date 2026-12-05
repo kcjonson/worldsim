@@ -482,7 +482,8 @@ namespace assets::entry_loading {
 	void Loader::checkLowMood() {
 		const EntryLibrary& library = result.library;
 		// Whether a chain uses `target`, through the chains it runs and the fetches of its `have` steps; each chain is walked
-		// once, and checkChains has refused any chain that runs itself.
+		// once, and checkChains has refused any chain that runs itself. A think step's target is what the last go of its
+		// chain walked to, so one to `target` uses the option's target only before any go.
 		std::vector<std::optional<bool>> usesTarget(library.chains.size());
 		const auto						 uses = [&](auto& self, EntryHandle<ChainEntry> chain) -> bool {
 			if (!chain.valid()) {
@@ -492,9 +493,13 @@ namespace assets::entry_loading {
 				return *usesTarget[chain.index];
 			}
 			bool found = false;
+			bool walked = false;
 			for (const ChainStep& step : library.chains[chain.index].steps) {
 				if (const auto* go = std::get_if<GoStep>(&step.step)) {
 					found = go->to == StepTarget::Target;
+					walked = true;
+				} else if (const auto* think = std::get_if<ThinkStep>(&step.step)) {
+					found = !walked && think->to == ThoughtRecipient::Target;
 				} else if (const auto* act = std::get_if<DoStep>(&step.step)) {
 					found = act->on == StepTarget::Target;
 				} else if (const auto* run = std::get_if<RunStep>(&step.step)) {

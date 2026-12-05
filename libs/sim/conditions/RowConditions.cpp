@@ -229,7 +229,7 @@ namespace conditions {
 		// none could only read Unknown.
 		const auto compileLowMood = [&](const assets::BehaviorEntry& behavior, const std::string& entry) {
 			RowConditions::Rows weights;
-			RowConditions::Rows perTerms;
+			RowConditions::TermRows perTerms;
 			RowConditions::Rows requirements;
 			if (behavior.lowMood) {
 				const assets::LowMoodEntry& lowMood = *behavior.lowMood;
@@ -249,15 +249,16 @@ namespace conditions {
 					const std::optional<uint32_t> compiled = compile(weight.when, [&] { return label; });
 					bindsTarget(compiled, label);
 					weights.push_back(compiled);
-					std::optional<uint32_t> term;
+					std::optional<VocabularyTerm> term;
 					if (!weight.per.empty()) {
-						term = vocabulary.findTerm(weight.per);
-						if (!term.has_value() || vocabulary.signature(*term).result != ValueType::Number ||
-							!vocabulary.signature(*term).parameters.empty()) {
+						const std::optional<uint32_t> named = vocabulary.findTerm(weight.per);
+						if (named.has_value() && vocabulary.signature(*named).result == ValueType::Number &&
+							vocabulary.signature(*named).parameters.empty()) {
+							term = VocabularyTerm{.index = *named};
+						} else {
 							load.errors.push_back(
 								label + " per \"" + weight.per + "\" must name a Number term of the vocabulary that takes no argument"
 							);
-							term.reset();
 						}
 					}
 					perTerms.push_back(term);
