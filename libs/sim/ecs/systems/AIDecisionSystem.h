@@ -324,9 +324,16 @@ struct ChainOffer {
 	/// The leg of a gathering its entry's chain makes (an entry with `gathers`): a take that cuts its source, a take from
 	/// a pile, or the carry-in of what the creature carries. None for every other option.
 	std::optional<GatheringLeg> gatheringLeg;
-	/// Its first target has no route verdict and he is connected to where a route to it ends: a pile leg so tested holds
-	/// a fresh cut for the same root and item back (offeredPiles), whatever its destination's reach.
-	bool firstConnected = false;
+	/// A pile leg: of the piles it would take, in its query's rank order, one has no route verdict and he is connected to
+	/// where a route to it ends, so it holds a fresh cut for the same root and item back (offeredPiles), whatever its
+	/// destination's reach and whether its own start was refused.
+	bool pileConnected = false;
+	/// A pile leg toward a root he gathers for: his carry room, which a pile must have room for all it gives him toward
+	/// the root to be a leg of this trip; a pile with less is passed over for the next that fits. None while he does not
+	/// gather for the root, or has no room at all (a NoRoom row).
+	std::optional<uint32_t> topUpCarry;
+	/// Its query knows piles, and none of them fits topUpCarry: no option.
+	bool noPileFits = false;
 	/// What a gathering's cut must fit, each unbounded when nothing bounds it: his carry room for the yield while he
 	/// gathers for the root, which must take the smaller of the planned amount and the source's most per cut; and a
 	/// storage root's room beside the goods he carries toward it, which must take the smaller of what the storage
@@ -487,12 +494,19 @@ public:
 	/// whose take cuts a remembered harvestable yielding it.
 	[[nodiscard]] bool cutsYield(const EvaluatedOption& option, uint32_t item) const;
 
-	/// `task` runs a gathering's chain: a work entry with `gathers`.
+	/// `task` runs a gathering's chain: a work entry whose `gathers` makes a leg (WorkChains::gatheringLeg). An entry with
+	/// `gathers` whose source query reads storage containers makes none, so neither the rank nor the runner treats its take
+	/// as a gathering's.
 	[[nodiscard]] bool runsGathering(const Task& task) const;
 
-	/// `task` runs a gathering's chain on its delivery: a carry-in, or past its take of the goods. Kept by a decision, it is
-	/// the delivery he has chosen (Task::deliveryChosen).
-	[[nodiscard]] bool onGatheringDelivery(const Task& task) const;
+	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
+	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen), as a hand-written haul
+	/// past its pickup is.
+	[[nodiscard]] bool onWorkDelivery(const Task& task) const;
+
+	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
+	/// its delivery (onWorkDelivery), as a hand-written haul past its pickup hands its cargo on.
+	[[nodiscard]] bool handsCargoOn(const Task& task) const;
 
 	/// The cargo `offer`, a gathering's cut or pile, takes on from `task` if selected (nextGatheringLeg, or a chain's
 	/// suspended record a cut adopts): what its chain counts as handed (ChainGoal::cargo), so a `have` is met only by goods
@@ -538,6 +552,11 @@ public:
 	/// The storage containers the colony knows, each with one item it holds, and the stamp that moves whenever what they
 	/// list does (QueryWorld::storageContainers, storageContainersStamp). Listed again only when something it is listed from has changed.
 	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainers(uint64_t& stamp);
+
+	/// storageContainers as work reads them: each storage container's quantity of an item above the minimum its own rules
+	/// keep of it, so work never moves goods out of a storage container below that minimum; one holding no more than its
+	/// minimum is no source. The stamp moves whenever what it lists does.
+	[[nodiscard]] std::span<const queries::KnownStorageContainer> storageContainersAboveMinimum(uint64_t& stamp);
 
 	/// A storage container changed in place: what it holds, its rules, or where it stands (ecs::storageChanged).
 	void storageChanged() { ++storageRevision; }
@@ -769,6 +788,9 @@ private:
 		/// The acting `do` cuts the option's source: a take whose action works on harvestables (every member's, for a group). A
 		/// definition he holds no tool to cut is no source of it, and with no source he could cut the entry leaves no row.
 		bool cutsSource = false;
+		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
+		/// offered only for an item that can be carried.
+		bool fetches = false;
 		/// Its source query reads the goal's blockers (`<from goal="blockers"/>`): a running chain whose source no longer
 		/// stands on the goal's footprint, or whose goal is gone, has nothing left to clear.
 		bool clearsBlockers = false;
@@ -856,11 +878,8 @@ private:
 	);
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
-	/// storage root's room net of others' inbound, unbounded toward any other root. `topUp`: a pile toward the root he
-	/// gathers for, which is no option (false) when his carry cannot take all it gives him toward the root.
-	[[nodiscard]] bool sizeWorkOption(
-		const ChainDecision& decision, uint32_t item, uint32_t containerRoom, bool topUp, EvaluatedOption& option, ChainOffer& offer
-	);
+	/// storage root's room net of others' inbound, unbounded toward any other root.
+	void sizeWorkOption(const ChainDecision& decision, uint32_t item, uint32_t containerRoom, EvaluatedOption& option, ChainOffer& offer);
 
 	/// File `offer` as the decision's next chain offer, and link `option`, its trace row, to it.
 	void fileChainOffer(ChainOffer&& offer, EvaluatedOption& option, uint64_t stableKey);
@@ -1010,6 +1029,11 @@ private:
 	uint64_t					   knownStorageContainersStamp = 0;
 	bool						   knownStorageContainersBuilt = false;
 	StorageContainerListInputs	   knownStorageContainersFrom;
+	/// knownStorageContainers with each one's quantity above the minimum its own rules keep of the item, those with none
+	/// above it left out (storageContainersAboveMinimum); listed again whenever knownStorageContainers is.
+	std::vector<queries::KnownStorageContainer> storageAboveMinimum;
+	uint64_t									storageAboveMinimumStamp = 0;
+	bool										storageAboveMinimumBuilt = false;
 	uint64_t					   storageRevision = 0;
 	/// Its own memo of which storage containers the colony knows, worked out afresh for each listing, so a listing made
 	/// after a member remembered more since the update began reads what he remembers now.

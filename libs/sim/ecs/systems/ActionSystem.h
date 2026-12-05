@@ -483,8 +483,13 @@ private:
 	/// ends there: a take that lifted nothing with no cargo on its claims, or a root that is gone.
 	bool doStepDone(const ChainActor& actor, const assets::DoStep& step, ChainLift lifted, bool took);
 
-	/// `task` runs a work entry with `gathers`: its legs are a gathering's.
-	[[nodiscard]] bool gathers(const Task& task) const;
+	/// `task` runs a leg of a gathering (AIDecisionSystem::runsGathering): the decision's one definition of a leg, so a take
+	/// the decision ranks as no leg follows no gathering rule here either.
+	[[nodiscard]] bool gathers(const Task& task);
+
+	/// A start that fails before its task is touched retires the cargo `start` was handed from the claim index, as a chain
+	/// that ends under the handed instance does (endChain), so the goods stay carried for the next carry-in.
+	void retireHanded(EntityID entity, const ChainStart& start) const;
 
 	/// The claims `step` names drop: its use or source share on its target, its slot, and the goods it delivered.
 	void releaseStepClaims(struct Task& task, const assets::DoStep& step) const;
@@ -535,8 +540,9 @@ private:
 	/// `<drop>`: what the chain's takes lifted set down by the drop path, and the claims that followed it released.
 	void dropTaken(const ChainActor& actor);
 
-	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`.
-	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers);
+	/// The world a runner's query reads, the colony's storage containers listed only when `readsStorageContainers`: for
+	/// `work`, a work chain's, each above the minimum its own rules keep (AIDecisionSystem::storageContainersAboveMinimum).
+	[[nodiscard]] queries::QueryWorld chainQueryWorld(bool readsStorageContainers, bool work);
 	/// The stand points of goals' spots and sides a runner's query asks, kept for one update.
 	queries::BuilderStands builderStands;
 

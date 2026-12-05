@@ -396,7 +396,7 @@ wants beyond what is carried; otherwise he delivers. So a trip of ten taking cut
 nine rather than spending a fourth plant on one unit, and no tree is felled for a sliver of its wood.
 A pile leg has the same threshold: room for at least the smaller of what the pile has left for him and
 what the root still wants, so a gatherer with one unit of room does not walk to a remembered pile for
-it. A cut for a storage container, the first of a trip included, also needs the storage container's room for the item,
+it; a pile too big for that room is passed over for the next one, in rank order, that fits. A cut for a storage container, the first of a trip included, also needs the storage container's room for the item,
 beside what the colonist already carries toward it and net of others' inbound, to take at least the
 smaller of the source's largest yield and what the storage container's rules still ask (its named minimum less what
 it holds and what is on its way, whatever its room): a storage container one unit short of full is not cut for with
@@ -416,8 +416,10 @@ other `opportunistic_work` option until it is deposited. A build-site clear brin
 gathering. While it gathers, the colonist's in-flight toward the root covers what it carries plus the
 cut it has accepted, so another colonist does not cut what those cover, and the cargo moves from task
 to task under one instance id with no window in which it is uncommitted (`handOverCargo`, then `takeOverCargo` for a
-hand-written leg or `ChainStart::handed` for a chain's). A need that interrupts the
-gathering keeps the goods as a suspended record (below), which the next cut or the carry-in adopts. Cargo passes only
+hand-written leg or `ChainStart::handed` for a chain's). A chain's leg handed cargo that does not run ends under the
+cargo's instance, so its end retires the cargo's claims from the index (`ActionSystem::endChain`, `ClaimIndex::append`)
+and the goods stay carried for the next carry-in. A need that interrupts the
+gathering, or a chain's pull, keeps the goods as a suspended record (below), which the next cut or the carry-in adopts. Cargo passes only
 between tasks of one runner: a hand-written task's to a hand-written leg, a gathering chain's to a gathering chain's leg
 (`nextGatheringLeg`), and a suspended record is adopted only by the runner that left it (`SuspendedWork::chainCargo`).
 
@@ -438,7 +440,10 @@ has left once others' source claims are taken out, so a colonist already carryin
 more of a pile than he takes off it. Q for a storage-to-storage pull is the smallest of the source storage container's
 drainable quantity (stock above its own minimum) less others' source claims, the destination's want
 and room, and what a withdraw would lift now; the pull is offered only while that is at least one
-unit. Two pulls cannot drain a storage container below its minimum together.
+unit. Two pulls cannot drain a storage container below its minimum together. A work chain's pull reads the
+same stock (`AIDecisionSystem::storageContainersAboveMinimum`), claims the source storage container by entity, and
+its withdraw rewrites Inbound and In-flight to the units lifted, capped at Q, the destination's need not read
+again (`ActionSystem::doStepDone`).
 
 ### Carry-in from possession
 

@@ -1065,10 +1065,12 @@ namespace ecs {
 					option.haulTargetPosition = root.destinationPosition;
 					option.haulGoalId = root.id;
 					option.haulFromInventory = true;
+					// Only a hand-written haul's chosen delivery ranks a hand-written carry-in: a chain's goods never pass
+					// to the other runner.
 					option.gatheringRank = gatheringRank(
 						GatheringLeg::CarryIn,
 						{.deliveryChosen = deliveringTo(supply.task, root.id, kind.item) &&
-										   deliveryDestination(supply.task) == static_cast<uint64_t>(root.destinationEntity)}
+										   supply.task.haulDestinationId == static_cast<uint64_t>(root.destinationEntity)}
 					);
 					// Craft and construction deliveries provision an active work order (committed_work); filling
 					// a storage container is stocking, strictly below work orders (opportunistic_work).
@@ -1859,7 +1861,7 @@ namespace ecs {
 				if (isSameTask) {
 					task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
 					// Keeping a delivery leg is choosing to deliver: a top-up cut no longer turns it back.
-					task.deliveryChosen = task.deliveryChosen || (task.type == TaskType::Haul && task.chainStep == 1) || onGatheringDelivery(task);
+					task.deliveryChosen = task.deliveryChosen || (task.type == TaskType::Haul && task.chainStep == 1) || onWorkDelivery(task);
 					// Update the (tier, score) key even when staying on the same task (the score can
 					// change, e.g. a placement promotes to committed_work when the colonist starts carrying).
 					task.priorityTier = newTier;
@@ -2795,12 +2797,13 @@ namespace ecs {
 	std::optional<SuspendedWork> AIDecisionSystem::nextGatheringLeg(const EvaluatedOption& selected, const Task& task) const {
 		const auto& goals = GoalTaskRegistry::Get();
 		if (selected.chainOffer != EvaluatedOption::kNoChainOffer) {
-			// A chain option takes the cargo only of a gathering's chain: a pile toward the root he gathers for, a cut, or
-			// the carry-in. A site clear brings nothing toward a need, so it is never a leg of a gathering.
+			// A chain option of a gathering's leg (a pile toward the root he gathers for, a cut, or the carry-in) takes the
+			// cargo of a gathering's chain, or of any work chain on its delivery (a pull past its withdraw), as a hand-written
+			// leg takes a haul's past its pickup. A site clear brings nothing toward a need, so it is never a leg.
 			const ChainOffer& offer = chainOffers[selected.chainOffer];
 			const bool		  pileLeg = offer.gatheringLeg == GatheringLeg::Pile && selected.gatheringRank == kGatheringRankLoosePile;
 			const bool		  leg = offer.gatheringLeg.has_value() && (pileLeg || offer.gatheringLeg != GatheringLeg::Pile);
-			if (!leg || !runsGathering(task)) {
+			if (!leg || !handsCargoOn(task)) {
 				return std::nullopt;
 			}
 			return handOverCargo(task, offer.goal.rootGoalId, offer.goal.item);
