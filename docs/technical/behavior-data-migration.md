@@ -1020,8 +1020,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - (2b), before (3):
       - The option text above: two placeholders, the item label, and the variants by root kind, with the NoRoom rows.
       - The sized Reserved row of a pile ("(reserved by <name>)" at `forGoalAmount(need, carry)`).
-      - The per-decision candidate memo keyed by source row and item, with gathering cases (cut, pile, carry-in) in the
-        work decision bench against the hand-written bench's world.
+      - Done (2026-12-04): the per-decision candidate memo (`QueryEvaluator`, keyed by remembered definition for one
+        creature, position, and memory version, cleared as each decision starts), with `BM_ChainGatheringDecision` in
+        the work decision bench: BM_WorkDecision's world with a gathering cut per Harvest goal, a pile pickup for the
+        build site and the storage container, and the carry-in. Per colonist decision, RelWithDebInfo, machine mostly
+        idle: the memo takes the gathering's tree walks from 2 to 1 and BM_ChainWorkDecision's from 3 to 1 (its three
+        harvest goals and the need query over one tree definition), BM_ChainWorkDecision 18.4/77.3/418 us on main
+        against 18.3/75.3/410 us with it at 100/1,000/5,000 trees; the need and idle decisions even or faster. Chain
+        gathering beside the hand-written builders costs 17.5/75.7/~420 us against BM_WorkDecision's 11.1/69.2/404 us,
+        so the entries add about 6 to 15 us a decision, the builders the rest.
       - The pull's pieces (ticket 40): `<from container>` with `below_destination` (strictly lower priority, drainable
         above the source's minimum, others' source claims), the withdraw's walk on to its deposit, its NoRoom and
         Reserved rows, and the carry-in taking the pull's suspended record on.
