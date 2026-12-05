@@ -2642,6 +2642,31 @@ namespace ecs::test {
 			<< "a clearly-closer same-tier target overcomes hysteresis and wins the switch";
 	}
 
+	// The margin holds against a source closer by less than it: a bush he learns of 2 m nearer than the one his cut walks
+	// to (well inside the ~10 m the margin is worth) does not take the cut.
+	TEST_F(AIDecisionSystemTest, HysteresisHoldsARunningCutAgainstASlightlyNearerSource) {
+		auto& registry = assets::AssetRegistry::Get();
+		auto [bushId, stickId] = registerHarvestableYielding(registry, "Flora_HystBush", "HystStick");
+		(void)stickId;
+		auto colonist = createHuman({0.0F, 0.0F});
+		satisfyAllNeeds(*getNeeds(colonist));
+		addKnownEntity(colonist, {30.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);
+		makeStockingHarvest({2.0F, 2.0F}, "HystStick", /*minAmount=*/100);
+
+		world->update(0.5F);
+		auto* task = getTask(colonist);
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in"));
+		const uint64_t committedTarget = task->chain.source.key;
+
+		addKnownEntity(colonist, {0.0F, 28.0F}, bushId, assets::CapabilityType::Harvestable);
+		const float decidedAt = getTrace(colonist)->lastEvaluationTime;
+		task->timeSinceEvaluation = 1.0F; // past the interval: he decides again this update
+		world->update(0.016F);
+		ASSERT_NE(getTrace(colonist)->lastEvaluationTime, decidedAt) << "he did not decide again";
+		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
+		EXPECT_EQ(task->chain.source.key, committedTarget) << "a source nearer by less than the margin took the running cut";
+	}
+
 	// The gather-food option (emitted when the colonist has no food and knows an edible harvestable)
 	// classifies on idle and, with my wander-floor fix,
 	// outranks the same-tier wander option because wander's within-tier score is pinned to 0.

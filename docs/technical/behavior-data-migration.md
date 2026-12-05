@@ -1201,10 +1201,12 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         the source finds already held only goods beyond them too (`buildTake`), where it took his goods as the withdraw. The
         two-hand guard counts a fetch or carry-in chain before its take, as main's counted a Haul task. A tool a deposit
         leaves on him is cargo whose delivery ends and is set down, as main's was. A work chain whose root goal is gone
-        holds no task against a lower rung, so the cut for a cancelled site is let go and its armful put down. A cut's,
-        a pickup's, and a withdraw's source is picked afresh at each decision (the running source is not kept), so a
-        clearly better one wins and the in-progress margin holds only against an equal pick, as main's builders picked
-        the best source each decision; a blocker and a builder spot are still kept while they serve.
+        holds no task against a lower rung, so the cut for a cancelled site is let go and its armful put down. A cut's
+        tree he heads for holds unless another beats it by more than the in-progress margin (the query's
+        `keepMarginMeters`, the margin's worth in metres of the distance factor), as main ranked each tree with the
+        margin on the one he was on; a pickup's pile and a withdraw's storage container are picked afresh at each
+        decision, as main's haul gave every source the margin alike; a blocker and a builder spot are still kept while
+        they serve.
       - Tests (2026-12-04): every test that read the deleted code is ported onto the shipped entries, the expectations
         unchanged; none is wrapped. Deleted: the hand-written tests that a chain twin above covers, as PR 608 maps them,
         and `AStorageContainerWithNoSourceIsNeverMeasured`, whose room read is the accepted cost above.

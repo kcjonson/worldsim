@@ -1062,10 +1062,11 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    verdict, claimed against it) or when the step that uses it starts again. A `meal` amount is sized
    again at every decision that keeps the task, and its source claim follows. When a query is run with
    the target the creature heads for, that target is asked first and taken alone when it survives in the
-   upper prefer class, or in the lower class when nothing of the upper class survives. A work entry's source
-   that its take cuts or fetches (a cut, a pickup, a withdraw) is the exception: it is picked afresh at each
-   decision, so a clearly better source wins and the in-progress margin holds the running chain only against
-   an equal pick; a blocker and a builder spot are kept.
+   upper prefer class, or in the lower class when nothing of the upper class survives. A work entry's sources
+   are the exception. A cut's tree he heads for is asked first with the in-progress margin added (the margin's
+   worth in metres of the distance factor, as the query scores a metre), and the walk goes on, so another tree
+   takes the cut only by beating it by more than the margin. A pickup's pile and a withdraw's storage container
+   are picked afresh at each decision. A blocker and a builder spot are kept.
 5. Straight-line distance for scoring. Reach is the component-label compare; a route is asked only for
    the winner, or, for a need, for the nearest few survivors at once through the nearest-of route
    request. The request names only candidates in the winner's prefer class. The claims move to the
@@ -2973,7 +2974,7 @@ Made in moving the work entries onto the work services, each matching what the h
 - 2026-12-04: A pickup toward a storage root is capped at the storage container's room net of others' inbound, is not offered when there is no such room, and then asks no source; its take asks for and claims the planned amount, not the share its query gave.
 - 2026-12-04: A cut toward a storage root reads the storage container's room net of others' inbound and of the creature's own goods toward it: none left, no cut; and each source is cut only when that room takes the smaller of what the rules still ask and its most per cut. A cut is not capped by the room, since it lands its whole yield.
 - 2026-12-04: A carry-in (`source="carried"`) toward a storage root is capped at the storage container's room net of others' inbound.
-- 2026-12-04: A cut's, a pickup's, and a withdraw's source is picked afresh at each decision rather than kept, as the hand-written gathering picked the best source each decision: a cut walking to a bush 30 m off switches to one he learns of 5 m off, and holds against an equal one.
+- 2026-12-04: A cut's tree holds by the in-progress margin, as the hand-written cut ranked each tree with the margin on the one it was on: a cut walking to a bush 30 m off switches to one he learns of 25 m nearer, and holds against an equal one or one a few metres nearer. A pickup's pile and a withdraw's storage container are picked afresh at each decision, as the hand-written haul's margin went to every source alike.
 - 2026-12-04: A work chain whose root goal is gone holds no task against a lower rung: the cut for a cancelled site is let go and its armful put down.
 - 2026-12-04: A work option's destination is not reach-tested only when it is at the very point of the first target; one within half a metre of it is tested. No shipped entry's option moved: placing a packaged thing is the one shipped entry that walks to a destination apart from its first target, and a thing within half a metre of its spot already counts as had, so its first target is the spot.
 

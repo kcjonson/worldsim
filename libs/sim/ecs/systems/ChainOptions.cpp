@@ -1737,6 +1737,14 @@ namespace ecs {
 		const assets::WorkEntry* work = offer.work.valid() ? &library->work[offer.work.index] : nullptr;
 		if (work != nullptr && work->source.has_value() && work->source->handle == query && workChains[offer.work.index].cutsSource) {
 			request.gate = queries::DefinitionGate::of(cuttable);
+			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin, read as the
+			// metres of distance factor it is worth.
+			if (!workChains[offer.work.index].clearsBlockers) {
+				const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+				const auto&					  distance = tuning.getDistanceFactorConfig();
+				request.keepMarginMeters =
+					distance.maxFactor > 0.0F ? static_cast<float>(tuning.getInProgressBonus()) * distance.maxDistance / distance.maxFactor : 0.0F;
+			}
 		}
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
@@ -1798,10 +1806,9 @@ namespace ecs {
 			const std::optional<uint16_t> keptSpot = holdsSpot ? std::optional(static_cast<uint16_t>(running.source.key)) : std::nullopt;
 			const uint8_t			   kinds = workChains[offer.work.index].claimsOnSource;
 			const WorkChains&		   resolved = workChains[offer.work.index];
-			// A cut's, a pickup's, or a withdraw's source is picked afresh at each decision, so a clearly better one wins and the
-			// in-progress margin holds the running chain only against an equal pick; a blocker or a builder spot is kept while it
-			// serves.
-			const bool				   picksAfresh = (resolved.cutsSource || resolved.fetches) && !resolved.clearsBlockers;
+			// A pickup's or a withdraw's source is picked afresh at each decision; a cut's source he heads for holds by the
+			// in-progress margin (askChainQuery); a blocker or a builder spot is kept while it serves.
+			const bool				   picksAfresh = resolved.fetches && !resolved.cutsSource && !resolved.clearsBlockers;
 			const queries::QueryResult picked = askChainQuery(
 				decision, offer, option, work->source->handle, kinds, 0, picksAfresh ? std::nullopt : keptKey(running.source), keptSpot, std::nullopt
 			);
