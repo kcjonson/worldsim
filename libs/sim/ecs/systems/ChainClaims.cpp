@@ -13,10 +13,6 @@ namespace ecs {
 
 	namespace {
 
-		void push(Task& task, const Claim& claim) {
-			[[maybe_unused]] const bool pushed = task.claims.push(claim);
-		}
-
 		/// The record's goods go to `root` and `destination` as `item`.
 		[[nodiscard]] bool recordGoesTo(const SuspendedWork& record, uint64_t root, uint32_t item, uint64_t destination) {
 			if (record.rootGoalId != root || record.itemDefNameId != item) {
@@ -87,12 +83,6 @@ namespace ecs {
 
 	NeedBasis harvestBasis(const GoalTask& root) {
 		return root.owner == GoalOwner::StorageGoalSystem ? NeedBasis::Harvest : NeedBasis::Stock;
-	}
-
-	void recordCraftSlotClaim(Task& task) {
-		if (task.type == TaskType::Craft) {
-			push(task, Claim::slot(task.targetStationId));
-		}
 	}
 
 	std::optional<SuspendedWork> suspendableWork(const Task& task, uint32_t held) {

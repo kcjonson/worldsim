@@ -112,7 +112,7 @@ namespace ecs::test {
 			woodId = registry.getDefNameId("Wood");
 			stickId = registry.getDefNameId("Stick");
 
-			ai = &world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), kSeed);
+			ai = &world->registerSystem<AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), kSeed);
 			actions = &world->registerSystem<ActionSystem>(ecs::testing::shippedActions(), kSeed);
 			placements = &world->registerSystem<BuildGoalSystem>();
 		}
@@ -3890,7 +3890,7 @@ namespace ecs::test {
 		EXPECT_EQ(world->getComponent<Inventory>(station)->getQuantity("Stone"), 3U);
 	}
 
-	// Two colonists at one station with every input in its store: the first's Craft selection holds the
+	// Two colonists at one station with every input in its store: the first's craft selection holds the
 	// station's slot, and the second sees it in use.
 	TEST_F(ChainClaimsTest, AStationsSlotIsHeldByTheCrafterThatSelectedIt) {
 		const glm::vec2 stationPos{0.0F, 6.0F};
@@ -3902,13 +3902,44 @@ namespace ecs::test {
 		const EntityID second = createColonist({0.5F, 0.0F});
 
 		decideAll({first, second});
-		const auto crafting = [&](EntityID colonist) { return getTask(colonist)->type == TaskType::Craft; };
+		const auto crafting = [&](EntityID colonist) { return running(colonist, "craft_at_station"); };
 		ASSERT_EQ(crafting(first) + crafting(second), 1);
 		const EntityID crafter = crafting(first) ? first : second;
 		const EntityID other = crafter == first ? second : first;
-		const EvaluatedOption* reserved = optionOf(other, TaskType::Craft, OptionStatus::Reserved);
+		const EvaluatedOption* reserved = chainOptionOf(other, "craft_at_station", OptionStatus::Reserved);
 		ASSERT_NE(reserved, nullptr);
 		EXPECT_EQ(reserved->reservedBy, crafter);
+	}
+
+	// The craft reads its station at each decision, its goal kept up only at its system's poll: a store short of the
+	// job's inputs is a no-source row reading `awaiting`, whatever the goal's status; a store holding them is the craft;
+	// a station in its crate is no row at all.
+	TEST_F(ChainClaimsTest, ACraftReadsItsStationAsItStandsAtEachDecision) {
+		const glm::vec2 stationPos{0.0F, 6.0F};
+		const EntityID	station = world->createEntity();
+		world->addComponent<Position>(station, Position{stationPos});
+		craftRoot(station, stationPos, "Stone", 2);
+		const EntityID crafter = createColonist({0.0F, 0.0F});
+		const EntityID other = createColonist({0.5F, 0.0F});
+		const auto	   offersCraft = [&](EntityID colonist) {
+			const auto	craft = ecs::testing::shippedEntries().findChain("craft_at_station");
+			const auto& options = world->getComponent<DecisionTrace>(colonist)->options;
+			return std::ranges::any_of(options, [&](const EvaluatedOption& option) { return option.chain == craft; });
+		};
+
+		decide(crafter);
+		const EvaluatedOption* waiting = chainOptionOf(crafter, "craft_at_station", OptionStatus::NoSource);
+		ASSERT_NE(waiting, nullptr) << "a craft waiting on its materials is shown";
+		EXPECT_EQ(describeOption(*world, *waiting), "Crafting Recipe_Stone (awaiting materials)");
+		EXPECT_FALSE(running(crafter, "craft_at_station"));
+
+		world->getComponent<Inventory>(station)->addItem("Stone", 2);
+		decide(crafter);
+		EXPECT_TRUE(running(crafter, "craft_at_station")) << "the store holds the job's inputs, its goal still waiting";
+
+		world->addComponent<Packaged>(station, Packaged{});
+		decide(other);
+		EXPECT_FALSE(offersCraft(other)) << "a station in its crate is no craft";
 	}
 
 	// Four colonists deciding in one update on a foundation with three builder spots: each of the first

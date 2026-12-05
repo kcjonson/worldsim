@@ -290,24 +290,17 @@ namespace ecs::test {
 		EXPECT_FALSE(ColonyGoalWork(world, claims).allSourcesClaimed(goal)) << "one colonist can take a source";
 	}
 
-	// A craft works an entity, not a goal: it is an offer toward the goal that entity is the destination of, the root and
-	// not its fetch child. A build is an offer toward the goal it was offered for, its site's.
+	// A craft is an offer toward the goal it was offered for, its station's root and not its fetch child. A build is an
+	// offer toward the goal it was offered for, its site's.
 	TEST_F(ColonyGoalWorkTest, ACraftOrBuildOptionIsAnOfferTowardItsEntitysGoal) {
 		const EntityID station = world.createEntity();
 		const EntityID site = world.createEntity();
 		const uint64_t craft = make(GoalType::Craft, GoalOwner::CraftingGoalSystem, station);
 		const uint64_t fetch = make(GoalType::Haul, GoalOwner::CraftingGoalSystem, station, craft);
 		const uint64_t build = make(GoalType::Build, GoalOwner::ConstructionGoalSystem, site);
-		const auto	   craftOption = [](EntityID entity, OptionStatus status) {
-			EvaluatedOption option;
-			option.taskType = TaskType::Craft;
-			option.stationEntityId = static_cast<uint64_t>(entity);
-			option.status = status;
-			return option;
-		};
-		const EntityID crafter = colonist(Task{}, {craftOption(station, OptionStatus::Selected)});
+		const EntityID crafter = colonist(Task{}, {workOption("craft_at_station", craft, OptionStatus::Selected)});
 		const EntityID builder = colonist(Task{}, {workOption("build", build, OptionStatus::Reserved)});
-		colonist(Task{}, {craftOption(station, OptionStatus::NoSource)});
+		colonist(Task{}, {workOption("craft_at_station", craft, OptionStatus::NoSource)});
 
 		const ColonyGoalWork work(world, claims);
 		EXPECT_EQ(listed(work.offeredTo(craft)), (std::vector<EntityID>{crafter})) << "awaiting materials is no offer";

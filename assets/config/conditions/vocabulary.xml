@@ -29,7 +29,7 @@
   <Symbols name="resource">food water</Symbols>
   <Symbols name="scarcity_level">plenty tight short</Symbols>
 
-  <TaskGroup name="work">craft cut_and_carry_in haul_from_pile haul_from_container carry_in place_packaged build deconstruct clear_site</TaskGroup>
+  <TaskGroup name="work">craft_at_station cut_and_carry_in haul_from_pile haul_from_container carry_in place_packaged build deconstruct clear_site</TaskGroup>
   <TaskGroup name="harvest">cut_and_carry_in</TaskGroup>
   <TaskGroup name="haul">haul_from_pile haul_from_container carry_in</TaskGroup>
 

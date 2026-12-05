@@ -233,9 +233,7 @@ namespace {
 	// An AIDecisionSystem and the ActionSystem the chains start through in `world`, with the shipped chains wired; null
 	// when they do not resolve.
 	ecs::AIDecisionSystem* wiredDecisions(ecs::World& world) {
-		ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(
-			assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 1234U
-		);
+		ecs::AIDecisionSystem& decisions = world.registerSystem<ecs::AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 1234U);
 		world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 1234U);
 		if (!shippedChains().errors.empty()) {
 			return nullptr;

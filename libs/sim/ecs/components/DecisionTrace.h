@@ -57,10 +57,6 @@ namespace ecs {
 		// A chain option's first target is a place (`here`, `around`, `grid`), not a thing: the ground
 		bool					 targetIsPlace = false;
 
-		// Crafting-specific fields (for Craft tasks)
-		std::string craftRecipeDefName;
-		uint64_t	stationEntityId = 0;
-
 		// Where the option stands in a gathering trip (task-claims.md, Batching), compared within a tier
 		// before the score, higher first. A loose pile toward a root the colonist gathers for (2) comes
 		// before a further cut toward it (1), and both before any option that is no leg of a trip (0), the
@@ -138,6 +134,8 @@ namespace ecs {
 
 		// Reserved: the highest-ranked other colonist whose claim holds the target.
 		EntityID reservedBy = kInvalidEntity;
+		// Reserved by the holder of a station's one slot, who reads as using the station.
+		bool stationInUse = false;
 
 		/// Compose the within-tier score from its breakdown fields. Score orders options WITHIN one
 		/// tier only (tier is compared first), so it never needs to encode categorical priority.
@@ -152,10 +150,9 @@ namespace ecs {
 		/// the higher gathering rank, then higher score; then more needs served, so a chain several needs name wins only a tie
 		/// with its sibling chains (the arrival re-check ranks it ahead of score: AIDecisionSystem::reconsiderOnArrival);
 		/// then, between two options serving needs, the one shown by the earlier NeedType (Thirst drinks before a tied wash
-		/// whatever the two chains' places in the library); then a hand-written option before a chain option (the two kinds
-		/// make their ids apart, so their ids do not order one against the other); then tiebreakId ascending (a
-		/// multiplayer-determinism guard, since the goal registry iterates hash-bucket order). This is THE arbitration: tier
-		/// is inviolable, score can never cross a tier boundary.
+		/// whatever the two chains' places in the library); then tiebreakId ascending (a multiplayer-determinism guard, since
+		/// the goal registry iterates hash-bucket order). This is THE arbitration: tier is inviolable, score can never cross
+		/// a tier boundary.
 		[[nodiscard]] static bool higherPriority(const EvaluatedOption& a, const EvaluatedOption& b) {
 			assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "an option is classified before it is ranked");
 			if (a.tier != b.tier) {
@@ -178,10 +175,6 @@ namespace ecs {
 			}
 			if (a.needsServed > 0 && a.needType != b.needType) {
 				return a.needType < b.needType;
-			}
-			const bool aChain = a.taskType == TaskType::Chain;
-			if (aChain != (b.taskType == TaskType::Chain)) {
-				return !aChain;
 			}
 			return a.tiebreakId < b.tiebreakId;
 		}
@@ -224,8 +217,8 @@ namespace ecs {
 	};
 
 	/// A work entry's text as the player reads it: `{source}` names the source by its label, `{item}` the item by its
-	/// label, and `{}` the source for an entry with a source query, else the thing the goal works on (a packaged thing, by
-	/// its label), or "item" when that thing has no appearance.
+	/// label, and `{}` the source for an entry with a source query, else the thing the goal works on (a packaged thing by
+	/// its label, a craft's station's current job by its recipe's label), or "item" when there is none.
 	[[nodiscard]] std::string workEntryText(const World& world, std::string_view written, const WorkTextNames& names);
 
 } // namespace ecs

@@ -337,7 +337,7 @@ left, then the pack, then any free hand, and what fits nowhere on the colonist g
 
 ## Chain claims
 
-What each chain claims at acceptance (named on its steps; the craft's slot by `recordCraftSlotClaim`) and when each
+What each chain claims at acceptance (named on its steps, the craft's station slot on its `do`) and when each
 claim drops. Q is the
 quantity the option was sized to.
 

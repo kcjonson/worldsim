@@ -218,21 +218,12 @@ namespace conditions {
 		}
 
 		/// A craft is under way while the colonist works its recipe at the station, and while he harvests or
-		/// hauls inputs for a craft goal.
+		/// hauls inputs for a craft goal: a chain whose root goal is a craft.
 		bool isMidCraft(const ecs::Task& task) {
-			const auto servesCraft = [](uint64_t goalId) {
-				const ecs::GoalTaskRegistry& goals = ecs::GoalTaskRegistry::Get();
-				const ecs::GoalTask*		 root = goalId == 0 ? nullptr : goals.getGoal(goals.rootOf(goalId));
-				return root != nullptr && root->type == ecs::GoalType::Craft;
-			};
-			switch (task.type) {
-				case ecs::TaskType::Craft:
-					return !task.craftRecipeDefName.empty();
-				case ecs::TaskType::Chain:
-					return servesCraft(task.chain.goal.rootGoalId);
-				default:
-					return false;
-			}
+			const ecs::GoalTaskRegistry& goals = ecs::GoalTaskRegistry::Get();
+			const uint64_t				 goalId = task.type == ecs::TaskType::Chain ? task.chain.goal.rootGoalId : 0U;
+			const ecs::GoalTask*		 root = goalId == 0 ? nullptr : goals.getGoal(goals.rootOf(goalId));
+			return root != nullptr && root->type == ecs::GoalType::Craft;
 		}
 
 		void provideMidCraft(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {

@@ -41,11 +41,13 @@ All of it is on `main` and on this branch.
   found by root element (`mood.xml`, `memory.xml`, `traits.xml`, `attributes.xml`). Code names
   the definition `"Human"` in `ColonyMembership.h` (`kHumanDefinition`, the spawned `Appearance` and the
   `colonist` kind), in `GameConfig.cpp`, and in the facing variants.
-- Options: `AIDecisionSystem.cpp` (about 3,800 lines; ticket 24 deleted the Hunger option, its food search, and the
-  gather-food option, the last of the needs loop), `firstAction`, `taskFirstActionNeedsHands` (ticket 21 deleted
-  `findToiletLocation`, whose grid and weights are the `human/place_to_relieve` query's), the craft station options,
-  `classifyTier`, `isSameTask`, `selectTaskFromTrace`, `handleChainInterruption`, `acceptClaims`,
-  `putDownUnwantedArmful`, `setDownCarriedPackage`. Tickets 39 and 40 moved the gathering (the cut, the pile haul, and
+- Options: `AIDecisionSystem.cpp` (ticket 24 deleted the Hunger option, its food search, and the gather-food option,
+  the last of the needs loop; ticket 21 deleted `findToiletLocation`, whose grid and weights are the
+  `human/place_to_relieve` query's), `classifyTier`, `isSameTask`, `holdWithNoOption`, `handleChainInterruption`,
+  `acceptClaims`, `putDownUnwantedArmful`, `setDownCarriedPackage`. Every option is a chain's since ticket 41 moved the
+  craft to the `craft` work entry (`assets/config/work/crafting.xml`) and deleted the craft option with `SharedWork`,
+  `firstAction`, `taskFirstActionNeedsHands`, `startCraftAction`, `TaskType::Craft`, `ActionType::Craft`, the craft
+  fields, `recordCraftSlotClaim`, and the factory layer of `resolveActionEntries`. Tickets 39 and 40 moved the gathering (the cut, the pile haul, and
   the carry-in) and the pull between storage containers to the work entries in `assets/config/work/gathering.xml` and
   `pulling.xml`, and deleted the hand-written builders, their start routines, the harvest and haul task types and
   fields, and their factories; the `harvest` and `haul` task groups name the chains. Ticket 38 moved clearing a build site to the `clear_site` work entry
@@ -78,9 +80,10 @@ All of it is on `main` and on this branch.
   walk ends where the movement does. With no option at all the colonist holds with no task, its reason "Waiting for the
   area to settle", and decides at the interval. `putDownUnwantedArmful` is the idle hands rule, run at any
   idle outcome (an idle row's chain or the hold).
-- Actions: `components/Action.h` (`ActionType`, the factories with their durations, the `ActionEffect`
-  variant), `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
-  (the craft's start routine, `headTo`, the `apply*Effect` functions). Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
+- Actions: `components/Action.h` (`ActionType`, `Action::fromEntry`, the `ActionEffect` variant),
+  `systems/ActionSystem.cpp` and `systems/action/{NeedActions,HarvestActions,HaulActions,CraftActions,BuildActions}.cpp`
+  (`headTo`, the `apply*Effect` functions, the craft's readiness, `craftReady` and `craftInputsHeld`); since ticket 41
+  every action runs as a chain's `do`. Every action but Sleep and `human/enjoy_nature` is non-interruptable; Sleep pays at its end,
   and `human/enjoy_nature` pays along. Since ticket 19 `human/wash`, since ticket 20 `common/drink`, and since
   ticket 21 `human/urinate`, `human/defecate`, and `human/relieve_both` (each labelled Toilet), and since ticket 22
   `human/sleep` (labelled Sleep; from the choice of its chain until it ends `Task::boundForSleep` is set, which
@@ -109,8 +112,8 @@ All of it is on `main` and on this branch.
   `gathers` rank by `gatheringRank` (`rankGatheringLegs`), hand their cargo from chain to chain under one instance
   (`nextGatheringLeg`, `ChainStart::handed`, `gatheringCargo`), decide again when a leg lands, and carry the gathering's
   gates; `deliveringTo` and `deliveryDestination` read chain tasks.
-- Claims: `systems/ChainClaims.{h,cpp}` (`recordCraftSlotClaim`, the craft's slot), `ClaimIndex.{h,cpp}`,
-  `Task.h` (claims, `SuspendedWork`, the craft fields, `deliveryChosen`).
+- Claims: `systems/ChainClaims.{h,cpp}`, `ClaimIndex.{h,cpp}`, `Task.h` (claims, `SuspendedWork`, `deliveryChosen`);
+  every claim is named on a chain's step since ticket 41, the craft's station slot on its `do`.
 - Goals: `GoalTaskRegistry.{h,cpp}` (`GoalTask::type` is a `GoalType`), `StorageGoalSystem`,
   `CraftingGoalSystem`, `BuildGoalSystem`, `ConstructionSystem`, `ColonyGoalWork.cpp` for the panel.
 - Thought sources: `ThoughtTypes.cpp` resolves `actionStarts` and `actionFinishes` through
@@ -183,9 +186,9 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
   entries exist. Since ticket 33 the placement goal is the `place_packaged` entry's alone, since ticket 34 the
   Deconstruct goal the `deconstruct` entry's, since ticket 35 the Build goal the `build` entry's, since ticket 38
   the Clear goal the `clear_site` entry's, and since tickets 39 and 40 the Harvest and Haul goals the gathering's and
-  the pull's entries'. The craft option is the last hand-written work.
+  the pull's entries', and since ticket 41 the Craft goal the `craft` entry's: no hand-written work is left.
 - Starts: `ActionSystem::update` sends a `TaskType::Chain` task to the chain runner, whose do steps start
-  through one start path, and every other type to the old routines until they are deleted.
+  through one start path; since ticket 41 a task of no type (a player's move order) only clears on arrival.
 - `TaskType::Chain` is the one task type every chain runs under until phase 7. Its consumers are
   handled in the chains-in-the-decision ticket: `isOptionCurrentTask` (by the spec's identity rule),
   `classifyTier`, `verdictKeyOf`, the trace names, the claim holder's task type, `current_task` and the
@@ -1237,6 +1240,75 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
       `TheLastUnitOfAnIngredientIsFetchedOnce`, `CraftDepositMetersToRecipeNeedAndKeepsSurplus`, the
       `Craft*` tests, `CraftingGoalSystem.test.cpp`; scenario 01.
     - Depends on: 40.
+    - Design (2026-12-04): one change, the engine pieces under 300 lines beside the deletion.
+      - The entry, in `assets/config/work/crafting.xml`, as the spec's [The craft and its carry-ins](./queries-and-chains.md#the-craft-and-its-carry-ins)
+        gives it, with the craft's texts:
+        ```xml
+        <work id="craft" goal="craft" category="crafting" rung="committed_work" skill="Crafting" ages="false"
+              label="Crafting {}" awaiting="Crafting {} (awaiting materials)" unexplored="Crafting {} (use area unexplored)"
+              card="Crafting">
+          <chain id="craft_at_station"/>
+        </work>
+        <chain id="craft_at_station">
+          <go to="destination"/>
+          <do action="craft" claims="slot"/>
+        </chain>
+        ```
+      - The action: `craft` in `assets/config/actions/making.xml` is shipped (`workFrom="job"`, `hands="free"`,
+        `interruptable="false"`, `<craft/>`), and the chain runner's `do` already starts it (`buildCraft`) and keeps the
+        job's progress for the dialog.
+      - What the engine lacks, keyed on the `<craft>` row and the step's claims, not the goal type:
+        - A work entry whose acting action crafts is offered for its goal waiting on its materials as for an available
+          one, and its row reads the station as it stands at the decision, as the craft option read it: a station that
+          is no working station or has no job of a known recipe is no row; one whose use area has no room on seen ground
+          a NoSource row reading `unexplored`; one whose store lacks an input of the job (the inputs summed) a NoSource
+          row reading `awaiting`; otherwise the option, offered through the chain. The goal is read for its existence and
+          its root's NowhereToStand alone.
+        - `awaiting` and `unexplored` on a work entry, placeholders checked at load as its other texts.
+        - `{}` of a craft goal names the station's current job by its recipe's label.
+        - The destination a work chain's step holds a slot on is Reserved while another holds that slot, naming the
+          holder, as a named target's use is (`claimsOnDestination`); a station's one slot reads "station in use by"
+          before the holder, every other Reserved row "reserved by".
+        - A craft whose station no longer holds the job's inputs at its start ends with no refusal (`DoStart::Ended`), so
+          he decides again at once, as the craft start cleared his task.
+        - The two rules the craft factory's shape held become engine rules of any action with a `<craft>` row: its time is
+          the job's (`workFrom="job"`), and it has one `<craft>`, with the factory's error texts.
+      - Deleted with it: the craft option and `SharedWork`, `startCraftAction`, `Action::Craft`, `TaskType::Craft` and
+        `ActionType::Craft` with their names, the craft fields of `Task` and `EvaluatedOption`, `recordCraftSlotClaim`, the
+        craft cases of the UI adapters, `ColonyGoalWork`, `ColonistTerms`, and `DecisionTrace`, and the code only a
+        hand-written option reached: `firstAction`, `taskFirstActionNeedsHands`, the non-chain halves of `needsFreeHands`,
+        `isSameTask`, `isOptionCurrentTask`, `classifyTier`, and `selectTaskFromTrace` (the hold stays), the tie rule
+        putting a hand-written option before a chain option, the hand-written branch of `ActionSystem::update` (a player's
+        move order still clears on arrival), and the factory layer of `resolveActionEntries` (`FactoryAction`, its
+        shapes), whose last factory the craft was. `CraftingEffect` stays: it is the `<craft>` row's target data, as
+        `CollectionEffect` is the `<take>`'s, until ticket 44 deletes the effect variant.
+      - Left for ticket 44: `TaskType` is `None` and `Chain`, `ActionType` `None` and `Chain`, `kTaskTypeNames` empty, and
+        `EvaluatedOption::taskType` with `classifyTier`'s two cases.
+      - Every player-facing string of main's craft, and where it is read from:
+
+        | Where | Main's text | From |
+        |---|---|---|
+        | Trace row, Tasks panel row, task line | Crafting {recipe} | `label` |
+        | Trace row, station waiting for inputs | Crafting {recipe} (awaiting materials) | `awaiting` |
+        | Trace row, use area unexplored | Crafting {recipe} (use area unexplored) | `unexplored` |
+        | Trace row, slot held | Crafting {recipe} (station in use by {holder}) | `label` and the slot's holder phrase |
+        | Colonist card | Crafting | `card` |
+        | Action line | Craft | the `craft` entry's `label` |
+        | Details dialog at the station | Crafting {recipe} | the decision's text |
+        | Thoughts | Started a craft, Finished a first craft | the `craft` entry's id |
+
+      - Tests: each hand-written test's world is kept and its handles move to the chain (`isRunning(task,
+        "craft_at_station")`, the chain's option in the trace); tests that ran a take or a deposit on a Craft task run it on
+        a chain at its `do`; the factory-built craft actions are built from the shipped entry as the chain's `do` builds
+        them. The map is in the change's description.
+      - Expected differences: a newly queued bill or newly installed station is worked from the crafting goal system's
+        next poll (at most 60 frames), where main read the stations at every decision (a bill finished or a station crated
+        is read at once, as before); the details dialog on the way reads the decision's text, where main read "Going to
+        crafting station"; the log and dev tools name the action `craft` and the chain; a craft tied with another option
+        on every term ranks by goal, not station; the in-progress margin keeps to the station when its next job changes
+        recipe on the way; a station with no known way reads NoSource at every row, where main tested only down to the
+        selection; a recipe naming one item on two lines waits for their sum, where main offered it on each line alone and
+        could not start it.
 42. Interruptable crafts (behavior change, the AI and action half of WOR-822, Interruptable crafts:
     saved progress, what interrupts, and the crafter's hold on the station).
     - Built: craft progress on the job as `<work>`, which needs the work primitive's target generalized

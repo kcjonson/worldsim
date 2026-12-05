@@ -1,8 +1,8 @@
 #pragma once
 
 // The claims each task chain holds, stage by stage. See /docs/technical/task-claims.md (Chain claims).
-// AIDecisionSystem records a chain's claims at acceptance; ActionSystem rewrites them as the chain
-// advances; a cleared task drops them with it.
+// A chain's claims are named on its steps and taken by the runner (ActionSystem::startChain), which rewrites them as
+// the chain advances; a cleared task drops them with it.
 
 #include "../ClaimIndex.h"
 #include "../EntityID.h"
@@ -52,10 +52,6 @@ namespace ecs {
 	/// carry-in), with its instance id and sequence, so goods carried between two cuts are never
 	/// uncommitted (task-claims.md, Batching). Nothing when it carries none of the item toward the root.
 	[[nodiscard]] std::optional<SuspendedWork> handOverCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
-
-	/// Record the station slot of the craft `task` was just accepted for; nothing for any other task. A chain's claims are
-	/// named on its steps, and the runner takes them (ActionSystem::startChain).
-	void recordCraftSlotClaim(Task& task);
 
 	/// The item a work chain carries for its root: the goal's item, a cut's yield. 0 for anything else.
 	[[nodiscard]] uint32_t chainItem(const Task& task);

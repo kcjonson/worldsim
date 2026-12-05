@@ -46,7 +46,7 @@ namespace world_sim {
 				containerDef.capabilities.storage = assets::StorageCapability{};
 				registry.registerTestDefinition(std::move(containerDef));
 
-				world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 7U);
+				world.registerSystem<ecs::AIDecisionSystem>(registry, assets::RecipeRegistry::Get(), 7U);
 				container = world.createEntity();
 				world.addComponent<ecs::Position>(container, ecs::Position{{0.0F, 0.0F}});
 				world.addComponent<ecs::Appearance>(container, ecs::Appearance{kStorageContainer});

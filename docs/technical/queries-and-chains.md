@@ -1474,8 +1474,8 @@ per goal, item, and work entry to every colony member.
   `committed_work` rung.
 - `gathers="true"` puts the entry's legs in a gathering ([Legs](#legs)).
 - `label` is what the player reads the entry's option as, whatever its status but those below, with `{}` naming the
-  thing its goal works on (a packaged thing by its label, or the source its query picked for an entry with a source
-  query), `{source}` the source its query picked, and `{item}` the item the goal wants (a cut's yield), each by its
+  thing its goal works on (a packaged thing by its label, a craft's station's current job by its recipe's label, or the
+  source its query picked for an entry with a source query), `{source}` the source its query picked, and `{item}` the item the goal wants (a cut's yield), each by its
   label; `carrying` is its text while the creature carries the goal's packaged thing; `card` is the colonist card's
   text while its chain runs. Left out, the option reads as its category's label and its target, and the card as any
   work chain's.
@@ -1484,7 +1484,9 @@ per goal, item, and work entry to every colony member.
   `noContainerRoomForCut` when every one gives more than the storage container has room for; each of the two left out
   reads as `noRoom`, and `noRoom` as `label`. A no-room row names no source and has no Reserved row beside it.
   `regrowing` is its text while every source it knows regrows; left out, `label`. A Reserved row reads `label` with
-  its holder after it, and a no-source row reads `label`.
+  its holder after it, and a no-source row reads `label`. A craft's `awaiting` is its text while its station's store
+  lacks an input of the job, and `unexplored` while the room to stand at the station is on ground nobody has seen; each
+  left out reads as `label` ([The craft and its carry-ins](#the-craft-and-its-carry-ins)).
 - `<text root="...">` rows give `label` and `noRoom` for goals whose root is a build site (`build`), a crafting
   station (`craft`), or a storage container (`storage`), one row a kind; what a row leaves out reads as the entry's,
   and the statuses that fall back to `label` or `noRoom` read the row's. A root of none of these kinds reads the
@@ -1765,9 +1767,13 @@ a second colonist from cutting what this one's cut covers. The site clear is the
 
 ### The craft and its carry-ins
 
+The craft ships in `assets/config/work/crafting.xml`, in the `crafting` category:
+
 ```xml
 <colonyWork>
-  <work id="craft" goal="craft" category="crafting" rung="committed_work">
+  <work id="craft" goal="craft" category="crafting" rung="committed_work" skill="Crafting" ages="false"
+        label="Crafting {}" awaiting="Crafting {} (awaiting materials)" unexplored="Crafting {} (use area unexplored)"
+        card="Crafting">
     <chain id="craft_at_station"/>
   </work>
   <chain id="craft_at_station">
@@ -1782,6 +1788,15 @@ which `haul_pile`, `cut_for_goal`, and `carry_in` serve with the station's store
 and the craft as their root, so any number of colonists provision one order in parallel through their
 in-flight claims and none over-delivers. The craft step holds the station's slot from selection, and
 the craft option is offered only for a station the creature can reach.
+
+Work whose acting action crafts is offered for its goal whether the goal waits on its materials or not, and its row
+reads the station as it stands at the decision, since the goal is kept up only at its system's poll: a station that is
+no working station (in its crate) or whose current job names no known recipe gives no row; one whose use area has no
+room on seen ground is a NoSource row reading `unexplored`; one whose store lacks an input of the job, the inputs
+summed, a NoSource row reading `awaiting`; any other is the option, Reserved while another holds the station's slot,
+its holder read as "station in use by" them. `{}` in a craft's text names the station's current job by its recipe's
+label. A craft whose station no longer holds the job's inputs when it starts ends with no refusal, so the crafter
+decides again at once.
 
 ### The build
 
@@ -3019,6 +3034,7 @@ Made in building the work entries' texts, so the gathering's and the pull's rows
 - 2026-12-04: Work for a storage container with a category rule is offered for each item of the category as well as each item it names, once an item: a pickup for each remembered item of it, a carry-in for each carried; a withdraw for the items it names alone. No work is offered for no item.
 - 2026-12-04: Work for any root (`goal="root"`) serves a build site, a crafting station, or a storage container, and no other root.
 - 2026-12-04: A work or idle text naming a placeholder it cannot fill is a load error: an idle text names none, a card none, and `{source}` only an entry with a source query; a name put in is not read for a placeholder again.
+- 2026-12-05: The craft entry ships with its texts (`label`, `awaiting`, `unexplored`, `card`), `skill="Crafting"`, and `ages="false"`; work whose acting action crafts is offered for its goal waiting on materials or not, its row read from the station as it stands; `{}` in a craft's text names the station's current job by its recipe's label; a destination whose one slot a step holds is Reserved while another holds it, the holder read as "station in use by"; a craft whose station no longer holds its inputs at its start ends with no refusal.
 
 Choices made in writing this document, not put to the owner:
 

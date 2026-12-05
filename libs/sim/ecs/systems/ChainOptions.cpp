@@ -1,6 +1,6 @@
 // Chain options in the decision: an option for each chain a creature's needs name, for each of its idle rows, for the
 // order a colony member holds, and for each work entry, goal, and item the colony's goals offer a colony member, ranked
-// with the craft option and started through ActionSystem::startChain. See /docs/technical/queries-and-chains.md
+// and started through ActionSystem::startChain. See /docs/technical/queries-and-chains.md
 // (Chains, How the decision offers a chain, Work, Rungs, Idle and player orders).
 
 #include "AIDecisionSystem.h"
@@ -17,6 +17,7 @@
 #include "../FoodServices.h"
 #include "../InventoryMass.h"
 #include "../WorkServices.h"
+#include "../WorkingStation.h"
 #include "../components/AgentRadius.h"
 #include "../components/Appearance.h"
 #include "../components/DecisionTrace.h"
@@ -34,10 +35,13 @@
 #include "../components/StructureBlueprint.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
+#include "../components/WorkQueue.h"
 
 #include <assets/AssetRegistry.h>
 #include <assets/MemoryConfig.h>
 #include <assets/PriorityConfig.h>
+#include <assets/RecipeDef.h>
+#include <assets/RecipeRegistry.h>
 
 #include <utils/Log.h>
 
@@ -130,6 +134,9 @@ namespace ecs {
 			return target.kind == ChainTarget::Kind::Place && target.claimKind != assets::ClaimKind::Slot;
 		}
 
+		/// A slot claim, as a bit of assets::ClaimKind.
+		constexpr auto kSlotClaim = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Slot));
+
 		/// The claim kinds the steps acting on the option's target `which` name: the `do` after a `go to` it with no `on`,
 		/// or a `do on` it, in the chain and the chains it runs; for the source, a slot any `do` names too.
 		[[nodiscard]] uint8_t claimsOn(
@@ -147,8 +154,7 @@ namespace ecs {
 					claims |= next != nullptr && !next->on ? next->claims : uint8_t{0};
 				} else if (const auto* doStep = std::get_if<assets::DoStep>(&step.step)) {
 					// A slot is numbered by the option's source (a builder spot), whatever the step acts on.
-					constexpr auto kSlot = static_cast<uint8_t>(1U << static_cast<unsigned>(assets::ClaimKind::Slot));
-					claims |= doStep->on == which ? doStep->claims : which == assets::StepTarget::Source ? doStep->claims & kSlot : uint8_t{0};
+					claims |= doStep->on == which ? doStep->claims : which == assets::StepTarget::Source ? doStep->claims & kSlotClaim : uint8_t{0};
 				} else if (const auto* have = std::get_if<assets::HaveStep>(&step.step)) {
 					claims |= claimsOn(library, have->fetch.handle, which, static_cast<uint8_t>(depth + 1));
 				} else if (const auto* run = std::get_if<assets::RunStep>(&step.step)) {
@@ -722,6 +728,8 @@ namespace ecs {
 				.claimsOnSource = claimsOn(entries, work.chain.handle, assets::StepTarget::Source, 0),
 				.walksToDestination = walksTo(entries, work.chain.handle, assets::StepTarget::Destination, 0),
 				.claimsOnTarget = claimsOn(entries, work.chain.handle, assets::StepTarget::Target, 0),
+				.holdsDestinationSlot = (claimsOn(entries, work.chain.handle, assets::StepTarget::Destination, 0) & kSlotClaim) != 0 && works == nullptr,
+				.crafts = acting.has_value() && performs<assets::CraftEffect>(entries, acting->action),
 				.installs = installsIn(entries, work.chain.handle),
 				.acting = acting.has_value() ? acting->action : assets::EntryHandle<assets::ActionEntry>{},
 				.actingOn = acting.has_value() ? acting->on : std::nullopt,
@@ -735,6 +743,8 @@ namespace ecs {
 				.withdraws = withdraws,
 				.texts = texts,
 				.carrying = given(work.carrying, label),
+				.awaiting = given(work.awaiting, label),
+				.unexplored = given(work.unexplored, label),
 			});
 		}
 		offersChains = !workChains.empty() || !entries.orders.empty() || std::ranges::any_of(creatureChains, [](const CreatureChains& chains) {
@@ -899,8 +909,7 @@ namespace ecs {
 		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
 		option.chain = offer.chain;
-		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need, and a craft option tied with
-		// one ranks first (higherPriority).
+		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need (higherPriority).
 		option.tiebreakId = (stableKey << 16) | index;
 		chainOffers.push_back(std::move(offer));
 	}
@@ -1272,8 +1281,9 @@ namespace ecs {
 
 	void AIDecisionSystem::addWorkOptions(const ChainDecision& decision, DecisionTrace& trace) {
 		// Each work entry once per goal of its type and, for goals that take items, per item the goal still wants, in goal
-		// id order: an available goal, and a root waiting on its materials for work that brings goods to it. A child goal
-		// waiting is not worked for, and nothing is worked for a goal whose root has nowhere to stand.
+		// id order: an available goal, and a root waiting on its materials for work that brings goods to it or crafts (the
+		// craft's row reads its station). A child goal waiting is not worked for, and nothing is worked for a goal whose
+		// root has nowhere to stand.
 		const GoalTaskRegistry& goals = GoalTaskRegistry::Get();
 		const std::size_t		firstOffer = chainOffers.size();
 		for (std::size_t workIndex = 0; workIndex < library->work.size(); ++workIndex) {
@@ -1285,7 +1295,7 @@ namespace ecs {
 			}
 			const auto offered = [&resolved](const GoalTask& goal) {
 				return goal.status == GoalStatus::Available ||
-					   (resolved.bringsGoods && goal.status == GoalStatus::Blocked && !goal.parentGoalId.has_value());
+					   ((resolved.bringsGoods || resolved.crafts) && goal.status == GoalStatus::Blocked && !goal.parentGoalId.has_value());
 			};
 			goalOrder.clear();
 			for (const GoalType type : kGoalTypes) {
@@ -1557,6 +1567,10 @@ namespace ecs {
 			trace.options.push_back(std::move(option));
 			return;
 		}
+		if (resolved.crafts) {
+			offerCraft(decision, std::move(offer), option, goal, trace);
+			return;
+		}
 		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (trace.options.back().status == OptionStatus::Regrowing) {
 			readAs(trace.options.back(), texts.regrowing);
@@ -1615,6 +1629,46 @@ namespace ecs {
 		if (chainOffers.back().heldAhead.has_value()) {
 			trace.options.push_back(heldRow());
 		}
+	}
+
+	void AIDecisionSystem::offerCraft(
+		const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption& option, const GoalTask& goal, DecisionTrace& trace
+	) {
+		// Read from the station at each decision, as its goal is kept up only at its system's poll: a crated station, or
+		// one with no job left, is no craft.
+		const EntityID			 station = goal.destinationEntity;
+		const auto*				 queue = world->isAlive(station) && isWorkingStation(*world, station) ? world->getComponent<WorkQueue>(station) : nullptr;
+		const CraftingJob*		 job = queue != nullptr ? queue->getNextJob() : nullptr;
+		const assets::RecipeDef* recipe = job != nullptr ? m_recipeRegistry.getRecipe(job->recipeDefName) : nullptr;
+		if (recipe == nullptr) {
+			return;
+		}
+		const WorkChains& resolved = workChains[offer.work.index];
+		// A craft that waits is shown at the station, as far as the station is, and is not taken.
+		const auto waits = [&](const WorkChains::Text& text) {
+			const auto*		at = world->getComponent<Position>(station);
+			const glm::vec2 stationAt = at != nullptr ? at->value : goal.destinationPosition;
+			option.status = OptionStatus::NoSource;
+			option.targetPosition = stationAt;
+			option.distanceToTarget = glm::distance(decision.position.value, stationAt);
+			readAs(option, text);
+			fileChainOffer(std::move(offer), option, goal.id);
+			trace.options.push_back(option);
+		};
+		// No room on seen ground, but maybe on ground nobody has seen.
+		const auto* placed = world->tryGetSystem<PlacedItemSystem>();
+		const auto* item = placed != nullptr ? placed->items().find(station) : nullptr;
+		if (item != nullptr && item->use == UseState::Unexplored) {
+			waits(resolved.unexplored);
+			return;
+		}
+		// Provisioning is the gathering's, for the craft goal's children; the craft is workable once the store holds every
+		// input of the job.
+		if (!ActionSystem::craftInputsHeld(world->getComponent<Inventory>(station), *recipe)) {
+			waits(resolved.awaiting);
+			return;
+		}
+		offerChain(decision, std::move(offer), option, goal.id, trace);
 	}
 
 	void AIDecisionSystem::sizeWorkOption(
@@ -1980,6 +2034,21 @@ namespace ecs {
 				return;
 			}
 		}
+		// So is the destination whose one slot a step of its chain holds (a station), while another holds that slot.
+		const EntityID slotted = offer.destination.entity;
+		if (offer.kind == ChainEntryKind::Work && workChains[offer.work.index].holdsDestinationSlot && slotted != kInvalidEntity) {
+			if (const auto holder = m_claims.slotHolder(
+					{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(slotted)}, kAnySlot, ClaimExclusion::of(decision.currentTask)
+				)) {
+				option.status = OptionStatus::Reserved;
+				option.reservedBy = holder->colonist;
+				option.stationInUse = true;
+				option.targetPosition = first.position;
+				option.targetDefNameId = first.defNameId;
+				option.distanceToTarget = glm::distance(decision.position.value, first.position);
+				return;
+			}
+		}
 		// The first target and the destination are reach-tested at selection: no verdict, and joined to where he stands. A
 		// drawn place he walks to has its route already and was tested when it was drawn, so a walking wander's decision,
 		// every frame, asks nav nothing.
@@ -2182,7 +2251,7 @@ namespace ecs {
 		}
 		if (run == ChainRun::Failed) {
 			// Refused on its first target for a while, so the next decision takes the next option. Not a route verdict:
-			// the failure may be about another step, and the craft option and the queries read verdicts.
+			// the failure may be about another step, and the queries read verdicts.
 			chainRefusals.push_back({
 				.creature = entity,
 				.chain = offer.chain.index,

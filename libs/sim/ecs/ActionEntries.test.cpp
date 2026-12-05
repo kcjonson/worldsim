@@ -1,5 +1,5 @@
 // resolveActionEntries: the shipped entries resolve to the values the hand-written factories used, and each entry
-// content a factory does not read is refused with its exact text.
+// content the engine's rules refuse is refused with its exact text.
 
 #include "ActionEntries.h"
 
@@ -163,7 +163,7 @@ namespace ecs::test {
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
-		EXPECT_EQ(load.actions.of(FactoryAction::Craft).entry, loaded().findAction("craft")) << "the craft factory's entry";
+		EXPECT_EQ(load.actions.of(loaded().findAction("craft")).entry, loaded().findAction("craft")) << "the craft's entry, held by its handle";
 		for (const Values& want : expected) {
 			SCOPED_TRACE(want.name);
 			const ActionValues& got = load.actions.of(loaded().findAction(want.name));

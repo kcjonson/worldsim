@@ -37,6 +37,8 @@ namespace assets::entry_loading {
 			 "noRoomForCut",
 			 "noContainerRoomForCut",
 			 "regrowing",
+			 "awaiting",
+			 "unexplored",
 			 "card",
 			 "delivering",
 			 "deliveringCard",
@@ -59,6 +61,8 @@ namespace assets::entry_loading {
 		optional(node, "noRoomForCut", entry.noRoomForCut, label);
 		optional(node, "noContainerRoomForCut", entry.noContainerRoomForCut, label);
 		optional(node, "regrowing", entry.regrowing, label);
+		optional(node, "awaiting", entry.awaiting, label);
+		optional(node, "unexplored", entry.unexplored, label);
 		optional(node, "card", entry.card, label);
 		optional(node, "delivering", entry.delivering, label);
 		optional(node, "deliveringCard", entry.deliveringCard, label);
@@ -127,6 +131,8 @@ namespace assets::entry_loading {
 			{"noRoomForCut", &entry.noRoomForCut},
 			{"noContainerRoomForCut", &entry.noContainerRoomForCut},
 			{"regrowing", &entry.regrowing},
+			{"awaiting", &entry.awaiting},
+			{"unexplored", &entry.unexplored},
 			{"delivering", &entry.delivering},
 		};
 		for (const auto& [attribute, text] : texts) {

@@ -17,9 +17,8 @@ namespace world_sim::adapters {
 		// dossier carries the richer, nav-aware phrasing.
 		std::string taskLabel(const ecs::World& world, const ecs::Task& task) {
 			switch (task.type) {
-				case ecs::TaskType::Craft:         return "Crafting";
 				case ecs::TaskType::Chain:
-					// By the kind of entry its option came from, as the hand-written craft is named by type.
+					// By the kind of entry its option came from.
 					switch (task.chain.entryKind) {
 						case ecs::ChainEntryKind::Need: return "Tending need";
 						case ecs::ChainEntryKind::Work:

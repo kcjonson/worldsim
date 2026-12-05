@@ -160,32 +160,6 @@ struct SkillBonus {
 	[[nodiscard]] static SkillBonus of(const struct Skills* skills, const std::string& skillName);
 };
 
-/// What every colonist deciding in one update reads alike of the colony's work: the stations with a job and whether
-/// their stores hold its inputs. Worked out the first time a colonist asks in an update; the colonist's own parts
-/// (claims, distance) are applied on top. A colonist inside the update that puts goods in a storage container
-/// (storeOrDrop) changes what feeds them, and has them worked out again.
-class SharedWork {
-  public:
-	/// A new update: nothing worked out yet.
-	void invalidate();
-
-	/// A storage container's contents changed inside the update.
-	void storageContainerChanged();
-
-	struct Station {
-		EntityID	entity = kInvalidEntity;
-		glm::vec2	position{0.0F, 0.0F};
-		std::string recipeDefName;
-		bool		hasAllInputs = false; // the station's store holds every input of its next job
-	};
-	/// Stations whose next job names a known recipe, in view order.
-	[[nodiscard]] const std::vector<Station>& stations(World& world, const assets::RecipeRegistry& recipes);
-
-  private:
-	std::vector<Station> stationList;
-	bool				 stationsBuilt = false;
-};
-
 /// What a chain option names beyond its trace row (EvaluatedOption::chainOffer), held for the decision that offers it:
 /// the entry it came from, its targets and goal, and what its selection starts. See
 /// /docs/technical/queries-and-chains.md (Chains, The runner).
@@ -309,12 +283,8 @@ class AIDecisionSystem : public ISystem {
 	friend class test::AIDecisionSystemTest;
 
 public:
-	/// `actions` must outlive the system.
-	AIDecisionSystem(
-		const assets::AssetRegistry& registry,
-		const assets::RecipeRegistry& recipeRegistry,
-		const ActionEntries& actions,
-		uint32_t rngSeed);
+	/// `registry` and `recipeRegistry` must outlive the system.
+	AIDecisionSystem(const assets::AssetRegistry& registry, const assets::RecipeRegistry& recipeRegistry, uint32_t rngSeed);
 
 	void update(float deltaTime) override;
 
@@ -507,7 +477,6 @@ private:
 	/// (tier, score) key, with the best reachable one marked Selected
 	/// @param currentTask Current task (used to preserve target when already pursuing a need)
 	/// @param inventory Colonist inventory (for checking food availability)
-	/// @param skills Optional colonist skills (for skill bonus calculation)
 	/// @param sourceReach The colonist's route verdicts (targets a route found no known way to)
 	void buildDecisionTrace(
 		EntityID entity,
@@ -516,20 +485,11 @@ private:
 		const struct Memory& memory,
 		const struct Task& currentTask,
 		const struct Inventory& inventory,
-		const struct Skills* skills,
 		struct SourceReachMemo& sourceReach,
 		struct DecisionTrace& trace);
 
-	/// Select task from the decision trace (picks first Selected option); a route is planned over
-	/// `memory`, the colonist's belief. With no option at all he holds where he stands, with no task, and
-	/// decides again at the interval.
-	void selectTaskFromTrace(
-		EntityID entity,
-		struct Task& task,
-		struct MovementTarget& movementTarget,
-		const struct DecisionTrace& trace,
-		const struct Position& position,
-		const struct Memory& memory);
+	/// With no option at all he holds where he stands, with no task and movement off, and decides again at the interval.
+	void holdWithNoOption(struct Task& task, struct MovementTarget& movementTarget);
 
 	/// Ask nav for a route from where the colonist stands to the task's target (NavigationSystem::requestRoute),
 	/// under his belief (known segments and openings), and keep the ticket and its goal on the task,
@@ -640,8 +600,8 @@ private:
 		const struct Position& position,
 		const EvaluatedOption& selected);
 
-	/// A just-accepted craft, or the hold with no option, takes its instance id and records its claims; its suspended
-	/// record is discarded. The result is appended to the index so colonists deciding later this update see it.
+	/// The hold with no option takes its instance id, holding no claims; its suspended record is discarded. The result is
+	/// appended to the index so colonists deciding later this update see it.
 	void acceptClaims(EntityID entity, Task& task);
 
 	/// Rebuild the claim index the first time a colonist decides in this update.
@@ -691,6 +651,12 @@ private:
 		bool walksToDestination = false;
 		/// The claim kinds the steps acting on the option's target name, as bits of assets::ClaimKind.
 		uint8_t claimsOnTarget = 0;
+		/// A step of its chain holds the destination's one slot (a slot named by a step whose action works no `<work>`, a
+		/// station's), so another holding it makes the option Reserved.
+		bool holdsDestinationSlot = false;
+		/// The acting `do` crafts (its action has a `<craft>`): offered for its goal waiting on materials or not, its row read
+		/// from the station as it stands (AIDecisionSystem::offerCraft).
+		bool crafts = false;
 		/// A step of its chain, or of a chain it runs, installs: it places a packaged thing.
 		bool installs = false;
 		/// The action of the first `do` its chain performs (through `have` and `run` steps) that names one action, whose
@@ -742,6 +708,10 @@ private:
 		std::array<Texts, assets::kWorkRootKinds + 1> texts;
 		/// Its text while the creature carries the goal's packaged thing: the entry's `carrying`, else its own label.
 		Text carrying;
+		/// A craft's texts while its station's store lacks an input of the job, and while the room to stand at the station
+		/// is on ground nobody has seen: the entry's `awaiting` and `unexplored`, each else its own label.
+		Text awaiting;
+		Text unexplored;
 	};
 
 	/// One chain a deciding colonist's seeking needs name, and the needs that name it.
@@ -807,6 +777,12 @@ private:
 	void offerWork(
 		const ChainDecision& decision, std::size_t workIndex, const GoalTask& goal, const GoalTask& root, uint32_t item, struct DecisionTrace& trace
 	);
+
+	/// A craft's option (WorkChains::crafts) for `goal`, read from its station as it stands: no row for a station that is
+	/// no working station or has no job of a known recipe; a NoSource row (`unexplored`) while the room to stand at it is
+	/// on ground nobody has seen, or (`awaiting`) while its store lacks an input of the job, the inputs summed; else the
+	/// option, offered through the chain.
+	void offerCraft(const ChainDecision& decision, ChainOffer&& offer, EvaluatedOption& option, const GoalTask& goal, struct DecisionTrace& trace);
 
 	/// A work option's planned amount and a cut's expected yield, from its source; NoRoom at zero. `containerRoom` is a
 	/// storage root's room net of others' inbound, unbounded toward any other root.
@@ -874,8 +850,7 @@ private:
 	/// A need's chain that finished as it started leaves a need it serves unmet: warn once per creature and chain.
 	void warnIfFinishedUnmet(EntityID entity, const ChainOffer& offer);
 
-	/// The first action `option` performs needs free hands: a chain option's hands key (for `entity`), else its task
-	/// type's first action.
+	/// The first action `option`, a chain option, performs needs free hands (its hands key, for `entity`).
 	[[nodiscard]] bool needsFreeHands(EntityID entity, const EvaluatedOption& option);
 
 	/// A chain task's nearest-of route reached the source choice at `index`: the step's target and its claims move there.
@@ -923,7 +898,7 @@ private:
 	void collectWorkItems(const ChainDecision& decision, const WorkChains& resolved, bool carriesIn, const GoalTask& goal);
 	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read
 	/// only by chain options: why a start fails (a claim on another step, a step with no target) need not be about that
-	/// target, so it is no route verdict, and the craft option and queries never read it. A place target is
+	/// target, so it is no route verdict, and queries never read it. A place target is
 	/// refused whatever the place, since a drawn place (`place="around"`) is another point at every decision.
 	struct ChainRefusal {
 		EntityID		  creature = kInvalidEntity;
@@ -980,9 +955,8 @@ private:
 #endif
 
 	const assets::AssetRegistry& m_registry;
+	/// The recipes a craft's station's current job is read against.
 	const assets::RecipeRegistry& m_recipeRegistry;
-	/// The action entries the hands rule reads whether a task's first action needs free hands from.
-	const ActionEntries& actionEntries;
 
 	/// ChunkManager for terrain queries (optional, fallback to current position if null)
 	world::ChunkManager* m_chunkManager = nullptr;
@@ -1020,9 +994,6 @@ private:
 
 	/// Each storage container's room per item, read from the world at most once per update
 	StorageContainerRoomCache m_storageContainerRooms;
-
-	/// The colony's work every colonist reads alike, worked out at most once per update
-	SharedWork m_sharedWork;
 
 	/// The roots and items the deciding colonist was offered a loose pile connected to him for, reused across colonists
 	std::vector<RootItem> m_offeredPiles;

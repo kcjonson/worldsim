@@ -161,7 +161,10 @@ namespace ecs {
 				return work;
 			}
 		} else if (crafts) {
-			built = buildCraft(target, started);
+			const DoStart craft = buildCraft(target, started);
+			if (craft != DoStart::Started) {
+				return craft;
+			}
 		} else if (installs) {
 			built = buildInstall(actor, target, started);
 		}
@@ -353,18 +356,19 @@ namespace ecs {
 		return DoStart::Started;
 	}
 
-	bool ActionSystem::buildCraft(const ChainTarget& target, Action& started) {
+	ActionSystem::DoStart ActionSystem::buildCraft(const ChainTarget& target, Action& started) {
 		const auto*				  queue = target.entity != kInvalidEntity ? world->getComponent<WorkQueue>(target.entity) : nullptr;
 		const CraftingJob*		  job = queue != nullptr ? queue->getNextJob() : nullptr;
 		std::optional<CraftReady> ready =
 			job != nullptr ? craftReady(job->recipeDefName, static_cast<uint64_t>(target.entity)) : std::nullopt;
 		if (!ready) {
+			// Its inputs left the station on the way, or its job went: nothing to make, so he decides again at once.
 			LOG_DEBUG(Engine, "[Chain] Its craft's station has no job it can make now");
-			return false;
+			return DoStart::Ended;
 		}
 		started.duration = assets::jobWorkSeconds(ready->workAmount);
 		started.effect = std::move(ready->effect);
-		return true;
+		return DoStart::Started;
 	}
 
 	bool ActionSystem::buildInstall(const ChainActor& actor, const ChainTarget& target, Action& started) {

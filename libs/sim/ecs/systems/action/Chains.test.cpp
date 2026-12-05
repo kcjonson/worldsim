@@ -445,9 +445,7 @@ namespace ecs::test {
 
 				world = std::make_unique<World>();
 				world->registerSystem<TimeSystem>();
-				ai = &world->registerSystem<AIDecisionSystem>(
-					assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), ecs::testing::shippedActions(), 42U
-				);
+				ai = &world->registerSystem<AIDecisionSystem>(assets::AssetRegistry::Get(), assets::RecipeRegistry::Get(), 42U);
 				world->registerSystem<MovementSystem>();
 				world->registerSystem<PhysicsSystem>();
 				actionSystem = &world->registerSystem<ActionSystem>(actionEntries, 42U);
@@ -2289,7 +2287,7 @@ namespace ecs::test {
 		// Another creature's task takes the near bed.
 		const EntityID other = world->createEntity();
 		Task&		   taking = world->addComponent<Task>(other, Task{});
-		taking.type = TaskType::Craft;
+		taking.type = TaskType::Chain;
 		taking.instanceId = GoalTaskRegistry::Get().allocateClaimSeq();
 		taking.claimSeq = taking.instanceId;
 		taking.priorityTier = assets::PriorityConfig::Get().decisionRungs().opportunisticWork;

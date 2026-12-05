@@ -5,7 +5,6 @@
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/Inventory.h"
-#include "../../components/Task.h"
 #include "../../components/WorkQueue.h"
 
 #include "assets/AssetRegistry.h"
@@ -169,7 +168,7 @@ namespace ecs {
 			LOG_WARNING(Engine, "[Action] Cannot craft %s - station has no Inventory store", recipe->label.c_str());
 			return std::nullopt;
 		}
-		CraftReady ready{.workAmount = recipe->workAmount, .label = recipe->label};
+		CraftReady ready{.workAmount = recipe->workAmount};
 		ready.effect.recipeDefName = recipeDefName;
 		ready.effect.stationEntityId = stationEntityId;
 		ready.effect.inputs = craftInputs(*recipe);
@@ -185,23 +184,8 @@ namespace ecs {
 		return ready;
 	}
 
-	void ActionSystem::startCraftAction(Task& task, Action& action) {
-		const std::optional<CraftReady> ready = craftReady(task.craftRecipeDefName, task.targetStationId);
-		if (!ready) {
-			action.clear();
-			return;
-		}
-		action = Action::Craft(
-			actionEntries,
-			task.craftRecipeDefName,
-			task.targetStationId,
-			task.targetPosition,
-			ready->workAmount,
-			ready->effect.inputs,
-			ready->effect.outputs
-		);
-
-		LOG_DEBUG(Engine, "[Action] Starting Craft action for %s (%.1fs duration)", ready->label.c_str(), action.duration);
+	bool ActionSystem::craftInputsHeld(const Inventory* store, const assets::RecipeDef& recipe) {
+		return store != nullptr && firstMissingInput(*store, craftInputs(recipe)) == nullptr;
 	}
 
 } // namespace ecs

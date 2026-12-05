@@ -146,25 +146,16 @@ completes; one paid along applies as it goes.
 
 ---
 
-## Factory Pattern for Actions
+## Starting an action from its entry
 
-Actions use static factory methods instead of constructors. Each takes the action entries resolved at load
-(`ecs::ActionEntries`), from which it takes its entry (duration, interruptability, effect rows), and sets only the
-context and target the rows act on:
+An action starts from its entry resolved at load (`ecs::ActionEntries`), which gives its duration,
+interruptability, and effect rows; the chain's `do` sets only the context and target the rows act on:
 
 ```cpp
-// Good - factory with meaningful name and clear parameters
-auto action = Action::Craft(actionEntries, recipeDefName, stationId, stationPos, workAmount, inputs, outputs);
-
-// Avoid - constructor with many parameters (no longer valid)
-// Action action(ActionType::Craft, ...);
+Action started = Action::fromEntry(ActionType::Chain, actionEntries.of(handle));
+started.targetPosition = target.position;
+started.effect = collection; // the target data its row acts on
 ```
-
-**Benefits:**
-- Self-documenting code
-- Type-specific validation
-- Correct effect type automatically set
-- Impossible to create invalid action/effect combinations
 
 ---
 

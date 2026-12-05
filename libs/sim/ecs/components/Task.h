@@ -221,12 +221,10 @@ class SourceChoices {
 /// at most 255 rungs). A task reads it as the idle rung (Task::rankedTier); an option is never compared with it.
 inline constexpr uint8_t kUnrankedTier = std::numeric_limits<uint8_t>::max();
 
-/// Task types that colonists can perform. The rung each is ranked on (AIDecisionSystem's classifyTier):
-/// see colonist-task-arbitration.md.
+/// Task types that colonists can perform: none (a player's move order, or no task), or a chain.
 enum class TaskType : uint8_t {
 	None = 0,
-	Craft,		   // Crafting at a station: committed_work
-	Chain		   // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
+	Chain // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
 };
 
 /// Task state machine
@@ -297,10 +295,6 @@ struct Task {
 
 	/// Target position to move to
 	glm::vec2 targetPosition{0.0F, 0.0F};
-
-	/// For Craft tasks: recipe to craft and station entity ID
-	std::string craftRecipeDefName;
-	uint64_t targetStationId = 0;
 
 	/// A delivery leg the AI has kept or chosen: the colonist has chosen to carry its goods in, so no
 	/// further leg of a gathering turns it back (task-claims.md, Batching). A leg a landed cut or pickup
@@ -447,8 +441,6 @@ struct Task {
 		obstructedTarget.reset();
 		standsInUseArea = false;
 		targetPosition = glm::vec2{0.0F, 0.0F};
-		craftRecipeDefName.clear();
-		targetStationId = 0;
 		deliveryChosen = false;
 		chain = ChainProgress{};
 		boundForSleep = false;

@@ -13,7 +13,12 @@
 #include <ecs/components/Action.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Needs.h>
+#include <ecs/components/Task.h>
+#include <ecs/components/Transform.h>
 #include <ecs/components/WorkQueue.h>
+#include <ecs/systems/ActionSystem.h>
+#include <ecs/systems/ChainWiring.test.h>
 
 #include <gtest/gtest.h>
 
@@ -162,18 +167,48 @@ namespace world_sim {
 				return model.queue().empty() ? std::string{} : model.queue().front().blockedReason;
 			}
 
-			ecs::World			world;
+			/// The craft action the shipped craft's `do` starts on a crafter standing at the station, its store holding the
+			/// queued recipe's wood, as it is the update the crafter starts it.
+			[[nodiscard]] ecs::Action startedCraft() {
+				world.registerSystem<ecs::ActionSystem>(ecs::testing::shippedActions(), 7U);
+				chains = ecs::testing::WiredChains::of(
+					ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+				);
+				ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
+				world.addComponent<ecs::Position>(station, ecs::Position{{0.0F, 0.0F}});
+				ecs::Inventory store = ecs::Inventory::createForStorage();
+				store.addItem(kWood, kWoodNeeded);
+				world.addComponent<ecs::Inventory>(station, std::move(store));
+				const ecs::EntityID crafter = world.createEntity();
+				world.addComponent<ecs::Position>(crafter, ecs::Position{{0.0F, 0.0F}});
+				world.addComponent<ecs::NeedsComponent>(crafter, ecs::testing::shippedNeeds());
+				world.addComponent<ecs::Memory>(crafter);
+				world.addComponent<ecs::Inventory>(crafter, ecs::Inventory::createForColonist());
+				world.addComponent<ecs::Task>(crafter);
+				world.addComponent<ecs::Action>(crafter);
+				ecs::ChainTarget at;
+				at.kind = ecs::ChainTarget::Kind::Entity;
+				at.entity = station;
+				EXPECT_EQ(
+					ecs::testing::startChainAt(world, ecs::testing::shippedEntries(), crafter, "craft_at_station", 0, {.destination = at}),
+					ecs::ChainRun::Running
+				);
+				world.update(0.0F);
+				return *world.getComponent<ecs::Action>(crafter);
+			}
+
+			/// The shipped chains wired into the actions by startedCraft; kept past the world.
+			ecs::testing::WiredChains chains;
+			ecs::World				  world;
 			ecs::EntityID		station = ecs::kInvalidEntity;
 			ecs::EntityID		colonist = ecs::kInvalidEntity;
 			CraftingDialogModel model;
 		};
 
 		TEST_F(CraftingDialogModelTest, WorkTimeIsTheCraftActionsDuration) {
-			constexpr float	  kWorkAmount = 90.0F;
-			const ecs::Action craft = ecs::Action::Craft(
-				ecs::testing::shippedActions(), kRecipe, static_cast<uint64_t>(station), {0.0F, 0.0F}, kWorkAmount, {}, {}
-			);
+			constexpr float kWorkAmount = 90.0F;
 			queueWoodRecipe(kWorkAmount);
+			const ecs::Action			 craft = startedCraft();
 			const SelectedRecipeDetails& recipe = details();
 			EXPECT_FLOAT_EQ(recipe.workSeconds, craft.duration);
 			EXPECT_FLOAT_EQ(recipe.workSeconds, 0.9F);
