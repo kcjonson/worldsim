@@ -89,7 +89,7 @@ namespace ecs {
 		return root.owner == GoalOwner::StorageGoalSystem ? NeedBasis::Harvest : NeedBasis::Stock;
 	}
 
-	void recordChainClaims(Task& task) {
+	void recordCraftSlotClaim(Task& task) {
 		if (task.type == TaskType::Craft) {
 			push(task, Claim::slot(task.targetStationId));
 		}

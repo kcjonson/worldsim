@@ -53,9 +53,9 @@ namespace ecs {
 	/// uncommitted (task-claims.md, Batching). Nothing when it carries none of the item toward the root.
 	[[nodiscard]] std::optional<SuspendedWork> handOverCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
 
-	/// Record the claims of the craft `task` was just accepted for: its station's slot. A chain's claims are named on its
-	/// steps, and the runner takes them (ActionSystem::startChain).
-	void recordChainClaims(Task& task);
+	/// Record the station slot of the craft `task` was just accepted for; nothing for any other task. A chain's claims are
+	/// named on its steps, and the runner takes them (ActionSystem::startChain).
+	void recordCraftSlotClaim(Task& task);
 
 	/// The item a work chain carries for its root: the goal's item, a cut's yield. 0 for anything else.
 	[[nodiscard]] uint32_t chainItem(const Task& task);

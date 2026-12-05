@@ -800,8 +800,12 @@ namespace ecs {
 				//     (the opportunistic pull, an idle wander) are blocked.
 				const bool currentHaulUnreachable = (task.navState == NavState::CantFindWayTo);
 				const uint32_t chainGoods = chainItem(task);
-				const bool	   carryingTwoHandLoad = chainGoods != 0 && taskCargo(task) > 0 && ecs::itemIsTwoHand(m_registry, chainGoods) &&
-											 inventory.isHolding(m_registry.getDefName(chainGoods));
+				// A haul (a fetch or a carry-in that brings the goods, not a cut) guards the armful before its take as after.
+				const bool hauls = task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
+								   task.chain.work.index < workChains.size() && workChains[task.chain.work.index].bringsGoods &&
+								   !workChains[task.chain.work.index].cutsSource;
+				const bool carryingTwoHandLoad = chainGoods != 0 && (hauls || taskCargo(task) > 0) && ecs::itemIsTwoHand(m_registry, chainGoods) &&
+												 inventory.isHolding(m_registry.getDefName(chainGoods));
 				// A root that no longer wants the goods (no carry-in of them to it is offered) is no delivery
 				// to protect: the armful is let go like any other the colonist carries.
 				const auto rootStillWants = [&] {
@@ -956,7 +960,7 @@ namespace ecs {
 			m_claims.retire(task.suspended->instanceId);
 			task.abandonSuspended();
 		}
-		recordChainClaims(task);
+		recordCraftSlotClaim(task);
 		m_claims.append(entity, task);
 	}
 

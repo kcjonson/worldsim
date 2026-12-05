@@ -375,16 +375,6 @@ struct Task {
 		return type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
 
-	/// Standing at `position`, he is within `tolerance` of `point`, or `point` is the target in a placed
-	/// obstacle or a built wall and he is within it of the stand point beside it.
-	[[nodiscard]] bool standsAt(glm::vec2 point, glm::vec2 position, float tolerance) const {
-		const auto near = [&](glm::vec2 at) {
-			const glm::vec2 d = position - at;
-			return d.x * d.x + d.y * d.y <= tolerance * tolerance;
-		};
-		return near(point) || (obstructedTarget == point && near(targetPosition));
-	}
-
 	/// The record goes with nothing left to settle: another task took its cargo on, or the goods are gone.
 	void discardSuspended() { suspended.reset(); }
 
