@@ -1506,6 +1506,7 @@ TEST_F(CreatureLoaderTest, CreatureFilesAndTheBlocksPlaceAreChecked) {
 
 TEST_F(BehaviorLoaderTest, EachBorrowedNameIsCheckedOnceTheirConfigHasLoaded) {
 	sample(R"(<idle chain="soil"/>
+  <lowMood rampStart="25" rampFull="15" base="4"><effect chain="soil"/><ends after="task"/><relief amount="small" thought="got_evn"/></lowMood>
   <chain id="soil"><go query="bed"/><think thought="soiled_a_bed" to="self"/><think thought="soiled_bed" to="self"/></chain>
   <query id="bed" pick="weighted">
     <from kind="bed"/><from kind="bedd"/>
@@ -1525,6 +1526,7 @@ TEST_F(BehaviorLoaderTest, EachBorrowedNameIsCheckedOnceTheirConfigHasLoaded) {
 			"[behaviors] test/sample.xml: <query id=\"bed\"> row 2 <from> kind \"bedd\" names no kind",
 			"[behaviors] test/sample.xml: <query id=\"bed\"> row 5 <scale> trait \"gourmet\" names no trait",
 			"[behaviors] test/sample.xml: <chain id=\"soil\"> step 3 <think> thought \"soiled_bed\" names no thought type",
+			"[behaviors] test/sample.xml: <behavior id=\"sample\"> <lowMood> <relief> thought \"got_evn\" names no thought type",
 		})
 	);
 }
