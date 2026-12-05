@@ -11,17 +11,24 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace ecs {
 
 	/// The episode a colonist is in, held from the roll's pick until it ends: offered on the low_mood rung at each of his
 	/// decisions meanwhile, as an order is (PlayerOrder). It ends when its chain does, finished or taken over by a
-	/// critical need, and is never resumed.
+	/// critical need, at the first of its own `<ends>`, or when it has not started within the tuning's time, and is never
+	/// resumed.
 	struct LowMoodEpisode {
 		assets::EntryHandle<assets::BehaviorEntry> behavior;
 		/// What its `<target>` drew; none for a behavior without one.
 		ChainTarget target;
+		/// When the roll picked it and when its chain started, on TimeSystem::simulationSeconds.
+		double pickedAt = 0.0;
+		double startedAt = 0.0;
+		/// When its `<ends when>` rows were last asked, which they are at most once a game minute.
+		double endsAskedAt = -std::numeric_limits<double>::infinity();
 		/// His task has run its chain; from then on the episode is held only while his task still runs it.
 		bool started = false;
 		/// Its chain ran to its last step: the episode gives its relief as it ends.

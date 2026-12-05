@@ -29,12 +29,14 @@
 #include "../components/PlayerControlled.h"
 #include "../components/PlayerOrder.h"
 #include "../components/SourceReachMemo.h"
+#include "../components/StorageConfiguration.h"
 #include "../components/Task.h"
 #include "../components/Thoughts.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 #include <assets/RecipeRegistry.h>
 
@@ -67,11 +69,22 @@ namespace ecs::test {
   <thought id="test_out" label="Never picked" importance="normal"><feeling is="content"/></thought>
 )";
 
-		/// A think-only behavior `id` of `base`, giving `thought`, with `rows` inside its `<lowMood>`.
-		std::pair<std::string, std::string> thinker(const std::string& id, int base, const std::string& thought, const std::string& rows = "") {
-			return {id, R"(<behavior id=")" + id + R"(" label="Test"><lowMood rampStart="100" rampFull="0" base=")" + std::to_string(base) + R"(">)" +
-							rows + R"(<effect chain=")" + id + R"(_chain"/><ends after="task"/><relief amount="none"/></lowMood><chain id=")" + id +
-							R"(_chain"><think thought=")" + thought + R"(" to="self"/></chain></behavior>)"};
+		/// A think-only behavior `id` of `base`, giving `thought`, with `rows` inside its `<lowMood>`, `ramp` as its ramp
+		/// attributes, and `entries` (its queries) beside its chain.
+		std::pair<std::string, std::string> thinker(
+			const std::string& id, int base, const std::string& thought, const std::string& rows = "",
+			const std::string& ramp = R"(rampStart="100" rampFull="0")", const std::string& entries = ""
+		) {
+			return {id, R"(<behavior id=")" + id + R"(" label="Test"><lowMood )" + ramp + R"( base=")" + std::to_string(base) + R"(">)" + rows +
+							R"(<effect chain=")" + id + R"(_chain"/><ends after="task"/><relief amount="none"/></lowMood><chain id=")" + id +
+							R"(_chain"><think thought=")" + thought + R"(" to="self"/></chain>)" + entries + "</behavior>"};
+		}
+
+		/// Brooding where he stands, `ends` its `<ends>` rows: an interruptable action that outlasts every test, with small
+		/// relief.
+		std::pair<std::string, std::string> brooder(const std::string& ends) {
+			return {"brood", R"(<behavior id="brood" label="Brooding"><lowMood base="10"><effect chain="brood_here"/>)" + ends +
+								 R"(<relief amount="small" thought="test_relieved"/></lowMood><chain id="brood_here"><do action="brood"/></chain></behavior>)"};
 		}
 
 		/// Sulking where he stands for 30 s, an interruptable action, with small relief.
@@ -85,11 +98,16 @@ namespace ecs::test {
 		constexpr const char* kActions = R"(<actions>
   <action id="sulk" label="Sulk" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
   <action id="dawdle" label="Dawdle" seconds="30" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
+  <action id="brood" label="Brood" seconds="100000" hands="any" interruptable="true"><restore need="energy" amount="1"/></action>
+  <action id="slumber" label="Slumber" seconds="100000" hands="any" interruptable="false"><restore need="energy" amount="1"/></action>
+  <action id="nap" label="Nap" seconds="5" hands="any" interruptable="false"><restore need="energy" amount="1"/></action>
 </actions>)";
 
 		constexpr const char* kOrders = R"(<orders>
   <order id="dawdle_here" label="Dawdle" on="ground" chain="dawdle_at_target"/>
   <chain id="dawdle_at_target"><go to="target"/><do action="dawdle"/></chain>
+  <order id="slumber_here" label="Slumber" on="ground" chain="slumber_at_target"/>
+  <chain id="slumber_at_target"><go to="target"/><do action="slumber"/></chain>
 </orders>)";
 
 	} // namespace
@@ -100,6 +118,11 @@ namespace ecs::test {
 			GoalTaskRegistry::Get().clear();
 			ASSERT_TRUE(loadShippedPriorityConfig());
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(testing::repoHuman(), "mood.xml"));
+			ASSERT_TRUE(assets::MemoryConfig::Get().loadFromFile(testing::repoHuman(), "memory.xml"));
+			// The colonist kind a query draws is the Human movers who are colony members; id 0 is the registry's "none".
+			assets::AssetRegistry::Get().clearDefinitions();
+			assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMood_IdZeroReservation", 0);
+			assets::AssetRegistry::Get().registerSyntheticDefinition(std::string(kHumanDefinition), 0);
 			assets::AssetDefinition berry;
 			berry.defName = "Berry";
 			berry.label = "Berry";
@@ -113,6 +136,7 @@ namespace ecs::test {
 		void TearDown() override {
 			world.reset();
 			assets::MoodConfig::Get().clear();
+			assets::MemoryConfig::Get().clear();
 			assets::AssetRegistry::Get().clearDefinitions();
 			GoalTaskRegistry::Get().clear();
 		}
@@ -125,8 +149,9 @@ namespace ecs::test {
 			rngSeed = seed;
 		}
 
-		/// The shipped episode tuning with the roll's most chance, the cooldown, and the affinity's rise replaced.
-		void useEpisodes(float maxChance, float cooldownGameHours, float rise = 0.15F) {
+		/// The shipped episode tuning with the roll's most chance, the cooldown, the affinity's rise, and the roll's line and
+		/// span replaced.
+		void useEpisodes(float maxChance, float cooldownGameHours, float rise = 0.15F, int below = 45, int span = 40) {
 			std::ifstream			  shipped(testing::repoHuman() / "mood.xml");
 			std::string				  text((std::istreambuf_iterator<char>(shipped)), std::istreambuf_iterator<char>());
 			const auto				  replace = [&text](const std::string& from, const std::string& to) {
@@ -137,6 +162,7 @@ namespace ecs::test {
 			replace("maxChance=\"0.3\"", "maxChance=\"" + std::to_string(maxChance) + "\"");
 			replace("<Cooldown gameHours=\"4\"/>", "<Cooldown gameHours=\"" + std::to_string(cooldownGameHours) + "\"/>");
 			replace("rise=\"0.15\"", "rise=\"" + std::to_string(rise) + "\"");
+			replace("below=\"45\" span=\"40\"", "below=\"" + std::to_string(below) + "\" span=\"" + std::to_string(span) + "\"");
 			std::ofstream(moodFolder.path() / "mood.xml") << text;
 			ASSERT_TRUE(assets::MoodConfig::Get().loadFromFile(moodFolder.path(), "mood.xml")) << ::testing::PrintToString(assets::MoodConfig::Get().problems());
 		}
@@ -174,12 +200,13 @@ namespace ecs::test {
 			world->registerSystem<ThoughtSystem>(thoughtTypes->types, rngSeed);
 			testing::LibraryNames names = testing::LibraryNames::of(testing::shippedEntries());
 			names.lowMoodBehaviors = conditions::lowMoodBehaviorsOf(loaded.library);
+			names.queryIds = queryIdsOf(loaded.library);
 			vocabulary = std::make_unique<conditions::ConditionVocabulary>();
 			std::vector<assets::ConditionKindDef> kinds;
 			const std::vector<std::string> vocabularyErrors =
 				loadConditionVocabulary(*vocabulary, kinds, testing::repoConfig() / "conditions", testing::shippedTraits(), names.names());
 			ASSERT_TRUE(vocabularyErrors.empty()) << ::testing::PrintToString(vocabularyErrors);
-			wired = testing::WiredChains::of(loaded.library, actions.actions, &thoughtTypes->types, *vocabulary);
+			wired = testing::WiredChains::of(loaded.library, actions.actions, &thoughtTypes->types, *vocabulary, kinds);
 			ASSERT_TRUE(wired.errors.empty()) << ::testing::PrintToString(wired.errors);
 			testing::wireChains(*world, loaded.library, wired);
 		}
@@ -316,10 +343,10 @@ namespace ecs::test {
 	TEST_F(LowMoodTest, TheWeightsDecideThePick) {
 		useEpisodes(1.0F, 0.0F, 0.0F);
 		load({
-			thinker("hold", 30, "test_held", R"(<weight when="need(hunger) &lt; 0" multiply="100"/><weight when="observed" multiply="100"/>)"),
+			thinker("hold", 30, "test_held", R"(<weight when="need(hunger) &lt; 0" multiply="100"/><weight when="in_room" multiply="100"/>)"),
 			thinker("sigh", 10, "test_sighed", R"(<weight per="carried_food" multiply="3"/>)"),
 			thinker("never", 1000, "test_out", R"(<requires when="need(hunger) &lt; 0"/>)"),
-			thinker("unknown", 1000, "test_out", R"(<requires when="observed"/>)"),
+			thinker("unknown", 1000, "test_out", R"(<requires when="in_room"/>)"),
 			{"beds", R"(<behavior id="beds" label="Test"><lowMood rampStart="100" rampFull="0" base="1000"><target query="bed"/>
   <effect chain="beds_chain"/><ends after="task"/><relief amount="none"/></lowMood>
   <chain id="beds_chain"><think thought="test_out" to="self"/></chain>
@@ -617,6 +644,264 @@ namespace ecs::test {
 			highest = std::max(highest, held.affinity);
 		}
 		EXPECT_FLOAT_EQ(highest, 3.0F) << "a rise of 1.0 a pick reaches the cap and stops there";
+		world.reset();
+	}
+
+	// A behavior with both ramp attributes left out is full at every mood (mood.md's "Ramp: any"); one with a ramp takes no
+	// part above its start and its full weight at or below its full.
+	TEST_F(LowMoodTest, ABehaviorWithNoRampIsFullAtEveryMood) {
+		useEpisodes(1.0F, 0.0F, 0.0F, 100, 1);
+		load({thinker("hold", 10, "test_held", "", ""), thinker("sigh", 1000, "test_sighed", "", R"(rampStart="50" rampFull="40")")});
+		const EntityID content = colonist(90.0F);
+		const EntityID low = colonist(30.0F, {20.0F, 0.0F});
+		world->update(0.016F);
+		hours(10);
+		EXPECT_EQ(thoughtsOf(content, "test_held"), 10U) << "full at 90, where the ramped behavior takes no part";
+		EXPECT_EQ(thoughtsOf(content, "test_sighed"), 0U);
+		EXPECT_GE(thoughtsOf(low, "test_sighed"), 9U) << "below its full, 1000 against 10";
+		world.reset();
+	}
+
+	// count_of counts what survives a query's exclusions for the colonist where he stands, in a weight row and in an
+	// affinity row asked as the roll first sees him.
+	TEST_F(LowMoodTest, CountOfWeighsThePickAndTheAffinity) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		load({
+			thinker("hold", 30, "test_held"),
+			thinker(
+				"forage", 10, "test_sighed",
+				R"(<weight when="count_of(test/berries_known) &gt; 0" multiply="100"/><affinity when="count_of(test/berries_known) &gt; 2" add="1"/>)",
+				R"(rampStart="100" rampFull="0")", R"(<query id="berries_known"><from item="Berry"/></query>)"
+			),
+		});
+		const EntityID knowing = colonist(0.0F);
+		const EntityID unknowing = colonist(0.0F, {500.0F, 0.0F});
+		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		const auto edible = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible));
+		for (int at = 1; at <= 3; ++at) {
+			world->getComponent<Memory>(knowing)->rememberWorldEntity({static_cast<float>(at), 2.0F}, berry, edible);
+		}
+		world->update(0.016F);
+		const auto forageAffinity = [&](EntityID entity) {
+			return world->getComponent<MoodTendencies>(entity)->affinityFor(loaded.library.findBehavior("test/forage"))->affinity;
+		};
+		EXPECT_FLOAT_EQ(forageAffinity(knowing), 2.0F) << "three berries known, so its affinity starts a point up";
+		EXPECT_FLOAT_EQ(forageAffinity(unknowing), 1.0F);
+		hours(100);
+		EXPECT_GE(thoughtsOf(knowing, "test_sighed"), 90U) << "10 x 100 x 2 against 30";
+		EXPECT_GE(thoughtsOf(unknowing, "test_sighed"), 13U);
+		EXPECT_LE(thoughtsOf(unknowing, "test_sighed"), 37U) << "about a quarter: 10 against 30";
+		world.reset();
+	}
+
+	// The facts of the drawn target are read as its query weighed them: human_mood weighs a glum colonist nearby, and a
+	// requirement on distance keeps the behavior out while he is 5 m or more away.
+	TEST_F(LowMoodTest, TheFactsOfTheDrawnTargetWeighThePick) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		load({
+			thinker("hold", 30, "test_held"),
+			thinker(
+				"glare", 10, "test_sighed",
+				R"(<target query="someone"/><weight when="human_mood(target) &lt; 0.3" multiply="100"/><requires when="distance(target) &lt; 5"/>)",
+				R"(rampStart="100" rampFull="0")",
+				R"(<query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="10"/></query>)"
+			),
+		});
+		const EntityID low = colonist(0.0F);
+		const EntityID peer = world->createEntity();
+		world->addComponent<Mood>(peer, Mood{.value = 10.0F});
+		joinColony(*world, peer);
+		const uint32_t human = assets::AssetRegistry::Get().getDefNameId(std::string(kHumanDefinition));
+		world->update(0.016F);
+		// He sees the peer at `at` just before each roll, so the sighting is always recent.
+		const auto glaresOver = [&](int count, glm::vec2 at) {
+			const std::size_t before = thoughtsOf(low, "test_sighed");
+			for (int hour = 0; hour < count; ++hour) {
+				world->getComponent<Memory>(low)->rememberDynamicEntity(peer, human, at, time->simulationSeconds());
+				lookNow(low);
+				world->update(0.016F);
+			}
+			return thoughtsOf(low, "test_sighed") - before;
+		};
+		EXPECT_GE(glaresOver(40, {3.0F, 0.0F}), 34U) << "a glum peer at 3 m: 10 x 100 against 30";
+		world->getComponent<Mood>(peer)->value = 80.0F;
+		const std::size_t cheerful = glaresOver(40, {3.0F, 0.0F});
+		EXPECT_GE(cheerful, 3U);
+		EXPECT_LE(cheerful, 20U) << "a cheerful one: about a quarter, 10 against 30";
+		world->getComponent<Mood>(peer)->value = 10.0F;
+		EXPECT_EQ(glaresOver(20, {7.0F, 0.0F}), 0U) << "drawn at 7 m, so the requirement keeps it out";
+		world.reset();
+	}
+
+	// An episode ends when its <ends hours> are up from when its chain started: it ran its course, so it gives its relief,
+	// his task leaves the chain, and the cooldown begins; before then it goes on.
+	TEST_F(LowMoodTest, AnEpisodeEndsWhenItsHoursAreUp) {
+		useEpisodes(1.0F, 4.0F);
+		load({brooder(R"(<ends after="task"/><ends hours="1"/>)")});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_here"));
+		time->skipTime(50.0F);
+		world->update(0.6F);
+		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "50 game minutes in";
+		EXPECT_TRUE(running(low, "test/brood_here"));
+		time->skipTime(11.0F);
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour in, it is over";
+		EXPECT_FALSE(running(low, "test/brood_here")) << "and his task with it";
+		const Thought* relief = heldThought(low, "test_relieved");
+		ASSERT_NE(relief, nullptr) << "a run that reached its own end ran its course";
+		ASSERT_TRUE(relief->moodEffect.has_value());
+		EXPECT_FLOAT_EQ(relief->moodEffect->amount, 3.0F);
+		EXPECT_GT(world->getComponent<MoodTendencies>(low)->cooldownEndsAt, time->simulationSeconds());
+		world.reset();
+	}
+
+	// An <ends when> row is asked once the episode has begun, so one already true at the pick does not stop it before it
+	// starts; it then ends the run with its relief. any_need_urgent reads the urgent level, and the need here is not
+	// critical, so no critical need took him.
+	TEST_F(LowMoodTest, AnEpisodeEndsWhenAnEndItNamesComes) {
+		useEpisodes(1.0F, 4.0F);
+		load({brooder(R"(<ends after="task"/><ends when="any_need_urgent"/>)")});
+		const EntityID low = colonist(0.0F);
+		NeedsComponent& needs = *world->getComponent<NeedsComponent>(low);
+		for (Need& need : needs.all()) {
+			need.value = 100.0F;
+		}
+		Need& thirst = needs.get(NeedType::Thirst);
+		thirst.value = thirst.urgentThreshold - 1.0F;
+		ASSERT_GT(thirst.value, thirst.criticalThreshold) << "urgent, not critical";
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_here")) << "an end true at the pick does not stop it before it begins";
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr);
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "asked once begun, the urgent need ends it";
+		EXPECT_FALSE(running(low, "test/brood_here"));
+		EXPECT_NE(heldThought(low, "test_relieved"), nullptr) << "it reached its own end, so its relief";
+		world.reset();
+	}
+
+	// An episode's <ends when> rows are asked at most once a game minute, so what they read costs that and no more.
+	TEST_F(LowMoodTest, AnEndIsAskedAtMostOnceAGameMinute) {
+		useEpisodes(1.0F, 4.0F);
+		load({brooder(R"(<ends after="task"/><ends when="any_need_urgent"/>)")});
+		const EntityID low = colonist(0.0F);
+		NeedsComponent& needs = *world->getComponent<NeedsComponent>(low);
+		for (Need& need : needs.all()) {
+			need.value = 100.0F;
+		}
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_here"));
+		world->update(0.6F);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "asked, and no need is urgent";
+		Need& thirst = world->getComponent<NeedsComponent>(low)->get(NeedType::Thirst);
+		thirst.value = thirst.urgentThreshold - 1.0F;
+		world->update(0.6F);
+		EXPECT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "0.6 game minutes since it was asked";
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "a game minute on, it is asked again";
+		world.reset();
+	}
+
+	// An end that comes while an action that cannot be interrupted runs ends the episode at once, with its relief; the
+	// action runs on, and when it ends no further step of the chain starts.
+	TEST_F(LowMoodTest, AnEndDuringAnUninterruptableActionStartsNoFurtherStep) {
+		useEpisodes(1.0F, 4.0F);
+		load({{"nap", R"(<behavior id="nap" label="Napping"><lowMood base="10"><effect chain="nap_then_sigh"/><ends after="task"/>
+  <ends when="any_need_urgent"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <chain id="nap_then_sigh"><do action="nap"/><think thought="test_out" to="self"/></chain></behavior>)"}});
+		const EntityID low = colonist(0.0F);
+		NeedsComponent& needs = *world->getComponent<NeedsComponent>(low);
+		for (Need& need : needs.all()) {
+			need.value = 100.0F;
+		}
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/nap_then_sigh"));
+		ASSERT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "nap"));
+		Need& thirst = world->getComponent<NeedsComponent>(low)->get(NeedType::Thirst);
+		thirst.value = thirst.urgentThreshold - 1.0F;
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "the end ends the episode at once";
+		EXPECT_NE(heldThought(low, "test_relieved"), nullptr);
+		EXPECT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "nap")) << "the nap cannot be interrupted";
+		for (int tick = 0; tick < 40; ++tick) {
+			world->update(0.6F);
+		}
+		EXPECT_FALSE(testing::isPerforming(*world->getComponent<Action>(low), "nap"));
+		EXPECT_FALSE(running(low, "test/nap_then_sigh")) << "his task left the chain";
+		EXPECT_EQ(thoughtsOf(low, "test_out"), 0U) << "no further step started";
+		world.reset();
+	}
+
+	// A fact read on the drawn target reads what it means whatever its own query reads: colony_stock counts the storage
+	// containers the colony knows though the target query lists none.
+	TEST_F(LowMoodTest, AFactOfTheTargetReadsWhatTheFactNeeds) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		load({
+			thinker("hold", 30, "test_held"),
+			thinker(
+				"hoard", 10, "test_sighed", R"(<target query="berry"/><weight when="colony_stock(target) &gt; 4" multiply="100"/>)",
+				R"(rampStart="100" rampFull="0")", R"(<query id="berry" pick="weighted"><from item="Berry"/><exclude fact="distance" above="10"/></query>)"
+			),
+		});
+		const EntityID low = colonist(0.0F);
+		const uint32_t berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		world->getComponent<Memory>(low)->rememberWorldEntity(
+			{2.0F, 0.0F}, berry, static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Edible))
+		);
+		const uint16_t storageBit = static_cast<uint16_t>(1U << static_cast<unsigned>(assets::CapabilityType::Storage));
+		assets::AssetRegistry::Get().registerSyntheticDefinition("Test_LowMoodStorage", storageBit);
+		const glm::vec2 shelfAt{5.0F, 5.0F};
+		const EntityID	shelf = world->createEntity();
+		world->addComponent<Position>(shelf, Position{shelfAt});
+		world->addComponent<Appearance>(shelf, Appearance{"Test_LowMoodStorage"});
+		world->addComponent<Inventory>(shelf, Inventory::createForStorage());
+		world->addComponent<StorageConfiguration>(shelf, StorageConfiguration{});
+		world->getComponent<Inventory>(shelf)->addItem("Berry", 5);
+		const uint32_t shelfDefinition = assets::AssetRegistry::Get().getDefNameId("Test_LowMoodStorage");
+		world->getComponent<Memory>(low)->rememberWorldEntity(shelfAt, shelfDefinition, storageBit);
+		world->update(0.016F);
+		hours(40);
+		EXPECT_GE(thoughtsOf(low, "test_sighed"), 34U) << "five berries in store: 10 x 100 against 30";
+		world.reset();
+	}
+
+	// A pick an action that cannot be interrupted holds off waits for it only so long: one not started within the tuning's
+	// hour is over, with no relief and the cooldown begun, and the action runs on.
+	TEST_F(LowMoodTest, APickHeldOffPastItsTimeIsOver) {
+		useEpisodes(1.0F, 4.0F);
+		load({kSulk});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		auto& decisions = world->getSystem<AIDecisionSystem>();
+		ASSERT_EQ(decisions.issueOrder(low, loaded.library.findOrder("slumber_here"), placeAt({0.0F, 0.0F})), AIDecisionSystem::OrderRefusal::None);
+		bool slumbering = false;
+		for (int tick = 0; tick < 200 && !slumbering; ++tick) {
+			world->update(0.1F);
+			slumbering = testing::isPerforming(*world->getComponent<Action>(low), "slumber");
+		}
+		ASSERT_TRUE(slumbering);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr);
+		time->skipTime(50.0F);
+		world->update(0.6F);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(low), nullptr) << "it waits for the slumber 50 game minutes in";
+		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(low)->started);
+		time->skipTime(11.0F);
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "an hour after the pick it is over";
+		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr);
+		EXPECT_GT(world->getComponent<MoodTendencies>(low)->cooldownEndsAt, time->simulationSeconds());
+		EXPECT_TRUE(testing::isPerforming(*world->getComponent<Action>(low), "slumber")) << "the slumber runs on";
 		world.reset();
 	}
 

@@ -64,13 +64,16 @@ namespace ecs {
 	/// `library`'s chain ids, by index, which current_task names.
 	[[nodiscard]] std::vector<std::string> chainIdsOf(const assets::EntryLibrary& library);
 
+	/// `library`'s query ids, by index, which count_of names.
+	[[nodiscard]] std::vector<std::string> queryIdsOf(const assets::EntryLibrary& library);
+
 	/// Each name the mood episodes give that `rules` lack, one error each: a shift row's attribute or trait, and the
 	/// thought type relief ends. Run once the rules have loaded.
 	[[nodiscard]] std::vector<std::string> checkEpisodeNames(const assets::MoodEpisodes& episodes, const ColonistRules& rules);
 
 	/// Load the traits and the attribute ranges from `human`'s <Traits> and <Attributes> files, build the
 	/// vocabulary from `configRoot`/conditions with the names `library` gives its owned sets (its chain ids, need ids,
-	/// and low-mood behaviors) and the thought type ids of `configRoot`/thoughts, then the thought types, stopping at the
+	/// low-mood behaviors, and query ids), the query facts as terms, and the thought type ids of `configRoot`/thoughts, then the thought types, stopping at the
 	/// first stage with errors. `human` must have no errors and a file of each kind this reads (asserted): a caller with a
 	/// broken human folder reports its errors and loads nothing. Errors name their stage; an empty list means all are
 	/// ready. Every part of the rules exists either way; a stage that failed or never ran is empty.

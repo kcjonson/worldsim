@@ -3,12 +3,15 @@
 
 #include "SimTerms.h"
 #include "ConditionVocabulary.h"
+#include "QueryAccess.h"
 
 #include <ecs/ColonyMembership.h>
 #include <ecs/GoalTaskRegistry.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/World.h>
+#include <ecs/components/AgentRadius.h>
+#include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/LowMood.h>
@@ -21,6 +24,7 @@
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/VisionSystem.h>
 
 #include <assets/AssetDefinition.h>
 #include <assets/AssetRegistry.h>
@@ -174,7 +178,8 @@ TEST_F(SimTermsTest, TheShippedVocabularyDeclaresEveryTermTheSpecsName) {
 							 "dislikes",	   "recent_event", "mood",			"mood_cause",	  "need",		   "seeking",
 							 "attribute",	   "trait",		   "current_task",	"mid_craft",	  "hours_worked",
 							 "in_a_row",	   "affinity",	   "time_below",	"scarcity",		  "colony_mood",
-							 "hour",		   "is_night",	   "wetness",		"feels_hot",	  "feels_cold"}) {
+							 "hour",		   "is_night",	   "wetness",		"feels_hot",	  "feels_cold",
+							 "count_of",	   "any_need_urgent", "distance",	"human_mood",	  "built_by_self"}) {
 		EXPECT_TRUE(vocabulary.findTerm(name).has_value()) << name;
 	}
 }
@@ -519,8 +524,8 @@ TEST_F(SimTermsTest, AnEntityWithoutTheComponentsIsUnknown) {
 
 TEST_F(SimTermsTest, ASpecConditionMixesProvidedAndUnprovidedTerms) {
 	memory().rememberWorldEntity({5.0F, 0.0F}, kBerryBush, capabilityBit(assets::CapabilityType::Sleepable));
-	EXPECT_EQ(evaluate("near(bed, 15) and not observed"), Truth::Unknown);
-	EXPECT_EQ(evaluate("near(bed, 2) and not observed"), Truth::False);
+	EXPECT_EQ(evaluate("near(bed, 15) and not in_room"), Truth::Unknown);
+	EXPECT_EQ(evaluate("near(bed, 2) and not in_room"), Truth::False);
 }
 
 TEST(SimTermsData, AKindAddedThroughDataWorksWithNear) {
@@ -568,6 +573,97 @@ TEST(SimTermsData, AModAddsNamesToTheSetsTheConditionsFilesFill) {
 	const ParseResult result = vocabulary.parse("recent_event(self, argument, 24) or scarcity(wood) is short");
 	EXPECT_TRUE(result.ok()) << result.error->describe();
 	EXPECT_FALSE(vocabulary.parse("scarcity(stone) is short").ok());
+}
+
+// observed: another colony member's last look held him, his memory stamping him at vision's last pass. Unknown before
+// vision has looked; a sighting from an earlier pass, or one by a human who left the colony, does not count.
+TEST_F(SimTermsTest, ObservedIsAnotherMembersSightAtVisionsLastPass) {
+	world.registerSystem<ecs::TimeSystem>();
+	ecs::VisionSystem& vision = world.registerSystem<ecs::VisionSystem>();
+	vision.setUpdateInterval(1);
+	const auto makeMover = [&](ecs::EntityID entity) {
+		world.addComponent<ecs::Appearance>(entity, ecs::Appearance{"Human"});
+		world.addComponent<ecs::AgentRadius>(entity, ecs::AgentRadius{});
+	};
+	makeMover(colonist);
+	EXPECT_EQ(evaluate("observed"), Truth::Unknown) << "vision has not looked";
+	vision.update(0.0F);
+	EXPECT_EQ(evaluate("observed"), Truth::False) << "nobody else is there, and his own memory is not another's sight";
+
+	const ecs::EntityID watcher = spawnColonist({3.0F, 0.0F});
+	world.addComponent<ecs::Memory>(watcher, ecs::Memory{});
+	makeMover(watcher);
+	world.getSystem<ecs::TimeSystem>().skipTime(1.0F);
+	vision.update(0.0F);
+	EXPECT_EQ(evaluate("observed"), Truth::True);
+
+	ecs::leaveColony(world, watcher);
+	EXPECT_EQ(evaluate("observed"), Truth::False) << "a human who left the colony is no member";
+	ecs::joinColony(world, watcher);
+	world.getComponent<ecs::Position>(watcher)->value = {500.0F, 0.0F};
+	world.getSystem<ecs::TimeSystem>().skipTime(1.0F);
+	vision.update(0.0F);
+	EXPECT_EQ(evaluate("observed"), Truth::False) << "seen at an earlier pass, out of sight at the last";
+}
+
+// any_need_urgent: any need of his list below its urgent level, whichever behavior brings it.
+TEST_F(SimTermsTest, AnyNeedUrgentReadsEveryNeedOfHisList) {
+	ecs::NeedsComponent& needs = *world.getComponent<ecs::NeedsComponent>(colonist);
+	for (ecs::Need& need : needs.all()) {
+		need.value = 100.0F;
+	}
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::False);
+	ecs::Need& thirst = needs.get(ecs::NeedType::Thirst);
+	thirst.value = thirst.urgentThreshold;
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::False) << "at the urgent level, not below it";
+	thirst.value = thirst.urgentThreshold - 1.0F;
+	EXPECT_EQ(evaluate("any_need_urgent"), Truth::True);
+	EXPECT_EQ(evaluate("any_need_urgent", world.createEntity()), Truth::Unknown) << "no needs";
+}
+
+namespace {
+
+	/// A query engine answering every count with `counted` and every fact of the drawn target with its index, as the
+	/// conditions see it through ConditionContext::queries.
+	class FixedQueries final : public QueryAccess {
+	  public:
+		std::optional<uint32_t> count(uint32_t /*query*/, const ConditionContext& /*context*/) override { return counted; }
+		std::optional<double>	targetFact(uint16_t fact, const ConditionContext& /*context*/) override { return fact; }
+		uint32_t				counted = 2;
+	};
+
+} // namespace
+
+// Every query fact is a term of its name on target, and count_of takes a query by its full id; both read the context's
+// query engine, and read Unknown with none. A fact nothing answers stays unanswered, and one the conditions files declare
+// keeps their declaration; an answered fact a file declares with other types is refused.
+TEST_F(SimTermsTest, TheFactsAndCountOfReadTheContextsQueryEngine) {
+	const std::string query = names.queryIds.front();
+	const auto		  evaluateWith = [&](std::string_view text, QueryAccess* queries) {
+		 const ParseResult result = vocabulary.parse(text);
+		 EXPECT_TRUE(result.ok()) << text << ": " << (result.ok() ? "" : result.error->describe());
+		 return result.ok() ? vocabulary.evaluate(result.condition, {.world = world, .colonist = colonist, .targetDrawn = true, .queries = queries})
+							: Truth::Unknown;
+	};
+	FixedQueries engine;
+	const auto	 human = std::to_string(queries::fact::kHumanMood);
+	EXPECT_EQ(evaluateWith("count_of(" + query + ") == 2 and distance(target) == 0 and human_mood(target) == " + human, &engine), Truth::True)
+		<< "a drawn thing is no entity, and its facts still answer";
+	EXPECT_EQ(evaluateWith("count_of(" + query + ") > 0", nullptr), Truth::Unknown);
+	EXPECT_EQ(evaluateWith("target != self or target == target", &engine), Truth::Unknown) << "a drawn thing is no entity to compare";
+	EXPECT_EQ(evaluateWith("distance(target) >= 0", nullptr), Truth::Unknown);
+	EXPECT_EQ(evaluateWith("built_by_self(target) >= 0", &engine), Truth::Unknown) << "answered by nothing";
+	EXPECT_EQ(evaluateWith("opinion(target) >= 0", &engine), Truth::Unknown) << "the files' relationships term";
+	EXPECT_FALSE(vocabulary.parse("count_of(human/no_such_query) > 0").ok());
+	EXPECT_FALSE(vocabulary.parse("distance > 0").ok()) << "a fact takes its target";
+
+	const assets::ConditionConfigLoad load = loadWithMod(R"(<Term name="distance" result="Truth"><Parameter type="Target"/></Term>)");
+	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
+	ConditionVocabulary modded;
+	EXPECT_EQ(
+		buildSimVocabulary(modded, load.config, ecs::testing::shippedTraits(), names.names()),
+		std::vector<std::string>{"'distance' is provided with types that do not match its declaration"}
+	);
 }
 
 TEST(SimTermsData, TaskGroupMistakesAreReportedWhenTheSimBinds) {

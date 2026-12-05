@@ -74,8 +74,11 @@ namespace assets {
 	/// A creature's mood episodes: the roll, the cooldown after one, personality's slide of the curve, the relief sizes,
 	/// and how affinities move. See /docs/design/game-systems/colonists/mood.md (The episode cycle).
 	struct MoodEpisodes {
-		EpisodeRoll	 roll;
-		float		 cooldownGameHours = 0.0F;
+		EpisodeRoll roll;
+		float		cooldownGameHours = 0.0F;
+		/// A picked episode that has not started this many game hours after the pick (held off by an action that cannot be
+		/// interrupted) is over.
+		float		 startWithinGameHours = 0.0F;
 		EpisodeShift shift;
 		/// By relief amount (assets::Relief): none, small, medium, large; none's is zero.
 		std::array<ReliefSize, 4> relief{};

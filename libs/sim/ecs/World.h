@@ -121,6 +121,18 @@ public:
         return View<Components...>(registry);
     }
 
+    /// Visit each entity holding a T with it, read only and in pool order, until `visit` returns false. What a reader
+    /// holding the world const (a condition's term) iterates with.
+    template <typename T, typename Visit>
+    void visitEach(Visit&& visit) const {
+        const auto* pool = registry.getPool<T>();
+        for (size_t index = 0; pool != nullptr && index < pool->size(); ++index) {
+            if (!visit(pool->getEntity(index), pool->getComponent(index))) {
+                return;
+            }
+        }
+    }
+
     // ─────────────────────────────────────────────────────────────────────────
     // System Management
     // ─────────────────────────────────────────────────────────────────────────

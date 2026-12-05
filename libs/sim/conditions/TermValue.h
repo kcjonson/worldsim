@@ -35,6 +35,9 @@ namespace conditions {
 		[[nodiscard]] static TermValue fromTarget(ecs::EntityID entity) {
 			return entity == ecs::kInvalidEntity ? unknown() : TermValue{ValueType::Target, 0.0, entity};
 		}
+		/// A target a behavior drew, known even when it is no entity (a remembered thing, a place): a term that reads
+		/// entities answers Unknown for kInvalidEntity, and the facts of the target read it whole.
+		[[nodiscard]] static TermValue fromDrawnTarget(ecs::EntityID entity) { return TermValue{ValueType::Target, 0.0, entity}; }
 
 		[[nodiscard]] bool		known() const { return isKnown; }
 		[[nodiscard]] ValueType type() const { return valueType; }

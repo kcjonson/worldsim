@@ -58,7 +58,7 @@ namespace assets {
 		MoodEpisodes readEpisodes(const pugi::xml_node& node, ConfigReader& reader, const std::string& source, std::vector<std::string>& problems) {
 			MoodEpisodes episodes;
 			attributesOnly(node, "Episodes", {}, source, problems);
-			childrenOnly(node, "Episodes", {"Roll", "Cooldown", "Shift", "Relief", "Affinity", "Refusal"}, source, problems);
+			childrenOnly(node, "Episodes", {"Roll", "Cooldown", "Start", "Shift", "Relief", "Affinity", "Refusal"}, source, problems);
 			// A name the element must give: missing or empty is a problem here, not a name nothing matches later.
 			const auto required = [&](const pugi::xml_node& element, const char* name, const char* attribute) -> std::string {
 				const std::string text = element.attribute(attribute).as_string();
@@ -92,6 +92,14 @@ namespace assets {
 			if (const pugi::xml_node cooldown = onlyChild(node, "Episodes", "Cooldown", source, problems)) {
 				attributesOnly(cooldown, "Cooldown", {"gameHours"}, source, problems);
 				episodes.cooldownGameHours = atLeastZero(cooldown, "Cooldown", "gameHours");
+			}
+			if (const pugi::xml_node start = onlyChild(node, "Episodes", "Start", source, problems)) {
+				attributesOnly(start, "Start", {"withinGameHours"}, source, problems);
+				episodes.startWithinGameHours = atLeastZero(start, "Start", "withinGameHours");
+				// None would end every pick an action holds off at once.
+				if (episodes.startWithinGameHours == 0.0F) {
+					reader.refuseAttribute("<Start>", start, "withinGameHours", "above 0");
+				}
 			}
 			if (const pugi::xml_node shift = onlyChild(node, "Episodes", "Shift", source, problems)) {
 				attributesOnly(shift, "Shift", {"most"}, source, problems);

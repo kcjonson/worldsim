@@ -18,12 +18,19 @@ namespace ecs {
 
 namespace conditions {
 
+	class QueryAccess;
+
 	/// Whom a condition is asked about, the world his components live in, and the entity `target` names
 	/// (a bed a behavior acts on); none leaves `target` Unknown.
 	struct ConditionContext {
 		const ecs::World& world;
 		ecs::EntityID	  colonist = ecs::kInvalidEntity;
 		ecs::EntityID	  target = ecs::kInvalidEntity;
+		/// A behavior drew a target: `target` is known though a remembered thing or a place it drew is no entity (`target`
+		/// is then kInvalidEntity), so the facts of the target, which `queries` reads, still answer it.
+		bool targetDrawn = false;
+		/// The query engine, for count_of and the facts of the drawn target; none reads them Unknown.
+		QueryAccess* queries = nullptr;
 	};
 
 	/// One call of a term: its arguments, evaluated, in parameter order and all known (a term with an

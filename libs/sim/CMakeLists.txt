@@ -61,6 +61,7 @@ add_library(sim
     conditions/ConditionVocabulary.cpp
     conditions/MoodTerms.cpp
     conditions/NearbyTerms.cpp
+    conditions/QueryTerms.cpp
     conditions/RowConditions.cpp
     conditions/SimTerms.cpp
     conditions/TimeTerms.cpp

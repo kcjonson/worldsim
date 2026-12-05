@@ -431,6 +431,14 @@ namespace ecs {
 	ChainRun ActionSystem::runSteps(const ChainActor& actor, const ChainTarget* given) {
 		Task&		   task = actor.task;
 		ChainProgress& progress = task.chain;
+		// An episode over while an action that cannot be interrupted ran (its own end came) starts no further step.
+		if (progress.entryKind == ChainEntryKind::LowMood) {
+			const auto* episode = world->getComponent<LowMoodEpisode>(actor.entity);
+			if (episode == nullptr || episode->behavior != progress.lowMood) {
+				endChain(actor, "its episode is over");
+				return ChainRun::Failed;
+			}
+		}
 		for (;;) {
 			ChainFrame& frame = progress.frame();
 			if (frame.chain.index >= chainWiring.library->chains.size()) {

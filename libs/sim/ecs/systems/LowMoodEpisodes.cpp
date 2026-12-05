@@ -18,12 +18,15 @@
 #include "ThoughtSystem.h"
 #include "TimeSystem.h"
 
+#include <conditions/QueryAccess.h>
+
 #include <assets/MemoryConfig.h>
 #include <assets/MoodConfig.h>
 
 #include <utils/Log.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <random>
@@ -58,18 +61,22 @@ namespace ecs {
 
 	namespace {
 
+		/// A game minute on TimeSystem::simulationSeconds.
+		constexpr double kOneGameMinute = kSimulationSecondsPerGameHour / 60.0;
+
 		/// The most weight one behavior takes part in a roll with, so the weights' sum stays finite.
 		constexpr double kMostEpisodeWeight = 1.0e12;
 
-		/// A behavior's ramp at `mood`: 0 above its rampStart, 1 at or below its rampFull, linear between.
+		/// A behavior's ramp at `mood`: 0 above its start, 1 at or below its full, linear between; 1 at every mood with no
+		/// ramp.
 		[[nodiscard]] double rampAt(const assets::LowMoodEntry& entry, float mood) {
-			if (mood <= entry.rampFull) {
+			if (!entry.ramp.has_value() || mood <= entry.ramp->full) {
 				return 1.0;
 			}
-			if (mood >= entry.rampStart) {
+			if (mood >= entry.ramp->start) {
 				return 0.0;
 			}
-			return static_cast<double>(entry.rampStart - mood) / static_cast<double>(entry.rampStart - entry.rampFull);
+			return static_cast<double>(entry.ramp->start - mood) / static_cast<double>(entry.ramp->start - entry.ramp->full);
 		}
 
 		/// What a thought about a drawn target is about: the entity it is, else its kind of thing, else nothing.
@@ -81,6 +88,111 @@ namespace ecs {
 		}
 
 	} // namespace
+
+	/// count_of for the colonist where he stands, and the facts of the target his behavior drew, as its query weighed them.
+	/// Neither draws from a generator, so a row naming them leaves every draw as it was. A count costs one walk of the
+	/// remembered things its query's `<from>` rows read (at most ecs::Memory::kMaxWorldEntities) with its movers and
+	/// storage containers, and the same query asked again in its life is counted once (it asks for one colonist, standing,
+	/// at one moment); a fact one evaluation's setup. Both are asked only by a row that names them.
+	///
+	/// It refers to the caller's requests, which must outlive its use, and copies only the drawn candidate.
+	class AIDecisionSystem::EpisodeQueries final : public conditions::QueryAccess {
+	  public:
+		EpisodeQueries(AIDecisionSystem& newDecisions, const queries::QueryRequest& newAsker, double newNow)
+			: decisions(newDecisions),
+			  asker(newAsker),
+			  now(newNow) {}
+
+		/// From here on the facts of `target` are read: the candidate `drawnBy`'s query drew, copied, since the evaluator's
+		/// next call clears what its result read.
+		void drew(const queries::QueryRequest& drawnBy, const queries::QueryCandidate& target) {
+			drawRequest = &drawnBy;
+			drawn = target;
+		}
+
+		void forgetDrawn() {
+			drawRequest = nullptr;
+			drawn.reset();
+		}
+
+		std::optional<uint32_t> count(uint32_t query, const conditions::ConditionContext& /*context*/) override {
+			const auto known = std::ranges::find(counts.begin(), counts.begin() + static_cast<std::ptrdiff_t>(countsHeld), query, &Counted::query);
+			if (known != counts.begin() + static_cast<std::ptrdiff_t>(countsHeld)) {
+				return known->survivors;
+			}
+			queries::QueryRequest request = asker;
+			request.query = assets::EntryHandle<assets::QueryEntry>{query};
+			const queries::QueryCount counted =
+				decisions.evaluator->count(request, decisions.lowMoodQueryWorld(decisions.evaluator->readsStorageContainers(request.query), now, nullptr));
+			const std::optional<uint32_t> survivors =
+				counted.outcome == queries::QueryOutcome::FactNotAnswered ? std::nullopt : std::optional<uint32_t>(counted.survivors);
+			if (countsHeld < counts.size()) {
+				counts[countsHeld++] = {.query = query, .survivors = survivors};
+			}
+			return survivors;
+		}
+
+		std::optional<double> targetFact(uint16_t fact, const conditions::ConditionContext& /*context*/) override {
+			if (drawRequest == nullptr || !drawn.has_value()) {
+				return std::nullopt;
+			}
+			// What the fact reads is listed for it, whatever the target's own query reads.
+			const bool storage = queries::kFactSpecs[fact].readsStorageContainers || decisions.evaluator->readsStorageContainers(drawRequest->query);
+			return decisions.evaluator->factOf(*drawRequest, decisions.lowMoodQueryWorld(storage, now, nullptr), *drawn, fact);
+		}
+
+	  private:
+		/// A count already made, kept for the queries asked again; a fixed few, so keeping them never allocates.
+		struct Counted {
+			uint32_t				query = 0;
+			std::optional<uint32_t> survivors;
+		};
+
+		AIDecisionSystem&					   decisions;
+		const queries::QueryRequest&		   asker;
+		const queries::QueryRequest*		   drawRequest = nullptr;
+		std::optional<queries::QueryCandidate> drawn;
+		std::array<Counted, 8>				   counts{};
+		std::size_t							   countsHeld = 0;
+		double								   now = 0.0;
+	};
+
+	queries::QueryRequest AIDecisionSystem::askerOf(EntityID entity, const Position& position, const Memory& memory) const {
+		queries::QueryRequest request;
+		request.creature = entity;
+		request.position = position.value;
+		if (const auto* radius = world->getComponent<AgentRadius>(entity)) {
+			request.agentRadius = radius->radiusMeters;
+		}
+		request.memory = &memory;
+		request.reach = world->getComponent<SourceReachMemo>(entity);
+		if (const auto* traits = world->getComponent<Traits>(entity)) {
+			request.traits = traits->ids;
+		}
+		return request;
+	}
+
+	queries::QueryWorld AIDecisionSystem::lowMoodQueryWorld(bool listsStorageContainers, double now, std::mt19937* generator) {
+		queries::QueryWorld queryWorld{
+			.navigation = m_navSystem,
+			.chunks = m_chunkManager,
+			.claims = &m_claims,
+			.world = world,
+			.piles = m_loosePiles,
+			.regrowth = onSourceRegrowth ? &decisionRegrowth : nullptr,
+			.now = now,
+			.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
+			.generator = generator,
+			.builderStands = &builderStands,
+		};
+		if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
+			queryWorld.placedItems = &items->items();
+		}
+		if (listsStorageContainers) {
+			queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
+		}
+		return queryWorld;
+	}
 
 	void AIDecisionSystem::rollLowMood(EntityID entity, const Position& position, const Memory& memory, Task& task, double now, bool controlled) {
 		// Between looks this comparison is all the roll costs him.
@@ -104,13 +216,15 @@ namespace ecs {
 		const assets::MoodEpisodes& episodes = config.episodes();
 		if (tendencies == nullptr) {
 			// Each affinity starts where the tuning says, nudged by the behavior's own rows that hold for him now.
-			MoodTendencies started;
+			MoodTendencies				started;
+			const queries::QueryRequest asker = askerOf(entity, position, memory);
+			EpisodeQueries				engine(*this, asker, now);
 			for (const CreatureChains::LowMoodBehavior& behavior : creature->lowMood) {
 				float affinity = episodes.affinity.start;
 				const std::vector<assets::AffinityRow>& rows = library->behaviors[behavior.behavior.index].lowMood->affinities;
 				for (std::size_t row = 0; row < rows.size(); ++row) {
 					const std::optional<uint32_t> condition = rowConditions->ofLowMoodAffinity(behavior.behavior.index, row);
-					if (condition.has_value() && rowConditions->holds(*condition, {.world = *world, .colonist = entity})) {
+					if (condition.has_value() && rowConditions->holds(*condition, {.world = *world, .colonist = entity, .queries = &engine})) {
 						affinity += rows[row].add;
 					}
 				}
@@ -158,7 +272,7 @@ namespace ecs {
 		}
 		tendencies->inARow = tendencies->lastPicked == *picked ? tendencies->inARow + 1 : 1;
 		tendencies->lastPicked = *picked;
-		world->addComponent<LowMoodEpisode>(entity, LowMoodEpisode{.behavior = *picked, .target = drawn});
+		world->addComponent<LowMoodEpisode>(entity, LowMoodEpisode{.behavior = *picked, .target = drawn, .pickedAt = now});
 		requestDecision(task);
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: episode %s begins at mood %.0f", static_cast<unsigned long long>(entity),
@@ -173,53 +287,34 @@ namespace ecs {
 		lowMoodCandidates.clear();
 		ensureClaimIndex();
 		evaluator->beginDecision();
-		const auto* tendencies = world->getComponent<MoodTendencies>(entity);
-		const auto* radius = world->getComponent<AgentRadius>(entity);
-		const auto* traits = world->getComponent<Traits>(entity);
+		const auto*					tendencies = world->getComponent<MoodTendencies>(entity);
+		const queries::QueryRequest asker = askerOf(entity, position, memory);
+		EpisodeQueries				engine(*this, asker, now);
+		// What a behavior's target was drawn with, which the engine reads its facts by while the behavior's rows are asked.
+		queries::QueryRequest drawnBy;
 		for (const CreatureChains::LowMoodBehavior& behavior : creature.lowMood) {
 			const std::size_t			index = behavior.behavior.index;
 			const assets::LowMoodEntry& entry = *library->behaviors[index].lowMood;
 			LowMoodCandidate			candidate{.behavior = behavior.behavior};
+			engine.forgetDrawn();
 			// A behavior that acts on something takes part once, with the target its query draws; with none drawn it is out.
 			if (entry.target.has_value()) {
-				queries::QueryRequest request;
-				request.query = entry.target->handle;
-				request.creature = entity;
-				request.position = position.value;
-				request.agentRadius = radius != nullptr ? radius->radiusMeters : request.agentRadius;
-				request.memory = &memory;
-				request.reach = world->getComponent<SourceReachMemo>(entity);
-				if (traits != nullptr) {
-					request.traits = traits->ids;
-				}
-				request.claims = {.kinds = behavior.claimsOnTarget, .tier = m_rungs.lowMood, .self = ClaimExclusion::of(task)};
-				queries::QueryWorld queryWorld{
-					.navigation = m_navSystem,
-					.chunks = m_chunkManager,
-					.claims = &m_claims,
-					.world = world,
-					.piles = m_loosePiles,
-					.regrowth = onSourceRegrowth ? &decisionRegrowth : nullptr,
-					.now = now,
-					.recentSightingGameMinutes = assets::MemoryConfig::Get().recentSightingGameMinutes(),
-					.generator = &m_rollRng,
-					.builderStands = &builderStands,
-				};
-				if (const auto* items = world->tryGetSystem<PlacedItemSystem>()) {
-					queryWorld.placedItems = &items->items();
-				}
-				if (evaluator->readsStorageContainers(request.query)) {
-					queryWorld.storageContainers = storageContainers(queryWorld.storageContainersStamp);
-				}
-				const queries::QueryResult result = evaluator->evaluate(request, queryWorld);
+				drawnBy = asker;
+				drawnBy.query = entry.target->handle;
+				drawnBy.claims = {.kinds = behavior.claimsOnTarget, .tier = m_rungs.lowMood, .self = ClaimExclusion::of(task)};
+				const queries::QueryResult result =
+					evaluator->evaluate(drawnBy, lowMoodQueryWorld(evaluator->readsStorageContainers(drawnBy.query), now, &m_rollRng));
 				if (result.target() == nullptr) {
 					continue;
 				}
 				candidate.target = chainTargetOf(*result.target());
+				engine.drew(drawnBy, *result.target());
 			}
 			const BehaviorAffinity* affinity = tendencies != nullptr ? tendencies->affinityFor(behavior.behavior) : nullptr;
 			double					weight = entry.base * rampAt(entry, mood) * (affinity != nullptr ? affinity->affinity : 1.0F);
-			const conditions::ConditionContext asked{.world = *world, .colonist = entity, .target = candidate.target.entity};
+			const conditions::ConditionContext asked{
+				.world = *world, .colonist = entity, .target = candidate.target.entity, .targetDrawn = entry.target.has_value(), .queries = &engine
+			};
 			// A weight row applies only while its condition is true, and a per row raises its multiplier to its term's
 			// value; an Unknown applies neither.
 			for (std::size_t row = 0; row < entry.weights.size() && weight > 0.0; ++row) {
@@ -276,7 +371,37 @@ namespace ecs {
 			endEpisode(decision.entity, held->chainFinished ? "its chain finished" : "its chain ended unfinished");
 			return;
 		}
-		held->started = held->started || runs;
+		if (!held->started && runs) {
+			markEpisodeStarted(decision.entity);
+		}
+		// An action that cannot be interrupted holds a pick off, and may last hours (a sleep) while orders and direct control
+		// are refused, so a pick waits for one only so long.
+		const assets::LowMoodEntry& entry = *behavior.lowMood;
+		const double				waitLimit = assets::MoodConfig::Get().episodes().startWithinGameHours * kSimulationSecondsPerGameHour;
+		if (!held->started && decision.now - held->pickedAt > waitLimit) {
+			endEpisode(decision.entity, "it did not start in time");
+			return;
+		}
+		// The behavior's own ends bound it once it has begun, and a run that reaches one ran its course, so it gives its relief.
+		if (held->started && entry.endsHours.has_value() && decision.now - held->startedAt >= *entry.endsHours * kSimulationSecondsPerGameHour) {
+			endEpisode(decision.entity, "its hours are up", true);
+			return;
+		}
+		// An end is asked of him alone (its rows name no target), and at most once a game minute: a count_of or observed in it
+		// costs what it costs once a minute, not at every decision.
+		if (held->started && !entry.endsWhen.empty() && decision.now - held->endsAskedAt >= kOneGameMinute) {
+			held->endsAskedAt = decision.now;
+			const queries::QueryRequest asker = askerOf(decision.entity, decision.position, decision.memory);
+			EpisodeQueries				engine(*this, asker, decision.now);
+			for (std::size_t row = 0; row < entry.endsWhen.size(); ++row) {
+				const std::optional<uint32_t> condition = rowConditions->ofLowMoodEnd(held->behavior.index, row);
+				assert(condition.has_value() && "the row conditions compiled from this library hold every end");
+				if (condition.has_value() && rowConditions->holds(*condition, {.world = *world, .colonist = decision.entity, .queries = &engine})) {
+					endEpisode(decision.entity, "an end it names came", true);
+					return;
+				}
+			}
+		}
 		EvaluatedOption option;
 		option.tier = m_rungs.lowMood;
 		option.reason = behavior.label.empty() ? behavior.id.c_str() : behavior.label.c_str();
@@ -303,6 +428,16 @@ namespace ecs {
 		}
 	}
 
+	void AIDecisionSystem::markEpisodeStarted(EntityID colonist) {
+		auto* held = world->getComponent<LowMoodEpisode>(colonist);
+		if (held == nullptr) {
+			return;
+		}
+		const auto* time = world->tryGetSystem<TimeSystem>();
+		held->started = true;
+		held->startedAt = time != nullptr ? time->simulationSeconds() : 0.0;
+	}
+
 	const std::string* AIDecisionSystem::lowMoodLabelOf(const Task& task) const {
 		const assets::EntryHandle<assets::BehaviorEntry> behavior = task.chain.lowMood;
 		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::LowMood || library == nullptr ||
@@ -313,7 +448,7 @@ namespace ecs {
 		return entry.label.empty() ? &entry.id : &entry.label;
 	}
 
-	void AIDecisionSystem::endEpisode(EntityID colonist, const char* why) {
+	void AIDecisionSystem::endEpisode(EntityID colonist, const char* why, bool ranItsCourse) {
 		const auto* held = world->getComponent<LowMoodEpisode>(colonist);
 		if (held == nullptr) {
 			return;
@@ -331,9 +466,10 @@ namespace ecs {
 		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
 			tendencies->cooldownEndsAt = now + (episodes.cooldownGameHours * kSimulationSecondsPerGameHour);
 		}
-		// Relief comes only from a chain that ran to its end, and any relief ends the stack holding it together builds.
+		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption,
+		// and any relief ends the stack holding it together builds.
 		auto* thoughts = world->tryGetSystem<ThoughtSystem>();
-		if (!ended.chainFinished || entry.relief == assets::Relief::None || thoughts == nullptr) {
+		if (!(ended.chainFinished || ranItsCourse) || entry.relief == assets::Relief::None || thoughts == nullptr) {
 			return;
 		}
 		const std::optional<ThoughtEventTypeId> relief = thoughts->types().findType(entry.reliefThought);

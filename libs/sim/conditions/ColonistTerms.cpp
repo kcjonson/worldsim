@@ -92,6 +92,14 @@ namespace conditions {
 				const ecs::Need* need = needOf(call);
 				return need != nullptr ? TermValue::fromTruth(need->needsAttention()) : TermValue::unknown();
 			}));
+			// Any need of his list, whatever behavior brings it, so an end on "an urgent need" names none of them.
+			record(errors, vocabulary.provide("any_need_urgent", ValueType::Truth, {}, [](const TermCall& call) {
+				const ecs::NeedsComponent* component = call.context.world.getComponent<ecs::NeedsComponent>(call.context.colonist);
+				if (component == nullptr) {
+					return TermValue::unknown();
+				}
+				return TermValue::fromTruth(std::ranges::any_of(component->all(), [](const ecs::Need& need) { return need.value < need.urgentThreshold; }));
+			}));
 		}
 
 		void provideAttribute(ConditionVocabulary& vocabulary, std::vector<std::string>& errors) {

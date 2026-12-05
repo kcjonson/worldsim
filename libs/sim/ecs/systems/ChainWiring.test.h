@@ -14,6 +14,7 @@
 
 #include <conditions/ConditionVocabulary.h>
 #include <conditions/RowConditions.h>
+#include <queries/Facts.h>
 #include <queries/QueryEvaluator.h>
 
 #include <assets/AssetRegistry.h>
@@ -37,12 +38,14 @@ namespace ecs::testing {
 		std::vector<std::string>				   errors;
 
 		/// `library`'s chains resolved against `actions` (and `thoughts`, which a `<think>` step names), its row conditions
-		/// compiled against `vocabulary`, and the query evaluator over them; `errors` holds what refused to resolve.
+		/// compiled against `vocabulary` and checked for the facts they read of a drawn target, and the query evaluator over
+		/// them with `kinds` as the vocabulary's `<Kind>` declarations; `errors` holds what refused to resolve.
 		[[nodiscard]] static WiredChains of(
-			const assets::EntryLibrary&				library,
-			const ActionEntries&					actions,
-			const ThoughtTypes*						thoughts,
-			const conditions::ConditionVocabulary& vocabulary
+			const assets::EntryLibrary&				  library,
+			const ActionEntries&					  actions,
+			const ThoughtTypes*						  thoughts,
+			const conditions::ConditionVocabulary&	  vocabulary,
+			std::span<const assets::ConditionKindDef> kinds = {}
 		) {
 			WiredChains		 wired;
 			ChainEntriesLoad chains = resolveChainEntries(library, actions, thoughts);
@@ -51,9 +54,9 @@ namespace ecs::testing {
 			conditions::RowConditionsLoad compiled = conditions::compileRowConditions(library, vocabulary);
 			wired.errors.insert(wired.errors.end(), compiled.errors.begin(), compiled.errors.end());
 			*wired.rowConditions = std::move(compiled.conditions);
-			wired.evaluator = std::make_unique<queries::QueryEvaluator>(
-				library, assets::AssetRegistry::Get(), std::span<const assets::ConditionKindDef>{}, *wired.rowConditions
-			);
+			const std::vector<std::string> facts = queries::targetFactErrors(library, *wired.rowConditions, vocabulary, kinds);
+			wired.errors.insert(wired.errors.end(), facts.begin(), facts.end());
+			wired.evaluator = std::make_unique<queries::QueryEvaluator>(library, assets::AssetRegistry::Get(), kinds, *wired.rowConditions);
 			return wired;
 		}
 	};

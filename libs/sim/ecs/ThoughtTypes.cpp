@@ -55,6 +55,11 @@ namespace ecs {
 					errors.push_back(where + ": " + parsed.error->describe());
 					return std::nullopt;
 				}
+				// A thought's conditions are asked with no query engine, which only a <lowMood>'s rows are given.
+				if (const std::optional<std::string> name = vocabulary.queryTermIn(parsed.condition)) {
+					errors.push_back(where + ": '" + text + "' reads " + *name + ", which only a <lowMood> row is asked with");
+					return std::nullopt;
+				}
 				return std::move(parsed.condition);
 			}
 

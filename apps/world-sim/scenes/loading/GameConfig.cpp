@@ -142,6 +142,11 @@ namespace world_sim {
 			conditions::RowConditionsLoad rowConditions = conditions::compileRowConditions(load.entries, *load.rules.vocabulary);
 			load.errors.insert(load.errors.end(), rowConditions.errors.begin(), rowConditions.errors.end());
 			entryWarnings.insert(entryWarnings.end(), rowConditions.warnings.begin(), rowConditions.warnings.end());
+			// A low-mood row's facts read the candidate its <target> query drew, which the query's <from> rows decide.
+			for (std::string& error :
+				 queries::targetFactErrors(load.entries, rowConditions.conditions, *load.rules.vocabulary, load.rules.kinds)) {
+				load.errors.push_back(std::move(error));
+			}
 			load.rowConditions = std::move(rowConditions.conditions);
 			// The chain runner's rules, checked here so a chain it cannot run never loads. A thought name nothing declares
 			// is already reported above.

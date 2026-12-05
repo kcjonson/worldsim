@@ -812,17 +812,34 @@ private:
 		float mood, double now, ChainTarget& drawn
 	);
 
-	/// The episode he holds, on the low_mood rung; an episode whose chain has ended, or that cannot be done, ends instead.
+	/// The episode he holds, on the low_mood rung; an episode whose chain has ended, that cannot be done, that has not
+	/// started within the tuning's time, or whose `<ends hours>` or an `<ends when>` row has come, ends instead.
 	void addLowMoodOption(const ChainDecision& decision, struct DecisionTrace& trace);
 
-	/// End the episode `colonist` holds, saying why in the log: relief when its chain finished, and his cooldown begins.
-	void endEpisode(EntityID colonist, const char* why);
+	/// The episode `colonist` holds has started its chain, now.
+	void markEpisodeStarted(EntityID colonist);
+
+	/// The query engine a low-mood row's conditions read (conditions::QueryAccess), for one roll or one decision.
+	class EpisodeQueries;
+
+	/// What a query asked for `entity` where he stands reads of him, with no query, claims, or goal yet.
+	[[nodiscard]] queries::QueryRequest askerOf(EntityID entity, const struct Position& position, const struct Memory& memory) const;
+
+	/// The world a low-mood query reads at `now`: the colony's storage containers only when what is asked reads them
+	/// (`listsStorageContainers`), and `generator` the one its weighted draw takes (none for a count or a fact, which draw
+	/// nothing).
+	[[nodiscard]] queries::QueryWorld lowMoodQueryWorld(bool listsStorageContainers, double now, std::mt19937* generator);
+
+	/// End the episode `colonist` holds, saying why in the log: relief when its chain finished or it reached one of its own
+	/// ends (`ranItsCourse`), none for an interruption, and his cooldown begins.
+	void endEpisode(EntityID colonist, const char* why, bool ranItsCourse = false);
 	/// Drop the order `colonist` holds and has not started when its option in `trace` cannot be done and nothing above
 	/// its rung was selectable (`selected`, none or on a rung no higher), so it was what he would do; behind a higher
 	/// rung it waits.
 	void settleUnstartedOrder(EntityID colonist, const struct DecisionTrace& trace, const EvaluatedOption* selected);
-	/// `task` runs an order's chain whose order `colonist` no longer holds (replaced or dropped): no hold keeps it.
-	[[nodiscard]] bool runsAnOrderNotHeld(EntityID colonist, const Task& task) const;
+	/// `task` runs an order's chain whose order `colonist` no longer holds (replaced or dropped), or an episode's chain whose
+	/// episode he no longer holds (ended by its own `<ends>`): no hold keeps it.
+	[[nodiscard]] bool runsAnOrderOrEpisodeNotHeld(EntityID colonist, const Task& task) const;
 
 	/// Offer work entry `workIndex` for `goal` (whose root is `root`) and `item`; nothing when the root wants none of it.
 	void offerWork(

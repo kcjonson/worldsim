@@ -114,10 +114,23 @@ namespace assets::entry_loading {
 		attributesOnly(node, {"rampStart", "rampFull", "base"}, label);
 		childrenOnly(node, {"target", "weight", "requires", "effect", "ends", "relief", "affinity"}, label);
 		LowMoodEntry entry;
-		entry.rampStart = boundedNumber(node, "rampStart", label, 0.0F, 100.0F);
-		entry.rampFull = boundedNumber(node, "rampFull", label, 0.0F, 100.0F);
-		if (!std::isnan(entry.rampStart) && !std::isnan(entry.rampFull) && entry.rampFull >= entry.rampStart) {
-			refuse(label, node, "rampFull", "below rampStart (" + numberText(entry.rampStart) + ")");
+		// Both ramp attributes left out is mood.md's "Ramp: any": full at every mood.
+		const bool hasRampStart = !node.attribute("rampStart").empty();
+		const bool hasRampFull = !node.attribute("rampFull").empty();
+		if (hasRampStart != hasRampFull) {
+			failAt(
+				label + " gives " + (hasRampStart ? "rampStart without rampFull" : "rampFull without rampStart") +
+				"; give both, or leave both out for a ramp full at every mood"
+			);
+		} else if (hasRampStart) {
+			const LowMoodRamp ramp{
+				.start = boundedNumber(node, "rampStart", label, 0.0F, 100.0F),
+				.full = boundedNumber(node, "rampFull", label, 0.0F, 100.0F),
+			};
+			if (!std::isnan(ramp.start) && !std::isnan(ramp.full) && ramp.full >= ramp.start) {
+				refuse(label, node, "rampFull", "below rampStart (" + numberText(ramp.start) + ")");
+			}
+			entry.ramp = ramp;
 		}
 		entry.base = boundedNumber(node, "base", label, 0.0F, std::numeric_limits<float>::max());
 		const auto exactlyOne = [&](const char* element, bool isRequired) -> pugi::xml_node {
@@ -165,7 +178,7 @@ namespace assets::entry_loading {
 			attributesOnly(effect, {"chain"}, label + " <effect>");
 			entry.effect = reference<ChainEntry>(effect, "chain", label + " <effect>");
 		}
-		// One or more end conditions; the run stops at the first of them.
+		// One or more end conditions, each row one of them; the run stops at the first.
 		if (!node.child("ends")) {
 			failAt(label + " has no <ends> row; it takes an <ends> row");
 		}
@@ -173,12 +186,27 @@ namespace assets::entry_loading {
 		for (const pugi::xml_node ends : node.children("ends")) {
 			const std::string								 where = label + " " + rowLabel(row++, "ends");
 			static constexpr std::array<std::string_view, 1> kAfter = {"task"};
-			attributesOnly(ends, {"after"}, where);
-			if (choice(ends, "after", where, kAfter, true)) {
-				if (entry.endsAfterTask) {
-					fail(where, "after \"task\" is given twice");
+			attributesOnly(ends, {"after", "hours", "when"}, where);
+			const int given = static_cast<int>(!ends.attribute("after").empty()) + static_cast<int>(!ends.attribute("hours").empty()) +
+							  static_cast<int>(!ends.attribute("when").empty());
+			if (given != 1) {
+				failAt(where + " gives " + (given == 0 ? "none" : "more than one") + " of after, hours, and when; give exactly one");
+			} else if (!ends.attribute("after").empty()) {
+				if (choice(ends, "after", where, kAfter, true)) {
+					if (entry.endsAfterTask) {
+						fail(where, "after \"task\" is given twice");
+					}
+					entry.endsAfterTask = true;
 				}
-				entry.endsAfterTask = true;
+			} else if (!ends.attribute("hours").empty()) {
+				const float hours = boundedNumber(ends, "hours", where, 0.0F, std::numeric_limits<float>::max(), true);
+				if (entry.endsHours.has_value()) {
+					fail(where, "hours is given twice; a run has one time cap");
+				} else if (!std::isnan(hours)) {
+					entry.endsHours = hours;
+				}
+			} else {
+				entry.endsWhen.push_back(required(ends, "when", where));
 			}
 		}
 		// Relief is a thought the colonist is given, so any relief names the thought type that gives its words.

@@ -157,9 +157,9 @@ TEST_F(ConditionConfigTest, TheShippedVocabularyListsNoEngineNames) {
 	EXPECT_TRUE(sets.at("attribute").names.empty());
 	EXPECT_TRUE(sets.at("trait").names.empty());
 	EXPECT_EQ(sets.at("task").names, (std::vector<std::string>{"work", "harvest", "haul"}));
-	// The behaviors and the mood causes are filled by their own definitions, the low-mood behaviors and the needs and
-	// thought types, so a misspelled name in a condition fails the load.
-	for (const char* filled : {"behavior", "mood_cause"}) {
+	// The behaviors, the mood causes, and the queries are filled by their own definitions, the low-mood behaviors, the
+	// needs and thought types, and the behavior library's queries, so a misspelled name in a condition fails the load.
+	for (const char* filled : {"behavior", "mood_cause", "query"}) {
 		EXPECT_FALSE(sets.at(filled).open) << filled;
 		EXPECT_TRUE(std::ranges::any_of(kOwnedSymbolSets, [filled](const OwnedSymbolSet& owned) { return owned.name == filled; })) << filled;
 		EXPECT_TRUE(sets.at(filled).names.empty()) << filled;

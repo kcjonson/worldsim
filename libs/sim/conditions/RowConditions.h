@@ -31,8 +31,11 @@ namespace conditions {
 	/// naming the file, the entry, the row, and the column, as is a query with more than kMaxConditionalQueryRows
 	/// conditional rows. Two `<satisfiedBy>` rows of one need, or two `<idle>` rows of one behavior, whose conditions
 	/// are exact negations of each other are one warning naming both. A `<lowMood>` `<weight>` or `<requires>` row naming
-	/// `target` in a behavior with no `<target>` is an error, since it could only read Unknown, as is an `<affinity>` row
-	/// naming it at all (it is asked before anything is drawn), and a `per` that is not one term answering a Number.
+	/// `target` in a behavior with no `<target>` is an error, since it could only read Unknown, as is an `<affinity>` or
+	/// `<ends when>` row naming it at all (an affinity is asked before anything is drawn, an end of the colonist alone at
+	/// each decision), and a `per` that is not one term answering a Number. A term reading the query engine
+	/// (ConditionVocabulary::queryUse: `count_of`, a fact) in any row outside a `<lowMood>` is an error, since only a
+	/// `<lowMood>`'s rows are asked with the engine, as is a fact applied to anything but `target` in a `<lowMood>`'s rows.
 	[[nodiscard]] RowConditionsLoad compileRowConditions(const assets::EntryLibrary& library, const ConditionVocabulary& vocabulary);
 
 	/// Whether `first` and `second`, parsed by one vocabulary, are exact negations of each other: one is `not` of the
@@ -85,6 +88,15 @@ namespace conditions {
 			return found(lowMoodAffinityRows, behavior, row);
 		}
 
+		/// The condition of `<ends when>` row `row` (its index in LowMoodEntry::endsWhen) of the behavior at `behavior`'s
+		/// `<lowMood>`.
+		[[nodiscard]] std::optional<uint32_t> ofLowMoodEnd(std::size_t behavior, std::size_t row) const {
+			return found(lowMoodEndRows, behavior, row);
+		}
+
+		/// A condition these compiled, as parsed, for the load's checks that read what a row names.
+		[[nodiscard]] const Condition& condition(uint32_t compiledIndex) const { return compiled[compiledIndex]; }
+
 		/// Whether the row applies: its condition is true of the context's creature, with the context's target bound as
 		/// `target`. False and Unknown both say no, so a `<requires>` that is Unknown fails and a `<weight>` that is
 		/// Unknown is not applied. Does not allocate.
@@ -117,6 +129,7 @@ namespace conditions {
 		std::vector<Rows> lowMoodPerTerms;
 		std::vector<Rows> lowMoodRequirementRows;
 		std::vector<Rows> lowMoodAffinityRows;
+		std::vector<Rows> lowMoodEndRows;
 	};
 
 	struct RowConditionsLoad {

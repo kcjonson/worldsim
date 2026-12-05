@@ -11,6 +11,7 @@
 
 #include <conditions/ConditionVocabulary.h>
 #include <conditions/RowConditions.h>
+#include <queries/Facts.h>
 #include <test-support/RepoRoot.h>
 
 #include <assets/CreatureConfigFiles.h>
@@ -70,13 +71,16 @@ namespace ecs::testing {
 		return chainIdsOf(shippedEntries());
 	}
 
-	/// The shipped library's names for the vocabulary's owned sets: its chain ids, need ids, and low-mood behaviors, with
-	/// `thoughtTypeIds` as the thought types; each a copy the result's spans read, kept while it is.
+	/// The shipped library's names for the vocabulary's owned sets: its chain ids, need ids, low-mood behaviors, and query
+	/// ids, with `thoughtTypeIds` as the thought types and the query facts as terms; each a copy the result's spans read,
+	/// kept while it is.
 	struct LibraryNames {
 		std::vector<std::string>				 chainIds;
 		std::vector<std::string>				 needIds;
 		std::vector<std::string>				 thoughtTypeIds;
 		std::vector<conditions::NamedBehavior> lowMoodBehaviors;
+		std::vector<std::string>				 queryIds;
+		std::vector<conditions::FactTerm>		 facts = queries::factTerms();
 
 		[[nodiscard]] static LibraryNames of(const assets::EntryLibrary& library, std::vector<std::string> thoughtTypeIds = {}) {
 			return {
@@ -84,11 +88,19 @@ namespace ecs::testing {
 				.needIds = library.needIds,
 				.thoughtTypeIds = std::move(thoughtTypeIds),
 				.lowMoodBehaviors = conditions::lowMoodBehaviorsOf(library),
+				.queryIds = queryIdsOf(library),
 			};
 		}
 
 		[[nodiscard]] conditions::SimNames names() const {
-			return {.chainIds = chainIds, .needIds = needIds, .thoughtTypeIds = thoughtTypeIds, .lowMoodBehaviors = lowMoodBehaviors};
+			return {
+				.chainIds = chainIds,
+				.needIds = needIds,
+				.thoughtTypeIds = thoughtTypeIds,
+				.lowMoodBehaviors = lowMoodBehaviors,
+				.queryIds = queryIds,
+				.facts = facts,
+			};
 		}
 	};
 

@@ -1144,8 +1144,15 @@ namespace ecs {
 		}
 	}
 
-	bool AIDecisionSystem::runsAnOrderNotHeld(EntityID colonist, const Task& task) const {
-		if (task.type != TaskType::Chain || !task.chain.active() || task.chain.entryKind != ChainEntryKind::Order) {
+	bool AIDecisionSystem::runsAnOrderOrEpisodeNotHeld(EntityID colonist, const Task& task) const {
+		if (task.type != TaskType::Chain || !task.chain.active()) {
+			return false;
+		}
+		if (task.chain.entryKind == ChainEntryKind::LowMood) {
+			const auto* episode = world->getComponent<LowMoodEpisode>(colonist);
+			return episode == nullptr || episode->behavior != task.chain.lowMood;
+		}
+		if (task.chain.entryKind != ChainEntryKind::Order) {
 			return false;
 		}
 		const auto* held = world->getComponent<PlayerOrder>(colonist);
@@ -2299,7 +2306,7 @@ namespace ecs {
 		// An episode whose chain runs to its end as it starts (a thought alone) ends there with its relief; one refused is over.
 		if (offer.kind == ChainEntryKind::LowMood) {
 			if (run == ChainRun::Running) {
-				world->getComponent<LowMoodEpisode>(entity)->started = true;
+				markEpisodeStarted(entity);
 			} else {
 				endEpisode(entity, run == ChainRun::Failed ? "its chain was refused" : "its chain finished as it started");
 			}

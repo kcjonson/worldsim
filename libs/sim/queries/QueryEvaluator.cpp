@@ -7,6 +7,7 @@
 #include <ecs/PlacedItemIndex.h>
 #include <ecs/World.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Mood.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/Thoughts.h>
@@ -86,6 +87,24 @@ namespace queries {
 		[[nodiscard]] bool isPlaceFact(uint16_t factIndex) {
 			return factIndex == fact::kOnShore || factIndex == fact::kWasteNearby || factIndex == fact::kFoodNearby ||
 				   factIndex == fact::kIsPlace;
+		}
+
+		/// The kind of candidate as FactSpec::describes names it; a goal's destination may be any.
+		[[nodiscard]] uint8_t describedKind(CandidateKind kind) {
+			switch (kind) {
+				case CandidateKind::Thing:
+					return describes::kThing;
+				case CandidateKind::StorageContainer:
+					return describes::kStorageContainer;
+				case CandidateKind::Mover:
+					return describes::kMover;
+				case CandidateKind::Place:
+				case CandidateKind::Spot:
+					return describes::kPlace;
+				case CandidateKind::Destination:
+					break;
+			}
+			return describes::kAny;
 		}
 
 		/// The total rank order: no fallback first, then the prefer class, the score, the distance, and the keys.
@@ -532,6 +551,19 @@ namespace queries {
 			return counted;
 		}
 
+		/// Fact `factIndex` of `candidate` as the query weighs it; none for a fact nothing answers, one that does not describe
+		/// the candidate's kind, one that reads a goal with none asked, and a human's mood when he has none.
+		[[nodiscard]] std::optional<double> factOf(uint16_t factIndex, const QueryCandidate& candidate) {
+			const FactSpec& spec = kFactSpecs[factIndex];
+			if (!spec.answered || (spec.describes & describedKind(candidate.kind)) == 0 || (spec.readsGoal && request.goal == nullptr)) {
+				return std::nullopt;
+			}
+			if (factIndex == fact::kHumanMood) {
+				return humanMood(candidate);
+			}
+			return spec.scope == FactScope::Definition ? definitionFact(factIndex, candidate.defNameId) : itemFact(factIndex, candidate);
+		}
+
 	  private:
 		// --- Weights, stamps, and the definition cache ---
 
@@ -822,7 +854,17 @@ namespace queries {
 			if (factIndex == fact::kMoodSource) {
 				return moodSource(candidate);
 			}
+			if (factIndex == fact::kHumanMood) {
+				return humanMood(candidate).value_or(0.0F);
+			}
 			return 0.0F;
+		}
+
+		/// A human candidate's mood over its 100 points; none for any other candidate, or one with no mood.
+		[[nodiscard]] std::optional<float> humanMood(const QueryCandidate& candidate) const {
+			const ecs::Mood* mood =
+				candidate.kind == CandidateKind::Mover && world.world != nullptr ? world.world->getComponent<ecs::Mood>(candidate.entity) : nullptr;
+			return mood != nullptr ? std::optional<float>(mood->value / 100.0F) : std::nullopt;
 		}
 
 		/// How much of what the creature feels is about a human candidate, and which way: the held mood effects of thoughts
@@ -2119,6 +2161,13 @@ namespace queries {
 		assert(request.query.valid() && request.memory != nullptr);
 		Evaluation evaluation(*this, request, world);
 		return evaluation.count();
+	}
+
+	std::optional<double>
+	QueryEvaluator::factOf(const QueryRequest& request, const QueryWorld& world, const QueryCandidate& candidate, uint16_t fact) {
+		assert(request.query.valid() && request.memory != nullptr && fact < kFactSpecs.size());
+		Evaluation evaluation(*this, request, world);
+		return evaluation.factOf(fact, candidate);
 	}
 
 } // namespace queries
