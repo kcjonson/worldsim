@@ -1,7 +1,7 @@
 # Scenario 02: Stock a storage container with wood
 
 **Status:** ready  
-**Last verified:** 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14, 28, and 29 rely on the 2026-11-02 run.
+**Last verified:** 2026-12-03, steps 15 to 27, with Bob's axe in his hand and no Storage Box placed; steps 18 to 22 were run at speed 3, before step 17. Steps 1 to 14 rely on the 2026-11-02 run; steps 28 to 30 were rewritten 2026-12-05 and are unverified.
 
 Verifies that a colonist with an axe chops trees, hauls wood, and stocks a `StorageBox` to a
 target quantity via a storage rule.
@@ -150,9 +150,11 @@ curl.exe "http://127.0.0.1:<PORT>/api/state?what=storage"
 
 27. Read `what=storage` 10 s later: the Shelf's `inventory.AxePrimitive` is still 1.
 
-28. Open the Tasks panel: the storage container's "Haul Wood" row is listed.
+28. Drop 200 Wood 2 m from Bob, so a colonist knows loose wood (`/api/dev/give?material=Wood&n=200&where=loose&at=<Bob x+2>,<Bob y>`, his position from `what=colonists`): the call answers `"added":200` and log heaps lie there.
 
-29. Fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the "Haul Wood" row leaves the panel, though the storage container still has its rules.
+29. Open the Tasks panel: the storage container's "Haul Wood" row is listed (it lists only while loose Wood is known to a colonist or one carries some toward the storage container; with only trees known the row is "Cut for Wood").
+
+30. Fill the storage container (`/api/dev/give?material=Wood&n=2000&where=storage&at=<BX+8>,<BY>`): within a second the "Haul Wood" row leaves the panel, though the storage container still has its rules and the loose heaps are still there.
 
 ---
 
