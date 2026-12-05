@@ -758,12 +758,14 @@ namespace ecs {
 				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, an order's
 				// whose order he no longer holds (a new order ends the old one's claim on him), work its guards
 				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker
-				// stands off its site, or whose site is gone: no work is left to hold it to.
+				// stands off its site, or whose site is gone, and work whose root goal is gone: no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
+				const bool rootGone = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.rootGoalId != 0 &&
+									  GoalTaskRegistry::Get().getGoal(task.chain.goal.rootGoalId) == nullptr;
 				const bool unofferedChainHolds =
-					!leftColonyWork && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					!leftColonyWork && !rootGone && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);

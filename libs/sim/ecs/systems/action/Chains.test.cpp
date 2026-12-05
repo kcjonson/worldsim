@@ -2152,7 +2152,8 @@ namespace ecs::test {
 		pileAt(colonist, {3.0F, 0.0F}, "Stick", 5, 2);
 		world->update(kTick);
 		ASSERT_TRUE(running(colonist, "haul_from_pile"));
-		GoalTaskRegistry::Get().removeGoal(site.goal); // its option is no longer offered, nor any other on its rung
+		// Its goal stands but waits on nothing he can bring: its option is no longer offered, nor any other on its rung.
+		GoalTaskRegistry::Get().updateGoal(site.goal, [](GoalTask& goal) { goal.status = GoalStatus::NoSource; });
 		run(2.0F);
 		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "the idle stroll did not take it from its chain";
 	}

@@ -418,12 +418,14 @@ namespace ecs::test {
 			const ChainTarget destination{
 				.kind = ChainTarget::Kind::Entity, .entity = leg.destination, .position = leg.destinationAt, .goal = leg.destinationAt
 			};
+			// What he holds of the item as the leg starts, as the decision's offer records it.
+			const uint32_t held = ecs::availableQuantity(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get().getDefName(leg.item));
 			return ecs::testing::startChainAt(
 				*world, library, colonist, library.work[work.index].chain.written, 0,
 				{.target = leg.source,
 				 .source = leg.source,
 				 .destination = destination,
-				 .goal = {.goalId = leg.root, .rootGoalId = leg.root, .item = leg.item, .quantity = leg.planned, .cargo = leg.cargo},
+				 .goal = {.goalId = leg.root, .rootGoalId = leg.root, .item = leg.item, .quantity = leg.planned, .cargo = leg.cargo, .heldAtOffer = held},
 				 .tier = rungNamed(leg.rung),
 				 .entryKind = ChainEntryKind::Work,
 				 .work = work,
@@ -1247,8 +1249,6 @@ namespace ecs::test {
 	// A colonist interrupted beside a wood storage container puts its armful away there inside an AI update; a second
 	// colonist deciding later in that update sizes its haul to the room the storage container has left, not what it had
 	// when the first colonist decided.
-	// PORT-PENDING
-#if 0
 	TEST_F(ChainClaimsTest, GoodsPutAwayInsideAnUpdateShowInLaterDecisions) {
 		const glm::vec2 containerPos{1.0F, 0.0F};
 		const EntityID	container = world->createEntity();
@@ -1266,14 +1266,16 @@ namespace ecs::test {
 		umbrella.acceptedDefNameIds = {woodId};
 		GoalTaskRegistry::Get().createGoal(std::move(umbrella));
 
-		constructionSite({0.0F, 6.0F}, "Wood", 10);
+		const Site	   site = constructionSite({0.0F, 6.0F}, "Wood", 10);
 		const EntityID carrier = createColonist({0.0F, 0.0F});
 		auto&		   inventory = *world->getComponent<Inventory>(carrier);
 		inventory.leftHand = ItemStack{"Wood", 8};
 		inventory.rightHand = ItemStack{"Wood", 8};
 		inventory.addItem("Berry", 1);
 		decide(carrier);
-		ASSERT_EQ(getTask(carrier)->type, TaskType::Haul);
+		ASSERT_TRUE(running(carrier, "carry_in"));
+		// The site is called off, so the storage container is what wants wood when the hauler decides.
+		GoalTaskRegistry::Get().removeGoal(site.umbrella);
 
 		const glm::vec2 pilePos{0.0F, -5.0F};
 		const EntityID	pile = world->createEntity();
@@ -1286,16 +1288,10 @@ namespace ecs::test {
 		decideAll({carrier, hauler});
 		ASSERT_TRUE(running(carrier, "human/eat_from_pack"));
 		ASSERT_EQ(world->getComponent<Inventory>(container)->getQuantity("Wood"), 8U) << "put away in the storage container within reach";
-		const EvaluatedOption* toStorageContainer = nullptr;
-		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(hauler)->options) {
-			if (option.taskType == TaskType::Haul && option.haulDestinationId == static_cast<uint64_t>(container)) {
-				toStorageContainer = &option;
-			}
-		}
-		ASSERT_NE(toStorageContainer, nullptr);
-		EXPECT_EQ(toStorageContainer->haulQuantity, 2U) << "the storage container takes ten, and holds eight now";
+		ASSERT_TRUE(running(hauler, "haul_from_pile"));
+		ASSERT_EQ(getTask(hauler)->chain.destination.entity, container);
+		EXPECT_EQ(getTask(hauler)->chain.goal.quantity, 2U) << "the storage container takes ten, and holds eight now";
 	}
-#endif
 
 	// A full armful of wood nobody wants fills the colonist's carry, so every haul reads no room. It puts
 	// the armful down before it wanders, takes the stone haul at its next decision, and the wood pile is
@@ -2761,8 +2757,6 @@ namespace ecs::test {
 
 	// The root is gone and nothing else is on offer: no delivery is left to protect, so the cut is let go
 	// and the armful nobody wants is put down rather than walked off with on a wander.
-	// PORT-PENDING
-#if 0
 	TEST_F(ArmfulBetweenCutsTest, ALostRootPutsTheArmfulDown) {
 		GoalTaskRegistry::Get().removeGoal(gathered.umbrella);
 		decide(colonist);
@@ -2770,7 +2764,6 @@ namespace ecs::test {
 		EXPECT_EQ(heldWood(), 0U);
 		EXPECT_EQ(dropped, 3U);
 	}
-#endif
 
 	// A top-up cut that arrives to find its tree gone from memory starts nothing and ends there, holding
 	// no Arrived task the two-hand guard could keep; the armful is carried in at the next decision.

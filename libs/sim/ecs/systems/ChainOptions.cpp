@@ -1797,10 +1797,15 @@ namespace ecs {
 			const bool					  holdsSpot = sameEntry && running.source.resolved() && running.source.claimKind == assets::ClaimKind::Slot;
 			const std::optional<uint16_t> keptSpot = holdsSpot ? std::optional(static_cast<uint16_t>(running.source.key)) : std::nullopt;
 			const uint8_t			   kinds = workChains[offer.work.index].claimsOnSource;
-			const queries::QueryResult picked =
-				askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keptKey(running.source), keptSpot, std::nullopt);
+			const WorkChains&		   resolved = workChains[offer.work.index];
+			// A cut's, a pickup's, or a withdraw's source is picked afresh at each decision, so a clearly better one wins and the
+			// in-progress margin holds the running chain only against an equal pick; a blocker or a builder spot is kept while it
+			// serves.
+			const bool				   picksAfresh = (resolved.cutsSource || resolved.fetches) && !resolved.clearsBlockers;
+			const queries::QueryResult picked = askChainQuery(
+				decision, offer, option, work->source->handle, kinds, 0, picksAfresh ? std::nullopt : keptKey(running.source), keptSpot, std::nullopt
+			);
 			// A query that cannot answer names no source either: its row would name none.
-			const WorkChains& resolved = workChains[offer.work.index];
 			offer.knowsNoSource = (resolved.cutsSource || resolved.fetches) &&
 								  (picked.outcome == queries::QueryOutcome::NothingKnown || picked.outcome == queries::QueryOutcome::AllExcluded ||
 								   picked.outcome == queries::QueryOutcome::FactNotAnswered);

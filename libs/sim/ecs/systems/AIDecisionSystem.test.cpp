@@ -1156,40 +1156,6 @@ namespace ecs::test {
 	// Scale Tests
 	// =============================================================================
 
-#ifdef DEVELOPMENT_BUILD
-	// A storage container wanting an item nobody knows a source of, and no lower-priority storage container holding it: its room is
-	// never read, however many items it names.
-	// PORT-PENDING
-#if 0
-	TEST_F(AIDecisionSystemTest, AStorageContainerWithNoSourceIsNeverMeasured) {
-		auto&					registry = assets::AssetRegistry::Get();
-		assets::AssetDefinition wood;
-		wood.defName = "Wood";
-		wood.label = "Wood";
-		wood.category = assets::ItemCategory::RawMaterial;
-		wood.capabilities.carryable = assets::CarryableCapability{1};
-		wood.itemProperties = assets::ItemProperties{};
-		wood.itemProperties->stackSize = 100;
-		registry.registerTestDefinition(std::move(wood));
-		assets::AssetDefinition containerDef;
-		containerDef.defName = "StorageContainer";
-		containerDef.label = "StorageContainer";
-		containerDef.capabilities.storage = assets::StorageCapability{};
-		registry.registerTestDefinition(std::move(containerDef));
-		const glm::vec2 containerPos{6.0F, -4.0F};
-		const EntityID	container = makeStorageContainer(containerPos, "StorageContainer", "Wood", ecs::StoragePriority::High);
-		makeUmbrellaGoal(container, containerPos, registry.getDefNameId("Wood"));
-		const EntityID colonist = createHuman({0.0F, 0.0F});
-		addKnownEntity(colonist, containerPos, registry.getDefNameId("StorageContainer"), assets::CapabilityType::Storage);
-
-		const uint64_t before = containerRoomsReadOut();
-		world->update(0.016F);
-		ASSERT_TRUE(getTask(colonist)->isActive());
-		EXPECT_EQ(containerRoomsReadOut(), before);
-	}
-#endif
-#endif
-
 	TEST_F(AIDecisionSystemTest, EveryColonistOfManyGetsATask) {
 		constexpr int kNumColonists = 100;
 
@@ -2636,13 +2602,11 @@ namespace ecs::test {
 	// margin), but DOES switch to a third bush C placed clearly closer (its distance factor beats the
 	// in-progress score plus the margin). Only AIDecisionSystem runs in this fixture, so the colonist
 	// never physically arrives; distances stay fixed and the committed Task target is the assertion.
-	// PORT-PENDING
-#if 0
 	TEST_F(AIDecisionSystemTest, HysteresisHoldsThenYieldsThroughUpdate) {
 		auto& registry = assets::AssetRegistry::Get();
 		auto [bushId, stickId] = registerHarvestableYielding(registry, "Flora_HystBush", "HystStick");
 
-		auto colonist = createColonist({0.0F, 0.0F});
+		auto colonist = createHuman({0.0F, 0.0F});
 		satisfyAllNeeds(*getNeeds(colonist)); // idle of needs: only the stocking harvest competes
 
 		// Two equidistant harvestable sources (30 m each). The distance curve is 5 score/m, so the 50
@@ -2659,25 +2623,24 @@ namespace ecs::test {
 		world->update(0.5F);
 		auto* task = getTask(colonist);
 		ASSERT_NE(task, nullptr);
-		ASSERT_EQ(task->type, TaskType::Harvest) << "colonist commits to the stocking harvest";
-		const uint64_t committedTarget = task->harvestTargetKey;
+		ASSERT_TRUE(running(colonist, "cut_and_carry_in")) << "colonist commits to the stocking harvest";
+		const uint64_t committedTarget = task->chain.source.key;
 		ASSERT_NE(committedTarget, 0U) << "a concrete harvest target was selected";
 
 		// Second re-eval with the equidistant sibling still present: the in-progress target holds.
 		// Its +50 hysteresis margin is unbeatable by an equal-distance, equal-skill challenger.
 		world->update(0.5F);
-		EXPECT_EQ(task->harvestTargetKey, committedTarget)
+		EXPECT_EQ(task->chain.source.key, committedTarget)
 			<< "an equidistant same-tier sibling must not overcome the hysteresis margin (no thrash)";
 
 		// Now introduce a clearly-closer source (5 m vs 30 m: 25 m closer, far beyond the ~10 m margin).
 		// Its distance factor (~275) beats the in-progress score (150 + 50). The next re-eval switches.
 		addKnownEntity(colonist, {5.0F, 0.0F}, bushId, assets::CapabilityType::Harvestable);  // C
 		world->update(0.5F);
-		EXPECT_EQ(task->type, TaskType::Harvest);
-		EXPECT_NE(task->harvestTargetKey, committedTarget)
+		EXPECT_TRUE(running(colonist, "cut_and_carry_in"));
+		EXPECT_NE(task->chain.source.key, committedTarget)
 			<< "a clearly-closer same-tier target overcomes hysteresis and wins the switch";
 	}
-#endif
 
 	// The gather-food option (emitted when the colonist has no food and knows an edible harvestable)
 	// classifies on idle and, with my wander-floor fix,
