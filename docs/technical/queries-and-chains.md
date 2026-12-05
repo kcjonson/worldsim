@@ -1351,7 +1351,8 @@ The loader refuses, besides the rules above:
   it as having no row that applies. A need at or above seek is listed as satisfied and asks no query.
 - A work entry is offered for each available goal of its type, in goal id order; a `root` entry for each
   available goal with no parent. Work whose chain names an inbound claim (it brings goods to its goal) is offered for a
-  goal waiting on its materials too: what it brings is what the goal waits for. Its items are the goal's accepted items, else the item its goal yields; an
+  root goal waiting on its materials too: what it brings is what the goal waits for. A child goal waiting is worked for
+  by nothing, and nothing is offered for a goal whose root has nowhere to stand. Its items are the goal's accepted items, else the item its goal yields; an
   item its root has no available need for offers nothing. Its planned amount starts at the root's available
   need less the goods the creature carries toward the root (`carriedToward`), and work that fetches or cuts is not
   offered once those goods cover the need. It is capped at the source's share when the source is a pile or a storage
@@ -1541,7 +1542,9 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
   only by goods beyond it. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
   of its source that works on harvestables, a pile pickup any other take of a source its query finds
-  loose. A withdraw from a storage container is no leg, and `gathers` on a site clear is a load error.
+  loose. A take whose source query reads storage containers, alone or beside piles, is no leg, and
+  `gathers` on a site clear is a load error. The runner keys its gathering rules on the same leg, so a
+  take the decision ranks as no leg is an ordinary take where it lands.
 - Which leg a chain is on is decided by what the creature carries, not by where it stands, through the
   `have` step and the take that finds its goods already held
   ([Chain claims](./task-claims.md#fetch-from-stock-chain_pickupdeposit)).
@@ -1552,8 +1555,11 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   deposit ([Batching](./task-claims.md#batching)).
 - Entries with `gathers="true"` (the cut, the pile pickup, and the carry-in toward one root and item)
   form a gathering: the creature fills its trip before walking, a known pile comes before a fresh cut,
-  a top-up cut is taken only when its yield fits, and the cargo moves from task to task under one
-  instance id ([Batching](./task-claims.md#batching)).
+  a top-up cut is taken only when its yield fits, a top-up pile only when all it gives him fits (one
+  that does not is passed over for the next, in its query's rank order, that does), and the cargo
+  moves from task to task under one instance id ([Batching](./task-claims.md#batching)). A pile holds
+  a fresh cut back when any pile its leg would take, in rank order, is connected to him, its start
+  refused or not.
 - A need between legs leaves the suspended record ([What survives an interruption](#what-survives-an-interruption)).
 
 #### Builder spots and station slots
@@ -1636,6 +1642,15 @@ fetch, and a blueprint for a site delivery. A pull only ever moves goods to a st
 priority, never past the destination's maximum, never below the source's minimum, and only from a storage container
 the colony knows, so pulls never form a cycle; when two destinations want one source, the higher one
 wins.
+
+A work entry's queries read each storage container's stock of an item above the minimum its own rules
+keep of it, one holding no more being no source, and others' source claims count against that stock,
+so two pulls never drain a storage container below its minimum together. The pull is no leg of a
+gathering: it takes no gathering rank and holds no cut back. Its withdraw commits what it lifted, no
+more than its claims named, without reading the destination's need again, as the pull was sized to
+it. A source storage container another holds, ranking ahead of the one picked, is its own Reserved
+row naming the holder. A need that interrupts a pull keeps its goods as a chain's suspended record,
+which the carry-in takes on.
 
 ### The harvest for a goal
 
@@ -2886,6 +2901,16 @@ Made in building the gathering's engine pieces, each matching what the hand-writ
 - 2026-12-04: A work option toward a storage root ranks within its rung by the storage container's priority for the item, as a stocking haul does.
 - 2026-12-04: `gathers` on an entry whose take clears its source is a load error, and a take whose source query reads storage containers (a pull) is no leg of a gathering.
 - 2026-12-04: A gathering's fresh cut claims the goods the creature holds toward the root as its cargo; a landed cut commits the smaller of what it carries, what it accepted in flight, and what the root still needs, ending at 0; a pickup commits what it holds, no more than its claims named; a take that lifts nothing onto cargo asks for a decision.
+
+Made in closing the gathering's and the pull's engine pieces before their entries ship, each matching what the hand-written gathering and pull do:
+
+- 2026-12-04: A take whose source query reads storage containers is no leg even beside piles in the same query, and the runner's gathering rules key on the leg the decision ranks, not on `gathers` alone.
+- 2026-12-04: A work entry's queries read each storage container's stock above the minimum its own rules keep; others' source claims count against that stock.
+- 2026-12-04: A withdraw from a storage container commits what it lifted, no more than its claims named, with the destination's need not read again, gathering or not.
+- 2026-12-04: A source storage container held by another ahead of the pick is its own Reserved row, as a remembered thing is.
+- 2026-12-04: While he gathers, a pile too big for his carry is passed over for the next pile, in rank order, that fits; a pile holds a fresh cut back when any pile the leg would take is connected to him, a refused start included.
+- 2026-12-04: A gathering's pickup with no room to carry is a NoRoom row only when he knows a pile of the item; knowing none, it is the entry's no-source row.
+- 2026-12-04: Work that brings goods is offered for a root waiting on its materials, not for a child goal waiting; nothing is offered for a goal whose root has nowhere to stand.
 
 Choices made in writing this document, not put to the owner:
 
