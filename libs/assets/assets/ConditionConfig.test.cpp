@@ -156,7 +156,7 @@ TEST_F(ConditionConfigTest, TheShippedVocabularyListsNoEngineNames) {
 	EXPECT_TRUE(sets.at("need").names.empty());
 	EXPECT_TRUE(sets.at("attribute").names.empty());
 	EXPECT_TRUE(sets.at("trait").names.empty());
-	EXPECT_EQ(sets.at("task").names, (std::vector<std::string>{"work"}));
+	EXPECT_EQ(sets.at("task").names, (std::vector<std::string>{"work", "harvest", "haul"}));
 	for (const char* open : {"behavior", "event", "mood_cause"}) {
 		EXPECT_TRUE(sets.at(open).open) << open;
 		EXPECT_TRUE(sets.at(open).names.empty()) << open;

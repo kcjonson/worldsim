@@ -744,7 +744,7 @@ namespace queries::test {
 		QueryRequest asked = request("food");
 		asked.claims = readingAt(kUseClaim, "ordinary_need");
 
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush)), ecs::TaskType::Harvest, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush)), ecs::TaskType::Craft, "opportunistic_work");
 		const QueryCandidate& heldByWork = pickOf(run(asked));
 		EXPECT_EQ(heldByWork.key, keyOf(nearBush, bush)) << "work never takes food from a hungry creature";
 		EXPECT_FLOAT_EQ(heldByWork.held, 1.0F);
@@ -791,7 +791,7 @@ namespace queries::test {
 		QueryRequest asked = request("beds");
 		asked.claims = readingAt(kUseClaim, "ordinary_need");
 
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBed, bed)), ecs::TaskType::Haul, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBed, bed)), ecs::TaskType::Craft, "opportunistic_work");
 		EXPECT_EQ(pickOf(run(asked)).key, keyOf(farBed, bed)) << "a bed work holds is taken";
 
 		claimWorld.destroyEntity(holders.back());
@@ -876,8 +876,8 @@ namespace queries::test {
 			{.storageContainer = 61, .key = 610, .position = {5.0F, 0.0F}, .item = meat, .quantity = 2},
 		};
 		world.storageContainers = containers;
-		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 60, berry, 1), ecs::TaskType::Haul, "opportunistic_work");
-		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 61, meat, 1), ecs::TaskType::Haul, "opportunistic_work");
+		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 60, berry, 1), ecs::TaskType::Craft, "opportunistic_work");
+		holdClaim(ecs::Claim::sourceQuantity(ecs::TargetKind::Entity, 61, meat, 1), ecs::TaskType::Craft, "opportunistic_work");
 
 		QueryRequest meal = request("food_container");
 		meal.alternates = 1;
@@ -915,7 +915,7 @@ namespace queries::test {
 		remember({4.0F, 0.0F}, stew, assets::CapabilityType::Carryable);
 		holdClaim(
 			ecs::Claim::sourceQuantity(ecs::TargetKind::WorldKey, keyOf({2.0F, 0.0F}, berry), berry, 1),
-			ecs::TaskType::Haul,
+			ecs::TaskType::Craft,
 			"opportunistic_work"
 		);
 
@@ -973,7 +973,7 @@ namespace queries::test {
 		remember({50.0F, 50.0F}, kWater, assets::CapabilityType::Drinkable);
 		EXPECT_TRUE(walksAgain()) << "the memory moved";
 		ASSERT_TRUE(waits());
-		const uint64_t added = holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 99), ecs::TaskType::Haul, "opportunistic_work");
+		const uint64_t added = holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 99), ecs::TaskType::Craft, "opportunistic_work");
 		EXPECT_TRUE(walksAgain()) << "a claim was added";
 		ASSERT_TRUE(waits());
 		claims.retire(added);
@@ -1039,7 +1039,7 @@ namespace queries::test {
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		regrowUntil(100.0);
 		EXPECT_EQ(run("food").outcome, QueryOutcome::AllPassedOver);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 99), ecs::TaskType::Haul, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 99), ecs::TaskType::Craft, "opportunistic_work");
 		EXPECT_TRUE(run("food").fromWait) << "no claim took a bush, so the claims were not stamped";
 
 		const ecs::EntityID seen = humanSeenAt({2.0F, 0.0F}, 100.0);
@@ -1055,7 +1055,7 @@ namespace queries::test {
 		remember({5.0F, 1.0F}, berry, assets::CapabilityType::Carryable);
 		holdClaim(
 			ecs::Claim::sourceQuantity(ecs::TargetKind::WorldKey, keyOf({2.0F, 1.0F}, berry), berry, 1),
-			ecs::TaskType::Haul,
+			ecs::TaskType::Craft,
 			"opportunistic_work"
 		);
 		holdClaim(
@@ -1139,7 +1139,7 @@ namespace queries::test {
 		const glm::vec2 freeBush{9.0F, 0.0F};
 		remember(heldBush, bush, assets::CapabilityType::Harvestable);
 		remember(freeBush, bush, assets::CapabilityType::Harvestable);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(heldBush, bush)), ecs::TaskType::Harvest, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(heldBush, bush)), ecs::TaskType::Craft, "opportunistic_work");
 		QueryRequest eat = request("free_food");
 		eat.claims = readingAt(kUseClaim, "ordinary_need");
 		eat.keepKey = keyOf(heldBush, bush);
@@ -1177,8 +1177,8 @@ namespace queries::test {
 		const glm::vec2 nearBush{3.0F, 0.0F};
 		remember(keptBush, bush, assets::CapabilityType::Harvestable);
 		remember(nearBush, bush, assets::CapabilityType::Harvestable);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(keptBush, bush)), ecs::TaskType::Harvest, "opportunistic_work");
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush)), ecs::TaskType::Harvest, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(keptBush, bush)), ecs::TaskType::Craft, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(nearBush, bush)), ecs::TaskType::Craft, "opportunistic_work");
 		QueryRequest eat = request("free_food");
 		eat.claims = readingAt(kUseClaim, "ordinary_need");
 		EXPECT_EQ(pickOf(run(eat)).key, keyOf(nearBush, bush)) << "with nothing kept, the nearer held bush";
@@ -1255,7 +1255,7 @@ namespace queries::test {
 		);
 		rememberTenThousand(memory, {berry, stew}, 5, false);
 		remember({4.0F, 4.0F}, kWaste, assets::CapabilityType::Waste);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 1), ecs::TaskType::Harvest, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, 1), ecs::TaskType::Craft, "opportunistic_work");
 		const std::vector<KnownStorageContainer> containers = {{.storageContainer = 50, .key = 500, .position = {3.0F, 3.0F}, .item = berry, .quantity = 2}};
 		world.storageContainers = containers;
 		QueryRequest food = request("food");
@@ -1507,7 +1507,7 @@ namespace queries::test {
 		ASSERT_EQ(ecs::memoryCellCoordinate(16.0F), 1);
 		const glm::vec2 claimedBush{11.0F, -4.0F};
 		remember(claimedBush, bush, assets::CapabilityType::Harvestable);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(claimedBush, bush)), ecs::TaskType::Harvest, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf(claimedBush, bush)), ecs::TaskType::Craft, "opportunistic_work");
 		const glm::vec2 keptPile{33.0F, -4.0F};
 		remember(keptPile, berry, assets::CapabilityType::Carryable);
 		for (const glm::vec2 at : {glm::vec2{20.0F, 10.0F}, glm::vec2{-15.0F, 5.0F}, glm::vec2{5.0F, 30.0F}}) {
@@ -1697,7 +1697,7 @@ namespace queries::test {
 		remember({2.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
 		remember({3.0F, 0.0F}, bush, assets::CapabilityType::Harvestable);
 		remember({4.0F, 0.0F}, berry, assets::CapabilityType::Carryable);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({1.0F, 0.0F}, bush)), ecs::TaskType::Harvest, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({1.0F, 0.0F}, bush)), ecs::TaskType::Craft, "opportunistic_work");
 		const auto noBushes = [this](uint32_t definition) { return definition != bush; };
 		const auto noPiles = [this](uint32_t definition) { return definition != berry; };
 
@@ -1963,7 +1963,7 @@ namespace queries::test {
 		QueryRequest asked = request("free_water");
 		asked.claims = readingAt(0, "ordinary_need");
 		EXPECT_EQ(evaluator->count(asked, world).survivors, 3U);
-		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({100.0F, 0.0F}, kWater)), ecs::TaskType::Haul, "opportunistic_work");
+		holdClaim(ecs::Claim::use(ecs::TargetKind::WorldKey, keyOf({100.0F, 0.0F}, kWater)), ecs::TaskType::Craft, "opportunistic_work");
 		EXPECT_EQ(evaluator->count(asked, world).survivors, 2U);
 	}
 

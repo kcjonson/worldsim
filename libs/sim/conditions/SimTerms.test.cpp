@@ -223,11 +223,17 @@ TEST_F(SimTermsTest, CurrentTaskMatchesATypeOrATaskGroup) {
 	EXPECT_EQ(evaluate("current_task(work)"), Truth::True);
 	EXPECT_EQ(evaluate("current_task(haul)"), Truth::False);
 
-	task().type = ecs::TaskType::Haul;
+	// The shipped `haul` group names the pile haul's chain.
+	const std::vector<std::string> chainIds = ecs::testing::shippedChainIds();
+	const auto					   haulFromPile = std::ranges::find(chainIds, "haul_from_pile");
+	ASSERT_NE(haulFromPile, chainIds.end());
+	task().type = ecs::TaskType::Chain;
+	task().chain.frames[0] = {.chain = {static_cast<uint32_t>(haulFromPile - chainIds.begin())}, .step = 0};
+	task().chain.depth = 1;
 	EXPECT_EQ(evaluate("current_task(craft)"), Truth::False);
 	EXPECT_EQ(evaluate("current_task(haul)"), Truth::True);
 
-	task().type = ecs::TaskType::None;
+	task().clear();
 	EXPECT_EQ(evaluate("current_task(work)"), Truth::False);
 }
 
@@ -236,8 +242,9 @@ TEST_F(SimTermsTest, CurrentTaskMatchesATypeOrATaskGroup) {
 TEST(SimTermsData, CurrentTaskMatchesARunningChainByItsIdAndAGroupListingIt) {
 	const assets::ConditionConfigLoad load = loadWithMod(R"(<TaskGroup name="pastime">craft human/wash</TaskGroup>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
-	// place_packaged, build, deconstruct, and clear_site are the shipped `work` group's.
-	const std::vector<std::string> chainIds{"human/drink", "human/wash", "place_packaged", "build", "deconstruct", "clear_site"};
+	// The work chains are the shipped `work`, `harvest`, and `haul` groups'.
+	const std::vector<std::string> chainIds{"human/drink",	   "human/wash",		  "place_packaged",		 "build", "deconstruct",
+											"clear_site",	   "cut_and_carry_in", "haul_from_pile", "haul_from_container", "carry_in"};
 	ConditionVocabulary			   vocabulary;
 	ASSERT_TRUE(buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), chainIds, ecs::testing::shippedEntries().needIds).empty());
 	ecs::World			world;
@@ -274,18 +281,20 @@ TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 	const uint64_t storageGoal =
 		goals.createGoal({.type = ecs::GoalType::Haul, .destinationEntity = 102, .owner = ecs::GoalOwner::StorageGoalSystem});
 
+	// A work chain fetching for the craft's input, toward the craft root, or stocking a storage container.
 	task().clear();
-	task().type = ecs::TaskType::Haul;
-	task().haulGoalId = inputGoal;
+	task().type = ecs::TaskType::Chain;
+	task().chain.goal = {.goalId = inputGoal, .rootGoalId = goals.rootOf(inputGoal)};
 	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
-	task().haulGoalId = craftGoal;
+	task().chain.goal = {.goalId = craftGoal, .rootGoalId = craftGoal};
 	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
-	task().haulGoalId = storageGoal;
+	task().chain.goal = {.goalId = storageGoal, .rootGoalId = storageGoal};
 	EXPECT_EQ(evaluate("mid_craft"), Truth::False);
 
+	// A work chain cutting for the craft's input.
 	task().clear();
-	task().type = ecs::TaskType::Harvest;
-	task().harvestGoalId = inputGoal;
+	task().type = ecs::TaskType::Chain;
+	task().chain.goal = {.goalId = inputGoal, .rootGoalId = goals.rootOf(inputGoal)};
 	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
 }
 
@@ -485,7 +494,7 @@ TEST(SimTermsData, AModAddsNamesToTheSetsTheConditionsFilesFill) {
 
 TEST(SimTermsData, TaskGroupMistakesAreReportedWhenTheSimBinds) {
 	const assets::ConditionConfigLoad load =
-		loadWithMod(R"(<TaskGroup name="busy">haul dance</TaskGroup><TaskGroup name="craft">build</TaskGroup>)");
+		loadWithMod(R"(<TaskGroup name="busy">haul_from_pile dance</TaskGroup><TaskGroup name="craft">build</TaskGroup>)");
 	ASSERT_TRUE(load.errors.empty()) << load.errors.front();
 	ConditionVocabulary			   vocabulary;
 	const std::vector<std::string> errors = buildSimVocabulary(vocabulary, load.config, ecs::testing::shippedTraits(), ecs::testing::shippedChainIds(), ecs::testing::shippedEntries().needIds);

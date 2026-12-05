@@ -80,19 +80,22 @@ namespace ecs::test {
 			return entity;
 		}
 
+		/// A work chain fetching `item` for `goal`, a root, with `inFlight` of it on its way.
 		static Task hauling(uint64_t goal, uint32_t item, uint32_t inFlight) {
 			Task task;
-			task.type = TaskType::Haul;
-			task.haulGoalId = goal;
-			task.haulItemDefNameId = item;
+			task.type = TaskType::Chain;
+			task.chain.entryKind = ChainEntryKind::Work;
+			task.chain.goal = {.goalId = goal, .rootGoalId = goal, .item = item};
 			EXPECT_TRUE(task.claims.push(Claim::inFlight(goal, item, inFlight)));
 			return task;
 		}
 
+		/// A work chain cutting for `goal`, a child of `root`, its expected yield on its way.
 		static Task cutting(uint64_t goal, uint64_t root, uint32_t item, uint32_t expectedYield) {
 			Task task;
-			task.type = TaskType::Harvest;
-			task.harvestGoalId = goal;
+			task.type = TaskType::Chain;
+			task.chain.entryKind = ChainEntryKind::Work;
+			task.chain.goal = {.goalId = goal, .rootGoalId = root, .item = item, .expectedYield = expectedYield};
 			EXPECT_TRUE(task.claims.push(Claim::inFlight(root, item, expectedYield)));
 			return task;
 		}
@@ -108,13 +111,8 @@ namespace ecs::test {
 			return task;
 		}
 
-		static EvaluatedOption haulOption(uint64_t goal, OptionStatus status) {
-			EvaluatedOption option;
-			option.taskType = TaskType::Haul;
-			option.haulGoalId = goal;
-			option.status = status;
-			return option;
-		}
+		/// The pile haul's option, offered for `goal`.
+		static EvaluatedOption haulOption(uint64_t goal, OptionStatus status) { return workOption("haul_from_pile", goal, status); }
 
 		static std::vector<EntityID> listed(std::span<const EntityID> colonists) { return {colonists.begin(), colonists.end()}; }
 

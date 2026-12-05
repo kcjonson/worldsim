@@ -1062,7 +1062,7 @@ namespace ecs::test {
 		ASSERT_GT(ecs::addArmful(*world->getComponent<Inventory>(colonist), assets::AssetRegistry::Get(), "Wood", 10), 0U);
 		const auto delivering = [&] {
 			const Task& task = *world->getComponent<Task>(colonist);
-			return task.type == TaskType::Haul && task.haulFromInventory;
+			return task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.carried;
 		};
 		ASSERT_TRUE(runUntil(delivering, 60, colonist)) << "precondition: he sets out with the armful";
 
