@@ -566,15 +566,15 @@ namespace ecs {
 			// (answers, asking again, replan-on-discovery) carry exactly like an AI route;
 			// the colonist otherwise stands and waits. Only the decision is suppressed -- off-mesh recovery and repath still run, and VisionSystem is independent, so
 			// discovery keeps working.
-			if (world->getComponent<PlayerControlled>(entity) != nullptr) {
-				task.timeSinceEvaluation = 0.0F;
-				continue;
-			}
-
 			// The episode roll keeps its own clock, so it runs whether or not he decides in this update; a hit asks for a
 			// decision at once. Without a clock no game hour ever passes.
+			const bool controlled = world->getComponent<PlayerControlled>(entity) != nullptr;
 			if (clock != nullptr) {
-				rollLowMood(entity, position, memory, task, now);
+				rollLowMood(entity, position, memory, task, now, controlled);
+			}
+			if (controlled) {
+				task.timeSinceEvaluation = 0.0F;
+				continue;
 			}
 
 			// Check if we should re-evaluate (uses current timer value)
@@ -627,6 +627,7 @@ namespace ecs {
 				// Every option a decision may select is a chain's, filed with its offer.
 				assert(selected == nullptr || selected->chainOffer < chainOffers.size());
 				settleUnstartedOrder(entity, *trace, selected);
+				settleUnstartedEpisode(entity, *trace);
 				uint8_t		newTier = (selected != nullptr) ? selected->tier : m_rungs.idle;
 				float		newScore = (selected != nullptr) ? selected->score : 0.0F;
 

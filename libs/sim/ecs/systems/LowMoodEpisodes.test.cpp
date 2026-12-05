@@ -334,11 +334,11 @@ namespace ecs::test {
 		EXPECT_GE(sighs, 13U);
 		EXPECT_LE(sighs, 37U) << "about a quarter: 10 against 30";
 
-		world->getComponent<Inventory>(low)->addItem("Berry", 1);
+		world->getComponent<Inventory>(low)->addItem("Berry", 2);
 		hours(100);
 		const std::size_t raised = thoughtsOf(low, "test_sighed") - sighs;
-		EXPECT_GE(raised, 35U);
-		EXPECT_LE(raised, 65U) << "about half: 10 x 3^1 against 30";
+		EXPECT_GE(raised, 60U);
+		EXPECT_LE(raised, 90U) << "about three quarters: 10 x 3^2 against 30";
 		world.reset();
 	}
 
@@ -409,7 +409,7 @@ namespace ecs::test {
 	}
 
 	// Each affinity starts at 1.0 with the behavior's <affinity> rows that hold for him nudging it; the picked behavior's
-	// rises by 0.15, and every affinity drifts back toward 1.0 by 0.01 a game hour.
+	// rises by 0.15, and every other drifts back toward 1.0 by 0.01 a game hour while the last picked holds.
 	TEST_F(LowMoodTest, AffinityIsNudgedAtCreationRisesAtThePickAndDriftsBack) {
 		useEpisodes(1.0F, 0.0F);
 		load({
@@ -437,9 +437,8 @@ namespace ecs::test {
 		const float hold = affinityOf("test/hold");
 		const float sigh = affinityOf("test/sigh");
 		hours(10);
-		EXPECT_NEAR(affinityOf("test/hold"), hold - 0.1F, 1e-4) << "ten quiet game hours drift it 0.1 toward 1.0";
-		EXPECT_NEAR(affinityOf("test/sigh"), std::max(sigh - 0.1F, 1.0F), 1e-4);
-		world.reset();
+		EXPECT_NEAR(affinityOf("test/hold"), held ? hold : hold - 0.1F, 1e-4) << "ten quiet game hours drift the other 0.1 toward 1.0";
+		EXPECT_NEAR(affinityOf("test/sigh"), held ? std::max(sigh - 0.1F, 1.0F) : sigh, 1e-4) << "the last picked holds";		world.reset();
 	}
 
 	// The roll draws from a generator of its own: the same seed rolls the same episodes, and the decision's draws (a
@@ -502,6 +501,122 @@ namespace ecs::test {
 		EXPECT_EQ(decisions.enterControl(low), AIDecisionSystem::OrderRefusal::InEpisode);
 		EXPECT_EQ(world->getComponent<PlayerControlled>(low), nullptr);
 		EXPECT_TRUE(running(low, "test/sulk_here")) << "he goes on with the episode";
+		const std::string* label = decisions.lowMoodLabelOf(*world->getComponent<Task>(low));
+		ASSERT_NE(label, nullptr);
+		EXPECT_EQ(*label, "Sulking") << "his card reads the behavior's label";
+		world.reset();
+	}
+
+	// An episode offered while a higher rung wins the decision is over before it began, as one taken over after it began
+	// is: no relief, and the cooldown starts. One a non-interruptable action on a lower rung holds off waits for it alone.
+	TEST_F(LowMoodTest, AnEpisodeAHigherRungBeatsIsOverAndOneAnActionHoldsOffWaits) {
+		useEpisodes(1.0F, 4.0F);
+		load({kSulk});
+		const EntityID starving = colonist(0.0F);
+		const EntityID peckish = colonist(0.0F, {30.0F, 0.0F});
+		world->getComponent<Inventory>(starving)->addItem("Berry", 3);
+		world->getComponent<Inventory>(peckish)->addItem("Berry", 3);
+		world->getComponent<NeedsComponent>(starving)->get(NeedType::Hunger).value = 5.0F;
+		world->getComponent<NeedsComponent>(peckish)->get(NeedType::Hunger).value = 40.0F;
+		world->update(0.016F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(starving, "human/eat_from_pack"));
+		ASSERT_TRUE(running(peckish, "human/eat_from_pack"));
+		const Action& eating = *world->getComponent<Action>(peckish);
+		ASSERT_TRUE(eating.isActive());
+		ASSERT_FALSE(eating.interruptable);
+
+		lookNow(starving);
+		lookNow(peckish);
+		world->update(0.016F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(starving), nullptr) << "a critical need won the decision: the episode is over";
+		EXPECT_GT(world->getComponent<MoodTendencies>(starving)->cooldownEndsAt, time->simulationSeconds()) << "and the cooldown runs";
+		EXPECT_EQ(heldThought(starving, "test_relieved"), nullptr);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(peckish), nullptr) << "it waits for his meal to end";
+		EXPECT_FALSE(world->getComponent<LowMoodEpisode>(peckish)->started);
+		bool sulked = false;
+		for (int tick = 0; tick < 300 && !sulked; ++tick) {
+			world->update(0.1F);
+			sulked = running(peckish, "test/sulk_here");
+		}
+		EXPECT_TRUE(sulked) << "the episode starts once the action that held it off is done";
+		world.reset();
+	}
+
+	// Under the player's direct control nothing rolls, and his mood is still recorded; the episode ends when he leaves the
+	// colony.
+	TEST_F(LowMoodTest, NoRollUnderDirectControlAndAnEpisodeEndsWhenHeLeavesTheColony) {
+		useEpisodes(1.0F, 0.0F, 0.0F);
+		load({kSulk});
+		const EntityID driven = colonist(0.0F);
+		const EntityID leaving = colonist(0.0F, {30.0F, 0.0F});
+		world->update(0.016F);
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().enterControl(driven), AIDecisionSystem::OrderRefusal::None);
+		lookNow(leaving);
+		world->update(0.016F);
+		ASSERT_TRUE(running(leaving, "test/sulk_here"));
+		hours(5);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(driven), nullptr) << "nothing rolls for a colonist the player drives";
+		const MoodTendencies& tendencies = *world->getComponent<MoodTendencies>(driven);
+		EXPECT_GT(tendencies.lookedAt, time->simulationSeconds() - kSimulationSecondsPerGameHour) << "his clock goes on";
+		EXPECT_DOUBLE_EQ(tendencies.lastAtOrAbove[0], tendencies.lookedAt) << "and his mood is recorded at each look";
+
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(leaving), nullptr);
+		leaveColony(*world, leaving);
+		world->update(0.6F);
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(leaving), nullptr) << "a colonist who left holds no episode";
+		world.reset();
+	}
+
+	// An episode whose chain fails part way is over: no relief, and the cooldown starts.
+	TEST_F(LowMoodTest, AnEpisodeWhoseChainFailsPartWayGivesNoRelief) {
+		useEpisodes(1.0F, 4.0F);
+		load({{"sulk_then_lie_down", R"(<behavior id="sulk_then_lie_down" label="Sulking">
+  <lowMood rampStart="100" rampFull="0" base="10"><effect chain="sulk_then_bed"/><ends after="task"/><relief amount="small" thought="test_relieved"/></lowMood>
+  <chain id="sulk_then_bed"><do action="sulk"/><go query="bed"/></chain>
+  <query id="bed"><from capability="sleepable"/><weigh fact="distance" by="-1"/></query>
+</behavior>)"}});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/sulk_then_bed"));
+		for (int second = 0; second < 40 && world->getComponent<LowMoodEpisode>(low) != nullptr; ++second) {
+			world->update(1.0F);
+		}
+		EXPECT_EQ(world->getComponent<LowMoodEpisode>(low), nullptr) << "no bed is known, so its walk fails and the episode is over";
+		EXPECT_EQ(heldThought(low, "test_relieved"), nullptr) << "no relief from a chain that did not finish";
+		EXPECT_GT(world->getComponent<MoodTendencies>(low)->cooldownEndsAt, time->simulationSeconds());
+		world.reset();
+	}
+
+	// An affinity stops at its cap of 3.0, and in_a_row counts the episodes in a row that picked a behavior, starting over
+	// at 1 when another is picked.
+	TEST_F(LowMoodTest, AffinityStopsAtItsCapAndARunStartsOverWhenAnotherIsPicked) {
+		useEpisodes(1.0F, 0.0F, 1.0F);
+		load({thinker("hold", 30, "test_held"), thinker("sigh", 30, "test_sighed")});
+		const EntityID low = colonist(0.0F);
+		world->update(0.016F);
+		const MoodTendencies& tendencies = *world->getComponent<MoodTendencies>(low);
+		assets::EntryHandle<assets::BehaviorEntry> previous;
+		uint32_t								   run = 0;
+		bool									   switched = false;
+		for (int hour = 0; hour < 24; ++hour) {
+			hours(1);
+			ASSERT_TRUE(tendencies.lastPicked.valid());
+			const bool same = tendencies.lastPicked == previous;
+			switched = switched || (previous.valid() && !same);
+			EXPECT_EQ(tendencies.inARow, same ? run + 1 : 1U);
+			previous = tendencies.lastPicked;
+			run = tendencies.inARow;
+		}
+		EXPECT_TRUE(switched) << "the picks changed behavior at least once";
+		float highest = 0.0F;
+		for (const BehaviorAffinity& held : tendencies.affinities) {
+			EXPECT_LE(held.affinity, 3.0F);
+			highest = std::max(highest, held.affinity);
+		}
+		EXPECT_FLOAT_EQ(highest, 3.0F) << "a rise of 1.0 a pick reaches the cap and stops there";
 		world.reset();
 	}
 

@@ -255,6 +255,29 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"-1\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
 		std::vector<std::string>{"<Cooldown> gameHours must be 0 or more, got \"-1\""}
 	);
+	const auto replaced = [&rest](const std::string& from, const std::string& to) {
+		std::string text = rest;
+		text.replace(text.find(from), from.size(), to);
+		return text;
+	};
+	EXPECT_EQ(
+		problemsFor(
+			"<Episodes>" + roll +
+			replaced(
+				"<Shift most=\"10\"/>",
+				"<Shift most=\"10\"><Attribute name=\"sanity\" at=\"10\" pointsPerLevel=\"-1\"/><Attribute name=\"sanity\" at=\"10\" "
+				"pointsPerLevel=\"-1\"/><Trait id=\"volatile\" points=\"5\"/><Trait id=\"volatile\" points=\"5\"/><Trait points=\"5\"/></Shift>"
+			) +
+			"</Episodes>"
+		),
+		(std::vector<std::string>{
+			"<Shift> <Attribute name=\"sanity\"> is given twice", "<Shift> <Trait id=\"volatile\"> is given twice", "<Trait> id is missing"
+		})
+	) << "a shift row twice, and one naming nothing";
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + replaced("<Relief ends=\"bottled_up\">", "<Relief>") + "</Episodes>"),
+		std::vector<std::string>{"<Relief> ends is missing"}
+	);
 }
 
 TEST_F(WorkConfigTest, PriorityConfig_BadNumbersAreErrorsNamingFileElementAndAttribute) {

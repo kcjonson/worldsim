@@ -623,6 +623,10 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<lowMood rampStart="25" rampFull="15" base="4"><effect chain="c"/><ends after="task"/><relief amount="none"/><affinity add="0.5"/></lowMood>)" +
 			 lowMood,
 		 "<behavior id=\"sample\"> <lowMood> row 1 <affinity> when is missing"},
+		// A weight's multiplier is bounded, so a per row raised to its term's value stays a number a draw is made over.
+		{R"(<lowMood rampStart="25" rampFull="15" base="4"><weight when="x" multiply="101"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" +
+			 lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 1 <weight> multiply must be a number from 0 to 100, got \"101\""},
 	};
 	for (const Case& entry : cases) {
 		SCOPED_TRACE(entry.written);

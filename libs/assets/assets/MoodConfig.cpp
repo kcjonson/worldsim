@@ -59,6 +59,14 @@ namespace assets {
 			MoodEpisodes episodes;
 			attributesOnly(node, "Episodes", {}, source, problems);
 			childrenOnly(node, "Episodes", {"Roll", "Cooldown", "Shift", "Relief", "Affinity", "Refusal"}, source, problems);
+			// A name the element must give: missing or empty is a problem here, not a name nothing matches later.
+			const auto required = [&](const pugi::xml_node& element, const char* name, const char* attribute) -> std::string {
+				const std::string text = element.attribute(attribute).as_string();
+				if (text.empty()) {
+					reader.refuseAttribute(ConfigReader::describe(element, name), element, attribute, "a name");
+				}
+				return text;
+			};
 			const auto atLeastZero = [&](const pugi::xml_node& element, const char* name, const char* attribute) {
 				const float value = reader.attributeNumber(element, name, attribute);
 				if (value < 0.0F) {
@@ -91,21 +99,29 @@ namespace assets {
 				episodes.shift.most = atLeastZero(shift, "Shift", "most");
 				for (const pugi::xml_node attribute : shift.children("Attribute")) {
 					attributesOnly(attribute, "Attribute", {"name", "at", "pointsPerLevel"}, source, problems);
+					const std::string name = required(attribute, "Attribute", "name");
+					if (!name.empty() && std::ranges::find(episodes.shift.attributes, name, &EpisodeShiftAttribute::attribute) != episodes.shift.attributes.end()) {
+						problems.push_back(source + ": <Shift> <Attribute name=\"" + name + "\"> is given twice");
+					}
 					episodes.shift.attributes.push_back({
-						.attribute = attribute.attribute("name").as_string(),
+						.attribute = name,
 						.at = reader.attributeNumber(attribute, "Attribute", "at"),
 						.pointsPerLevel = reader.attributeNumber(attribute, "Attribute", "pointsPerLevel"),
 					});
 				}
 				for (const pugi::xml_node trait : shift.children("Trait")) {
 					attributesOnly(trait, "Trait", {"id", "points"}, source, problems);
-					episodes.shift.traits.push_back({.trait = trait.attribute("id").as_string(), .points = reader.attributeNumber(trait, "Trait", "points")});
+					const std::string id = required(trait, "Trait", "id");
+					if (!id.empty() && std::ranges::find(episodes.shift.traits, id, &EpisodeShiftTrait::trait) != episodes.shift.traits.end()) {
+						problems.push_back(source + ": <Shift> <Trait id=\"" + id + "\"> is given twice");
+					}
+					episodes.shift.traits.push_back({.trait = id, .points = reader.attributeNumber(trait, "Trait", "points")});
 				}
 			}
 			if (const pugi::xml_node relief = onlyChild(node, "Episodes", "Relief", source, problems)) {
 				attributesOnly(relief, "Relief", {"ends"}, source, problems);
 				childrenOnly(relief, "Relief", {"Small", "Medium", "Large"}, source, problems);
-				episodes.reliefEnds = relief.attribute("ends").as_string();
+				episodes.reliefEnds = required(relief, "Relief", "ends");
 				std::size_t amount = 1;
 				for (const char* size : {"Small", "Medium", "Large"}) {
 					if (const pugi::xml_node row = onlyChild(relief, "Relief", size, source, problems)) {

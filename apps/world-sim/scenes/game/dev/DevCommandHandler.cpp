@@ -718,23 +718,26 @@ namespace world_sim {
 		if (const std::string refusal = moverGroundRefusal(m_ctx.navigation, to); !refusal.empty()) {
 			return refuse("teleport: " + refusal);
 		}
+		// A colonist drops his task, its route and claims, and his action, the way he does when the
+		// player takes him over: a task left Moving with no target holds him where he lands. One the
+		// player controls stays controlled; any other is released, and decides afresh. One in an episode
+		// cannot be taken over, so he is not moved either.
+		if (m_ctx.world->getComponent<ecs::Task>(id) != nullptr) {
+			auto&	   decisions = m_ctx.world->getSystem<ecs::AIDecisionSystem>();
+			const bool controlled = m_ctx.world->getComponent<ecs::PlayerControlled>(id) != nullptr;
+			if (decisions.enterControl(id) == ecs::AIDecisionSystem::OrderRefusal::InEpisode) {
+				return refuse("teleport: #" + std::to_string(id) + " is in an episode");
+			}
+			if (!controlled) {
+				decisions.releaseControl(id);
+			}
+		}
 		pos->value = {to.x, to.y};
 		if (m_ctx.world->hasComponent<ecs::StorageConfiguration>(id)) {
 			ecs::storageChanged(*m_ctx.world);
 		}
 		if (auto* target = m_ctx.world->getComponent<ecs::MovementTarget>(id)) {
 			target->active = false;
-		}
-		// A colonist drops his task, its route and claims, and his action, the way he does when the
-		// player takes him over: a task left Moving with no target holds him where he lands. One the
-		// player controls stays controlled; any other is released, and decides afresh.
-		if (m_ctx.world->getComponent<ecs::Task>(id) != nullptr) {
-			auto&	   decisions = m_ctx.world->getSystem<ecs::AIDecisionSystem>();
-			const bool controlled = m_ctx.world->getComponent<ecs::PlayerControlled>(id) != nullptr;
-			decisions.enterControl(id);
-			if (!controlled) {
-				decisions.releaseControl(id);
-			}
 		}
 		LOG_INFO(Game, "[DevAPI] teleport: #%llu -> (%.1f, %.1f)", static_cast<unsigned long long>(id), to.x, to.y);
 		m_ctx.ui->pushNotification("Dev", "Teleported", ui::ToastSeverity::Info);

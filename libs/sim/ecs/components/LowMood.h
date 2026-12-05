@@ -26,8 +26,6 @@ namespace ecs {
 		bool started = false;
 		/// Its chain ran to its last step: the episode gives its relief as it ends.
 		bool chainFinished = false;
-		/// TimeSystem::simulationSeconds at the pick.
-		double beganAt = 0.0;
 	};
 
 	/// One colonist's affinity for one low-mood behavior.

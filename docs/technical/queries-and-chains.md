@@ -2342,10 +2342,11 @@ a query's exclusions, scoring none of them. A condition names a behavior or a qu
 
 The roll and its weights, the episode, relief, and affinity:
 
-- Each colonist with a mood and a low-mood behavior is looked at once a game hour on his own clock, his
-  first look a drawn fraction of an hour after the roll first sees him, so a colony never rolls in one
-  frame. A look records his mood (`time_below` reads that record), drifts every affinity toward its start,
-  and, with no episode held and his cooldown over, rolls at the curve's chance. The numbers are the
+- Each colony member with a mood and a low-mood behavior is looked at once a game hour on his own clock,
+  his first look a drawn fraction of an hour after the roll first sees him, so a colony never rolls in one
+  frame. A look records his mood (`time_below` reads that record), drifts every affinity but the last
+  picked behavior's toward its start, and, with no episode held, his cooldown over, and the player not
+  driving him, rolls at the curve's chance. The numbers are the
   creature's `<Episodes>` in its `mood.xml`: the roll's line, span, exponent, and most chance; the
   cooldown; the shift rows personality slides the curve by (an attribute's level against a point, a
   trait's points), held within a most; the relief sizes and the thought type any relief ends; the
@@ -2359,7 +2360,8 @@ The roll and its weights, the episode, relief, and affinity:
   drawn in proportion to its weight.
 - The pick is held on the colonist and offered at each of his decisions on the `low_mood` rung, its chain
   the `<effect>` and its target the drawn one. Orders and direct control are refused while it is held. A
-  critical need takes him from it; an episode left is over, never resumed.
+  critical need takes him from it, before it starts or after; an episode left is over, never resumed. One
+  a non-interruptable action holds off waits for that action alone.
 - An episode whose chain runs to its last step gives its relief: a timed thought of the `<relief thought>`
   type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. The
   cooldown starts when an episode ends, however it ends.

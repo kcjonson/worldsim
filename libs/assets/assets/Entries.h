@@ -392,6 +392,9 @@ namespace assets {
 		std::string card;
 	};
 
+	/// The most a `<lowMood>` `<weight>` row multiplies by.
+	inline constexpr float kMostLowMoodMultiply = 100.0F;
+
 	struct WeightRow {
 		std::string when;
 		/// A number term the multiplier is raised to.

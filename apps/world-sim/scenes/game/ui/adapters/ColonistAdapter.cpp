@@ -37,6 +37,10 @@ namespace world_sim::adapters {
 							}
 							break;
 						case ecs::ChainEntryKind::LowMood:
+							if (const std::string* label = world.getSystem<ecs::AIDecisionSystem>().lowMoodLabelOf(task)) {
+								return *label;
+							}
+							break;
 						case ecs::ChainEntryKind::None: break;
 					}
 					return ecs::kRunningChainLabel;

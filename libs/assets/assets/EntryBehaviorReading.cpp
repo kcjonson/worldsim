@@ -150,7 +150,9 @@ namespace assets::entry_loading {
 			} else {
 				weightRow.per = required(weight, "per", where);
 			}
-			weightRow.multiply = boundedNumber(weight, "multiply", where, 0.0F, std::numeric_limits<float>::max());
+			// Bounded so that a weight, a `per` row's multiplier raised to its term's value included, stays a number a draw
+			// can be made over.
+			weightRow.multiply = boundedNumber(weight, "multiply", where, 0.0F, kMostLowMoodMultiply);
 			entry.weights.push_back(std::move(weightRow));
 		}
 		row = 0;

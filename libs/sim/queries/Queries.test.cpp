@@ -17,6 +17,7 @@
 #include <ecs/LoosePileIndex.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
+#include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/MemoryQueries.h>
 #include <ecs/components/Needs.h>
@@ -1992,6 +1993,9 @@ namespace queries::test {
 
 		const ecs::EntityID colonist = askForACreatureWithNeeds();
 		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::nullopt) << "no pack, no answer";
+		conditionWorld.addComponent<ecs::Inventory>(colonist, ecs::Inventory::createForColonist()).addItem("Berry", 2);
+		EXPECT_EQ(rowConditions.number(*carried, {.world = conditionWorld, .colonist = colonist}), std::optional<double>(2.0))
+			<< "the per row reads carried_food: the edible units in his pack";
 		EXPECT_EQ(rowConditions.number(*worked, {.world = conditionWorld, .colonist = colonist}), std::nullopt);
 		const ecs::EntityID other = conditionWorld.createEntity();
 		EXPECT_TRUE(rowConditions.holds(*requirement, {.world = conditionWorld, .colonist = colonist, .target = other}));

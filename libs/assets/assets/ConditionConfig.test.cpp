@@ -160,6 +160,8 @@ TEST_F(ConditionConfigTest, TheShippedVocabularyListsNoEngineNames) {
 	// The behaviors and the mood causes are filled by their own definitions, the low-mood behaviors and the needs and
 	// thought types, so a misspelled name in a condition fails the load.
 	for (const char* filled : {"behavior", "mood_cause"}) {
+		EXPECT_FALSE(sets.at(filled).open) << filled;
+		EXPECT_TRUE(std::ranges::any_of(kOwnedSymbolSets, [filled](const OwnedSymbolSet& owned) { return owned.name == filled; })) << filled;
 		EXPECT_TRUE(sets.at(filled).names.empty()) << filled;
 	}
 	EXPECT_TRUE(sets.at("event").open);

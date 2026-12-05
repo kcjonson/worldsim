@@ -376,6 +376,9 @@ public:
 	/// The label of the order whose chain `task` runs; none for any other task.
 	[[nodiscard]] const std::string* orderLabelOf(const Task& task) const;
 
+	/// The label of the low-mood behavior whose episode `task` runs (its id when it gives none); none for any other task.
+	[[nodiscard]] const std::string* lowMoodLabelOf(const Task& task) const;
+
 	/// The card text of the idle row whose chain `task` runs; none for any other task, or a row that gives none.
 	[[nodiscard]] const std::string* idleCardOf(const Task& task) const;
 
@@ -794,8 +797,13 @@ private:
 	/// his affinities, and, with no episode held and his cooldown over, roll for one at the curve's chance; on a hit, pick
 	/// a behavior and hold it as his episode, and decide at once. A colonist the roll has not seen is given his tendencies,
 	/// his first hour a drawn fraction of an hour away so a colony never rolls in one frame. `now` is
-	/// TimeSystem::simulationSeconds.
-	void rollLowMood(EntityID entity, const struct Position& position, const struct Memory& memory, struct Task& task, double now);
+	/// TimeSystem::simulationSeconds. Under the player's direct control (`controlled`) his mood is recorded and his
+	/// affinities drift, and nothing is rolled.
+	void rollLowMood(EntityID entity, const struct Position& position, const struct Memory& memory, struct Task& task, double now, bool controlled);
+
+	/// The episode `colonist` holds and has not started, whose option in `trace` was not selected: a higher rung took the
+	/// decision, or it could not be had, so it is over. A selected one a non-interruptable action holds off waits.
+	void settleUnstartedEpisode(EntityID colonist, const struct DecisionTrace& trace);
 
 	/// The behavior his roll picks, each low-mood behavior of `creature` drawing its target first and taking part with its
 	/// weight, in proportion to it; none when every weight is 0. The drawn target goes to `drawn`.
