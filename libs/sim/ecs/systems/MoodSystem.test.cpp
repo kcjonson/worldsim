@@ -77,6 +77,7 @@ namespace ecs::test {
   <Episodes>
     <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
     <Cooldown gameHours="4"/>
+    <Start withinGameHours="1"/>
     <Shift most="10"/>
     <Relief ends="bottled_up"><Small mood="3" gameHours="6"/><Medium mood="8" gameHours="12"/><Large mood="15" gameHours="24"/></Relief>
     <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01"/>
@@ -96,6 +97,7 @@ namespace ecs::test {
   <Episodes>
     <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
     <Cooldown gameHours="4"/>
+    <Start withinGameHours="1"/>
     <Shift most="10"/>
     <Relief ends="bottled_up"><Small mood="3" gameHours="6"/><Medium mood="8" gameHours="12"/><Large mood="15" gameHours="24"/></Relief>
     <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01"/>
@@ -465,6 +467,7 @@ namespace ecs::test {
   <Episodes>
     <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
     <Cooldown gameHours="4"/>
+    <Start withinGameHours="1"/>
     <Shift most="10"/>
     <Relief ends="bottled_up"><Small mood="3" gameHours="6"/><Medium mood="8" gameHours="12"/><Large mood="15" gameHours="24"/></Relief>
     <Affinity start="1" rise="0.15" most="3" driftPerGameHour="0.01"/>

@@ -151,7 +151,8 @@ namespace conditions {
 			}
 		}
 		if (lowMoodWeightRows.size() != library.behaviors.size() || lowMoodPerTerms.size() != library.behaviors.size() ||
-			lowMoodRequirementRows.size() != library.behaviors.size() || lowMoodAffinityRows.size() != library.behaviors.size()) {
+			lowMoodRequirementRows.size() != library.behaviors.size() || lowMoodAffinityRows.size() != library.behaviors.size() ||
+			lowMoodEndRows.size() != library.behaviors.size()) {
 			return false;
 		}
 		const auto everyRow = [](const Rows& rows, std::size_t count) {
@@ -168,8 +169,10 @@ namespace conditions {
 			const std::vector<assets::WeightRow>& weights = entry.lowMood ? entry.lowMood->weights : noWeights;
 			const std::vector<std::string>&		  requirements = entry.lowMood ? entry.lowMood->requirements : noRequirements;
 			const std::vector<assets::AffinityRow>& affinities = entry.lowMood ? entry.lowMood->affinities : noAffinities;
+			const std::vector<std::string>&		  ends = entry.lowMood ? entry.lowMood->endsWhen : noRequirements;
 			if (!conditionsWhereWritten(lowMoodWeightRows[behavior], weights) || lowMoodPerTerms[behavior].size() != weights.size() ||
-				!everyRow(lowMoodRequirementRows[behavior], requirements.size()) || !everyRow(lowMoodAffinityRows[behavior], affinities.size())) {
+				!everyRow(lowMoodRequirementRows[behavior], requirements.size()) || !everyRow(lowMoodAffinityRows[behavior], affinities.size()) ||
+				!everyRow(lowMoodEndRows[behavior], ends.size())) {
 				return false;
 			}
 			for (std::size_t row = 0; row < weights.size(); ++row) {
@@ -242,6 +245,7 @@ namespace conditions {
 			RowConditions::Rows perTerms;
 			RowConditions::Rows requirements;
 			RowConditions::Rows affinities;
+			RowConditions::Rows ends;
 			if (behavior.lowMood) {
 				const assets::LowMoodEntry& lowMood = *behavior.lowMood;
 				const std::string			where = entry + " <lowMood>";
@@ -289,11 +293,21 @@ namespace conditions {
 					}
 					affinities.push_back(compiled);
 				}
+				// An end is asked of the colonist alone at each of his decisions; the target was drawn for the roll.
+				for (std::size_t row = 0; row < lowMood.endsWhen.size(); ++row) {
+					const std::string			  label = where + " " + rowLabel(row, "ends when");
+					const std::optional<uint32_t> compiled = compile(lowMood.endsWhen[row], [&] { return label; });
+					if (namesTarget(compiled)) {
+						load.errors.push_back(label + " names target, which an end is not asked with");
+					}
+					ends.push_back(compiled);
+				}
 			}
 			conditions.lowMoodWeightRows.push_back(std::move(weights));
 			conditions.lowMoodPerTerms.push_back(std::move(perTerms));
 			conditions.lowMoodRequirementRows.push_back(std::move(requirements));
 			conditions.lowMoodAffinityRows.push_back(std::move(affinities));
+			conditions.lowMoodEndRows.push_back(std::move(ends));
 		};
 
 		for (const assets::QueryEntry& query : library.queries) {

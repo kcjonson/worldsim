@@ -1470,10 +1470,26 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            `mood_cause`, `colony_mood`, `time_below`, `affinity`, and `in_a_row` (`MoodTerms.cpp`), with `behavior` and
            `mood_cause` owned sets the low-mood behaviors and the need and thought type ids fill; and `BM_EpisodeRoll`.
            `Loader::checkLowMood` reads a chain a `<run>` starts with the walking state of the chain that runs it.
-           (b) To build: `observed`, `count_of(query)`, the facts as terms on `target`, the fact for a human candidate's
-           mood (question 19), and `<ends hours>` and `<ends when>` with an engine term for any urgent need (question 9).
-           A term on `target` is checked at load against the kinds the target query's `<from>` rows can draw: one no
-           kind of them answers is a load error, and one only some kinds answer reads Unknown for the others.
+           (b) Built (2026-12-05): the seam, `conditions::QueryAccess` (`count` and `targetFact`), which
+           `ConditionContext::queries` carries and the decision implements with its evaluator
+           (`AIDecisionSystem::EpisodeQueries`), handed to a `<lowMood>`'s weight, `per`, requirement, affinity, and
+           end rows; the conditions never include the queries, which include the conditions for a row's `when`.
+           `ConditionContext::targetDrawn` keeps `target` known for a drawn thing or place, which is no entity.
+           `count_of(query)` over the owned set `query` (the library's query ids), and every fact a term on `target`
+           (`conditions::provideQueryTerms`, the sim declaring the facts and answering the answered ones through
+           `QueryEvaluator::factOf` on the drawn candidate); the fact `human_mood` (question 19); `observed` (a
+           member's memory stamping him at `VisionSystem::lastPassAt`); `any_need_urgent`; `<ends hours>` (from when
+           the chain starts) and `<ends when>` (asked of the colonist alone at each decision; naming `target` is a load
+           error), an episode they end taking his task from its chain with no relief (`runsAnOrderOrEpisodeNotHeld`);
+           and "Ramp: any", both ramp attributes left out (question 11). The load check of the facts on `target`
+           (`queries::targetFactErrors`): a fact applied to anything but `target`, and a fact only a human answers
+           (`FactSpec::humansOnly`) when no `<from>` row of the target query draws movers, are load errors; a query
+           with some such rows loads, the fact reading Unknown on any other candidate. Facts nothing answers stay
+           unanswered wherever applied. `{target}` in the label is stage 3's, with the badge.
+           Rule (2026-12-05, the coordinator's, the owner may overrule): a pick a non-interruptable action holds off
+           waits no longer than `<Start withinGameHours="1">` in `<Episodes>` after the pick, since an action may last
+           hours (a sleep) while orders and direct control are refused; past it the episode is over, with no relief,
+           and the cooldown starts.
            Shipped numbers: the roll's line 45, span 40, exponent 2, and 30% cap, the 10-point limit on the shift, the
            relief table, and the affinity's start 1.0, rise 0.15, and cap 3.0 are the design's; the 4-hour cooldown
            (question 3), Sanity's slide from +10 at 0 to -10 at 20 and Volatile's +5 (question 4), and the 0.01 a game
@@ -1482,7 +1498,8 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            on the owner's words (question 20). Under direct control the roll records his mood and drifts his affinities,
            and rolls nothing (question 21); the last picked behavior holds its affinity (question 24). An episode
            offered and beaten by a higher rung before it starts is over, as one taken over after it starts; one a
-           non-interruptable action on a lower rung holds off waits for that action. The colonist card reads the
+           non-interruptable action on a lower rung holds off waits for that action, for at most the hour of (b). The
+           colonist card reads the
            behavior's label during an episode; the badge, the marker, and `{target}` in the label are stage 3's.
            Nothing is serialized: the game has no save.
         3. The five real behaviors and what the player sees (behavior change): their entries and thought types, the task
@@ -1504,6 +1521,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
           outranks an order and work and yields to a critical need, and one left is over; relief only on a finished
           chain, ending the `bottled_up` stack; affinity up at the pick and drifting; the same seed rolls the same
           episodes, and the wander draws are unchanged by an episode; orders and direct control refused during one.
+        - Stage 2 (b): the ramp left out full at every mood; `count_of` in a weight and an affinity row; `human_mood` and
+          `distance` of the drawn target in a weight and a requirement; an episode ended by its hours and by an
+          `<ends when>` on `any_need_urgent`, with no relief; a pick held off past its hour is over and one inside it
+          waits; `observed` and `any_need_urgent` as terms; the facts and `count_of` through the seam and Unknown with
+          none; the load errors of the `<ends>` rows, the ramp, an end naming target, and the facts on `target`.
         - Stages 3 and 4: one flow test per behavior that runs its chain, and scenario 18's episode steps.
       - Open questions for the owner, each with the options and the builder's recommendation first:
         1. How a mod names a query in `count_of` (and a behavior in `affinity`): the full id, `count_of(human/liked_colonist_near)`,
@@ -1580,7 +1602,7 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             recorded and his affinities drift); the alternative is an episode that takes him from the player.
         22. Mood's text and the settled forms: its Conditions list names `holds_in_a_row`, its Data example writes
             `<relief amount="medium"/>` with no thought, and it says five name sets close and that behaviors and mood causes
-            are open, where `in_a_row(behavior)` (question 6), `<relief amount thought>` (question 7), and seven owned sets
+            are open, where `in_a_row(behavior)` (question 6), `<relief amount thought>` (question 7), and eight owned sets
             filled by the engine are built. Mood's edit is the owner's.
         23. A nudge at creation drifts back to 1.0 as the design words it ("the others drift slowly back toward 1.0"), so a
             personality nudge fades within about two game days at the drift rate of question 5. The alternative is drift
@@ -1588,8 +1610,15 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         24. Which affinities drift. Rule (2026-12-05, the coordinator's, the owner may overrule): the behavior most recently
             picked holds its affinity; every other drifts back toward the start.
 
-        Questions 3, 4, 5, 12 to 18, and 20 to 24 stay open for the owner. For stage 2: a term applied to a target whose kind cannot
-        answer it (a fact of things on a human, say) reads Unknown silently; stage 2 decides whether the load can catch it.
+        Questions 3, 4, 5, 12 to 18, and 20 to 26 stay open for the owner. A fact applied to a target whose kind cannot
+        answer it is caught at load as stage 2 (b) says.
+        25. An episode its own `<ends hours>` or `<ends when>` ends: built as no relief, the rule that relief comes only
+            from a chain run to its last step. Recommended: relief as a finished chain gives, since it ran its course
+            (Dawdle's "mood recovers", Wander off alone's "3 h"); one a critical need or a higher rung takes stays
+            without it (question 18).
+        26. A pick that waits past its hour behind a sleep or another action that cannot be interrupted: built as over,
+            with the cooldown started (the coordinator's rule in stage 2 (b)). The alternative is the episode staying
+            picked and starting when the action ends, orders and direct control refused the whole time.
 
 ### Phase 7
 

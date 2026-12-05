@@ -354,6 +354,13 @@ namespace queries {
 		/// nothing here (the loader refuses them in a counted query).
 		[[nodiscard]] QueryCount count(const QueryRequest& request, const QueryWorld& world);
 
+		/// Fact `fact` (its index in kFactSpecs) of `candidate`, which `request`'s query drew, as the query weighs it: what a
+		/// condition reads as a term on the drawn target (`distance(target)`). None for a fact nothing answers, a fact only a
+		/// human candidate answers (FactSpec::humansOnly) of any other, and the mood of a human with none. Costs one
+		/// evaluation's setup and the fact; nothing is walked, and the scratch a result's span reads is cleared.
+		[[nodiscard]] std::optional<double>
+		factOf(const QueryRequest& request, const QueryWorld& world, const QueryCandidate& candidate, uint16_t fact);
+
 		/// Whether `query` reads the colony's storage containers (a `<from container>` row, or `colony_stock`), so a caller lists them only
 		/// for a query that does.
 		[[nodiscard]] bool readsStorageContainers(assets::EntryHandle<assets::QueryEntry> query) const;

@@ -56,7 +56,7 @@ namespace assets {
 		std::string_view tuning;
 	};
 
-	inline constexpr std::array<FactDeclaration, 27> kFacts = {{
+	inline constexpr std::array<FactDeclaration, 28> kFacts = {{
 		{.name = "distance", .takesArgument = false, .tuning = {}},
 		{.name = "held", .takesArgument = false, .tuning = {}},
 		{.name = "on_shore", .takesArgument = false, .tuning = "within"},
@@ -76,6 +76,7 @@ namespace assets {
 		{.name = "comfort", .takesArgument = false, .tuning = {}},
 		{.name = "opinion", .takesArgument = false, .tuning = {}},
 		{.name = "mood_source", .takesArgument = false, .tuning = {}},
+		{.name = "human_mood", .takesArgument = false, .tuning = {}},
 		{.name = "owner_opinion", .takesArgument = false, .tuning = {}},
 		{.name = "has_owner", .takesArgument = false, .tuning = {}},
 		{.name = "owned_by_self", .takesArgument = false, .tuning = {}},
@@ -411,9 +412,15 @@ namespace assets {
 		float		add = 0.0F;
 	};
 
+	/// A low-mood behavior's ramp: 0 above `start`, full at or below `full`, linear between.
+	struct LowMoodRamp {
+		float start = 0.0F;
+		float full = 0.0F;
+	};
+
 	struct LowMoodEntry {
-		float									  rampStart = 0.0F;
-		float									  rampFull = 0.0F;
+		/// None, both ramp attributes left out: full at every mood (mood.md's "Ramp: any").
+		std::optional<LowMoodRamp>				  ramp;
 		float									  base = 0.0F;
 		std::optional<EntryReference<QueryEntry>> target;
 		std::vector<WeightRow>					  weights;
@@ -421,7 +428,11 @@ namespace assets {
 		std::vector<std::string>   requirements;
 		EntryReference<ChainEntry> effect;
 		/// `<ends after="task">`: the run ends with its chain.
-		bool   endsAfterTask = false;
+		bool endsAfterTask = false;
+		/// `<ends hours>`: the run ends this many game hours after its chain starts.
+		std::optional<float> endsHours;
+		/// The `<ends when>` rows, each a condition as written, asked at each of the colonist's decisions.
+		std::vector<std::string> endsWhen;
 		Relief relief = Relief::None;
 		/// The thought type a finished run's relief is given as, its size and hours the relief table's; empty for none.
 		std::string reliefThought;

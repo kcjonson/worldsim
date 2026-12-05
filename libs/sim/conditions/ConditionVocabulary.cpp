@@ -363,7 +363,7 @@ namespace conditions {
 			case NodeKind::Self:
 				return TermValue::fromTarget(context.colonist);
 			case NodeKind::BoundTarget:
-				return TermValue::fromTarget(context.target);
+				return context.targetDrawn ? TermValue::fromDrawnTarget(context.target) : TermValue::fromTarget(context.target);
 			case NodeKind::Term: {
 				const Term& term = terms[current.term];
 				if (!term.provider) {

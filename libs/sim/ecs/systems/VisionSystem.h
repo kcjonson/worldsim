@@ -105,6 +105,10 @@ class VisionSystem : public ISystem {
 	void setUpdateInterval(uint32_t frames) { m_updateInterval = frames; }
 	[[nodiscard]] uint32_t updateInterval() const { return m_updateInterval; }
 
+	/// The game time (TimeSystem::simulationSeconds) of the last pass, which stamps every mover it saw with it: a sighting
+	/// stamped then is one an observer's sight holds now. None before the first pass, and in a world with no clock.
+	[[nodiscard]] std::optional<double> lastPassAt() const { return m_lastPassAt; }
+
 	/// Set the placement executor and processed chunks for entity queries
 	/// Must be called before update() can function
 	void setPlacementData(
@@ -316,6 +320,8 @@ class VisionSystem : public ISystem {
 
 	// The game time movers seen this pass are stamped with, read from the clock at the first such sighting.
 	std::optional<double> m_sightingTime;
+	// The game time of the last pass; none before the first.
+	std::optional<double> m_lastPassAt;
 
 	// The forest clip's failure is logged once.
 	bool clipFailureLogged = false;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MoodTerms.h"
+#include "QueryTerms.h"
 
 #include <assets/ConditionConfig.h>
 #include <assets/Entries.h>
@@ -23,10 +24,14 @@ namespace conditions {
 		std::span<const std::string> thoughtTypeIds;
 		/// The library's low-mood behaviors, which affinity and in_a_row take.
 		std::span<const NamedBehavior> lowMoodBehaviors;
+		/// The library's query ids, by index, which count_of takes.
+		std::span<const std::string> queryIds;
+		/// The query facts, each a term on `target`.
+		std::span<const FactTerm> facts;
 	};
 
 	/// Build the vocabulary the sim answers: declare `config`, provide every term the sim has (colonist, mood, nearby,
-	/// and time terms, with trait names from `traits` and the owned names in `names`), and freeze it. Returns every
+	/// query, and time terms, with trait names from `traits` and the owned names in `names`), and freeze it. Returns every
 	/// refusal; empty means it is ready to parse.
 	[[nodiscard]] std::vector<std::string>
 	buildSimVocabulary(ConditionVocabulary& vocabulary, const assets::ConditionConfig& config, const assets::TraitRegistry& traits, const SimNames& names);

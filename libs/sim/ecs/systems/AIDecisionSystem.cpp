@@ -643,7 +643,8 @@ namespace ecs {
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
 				// offered) keeps its task against every option on a lower rung, and yields to its own rung or a higher
 				// one. One whose route failed is a fresh pick, as is one whose item has nowhere to stand, an order's
-				// whose order he no longer holds (a new order ends the old one's claim on him), work its guards
+				// whose order he no longer holds (a new order ends the old one's claim on him), an episode's whose episode
+				// ended by its own <ends>, work its guards
 				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker
 				// stands off its site, or whose site is gone, and work whose root goal is gone: no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
@@ -656,7 +657,7 @@ namespace ecs {
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
 				const bool unofferedChainHolds =
 					!leftColonyWork && !rootGone && !crafts && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
-					!runsAnOrderNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
+					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
 				if (unofferedChainHolds) {
@@ -751,9 +752,9 @@ namespace ecs {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate
-					} else if (newTier > currentTier && !servesNowhereToStand(*world, task) && !runsAnOrderNotHeld(entity, task)) {
+					} else if (newTier > currentTier && !servesNowhereToStand(*world, task) && !runsAnOrderOrEpisodeNotHeld(entity, task)) {
 						// A lower-tier challenger never preempts in-progress work, unless that work's item has
-						// nowhere to stand, or it is an order he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
+						// nowhere to stand, or it is an order or an episode he no longer holds. (A higher tier always interrupts; a same-tier winner already beat the
 						// hysteresis margin at selection, so it is honored.)
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // Reset timer, we did evaluate

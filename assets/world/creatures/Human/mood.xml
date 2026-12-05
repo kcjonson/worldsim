@@ -30,6 +30,8 @@
     <Roll below="45" span="40" exponent="2" maxChance="0.3"/>
     <!-- From the end of an episode to the next roll. -->
     <Cooldown gameHours="4"/>
+    <!-- A picked episode an action that cannot be interrupted holds off is over if it has not started by then. -->
+    <Start withinGameHours="1"/>
     <!-- Each row slides the curve up (more episodes) by its points; the sum is held within most either way. An
          <Attribute> row gives (level - at) x pointsPerLevel points; a <Trait> row its points when he has the trait. -->
     <Shift most="10">

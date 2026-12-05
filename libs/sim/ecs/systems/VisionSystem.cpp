@@ -240,6 +240,10 @@ namespace ecs {
 		}
 		m_frameCounter = 0;
 		m_sightingTime.reset();
+		// A world with no clock stamps no sighting, so it has no pass time either.
+		if (const auto* time = world->tryGetSystem<TimeSystem>()) {
+			m_lastPassAt = time->simulationSeconds();
+		}
 
 		// The kind thresholds go to both indices first: the wall index rebuilds when its threshold
 		// moved, the placed index re-decides its kinds.

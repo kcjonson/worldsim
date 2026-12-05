@@ -15,8 +15,10 @@
                                   "kind", the trait files (creatures/Human/traits.xml) fill "trait", the sim
                                   fills "need" and "attribute", the behavior library's chain
                                   ids and <TaskGroup> fill "task", its low-mood behaviors' full ids
-                                  fill "behavior", and its need ids with the thought type ids fill
-                                  "mood_cause".
+                                  fill "behavior", its queries' full ids fill "query", and its need
+                                  ids with the thought type ids fill "mood_cause".
+  Every query fact is also a term of its name taking a target (distance(target)), declared by the
+  sim; a fact these files declare keeps their declaration.
   <TaskGroup name>tasks</TaskGroup>  a name current_task() takes for several chains.
   <Night start end/>              the hours is_night is true.
 
@@ -47,8 +49,12 @@
   <Term name="in_room" result="Truth"/>
   <Term name="room_occupants" result="Number"/>
   <Term name="unexplored_in_sight" result="Truth"/>
+  <!-- The candidates that survive a query's exclusions, the query named by its full id. -->
+  <Term name="count_of" result="Number">
+    <Parameter type="Symbol" symbols="query"/>
+  </Term>
 
-  <!-- Observation -->
+  <!-- Observation: another colony member's last look held this one. -->
   <Term name="observed" result="Truth"/>
 
   <!-- Ownership -->
@@ -85,6 +91,8 @@
   <Term name="seeking" result="Truth">
     <Parameter type="Symbol" symbols="need"/>
   </Term>
+  <!-- True while any need is below its urgent level. -->
+  <Term name="any_need_urgent" result="Truth"/>
   <Term name="attribute" result="Number">
     <Parameter type="Symbol" symbols="attribute"/>
   </Term>

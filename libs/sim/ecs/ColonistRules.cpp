@@ -1,6 +1,7 @@
 #include "ColonistRules.h"
 
 #include <conditions/SimTerms.h>
+#include <queries/Facts.h>
 
 #include <assets/AttributeConfig.h>
 #include <assets/ConditionConfig.h>
@@ -91,6 +92,14 @@ namespace ecs {
 		return ids;
 	}
 
+	std::vector<std::string> queryIdsOf(const assets::EntryLibrary& library) {
+		std::vector<std::string> ids;
+		for (const assets::QueryEntry& query : library.queries) {
+			ids.push_back(query.id);
+		}
+		return ids;
+	}
+
 	std::vector<std::string> checkEpisodeNames(const assets::MoodEpisodes& episodes, const ColonistRules& rules) {
 		std::vector<std::string> errors;
 		const std::string		 where = "[creatures] mood.xml: <Episodes> ";
@@ -143,8 +152,15 @@ namespace ecs {
 		}
 		const std::vector<std::string>				  chainIds = chainIdsOf(library);
 		const std::vector<conditions::NamedBehavior> lowMoodBehaviors = conditions::lowMoodBehaviorsOf(library);
+		const std::vector<std::string>				  queryIds = queryIdsOf(library);
+		const std::vector<conditions::FactTerm>		  facts = queries::factTerms();
 		const conditions::SimNames					  names{
-							 .chainIds = chainIds, .needIds = library.needIds, .thoughtTypeIds = thoughtTypeIds, .lowMoodBehaviors = lowMoodBehaviors
+							 .chainIds = chainIds,
+							 .needIds = library.needIds,
+							 .thoughtTypeIds = thoughtTypeIds,
+							 .lowMoodBehaviors = lowMoodBehaviors,
+							 .queryIds = queryIds,
+							 .facts = facts,
 		 };
 		addErrors(load.errors, "conditions", loadConditionVocabulary(*load.rules.vocabulary, load.rules.kinds, configRoot / "conditions", traits, names));
 		if (!load.errors.empty()) {

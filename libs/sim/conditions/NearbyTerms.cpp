@@ -8,6 +8,7 @@
 #include <ecs/components/Memory.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/TimeSystem.h>
+#include <ecs/systems/VisionSystem.h>
 
 #include <assets/AssetRegistry.h>
 #include <assets/MemoryConfig.h>
@@ -150,6 +151,31 @@ namespace conditions {
 			});
 		if (countRefused.has_value()) {
 			errors.push_back(*countRefused);
+		}
+
+		// Another colony member's last look held him: some member's memory has him stamped at vision's last pass. One
+		// lookup a member, asked only by a condition that names it; Unknown before vision's first pass.
+		const auto observedRefused = vocabulary.provide("observed", ValueType::Truth, {}, [](const TermCall& call) {
+			const ecs::World&			world = call.context.world;
+			const auto*					vision = world.tryGetSystem<ecs::VisionSystem>();
+			const std::optional<double> lastPass = vision != nullptr ? vision->lastPassAt() : std::nullopt;
+			if (!lastPass.has_value()) {
+				return TermValue::unknown();
+			}
+			const ecs::EntityID watched = call.context.colonist;
+			bool				observed = false;
+			world.visitEach<ecs::ColonyMember>([&](ecs::EntityID member, const ecs::ColonyMember&) {
+				const auto* memory = member != watched ? world.getComponent<ecs::Memory>(member) : nullptr;
+				if (memory != nullptr) {
+					const auto sighting = memory->knownDynamicEntities.find(watched);
+					observed = sighting != memory->knownDynamicEntities.end() && sighting->second.lastSeenAt >= *lastPass;
+				}
+				return !observed;
+			});
+			return TermValue::fromTruth(observed);
+		});
+		if (observedRefused.has_value()) {
+			errors.push_back(*observedRefused);
 		}
 	}
 

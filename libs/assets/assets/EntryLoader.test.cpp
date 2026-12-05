@@ -265,6 +265,8 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <requires when="count_of(own_bed) &lt; 1"/>
     <effect chain="soil_bed"/>
     <ends after="task"/>
+    <ends hours="6"/>
+    <ends when="mood &gt; 40"/>
     <relief amount="medium" thought="soiled_a_bed"/>
     <affinity when="attribute(civility) &lt; 6" add="0.5"/>
   </lowMood>
@@ -280,6 +282,11 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
     <think thought="soiled_a_bed" to="self"/>
   </chain>
 </behavior>)xml");
+	// Both ramp attributes left out: full at every mood.
+	write("config/behaviors/human/hold_it_together.xml", R"(<behavior id="hold_it_together" label="Holding it together">
+  <lowMood base="30"><effect chain="hold"/><ends after="task"/><relief amount="none"/></lowMood>
+  <chain id="hold"><think thought="bottled_up" to="self"/></chain>
+</behavior>)");
 	// The step and effect forms the spec's human behaviors leave out.
 	write("config/behaviors/human/tinkering.xml", R"(<behavior id="tinkering">
   <idle chain="tinker_about"/>
@@ -305,7 +312,7 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_TRUE(loaded.warnings.empty()) << ::testing::PrintToString(loaded.warnings);
 	const EntryLibrary& library = loaded.library;
 
-	EXPECT_EQ(library.behaviors.size(), 8U);
+	EXPECT_EQ(library.behaviors.size(), 9U);
 	ASSERT_TRUE(library.findBehavior("human/eating").valid()) << "a behavior's id is its path under behaviors/";
 	ASSERT_TRUE(library.findChain("human/fetch_food").valid());
 	const ChainEntry& fetch = library.chains[library.findChain("human/fetch_food").index];
@@ -361,6 +368,14 @@ TEST_F(BehaviorLoaderTest, TheSpecsHumanBehaviorsLoadWithEveryReferenceResolved)
 	EXPECT_EQ(soil.lowMood->relief, Relief::Medium);
 	EXPECT_EQ(soil.lowMood->reliefThought, "soiled_a_bed");
 	EXPECT_TRUE(soil.lowMood->endsAfterTask);
+	EXPECT_EQ(soil.lowMood->endsHours, 6.0F);
+	EXPECT_EQ(soil.lowMood->endsWhen, std::vector<std::string>{"mood > 40"});
+	ASSERT_TRUE(soil.lowMood->ramp.has_value());
+	EXPECT_FLOAT_EQ(soil.lowMood->ramp->start, 25.0F);
+	EXPECT_FLOAT_EQ(soil.lowMood->ramp->full, 15.0F);
+	const BehaviorEntry& hold = library.behaviors[library.findBehavior("human/hold_it_together").index];
+	ASSERT_TRUE(hold.lowMood.has_value());
+	EXPECT_FALSE(hold.lowMood->ramp.has_value()) << "no ramp: full at every mood";
 	ASSERT_EQ(soil.lowMood->weights.size(), 2U);
 	EXPECT_EQ(soil.lowMood->weights[1].per, "in_a_row(human/soil_bed)");
 	ASSERT_EQ(soil.lowMood->affinities.size(), 1U);
@@ -589,6 +604,19 @@ TEST_F(BehaviorLoaderTest, EachEntryMistakeIsOneErrorNamingTheEntryElementAndAtt
 		{R"(<lowMood rampStart="25" rampFull="30" base="4"><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" +
 			 lowMood,
 		 "<behavior id=\"sample\"> <lowMood> rampFull must be below rampStart (25), got \"30\""},
+		{R"(<lowMood rampStart="25" base="4"><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" + lowMood,
+		 "<behavior id=\"sample\"> <lowMood> gives rampStart without rampFull; give both, or leave both out for a ramp full at every mood"},
+		// Each <ends> row is one end: the chain's, a time cap, or a condition.
+		{R"(<lowMood rampStart="25" rampFull="15" base="4"><effect chain="c"/><ends/><relief amount="none"/></lowMood>)" + lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 1 <ends> gives none of after, hours, and when; give exactly one"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4"><effect chain="c"/><ends after="task" hours="6"/><relief amount="none"/></lowMood>)" +
+			 lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 1 <ends> gives more than one of after, hours, and when; give exactly one"},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4"><effect chain="c"/><ends hours="0"/><relief amount="none"/></lowMood>)" + lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 1 <ends> hours must be a number above 0, got \"0\""},
+		{R"(<lowMood rampStart="25" rampFull="15" base="4"><effect chain="c"/><ends hours="6"/><ends hours="3"/><relief amount="none"/></lowMood>)" +
+			 lowMood,
+		 "<behavior id=\"sample\"> <lowMood> row 2 <ends> hours is given twice; a run has one time cap"},
 		{R"(<lowMood rampStart="25" rampFull="15" base="4"><target query="q"/><target query="q"/><effect chain="c"/><ends after="task"/><relief amount="none"/></lowMood>)" +
 			 lowMood,
 		 "<behavior id=\"sample\"> <lowMood> has 2 <target> rows; it takes at most one"},

@@ -3,14 +3,23 @@
 // The facts a query weighs: each one's scope, its range, and whether the sim answers it. Indexed like
 // assets::kFacts, the names the loaders accept. See /docs/technical/queries-and-chains.md (Facts).
 
+#include <conditions/QueryTerms.h>
+
+#include <assets/ConditionConfig.h>
 #include <assets/Entries.h>
 
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace conditions {
+	class ConditionVocabulary;
+	class RowConditions;
+} // namespace conditions
 
 namespace queries {
 
@@ -26,6 +35,9 @@ namespace queries {
 		/// False for a fact whose input no system holds: a `weigh` row on it reads 0 for every candidate, an
 		/// `exclude` or `prefer` row on it makes the query answer FactNotAnswered, and the load logs each row.
 		bool answered;
+		/// A fact about a human candidate (a mover): a query row reads 0 on any other candidate, and the fact as a term on
+		/// `target` reads Unknown there.
+		bool humansOnly = false;
 	};
 
 	inline constexpr float kUnbounded = std::numeric_limits<float>::infinity();
@@ -48,8 +60,9 @@ namespace queries {
 		{.name = "maker_opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false},
 		{.name = "fits_meal_time", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
 		{.name = "comfort", .scope = FactScope::Definition, .low = 0.0F, .high = 1.0F, .answered = false},
-		{.name = "opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false},
-		{.name = "mood_source", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = true},
+		{.name = "opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false, .humansOnly = true},
+		{.name = "mood_source", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = true, .humansOnly = true},
+		{.name = "human_mood", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = true, .humansOnly = true},
 		{.name = "owner_opinion", .scope = FactScope::Item, .low = -1.0F, .high = 1.0F, .answered = false},
 		{.name = "has_owner", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false},
 		{.name = "owned_by_self", .scope = FactScope::Item, .low = 0.0F, .high = 1.0F, .answered = false},
@@ -81,6 +94,7 @@ namespace queries {
 		inline constexpr uint16_t kBelowDestination = factIndex("below_destination");
 		inline constexpr uint16_t kQuality = factIndex("quality");
 		inline constexpr uint16_t kMoodSource = factIndex("mood_source");
+		inline constexpr uint16_t kHumanMood = factIndex("human_mood");
 		inline constexpr uint16_t kColonyStock = factIndex("colony_stock");
 		inline constexpr uint16_t kDestinationDistance = factIndex("destination_distance");
 	} // namespace fact
@@ -94,5 +108,21 @@ namespace queries {
 	/// One line per query row in `library` that reads a fact nothing answers, naming the file, the query,
 	/// the row, and the fact, for the load to log once.
 	[[nodiscard]] std::vector<std::string> unansweredFactUses(const assets::EntryLibrary& library);
+
+	/// Every fact as the condition vocabulary names it, each a term on `target` (conditions::provideQueryTerms).
+	[[nodiscard]] std::vector<conditions::FactTerm> factTerms();
+
+	/// The load's check of the facts a `<lowMood>`'s weight and requirement rows read of its drawn target, one error each
+	/// naming the file, the behavior, and the row: an answered fact applied to anything but `target` (a fact is of a
+	/// candidate of the behavior's target query), and a fact only a human candidate answers (FactSpec::humansOnly) when no
+	/// `<from>` row of the target query draws movers. A target query with some rows that draw movers loads, and the fact reads
+	/// Unknown on any other target it draws. `kinds` are the condition vocabulary's `<Kind>` declarations, which `<from kind>`
+	/// rows name; `rowConditions` and `vocabulary` are what compiled `library`'s rows.
+	[[nodiscard]] std::vector<std::string> targetFactErrors(
+		const assets::EntryLibrary&				  library,
+		const conditions::RowConditions&		  rowConditions,
+		const conditions::ConditionVocabulary&	  vocabulary,
+		std::span<const assets::ConditionKindDef> kinds
+	);
 
 } // namespace queries

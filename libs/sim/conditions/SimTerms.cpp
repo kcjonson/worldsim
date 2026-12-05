@@ -15,6 +15,7 @@ namespace conditions {
 		provideColonistTerms(vocabulary, config, traits, names.chainIds, names.needIds, errors);
 		provideMoodTerms(vocabulary, names.needIds, names.thoughtTypeIds, names.lowMoodBehaviors, errors);
 		provideNearbyTerms(vocabulary, config, errors);
+		provideQueryTerms(vocabulary, names.queryIds, names.facts, errors);
 		provideTimeTerms(vocabulary, config, errors);
 		vocabulary.freeze();
 		return errors;

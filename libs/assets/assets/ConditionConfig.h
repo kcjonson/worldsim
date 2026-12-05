@@ -43,8 +43,9 @@ namespace assets {
 	inline constexpr std::string_view kAttributeSymbols = "attribute";
 	inline constexpr std::string_view kBehaviorSymbols = "behavior";
 	inline constexpr std::string_view kMoodCauseSymbols = "mood_cause";
+	inline constexpr std::string_view kQuerySymbols = "query";
 
-	inline constexpr std::array<OwnedSymbolSet, 7> kOwnedSymbolSets = {{
+	inline constexpr std::array<OwnedSymbolSet, 8> kOwnedSymbolSets = {{
 		{.name = kKindSymbols, .owner = "the <Kind> declarations"},
 		{.name = kTraitSymbols, .owner = "the trait definitions (creatures/Human/traits.xml)"},
 		{.name = kNeedSymbols, .owner = "every need id the behavior library loaded"},
@@ -52,6 +53,7 @@ namespace assets {
 		{.name = kTaskSymbols, .owner = "the sim's task types and the <TaskGroup> declarations"},
 		{.name = kBehaviorSymbols, .owner = "the low-mood behaviors the behavior library loaded, by their full ids"},
 		{.name = kMoodCauseSymbols, .owner = "every need id the behavior library loaded and every thought type id"},
+		{.name = kQuerySymbols, .owner = "the queries the behavior library loaded, by their full ids"},
 	}};
 
 	/// What a term or an argument is. A Symbol is a name from a declared set (a kind, a need); a Target

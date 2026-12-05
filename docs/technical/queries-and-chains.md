@@ -943,7 +943,9 @@ The values a fact reads from tuning are in `assets/config/facts/`, never in C++:
 ```
 
 Every fact is also a condition term of the same name taking a target (`built_by_self(target)`), so a
-low-mood behavior's roll multiplier can read what its query weighed.
+low-mood behavior's roll multiplier can read what its query weighed. The sim declares these terms; a fact
+the conditions files declare keeps their declaration, and one the sim answers must be declared there as a
+Number of one target, else the load refuses it. [Low-mood behaviors](#low-mood-behaviors) says what they read.
 
 | Fact | Scope | Range | Meaning |
 |---|---|---|---|
@@ -966,6 +968,7 @@ low-mood behavior's roll multiplier can read what its query weighed.
 | `comfort` | definition | 0 to 1 | how comfortable a place to sit, sleep, or eat is, the `comfort` of the definition's furniture capability |
 | `opinion` | item | -1 to 1 | for a human candidate, the creature's opinion of them |
 | `mood_source` | item | -1 to 1 | for a human candidate, how much of how the creature feels right now is about them, and which way: the held mood effects whose thought has that human as its subject, as a share of all it holds, below 0 when they have lowered its mood and above 0 when they have lifted it |
+| `human_mood` | item | 0 to 1 | for a human candidate, their mood over its 100 points; 0 in a row for any other candidate or a human with no mood |
 | `owner_opinion` | item | -1 to 1 | the creature's opinion of the thing's owner, 0 when unowned |
 | `has_owner` | item | 0 or 1 | the thing has an owner |
 | `owned_by_self` | item | 0 or 1 | the creature owns it |
@@ -2285,8 +2288,20 @@ chain, in the same behavior:
 A low-mood behavior has one target, picked by its query's weighted draw before the roll; the behavior
 takes part in the roll once, with its weights evaluated against that target. `<requires>` rows are
 rows of the roll, each one test like a `<weight>` row: one that fails sets the behavior's weight to 0.
-A low-mood behavior's own `<ends>` bound the whole run, `after="task"` being the end of its chain; a
-run stops at the first of them.
+Leaving out both `rampStart` and `rampFull` makes a ramp full at every mood (Hold it together's "any");
+giving one without the other is a load error.
+
+A low-mood behavior's own `<ends>` bound the whole run, each row one end, and a run stops at the first:
+
+- `<ends after="task"/>`: the end of its chain, which ends every run whatever its other rows say.
+- `<ends hours="6"/>`: the run ends that many game hours after its chain starts; at most one row, its
+  hours above 0.
+- `<ends when="mood &gt; 40"/>`: a condition asked of the colonist alone at each of his decisions, from
+  the pick on; it names no `target`, a load error. `any_need_urgent`, any need of his below its urgent
+  level, is the engine's term for "an urgent need".
+
+A run that ends by `hours` or `when` takes his task from its chain at that decision, as a critical need
+would, and gives no relief: only a chain that runs to its last step does.
 
 The `low_mood` rung sits directly below critical needs and above the player's orders, because the
 player cannot draft, direct, or order a colonist during an episode. A critical need still interrupts a
@@ -2340,6 +2355,25 @@ to its value; anything else in `per` is a load error. `count_of(query)` counts t
 a query's exclusions, scoring none of them. A condition names a behavior or a query by its full id
 (`in_a_row(human/hold_it_together)`), as `current_task` names a chain.
 
+The terms a low-mood row reads of the query engine:
+
+- `count_of(query)`, for the colonist where he stands. One count walks the remembered things its
+  `<from>` rows read (at most `Memory::kMaxWorldEntities`), with its movers and storage containers, and
+  draws nothing. A query whose exclusion reads a fact nothing answers gives no count: Unknown.
+- A fact as a term, `distance(target)`: the fact of the candidate the behavior's `<target>` drew, as its
+  query weighed it at the draw, one evaluation's setup and the fact. A fact applied to anything but
+  `target` is a load error, since a fact is of a candidate of that query. A fact only a human candidate
+  answers (`mood_source`, `human_mood`) is a load error when no `<from>` row of the target query draws
+  movers (a `<Kind>` mapped to a mover, or the colonist kind), and reads Unknown on any other candidate a
+  query with such a row draws. A fact nothing answers stays unanswered wherever it is applied.
+- `observed`: another colony member saw him at vision's last pass, one lookup a member.
+
+They are answered only by a row that names them, so a behavior with none costs nothing more. The
+conditions code reaches the engine through `conditions::QueryAccess`, which the decision implements with
+its evaluator and hands a `<lowMood>`'s weight, `per`, requirement, affinity, and end rows in their
+context; the queries depend on the conditions (a row's `when`), so the conditions never include them. A
+condition asked with no engine (a thought's line, an idle row) reads `count_of` and the facts Unknown.
+
 The roll and its weights, the episode, relief, and affinity:
 
 - Each colony member with a mood and a low-mood behavior is looked at once a game hour on his own clock,
@@ -2348,7 +2382,7 @@ The roll and its weights, the episode, relief, and affinity:
   picked behavior's toward its start, and, with no episode held, his cooldown over, and the player not
   driving him, rolls at the curve's chance. The numbers are the
   creature's `<Episodes>` in its `mood.xml`: the roll's line, span, exponent, and most chance; the
-  cooldown; the shift rows personality slides the curve by (an attribute's level against a point, a
+  cooldown; the longest a pick waits to start; the shift rows personality slides the curve by (an attribute's level against a point, a
   trait's points), held within a most; the relief sizes and the thought type any relief ends; the
   affinity's start, rise, cap, and drift; and what the player is told when he would take over a colonist
   in an episode.
@@ -2361,7 +2395,9 @@ The roll and its weights, the episode, relief, and affinity:
 - The pick is held on the colonist and offered at each of his decisions on the `low_mood` rung, its chain
   the `<effect>` and its target the drawn one. Orders and direct control are refused while it is held. A
   critical need takes him from it, before it starts or after; an episode left is over, never resumed. One
-  a non-interruptable action holds off waits for that action alone.
+  a non-interruptable action holds off waits for that action alone, and no longer than `<Start
+  withinGameHours>` after the pick (an action may last hours, a sleep, while orders and direct control are
+  refused); past it the episode is over, with no relief.
 - An episode whose chain runs to its last step gives its relief: a timed thought of the `<relief thought>`
   type, sized by the relief table, and it ends every held thought of the type `<Episodes>` names. The
   cooldown starts when an episode ends, however it ends.

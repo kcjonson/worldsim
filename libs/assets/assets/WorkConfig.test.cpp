@@ -237,7 +237,7 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 		return problems;
 	};
 	const std::string roll = "<Roll below=\"45\" span=\"40\" exponent=\"2\" maxChance=\"0.3\"/>";
-	const std::string rest = "<Cooldown gameHours=\"4\"/><Shift most=\"10\"/><Relief ends=\"bottled_up\"><Small mood=\"3\" gameHours=\"6\"/>"
+	const std::string rest = "<Cooldown gameHours=\"4\"/><Start withinGameHours=\"1\"/><Shift most=\"10\"/><Relief ends=\"bottled_up\"><Small mood=\"3\" gameHours=\"6\"/>"
 							 "<Medium mood=\"8\" gameHours=\"12\"/><Large mood=\"15\" gameHours=\"24\"/></Relief>"
 							 "<Affinity start=\"1\" rise=\"0.15\" most=\"3\" driftPerGameHour=\"0.01\"/><Refusal text=\"Not now\"/>";
 	EXPECT_EQ(problemsFor(""), std::vector<std::string>{"<Mood> has 0 <Episodes>; it takes exactly one"});
@@ -252,9 +252,13 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 		problemsFor("<Episodes>" + roll + rest + "<Moods/></Episodes>"), std::vector<std::string>{"<Episodes>: unknown element <Moods>"}
 	);
 	EXPECT_EQ(
-		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"-1\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
+		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"-1\"/>" + rest.substr(rest.find("<Start")) + "</Episodes>"),
 		std::vector<std::string>{"<Cooldown> gameHours must be 0 or more, got \"-1\""}
 	);
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"4\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
+		std::vector<std::string>{"<Episodes> has 0 <Start>; it takes exactly one"}
+	) << "the most a picked episode waits to start";
 	const auto replaced = [&rest](const std::string& from, const std::string& to) {
 		std::string text = rest;
 		text.replace(text.find(from), from.size(), to);
