@@ -487,6 +487,10 @@ private:
 	/// the decision ranks as no leg follows no gathering rule here either.
 	[[nodiscard]] bool gathers(const Task& task);
 
+	/// A start that fails before its task is touched retires the cargo `start` was handed from the claim index, as a chain
+	/// that ends under the handed instance does (endChain), so the goods stay carried for the next carry-in.
+	void retireHanded(EntityID entity, const ChainStart& start) const;
+
 	/// The claims `step` names drop: its use or source share on its target, its slot, and the goods it delivered.
 	void releaseStepClaims(struct Task& task, const assets::DoStep& step) const;
 

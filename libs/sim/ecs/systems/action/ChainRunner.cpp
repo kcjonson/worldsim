@@ -126,6 +126,16 @@ namespace ecs {
 		return time != nullptr ? time->simulationSeconds() : 0.0;
 	}
 
+	void ActionSystem::retireHanded(EntityID entity, const ChainStart& start) const {
+		if (start.handed == nullptr || !chainWiring.appendClaims) {
+			return;
+		}
+		Task emptied;
+		emptied.instanceId = start.handed->instanceId;
+		emptied.claimSeq = start.handed->claimSeq;
+		chainWiring.appendClaims(entity, emptied);
+	}
+
 	ChainRun ActionSystem::startChain(EntityID entity, const ChainStart& start) {
 		auto* task = world->getComponent<Task>(entity);
 		auto* action = world->getComponent<Action>(entity);
@@ -135,6 +145,7 @@ namespace ecs {
 		auto* inventory = world->getComponent<Inventory>(entity);
 		if (task == nullptr || action == nullptr || position == nullptr || needs == nullptr || memory == nullptr || inventory == nullptr) {
 			LOG_ERROR(Engine, "[Chain] Entity %llu lacks what a chain runs on; nothing started", static_cast<unsigned long long>(entity));
+			retireHanded(entity, start);
 			return ChainRun::Failed;
 		}
 		if (chainWiring.library == nullptr || chainWiring.chains == nullptr || chainWiring.evaluator == nullptr || !start.chain.valid() ||
@@ -144,6 +155,7 @@ namespace ecs {
 				"[Chain] Entity %llu: the chain runner is not wired, or the chain named is none of its library's; nothing started",
 				static_cast<unsigned long long>(entity)
 			);
+			retireHanded(entity, start);
 			return ChainRun::Failed;
 		}
 		const ChainActor actor{
@@ -793,6 +805,10 @@ namespace ecs {
 			const uint32_t kept = config != nullptr && itemDef != nullptr ? config->getMinAmountFor(item, itemDef->category) : 0U;
 			const uint32_t held = store != nullptr ? store->getQuantity(item) : 0U;
 			live = store != nullptr ? std::optional<uint32_t>(held > kept ? held - kept : 0U) : std::nullopt;
+			// Work's source storage container with nothing above its minimum is no source, whoever holds it.
+			if (config != nullptr && live == 0U) {
+				return true;
+			}
 		} else if (const EntityID pile = m_loosePiles.find(*world, target.item, target.position); pile != kInvalidEntity) {
 			live = world->getComponent<ResourceStack>(pile)->quantity;
 		}
@@ -1042,8 +1058,8 @@ namespace ecs {
 		const bool		   gathering = goods && gathers(task);
 		const ChainTarget& source = doTarget(task, step);
 		const bool		   cut = gathering && assets::AssetRegistry::Get().hasCapability(source.defNameId, assets::CapabilityType::Harvestable);
-		// A withdraw of the goods from a storage container (a pull) was sized to its source and destination as a gathering's
-		// pickup was, gathering or not.
+		// A withdraw of the goods from a storage container (a pull) is sized to its source and destination at selection, as a
+		// gathering's pickup is, gathering or not.
 		const bool withdraw = goods && source.kind == ChainTarget::Kind::StorageContainer;
 		uint32_t carried = std::min(handed + progress.takenQuantity, need + handed);
 		// A gathering's landed cut commits the goods it holds (what it was handed and what it took, no more than he holds),

@@ -499,9 +499,14 @@ public:
 	/// as a gathering's.
 	[[nodiscard]] bool runsGathering(const Task& task) const;
 
-	/// `task` runs a gathering's chain on its delivery: a carry-in, or past its take of the goods. Kept by a decision, it is
-	/// the delivery he has chosen (Task::deliveryChosen).
-	[[nodiscard]] bool onGatheringDelivery(const Task& task) const;
+	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
+	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen), as a hand-written haul
+	/// past its pickup is.
+	[[nodiscard]] bool onWorkDelivery(const Task& task) const;
+
+	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
+	/// its delivery (onWorkDelivery), as a hand-written haul past its pickup hands its cargo on.
+	[[nodiscard]] bool handsCargoOn(const Task& task) const;
 
 	/// The cargo `offer`, a gathering's cut or pile, takes on from `task` if selected (nextGatheringLeg, or a chain's
 	/// suspended record a cut adopts): what its chain counts as handed (ChainGoal::cargo), so a `have` is met only by goods
@@ -783,6 +788,9 @@ private:
 		/// The acting `do` cuts the option's source: a take whose action works on harvestables (every member's, for a group). A
 		/// definition he holds no tool to cut is no source of it, and with no source he could cut the entry leaves no row.
 		bool cutsSource = false;
+		/// The acting `do` takes its source and does not cut it: it fetches goods (a pile, a storage container), so it is
+		/// offered only for an item that can be carried.
+		bool fetches = false;
 		/// Its source query reads the goal's blockers (`<from goal="blockers"/>`): a running chain whose source no longer
 		/// stands on the goal's footprint, or whose goal is gone, has nothing left to clear.
 		bool clearsBlockers = false;

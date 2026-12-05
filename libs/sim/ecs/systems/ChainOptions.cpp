@@ -681,6 +681,7 @@ namespace ecs {
 				.actingOn = acting.has_value() ? acting->on : std::nullopt,
 				.skill = skill != nullptr && !skill->empty() ? skill : nullptr,
 				.cutsSource = cuts,
+				.fetches = takes && !cuts,
 				.clearsBlockers = readsBlockers,
 				.ranksByTrip = weighsTrip,
 				.bringsGoods = bringsGoodsIn(entries, work.chain.handle),
@@ -1177,16 +1178,22 @@ namespace ecs {
 			   work.index < workChains.size() && workChains[work.index].gatheringLeg.has_value();
 	}
 
-	bool AIDecisionSystem::onGatheringDelivery(const Task& task) const {
-		return runsGathering(task) && (task.chain.goal.carried || task.chain.goodsTaken);
+	bool AIDecisionSystem::onWorkDelivery(const Task& task) const {
+		return task.type == TaskType::Chain && task.chain.active() && task.chain.entryKind == ChainEntryKind::Work && task.chain.goal.item != 0 &&
+			   (task.chain.goal.carried || task.chain.goodsTaken);
+	}
+
+	bool AIDecisionSystem::handsCargoOn(const Task& task) const {
+		return runsGathering(task) || onWorkDelivery(task);
 	}
 
 	uint32_t AIDecisionSystem::gatheringCargo(const ChainOffer& offer, const Task& task) const {
 		const uint64_t root = offer.goal.rootGoalId;
 		const uint32_t item = offer.goal.item;
 		const bool	   cuts = offer.gatheringLeg == GatheringLeg::Cut;
-		// A cut takes on what a gathering's chain carries toward the root; a pile only while he gathers for it (its rank).
-		if (runsGathering(task) && (cuts || (offer.gatheringLeg == GatheringLeg::Pile && gathersFor(task, root, item)))) {
+		// A cut takes on what a gathering's chain, or work on its delivery, carries toward the root; a pile only while he
+		// gathers for it (its rank).
+		if (handsCargoOn(task) && (cuts || (offer.gatheringLeg == GatheringLeg::Pile && gathersFor(task, root, item)))) {
 			return cargoOnClaims(task.claims, root, item);
 		}
 		// A cut takes on a chain's suspended record of the same goods.
@@ -1253,8 +1260,14 @@ namespace ecs {
 					continue;
 				}
 				if (work.sourceCarried || !goal->acceptedDefNameIds.empty()) {
-					for (const uint32_t item : goal->acceptedDefNameIds) {
-						offerWork(decision, workIndex, *goal, *root, item, trace);
+					// A repeated id names the same item once; work that fetches goods fetches only what can be carried.
+					const std::vector<uint32_t>& accepted = goal->acceptedDefNameIds;
+					for (auto item = accepted.begin(); item != accepted.end(); ++item) {
+						if (std::find(accepted.begin(), item, *item) != item ||
+							(resolved.fetches && !m_registry.hasCapability(*item, assets::CapabilityType::Carryable))) {
+							continue;
+						}
+						offerWork(decision, workIndex, *goal, *root, *item, trace);
 					}
 				} else {
 					offerWork(decision, workIndex, *goal, *root, goal->yieldDefNameId, trace);
