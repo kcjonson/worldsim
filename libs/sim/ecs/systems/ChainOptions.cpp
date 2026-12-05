@@ -1427,19 +1427,15 @@ namespace ecs {
 			trace.options.push_back(std::move(option));
 			return;
 		}
-		offerChain(decision, std::move(offer), option, goal.id, trace);
-		// A gathering's pickup with no room to carry what it lifts is shown as no room, with no source, when he knows a pile
-		// of the item; knowing none, its row says there is no source.
+		// So is a gathering's pickup with no room to carry what it lifts, before any pile is visited: no room when he remembers
+		// any of the item, no source when he remembers none.
 		if (picksUp && carryRoom == 0) {
-			EvaluatedOption& row = trace.options.back();
-			if (chainOffers.back().source.resolved() || row.status == OptionStatus::Reserved) {
-				row.status = OptionStatus::NoRoom;
-				row.targetPosition.reset();
-				row.targetDefNameId.reset();
-				row.reservedBy = kInvalidEntity;
-			}
+			option.status = decision.memory.worldEntitiesOfDef(item).empty() ? OptionStatus::NoSource : OptionStatus::NoRoom;
+			fileChainOffer(std::move(offer), option, goal.id);
+			trace.options.push_back(std::move(option));
 			return;
 		}
+		offerChain(decision, std::move(offer), option, goal.id, trace);
 		if (chainOffers.back().noPileFits) {
 			trace.options.pop_back();
 			chainOffers.pop_back();

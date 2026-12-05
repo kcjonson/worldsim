@@ -8,8 +8,12 @@
 #include "../ChainWiring.test.h"
 #include "../../ColonyMembership.h"
 #include "../FootprintRectangle.test.h"
+#include "../MeshBand.test.h"
 #include "../MovementSystem.h"
+#include "../NavigationSystem.h"
+#include "../OpenLand.test.h"
 #include "../PhysicsSystem.h"
+#include "../PlacedNothing.test.h"
 #include "../ShippedPriorityConfig.test.h"
 #include "../ThoughtSystem.h"
 #include "../TimeSystem.h"
@@ -43,11 +47,16 @@
 #include "../ChainClaims.h"
 
 #include <assets/AssetRegistry.h>
+#include <assets/ConstructionRegistry.h>
 #include <assets/RecipeRegistry.h>
+#include <construction/ConstructionWorld.h>
 #include <queries/QueryEvaluator.h>
 
 #include <gtest/gtest.h>
+#include <test-support/RepoRoot.h>
 
+#include <array>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -4631,6 +4640,474 @@ namespace ecs::test {
 		world->update(kTick);
 		EXPECT_EQ(ai->claimIndex().inFlight(high.goal, id("Stick"), {}), 6U) << "the goods counted twice, or not at all";
 		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(high.container)->getQuantity("Stick") >= 6U; }, 60.0F));
+	}
+
+	// --- The gathering and the pull on real ground ---
+
+	namespace {
+
+		/// ChainEntryTest on real ground: a NavigationSystem over open land, wired as GameScene wires it, so a chain's walk
+		/// asks a real route and an option's reach tests read the mesh. A route fails on a ring of built walls its walker
+		/// knows (knownRing): walls split no component, so the option is offered and its route asked, and a colonist who
+		/// does not know them routes through.
+		class ChainEntryMeshTest : public ChainEntryTest {
+		  protected:
+			void SetUp() override {
+				assets::ConstructionRegistry::Get().clear();
+				ASSERT_TRUE(assets::ConstructionRegistry::Get().load((test_support::repoRoot() / "assets" / "config" / "construction").string()));
+				ChainsTest::SetUp();
+				nav = &world->registerSystem<NavigationSystem>();
+				nav->setChunkManager(ecs::testing::openLandChunks());
+				nav->setPlacementData(&placement.executor, &placement.processed);
+				nav->setConstructionWorld(&construction);
+				ai->setNavigationSystem(nav);
+			}
+
+			void TearDown() override {
+				ChainsTest::TearDown();
+				assets::ConstructionRegistry::Get().clear();
+			}
+
+			/// The movers made so far mesh the ground they see; colonists made after this stand on it.
+			void settle() { nav->finishPendingBuilds(); }
+
+			/// Built walls round the square of half side `halfSide` about `centre`, which `colonist` knows and nobody else.
+			std::vector<construction::SegmentId> knownRing(EntityID colonist, glm::vec2 centre, float halfSide) {
+				const auto millimetres = [](float metres) { return static_cast<int64_t>(std::lround(metres * 1000.0F)); };
+				const geometry::Vec2i64				   low{millimetres(centre.x - halfSide), millimetres(centre.y - halfSide)};
+				const geometry::Vec2i64				   high{millimetres(centre.x + halfSide), millimetres(centre.y + halfSide)};
+				const std::array<geometry::Vec2i64, 4> corners{{{high.x, low.y}, high, {low.x, high.y}, low}};
+				std::vector<construction::SegmentId>   ring;
+				geometry::Vec2i64					   from = low;
+				for (const geometry::Vec2i64 to : corners) {
+					const auto commit =
+						construction.commitSegment(from, to, "Wood", "Standard", construction::kInvalidFoundation, construction.version());
+					EXPECT_TRUE(commit.ok());
+					for (const auto segment : commit.createdSegments) {
+						construction.setSegmentState(segment, construction::FoundationState::Built);
+						memory(colonist).rememberSegment(static_cast<std::uint64_t>(segment));
+						ring.push_back(segment);
+					}
+					from = to;
+				}
+				return ring;
+			}
+
+			/// The ring comes down, and `colonist` sees it go.
+			void takeDown(EntityID colonist, const std::vector<construction::SegmentId>& ring) {
+				for (const construction::SegmentId segment : ring) {
+					EXPECT_TRUE(construction.removeSegment(segment));
+					memory(colonist).forgetSegment(static_cast<std::uint64_t>(segment));
+				}
+			}
+
+			[[nodiscard]] bool hasVerdict(EntityID colonist, uint64_t key) { return world->getComponent<SourceReachMemo>(colonist)->hasVerdict(key); }
+
+			/// A route verdict on `key`, as a failed route leaves one, under the mesh and belief `colonist` decides under now.
+			void recordVerdict(EntityID colonist, uint64_t key) {
+				world->getComponent<SourceReachMemo>(colonist)->recordVerdict(
+					key, {.connectivityEpoch = nav->connectivityEpoch(), .beliefVersion = memory(colonist).beliefVersion}, 0
+				);
+			}
+
+			/// Claims the index holds for any task or record of `colonist`.
+			[[nodiscard]] std::size_t claimsHeldBy(EntityID colonist) const {
+				std::size_t count = 0;
+				ai->claimIndex().forEachClaim([&](const Claim&, const ClaimHolder& holder) { count += holder.colonist == colonist ? 1 : 0; });
+				return count;
+			}
+
+			[[nodiscard]] uint32_t carried(EntityID colonist, const char* item) { return ecs::availableQuantity(inventory(colonist), item); }
+
+			// The base TearDown resets the world, whose NavigationSystem reads these, before they go.
+			construction::ConstructionWorld construction;
+			EmptyPlacement					placement;
+			NavigationSystem*				nav = nullptr;
+		};
+
+		/// ChainEntryMeshTest whose colony's goals offer kGatheringWork.
+		class ChainMeshGatheringTest : public ChainEntryMeshTest {
+		  protected:
+			void SetUp() override {
+				gatheringWork = true;
+				ChainEntryMeshTest::SetUp();
+			}
+		};
+
+		/// ChainEntryMeshTest whose colony's goals offer kPullWork.
+		class ChainMeshPullTest : public ChainEntryMeshTest {
+		  protected:
+			void SetUp() override {
+				extraWork = kPullWork;
+				ChainEntryMeshTest::SetUp();
+			}
+		};
+
+	} // namespace
+
+	// A cut whose route fails on walls he knows leaves its bush and holds nothing of it: another colonist, who does not know
+	// the walls, is offered the bush and cuts it, and the stranded colonist does not take it back.
+	TEST_F(ChainMeshGatheringTest, ACutWhoseRouteFailsHoldsNothingAndItsSourceGoesToAnother) {
+		gatheringSite("Stick", 20, {0.0F, 6.0F});
+		const glm::vec2	  bush{3.0F, 0.0F};
+		const EntityID	  stuck = createTester({0.0F, 0.0F});
+		const ChainTarget known = remember(stuck, bush, "StickBush", assets::CapabilityType::Harvestable);
+		knownRing(stuck, bush, 1.5F);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return running(stuck, "cut_and_deliver"); }, 1.0F));
+		const uint64_t instance = task(stuck).instanceId;
+		ASSERT_FALSE(indexedClaims(instance).empty());
+		ASSERT_TRUE(runUntil([&] { return !running(stuck, "cut_and_deliver"); }, 10.0F)) << "his route through the walls he knows never failed";
+		EXPECT_TRUE(hasVerdict(stuck, known.key)) << "the cut was let go for another reason than its route";
+		EXPECT_TRUE(indexedClaims(instance).empty()) << "the failed cut still holds what it never reached";
+
+		const EntityID other = createTester({0.5F, 0.0F});
+		remember(other, bush, "StickBush", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runUntil([&] { return running(other, "cut_and_deliver"); }, 1.0F)) << "the stranded colonist's bush is not offered";
+		EXPECT_EQ(task(other).chain.source.key, known.key);
+		run(1.0F);
+		EXPECT_FALSE(running(stuck, "cut_and_deliver")) << "the stranded colonist took the bush back";
+	}
+
+	// The stranded colonist, nobody else wanting the bush: once the walls are down and he sees it, his route succeeds, his
+	// claims are back, and another colonist sees the bush held by him.
+	TEST_F(ChainMeshGatheringTest, ACutWhoseRouteSucceedsAfterFailingTakesItsClaimsBack) {
+		const Root		  site = gatheringSite("Stick", 20, {0.0F, 6.0F});
+		const glm::vec2	  bush{3.0F, 0.0F};
+		const EntityID	  stuck = createTester({0.0F, 0.0F});
+		const ChainTarget known = remember(stuck, bush, "StickBush", assets::CapabilityType::Harvestable);
+		const std::vector<construction::SegmentId> ring = knownRing(stuck, bush, 1.5F);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return running(stuck, "cut_and_deliver"); }, 1.0F));
+		ASSERT_TRUE(runUntil([&] { return !running(stuck, "cut_and_deliver"); }, 10.0F)) << "his route through the walls he knows never failed";
+		ASSERT_TRUE(hasVerdict(stuck, known.key));
+		ASSERT_EQ(claimsHeldBy(stuck), 0U);
+
+		takeDown(stuck, ring);
+		ASSERT_TRUE(runUntil([&] { return running(stuck, "cut_and_deliver") && task(stuck).navState == NavState::Traveling; }, 2.0F))
+			<< "once the way was open he never routed the cut again";
+		EXPECT_FALSE(indexedClaims(task(stuck).instanceId).empty()) << "a routed cut holds nothing";
+
+		const EntityID other = createTester({0.5F, 0.0F});
+		remember(other, bush, "StickBush", assets::CapabilityType::Harvestable);
+		world->update(kTick);
+		EXPECT_FALSE(running(other, "cut_and_deliver"));
+		const std::vector<EvaluatedOption> cuts = optionsOf(other, "gather_cut", site.goal);
+		ASSERT_EQ(cuts.size(), 1U);
+		EXPECT_EQ(cuts.front().status, OptionStatus::Reserved);
+		EXPECT_EQ(cuts.front().reservedBy, stuck);
+	}
+
+	// Past his pickup, walled off from the storage container by walls he knows: while the failed route stands he holds only
+	// what he carries, and his next decision lets the delivery go, the goods kept and nothing claimed toward the storage
+	// container. Once the walls are down and he sees it, he carries in exactly what it asks.
+	TEST_F(ChainMeshPullTest, APickupWalledOffFromItsStorageContainerLetsTheDeliveryGoAndTakesItUpOnceTheWayOpens) {
+		const glm::vec2	  stockPosition{8.0F, 0.0F};
+		const EntityID	  hauler = createTester({-7.0F, 0.0F});
+		const StorageRoot stock = ruledRoot(hauler, stockPosition, "Stick", 0, StoragePriority::Medium, 3);
+		pileAt(hauler, {-6.0F, 0.0F}, "Stick", 3, 3);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return running(hauler, "haul_from_pile") && carried(hauler, "Stick") == 3U; }, 5.0F));
+		ASSERT_EQ(task(hauler).navState, NavState::Traveling);
+		const auto stocked = [&] { return world->getComponent<Inventory>(stock.container)->getQuantity("Stick"); };
+
+		const std::vector<construction::SegmentId> ring = knownRing(hauler, stockPosition, 2.0F);
+		int										   failedUpdates = 0;
+		for (int tick = 0; tick < 100 && running(hauler, "haul_from_pile"); ++tick) {
+			world->update(kTick);
+			if (!running(hauler, "haul_from_pile") || task(hauler).navState != NavState::CantFindWayTo) {
+				continue;
+			}
+			++failedUpdates;
+			ai->claimIndex().forEachClaim([&](const Claim& claim, const ClaimHolder& holder) {
+				if (holder.colonist == hauler) {
+					EXPECT_TRUE(claim.kind() == ClaimKind::Inbound || claim.kind() == ClaimKind::InFlight);
+					EXPECT_EQ(claim.itemDefNameId(), id("Stick"));
+				}
+			});
+		}
+		ASSERT_FALSE(running(hauler, "haul_from_pile")) << "the route through the known walls never failed";
+		EXPECT_LE(failedUpdates, 1) << "the failed delivery outlived his next decision";
+
+		for (int tick = 0; tick < 50; ++tick) {
+			world->update(kTick);
+			ASSERT_FALSE(running(hauler, "haul_from_pile") || running(hauler, "deliver_carried")) << "tick " << tick;
+			ASSERT_EQ(carried(hauler, "Stick"), 3U) << "tick " << tick;
+			ASSERT_EQ(claimsHeldBy(hauler), 0U) << "tick " << tick;
+			ASSERT_EQ(ai->claimIndex().inFlight(stock.goal, id("Stick"), {}), 0U) << "tick " << tick;
+		}
+
+		takeDown(hauler, ring);
+		ASSERT_TRUE(runUntil([&] { return running(hauler, "deliver_carried"); }, 5.0F)) << "once the way was open he never took the delivery up";
+		ASSERT_TRUE(runUntil([&] { return stocked() >= 3U; }, 30.0F)) << "he never delivered once the walls were down";
+		run(1.0F);
+		EXPECT_EQ(stocked(), 3U);
+		EXPECT_EQ(carried(hauler, "Stick"), 0U);
+	}
+
+	// Gathering, his route to the next tree fails on walls he knows. His carry-in takes the goods he has on under the
+	// gathering's instance, claimed as they were (not the uncut yield); the tree is free, another colonist cuts it, and the
+	// storage container gets all it asks with nothing dropped.
+	TEST_F(ChainMeshPullTest, ARouteFailureMidGatheringCarriesInWhatHeHasAndFreesTheTree) {
+		const glm::vec2	  next{6.0F, 0.0F};
+		const EntityID	  stuck = createTester({0.0F, 0.0F});
+		const StorageRoot stock = ruledRoot(stuck, {0.0F, 12.0F}, "Stick", 0, StoragePriority::Medium, 6);
+		remember(stuck, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		const ChainTarget nextTree = remember(stuck, next, "StickTree", assets::CapabilityType::Harvestable);
+		knownRing(stuck, next, 1.5F);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return running(stuck, "cut_and_deliver") && task(stuck).chain.source.key == nextTree.key; }, 10.0F))
+			<< "the first cut never landed and handed its goods to the next";
+		const uint64_t gathering = task(stuck).instanceId;
+		ASSERT_TRUE(runUntil([&] { return running(stuck, "deliver_carried"); }, 10.0F)) << "his route through the walls he knows never failed";
+		EXPECT_TRUE(hasVerdict(stuck, nextTree.key));
+		EXPECT_EQ(task(stuck).instanceId, gathering) << "the carry-in did not take the goods on under the gathering's instance";
+		EXPECT_EQ(ai->claimIndex().inFlight(stock.goal, id("Stick"), {}), 3U) << "what he carries, not the uncut yield";
+		EXPECT_EQ(ai->claimIndex().inboundItems(stock.container, id("Stick"), {}), 3U);
+
+		const EntityID other = createTester({5.0F, 0.0F});
+		remember(other, next, "StickTree", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runUntil([&] { return running(other, "cut_and_deliver"); }, 1.0F)) << "the tree he could not reach is not offered";
+		EXPECT_EQ(task(other).chain.source.key, nextTree.key);
+		const auto stocked = [&] { return world->getComponent<Inventory>(stock.container)->getQuantity("Stick"); };
+		ASSERT_TRUE(runUntil([&] { return stocked() >= 6U && carried(stuck, "Stick") + carried(other, "Stick") == 0U; }, 60.0F))
+			<< "stocked " << stocked();
+		EXPECT_EQ(stocked(), 6U);
+		EXPECT_TRUE(dropped.empty());
+	}
+
+	// Two piles beside him whose site, 3 km off on ground no mover has meshed, is not connected to him: the pile option reads
+	// NoSource, no route is asked for the site, and he goes on deciding.
+	TEST_F(ChainMeshGatheringTest, APileWhoseSiteIsNotConnectedIsNotPicked) {
+		const EntityID colonist = createTester({0.0F, 0.0F});
+		const Root	   site = gatheringSite("Stick", 3, {3000.0F, 0.0F});
+		pileAt(colonist, {10.0F, 0.0F}, "Stick", 3, 3);
+		pileAt(colonist, {-10.0F, 0.0F}, "Stick", 3, 3);
+		settle();
+		ASSERT_TRUE(nav->connected({0.0F, 0.0F}, {10.0F, 0.0F}));
+		ASSERT_TRUE(nav->connected({0.0F, 0.0F}, {-10.0F, 0.0F}));
+		ASSERT_FALSE(nav->connected({0.0F, 0.0F}, {3000.0F, 0.0F}));
+		const std::uint64_t refused = nav->routeStats().answeredAtOnce;
+		float				lastDecision = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+		int					decisions = 0;
+		for (int tick = 0; tick < 100; ++tick) {
+			world->update(kTick);
+			EXPECT_FALSE(running(colonist, "haul_from_pile")) << "the pile was picked, tick " << tick;
+			const float decided = world->getComponent<DecisionTrace>(colonist)->lastEvaluationTime;
+			decisions += decided != lastDecision ? 1 : 0;
+			lastDecision = decided;
+		}
+		const std::vector<EvaluatedOption> piles = optionsOf(colonist, "gather_pile", site.goal);
+		ASSERT_EQ(piles.size(), 1U);
+		EXPECT_EQ(piles.front().status, OptionStatus::NoSource);
+		EXPECT_EQ(deliveredTo(site, "Stick"), 0U);
+		EXPECT_EQ(nav->routeStats().answeredAtOnce, refused) << "a route was asked for the site";
+		EXPECT_GE(decisions, 10) << "he stopped deciding";
+	}
+
+	// The pile walk: the nearest pile not connected to him and a farther one connected, the fresh cut for the root and item
+	// is demoted and the connected pile taken; no pile connected, the cut is not demoted and is taken.
+	TEST_F(ChainMeshGatheringTest, AConnectedPileBeyondAnUnconnectedOneHoldsTheCutBackAndNoneConnectedDoesNot) {
+		const EntityID served = createTester({0.0F, 0.0F});
+		const Root	   servedSite = gatheringSite("Stick", 3, {0.0F, 6.0F});
+		remember(served, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		pileAt(served, {150.0F, 0.0F}, "Stick", 3, 3);
+		pileAt(served, {-120.0F, 0.0F}, "Stick", 3, 3);
+		meshBand(*world, {{0.0F, 0.0F}, {-120.0F, 0.0F}});
+		meshBand(*world, {{150.0F, 0.0F}});
+
+		const EntityID unserved = createTester({0.0F, 300.0F});
+		const Root	   unservedSite = gatheringSite("Stick", 3, {0.0F, 306.0F});
+		remember(unserved, {2.0F, 300.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		pileAt(unserved, {150.0F, 300.0F}, "Stick", 3, 3);
+		meshBand(*world, {{150.0F, 300.0F}});
+		settle();
+		ASSERT_TRUE(nav->connected({0.0F, 0.0F}, {-120.0F, 0.0F}));
+		ASSERT_FALSE(nav->connected({0.0F, 0.0F}, {150.0F, 0.0F}));
+		ASSERT_TRUE(nav->isOnMesh({0.0F, 300.0F}));
+		ASSERT_FALSE(nav->connected({0.0F, 300.0F}, {150.0F, 300.0F}));
+		world->update(kTick);
+
+		const std::vector<EvaluatedOption> servedCuts = optionsOf(served, "gather_cut", servedSite.goal);
+		ASSERT_EQ(servedCuts.size(), 1U);
+		EXPECT_EQ(servedCuts.front().gatheringRank, kGatheringRankDemotedCut);
+		EXPECT_FALSE(running(served, "cut_and_deliver")) << "the cut was taken before the connected pile";
+
+		const std::vector<EvaluatedOption> unservedCuts = optionsOf(unserved, "gather_cut", unservedSite.goal);
+		ASSERT_EQ(unservedCuts.size(), 1U);
+		EXPECT_NE(unservedCuts.front().gatheringRank, kGatheringRankDemotedCut) << "a pile he is not connected to held the cut back";
+		EXPECT_TRUE(running(unserved, "cut_and_deliver"));
+	}
+
+	// The data path's destination test (destinationReachable through resolveChainTarget): a site 0.3 m from the pile he
+	// would take is reach-tested, so his route verdict on it passes the pile over; a site at the very point of the pile is
+	// not tested, and the pile is offered whatever verdict the site holds.
+	TEST_F(ChainMeshGatheringTest, ADestinationAStepFromTheFirstTargetIsReachTestedAndOneAtItIsNot) {
+		const EntityID atPile = createTester({0.0F, 0.0F});
+		const Root	   siteAtPile = gatheringSite("Stick", 3, {6.0F, 0.0F});
+		pileAt(atPile, {6.0F, 0.0F}, "Stick", 3, 3);
+		const EntityID besidePile = createTester({0.0F, 20.0F});
+		const Root	   siteBesidePile = gatheringSite("Stick", 3, {6.0F, 20.0F});
+		pileAt(besidePile, {6.3F, 20.0F}, "Stick", 3, 3);
+		settle();
+		recordVerdict(atPile, hashWorldEntity({6.0F, 0.0F}, 0));
+		recordVerdict(besidePile, hashWorldEntity({6.0F, 20.0F}, 0));
+		world->update(kTick);
+		EXPECT_TRUE(offeredOf(atPile, "gather_pile", siteAtPile.goal).has_value()) << "a site at the pile's very point was reach-tested";
+		const std::vector<EvaluatedOption> passed = optionsOf(besidePile, "gather_pile", siteBesidePile.goal);
+		ASSERT_EQ(passed.size(), 1U);
+		EXPECT_EQ(passed.front().status, OptionStatus::NoSource) << "a site a step from the pile was not reach-tested";
+	}
+
+	// A walking pull whose source storage container he can no longer reach (walls he knows go up round it): its route
+	// fails, the pull ends before it withdraws with its claims gone, and no pull from that source is offered while the
+	// verdict holds. Main's pull does the same: its route fails through the same requestRoute and failRoute, and its source
+	// test at selection reads the verdict.
+	TEST_F(ChainMeshPullTest, AWalkingPullWhoseSourceBecomesUnreachableEndsAndHoldsNothing) {
+		const EntityID	  colonist = createTester();
+		const glm::vec2	  sourcePosition{4.0F, 0.0F};
+		const EntityID	  low = ruledContainer(colonist, sourcePosition, "Stick", 6, StoragePriority::Low);
+		const StorageRoot high = ruledRoot(colonist, {0.0F, 8.0F}, "Stick", 0, StoragePriority::High);
+		settle();
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "pull_from_container"); }, 1.0F));
+		const uint64_t instance = task(colonist).instanceId;
+		const uint64_t sourceKey = task(colonist).chain.stepTarget.key;
+		ASSERT_EQ(task(colonist).chain.stepTarget.entity, low);
+		ASSERT_FALSE(indexedClaims(instance).empty());
+
+		knownRing(colonist, sourcePosition, 1.5F);
+		ASSERT_TRUE(runUntil([&] { return !running(colonist, "pull_from_container"); }, 10.0F)) << "his route through the walls he knows never failed";
+		EXPECT_FALSE(task(colonist).chain.goodsTaken);
+		EXPECT_TRUE(hasVerdict(colonist, sourceKey));
+		EXPECT_TRUE(indexedClaims(instance).empty()) << "the ended pull still holds its source";
+		for (int tick = 0; tick < 20; ++tick) {
+			world->update(kTick);
+			ASSERT_FALSE(running(colonist, "pull_from_container")) << "tick " << tick;
+		}
+		EXPECT_FALSE(offeredOf(colonist, "pull_up", high.goal).has_value());
+		EXPECT_EQ(world->getComponent<Inventory>(low)->getQuantity("Stick"), 6U);
+		EXPECT_EQ(world->getComponent<Inventory>(high.container)->getQuantity("Stick"), 0U);
+	}
+
+	// --- Twins that need no mesh ---
+
+	// A colonist's own food and tool are never cargo: no carry-in is offered for them toward storage containers that want
+	// them, and a cut for the berries' container claims none of his berries, carrying in only what it landed.
+	TEST_F(ChainPullTest, HisOwnFoodAndToolAreNeitherCarriedInNorClaimedAsCargo) {
+		assets::AssetDefinition axe;
+		axe.defName = "Axe";
+		axe.label = "Axe";
+		axe.category = assets::ItemCategory::Tool;
+		axe.itemProperties = assets::ItemProperties{};
+		axe.itemProperties->stackSize = 1;
+		axe.itemProperties->massKg = 1.0F;
+		axe.capabilities.carryable = assets::CarryableCapability{.quantity = 1};
+		assets::AssetRegistry::Get().registerTestDefinition(std::move(axe));
+
+		const EntityID colonist = createTester();
+		inventory(colonist).addItem("Berry", 2);
+		inventory(colonist).addItem("Axe", 1);
+		const StorageRoot berries = ruledRoot(colonist, {0.0F, 10.0F}, "Berry", 0, StoragePriority::Medium, 6);
+		const StorageRoot tools = ruledRoot(colonist, {0.0F, -10.0F}, "Axe", 0, StoragePriority::Medium, 1);
+		remember(colonist, {3.0F, 0.0F}, "BerryBush", assets::CapabilityType::Harvestable);
+		world->update(kTick);
+		EXPECT_FALSE(offeredOf(colonist, "carry_up", berries.goal).has_value()) << "his berries were offered as cargo";
+		EXPECT_FALSE(offeredOf(colonist, "carry_up", tools.goal).has_value()) << "his axe was offered as cargo";
+		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
+		EXPECT_EQ(task(colonist).chain.goal.cargo, 0U);
+		EXPECT_EQ(claimed(task(colonist), ClaimKind::Inbound), 0U) << "his berries were claimed as the cut's cargo";
+		EXPECT_EQ(claimed(task(colonist), ClaimKind::InFlight), task(colonist).chain.goal.expectedYield);
+
+		ASSERT_TRUE(runUntil([&] { return world->getComponent<Inventory>(berries.container)->getQuantity("Berry") >= 3U; }, 30.0F));
+		run(2.0F);
+		EXPECT_EQ(world->getComponent<Inventory>(berries.container)->getQuantity("Berry"), 3U) << "more than the cut landed went in";
+		EXPECT_EQ(inventory(colonist).getQuantity("Berry"), 2U);
+		EXPECT_EQ(world->getComponent<Inventory>(tools.container)->getQuantity("Axe"), 0U);
+	}
+
+	// The gates come before the sources: a full storage container, a pack that cannot lift a unit, and cuts he has no tool
+	// for are each settled with no remembered pile or tree walked and no source query kept for either goal.
+	TEST_F(ChainGatheringTest, WorkGatesComeBeforeTheSourcesAndNoSourceIsWalked) {
+		const StorageRoot full = storageRoot({0.0F, 6.0F}, 1, 20);
+		const Root		  site = gatheringSite("Stick", 6, {0.0F, -6.0F});
+		const EntityID	  colonist = createTester();
+		inventory(colonist).carryCapacityKg = 0.0F;
+		for (int index = 0; index < 20; ++index) {
+			pileAt(colonist, {3.0F + static_cast<float>(index), 0.0F}, "Stick", 4, 4);
+			remember(colonist, {-3.0F - static_cast<float>(index), 0.0F}, "IronTree", assets::CapabilityType::Harvestable);
+		}
+#ifdef DEVELOPMENT_BUILD
+		const uint64_t	  walksBefore = wired.evaluator->memoryWalks;
+		const std::size_t fullRecords = wired.evaluator->recordCount(full.goal);
+		const std::size_t siteRecords = wired.evaluator->recordCount(site.goal);
+#endif
+		world->update(kTick);
+		EXPECT_EQ(offeredToward(colonist, full.goal), 0) << "the full storage container was offered work";
+		for (const char* work : {"gather_cut", "gather_pile"}) {
+			const std::vector<EvaluatedOption> options = optionsOf(colonist, work, site.goal);
+			ASSERT_EQ(options.size(), 1U) << work;
+			EXPECT_EQ(options.front().status, OptionStatus::NoRoom) << work;
+			EXPECT_FALSE(options.front().targetPosition.has_value()) << work << " named a source";
+		}
+#ifdef DEVELOPMENT_BUILD
+		EXPECT_EQ(wired.evaluator->memoryWalks, walksBefore) << "a remembered pile or tree was walked";
+		EXPECT_EQ(wired.evaluator->recordCount(full.goal), fullRecords);
+		EXPECT_EQ(wired.evaluator->recordCount(site.goal), siteRecords);
+#endif
+	}
+
+	// A two-hand armful is one stack across both hands: a pull a critical need interrupts mid-carry drops it once, whole.
+	TEST_F(ChainPullTest, AnInterruptedTwoHandArmfulIsDroppedOnceWhole) {
+		std::vector<std::pair<std::string, uint32_t>> interruptionDrops;
+		ai->setDropResourceCallback([&](const std::string& defName, float, float, uint32_t quantity, glm::vec2) {
+			interruptionDrops.emplace_back(defName, quantity);
+		});
+		const EntityID colonist = createTester({0.0F, 0.0F}, "Eater");
+		inventory(colonist).addItem("Berry", 3);
+		ruledContainer(colonist, {4.0F, 0.0F}, "Timber", 30, StoragePriority::Low);
+		ruledRoot(colonist, {30.0F, 0.0F}, "Timber", 0, StoragePriority::High, 20);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "pull_from_container"));
+		// Away from both storage containers, so what he lets go of falls to the ground rather than going into one.
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken && position(colonist).x > 15.0F; }));
+		const uint32_t armful = ecs::handHeldQuantity(inventory(colonist), "Timber");
+		ASSERT_GT(armful, 1U);
+		setNeed(colonist, NeedType::Hunger, 5.0F);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "human/eat_from_pack"));
+		ASSERT_EQ(interruptionDrops.size(), 1U) << "the armful was dropped once a hand";
+		EXPECT_EQ(interruptionDrops.front().first, "Timber");
+		EXPECT_EQ(interruptionDrops.front().second, armful);
+		EXPECT_FALSE(inventory(colonist).isHolding("Timber"));
+	}
+
+	// A gathering's goods kept across a need as its suspended record: once the storage container no longer wants them, his
+	// next pick is the idle stroll, and the record and its claims go in that update.
+	TEST_F(ChainPullTest, AnySelectionButANeedOrTheCarryInDiscardsAChainsRecord) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot stock = ruledRoot(colonist, {20.0F, 0.0F}, "Stick", 0, StoragePriority::Medium, 6);
+		remember(colonist, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		ASSERT_TRUE(runUntil([&] { return running(colonist, "cut_and_deliver") && task(colonist).chain.goodsTaken; }));
+		const uint64_t instance = task(colonist).instanceId;
+		memory(colonist).forgetWorldEntity({2.0F, 0.0F}, id("StickTree"));
+		remember(colonist, {0.0F, 6.0F}, "Pond", assets::CapabilityType::Drinkable);
+		setNeed(colonist, NeedType::Recreation, 5.0F);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "unwind"));
+		ASSERT_TRUE(task(colonist).suspended.has_value());
+
+		// The storage container no longer takes the goods, and his need is met: the next pick is the idle stroll.
+		GoalTaskRegistry::Get().updateGoal(stock.goal, [](GoalTask& goal) { goal.acceptedDefNameIds.clear(); });
+		world->getComponent<StorageConfiguration>(stock.container)->rules.clear();
+		storageChanged(*world);
+		setNeed(colonist, NeedType::Recreation, 100.0F);
+		task(colonist).clear();
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "stroll"));
+		EXPECT_FALSE(task(colonist).suspended.has_value());
+		EXPECT_EQ(ai->claimIndex().inFlight(stock.goal, id("Stick"), {}), 0U) << "gone from the index in the same update";
+		EXPECT_TRUE(indexedClaims(instance).empty());
 	}
 
 } // namespace ecs::test
