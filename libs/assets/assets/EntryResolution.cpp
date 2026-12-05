@@ -479,6 +479,59 @@ namespace assets::entry_loading {
 		}
 	}
 
+	void Loader::checkLowMood() {
+		const EntryLibrary& library = result.library;
+		// Whether a chain uses `target`, through the chains it runs and the fetches of its `have` steps; each chain is walked
+		// once, and checkChains has refused any chain that runs itself. A think step's target is what the last go of its
+		// chain walked to, so one to `target` uses the option's target only before any go.
+		std::vector<std::optional<bool>> usesTarget(library.chains.size());
+		const auto						 uses = [&](auto& self, EntryHandle<ChainEntry> chain) -> bool {
+			if (!chain.valid()) {
+				return false;
+			}
+			if (usesTarget[chain.index]) {
+				return *usesTarget[chain.index];
+			}
+			bool found = false;
+			bool walked = false;
+			for (const ChainStep& step : library.chains[chain.index].steps) {
+				if (const auto* go = std::get_if<GoStep>(&step.step)) {
+					found = go->to == StepTarget::Target;
+					walked = true;
+				} else if (const auto* think = std::get_if<ThinkStep>(&step.step)) {
+					found = !walked && think->to == ThoughtRecipient::Target;
+				} else if (const auto* act = std::get_if<DoStep>(&step.step)) {
+					found = act->on == StepTarget::Target;
+				} else if (const auto* run = std::get_if<RunStep>(&step.step)) {
+					found = self(self, run->chain.handle);
+				} else if (const auto* have = std::get_if<HaveStep>(&step.step)) {
+					found = self(self, have->fetch.handle);
+				}
+				if (found) {
+					break;
+				}
+			}
+			usesTarget[chain.index] = found;
+			return found;
+		};
+		for (const BehaviorEntry& behavior : library.behaviors) {
+			if (!behavior.lowMood) {
+				continue;
+			}
+			const LowMoodEntry& lowMood = *behavior.lowMood;
+			const std::string	label = behavior.file + ": " + entryLabel("behavior", behavior.id) + " <lowMood>";
+			if (lowMood.target && lowMood.target->handle.valid() && library.queries[lowMood.target->handle.index].pick != QueryPick::Weighted) {
+				fail(
+					label + " <target> query " + inQuotes(lowMood.target->written) +
+					" picks the best; a low-mood behavior's target is a weighted draw (pick=\"weighted\")"
+				);
+			}
+			if (!lowMood.target && uses(uses, lowMood.effect.handle)) {
+				fail(label + " <effect> chain " + inQuotes(lowMood.effect.written) + " uses target, and the behavior has no <target> to draw one");
+			}
+		}
+	}
+
 	void Loader::checkQueryBounds() {
 		const EntryLibrary& library = result.library;
 		std::vector<bool>	ranked(library.queries.size(), false);

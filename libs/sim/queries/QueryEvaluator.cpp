@@ -9,6 +9,7 @@
 #include <ecs/components/Memory.h>
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
+#include <ecs/components/Thoughts.h>
 #include <ecs/systems/NavigationSystem.h>
 #include <ecs/systems/UseRoom.h>
 #include <ecs/systems/WallStandPoint.h>
@@ -818,7 +819,35 @@ namespace queries {
 				const KnownStorageContainer* container = storageContainerOf(candidate);
 				return container != nullptr && request.goal != nullptr && container->priority < request.goal->destinationPriority ? 1.0F : 0.0F;
 			}
+			if (factIndex == fact::kMoodSource) {
+				return moodSource(candidate);
+			}
 			return 0.0F;
+		}
+
+		/// How much of what the creature feels is about a human candidate, and which way: the held mood effects of thoughts
+		/// whose subject is that human, signed, over the sizes of every held mood effect. A source of a feeling, not blame
+		/// for it, so a lift reads above 0 as a slight reads below.
+		[[nodiscard]] float moodSource(const QueryCandidate& candidate) const {
+			if (candidate.kind != CandidateKind::Mover || world.world == nullptr) {
+				return 0.0F;
+			}
+			const ecs::Thoughts* thoughts = world.world->getComponent<ecs::Thoughts>(request.creature);
+			if (thoughts == nullptr) {
+				return 0.0F;
+			}
+			float aboutThem = 0.0F;
+			float everything = 0.0F;
+			ecs::forEachHeldThought(*thoughts, [&](const ecs::Thought& thought) {
+				const float amount = ecs::heldMoodAmount(thought);
+				everything += std::abs(amount);
+				const bool aboutHuman =
+					thought.subject.kind == ecs::ThoughtSubjectKind::Colonist || thought.subject.kind == ecs::ThoughtSubjectKind::Entity;
+				if (aboutHuman && thought.subject.entity == candidate.entity) {
+					aboutThem += amount;
+				}
+			});
+			return everything > 0.0F ? aboutThem / everything : 0.0F;
 		}
 
 		[[nodiscard]] const KnownStorageContainer* storageContainerOf(const QueryCandidate& candidate) const {

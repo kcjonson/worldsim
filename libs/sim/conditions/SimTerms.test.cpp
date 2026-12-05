@@ -11,6 +11,7 @@
 #include <ecs/components/Attributes.h>
 #include <ecs/components/Colonist.h>
 #include <ecs/components/Memory.h>
+#include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Task.h>
 #include <ecs/components/Traits.h>
@@ -199,6 +200,14 @@ TEST_F(SimTermsTest, NeedReadsTheNeedsValue) {
 	EXPECT_EQ(evaluate("need(hunger) < 20"), Truth::True);
 	EXPECT_EQ(evaluate("need(thirst) < 20"), Truth::False);
 	EXPECT_FALSE(vocabulary.parse("need(hungr) < 20").ok());
+}
+
+// mood reads how the colonist feels, not his target: a low-mood row asks where he is, not where he is heading.
+TEST_F(SimTermsTest, MoodReadsTheColonistsMood) {
+	EXPECT_EQ(evaluate("mood < 100"), Truth::Unknown) << "no mood yet given";
+	world.addComponent<ecs::Mood>(colonist, ecs::Mood{.value = 38.0F, .target = 90.0F});
+	EXPECT_EQ(evaluate("mood < 40 and mood > 36"), Truth::True);
+	EXPECT_EQ(evaluate("mood >= 90"), Truth::False);
 }
 
 TEST_F(SimTermsTest, SeekingIsTrueWhileTheNeedIsBelowItsSeekLevel) {

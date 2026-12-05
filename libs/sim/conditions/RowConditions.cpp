@@ -144,9 +144,28 @@ namespace conditions {
 				return false;
 			}
 		}
+		if (lowMoodWeightRows.size() != library.behaviors.size() || lowMoodPerTerms.size() != library.behaviors.size() ||
+			lowMoodRequirementRows.size() != library.behaviors.size()) {
+			return false;
+		}
 		for (std::size_t behavior = 0; behavior < library.behaviors.size(); ++behavior) {
-			if (!conditionsWhereWritten(idleRows[behavior], library.behaviors[behavior].idle)) {
+			const assets::BehaviorEntry& entry = library.behaviors[behavior];
+			if (!conditionsWhereWritten(idleRows[behavior], entry.idle)) {
 				return false;
+			}
+			const std::vector<assets::WeightRow> noWeights;
+			const std::vector<std::string>		 noRequirements;
+			const std::vector<assets::WeightRow>& weights = entry.lowMood ? entry.lowMood->weights : noWeights;
+			const std::vector<std::string>&		  requirements = entry.lowMood ? entry.lowMood->requirements : noRequirements;
+			if (!conditionsWhereWritten(lowMoodWeightRows[behavior], weights) || lowMoodPerTerms[behavior].size() != weights.size() ||
+				lowMoodRequirementRows[behavior].size() != requirements.size() ||
+				std::ranges::any_of(lowMoodRequirementRows[behavior], [](const std::optional<uint32_t>& row) { return !row.has_value(); })) {
+				return false;
+			}
+			for (std::size_t row = 0; row < weights.size(); ++row) {
+				if (lowMoodPerTerms[behavior][row].has_value() == weights[row].per.empty()) {
+					return false;
+				}
 			}
 		}
 		for (std::size_t creature = 0; creature < library.creatures.size(); ++creature) {
@@ -206,6 +225,55 @@ namespace conditions {
 			warnOfNegations(rows, need, "satisfiedBy");
 			return rows;
 		};
+		// A low-mood row is asked against the behavior's drawn target, so one naming `target` in a behavior that draws
+		// none could only read Unknown.
+		const auto compileLowMood = [&](const assets::BehaviorEntry& behavior, const std::string& entry) {
+			RowConditions::Rows weights;
+			RowConditions::TermRows perTerms;
+			RowConditions::Rows requirements;
+			if (behavior.lowMood) {
+				const assets::LowMoodEntry& lowMood = *behavior.lowMood;
+				const std::string			where = entry + " <lowMood>";
+				const auto					bindsTarget = [&](std::optional<uint32_t> compiled, const std::string& row) {
+					 if (!compiled.has_value() || lowMood.target.has_value()) {
+						 return;
+					 }
+					 const std::vector<ConditionNode>& nodes = conditions.compiled[*compiled].nodes;
+					 if (std::ranges::any_of(nodes, [](const ConditionNode& node) { return node.kind == NodeKind::BoundTarget; })) {
+						 load.errors.push_back(row + " names target, and the behavior has no <target> to draw one");
+					 }
+				};
+				for (std::size_t row = 0; row < lowMood.weights.size(); ++row) {
+					const assets::WeightRow& weight = lowMood.weights[row];
+					const std::string		 label = where + " " + rowLabel(row, "weight");
+					const std::optional<uint32_t> compiled = compile(weight.when, [&] { return label; });
+					bindsTarget(compiled, label);
+					weights.push_back(compiled);
+					std::optional<VocabularyTerm> term;
+					if (!weight.per.empty()) {
+						const std::optional<uint32_t> named = vocabulary.findTerm(weight.per);
+						if (named.has_value() && vocabulary.signature(*named).result == ValueType::Number &&
+							vocabulary.signature(*named).parameters.empty()) {
+							term = VocabularyTerm{.index = *named};
+						} else {
+							load.errors.push_back(
+								label + " per \"" + weight.per + "\" must name a Number term of the vocabulary that takes no argument"
+							);
+						}
+					}
+					perTerms.push_back(term);
+				}
+				for (std::size_t row = 0; row < lowMood.requirements.size(); ++row) {
+					const std::string			  label = where + " " + rowLabel(row, "requires");
+					const std::optional<uint32_t> compiled = compile(lowMood.requirements[row], [&] { return label; });
+					bindsTarget(compiled, label);
+					requirements.push_back(compiled);
+				}
+			}
+			conditions.lowMoodWeightRows.push_back(std::move(weights));
+			conditions.lowMoodPerTerms.push_back(std::move(perTerms));
+			conditions.lowMoodRequirementRows.push_back(std::move(requirements));
+		};
 
 		for (const assets::QueryEntry& query : library.queries) {
 			const std::string	entry = query.file + ": <query id=\"" + std::string(shortOf(query.id)) + "\">";
@@ -232,6 +300,7 @@ namespace conditions {
 			}
 			warnOfNegations(rows, entry, "idle");
 			conditions.idleRows.push_back(std::move(rows));
+			compileLowMood(behavior, entry);
 		}
 
 		// A behavior's need is parsed once, so its fault is one error however many creatures include the behavior; a

@@ -23,6 +23,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/SourceReachMemo.h>
 #include <ecs/components/Task.h>
+#include <ecs/components/Thoughts.h>
 #include <ecs/systems/ShippedPriorityConfig.test.h>
 
 #include <assets/AssetRegistry.h>
@@ -1952,6 +1953,110 @@ namespace queries::test {
 			}
 		);
 		EXPECT_FALSE(refused.conditions.compiledFrom(tooMany));
+	}
+
+	// --- Low-mood rows ---------------------------------------------------------------------------------------------
+
+	namespace {
+		/// A low-mood behavior around `rows` (its `<weight>` and `<requires>` rows), drawing a colonist within 5 m as its
+		/// target when `targeted`.
+		[[nodiscard]] std::string lowMoodBehavior(const std::string& rows, bool targeted) {
+			const std::string target = targeted ? R"(<target query="someone"/>)" : "";
+			return R"(<lowMood rampStart="40" rampFull="30" base="6">)" + target + rows +
+				   R"(<effect chain="sulk"/><ends after="task"/><relief amount="small"/></lowMood>
+				<query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="5"/></query>
+				<chain id="sulk"><leave_colony/></chain>)";
+		}
+	} // namespace
+
+	// A low-mood behavior's rows parse at load with the rest, and are asked with its drawn target bound as `target`;
+	// `per` names the Number term its multiplier is raised to.
+	TEST_F(QueriesTest, LowMoodRowsParseWithTheTargetBound) {
+		load(lowMoodBehavior(
+			R"xml(<weight when="need(hunger) &lt; 30" multiply="2"/><weight per="carried_food" multiply="0.8"/><requires when="target != self"/>
+			<weight per="holds_in_a_row" multiply="0.8"/>)xml",
+			true
+		));
+		ASSERT_TRUE(rowConditions.compiledFrom(library));
+		const conditions::ConditionVocabulary& vocabulary = ecs::testing::shippedVocabulary();
+		const std::size_t					   behavior = library.findBehavior("test/sample").index;
+		EXPECT_TRUE(rowConditions.ofLowMoodWeight(behavior, 0).has_value());
+		EXPECT_FALSE(rowConditions.perTermOfLowMoodWeight(behavior, 0).has_value());
+		EXPECT_FALSE(rowConditions.ofLowMoodWeight(behavior, 1).has_value()) << "a per row has no condition";
+		const std::optional<conditions::VocabularyTerm> carried = rowConditions.perTermOfLowMoodWeight(behavior, 1);
+		ASSERT_TRUE(carried.has_value());
+		EXPECT_EQ(carried->index, vocabulary.findTerm("carried_food"));
+		// A declared term nothing answers loads: it reads Unknown, so its weight does not apply.
+		const std::optional<conditions::VocabularyTerm> holds = rowConditions.perTermOfLowMoodWeight(behavior, 2);
+		ASSERT_TRUE(holds.has_value());
+		EXPECT_FALSE(vocabulary.isProvided(holds->index));
+		const std::optional<uint32_t> requirement = rowConditions.ofLowMoodRequirement(behavior, 0);
+		ASSERT_TRUE(requirement.has_value());
+
+		const ecs::EntityID colonist = askForACreatureWithNeeds();
+		const ecs::EntityID other = conditionWorld.createEntity();
+		EXPECT_TRUE(rowConditions.holds(*requirement, {.world = conditionWorld, .colonist = colonist, .target = other}));
+		EXPECT_FALSE(rowConditions.holds(*requirement, {.world = conditionWorld, .colonist = colonist, .target = colonist}));
+		EXPECT_FALSE(rowConditions.holds(*requirement, {.world = conditionWorld, .colonist = colonist}))
+			<< "with no target bound the requirement is Unknown, and fails";
+	}
+
+	// A low-mood row that cannot be read is a load error naming the file, the behavior, and the row: one that does not
+	// parse, one naming target in a behavior that draws none, and a per naming no Number term without an argument.
+	TEST_F(QueriesTest, ALowMoodRowThatCannotBeReadIsALoadError) {
+		const auto errorsOf = [](const std::string& rows, bool targeted) {
+			const assets::EntryLibrary written = test_entries::loadQueryEntries(lowMoodBehavior(rows, targeted));
+			return conditions::compileRowConditions(written, ecs::testing::shippedVocabulary()).errors;
+		};
+		const std::string where = "[behaviors] test/sample.xml: <behavior id=\"sample\"> <lowMood> ";
+
+		const std::vector<std::string> unparsed = errorsOf(R"xml(<weight when="need(hunger) &lt;" multiply="2"/>)xml", true);
+		ASSERT_EQ(unparsed.size(), 1U) << ::testing::PrintToString(unparsed);
+		EXPECT_EQ(unparsed[0].rfind(where + "row 1 <weight>: ", 0), 0U) << unparsed[0];
+
+		EXPECT_EQ(errorsOf(R"(<requires when="target != self"/>)", false), std::vector<std::string>{where + "row 1 <requires> names target, and the behavior has no <target> to draw one"});
+		EXPECT_TRUE(errorsOf(R"(<requires when="target != self"/>)", true).empty()) << "the same row in a behavior that draws a target";
+
+		const std::string perError = " must name a Number term of the vocabulary that takes no argument";
+		EXPECT_EQ(errorsOf(R"(<weight per="observed" multiply="0.8"/>)", true), std::vector<std::string>{where + "row 1 <weight> per \"observed\"" + perError})
+			<< "a Truth term";
+		EXPECT_EQ(errorsOf(R"(<weight per="hours_worked" multiply="0.8"/>)", true), std::vector<std::string>{where + "row 1 <weight> per \"hours_worked\"" + perError})
+			<< "a term that takes an argument";
+		EXPECT_EQ(errorsOf(R"(<weight per="bad_days" multiply="0.8"/>)", true), std::vector<std::string>{where + "row 1 <weight> per \"bad_days\"" + perError})
+			<< "no term of the vocabulary";
+	}
+
+	// mood_source: how much of what the creature feels is about a human candidate, and which way, so a snipe's query
+	// leans toward whoever put it in its mood and a kind act's toward whoever lifted it.
+	TEST_F(QueriesTest, MoodSourceWeighsTheHumanAHeldThoughtIsAbout) {
+		load(R"(<query id="who_to_snipe_at"><from kind="colonist"/><weigh fact="distance" by="-1"/><weigh fact="mood_source" by="-20"/></query>)");
+		world.now = 105.0;
+		world.recentSightingGameMinutes = 30.0;
+		const ecs::EntityID nearer = humanSeenAt({1.0F, 0.0F}, 100.0);
+		const ecs::EntityID farther = humanSeenAt({3.0F, 0.0F}, 100.0);
+		const ecs::EntityID self = conditionWorld.createEntity();
+		QueryRequest		asked = request("who_to_snipe_at");
+		asked.creature = self;
+		EXPECT_EQ(pickOf(run(asked)).entity, nearer) << "with no thoughts nobody is the source of anything";
+
+		ecs::Thoughts& thoughts = conditionWorld.addComponent<ecs::Thoughts>(self);
+		const auto	   hold = [&](ecs::ThoughtSubject subject, float amount, uint32_t count) {
+			const ecs::ThoughtId id = thoughts.nextId++;
+			thoughts.record.push_back({.id = id, .subject = subject, .moodEffect = ecs::MoodEffect::timed(amount, 24.0F), .count = count});
+			thoughts.heldIds.push_back(id);
+		};
+		hold(ecs::ThoughtSubject::aboutColonist(farther), -5.0F, 2);
+		hold(ecs::ThoughtSubject::aboutNothing(), -10.0F, 1);
+		const QueryCandidate& source = pickOf(run(asked));
+		EXPECT_EQ(source.entity, farther) << "half of what it feels is about the farther one, and against him";
+		EXPECT_FLOAT_EQ(source.score, -3.0F + -20.0F * -0.5F);
+
+		thoughts.record.front().moodEffect->amount = 5.0F;
+		EXPECT_EQ(pickOf(run(asked)).entity, nearer) << "a lift reads the other way, so a snipe turns from him";
+		thoughts.record.front().endedAt = 104.0;
+		const QueryCandidate& ended = pickOf(run(asked));
+		EXPECT_EQ(ended.entity, nearer);
+		EXPECT_FLOAT_EQ(ended.score, -1.0F) << "a thought no longer held counts for nothing";
 	}
 
 	// --- Counting and the definition facts ------------------------------------------------------------------------

@@ -207,9 +207,10 @@ namespace assets {
 				resolveCreatures();
 				checkNeedReferences();
 				checkChains();
-				// It walks the chains an order runs, so it waits until none runs itself.
+				// They walk the chains an order or an episode runs, so they wait until none runs itself.
 				if (result.errors.empty()) {
 					checkOrderChains();
+					checkLowMood();
 				}
 				checkQueryBounds();
 			}
