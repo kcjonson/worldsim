@@ -1,6 +1,6 @@
 // Chain options in the decision: an option for each chain a creature's needs name, for each of its idle rows, for the
 // order a colony member holds, and for each work entry, goal, and item the colony's goals offer a colony member, ranked
-// with the hand-written options and started through ActionSystem::startChain. See /docs/technical/queries-and-chains.md
+// with the craft option and started through ActionSystem::startChain. See /docs/technical/queries-and-chains.md
 // (Chains, How the decision offers a chain, Work, Rungs, Idle and player orders).
 
 #include "AIDecisionSystem.h"
@@ -899,8 +899,8 @@ namespace ecs {
 		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
 		option.chain = offer.chain;
-		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need, and any other
-		// hand-written option tied with one ranks first (higherPriority).
+		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need, and a craft option tied with
+		// one ranks first (higherPriority).
 		option.tiebreakId = (stableKey << 16) | index;
 		chainOffers.push_back(std::move(offer));
 	}
@@ -1308,6 +1308,11 @@ namespace ecs {
 				}
 				const bool stocking = goal->owner == GoalOwner::StorageGoalSystem;
 				if (!work.sourceCarried && !stocking && goal->acceptedDefNameIds.empty()) {
+					// A pile pickup or a withdraw for a goal naming no item has nothing to fetch.
+					const bool fetchesItems = resolved.withdraws || resolved.gatheringLeg == GatheringLeg::Pile;
+					if (fetchesItems && goal->yieldDefNameId == 0) {
+						continue;
+					}
 					offerWork(decision, workIndex, *goal, *root, goal->yieldDefNameId, trace);
 					continue;
 				}
@@ -1439,6 +1444,9 @@ namespace ecs {
 			offer.destination = destinationOf(goal);
 		}
 		offer.goal.cargo = gatheringCargo(offer, decision.currentTask);
+		if (!work.sourceCarried && item != 0) {
+			offer.goal.heldAtOffer = ecs::availableQuantity(decision.inventory, m_registry.getDefName(item));
+		}
 		// A gathering's cut handed nothing claims the goods he holds toward the root, his own food and tools aside, as cargo
 		// beside its yield, so no one is sent for them again.
 		if (cuts && offer.goal.cargo == 0) {
@@ -2162,7 +2170,7 @@ namespace ecs {
 		}
 		if (run == ChainRun::Failed) {
 			// Refused on its first target for a while, so the next decision takes the next option. Not a route verdict:
-			// the failure may be about another step, and the hand-written options and the queries read verdicts.
+			// the failure may be about another step, and the craft option and the queries read verdicts.
 			chainRefusals.push_back({
 				.creature = entity,
 				.chain = offer.chain.index,

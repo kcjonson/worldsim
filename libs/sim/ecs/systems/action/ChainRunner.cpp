@@ -1202,13 +1202,7 @@ namespace ecs {
 		uint32_t	held = 0;
 		if (step.item && step.item->kind != assets::ItemArgument::Kind::Capability) {
 			const uint32_t item = step.item->kind == assets::ItemArgument::Kind::Goal ? goal.item : step.item->defNameId;
-			const std::string& name = registry.getDefName(item);
-			held = item != 0 ? ecs::availableQuantity(inventory, name) : 0U;
-			// His food and tools are his own until a task carries them toward a root: of the goal's item, only the cargo
-			// the chain was handed counts, so a fetch for a goal is never met by his provisions or equipment.
-			if (step.item->kind == assets::ItemArgument::Kind::Goal && held > 0 && carriedAsOwn(registry.getDefinition(name))) {
-				held = std::min(held, goal.cargo);
-			}
+			held = item != 0 ? ecs::availableQuantity(inventory, registry.getDefName(item)) : 0U;
 		} else {
 			const assets::CapabilityType capability = step.item ? step.item->capability : *step.capability;
 			// Each stack counted as it is, one definition lookup a stack and nothing allocated; a two-hand armful shows in
@@ -1231,8 +1225,9 @@ namespace ecs {
 				held += inventory.rightHand->quantity;
 			}
 		}
-		// The planned amount beyond the cargo the chain was handed.
-		return held >= std::max(goal.quantity, 1U) + goal.cargo;
+		// The planned amount beyond the cargo the chain was handed and whatever else of the item he held when it was offered
+		// (his own food and tools, goods of other work): a fetch is met only by what it lifts.
+		return held >= std::max(goal.quantity, 1U) + std::max(goal.cargo, goal.heldAtOffer);
 	}
 
 	void ActionSystem::giveThought(const ChainActor& actor, const assets::ThinkStep& step, ThoughtEventTypeId thought) {
