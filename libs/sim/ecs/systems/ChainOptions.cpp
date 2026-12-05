@@ -1817,6 +1817,7 @@ namespace ecs {
 		};
 		m_routeEnds.clear();
 		regrowthAnswers.clear();
+		evaluator->beginDecision();
 		chainOffers.clear();
 		arrivalOptions.clear();
 		addNeedOptions(decision, *creature, arrivalOptions, &task->chain);

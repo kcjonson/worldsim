@@ -2113,6 +2113,9 @@ namespace ecs {
 		};
 		m_routeEnds.clear();
 		regrowthAnswers.clear();
+		if (evaluator != nullptr) {
+			evaluator->beginDecision();
+		}
 		const auto routeEnd = [&](const glm::vec2& target) -> std::optional<glm::vec2> {
 			return haveMesh ? routeEndFor(position.value, hisLabel, agentRadius, target) : std::optional<glm::vec2>(target);
 		};

@@ -22,6 +22,12 @@
 // BM_ChainWorkDecision: BM_WorkDecision's colony with a behavior library wired to the decision and the chain runner,
 // each colonist of a creature whose low recreation a chain to a tree meets, with an idle row and a work entry cutting
 // wood for each harvest goal: what chain options add to a decision.
+//
+// BM_ChainGatheringDecision: BM_WorkDecision's colony with the gathering as work entries with `gathers` wired beside the
+// hand-written builders (a cut per Harvest goal, a pile pickup for the build site and the storage container, the
+// carry-in), each colonist a BenchChain with no chain of its own: against BM_WorkDecision at the same arguments, what
+// chain gathering adds to a decision, so the hand-written gathering and its entries are timed on one machine in one run.
+// Development builds report the queries each colonist's decision asks and the remembered definitions walked for them.
 
 #include "AIDecisionSystem.h"
 #include "ActionSystem.h"
@@ -337,7 +343,29 @@ namespace {
 
 	constexpr const char* kChainCreature = "BenchChain";
 
-	std::unique_ptr<ChainLibrary> loadChainLibrary() {
+	/// What a run wires beside the hand-written builders: nothing, BM_ChainWorkDecision's resting creature and cut, or
+	/// BM_ChainGatheringDecision's gathering entries for a creature with no chain of its own.
+	enum class BenchChains : uint8_t { None, RestingAndCutting, Gathering };
+
+	/// The gathering as work entries with `gathers`, the shapes the test library proves (Chains.test.cpp): a cut for each
+	/// Harvest goal, as the hand-written builder cuts for each (the storage container's, the craft's, and the build
+	/// site's, all wood), a pile pickup for the build site and for the storage container, and the carry-in toward any
+	/// root.
+	constexpr const char* kGatheringWork = R"(<colonyWork>
+  <category id="gathering" label="Gathering" order="1"/>
+  <work id="harvest_cut" goal="harvest" category="gathering" rung="opportunistic_work" gathers="true"><source query="gathered_cut"/><chain id="cut_and_deliver"/></work>
+  <work id="gather_pile" goal="build" category="gathering" rung="opportunistic_work" gathers="true"><source query="gathered_pile"/><chain id="haul_from_pile"/></work>
+  <work id="stock_from_pile" goal="haul" category="gathering" rung="committed_work" gathers="true"><source query="gathered_pile"/><chain id="haul_from_pile"/></work>
+  <work id="gather_in" goal="root" source="carried" category="gathering" rung="opportunistic_work" gathers="true"><chain id="deliver_carried"/></work>
+  <query id="gathered_cut"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
+  <query id="gathered_pile"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
+  <chain id="cut_and_deliver"><go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+  <chain id="deliver_carried"><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+  <chain id="fetch_for_goal"><go to="source"/><do action="pickup" claims="source_quantity"/></chain>
+  <chain id="haul_from_pile"><have item="goal" fetch="fetch_for_goal"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+</colonyWork>)";
+
+	std::unique_ptr<ChainLibrary> loadChainLibrary(BenchChains wired) {
 		auto loaded = std::make_unique<ChainLibrary>();
 		const test_support::TempFolder temporary("chain-bench");
 		const std::filesystem::path&   root = temporary.path();
@@ -358,14 +386,21 @@ namespace {
   <chain id="rest"><go query="trees"/><do action="sit"/></chain>
   <chain id="loiter"><go query="spot"/></chain>
 </behavior>)";
-		std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
+		std::ofstream(root / "behaviors" / "bench" / "working.xml") << R"(<behavior id="working" label="Working"/>)";
+		if (wired == BenchChains::Gathering) {
+			std::ofstream(root / "work" / "bench.xml") << kGatheringWork;
+		} else {
+			std::ofstream(root / "work" / "bench.xml") << R"(<colonyWork>
   <category id="farming" label="Farming" order="1"/>
   <work id="cut" goal="harvest" category="farming" rung="opportunistic_work"><source query="trees_for_goal"/><chain id="cut_and_carry"/></work>
   <query id="trees_for_goal"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
   <chain id="cut_and_carry"><go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
 </colonyWork>)";
+		}
+		const std::string behavior = wired == BenchChains::Gathering ? "bench/working" : "bench/resting";
 		std::ofstream(root / "creatures" / "BenchChain" / "BenchChain.xml")
-			<< R"(<AssetDefinitions><AssetDef><defName>BenchChain</defName><assetType>simple</assetType><creature mood="false"><behavior id="bench/resting"/></creature></AssetDef></AssetDefinitions>)";
+			<< R"(<AssetDefinitions><AssetDef><defName>BenchChain</defName><assetType>simple</assetType><creature mood="false"><behavior id=")" << behavior
+			<< R"("/></creature></AssetDef></AssetDefinitions>)";
 
 		assets::EntrySources sources{
 			.configRoot = root,
@@ -396,10 +431,11 @@ namespace {
 		return loaded;
 	}
 
-	// BM_WorkDecision's colony; `withChains` wires the behavior library, each colonist a BenchChain whose recreation is
-	// low, so every decision also offers a need chain (its query over the trees), a work option per harvest goal (a
-	// source query each), and the hand-written options beside them.
-	void runWorkDecision(benchmark::State& state, bool withChains) {
+	// BM_WorkDecision's colony; with chains wired, each colonist is a BenchChain: resting, its recreation low, so every
+	// decision also offers a need chain (its query over the trees) and a work option per harvest goal (a source query
+	// each); gathering, the gathering entries' options. The hand-written options are offered beside them either way.
+	void runWorkDecision(benchmark::State& state, BenchChains wiredChains) {
+		const bool withChains = wiredChains != BenchChains::None;
 		const int colonistCount = static_cast<int>(state.range(0));
 		const int treeCount		= static_cast<int>(state.range(1));
 		registerWorkDefs();
@@ -411,7 +447,7 @@ namespace {
 		const auto	   harvestableMask = static_cast<std::uint16_t>(1U << static_cast<std::size_t>(assets::CapabilityType::Harvestable));
 		std::unique_ptr<ChainLibrary> chains;
 		if (withChains) {
-			chains = loadChainLibrary();
+			chains = loadChainLibrary(wiredChains);
 			if (!chains->errors.empty()) {
 				state.SkipWithError(chains->errors.front().c_str());
 				return;
@@ -468,6 +504,8 @@ namespace {
 				if (chains != nullptr) {
 					world.addComponent<ecs::Appearance>(e, ecs::Appearance{kChainCreature, 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 					world.addComponent<ecs::Action>(e, ecs::Action{});
+				}
+				if (wiredChains == BenchChains::RestingAndCutting) {
 					world.getComponent<ecs::NeedsComponent>(e)->get(ecs::NeedType::Recreation).value = 20.0F;
 				}
 				colonists.push_back(e);
@@ -499,6 +537,10 @@ namespace {
 			}
 			std::vector<double> updateUs;
 			updateUs.reserve(kDecisions);
+#ifdef DEVELOPMENT_BUILD
+			const uint64_t queriesBefore = chains != nullptr ? chains->wired.evaluator->evaluations : 0;
+			const uint64_t walksBefore = chains != nullptr ? chains->wired.evaluator->memoryWalks : 0;
+#endif
 			for (int i = 0; i < kDecisions && allDecided; ++i) {
 				const std::optional<double> us = decide();
 				allDecided					   = us.has_value();
@@ -524,6 +566,15 @@ namespace {
 				state.SkipWithError("the library offered no chain option, so nothing of chains was timed");
 				break;
 			}
+#ifdef DEVELOPMENT_BUILD
+			// Per colonist decision: the queries asked, and the remembered definitions walked for them (the candidate memo
+			// walks each once a decision, however many queries read it).
+			if (chains != nullptr) {
+				const double decisions = static_cast<double>(kDecisions) * static_cast<double>(colonistCount);
+				state.counters["queriesPerDecision"] = static_cast<double>(chains->wired.evaluator->evaluations - queriesBefore) / decisions;
+				state.counters["walksPerDecision"] = static_cast<double>(chains->wired.evaluator->memoryWalks - walksBefore) / decisions;
+			}
+#endif
 			state.counters["chainOptions"] = chainOptions;
 			state.counters["colonists"]			 = colonistCount;
 			state.counters["trees"]				 = treeCount;
@@ -539,13 +590,19 @@ namespace {
 	}
 
 	void BM_WorkDecision(benchmark::State& state) {
-		runWorkDecision(state, false);
+		runWorkDecision(state, BenchChains::None);
 	}
 
 	// BM_WorkDecision's colony with the behavior library's chains wired; compare the two at the same arguments for what
 	// chain options cost a decision.
 	void BM_ChainWorkDecision(benchmark::State& state) {
-		runWorkDecision(state, true);
+		runWorkDecision(state, BenchChains::RestingAndCutting);
+	}
+
+	// BM_WorkDecision's colony with the gathering's work entries wired beside the hand-written builders; compare it with
+	// BM_WorkDecision at the same arguments for what chain gathering costs a decision.
+	void BM_ChainGatheringDecision(benchmark::State& state) {
+		runWorkDecision(state, BenchChains::Gathering);
 	}
 
 } // namespace
@@ -556,6 +613,10 @@ BENCHMARK(BM_WorkDecision)
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);
 BENCHMARK(BM_ChainWorkDecision)
+	->ArgsProduct({{1, 8}, {100, 1000, 5000}})
+	->Iterations(1)
+	->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_ChainGatheringDecision)
 	->ArgsProduct({{1, 8}, {100, 1000, 5000}})
 	->Iterations(1)
 	->Unit(benchmark::kMillisecond);

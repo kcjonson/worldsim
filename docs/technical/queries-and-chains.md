@@ -1089,6 +1089,20 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    its room to stand, or what the colony's members remember. Every write to a storage container in
    place says so (`storageChanged`), the
    rest show in the component pools' revisions, so a read after a deposit in the same update sees it.
+
+   The candidate memo walks each remembered definition once per decision. The queries of one decision that
+   read a definition (every goal's pile query for an item, every goal's cut of the things yielding it, a need's
+   query over the same food) share one walk of its things nearest first, by distance and then key, from where the
+   creature stands; each query then takes from that order what its own rows, gate, claims, goal, kept target, and
+   horizon let through, so it answers exactly what it would asked alone. The walk is made only as far as some
+   query has asked: a cell is opened when a query needs what it can hold, so a shared walk opens at most the cells
+   the longest of its queries would open alone, and a query asked alone opens the cells and visits the things its
+   own horizon reaches. The memo is keyed by
+   the definition and holds for one creature at one position over one memory version; the decision starts a new
+   one as it starts, beside its route ends and regrowth answers, and any request from another creature, place, or
+   memory version starts a new one too. What the walk shares is where things are, never what a query reads of
+   them, and no walk draws: a query drawing `around` points draws them as it would alone. Its walks are kept and
+   cleared, never freed.
 8. No allocation in the steady state. The walk, the definition cache, and the results use scratch
    buffers the query system owns and reuses across creatures. Results are in a total order: a fallback
    candidate after every other, then the prefer class, then the score, the distance, and the key, where
@@ -2886,6 +2900,10 @@ Made in building the gathering's engine pieces, each matching what the hand-writ
 - 2026-12-04: A work option toward a storage root ranks within its rung by the storage container's priority for the item, as a stocking haul does.
 - 2026-12-04: `gathers` on an entry whose take clears its source is a load error, and a take whose source query reads storage containers (a pull) is no leg of a gathering.
 - 2026-12-04: A gathering's fresh cut claims the goods the creature holds toward the root as its cargo; a landed cut commits the smaller of what it carries, what it accepted in flight, and what the root still needs, ending at 0; a pickup commits what it holds, no more than its claims named; a take that lifts nothing onto cargo asks for a decision.
+
+Made in building the decision's candidate memo:
+
+- 2026-12-04: The queries of one decision share one walk of each remembered definition they read, made only as far as some query asks, and keyed by the definition for one creature, position, and memory version; every answer is the one the query gives asked alone, and a walk never draws. A query's `cellsTouched` counts the cells its own asks opened, so a query reading a walk another opened counts fewer.
 
 Choices made in writing this document, not put to the owner:
 

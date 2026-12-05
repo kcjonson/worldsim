@@ -1020,8 +1020,12 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - (2b), before (3):
       - The option text above: two placeholders, the item label, and the variants by root kind, with the NoRoom rows.
       - The sized Reserved row of a pile ("(reserved by <name>)" at `forGoalAmount(need, carry)`).
-      - The per-decision candidate memo keyed by source row and item, with gathering cases (cut, pile, carry-in) in the
-        work decision bench against the hand-written bench's world.
+      - Done (2026-12-04): the per-decision candidate memo (`QueryEvaluator`, keyed by remembered definition for one
+        creature, position, and memory version, cleared as each decision starts), with `BM_ChainGatheringDecision` in
+        the work decision bench: BM_WorkDecision's world with a gathering cut per Harvest goal, a pile pickup for the
+        build site and the storage container, and the carry-in. Per colonist decision the memo takes the gathering's
+        tree walks from 2 to 1 (5 queries a decision) and BM_ChainWorkDecision's from 3 to 1 (4 queries: its three
+        harvest goals and the need query, over one tree definition). Timings are in PR 604's `Perf:` line.
       - The pull's pieces (ticket 40): `<from container>` with `below_destination` (strictly lower priority, drainable
         above the source's minimum, others' source claims), the withdraw's walk on to its deposit, its NoRoom and
         Reserved rows, and the carry-in taking the pull's suspended record on.
