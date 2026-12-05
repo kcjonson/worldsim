@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The pull between storage containers: goods move from a storage container to one of strictly higher priority for the
+  item, never past the destination's maximum, never below the source's own minimum, and only from a storage container
+  the colony knows, so pulls never form a cycle. It is no leg of a gathering. Its sources rank by the whole trip. See
+  /docs/technical/queries-and-chains.md (The haul).
+-->
+<colonyWork>
+  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" card="Hauling"
+        label="Pulling {item} from lower-priority storage"
+        noRoom="Pulling from lower-priority storage ({item}: no room to carry it)">
+    <source query="container_to_pull_from"/>
+    <chain id="haul_from_container"/>
+  </work>
+
+  <!-- The withdraw claims its share of the source storage container, so two pulls never drain it below its minimum. -->
+  <chain id="haul_from_container">
+    <have item="goal" fetch="withdraw_for_goal"/>
+    <go to="destination"/>
+    <do action="deposit" claims="inbound in_flight" amount="carried"/>
+  </chain>
+  <chain id="withdraw_for_goal">
+    <go to="source"/>
+    <do action="withdraw" claims="source_quantity"/>
+  </chain>
+
+  <query id="container_to_pull_from">
+    <from container="goal"/>
+    <exclude fact="below_destination" below="1"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
+  </query>
+</colonyWork>
