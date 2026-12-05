@@ -676,7 +676,7 @@ TEST(SimTermsData, TaskGroupMistakesAreReportedWhenTheSimBinds) {
 	const auto					   mentions = [&](const std::string& text) {
 		return std::ranges::any_of(errors, [&](const std::string& error) { return error.find(text) != std::string::npos; });
 	};
-	EXPECT_TRUE(mentions("task group 'busy': the sim has no task type 'dance'")) << ::testing::PrintToString(errors);
+	EXPECT_TRUE(mentions("task group 'busy': no chain is called 'dance'")) << ::testing::PrintToString(errors);
 	EXPECT_TRUE(mentions("task group 'craft_at_station': its name is already a chain")) << ::testing::PrintToString(errors);
 	EXPECT_EQ(errors.size(), 2U) << ::testing::PrintToString(errors);
 }

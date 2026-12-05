@@ -19,8 +19,6 @@
 #include <utility>
 #include <vector>
 
-namespace {} // namespace
-
 namespace {
 
 	/// A copy of the shipped human's folder under a fresh temp root, removed with the fixture.
@@ -139,6 +137,56 @@ TEST_F(GameConfigNamesTest, EntriesNamingAnUnknownKindTraitOrThoughtFailTheLoad)
 		})
 	);
 	EXPECT_FALSE(unknown.entries.findChain("test/look").valid()) << "a failed load leaves the library empty";
+}
+
+// A low-mood target query's <from kind> decides what its rows' facts may read, so a kind that names nothing is the name
+// check's one error, and the facts are checked only once every name is known.
+TEST_F(GameConfigNamesTest, AnUnknownKindInALowMoodTargetIsOneError) {
+	const auto lowMoodDrawing = [this](const std::string& kind) {
+		std::filesystem::create_directories(root / "config" / "behaviors" / "test");
+		std::ofstream(root / "config" / "behaviors" / "test" / "sulking.xml") << R"(<behavior id="sulking">
+  <lowMood base="6"><target query="drawn"/><weight when="human_mood(target) &lt; 0.3" multiply="2"/>
+    <effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
+  <query id="drawn" pick="weighted"><from kind=")" << kind << R"("/><exclude fact="distance" above="5"/></query>
+  <chain id="sulk"><leave_colony/></chain>
+</behavior>)";
+	};
+	lowMoodDrawing("colonist");
+	const world_sim::GameConfigLoad known = loadAll();
+	EXPECT_TRUE(known.errors.empty()) << ::testing::PrintToString(known.errors);
+
+	lowMoodDrawing("colonst");
+	EXPECT_EQ(
+		loadAll().errors,
+		std::vector<std::string>{"[behaviors] test/sulking.xml: <query id=\"drawn\"> row 1 <from> kind \"colonst\" names no kind"}
+	);
+}
+
+// The vocabulary checks names the library supplies, so a library that fails leaves them unknown, not wrong: its error is
+// the load's only one, and no task group reports the chains it names as missing.
+TEST_F(GameConfigNamesTest, AFailedLibraryOrWorkConfigIsTheLoadsOnlyError) {
+	std::ofstream(root / "config" / "work" / "stray.xml") << R"(<colonyWork><chain id="go"><go query="nowhere"/></chain></colonyWork>)";
+	EXPECT_EQ(loadAll().errors, std::vector<std::string>{"[work] stray.xml: <chain id=\"go\"> step 1 <go> query \"nowhere\" names no query"});
+	std::filesystem::remove(root / "config" / "work" / "stray.xml");
+
+	std::ofstream(root / "config" / "arbitration" / "rungs.xml") << "<arbitration/>";
+	EXPECT_EQ(
+		loadAll().errors,
+		std::vector<std::string>{
+			"[arbitration] arbitration: 2 files; one file declares the ladder and the bonuses (priority-tuning.xml, rungs.xml)"
+		}
+	);
+}
+
+TEST_F(GameConfigNamesTest, ATaskGroupNamingNoChainIsOneError) {
+	std::ofstream(root / "config" / "conditions" / "tidying.xml")
+		<< R"(<ConditionVocabulary><TaskGroup name="tidying">haul_from_pile</TaskGroup></ConditionVocabulary>)";
+	const world_sim::GameConfigLoad known = loadAll();
+	EXPECT_TRUE(known.errors.empty()) << ::testing::PrintToString(known.errors);
+
+	std::ofstream(root / "config" / "conditions" / "tidying.xml")
+		<< R"(<ConditionVocabulary><TaskGroup name="tidying">haul_from_pyle</TaskGroup></ConditionVocabulary>)";
+	EXPECT_EQ(loadAll().errors, std::vector<std::string>{"[conditions] task group 'tidying': no chain is called 'haul_from_pyle'"});
 }
 
 TEST_F(GameConfigNamesTest, ARowConditionTheVocabularyCannotParseFailsTheLoad) {

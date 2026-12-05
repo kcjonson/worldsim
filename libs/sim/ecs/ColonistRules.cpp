@@ -119,7 +119,7 @@ namespace ecs {
 		return errors;
 	}
 
-	ColonistRulesLoad loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, const assets::EntryLibrary& library) {
+	ColonistRulesLoad loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, const assets::EntryLibrary* library) {
 		assert(human.errors.empty() && "loadColonistRules takes a human folder with no errors; its errors are the load's");
 		assert(!human.traits.empty() && !human.attributes.empty() && "loadColonistRules reads every kind it loads");
 		ColonistRulesLoad load;
@@ -143,20 +143,22 @@ namespace ecs {
 		const std::filesystem::path		thoughtFolder = configRoot / "thoughts";
 		const assets::ThoughtConfigLoad thoughts = assets::loadThoughtConfig(thoughtFolder);
 		addErrors(load.errors, "thoughts", thoughts.errors);
-		if (!load.errors.empty()) {
+		// The vocabulary checks names the library supplies (a task group's chains, a condition's need): with no library
+		// they are unknown, not wrong, so neither it nor the thought types written in it are built.
+		if (!load.errors.empty() || library == nullptr) {
 			return load;
 		}
 		std::vector<std::string> thoughtTypeIds;
 		for (const assets::ThoughtTypeDef& type : thoughts.config.types) {
 			thoughtTypeIds.push_back(type.id);
 		}
-		const std::vector<std::string>				  chainIds = chainIdsOf(library);
-		const std::vector<conditions::NamedBehavior> lowMoodBehaviors = conditions::lowMoodBehaviorsOf(library);
-		const std::vector<std::string>				  queryIds = queryIdsOf(library);
+		const std::vector<std::string>				  chainIds = chainIdsOf(*library);
+		const std::vector<conditions::NamedBehavior> lowMoodBehaviors = conditions::lowMoodBehaviorsOf(*library);
+		const std::vector<std::string>				  queryIds = queryIdsOf(*library);
 		const std::vector<conditions::FactTerm>		  facts = queries::factTerms();
 		const conditions::SimNames					  names{
 							 .chainIds = chainIds,
-							 .needIds = library.needIds,
+							 .needIds = library->needIds,
 							 .thoughtTypeIds = thoughtTypeIds,
 							 .lowMoodBehaviors = lowMoodBehaviors,
 							 .queryIds = queryIds,

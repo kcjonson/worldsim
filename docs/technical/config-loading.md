@@ -256,10 +256,15 @@ nothing at load: the conditions wait on the vocabulary owning the loaded need id
 declares the skills.
 
 The human's traits and attributes, then `conditions/` and `thoughts/`, load through
-`ecs::loadColonistRules(configRoot, human)` (libs/sim/ecs/ColonistRules.h), stopping at the first stage
+`ecs::loadColonistRules(configRoot, human, library)` (libs/sim/ecs/ColonistRules.h), stopping at the first stage
 with errors. The traits load first, then the attribute ranges. Then the condition vocabulary is declared, answered by the sim's terms,
 and frozen, then the thought types are read and their conditions parsed against it
-(`loadConditionVocabulary` and `loadThoughtTypes`, which the tests use too). Each of `conditions/` and
+(`loadConditionVocabulary` and `loadThoughtTypes`, which the tests use too). The vocabulary takes names the behavior
+library supplies (chain ids, need ids, low-mood behaviors, query ids), so when the library failed to load those names are
+unknown, not wrong: the vocabulary and the thought types are not built, and the library's own errors are the load's. Each
+check after them follows the same rule, running only once every stage it reads has loaded clean, so one mistake is one
+error: the episode names wait on the thought types, and the low-mood target facts and the chain runner's rules on the
+entries' names (a `<from kind>`, a `<think thought>`) checking clean. Each of `conditions/` and
 `thoughts/` loads its own files before its subfolders' (`assets::configFilesIn`), so a mod adds or
 replaces by adding a file there; the human's files load in file name order, so a later file replaces in
 the same way. A clean load logs its counts at info level (traits; terms; feelings, thought types,
@@ -305,8 +310,8 @@ Its errors are prefixed `[traits]` and reach the loading scene the same way as t
 
 Seven condition symbol sets are owned, listed in `assets::kOwnedSymbolSets` (libs/assets/assets/ConditionConfig.h)
 with their owners: `kind` (the `<Kind>` declarations), `trait` (the trait registry), `need` (every need id the behavior library loaded),
-`attribute` (`ecs::kAttributeFields`), `task` (the sim's task types, `assets::kTaskTypeNames`, and the `<TaskGroup>`
-declarations), `behavior` (the full ids of the library's behaviors that hold a `<lowMood>`), and `mood_cause` (every
+`attribute` (`ecs::kAttributeFields`), `task` (the library's chain ids and the `<TaskGroup>` declarations, each naming
+chains by id; one that names no chain is an error, `[conditions] task group 'haul': no chain is called 'haul_from_pyle'`), `behavior` (the full ids of the library's behaviors that hold a `<lowMood>`), and `mood_cause` (every
 need id the library loaded and every thought type id, the thought config being read before the vocabulary is built).
 The condition loader declares each one closed and empty before filling `kind` and `task` from their
 declarations, and a conditions file declaring any of them with `<Symbols>`, to add names or to open it, is an error

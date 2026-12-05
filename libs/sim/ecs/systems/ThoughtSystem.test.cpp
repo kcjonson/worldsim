@@ -927,7 +927,7 @@ namespace ecs::test {
 	// The episode tuning names the rules' attributes, traits, and thought types: each shift row's attribute and trait, and
 	// the thought type relief ends. A name the rules lack is one error naming it.
 	TEST(ThoughtTypeDefinitions, TheEpisodesNameTheRulesAttributesTraitsAndThoughts) {
-		const ColonistRulesLoad load = loadColonistRules(testing::repoConfig(), testing::shippedHumanConfig(), testing::shippedEntries());
+		const ColonistRulesLoad load = loadColonistRules(testing::repoConfig(), testing::shippedHumanConfig(), &testing::shippedEntries());
 		ASSERT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
 		assets::MoodConfig mood;
 		ASSERT_TRUE(mood.loadFromFile(testing::repoHuman(), "mood.xml"));
@@ -947,7 +947,7 @@ namespace ecs::test {
 	}
 
 	TEST(ThoughtTypeDefinitions, TheShippedRulesLoadClean) {
-		ColonistRulesLoad load = loadColonistRules(testing::repoConfig(), testing::shippedHumanConfig(), testing::shippedEntries());
+		ColonistRulesLoad load = loadColonistRules(testing::repoConfig(), testing::shippedHumanConfig(), &testing::shippedEntries());
 		for (const std::string& error : load.errors) {
 			ADD_FAILURE() << error;
 		}

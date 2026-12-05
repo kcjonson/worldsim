@@ -66,6 +66,7 @@ namespace world_sim {
 
 		load.errors = assets::loadWorkConfig(configRoot, *human);
 		const bool				 workConfigLoaded = load.errors.empty();
+		bool					 libraryLoaded = false;
 		std::vector<std::string> entryWarnings;
 		if (workConfigLoaded) {
 			const assets::AssetRegistry& definitions = assets::AssetRegistry::Get();
@@ -81,6 +82,7 @@ namespace world_sim {
 			};
 			sources.definitionId = definitionId;
 			assets::EntryLoad entries = assets::loadEntries(sources);
+			libraryLoaded = entries.errors.empty();
 			load.errors = std::move(entries.errors);
 			load.entries = std::move(entries.library);
 			entryWarnings = std::move(entries.warnings);
@@ -106,12 +108,14 @@ namespace world_sim {
 			}
 		}
 		const bool entriesLoaded = workConfigLoaded && load.errors.empty();
-		// current_task takes the chains' ids, need the needs', and affinity the low-mood behaviors'.
-		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human, load.entries);
+		// current_task takes the chains' ids, need the needs', and affinity the low-mood behaviors'. A library that failed
+		// supplies none, and the names it would have are unknown, not wrong: the rules check nothing against them.
+		ecs::ColonistRulesLoad colonistRules = ecs::loadColonistRules(configRoot, *human, libraryLoaded ? &load.entries : nullptr);
 		load.errors.insert(load.errors.end(), colonistRules.errors.begin(), colonistRules.errors.end());
 		load.rules = std::move(colonistRules.rules);
-		// The episodes name attributes, traits, and a thought type, which the colonist rules just loaded.
-		if (workConfigLoaded && colonistRules.errors.empty()) {
+		// The episodes name attributes, traits, and a thought type, which the colonist rules just loaded; with no library
+		// they built no thought types.
+		if (libraryLoaded && colonistRules.errors.empty()) {
 			for (std::string& error : ecs::checkEpisodeNames(assets::MoodConfig::Get().episodes(), load.rules)) {
 				load.errors.push_back(std::move(error));
 			}
@@ -142,21 +146,22 @@ namespace world_sim {
 			conditions::RowConditionsLoad rowConditions = conditions::compileRowConditions(load.entries, *load.rules.vocabulary);
 			load.errors.insert(load.errors.end(), rowConditions.errors.begin(), rowConditions.errors.end());
 			entryWarnings.insert(entryWarnings.end(), rowConditions.warnings.begin(), rowConditions.warnings.end());
-			// A low-mood row's facts read the candidate its <target> query drew, which the query's <from> rows decide.
-			for (std::string& error :
-				 queries::targetFactErrors(load.entries, rowConditions.conditions, *load.rules.vocabulary, load.rules.kinds)) {
-				load.errors.push_back(std::move(error));
-			}
-			load.rowConditions = std::move(rowConditions.conditions);
-			// The chain runner's rules, checked here so a chain it cannot run never loads. A thought name nothing declares
-			// is already reported above.
+			// The checks below read the kinds and thought types the entries name, so they run only once every name is known:
+			// a wrong name is the name check's one error.
 			if (namesKnown) {
+				// A low-mood row's facts read the candidate its <target> query drew, which the query's <from kind> rows decide.
+				for (std::string& error :
+					 queries::targetFactErrors(load.entries, rowConditions.conditions, *load.rules.vocabulary, load.rules.kinds)) {
+					load.errors.push_back(std::move(error));
+				}
+				// The chain runner's rules, checked here so a chain it cannot run never loads; its <think> steps name thought types.
 				ecs::ChainEntriesLoad chains = ecs::resolveChainEntries(load.entries, load.actions, load.rules.thoughtTypes.get());
 				for (std::string& error : chains.errors) {
 					load.errors.push_back(std::move(error));
 				}
 				load.chains = std::move(chains.chains);
 			}
+			load.rowConditions = std::move(rowConditions.conditions);
 		}
 		if (!load.errors.empty()) {
 			load.entries = assets::EntryLibrary{};

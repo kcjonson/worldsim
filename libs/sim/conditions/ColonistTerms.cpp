@@ -154,10 +154,10 @@ namespace conditions {
 					continue;
 				}
 				TaskKinds kinds;
-				for (const std::string& task : group.tasks) {
-					const auto found = std::ranges::find(named, task, &std::pair<std::string, TaskKinds>::first);
+				for (const std::string& chainId : group.tasks) {
+					const auto found = std::ranges::find(named, chainId, &std::pair<std::string, TaskKinds>::first);
 					if (found == named.end()) {
-						errors.push_back(where + ": the sim has no task type '" + task + "'");
+						errors.push_back(where + ": no chain is called '" + chainId + "'");
 						continue;
 					}
 					kinds.chains.insert(kinds.chains.end(), found->second.chains.begin(), found->second.chains.end());
