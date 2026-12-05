@@ -1114,9 +1114,10 @@ claim index the panel keeps; each row is then a few lookups. `GlobalTaskAdapter`
   in view order, one or two names joined with ", " and more as the first two then "+N" ("Alice, Bob
   +2"). A cut or a haul serves the goal it was picked through (a carry-in and a cut's deposit leg name
   their root); a build or craft serves the goal of its own type whose destination it works, and a
-  work chain (a teardown, a placement) the goal it was offered for, so the Build umbrella names its
-  builders, a Deconstruct row those tearing its structure down, a Craft row its crafter, and a clear
-  row its clearers. A suspended record is not current work.
+  work chain (a teardown, a placement) the goal it was offered for, and a work chain's cut, once its take
+  has lifted the goods, its root, so the Build umbrella names its builders, a Deconstruct row those
+  tearing its structure down, a Craft row its crafter, and a clear row its clearers. A suspended record
+  is not current work.
 - Quantities: a cut or haul row toward one item adds what is on its way toward its root and what the
   root still needs beyond that. On the way is the claim index's in-flight for the root and item
   (`ClaimIndex::inFlight`, excluding no one), so it is what the AI counts as coming: a sleeping

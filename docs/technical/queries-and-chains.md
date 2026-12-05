@@ -1469,10 +1469,64 @@ per goal, item, and work entry to every colony member.
   whose root goal is a craft or a build, and work carrying a packaged thing to its placement, is on the
   `committed_work` rung.
 - `gathers="true"` puts the entry's legs in a gathering ([Legs](#legs)).
-- `label` is what the player reads the entry's option as, whatever its status, with `{}` naming the thing its goal
-  works on (a packaged thing by its label); `carrying` is its text while the creature carries the goal's packaged
-  thing; `card` is the colonist card's text while its chain runs. Left out, the option reads as its category's label
-  and its target, and the card as any work chain's.
+- `label` is what the player reads the entry's option as, whatever its status but those below, with `{}` naming the
+  thing its goal works on (a packaged thing by its label, or the source its query picked for an entry with a source
+  query), `{source}` the source its query picked, and `{item}` the item the goal wants (a cut's yield), each by its
+  label; `carrying` is its text while the creature carries the goal's packaged thing; `card` is the colonist card's
+  text while its chain runs. Left out, the option reads as its category's label and its target, and the card as any
+  work chain's.
+- The other statuses' texts: `noRoom` when its take has no room to carry what it lifts, `noRoomForCut` when every
+  source a gathering's cut knows gives more than his carry has left while he gathers (his carry asked first), and
+  `noContainerRoomForCut` when every one gives more than the storage container has room for; each of the two left out
+  reads as `noRoom`, and `noRoom` as `label`. A no-room row names no source and has no Reserved row beside it.
+  `regrowing` is its text while every source it knows regrows; left out, `label`. A Reserved row reads `label` with
+  its holder after it, and a no-source row reads `label`.
+- `<text root="...">` rows give `label` and `noRoom` for goals whose root is a build site (`build`), a crafting
+  station (`craft`), or a storage container (`storage`), one row a kind; what a row leaves out reads as the entry's,
+  and the statuses that fall back to `label` or `noRoom` read the row's. A root of none of these kinds reads the
+  entry's own texts. Work for any root (`goal="root"`) serves these three kinds of root alone.
+- `delivering` is what the task reads from the take that lifts the goal's goods on, with the same placeholders, and
+  `deliveringCard` the card's text from then on; left out, the task keeps the text it was started with and the card
+  reads `card`.
+- A text naming a placeholder it cannot fill is a load error: `{source}` only in an entry with a source query, and none
+  in a card. Each placeholder is filled once, left to right, so a name put in is never read as a placeholder.
+- Work for a storage container is offered for each item its rules name and, for a category rule, each item of the
+  category: a pickup for each remembered item of it and a carry-in for each item carried; a withdraw from another
+  storage container for the items it names alone.
+
+The gathering and the pull, with their texts:
+
+```xml
+<colonyWork>
+  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true"
+        label="Cutting {source} for {item}" noRoom="Cutting for {item} (no room to carry it)"
+        noRoomForCut="Cutting for {item} (too little room left for another cut)"
+        noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
+        regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting"
+        delivering="Delivering {item}" deliveringCard="Hauling">
+    <source query="cut_for_goal"/>
+    <chain id="cut_and_deliver"/>
+  </work>
+  <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="craft" label="Fetching {item} for crafting" noRoom="Fetching for crafting ({item}: no room to carry it)"/>
+    <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
+    <source query="pile_for_goal"/>
+    <chain id="haul_from_pile"/>
+  </work>
+  <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="build" label="Delivering {item} to build site"/>
+    <text root="craft" label="Delivering {item} to crafting station"/>
+    <text root="storage" label="Stocking {item} into storage"/>
+    <chain id="deliver_carried"/>
+  </work>
+  <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" card="Hauling"
+        label="Pulling {item} from lower-priority storage"
+        noRoom="Pulling from lower-priority storage ({item}: no room to carry it)">
+    <source query="container_to_pull_from"/>
+    <chain id="haul_from_container"/>
+  </work>
+</colonyWork>
+```
 - `ages="false"` keeps the option from rising within its rung with its goal's age; left out, it rises.
 - `skill` names the skill the option scores with, as the sim names it; left out, the skill of the first action its chain
   performs.
@@ -1816,10 +1870,10 @@ The site clear ships in `assets/config/work/clearing.xml`, in the `construction`
 The blockers rank by the whole trip, to the blocker and on to the clear goal's destination, a point inside the
 footprint, and a work option whose source query weighs `destination_distance` and whose chain walks first to that source
 is as far as that whole trip. A source a take cuts is gated on the tool its cut names (the query request's definition gate), so a
-colonist without the axe is offered no clear of a tree, and a work entry whose take cuts its source (its action works on
-harvestables, every member's for a group), and whose source query knows of no source, none remembered or every one gated
-out, offers no option and leaves no row; any other work entry with no source, a pickup from a pile or a withdraw from a
-storage container included, shows its no-source row. A remembered thing another holds that ranks ahead
+colonist without the axe is offered no clear of a tree, and a work entry whose take draws from its source (a cut, a
+pickup from a pile, a withdraw from a storage container), and whose source query knows of no source, none remembered or
+every one gated out, offers no option and leaves no row; a source known but passed over (no way to it, nothing left)
+leaves the option's no-source row, and work that takes nothing from a source keeps its rows. A remembered thing another holds that ranks ahead
 of the pick shows beside the option as a Reserved row of its own; a builder spot does not. The label's `{}` names the
 source the query picked, for an entry with a source query. A clear whose blocker stands off the goal's footprint, or whose
 goal is gone, is not held against lower rungs by the rule that keeps a running chain no option names: nothing is left to
@@ -2881,7 +2935,7 @@ Made in building the site clear chain, each matching what colonists did before:
 - 2026-12-04: A work entry may name the skill its option scores with (`skill`); left out, it scores with the skill of the first action its chain performs.
 - 2026-12-04: `<from goal="blockers"/>` gives what stands on a site clear's footprint, inside it or reaching over its edge, opening only the memory cells under the footprint's box and each reacher's; a blocker is not passed over for regrowing.
 - 2026-12-04: The fact `destination_distance` is a candidate's distance to the goal's destination, so the blockers rank by the whole trip; a work option whose source query weighs it and whose chain walks first to that source is as far as that whole trip.
-- 2026-12-04: The source a work entry's take cuts is gated on the tool its cut names; a work entry whose take cuts its source (its action works on harvestables), and whose source query knows of none he could cut, offers no option and leaves no row; one that picks up or withdraws keeps its no-source row.
+- 2026-12-04: The source a work entry's take cuts is gated on the tool its cut names; a work entry whose take cuts its source (its action works on harvestables), and whose source query knows of none he could cut, offers no option and leaves no row.
 - 2026-12-04: A remembered thing another holds that ranks ahead of a work option's pick shows beside the option as a Reserved row of its own.
 - 2026-12-04: A work entry with a source query names the source it picked in its label's `{}`.
 - 2026-12-04: A clear whose blocker stands off its goal's footprint, or whose goal is gone, is not held against lower rungs, so a clearer walking to a tree the outline was cut back from, or to a site cancelled or ordered demolished, lets it go at his next decision; one walking to a tree he learns is gone ends the walk at once.
@@ -2923,7 +2977,7 @@ Made in closing the gathering's and the pull's engine pieces before their entrie
 - 2026-12-04: A withdraw from a storage container commits what it lifted, no more than its claims named, with the destination's need not read again, gathering or not.
 - 2026-12-04: A source storage container held by another ahead of the pick is its own Reserved row, as a remembered thing is.
 - 2026-12-04: While he gathers, a pile too big for his carry is passed over for the next pile, in rank order, that fits; a pile holds a fresh cut back when any pile the leg would take is connected to him, a refused start included.
-- 2026-12-04: A gathering's pickup with no room to carry is a NoRoom row only when he knows a pile of the item; knowing none, it is the entry's no-source row.
+- 2026-12-04: A gathering's pickup with no room to carry is a NoRoom row only when he knows a pile of the item; knowing none, it leaves no row.
 - 2026-12-04: Work that brings goods is offered for a root waiting on its materials, not for a child goal waiting; nothing is offered for a goal whose root has nowhere to stand.
 - 2026-12-04: Work on its delivery of goods (past its take, a pull's withdraw included) is a delivery a decision that keeps it chooses, and until then a gathering's next leg toward the same root takes its cargo on, as a hand-written haul past its pickup does; a chain's delivery ranks no hand-written carry-in.
 - 2026-12-04: A walking work chain whose source storage container has nothing above its minimum ends its walk, whoever holds the container.
@@ -2932,6 +2986,20 @@ Made in closing the gathering's and the pull's engine pieces before their entrie
 Made in building the decision's candidate memo:
 
 - 2026-12-04: The queries of one decision share one walk of each remembered definition they read, made only as far as some query asks, and keyed by the definition for one creature, position, and memory version; every answer is the one the query gives asked alone, and a walk never draws. A query's `cellsTouched` counts the cells its own asks opened, so a query reading a walk another opened counts fewer.
+
+Made in building the work entries' texts, so the gathering's and the pull's rows read as the hand-written ones:
+
+- 2026-12-04: A work entry's text names `{source}`, the source its query picked, and `{item}`, the item the goal wants, each by its label; `{}` keeps its meaning.
+- 2026-12-04: A work entry gives its option's text for no room (`noRoom`), for a gathering's cut too big for his carry's room left (`noRoomForCut`) or the storage container's (`noContainerRoomForCut`), and while its sources regrow (`regrowing`); a Reserved row and a no-source row read `label`.
+- 2026-12-04: A `<text root>` row gives `label` and `noRoom` for goals whose root is a build site, a crafting station, or a storage container.
+- 2026-12-04: A work option's no-room row names no source and has no Reserved row beside it.
+- 2026-12-04: A pile held by another ahead of the pick is shown as its Reserved row when no pile fits a top-up while he gathers.
+- 2026-12-04: A work entry may give the task's text and the card's from the take that lifts the goal's goods on (`delivering`, `deliveringCard`), so a landed cut reads "Delivering <item>" and "Hauling" as the haul a hand-written cut became; the item is named by its label.
+- 2026-12-04: A work chain's cut works for its root in the task panel once its take has lifted the goods.
+- 2026-12-04: A work entry whose take draws from its source (a cut, a pickup, a withdraw) and whose source query knows of nothing he could take leaves no row; a source known but passed over leaves its no-source row.
+- 2026-12-04: Work for a storage container with a category rule is offered for each item of the category as well as each item it names, once an item: a pickup for each remembered item of it, a carry-in for each carried; a withdraw for the items it names alone. No work is offered for no item.
+- 2026-12-04: Work for any root (`goal="root"`) serves a build site, a crafting station, or a storage container, and no other root.
+- 2026-12-04: A work or idle text naming a placeholder it cannot fill is a load error: an idle text names none, a card none, and `{source}` only an entry with a source query; a name put in is not read for a placeholder again.
 
 Choices made in writing this document, not put to the owner:
 

@@ -21,6 +21,7 @@
 #include <limits>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -63,6 +64,7 @@ namespace assets::entry_loading {
 	inline constexpr std::array<std::string_view, 3> kRecipientNames = {"self", "target", "witnesses"};
 	inline constexpr std::array<std::string_view, 9> kWorkGoalNames =
 		{"haul", "harvest", "clear", "craft", "build", "deconstruct", "place_packaged", "care", "root"};
+	inline constexpr std::array<std::string_view, kWorkRootKinds> kWorkRootNames = {"build", "craft", "storage"};
 	inline constexpr std::array<std::string_view, 4> kReliefNames = {"none", "small", "medium", "large"};
 	inline constexpr std::string_view				 kReservedRung = "survival";
 
@@ -181,6 +183,21 @@ namespace assets::entry_loading {
 
 		void refuse(const std::string& label, pugi::xml_node node, const char* attribute, const std::string& expected) {
 			reader.refuseAttribute(label, node, attribute, expected);
+		}
+
+		/// A problem for each `{...}` in `text` that is not one of `allowed`.
+		void placeholdersOnly(const std::string& text, std::span<const std::string_view> allowed, const char* attribute, const std::string& label) {
+			for (std::size_t open = text.find('{'); open != std::string::npos; open = text.find('{', open + 1)) {
+				const std::size_t	   close = text.find('}', open);
+				const std::string_view named = close == std::string::npos ? std::string_view(text).substr(open)
+																		   : std::string_view(text).substr(open, close - open + 1);
+				if (std::ranges::find(allowed, named) == allowed.end()) {
+					failAt(
+						label + " " + attribute + " names " + inQuotes(std::string(named)) + ", which is " +
+						(allowed.empty() ? std::string("no placeholder: this text takes none") : "none of " + joined(allowed))
+					);
+				}
+			}
 		}
 
 		/// The attribute's text; a problem when it is left out or empty.

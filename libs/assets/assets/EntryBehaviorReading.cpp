@@ -249,6 +249,15 @@ namespace assets::entry_loading {
 				optional("regrowing", row.regrowing);
 				optional("noSource", row.noSource);
 				optional("card", row.card);
+				// An idle row's text is read whole: it names no placeholder.
+				for (const auto& [attribute, text] : {std::pair<const char*, const std::string*>{"label", &row.label},
+													  {"noRoom", &row.noRoom},
+													  {"reserved", &row.reserved},
+													  {"regrowing", &row.regrowing},
+													  {"noSource", &row.noSource},
+													  {"card", &row.card}}) {
+					placeholdersOnly(*text, {}, attribute, where);
+				}
 				behavior.idle.push_back(std::move(row));
 			} else if (element == "lowMood") {
 				if (behavior.lowMood) {

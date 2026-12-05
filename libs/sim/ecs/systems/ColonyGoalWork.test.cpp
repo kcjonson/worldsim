@@ -353,4 +353,34 @@ namespace ecs::test {
 		EXPECT_EQ(listed(ColonyGoalWork(world, claims).workersOf(*registry.getGoal(teardown))), (std::vector<EntityID>{demolisher}));
 	}
 
+	// A cutter works for his cut's goal until the cut lands, then for its root, where he carries the goods: a work chain's
+	// cut as a hand-written cut and the haul it becomes. A pickup's goods stay on its own goal.
+	TEST_F(ColonyGoalWorkTest, ACutWorksForItsGoalUntilItLandsThenForItsRootAsTheHandWrittenCut) {
+		auto&		   registry = GoalTaskRegistry::Get();
+		const uint64_t root = stoneStorageContainer(StorageRule{.defName = "Stone", .category = assets::ItemCategory::RawMaterial, .minAmount = 6});
+		const uint64_t cut = make(GoalType::Harvest, GoalOwner::StorageGoalSystem, registry.getGoal(root)->destinationEntity, root);
+		const auto	   chainCut = [&](bool landed) {
+			Task task;
+			task.type = TaskType::Chain;
+			task.chain.entryKind = ChainEntryKind::Work;
+			task.chain.goal = {.goalId = cut, .rootGoalId = root, .item = stone, .quantity = 3, .expectedYield = 3};
+			task.chain.goodsTaken = landed;
+			return task;
+		};
+		const EntityID handCutter = colonist(cutting(cut, root, stone, 3), {});
+		const EntityID chainCutter = colonist(chainCut(false), {});
+		const EntityID handHauler = colonist(hauling(root, stone, 3), {});
+		const EntityID chainHauler = colonist(chainCut(true), {});
+		Task pickup;
+		pickup.type = TaskType::Chain;
+		pickup.chain.entryKind = ChainEntryKind::Work;
+		pickup.chain.goal = {.goalId = cut, .rootGoalId = root, .item = stone, .quantity = 3};
+		pickup.chain.goodsTaken = true;
+		const EntityID picker = colonist(pickup, {});
+
+		const ColonyGoalWork work(world, claims);
+		EXPECT_EQ(listed(work.workersOf(*registry.getGoal(cut))), (std::vector<EntityID>{handCutter, chainCutter, picker}));
+		EXPECT_EQ(listed(work.workersOf(*registry.getGoal(root))), (std::vector<EntityID>{handHauler, chainHauler}));
+	}
+
 } // namespace ecs::test

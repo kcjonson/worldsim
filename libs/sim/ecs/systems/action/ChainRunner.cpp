@@ -13,6 +13,7 @@
 #include "../../World.h"
 #include "../../components/Action.h"
 #include "../../components/AgentRadius.h"
+#include "../../components/DecisionTrace.h"
 #include "../../components/Inventory.h"
 #include "../../components/Memory.h"
 #include "../../components/Movement.h"
@@ -1035,6 +1036,17 @@ namespace ecs {
 		}
 		progress.takenItem = lifted.item;
 		progress.takenQuantity += lifted.quantity;
+		// A work entry's `delivering` text is what the task reads from the take that lifts the goal's goods on.
+		if (goods && progress.entryKind == ChainEntryKind::Work && progress.work.valid()) {
+			const assets::WorkEntry& work = chainWiring.library->work[progress.work.index];
+			if (!work.delivering.empty()) {
+				task.reason = workEntryText(
+					*world,
+					work.delivering,
+					{.source = doTarget(task, step).defNameId, .item = goal.item, .goalId = goal.goalId, .namesSource = work.source.has_value()}
+				);
+			}
+		}
 		if (goal.rootGoalId == 0) {
 			fileClaims(actor);
 			return true;

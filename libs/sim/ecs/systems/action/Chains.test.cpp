@@ -345,6 +345,39 @@ namespace ecs::test {
   <chain id="pull_picked_on_the_way"><have item="goal" fetch="withdraw_where_picked"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
 </colonyWork>)";
 
+		/// The gathering's legs and the pull with the texts the hand-written builders print, by status and by the kind of
+		/// root: a cut for a harvest goal, a pile pickup for a haul goal (a craft's fetch or a storage container's), a pile
+		/// pickup for a build site, the carry-in toward any root, and the pull. All on committed_work.
+		constexpr const char* kTextWork = R"xml(<colonyWork>
+  <category id="texts" label="Texts" order="3"/>
+  <work id="text_cut" goal="harvest" category="texts" rung="committed_work" gathers="true" label="Cutting {source} for {item}"
+        noRoom="Cutting for {item} (no room to carry it)" noRoomForCut="Cutting for {item} (too little room left for another cut)"
+        noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
+        regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting" delivering="Delivering {item}" deliveringCard="Hauling">
+    <source query="text_cut_source"/><chain id="test/cut_and_deliver"/>
+  </work>
+  <work id="text_pile" goal="haul" category="texts" rung="committed_work" gathers="true">
+    <text root="craft" label="Fetching {item} for crafting" noRoom="Fetching for crafting ({item}: no room to carry it)"/>
+    <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
+    <source query="text_pile_source"/><chain id="haul_from_pile"/>
+  </work>
+  <work id="text_site_pile" goal="build" category="texts" rung="committed_work" gathers="true" label="Fetching {item} for a build site"
+        noRoom="Fetching {item} for a build site (no room to carry it)"><source query="text_pile_source"/><chain id="haul_from_pile"/></work>
+  <work id="text_carry_in" goal="root" source="carried" category="texts" rung="committed_work" gathers="true">
+    <text root="build" label="Delivering {item} to build site"/>
+    <text root="craft" label="Delivering {item} to crafting station"/>
+    <text root="storage" label="Stocking {item} into storage"/>
+    <chain id="test/deliver_carried"/>
+  </work>
+  <work id="text_pull" goal="haul" category="texts" rung="committed_work" label="Pulling {item} from lower-priority storage"
+        noRoom="Pulling from lower-priority storage ({item}: no room to carry it)"><source query="text_lower_source"/><chain id="text_pull_up"/></work>
+  <query id="text_cut_source"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
+  <query id="text_pile_source"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
+  <query id="text_lower_source"><from container="goal"/><exclude fact="below_destination" below="1"/><weigh fact="distance" by="-1"/></query>
+  <chain id="text_withdraw"><go to="source"/><do action="withdraw" claims="source_quantity"/></chain>
+  <chain id="text_pull_up"><have item="goal" fetch="text_withdraw"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+</colonyWork>)xml";
+
 		constexpr std::string_view kThoughts = R"(
   <thought id="sipped" label="Sipped" importance="trivial"><feeling is="content"/></thought>
 )";
@@ -1027,6 +1060,144 @@ namespace ecs::test {
 		  protected:
 			void SetUp() override {
 				extraWork = kHandOverWork;
+				ChainsTest::SetUp();
+			}
+		};
+
+		/// ChainEntryTest whose colony's goals offer kTextWork, reading each row as the player does beside the row the
+		/// hand-written builders make for the same goal.
+		class ChainTextTest : public ChainEntryTest {
+		  protected:
+			void SetUp() override {
+				extraWork = kTextWork;
+				ChainsTest::SetUp();
+			}
+
+			/// The text of each of `colonist`'s last options of work entry `work` toward `goal`, sorted.
+			[[nodiscard]] std::vector<std::string> chainTexts(EntityID colonist, const std::string& work, uint64_t goal) {
+				std::vector<std::string> texts;
+				for (const EvaluatedOption& option : optionsOf(colonist, work, goal)) {
+					texts.push_back(describeOption(*world, option));
+				}
+				std::ranges::sort(texts);
+				return texts;
+			}
+
+			/// The text of each of `colonist`'s last hand-written haul or cut options toward `goal`, sorted.
+			[[nodiscard]] std::vector<std::string> handWrittenTexts(EntityID colonist, uint64_t goal) {
+				std::vector<std::string> texts;
+				for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+					if ((option.taskType == TaskType::Haul && option.haulGoalId == goal) ||
+						(option.taskType == TaskType::Harvest && option.harvestGoalId == goal)) {
+						texts.push_back(describeOption(*world, option));
+					}
+				}
+				std::ranges::sort(texts);
+				return texts;
+			}
+
+			/// A harvest goal under `root` for `item`, owned as `owner`'s: what a cut is offered for.
+			uint64_t harvestGoal(uint64_t root, const std::string& item, GoalOwner owner) {
+				const GoalTask* parent = GoalTaskRegistry::Get().getGoal(root);
+				GoalTask		goal;
+				goal.type = GoalType::Harvest;
+				goal.owner = owner;
+				goal.destinationEntity = parent->destinationEntity;
+				goal.destinationPosition = parent->destinationPosition;
+				goal.acceptedDefNameIds = {id(item)};
+				goal.yieldDefNameId = id(item);
+				goal.parentGoalId = root;
+				return GoalTaskRegistry::Get().createGoal(std::move(goal));
+			}
+
+			struct CraftRoot {
+				uint64_t goal = 0;
+				uint64_t fetch = 0;
+			};
+
+			/// A crafting station at `where` whose next job needs `count` of `item`, its craft goal waiting on the item, and
+			/// the craft's fetch goal for it.
+			CraftRoot craftRoot(glm::vec2 where, const std::string& item, uint32_t count) {
+				const EntityID	  station = world->createEntity();
+				assets::RecipeDef recipe;
+				recipe.defName = "Recipe_" + item;
+				recipe.label = recipe.defName;
+				recipe.inputs.push_back({item, 0, count});
+				recipe.workAmount = 10.0F;
+				assets::RecipeRegistry::Get().registerTestRecipe(recipe);
+				world->addComponent<Position>(station, Position{where});
+				world->addComponent<WorkQueue>(station).addJob(recipe.defName, 1);
+				world->addComponent<Inventory>(station, Inventory::createForStorage());
+				GoalTask craft;
+				craft.type = GoalType::Craft;
+				craft.owner = GoalOwner::CraftingGoalSystem;
+				craft.destinationEntity = station;
+				craft.destinationPosition = where;
+				craft.acceptedDefNameIds = {id(item)};
+				craft.status = GoalStatus::Blocked;
+				const uint64_t root = GoalTaskRegistry::Get().createGoal(std::move(craft));
+				GoalTask	   fetch;
+				fetch.type = GoalType::Haul;
+				fetch.owner = GoalOwner::CraftingGoalSystem;
+				fetch.destinationEntity = station;
+				fetch.destinationPosition = where;
+				fetch.acceptedDefNameIds = {id(item)};
+				fetch.parentGoalId = root;
+				return {.goal = root, .fetch = GoalTaskRegistry::Get().createGoal(std::move(fetch))};
+			}
+
+			/// `colonist` on the carry-in of `carried` units of `item` toward `site`, so he gathers for it.
+			void gatherFor(EntityID colonist, const Root& site, const std::string& item, uint32_t carried) {
+				inventory(colonist).addItem(item, carried);
+				const glm::vec2 destination = world->getComponent<Position>(site.site)->value;
+				EXPECT_TRUE(startChainAt(
+					colonist,
+					"deliver_carried",
+					0,
+					{},
+					{.destination = entityTarget(site.site, destination),
+					 .goal = {.goalId = site.goal, .rootGoalId = site.goal, .item = id(item), .quantity = carried, .carried = true}}
+				));
+			}
+
+			/// A carryable item of `category` named `defName`, registered for this test alone.
+			static void registerItem(const std::string& defName, const std::string& label, assets::ItemCategory category) {
+				assets::AssetDefinition item;
+				item.defName = defName;
+				item.label = label;
+				item.category = category;
+				item.itemProperties = assets::ItemProperties{};
+				item.itemProperties->stackSize = 20;
+				item.capabilities.carryable = assets::CarryableCapability{.quantity = 4};
+				assets::AssetRegistry::Get().registerTestDefinition(std::move(item));
+			}
+		};
+
+		/// Work entries that leave texts out, so every status falls back as the entry's texts say: a cut with `label`
+		/// alone, a cut with `label` and `noRoom`, a pickup whose storage `<text>` row leaves out `noRoom`, and a pickup on
+		/// the opportunistic rung beside one on committed work.
+		constexpr const char* kTextFallbackWork = R"xml(<colonyWork>
+  <category id="fallbacks" label="Fallbacks" order="3"/>
+  <work id="cut_label_only" goal="harvest" category="fallbacks" rung="committed_work" gathers="true" label="Cut for {item}">
+    <source query="fallback_cut_source"/><chain id="test/cut_and_deliver"/>
+  </work>
+  <work id="cut_label_and_no_room" goal="harvest" category="fallbacks" rung="committed_work" gathers="true" label="Cut {source}"
+        noRoom="No room for {item}"><source query="fallback_cut_source"/><chain id="fallback_cut_and_deliver"/></work>
+  <chain id="fallback_cut_and_deliver"><go to="source"/><do action="harvest" claims="use"/><go to="destination"/><do action="deposit" claims="inbound in_flight" amount="carried"/></chain>
+  <work id="pile_rooted" goal="haul" category="fallbacks" rung="opportunistic_work" gathers="true" label="Fetch {item}"
+        noRoom="No room for {item}">
+    <text root="storage" label="Stock {item}"/>
+    <source query="fallback_pile_source"/><chain id="haul_from_pile"/>
+  </work>
+  <query id="fallback_cut_source"><from yields="goal"/><weigh fact="distance" by="-1"/></query>
+  <query id="fallback_pile_source"><from pile="goal"/><weigh fact="distance" by="-1"/></query>
+</colonyWork>)xml";
+
+		/// ChainTextTest whose colony's goals offer kTextFallbackWork in place of kTextWork.
+		class ChainTextFallbackTest : public ChainTextTest {
+		  protected:
+			void SetUp() override {
+				extraWork = kTextFallbackWork;
 				ChainsTest::SetUp();
 			}
 		};
@@ -2000,9 +2171,8 @@ namespace ecs::test {
 		EXPECT_TRUE(running(colonist, "haul_from_pile")) << "the idle stroll did not take it from its chain";
 	}
 
-	// A work entry that picks up from a pile, with no pile known, still shows its no-source row; one whose take cuts its
-	// source, with nothing known to cut, leaves none.
-	TEST_F(ChainWorkTest, APileEntryWithNoPileKnownShowsItsNoSourceRowAndACutEntryNone) {
+	// A work entry whose take draws from its source, a pickup from a pile as a cut, leaves no row with nothing known.
+	TEST_F(ChainWorkTest, APileEntryAndACutEntryWithNothingKnownLeaveNoRow) {
 		const EntityID colonist = createTester();
 		buildRoot("Stick", 2, {8.0F, 0.0F});
 		world->update(kTick);
@@ -2016,7 +2186,7 @@ namespace ecs::test {
 			}
 			return statuses;
 		};
-		EXPECT_EQ(rowsOf("haul_from_pile"), (std::vector<OptionStatus>{OptionStatus::NoSource})) << "the pile entry's no-source row";
+		EXPECT_TRUE(rowsOf("haul_from_pile").empty()) << "a row for a pickup with no pile known";
 		EXPECT_TRUE(rowsOf("cut_and_deliver").empty()) << "a row for a cut with nothing known to cut";
 	}
 
@@ -3923,9 +4093,20 @@ namespace ecs::test {
 		world->getComponent<MovementTarget>(colonist)->speed = 0.0F;
 		inventory(colonist).leftHand = ItemStack{"Log", 3};
 		inventory(colonist).rightHand = ItemStack{"Log", 3};
-		const StorageRoot logs = storageRoot({40.0F, 0.0F}, 4, 0);
-		GoalTaskRegistry::Get().updateGoal(logs.goal, [](GoalTask& goal) { goal.type = GoalType::Build; });
-		world->update(kTick);
+		// He is on the chain's carry-in to a build site, which the builders' carry-in of the same goods would tie and rank
+		// ahead of at selection.
+		const Root logs = buildRoot("Log", 6, {40.0F, 0.0F});
+		ASSERT_EQ(
+			ecs::testing::startChainAt(
+				*world, library, colonist, chainId("deliver_carried"), 0,
+				{.destination = entityTarget(logs.site, {40.0F, 0.0F}),
+				 .goal = {.goalId = logs.goal, .rootGoalId = logs.goal, .item = id("Log"), .quantity = 6, .carried = true},
+				 .tier = rungNamed("committed_work"),
+				 .entryKind = ChainEntryKind::Work,
+				 .work = library.findWork("carry_sticks_in")}
+			),
+			ChainRun::Running
+		);
 		ASSERT_TRUE(running(colonist, "deliver_carried"));
 		gatheringSite("Stick", 2, {2.0F, 0.0F});
 		remember(colonist, {1.0F, 0.0F}, "StickBush", assets::CapabilityType::Harvestable);
@@ -4071,16 +4252,17 @@ namespace ecs::test {
 		EXPECT_FLOAT_EQ(pile->targetPosition->x, 6.0F) << "took the nearer pile of five, too big for his room";
 	}
 
-	// A gathering's pickup with no room to carry shows no room only when he knows a pile of the item; knowing none, its row
-	// says there is no source.
+	// A gathering's pickup with no room to carry shows no room only when he knows a pile of the item; knowing none, it
+	// leaves no row.
 	TEST_F(ChainGatheringTest, APickupWithNoRoomShowsNoRoomOnlyWhenHeKnowsAPile) {
 		const EntityID colonist = createTester();
 		inventory(colonist).carryCapacityKg = 0.0F;
 		const Root site = gatheringSite("Pebble", 4, {10.0F, 0.0F});
 		world->update(kTick);
-		const std::vector<EvaluatedOption> unknown = optionsOf(colonist, "gather_pile", site.goal);
-		ASSERT_EQ(unknown.size(), 1U);
-		EXPECT_EQ(unknown.front().status, OptionStatus::NoSource) << "no room shown for a pile he does not know";
+		EXPECT_TRUE(optionsOf(colonist, "gather_pile", site.goal).empty()) << "a row for a pile he does not know";
+		const std::vector<EvaluatedOption> cuts = optionsOf(colonist, "gather_cut", site.goal);
+		ASSERT_EQ(cuts.size(), 1U) << "a cut's no-room row is asked before any source";
+		EXPECT_EQ(cuts.front().status, OptionStatus::NoRoom);
 		pileAt(colonist, {3.0F, 0.0F}, "Pebble", 5, 5);
 		decideAtOnce(colonist);
 		world->update(kTick);
@@ -4185,6 +4367,410 @@ namespace ecs::test {
 		ASSERT_EQ(piles.size(), 1U);
 		ASSERT_TRUE(piles.front().targetPosition.has_value());
 		EXPECT_FLOAT_EQ(piles.front().targetPosition->x, 3.0F);
+	}
+
+	// --- The texts of the gathering's and the pull's rows, each beside the builders' row for the same goal ---
+
+	// A cut reads "Cutting <source> for <item>", with the holder of a source held ahead of the pick after it, and
+	// " (regrowing)" after it once every source it knows regrows.
+	TEST_F(ChainTextTest, ACutReadsAsTheHandWrittenCutAvailableReservedAndRegrowing) {
+		const Root	   site = gatheringSite("Stick", 6, {20.0F, 0.0F});
+		const uint64_t cut = harvestGoal(site.goal, "Stick", GoalOwner::ConstructionGoalSystem);
+		const EntityID first = createTester();
+		const EntityID second = createTester({0.0F, 1.0F});
+		remember(first, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		world->update(kTick);
+		const std::vector<std::string> offered = {"Cutting StickTree for Stick"};
+		EXPECT_EQ(chainTexts(first, "text_cut", cut), offered);
+		EXPECT_EQ(handWrittenTexts(first, cut), offered);
+		// He learns of the tree the first cuts, and a farther one, once the first holds it. The first holds it by a chain,
+		// which the builders' row does not name as a holder, so the Reserved row is read alone.
+		remember(second, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		remember(second, {8.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		decideAtOnce(second);
+		world->update(kTick);
+		const std::vector<std::string> held = {"Cutting StickTree for Stick", "Cutting StickTree for Stick (reserved by another colonist)"};
+		EXPECT_EQ(chainTexts(second, "text_cut", cut), held);
+
+		// A grove of its own, its need not taken by the cuts above.
+		const Root	   grove = gatheringSite("Stick", 6, {20.0F, -10.0F});
+		const uint64_t groveCut = harvestGoal(grove.goal, "Stick", GoalOwner::ConstructionGoalSystem);
+		const EntityID waiting = createTester({0.0F, -10.0F});
+		remember(waiting, {5.0F, -10.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		regrowingAt.emplace_back(5.0F, 1.0e9);
+		ai->setSourceRegrowthCallback([this](uint32_t definition, glm::vec2 where, double now) {
+			return this->regrowing(definition, where, now);
+		});
+		world->update(kTick);
+		const std::vector<std::string> waits = {"Cutting StickBush for Stick (regrowing)"};
+		EXPECT_EQ(chainTexts(waiting, "text_cut", groveCut), waits);
+		EXPECT_EQ(handWrittenTexts(waiting, groveCut), waits);
+	}
+
+	// A cut reads "Harvesting" on the card until it lands; then, carrying its goods in, the task reads "Delivering <item>"
+	// and the card "Hauling", again at a further cut's landing, and through the decision that keeps the walk in.
+	TEST_F(ChainTextTest, ALandedCutReadsAsTheHaulItBecomes) {
+		const Root site = gatheringSite("Stick", 6, {20.0F, 0.0F});
+		harvestGoal(site.goal, "Stick", GoalOwner::ConstructionGoalSystem);
+		const EntityID colonist = createTester();
+		remember(colonist, {2.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		remember(colonist, {4.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
+		EXPECT_EQ(task(colonist).reason, "Cutting StickTree for Stick");
+		ASSERT_NE(ai->workCardOf(task(colonist)), nullptr);
+		EXPECT_EQ(*ai->workCardOf(task(colonist)), "Harvesting");
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		EXPECT_EQ(task(colonist).reason, "Delivering Stick");
+		ASSERT_NE(ai->workCardOf(task(colonist)), nullptr);
+		EXPECT_EQ(*ai->workCardOf(task(colonist)), "Hauling");
+
+		// The further cut takes his goods on and reads as a cut until it lands too.
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
+		ASSERT_FALSE(task(colonist).chain.goodsTaken);
+		EXPECT_EQ(task(colonist).reason, "Cutting StickTree for Stick");
+		EXPECT_EQ(*ai->workCardOf(task(colonist)), "Harvesting");
+		ASSERT_TRUE(runUntil([&] { return task(colonist).chain.goodsTaken; }));
+		world->update(kTick);
+		ASSERT_TRUE(running(colonist, "cut_and_deliver"));
+		ASSERT_TRUE(task(colonist).chain.goodsTaken) << "the site's six are carried: no cut is left to take";
+		EXPECT_EQ(task(colonist).reason, "Delivering Stick");
+		EXPECT_EQ(*ai->workCardOf(task(colonist)), "Hauling");
+	}
+
+	// A cut that cannot be taken for want of room reads why, by the room it lacks, naming no source: his carry, the room
+	// left in it for another cut while he gathers, or the storage container's room for another cut.
+	TEST_F(ChainTextTest, ACutWithNoRoomReadsWhyAsTheHandWrittenCut) {
+		const Root	   site = gatheringSite("Pebble", 20, {30.0F, 0.0F});
+		const uint64_t cut = harvestGoal(site.goal, "Pebble", GoalOwner::ConstructionGoalSystem);
+		const EntityID empty = createTester();
+		inventory(empty).carryCapacityKg = 0.0F;
+		remember(empty, {2.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+		const EntityID full = createTester({0.0F, 10.0F});
+		world->getComponent<MovementTarget>(full)->speed = 0.0F;
+		inventory(full).carryCapacityKg = 10.0F;
+		gatherFor(full, site, "Pebble", 8);
+		remember(full, {2.0F, 10.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+		decideAtOnce(full);
+		world->update(kTick);
+		const std::vector<std::string> noCarry = {"Cutting for Pebble (no room to carry it)"};
+		EXPECT_EQ(chainTexts(empty, "text_cut", cut), noCarry);
+		EXPECT_EQ(handWrittenTexts(empty, cut), noCarry);
+		const std::vector<std::string> noRoomLeft = {"Cutting for Pebble (too little room left for another cut)"};
+		EXPECT_EQ(chainTexts(full, "text_cut", cut), noRoomLeft) << "a cut of three with room for two";
+		EXPECT_EQ(handWrittenTexts(full, cut), noRoomLeft);
+
+		const StorageRoot root = storageRoot({20.0F, 20.0F}, 1, 17);
+		world->getComponent<StorageConfiguration>(root.container)->rules[0].minAmount = 25;
+		const uint64_t stocking = harvestGoal(root.goal, "Stick", GoalOwner::StorageGoalSystem);
+		const EntityID stocker = createTester({0.0F, 20.0F});
+		remember(stocker, {2.0F, 20.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		world->update(kTick);
+		const std::vector<std::string> noContainerRoom = {"Cutting for Stick (too little room in the storage container for another cut)"};
+		EXPECT_EQ(chainTexts(stocker, "text_cut", stocking), noContainerRoom) << "cut five into three free";
+		EXPECT_EQ(handWrittenTexts(stocker, stocking), noContainerRoom);
+	}
+
+	// A pile pickup reads by the kind of root it fetches for, and so does its no-room row, which names no source.
+	TEST_F(ChainTextTest, APilePickupReadsByItsRootKindAvailableAndWithNoRoom) {
+		const CraftRoot	  craft = craftRoot({0.0F, 30.0F}, "Stick", 4);
+		const StorageRoot stock = storageRoot({30.0F, 0.0F}, 4, 0);
+		const Root		  site = gatheringSite("Stick", 4, {-30.0F, 0.0F});
+		const EntityID	  colonist = createTester();
+		pileAt(colonist, {3.0F, 0.0F}, "Stick", 8, 8);
+		world->update(kTick);
+		const std::vector<std::string> crafting = {"Fetching Stick for crafting"};
+		EXPECT_EQ(chainTexts(colonist, "text_pile", craft.fetch), crafting);
+		EXPECT_EQ(handWrittenTexts(colonist, craft.fetch), crafting);
+		const std::vector<std::string> storing = {"Hauling Stick to storage"};
+		EXPECT_EQ(chainTexts(colonist, "text_pile", stock.goal), storing);
+		EXPECT_EQ(handWrittenTexts(colonist, stock.goal), storing);
+		const std::vector<std::string> building = {"Fetching Stick for a build site"};
+		EXPECT_EQ(chainTexts(colonist, "text_site_pile", site.goal), building);
+		EXPECT_EQ(handWrittenTexts(colonist, site.goal), building);
+
+		const CraftRoot	  pebbleCraft = craftRoot({0.0F, -30.0F}, "Pebble", 4);
+		const StorageRoot pebbleStock = ruledRoot(colonist, {30.0F, 10.0F}, "Pebble", 0, StoragePriority::Medium);
+		const Root		  pebbleSite = gatheringSite("Pebble", 4, {-30.0F, 10.0F});
+		const EntityID	  empty = createTester({0.0F, 5.0F});
+		inventory(empty).carryCapacityKg = 0.0F;
+		pileAt(empty, {3.0F, 5.0F}, "Pebble", 5, 5);
+		remember(empty, {30.0F, 10.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		world->update(kTick);
+		const std::vector<std::string> craftNoRoom = {"Fetching for crafting (Pebble: no room to carry it)"};
+		EXPECT_EQ(chainTexts(empty, "text_pile", pebbleCraft.fetch), craftNoRoom);
+		EXPECT_EQ(handWrittenTexts(empty, pebbleCraft.fetch), craftNoRoom);
+		const std::vector<std::string> storageNoRoom = {"Hauling to storage (Pebble: no room to carry it)"};
+		EXPECT_EQ(chainTexts(empty, "text_pile", pebbleStock.goal), storageNoRoom);
+		EXPECT_EQ(handWrittenTexts(empty, pebbleStock.goal), storageNoRoom);
+		const std::vector<std::string> siteNoRoom = {"Fetching Pebble for a build site (no room to carry it)"};
+		EXPECT_EQ(chainTexts(empty, "text_site_pile", pebbleSite.goal), siteNoRoom);
+		EXPECT_EQ(handWrittenTexts(empty, pebbleSite.goal), siteNoRoom);
+	}
+
+	// A pile another holds ahead of the pick reads as a Reserved row naming its holder, and with no pile fitting a top-up
+	// while he gathers, the Reserved row of the pile held stays alone.
+	TEST_F(ChainTextTest, APileHeldAheadReadsAsReservedAndStaysWhenNoPileFitsATopUp) {
+		const StorageRoot stock = storageRoot({30.0F, 0.0F}, 4, 0);
+		const EntityID	  first = createTester({3.0F, 1.0F});
+		const EntityID	  second = createTester({0.0F, 1.0F});
+		pileAt(first, {3.0F, 0.0F}, "Stick", 2, 2);
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "haul_from_pile"));
+		// He learns of the pile the first fetches, and a farther one, once the first holds it, by a chain (which the
+		// builders' row does not name as a holder).
+		remember(second, {3.0F, 0.0F}, "Stick", assets::CapabilityType::Carryable);
+		pileAt(second, {8.0F, 0.0F}, "Stick", 2, 2);
+		decideAtOnce(second);
+		world->update(kTick);
+		const std::vector<std::string> held = {"Hauling Stick to storage", "Hauling Stick to storage (reserved by another colonist)"};
+		EXPECT_EQ(chainTexts(second, "text_pile", stock.goal), held);
+
+		const Root	   site = gatheringSite("Pebble", 20, {-30.0F, 20.0F});
+		const EntityID holder = createTester({3.0F, 21.0F});
+		pileAt(holder, {3.0F, 20.0F}, "Pebble", 2, 2);
+		world->update(kTick);
+		ASSERT_TRUE(running(holder, "haul_from_pile"));
+		const EntityID gatherer = createTester({0.0F, 20.0F});
+		world->getComponent<MovementTarget>(gatherer)->speed = 0.0F;
+		inventory(gatherer).carryCapacityKg = 9.0F;
+		gatherFor(gatherer, site, "Pebble", 6);
+		remember(gatherer, {3.0F, 20.0F}, "Pebble", assets::CapabilityType::Carryable);
+		pileAt(gatherer, {6.0F, 20.0F}, "Pebble", 5, 5);
+		decideAtOnce(gatherer);
+		world->update(kTick);
+		const std::vector<EvaluatedOption> piles = optionsOf(gatherer, "text_site_pile", site.goal);
+		ASSERT_EQ(piles.size(), 1U) << "a pile of five with room for three, and the pile of two held";
+		EXPECT_EQ(piles.front().status, OptionStatus::Reserved);
+		EXPECT_EQ(piles.front().reservedBy, holder);
+		EXPECT_EQ(describeOption(*world, piles.front()), "Fetching Pebble for a build site (reserved by another colonist)");
+	}
+
+	// The carry-in reads by the kind of root it delivers to.
+	TEST_F(ChainTextTest, TheCarryInReadsByItsRootKind) {
+		const CraftRoot	  craft = craftRoot({0.0F, 30.0F}, "Stick", 4);
+		const StorageRoot stock = storageRoot({30.0F, 0.0F}, 4, 0);
+		const Root		  site = gatheringSite("Stick", 4, {-30.0F, 0.0F});
+		const EntityID	  colonist = createTester();
+		inventory(colonist).addItem("Stick", 2);
+		world->update(kTick);
+		const std::vector<std::string> crafting = {"Delivering Stick to crafting station"};
+		EXPECT_EQ(chainTexts(colonist, "text_carry_in", craft.goal), crafting);
+		EXPECT_EQ(handWrittenTexts(colonist, craft.goal), crafting);
+		const std::vector<std::string> storing = {"Stocking Stick into storage"};
+		EXPECT_EQ(chainTexts(colonist, "text_carry_in", stock.goal), storing);
+		EXPECT_EQ(handWrittenTexts(colonist, stock.goal), storing);
+		const std::vector<std::string> building = {"Delivering Stick to build site"};
+		EXPECT_EQ(chainTexts(colonist, "text_carry_in", site.goal), building);
+		EXPECT_EQ(handWrittenTexts(colonist, site.goal), building);
+	}
+
+	// The pull reads "Pulling <item> from lower-priority storage", with the holder of a source held ahead after it, and its
+	// no-room row names no source and stands alone, a source held ahead of it shown by no row.
+	TEST_F(ChainTextTest, ThePullReadsAsTheHandWrittenPullAvailableReservedAndWithNoRoom) {
+		// The colonist with no room decides before the second, who pulls from the farther source.
+		const EntityID first = createTester();
+		const EntityID empty = createTester({0.0F, 2.0F});
+		const EntityID second = createTester({0.0F, 1.0F});
+		inventory(empty).carryCapacityKg = 0.0F;
+		ruledContainer(first, {3.0F, 0.0F}, "Pebble", 4, StoragePriority::Low);
+		ruledContainer(first, {12.0F, 0.0F}, "Pebble", 4, StoragePriority::Low);
+		const StorageRoot high = ruledRoot(first, {0.0F, 30.0F}, "Pebble", 0, StoragePriority::High);
+		for (const EntityID colonist : {second, empty}) {
+			for (const glm::vec2 place : {glm::vec2{3.0F, 0.0F}, glm::vec2{12.0F, 0.0F}, glm::vec2{0.0F, 30.0F}}) {
+				remember(colonist, place, "StorageContainer", assets::CapabilityType::Storage);
+			}
+		}
+		world->update(kTick);
+		ASSERT_TRUE(running(first, "text_pull_up"));
+		EXPECT_EQ(chainTexts(first, "text_pull", high.goal), std::vector<std::string>{"Pulling Pebble from lower-priority storage"});
+		EXPECT_EQ(handWrittenTexts(first, high.goal), std::vector<std::string>{"Pulling Pebble from lower-priority storage"});
+		const std::vector<std::string> held = {
+			"Pulling Pebble from lower-priority storage", "Pulling Pebble from lower-priority storage (reserved by another colonist)"
+		};
+		EXPECT_EQ(chainTexts(second, "text_pull", high.goal), held);
+		EXPECT_EQ(handWrittenTexts(second, high.goal), held);
+		const std::vector<std::string> noRoom = {"Pulling from lower-priority storage (Pebble: no room to carry it)"};
+		EXPECT_EQ(chainTexts(empty, "text_pull", high.goal), noRoom);
+		EXPECT_EQ(handWrittenTexts(empty, high.goal), noRoom);
+		const std::vector<EvaluatedOption> pulls = optionsOf(empty, "text_pull", high.goal);
+		ASSERT_EQ(pulls.size(), 1U);
+		EXPECT_FALSE(pulls.front().targetPosition.has_value()) << "the no-room row named a source";
+	}
+
+	// Work that draws from a source leaves no row when he knows of nothing to take: a pickup toward each kind of root, and
+	// a pull. A pile known but passed over, with nothing left, keeps its row.
+	TEST_F(ChainTextTest, NothingKnownToTakeLeavesNoRow) {
+		const CraftRoot	  craft = craftRoot({0.0F, 30.0F}, "Stick", 4);
+		const StorageRoot stock = storageRoot({30.0F, 0.0F}, 4, 0);
+		const Root		  site = gatheringSite("Stick", 4, {-30.0F, 0.0F});
+		const EntityID	  colonist = createTester();
+		const StorageRoot high = ruledRoot(colonist, {0.0F, -30.0F}, "Pebble", 0, StoragePriority::High);
+		world->update(kTick);
+		const std::vector<std::string> none;
+		EXPECT_EQ(chainTexts(colonist, "text_pile", craft.fetch), none);
+		EXPECT_EQ(handWrittenTexts(colonist, craft.fetch), none);
+		EXPECT_EQ(chainTexts(colonist, "text_pile", stock.goal), none);
+		EXPECT_EQ(handWrittenTexts(colonist, stock.goal), none);
+		EXPECT_EQ(chainTexts(colonist, "text_site_pile", site.goal), none);
+		EXPECT_EQ(handWrittenTexts(colonist, site.goal), none);
+		EXPECT_EQ(chainTexts(colonist, "text_pull", high.goal), none);
+		EXPECT_EQ(handWrittenTexts(colonist, high.goal), none);
+
+		pileAt(colonist, {3.0F, 0.0F}, "Stick", 0, 0);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		const std::vector<std::string> passedOver = {"Hauling Stick to storage"};
+		EXPECT_EQ(chainTexts(colonist, "text_pile", stock.goal), passedOver) << "no row for a pile known with nothing left";
+		EXPECT_EQ(handWrittenTexts(colonist, stock.goal), passedOver);
+	}
+
+	// A storage container with a category rule is worked for each item of the category: a pickup for each remembered item
+	// of it, once for an item it also names, and a carry-in for what he carries of it; a pull for the items it names alone;
+	// and no row names no item.
+	TEST_F(ChainTextTest, AStorageContainersCategoryIsWorkedForEachItemOfItOnce) {
+		registerItem("Flint", "Flint", assets::ItemCategory::RawMaterial);
+		registerItem("Shale", "Shale", assets::ItemCategory::RawMaterial);
+		const EntityID colonist = createTester();
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{{30.0F, 0.0F}});
+		world->addComponent<Appearance>(container, Appearance{"StorageContainer"});
+		Inventory store = Inventory::createForStorage();
+		store.maxCapacity = 8;
+		world->addComponent<Inventory>(container, std::move(store));
+		StorageConfiguration config;
+		config.addRule(StorageRule{.defName = "*", .category = assets::ItemCategory::RawMaterial, .priority = StoragePriority::High});
+		world->addComponent<StorageConfiguration>(container, std::move(config));
+		remember(colonist, {30.0F, 0.0F}, "StorageContainer", assets::CapabilityType::Storage);
+		GoalTask goal;
+		goal.type = GoalType::Haul;
+		goal.owner = GoalOwner::StorageGoalSystem;
+		goal.destinationEntity = container;
+		goal.destinationPosition = {30.0F, 0.0F};
+		goal.acceptedDefNameIds = {id("Flint"), id("Flint")};
+		goal.acceptedCategory = assets::ItemCategory::RawMaterial;
+		const uint64_t stock = GoalTaskRegistry::Get().createGoal(std::move(goal));
+		pileAt(colonist, {3.0F, 0.0F}, "Flint", 2, 2);
+		pileAt(colonist, {5.0F, 0.0F}, "Shale", 2, 2);
+		ruledContainer(colonist, {-6.0F, 0.0F}, "Shale", 4, StoragePriority::Low);
+		const EntityID carrier = createTester({0.0F, 10.0F});
+		inventory(carrier).addItem("Shale", 2);
+		world->update(kTick);
+
+		const std::vector<std::string> piles = {"Hauling Flint to storage", "Hauling Shale to storage"};
+		EXPECT_EQ(chainTexts(colonist, "text_pile", stock), piles);
+		EXPECT_EQ(handWrittenTexts(colonist, stock), piles) << "the builders' pull of an item only its category takes";
+		EXPECT_EQ(chainTexts(colonist, "text_pull", stock), std::vector<std::string>{}) << "a pull of an item only its category takes";
+		EXPECT_EQ(chainTexts(carrier, "text_carry_in", stock), std::vector<std::string>{"Stocking Shale into storage"});
+		EXPECT_EQ(handWrittenTexts(carrier, stock), std::vector<std::string>{"Stocking Shale into storage"});
+		for (const EvaluatedOption& option : chainOptionsOf(colonist)) {
+			EXPECT_FALSE(option.chainGoalId == stock && option.chainItem == 0) << describeOption(*world, option);
+		}
+
+		// With nothing it names, the category is all it is worked for.
+		GoalTaskRegistry::Get().updateGoal(stock, [](GoalTask& wildcard) { wildcard.acceptedDefNameIds.clear(); });
+		decideAtOnce(colonist);
+		world->update(kTick);
+		EXPECT_EQ(chainTexts(colonist, "text_pile", stock), piles);
+		EXPECT_EQ(handWrittenTexts(colonist, stock), piles);
+	}
+
+	// Work for any root serves a build site, a crafting station, or a storage container, and no other root.
+	TEST_F(ChainTextTest, TheCarryInServesABuildSiteACraftOrAStorageContainerAlone) {
+		const StorageRoot stock = storageRoot({30.0F, 0.0F}, 4, 0);
+		// A storage container's root of a kind no work for any root serves.
+		const uint64_t otherRoot = storageRoot({-30.0F, 0.0F}, 4, 0).goal;
+		GoalTaskRegistry::Get().updateGoal(otherRoot, [](GoalTask& goal) { goal.type = GoalType::Build; });
+		const EntityID colonist = createTester();
+		inventory(colonist).addItem("Stick", 2);
+		world->update(kTick);
+		EXPECT_EQ(chainTexts(colonist, "text_carry_in", stock.goal), std::vector<std::string>{"Stocking Stick into storage"});
+		EXPECT_EQ(chainTexts(colonist, "text_carry_in", otherRoot), std::vector<std::string>{});
+		EXPECT_EQ(handWrittenTexts(colonist, otherRoot), std::vector<std::string>{});
+	}
+
+	// A label naming `{}` in it is not read for a placeholder again once it is put in.
+	TEST_F(ChainTextTest, ANamePutInIsNotReadForAPlaceholder) {
+		registerItem("Braces", "Odd {} {item}", assets::ItemCategory::None);
+		EXPECT_EQ(
+			workEntryText(*world, "Cutting {source} for {item} {}", {.source = id("Braces"), .item = id("Stick"), .namesSource = true}),
+			"Cutting Odd {} {item} for Stick Odd {} {item}"
+		);
+	}
+
+	// Every status reads `label` when an entry gives only it; with `noRoom` too, a cut too big for the room left reads
+	// `noRoom`; a `<text>` row leaving out `noRoom` reads the entry's, and a root it gives no row reads the entry's texts.
+	TEST_F(ChainTextFallbackTest, EachStatusFallsBackAsTheEntrysTextsSay) {
+		const Root	   site = gatheringSite("Pebble", 20, {30.0F, 0.0F});
+		const uint64_t cut = harvestGoal(site.goal, "Pebble", GoalOwner::ConstructionGoalSystem);
+		const EntityID offered = createTester();
+		remember(offered, {2.0F, 0.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+		const EntityID empty = createTester({0.0F, 5.0F});
+		inventory(empty).carryCapacityKg = 0.0F;
+		const EntityID full = createTester({0.0F, 10.0F});
+		world->getComponent<MovementTarget>(full)->speed = 0.0F;
+		inventory(full).carryCapacityKg = 10.0F;
+		gatherFor(full, site, "Pebble", 8);
+		remember(full, {2.0F, 10.0F}, "PebbleRock", assets::CapabilityType::Harvestable);
+		decideAtOnce(full);
+		world->update(kTick);
+		EXPECT_EQ(chainTexts(offered, "cut_label_only", cut), std::vector<std::string>{"Cut for Pebble"});
+		EXPECT_EQ(chainTexts(empty, "cut_label_only", cut), std::vector<std::string>{"Cut for Pebble"}) << "no room to carry";
+		EXPECT_EQ(chainTexts(full, "cut_label_only", cut), std::vector<std::string>{"Cut for Pebble"}) << "a cut too big";
+		EXPECT_EQ(chainTexts(empty, "cut_label_and_no_room", cut), std::vector<std::string>{"No room for Pebble"});
+		EXPECT_EQ(chainTexts(full, "cut_label_and_no_room", cut), std::vector<std::string>{"No room for Pebble"}) << "a cut too big";
+
+		const EntityID waiting = createTester({0.0F, -10.0F});
+		const Root	   grove = gatheringSite("Stick", 6, {20.0F, -10.0F});
+		const uint64_t groveCut = harvestGoal(grove.goal, "Stick", GoalOwner::ConstructionGoalSystem);
+		remember(waiting, {5.0F, -10.0F}, "StickBush", assets::CapabilityType::Harvestable);
+		regrowingAt.emplace_back(5.0F, 1.0e9);
+		ai->setSourceRegrowthCallback([this](uint32_t definition, glm::vec2 where, double now) {
+			return this->regrowing(definition, where, now);
+		});
+		world->update(kTick);
+		EXPECT_EQ(chainTexts(waiting, "cut_label_only", groveCut), std::vector<std::string>{"Cut for Stick"}) << "regrowing";
+		EXPECT_EQ(optionsOf(waiting, "cut_label_only", groveCut).front().status, OptionStatus::Regrowing);
+
+		const StorageRoot stock = storageRoot({-30.0F, 0.0F}, 4, 0);
+		const CraftRoot	  craft = craftRoot({0.0F, 30.0F}, "Stick", 4);
+		const EntityID	  fetcher = createTester({0.0F, 20.0F});
+		pileAt(fetcher, {3.0F, 20.0F}, "Stick", 4, 4);
+		const EntityID loaded = createTester({0.0F, 25.0F});
+		inventory(loaded).carryCapacityKg = 0.0F;
+		pileAt(loaded, {3.0F, 25.0F}, "Stick", 4, 4);
+		world->update(kTick);
+		EXPECT_EQ(chainTexts(fetcher, "pile_rooted", stock.goal), std::vector<std::string>{"Stock Stick"});
+		EXPECT_EQ(chainTexts(fetcher, "pile_rooted", craft.fetch), std::vector<std::string>{"Fetch Stick"}) << "a root it gives no row";
+		EXPECT_EQ(chainTexts(loaded, "pile_rooted", stock.goal), std::vector<std::string>{"No room for Stick"}) << "the row leaves out noRoom";
+	}
+
+	// A pickup ranks on the rung the builders' pickups take: its own rung toward a storage container, and committed work
+	// toward a crafting station.
+	TEST_F(ChainTextFallbackTest, APickupRanksOnItsRungTowardAStorageContainerAndOnCommittedWorkTowardACraft) {
+		const StorageRoot stock = storageRoot({-30.0F, 0.0F}, 4, 0);
+		const CraftRoot	  craft = craftRoot({0.0F, 30.0F}, "Stick", 4);
+		const EntityID	  colonist = createTester();
+		pileAt(colonist, {3.0F, 0.0F}, "Stick", 8, 8);
+		world->update(kTick);
+		const auto tierOf = [&](const std::vector<EvaluatedOption>& options) {
+			EXPECT_EQ(options.size(), 1U);
+			return options.empty() ? kUnrankedTier : options.front().tier;
+		};
+		const auto handWrittenTier = [&](uint64_t goal) {
+			for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+				if (option.taskType == TaskType::Haul && option.haulGoalId == goal) {
+					return option.tier;
+				}
+			}
+			ADD_FAILURE() << "no builders' row toward goal " << goal;
+			return kUnrankedTier;
+		};
+		EXPECT_EQ(tierOf(optionsOf(colonist, "pile_rooted", stock.goal)), rungNamed("opportunistic_work"));
+		EXPECT_EQ(handWrittenTier(stock.goal), rungNamed("opportunistic_work"));
+		EXPECT_EQ(tierOf(optionsOf(colonist, "pile_rooted", craft.fetch)), rungNamed("committed_work"));
+		EXPECT_EQ(handWrittenTier(craft.fetch), rungNamed("committed_work"));
 	}
 
 	// Work that brings goods is offered for a root waiting on its materials, never for a child goal waiting, nor for a goal
@@ -4743,6 +5329,15 @@ namespace ecs::test {
 			}
 		};
 
+		/// ChainEntryMeshTest whose colony's goals offer kTextWork.
+		class ChainMeshTextTest : public ChainEntryMeshTest {
+		  protected:
+			void SetUp() override {
+				extraWork = kTextWork;
+				ChainEntryMeshTest::SetUp();
+			}
+		};
+
 	} // namespace
 
 	// A routed cut whose route then stands failed, its prompt decision had (as failRoute leaves it, with no verdict, so the
@@ -5124,6 +5719,38 @@ namespace ecs::test {
 		EXPECT_FALSE(task(colonist).suspended.has_value());
 		EXPECT_EQ(ai->claimIndex().inFlight(stock.goal, id("Stick"), {}), 0U) << "gone from the index in the same update";
 		EXPECT_TRUE(indexedClaims(instance).empty());
+	}
+
+	// A cut whose one known source he has no way to is a no-source row naming that source, as the builders' row does.
+	TEST_F(ChainMeshTextTest, ACutPassedOverForNoWayToItsSourceNamesThatSource) {
+		const EntityID colonist = createTester({0.0F, 0.0F});
+		const Root	   site = gatheringSite("Stick", 6, {12.0F, 0.0F});
+		GoalTask	   harvest;
+		harvest.type = GoalType::Harvest;
+		harvest.owner = GoalOwner::ConstructionGoalSystem;
+		harvest.destinationEntity = site.site;
+		harvest.destinationPosition = {12.0F, 0.0F};
+		harvest.acceptedDefNameIds = {id("Stick")};
+		harvest.yieldDefNameId = id("Stick");
+		harvest.parentGoalId = site.goal;
+		const uint64_t cut = GoalTaskRegistry::Get().createGoal(std::move(harvest));
+		remember(colonist, {6.0F, 0.0F}, "StickTree", assets::CapabilityType::Harvestable);
+		settle();
+		recordVerdict(colonist, hashWorldEntity({6.0F, 0.0F}, 0));
+		recordVerdict(colonist, hashWorldEntity({6.0F, 0.0F}, id("StickTree")));
+		decideAtOnce(colonist);
+		world->update(kTick);
+		const std::vector<EvaluatedOption> cuts = optionsOf(colonist, "text_cut", cut);
+		ASSERT_EQ(cuts.size(), 1U);
+		EXPECT_EQ(cuts.front().status, OptionStatus::NoSource);
+		EXPECT_EQ(describeOption(*world, cuts.front()), "Cutting StickTree for Stick");
+		std::vector<std::string> builders;
+		for (const EvaluatedOption& option : world->getComponent<DecisionTrace>(colonist)->options) {
+			if (option.taskType == TaskType::Harvest && option.harvestGoalId == cut) {
+				builders.push_back(describeOption(*world, option));
+			}
+		}
+		EXPECT_EQ(builders, std::vector<std::string>{"Cutting StickTree for Stick"});
 	}
 
 } // namespace ecs::test

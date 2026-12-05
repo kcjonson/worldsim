@@ -313,9 +313,9 @@ struct ChainOffer {
 	bool onLaterLeg = false;
 	/// A need option's nearest-of round, its target first; empty when it names one target.
 	SourceChoices choices;
-	/// A work entry whose take cuts its source found no source its query knows of (it remembers none, or every one is
-	/// excluded or needs a tool he does not hold): no option and no row, since a goal he could never cut for is no work of
-	/// his and would fill every colonist's trace with a row for each site.
+	/// A work entry whose take draws from its source (a cut, a pickup, a withdraw) found no source its query knows of (it
+	/// remembers none, or every one is excluded or needs a tool he does not hold): no option and no row, since a goal he
+	/// knows nothing to fetch or cut for is no work of his and would fill every colonist's trace with a row for each goal.
 	bool knowsNoSource = false;
 	/// The source its query passed over because another's claim takes it, ranking ahead of the source it picked, and its
 	/// holder: shown beside the option as its own Reserved row.
@@ -344,8 +344,10 @@ struct ChainOffer {
 		uint32_t asks = std::numeric_limits<uint32_t>::max();
 	};
 	CutRoom cutRoom;
-	/// Its source query passed a remembered definition over for want of room (cutRoom).
-	bool roomGated = false;
+	/// Its source query passed a remembered definition over for want of room (cutRoom): of his carry, which is asked
+	/// first, or of the storage container.
+	bool carryGated = false;
+	bool containerGated = false;
 	/// It stocks a storage container: ranked within its rung by the storage container's priority for the item.
 	bool stocks = false;
 };
@@ -804,13 +806,28 @@ private:
 		/// other take of its source that its query finds loose (a pile), or the carry-in of what the creature carries. None
 		/// for an entry without `gathers`, and for a withdraw from a storage container (a pull).
 		std::optional<GatheringLeg> gatheringLeg;
-		/// Its option's text: the entry's own (`label`, and `carrying` while the creature carries the goal's packaged
-		/// thing), else its category's label.
-		const char* label = "";
-		const char* carrying = "";
-		/// The option reads as its text whole, the entry giving it: `label`, and `carrying` while he carries the thing.
-		bool wholeLabel = false;
-		bool wholeCarrying = false;
+		/// Its source query reads storage containers: it withdraws the items a goal's rules name, never its category's.
+		bool withdraws = false;
+		/// One of its option's texts, and whether the option reads as it whole (the entry gives it) or as it with its target
+		/// and why it waits (its category's label).
+		struct Text {
+			const char* text = "";
+			bool		whole = false;
+		};
+		/// Its option's texts by status for goals whose root is of one kind: `label` (the root kind's `<text>` row's, else
+		/// the entry's, else its category's label), `noRoom` (else `label`), the two cut gates' (else `noRoom`), and
+		/// `regrowing` (else `label`).
+		struct Texts {
+			Text label;
+			Text noRoom;
+			Text noRoomForCut;
+			Text noContainerRoomForCut;
+			Text regrowing;
+		};
+		/// By the root's kind (assets::WorkRoot), then for a root of no kind a `<text>` row names.
+		std::array<Texts, assets::kWorkRootKinds + 1> texts;
+		/// Its text while the creature carries the goal's packaged thing: the entry's `carrying`, else its own label.
+		Text carrying;
 	};
 
 	/// One chain a deciding colonist's seeking needs name, and the needs that name it.
@@ -904,7 +921,7 @@ private:
 	/// (a thing or a storage container) or `keepSpot` (the goal's spot he holds) first; the colony's storage containers
 	/// listed only when the query reads them. A step that takes a meal wants one sized to `mealShortfall`. A work entry's
 	/// source query is gated on what each definition its take cuts asks (the tool, and the room its cut needs), and notes
-	/// on `offer` a definition gated for want of room (ChainOffer::roomGated).
+	/// on `offer` a definition gated for want of room (ChainOffer::carryGated, ChainOffer::containerGated).
 	[[nodiscard]] queries::QueryResult askChainQuery(
 		const ChainDecision& decision, ChainOffer& offer, const EvaluatedOption& option, assets::EntryHandle<assets::QueryEntry> query,
 		uint8_t kinds, std::size_t alternates, std::optional<uint64_t> keep, std::optional<uint16_t> keepSpot, std::optional<float> mealShortfall
@@ -986,6 +1003,11 @@ private:
 	void rankChainOption(EvaluatedOption& option, const Task& currentTask);
 	/// A work entry's goals, in id order; reused across colonists.
 	std::vector<uint64_t> goalOrder;
+	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
+	std::vector<uint32_t> workItems;
+	/// Into workItems, the items work is offered for toward `goal`: each item it names once, and toward a storage container
+	/// with a category rule, each item of the category he carries (a carry-in, `carriesIn`) or remembers (a pickup).
+	void collectWorkItems(const ChainDecision& decision, const WorkChains& resolved, bool carriesIn, const GoalTask& goal);
 	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read
 	/// only by chain options: why a start fails (a claim on another step, a step with no target) need not be about that
 	/// target, so it is no route verdict, and the hand-written options and queries never read it. A place target is

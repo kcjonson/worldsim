@@ -35,9 +35,12 @@ namespace ecs {
 					addWorker(workersByGoal, goalWorking(task.targetStationId, GoalType::Craft), colonist);
 					break;
 				case TaskType::Chain:
-					// A work chain works for the goal it was offered for, as a haul or a cut does.
+					// A work chain works for the goal it was offered for, as a haul or a cut does, and a cut whose goods are
+					// lifted for its root, where it carries them.
 					if (task.chain.goal.goalId != 0) {
-						addWorker(workersByGoal, task.chain.goal.goalId, colonist);
+						const ChainGoal& goal = task.chain.goal;
+						const bool		 delivering = goal.expectedYield > 0 && task.chain.goodsTaken && goal.rootGoalId != 0;
+						addWorker(workersByGoal, delivering ? goal.rootGoalId : goal.goalId, colonist);
 					}
 					break;
 				case TaskType::None:
