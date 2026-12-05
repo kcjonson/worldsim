@@ -4590,6 +4590,54 @@ namespace ecs::test {
 		EXPECT_EQ(chainTexts(colonist, "text_pile", stock.goal), passedOver) << "no row for a pile known with nothing left";
 	}
 
+	// A pull leaves no row when every storage container he knows holding the item is excluded: none is of lower priority
+	// than the destination.
+	TEST_F(ChainTextTest, APullWithNoLowerPriorityStorageContainerHoldingTheItemLeavesNoRow) {
+		const EntityID	  colonist = createTester();
+		const StorageRoot high = ruledRoot(colonist, {0.0F, -30.0F}, "Pebble", 0, StoragePriority::High);
+		ruledContainer(colonist, {3.0F, 0.0F}, "Pebble", 4, StoragePriority::High);
+		ruledContainer(colonist, {6.0F, 0.0F}, "Pebble", 4, StoragePriority::Critical);
+		world->update(kTick);
+		EXPECT_TRUE(optionsOf(colonist, "text_pull", high.goal).empty()) << "a row for a pull with every source excluded";
+
+		// A storage container of lower priority holding the item is a source, and the pull is offered.
+		ruledContainer(colonist, {9.0F, 0.0F}, "Pebble", 4, StoragePriority::Low);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		EXPECT_EQ(chainTexts(colonist, "text_pull", high.goal), std::vector<std::string>{"Pulling Pebble from lower-priority storage"});
+	}
+
+	/// A pile pickup for a storage container that takes only a pile within ten metres of him.
+	constexpr const char* kNearPileWork = R"(<colonyWork>
+  <category id="near" label="Near" order="3"/>
+  <work id="near_pile" goal="haul" category="near" rung="committed_work"><source query="near_pile_source"/><chain id="haul_from_pile"/></work>
+  <query id="near_pile_source"><from pile="goal"/><exclude fact="distance" above="10"/><weigh fact="distance" by="-1"/></query>
+</colonyWork>)";
+
+	/// ChainEntryTest whose colony's goals offer kNearPileWork.
+	class ChainNearPileTest : public ChainEntryTest {
+	  protected:
+		void SetUp() override {
+			extraWork = kNearPileWork;
+			ChainsTest::SetUp();
+		}
+	};
+
+	// A pile pickup leaves no row when every pile he knows of the item is excluded by its source query.
+	TEST_F(ChainNearPileTest, APilePickupWithEveryKnownPileExcludedLeavesNoRow) {
+		const StorageRoot stock = storageRoot({0.0F, 30.0F}, 4, 0);
+		const EntityID	  colonist = createTester();
+		pileAt(colonist, {20.0F, 0.0F}, "Stick", 5, 5);
+		world->update(kTick);
+		EXPECT_TRUE(optionsOf(colonist, "near_pile", stock.goal).empty()) << "a row for a pickup with every known pile excluded";
+
+		// A pile within ten metres is a source, and the pickup is offered.
+		pileAt(colonist, {4.0F, 0.0F}, "Stick", 5, 5);
+		decideAtOnce(colonist);
+		world->update(kTick);
+		EXPECT_TRUE(offeredOf(colonist, "near_pile", stock.goal).has_value());
+	}
+
 	// A storage container with a category rule is worked for each item of the category: a pickup for each remembered item
 	// of it, once for an item it also names, and a carry-in for what he carries of it; a pull for the items it names alone;
 	// and no row names no item.
