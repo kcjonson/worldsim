@@ -31,7 +31,6 @@
 #include "../components/Task.h"
 #include "GoalSystemHelpers.h"
 #include "StandPoints.h"
-#include "WorkSources.h"
 
 #include <assets/Entries.h>
 #include <assets/PriorityConfig.h>
@@ -80,64 +79,10 @@ inline void requestDecision(Task& task) {
 /// leg: never straight to a later waypoint, which could cut the corner the route bends round.
 [[nodiscard]] std::vector<glm::vec2> joinRoute(std::vector<glm::vec2> waypoints, glm::vec2 at);
 
-/// One kind of goods a deciding colonist carries, read once per decision for the carry-in.
-struct CarriedKind {
-	uint32_t item = 0;
-	uint32_t quantity = 0;
-	/// The colonist's own food or tool (carriedAsOwn), cargo only under a claim.
-	bool	 asOwn = false;
-};
-
 /// A root goal and one item it wants.
 struct RootItem {
 	uint64_t root = 0;
 	uint32_t item = 0;
-};
-
-/// How a work option's sources are told apart: a cut toward an item, the loose piles of an item a fetch takes up, or
-/// the lower-priority storage containers a storage goal pulls an item from.
-enum class WorkKind : std::uint8_t { Cut, Pile, Pull };
-
-/// One remembered source of a work group, ranked as its own option would be within the group: its
-/// score, then the option's tiebreak, then its key, a total order.
-struct RankedSource {
-	float	 score = 0.0F;
-	uint64_t tiebreakId = 0;
-	uint64_t key = 0;
-	uint32_t index = 0; // where the source is in its kind's storage: WorkSources' harvest or carry, SharedWork's pulls
-
-	/// `a` ranks below `b`: the heap's order, the best on top.
-	[[nodiscard]] static bool ranksBelow(const RankedSource& a, const RankedSource& b) {
-		if (a.score != b.score) {
-			return a.score < b.score;
-		}
-		if (a.tiebreakId != b.tiebreakId) {
-			return a.tiebreakId > b.tiebreakId;
-		}
-		return a.key > b.key;
-	}
-};
-
-/// The sources one work option stands for (a goal's cut, or a fetch's piles or pulls of one item), held
-/// off the trace. Its candidates are a heap in AIDecisionSystem's ranked storage, popped to
-/// the tail of their range in rank order: the option shows the best one offered, and the walk takes the
-/// next when it fails.
-struct WorkGroup {
-	WorkKind  kind = WorkKind::Cut;
-	uint64_t  goalId = 0;
-	uint32_t  item = 0; // the cut's yield or the fetch's item
-	glm::vec2 destination{0.0F, 0.0F};
-	uint32_t  begin = 0;	// its candidates: [begin, end)
-	uint32_t  end = 0;
-	uint32_t  unpopped = 0; // [begin, unpopped) is still the heap; [unpopped, end) popped, the r-th ranked at end - 1 - r
-	uint32_t  first = 0;	// the first candidate offered
-	uint32_t  current = 0;	// the candidate the option shows
-	std::optional<uint32_t> regrowing; // the best-ranked candidate tried and found regrowing
-	// A fetch's: what the goal still wants (piles) or the storage container has room for (pulls), what one pickup
-	// lifts now, and whether the colonist gathers for the pile's root.
-	uint32_t quantity = 0;
-	uint32_t room = 0;
-	bool	 gathering = false;
 };
 
 /// What a storage container offers each item before inbound claims are taken out: the headroom in that
@@ -215,11 +160,10 @@ struct SkillBonus {
 	[[nodiscard]] static SkillBonus of(const struct Skills* skills, const std::string& skillName);
 };
 
-/// What every colonist deciding in one update reads alike of the colony's work: the stations with a
-/// job and whether their stores hold its inputs, and the lower-priority storage containers a storage goal may pull an item from. Each is worked out the first time a
-/// colonist asks in an update; the colonist's own parts (claims, distance, carry) are applied on top. A colonist inside
-/// the update that puts goods in a storage container (storeOrDrop) changes what feeds them, and has them worked out
-/// again.
+/// What every colonist deciding in one update reads alike of the colony's work: the stations with a job and whether
+/// their stores hold its inputs. Worked out the first time a colonist asks in an update; the colonist's own parts
+/// (claims, distance) are applied on top. A colonist inside the update that puts goods in a storage container
+/// (storeOrDrop) changes what feeds them, and has them worked out again.
 class SharedWork {
   public:
 	/// A new update: nothing worked out yet.
@@ -237,33 +181,9 @@ class SharedWork {
 	/// Stations whose next job names a known recipe, in view order.
 	[[nodiscard]] const std::vector<Station>& stations(World& world, const assets::RecipeRegistry& recipes);
 
-	struct PullSource {
-		EntityID  container = kInvalidEntity;
-		glm::vec2 position{0.0F, 0.0F};
-		uint32_t  drainable = 0; // what it holds above its own minimum for the item
-	};
-	/// The storage containers `goal` may pull `item` from: another storage container, not being moved, holding some of it above its
-	/// own minimum, ranked strictly lower for it than `destPriority`, and known to the colony. View order.
-	[[nodiscard]] std::span<const PullSource> pullSources(
-		World& world, const assets::AssetRegistry& registry, ColonyStorageKnowledge& storageKnowledge, const GoalTask& goal, uint32_t item,
-		const assets::AssetDefinition& itemDef, StoragePriority destPriority
-	);
-	/// A pull source by its index in this update's storage, valid while later asks fill more.
-	[[nodiscard]] const PullSource& pullSource(uint32_t index) const { return pullList[index]; }
-	[[nodiscard]] uint32_t			indexOf(const PullSource& source) const { return static_cast<uint32_t>(&source - pullList.data()); }
-
   private:
 	std::vector<Station> stationList;
 	bool				 stationsBuilt = false;
-
-	struct PullEntry {
-		uint64_t goalId = 0;
-		uint32_t item = 0;
-		uint32_t begin = 0;
-		uint32_t end = 0;
-	};
-	std::vector<PullEntry>	pullEntries;
-	std::vector<PullSource> pullList;
 };
 
 /// What a chain option names beyond its trace row (EvaluatedOption::chainOffer), held for the decision that offers it:
@@ -492,8 +412,8 @@ public:
 	/// forgotten at once.
 	[[nodiscard]] bool blockerGone(const Task& task) const;
 
-	/// `option`, of this decision, cuts a source whose yield is `item`: a hand-written cut toward it, or a work chain
-	/// whose take cuts a remembered harvestable yielding it.
+	/// `option`, of this decision, cuts a source whose yield is `item`: a work chain whose take cuts a remembered
+	/// harvestable yielding it.
 	[[nodiscard]] bool cutsYield(const EvaluatedOption& option, uint32_t item) const;
 
 	/// `task` runs a gathering's chain: a work entry whose `gathers` makes a leg (WorkChains::gatheringLeg). An entry with
@@ -502,12 +422,11 @@ public:
 	[[nodiscard]] bool runsGathering(const Task& task) const;
 
 	/// `task` runs a work chain on its delivery of goods: a carry-in, or past its take of them (a pile pickup, a cut, a
-	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen), as a hand-written haul
-	/// past its pickup is.
+	/// pull's withdraw). Kept by a decision, it is the delivery he has chosen (Task::deliveryChosen).
 	[[nodiscard]] bool onWorkDelivery(const Task& task) const;
 
 	/// `task`'s cargo is handed on to a gathering's next leg selected while it runs: a gathering's chain, or a work chain on
-	/// its delivery (onWorkDelivery), as a hand-written haul past its pickup hands its cargo on.
+	/// its delivery (onWorkDelivery).
 	[[nodiscard]] bool handsCargoOn(const Task& task) const;
 
 	/// The cargo `offer`, a gathering's cut or pile, takes on from `task` if selected (nextGatheringLeg, or a chain's
@@ -709,7 +628,7 @@ private:
 	/// A colonist put goods away in `container` inside this update: what the caches hold for it is read again.
 	void storageContainerChanged(EntityID container);
 
-	/// Switching away from a task that carries its chain's goods (past its pickup, or a cut with cargo):
+	/// Switching away from a work chain that carries its goods (past its take, or a cut with cargo):
 	/// a one-hand item is stowed to the belt (not a tool the task carries for a root), then the backpack, else dropped; a two-hand armful is
 	/// dropped when the selected task's first action needs free hands (a carry-in of what it holds does
 	/// not). When the new task is a need and the colonist keeps the goods, the task becomes its
@@ -721,14 +640,9 @@ private:
 		const struct Position& position,
 		const EvaluatedOption& selected);
 
-	/// A just-accepted task takes its instance id and records its chain's claims; its suspended record
-	/// is kept (a need), adopted (the carry-in of the same goods, or a further cut carrying them), or
-	/// discarded (anything else). `handedCargo` is the gathering it continues, whose instance and cargo
-	/// it keeps. The result is appended to the index so colonists deciding later this update see it.
-	void acceptClaims(
-		EntityID entity, Task& task, const struct Memory& memory, const struct Inventory& inventory,
-		const std::optional<SuspendedWork>& handedCargo
-	);
+	/// A just-accepted craft, or the hold with no option, takes its instance id and records its claims; its suspended
+	/// record is discarded. The result is appended to the index so colonists deciding later this update see it.
+	void acceptClaims(EntityID entity, Task& task);
 
 	/// Rebuild the claim index the first time a colonist decides in this update.
 	void ensureClaimIndex();
@@ -942,13 +856,11 @@ private:
 	);
 
 	/// The cargo `task` hands to `selected` when it is the next leg of the same gathering: a cut, a pile pickup toward the
-	/// root he gathers for, or the carry-in, for the root and item the task carries goods toward. A hand-written task hands
-	/// only to a hand-written option and a gathering's chain only to a gathering's chain option, so no cargo passes between
-	/// the two runners.
+	/// root he gathers for, or the carry-in, for the root and item the task carries goods toward.
 	[[nodiscard]] std::optional<SuspendedWork> nextGatheringLeg(const EvaluatedOption& selected, const Task& task) const;
 
-	/// `option`, of this decision, carries goods of `item` the colonist holds in: a hand-written carry-in, or a work chain's
-	/// whose source is what he carries.
+	/// `option`, of this decision, carries goods of `item` the colonist holds in: a work chain whose source is what he
+	/// carries.
 	[[nodiscard]] bool carriesIn(const EvaluatedOption& option, uint32_t item) const;
 
 	/// The root a carry-in `option` (carriesIn) of this decision delivers toward.
@@ -1005,12 +917,13 @@ private:
 	std::vector<uint64_t> goalOrder;
 	/// The items a work entry is offered for toward one goal (collectWorkItems); reused across goals.
 	std::vector<uint32_t> workItems;
-	/// Into workItems, the items work is offered for toward `goal`: each item it names once, and toward a storage container
-	/// with a category rule, each item of the category he carries (a carry-in, `carriesIn`) or remembers (a pickup).
+	/// Into workItems, the items work is offered for toward `goal`: for a carry-in (`carriesIn`), each item he carries;
+	/// else each item it names once, and toward a storage container with a category rule, each item of the category he
+	/// remembers (a pickup).
 	void collectWorkItems(const ChainDecision& decision, const WorkChains& resolved, bool carriesIn, const GoalTask& goal);
 	/// A chain option a creature could not start, refused on its first target for kChainRefusalTicks AI updates. Read
 	/// only by chain options: why a start fails (a claim on another step, a step with no target) need not be about that
-	/// target, so it is no route verdict, and the hand-written options and queries never read it. A place target is
+	/// target, so it is no route verdict, and the craft option and queries never read it. A place target is
 	/// refused whatever the place, since a drawn place (`place="around"`) is another point at every decision.
 	struct ChainRefusal {
 		EntityID		  creature = kInvalidEntity;
@@ -1102,20 +1015,6 @@ private:
 	/// Where builders stand to work each goal's spots and a wall's sides, shared by every colonist deciding in an update.
 	queries::BuilderStands builderStands;
 
-	/// The deciding colonist's remembered work sources, reused across colonists
-	WorkSources m_workSources;
-
-	/// The deciding colonist's work groups and their ranked candidates, reused across colonists
-	std::vector<WorkGroup>	  m_workGroups;
-	std::vector<RankedSource> m_ranked;
-
-	/// The group a work option stands for; nullptr for an option that stands for one source. A linear
-	/// look over the decision's groups.
-	[[nodiscard]] WorkGroup* workGroupOf(const EvaluatedOption& option);
-
-	/// The storage containers the colony knows, worked out at most once per update
-	ColonyStorageKnowledge m_colonyStorage;
-
 	/// Every root's remaining need, worked out at most once per (root, item, basis) per update
 	RemainingNeedCache m_needs;
 
@@ -1125,10 +1024,7 @@ private:
 	/// The colony's work every colonist reads alike, worked out at most once per update
 	SharedWork m_sharedWork;
 
-	/// The deciding colonist's carried kinds, reused across colonists
-	std::vector<CarriedKind> m_carried;
-
-	/// The roots and items the deciding colonist was offered a loose pile for, reused across colonists
+	/// The roots and items the deciding colonist was offered a loose pile connected to him for, reused across colonists
 	std::vector<RootItem> m_offeredPiles;
 
 	/// ActionSystem's piles by world key, for a remembered pile's live count; read once per update,
@@ -1159,10 +1055,6 @@ private:
 	/// AI updates run, the clock verdicts age on (SourceReachMemo::kVerdictMinTicks)
 	std::uint64_t m_tick = 0;
 
-	/// TimeSystem::simulationSeconds, read once per update while onSourceRegrowth is wired (0 otherwise:
-	/// nothing regrows then, so nothing reads it)
-	double m_simulationNow = 0.0;
-
 	/// The sim's seeded generator, which the decision's queries draw from (`place="around"`, `pick="weighted"`)
 	std::mt19937 m_rng;
 
@@ -1174,9 +1066,6 @@ private:
 
 	/// Callback asking the world when a remembered harvestable is ready to give again
 	SourceRegrowthCallback onSourceRegrowth = nullptr;
-
-	/// onSourceRegrowth for a remembered source of `defNameId` at `position`; nullopt (ready) when unwired
-	[[nodiscard]] std::optional<double> sourceRegrowingUntil(uint32_t defNameId, glm::vec2 position) const;
 
 	/// What the deciding colonist's queries were told of a source's regrowth in this decision, so two queries over one
 	/// bush (the need's and the idle row's) ask the world once, by the source's world key (hashWorldEntity). Cleared with

@@ -1,5 +1,4 @@
-// The trace's text is composed from each option's fixed reason and ids when drawn; these pin that it
-// reads as the strings the evaluators used to build per option.
+// The trace's text is composed from each option's fixed reason and ids when drawn; these pin how it reads.
 
 #include "DecisionTrace.h"
 
@@ -51,32 +50,40 @@ namespace ecs::test {
 	};
 
 	TEST_F(DecisionTraceTextTest, WorkOptionsNameTheirItemsSourcesAndRecipes) {
+		// A work entry's texts, as the gathering's entries give them.
 		EvaluatedOption haul;
-		haul.taskType = TaskType::Haul;
-		haul.haulItemDefNameId = woodId;
-		haul.reason = "Hauling {} to storage";
+		haul.taskType = TaskType::Chain;
+		haul.status = OptionStatus::Available;
+		haul.chainItem = woodId;
+		haul.wholeReason = true;
+		haul.reason = "Hauling {item} to storage";
 		EXPECT_EQ(describeOption(world, haul), "Hauling Wood log to storage") << "the item by its label";
 		haul.status = OptionStatus::NoRoom;
-		haul.reason = "Fetching for crafting ({}: no room to carry it)";
+		haul.reason = "Fetching for crafting ({item}: no room to carry it)";
 		EXPECT_EQ(describeOption(world, haul), "Fetching for crafting (Wood log: no room to carry it)");
 
 		EvaluatedOption cut;
-		cut.taskType = TaskType::Harvest;
+		cut.taskType = TaskType::Chain;
+		cut.status = OptionStatus::Available;
 		cut.targetDefNameId = treeId;
-		cut.harvestYieldDefNameId = woodId;
-		cut.reason = "Cutting {} for {}";
+		cut.chainItem = woodId;
+		cut.namesSource = true;
+		cut.wholeReason = true;
+		cut.reason = "Cutting {source} for {item}";
 		EXPECT_EQ(describeOption(world, cut), "Cutting Oak Tree for Wood log");
 		cut.status = OptionStatus::Regrowing;
+		cut.reason = "Cutting {source} for {item} (regrowing)";
 		EXPECT_EQ(describeOption(world, cut), "Cutting Oak Tree for Wood log (regrowing)");
 		cut.status = OptionStatus::Available;
 		cut.reason = "Clearing {} from build site";
 		cut.targetDefNameId = assets::AssetRegistry::Get().getDefNameId("Flora_Bare");
 		EXPECT_EQ(describeOption(world, cut), "Clearing Flora_Bare from build site") << "no label: the name";
 		EvaluatedOption cutNoRoom;
-		cutNoRoom.taskType = TaskType::Harvest;
-		cutNoRoom.harvestYieldDefNameId = woodId;
+		cutNoRoom.taskType = TaskType::Chain;
+		cutNoRoom.chainItem = woodId;
+		cutNoRoom.wholeReason = true;
 		cutNoRoom.status = OptionStatus::NoRoom;
-		cutNoRoom.reason = "Cutting for {1} (no room to carry it)";
+		cutNoRoom.reason = "Cutting for {item} (no room to carry it)";
 		EXPECT_EQ(describeOption(world, cutNoRoom), "Cutting for Wood log (no room to carry it)");
 
 		EvaluatedOption craft;
@@ -104,10 +111,12 @@ namespace ecs::test {
 		world.addComponent<Colonist>(alice, Colonist{"Alice"});
 
 		EvaluatedOption cut;
-		cut.taskType = TaskType::Harvest;
+		cut.taskType = TaskType::Chain;
 		cut.targetDefNameId = treeId;
-		cut.harvestYieldDefNameId = woodId;
-		cut.reason = "Cutting {} for {}";
+		cut.chainItem = woodId;
+		cut.namesSource = true;
+		cut.wholeReason = true;
+		cut.reason = "Cutting {source} for {item}";
 		cut.status = OptionStatus::Reserved;
 		cut.reservedBy = alice;
 		EXPECT_EQ(describeOption(world, cut), "Cutting Oak Tree for Wood log (reserved by Alice)");

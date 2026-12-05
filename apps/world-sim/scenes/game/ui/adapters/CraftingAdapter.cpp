@@ -31,7 +31,7 @@ namespace {
 	}
 
 	// Whether one colonist holds a tool of each type, worked out once per type: inventoryHoldsToolType,
-	// the test WorkSources puts to the colonist deciding a cut (hand, belt, or pack).
+	// the test a cut's source query puts to the colonist deciding it (hand, belt, or pack).
 	class HeldTools {
 	  public:
 		HeldTools(const ecs::Inventory* colonistInventory, const assets::AssetRegistry& assetRegistry)
@@ -113,7 +113,7 @@ ObtainableMaterials collectObtainableMaterials(ecs::World& world) {
 	materials.obtainable.insert(inventory.begin(), inventory.end());
 
 	// A known harvestable is a source only through a colonist who both remembers it and holds the
-	// tool its cut needs: WorkSources reads one colonist's memory and inventory, so a tree one
+	// tool its cut needs: a cut's source query reads one colonist's memory and inventory, so a tree one
 	// colonist knows and an axe another holds cut nothing, and the Harvest goal would wait for good.
 	std::vector<std::pair<uint32_t, const std::string*>> needingTool;
 	for (auto [colonist, memory, member] : ecs::colonyMemories(world)) {
@@ -156,7 +156,7 @@ bool isStorageSourceKnown(
 	}
 
 	// Otherwise the engine pull only sources from a STRICTLY-lower-priority storage container the colony KNOWS.
-	// Mirror evaluateHaulOptions' source gate exactly: same item, strict-< getPriorityFor on the
+	// Mirror the pull's source gate exactly: same item, strict-< getPriorityFor on the
 	// item's category, ColonyStorageKnowledge. getPriorityFor falls back to Low for an
 	// unconfigured storage container, so an unknown-priority storage container holding the item is a valid lower source.
 	const auto* itemDef = registry.getDefinition(itemDefName);

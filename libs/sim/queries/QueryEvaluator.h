@@ -192,6 +192,9 @@ namespace queries {
 		/// are not fallback rows, and taken alone when it still survives in the upper prefer class, or in the
 		/// lower class when nothing of the upper class survives.
 		std::optional<uint64_t> keepKey;
+		/// With a margin, a kept remembered thing is not taken alone: it is asked first with the score of this many metres of
+		/// distance added, and the walk goes on, so another wins only by beating it by more than that.
+		float keepMarginMeters = 0.0F;
 		/// The goal's builder spot the creature holds, by its index: asked first and taken alone when it survives, as the
 		/// kept target is.
 		std::optional<uint16_t> keepSpot;

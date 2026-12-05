@@ -214,12 +214,6 @@ namespace world_sim {
 							case ecs::TaskType::Craft:
 								dest = "crafting station";
 								break;
-							case ecs::TaskType::Haul:
-								dest = task->haulItemDefNameId == 0 ? "storage" : assets::AssetRegistry::Get().getDefName(task->haulItemDefNameId);
-								break;
-							case ecs::TaskType::Harvest:
-								dest = "resource";
-								break;
 							case ecs::TaskType::Chain:
 								// A chain serving no need reads as the decision named it, as it does at its spot.
 								if (const std::optional<std::string> need = servedNeedLabel(world, colonistId, *task)) {
@@ -243,12 +237,6 @@ namespace world_sim {
 				switch (task->type) {
 					case ecs::TaskType::Craft:
 						bioData.currentTask = "Crafting " + assets::RecipeRegistry::Get().labelOf(task->craftRecipeDefName);
-						break;
-					case ecs::TaskType::Haul:
-						bioData.currentTask = "Hauling " + (task->haulItemDefNameId == 0 ? std::string("item") : assets::AssetRegistry::Get().labelOf(assets::AssetRegistry::Get().getDefName(task->haulItemDefNameId)));
-						break;
-					case ecs::TaskType::Harvest:
-						bioData.currentTask = "Harvesting";
 						break;
 					case ecs::TaskType::Chain:
 						// A need chain by the need it serves, an order by its label; any other, the option it was started

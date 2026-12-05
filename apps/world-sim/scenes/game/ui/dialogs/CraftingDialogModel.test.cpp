@@ -7,13 +7,13 @@
 #include <assets/AssetRegistry.h>
 #include <assets/RecipeRegistry.h>
 #include <ecs/ColonyMembership.h>
+#include <ecs/InventoryMass.h>
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/World.h>
 #include <ecs/components/Action.h>
 #include <ecs/components/Inventory.h>
 #include <ecs/components/Memory.h>
 #include <ecs/components/WorkQueue.h>
-#include <ecs/systems/WorkSources.h>
 
 #include <gtest/gtest.h>
 
@@ -121,12 +121,20 @@ namespace world_sim {
 
 			void giveAxe(ecs::EntityID who) { world.getComponent<ecs::Inventory>(who)->addItem(kAxe, 1); }
 
-			/// Whether the work system offers `who` a tree to cut for Wood.
+			/// Whether the work system offers `who` a tree to cut for Wood: he remembers a harvestable yielding it and holds the
+			/// tool its cut needs, the gate a cut's source query puts on each definition.
 			[[nodiscard]] bool offeredACut(ecs::EntityID who) {
-				const auto&		 registry = assets::AssetRegistry::Get();
-				ecs::WorkSources sources;
-				sources.begin(*world.getComponent<ecs::Memory>(who), registry, *world.getComponent<ecs::Inventory>(who), {0.0F, 0.0F});
-				return !sources.harvestablesYielding(registry.getDefNameId(kWood)).empty();
+				const auto&			  registry = assets::AssetRegistry::Get();
+				const ecs::Inventory& inventory = *world.getComponent<ecs::Inventory>(who);
+				for (const uint32_t harvestable : world.getComponent<ecs::Memory>(who)->definitionsWith(assets::CapabilityType::Harvestable)) {
+					const auto* definition = registry.getDefinitionById(harvestable);
+					if (definition != nullptr && definition->capabilities.harvestable.has_value() &&
+						registry.harvestYieldId(harvestable) == registry.getDefNameId(kWood) &&
+						ecs::inventoryHoldsToolType(inventory, registry, definition->capabilities.harvestable->requiredToolType)) {
+						return true;
+					}
+				}
+				return false;
 			}
 
 			/// The station panel's "Blocked" value; empty when it shows none.

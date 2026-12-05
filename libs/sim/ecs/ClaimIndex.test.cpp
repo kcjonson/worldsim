@@ -37,7 +37,7 @@ namespace ecs::test {
 		EntityID addColonist(World& world, const TaskSpec& spec) {
 			const EntityID colonist = world.createEntity();
 			Task&		   task = world.addComponent<Task>(colonist);
-			task.type = TaskType::Haul;
+			task.type = TaskType::Craft;
 			task.instanceId = spec.instanceId;
 			task.claimSeq = spec.claimSeq;
 			task.priorityTier = shippedRung(spec.rung);
@@ -307,7 +307,7 @@ namespace ecs::test {
 
 		Task& task = *world.getComponent<Task>(colonist);
 		task.clear();
-		task.type = TaskType::Haul;
+		task.type = TaskType::Craft;
 		task.instanceId = 2;
 		ASSERT_TRUE(task.claims.push(Claim::sourceQuantity(TargetKind::WorldKey, kPile, kWood, 4)));
 		index.append(colonist, task);

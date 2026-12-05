@@ -148,7 +148,7 @@ namespace ecs {
 			.instanceId = task.suspended->instanceId,
 			.claimSeq = task.suspended->claimSeq,
 			.tier = tierOf(task),
-			.taskType = TaskType::Haul,
+			.taskType = TaskType::Chain,
 			.suspended = true,
 		};
 		for (const Claim& claim : task.suspended->claims) {

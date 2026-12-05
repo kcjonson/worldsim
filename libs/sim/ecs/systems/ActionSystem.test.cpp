@@ -56,17 +56,141 @@ namespace ecs::test {
 
 constexpr uint32_t kTestRngSeed = 42;
 
+/// A take of `quantity` of `item` from `sourceDefName` at `at` with the shipped action entry `id` (harvest, pickup), as
+/// a chain's `do` step starts it: its effect set on its target, its duration the entry's (a harvest's, `durability` in
+/// work units).
+Action shippedTake(const char* id, const std::string& item, uint32_t quantity, glm::vec2 at, const std::string& sourceDefName, bool destroySource) {
+	Action take = Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction(id)));
+	take.targetPosition = at;
+	CollectionEffect collection;
+	collection.itemDefName = item;
+	collection.quantity = quantity;
+	collection.sourcePosition = at;
+	collection.sourceDefName = sourceDefName;
+	collection.destroySource = destroySource;
+	take.effect = collection;
+	return take;
+}
+
+/// A deposit of `quantity` of `item` into `storage` at `at` with the shipped deposit entry, as a chain's `do` step starts
+/// it.
+Action shippedDeposit(const std::string& item, uint32_t quantity, uint64_t storage, glm::vec2 at) {
+	Action deposit =
+		Action::fromEntry(ActionType::Chain, ecs::testing::shippedActions().of(ecs::testing::shippedEntries().findAction("deposit")));
+	deposit.targetPosition = at;
+	DepositEffect effect;
+	effect.itemDefName = item;
+	effect.quantity = quantity;
+	effect.storageEntityId = storage;
+	deposit.effect = effect;
+	return deposit;
+}
+
+/// A withdraw of `quantity` of `item` from the storage container `container` at `at` with the shipped withdraw entry, as
+/// a chain's `do` step starts it.
+Action shippedWithdraw(const std::string& item, uint32_t quantity, EntityID container, glm::vec2 at) {
+	Action withdraw = shippedTake("withdraw", item, quantity, at, item, /*destroySource=*/false);
+	withdraw.collectionEffect().sourceStorageId = static_cast<uint64_t>(container);
+	return withdraw;
+}
+
+/// The shipped chains wired into the world's ActionSystem, the first time a test asks.
+void wireShippedChains(World& world, ecs::testing::WiredChains& chains) {
+	if (chains.evaluator != nullptr) {
+		return;
+	}
+	chains = ecs::testing::WiredChains::of(ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary());
+	EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+	ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
+}
+
+/// The shipped work entry `work`'s chain started on `colonist` at its first step, with the targets and goal its option
+/// would carry, as the decision's work option starts it.
+ChainRun startShippedWork(World& world, ecs::testing::WiredChains& chains, EntityID colonist, const char* work, ChainStart option) {
+	wireShippedChains(world, chains);
+	const assets::EntryLibrary&						library = ecs::testing::shippedEntries();
+	const assets::EntryHandle<assets::WorkEntry>	entry = library.findWork(work);
+	const assets::EntryHandle<assets::ChainEntry> chain = library.work[entry.index].chain.handle;
+	option.entryKind = ChainEntryKind::Work;
+	option.work = entry;
+	return ecs::testing::startChainAt(world, library, colonist, library.chains[chain.index].id, 0, option);
+}
+
+/// A loose pile of `item` the colonist remembers at `at` as a work chain's source, its pickup claiming `quantity` units.
+ChainTarget pileSource(uint32_t item, glm::vec2 at, uint32_t quantity) {
+	ChainTarget pile;
+	pile.kind = ChainTarget::Kind::Thing;
+	pile.key = hashWorldEntity(at, item);
+	pile.defNameId = item;
+	pile.item = item;
+	pile.position = at;
+	pile.goal = at;
+	pile.claimKind = assets::ClaimKind::SourceQuantity;
+	pile.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
+	pile.claimKey = pile.key;
+	pile.claimQuantity = quantity;
+	return pile;
+}
+
+/// `quantity` of `item` in the storage container `container` at `at` as a work chain's source.
+ChainTarget containerSource(EntityID container, uint32_t item, glm::vec2 at, uint32_t quantity) {
+	ChainTarget source;
+	source.kind = ChainTarget::Kind::StorageContainer;
+	source.key = hashWorldEntity(at, 0);
+	source.entity = container;
+	source.item = item;
+	source.position = at;
+	source.goal = at;
+	source.claimKind = assets::ClaimKind::SourceQuantity;
+	source.claimSpace = static_cast<uint8_t>(TargetKind::Entity);
+	source.claimKey = static_cast<uint64_t>(container);
+	source.claimQuantity = quantity;
+	return source;
+}
+
+/// The harvestable `definition` the colonist remembers at `at`, yielding `item`, as a cut's source, reached from `standAt`.
+ChainTarget harvestSource(uint32_t definition, uint32_t item, glm::vec2 at, glm::vec2 standAt) {
+	ChainTarget source;
+	source.kind = ChainTarget::Kind::Thing;
+	source.key = hashWorldEntity(at, definition);
+	source.defNameId = definition;
+	source.item = item;
+	source.position = at;
+	source.goal = standAt;
+	source.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
+	source.claimKey = source.key;
+	return source;
+}
+
+/// The goal's destination `entity` at `at` as a work chain's destination.
+ChainTarget destinationAt(EntityID entity, glm::vec2 at) {
+	ChainTarget destination;
+	destination.kind = ChainTarget::Kind::Entity;
+	destination.entity = entity;
+	destination.position = at;
+	destination.goal = at;
+	return destination;
+}
+
+/// The task walks its chain's goods to the destination: its outermost chain is at its `go to="destination"`, past any
+/// take.
+bool walksToDestination(const Task& task) {
+	if (task.type != TaskType::Chain || task.chain.depth != 1) {
+		return false;
+	}
+	const ChainFrame&		  frame = task.chain.frames[0];
+	const assets::ChainEntry& chain = ecs::testing::shippedEntries().chains[frame.chain.index];
+	const auto*				  go = frame.step < chain.steps.size() ? std::get_if<assets::GoStep>(&chain.steps[frame.step].step) : nullptr;
+	return go != nullptr && go->to == assets::StepTarget::Destination;
+}
+
 /// The shipped placing chain started on `colonist` for the packaged `thing`, as the decision's placement option starts
 /// it: the thing where it lies is the target, `spot` and `turn` the destination. `chains` is wired into the world's
 /// ActionSystem the first time.
 ChainRun startPlacing(
 	World& world, ecs::testing::WiredChains& chains, EntityID colonist, EntityID thing, glm::vec2 spot, std::optional<float> turn = std::nullopt
 ) {
-	if (chains.evaluator == nullptr) {
-		chains = ecs::testing::WiredChains::of(ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary());
-		EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
-		ecs::testing::wireChains(world, ecs::testing::shippedEntries(), chains);
-	}
+	wireShippedChains(world, chains);
 	const glm::vec2 at = world.getComponent<Position>(thing)->value;
 	ChainTarget		target;
 	target.kind = ChainTarget::Kind::Entity;
@@ -816,14 +940,14 @@ class ActionSystemGoalTest : public ::testing::Test {
 		return entity;
 	}
 
-	ecs::testing::WiredChains placing;
+	/// The shipped chains, wired into the actions by the first chain a test starts; kept past the world.
+	ecs::testing::WiredChains shippedChains;
 	std::unique_ptr<World>	  world;
 };
 
-// A cut toward a root becomes its own deposit leg the moment it lands: the Harvest task turns into a
-// carry-in Haul to the root's destination, its Use drops, and it brings what the root still needs
-// (In-flight and Inbound). No Haul goal is spawned and the yield never sits uncommitted in the pack.
-// The deposit then MOVES the materials into the station's store.
+// A cut toward a root becomes its own deposit leg the moment it lands: the cut's chain walks on to the root's
+// destination, its Use drops, and it brings what the root still needs (In-flight and Inbound). No Haul goal is spawned
+// and the yield never sits uncommitted in the pack. The deposit then MOVES the materials into the station's store.
 TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	auto& registry = GoalTaskRegistry::Get();
 	assets::AssetDefinition stick;
@@ -834,6 +958,19 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	stick.itemProperties->stackSize = 20;
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(stick));
 	const uint32_t stickId = assets::AssetRegistry::Get().getDefNameId("Stick");
+	// A bush of three sticks a cut takes 4 s at the untrained rate (durability 40).
+	assets::AssetDefinition bush;
+	bush.defName = "Flora_WoodyBush";
+	assets::HarvestableCapability cut;
+	cut.yieldDefName = "Stick";
+	cut.amountMin = 3;
+	cut.amountMax = 3;
+	cut.durability = 40.0F;
+	cut.destructive = false;
+	cut.regrowthTime = 0.0F;
+	bush.capabilities.harvestable = cut;
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(bush));
+	const uint32_t bushId = assets::AssetRegistry::Get().getDefNameId("Flora_WoodyBush");
 
 	assets::RecipeDef recipe;
 	recipe.defName = "Recipe_TwoStick";
@@ -866,37 +1003,41 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	harvest.yieldDefNameId = stickId;
 	const uint64_t harvestId = registry.createGoal(std::move(harvest));
 
-	// The claims a selection records: Use on the bush and the cut's expected yield toward the root.
-	auto  colonist = createColonist({1.0F, 1.0F});
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Harvest;
-	task->state = TaskState::Arrived;
-	task->harvestGoalId = harvestId;
-	task->harvestYieldDefNameId = stickId;
-	task->targetPosition = {1.0F, 1.0F};
-	task->instanceId = 7;
-	task->claimSeq = 7;
-	ASSERT_TRUE(task->claims.push(Claim::use(TargetKind::WorldKey, 99)));
-	ASSERT_TRUE(task->claims.push(Claim::inFlight(craftId, stickId, 3)));
-
-	auto* action = world->getComponent<Action>(colonist);
-	*action = Action::Harvest(
-		ecs::testing::shippedActions(), "Stick", 3, 4.0F, {1.0F, 1.0F}, "Flora_WoodyBush", /*destructive=*/false, /*regrowthTime=*/0.0F
+	// The cut's chain as its selection starts it: Use on the bush and the cut's expected yield toward the root.
+	auto colonist = createColonist({1.0F, 1.0F});
+	world->getComponent<Memory>(colonist)->rememberWorldEntity(
+		{1.0F, 1.0F}, bushId, assets::AssetRegistry::Get().getCapabilityMask(bushId)
 	);
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "cut_for_goal",
+			{.source = harvestSource(bushId, stickId, {1.0F, 1.0F}, {1.0F, 1.0F}),
+			 .destination = destinationAt(station, {5.0F, 0.0F}),
+			 .goal = {.goalId = harvestId, .rootGoalId = craftId, .item = stickId, .quantity = 3, .expectedYield = 3}}
+		),
+		ChainRun::Running
+	);
+	auto*		   task = world->getComponent<Task>(colonist);
+	const uint64_t instance = task->instanceId;
+	ASSERT_EQ(task->claims.size(), 2);
+	ASSERT_EQ(task->claims[0].kind(), ClaimKind::Use);
+	ASSERT_EQ(task->claims[1].kind(), ClaimKind::InFlight);
+	ASSERT_EQ(task->claims[1].quantity(), 3U);
 
 	world->update(0.1F); // start
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest"));
 	world->update(5.0F); // complete (duration 4s)
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	EXPECT_EQ(inventory->getQuantity("Stick"), 3U) << "the cut lands in the pack";
-	ASSERT_EQ(task->type, TaskType::Haul) << "the task carries on as its deposit leg";
-	EXPECT_TRUE(task->haulFromInventory);
-	EXPECT_EQ(task->haulGoalId, craftId);
-	EXPECT_EQ(task->haulDestinationId, static_cast<uint64_t>(station));
-	EXPECT_EQ(task->haulQuantity, 2U) << "capped at what the root still needs; the third stick is uncommitted";
+	ASSERT_TRUE(ecs::testing::isRunning(ecs::testing::shippedEntries(), *task, "cut_and_carry_in")) << "the task carries on as its deposit leg";
+	EXPECT_TRUE(walksToDestination(*task));
+	EXPECT_EQ(task->chain.goal.rootGoalId, craftId);
+	EXPECT_EQ(task->chain.destination.entity, station);
+	EXPECT_EQ(task->chain.goodsClaimed, 2U) << "capped at what the root still needs; the third stick is uncommitted";
 	EXPECT_EQ(task->state, TaskState::Moving);
 	EXPECT_EQ(task->targetPosition, glm::vec2(5.0F, 0.0F));
-	EXPECT_EQ(task->instanceId, 7U) << "the same task, so the same claims holder";
+	EXPECT_EQ(task->instanceId, instance) << "the same task, so the same claims holder";
 	ASSERT_EQ(task->claims.size(), 2);
 	for (const Claim& claim : task->claims) {
 		EXPECT_NE(claim.kind(), ClaimKind::Use);
@@ -917,10 +1058,10 @@ TEST_F(ActionSystemGoalTest, HarvestBecomesItsDepositLegAndDeliversTheYield) {
 	EXPECT_EQ(registry.remainingNeed(*world, craftId, stickId, NeedBasis::Stock), 0U);
 }
 
-// Storage-to-storage pull (storage priority): the two-phase Withdraw->Deposit haul. Phase 1
-// (Withdraw) takes the item OUT of the source storage container's Inventory and into the colonist's; the
-// chain hands off (like Pickup) to phase 2 (Deposit), which lands it in the destination storage container and
-// credits the umbrella goal. Mirrors the loose-pickup haul test but the source is a storage container.
+// Storage-to-storage pull (storage priority): the pull's chain withdraws, then deposits. Its withdraw takes the item
+// OUT of the source storage container's Inventory and into the colonist's; the chain walks on to its deposit, which
+// lands it in the destination storage container and credits the umbrella goal. Mirrors the loose-pickup haul test but
+// the source is a storage container.
 TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDestinationContainer) {
 	// PlantFiber: a 1-hand carryable that lives in the pack (simpler than two-hand Wood).
 	assets::AssetDefinition fiberDef;
@@ -959,27 +1100,25 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDes
 	haul.status = GoalStatus::Available;
 	const uint64_t haulId = registry.createGoal(std::move(haul));
 
-	// Colonist standing on the source storage container, task on its Withdraw (pickup) leg: haulSourceStorageId set.
-	auto  colonist = createColonist(srcPos);
+	// Colonist standing on the source storage container, the pull's chain started at its withdraw.
+	auto		   colonist = createColonist(srcPos);
+	const uint32_t itemId = assets::AssetRegistry::Get().getDefNameId(item);
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "pull_from_container",
+			{.source = containerSource(sourceContainer, itemId, srcPos, 5),
+			 .destination = destinationAt(destinationContainer, destPos),
+			 .goal = {.goalId = haulId, .rootGoalId = haulId, .item = itemId, .quantity = 5}}
+		),
+		ChainRun::Running
+	);
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId(item);
-	task->haulQuantity = 5;
-	task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
-	task->haulSourcePosition = srcPos;
-	task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
-	task->haulTargetPosition = destPos;
-	task->haulFromInventory = false;
-	task->targetPosition = srcPos;
-	task->chainStep = 0;
 
 	// --- Phase 1: Withdraw removes from the source storage container and adds to the colonist. ---
-	world->update(0.1F); // startHaulAction: !carrying && atSource && haulSourceStorageId -> Withdraw
+	world->update(0.1F); // the chain starts its withdraw where he stands
 	auto* action = world->getComponent<Action>(colonist);
 	ASSERT_NE(action, nullptr);
-	EXPECT_EQ(action->type, ActionType::Withdraw) << "phase-1 of a pull is a Withdraw, not a ground Pickup";
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "withdraw")) << "phase-1 of a pull is a Withdraw, not a ground Pickup";
 	world->update(1.0F); // complete the Withdraw (duration 0.5s) -> chain hands off to deposit
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
@@ -993,12 +1132,11 @@ TEST_F(ActionSystemGoalTest, WithdrawPullsFromSourceContainerThenDepositsIntoDes
 	EXPECT_EQ(task->state, TaskState::Moving) << "Withdraw triggers the Pickup-style handoff to deposit";
 	EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x);
 	EXPECT_FLOAT_EQ(task->targetPosition.y, destPos.y);
-	EXPECT_EQ(task->chainStep, 1U) << "chain advanced toward the deposit leg";
+	EXPECT_TRUE(walksToDestination(*task)) << "chain advanced toward the deposit leg";
 
 	// --- Phase 2: arrive at the dest storage container; the carried item deposits + credits the umbrella. ---
 	world->getComponent<Position>(colonist)->value = destPos;
 	task->state = TaskState::Arrived;
-	action->clear();
 
 	world->update(0.1F); // start Deposit
 	world->update(2.0F); // complete (Deposit duration 1s)
@@ -1058,27 +1196,25 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	haul.status = GoalStatus::Available;
 	const uint64_t haulId = registry.createGoal(std::move(haul));
 
-	// Colonist standing on the source storage container, task on its Withdraw (pickup) leg: haulSourceStorageId set.
-	auto  colonist = createColonist(srcPos);
+	// Colonist standing on the source storage container, the pull's chain started at its withdraw.
+	auto		   colonist = createColonist(srcPos);
+	const uint32_t itemId = assets::AssetRegistry::Get().getDefNameId(item);
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "pull_from_container",
+			{.source = containerSource(sourceContainer, itemId, srcPos, 5),
+			 .destination = destinationAt(destinationContainer, destPos),
+			 .goal = {.goalId = haulId, .rootGoalId = haulId, .item = itemId, .quantity = 5}}
+		),
+		ChainRun::Running
+	);
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId(item);
-	task->haulQuantity = 5;
-	task->haulSourceStorageId = static_cast<uint64_t>(sourceContainer);
-	task->haulSourcePosition = srcPos;
-	task->haulDestinationId = static_cast<uint64_t>(destinationContainer);
-	task->haulTargetPosition = destPos;
-	task->haulFromInventory = false;
-	task->targetPosition = srcPos;
-	task->chainStep = 0;
 
 	// --- Phase 1: Withdraw removes from the source storage container and seats the armful into the hands. ---
-	world->update(0.1F); // startHaulAction: !carrying && atSource && haulSourceStorageId -> Withdraw
+	world->update(0.1F); // the chain starts its withdraw where he stands
 	auto* action = world->getComponent<Action>(colonist);
 	ASSERT_NE(action, nullptr);
-	EXPECT_EQ(action->type, ActionType::Withdraw) << "phase-1 of a pull is a Withdraw, not a ground Pickup";
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "withdraw")) << "phase-1 of a pull is a Withdraw, not a ground Pickup";
 	world->update(1.0F); // complete the Withdraw (duration 0.5s) -> chain hands off to deposit
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
@@ -1096,12 +1232,11 @@ TEST_F(ActionSystemGoalTest, WithdrawTwoHandWoodRidesInHandsThenDepositsIntoDest
 	EXPECT_EQ(task->state, TaskState::Moving) << "Withdraw triggers the Pickup-style handoff to deposit";
 	EXPECT_FLOAT_EQ(task->targetPosition.x, destPos.x);
 	EXPECT_FLOAT_EQ(task->targetPosition.y, destPos.y);
-	EXPECT_EQ(task->chainStep, 1U) << "chain advanced toward the deposit leg";
+	EXPECT_TRUE(walksToDestination(*task)) << "chain advanced toward the deposit leg";
 
 	// --- Phase 2: arrive at the dest storage container; the hand-carried armful deposits + credits the umbrella. ---
 	world->getComponent<Position>(colonist)->value = destPos;
 	task->state = TaskState::Arrived;
-	action->clear();
 
 	world->update(0.1F); // start Deposit
 	world->update(2.0F); // complete (Deposit duration 1s)
@@ -1166,17 +1301,14 @@ TEST_F(ActionSystemGoalTest, CraftDepositMetersToRecipeNeedAndKeepsSurplus) {
 	// Colonist carries 3 PlantFiber (over-cut a Reed), standing at the station, delivering.
 	auto colonist = createColonist(stationPos);
 	world->getComponent<Inventory>(colonist)->addItem("PlantFiber", 3);
-
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("PlantFiber");
-	task->haulQuantity = 1;
-	task->haulDestinationId = static_cast<uint64_t>(station);
-	task->haulTargetPosition = stationPos;
-	task->haulFromInventory = true;
-	task->targetPosition = stationPos;
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "carry_in",
+			{.destination = destinationAt(station, stationPos),
+			 .goal = {.goalId = haulId, .rootGoalId = craftId, .item = assets::AssetRegistry::Get().getDefNameId("PlantFiber"), .quantity = 1, .carried = true}}
+		),
+		ChainRun::Running
+	);
 
 	world->update(0.1F); // start deposit
 	world->update(2.0F); // complete
@@ -1186,6 +1318,17 @@ TEST_F(ActionSystemGoalTest, CraftDepositMetersToRecipeNeedAndKeepsSurplus) {
 	EXPECT_EQ(store->getQuantity("PlantFiber"), 1U) << "Station holds exactly the recipe need, no surplus";
 	EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("PlantFiber"), 2U)
 	    << "The 2 surplus units stay on the colonist";
+}
+
+/// A crafting station at `at` whose one job is `recipe`, with its material store, the destination a craft's goods go to.
+EntityID addStation(World& world, glm::vec2 at, const char* recipe) {
+	const EntityID station = world.createEntity();
+	world.addComponent<Position>(station, Position{at});
+	WorkQueue queue;
+	queue.addJob(recipe, 1);
+	world.addComponent<WorkQueue>(station, std::move(queue));
+	world.addComponent<Inventory>(station, Inventory::createForStorage());
+	return station;
 }
 
 // A craft fetch from a multi-unit ground PILE takes only the remaining recipe need and leaves the
@@ -1202,20 +1345,32 @@ TEST_F(ActionSystemGoalTest, CraftFetchFromPileTakesOnlyRemainingNeedLeavesRest)
 	stoneDef.itemProperties->stackSize = 10;
 	stoneDef.itemProperties->massKg = 0.5F;
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(stoneDef));
+	assets::RecipeDef recipe;
+	recipe.defName = "Recipe_TwoStone";
+	recipe.label = "Two Stone";
+	recipe.inputs.push_back({"SmallStone", 0, 2});
+	recipe.workAmount = assets::kTestRecipeWorkAmount;
+	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
 	auto&			registry = GoalTaskRegistry::Get();
 	const glm::vec2 pilePos{1.0F, 1.0F};
+	const glm::vec2 stationPos{5.0F, 0.0F};
+	const EntityID	station = addStation(*world, stationPos, "Recipe_TwoStone");
 
 	// Craft goal needs 2 SmallStone; the child craft-haul fetches them.
 	GoalTask craft;
 	craft.type = GoalType::Craft;
 	craft.owner = GoalOwner::CraftingGoalSystem;
+	craft.destinationEntity = station;
+	craft.destinationPosition = stationPos;
 	craft.status = GoalStatus::Blocked;
 	const uint64_t craftId = registry.createGoal(std::move(craft));
 
 	GoalTask haul;
 	haul.type = GoalType::Haul;
 	haul.owner = GoalOwner::CraftingGoalSystem;
+	haul.destinationEntity = station;
+	haul.destinationPosition = stationPos;
 	haul.acceptedDefNameIds = {assets::AssetRegistry::Get().getDefNameId("SmallStone")};
 	haul.parentGoalId = craftId;
 	haul.status = GoalStatus::Available;
@@ -1231,20 +1386,18 @@ TEST_F(ActionSystemGoalTest, CraftFetchFromPileTakesOnlyRemainingNeedLeavesRest)
 	auto* memory = world->getComponent<Memory>(colonist);
 	const uint32_t stoneId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
 	memory->rememberWorldEntity(pilePos, stoneId, assets::AssetRegistry::Get().getCapabilityMask(stoneId));
-
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
-	task->haulQuantity = 2;
-	task->haulSourcePosition = pilePos;
-	task->haulDestinationId = 0;
-	task->haulTargetPosition = {5.0F, 0.0F};
-	task->haulFromInventory = false;
-	task->targetPosition = pilePos;
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "haul_pile",
+			{.source = pileSource(stoneId, pilePos, 2),
+			 .destination = destinationAt(station, stationPos),
+			 .goal = {.goalId = haulId, .rootGoalId = craftId, .item = stoneId, .quantity = 2}}
+		),
+		ChainRun::Running
+	);
 
 	world->update(0.1F); // start Pickup
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "pickup"));
 	world->update(1.0F); // complete
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
@@ -1267,45 +1420,64 @@ TEST_F(ActionSystemGoalTest, HarvestTakesFullYieldEvenAboveRecipeNeed) {
 	fiberDef.itemProperties->stackSize = 10;
 	fiberDef.itemProperties->massKg = 0.1F; // light: weight never binds below 5
 	assets::AssetRegistry::Get().registerTestDefinition(std::move(fiberDef));
+	// Reed yields 5 PlantFiber (source defName differs from the yield -> harvest path, not a pickup), cut in 4 s.
+	assets::AssetDefinition reed;
+	reed.defName = "Flora_Reed";
+	assets::HarvestableCapability cut;
+	cut.yieldDefName = "PlantFiber";
+	cut.amountMin = 5;
+	cut.amountMax = 5;
+	cut.durability = 40.0F;
+	cut.destructive = true;
+	cut.regrowthTime = 0.0F;
+	reed.capabilities.harvestable = cut;
+	assets::AssetRegistry::Get().registerTestDefinition(std::move(reed));
+	assets::RecipeDef recipe;
+	recipe.defName = "Recipe_TwoFiber";
+	recipe.label = "Two Fiber";
+	recipe.inputs.push_back({"PlantFiber", 0, 2});
+	recipe.workAmount = assets::kTestRecipeWorkAmount;
+	assets::RecipeRegistry::Get().registerTestRecipe(recipe);
 
 	auto&		   registry = GoalTaskRegistry::Get();
 	const glm::vec2 reedPos{1.0F, 1.0F};
+	const glm::vec2 stationPos{5.0F, 0.0F};
+	const EntityID	station = addStation(*world, stationPos, "Recipe_TwoFiber");
 
 	// Craft goal needs only 2 PlantFiber; the child Harvest cuts a Reed that yields 5.
 	GoalTask craft;
 	craft.type = GoalType::Craft;
 	craft.owner = GoalOwner::CraftingGoalSystem;
+	craft.destinationEntity = station;
+	craft.destinationPosition = stationPos;
 	craft.status = GoalStatus::Blocked;
 	const uint64_t craftId = registry.createGoal(std::move(craft));
 
 	GoalTask harvest;
 	harvest.type = GoalType::Harvest;
 	harvest.owner = GoalOwner::CraftingGoalSystem;
+	harvest.destinationEntity = station;
+	harvest.destinationPosition = stationPos;
 	harvest.parentGoalId = craftId;
 	harvest.status = GoalStatus::Available;
 	const uint64_t harvestId = registry.createGoal(std::move(harvest));
 
-	auto colonist = createColonist(reedPos);
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Harvest;
-	task->state = TaskState::Arrived;
-	task->harvestGoalId = harvestId;
-	task->targetPosition = reedPos;
-
-	// Reed yields 5 PlantFiber (source defName differs from the yield -> harvest path, not a pickup).
-	auto* action = world->getComponent<Action>(colonist);
-	*action = Action::Harvest(
-		ecs::testing::shippedActions(),
-		"PlantFiber",
-		5,
-		4.0F,
-		reedPos,
-		"Flora_Reed",
-		/*destructive=*/true,
-		/*regrowthTime=*/0.0F
+	auto		   colonist = createColonist(reedPos);
+	const uint32_t reedId = assets::AssetRegistry::Get().getDefNameId("Flora_Reed");
+	const uint32_t fiberId = assets::AssetRegistry::Get().getDefNameId("PlantFiber");
+	world->getComponent<Memory>(colonist)->rememberWorldEntity(reedPos, reedId, assets::AssetRegistry::Get().getCapabilityMask(reedId));
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "cut_for_goal",
+			{.source = harvestSource(reedId, fiberId, reedPos, reedPos),
+			 .destination = destinationAt(station, stationPos),
+			 .goal = {.goalId = harvestId, .rootGoalId = craftId, .item = fiberId, .quantity = 2, .expectedYield = 2}}
+		),
+		ChainRun::Running
 	);
 
 	world->update(0.1F); // start
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "harvest"));
 	world->update(5.0F); // complete (4s)
 
 	auto* inventory = world->getComponent<Inventory>(colonist);
@@ -1314,13 +1486,12 @@ TEST_F(ActionSystemGoalTest, HarvestTakesFullYieldEvenAboveRecipeNeed) {
 }
 
 // Two-phase loose-ground craft fetch haul: pick a loose SmallStone off the ground, then deposit
-// it INTO the crafting station's store. Two regressions are guarded here:
+// it INTO the crafting station's store. Two rules are guarded here:
 //
-//  1. Deposit-leg commitment. The Pickup phase must re-arm movement (state Moving + active
-//     MovementTarget pointed at the station) so the colonist drives itself to the deposit. It
-//     used to leave the task Pending with movement off, relying on an AI re-eval to re-path --
-//     but the deposit leg is the SAME task, so the AI never re-pathed and the colonist froze on
-//     the pickup spot, dropping the fetch chain.
+//  1. Deposit-leg commitment. The pickup must re-arm movement (state Moving + active
+//     MovementTarget pointed at the station) so the colonist drives itself to the deposit: the
+//     deposit leg is the SAME task, which no decision re-paths, so a pickup that left movement off
+//     would freeze the colonist on the pickup spot.
 //
 //  2. Per-trip credit. Each fetch+deposit MOVES one stone from the pack into the station store
 //     (the pack empties) and credits the goal once. A recipe needing 2 takes two trips; the second
@@ -1388,18 +1559,17 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 	world->addComponent<Position>(pile, Position{sourcePos});
 	world->addComponent<Appearance>(pile, Appearance{"SmallStone", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
+	const uint32_t stoneId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "haul_pile",
+			{.source = pileSource(stoneId, sourcePos, 1),
+			 .destination = destinationAt(station, stationPos),
+			 .goal = {.goalId = haulId, .rootGoalId = craftId, .item = stoneId, .quantity = 1}}
+		),
+		ChainRun::Running
+	);
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
-	task->haulQuantity = 1;
-	task->haulSourcePosition = sourcePos;
-	task->haulDestinationId = static_cast<uint64_t>(station);
-	task->haulTargetPosition = stationPos;
-	task->haulFromInventory = false;
-	task->targetPosition = sourcePos; // phase 1: at the source
-	task->chainStep = 0;
 
 	// --- Phase 1: Pickup the loose stone ---
 	world->update(0.1F); // start Pickup
@@ -1410,7 +1580,7 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 
 	// Deposit-leg commitment: the pickup must hand off to a self-driving deposit, NOT freeze.
 	EXPECT_EQ(task->state, TaskState::Moving) << "Pickup re-arms the task to drive to the station";
-	EXPECT_EQ(task->chainStep, 1U) << "Chain advanced: pickup (0) -> deposit (1)";
+	EXPECT_TRUE(walksToDestination(*task)) << "Chain advanced: pickup (0) -> deposit (1)";
 	auto* movement = world->getComponent<MovementTarget>(colonist);
 	ASSERT_NE(movement, nullptr);
 	EXPECT_TRUE(movement->active) << "Movement re-armed toward the station";
@@ -1420,7 +1590,6 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 	// --- Phase 2: arrive at the station and deposit ---
 	world->getComponent<Position>(colonist)->value = stationPos;
 	task->state = TaskState::Arrived;
-	world->getComponent<Action>(colonist)->clear();
 
 	world->update(0.1F); // start Deposit
 	world->update(2.0F); // complete (Deposit duration 1s)
@@ -1431,20 +1600,16 @@ TEST_F(ActionSystemGoalTest, LooseFetchHaulCommitsToDepositAndCreditsCraftStatio
 	EXPECT_EQ(stationStore->getQuantity("SmallStone"), 1U) << "The stone now lives in the station store";
 	ASSERT_NE(registry.getGoal(haulId), nullptr) << "Goal still wants a 2nd stone, not yet retired";
 
-	// --- No double-count: re-running a deliver-from-inventory deposit with an EMPTY pack stages
-	// nothing (the first stone already left for the station). The colonist must fetch a 2nd unit. ---
-	task->clear();
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
-	task->haulQuantity = 1;
-	task->haulSourcePosition = stationPos; // already here, no pickup
-	task->haulDestinationId = static_cast<uint64_t>(station);
-	task->haulTargetPosition = stationPos;
-	task->haulFromInventory = true; // deliver-from-inventory deposit
-	task->targetPosition = stationPos;
-	world->getComponent<Action>(colonist)->clear();
+	// --- No double-count: a carry-in of what he carries, started with an EMPTY pack, stages nothing
+	// (the first stone already left for the station). The colonist must fetch a 2nd unit. ---
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "carry_in",
+			{.destination = destinationAt(station, stationPos),
+			 .goal = {.goalId = haulId, .rootGoalId = craftId, .item = stoneId, .quantity = 1, .carried = true}}
+		),
+		ChainRun::Running
+	);
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -1477,18 +1642,31 @@ TEST_F(ActionSystemGoalTest, PickupFromAGoneSourceEndsTheHaul) {
 	auto			colonist = createColonist(sourcePos);
 	const uint32_t	stoneId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
 	world->getComponent<Memory>(colonist)->rememberWorldEntity(sourcePos, stoneId, assets::AssetRegistry::Get().getCapabilityMask(stoneId));
-
+	// The storage container the haul would carry the stone to.
+	const EntityID container = world->createEntity();
+	world->addComponent<Position>(container, Position{storagePos});
+	world->addComponent<Inventory>(container, Inventory::createForStorage());
+	GoalTask haul;
+	haul.type = GoalType::Haul;
+	haul.owner = GoalOwner::StorageGoalSystem;
+	haul.destinationEntity = container;
+	haul.destinationPosition = storagePos;
+	haul.acceptedDefNameIds = {stoneId};
+	haul.status = GoalStatus::Available;
+	const uint64_t haulId = GoalTaskRegistry::Get().createGoal(std::move(haul));
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "haul_pile",
+			{.source = pileSource(stoneId, sourcePos, 1),
+			 .destination = destinationAt(container, storagePos),
+			 .goal = {.goalId = haulId, .rootGoalId = haulId, .item = stoneId, .quantity = 1}}
+		),
+		ChainRun::Running
+	);
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
-	task->haulQuantity = 1;
-	task->haulSourcePosition = sourcePos;
-	task->haulTargetPosition = storagePos;
-	task->targetPosition = sourcePos;
 
 	world->update(0.1F); // start Pickup
-	ASSERT_EQ(world->getComponent<Action>(colonist)->type, ActionType::Pickup) << "precondition: the pickup started";
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "pickup")) << "precondition: the pickup started";
 	world->update(1.0F); // complete
 
 	EXPECT_EQ(world->getComponent<Inventory>(colonist)->getQuantity("SmallStone"), 0U);
@@ -1496,13 +1674,11 @@ TEST_F(ActionSystemGoalTest, PickupFromAGoneSourceEndsTheHaul) {
 	EXPECT_FALSE(world->getComponent<MovementTarget>(colonist)->active) << "no walk to storage";
 }
 
-// Regression: a loose fetch where the source pile sits right beside the crafting station --
-// within arrival tolerance, so the colonist standing on the source is ALSO "at" the station.
-// A position-only phase check (atSource && !atTarget for pickup, else atTarget for deposit)
-// would skip the pickup (because atTarget is also true) and deposit an EMPTY pack, fail, and
-// re-issue the same fetch every tick -- an infinite loop that strands the craft with the
-// material still on the ground. Phase must be carry-state-first: not carrying -> pick up,
-// even when also in range of the destination.
+// A loose fetch where the source pile sits right beside the crafting station -- within arrival
+// tolerance, so the colonist standing on the source is ALSO "at" the station. A position-only
+// phase check would skip the pickup and deposit an EMPTY pack, fail, and re-issue the same fetch
+// every tick -- an infinite loop that strands the craft with the material still on the ground.
+// The leg is carry-state-first: not carrying -> pick up, even when also in range of the destination.
 TEST_F(ActionSystemGoalTest, LooseFetchPicksUpWhenSourceOverlapsStation) {
 	assets::AssetDefinition stoneDef;
 	stoneDef.defName = "SmallStone";
@@ -1555,22 +1731,21 @@ TEST_F(ActionSystemGoalTest, LooseFetchPicksUpWhenSourceOverlapsStation) {
 	world->addComponent<Position>(pile, Position{sourcePos});
 	world->addComponent<Appearance>(pile, Appearance{"SmallStone", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
-	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
-	task->haulQuantity = 1;
-	task->haulSourcePosition = sourcePos;
-	task->haulDestinationId = static_cast<uint64_t>(station);
-	task->haulTargetPosition = stationPos;
-	task->haulFromInventory = false;
-	task->targetPosition = sourcePos;
+	const uint32_t stoneId = assets::AssetRegistry::Get().getDefNameId("SmallStone");
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "haul_pile",
+			{.source = pileSource(stoneId, sourcePos, 1),
+			 .destination = destinationAt(station, stationPos),
+			 .goal = {.goalId = haulId, .rootGoalId = craftId, .item = stoneId, .quantity = 1}}
+		),
+		ChainRun::Running
+	);
 
 	world->update(0.1F); // start: empty pack at an overlapping source -> must Pickup, not Deposit
 	auto* action = world->getComponent<Action>(colonist);
 	ASSERT_NE(action, nullptr);
-	EXPECT_EQ(action->type, ActionType::Pickup)
+	EXPECT_TRUE(ecs::testing::isPerforming(*action, "pickup"))
 		<< "An empty-pack fetch at a source overlapping the station picks up, it must not deposit nothing";
 
 	world->update(1.0F); // complete Pickup (0.5s)
@@ -1580,16 +1755,13 @@ TEST_F(ActionSystemGoalTest, LooseFetchPicksUpWhenSourceOverlapsStation) {
 }
 
 // =============================================================================
-// Regression (loose-pile haul DEADLOCK): a colonist arrives at a loose-item SOURCE pile while
-// ALREADY carrying that same two-hand item (a Wood armful at carry cap, left over from
-// over-chopping for a foundation). The source and the storage container are far apart, so it is
-// atSource && !atTarget while carrying. The old phase logic handled only (!carrying && atSource)
-// and (carrying && atTarget); this state fell to the else, logged "Haul started but not at
-// source or target position", cleared the action to None, and the AI re-routed it straight back
-// to the source -- a hard deadlock (action stuck None, storage container never fills). The fix redirects to the
-// deposit leg at ACTION time (reading the real carry state, not the option-build-time armful
-// churn): re-point the task at the storage container, Moving, MovementTarget re-armed, chain advanced. The
-// colonist then walks the carried wood to the storage container and deposits it.
+// Loose-pile haul deadlock: a colonist stands at a loose-item SOURCE pile while ALREADY carrying
+// that same two-hand item (a Wood armful at carry cap, left over from over-chopping for a
+// foundation). The source and the storage container are far apart. A leg read from where he
+// stands rather than from what he carries would leave the action None and send him back to the
+// source forever, the storage container never filling. The leg is read from the real carry state:
+// the task is pointed at the storage container, Moving, MovementTarget re-armed, chain advanced, and
+// the colonist walks the carried wood to the storage container and deposits it.
 TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock) {
 	// Wood: two-hand bulk material, rides in the hands (never the pack).
 	assets::AssetDefinition woodDef;
@@ -1635,34 +1807,33 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	world->addComponent<Position>(pile, Position{sourcePos});
 	world->addComponent<Appearance>(pile, Appearance{"Wood", 1.0F, {1.0F, 1.0F, 1.0F, 1.0F}});
 
-	// The haul task is on its pickup leg: target == source, not from inventory.
+	// The pile haul's chain started at its pickup leg, the source where he stands, for ten of the wood.
+	const uint32_t woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
+	ASSERT_EQ(
+		startShippedWork(
+			*world, shippedChains, colonist, "haul_pile",
+			{.source = pileSource(woodId, sourcePos, 10),
+			 .destination = destinationAt(container, containerPos),
+			 .goal = {.goalId = haulId, .rootGoalId = haulId, .item = woodId, .quantity = 10}}
+		),
+		ChainRun::Running
+	);
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
-	task->haulQuantity = 10;
-	task->haulSourcePosition = sourcePos;
-	task->haulDestinationId = static_cast<uint64_t>(container);
-	task->haulTargetPosition = containerPos;
-	task->haulFromInventory = false;
-	task->targetPosition = sourcePos; // arrived at the source while carrying
-	task->chainStep = 0;
 
-	world->update(0.1F); // startHaulAction runs: carrying && atSource && !atTarget
+	world->update(0.1F); // carrying at the source, away from the storage container
 
 	// The action must NOT be left stuck at None: the colonist redirects to the deposit leg.
 	auto* action = world->getComponent<Action>(colonist);
 	ASSERT_NE(action, nullptr);
 	EXPECT_FALSE(action->isActive())
 		<< "No deposit action yet (not at the storage container), but it must not be a Pickup/Deposit at the source";
-	EXPECT_NE(action->type, ActionType::Pickup) << "Carrying at cap -- it cannot pick up more, it must deliver";
+	EXPECT_FALSE(ecs::testing::isPerforming(*action, "pickup")) << "Carrying at cap -- it cannot pick up more, it must deliver";
 
 	// Task re-pointed at the storage container and re-armed to move there (the chain-leg handoff).
 	EXPECT_EQ(task->state, TaskState::Moving) << "Redirected to drive to the storage container, not stalled";
 	EXPECT_FLOAT_EQ(task->targetPosition.x, containerPos.x);
 	EXPECT_FLOAT_EQ(task->targetPosition.y, containerPos.y);
-	EXPECT_EQ(task->chainStep, 1U) << "Chain advanced toward the deposit leg";
+	EXPECT_TRUE(walksToDestination(*task)) << "Chain advanced toward the deposit leg";
 
 	auto* movement = world->getComponent<MovementTarget>(colonist);
 	ASSERT_NE(movement, nullptr);
@@ -1673,12 +1844,11 @@ TEST_F(ActionSystemGoalTest, CarryingAtSourceRedirectsToDepositInsteadOfDeadlock
 	// --- Drive it home: arrive at the storage container, the carried wood deposits, the storage container fills. ---
 	world->getComponent<Position>(colonist)->value = containerPos;
 	task->state = TaskState::Arrived;
-	action->clear();
 
 	world->update(0.1F); // start Deposit
 	world->update(2.0F); // complete (Deposit duration 1s)
 
-	// The deposit moves haulQuantity (10) of the carried wood into the storage container -- the deadlock is
+	// The deposit moves the haul's ten of the carried wood into the storage container -- the deadlock is
 	// resolved and the storage container fills. The colonist keeps the remainder of its armful (14 - 10 = 4),
 	// which it carries off to deposit on the next trip; the point is that wood reached the storage container
 	// instead of the colonist spinning forever at the source.
@@ -1724,7 +1894,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedInstallsAtTargetAndUnpackages) {
 	// step it deterministically.
 	auto  colonist = createColonist(sourcePos);
 	auto* task = world->getComponent<Task>(colonist);
-	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos, kTargetTurn), ChainRun::Running);
+	ASSERT_EQ(startPlacing(*world, shippedChains, colonist, container, targetPos, kTargetTurn), ChainRun::Running);
 
 	// --- The lift ---
 	world->update(0.1F); // start the lift
@@ -1779,7 +1949,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedWithoutPickupKeepsHeldTool) {
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->rightHand = ItemStack{"AxePrimitive", 1};
 
-	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
+	ASSERT_EQ(startPlacing(*world, shippedChains, colonist, container, targetPos), ChainRun::Running);
 
 	world->update(0.1F); // source == target: starts the install directly, no lift
 	world->update(2.0F); // complete the install
@@ -1808,7 +1978,7 @@ TEST_F(ActionSystemGoalTest, PlacePackagedOfAnAlreadyPlacedStorageContainerLeave
 	inventory->rightHand = ItemStack{"StorageBox", 1};
 
 	auto* task = world->getComponent<Task>(colonist);
-	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
+	ASSERT_EQ(startPlacing(*world, shippedChains, colonist, container, targetPos), ChainRun::Running);
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -1841,7 +2011,7 @@ TEST_F(ActionSystemGoalTest, PickupPackagedOfAStorageContainerAlreadyCarriedTake
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	inventory->rightHand = ItemStack{"AxePrimitive", 1};
 	auto* task = world->getComponent<Task>(colonist);
-	ASSERT_EQ(startPlacing(*world, placing, colonist, container, targetPos), ChainRun::Running);
+	ASSERT_EQ(startPlacing(*world, shippedChains, colonist, container, targetPos), ChainRun::Running);
 
 	world->update(0.1F);
 	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "pickup_packaged"));
@@ -1919,25 +2089,17 @@ class FellingTest : public ::testing::Test {
 		return entity;
 	}
 
-	// Drive a pre-built destructive two-hand Harvest of `yield` Wood to completion.
+	// Drive a pre-built destructive two-hand Harvest of `yield` Wood to completion, on a task that runs whatever action
+	// it holds.
 	void fell(EntityID colonist, uint32_t yield) {
 		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::Harvest;
+		task->type = TaskType::Craft;
 		task->state = TaskState::Arrived;
 		task->targetPosition = {1.0F, 1.0F};
-		// harvestGoalId left 0: no goal bookkeeping, just the collection effect.
 
 		auto* action = world->getComponent<Action>(colonist);
-		*action = Action::Harvest(
-			ecs::testing::shippedActions(),
-			"Wood",
-			yield,
-			1.0F,
-			{1.0F, 1.0F},
-			"Flora_TreeOak",
-			/*destructive=*/true,
-			/*regrowthTime=*/0.0F
-		);
+		*action = shippedTake("harvest", "Wood", yield, {1.0F, 1.0F}, "Flora_TreeOak", /*destroySource=*/true);
+		action->duration = 1.0F;
 
 		world->update(0.1F); // start
 		world->update(2.0F); // complete (duration 1s)
@@ -2263,6 +2425,7 @@ TEST_F(FellingTest, PartialRoomSplitsBetweenStorageContainerAndGround) {
 class LoosePileHaulTest : public ::testing::Test {
   protected:
 	void SetUp() override {
+		GoalTaskRegistry::Get().clear();
 		world = std::make_unique<World>();
 
 		// Wood: two-hand bulk material, 2.5 kg/unit. At the 35 kg colonist cap an armful is
@@ -2289,6 +2452,7 @@ class LoosePileHaulTest : public ::testing::Test {
 	}
 
 	void TearDown() override {
+		GoalTaskRegistry::Get().clear();
 		assets::AssetRegistry::Get().clearDefinitions();
 		world.reset();
 	}
@@ -2304,6 +2468,29 @@ class LoosePileHaulTest : public ::testing::Test {
 		world->addComponent<Task>(entity, Task{});
 		world->addComponent<Action>(entity, Action{});
 		return entity;
+	}
+
+	/// The shipped pile haul started on `colonist` at its pickup of `quantity` Wood from the pile it remembers at
+	/// `pilePos`, for a storage container at `containerAt` that wants Wood.
+	ChainRun startPileHaul(EntityID colonist, glm::vec2 pilePos, uint32_t quantity, glm::vec2 containerAt) {
+		const uint32_t woodId = assets::AssetRegistry::Get().getDefNameId("Wood");
+		const EntityID container = world->createEntity();
+		world->addComponent<Position>(container, Position{containerAt});
+		world->addComponent<Inventory>(container, Inventory::createForStorage());
+		GoalTask haul;
+		haul.type = GoalType::Haul;
+		haul.owner = GoalOwner::StorageGoalSystem;
+		haul.destinationEntity = container;
+		haul.destinationPosition = containerAt;
+		haul.acceptedDefNameIds = {woodId};
+		haul.status = GoalStatus::Available;
+		const uint64_t haulId = GoalTaskRegistry::Get().createGoal(std::move(haul));
+		return startShippedWork(
+			*world, chains, colonist, "haul_pile",
+			{.source = pileSource(woodId, pilePos, quantity),
+			 .destination = destinationAt(container, containerAt),
+			 .goal = {.goalId = haulId, .rootGoalId = haulId, .item = woodId, .quantity = quantity}}
+		);
 	}
 
 	// A loose Wood pile of `count` units at `pos`: Appearance defName == material + a
@@ -2322,12 +2509,12 @@ class LoosePileHaulTest : public ::testing::Test {
 	// would instead pass its exact remaining need here.
 	void pickUpPile(EntityID colonist, glm::vec2 pilePos) {
 		auto* task = world->getComponent<Task>(colonist);
-		task->type = TaskType::Harvest; // generic collection task; no harvest goal bookkeeping
+		task->type = TaskType::Craft; // a task that runs whatever action it holds
 		task->state = TaskState::Arrived;
 		task->targetPosition = pilePos;
 
 		auto* action = world->getComponent<Action>(colonist);
-		*action = Action::Pickup(ecs::testing::shippedActions(), "Wood", UINT32_MAX, pilePos, "Wood");
+		*action = shippedTake("pickup", "Wood", UINT32_MAX, pilePos, "Wood", /*destroySource=*/true);
 
 		world->update(0.1F); // start
 		world->update(1.0F); // complete (Pickup duration 0.5s)
@@ -2342,16 +2529,18 @@ class LoosePileHaulTest : public ::testing::Test {
 		pendingRemoval.clear();
 	}
 
-	std::unique_ptr<World> world;
-	int					   removeCalls = 0;
-	EntityID			   lastRemovedEntity = kInvalidEntity;
-	std::vector<EntityID>  pendingRemoval;
+	/// The shipped chains, wired into the actions by the first chain a test starts; kept past the world.
+	ecs::testing::WiredChains chains;
+	std::unique_ptr<World>	  world;
+	int						  removeCalls = 0;
+	EntityID				  lastRemovedEntity = kInvalidEntity;
+	std::vector<EntityID>	  pendingRemoval;
 };
 
 // A two-hand good rides in the hands, so a pack with every slot taken by other goods doesn't stop
 // it. With empty hands and a full pack, the no-room gate offers Wood, and the real Withdraw and the
 // real ground Pickup each lift the armful the gate promised (weight binds: 10 kg of pack leaves 25 kg,
-// 10 Wood). A Withdraw that took nothing here ended the haul and the AI offered it again forever.
+// 10 Wood). A Withdraw that took nothing here would end the haul and the AI would offer it again forever.
 TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 	auto&		   registry = assets::AssetRegistry::Get();
 	const auto fillPack = [](Inventory& inventory) {
@@ -2377,11 +2566,10 @@ TEST_F(LoosePileHaulTest, FullPackStillTakesATwoHandArmful) {
 		<< "the gate offers the pull";
 
 	auto* task = world->getComponent<Task>(puller);
-	task->type = TaskType::Harvest;
+	task->type = TaskType::Craft; // a task that runs whatever action it holds
 	task->state = TaskState::Arrived;
 	task->targetPosition = containerPos;
-	*world->getComponent<Action>(puller) =
-		Action::Withdraw(ecs::testing::shippedActions(), "Wood", UINT32_MAX, static_cast<uint64_t>(container), containerPos);
+	*world->getComponent<Action>(puller) = shippedWithdraw("Wood", UINT32_MAX, container, containerPos);
 	world->update(0.1F);
 	world->update(1.0F);
 	EXPECT_EQ(handHeldQuantity(*pullerInventory, "Wood"), kArmful) << "the Withdraw lifts the armful the gate promised";
@@ -2533,19 +2721,11 @@ TEST_F(LoosePileHaulTest, PileIndexMissTakesNothingFromANeighbour) {
 	const EntityID	colonist = createColonist(rememberedAt);
 	auto*			memory = world->getComponent<Memory>(colonist);
 	memory->rememberWorldEntity(rememberedAt, woodId, registry.getCapabilityMask(woodId));
-
+	ASSERT_EQ(startPileHaul(colonist, rememberedAt, 5, {5.0F, 0.0F}), ChainRun::Running);
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
-	task->state = TaskState::Arrived;
-	task->haulItemDefNameId = assets::AssetRegistry::Get().getDefNameId("Wood");
-	task->haulQuantity = 5;
-	task->haulSourcePosition = rememberedAt;
-	task->haulTargetPosition = {5.0F, 0.0F};
-	task->haulFromInventory = false;
-	task->targetPosition = rememberedAt;
-	task->chainStep = 0;
 
 	world->update(0.1F); // start Pickup
+	ASSERT_TRUE(ecs::testing::isPerforming(*world->getComponent<Action>(colonist), "pickup"));
 	world->update(1.0F); // complete
 
 	EXPECT_TRUE(pendingRemoval.empty()) << "nothing is queued for removal";
@@ -2627,11 +2807,9 @@ class HandMaterialActionTest : public ::testing::Test {
 
 // 14-Wood armful deposited into a single-slot storage already holding 32 Wood (Wood's stack
 // size is 40, so only 8 headroom remains): 8 land, the other 6 bounce back mirrored across both
-// hands, the haul goal is credited 8 (not 14), and no wood is lost. This drives the slot-cap
+// hands, and no wood is lost. This drives the slot-cap
 // overflow path: addItem tops the lone stack to 40 and returns 8, the rest bounces.
 TEST_F(HandMaterialActionTest, DepositFromHandsBouncesStorageFullRemainderToBothHands) {
-	auto&	 registry = GoalTaskRegistry::Get();
-
 	// One slot, pre-seeded to 8-below Wood's 40 stack cap, so it can take exactly 8 more.
 	auto storage = world->createEntity();
 	Inventory storageInv;
@@ -2639,26 +2817,17 @@ TEST_F(HandMaterialActionTest, DepositFromHandsBouncesStorageFullRemainderToBoth
 	storageInv.addItem("Wood", 32);
 	world->addComponent<Inventory>(storage, storageInv);
 
-	// Haul goal wants 14 (stays open after a partial 8 so we can read the credit).
-	GoalTask haul;
-	haul.type = GoalType::Haul;
-	haul.owner = GoalOwner::CraftingGoalSystem;
-	haul.destinationEntity = storage;
-	haul.status = GoalStatus::Available;
-	uint64_t haulId = registry.createGoal(std::move(haul));
-
 	auto  colonist = createColonist({0.0F, 0.0F});
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 14);
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
+	task->type = TaskType::Craft;
 	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
 	task->targetPosition = {0.0F, 0.0F};
 
 	auto* action = world->getComponent<Action>(colonist);
-	*action = Action::Deposit(ecs::testing::shippedActions(), "Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
+	*action = shippedDeposit("Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
 
 	world->update(0.1F); // start
 	world->update(2.0F); // complete (deposit duration 1s)
@@ -2695,11 +2864,10 @@ TEST_F(HandMaterialActionTest, DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFin
 	seatArmful(*inventory, 14);
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
+	task->type = TaskType::Craft;
 	task->state = TaskState::Arrived;
 	task->targetPosition = {0.0F, 0.0F};
-	*world->getComponent<Action>(colonist) =
-		Action::Deposit(ecs::testing::shippedActions(), "Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
+	*world->getComponent<Action>(colonist) = shippedDeposit("Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -2712,33 +2880,25 @@ TEST_F(HandMaterialActionTest, DepositIntoAFullStorageKeepsTheGoodsAndDoesNotFin
 }
 
 // Deposit targeting a non-existent storage entity: all 14 bounce back to the hands
-// (mirrored), the goal is credited 0, and nothing is lost.
+// (mirrored), and nothing is lost.
 TEST_F(HandMaterialActionTest, DepositFromHandsToMissingStorageReturnsAllToBothHands) {
-	auto& registry = GoalTaskRegistry::Get();
 	std::vector<ActionEvent> heard;
 	world->getSystem<ActionSystem>().addActionObserver([&heard](const ActionEvent& event) { heard.push_back(event); });
 
 	constexpr uint64_t kMissingStorage = 999999ULL;
 	ASSERT_FALSE(world->isAlive(static_cast<EntityID>(kMissingStorage)));
 
-	GoalTask haul;
-	haul.type = GoalType::Haul;
-	haul.owner = GoalOwner::CraftingGoalSystem;
-	haul.status = GoalStatus::Available;
-	uint64_t haulId = registry.createGoal(std::move(haul));
-
 	auto  colonist = createColonist({0.0F, 0.0F});
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 14);
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
+	task->type = TaskType::Craft;
 	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
 	task->targetPosition = {0.0F, 0.0F};
 
 	auto* action = world->getComponent<Action>(colonist);
-	*action = Action::Deposit(ecs::testing::shippedActions(), "Wood", 14, kMissingStorage, {0.0F, 0.0F});
+	*action = shippedDeposit("Wood", 14, kMissingStorage, {0.0F, 0.0F});
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -2781,13 +2941,12 @@ TEST_F(HandMaterialActionTest, DepositToBuildSiteRecordsOnManifestAndBouncesOver
 	seatArmful(*inventory, 14);
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
+	task->type = TaskType::Craft;
 	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
 	task->targetPosition = {0.0F, 0.0F};
 
 	auto* action = world->getComponent<Action>(colonist);
-	*action = Action::Deposit(ecs::testing::shippedActions(), "Wood", 14, static_cast<uint64_t>(buildSite), {0.0F, 0.0F});
+	*action = shippedDeposit("Wood", 14, static_cast<uint64_t>(buildSite), {0.0F, 0.0F});
 
 	world->update(0.1F); // start
 	world->update(2.0F); // complete (deposit duration 1s)
@@ -2835,13 +2994,12 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 	seatArmful(*inventory, 50); // 50 Wood in hands (more than one 40-stack)
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
+	task->type = TaskType::Craft;
 	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
 	task->targetPosition = {0.0F, 0.0F};
 
 	auto* action = world->getComponent<Action>(colonist);
-	*action = Action::Deposit(ecs::testing::shippedActions(), "Wood", 50, static_cast<uint64_t>(storage), {0.0F, 0.0F});
+	*action = shippedDeposit("Wood", 50, static_cast<uint64_t>(storage), {0.0F, 0.0F});
 
 	world->update(0.1F); // start
 	world->update(2.0F); // complete (deposit duration 1s)
@@ -2857,8 +3015,6 @@ TEST_F(HandMaterialActionTest, StorageHaulFillsAcrossStacksAndGoalSurvivesWhileS
 // (5 slots x 40 = 200 already stored), so addItem accepts 0 and the whole armful bounces back.
 // StorageGoalSystem, not the deposit, retires the storage container's goal.
 TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
-	auto& registry = GoalTaskRegistry::Get();
-
 	auto	  storage = world->createEntity();
 	Inventory storageInv;
 	storageInv.maxCapacity = 5;
@@ -2866,25 +3022,17 @@ TEST_F(HandMaterialActionTest, FullStorageAcceptsNothing) {
 	ASSERT_FALSE(storageInv.hasSpace());
 	world->addComponent<Inventory>(storage, storageInv);
 
-	GoalTask haul;
-	haul.type = GoalType::Haul;
-	haul.owner = GoalOwner::StorageGoalSystem;
-	haul.destinationEntity = storage;
-	haul.status = GoalStatus::Available;
-	uint64_t haulId = registry.createGoal(std::move(haul));
-
 	auto  colonist = createColonist({0.0F, 0.0F});
 	auto* inventory = world->getComponent<Inventory>(colonist);
 	seatArmful(*inventory, 14);
 
 	auto* task = world->getComponent<Task>(colonist);
-	task->type = TaskType::Haul;
+	task->type = TaskType::Craft;
 	task->state = TaskState::Arrived;
-	task->haulGoalId = haulId;
 	task->targetPosition = {0.0F, 0.0F};
 
 	auto* action = world->getComponent<Action>(colonist);
-	*action = Action::Deposit(ecs::testing::shippedActions(), "Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
+	*action = shippedDeposit("Wood", 14, static_cast<uint64_t>(storage), {0.0F, 0.0F});
 
 	world->update(0.1F);
 	world->update(2.0F);
@@ -3336,13 +3484,11 @@ TEST_F(ActionSystemTimeTest, FasterSpeedCompletesActionInLessRealTime) {
 // Harvest durability -> seconds conversion (driven through ActionSystem's start path)
 // =============================================================================
 
-// The conversion `action.duration /= harvestWorkRate(skill)` only runs when a Harvest action
-// is freshly STARTED from a task (the `if (!action.isActive())` block). A pre-built
-// Action::Harvest has type != None, so isActive() is true and the start block - and the
-// divide - is skipped (that's why HarvestThenInventoryHaul, which pre-builds the action,
-// doesn't exercise it). To hit the real path we set up a Harvest TASK plus the world memory
-// and capability data startHarvestAction needs, then update once and assert the converted
-// seconds equal durability / harvestWorkRate(skill).
+// The conversion `action.duration /= harvestWorkRate(skill)` runs only when a harvest is freshly
+// STARTED by its chain's `do` step: a pre-built action is already active, so it skips the start and
+// the divide. So the cut's chain is started at the tree with the world memory and capability data
+// its take reads, then one update runs and the converted seconds must equal
+// durability / harvestWorkRate(skill).
 class ActionSystemHarvestTimeTest : public ::testing::Test {
   protected:
 	void SetUp() override {
@@ -3358,7 +3504,7 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 
 		// Harvestable tree. The capability must be set BEFORE registering so the registry's
 		// capability mask (built in registerTestDefinition) marks it Harvestable; otherwise
-		// startHarvestAction's hasCapability() gate rejects it. durability 60 with the work
+		// the harvest action's `on="harvestable"` refuses it. durability 60 with the work
 		// rates (10/18 units per second at skill 0/10) gives clean expected seconds: 6.0 and 3.333.
 		assets::AssetDefinition tree;
 		tree.defName = "Flora_TestTree";
@@ -3383,8 +3529,8 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 	}
 
 	/// Create a colonist set up to start harvesting Flora_TestTree at `treePos`, with the
-	/// given Harvesting skill. Seeds memory with the tree (startHarvestAction scans memory,
-	/// not live world entities) and an Arrived Harvest task targeting it.
+	/// given Harvesting skill. Seeds memory with the tree (the take finds its source in memory,
+	/// not among live world entities) and starts the cut's chain on it where he stands.
 	EntityID createHarvester(glm::vec2 treePos, float harvestingSkill) {
 		auto& registry = assets::AssetRegistry::Get();
 
@@ -3395,30 +3541,29 @@ class ActionSystemHarvestTimeTest : public ::testing::Test {
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
 		world->addComponent<Action>(entity, Action{});
+		world->addComponent<Task>(entity, Task{});
 
 		Skills skills;
 		skills.setLevel("Harvesting", harvestingSkill);
 		world->addComponent<Skills>(entity, std::move(skills));
 
 		Memory memory;
-		const uint32_t treeId = assets::AssetRegistry::Get().getDefNameId("Flora_TestTree");
-		memory.rememberWorldEntity(treePos, treeId, assets::AssetRegistry::Get().getCapabilityMask(treeId));
+		const uint32_t treeId = registry.getDefNameId("Flora_TestTree");
+		memory.rememberWorldEntity(treePos, treeId, registry.getCapabilityMask(treeId));
 		world->addComponent<Memory>(entity, std::move(memory));
 
-		Task task;
-		task.type = TaskType::Harvest;
-		task.state = TaskState::Arrived;
-		task.targetPosition = treePos;
-		// startHarvestAction now locates the harvestable by id (the memory key), not by proximity,
-		// so the task must carry the key the evaluator would have stored for this tree.
-		task.harvestTargetKey = ecs::hashWorldEntity(treePos, registry.getDefNameId("Flora_TestTree"));
-		task.harvestYieldDefNameId = registry.getDefNameId("TestWood");
-		world->addComponent<Task>(entity, std::move(task));
-
+		EXPECT_EQ(
+			startShippedWork(
+				*world, chains, entity, "cut_for_goal", {.source = harvestSource(treeId, registry.getDefNameId("TestWood"), treePos, treePos)}
+			),
+			ChainRun::Running
+		);
 		return entity;
 	}
 
-	std::unique_ptr<World> world;
+	/// The shipped chains, wired into the actions by the first harvester; kept past the world.
+	ecs::testing::WiredChains chains;
+	std::unique_ptr<World>	  world;
 };
 
 // Untrained forager: 60 work units / 10 units-per-second = 6.0s.
@@ -3426,10 +3571,10 @@ TEST_F(ActionSystemHarvestTimeTest, ConvertsDurabilityToSecondsAtSkillZero) {
 	const glm::vec2 treePos{3.0F, 4.0F};
 	auto			harvester = createHarvester(treePos, 0.0F);
 
-	world->update(0.1F); // triggers startHarvestAction + the duration conversion
+	world->update(0.1F); // the chain starts its harvest, converting the duration
 
 	auto* action = world->getComponent<Action>(harvester);
-	ASSERT_EQ(action->type, ActionType::Harvest) << "Harvest action started from the task";
+	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest")) << "Harvest action started by the chain";
 	EXPECT_NEAR(action->duration, 60.0F / harvestWorkRate(0.0F), 0.001F);
 	EXPECT_NEAR(action->duration, 6.0F, 0.001F);
 }
@@ -3443,21 +3588,20 @@ TEST_F(ActionSystemHarvestTimeTest, ConvertsDurabilityToSecondsAtSkillTen) {
 	world->update(0.1F);
 
 	auto* action = world->getComponent<Action>(harvester);
-	ASSERT_EQ(action->type, ActionType::Harvest);
+	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest"));
 	EXPECT_NEAR(action->duration, 60.0F / harvestWorkRate(10.0F), 0.001F);
 	EXPECT_NEAR(action->duration, 60.0F / 18.0F, 0.001F);
 }
 
 // =============================================================================
-// Harvest locate-by-entity-id (NOT 0.5 m proximity) -- the phantom-harvest-loop fix
+// Harvest locate-by-entity-id, not by nearness to the stand point
 // =============================================================================
 //
-// startHarvestAction must locate the harvestable by task.harvestTargetKey (the
-// knownWorldEntities key the evaluator chose), not by re-scanning memory for an entity within
-// 0.5 m of task.targetPosition. The stabilization PR snaps a harvest target to an ADJACENT
-// reachable nav point (tree centers are navmesh holes), so task.targetPosition is offset from
-// the tree by well over 0.5 m. A proximity scan would find nothing, forget the (live) entry,
-// and the AI would re-select -> loop.
+// The harvest locates its harvestable by the memory key the decision chose (the source's
+// knownWorldEntities key), not by scanning memory for an entity near where the colonist stands. A
+// harvest target is reached from an ADJACENT reachable nav point (tree centers are navmesh holes),
+// well over 0.5 m from the tree, so a nearness scan would find nothing, forget the (live) entry,
+// and the AI would re-select in a loop.
 class ActionSystemHarvestLocateTest : public ::testing::Test {
   protected:
 	void SetUp() override {
@@ -3492,9 +3636,8 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		world.reset();
 	}
 
-	/// A colonist whose Harvest task is keyed to the tree at `treePos` by harvestTargetKey,
-	/// while its targetPosition is the SNAPPED stand point `standPos` (>0.5 m from the tree).
-	/// Seeds memory with the tree so the lookup resolves.
+	/// A colonist on the cut's chain for the tree at `treePos` by its memory key, standing at the stand point
+	/// `standPos` (>0.5 m from the tree) its walk ends at. Seeds memory with the tree so the lookup resolves.
 	EntityID createHarvesterTargetingId(glm::vec2 treePos, glm::vec2 standPos) {
 		auto& registry = assets::AssetRegistry::Get();
 
@@ -3505,6 +3648,7 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		world->addComponent<NeedsComponent>(entity, ecs::testing::shippedNeeds());
 		world->addComponent<Inventory>(entity, Inventory::createForColonist());
 		world->addComponent<Action>(entity, Action{});
+		world->addComponent<Task>(entity, Task{});
 
 		Skills skills;
 		skills.setLevel("Harvesting", 0.0F);
@@ -3516,45 +3660,47 @@ class ActionSystemHarvestLocateTest : public ::testing::Test {
 		memory.rememberWorldEntity(treePos, treeDefNameId, registry.getCapabilityMask(treeDefNameId));
 		world->addComponent<Memory>(entity, std::move(memory));
 
-		Task task;
-		task.type = TaskType::Harvest;
-		task.state = TaskState::Arrived;
-		task.targetPosition = standPos; // the snapped stand point, NOT the tree
-		task.harvestTargetKey = ecs::hashWorldEntity(treePos, treeDefNameId); // the memory key
-		task.harvestYieldDefNameId = registry.getDefNameId("TestWood");
-		world->addComponent<Task>(entity, std::move(task));
-
+		// The source is keyed to the tree; its walk ends at the stand point, NOT the tree.
+		EXPECT_EQ(
+			startShippedWork(
+				*world, chains, entity, "cut_for_goal",
+				{.source = harvestSource(treeDefNameId, registry.getDefNameId("TestWood"), treePos, standPos)}
+			),
+			ChainRun::Running
+		);
 		return entity;
 	}
 
-	std::unique_ptr<World> world;
+	/// The shipped chains, wired into the actions by the first harvester; kept past the world.
+	ecs::testing::WiredChains chains;
+	std::unique_ptr<World>	  world;
 };
 
-// The keystone: the tree is 5 m from the snapped stand point (10x the old 0.5 m tolerance), yet
-// the harvest must still start, sourcing from the tree's position -- proving the locate keys on
-// harvestTargetKey, not proximity to targetPosition.
+// The keystone: the tree is 5 m from the stand point (10x a 0.5 m nearness window), yet the
+// harvest must still start, sourcing from the tree's position -- proving the locate keys on the
+// memory key, not nearness to where he stands.
 TEST_F(ActionSystemHarvestLocateTest, HarvestsByEntityIdWhenTargetPositionIsSnappedAway) {
 	const glm::vec2 treePos{20.0F, 20.0F};
-	const glm::vec2 standPos{25.0F, 20.0F}; // 5 m away -- far outside the old 0.5 m proximity window
+	const glm::vec2 standPos{25.0F, 20.0F}; // 5 m away -- far outside a 0.5 m nearness window
 	auto			harvester = createHarvesterTargetingId(treePos, standPos);
 
-	world->update(0.1F); // triggers startHarvestAction
+	world->update(0.1F); // the chain starts its harvest
 
 	auto* action = world->getComponent<Action>(harvester);
-	ASSERT_EQ(action->type, ActionType::Harvest)
+	ASSERT_TRUE(ecs::testing::isPerforming(*action, "harvest"))
 	    << "harvest must start from the entity id even though the tree is 5 m from the stand point";
 	const auto& collEff = action->collectionEffect();
 	EXPECT_EQ(collEff.sourceDefName, "Flora_TestTree");
 	EXPECT_FLOAT_EQ(collEff.sourcePosition.x, treePos.x) << "source is the tree, not the snapped stand point";
 	EXPECT_FLOAT_EQ(collEff.sourcePosition.y, treePos.y);
 
-	// Sanity: the snap distance asserted is well beyond the deleted 0.5 m tolerance.
+	// Sanity: the stand distance asserted is well beyond a 0.5 m nearness window.
 	EXPECT_GT(glm::distance(treePos, standPos), 0.5F);
 }
 
 // A vanished target id clears the action WITHOUT grabbing a nearby decoy harvestable. The decoy
-// sits right at the stand point (distance 0) -- the old proximity scan would have chopped it; the
-// id-based locate must not, because the chosen id is gone from memory.
+// sits right at the stand point (distance 0) -- a nearness scan would chop it; the id-based
+// locate must not, because the chosen id is gone from memory.
 TEST_F(ActionSystemHarvestLocateTest, VanishedTargetIdClearsActionWithoutGrabbingDecoy) {
 	auto& registry = assets::AssetRegistry::Get();
 
@@ -3583,7 +3729,7 @@ TEST_F(ActionSystemHarvestLocateTest, VanishedTargetIdClearsActionWithoutGrabbin
 // Construction clear harvest
 // =============================================================================
 // The site clear chain for a construction Clear goal, of a regrowing bush (a berry bush inside a foundation footprint),
-// beside a hand-written cut of the same bush for a goal's materials.
+// beside the shipped cut chain on the same bush for a goal's materials.
 class ClearHarvestTest : public ::testing::Test {
   protected:
 	void SetUp() override {
@@ -3688,16 +3834,37 @@ class ClearHarvestTest : public ::testing::Test {
 
 	/// Another colonist standing at the bush, clearing it for the site's clear goal.
 	EntityID addClearer(const char* sourceDefName = "Flora_TestBerryBush") {
-		if (chains.evaluator == nullptr) {
-			chains = ecs::testing::WiredChains::of(
-				ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
-			);
-			EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
-			ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
-		}
-		auto&		   assetRegistry = assets::AssetRegistry::Get();
+		wireShippedChains();
 		const EntityID entity = addColonist(sourceDefName);
 		world->addComponent<Task>(entity, Task{});
+		EXPECT_EQ(
+			ecs::testing::startChainAt(
+				*world, ecs::testing::shippedEntries(), entity, "clear_site", 0,
+				{.source = bushTarget(sourceDefName),
+				 .goal = {.goalId = clearGoalId, .rootGoalId = umbrellaGoalId},
+				 .entryKind = ChainEntryKind::Work,
+				 .work = ecs::testing::shippedEntries().findWork("clear_site")}
+			),
+			ChainRun::Running
+		);
+		return entity;
+	}
+
+	/// The shipped chains, wired into the actions once per test.
+	void wireShippedChains() {
+		if (chains.evaluator != nullptr) {
+			return;
+		}
+		chains = ecs::testing::WiredChains::of(
+			ecs::testing::shippedEntries(), ecs::testing::shippedActions(), nullptr, ecs::testing::shippedVocabulary()
+		);
+		EXPECT_TRUE(chains.errors.empty()) << ::testing::PrintToString(chains.errors);
+		ecs::testing::wireChains(*world, ecs::testing::shippedEntries(), chains);
+	}
+
+	/// The bush as a chain's source.
+	ChainTarget bushTarget(const char* sourceDefName) const {
+		auto&		   assetRegistry = assets::AssetRegistry::Get();
 		const uint32_t bushId = assetRegistry.getDefNameId(sourceDefName);
 		ChainTarget	   bush;
 		bush.kind = ChainTarget::Kind::Thing;
@@ -3708,17 +3875,7 @@ class ClearHarvestTest : public ::testing::Test {
 		bush.goal = bushPos + glm::vec2{1.0F, 0.0F};
 		bush.claimSpace = static_cast<uint8_t>(TargetKind::WorldKey);
 		bush.claimKey = bush.key;
-		EXPECT_EQ(
-			ecs::testing::startChainAt(
-				*world, ecs::testing::shippedEntries(), entity, "clear_site", 0,
-				{.source = bush,
-				 .goal = {.goalId = clearGoalId, .rootGoalId = umbrellaGoalId},
-				 .entryKind = ChainEntryKind::Work,
-				 .work = ecs::testing::shippedEntries().findWork("clear_site")}
-			),
-			ChainRun::Running
-		);
-		return entity;
+		return bush;
 	}
 
 	/// A colonist standing at the bush, remembering it, with no task.
@@ -3739,21 +3896,23 @@ class ClearHarvestTest : public ::testing::Test {
 		return entity;
 	}
 
-	/// A colonist standing at the bush with a Harvest task on `goalId`.
+	/// A colonist standing at the bush, cutting it for `goalId` on the shipped cut chain.
 	EntityID addHarvester(uint64_t goalId, const char* sourceDefName = "Flora_TestBerryBush") {
+		wireShippedChains();
 		auto&		   assetRegistry = assets::AssetRegistry::Get();
 		const uint32_t berryId = assetRegistry.getDefNameId("TestBerry");
 		const EntityID entity = addColonist(sourceDefName);
-		const uint32_t bushId = assetRegistry.getDefNameId(sourceDefName);
-
-		Task task;
-		task.type = TaskType::Harvest;
-		task.state = TaskState::Arrived;
-		task.targetPosition = bushPos + glm::vec2{1.0F, 0.0F};
-		task.harvestGoalId = goalId;
-		task.harvestTargetKey = hashWorldEntity(bushPos, bushId);
-		task.harvestYieldDefNameId = berryId;
-		world->addComponent<Task>(entity, std::move(task));
+		world->addComponent<Task>(entity, Task{});
+		EXPECT_EQ(
+			ecs::testing::startChainAt(
+				*world, ecs::testing::shippedEntries(), entity, "cut_and_carry_in", 0,
+				{.source = bushTarget(sourceDefName),
+				 .goal = {.goalId = goalId, .rootGoalId = goalId, .item = berryId},
+				 .entryKind = ChainEntryKind::Work,
+				 .work = ecs::testing::shippedEntries().findWork("cut_for_goal")}
+			),
+			ChainRun::Running
+		);
 		return entity;
 	}
 

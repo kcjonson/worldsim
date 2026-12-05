@@ -1,6 +1,6 @@
 // Chain options in the decision: an option for each chain a creature's needs name, for each of its idle rows, for the
 // order a colony member holds, and for each work entry, goal, and item the colony's goals offer a colony member, ranked
-// with the hand-written options and started through ActionSystem::startChain. See /docs/technical/queries-and-chains.md
+// with the craft option and started through ActionSystem::startChain. See /docs/technical/queries-and-chains.md
 // (Chains, How the decision offers a chain, Work, Rungs, Idle and player orders).
 
 #include "AIDecisionSystem.h"
@@ -899,8 +899,8 @@ namespace ecs {
 		option.taskType = TaskType::Chain;
 		option.chainOffer = index;
 		option.chain = offer.chain;
-		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need, and any other
-		// hand-written option tied with one ranks first (higherPriority).
+		// The offer's index keeps two chain options apart; a need option tied with one ranks by its need, and a craft option tied with
+		// one ranks first (higherPriority).
 		option.tiebreakId = (stableKey << 16) | index;
 		chainOffers.push_back(std::move(offer));
 	}
@@ -1249,9 +1249,6 @@ namespace ecs {
 	}
 
 	bool AIDecisionSystem::cutsYield(const EvaluatedOption& option, uint32_t item) const {
-		if (option.taskType == TaskType::Harvest) {
-			return option.harvestYieldDefNameId == item;
-		}
 		if (option.chainOffer >= chainOffers.size()) {
 			return false;
 		}
@@ -1311,6 +1308,11 @@ namespace ecs {
 				}
 				const bool stocking = goal->owner == GoalOwner::StorageGoalSystem;
 				if (!work.sourceCarried && !stocking && goal->acceptedDefNameIds.empty()) {
+					// A pile pickup or a withdraw for a goal naming no item has nothing to fetch.
+					const bool fetchesItems = resolved.withdraws || resolved.gatheringLeg == GatheringLeg::Pile;
+					if (fetchesItems && goal->yieldDefNameId == 0) {
+						continue;
+					}
 					offerWork(decision, workIndex, *goal, *root, goal->yieldDefNameId, trace);
 					continue;
 				}
@@ -1332,26 +1334,11 @@ namespace ecs {
 				workItems.push_back(item);
 			}
 		};
-		for (const uint32_t item : goal.acceptedDefNameIds) {
-			take(item);
-		}
-		// A storage container's category rule takes any item of the category: a carry-in delivers what he carries of it, and a
-		// pickup fetches each remembered item of it, in item id order. A withdraw from another storage container fetches the
-		// items its rules name alone.
-		if (goal.owner != GoalOwner::StorageGoalSystem || goal.acceptedCategory == assets::ItemCategory::None || resolved.withdraws) {
-			return;
-		}
-		const std::size_t named = workItems.size();
-		const auto		  ofCategory = [&](uint32_t item) {
-			   const assets::AssetDefinition* definition = m_registry.getDefinitionById(item);
-			   return definition != nullptr && definition->category == goal.acceptedCategory;
-		};
+		// A carry-in is offered for each item he carries, in item id order, whatever the goal names (a craft's goal names no
+		// item: its station's recipe says what it still needs); the root's need decides whether it wants it.
 		if (carriesIn) {
 			const auto note = [&](const ItemStack& stack) {
-				const uint32_t item = stack.quantity > 0 ? m_registry.getDefNameId(stack.defName) : 0U;
-				if (ofCategory(item)) {
-					take(item);
-				}
+				take(stack.quantity > 0 ? m_registry.getDefNameId(stack.defName) : 0U);
 			};
 			for (const std::optional<ItemStack>& hand : {decision.inventory.leftHand, decision.inventory.rightHand}) {
 				if (hand.has_value()) {
@@ -1361,7 +1348,23 @@ namespace ecs {
 			for (const ItemStack& stack : decision.inventory.items) {
 				note(stack);
 			}
-		} else if (resolved.fetches) {
+			std::ranges::sort(workItems);
+			return;
+		}
+		for (const uint32_t item : goal.acceptedDefNameIds) {
+			take(item);
+		}
+		// A storage container's category rule takes any item of the category: a pickup fetches each remembered item of it, in
+		// item id order. A withdraw from another storage container fetches the items its rules name alone.
+		if (goal.owner != GoalOwner::StorageGoalSystem || goal.acceptedCategory == assets::ItemCategory::None || resolved.withdraws) {
+			return;
+		}
+		const std::size_t named = workItems.size();
+		const auto		  ofCategory = [&](uint32_t item) {
+			   const assets::AssetDefinition* definition = m_registry.getDefinitionById(item);
+			   return definition != nullptr && definition->category == goal.acceptedCategory;
+		};
+		if (resolved.fetches) {
 			for (const uint32_t item : decision.memory.definitionsWith(assets::CapabilityType::Carryable)) {
 				if (ofCategory(item)) {
 					take(item);
@@ -1382,8 +1385,7 @@ namespace ecs {
 			const ChainOffer& offer = chainOffers[option.chainOffer];
 			const uint64_t	  root = offer.goal.rootGoalId;
 			const uint32_t	  item = offer.goal.item;
-			// Every pile of this decision is offered by now, the hand-written builder's and the chain entries', so a cut
-			// waits for any of them.
+			// Every pile of this decision is offered by now, so a cut waits for any of them.
 			const bool pileServes = *offer.gatheringLeg == GatheringLeg::Cut && std::ranges::any_of(m_offeredPiles, [&](const RootItem& pile) {
 										return pile.root == root && pile.item == item;
 									});
@@ -1442,6 +1444,9 @@ namespace ecs {
 			offer.destination = destinationOf(goal);
 		}
 		offer.goal.cargo = gatheringCargo(offer, decision.currentTask);
+		if (!work.sourceCarried && item != 0) {
+			offer.goal.heldAtOffer = ecs::availableQuantity(decision.inventory, m_registry.getDefName(item));
+		}
 		// A gathering's cut handed nothing claims the goods he holds toward the root, his own food and tools aside, as cargo
 		// beside its yield, so no one is sent for them again.
 		if (cuts && offer.goal.cargo == 0) {
@@ -1732,6 +1737,14 @@ namespace ecs {
 		const assets::WorkEntry* work = offer.work.valid() ? &library->work[offer.work.index] : nullptr;
 		if (work != nullptr && work->source.has_value() && work->source->handle == query && workChains[offer.work.index].cutsSource) {
 			request.gate = queries::DefinitionGate::of(cuttable);
+			// The tree he cuts or walks to holds unless another beats it by more than the in-progress margin, read as the
+			// metres of distance factor it is worth.
+			if (!workChains[offer.work.index].clearsBlockers) {
+				const assets::PriorityConfig& tuning = assets::PriorityConfig::Get();
+				const auto&					  distance = tuning.getDistanceFactorConfig();
+				request.keepMarginMeters =
+					distance.maxFactor > 0.0F ? static_cast<float>(tuning.getInProgressBonus()) * distance.maxDistance / distance.maxFactor : 0.0F;
+			}
 		}
 		queries::QueryWorld queryWorld{
 			.navigation = m_navSystem,
@@ -1792,10 +1805,14 @@ namespace ecs {
 			const bool					  holdsSpot = sameEntry && running.source.resolved() && running.source.claimKind == assets::ClaimKind::Slot;
 			const std::optional<uint16_t> keptSpot = holdsSpot ? std::optional(static_cast<uint16_t>(running.source.key)) : std::nullopt;
 			const uint8_t			   kinds = workChains[offer.work.index].claimsOnSource;
-			const queries::QueryResult picked =
-				askChainQuery(decision, offer, option, work->source->handle, kinds, 0, keptKey(running.source), keptSpot, std::nullopt);
+			const WorkChains&		   resolved = workChains[offer.work.index];
+			// A pickup's or a withdraw's source is picked afresh at each decision; a cut's source he heads for holds by the
+			// in-progress margin (askChainQuery); a blocker or a builder spot is kept while it serves.
+			const bool				   picksAfresh = resolved.fetches && !resolved.cutsSource && !resolved.clearsBlockers;
+			const queries::QueryResult picked = askChainQuery(
+				decision, offer, option, work->source->handle, kinds, 0, picksAfresh ? std::nullopt : keptKey(running.source), keptSpot, std::nullopt
+			);
 			// A query that cannot answer names no source either: its row would name none.
-			const WorkChains& resolved = workChains[offer.work.index];
 			offer.knowsNoSource = (resolved.cutsSource || resolved.fetches) &&
 								  (picked.outcome == queries::QueryOutcome::NothingKnown || picked.outcome == queries::QueryOutcome::AllExcluded ||
 								   picked.outcome == queries::QueryOutcome::FactNotAnswered);
@@ -2093,8 +2110,7 @@ namespace ecs {
 		auto*			  actions = world->tryGetSystem<ActionSystem>();
 		const ChainOffer& offer = chainOffers[selected.chainOffer];
 		// A gathering's cut or carry-in takes on a chain's suspended record of the same goods (same root, item, and
-		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below,
-		// as acceptClaims does for a hand-written leg.
+		// destination): the record's cargo is noted as abandoned and what the chain's claims carry of it is netted out below.
 		std::optional<SuspendedWork> cargo = handedCargo;
 		const bool adoptingLeg = offer.gatheringLeg == GatheringLeg::Cut || offer.gatheringLeg == GatheringLeg::CarryIn;
 		if (!cargo && adoptingLeg && task.suspended && adoptsSuspended(*task.suspended, offer.goal, offer.destination.entity)) {
@@ -2130,8 +2146,8 @@ namespace ecs {
 		};
 		const ChainRun run = actions != nullptr ? actions->startChain(entity, start) : ChainRun::Failed;
 		// A carry-in chain (a `<work source="carried">` entry's) takes on what its plan names of the goods the task
-		// it replaces carried: that much of what that task's clear() noted is abandoned no longer, as acceptClaims
-		// nets it for a hand-written carry-in. The chain holds that amount from here on (ChainGoal::carried), so
+		// it replaces carried: that much of what that task's clear() noted is abandoned no longer. The chain holds that
+		// amount from here on (ChainGoal::carried), so
 		// ending undelivered it notes the same amount again (Task::abandonCargo). A cut or a pickup handed cargo nets what
 		// its claims carry of it. A leg handed cargo that does not run ends under that cargo's instance, so its end retires the
 		// cargo's claims (ActionSystem::endChain files the emptied task, ClaimIndex::append): the goods stay noted as
@@ -2166,7 +2182,7 @@ namespace ecs {
 		}
 		if (run == ChainRun::Failed) {
 			// Refused on its first target for a while, so the next decision takes the next option. Not a route verdict:
-			// the failure may be about another step, and the hand-written options and the queries read verdicts.
+			// the failure may be about another step, and the craft option and the queries read verdicts.
 			chainRefusals.push_back({
 				.creature = entity,
 				.chain = offer.chain.index,

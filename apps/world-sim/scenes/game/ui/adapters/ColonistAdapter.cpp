@@ -18,10 +18,8 @@ namespace world_sim::adapters {
 		std::string taskLabel(const ecs::World& world, const ecs::Task& task) {
 			switch (task.type) {
 				case ecs::TaskType::Craft:         return "Crafting";
-				case ecs::TaskType::Haul:          return "Hauling";
-				case ecs::TaskType::Harvest:       return "Harvesting";
 				case ecs::TaskType::Chain:
-					// By the kind of entry its option came from, as the hand-written tasks are named by type.
+					// By the kind of entry its option came from, as the hand-written craft is named by type.
 					switch (task.chain.entryKind) {
 						case ecs::ChainEntryKind::Need: return "Tending need";
 						case ecs::ChainEntryKind::Work:

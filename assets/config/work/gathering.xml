@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The gathering: how materials reach a goal. A colonist cuts a harvestable for its yield, or picks up a loose pile, and
+  carries it in to a build site, a crafting station, or a storage container, as legs of one trip: he fills his trip
+  before walking, takes a known pile before cutting another plant, and his goods and their claims pass from leg to leg
+  under one instance. Work toward a craft or a build is committed work; stocking a storage container is opportunistic.
+  Sources rank by the whole trip, to the source and on to where the goal wants the goods. See
+  /docs/technical/queries-and-chains.md (A work entry, Legs, The haul, The harvest for a goal).
+-->
+<colonyWork>
+  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming"
+        label="Cutting {source} for {item}" noRoom="Cutting for {item} (no room to carry it)"
+        noRoomForCut="Cutting for {item} (too little room left for another cut)"
+        noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
+        regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting"
+        delivering="Delivering {item}" deliveringCard="Hauling">
+    <source query="cut_for_goal"/>
+    <chain id="cut_and_carry_in"/>
+  </work>
+  <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="craft" label="Fetching {item} for crafting" noRoom="Fetching for crafting ({item}: no room to carry it)"/>
+    <text root="storage" label="Hauling {item} to storage" noRoom="Hauling to storage ({item}: no room to carry it)"/>
+    <source query="pile_for_goal"/>
+    <chain id="haul_from_pile"/>
+  </work>
+  <!-- A build site's due materials, fetched from the loose piles of them, the overflow of a cut among them. -->
+  <work id="haul_pile_to_site" goal="build" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling"
+        label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)">
+    <source query="pile_for_goal"/>
+    <chain id="haul_from_pile"/>
+  </work>
+  <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
+    <text root="build" label="Delivering {item} to build site"/>
+    <text root="craft" label="Delivering {item} to crafting station"/>
+    <text root="storage" label="Stocking {item} into storage"/>
+    <chain id="carry_in"/>
+  </work>
+
+  <!-- The cut holds the plant's use, so two colonists never cut one; its deposit's inbound and in-flight are sized from
+       its expected yield, which keeps a second colonist from cutting what this one's cut covers. -->
+  <chain id="cut_and_carry_in">
+    <go to="source"/>
+    <do action="harvest" claims="use"/>
+    <go to="destination"/>
+    <do action="deposit" claims="inbound in_flight" amount="carried"/>
+  </chain>
+  <chain id="haul_from_pile">
+    <have item="goal" fetch="pick_up_for_goal"/>
+    <go to="destination"/>
+    <do action="deposit" claims="inbound in_flight" amount="carried"/>
+  </chain>
+  <chain id="pick_up_for_goal">
+    <go to="source"/>
+    <do action="pickup" claims="source_quantity"/>
+  </chain>
+  <chain id="carry_in">
+    <go to="destination"/>
+    <do action="deposit" claims="inbound in_flight" amount="carried"/>
+  </chain>
+
+  <query id="cut_for_goal">
+    <from yields="goal"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
+  </query>
+  <query id="pile_for_goal">
+    <from pile="goal"/>
+    <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
+  </query>
+</colonyWork>

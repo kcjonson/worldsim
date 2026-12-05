@@ -45,8 +45,8 @@ The code that hard-wires what a creature can do and how each thing is done:
 - The per-type fields on `Task` (`needToFulfill`, `harvestTargetKey`, `craftRecipeDefName`,
   `haulItemDefNameId`, `placePackagedEntityId` and the rest), replaced by the chain's progress and its
   step targets.
-- The per-chain-shape claim recording in `ChainClaims.cpp` (`recordChainClaims`), replaced by claims
-  named on steps.
+- The per-chain-shape claim recording in `ChainClaims.cpp`, replaced by claims named on steps; the craft's station
+  slot (`recordCraftSlotClaim`) is the part the craft's own entry replaces.
 - The fixed need list: `NeedType`, `kNeedLabels`, the fixed-size array in `NeedsComponent`,
   `kActionableNeeds`, `needToCapability`, `firstAction`, the decay literals in `Needs.cpp`,
   `findToiletLocation`, whose rules become facts of a query, and every `switch` over a need.
@@ -86,7 +86,7 @@ Kept structures keyed on `TaskType` or `NeedType` take a new key:
 |---|---|---|
 | `GoalTask::type`, the registry's index of goals | `TaskType` | `GoalType`: `haul`, `harvest`, `clear`, `craft`, `build`, `deconstruct`, `place_packaged`, `care`; a clear is its own type, not a harvest goal with `clearFootprint` |
 | `ClaimHolder::taskType`, which the food rule reads | `TaskType` | the holder's entry id, its need id when it serves one, and its rung |
-| a suspended record filed as a haul | `TaskType::Haul` | the record's root, item, and destination |
+| a suspended record filed as a work chain | `TaskType::Chain` | the record's root, item, and destination |
 | `ClaimIndex::addSuspended`'s sleeper rule | the need the task serves (Energy) | `Task::boundForSleep`, set from the choice of a chain whose next action is `asleep` until that action ends |
 | `chainItem`, `claimedCargo`, `adoptsSuspended`, `suspendableWork` | `TaskType` | the option's work entry (`goal`, `gathers`) and the claims its chain names |
 | `ColonyGoalWork`'s task panel | trace rows by `TaskType` | trace rows by work entry and goal |
@@ -1062,7 +1062,11 @@ The case to design for is a creature that knows 10,000 edible items (`Memory::kM
    verdict, claimed against it) or when the step that uses it starts again. A `meal` amount is sized
    again at every decision that keeps the task, and its source claim follows. When a query is run with
    the target the creature heads for, that target is asked first and taken alone when it survives in the
-   upper prefer class, or in the lower class when nothing of the upper class survives.
+   upper prefer class, or in the lower class when nothing of the upper class survives. A work entry's sources
+   are the exception. A cut's tree he heads for is asked first with the in-progress margin added (the margin's
+   worth in metres of the distance factor, as the query scores a metre), and the walk goes on, so another tree
+   takes the cut only by beating it by more than the margin. A pickup's pile and a withdraw's storage container
+   are picked afresh at each decision. A blocker and a builder spot are kept.
 5. Straight-line distance for scoring. Reach is the component-label compare; a route is asked only for
    the winner, or, for a need, for the nearest few survivors at once through the nearest-of route
    request. The request names only candidates in the winner's prefer class. The claims move to the
@@ -1498,14 +1502,14 @@ The gathering and the pull, with their texts:
 
 ```xml
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true"
+  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming"
         label="Cutting {source} for {item}" noRoom="Cutting for {item} (no room to carry it)"
         noRoomForCut="Cutting for {item} (too little room left for another cut)"
         noContainerRoomForCut="Cutting for {item} (too little room in the storage container for another cut)"
         regrowing="Cutting {source} for {item} (regrowing)" card="Harvesting"
         delivering="Delivering {item}" deliveringCard="Hauling">
     <source query="cut_for_goal"/>
-    <chain id="cut_and_deliver"/>
+    <chain id="cut_and_carry_in"/>
   </work>
   <work id="haul_pile" goal="haul" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="craft" label="Fetching {item} for crafting" noRoom="Fetching for crafting ({item}: no room to carry it)"/>
@@ -1513,11 +1517,16 @@ The gathering and the pull, with their texts:
     <source query="pile_for_goal"/>
     <chain id="haul_from_pile"/>
   </work>
+  <work id="haul_pile_to_site" goal="build" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling"
+        label="Fetching {item} for a build site" noRoom="Fetching {item} for a build site (no room to carry it)">
+    <source query="pile_for_goal"/>
+    <chain id="haul_from_pile"/>
+  </work>
   <work id="carry_in" goal="root" source="carried" category="hauling" rung="opportunistic_work" gathers="true" card="Hauling">
     <text root="build" label="Delivering {item} to build site"/>
     <text root="craft" label="Delivering {item} to crafting station"/>
     <text root="storage" label="Stocking {item} into storage"/>
-    <chain id="deliver_carried"/>
+    <chain id="carry_in"/>
   </work>
   <work id="pull_from_container" goal="haul" category="hauling" rung="opportunistic_work" card="Hauling"
         label="Pulling {item} from lower-priority storage"
@@ -1608,7 +1617,9 @@ take toward a meal makes room in a full pack, never at the cost of a tool or foo
   one, adopts the cargo under the same instance id, its claims sized from that cargo: a cut adds use and
   raises in-flight by its expected yield; a pile adds source quantity Q and raises inbound and in-flight
   to the cargo plus Q. The option counts the cargo from the decision that offers it, so a `have` is met
-  only by goods beyond it. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
+  only by goods beyond it and beyond whatever else of the item the creature held when the work was offered (his own
+  food and tools, another work's goods), so a fetch always goes for its plan; the take at its source finds already held
+  only goods beyond them too. A leg is the entry's shape: the carry-in is `source="carried"`, a cut a take
   of its source that works on harvestables, a pile pickup any other take of a source its query finds
   loose. A take whose source query reads storage containers, alone or beside piles, is no leg, and
   `gathers` on a site clear is a load error. The runner keys its gathering rules on the same leg, so a
@@ -1696,11 +1707,13 @@ builder stand changes with nothing a wait stamps. The spots, their stand points,
   <query id="pile_for_goal">
     <from pile="goal"/>
     <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
   </query>
   <query id="container_to_pull_from">
     <from container="goal"/>
     <exclude fact="below_destination" below="1"/>
     <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
   </query>
 </colonyWork>
 ```
@@ -1724,7 +1737,7 @@ which the carry-in takes on.
 
 ```xml
 <colonyWork>
-  <work id="cut_for_goal" goal="harvest" category="farming" rung="opportunistic_work" gathers="true">
+  <work id="cut_for_goal" goal="harvest" category="hauling" rung="opportunistic_work" gathers="true" skill="Farming">
     <source query="cut_for_goal"/>
     <chain id="cut_and_carry_in"/>
   </work>
@@ -1737,9 +1750,13 @@ which the carry-in takes on.
   <query id="cut_for_goal">
     <from yields="goal"/>
     <weigh fact="distance" by="-1"/>
+    <weigh fact="destination_distance" by="-1"/>
   </query>
 </colonyWork>
 ```
+
+The sources of the cut, the pile pickup, and the pull rank by the whole trip: the walk to the source and the walk
+from it to the goal's destination.
 
 The inbound and in-flight on the deposit are sized at selection from the cut's expected yield, and
 rewritten when the cut lands to what it landed, capped at the root's need: the in-flight is what keeps
@@ -2957,6 +2974,8 @@ Made in moving the work entries onto the work services, each matching what the h
 - 2026-12-04: A pickup toward a storage root is capped at the storage container's room net of others' inbound, is not offered when there is no such room, and then asks no source; its take asks for and claims the planned amount, not the share its query gave.
 - 2026-12-04: A cut toward a storage root reads the storage container's room net of others' inbound and of the creature's own goods toward it: none left, no cut; and each source is cut only when that room takes the smaller of what the rules still ask and its most per cut. A cut is not capped by the room, since it lands its whole yield.
 - 2026-12-04: A carry-in (`source="carried"`) toward a storage root is capped at the storage container's room net of others' inbound.
+- 2026-12-04: A cut's tree holds by the in-progress margin, as the hand-written cut ranked each tree with the margin on the one it was on: a cut walking to a bush 30 m off switches to one he learns of 25 m nearer, and holds against an equal one or one a few metres nearer. A pickup's pile and a withdraw's storage container are picked afresh at each decision, as the hand-written haul's margin went to every source alike.
+- 2026-12-04: A work chain whose root goal is gone holds no task against a lower rung: the cut for a cancelled site is let go and its armful put down.
 - 2026-12-04: A work option's destination is not reach-tested only when it is at the very point of the first target; one within half a metre of it is tested. No shipped entry's option moved: placing a packaged thing is the one shipped entry that walks to a destination apart from its first target, and a thing within half a metre of its spot already counts as had, so its first target is the spot.
 
 Made in building the gathering's engine pieces, each matching what the hand-written gathering does:

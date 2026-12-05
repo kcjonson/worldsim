@@ -33,8 +33,7 @@ namespace ecs {
 	/// everything else toward its stock target.
 	[[nodiscard]] NeedBasis harvestBasis(const GoalTask& root);
 
-	/// The goods `task`, a haul or a cut, carries toward the root its own InFlight names
-	/// (cargoOnClaims). 0 for any other task.
+	/// The goods `task`, a work chain, carries toward the root its own InFlight names (cargoOnClaims). 0 for any other task.
 	[[nodiscard]] uint32_t taskCargo(const Task& task);
 
 	/// The goods a colonist's task, current or suspended, carries toward `rootGoalId`.
@@ -54,31 +53,17 @@ namespace ecs {
 	/// uncommitted (task-claims.md, Batching). Nothing when it carries none of the item toward the root.
 	[[nodiscard]] std::optional<SuspendedWork> handOverCargo(const Task& task, uint64_t rootGoalId, uint32_t itemDefNameId);
 
-	/// Record the claims of the chain `task` was just accepted for. Reads the task's own fields, so it
-	/// runs after selection has filled them. `task.claims` holds nothing, or only the cargo claims it
-	/// took over (handOverCargo, or an adopted suspended record), which a cut or a pile pickup counts as
-	/// carried and a carry-in resizes to what it delivers.
-	void recordChainClaims(
-		World& world, RemainingNeedCache& needs, const ClaimIndex& claims, const assets::AssetRegistry& registry, const Memory& memory,
-		const Inventory& inventory, Task& task
-	);
+	/// Record the station slot of the craft `task` was just accepted for; nothing for any other task. A chain's claims are
+	/// named on its steps, and the runner takes them (ActionSystem::startChain).
+	void recordCraftSlotClaim(Task& task);
 
-	/// A cut has landed: the harvest's Use drops, and it brings `quantity` of `itemDefNameId` to
-	/// `destination` toward `rootGoalId` (In-flight and Inbound), as its own deposit leg.
-	void harvestToDeliveryLeg(Task& task, uint64_t rootGoalId, EntityID destination, uint32_t itemDefNameId, uint32_t quantity);
-
-	/// The item a task's chain carries for its root: a haul's item, or a cut's yield. 0 for anything else.
+	/// The item a work chain carries for its root: the goal's item, a cut's yield. 0 for anything else.
 	[[nodiscard]] uint32_t chainItem(const Task& task);
 
-	/// The chain has taken what it will take from its source (a pickup, a withdraw, or arriving with the
-	/// goods already in hand): Use and SourceQuantity drop, Inbound and InFlight become `carried`, capped
-	/// at what they were, and a haul delivers no more than that. A claim left at 0 drops.
-	void claimsToDeliveryLeg(Task& task, uint32_t carried);
-
-	/// The suspended record a need would leave of `task`, a haul or a cut carrying goods the colonist
+	/// The suspended record a need would leave of `task`, a work chain carrying goods the colonist
 	/// keeps: its Inbound and InFlight capped at `held`, the units of the item it still carries, and at
-	/// what it carries (a cut's yield still on the plant is not held). Nothing when the haul has not
-	/// reached its source yet, or nothing is held.
+	/// what it carries (a cut's yield still on the plant is not held). Nothing when the chain has not
+	/// taken its goods yet, or nothing is held.
 	[[nodiscard]] std::optional<SuspendedWork> suspendableWork(const Task& task, uint32_t held);
 
 	/// Keep `task`'s suspended record true to what the colonist still holds and to its root: gone when none
@@ -107,16 +92,8 @@ namespace ecs {
 	/// is, so one lifted for a root never passes for his equipment. Food is not: it is kept, as provisions.
 	[[nodiscard]] bool setDownWhenAbandoned(const assets::AssetDefinition* definition);
 
-	/// Does `task`, a hand-written task just accepted, take the goods of its suspended record on (same root, item, and
-	/// destination): their carry-in, or a further cut that carries them along? Never a chain's cargo.
-	[[nodiscard]] bool adoptsSuspended(const Task& task);
-
 	/// Does a chain's option of a gathering leg (a cut, or the carry-in) for `goal`, its goods going to `destination`,
-	/// take the goods of `record` on: a chain's cargo for the same root and item, inbound to the same destination?
+	/// take the goods of `record` on: cargo for the same root and item, inbound to the same destination?
 	[[nodiscard]] bool adoptsSuspended(const SuspendedWork& record, const ChainGoal& goal, EntityID destination);
-
-	/// Take over `cargo`, a suspended record or a handed-over gathering: its instance id, sequence,
-	/// and claims, which recordChainClaims then sizes to the new task.
-	void takeOverCargo(Task& task, const SuspendedWork& cargo);
 
 } // namespace ecs

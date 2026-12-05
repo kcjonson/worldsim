@@ -99,7 +99,7 @@ struct ChainStart {
 	NeedMask								needs = 0;
 	/// The idle row its option came from; none for every other entry.
 	const assets::IdleRow* idleRow = nullptr;
-	/// The cargo an earlier leg of a gathering hands the chain (a chain's, never a hand-written task's): the chain runs
+	/// The cargo an earlier leg of a gathering hands the chain: the chain runs
 	/// under its instance id and claim sequence, so the goods are never uncommitted between the legs, and sizes its claims
 	/// from `goal`, whose `cargo` the caller sets to what is handed. None starts a fresh instance.
 	const SuspendedWork* handed = nullptr;
@@ -305,16 +305,6 @@ private:
 
 	/// Random number generator for yield calculations
 	std::mt19937 m_rng;
-
-	/// Start an action based on the task's need type
-	void startAction(
-		EntityID entity,
-		struct Task& task,
-		struct Action& action,
-		const struct Position& position,
-		struct Memory& memory,
-		struct Inventory& inventory
-	);
 
 	/// The creature an action's effect rows apply to.
 	struct Actor {
@@ -563,20 +553,10 @@ private:
 		struct Memory& memory
 	);
 
-	/// Hand a haul over to its deposit leg: point the task, its MovementTarget, and a fresh route at the
-	/// destination. The one handoff every way into the deposit leg takes; claims are rewritten by the caller.
-	void headToDeposit(EntityID entity, struct Task& task);
-
 	/// Point the task at its next leg's target, Moving, for the AI to route: its MovementTarget follows,
 	/// and the old leg's route and any route still out for it are dropped. Every change of a task's
 	/// target in action code goes through here.
 	void headTo(EntityID entity, struct Task& task, glm::vec2 target);
-
-	/// A goal's cut has landed `landed` units: turn the Harvest task into the deposit leg that carries its
-	/// cargo (what earlier cuts of the gathering carry, plus this cut) to its root's destination,
-	/// committing what the root still needs that no other task is bringing. False (the task ends) when
-	/// the cut brings nothing toward a root: a clear, nothing carried, or no need.
-	bool carryHarvestIn(EntityID entity, const struct Position& position, struct Task& task, const struct Inventory& inventory, uint32_t landed);
 
 	// --- The primitive effects: one per effect row kind, the only implementation of each. ---
 
@@ -692,28 +672,6 @@ private:
 	/// walls that are gone or complete.
 	void forgetWall(EntityID blueprintEntity);
 	void forgetGoneWalls();
-
-	/// Start a harvest action for goal-driven harvesting (crafting materials)
-	/// Finds harvestable at target position that yields the required item type.
-	/// Memory is mutable so a vanished target can be forgotten (prevents re-selection).
-	void startHarvestAction(struct Task& task, struct Action& action, struct Memory& memory, const struct Inventory& inventory);
-
-	/// Start a haul action (pickup from source, then deposit to storage)
-	/// Memory is mutable so a vanished pickup target can be forgotten.
-	/// Inventory decides phase: a standard haul deposits only once it actually carries the
-	/// item, otherwise it picks up first (position alone is ambiguous when source and target
-	/// sit within arrival tolerance of each other). A colonist that arrives at the source
-	/// already carrying the item (at carry cap, or holding leftover stock the option routed
-	/// back to the source) is redirected to the deposit leg from here, which is why this needs
-	/// the entity to re-point its MovementTarget/NavPath.
-	void startHaulAction(
-		EntityID entity,
-		struct Task& task,
-		struct Action& action,
-		const struct Position& position,
-		struct Memory& memory,
-		const struct Inventory& inventory
-	);
 
 	/// Clear colonist hands for two-handed pickup
 	/// Stows items to backpack if possible, drops if not (2-handed or full backpack)

@@ -61,35 +61,6 @@ namespace ecs {
 		std::string craftRecipeDefName;
 		uint64_t	stationEntityId = 0;
 
-		// Hauling-specific fields (for Haul tasks)
-		uint32_t				 haulItemDefNameId = 0;	  // Item to haul
-		uint32_t				 haulQuantity = 1;		  // Quantity to haul
-		std::optional<glm::vec2> haulSourcePosition;	  // Where to pick up from
-		uint64_t				 haulSourceStorageId = 0; // Source storage container entity ID for a storage->storage pull (0 = loose/inventory source)
-		uint64_t				 haulSourceKey = 0;		  // Memory key of a loose pile source, 0 for any other
-		uint64_t				 haulDestinationId = 0; // Entity the goods go to: a storage container, a build site, or a station
-		std::optional<glm::vec2> haulTargetPosition;	  // Where to deposit
-		uint64_t				 haulGoalId = 0;		  // Goal being fulfilled
-		bool					 haulFromInventory = false; // Source is colonist inventory (craft-material haul)
-
-		// Harvest-specific fields (for Harvest tasks)
-		uint64_t harvestTargetKey = 0;	 // Memory key of the harvestable (tree, bush), not an ECS id
-		uint64_t harvestGoalId = 0;			 // Goal being fulfilled
-		uint32_t harvestYieldDefNameId = 0;	 // What item will be yielded
-
-		// True when this Haul/Harvest provisions an active work order (a child of a Craft goal with a
-		// queued job, or a construction material delivery). This is committed work, not a loose chore:
-		// classifyTier() promotes it to committed_work (active work orders), above opportunistic work and
-		// idle, so a far material source can't make the colonist abandon started work.
-		bool servesActiveWorkOrder = false;
-
-		// True when this Haul/Harvest exists only to top up a storage container toward its
-		// configured minimum (a Task B "stocking" goal owned by StorageGoalSystem). Stocking is real
-		// work but ranks below work orders: it stays on opportunistic_work, so a colonist
-		// always prefers building/crafting (and provisioning those) over filling a storage container.
-		// Mutually exclusive with servesActiveWorkOrder: a stocking goal is not a work order.
-		bool servesStorageStocking = false;
-
 		// Where the option stands in a gathering trip (task-claims.md, Batching), compared within a tier
 		// before the score, higher first. A loose pile toward a root the colonist gathers for (2) comes
 		// before a further cut toward it (1), and both before any option that is no leg of a trip (0), the
@@ -137,8 +108,8 @@ namespace ecs {
 		int16_t taskAgeBonus = 0;	   // Old unclaimed tasks rise within their tier (0 to +100)
 		int16_t hysteresisBonus = 0;   // Stickiness margin, applied only to the in-progress option
 
-		// Storage-stocking only (servesStorageStocking): destination storage container priority rank (0..3) * weight.
-		// Orders stocking hauls WITHIN opportunistic_work so a higher-priority destination storage container wins even when
+		// Work stocking a storage container only (ChainOffer::stocks): destination storage container priority rank (0..3) *
+		// weight. Orders stocking work WITHIN its rung so a higher-priority destination storage container wins even when
 		// farther. Weighted to dominate distanceFactor; 0 for every non-stocking option. Never crosses
 		// a tier (tier is compared first).
 		int16_t storagePriorityBias = 0;
@@ -172,14 +143,6 @@ namespace ecs {
 		/// tier only (tier is compared first), so it never needs to encode categorical priority.
 		/// distanceFactor dominates; skill and age refine; hysteresis sticks the in-progress option.
 		[[nodiscard]] float computeScore() const {
-			return scoreOf(distanceFactor, skillBonus, taskAgeBonus, hysteresisBonus, storagePriorityBias);
-		}
-
-		/// The within-tier score of those five terms. A work group ranks its sources by it before any of
-		/// them is an option, so the rank and the option's own score agree to the bit.
-		[[nodiscard]] static float scoreOf(
-			float distanceFactor, int16_t skillBonus, int16_t taskAgeBonus, int16_t hysteresisBonus, int16_t storagePriorityBias
-		) {
 			return distanceFactor + static_cast<float>(skillBonus) + static_cast<float>(taskAgeBonus) + static_cast<float>(hysteresisBonus) +
 				   static_cast<float>(storagePriorityBias);
 		}

@@ -25,18 +25,12 @@ namespace ecs {
 		};
 		for (auto [colonist, identity, task] : world.view<Colonist, Task>()) {
 			switch (task.type) {
-				case TaskType::Harvest:
-					addWorker(workersByGoal, task.harvestGoalId, colonist);
-					break;
-				case TaskType::Haul:
-					addWorker(workersByGoal, task.haulGoalId, colonist);
-					break;
 				case TaskType::Craft:
 					addWorker(workersByGoal, goalWorking(task.targetStationId, GoalType::Craft), colonist);
 					break;
 				case TaskType::Chain:
-					// A work chain works for the goal it was offered for, as a haul or a cut does, and a cut whose goods are
-					// lifted for its root, where it carries them.
+					// A work chain works for the goal it was offered for, and a cut whose goods are lifted for its root,
+					// where it carries them.
 					if (task.chain.goal.goalId != 0) {
 						const ChainGoal& goal = task.chain.goal;
 						const bool		 delivering = goal.expectedYield > 0 && task.chain.goodsTaken && goal.rootGoalId != 0;
@@ -60,12 +54,6 @@ namespace ecs {
 				}
 				uint64_t goal = 0;
 				switch (option.taskType) {
-					case TaskType::Haul:
-						goal = option.haulGoalId;
-						break;
-					case TaskType::Harvest:
-						goal = option.harvestGoalId;
-						break;
 					case TaskType::Craft:
 						goal = goalWorking(option.stationEntityId, GoalType::Craft);
 						break;

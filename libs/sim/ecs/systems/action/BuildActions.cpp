@@ -174,7 +174,7 @@ namespace ecs {
 
 	namespace {
 		// Whether `task` is taking a colonist out of the room `closure` would close: it is under way (its
-		// route not found wanting), and the point it walks to, or a later leg's (a haul's deposit, a
+		// route not found wanting), and the point it walks to, or a later leg's (a delivery's deposit, a
 		// placement's spot), is not shut in.
 		bool leaving(const World& world, const Task& task, const construction::WallClosure& closure) {
 			if (!task.isActive() || task.navState == NavState::CantFindWayTo) {
@@ -183,16 +183,17 @@ namespace ecs {
 			if (!closure.shutsIn(task.targetPosition)) {
 				return true;
 			}
-			if (task.type == TaskType::Haul) {
-				return !closure.shutsIn(task.haulTargetPosition);
+			if (task.type != TaskType::Chain || task.chain.entryKind != ChainEntryKind::Work || !task.chain.destination.resolved()) {
+				return false;
 			}
+			// A delivery of goods: a pickup, a pull, or a carry-in, whose deposit is a later leg, or a cut once its goods
+			// are lifted; a cut walking to its source has not set out with goods yet.
+			const ChainGoal& goal = task.chain.goal;
+			const bool		 delivers = goal.item != 0 && (goal.expectedYield == 0 || task.chain.goodsTaken);
 			// A placement: work on a packaged thing, whose destination is its spot.
 			const EntityID thing = task.chain.target.entity;
-			if (task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && thing != kInvalidEntity &&
-				world.hasComponent<Packaged>(thing) && task.chain.destination.resolved()) {
-				return !closure.shutsIn(task.chain.destination.position);
-			}
-			return false;
+			const bool	   places = thing != kInvalidEntity && world.hasComponent<Packaged>(thing);
+			return (delivers || places) && !closure.shutsIn(task.chain.destination.position);
 		}
 	} // namespace
 

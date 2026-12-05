@@ -13,7 +13,7 @@
 // only Hunger's chain asks its query), each remembering the same full memory within 100 m of the colony: 8,500 berry
 // bushes and 1,000 loose piles of berries (9,500 edible sources), and 500 water points. Memory holds 10,000 world
 // entities (Memory::kMaxWorldEntities). No goal exists, so the decision is the needs path and the idle options.
-// After an untimed first decision, every timed update re-decides every colonist (as BM_WorkDecision does). range(1)
+// After an untimed first decision, every timed update re-decides every colonist (as the work decision benches do). range(1)
 // picks the path:
 // - 0, kept: he is heading for a bush for Hunger, so the food query asks only that one first, takes it alone, and
 //   the decision keeps his task. The run fails if a task's instance changed, or (development builds) if the update's

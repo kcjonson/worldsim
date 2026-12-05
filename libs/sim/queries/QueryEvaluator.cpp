@@ -1125,6 +1125,11 @@ namespace queries {
 					below = beyondLine(itemFact(row.fact, candidate), row);
 				}
 			}
+			// The kept thing's margin, in the score this query gives a metre of distance.
+			if (request.keepMarginMeters > 0.0F && distanceWeight < 0.0F && request.keepKey == candidate.key && candidate.kind == CandidateKind::Thing &&
+				!candidate.fallback) {
+				score += request.keepMarginMeters * -distanceWeight;
+			}
 			candidate.score = score;
 			candidate.preferClass = below ? 1 : 0;
 
@@ -1209,7 +1214,7 @@ namespace queries {
 					}
 					keptConsidered = keepKey;
 					keptKind = CandidateKind::Thing;
-					return !evaluator.upperClass.empty();
+					return request.keepMarginMeters <= 0.0F && !evaluator.upperClass.empty();
 				}
 			}
 			// Every item the storage container lists is asked, and the rank order picks among them as a fresh walk would.

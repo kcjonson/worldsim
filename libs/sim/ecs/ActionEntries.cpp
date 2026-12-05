@@ -30,41 +30,13 @@ namespace ecs {
 			Performs					performs = Performs::Nothing;
 		};
 
-		constexpr ActionTarget kLooseItem{.kind = ActionTarget::Kind::LooseItem};
-		constexpr ActionTarget kStorage{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Storage};
-		constexpr ActionTarget kHarvestable{.kind = ActionTarget::Kind::Capability, .capability = CapabilityType::Harvestable};
-
 		constexpr std::array<Expected, static_cast<std::size_t>(FactoryAction::Count)> kExpected = {{
-			{.id = "pickup",
-			 .factory = "Pickup",
-			 .file = "actions/carrying.xml",
-			 .action = FactoryAction::Pickup,
-			 .on = kLooseItem,
-			 .performs = Performs::Take},
-			{.id = "withdraw",
-			 .factory = "Withdraw",
-			 .file = "actions/carrying.xml",
-			 .action = FactoryAction::Withdraw,
-			 .on = kStorage,
-			 .performs = Performs::Take},
-			{.id = "harvest",
-			 .factory = "Harvest",
-			 .file = "actions/carrying.xml",
-			 .action = FactoryAction::Harvest,
-			 .duration = ActionDuration::FromDurability,
-			 .on = kHarvestable,
-			 .performs = Performs::Take},
 			{.id = "craft",
 			 .factory = "Craft",
 			 .file = "actions/making.xml",
 			 .action = FactoryAction::Craft,
 			 .duration = ActionDuration::FromJob,
 			 .performs = Performs::Craft},
-			{.id = "deposit",
-			 .factory = "Deposit",
-			 .file = "actions/carrying.xml",
-			 .action = FactoryAction::Deposit,
-			 .performs = Performs::Put},
 		}};
 
 		constexpr std::size_t factIndex(std::string_view name) {

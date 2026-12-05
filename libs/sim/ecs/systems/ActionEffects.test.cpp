@@ -402,7 +402,7 @@ namespace ecs::test {
 		store.addItem("Berry", 5);
 		world->addComponent<Inventory>(container, std::move(store));
 
-		Action			 lift = Action::fromEntry(ActionType::Withdraw, values("lift"));
+		Action			 lift = Action::fromEntry(ActionType::Chain, values("lift"));
 		CollectionEffect take;
 		take.itemDefName = "Berry";
 		take.quantity = 2;
@@ -413,7 +413,7 @@ namespace ecs::test {
 		EXPECT_EQ(inventory(bob).getQuantity("Berry"), 2U);
 		EXPECT_EQ(world->getComponent<Inventory>(container)->getQuantity("Berry"), 3U);
 
-		Action		  stow = Action::fromEntry(ActionType::Deposit, values("stow"));
+		Action		  stow = Action::fromEntry(ActionType::Chain, values("stow"));
 		DepositEffect put;
 		put.itemDefName = "Berry";
 		put.quantity = 2;
@@ -431,7 +431,7 @@ namespace ecs::test {
 		const EntityID bob = createColonist();
 		for (const char* id : {"lift", "stow", "make", "settle"}) {
 			SCOPED_TRACE(id);
-			Action untargeted = Action::fromEntry(ActionType::Deposit, values(id));
+			Action untargeted = Action::fromEntry(ActionType::Chain, values(id));
 			untargeted.duration = 1.0F;
 			start(bob, untargeted);
 			world->update(1.0F);

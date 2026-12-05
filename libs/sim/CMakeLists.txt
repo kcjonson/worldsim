@@ -18,7 +18,6 @@ add_library(sim
     ecs/systems/action/ChainRunner.cpp
     ecs/systems/action/ChainRunnerActions.cpp
     ecs/systems/StorageGoalSystem.cpp
-    ecs/systems/WorkSources.cpp
     ecs/systems/ChainClaims.cpp
     ecs/systems/ColonyGoalWork.cpp
     ecs/systems/CraftingGoalSystem.cpp

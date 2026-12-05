@@ -169,9 +169,6 @@ struct SuspendedWork {
 	uint64_t		  rootGoalId = 0;
 	uint32_t		  itemDefNameId = 0;
 	BasicClaimList<2> claims;
-	/// A chain carried the goods: only a chain takes them on, and a hand-written task only a hand-written task's, so no
-	/// cargo passes between the two runners.
-	bool chainCargo = false;
 };
 
 /// Goods a colonist still holds that a task or a suspended record carried for a root when its claims
@@ -228,9 +225,7 @@ inline constexpr uint8_t kUnrankedTier = std::numeric_limits<uint8_t>::max();
 /// see colonist-task-arbitration.md.
 enum class TaskType : uint8_t {
 	None = 0,
-	Harvest,	   // Harvesting resources: committed_work if serving a work order, else opportunistic_work
 	Craft,		   // Crafting at a station: committed_work
-	Haul,		   // Moving loose items to storage: committed_work if serving a work order, else opportunistic_work
 	Chain		   // A chain from the behavior library, run by ActionSystem's chain runner: the rung of whoever started it
 };
 
@@ -303,36 +298,14 @@ struct Task {
 	/// Target position to move to
 	glm::vec2 targetPosition{0.0F, 0.0F};
 
-	/// For Harvest tasks: target to harvest and goal context
-	uint64_t harvestTargetKey = 0;	   // Memory key of the harvestable (tree, bush), not an ECS id
-	uint64_t harvestGoalId = 0;			   // Goal ID this harvest is contributing to
-	uint32_t harvestYieldDefNameId = 0;	   // What item type will be yielded
-
 	/// For Craft tasks: recipe to craft and station entity ID
 	std::string craftRecipeDefName;
 	uint64_t targetStationId = 0;
-
-	/// For Haul tasks: item to haul and storage container target
-	uint32_t	haulItemDefNameId = 0;			   // Item being hauled, interned
-	uint32_t	haulQuantity = 1;				   // Quantity to haul
-	uint64_t	haulSourceStorageId = 0;		   // Entity ID of the source storage container for a storage->storage pull (0 = loose/inventory source)
-	uint64_t	haulDestinationId = 0;		   // Entity the goods go to: a storage container, a build site, or a crafting station
-	uint64_t	haulGoalId = 0;					   // Goal ID being fulfilled (for cleanup on completion)
-	glm::vec2	haulSourcePosition{0.0F, 0.0F};	   // Position of the source item
-	glm::vec2	haulTargetPosition{0.0F, 0.0F};	   // Position of the storage container
-
-	/// A carry-in: the colonist already carries the goods, so the haul skips the pickup and walks
-	/// straight to its destination (a station store, a build site, a storage container) to deposit them.
-	bool haulFromInventory = false;
 
 	/// A delivery leg the AI has kept or chosen: the colonist has chosen to carry its goods in, so no
 	/// further leg of a gathering turns it back (task-claims.md, Batching). A leg a landed cut or pickup
 	/// just became is not chosen until the decision that follows keeps it.
 	bool deliveryChosen = false;
-
-	/// Step within a haul's two legs (pickup then deposit): 0 on the first leg, 1 once the goods are in hand. A mid-chain provisioning task is classified on
-	/// committed_work in the (tier, score) arbitration (see colonist-task-arbitration.md).
-	uint8_t chainStep = 0;
 
 	/// A Chain task's progress: its chain and step, its targets, and what its takes lifted. Reset by clear().
 	ChainProgress chain;
@@ -402,16 +375,6 @@ struct Task {
 		return type == TaskType::Chain && chain.active() && chain.needs != 0 && keyed ? &chain.stepTarget : nullptr;
 	}
 
-	/// Standing at `position`, he is within `tolerance` of `point`, or `point` is the target in a placed
-	/// obstacle or a built wall and he is within it of the stand point beside it.
-	[[nodiscard]] bool standsAt(glm::vec2 point, glm::vec2 position, float tolerance) const {
-		const auto near = [&](glm::vec2 at) {
-			const glm::vec2 d = position - at;
-			return d.x * d.x + d.y * d.y <= tolerance * tolerance;
-		};
-		return near(point) || (obstructedTarget == point && near(targetPosition));
-	}
-
 	/// The record goes with nothing left to settle: another task took its cargo on, or the goods are gone.
 	void discardSuspended() { suspended.reset(); }
 
@@ -457,10 +420,6 @@ struct Task {
 		if (suspended && suspended->instanceId == instanceId) {
 			return;
 		}
-		if (type != TaskType::Chain) {
-			abandon(claims);
-			return;
-		}
 		for (const Claim& claim : claims) {
 			if (claim.kind() != ClaimKind::InFlight) {
 				continue;
@@ -488,21 +447,9 @@ struct Task {
 		obstructedTarget.reset();
 		standsInUseArea = false;
 		targetPosition = glm::vec2{0.0F, 0.0F};
-		harvestTargetKey = 0;
-		harvestGoalId = 0;
-		harvestYieldDefNameId = 0;
 		craftRecipeDefName.clear();
 		targetStationId = 0;
-		haulItemDefNameId = 0;
-		haulQuantity = 1;
-		haulSourceStorageId = 0;
-		haulDestinationId = 0;
-		haulGoalId = 0;
-		haulSourcePosition = glm::vec2{0.0F, 0.0F};
-		haulTargetPosition = glm::vec2{0.0F, 0.0F};
-		haulFromInventory = false;
 		deliveryChosen = false;
-		chainStep = 0;
 		chain = ChainProgress{};
 		boundForSleep = false;
 		priorityTier = kUnrankedTier;

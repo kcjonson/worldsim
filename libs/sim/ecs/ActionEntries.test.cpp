@@ -82,7 +82,6 @@ namespace ecs::test {
 		/// One field-by-field expectation of an action's resolved values, its rows as `describe` writes them.
 		struct Values {
 			const char*				 name;
-			FactoryAction			 action;
 			assets::ActionDuration	 duration;
 			float					 seconds;
 			bool					 interruptable;
@@ -156,27 +155,18 @@ namespace ecs::test {
 		using assets::Pays;
 		constexpr NeedType		  kNone = NeedType::Count;
 		const std::vector<Values> expected = {
-			{"pickup", FactoryAction::Pickup, Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
-			{"withdraw", FactoryAction::Withdraw, Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
-			{"harvest",
-			 FactoryAction::Harvest,
-			 FromDurability,
-			 0.0F,
-			 false,
-			 true,
-			 Pays::End,
-			 "Harvesting",
-			 ActionBound::None,
-			 kNone,
-			 {"take"}},
-			{"craft", FactoryAction::Craft, FromJob, 0.0F, false, true, Pays::End, "", ActionBound::None, kNone, {"craft"}},
-			{"deposit", FactoryAction::Deposit, Seconds, 1.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
+			{"pickup", Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
+			{"withdraw", Seconds, 0.5F, false, true, Pays::End, "", ActionBound::None, kNone, {"take"}},
+			{"harvest", FromDurability, 0.0F, false, true, Pays::End, "Harvesting", ActionBound::None, kNone, {"take"}},
+			{"craft", FromJob, 0.0F, false, true, Pays::End, "", ActionBound::None, kNone, {"craft"}},
+			{"deposit", Seconds, 1.0F, false, false, Pays::End, "", ActionBound::None, kNone, {"put"}},
 		};
 		const ActionEntriesLoad load = resolved();
 		EXPECT_TRUE(load.errors.empty()) << ::testing::PrintToString(load.errors);
+		EXPECT_EQ(load.actions.of(FactoryAction::Craft).entry, loaded().findAction("craft")) << "the craft factory's entry";
 		for (const Values& want : expected) {
 			SCOPED_TRACE(want.name);
-			const ActionValues& got = load.actions.of(want.action);
+			const ActionValues& got = load.actions.of(loaded().findAction(want.name));
 			EXPECT_TRUE(got.entry.valid());
 			EXPECT_EQ(got.duration, want.duration);
 			EXPECT_FLOAT_EQ(got.seconds, want.seconds);
@@ -366,39 +356,12 @@ namespace ecs::test {
 		const std::string		washRow = R"(<restore need="hygiene" amount="100"/>)";
 		const std::string		eatHeader = R"(seconds="2" hands="free" interruptable="false">)";
 		const std::vector<Case> cases = {
-			// Entries.
-			{carrying,
-			 R"(<action id="deposit")",
-			 R"(<action id="drop_off")",
-			 "action \"deposit\" is missing; the sim's Deposit action reads it from actions/carrying.xml"},
-			{carrying,
-			 R"(<action id="deposit")",
-			 R"(<actionGroup id="deposit">pickup withdraw</actionGroup><action id="old_deposit")",
-			 "[actions] carrying.xml: <actionGroup id=\"deposit\"> is an action group; the sim's Deposit action reads one action"},
 			// Durations.
-			{carrying,
-			 R"(on="loose_item" seconds="0.5")",
-			 R"(on="loose_item" workFrom="durability" skill="Harvesting")",
-			 "[actions] carrying.xml: <action id=\"pickup\"> takes a fixed duration (seconds) in the sim's Pickup action"},
-			{carrying,
-			 R"(workFrom="durability" skill="Harvesting")",
-			 R"(seconds="2")",
-			 "[actions] carrying.xml: <action id=\"harvest\"> takes a duration from the target's durability (workFrom=\"durability\") in "
-			 "the sim's Harvest action"},
 			{making,
 			 R"(workFrom="job")",
 			 R"(seconds="5")",
 			 "[actions] making.xml: <action id=\"craft\"> takes a duration from the job's work amount (workFrom=\"job\") in the sim's "
 			 "Craft action"},
-			// Entry attributes.
-			{carrying,
-			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
-			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false" asleep="true">)",
-			 "[actions] carrying.xml: <action id=\"pickup\"> asleep must be left out; the sim's Pickup action is not sleep"},
-			{carrying,
-			 R"(<action id="deposit")",
-			 R"(<action id="deposit" on="storage")",
-			 "[actions] carrying.xml: <action id=\"deposit\"> on must be left out; the sim's Deposit action is chosen by no target"},
 			// Effects a factory does not perform, or performs once.
 			{washing,
 			 washRow,
@@ -413,35 +376,15 @@ namespace ecs::test {
 			 "<put/>",
 			 R"(<put/><damage amount="2"/>)",
 			 "[actions] carrying.xml: <action id=\"deposit\"> effect 2 <damage> lowers a condition, which nothing in the sim has"},
-			{carrying,
-			 "<put/>",
-			 R"(<put/><restore need="hygiene" amount="5"/>)",
-			 "[actions] carrying.xml: <action id=\"deposit\"> effect 2 <restore> is not an effect the sim's Deposit action performs"},
-			{carrying,
-			 "<put/>",
-			 "<put/><put/>",
-			 "[actions] carrying.xml: <action id=\"deposit\"> effect 2 <put> is a second <put>; the sim's Deposit action performs one"},
-			{carrying,
-			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false">)",
-			 R"(on="loose_item" seconds="0.5" hands="free" interruptable="false"><take clears="true"/></action>)"
-			 R"(<action id="spare" seconds="1" interruptable="false">)",
-			 "[actions] carrying.xml: <action id=\"pickup\"> effect 1 <take> clears must be left out; the sim's Pickup action takes "
-			 "without clearing"},
-			{carrying,
-			 "<take/>",
-			 R"(<take clears="true"/>)",
-			 "[actions] carrying.xml: <action id=\"harvest\"> effect 1 <take> clears must be left out; the sim's Harvest action takes "
-			 "without clearing"},
+			{making,
+			 "<craft/>",
+			 "<craft/><craft/>",
+			 "[actions] making.xml: <action id=\"craft\"> effect 2 <craft> is a second <craft>; the sim's Craft action performs one"},
 			// Consume.
 			{eating,
 			 R"(capability="edible")",
 			 R"(capability="drinkable")",
 			 eat + "effect 1 <consume> capability must be edible, the one capability the engine finds held units of"},
-			// Spawn.
-			{carrying,
-			 "<put/>",
-			 R"(<put/><spawn def="Misc_BioPile"/>)",
-			 "[actions] carrying.xml: <action id=\"deposit\"> effect 2 <spawn> is not an effect the sim's Deposit action performs"},
 		};
 		for (const Case& tried : cases) {
 			SCOPED_TRACE(tried.file + ": " + tried.from + " -> " + tried.to);

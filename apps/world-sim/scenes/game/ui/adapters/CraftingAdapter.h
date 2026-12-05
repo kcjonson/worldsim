@@ -56,7 +56,7 @@ struct ObtainableMaterials {
 /// Collect every material the colony can currently source, and for those it can't, the tool it
 /// lacks. A harvestable offers its yield only through a colony member who remembers it and whose
 /// own hands, belt, or pack hold the tool its cut needs (inventoryHoldsToolType): the memory and
-/// inventory WorkSources reads for the colonist deciding a cut, so one colonist's tree and
+/// inventory a cut's source query reads for the colonist deciding it, so one colonist's tree and
 /// another's axe are no source. Not asked: whether the yield fits what he can carry, whether he can
 /// reach the thing, and whether it is regrowing or claimed, which change from one decision to the
 /// next. Loose piles and stock are unioned across the colony. Build this ONCE per UI refresh (one
@@ -66,7 +66,7 @@ struct ObtainableMaterials {
 
 /// True iff the colony knows a source the engine pull would actually use to fill `destinationContainer` with
 /// `itemDefName`: a loose pile or known harvestable yield in Memory, OR a strictly-lower-priority
-/// storage container that holds the item and that the colony has seen. Mirrors evaluateHaulOptions'
+/// storage container that holds the item and that the colony has seen. Mirrors the pull's
 /// source gate (strict-< getPriorityFor on the item's category + ColonyStorageKnowledge) so the
 /// affordance never claims a source the pull wouldn't use, or vice versa. `memorySources` is
 /// collectMemorySources(world), and `storageKnowledge` a memo invalidated once per refresh: a caller

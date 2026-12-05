@@ -697,11 +697,21 @@ namespace ecs {
 		if (!action.isComplete()) {
 			return;
 		}
-		// What a take lifts is what its collection adds to the creature.
+		// What a take lifts is what its collection adds to the creature, and what a put puts what it takes from him.
 		const std::string* lifting = action.hasCollectionEffect() ? &action.collectionEffect().itemDefName : nullptr;
+		const std::string* putting = action.hasDepositEffect() ? &action.depositEffect().itemDefName : nullptr;
 		const uint32_t	   heldBefore = lifting != nullptr ? ecs::availableQuantity(actor.inventory, *lifting) : 0U;
+		const uint32_t	   heldBeforePut = putting != nullptr ? ecs::availableQuantity(actor.inventory, *putting) : 0U;
 		const bool		   took = finishAction(actor.entity, actor.position, action, actor.needs, task, actor.inventory, actor.memory);
 		const uint32_t	   heldAfter = lifting != nullptr ? ecs::availableQuantity(actor.inventory, *lifting) : 0U;
+		// The goods a put leaves on him are cargo whose delivery ends (task-claims.md, Cargo whose delivery ends): its
+		// claims shrink by what left him, and what they still name is noted before the step lets them go, so a tool the
+		// target did not take is set down and never passes for his own.
+		if (putting != nullptr && took) {
+			const uint32_t heldAfterPut = ecs::availableQuantity(actor.inventory, *putting);
+			cargoGone(task, assets::AssetRegistry::Get().getDefNameId(*putting), heldBeforePut > heldAfterPut ? heldBeforePut - heldAfterPut : 0U);
+			task.abandonCargo();
+		}
 		const ChainLift	   lifted{
 			   .item = lifting != nullptr ? assets::AssetRegistry::Get().getDefNameId(*lifting) : 0U,
 			   .quantity = heldAfter > heldBefore ? heldAfter - heldBefore : 0U
@@ -1225,8 +1235,9 @@ namespace ecs {
 				held += inventory.rightHand->quantity;
 			}
 		}
-		// The planned amount beyond the cargo the chain was handed.
-		return held >= std::max(goal.quantity, 1U) + goal.cargo;
+		// The planned amount beyond the cargo the chain was handed and whatever else of the item he held when it was offered
+		// (his own food and tools, goods of other work): a fetch is met only by what it lifts.
+		return held >= std::max(goal.quantity, 1U) + std::max(goal.cargo, goal.heldAtOffer);
 	}
 
 	void ActionSystem::giveThought(const ChainActor& actor, const assets::ThinkStep& step, ThoughtEventTypeId thought) {
