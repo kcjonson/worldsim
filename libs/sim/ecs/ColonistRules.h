@@ -74,10 +74,13 @@ namespace ecs {
 	/// Load the traits and the attribute ranges from `human`'s <Traits> and <Attributes> files, build the
 	/// vocabulary from `configRoot`/conditions with the names `library` gives its owned sets (its chain ids, need ids,
 	/// low-mood behaviors, and query ids), the query facts as terms, and the thought type ids of `configRoot`/thoughts, then the thought types, stopping at the
-	/// first stage with errors. `human` must have no errors and a file of each kind this reads (asserted): a caller with a
-	/// broken human folder reports its errors and loads nothing. Errors name their stage; an empty list means all are
-	/// ready. Every part of the rules exists either way; a stage that failed or never ran is empty.
+	/// first stage with errors. `library` is null when the behavior library failed to load: the names it supplies are then
+	/// unknown, not wrong, so the stages that check them (the vocabulary and the thought types) do not run, and the traits,
+	/// the attribute ranges, and the reading of the thought and condition files are all this checks. `human` must have no errors and a file of
+	/// each kind this reads (asserted): a caller with a broken human folder reports its errors and loads nothing. Errors
+	/// name their stage; an empty list with a library means all are ready. Every part of the rules exists either way; a
+	/// stage that failed or never ran is empty.
 	[[nodiscard]] ColonistRulesLoad
-	loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, const assets::EntryLibrary& library);
+	loadColonistRules(const std::filesystem::path& configRoot, const assets::CreatureConfigFiles& human, const assets::EntryLibrary* library);
 
 } // namespace ecs

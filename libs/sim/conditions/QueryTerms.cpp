@@ -58,7 +58,6 @@ namespace conditions {
 		/// count_of(query), the query by its full id.
 		void provideCountOf(ConditionVocabulary& vocabulary, std::span<const std::string> queryIds, std::vector<std::string>& errors) {
 			record(errors, vocabulary.addOwnedSymbols(assets::kQuerySymbols, queryIds));
-			record(errors, vocabulary.markQueryUse("count_of", QueryUse::Count));
 			auto bindings = std::make_shared<SymbolBindings<uint32_t>>();
 			for (const DeclaredSymbol& symbol : vocabulary.namedSymbols(assets::kQuerySymbols)) {
 				const auto found = std::ranges::find(queryIds, symbol.name);
@@ -66,12 +65,15 @@ namespace conditions {
 					bindings->bind(symbol.id, static_cast<uint32_t>(found - queryIds.begin()));
 				}
 			}
-			record(errors, vocabulary.provide("count_of", ValueType::Number, {ValueType::Symbol}, [bindings](const TermCall& call) {
-				const uint32_t*				  query = bindings->find(call.arguments[0].symbol());
-				QueryAccess*				  queries = call.context.queries;
-				const std::optional<uint32_t> counted = query != nullptr && queries != nullptr ? queries->count(*query, call.context) : std::nullopt;
-				return counted.has_value() ? TermValue::fromNumber(*counted) : TermValue::unknown();
-			}));
+			const std::optional<std::string> refused =
+				vocabulary.provide("count_of", ValueType::Number, {ValueType::Symbol}, [bindings](const TermCall& call) {
+					const uint32_t*				  query = bindings->find(call.arguments[0].symbol());
+					QueryAccess*				  queries = call.context.queries;
+					const std::optional<uint32_t> counted = query != nullptr && queries != nullptr ? queries->count(*query, call.context) : std::nullopt;
+					return counted.has_value() ? TermValue::fromNumber(*counted) : TermValue::unknown();
+				});
+			// A refused provide is the one error; a term it refused is marked for nothing.
+			record(errors, refused.has_value() ? refused : vocabulary.markQueryUse("count_of", QueryUse::Count));
 		}
 
 	} // namespace
