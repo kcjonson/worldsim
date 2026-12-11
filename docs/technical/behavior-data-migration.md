@@ -1554,20 +1554,24 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
            case (question 3).
         Then bumping, its own ticket (question 17): a low-mood episode takes its target from a colonist on a lower
         rung. Built (2026-12-11): `bumps="true"` on a ladder `<rung>` (`PriorityConfig::bumps`), the `low_mood` rung the
-        one marked; `ClaimHolder::acting` (the holder's task has reached its target) and `bumpable` (a lower rung, not
-        acting); `ClaimReading::bumps`, which reads a bumpable holder of a use or a source share as holding, not taking
-        (`queries::takes`), set for the target draw at the roll, an option's query, and the arrival check
-        (`ActionSystem::goTargetTaken`); `ClaimIndex::forEachClaimant`, the claimant list; and the bump at the
-        selection (`AIDecisionSystem::bumpLowerRungs` from `startChainOption`, in `Bumping.cpp`): every bumpable holder of
-        a use, unless a holder it may not bump still holds it, and of a source the lowest-ranked, latest bumpable shares
-        that cover its shortfall (`takeableUnits`, shared with the arrival check); each bumped holder's task cleared as
-        other work replacing it would, his claims out of the index at once, and a decision asked for him
-        (`bumpHolder`). A slot is never bumped, nor a claim on goods carried. Nothing ships a `<lowMood>`, so nothing in
-        the game bumps. Tests on test entries in `LowMoodEpisodes.test.cpp`
-        (`AnEpisodeBumpsAHolderOnALowerRungAsItsChainTakesTheTarget`,
+        one marked; `bumpable` (a lower rung, the holder's live task still the one that claimed and not at its target);
+        `ClaimReading::bumps`, set from the reading's rung wherever a reading is made, which reads a bumpable holder of a
+        use or a source share as holding, not taking (`queries::takes`); every lower rung reading a bumping rung's claim
+        as taken, food included; `ClaimIndex::forEachClaimant`, the claimant list; and the bump wherever the chain takes
+        its claims on a target, its selection and a later leg alike (`ActionSystem::takeStepClaims`, then
+        `AIDecisionSystem::bumpLowerRungs`, in `Bumping.cpp`): every bumpable holder of a use, unless a holder it may not
+        bump still holds it, and of a source the lowest-ranked, latest bumpable shares that cover its shortfall, all of
+        them when its count is unknown (`takeableUnits`, shared with the arrival check). A bumped holder's claims on the
+        target leave his task and the index at once, his task is marked with the bumper (`Task::bumpedBy`), and his
+        next decision ends it through the switch path as any interruption does (`bumpHolder`). A slot is never bumped,
+        nor a claim on goods carried. Nothing ships a `<lowMood>`, so nothing in the game bumps. Tests on test entries
+        in `LowMoodEpisodes.test.cpp` (`AnEpisodeBumpsAHolderOnALowerRungAsItsChainTakesTheTarget`,
+        `AHolderWhoReachedTheTargetByWalkingIsNotBumped`, `ALaterLegOfABumpingChainBumpsAsItsSelectionDoes`,
+        `ASourceOfUnknownCountIsTakenFromEveryBumpableHolder`,
         `TwoEpisodesInOneUpdateBumpOnceAndPassOverTheSameAndAHigherRung`, `AHolderAtWorkOnTheTargetIsNotBumped`,
-        `AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly`) and the ladder's `bumps` in `WorkConfig.test.cpp`.
-        The rule is [Task claims, Bumping](./task-claims.md#bumping). Stage 3 is unblocked.
+        `AUseAHolderItMayNotBumpStillHoldsBumpsNobody`, `AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly`)
+        and the ladder's `bumps` in `WorkConfig.test.cpp`. The rule is [Task claims, Bumping](./task-claims.md#bumping).
+        Stage 3 is unblocked; what a bumped colonist is told waits on question 17 (c).
         3. The shipped behaviors and what the player sees (behavior change), each with its duration and cooldown from
            Mood's tables (question 31). (a) The five real ones: Hold it together, Oversleep, Spread gloom, Binge eat, Skip
            hygiene. (b) Vent, Snipe, and Argue, one-sided (question 16). (c) Dawdle, Wander off alone, Eat the last of
@@ -1702,14 +1706,26 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
             Settled (2026-12-11, the owner): "Build bumping first". Bumping is its own ticket, and the shipped behaviors
             wait on it; no interim.
             Built (2026-12-11): bumping by rung, the `low_mood` rung marked, as stage 2's "Then bumping" entry says. The
-            design's readings it settles, the narrowest each: the bump comes at the selection, as the chain's claims are
-            taken, not at the roll's pick; a holder whose task has reached the target is never bumped, whether or not his
-            action can be interrupted (the design's "once its holder's action on that target has started"); only a use
-            and a source share are bumped, the claims a target query's candidates carry; the bumped colonist's task ends
-            as other work replacing it would, with no thought and no trace line. Open for the owner: whether
-            `critical_need`, `player_order`, and `survival` are marked bumping too, as the design names them. Marking
-            `critical_need` changes the shipped game (a starving colonist would end the walk of anyone on a lower rung
-            heading for his food); the others change nothing while no order or threat claims a target.
+            design's readings it settles: the bump comes where the chain takes its claims (its selection, a later leg),
+            not at the roll's pick, and is final; a holder whose task has reached the target is never bumped, whether or
+            not his action can be interrupted (wider than the design's "once its holder's action on that target has
+            started"); only a use and a source share are bumped, the claims a target query's candidates carry, never a
+            slot; whole holders are bumped, never shrunk; the bumped colonist's claims on the target go at once, and his
+            next decision ends his task through the switch path. Three questions stay open for the owner, each in player
+            terms with options, the recommendation first:
+            (a) Should a starving colonist, a threat, or the player's orders also take what another colonist is heading
+            for, as the design names `critical_need`, `survival`, and `player_order` bumping rungs? Recommended: leave
+            them unmarked, only mood episodes bump, so the shipped game plays as it does. Or mark `critical_need`, which
+            changes the shipped game: a starving colonist ends the walk of anyone on a lower rung heading for his food or
+            for a thing he needs. Or mark `player_order`, which changes nothing while no order claims a thing (the one
+            shipped order targets ground). `survival` has no option on it.
+            (b) May a colonist in a mood episode take the thing a colonist carrying out the player's order was walking
+            to, ending that order? It does, by the ladder, as soon as a behavior with a target ships; Mood's 2026-11-20
+            line reads "a colonist in an episode bumps another colonist's claim on its target when a lower rung holds
+            it". Recommended: yes, as the ladder has it. Or an ordered colonist's target is never taken by an episode.
+            (c) Is a bumped colonist told? Recommended: nothing in this ticket and a decision trace line, "bumped by
+            Alice", with stage 3's player-facing work. Or a thought (a small mood cost for being pushed aside). Or both.
+            Or nothing at all.
         18. Whether an episode a critical need interrupts counts: recommended affinity rises at the pick, and relief comes
             only from a finished chain.
             Settled (2026-12-11, the orchestrator's ruling, which the owner may change): an interrupted episode

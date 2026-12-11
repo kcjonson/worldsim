@@ -800,10 +800,12 @@ namespace ecs {
 	queries::ClaimReading ActionSystem::claimReading(const ChainActor& actor, const assets::DoStep* acting) const {
 		const assets::DecisionRungs& rungs = assets::PriorityConfig::Get().decisionRungs();
 		const bool					 meal = acting != nullptr && acting->amount == assets::StepAmount::Meal && actor.task.chain.needs != 0;
+		const uint8_t				 tier = actor.task.rankedTier(rungs.idle);
 		return {
 			.kinds = acting != nullptr ? acting->claims : uint8_t{0},
 			.needs = actor.task.chain.needs,
-			.tier = actor.task.rankedTier(rungs.idle),
+			.tier = tier,
+			.bumps = assets::PriorityConfig::Get().bumps(tier),
 			.wanted = std::max(actor.task.chain.goal.quantity, 1U),
 			.mealShortfall = meal ? std::optional(mealShortfall(actor.needs, actor.task.chain.needs)) : std::nullopt,
 			.self = ClaimExclusion::of(actor.task),
@@ -828,12 +830,9 @@ namespace ecs {
 		if (acting == nullptr || acting->claims == 0 || ai == nullptr || !target.resolved()) {
 			return false;
 		}
-		// The target its selection claimed on a rung that bumps is not taken from it by a lower rung's holder who has not
-		// begun: the selection bumped whoever held it then, and one who came after only holds it.
-		queries::ClaimReading reading = claimReading(actor, acting);
-		reading.bumps = assets::PriorityConfig::Get().bumps(reading.tier);
-		const bool	food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
-		const auto	taker = [&reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food); };
+		const queries::ClaimReading reading = claimReading(actor, acting);
+		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
+		const auto taker = [this, &reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food, world); };
 		const Claim claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
 		const ClaimTarget on{.kind = claim.targetKind(), .key = claim.target()};
 		if (claim.kind() == ClaimKind::Use) {
@@ -1002,6 +1001,13 @@ namespace ecs {
 		}
 		if (changed) {
 			fileClaims(actor);
+		}
+		// On a rung that bumps, the claims are taken from the lower rungs that hold the target, at the selection and on every
+		// later leg alike, so what the chain's reading took is what it holds alone.
+		if ((use || sourceQuantity) && assets::PriorityConfig::Get().bumps(task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle))) {
+			if (auto* ai = decisionSystem()) {
+				ai->bumpLowerRungs(actor.entity, task, target);
+			}
 		}
 		return true;
 	}

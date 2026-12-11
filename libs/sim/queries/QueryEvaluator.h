@@ -118,8 +118,9 @@ namespace queries {
 	/// How the claims of the step a query runs for are read. A holder of a candidate either takes it from this
 	/// creature (the candidate is passed over) or only holds it (`held` reads 1). Any other holder takes a candidate,
 	/// except food read for an option that serves a need: only an eater takes that, a holder serving one of the same
-	/// needs (ecs::ClaimHolder::needs) on a rung no lower than this creature's option, and anything else only holds it.
-	/// On a rung that bumps, a holder it may bump (ecs::bumpable) only holds a use or a source share.
+	/// needs (ecs::ClaimHolder::needs) on a rung no lower than this creature's option, or a holder on a higher rung that
+	/// bumps, and anything else only holds it. On a rung that bumps, a holder it may bump (ecs::bumpable) only holds a use
+	/// or a source share.
 	struct ClaimReading {
 		/// The claim kinds the step names, as bits of assets::ClaimKind; none passes nothing over for claims.
 		uint8_t kinds = 0;
@@ -128,7 +129,7 @@ namespace queries {
 		/// This creature's option's rung, as a position in the loaded ladder (assets::DecisionRungs): the caller's to
 		/// give whenever its option serves a need or its rung bumps.
 		uint8_t tier = ecs::kUnrankedTier;
-		/// The rung `tier` names bumps (assets::PriorityConfig::bumps), and the claims are read for its selection.
+		/// The rung `tier` names bumps (assets::PriorityConfig::bumps): set wherever a reading is made, from `tier` alone.
 		bool bumps = false;
 		/// Units the step wants of any item, when it is not a meal.
 		uint32_t wanted = 1;
@@ -139,8 +140,9 @@ namespace queries {
 	};
 
 	/// Whether `holder` takes a candidate from the creature whose claims `reading` reads; `food` says the candidate is
-	/// food, the one kind of thing the eater rule above reads by holder.
-	[[nodiscard]] bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food);
+	/// food, the one kind of thing the eater rule above reads by holder. `world` is where a bumping reading reads whether
+	/// the holder has reached his target; with none, no holder is bumpable.
+	[[nodiscard]] bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food, const ecs::World* world);
 
 	/// Whether a thing of `defNameId` that is a source of `item` is food: an edible item, or a harvestable whose yield is
 	/// edible.

@@ -637,7 +637,9 @@ namespace ecs {
 					// A running chain is the offered option it matches by identity, unless its route failed: a fresh pick. So is
 					// a wander waiting on ground still to be meshed, which takes the fresh point its option drew.
 					const bool wanderAwaitsGround = task.navState == NavState::AwaitingMesh && walksToADrawnPlace(task);
-					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && chainMatches(chainOffers[selected->chainOffer], task);
+					// A bumped task is never kept: its target is another's, and the switch below ends it as any interruption.
+					isSameTask = task.navState != NavState::CantFindWayTo && !wanderAwaitsGround && task.bumpedBy == kInvalidEntity &&
+								 chainMatches(chainOffers[selected->chainOffer], task);
 				}
 
 				// A running chain no option of this decision names (a need's or work's chain whose option is no longer
@@ -646,7 +648,8 @@ namespace ecs {
 				// whose order he no longer holds (a new order ends the old one's claim on him), an episode's whose episode
 				// ended by its own <ends>, work its guards
 				// would refuse on the structure it acts on (a site ordered demolished), and a clear whose blocker
-				// stands off its site, or whose site is gone, and work whose root goal is gone: no work is left to hold it to.
+				// stands off its site, or whose site is gone, work whose root goal is gone, and a task whose target a higher rung
+				// bumped it from: no work is left to hold it to.
 				// A human who left the colony drops the colony work he was doing, as an interruption drops it: no hold
 				// keeps it and no action, however uninterruptable, finishes it.
 				const bool leftColonyWork = !isColonyMember(*world, entity) && isColonyWork(task);
@@ -656,7 +659,8 @@ namespace ecs {
 				const bool crafts = task.type == TaskType::Chain && task.chain.entryKind == ChainEntryKind::Work && task.chain.work.valid() &&
 									task.chain.work.index < workChains.size() && workChains[task.chain.work.index].crafts;
 				const bool unofferedChainHolds =
-					!leftColonyWork && !rootGone && !crafts && task.type == TaskType::Chain && task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
+					!leftColonyWork && !rootGone && !crafts && task.bumpedBy == kInvalidEntity && task.type == TaskType::Chain &&
+					task.navState != NavState::CantFindWayTo && !servesNowhereToStand(*world, task) &&
 					!runsAnOrderOrEpisodeNotHeld(entity, task) && !placementWithdrawn(*world, task, installsWork(task)) && !workRefused(task) && !blockerGone(task) &&
 					std::none_of(chainOffers.begin(), chainOffers.end(), [&task](const ChainOffer& offer) { return chainMatches(offer, task); }) &&
 					(selected == nullptr || selected->tier > currentTier);
@@ -1298,8 +1302,10 @@ namespace ecs {
 		const auto*			 memory = world->getComponent<Memory>(entity);
 		const auto*			 known = memory != nullptr ? memory->getWorldEntity(choice.sourceKey) : nullptr;
 		const bool			 food = queries::isFood(m_registry, known != nullptr ? known->defNameId : 0U, choice.itemDefNameId);
-		const auto			 eats = [tier, served, food](const ClaimHolder& holder) {
-			  return !food || ((holder.needs & served) != 0 && holder.tier <= tier);
+		// What a bumping rung took holds against him as an eater's would (queries::takes).
+		const auto eats = [tier, served, food](const ClaimHolder& holder) {
+			return !food || ((holder.needs & served) != 0 && holder.tier <= tier) ||
+				   (holder.tier < tier && assets::PriorityConfig::Get().bumps(holder.tier));
 		};
 		if (choice.itemDefNameId == 0) {
 			return m_claims.useHolderWhere({.kind = TargetKind::WorldKey, .key = choice.sourceKey}, self, eats).has_value();

@@ -1,15 +1,14 @@
-// Bumping: a chain selected on a rung that bumps takes its target from holders on lower rungs who have not begun their
-// work on it, and their tasks end. See /docs/technical/task-claims.md (Bumping).
+// Bumping: a chain on a rung that bumps takes the target it claims from holders on lower rungs who have not reached it,
+// and their tasks end at their next decisions. See /docs/technical/task-claims.md (Bumping).
 
 #include "AIDecisionSystem.h"
 
 #include "ChainClaims.h"
 
 #include "../World.h"
-#include "../components/Action.h"
-#include "../components/Movement.h"
-#include "../components/NavPath.h"
 #include "../components/Task.h"
+
+#include <assets/PriorityConfig.h>
 
 #include <utils/Log.h>
 
@@ -17,12 +16,17 @@
 
 namespace ecs {
 
-	void AIDecisionSystem::bumpLowerRungs(EntityID bumper, const Task& task) {
-		const uint8_t		 rung = task.rankedTier(m_rungs.idle);
+	void AIDecisionSystem::bumpLowerRungs(EntityID bumper, const Task& task, const ChainTarget& target) {
+		const uint8_t rung = task.rankedTier(assets::PriorityConfig::Get().decisionRungs().idle);
+		if (!assets::PriorityConfig::Get().bumps(rung) || !target.resolved() || target.kind == ChainTarget::Kind::Place) {
+			return;
+		}
+		ensureClaimIndex();
 		const ClaimExclusion self = ClaimExclusion::of(task);
-		const ChainTarget&	 walked = task.chain.stepTarget;
+		const bool			 storage = target.kind == ChainTarget::Kind::StorageContainer;
+		const uint64_t		 targetKey = target.claimKey != 0 ? target.claimKey : storage ? static_cast<uint64_t>(target.entity) : target.key;
 		for (const Claim& claim : task.claims) {
-			if (claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) {
+			if ((claim.kind() != ClaimKind::Use && claim.kind() != ClaimKind::SourceQuantity) || claim.target() != targetKey) {
 				continue;
 			}
 			bumpCandidates.clear();
@@ -30,7 +34,7 @@ namespace ecs {
 			uint64_t othersClaimed = 0;
 			m_claims.forEachClaimant(claim, self, [&](const Claim& held, const ClaimHolder& holder) {
 				othersClaimed += held.quantity();
-				if (bumpable(holder, rung)) {
+				if (bumpable(*world, holder, rung)) {
 					bumpCandidates.push_back({.holder = holder, .quantity = held.quantity()});
 				} else {
 					keptByOthers = true;
@@ -45,57 +49,54 @@ namespace ecs {
 				if (keptByOthers) {
 					continue;
 				}
-			} else {
+			} else if (m_loosePiles != nullptr) {
 				// A share of a source is taken back only as far as the source falls short of every claim on it with this one,
-				// from the lowest-ranked, latest holder up, so a holder whose share still fits keeps it.
-				const bool storage = walked.kind == ChainTarget::Kind::StorageContainer;
-				const uint64_t walkedKey = walked.claimKey != 0 ? walked.claimKey : storage ? static_cast<uint64_t>(walked.entity) : walked.key;
-				if (m_loosePiles == nullptr || claim.target() != walkedKey || claim.itemDefNameId() != walked.item) {
-					continue;
-				}
+				// from the lowest-ranked, latest holder up, so a holder whose share still fits keeps it. The reading counted
+				// every bumpable share as not taken, so a source whose count is unknown, or that the bumpable shares
+				// cannot cover, takes them all.
 				const bool					  work = task.chain.entryKind == ChainEntryKind::Work;
-				const std::optional<uint32_t> live = takeableUnits(*world, *m_loosePiles, m_registry, walked, work);
+				const std::optional<uint32_t> live = takeableUnits(*world, *m_loosePiles, m_registry, target, work);
 				const uint64_t				  wanted = claim.quantity() + othersClaimed;
-				if (!live.has_value() || wanted <= *live) {
+				if (live.has_value() && wanted <= *live) {
 					continue;
 				}
 				std::ranges::sort(bumpCandidates, [](const BumpCandidate& first, const BumpCandidate& second) {
 					return outranks(second.holder, first.holder);
 				});
-				const uint64_t shortfall = wanted - *live;
-				uint64_t	   freed = 0;
-				bumped = 0;
-				while (bumped < bumpCandidates.size() && freed < shortfall) {
-					freed += bumpCandidates[bumped++].quantity;
-				}
-				if (freed < shortfall) {
-					continue;
+				if (live.has_value()) {
+					const uint64_t shortfall = wanted - *live;
+					uint64_t	   freed = 0;
+					bumped = 0;
+					while (bumped < bumpCandidates.size() && freed < shortfall) {
+						freed += bumpCandidates[bumped++].quantity;
+					}
 				}
 			}
 			for (std::size_t index = 0; index < bumped; ++index) {
-				bumpHolder(bumpCandidates[index].holder, bumper);
+				bumpHolder(bumpCandidates[index].holder, claim, bumper);
 			}
 		}
 	}
 
-	void AIDecisionSystem::bumpHolder(const ClaimHolder& holder, EntityID bumper) {
+	void AIDecisionSystem::bumpHolder(const ClaimHolder& holder, const Claim& taken, EntityID bumper) {
 		auto* task = world->getComponent<Task>(holder.colonist);
-		// A holder with two claims under one key is bumped once.
 		if (task == nullptr || !task->isActive() || task->instanceId != holder.instanceId) {
 			return;
 		}
-		m_claims.retire(task->instanceId);
-		dropRoute(*task);
-		if (auto* action = world->getComponent<Action>(holder.colonist)) {
-			action->clear();
+		// His claims on the target go at once, so whoever reads the claims next reads it as the bumper's. The rest of his
+		// task stays, the goods it carries toward their goal still claimed, until his next decision ends it through the
+		// switch path, which settles his hands, his record, and his cargo as any interruption does.
+		const uint8_t held = task->claims.size();
+		task->claims.eraseIf([&taken](const Claim& claim) {
+			return (claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && claim.targetKind() == taken.targetKind() &&
+				   claim.target() == taken.target();
+		});
+		// A holder with two claims under one key is bumped once.
+		if (task->claims.size() == held) {
+			return;
 		}
-		if (auto* navPath = world->getComponent<NavPath>(holder.colonist)) {
-			navPath->valid = false;
-		}
-		if (auto* movementTarget = world->getComponent<MovementTarget>(holder.colonist)) {
-			movementTarget->active = false;
-		}
-		task->clear();
+		m_claims.append(holder.colonist, *task);
+		task->bumpedBy = bumper;
 		requestDecision(*task);
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: bumped by entity %llu", static_cast<unsigned long long>(holder.colonist),

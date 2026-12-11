@@ -17,6 +17,7 @@
 
 #include <assets/AssetRegistry.h>
 #include <assets/ConstructionRegistry.h>
+#include <assets/PriorityConfig.h>
 
 #include <construction/BuilderSpots.h>
 
@@ -390,14 +391,19 @@ namespace queries {
 		return found->second;
 	}
 
-	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food) {
-		if (reading.bumps && ecs::bumpable(holder, reading.tier)) {
+	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food, const ecs::World* world) {
+		if (reading.bumps && world != nullptr && ecs::bumpable(*world, holder, reading.tier)) {
 			return false;
 		}
 		if (!food || reading.needs == 0) {
 			return true;
 		}
 		assert(reading.tier != ecs::kUnrankedTier && "the eater rule reads the option's ladder position");
+		// What a bumping rung took, every lower rung passes over, food included: otherwise the eater it bumped would walk
+		// back to the same food.
+		if (holder.tier < reading.tier && assets::PriorityConfig::Get().bumps(holder.tier)) {
+			return true;
+		}
 		return (holder.needs & reading.needs) != 0 && holder.tier <= reading.tier;
 	}
 
@@ -947,7 +953,9 @@ namespace queries {
 				   request.reach->hasVerdict(sourceKey != 0 ? sourceKey : ecs::hashWorldEntity(target, 0));
 		}
 
-		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const { return queries::takes(request.claims, holder, food); }
+		[[nodiscard]] bool takes(const ecs::ClaimHolder& holder, bool food) const {
+			return queries::takes(request.claims, holder, food, world.world);
+		}
 
 		/// A remembered thing is a loose pile when it was remembered as carryable, whichever row found it.
 		[[nodiscard]] bool isPile(const QueryCandidate& candidate) const {

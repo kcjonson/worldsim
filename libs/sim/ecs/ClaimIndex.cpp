@@ -26,8 +26,6 @@ namespace ecs {
 		}
 	} // namespace
 
-	// A holder's `acting` is left out: only a bumping reader reads it, and a holder leaves his target by finishing the
-	// work there, which rewrites or drops the claim on it, so a wait sees the change through the claim.
 	uint64_t ClaimIndex::fingerprintOf(const Entry& entry) {
 		const Claim&	   claim = entry.claim;
 		const ClaimHolder& holder = entry.holder;
@@ -52,6 +50,14 @@ namespace ecs {
 	bool outranks(const ClaimHolder& a, const ClaimHolder& b) {
 		assert(a.tier != kUnrankedTier && b.tier != kUnrankedTier && "a holder is ranked from its task before it is compared");
 		return std::tie(a.tier, a.claimSeq, a.instanceId) < std::tie(b.tier, b.claimSeq, b.instanceId);
+	}
+
+	bool bumpable(const World& world, const ClaimHolder& holder, uint8_t rung) {
+		if (holder.tier <= rung) {
+			return false;
+		}
+		const Task* task = world.getComponent<Task>(holder.colonist);
+		return task != nullptr && task->instanceId == holder.instanceId && task->state != TaskState::Arrived;
 	}
 
 	void ClaimIndex::clearAll() {
@@ -108,7 +114,6 @@ namespace ecs {
 			.tier = tierOf(task),
 			.taskType = task.type,
 			.needs = task.type == TaskType::Chain ? task.chain.needs : NeedMask{0},
-			.acting = task.state == TaskState::Arrived,
 		};
 		// A colonist whose route to its target failed may re-select the same stranded work at each decision,
 		// so while it stays failed it holds only the goods it carries (Inbound and InFlight up to its

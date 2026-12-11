@@ -444,6 +444,13 @@ public:
 	/// creature whose query reads the index later in the same update sees them.
 	void appendClaims(EntityID colonist, const Task& task) { m_claims.append(colonist, task); }
 
+	/// `task`, on a rung that bumps, has just taken its claims on `target` (ActionSystem::takeStepClaims, at its selection
+	/// or a later leg): it takes the target from the holders it may bump (bumpable), a use from every one of them unless a
+	/// holder it may not bump keeps it, a source share from the lowest-ranked, latest of them as far as the source falls
+	/// short (all of them when its count is unknown). Each bumped holder loses his claims on it at once, and his next
+	/// decision ends his task (bumpHolder). Nothing for a task on a rung that does not bump. task-claims.md, Bumping.
+	void bumpLowerRungs(EntityID bumper, const Task& task, const ChainTarget& target);
+
 	/// Give the decision the behavior library and the query evaluator it shares with the chain runner, so it offers the
 	/// chains a creature's needs, idle rows, and the colony's work entries name, and the library's compiled row
 	/// conditions: a `<satisfiedBy>` or `<idle>` row with a `when` is offered only while its condition is true of the
@@ -925,14 +932,9 @@ private:
 		const struct Memory& memory, const std::optional<SuspendedWork>& handedCargo
 	);
 
-	/// `task`, just selected on a rung that bumps and filed with the claim index, takes its target from the holders it may
-	/// bump (bumpable): a use from every such holder, a source share from the lowest-ranked, latest of them until its own
-	/// fits. Each bumped holder's task ends (bumpHolder). Nobody is bumped from a use another holder it may not bump still
-	/// holds, or from a source whose shares it may bump leave its own short. Bumping.cpp; task-claims.md, Bumping.
-	void bumpLowerRungs(EntityID bumper, const Task& task);
-	/// End the task `holder` names, as other work replacing it would: its claims leave the index, its route and action
-	/// go, its cargo is uncommitted, his suspended record stays, and he decides again at once.
-	void bumpHolder(const ClaimHolder& holder, EntityID bumper);
+	/// Take the holder's claims on `taken`'s target off his task and the index, mark his task bumped by `bumper`, and ask
+	/// his decision at once, which ends the task through the switch path (Bumping.cpp).
+	void bumpHolder(const ClaimHolder& holder, const Claim& taken, EntityID bumper);
 
 	/// The cargo `task` hands to `selected` when it is the next leg of the same gathering: a cut, a pile pickup toward the
 	/// root he gathers for, or the carry-in, for the root and item the task carries goods toward.

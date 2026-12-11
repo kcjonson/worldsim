@@ -54,8 +54,6 @@ namespace ecs {
 		/// work, idle (gathering food included), and a record.
 		NeedMask needs = 0;
 		bool	suspended = false;
-		/// The holding task has reached its target (TaskState::Arrived), so its action there has begun or begins at once.
-		bool acting = false;
 	};
 
 	/// Rank order: lower tier first, then earlier claimSeq, then lower instance id (total and
@@ -63,10 +61,11 @@ namespace ecs {
 	[[nodiscard]] bool outranks(const ClaimHolder& a, const ClaimHolder& b);
 
 	/// Whether a chain on the bumping rung at position `rung` may take what `holder` claims of a use or a source
-	/// (task-claims.md, Bumping): the holder's task is on a lower rung and has not reached its target, since work begun is
-	/// never broken off. Goods carried are claimed only as Inbound and InFlight, which no bumper reads, so they are never
-	/// bumped.
-	[[nodiscard]] inline bool bumpable(const ClaimHolder& holder, uint8_t rung) { return !holder.acting && holder.tier > rung; }
+	/// (task-claims.md, Bumping): the holder's task is on a lower rung, is still the task that filed the claim, and has not
+	/// reached its target (TaskState::Arrived), read live from `world`, since work begun is never broken off and a task
+	/// reaches its target between index builds. A suspended record's claims are under an instance id its colonist's task
+	/// does not hold, so they are never bumped.
+	[[nodiscard]] bool bumpable(const World& world, const ClaimHolder& holder, uint8_t rung);
 
 	/// What a destination storage container offers one inbound item before it needs whole slots: the headroom in
 	/// that item's existing partial stacks, and its stack size (0 or UINT32_MAX: unbounded).

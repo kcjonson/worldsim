@@ -2024,8 +2024,10 @@ chain's target:
 
 `on` says what the context menu offers the order on. An order takes the claims its chain names by the
 same rules as anything else. The design makes `player_order` a bumping rung (the 2026-11-20 decision below); the
-ladder does not mark it, so an order takes nothing from anyone, and a mood episode may take an order's target from
-the colonist carrying it out ([Task claims, Bumping](./task-claims.md#bumping)). There is no "move here"
+ladder does not mark it, so an order takes nothing from anyone. A mood episode takes the target of a colonist carrying
+out an order by the ladder, `player_order` being below `low_mood`; whether it should is open for the owner, the owner's
+words for episodes being Mood's 2026-11-20 line, "a colonist in an episode bumps another colonist's claim on its target
+when a lower rung holds it" ([Task claims, Bumping](./task-claims.md#bumping)). There is no "move here"
 order. Moving a
 colonist is direct control: direct control suspends the AI, snaps the click to walkable ground, and returns the creature's
 work to the pool ([Player control](../design/features/player-control.md)). Direct control and player

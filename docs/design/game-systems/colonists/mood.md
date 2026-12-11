@@ -51,7 +51,7 @@ Bands name a range for the player. They gate nothing; the curves below do the wo
 
 1. **Roll.** Each game hour a colonist below his roll line (mood 45 before personality moves it) may roll, with a chance that rises steeply as mood falls. A colonist the player is directly controlling rolls too, and an episode takes him from the player: direct control ends and he does the behavior.
 2. **Pick.** Every behavior the situation allows takes part, weighted. One is picked. Often it is Hold it together and nothing visible happens.
-3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. It bumps another colonist's claim on its target when a lower rung holds it ([Task claims](../../../technical/task-claims.md#bumping-planned)); no behavior with a target is played without bumping.
+3. **Act.** The behavior becomes what the colonist is doing, on the `low_mood` rung of the ladder. It outranks work, ordinary and urgent needs, and the player's orders: a colonist in an episode cannot be drafted, directed, or taken under direct control until it ends, and an order or an attempt to take control is refused with a toast under his name, "Needs a moment before taking orders". A critical need interrupts it. It bumps another colonist's claim on its target when a lower rung holds it ([Task claims](../../../technical/task-claims.md#bumping)); no behavior with a target is played without bumping.
 4. **End.** The behavior stops when its duration is up or on the first of its own end conditions, whichever comes first.
 5. **Relief.** If the behavior ran its course and gives relief, the colonist gets a positive thought.
 6. **Develop.** The behavior's affinity rises for that colonist, and the behavior's own cooldown begins before the next roll.
@@ -435,7 +435,7 @@ Kevin, 2026-11-17: the player cannot step in during an episode. A colonist in on
 
 Kevin, 2026-11-17: a behavior's target is a query and its effect a chain, XML always with optional Lua and no logic in the XML, specified in [Queries and chains](../../../technical/queries-and-chains.md).
 
-Kevin, 2026-11-20: a colonist in an episode bumps another colonist's claim on its target when a lower rung holds it (the `low_mood` rung is a bumping rung; [Task claims](../../../technical/task-claims.md#bumping-planned)).
+Kevin, 2026-11-20: a colonist in an episode bumps another colonist's claim on its target when a lower rung holds it (the `low_mood` rung is a bumping rung; [Task claims](../../../technical/task-claims.md#bumping)).
 
 Kevin, 2026-12-11:
 
