@@ -744,7 +744,7 @@ TEST_F(BehaviorLoaderTest, TheMoodDesignsDataExampleLoads) {
     <do action="urinate"/>
     <think thought="soiled_a_bed" to="self"/>
   </chain>
-  <action id="urinate" seconds="2" hands="any" interruptable="false"><restore need="bladder" amount="100"/></action>
+  <action id="urinate" seconds="2" hands="any" interruptable="false"><put/></action>
 </behavior>)xml");
 	const EntryLoad loaded = load();
 	ASSERT_TRUE(loaded.errors.empty()) << ::testing::PrintToString(loaded.errors);

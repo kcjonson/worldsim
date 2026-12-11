@@ -38,8 +38,8 @@ namespace ecs {
 		bool chainFinished = false;
 	};
 
-	/// What one colonist's episodes have taught him of one low-mood behavior: the part of his affinity for it above or
-	/// below his baseline. The baseline is worked out from his attributes and traits whenever the affinity is read
+	/// What one colonist's episodes have taught him of one low-mood behavior: the part of his affinity for it above his
+	/// baseline, 0 or more. The baseline is worked out from his attributes and traits whenever the affinity is read
 	/// (affinityOf), never kept, so a change to them moves it at the next look with nothing to update here.
 	struct BehaviorAffinity {
 		assets::EntryHandle<assets::BehaviorEntry> behavior;

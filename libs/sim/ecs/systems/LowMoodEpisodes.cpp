@@ -265,7 +265,7 @@ namespace ecs {
 			if (held.behavior == tendencies->lastPicked) {
 				continue;
 			}
-			held.learned = held.learned > 0.0F ? std::max(held.learned - drift, 0.0F) : std::min(held.learned + drift, 0.0F);
+			held.learned = std::max(held.learned - drift, 0.0F);
 		}
 		if (world->hasComponent<LowMoodEpisode>(entity) || now < tendencies->cooldownEndsAt) {
 			return;
