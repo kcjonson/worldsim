@@ -11,6 +11,7 @@
 #include <ecs/components/ResourceStack.h>
 #include <ecs/components/Transform.h>
 #include <ecs/systems/PlayerVisibilitySystem.h>
+#include <ecs/systems/TimeSystem.h>
 
 #include "assets/AssetRegistry.h"
 #include "assets/MotionEval.h"
@@ -33,6 +34,13 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
     // its own below (rotatable-placed-items 10).
     assetRegistry.releaseUnaskedLayouts();
     const ecs::PlayerVisibilitySystem* visibility = ecs::PlayerVisibilitySystem::gate(*world);
+
+    // The walk cycle runs on game time like the movement it shows: velocity is held while paused, so the
+    // render frame's own seconds would keep the legs going. Without a TimeSystem it runs at 1x.
+    float timeScale = 1.0F;
+    if (const auto* time = world->tryGetSystem<ecs::TimeSystem>()) {
+        timeScale = time->effectiveTimeScale();
+    }
 
     // Collect all entities with position and appearance
     for (auto [entity, pos, rot, appearance] :
@@ -139,7 +147,7 @@ void DynamicEntityRenderSystem::update(float deltaTime) {
                 constexpr float kMoveEps = 0.05F; // m/s below which the colonist is "standing"
                 if (speed > kMoveEps) {
                     const float stride = (clip->stride > 0.01F) ? clip->stride : 0.85F;
-                    anim->phase += speed * deltaTime / stride;
+                    anim->phase += speed * deltaTime * timeScale / stride;
                     anim->phase -= std::floor(anim->phase);
 
                     std::unordered_map<std::string, assets::PartTransform> xforms;

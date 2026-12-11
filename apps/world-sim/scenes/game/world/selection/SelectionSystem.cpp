@@ -12,6 +12,7 @@
 #include <construction/OpeningGeometry.h>
 #include <core/Vec2i64.h>
 #include <ecs/components/AgentRadius.h>
+#include <ecs/components/AnimationState.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/ColonyMembership.h>
 #include <ecs/components/FacingDirection.h>
@@ -964,6 +965,11 @@ worldview::SelectionOutline SelectionSystem::buildEntityOutline() const {
 				return outline;
 			}
 			appendWorldRings(sil->rings, assets::InstanceTransform(pos->value, 0.0F, appearance->scale), worldRings, maxY);
+			// The ring traces the rest pose. An animated entity draws in front of it, by one ulp of depth, so
+			// its swinging limbs stay on top of the stroke instead of being painted over (it would look frozen).
+			if (ecsWorld->getComponent<ecs::AnimationState>(entityId) != nullptr) {
+				canonicalAnchorY = std::nextafter(maxY, -std::numeric_limits<float>::infinity());
+			}
 		}
 	}
 
