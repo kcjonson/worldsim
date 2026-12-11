@@ -392,6 +392,9 @@ namespace queries {
 	}
 
 	bool takes(const ClaimReading& reading, const ecs::ClaimHolder& holder, bool food, const ecs::World* world) {
+		// Every reading made on a bumping rung reads a world (the decision's, the roll's, and the chain runner's queries
+		// all give theirs); without one it would read every holder as taking.
+		assert((!reading.bumps || world != nullptr) && "a bumping reading reads whether each holder has reached his target");
 		if (reading.bumps && world != nullptr && ecs::bumpable(*world, holder, reading.tier)) {
 			return false;
 		}

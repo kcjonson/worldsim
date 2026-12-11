@@ -623,7 +623,7 @@ namespace ecs {
 				buildDecisionTrace(entity, position, needs, memory, task, inventory, *sourceReach, *trace);
 
 				// Get the best option's (tier, score) key
-				const auto* selected = trace->getSelected();
+				const EvaluatedOption* selected = trace->getSelected();
 				// Every option a decision may select is a chain's, filed with its offer.
 				assert(selected == nullptr || selected->chainOffer < chainOffers.size());
 				settleUnstartedOrder(entity, *trace, selected);
@@ -669,14 +669,11 @@ namespace ecs {
 				}
 
 				// Decision: Should we switch tasks?
-				// Don't switch if it's the same task we're already doing
-				bool shouldSwitch = (!isSameTask && !unofferedChainHolds) || leftColonyWork;
-
-				// The next leg of the same gathering: a further cut toward the root the colonist carries
-				// goods for, a pile toward it, or their carry-in. The goods ride along under the same claims, so
-				// nothing is stowed or dropped and they are never uncommitted between two cuts.
-				const std::optional<SuspendedWork> handedCargo =
-					shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
+				// Don't switch if it's the same task we're already doing. A bumped task ends here on every path: it holds
+				// no claim on the target it was bound for, so nothing may keep it, not the armful guard and not an action
+				// begun at that target after the bump.
+				const bool bumped = task.bumpedBy != kInvalidEntity;
+				bool	   shouldSwitch = (!isSameTask && !unofferedChainHolds) || leftColonyWork || bumped;
 
 				// Two-hand-carry-must-finish-deposit invariant. A two-hand armful (e.g. Wood) rides in
 				// BOTH hands and can't be stowed to belt/backpack, so ANY switch whose first action needs
@@ -705,13 +702,15 @@ namespace ecs {
 												 inventory.isHolding(m_registry.getDefName(chainGoods));
 				// A root that no longer wants the goods (no carry-in of them to it is offered) is no delivery
 				// to protect: the armful is let go like any other the colonist carries.
-				const auto rootStillWants = [&] {
-					return std::any_of(trace->options.begin(), trace->options.end(), [&](const EvaluatedOption& option) {
-						return carriesIn(option, chainGoods) && claimedCargo(task, carryInRoot(option), chainGoods) > 0;
-					});
+				const auto stillWantedCarryIn = [&](const EvaluatedOption& option) {
+					return carriesIn(option, chainGoods) && claimedCargo(task, carryInRoot(option), chainGoods) > 0;
 				};
+				// The next leg of the same gathering: a further cut toward the root the colonist carries
+				// goods for, a pile toward it, or their carry-in. The goods ride along under the same claims, so
+				// nothing is stowed or dropped and they are never uncommitted between two cuts.
+				std::optional<SuspendedWork> handedCargo = shouldSwitch && selected != nullptr ? nextGatheringLeg(*selected, task) : std::nullopt;
 				if (shouldSwitch && !leftColonyWork && !handedCargo && !currentHaulUnreachable && carryingTwoHandLoad && selected != nullptr &&
-					rootStillWants()) {
+					std::ranges::any_of(trace->options, stillWantedCarryIn)) {
 					// Case 1: a cut of the same yield (a cut for Wood, or a site clear of a tree). Held regardless of
 					// tier: the chop->drop->chop loop it forms is the two-hand drop this guard is for.
 					const bool sameYieldHarvest = cutsYield(*selected, chainGoods);
@@ -725,7 +724,21 @@ namespace ecs {
 					// A strictly-higher-tier challenger (critical need, committed work) still preempts; dropping
 					// for an emergency is acceptable.
 					const bool sameOrLowerPriorityChallenger = selected->tier >= task.rankedTier(m_rungs.idle);
-					if (sameYieldHarvest || sameOrLowerPriorityChallenger) {
+					const auto carryIn = std::ranges::find_if(trace->options, [&](const EvaluatedOption& option) {
+						return option.status == OptionStatus::Available && stillWantedCarryIn(option);
+					});
+					if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && bumped && carryIn != trace->options.end()) {
+						// The armful is kept as the guard keeps it, and the task toward the bumped target still ends: he
+						// carries it in, which needs no free hands.
+						for (EvaluatedOption& option : trace->options) {
+							option.status = &option == selected ? OptionStatus::Available : option.status;
+						}
+						carryIn->status = OptionStatus::Selected;
+						selected = &*carryIn;
+						newTier = selected->tier;
+						newScore = selected->score;
+						handedCargo = nextGatheringLeg(*selected, task);
+					} else if ((sameYieldHarvest || sameOrLowerPriorityChallenger) && !bumped) {
 						shouldSwitch = false;
 						task.timeSinceEvaluation = 0.0F; // we did evaluate; hold the delivery
 					}
@@ -751,7 +764,9 @@ namespace ecs {
 				// option carries the hysteresis bonus), so re-applying a score gap here would
 				// double-count it. The gate's remaining job is the tier rule and the
 				// non-interruptable block.
-				if (shouldSwitch && !leftColonyWork && hasActiveAction && previousState == TaskState::Arrived) {
+				// A bumped holder was walking when bumped (bumpable), so an action he is in began after, on a target no longer
+				// his: it goes with the task, however uninterruptable.
+				if (shouldSwitch && !leftColonyWork && !bumped && hasActiveAction && previousState == TaskState::Arrived) {
 					if (!action->interruptable) {
 						// A non-interruptable action (an eat, a drink, a relief) runs to its end
 						shouldSwitch = false;

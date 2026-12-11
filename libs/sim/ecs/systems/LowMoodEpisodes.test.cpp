@@ -1523,6 +1523,98 @@ namespace ecs::test {
 		world.reset();
 	}
 
+	// A holder is bumped whole: a hungry colonist whose meal of two takes both berries in a store gives way to an episode
+	// wanting one, though one is still there for him. His walk finds the store not taken and runs on, and his option is
+	// offered again with the same store, so it is his bumped task alone that his next decision ends; he then takes the
+	// berry left.
+	TEST_F(LowMoodTest, AHolderBumpedFromAStoreStillHoldingSomeStartsAgainAtHisDecision) {
+		useEpisodes(1.0F);
+		load({storeBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID store = berryStore({40.0F, 5.0F}, 2, {hungry, low});
+		hungerAt(hungry, 15.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		const ClaimTarget stored{.kind = TargetKind::Entity, .key = static_cast<uint64_t>(store)};
+		const uint32_t	  berry = assets::AssetRegistry::Get().getDefNameId("Berry");
+		ASSERT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "a meal of two";
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_TRUE(running(low, "test/brood_by_store"));
+		ASSERT_EQ(world->getComponent<Task>(hungry)->bumpedBy, low) << "his walk runs on, the store not taken from him";
+		ASSERT_EQ(world->getComponent<Task>(hungry)->instanceId, walkedFor);
+
+		world->update(0.016F);
+		const Task& again = *world->getComponent<Task>(hungry);
+		EXPECT_NE(again.instanceId, walkedFor) << "his decision ended the bumped task";
+		EXPECT_EQ(again.bumpedBy, kInvalidEntity);
+		EXPECT_TRUE(running(hungry, "human/fetch_food"));
+		EXPECT_EQ(world->getSystem<AIDecisionSystem>().claimIndex().sourceClaimed(stored, berry, {}), 2U) << "the episode's one and the one left";
+		world.reset();
+	}
+
+	// A bumped holder who reaches the source and begins taking before he decides is not kept at it by the action: it began
+	// after the bump, on a share no longer his, and his decision ends it with the task.
+	TEST_F(LowMoodTest, AnActionBegunAfterTheBumpDoesNotKeepTheBumpedTask) {
+		useEpisodes(1.0F);
+		load({storeBrooder()});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID low = colonist(0.0F, {0.0F, 5.0F});
+		const glm::vec2 storeAt{40.0F, 5.0F};
+		berryStore(storeAt, 2, {hungry, low});
+		hungerAt(hungry, 15.0F);
+		hungerAt(low, 100.0F);
+		world->update(0.016F);
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		const uint64_t walkedFor = world->getComponent<Task>(hungry)->instanceId;
+
+		// He stands at the store, still walking, when the episode bumps him; the chain runner then has him arrive and
+		// begin the withdraw, an action that cannot be interrupted.
+		world->getComponent<Position>(hungry)->value = storeAt;
+		lookNow(low);
+		world->update(0.016F);
+		ASSERT_EQ(world->getComponent<Task>(hungry)->bumpedBy, low);
+		ASSERT_TRUE(world->getComponent<Action>(hungry)->isActive());
+		ASSERT_FALSE(world->getComponent<Action>(hungry)->interruptable);
+
+		world->update(0.016F);
+		EXPECT_NE(world->getComponent<Task>(hungry)->instanceId, walkedFor);
+		EXPECT_EQ(world->getComponent<Task>(hungry)->bumpedBy, kInvalidEntity) << "the decision acted on the bump";
+		world.reset();
+	}
+
+	// A share is taken back only when the bumpable shares cover what the source falls short by: a store emptied while the
+	// pick waited bumps nobody.
+	TEST_F(LowMoodTest, AShortfallTheBumpableSharesCannotCoverBumpsNobody) {
+		useEpisodes(1.0F);
+		load({storeBrooder()});
+		const EntityID eating = colonist(0.0F, {0.0F, 5.0F});
+		const EntityID hungry = colonist(80.0F, {10.0F, 0.0F});
+		const EntityID store = berryStore({40.0F, 5.0F}, 2, {eating, hungry});
+		hungerAt(eating, 40.0F);
+		hungerAt(hungry, 40.0F);
+		world->getComponent<Inventory>(eating)->addItem("Berry", 1);
+		world->update(0.016F);
+		ASSERT_TRUE(running(eating, "human/eat_from_pack"));
+		ASSERT_TRUE(running(hungry, "human/fetch_food"));
+		lookNow(eating);
+		world->update(0.016F);
+		ASSERT_NE(world->getComponent<LowMoodEpisode>(eating), nullptr) << "picked, held off by the meal";
+
+		world->getComponent<Inventory>(store)->removeItem("Berry", 2);
+		bool bumped = false;
+		for (int tick = 0; tick < 100 && world->getComponent<LowMoodEpisode>(eating) != nullptr && !running(eating, "test/brood_by_store"); ++tick) {
+			world->update(0.1F);
+			bumped = bumped || world->getComponent<Task>(hungry)->bumpedBy != kInvalidEntity;
+		}
+		EXPECT_FALSE(bumped) << "one share cannot cover a store with none";
+		world.reset();
+	}
+
 	// A share of a source is taken back only as far as the source falls short: two hungry colonists each claim one of the
 	// two berries in a store, and the episode's one takes the later of the two claims, the lowest ranked, alone.
 	TEST_F(LowMoodTest, AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly) {

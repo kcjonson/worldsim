@@ -977,20 +977,28 @@ reached it after the pick, while a non-interruptable action held the episode off
 target is taken, and the bumper's chain finds it so on arrival, as any chain does. From a source, only the shortfall:
 what the source holds (`takeableUnits`) falls short of every claim on it, the bumper's included, by some units, and the
 bumpable holders are bumped from the lowest-ranked, latest up, as many as their shares take to cover those units; a
-holder whose share still fits keeps it. A source whose count the world does not hold (a remembered pile that is gone),
-or whose bumpable shares cannot cover the shortfall, is taken from every bumpable holder, since the reading counted
-none of their shares as taken.
+holder whose share still fits keeps it, and a holder is bumped whole, so one who could have kept part of his share
+starts again at his decision and takes what is left. A shortfall the bumpable shares cannot cover (the count fell since
+the reading, as on a later leg or a pick an action held off) bumps nobody, since stripping them all would leave the
+bumper short as well. A source whose count the world does not hold (a remembered pile that is gone) is taken from
+every bumpable holder, as the reading counts none of their shares as taken and reads it at the size wanted; while a
+holder it may not bump claims it, the reading leaves the bumper nothing, and the bump takes from nobody.
 
 **The bumped colonist** (`bumpHolder`). His claims on the target leave his task and the index at once, so whoever
 reads the claims next reads the target as the bumper's. The rest of his task stays, the goods it carries toward a goal
 still claimed, so nobody plans a second delivery of them; it is marked with the bumper (`Task::bumpedBy`), and a
 decision is asked for him at once (`requestDecision`): in the same update when he comes later in view order, at the
-next when he has already decided in it. That decision never keeps the bumped task and no rule holds it against a
-lower rung, so the switch path ends it exactly as an interruption by his own higher rung would: what needs his hands
-is stowed or dropped (`handleChainInterruption`), a suspended record is made, kept, or abandoned by the record rules,
-a carried packaged item is set down, and the cargo is settled ([Cargo whose delivery
-ends](#cargo-whose-delivery-ends)). Until then his chain runs on, and a walk that reaches the target finds it taken
-and asks its query again or ends, as any chain does. An order he was carrying out ends, as one a higher rung takes
+next when he has already decided in it. That decision ends the bumped task on every path, and the switch path ends
+it as an interruption by his own higher rung would: what needs his hands is stowed or dropped
+(`handleChainInterruption`), a suspended record is made, kept, or abandoned by the record rules, a carried packaged
+item is set down, and the cargo is settled ([Cargo whose delivery ends](#cargo-whose-delivery-ends)). No rule keeps it:
+not the rule that keeps a running chain no option names, not the armful guard (a bumped colonist carrying a two-hand
+armful its root still wants, whom the guard would hold on his leg, carries it in instead, which needs no free hands,
+and with no carry-in offered he takes his pick as any interruption), and not an action that cannot be interrupted (he
+was walking when bumped, so an action he is in began after, on a target no longer his, and it goes with the task).
+`Task::bumpedBy` goes with the task, so every decision acts on it once. Until that decision his chain runs on: a walk
+that reaches the target finds it taken and asks its query again or ends, as any chain does, and one that finds enough
+left for him (a source bumped whole) is ended by the decision. An order he was carrying out ends, as one a higher rung takes
 over does (an order is never resumed). Nothing else about him changes.
 
 **Determinism.** A bump draws from no generator. Who bumps follows the decision order, and whom a source share is
@@ -1365,7 +1373,9 @@ the goal-system suites. Check for an existing test of the same path before addin
   first's claim and a critical need's; a holder at work on the target not bumped, set there and having walked there;
   a use a holder at work keeps bumping nobody; a later leg's query taking a target as a selection does; a source
   share taken back from the lowest-ranked, latest holder alone, and a source of unknown count from every bumpable
-  holder.
+  holder; a shortfall the bumpable shares cannot cover bumping nobody; a holder bumped from a store still holding some
+  for him starting again at his decision; an action begun after the bump not keeping the task. In
+  `ChainClaims.test.cpp`, a bumped cut carrying its two-hand armful in rather than holding its leg.
 
 The design's rules for the rungs the ladder does not mark have no tests: critical hunger bumping a storage hauler, a
 critical need bumping a mood episode, and two critically hungry colonists never bumping each other. The tests for

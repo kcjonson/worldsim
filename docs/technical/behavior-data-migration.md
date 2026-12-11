@@ -1569,8 +1569,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
         `AHolderWhoReachedTheTargetByWalkingIsNotBumped`, `ALaterLegOfABumpingChainBumpsAsItsSelectionDoes`,
         `ASourceOfUnknownCountIsTakenFromEveryBumpableHolder`,
         `TwoEpisodesInOneUpdateBumpOnceAndPassOverTheSameAndAHigherRung`, `AHolderAtWorkOnTheTargetIsNotBumped`,
-        `AUseAHolderItMayNotBumpStillHoldsBumpsNobody`, `AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly`)
-        and the ladder's `bumps` in `WorkConfig.test.cpp`. The rule is [Task claims, Bumping](./task-claims.md#bumping).
+        `AUseAHolderItMayNotBumpStillHoldsBumpsNobody`, `AShareOfASourceIsBumpedFromTheLowestRankedLatestHolderOnly`,
+        `AShortfallTheBumpableSharesCannotCoverBumpsNobody`, `AHolderBumpedFromAStoreStillHoldingSomeStartsAgainAtHisDecision`,
+        `AnActionBegunAfterTheBumpDoesNotKeepTheBumpedTask`), `ArmfulBetweenCutsTest.ABumpedCutCarriesItsArmfulInRatherThanHoldTheLeg`,
+        and the ladder's `bumps` in `WorkConfig.test.cpp`. A bumped task ends at its colonist's next decision on every
+        path; a bumped colonist with a two-hand armful its root wants carries it in. The rule is [Task claims, Bumping](./task-claims.md#bumping).
         Stage 3 is unblocked; what a bumped colonist is told waits on question 17 (c).
         3. The shipped behaviors and what the player sees (behavior change), each with its duration and cooldown from
            Mood's tables (question 31). (a) The five real ones: Hold it together, Oversleep, Spread gloom, Binge eat, Skip
