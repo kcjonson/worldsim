@@ -100,8 +100,13 @@ namespace {
 
 		void hover(glm::vec2 meters) {
 			const glm::vec2 screen = seen.screenOf(meters);
+			hovered = screen;
 			placement->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
 		}
+
+		bool release() { return placement->handleRelease(hovered.x, hovered.y, kViewportWidth, kViewportHeight, false); }
+
+		glm::vec2 hovered{0.0F, 0.0F};
 
 		world_sim::testing::SeenWorld seen;
 		ecs::EmptyPlacement			  emptyPlacement;
@@ -129,10 +134,10 @@ TEST_F(PlacementVisibilityTest, FootprintHalfOnUnseenGroundIsInvalid) {
 
 TEST_F(PlacementVisibilityTest, ClickRefusesOnUnseenGroundAndPlacesOnSeenGround) {
 	hover(kUnseenPoint);
-	EXPECT_FALSE(placement->handleRelease());
+	EXPECT_FALSE(release());
 	EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
 	hover(kSeenPoint);
-	EXPECT_TRUE(placement->handleRelease());
+	EXPECT_TRUE(release());
 }
 
 // The dev verbs skip the explored rule: furniture is spawned on meshed, unseen, buildable ground the ghost refuses.
@@ -153,7 +158,7 @@ TEST_F(PlacementVisibilityTest, RevealTurnsTheRuleOff) {
 	seen.visibility.setRevealed(true);
 	hover(kUnseenPoint);
 	EXPECT_TRUE(placement->ghostValid());
-	EXPECT_TRUE(placement->handleRelease());
+	EXPECT_TRUE(release());
 }
 
 namespace {
@@ -183,8 +188,13 @@ namespace {
 
 		void hover(glm::vec2 meters) {
 			const glm::vec2 screen = seen.screenOf(meters);
+			hovered = screen;
 			placement->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
 		}
+
+		bool release() { return placement->handleRelease(hovered.x, hovered.y, kViewportWidth, kViewportHeight, false); }
+
+		glm::vec2 hovered{0.0F, 0.0F};
 
 		world_sim::testing::SeenWorld seen;
 		ecs::EmptyPlacement			  emptyPlacement;
@@ -201,7 +211,7 @@ TEST_F(PlacementFordTest, TargetInTheCreekIsRefusedAndBesideItIsPlaced) {
 
 	hover(inCreek);
 	EXPECT_FALSE(placement->ghostValid());
-	EXPECT_FALSE(placement->handleRelease());
+	EXPECT_FALSE(release());
 	EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
 
 	// The centre is on the bank, the footprint reaches into the creek.
@@ -213,7 +223,7 @@ TEST_F(PlacementFordTest, TargetInTheCreekIsRefusedAndBesideItIsPlaced) {
 	const glm::vec2 onTheBank{10.0F, kCreekY + 2.0F};
 	hover(onTheBank);
 	EXPECT_TRUE(placement->ghostValid());
-	EXPECT_TRUE(placement->handleRelease());
+	EXPECT_TRUE(release());
 }
 
 // Moving an installed item re-packages it and picks its new spot with the same tool: a spot in the
@@ -227,12 +237,12 @@ TEST_F(PlacementFordTest, MovingAnInstalledItemIntoTheCreekIsRefused) {
 
 	hover({10.0F, kCreekY});
 	EXPECT_FALSE(placement->ghostValid());
-	EXPECT_FALSE(placement->handleRelease());
+	EXPECT_FALSE(release());
 	EXPECT_FALSE(seen.world.getComponent<ecs::Packaged>(item)->targetPosition.has_value());
 
 	const glm::vec2 onTheBank{10.0F, kCreekY + 2.0F};
 	hover(onTheBank);
-	ASSERT_TRUE(placement->handleRelease());
+	ASSERT_TRUE(release());
 	const std::optional<glm::vec2> target = seen.world.getComponent<ecs::Packaged>(item)->targetPosition;
 	ASSERT_TRUE(target.has_value());
 	EXPECT_LT(glm::distance(*target, onTheBank), 0.01F);
@@ -328,7 +338,7 @@ TEST_F(PlacementFordTest, TurnKeysTurnTheItemAndItIsPlacedAtThatTurn) {
 	EXPECT_TRUE(placement->handleTurnKey(-1, true));
 	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(29.0));
 	ASSERT_TRUE(placement->ghostValid());
-	ASSERT_TRUE(placement->handleRelease());
+	ASSERT_TRUE(release());
 
 	const ecs::Rotation* rotation = placedRotation(seen.world, "TestPartsBox");
 	ASSERT_NE(rotation, nullptr);
@@ -408,7 +418,7 @@ TEST_F(PlacementFordTest, AGhostOverAnotherItemIsRefusedWithItsReason) {
 	hover({boxAt.x + 0.3F, boxAt.y});
 	EXPECT_FALSE(placement->ghostValid());
 	EXPECT_EQ(placement->ghostRefusal(), construction::PlacementRefusal::OverlapsItem);
-	EXPECT_FALSE(placement->handleRelease());
+	EXPECT_FALSE(release());
 
 	const Foundation::Vec2 squareAt{boxAt.x - 4.0F, boxAt.y};
 	placement->spawnEntity("TestPartsBox", squareAt, 0);
@@ -546,7 +556,8 @@ TEST_F(PlacementFordTest, AFlushSlideOntoRefusedGroundIsNotTaken) {
 	assets::ConstructionRegistry::Get().clear();
 }
 
-// Press fixes the position; past the click distance the front follows the pointer, snapped to the step; release places.
+// Press fixes the position; past the click distance the front follows the pointer, snapped to the step; a release after
+// the turn began places nothing and a click places.
 TEST_F(PlacementFordTest, PressAndDragTurnsTheFrontToThePointer) {
 	loadTestPartsBox();
 	placement->cancel();
@@ -564,10 +575,41 @@ TEST_F(PlacementFordTest, PressAndDragTurnsTheFrontToThePointer) {
 	placement->handleMouseMove(rightAndALittleDown.x, rightAndALittleDown.y, kViewportWidth, kViewportHeight, true);
 	EXPECT_NE(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(270.0)) << "Alt: the raw direction";
 
-	ASSERT_TRUE(placement->handleRelease());
+	const uint32_t rawTurn = placement->ghostTurnQuanta();
+	EXPECT_FALSE(placement->handleRelease(rightAndALittleDown.x, rightAndALittleDown.y, kViewportWidth, kViewportHeight, true)) << "the release of a turning drag places nothing";
+	EXPECT_TRUE(placement->isActive());
+	EXPECT_EQ(placement->ghostTurnQuanta(), rawTurn) << "the turn stays";
+	EXPECT_EQ(placedRotation(seen.world, "TestPartsBox"), nullptr);
+
+	// Back in ordinary placement the ghost follows the pointer at that turn, and a plain click places it there.
+	const glm::vec2 elsewhere = seen.screenOf(pivot + glm::vec2{0.0F, 3.0F});
+	placement->handleMouseMove(elsewhere.x, elsewhere.y, kViewportWidth, kViewportHeight, false);
+	EXPECT_EQ(placement->ghostTurnQuanta(), rawTurn);
+	ASSERT_TRUE(placement->handlePress(elsewhere.x, elsewhere.y, kViewportWidth, kViewportHeight));
+	placement->handleMouseMove(elsewhere.x + 2.0F, elsewhere.y, kViewportWidth, kViewportHeight, false);
+	ASSERT_TRUE(placement->handleRelease(elsewhere.x + 2.0F, elsewhere.y, kViewportWidth, kViewportHeight, false)) << "a click places";
 	const ecs::Rotation* rotation = placedRotation(seen.world, "TestPartsBox");
 	ASSERT_NE(rotation, nullptr);
 	EXPECT_NEAR(static_cast<double>(assets::turnQuantaFromRadians(rotation->radians)) / 100.0, 275.7, 0.1);
+}
+
+// A release carries its own position: no move call between the press and the release is needed to see the turn.
+TEST_F(PlacementFordTest, ReleaseWithoutAMoveSeesTheClickOrTheTurn) {
+	loadTestPartsBox();
+	placement->cancel();
+	placement->selectBuildItem("TestPartsBox");
+	const glm::vec2 pivot{10.0F, kCreekY + 3.0F};
+	const glm::vec2 pressAt = seen.screenOf(pivot);
+	ASSERT_TRUE(placement->handlePress(pressAt.x, pressAt.y, kViewportWidth, kViewportHeight));
+	EXPECT_TRUE(placement->handleRelease(pressAt.x, pressAt.y, kViewportWidth, kViewportHeight, false)) << "a click places";
+
+	placement->cancel();
+	placement->selectBuildItem("TestPartsBox");
+	ASSERT_TRUE(placement->handlePress(pressAt.x, pressAt.y, kViewportWidth, kViewportHeight));
+	const glm::vec2 farAway = seen.screenOf(pivot + glm::vec2{2.0F, 0.0F});
+	EXPECT_FALSE(placement->handleRelease(farAway.x, farAway.y, kViewportWidth, kViewportHeight, false)) << "a drag released far away places nothing";
+	EXPECT_TRUE(placement->isActive());
+	EXPECT_EQ(placement->ghostTurnQuanta(), assets::turnQuantaFromDegrees(270.0)) << "the turn stays";
 }
 
 // Relocation starts from the item's own turn, and the turn given goes onto the crate's target.
@@ -583,7 +625,7 @@ TEST_F(PlacementFordTest, MovingATurnedItemStartsAtItsTurnAndCarriesTheNewOne) {
 
 	hover({10.0F, kCreekY + 3.0F});
 	EXPECT_TRUE(placement->handleTurnKey(1, false));
-	ASSERT_TRUE(placement->handleRelease());
+	ASSERT_TRUE(release());
 	const ecs::Packaged* packaged = seen.world.getComponent<ecs::Packaged>(item);
 	ASSERT_TRUE(packaged->targetPosition.has_value());
 	ASSERT_TRUE(packaged->targetRotation.has_value()) << "set with the position";
@@ -755,8 +797,13 @@ namespace {
 
 		void hover(glm::vec2 meters) {
 			const glm::vec2 screen = seen.screenOf(meters);
+			hovered = screen;
 			placement->handleMouseMove(screen.x, screen.y, kViewportWidth, kViewportHeight, false);
 		}
+
+		bool release() { return placement->handleRelease(hovered.x, hovered.y, kViewportWidth, kViewportHeight, false); }
+
+		glm::vec2 hovered{0.0F, 0.0F};
 
 		world_sim::testing::SeenWorld				seen;
 		ecs::EmptyPlacement							emptyPlacement;
@@ -774,12 +821,12 @@ TEST_F(PlacementUnbuiltSiteTest, TargetInsideTheSiteIsRefusedAndOutsideItIsPlace
 	ASSERT_TRUE(navigation->isAreaBuildableNow({inside})) << "bare ground: only the site rules it out";
 	hover(inside);
 	EXPECT_FALSE(placement->ghostValid());
-	EXPECT_FALSE(placement->handleRelease());
+	EXPECT_FALSE(release());
 	EXPECT_EQ(placement->state(), world_sim::PlacementState::Placing);
 
 	hover({4.0F, 17.0F});
 	EXPECT_TRUE(placement->ghostValid());
-	EXPECT_TRUE(placement->handleRelease());
+	EXPECT_TRUE(release());
 }
 
 // The site is its polygon: the notch of the L is inside its bounding box and takes furniture.
