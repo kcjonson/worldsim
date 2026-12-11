@@ -1,5 +1,8 @@
 #include "EntityRenderer.h"
 
+#include <assets/ConstructionRegistry.h>
+#include <assets/ViewConfig.h>
+
 namespace worldview {
 
 	EntityRenderer::EntityRenderer(float pixelsPerMeter)
@@ -66,6 +69,18 @@ namespace worldview {
 		m_lastUprightTriangleCount = stats.uprightTriangles;
 		m_lastUprightOverlapSplits = stats.uprightOverlapSplits;
 		m_lastItemDrawCallCount = stats.itemDrawCalls;
+	}
+
+	void EntityRenderer::drawWallsFlat(const DrawWallsArgs& args) {
+		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
+		walls.sync({
+			.world = args.world,
+			.config = viewConfig.config(),
+			.viewRevision = viewConfig.revision(),
+			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
+			.look = args.look,
+		});
+		walls.draw({.camera = args.camera, .viewportWidth = args.viewportWidth, .viewportHeight = args.viewportHeight, .pixelsPerMeter = m_pixelsPerMeter});
 	}
 
 	// A worker bake arrives with each placement of a chunk, the first and every reload: the baked

@@ -59,7 +59,7 @@ namespace geometry {
 	[[nodiscard]] std::vector<Vec2i64> loopPoints(const std::vector<RegionEdge>& loop);
 
 	/// Each edge's taper (section 5.3): 0 for a seam; for a wall edge, the taper of the band whose face it lies
-	/// along (on the line of the band ring's face edge within 1 mm), its own segment's first, else of the band whose
+	/// along (on the line of the band ring's face edge within 2 mm), its own segment's first, else of the band whose
 	/// end it lies on, else (a junction's squared tip) the largest of the bands meeting at the junction. `taperMm` is
 	/// per segment.
 	[[nodiscard]] std::vector<std::vector<std::int64_t>> edgeTapersMm(
@@ -67,7 +67,7 @@ namespace geometry {
 		std::span<const std::int64_t> taperMm
 	);
 
-	/// A loop with each run of neighbouring edges that lie on one line (within 1 mm) and share a kind and a value of
+	/// A loop with each run of neighbouring edges that lie on one line (within 2 mm) and share a kind and a value of
 	/// `perEdge` joined into one edge, which keeps its first edge's segment. `perEdge` is cut the same way.
 	void joinCollinearEdges(std::vector<RegionEdge>& loop, std::vector<std::int64_t>& perEdge);
 

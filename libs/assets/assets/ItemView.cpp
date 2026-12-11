@@ -3,6 +3,7 @@
 #include "assets/DetailLevels.h"
 #include "assets/FaceTone.h"
 #include "assets/PointTurn.h"
+#include "assets/StrokeBands.h"
 
 #include <boolean/RingBoolean.h>
 #include <core/Vec2i64.h>
@@ -237,14 +238,8 @@ namespace assets {
 
 		/// A closed stroke round `ring`, built in screen space.
 		void appendClosedStroke(const std::vector<glm::vec2>& ring, Foundation::Color color, float width, WorkMesh& out) {
-			renderer::LoadedSVGShape shape;
-			shape.paths.emplace_back(ring, true);
-			shape.hasFill = false;
-			shape.hasStroke = true;
-			shape.strokeColor = color;
-			shape.strokeWidth = width;
 			renderer::TessellatedMesh mesh;
-			renderer::appendShapeMesh(shape, mesh);
+			assets::appendClosedStroke(ring, color, width, mesh);
 			out.append(mesh);
 		}
 

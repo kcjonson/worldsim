@@ -1,5 +1,7 @@
 #include "world/rendering/OpeningDrawing.h"
 
+#include "world/rendering/ColorShades.h"
+
 #include <glm/geometric.hpp>
 
 #include <algorithm>
@@ -15,15 +17,6 @@ namespace worldview {
 
 		Foundation::Color withAlpha(Foundation::Color color, float alpha) {
 			return {color.r, color.g, color.b, alpha};
-		}
-
-		Foundation::Color darken(Foundation::Color color, float factor) {
-			return {
-				std::clamp(color.r * factor, 0.0F, 1.0F),
-				std::clamp(color.g * factor, 0.0F, 1.0F),
-				std::clamp(color.b * factor, 0.0F, 1.0F),
-				color.a,
-			};
 		}
 
 		void appendQuad(const std::array<Foundation::Vec2, 4>& corners, Foundation::Color color, renderer::TessellatedMesh& mesh) {

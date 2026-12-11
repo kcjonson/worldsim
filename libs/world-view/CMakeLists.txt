@@ -22,6 +22,8 @@ add_library(world-view
     world/rendering/DrawnShadows.cpp
     world/rendering/SeenFeather.cpp
     world/rendering/VisibilityCoverRenderer.cpp
+    world/rendering/WallView.cpp
+    world/rendering/WallViews.cpp
     world/rendering/DynamicEntityRenderSystem.cpp
 )
 
@@ -128,5 +130,26 @@ if(BUILD_TESTING)
         # llvmpipe: 69 s there with half of them up (2026-11-10). Keep it at least 2.5x
         # the measured wall time.
         set_tests_properties(world-view-tests PROPERTIES TIMEOUT 300)
+    endif()
+
+    file(GLOB_RECURSE WORLD_VIEW_BENCHMARK_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/*.bench.cpp"
+    )
+    if(WORLD_VIEW_BENCHMARK_SOURCES)
+        find_package(benchmark CONFIG REQUIRED)
+        add_executable(world-view-benchmarks ${WORLD_VIEW_BENCHMARK_SOURCES})
+        target_link_libraries(world-view-benchmarks
+            PRIVATE
+                world-view
+                test-support
+                benchmark::benchmark
+                benchmark::benchmark_main
+        )
+        # MSVC: per-config defaults (/O2 in Release); forcing /O2 collides with
+        # Debug's /RTC1 (D8016).
+        if(NOT MSVC)
+            target_compile_options(world-view-benchmarks PRIVATE -O3)
+        endif()
+        worldsim_add_test(world-view-benchmarks world-view-benchmarks)
     endif()
 endif()
