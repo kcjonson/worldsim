@@ -10,6 +10,7 @@
 #include "../components/Attributes.h"
 #include "../components/LowMood.h"
 #include "../components/Mood.h"
+#include "../components/PlayerControlled.h"
 #include "../components/SourceReachMemo.h"
 #include "../components/Traits.h"
 #include "../components/Transform.h"
@@ -49,6 +50,32 @@ namespace ecs {
 			}
 		}
 		return std::clamp(points, -shift.most, shift.most);
+	}
+
+	float affinityBaseline(const World& world, EntityID entity, std::span<const assets::AffinityShift> shifts, const assets::EpisodeAffinity& tuning) {
+		float		baseline = tuning.start;
+		const auto* attributes = world.getComponent<Attributes>(entity);
+		const auto* traits = world.getComponent<Traits>(entity);
+		for (const assets::AffinityShift& shift : shifts) {
+			if (!shift.trait.empty()) {
+				if (traits != nullptr && std::ranges::find(traits->ids, shift.trait) != traits->ids.end()) {
+					baseline += tuning.traitShift;
+				}
+				continue;
+			}
+			const auto field = std::ranges::find(kAttributeFields, std::string_view(shift.attribute), &AttributeField::id);
+			if (attributes != nullptr && field != kAttributeFields.end()) {
+				// None at `from` and on its far side, all of `add` at `to` and beyond.
+				const float along = ((*attributes).*(field->value) - shift.from) / (shift.to - shift.from);
+				baseline += shift.add * std::clamp(along, 0.0F, 1.0F);
+			}
+		}
+		// The shifts add, and together lift a baseline no higher than the tuning holds it.
+		return std::min(baseline, tuning.baselineMost);
+	}
+
+	float affinityOf(const World& world, EntityID entity, std::span<const assets::AffinityShift> shifts, float learned, const assets::EpisodeAffinity& tuning) {
+		return std::clamp(affinityBaseline(world, entity, shifts, tuning) + learned, 0.0F, tuning.most);
 	}
 
 	double episodeChance(const assets::EpisodeRoll& roll, float mood, float shift) {
@@ -194,7 +221,7 @@ namespace ecs {
 		return queryWorld;
 	}
 
-	void AIDecisionSystem::rollLowMood(EntityID entity, const Position& position, const Memory& memory, Task& task, double now, bool controlled) {
+	void AIDecisionSystem::rollLowMood(EntityID entity, const Position& position, const Memory& memory, Task& task, double now) {
 		// Between looks this comparison is all the roll costs him.
 		auto* tendencies = world->getComponent<MoodTendencies>(entity);
 		if (tendencies != nullptr && now - tendencies->lookedAt < kSimulationSecondsPerGameHour) {
@@ -215,21 +242,8 @@ namespace ecs {
 		}
 		const assets::MoodEpisodes& episodes = config.episodes();
 		if (tendencies == nullptr) {
-			// Each affinity starts where the tuning says, nudged by the behavior's own rows that hold for him now.
-			MoodTendencies				started;
-			const queries::QueryRequest asker = askerOf(entity, position, memory);
-			EpisodeQueries				engine(*this, asker, now);
-			for (const CreatureChains::LowMoodBehavior& behavior : creature->lowMood) {
-				float affinity = episodes.affinity.start;
-				const std::vector<assets::AffinityRow>& rows = library->behaviors[behavior.behavior.index].lowMood->affinities;
-				for (std::size_t row = 0; row < rows.size(); ++row) {
-					const std::optional<uint32_t> condition = rowConditions->ofLowMoodAffinity(behavior.behavior.index, row);
-					if (condition.has_value() && rowConditions->holds(*condition, {.world = *world, .colonist = entity, .queries = &engine})) {
-						affinity += rows[row].add;
-					}
-				}
-				started.affinities.push_back({.behavior = behavior.behavior, .affinity = std::clamp(affinity, 0.0F, episodes.affinity.most)});
-			}
+			// He has learned nothing yet: each affinity is his baseline.
+			MoodTendencies started;
 			started.lastAtOrAbove.fill(now);
 			const double firstHourIn = std::uniform_real_distribution<double>(0.0, kSimulationSecondsPerGameHour)(m_rollRng);
 			started.lookedAt = now - kSimulationSecondsPerGameHour + firstHourIn;
@@ -241,17 +255,16 @@ namespace ecs {
 		for (std::size_t level = 0; level < kMoodLevels && static_cast<float>(level) <= mood->value; ++level) {
 			tendencies->lastAtOrAbove[level] = now;
 		}
-		// The behavior he last picked holds its affinity; every other drifts back toward the start.
+		// The behavior he last picked holds its affinity; every other drifts back toward his baseline, so what he learned
+		// fades and his attributes and traits stay.
 		const float drift = episodes.affinity.driftPerGameHour * static_cast<float>(sinceLook / kSimulationSecondsPerGameHour);
 		for (BehaviorAffinity& held : tendencies->affinities) {
 			if (held.behavior == tendencies->lastPicked) {
 				continue;
 			}
-			held.affinity = held.affinity > episodes.affinity.start ? std::max(held.affinity - drift, episodes.affinity.start)
-																	: std::min(held.affinity + drift, episodes.affinity.start);
+			held.learned = std::max(held.learned - drift, 0.0F);
 		}
-		// Under the player's direct control his mood is still recorded, and nothing is rolled.
-		if (controlled || world->hasComponent<LowMoodEpisode>(entity) || now < tendencies->cooldownEndsAt) {
+		if (world->hasComponent<LowMoodEpisode>(entity) || now < tendencies->cooldownEndsAt) {
 			return;
 		}
 		const double chance = episodeChance(episodes.roll, mood->value, episodeShift(*world, entity, episodes.shift));
@@ -264,20 +277,34 @@ namespace ecs {
 		if (!picked.has_value()) {
 			return;
 		}
-		// The picked behavior grows on him, and a run of the same behavior counts on whatever rolls missed between.
-		for (BehaviorAffinity& held : tendencies->affinities) {
-			if (held.behavior == *picked) {
-				held.affinity = std::min(held.affinity + episodes.affinity.rise, episodes.affinity.most);
-			}
+		// The picked behavior grows on him, to the cap in all, and a run of the same behavior counts on whatever rolls
+		// missed between.
+		const std::vector<assets::AffinityShift>& shifts = library->behaviors[picked->index].lowMood->affinities;
+		auto learned = std::ranges::find(tendencies->affinities, *picked, &BehaviorAffinity::behavior);
+		if (learned == tendencies->affinities.end()) {
+			learned = tendencies->affinities.insert(learned, BehaviorAffinity{.behavior = *picked});
 		}
+		const float room = episodes.affinity.most - affinityBaseline(*world, entity, shifts, episodes.affinity);
+		learned->learned = std::min(learned->learned + episodes.affinity.rise, room);
 		tendencies->inARow = tendencies->lastPicked == *picked ? tendencies->inARow + 1 : 1;
 		tendencies->lastPicked = *picked;
-		world->addComponent<LowMoodEpisode>(entity, LowMoodEpisode{.behavior = *picked, .target = drawn, .pickedAt = now});
+		// An episode takes him from the player, by the release the player's own uses, before it is held.
+		const bool takenFromControl = world->hasComponent<PlayerControlled>(entity);
+		if (takenFromControl) {
+			releaseControl(entity);
+		}
+		world->addComponent<LowMoodEpisode>(
+			entity,
+			LowMoodEpisode{.behavior = *picked, .target = drawn, .pickedAt = now, .cooldownHours = library->behaviors[picked->index].lowMood->cooldownHours}
+		);
 		requestDecision(task);
 		LOG_INFO(
 			Engine, "[AI] Entity %llu: episode %s begins at mood %.0f", static_cast<unsigned long long>(entity),
 			library->behaviors[picked->index].id.c_str(), mood->value
 		);
+		if (takenFromControl && onControlTaken) {
+			onControlTaken(entity);
+		}
 	}
 
 	std::optional<assets::EntryHandle<assets::BehaviorEntry>> AIDecisionSystem::pickLowMood(
@@ -288,6 +315,7 @@ namespace ecs {
 		ensureClaimIndex();
 		evaluator->beginDecision();
 		const auto*					tendencies = world->getComponent<MoodTendencies>(entity);
+		const assets::EpisodeAffinity& tuning = assets::MoodConfig::Get().episodes().affinity;
 		const queries::QueryRequest asker = askerOf(entity, position, memory);
 		EpisodeQueries				engine(*this, asker, now);
 		// What a behavior's target was drawn with, which the engine reads its facts by while the behavior's rows are asked.
@@ -310,8 +338,9 @@ namespace ecs {
 				candidate.target = chainTargetOf(*result.target());
 				engine.drew(drawnBy, *result.target());
 			}
-			const BehaviorAffinity* affinity = tendencies != nullptr ? tendencies->affinityFor(behavior.behavior) : nullptr;
-			double					weight = entry.base * rampAt(entry, mood) * (affinity != nullptr ? affinity->affinity : 1.0F);
+			const BehaviorAffinity* learned = tendencies != nullptr ? tendencies->affinityFor(behavior.behavior) : nullptr;
+			const float				affinity = affinityOf(*world, entity, entry.affinities, learned != nullptr ? learned->learned : 0.0F, tuning);
+			double					weight = entry.base * rampAt(entry, mood) * affinity;
 			const conditions::ConditionContext asked{
 				.world = *world, .colonist = entity, .target = candidate.target.entity, .targetDrawn = entry.target.has_value(), .queries = &engine
 			};
@@ -374,22 +403,30 @@ namespace ecs {
 		if (!held->started && runs) {
 			markEpisodeStarted(decision.entity);
 		}
-		// An action that cannot be interrupted holds a pick off, and may last hours (a sleep) while orders and direct control
-		// are refused, so a pick waits for one only so long.
-		const assets::LowMoodEntry& entry = *behavior.lowMood;
-		const double				waitLimit = assets::MoodConfig::Get().episodes().startWithinGameHours * kSimulationSecondsPerGameHour;
-		if (!held->started && decision.now - held->pickedAt > waitLimit) {
-			endEpisode(decision.entity, "it did not start in time");
+		// A walk with no way to its end is over at the decision its failure asks for: nothing of the act was done.
+		if (runs && task.navState == NavState::CantFindWayTo) {
+			endEpisode(decision.entity, "its walk found no way");
 			return;
 		}
-		// The behavior's own ends bound it once it has begun, and a run that reaches one ran its course, so it gives its relief.
-		if (held->started && entry.endsHours.has_value() && decision.now - held->startedAt >= *entry.endsHours * kSimulationSecondsPerGameHour) {
+		// Orders and direct control are refused while it is held, and its own ends count from the act, so whatever keeps the
+		// act from beginning (an action that cannot be interrupted, a sleep, a walk that neither arrives nor fails) is
+		// waited on only so long.
+		const assets::LowMoodEntry& entry = *behavior.lowMood;
+		const double				waitLimit = assets::MoodConfig::Get().episodes().startWithinGameHours * kSimulationSecondsPerGameHour;
+		if (!held->actStartedAt.has_value() && decision.now - held->pickedAt > waitLimit) {
+			endEpisode(decision.entity, "its act did not begin in time");
+			return;
+		}
+		// The behavior's own ends bound it once its act has begun, never the walk to it, and a run that reaches one ran its
+		// course, so it gives its relief.
+		const bool acting = held->actStartedAt.has_value();
+		if (acting && entry.endsHours.has_value() && decision.now - *held->actStartedAt >= *entry.endsHours * kSimulationSecondsPerGameHour) {
 			endEpisode(decision.entity, "its hours are up", true);
 			return;
 		}
 		// An end is asked of him alone (its rows name no target), and at most once a game minute: a count_of or observed in it
 		// costs what it costs once a minute, not at every decision.
-		if (held->started && !entry.endsWhen.empty() && decision.now - held->endsAskedAt >= kOneGameMinute) {
+		if (acting && !entry.endsWhen.empty() && decision.now - held->endsAskedAt >= kOneGameMinute) {
 			held->endsAskedAt = decision.now;
 			const queries::QueryRequest asker = askerOf(decision.entity, decision.position, decision.memory);
 			EpisodeQueries				engine(*this, asker, decision.now);
@@ -430,12 +467,9 @@ namespace ecs {
 
 	void AIDecisionSystem::markEpisodeStarted(EntityID colonist) {
 		auto* held = world->getComponent<LowMoodEpisode>(colonist);
-		if (held == nullptr) {
-			return;
+		if (held != nullptr) {
+			held->started = true;
 		}
-		const auto* time = world->tryGetSystem<TimeSystem>();
-		held->started = true;
-		held->startedAt = time != nullptr ? time->simulationSeconds() : 0.0;
 	}
 
 	const std::string* AIDecisionSystem::lowMoodLabelOf(const Task& task) const {
@@ -463,8 +497,9 @@ namespace ecs {
 		const assets::MoodEpisodes& episodes = assets::MoodConfig::Get().episodes();
 		const auto*					time = world->tryGetSystem<TimeSystem>();
 		const double				now = time != nullptr ? time->simulationSeconds() : 0.0;
+		// Each behavior rests him for as long as its own kind of episode calls for, however it ended.
 		if (auto* tendencies = world->getComponent<MoodTendencies>(colonist)) {
-			tendencies->cooldownEndsAt = now + (episodes.cooldownGameHours * kSimulationSecondsPerGameHour);
+			tendencies->cooldownEndsAt = now + (static_cast<double>(ended.cooldownHours) * kSimulationSecondsPerGameHour);
 		}
 		// Relief comes from a run that ran its course (its chain to its end, or one of its own ends), never an interruption,
 		// and any relief ends the stack holding it together builds.

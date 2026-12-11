@@ -190,13 +190,13 @@ TEST_F(WorkConfigTest, MoodConfig_ShippedValuesArePinned) {
 	EXPECT_FLOAT_EQ(config.needPenaltyCurve().penaltyAtWarning, 0.3F);
 	ASSERT_EQ(config.bands().size(), 4U);
 	EXPECT_FLOAT_EQ(config.bands().front().from, 55.0F);
-	// The design's roll curve, relief table, and affinity, with the plan's cooldown, drift, and slide of the curve.
+	// The design's roll curve, relief table, and affinity, with the plan's drift and the owner's slide of the curve and
+	// baseline shifts.
 	const MoodEpisodes& episodes = config.episodes();
 	EXPECT_FLOAT_EQ(episodes.roll.below, 45.0F);
 	EXPECT_FLOAT_EQ(episodes.roll.span, 40.0F);
 	EXPECT_FLOAT_EQ(episodes.roll.exponent, 2.0F);
 	EXPECT_FLOAT_EQ(episodes.roll.maxChance, 0.3F);
-	EXPECT_FLOAT_EQ(episodes.cooldownGameHours, 4.0F);
 	EXPECT_FLOAT_EQ(episodes.shift.most, 10.0F);
 	ASSERT_EQ(episodes.shift.attributes.size(), 1U);
 	EXPECT_EQ(episodes.shift.attributes[0].attribute, "sanity");
@@ -217,6 +217,8 @@ TEST_F(WorkConfigTest, MoodConfig_ShippedValuesArePinned) {
 	EXPECT_FLOAT_EQ(episodes.affinity.rise, 0.15F);
 	EXPECT_FLOAT_EQ(episodes.affinity.most, 3.0F);
 	EXPECT_FLOAT_EQ(episodes.affinity.driftPerGameHour, 0.01F);
+	EXPECT_FLOAT_EQ(episodes.affinity.traitShift, 0.5F);
+	EXPECT_FLOAT_EQ(episodes.affinity.baselineMost, 1.5F);
 	EXPECT_EQ(episodes.refusalText, "Needs a moment before taking orders");
 }
 
@@ -237,9 +239,10 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 		return problems;
 	};
 	const std::string roll = "<Roll below=\"45\" span=\"40\" exponent=\"2\" maxChance=\"0.3\"/>";
-	const std::string rest = "<Cooldown gameHours=\"4\"/><Start withinGameHours=\"1\"/><Shift most=\"10\"/><Relief ends=\"bottled_up\"><Small mood=\"3\" gameHours=\"6\"/>"
+	const std::string rest = "<Start withinGameHours=\"1\"/><Shift most=\"10\"/><Relief ends=\"bottled_up\"><Small mood=\"3\" gameHours=\"6\"/>"
 							 "<Medium mood=\"8\" gameHours=\"12\"/><Large mood=\"15\" gameHours=\"24\"/></Relief>"
-							 "<Affinity start=\"1\" rise=\"0.15\" most=\"3\" driftPerGameHour=\"0.01\"/><Refusal text=\"Not now\"/>";
+							 "<Affinity start=\"1\" rise=\"0.15\" most=\"3\" driftPerGameHour=\"0.01\" traitShift=\"0.5\" baselineMost=\"1.5\"/>"
+							 "<Refusal text=\"Not now\"/>";
 	EXPECT_EQ(problemsFor(""), std::vector<std::string>{"<Mood> has 0 <Episodes>; it takes exactly one"});
 	EXPECT_EQ(problemsFor("<Episodes>" + rest + "</Episodes>"), std::vector<std::string>{"<Episodes> has 0 <Roll>; it takes exactly one"});
 	EXPECT_EQ(
@@ -252,15 +255,15 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 		problemsFor("<Episodes>" + roll + rest + "<Moods/></Episodes>"), std::vector<std::string>{"<Episodes>: unknown element <Moods>"}
 	);
 	EXPECT_EQ(
-		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"-1\"/>" + rest.substr(rest.find("<Start")) + "</Episodes>"),
-		std::vector<std::string>{"<Cooldown> gameHours must be 0 or more, got \"-1\""}
-	);
+		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"4\"/>" + rest + "</Episodes>"),
+		std::vector<std::string>{"<Episodes>: unknown element <Cooldown>"}
+	) << "the cooldown is each behavior's own";
 	EXPECT_EQ(
-		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"4\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
+		problemsFor("<Episodes>" + roll + rest.substr(rest.find("<Shift")) + "</Episodes>"),
 		std::vector<std::string>{"<Episodes> has 0 <Start>; it takes exactly one"}
 	) << "the most a picked episode waits to start";
 	EXPECT_EQ(
-		problemsFor("<Episodes>" + roll + "<Cooldown gameHours=\"4\"/><Start withinGameHours=\"0\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
+		problemsFor("<Episodes>" + roll + "<Start withinGameHours=\"0\"/>" + rest.substr(rest.find("<Shift")) + "</Episodes>"),
 		std::vector<std::string>{"<Start> withinGameHours must be above 0, got \"0\""}
 	) << "none would end every pick an action holds off";
 	const auto replaced = [&rest](const std::string& from, const std::string& to) {
@@ -285,6 +288,15 @@ TEST_F(WorkConfigTest, MoodConfig_EpisodeMistakesNameTheElementAndAttribute) {
 	EXPECT_EQ(
 		problemsFor("<Episodes>" + roll + replaced("<Relief ends=\"bottled_up\">", "<Relief>") + "</Episodes>"),
 		std::vector<std::string>{"<Relief> ends is missing"}
+	);
+	// A baseline lies between the start and the cap on the whole affinity.
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + replaced("baselineMost=\"1.5\"", "baselineMost=\"0.5\"") + "</Episodes>"),
+		std::vector<std::string>{"<Affinity> baselineMost must be at least start, got \"0.5\""}
+	);
+	EXPECT_EQ(
+		problemsFor("<Episodes>" + roll + replaced("baselineMost=\"1.5\"", "baselineMost=\"4\"") + "</Episodes>"),
+		std::vector<std::string>{"<Affinity> most must be at least baselineMost, got \"3\""}
 	);
 }
 

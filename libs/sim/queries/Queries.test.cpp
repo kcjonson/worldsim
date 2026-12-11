@@ -1964,7 +1964,7 @@ namespace queries::test {
 		/// target when `targeted`.
 		[[nodiscard]] std::string lowMoodBehavior(const std::string& rows, bool targeted) {
 			const std::string target = targeted ? R"(<target query="someone"/>)" : "";
-			return R"(<lowMood rampStart="40" rampFull="30" base="6">)" + target + rows +
+			return R"(<lowMood rampStart="40" rampFull="30" base="6" cooldownHours="4">)" + target + rows +
 				   R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="someone" pick="weighted"><from kind="colonist"/><exclude fact="distance" above="5"/></query>
 				<chain id="sulk"><leave_colony/></chain>)";
@@ -2006,8 +2006,8 @@ namespace queries::test {
 	}
 
 	// A low-mood row that cannot be read is a load error naming the file, the behavior, and the row: one that does not
-	// parse, one naming target in a behavior that draws none, an affinity row naming target at all, and a per that is
-	// not one term answering a Number.
+	// parse, one naming target in a behavior that draws none, an end naming target at all, and a per that is not one term
+	// answering a Number.
 	TEST_F(QueriesTest, ALowMoodRowThatCannotBeReadIsALoadError) {
 		const auto errorsOf = [](const std::string& rows, bool targeted) {
 			const assets::EntryLibrary written = test_entries::loadQueryEntries(lowMoodBehavior(rows, targeted));
@@ -2039,10 +2039,6 @@ namespace queries::test {
 			std::vector<std::string>{where + "row 1 <weight> per: unexpected '>' at column 14 in 'carried_food > 2'"}
 		) << "a comparison";
 		EXPECT_EQ(
-			errorsOf(R"(<affinity when="target != self" add="0.5"/>)", true),
-			std::vector<std::string>{where + "row 1 <affinity> names target, which an affinity row is asked before any is drawn"}
-		);
-		EXPECT_EQ(
 			errorsOf(R"(<ends when="target != self"/>)", true),
 			std::vector<std::string>{where + "row 1 <ends when> names target, which an end is not asked with"}
 		) << "an end is asked of the colonist alone";
@@ -2055,7 +2051,7 @@ namespace queries::test {
 	TEST_F(QueriesTest, TheTermsThatReadTheQueryEngineAreCheckedAtLoad) {
 		const auto errorsOf = [this](const std::string& rows, const std::string& from, bool targeted = true, const std::string& beside = "") {
 			const assets::EntryLibrary written = test_entries::loadQueryEntries(
-				std::string(R"(<lowMood base="6">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
+				std::string(R"(<lowMood base="6" cooldownHours="4">)") + (targeted ? R"(<target query="drawn"/>)" : "") + rows +
 				R"(<effect chain="sulk"/><ends after="task"/><relief amount="none"/></lowMood>
 				<query id="drawn" pick="weighted">)" +
 				from + R"(<exclude fact="distance" above="5"/></query><chain id="sulk"><leave_colony/></chain>)" + beside
@@ -2100,9 +2096,6 @@ namespace queries::test {
 			errorsOf(R"xml(<weight when="built_by_self(owner(target)) &gt; 0" multiply="2"/>)xml", beds),
 			std::vector<std::string>{other(where + "row 1 <weight>", "built_by_self")}
 		) << "a fact nothing answers is still a fact";
-		EXPECT_EQ(
-			errorsOf(R"xml(<affinity when="quality(self) &gt; 0" add="1"/>)xml", beds), std::vector<std::string>{other(where + "row 1 <affinity>", "quality")}
-		);
 		EXPECT_EQ(
 			errorsOf(R"xml(<ends when="human_mood(self) &gt; 0.5"/>)xml", beds), std::vector<std::string>{other(where + "row 1 <ends when>", "human_mood")}
 		);

@@ -111,7 +111,7 @@ namespace assets::entry_loading {
 
 	std::optional<LowMoodEntry> FileReader::lowMood(pugi::xml_node node, const std::string& behaviorLabel) {
 		const std::string label = behaviorLabel + " <lowMood>";
-		attributesOnly(node, {"rampStart", "rampFull", "base"}, label);
+		attributesOnly(node, {"rampStart", "rampFull", "base", "cooldownHours"}, label);
 		childrenOnly(node, {"target", "weight", "requires", "effect", "ends", "relief", "affinity"}, label);
 		LowMoodEntry entry;
 		// Both ramp attributes left out is mood.md's "Ramp: any": full at every mood.
@@ -133,6 +133,8 @@ namespace assets::entry_loading {
 			entry.ramp = ramp;
 		}
 		entry.base = boundedNumber(node, "base", label, 0.0F, std::numeric_limits<float>::max());
+		// Every behavior rests for a time of its own after an episode, so none may leave it out or give none.
+		entry.cooldownHours = boundedNumber(node, "cooldownHours", label, 0.0F, std::numeric_limits<float>::max(), true);
 		const auto exactlyOne = [&](const char* element, bool isRequired) -> pugi::xml_node {
 			const auto		  children = node.children(element);
 			const std::size_t count = static_cast<std::size_t>(std::distance(children.begin(), children.end()));
@@ -223,14 +225,33 @@ namespace assets::entry_loading {
 				}
 			}
 		}
+		// A shift reads an attribute's level or a trait, never a condition, so the baseline it makes moves only as they do.
 		row = 0;
 		for (const pugi::xml_node affinity : node.children("affinity")) {
 			const std::string where = label + " " + rowLabel(row++, "affinity");
-			attributesOnly(affinity, {"when", "add"}, where);
-			entry.affinities.push_back({
-				.when = required(affinity, "when", where),
-				.add = number(affinity, "add", where),
-			});
+			attributesOnly(affinity, {"attribute", "from", "to", "trait", "add"}, where);
+			AffinityShift shift;
+			const bool	  hasAttribute = !affinity.attribute("attribute").empty();
+			if (hasAttribute == !affinity.attribute("trait").empty()) {
+				failAt(where + " gives " + (hasAttribute ? "both attribute and trait" : "neither attribute nor trait") + "; give exactly one");
+			} else if (hasAttribute) {
+				shift.attribute = required(affinity, "attribute", where);
+				shift.from = number(affinity, "from", where);
+				shift.to = number(affinity, "to", where);
+				if (shift.from == shift.to) {
+					refuse(where, affinity, "to", "a level other than from (" + numberText(shift.from) + ")");
+				}
+				shift.add = boundedNumber(affinity, "add", where, 0.0F, std::numeric_limits<float>::max(), true);
+			} else {
+				shift.trait = required(affinity, "trait", where);
+				// Every trait shifts by the one size the episode tuning gives.
+				for (const char* given : {"from", "to", "add"}) {
+					if (!affinity.attribute(given).empty()) {
+						refuse(where, affinity, given, "left out for a trait, which shifts by the tuning's traitShift");
+					}
+				}
+			}
+			entry.affinities.push_back(std::move(shift));
 		}
 		return entry;
 	}

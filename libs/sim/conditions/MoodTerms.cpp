@@ -8,6 +8,7 @@
 #include <ecs/components/Mood.h>
 #include <ecs/components/Needs.h>
 #include <ecs/components/Thoughts.h>
+#include <ecs/systems/AIDecisionSystem.h>
 #include <ecs/systems/MoodSystem.h>
 #include <ecs/systems/ThoughtSystem.h>
 #include <ecs/systems/TimeSystem.h>
@@ -85,34 +86,46 @@ namespace conditions {
 			}));
 		}
 
-		/// affinity(behavior) and in_a_row(behavior), from the colonist's tendencies; Unknown before the roll first sees him.
+		/// affinity(behavior): his baseline, worked out from his attributes and traits as it is read, with what his episodes
+		/// taught him (none before the roll first sees him). in_a_row(behavior), from his tendencies; Unknown before the roll
+		/// first sees him.
 		void provideTendencies(ConditionVocabulary& vocabulary, std::span<const NamedBehavior> behaviors, std::vector<std::string>& errors) {
 			std::vector<std::string> ids;
 			for (const NamedBehavior& behavior : behaviors) {
 				ids.push_back(behavior.id);
 			}
 			record(errors, vocabulary.addOwnedSymbols(assets::kBehaviorSymbols, ids));
-			auto bindings = std::make_shared<SymbolBindings<assets::EntryHandle<assets::BehaviorEntry>>>();
+			auto named = std::make_shared<std::vector<NamedBehavior>>(behaviors.begin(), behaviors.end());
+			auto bindings = std::make_shared<SymbolBindings<std::size_t>>();
 			for (const DeclaredSymbol& symbol : vocabulary.namedSymbols(assets::kBehaviorSymbols)) {
-				const auto found = std::ranges::find(behaviors, symbol.name, &NamedBehavior::id);
-				if (found != behaviors.end()) {
-					bindings->bind(symbol.id, assets::EntryHandle<assets::BehaviorEntry>{found->index});
+				const auto found = std::ranges::find(*named, symbol.name, &NamedBehavior::id);
+				if (found != named->end()) {
+					bindings->bind(symbol.id, static_cast<std::size_t>(found - named->begin()));
 				}
 			}
 			const auto tendenciesOf = [](const TermCall& call) { return call.context.world.getComponent<ecs::MoodTendencies>(call.context.colonist); };
-			record(errors, vocabulary.provide("affinity", ValueType::Number, {ValueType::Symbol}, [bindings, tendenciesOf](const TermCall& call) {
-				const auto* behavior = bindings->find(call.arguments[0].symbol());
-				const auto* tendencies = tendenciesOf(call);
-				const auto* held = behavior != nullptr && tendencies != nullptr ? tendencies->affinityFor(*behavior) : nullptr;
-				return held != nullptr ? TermValue::fromNumber(held->affinity) : TermValue::unknown();
-			}));
-			record(errors, vocabulary.provide("in_a_row", ValueType::Number, {ValueType::Symbol}, [bindings, tendenciesOf](const TermCall& call) {
-				const auto* behavior = bindings->find(call.arguments[0].symbol());
-				const auto* tendencies = tendenciesOf(call);
-				if (behavior == nullptr || tendencies == nullptr) {
+			record(errors, vocabulary.provide("affinity", ValueType::Number, {ValueType::Symbol}, [named, bindings, tendenciesOf](const TermCall& call) {
+				const std::size_t* position = bindings->find(call.arguments[0].symbol());
+				if (position == nullptr) {
 					return TermValue::unknown();
 				}
-				return TermValue::fromNumber(tendencies->lastPicked == *behavior ? tendencies->inARow : 0U);
+				// Before he has learned anything of it, his affinity is his baseline, as the roll weighs it.
+				const NamedBehavior&		 behavior = (*named)[*position];
+				const auto*					 tendencies = tendenciesOf(call);
+				const ecs::BehaviorAffinity* held = tendencies != nullptr ? tendencies->affinityFor({behavior.index}) : nullptr;
+				const assets::EpisodeAffinity& tuning = assets::MoodConfig::Get().episodes().affinity;
+				return TermValue::fromNumber(
+					ecs::affinityOf(call.context.world, call.context.colonist, behavior.shifts, held != nullptr ? held->learned : 0.0F, tuning)
+				);
+			}));
+			record(errors, vocabulary.provide("in_a_row", ValueType::Number, {ValueType::Symbol}, [named, bindings, tendenciesOf](const TermCall& call) {
+				const std::size_t* position = bindings->find(call.arguments[0].symbol());
+				const auto*		   tendencies = tendenciesOf(call);
+				if (position == nullptr || tendencies == nullptr) {
+					return TermValue::unknown();
+				}
+				const assets::EntryHandle<assets::BehaviorEntry> behavior{(*named)[*position].index};
+				return TermValue::fromNumber(tendencies->lastPicked == behavior ? tendencies->inARow : 0U);
 			}));
 		}
 
