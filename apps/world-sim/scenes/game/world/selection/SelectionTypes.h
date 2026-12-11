@@ -8,6 +8,7 @@
 // - WorldEntitySelection: A placed world entity (bush, tree, etc.)
 // - CraftingStationSelection / FurnitureSelection: ECS stations and storage furniture
 // - ResourcePileSelection: A loose ground pile (ECS entity with a ResourceStack)
+// - GroundThingSelection: A loose ECS thing that is not a pile, furniture or station (a bio pile)
 // - WallSegmentSelection: A construction wall segment (ConstructionWorld topology)
 // - FoundationSelection: A construction foundation (ConstructionWorld topology)
 
@@ -59,6 +60,14 @@ struct ResourcePileSelection {
 	Foundation::Vec2 position; // World position
 };
 
+/// A loose ECS thing with a capability and no ResourceStack (a bio pile) is selected. Selectable for the
+/// same reason a placed world entity is: its definition has capabilities.
+struct GroundThingSelection {
+	ecs::EntityID	 entityId; // ECS entity ID
+	std::string		 defName;  // Asset definition name (e.g., "Misc_BioPile")
+	Foundation::Vec2 position; // World position
+};
+
 /// A construction foundation is selected. Geometry, material, and state are
 /// queried from the ConstructionWorld by id (topology is the source of truth,
 /// not a snapshot here); the ECS mirror entity is reached via the foundation's
@@ -102,6 +111,7 @@ using Selection = std::variant<
 	CraftingStationSelection,
 	FurnitureSelection,
 	ResourcePileSelection,
+	GroundThingSelection,
 	WallSegmentSelection,
 	OpeningSelection,
 	FoundationSelection,
