@@ -2030,8 +2030,8 @@ namespace world_sim {
 		// Outer-face-flush: the wall spans the two mitered inset corners, not the raw
 		// foundation corners, so its full thickness sits on the foundation (design
 		// "Alignment"). Adjacent edge fills share each corner exactly, joining cleanly.
-		const Foundation::Vec2 bestA = ec::outerFaceFlushCorner(ring, bestEdge, preset->halfThicknessMm);
-		const Foundation::Vec2 bestB = ec::outerFaceFlushCorner(ring, (bestEdge + 1) % n, preset->halfThicknessMm);
+		const Foundation::Vec2 bestA = geometry::dequantize(ec::outerFaceFlushCorner(ring, bestEdge, preset->halfThicknessMm));
+		const Foundation::Vec2 bestB = geometry::dequantize(ec::outerFaceFlushCorner(ring, (bestEdge + 1) % n, preset->halfThicknessMm));
 
 		// Edge fill bypasses the chain-commit gate, so apply the same whole-centerline nav
 		// check here: the inset corners must lie on buildable ground (one shared predicate).

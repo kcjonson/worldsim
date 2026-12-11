@@ -10,7 +10,9 @@
 // corner limit never decided a random input; SnapGuides.GuideCornerLimit pins it. In the
 // shared-corner tie two edges meeting at the corner nearest the cursor are exactly as near;
 // the prototype breaks the tie by rounding (1e-16 m) and the port by ring order, as D12
-// states, so that expectation is the port's.
+// states, so that expectation is the port's. The wall tool's inset corners are the port's
+// too: the prototype kept the unrounded miter, the port the millimetre point a wall ends on,
+// which moves a guide from one by up to 0.71 mm.
 
 #include "SnapEngine.h"
 #include "SnapTestFixtures.h"
@@ -162,7 +164,7 @@ namespace {
 		 -0.451978576,
 		 3.66499996,
 		 {{GuideSource::DrawnShape, GuideRelation::Parallel, false, -4.01800013, 3.66499996},
-		  {GuideSource::WorldAxes, GuideRelation::Perpendicular, false, -0.451978576, 9.44272879}}},
+		  {GuideSource::WorldAxes, GuideRelation::Perpendicular, false, -0.451978576, 9.443}}},
 		{"crossing on a shared generating node (13156)",
 		 false,
 		 false,
@@ -219,8 +221,8 @@ namespace {
 		 {-1.2293713092803955F, 12.671123504638672F},
 		 SnapKind::GuideCrossing,
 		 -1.19498006,
-		 12.7922121,
-		 {{GuideSource::NearbyStructure, GuideRelation::Perpendicular, true, 2.15826153, 7.34049025},
+		 12.7913294,
+		 {{GuideSource::NearbyStructure, GuideRelation::Perpendicular, true, 2.158, 7.34},
 		  {GuideSource::WorldAxes, GuideRelation::Perpendicular, false, -1.19498006, 5.27798055}}},
 		{"squared on an edge (14706)",
 		 false,
