@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Bio Pile Asset Definition
      Waste marker created when colonists relieve themselves outdoors.
-     No capabilities - just exists as an entity marker.
+     Its only capability is waste, which makes it selectable and marks it for clustering toilet locations.
      Future: attracts flies, mood penalty if near base, can be cleaned up.
 -->
 <AssetDefinitions>

@@ -1057,6 +1057,10 @@ namespace {
 				pileSel != nullptr && !ecsWorld->hasComponent<ecs::ResourceStack>(pileSel->entityId)) {
 				m_selectionSystem->clearSelection();
 			}
+			if (const auto* groundSel = std::get_if<world_sim::GroundThingSelection>(&m_selectionSystem->current());
+				groundSel != nullptr && !ecsWorld->isAlive(groundSel->entityId)) {
+				m_selectionSystem->clearSelection();
+			}
 			// A colonist who leaves the colony is no longer one the player selects, or controls.
 			if (const auto* colonistSel = std::get_if<world_sim::ColonistSelection>(&m_selectionSystem->current());
 				colonistSel != nullptr && !ecs::isColonyMember(*ecsWorld, colonistSel->entityId)) {
