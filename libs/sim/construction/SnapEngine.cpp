@@ -228,24 +228,54 @@ namespace construction {
 			return {anchorIn.x + parameter * directionIn.x, anchorIn.y + parameter * directionIn.y};
 		}
 
-		double distanceToEdge(Vec2d point, Vec2d start, Vec2d end) {
-			const Vec2d	 along = end - start;
-			const double lengthSquared = snap_guides::dot(along, along);
-			const double t = lengthSquared > 0.0 ? std::clamp(snap_guides::dot(point - start, along) / lengthSquared, 0.0, 1.0) : 0.0;
-			return snap_guides::distanceBetween(point, start + along * t);
-		}
+		// Half a millimetre short of the flush inset still counts as in the strip, so a point nearer
+		// an edge than flush goes to flush, and one already on an inset line stays put.
+		constexpr double kStripInsetSlackMeters = 0.0005;
 
 		// Below this the line meets an edge too obliquely to leave its strip by sliding along it.
 		constexpr double kStripSlideMinimumApproach = 1e-6;
 
-		// A wall point nearer a foundation edge than the wall's half-thickness hangs the band over that
-		// edge, or leaves too little room for a wall along it to meet this one, unless it sits on the
-		// edge's inset line. Slides `point` along `direction`, nearest crossing first, onto the inset
-		// line of each edge whose strip it is in. A point on no foundation, a strip the line can't leave,
-		// or a slide that leaves the foundation keeps the point where it is.
-		Vec2d slideOutOfEdgeStrips(const ConstructionWorld& world, Vec2d point, Vec2d direction, std::int64_t halfThicknessMm) {
+		// A line crossing the strip at the angle step (15 degrees) or steeper crosses it within about
+		// four half-thicknesses; a slide longer than that is running along the edge, not at it, and
+		// moving the point that far would take it away from the pointer for no corner a wall could meet.
+		constexpr double kStripSlideMaximumHalfThicknesses = 4.0;
+
+		struct StripTest {
+			const geometry::Ring* ring = nullptr;
+			double				  inset = 0.0;
+
+			// The edge whose strip `point` is in, or none.
+			[[nodiscard]] bool inStrip(Vec2d point, std::size_t edge) const {
+				return snap_guides::distanceToSegment(point, meters((*ring)[edge]), meters((*ring)[(edge + 1) % ring->size()])) <
+					   inset - kStripInsetSlackMeters;
+			}
+			[[nodiscard]] bool inAnyStrip(Vec2d point) const {
+				for (std::size_t edge = 0; edge < ring->size(); ++edge) {
+					if (inStrip(point, edge)) {
+						return true;
+					}
+				}
+				return false;
+			}
+		};
+
+		/// What a slide out of the edge strips must keep: the chain's previous point it measures from, if
+		/// any, and the shortest segment the validator takes.
+		struct StripSlideLimits {
+			std::optional<Vec2d> previous;
+			double				 minimumSegmentMeters = 0.0;
+			std::int64_t		 halfThicknessMm = 0;
+		};
+
+		// A wall point nearer a foundation edge than the flush inset hangs the band over that edge, or
+		// leaves too little room for a wall along it to meet this one. Slides `point` along `direction`,
+		// nearest crossing first, onto the inset line of each edge whose strip it is in. The slide is kept
+		// only when it lands on the same foundation out of every strip, no farther than the cap, and, with
+		// a previous point, still ahead of it by at least the shortest segment; otherwise the point stays
+		// where it is and the validator judges it.
+		Vec2d slideOutOfEdgeStrips(const ConstructionWorld& world, Vec2d point, Vec2d direction, const StripSlideLimits& limits) {
 			const double directionLength = geometry::length(direction);
-			if (halfThicknessMm <= 0 || directionLength <= 0.0) {
+			if (limits.halfThicknessMm <= 0 || directionLength <= 0.0) {
 				return point;
 			}
 			const FoundationId foundationId = world.foundationAt(geometry::quantize(toVec2(point)));
@@ -254,15 +284,13 @@ namespace construction {
 				return point;
 			}
 			const geometry::Ring& ring = foundation->ring;
+			const StripTest		  strips{.ring = &ring, .inset = snap_guides::flushInsetMeters(limits.halfThicknessMm)};
 			const Vec2d			  unit = direction * (1.0 / directionLength);
-			const double halfThickness = static_cast<double>(halfThicknessMm) / static_cast<double>(geometry::kMillimetersPerMeter);
-			const double inset = snap_guides::flushInsetMeters(halfThicknessMm);
-			Vec2d		 slid = point;
+			Vec2d				  slid = point;
 			for (std::size_t pass = 0; pass < ring.size(); ++pass) {
 				std::optional<double> slide;
 				for (std::size_t edge = 0; edge < ring.size(); ++edge) {
-					const Vec2d start = meters(ring[edge]);
-					if (distanceToEdge(slid, start, meters(ring[(edge + 1) % ring.size()])) >= halfThickness) {
+					if (!strips.inStrip(slid, edge)) {
 						continue;
 					}
 					const InsetPoint<double> inward = inwardNormal<double>(ring, edge);
@@ -271,7 +299,7 @@ namespace construction {
 					if (std::abs(approach) < kStripSlideMinimumApproach) {
 						continue;
 					}
-					const double along = (inset - snap_guides::dot(slid - start, normal)) / approach;
+					const double along = (strips.inset - snap_guides::dot(slid - meters(ring[edge]), normal)) / approach;
 					if (!slide || std::abs(along) < std::abs(*slide)) {
 						slide = along;
 					}
@@ -281,17 +309,21 @@ namespace construction {
 				}
 				slid = slid + unit * *slide;
 			}
-			if (world.foundationAt(geometry::quantize(toVec2(slid))) != foundationId) {
-				return point;
-			}
-			return slid;
+
+			const double halfThickness = static_cast<double>(limits.halfThicknessMm) / static_cast<double>(geometry::kMillimetersPerMeter);
+			const bool	 kept = slid != point && snap_guides::distanceBetween(slid, point) <= kStripSlideMaximumHalfThicknesses * halfThickness &&
+							  world.foundationAt(geometry::quantize(toVec2(slid))) == foundationId && !strips.inAnyStrip(slid) &&
+							  (!limits.previous || (snap_guides::dot(slid - *limits.previous, point - *limits.previous) > 0.0 &&
+													snap_guides::distanceBetween(slid, *limits.previous) >= limits.minimumSegmentMeters));
+			return kept ? slid : point;
 		}
 
 		// The result moved out of the edge strips along `direction`. A crossing slides along its first
 		// line and leaves the second; a length the step set no longer holds.
-		SnapResult keepOutOfEdgeStrips(const ConstructionWorld& world, SnapResult result, Vec2d direction, std::int64_t halfThicknessMm) {
+		SnapResult
+		keepOutOfEdgeStrips(const ConstructionWorld& world, SnapResult result, Vec2d direction, const StripSlideLimits& limits) {
 			const Vec2d point = toVec2d(result.point);
-			const Vec2d slid = slideOutOfEdgeStrips(world, point, direction, halfThicknessMm);
+			const Vec2d slid = slideOutOfEdgeStrips(world, point, direction, limits);
 			if (slid == point) {
 				return result;
 			}
@@ -307,12 +339,13 @@ namespace construction {
 			}
 			result.lengthSnap = LengthSnapKind::None;
 			result.lengthMeters = 0.0F;
+			result.lengthFrom = {0.0F, 0.0F};
 			result.matchedEdgeCount = 0;
 			return result;
 		}
 
-		// The line a helper's point slid along to get where it is: its first guide, else the raw
-		// direction from the point the length step measured from. None for a raw cursor.
+		// A guide or the angle step's ray is the line the point is held to; with neither, a length step
+		// measured along the raw direction from the previous point.
 		Vec2d helperSlideDirection(const SnapResult& result) {
 			if (result.guideCount > 0) {
 				return toVec2d(result.guides[0].to) - toVec2d(result.guides[0].from);
@@ -723,6 +756,11 @@ namespace construction {
 		// outer-face-flush miter so a perimeter wall sits ON the foundation (design
 		// "Alignment").
 		const std::int64_t insetMm = input.wallHalfThicknessMm;
+		const StripSlideLimits slideLimits{
+			.previous = points.empty() ? std::nullopt : std::optional<Vec2d>(toVec2d(points.back())),
+			.minimumSegmentMeters = static_cast<double>(input.minSegmentLengthMm) / static_cast<double>(geometry::kMillimetersPerMeter),
+			.halfThicknessMm = insetMm,
+		};
 		if (const auto corner = nearestFoundationCorner(*world_, cursor, snapping_->vertexSnapRadiusMeters)) {
 			const ::Foundation::Vec2 point =
 				insetMm > 0 ? outerFaceFlushCorner(world_->get(corner->foundation)->ring, corner->vertexIndex, insetMm) : corner->point;
@@ -774,16 +812,23 @@ namespace construction {
 			if (!input.freeform) {
 				hit = squareEdgeHit(hit, context, study, edgeStart + offset, edgeEnd + offset, /*strictInterior=*/false);
 			}
-			return keepOutOfEdgeStrips(*world_, hit, edgeEnd - edgeStart, insetMm);
+			// Along the edge, not the squaring guide: the point stays flush to the edge it caught. The guide
+			// and the foot it squared from then mark nothing, so they go.
+			SnapResult slid = keepOutOfEdgeStrips(*world_, hit, edgeEnd - edgeStart, slideLimits);
+			if (slid.point != hit.point) {
+				slid.guideCount = 0;
+				slid.footPoint.reset();
+			}
+			return slid;
 		}
 
 		// A wall's guide point is NOT inset for outer-face-flush: it lines up with a
 		// node's coordinate, not a foundation face, so the centerline lands on the guide.
-		// A point a helper slid into an edge's strip slides on along the same line to the inset.
+		// A helper may hold the point in an edge's strip, where no wall along that edge can meet it.
 		const SnapResult helped = snapToHelpers(points, cursor, input, context, study, lengths, kMinClosingWallChainPoints);
 		if (helped.kind == SnapKind::Origin) {
 			return helped;
 		}
-		return keepOutOfEdgeStrips(*world_, helped, helperSlideDirection(helped), insetMm);
+		return keepOutOfEdgeStrips(*world_, helped, helperSlideDirection(helped), slideLimits);
 	}
 } // namespace construction

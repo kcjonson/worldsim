@@ -1676,6 +1676,7 @@ namespace world_sim {
 					.originCloseRadiusMeters = effectiveOriginCloseRadiusMeters(),
 					.wallHalfThicknessMm = preset != nullptr ? preset->halfThicknessMm : 0,
 					.maxPoints = registry.constraints().maxPoints,
+					.minSegmentLengthMm = registry.constraints().minSegmentLengthMm,
 				}
 			);
 			snapMemoValidation_ = {};

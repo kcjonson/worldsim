@@ -267,6 +267,9 @@ namespace construction {
 		// The constraints' point limit. A wall chain has no cap, so its guides use its first
 		// point and its most recent maxPoints - 1. Unused by snap().
 		int maxPoints = assets::ConstraintConfig{}.maxPoints;
+		// The constraints' shortest wall segment: a wall point moved off a foundation edge never
+		// comes nearer the previous point than this. Unused by snap().
+		std::int64_t minSegmentLengthMm = assets::ConstraintConfig{}.minSegmentLengthMm;
 	};
 
 	class SnapEngine {
@@ -291,9 +294,12 @@ namespace construction {
 		// are inset by the input's half-thickness (see outerFaceFlushCorner), so a wall
 		// traced along the perimeter sits ON the foundation; wall-endpoint and
 		// T-junction hits snap to the existing wall graph exactly and are never inset.
-		// An edge hit, guide, angle step, or length step never leaves the point on a
-		// foundation nearer an edge than the half-thickness: it moves on along its own
-		// line to that edge's inset line, so a wall along the next edge can meet it.
+		// A point an edge hit, guide, angle step, or length step leaves on a foundation
+		// nearer an edge than its inset moves on along its own line to that inset line,
+		// so a wall along the next edge can meet it. Left where they are: wall endpoints,
+		// points on walls, the close onto the first point, a raw pointer, and a point the
+		// slide can't place ahead of the previous point by a whole segment, out of every
+		// strip and near where it was (the validator then judges it).
 		[[nodiscard]] SnapResult
 		snapWall(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const;
 
