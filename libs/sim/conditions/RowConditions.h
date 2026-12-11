@@ -1,10 +1,10 @@
 #pragma once
 
-// The `when` of every `<satisfiedBy>`, `<idle>`, query, and `<lowMood>` row of the behavior library, parsed once at load
-// against the condition vocabulary. The decision and the query evaluator look a row's condition up when the library is
-// wired and ask it for the deciding creature; a row whose condition is false or Unknown does not apply. A `<lowMood>`'s
-// rows are the one place `target` is bound: the behavior's drawn target. See /docs/technical/queries-and-chains.md (Data
-// rule, Low-mood behaviors).
+// The `when` of every `<satisfiedBy>`, `<rate>`, `<idle>`, query, and `<lowMood>` row of the behavior library, parsed once
+// at load against the condition vocabulary. The decision, the query evaluator, and the needs' decay look a row's
+// condition up when the library is wired and ask it for the creature; a row whose condition is false or Unknown does not
+// apply. A `<lowMood>`'s rows are the one place `target` is bound: the behavior's drawn target. See
+// /docs/technical/queries-and-chains.md (Data rule, Low-mood behaviors).
 
 #include "Condition.h"
 #include "TermSignature.h"
@@ -49,9 +49,9 @@ namespace conditions {
 		RowConditions() = default;
 
 		/// Whether these are the conditions compiled from a library of `library`'s shape: the same queries, creatures'
-		/// needs, and behaviors, each with the same rows, a condition exactly where a row has a `when`, and no query with
-		/// more than kMaxConditionalQueryRows conditional rows. What wires a library with its conditions checks this in
-		/// every build.
+		/// needs (their `<satisfiedBy>` and `<rate>` rows), and behaviors, each with the same rows, a condition exactly
+		/// where a row has a `when`, and no query with more than kMaxConditionalQueryRows conditional rows. What wires a
+		/// library with its conditions checks this in every build.
 		[[nodiscard]] bool compiledFrom(const assets::EntryLibrary& library) const;
 
 		/// The condition of fact row `row` (its index in QueryEntry::rows) of the query at `query` in the library; none
@@ -62,6 +62,12 @@ namespace conditions {
 		/// at `creature` in the library.
 		[[nodiscard]] std::optional<uint32_t> ofSatisfiedBy(std::size_t creature, std::size_t need, std::size_t row) const {
 			return creature < satisfiedByRows.size() ? found(satisfiedByRows[creature], need, row) : std::nullopt;
+		}
+
+		/// The condition of `<drains>` `<rate>` row `row` of need `need` (its index in CreatureEntry::needs) of the
+		/// creature at `creature` in the library.
+		[[nodiscard]] std::optional<uint32_t> ofRate(std::size_t creature, std::size_t need, std::size_t row) const {
+			return creature < rateRows.size() ? found(rateRows[creature], need, row) : std::nullopt;
 		}
 
 		/// The condition of `<idle>` row `row` of the behavior at `behavior` in the library.
@@ -116,6 +122,7 @@ namespace conditions {
 		std::vector<Condition>		   compiled;
 		std::vector<Rows>			   queryRows;
 		std::vector<std::vector<Rows>> satisfiedByRows;
+		std::vector<std::vector<Rows>> rateRows;
 		std::vector<Rows>			   idleRows;
 
 		/// One entry per behavior; an entry is empty for a behavior with no `<lowMood>`. A `per` term is compiled beside

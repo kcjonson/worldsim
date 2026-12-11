@@ -2,7 +2,7 @@
 <!-- common/drinking_at_water. See /docs/technical/queries-and-chains.md (Behaviors). -->
 <behavior id="drinking_at_water" label="Drinking at water">
   <need id="thirst" label="Thirst" seek="50" urgent="25" critical="10">
-    <drains perGameMinute="0.12"/>
+    <drains perGameMinute="0.12"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="drink_at_water"/>
   </need>
 

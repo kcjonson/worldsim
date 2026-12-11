@@ -2,12 +2,12 @@
 <!-- human/relieving. See /docs/technical/queries-and-chains.md (The human behaviors). -->
 <behavior id="relieving" label="Relieving self">
   <need id="bladder" label="Bladder" seek="30" urgent="20" critical="10">
-    <drains perGameMinute="0.03"/>
+    <drains perGameMinute="0.03"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="relieve_bladder"/>
     <satisfiedBy chain="relieve_both" when="seeking(digestion)"/>
   </need>
   <need id="digestion" label="Digestion" seek="30" urgent="20" critical="10">
-    <drains perGameMinute="0.02"/>
+    <drains perGameMinute="0.02"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="relieve_bowels"/>
     <satisfiedBy chain="relieve_both" when="seeking(bladder)"/>
   </need>

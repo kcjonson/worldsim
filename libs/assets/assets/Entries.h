@@ -342,6 +342,10 @@ namespace assets {
 
 	struct WorkEntry;
 
+	/// The most a drain's `<rate>` row multiplies by, so that rows multiplied together stay finite and a 0 among them
+	/// still holds the need.
+	inline constexpr float kMostRateMultiply = 100.0F;
+
 	struct RateRow {
 		std::string when;
 		float		multiply = 1.0F;

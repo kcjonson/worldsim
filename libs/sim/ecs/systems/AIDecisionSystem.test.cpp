@@ -118,6 +118,16 @@ namespace ecs::test {
 	namespace {
 		constexpr int kRouteAnswerTicks = 8;
 
+		/// The next update's length while `action` runs: up to 5 s for a fixed-duration action, so an 8-hour sleep is about a
+		/// hundred updates instead of thousands of ticks; `tick` for any other. It lands on the action's end at time scale 1,
+		/// the tests' normal speed; at another scale the last update overshoots, which completion clamps.
+		[[nodiscard]] float stepThrough(const Action& action, float tick) {
+			if (action.values == nullptr || action.values->bound != ActionBound::None) {
+				return tick;
+			}
+			return std::clamp(action.duration - action.elapsed, tick, 5.0F);
+		}
+
 		// Whether nav finds a route from `from` to `to`, ticking nav alone so nobody moves meanwhile.
 		[[nodiscard]] bool routesTo(NavigationSystem& navSystem, glm::vec2 from, glm::vec2 to, const geometry::nav::BeliefFilter& belief = {}) {
 			const ::nav::RouteTicket ticket = navSystem.requestRoute(from, std::array{to}, 0.3F, belief);
@@ -3402,9 +3412,11 @@ namespace ecs::test {
 		EXPECT_TRUE(action->isActive());
 		EXPECT_TRUE(ecs::testing::isPerforming(*action, "human/sleep"));
 
-		// Sleep action takes 8 seconds
-		// Run updates to complete it
-		for (int i = 0; i < 100; ++i) {
+		// The sleep takes 480 seconds (8 game hours); run it to its end and a little past.
+		for (int i = 0; i < 200 && action->isActive(); ++i) {
+			world->update(stepThrough(*action, 0.1F));
+		}
+		for (int i = 0; i < 20; ++i) {
 			world->update(0.1F);
 		}
 
@@ -5412,8 +5424,8 @@ namespace ecs::test {
 		Stillness stepThroughAction(EntityID colonist, glm::vec2 spot) {
 			const auto* action = world->getComponent<Action>(colonist);
 			Stillness	result;
-			while (action->isActive() && result.ticks < 200) {
-				world->update(kTick);
+			while (action->isActive() && result.ticks < 5000) {
+				world->update(stepThrough(*action, kTick));
 				++result.ticks;
 				result.maxDrift =
 					std::max(result.maxDrift, glm::distance(world->getComponent<Position>(colonist)->value, spot));
@@ -5440,7 +5452,7 @@ namespace ecs::test {
 		EXPECT_FALSE(action->isActive()) << "the sleep never finished";
 		EXPECT_EQ(still.maxSpeed, 0.0F) << "the sleeper kept a walking velocity";
 		EXPECT_LT(still.maxDrift, 1e-4F) << "the sleeper slid away from where it lay down";
-		EXPECT_FLOAT_EQ(getNeeds(colonist)->get(NeedType::Energy).value, 50.0F) << "ground sleep restores 30, every time";
+		EXPECT_NEAR(getNeeds(colonist)->get(NeedType::Energy).value, 70.0F, 0.01F) << "ground sleep restores 50, every time";
 	}
 
 	TEST_F(NeedActionInPlaceTest, ToiletStartedMidStrideLeavesBioPileUnderColonist) {
@@ -5742,8 +5754,8 @@ namespace ecs::test {
 
 		void finishAction(EntityID colonist) {
 			const Action& action = *world->getComponent<Action>(colonist);
-			for (int tick = 0; tick < 300 && action.isActive(); ++tick) {
-				world->update(kTick);
+			for (int tick = 0; tick < 5000 && action.isActive(); ++tick) {
+				world->update(stepThrough(action, kTick));
 			}
 		}
 
@@ -6101,8 +6113,16 @@ namespace ecs::test {
 
 		void finishAction(EntityID colonist) {
 			const Action& action = *world->getComponent<Action>(colonist);
-			for (int tick = 0; tick < 200 && action.isActive(); ++tick) {
-				world->update(kTick);
+			for (int tick = 0; tick < 5000 && action.isActive(); ++tick) {
+				world->update(stepThrough(action, kTick));
+			}
+		}
+
+		/// Steps his action until `seconds` of it have run, short of its end.
+		void sleepFor(EntityID colonist, float seconds) {
+			const Action& action = *world->getComponent<Action>(colonist);
+			for (int step = 0; step < 200 && action.isActive() && action.elapsed < seconds; ++step) {
+				world->update(std::min(stepThrough(action, kTick), seconds - action.elapsed + kTick));
 			}
 		}
 
@@ -6218,26 +6238,46 @@ namespace ecs::test {
 		EXPECT_EQ(piles(), 0);
 	}
 
-	// A bed 6 m off is taken before the ground he stands on: he walks there holding it, lies down asleep, and the bed's
-	// quality, 70, pays 42 of the 60 at the end, when the bed is his no longer.
+	// A bed 6 m off is taken before the ground he stands on: he walks there holding it, his energy falling on the way, and
+	// lies down asleep. His energy no longer drains, and the bed's quality, 70, pays 70 of the 100 evenly through the
+	// night; the bed is his no longer once he wakes.
 	TEST_F(ReliefOnArrivalTest, ATiredColonistWalksToHisBedAndSleepsThereAtItsQuality) {
+		world->registerSystem<TimeSystem>();
+		world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
 		const auto colonist = createActingColonist(kStart);
 		rememberBed(colonist);
-		getNeeds(colonist)->get(NeedType::Energy).value = 20.0F;
+		getNeeds(colonist)->get(NeedType::Energy).value = 20.5F;
 		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
 		EXPECT_EQ(getTask(colonist)->reason, "Energy at 20% (6m away)");
 		EXPECT_TRUE(getTask(colonist)->boundForSleep) << "bound for sleep from the choice, the walk included";
 		EXPECT_TRUE(holdsBed(colonist)) << "the bed is his from when he sets out";
+		const float setOutAt = need(colonist, NeedType::Energy);
 
 		walkToTheEnd(colonist);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		EXPECT_TRUE(getTask(colonist)->boundForSleep);
 		EXPECT_TRUE(holdsBed(colonist)) << "and while he sleeps";
 		EXPECT_LT(glm::distance(world->getComponent<Position>(colonist)->value, kPile), 1.0F) << "asleep at the bed";
-		finishAction(colonist);
+		const float atBedtime = need(colonist, NeedType::Energy);
+		EXPECT_LT(atBedtime, setOutAt - 0.1F) << "energy falls on the walk to bed";
+
+		const Action& sleep = *world->getComponent<Action>(colonist);
+		const float	  sleptAtBedtime = sleep.elapsed;
+		float		  last = atBedtime;
+		for (int step = 0; step < 200 && sleep.isActive(); ++step) {
+			world->update(stepThrough(sleep, kTick));
+			const float energy = need(colonist, NeedType::Energy);
+			EXPECT_GE(energy, last) << "energy never falls while he sleeps";
+			last = energy;
+			if (sleep.isActive()) {
+				EXPECT_NEAR(energy, atBedtime + (70.0F * (sleep.elapsed - sleptAtBedtime) / 480.0F), 0.01F)
+					<< "paid evenly, " << sleep.elapsed << " s into the night";
+			}
+		}
 		EXPECT_FALSE(getTask(colonist)->boundForSleep) << "awake once the sleep ends";
 		EXPECT_FALSE(holdsBed(colonist)) << "released when he wakes";
-		EXPECT_NEAR(need(colonist, NeedType::Energy), 62.0F, 1e-4F) << "60 at the bed's 70 of 100";
+		EXPECT_NEAR(need(colonist, NeedType::Energy), atBedtime + (70.0F * (480.0F - sleptAtBedtime) / 480.0F), 0.01F)
+			<< "100 at the bed's 70 of 100, the share paid before bedtime aside";
 		EXPECT_EQ(started, std::vector<std::string>{"human/sleep"});
 	}
 
@@ -6283,8 +6323,9 @@ namespace ecs::test {
 	}
 
 	// A bed crated under him is forgotten when he sees it (vision forgets a re-crated item, VisionSystemTest), and that
-	// ends the sleep unpaid: no Energy, no finished sleep for a thought to come of, and the bed no longer his.
-	TEST_F(ReliefOnArrivalTest, ASleepEndsUnpaidWhenHisBedIsCratedUnderHim) {
+	// ends the sleep where it is: he keeps the energy it paid so far, there is no finished sleep for a thought to come of,
+	// and the bed is no longer his.
+	TEST_F(ReliefOnArrivalTest, ASleepCutShortWhenHisBedIsCratedUnderHimKeepsWhatItPaid) {
 		std::vector<std::string> finished;
 		world->getSystem<ActionSystem>().addActionObserver([&finished](const ActionEvent& event) {
 			if (event.moment == ActionMoment::Finished && event.action.valid()) {
@@ -6297,22 +6338,22 @@ namespace ecs::test {
 		ASSERT_NO_FATAL_FAILURE(setsOut(colonist, "human/sleep"));
 		walkToTheEnd(colonist);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
-		world->update(1.0F);
+		sleepFor(colonist, 240.0F);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		const float rested = need(colonist, NeedType::Energy);
+		EXPECT_NEAR(rested, 20.0F + 35.0F, 0.1F) << "half a night on the bed pays half its 70";
 
 		world->getComponent<Memory>(colonist)->forgetWorldEntity(kPile, assets::AssetRegistry::Get().getDefNameId("Test_Bed"));
 		world->update(kTick);
-		EXPECT_FALSE(
-			running(colonist, "human/sleep") && glm::distance(getTask(colonist)->chain.stepTarget.position, kPile) < 0.5F &&
-			getTask(colonist)->chain.stepTarget.kind == ChainTarget::Kind::Thing
-		) << "the sleep at the bed ends (one on the ground may follow)";
+		EXPECT_FALSE(running(colonist, "human/sleep")) << "the sleep ends, and at 55 he needs no other";
 		EXPECT_FALSE(holdsBed(colonist));
-		EXPECT_LT(need(colonist, NeedType::Energy), 20.0F + 1.0F) << "nothing paid";
+		EXPECT_NEAR(need(colonist, NeedType::Energy), rested, 0.05F) << "he keeps what the sleep paid";
 		EXPECT_TRUE(std::ranges::find(finished, "human/sleep") == finished.end()) << "no finished sleep";
 	}
 
-	// Woken by a critical need, he lets the bed go.
-	TEST_F(ReliefOnArrivalTest, ASleeperWokenByACriticalNeedReleasesHisBed) {
+	// Woken by a critical need a quarter of the way through the night, he lets the bed go and keeps the quarter of its 70
+	// he slept.
+	TEST_F(ReliefOnArrivalTest, ASleeperWokenByACriticalNeedReleasesHisBedAndKeepsWhatHeSlept) {
 		const auto colonist = createActingColonist(kStart);
 		rememberBed(colonist);
 		addKnownShore(colonist, {-14.0F, 0.0F});
@@ -6321,6 +6362,10 @@ namespace ecs::test {
 		walkToTheEnd(colonist);
 		ASSERT_TRUE(performing(colonist, "human/sleep"));
 		ASSERT_TRUE(holdsBed(colonist));
+		sleepFor(colonist, 120.0F);
+		ASSERT_TRUE(performing(colonist, "human/sleep"));
+		const float rested = need(colonist, NeedType::Energy);
+		EXPECT_NEAR(rested, 20.0F + 17.5F, 0.1F);
 
 		getNeeds(colonist)->get(NeedType::Thirst).value = 5.0F;
 		for (int tick = 0; tick < 40 && running(colonist, "human/sleep"); ++tick) {
@@ -6328,6 +6373,7 @@ namespace ecs::test {
 		}
 		EXPECT_FALSE(running(colonist, "human/sleep")) << "woken";
 		EXPECT_FALSE(holdsBed(colonist));
+		EXPECT_NEAR(need(colonist, NeedType::Energy), rested, 0.05F) << "he keeps what he slept";
 	}
 
 	// Leaving the colony on his way to bed, he decides again, and the bed is not held past that decision unless he takes
@@ -6480,7 +6526,8 @@ namespace ecs::test {
 
 		int		  decisions = 0;
 		glm::vec2 decidedSpot = task->targetPosition;
-		for (int i = 0; i < 200 && action->isActive(); ++i) {
+		// Every tick of the night, since a regression would re-decide on the tick's cadence.
+		for (int i = 0; i < 5000 && action->isActive(); ++i) {
 			world->update(kTick);
 			if (task->targetPosition != decidedSpot) {
 				++decisions;
@@ -9254,8 +9301,8 @@ namespace ecs::test {
 
 		void SetUp() override {
 			ChainMeshTest::SetUp();
-			// Recreation drains as he enjoys nature, as in the game.
-			world->registerSystem<NeedsDecaySystem>();
+			// Recreation drains as he enjoys nature, as in the game, at the rates of the shipped human his needs are.
+			world->registerSystem<NeedsDecaySystem>().setRates(ecs::testing::shippedEntries(), ecs::testing::shippedRowConditions());
 		}
 
 		void writeEntries(const ecs::testing::SyntheticEntries& written) override {

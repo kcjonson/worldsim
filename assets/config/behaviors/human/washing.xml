@@ -2,7 +2,7 @@
 <!-- human/washing. See /docs/technical/queries-and-chains.md (The human behaviors). -->
 <behavior id="washing" label="Washing">
   <need id="hygiene" label="Hygiene" seek="40" urgent="25" critical="15">
-    <drains perGameMinute="0.015"/>
+    <drains perGameMinute="0.015"><rate when="asleep" multiply="0.5"/></drains>
     <satisfiedBy chain="wash_at_water"/>
   </need>
 

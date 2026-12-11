@@ -200,8 +200,8 @@ During the move both paths run, on disjoint ground that phase 7 deletes:
 - The needs: a need id is a need only when a behavior or a creature brings it, and the human's eight
   come from the behaviors it includes. `NeedLevels` reads the human's needs into the creature's list in
   its order, each `NeedType` resolved to its slot by need id (`ecs::trackedNeed`), and the load fails on
-  more than 16 needs and on a `<drains>` with `<rate>` rows, which nothing evaluates; no ticket evaluates
-  `<rate>` rows, so that refusal stays until one does. The load's refusal of a human without a need of
+  more than 16 needs and on a `<drains>` with `<rate>` rows, which nothing evaluated then. WOR-1297
+  evaluates them in the decay (energy held asleep), and the refusal went with it. The load's refusal of a human without a need of
   `kActionableNeeds` went with `kActionableNeeds` in ticket 24. An action's `<restore>` and `<consume>`
   rows name any need the library loaded, by its interned id.
 - Action values: every action entry is resolved at load (`ecs::ActionEntries`, `resolveActionEntries`), and
@@ -695,9 +695,11 @@ assertion-count script pass. A ticket marked "behavior change" lands only with t
     - Must pass: new tests; the changed expectations of `TierDominanceWorkOrderBeatsNearerNeed` and its
       family and of the decide-at-once tests, listed in the PR.
     - Depends on: 24.
-26. Sleep curve (behavior change).
-    - Built: `pays="along" curve="2"` on `human/sleep` and the sleep factory shape that reads it, on the
-      engine ticket 13 built for paying along by a curve; the sleep factors in `sleep_quality`.
+26. Sleep paying as it goes (behavior change).
+    - Built: landed in WOR-1297 (8-hour sleep) as `pays="along"` on `human/sleep` with the default curve
+      1, an even payout, on the engine ticket 13 built for paying along; the owner dropped the curve
+      ("Sleep should not pay when it finishes, that's not how humans work"). The sleep factors in
+      `sleep_quality`.
     - Deleted: none.
     - Must pass: a new test; `WokenSleeperCarriesOutTheNewTask`'s changed need values.
     - Depends on: 22.

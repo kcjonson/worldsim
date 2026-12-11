@@ -10,6 +10,8 @@
 #include <ecs/ShippedConfig.test.h>
 #include <ecs/ThoughtTesting.test.h>
 #include <ecs/World.h>
+#include <ecs/ActionEntries.h>
+#include <ecs/components/Action.h>
 #include <ecs/components/AgentRadius.h>
 #include <ecs/components/Appearance.h>
 #include <ecs/components/Attributes.h>
@@ -182,7 +184,7 @@ TEST_F(SimTermsTest, TheShippedVocabularyDeclaresEveryTermTheSpecsName) {
 							 "attribute",	   "trait",		   "current_task",	"mid_craft",	  "hours_worked",
 							 "in_a_row",	   "affinity",	   "time_below",	"scarcity",		  "colony_mood",
 							 "hour",		   "is_night",	   "wetness",		"feels_hot",	  "feels_cold",
-							 "count_of",	   "any_need_urgent", "distance",	"human_mood",	  "built_by_self"}) {
+							 "count_of",	   "any_need_urgent", "distance",	"human_mood",	  "built_by_self", "asleep"}) {
 		EXPECT_TRUE(vocabulary.findTerm(name).has_value()) << name;
 	}
 }
@@ -385,6 +387,20 @@ TEST_F(SimTermsTest, MidCraftIsACraftUnderWayIncludingFetchingItsInputs) {
 	task().type = ecs::TaskType::Chain;
 	task().chain.goal = {.goalId = inputGoal, .rootGoalId = goals.rootOf(inputGoal)};
 	EXPECT_EQ(evaluate("mid_craft"), Truth::True);
+}
+
+TEST_F(SimTermsTest, AsleepIsAnAsleepActionUnderWay) {
+	EXPECT_EQ(evaluate("asleep"), Truth::False) << "no action";
+	const ecs::ActionValues sleep{.asleep = true};
+	const ecs::ActionValues eat{};
+	ecs::Action&			action = world.addComponent<ecs::Action>(colonist, ecs::Action{});
+	EXPECT_EQ(evaluate("asleep"), Truth::False) << "no action running";
+	action.values = &eat;
+	EXPECT_EQ(evaluate("asleep"), Truth::False);
+	action.values = &sleep;
+	EXPECT_EQ(evaluate("asleep"), Truth::True);
+	action.clear();
+	EXPECT_EQ(evaluate("asleep"), Truth::False) << "awake once it ends";
 }
 
 TEST_F(SimTermsTest, HourAndNightReadTheClockAgainstTheConfiguredNight) {

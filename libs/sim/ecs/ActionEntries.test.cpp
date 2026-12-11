@@ -203,15 +203,15 @@ namespace ecs::test {
 		// human/sleep is a chain's action, held by its handle, with the values the Sleep factory had.
 		const ActionValues& sleep = load.actions.of(loaded().findAction("human/sleep"));
 		EXPECT_EQ(sleep.duration, Seconds);
-		EXPECT_FLOAT_EQ(sleep.seconds, 8.0F);
+		EXPECT_FLOAT_EQ(sleep.seconds, 480.0F);
 		EXPECT_TRUE(sleep.interruptable);
 		EXPECT_FALSE(sleep.freeHands);
-		EXPECT_EQ(sleep.pays, Pays::End);
+		EXPECT_EQ(sleep.pays, Pays::Along);
 		EXPECT_FLOAT_EQ(sleep.curve, 1.0F);
 		EXPECT_EQ(sleep.skill, "");
 		EXPECT_EQ(sleep.bound, ActionBound::None);
 		EXPECT_EQ(sleep.effects.size(), 1U);
-		EXPECT_EQ(describe(sleep, load.actions.needIds), std::vector<std::string>{"restore Energy 60 sleep_quality"});
+		EXPECT_EQ(describe(sleep, load.actions.needIds), std::vector<std::string>{"restore Energy 100 sleep_quality"});
 		EXPECT_EQ(primaryNeed(sleep, load.actions.needIds), NeedType::Energy);
 		EXPECT_TRUE(sleep.asleep);
 		EXPECT_EQ(sleep.label, "Sleep");
