@@ -1,0 +1,115 @@
+# Game clock
+
+How the planet's day and year become time in the game: the one clock rate, what runs on game time and what doesn't, what colonists' bodies follow, what the HUD shows, and when the game speeds itself up.
+
+The planet decides how long a day and a year are. The game decides only how fast game time runs against real time, and that rate is the same on every planet.
+
+## The planet sets the day and the year
+
+Day length, year length, and whether there are seasons at all come from the planet's model, never from a constant in the game. The [Season system](./season-system.md) (epic WOR-50, its day-length task WOR-746) derives them from the generated planet's rotation, orbit, axial tilt and eccentricity, and the landing site's latitude:
+
+| Value | From | Used here for |
+|---|---|---|
+| Solar day | rotation period and orbital period (the synodic day, sunrise to sunrise) | the length of a day on the clock and the day count |
+| Daylight and night at the landing site, by date | tilt, orbital position, latitude | sunrise and sunset, night, the day/night visuals |
+| Year | orbital period, in local solar days | the calendar and the season |
+| Season, if any | tilt and eccentricity | the HUD's season and everything seasonal |
+
+A planet with no axial tilt and a near-circular orbit has no seasons, and the game shows none. A day can be 10 hours or 100; at a high latitude a night can last weeks. A tidally locked planet has no solar day at all: the sun stands still over the landing site.
+
+The game takes those values as given and tunes nothing about them. The default planet's day is chosen in WOR-748 (the default world's day length), made by picking planet parameters, not by overriding the clock.
+
+## One clock rate
+
+At 1x, one real second is one game minute: game time runs 60 times faster than real time (`kClockRate` 60). It is the same on every planet, so a colonist gets the same work done per real minute everywhere and a long day simply takes longer to play:
+
+| Solar day | Real time per day at 1x | At 3x | At 10x |
+|---|---|---|---|
+| 10 h | 10 min | 3 min 20 s | 1 min |
+| 24 h (Earth-like) | 24 min | 8 min | 2 min 24 s |
+| 48 h | 48 min | 16 min | 4 min 48 s |
+| 100 h | 1 h 40 min | 33 min | 10 min |
+
+The rate is the one clock tuning number. Speeds stay pause, 1x, 3x and 10x.
+
+Prior art: the genre's 1x day on an Earth-like day is 7 to 24 real minutes (Factorio 7, Timberborn 7.7, ONI 10, Stardew about 14 for the waking day, RimWorld 16.7, Going Medieval about 21, Prison Architect about 24). Factorio: Space Age is the one shipped game with several planets' day lengths; it keeps one tick rate and work speed and lets each planet's day run as long as it is (7 to 20 real minutes), which is the model here.
+
+## What runs on game time
+
+Everything a colonist does, needs, feels and grows runs on honest game time, authored in units that read right on the clock:
+
+- Actions take believable time. Sleep is about 8 hours, a meal 20 to 30 minutes, a drink a few minutes, a wash 15 to 20, a recipe from tens of minutes to hours, picking a berry bush on the order of half an hour.
+- Needs drain at rates that make a human's day: hungry two or three times a body day, thirsty more often, tired after about 16 waking hours.
+- Thoughts, mood easing and memory are already in game hours and keep their values.
+- Regrowth, crop development and other living timers run in game hours and days on the same clock.
+
+Today action times are authored in compressed seconds (sleep lasts 8 game minutes, eating 2, a recipe 1 to 5), while needs are paced in hours. That goes: every action duration, work rate and regrowth time is re-authored in game time when this is built, and the need rates are checked against the targets above.
+
+### Walking is the exception
+
+Walking is the one thing that does not run on honest game time, as in every colony sim. At the clock rate a real walking pace would cross 80 m in a real second, so movement keeps its on-screen speed: 2 m a real second at 1x, which is 2 m a game minute. A 100 m walk takes about 50 real seconds and so about 50 game minutes on the clock.
+
+The game hides the mismatch rather than fixing it: no walk is ever shown with a duration, and the task list shows what a colonist is doing, not when he'll arrive. RimWorld (about 15 to 20 times slower than a real walk on its clock) and Stardew run the same way, and players notice it only on large maps. Movement speed is authored as that on-screen speed, separate from the clock rate, so tuning one never changes the other.
+
+## Colonists keep a 24-hour body
+
+Colonists are human. Their needs, sleep and waking hours follow a body clock of about 24 hours whatever the planet does. Nothing in the needs or the AI reads the sun to decide when to sleep: on a 60-hour day colonists sleep through part of the daylight, and on a 12-hour day they work through a night.
+
+The sun matters to them through the world, not through their bodies:
+
+- Sleeping in light is worse sleep, and in time colonists resent it, so the player manages where and when they sleep (dark rooms, shutters, a shift through the night). Colonist sleep is WOR-750.
+- Night is dark and colder, and working out in the dark is slower and riskier until there are lights. Light sources come with the Lighting epic.
+
+That tension, a sun on its own schedule against people who need eight hours, is a gameplay element on purpose, and it scales with how far the planet's day is from 24 hours.
+
+## The clock face
+
+The HUD shows the local solar day:
+
+- **Day N**: local solar days since landing, Day 1 the landing day. "Sol" is not used; the top bar shows Day only.
+- **The time**: real hours and minutes since local midnight, so a 40-hour day reads 00:00 to 39:59 and noon is at 20:00. An hour on the clock is an hour of sleep or work on every planet. Midnight, not dawn, is the zero: dawn moves through the year and doesn't happen at all in a polar summer, and a zero at midnight keeps noon at half the day.
+- **A day dial** beside it, showing where the sun is: night, dawn, day, dusk. It reads the day at a glance on any planet, and on a long day it does what the hour number can't.
+- **The season**, only on a planet that has them, as the [Season system](./season-system.md) names it.
+
+On a tidally locked planet there is no local midnight: the day count and the time count body days of 24 hours from the landing, and the dial shows the fixed sun.
+
+Durations shown to the player (a thought's time left, a craft's time left) are in game hours and minutes. Past two local days they show in local days. The thought log stamps events as "Day N, HH:MM" in the same local time.
+
+## Automatic speed while everyone sleeps
+
+When every colonist is asleep, the game runs at 10x until one of them wakes, something needs the player's attention (anything that raises an alert, a threat, a fire), or the player picks a speed. It then returns to the speed it ran at before. Eight hours of sleep is 48 real seconds at 10x instead of 8 minutes at 1x.
+
+A setting turns it off; it is on by default. Pause always wins: a paused game stays paused.
+
+## Starting time
+
+The game starts at sunrise at the landing site on the landing date. Where there is no sunrise on that date (a polar night or polar day, a tidally locked planet), it starts at 06:00 on the body clock's terms, which on a sunless or sunlit-all-day date is just a starting point.
+
+## Tuning
+
+| Parameter | Value | Where it applies |
+|---|---|---|
+| Clock rate (`kClockRate`) | 60 game seconds per real second at 1x | the game clock and everything on game time |
+| Speeds | 0, 1x, 3x, 10x | the speed controls |
+| Walking speed | 2 m per real second at 1x | movement only, independent of the clock rate |
+| Auto-speed | 10x, on by default | while every colonist sleeps |
+| Body day | about 24 hours | needs, sleep, the AI's daily rhythm |
+
+Day length, daylight, year length and seasons are not tuning: they come from the planet.
+
+## Effect on the code
+
+For the build (WOR-749):
+
+- The time system reads the solar day, the year and the season from the planet model instead of a fixed 24 hours, 60 days and four 15-day seasons. `daysPerSeason`, the hard-coded `Season` cycle and the unused `setBaseTimeScale` go.
+- `simulationSeconds` becomes what it says, game seconds; today one simulation second is a game minute ([Main loop timing](../../technical/main-loop-timing.md#clocks-and-units)), which is the root of the compressed action times. Every value on the game clock (action `seconds=`, work rates, `regrowthTime`, need drains per game minute) is re-authored in honest game time in the same change, and movement's speed is converted from the clock so walking keeps its on-screen pace. One path: no compressed unit survives beside the new one.
+- The top bar drops "Sol N", shows the local time, the dial and the season when there is one; the dev `time` verb's `set` and `skip` take local hours.
+- [Main loop timing](../../technical/main-loop-timing.md)'s clocks and worked examples are updated with the change.
+
+## Related
+
+- [Season system](./season-system.md): the orbit, day length and season model this reads (WOR-50, WOR-746, WOR-138)
+- [Farming](../game-systems/world/farming.md): crops tick once a local day and scale by the calendar ratio, 365 over the planet's year in game days, so they follow whatever year the planet has
+- [Needs](../game-systems/colonists/needs.md): the need thresholds the drain targets above work with
+- [Main loop timing](../../technical/main-loop-timing.md): which systems run on the game clock
+- Specboard: epic WOR-744 (day/night and seasons in the game), WOR-748 (the default planet's day), WOR-749 (build), WOR-750 (colonist sleep)
