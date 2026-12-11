@@ -34,6 +34,7 @@ TEST(FaceTone, Anchors) {
 	EXPECT_NEAR(faceTone(facing(180.0), config), 0.56F, kTolerance);
 	EXPECT_NEAR(faceTone(facing(135.0), config), 0.44F, kTolerance);
 	EXPECT_NEAR(faceTone(facing(90.0), config), 0.44F, kTolerance);
+	EXPECT_EQ(faceTone(facing(180.0), ViewConfig{}), 1.0F) << "no anchors before a config loads: untoned";
 }
 
 TEST(FaceTone, AFifthAnchorBends) {
@@ -62,4 +63,11 @@ TEST(FaceTone, TurnsWithTheLight) {
 	config.lightAzimuthDegrees = 270.0F;
 	EXPECT_NEAR(faceTone(facing(225.0), config), 0.88F, kTolerance) << "the west anchor turns to 225";
 	EXPECT_NEAR(faceTone(facing(135.0), config), 0.56F, kTolerance) << "the south anchor turns to 135";
+
+	// Light 30 past the reference: bearing 20 turns to 20 - 30 = -10, which is 350, past the last anchor.
+	config.lightAzimuthDegrees = 345.0F;
+	EXPECT_NEAR(faceTone(facing(20.0), config), 0.88F, kTolerance);
+	// Light 30 short of it: bearing 350 turns to 350 + 30 = 380, which is 20, before the first anchor.
+	config.lightAzimuthDegrees = 285.0F;
+	EXPECT_NEAR(faceTone(facing(350.0), config), 0.44F, kTolerance);
 }

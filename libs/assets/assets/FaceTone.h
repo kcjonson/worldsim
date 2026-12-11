@@ -8,10 +8,7 @@
 
 namespace assets {
 
-	/// What a side face's colours are multiplied by, from the plan bearing of its outward normal (y down the screen,
-	/// bearing clockwise from north): the view config's anchors, written for the light at toneReferenceAzimuthDegrees
-	/// and turned with the light; linear in bearing between neighbouring anchors, and a bearing before the first or
-	/// after the last takes that anchor's tone.
+	/// What a side face's colours are multiplied by, from its outward normal's plan bearing and the view config's anchors.
 	[[nodiscard]] float faceTone(glm::vec2 outwardNormal, const ViewConfig& config);
 
 } // namespace assets

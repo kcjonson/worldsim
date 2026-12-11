@@ -386,7 +386,7 @@ TEST_F(ItemFirstFrameTest, AViewConfigChangeSwapsEachViewWhenItsReplacementIsUp)
 	// A frame of the first change's replacements under way, then a second change.
 	frame(kZoom);
 	(void)everyItemDraws(0);
-	ASSERT_TRUE(reloadWith(testViewXmlWith({{"tone=\"0.56\"", "tone=\"0.20\""},{"<heightRatio>0.35</heightRatio>", "<heightRatio>0.50</heightRatio>"}}))
+	ASSERT_TRUE(reloadWith(testViewXmlWith({{"tone=\"0.56\"", "tone=\"0.20\""}, {"<heightRatio>0.35</heightRatio>", "<heightRatio>0.50</heightRatio>"}}))
 					.refusals.empty());
 	last = assets::GameViewConfig::Get().revision();
 	ASSERT_NE(last, middle);

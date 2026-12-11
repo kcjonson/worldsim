@@ -11,6 +11,9 @@ namespace assets {
 		const double lightTurn = static_cast<double>(config.lightAzimuthDegrees) - static_cast<double>(config.toneReferenceAzimuthDegrees);
 		const double turned = std::fmod(bearing - lightTurn + 720.0, 360.0);
 		const std::vector<ToneAnchor>& anchors = config.toneAnchors;
+		if (anchors.empty()) {
+			return 1.0F; // no config loaded yet
+		}
 		if (turned <= anchors.front().bearingDegrees) {
 			return anchors.front().tone;
 		}

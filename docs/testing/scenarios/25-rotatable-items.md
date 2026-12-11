@@ -176,7 +176,7 @@ Steps 19 on start with game time running again (`...dev/time?speed=1`).
 123. Take a screenshot.
 124. In the `view.xml` the game loaded, set the `<faceTone>` anchor at `bearingDegrees="180"` to `tone="0.1"`.
 125. `view-config`: it answers `"changed":["faceTone anchor"]`.
-126. Take a screenshot: the sides facing down the screen (the fronts of items at turn 0) are nearly black, sides facing squarely left or right are as before, the tops are as before, and every item is still there.
+126. Take a screenshot: the sides facing down the screen (the fronts of items at turn 0) are much darker, sides facing squarely left or right are as before, the tops are as before, and every item is still there.
 127. Set `heightRatio` to 0.6 in that file.
 128. `view-config`: `"changed":["heightRatio"]`, and every item stands taller on the screen, none missing.
 129. Set `depthStripWidthMeters` to 0.3 in that file.
