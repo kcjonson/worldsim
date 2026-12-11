@@ -212,9 +212,11 @@ export function voidReasons(scenarios, { gpu = true } = {}) {
 // black frame otherwise); `reveal: false` measures the cover itself. A build from before the reveal
 // verb answers 404 and draws no cover, which is the same frame; the result's `revealVerb` says whether
 // the build had the verb, so a comparison can tell a cover capture of a build with no cover from one with it.
+// `testBase: { buildings }` builds the scripted base (/api/dev/test-base) at x,y before anything is timed, and
+// waits for the colonists it spawns to start walking; a build without the verb can't be captured at this view.
 export async function capture({
 	port, x, y, gamePid = null, gameImage = 'world-sim', zooms = kDefaultZooms, scroll = true,
-	settleMs = 1500, gpuHold = true, gpuHoldTarget = 0.8, reveal = true, log = console.log,
+	settleMs = 1500, gpuHold = true, gpuHoldTarget = 0.8, reveal = true, testBase = null, log = console.log,
 }) {
 	const base = `http://127.0.0.1:${port}`;
 	const control = (query) => getJson(`${base}/api/control?action=${query}`);
@@ -223,6 +225,7 @@ export async function capture({
 	const processWatch = startProcessWatch(gameImage);
 	const scenarios = [];
 	let revealVerb = false;
+	let built = null;
 
 	async function sampleScenario(name, count = 9, intervalMs = 600) {
 		const samples = [];
@@ -268,6 +271,12 @@ export async function capture({
 		}
 
 		await camera(`x=${x}&y=${y}`);
+		if (testBase) {
+			built = await getJsonIfPresent(`${base}/api/dev/test-base?at=${x},${y}&buildings=${testBase.buildings}`);
+			if (built === null) throw new Error('this build has no /api/dev/test-base, so it has no base to time');
+			log(`test base: ${built.buildings} buildings, ${built.walls.length} walls, ${built.doors.length} doors, ${built.colonists} colonists, ${built.cellsSkipped} cells skipped`);
+			await sleep(settleMs);
+		}
 		for (const zoom of zooms) {
 			await camera(`zoom=${zoom}`);
 			await sleep(settleMs); // chunk loads and bakes settle
@@ -299,5 +308,6 @@ export async function capture({
 	}
 
 	const reasons = voidReasons(scenarios);
-	return { x, y, gpuHold, reveal, revealVerb, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, scenarios };
+	const testBaseBuilt = built && { buildings: built.buildings, walls: built.walls.length, doors: built.doors.length, colonists: built.colonists, cellsSkipped: built.cellsSkipped };
+	return { x, y, gpuHold, reveal, revealVerb, testBase: testBaseBuilt, when: new Date().toISOString(), void: reasons.length > 0, voidReasons: reasons, scenarios };
 }

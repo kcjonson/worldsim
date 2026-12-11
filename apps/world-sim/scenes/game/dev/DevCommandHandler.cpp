@@ -10,6 +10,7 @@
 #include "scenes/game/dev/GroundRefusal.h"
 #include "scenes/game/dev/PointList.h"
 #include "scenes/game/dev/SightJson.h"
+#include "scenes/game/dev/TestBase.h"
 #include "scenes/game/ui/GameUI.h"
 #include "scenes/game/world/construction/DrawingSystem.h"
 #include "scenes/game/world/placement/PlacementSystem.h"
@@ -180,6 +181,7 @@ namespace world_sim {
 		verb("complete", &DevCommandHandler::devComplete);
 		verb("foundation", &DevCommandHandler::devFoundation, kFoundationLeastPoints);
 		verb("walls", &DevCommandHandler::devWalls, kWallsLeastPoints);
+		verb("test-base", &DevCommandHandler::devTestBase);
 		verb("opening", &DevCommandHandler::devOpening);
 		verb("craft", &DevCommandHandler::devCraft);
 		verb("tunable", &DevCommandHandler::devTunable);
@@ -1337,6 +1339,53 @@ namespace world_sim {
 			.okFields = ",\"committed\":" + std::to_string(n) + ",\"skippedOnOpening\":" + std::to_string(outcome.skippedOnOpening) +
 						",\"skippedOnRemoval\":" + std::to_string(outcome.skippedOnRemoval)
 		};
+	}
+
+	DevRefusal DevCommandHandler::devTestBase(const app::DevRequest& cmd) {
+		constexpr long kMostBuildings = 200;
+		const std::optional<Foundation::Vec2> at = parseOnePoint(param(cmd, "at"));
+		if (!at.has_value()) {
+			return refuse("test-base: at must be 'x,y' world meters");
+		}
+		const long buildingsAsked = std::strtol(param(cmd, "buildings", "12").c_str(), nullptr, 10);
+		if (buildingsAsked < 1 || buildingsAsked > kMostBuildings) {
+			return refuse("test-base: buildings must be 1 to " + std::to_string(kMostBuildings));
+		}
+
+		const ecs::NavigationSystem* navigation = m_ctx.navigation;
+		const auto					 groundTakes = [navigation](const TestBaseBuilding& building) {
+			   return navigation == nullptr ||
+					  (foundationGroundRefusal(navigation, building.footprint).empty() &&
+					   moverGroundRefusal(navigation, building.doorstepOutside).empty() && moverGroundRefusal(navigation, building.doorstepInside).empty());
+		};
+		const TestBaseResult result = buildTestBase(*m_ctx.drawing, *m_ctx.world, *at, static_cast<int>(buildingsAsked), groundTakes);
+		if (result.buildings.empty()) {
+			return refuse("test-base: no cell near (" + std::to_string(at->x) + ", " + std::to_string(at->y) + ") took a building");
+		}
+
+		const long colonistsAsked =
+			hasParam(cmd, "colonists") ? std::strtol(param(cmd, "colonists").c_str(), nullptr, 10) : std::max<long>(1, static_cast<long>(result.buildings.size()) / 4);
+		const auto colonists = static_cast<std::size_t>(std::clamp<long>(colonistsAsked, 0, static_cast<long>(result.buildings.size())));
+		auto&	   ai = m_ctx.world->getSystem<ecs::AIDecisionSystem>();
+		for (std::size_t i = 0; i < colonists; ++i) {
+			const TestBaseBuilding& building = result.buildings[i * result.buildings.size() / colonists];
+			const ecs::EntityID		walker = m_ctx.spawnColonist({building.doorstepOutside.x, building.doorstepOutside.y}, "Walker " + std::to_string(i + 1));
+			if (walker != ecs::kInvalidEntity && !ai.issuePlayerMoveOrder(walker, {building.doorstepInside.x, building.doorstepInside.y})) {
+				LOG_WARNING(Game, "[DevAPI] test-base: walker %zu has no way into its room", i + 1);
+			}
+		}
+
+		LOG_INFO(
+			Game,
+			"[DevAPI] test-base: %zu building(s), %zu wall(s), %zu door(s), %zu colonist(s), %d cell(s) skipped",
+			result.buildings.size(),
+			result.walls.size(),
+			result.doors.size(),
+			colonists,
+			result.cellsSkipped
+		);
+		m_ctx.ui->pushNotification("Dev", "Test base of " + std::to_string(result.buildings.size()) + " building(s)", ui::ToastSeverity::Info);
+		return {.okFields = testBaseJson(result, static_cast<int>(colonists))};
 	}
 
 	DevRefusal DevCommandHandler::devOpening(const app::DevRequest& cmd) {
