@@ -723,7 +723,7 @@ namespace worldview {
 				outlineBoxes.push_back(box);
 			}
 		}
-		outlineCursor.begin(outlineAnchors, outlineBoxes);
+		outlineCursor.begin(outlineAnchors, outlineBoxes, selectionOutline.behindOwner);
 
 		// One ranged draw of `strips` consecutive depth strips of a view, from the run's strip on.
 		auto drawStrips = [&](Run& run, uint32_t strips) {
