@@ -550,6 +550,10 @@ private:
 	/// TimeSystem::simulationSeconds, or 0 in a world with no clock.
 	[[nodiscard]] double clockSeconds() const;
 
+	/// The action `task` just started begins its episode's act, when the task runs the episode `entity` holds, no act has
+	/// begun, and the action is not a fetch's: the episode's `<ends>` count from now.
+	void markEpisodeAct(EntityID entity, const Task& task) const;
+
 	/// A held food's nutrition (0-1 scale), 0.3 for one whose definition gives none.
 	[[nodiscard]] static float nutritionOf(const std::string& food);
 

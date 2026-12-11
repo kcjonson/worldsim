@@ -214,11 +214,7 @@ namespace {
 							// A colonist in an episode cannot be taken over until it ends; the player is told so, and whoever he
 							// controls stays his.
 							if (ai.enterControl(entityId) == ecs::AIDecisionSystem::OrderRefusal::InEpisode) {
-								const auto* person = ecsWorld->getComponent<ecs::Colonist>(entityId);
-								gameUI->pushNotification(
-									person != nullptr && !person->name.empty() ? person->name : "A colonist", assets::MoodConfig::Get().episodes().refusalText,
-									ui::ToastSeverity::Info
-								);
+								toastNeedsAMoment(entityId);
 								return;
 							}
 							// One colonist is controlled at a time; the prior one is let go.
@@ -1534,6 +1530,15 @@ namespace {
 				return ecs::worldSourceRegrowingUntil(*m_placementExecutor, defNameId, at, now);
 			};
 			aiDecisionSystem.setSourceRegrowthCallback(regrowingUntil);
+			// An episode takes a colonist from the player's direct control: the sim has already released him, so the scene
+			// lets go of him too and tells the player as it does when he would take one in an episode.
+			aiDecisionSystem.setControlTakenCallback([this](ecs::EntityID colonist) {
+				if (colonist == m_controlledColonist) {
+					m_controlledColonist = 0;
+					m_moveMarkerTtl = 0.0F;
+				}
+				toastNeedsAMoment(colonist);
+			});
 
 			// The chains of the behavior library: the decision offers them and the runner runs them, over one query
 			// evaluator, which forgets a creature once it is destroyed.
@@ -1886,6 +1891,16 @@ namespace {
 			const std::string label = assets::AssetRegistry::Get().labelOf(defName);
 			gameUI->pushNotification(
 				label + " blocked", "Nowhere to stand.", ui::ToastSeverity::Warning
+			);
+		}
+
+		/// Tells the player a colonist in an episode is not his to drive: when he would take one, and when an episode takes
+		/// the one he drives.
+		void toastNeedsAMoment(ecs::EntityID colonist) {
+			const auto* person = ecsWorld->getComponent<ecs::Colonist>(colonist);
+			gameUI->pushNotification(
+				person != nullptr && !person->name.empty() ? person->name : "A colonist", assets::MoodConfig::Get().episodes().refusalText,
+				ui::ToastSeverity::Info
 			);
 		}
 

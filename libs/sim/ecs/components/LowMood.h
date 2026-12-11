@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace ecs {
@@ -24,9 +25,14 @@ namespace ecs {
 		assets::EntryHandle<assets::BehaviorEntry> behavior;
 		/// What its `<target>` drew; none for a behavior without one.
 		ChainTarget target;
-		/// When the roll picked it and when its chain started, on TimeSystem::simulationSeconds.
-		double pickedAt = 0.0;
-		double startedAt = 0.0;
+		/// When the roll picked it, and when its act began (the first action its chain starts outside a `have`'s fetch,
+		/// which the chain runner stamps), on TimeSystem::simulationSeconds. Its `<ends>` rows count from the act, so a
+		/// walk to its target uses none of them, and its act must begin within the tuning's start limit of the pick.
+		double				  pickedAt = 0.0;
+		std::optional<double> actStartedAt;
+		/// The game hours its behavior rests him for once it ends, taken at the pick, so an episode a library swap cuts
+		/// still rests him though its behavior is no longer the library's.
+		float cooldownHours = 0.0F;
 		/// When its `<ends when>` rows were last asked, which they are at most once a game minute.
 		double endsAskedAt = -std::numeric_limits<double>::infinity();
 		/// His task has run its chain; from then on the episode is held only while his task still runs it.
@@ -35,10 +41,12 @@ namespace ecs {
 		bool chainFinished = false;
 	};
 
-	/// One colonist's affinity for one low-mood behavior.
+	/// What one colonist's episodes have taught him of one low-mood behavior: the part of his affinity for it above his
+	/// baseline, 0 or more. The baseline is worked out from his attributes and traits whenever the affinity is read
+	/// (affinityOf), never kept, so a change to them moves it at the next look with nothing to update here.
 	struct BehaviorAffinity {
 		assets::EntryHandle<assets::BehaviorEntry> behavior;
-		float									   affinity = 0.0F;
+		float									   learned = 0.0F;
 	};
 
 	/// The whole values mood is recorded at, 0 to 100 (time_below).
@@ -46,7 +54,8 @@ namespace ecs {
 
 	/// What a colonist's episodes have made of him, and the roll's clock: added the first time the roll sees him.
 	struct MoodTendencies {
-		/// One per low-mood behavior his creature includes, in its order.
+		/// One per low-mood behavior he has picked, in the order of their first picks; a behavior with none has learned
+		/// nothing.
 		std::vector<BehaviorAffinity> affinities;
 		/// The behavior the last episode picked, and how many episodes in a row picked it.
 		assets::EntryHandle<assets::BehaviorEntry> lastPicked;
@@ -58,7 +67,7 @@ namespace ecs {
 		/// When mood was last at or above each whole value, as of the roll's last look at him.
 		std::array<double, kMoodLevels> lastAtOrAbove{};
 
-		/// His affinity for `behavior`; none for a behavior his creature does not include.
+		/// What he has learned of `behavior`; none for a behavior he has not picked.
 		[[nodiscard]] const BehaviorAffinity* affinityFor(assets::EntryHandle<assets::BehaviorEntry> behavior) const {
 			for (const BehaviorAffinity& held : affinities) {
 				if (held.behavior == behavior) {

@@ -612,8 +612,9 @@ namespace ecs {
 			for (auto [entity, memo] : world->view<SourceReachMemo>()) {
 				memo.queryRoundWidening.clear();
 			}
-			// A held order, an episode, and the affinities name their entries by index in the library being replaced too, so
-			// they go; the roll sees each colonist afresh.
+			// A held order, an episode, and what the episodes taught name their entries by index in the library being
+			// replaced too, so they go. An episode cut here was interrupted: it rests him for its behavior's cooldown, taken at
+			// its pick. His roll's clock, his mood's record, and his cooldown name no entry, so they stay.
 			std::vector<EntityID> held;
 			for (auto [entity, order] : world->view<PlayerOrder>()) {
 				held.push_back(entity);
@@ -622,18 +623,21 @@ namespace ecs {
 				world->removeComponent<PlayerOrder>(entity);
 			}
 			held.clear();
+			const auto*	 time = world->tryGetSystem<TimeSystem>();
+			const double now = time != nullptr ? time->simulationSeconds() : 0.0;
 			for (auto [entity, episode] : world->view<LowMoodEpisode>()) {
+				if (auto* tendencies = world->getComponent<MoodTendencies>(entity)) {
+					tendencies->cooldownEndsAt = now + (static_cast<double>(episode.cooldownHours) * kSimulationSecondsPerGameHour);
+				}
 				held.push_back(entity);
 			}
 			for (const EntityID entity : held) {
 				world->removeComponent<LowMoodEpisode>(entity);
 			}
-			held.clear();
 			for (auto [entity, tendencies] : world->view<MoodTendencies>()) {
-				held.push_back(entity);
-			}
-			for (const EntityID entity : held) {
-				world->removeComponent<MoodTendencies>(entity);
+				tendencies.affinities.clear();
+				tendencies.lastPicked = {};
+				tendencies.inARow = 0;
 			}
 		}
 		rollsEpisodes = false;
