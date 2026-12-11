@@ -291,6 +291,9 @@ namespace construction {
 		// are inset by the input's half-thickness (see outerFaceFlushCorner), so a wall
 		// traced along the perimeter sits ON the foundation; wall-endpoint and
 		// T-junction hits snap to the existing wall graph exactly and are never inset.
+		// An edge hit, guide, angle step, or length step never leaves the point on a
+		// foundation nearer an edge than the half-thickness: it moves on along its own
+		// line to that edge's inset line, so a wall along the next edge can meet it.
 		[[nodiscard]] SnapResult
 		snapWall(const std::vector<::Foundation::Vec2>& points, ::Foundation::Vec2 cursor, const SnapInput& input) const;
 

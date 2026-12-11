@@ -184,6 +184,8 @@ The length step follows at steps 6 (a single guide), 7, and 8. Common lengths in
 
 A guided point is not offset afterwards: the wall's centerline lands on the guide, which already runs through the inset corners.
 
+A wall's point never rests on a foundation closer to an edge than half the wall's thickness unless it is on that edge's inset line, so a wall along the next edge can always meet it. A slide along a foundation edge stops at the inset corner, and a point that a guide, an angle step, or the length step put in that strip moves along the same line onto the edge's inset line, which near a corner is the inset corner (a common length that would carry a wall a few centimetres past the inset corner gives way to it). Points on existing walls are left where they are, and so is a raw pointer.
+
 Alt drops guides, angle steps, squaring, and the length step and keeps 2 to 5 (the close onto the chain's first point is skipped too). Walls may be drawn anywhere on the foundation, not just at edges: a wall in the middle of a foundation touching nothing is valid, subject to clearance constraints.
 
 ### Edge Fill
