@@ -306,7 +306,7 @@ namespace {
 			);
 			folder.write(
 				"Test_Walker/walker.motion.xml",
-				"<Motion><clip name=\"walk\" stride=\"1.0\"><drive part=\"leg\" node=\"0\" channel=\"rotation\" fn=\"sine\" amp=\"14\" freq=\"1\" phase=\"0.0\"/></clip></Motion>"
+				"<Motion><clip name=\"walk\" stride=\"0.8\"><drive part=\"leg\" node=\"0\" channel=\"rotation\" fn=\"sine\" amp=\"14\" freq=\"1\" phase=\"0.0\"/></clip></Motion>"
 			);
 			folder.write(
 				"Test_Walker/Test_Walker.xml",
