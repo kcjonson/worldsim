@@ -7,7 +7,7 @@
 
 An orbital position slider on world generation and landing sets where in its orbit the globe shows the planet. It is a planet-scale view of world data only, and it sets no date and changes nothing but the view's orbital position, the one driver of seasons: from that position and the axial tilt follow the sun's angle on each hemisphere, then per-tile insolation and temperature, then the seasonal snow the globe shows. Moving the slider must not trigger a planet regeneration.
 
-The slider is not part of play. In the game, time of year comes from the game clock and snow on the ground is per-tile ground state built up and melted by the weather ([Game clock](./game-clock.md), [Weather: what it leaves behind](../game-systems/world/weather.md#what-it-leaves-behind)).
+The slider is not used during play. On landing, the position it was left at becomes the origin of the game's orbit, and the starting season at every place is derived from it ([Game clock: starting time](./game-clock.md#starting-time)). From then on, time of year comes from the game clock and snow on the ground is per-tile ground state built up and melted by the weather ([Game clock](./game-clock.md), [Weather: what it leaves behind](../game-systems/world/weather.md#what-it-leaves-behind)).
 
 ## The hard constraint: dynamic, not baked
 

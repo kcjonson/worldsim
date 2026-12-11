@@ -22,7 +22,7 @@ The game takes those values as given and tunes nothing about them. The default p
 
 ### Time of day and season are local
 
-The planet has one time: game seconds since the first landing, the same everywhere. Everything the sun decides is local to a place on the globe, worked out from that one time and the place's latitude and longitude. There are no settlements to hang it on: a colonist can walk many kilometres from the others and sleep there for the night, and the sun and weather where he lies are his. Two colonists on opposite sides of the planet see noon and midnight at once; one in each hemisphere sees summer and winter at once; one on the equator sees little season at all.
+The planet has one time: game seconds since the first landing, the same everywhere, counted from the orbital position chosen at landing ([Starting time](#starting-time)). Everything the sun decides is local to a place on the globe, worked out from that one time and the place's latitude and longitude. There are no settlements to hang it on: a colonist can walk many kilometres from the others and sleep there for the night, and the sun and weather where he lies are his. Two colonists on opposite sides of the planet see noon and midnight at once; one in each hemisphere sees summer and winter at once; one on the equator sees little season at all.
 
 Sun and weather are both functions of position and time, and nothing about them is held per chunk:
 
@@ -119,7 +119,7 @@ Durations shown to the player (a thought's time left, a craft's time left) are i
 
 ## Starting time
 
-The game starts at sunrise at the first landing site on the landing date. Where there is no sunrise on that date (a polar night or polar day), it starts at 06:00 local time; on a tidally locked planet, at 06:00 of the first 24-hour day. Ground a colonist walks to later is at whatever time and season the sun says there.
+The game's orbit starts where the player left the [orbital position slider](./season-system.md) on the landing screen: that position is the origin of the planet's time, and the starting season at every place is derived from it, as every later season is from the orbit's progress since. On the first day, the game starts at sunrise at the first landing site. Where there is no sunrise that day (a polar night or polar day), it starts at 06:00 local time; on a tidally locked planet, at 06:00 of the first 24-hour day. Ground a colonist walks to later is at whatever time and season the sun says there.
 
 ## Tuning
 
