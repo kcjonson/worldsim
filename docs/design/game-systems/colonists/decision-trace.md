@@ -283,7 +283,8 @@ colonist's task holds this target. A source others' claims take whole is not off
 item, and kind of work shows at most one Reserved row, for the first such source in rank order, and only when it
 ranks ahead of every source offered. The row names the top holder from the claim index: "Cutting Oak
 Tree for Wood (reserved by Alice)", "Hunger at 40% (reserved by Alice)", or for a Craft option
-"(station in use by Alice)". Bumping is not built, so no trace shows a "bumped by" row.
+"(station in use by Alice)". A bumped colonist's trace shows no "bumped by" row; that row is planned
+([Task Claims, Bumping](../../../technical/task-claims.md#bumping)).
 
 A cut, a clear, a fetch from loose piles, and a pull from storage containers are each one option per goal and item,
 showing the best ranked source offered; the others are held off the trace and tried in rank order when

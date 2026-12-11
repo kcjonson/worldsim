@@ -1810,6 +1810,7 @@ namespace ecs {
 			.kinds = kinds,
 			.needs = offer.needs,
 			.tier = option.tier,
+			.bumps = assets::PriorityConfig::Get().bumps(option.tier),
 			.wanted = std::max(offer.goal.quantity, 1U),
 			.mealShortfall = mealShortfall,
 			.self = ClaimExclusion::of(decision.currentTask),
@@ -2342,6 +2343,10 @@ namespace ecs {
 			task.sourceChoices = offer.choices;
 		}
 		m_claims.append(entity, task);
+		// A selection on a rung that bumps takes its target from lower rungs as its claims are taken, never before.
+		if (assets::PriorityConfig::Get().bumps(selected.tier)) {
+			bumpLowerRungs(entity, task);
+		}
 		if (task.state == TaskState::Moving) {
 			requestRoute(entity, task, position, memory, movementTarget, false);
 		}

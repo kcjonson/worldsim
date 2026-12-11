@@ -925,6 +925,15 @@ private:
 		const struct Memory& memory, const std::optional<SuspendedWork>& handedCargo
 	);
 
+	/// `task`, just selected on a rung that bumps and filed with the claim index, takes its target from the holders it may
+	/// bump (bumpable): a use from every such holder, a source share from the lowest-ranked, latest of them until its own
+	/// fits. Each bumped holder's task ends (bumpHolder). Nobody is bumped from a use another holder it may not bump still
+	/// holds, or from a source whose shares it may bump leave its own short. Bumping.cpp; task-claims.md, Bumping.
+	void bumpLowerRungs(EntityID bumper, const Task& task);
+	/// End the task `holder` names, as other work replacing it would: its claims leave the index, its route and action
+	/// go, its cargo is uncommitted, his suspended record stays, and he decides again at once.
+	void bumpHolder(const ClaimHolder& holder, EntityID bumper);
+
 	/// The cargo `task` hands to `selected` when it is the next leg of the same gathering: a cut, a pile pickup toward the
 	/// root he gathers for, or the carry-in, for the root and item the task carries goods toward.
 	[[nodiscard]] std::optional<SuspendedWork> nextGatheringLeg(const EvaluatedOption& selected, const Task& task) const;
@@ -972,6 +981,12 @@ private:
 		double									   weight = 0.0;
 	};
 	std::vector<LowMoodCandidate> lowMoodCandidates;
+	/// A holder one claim of a bumping selection may bump, and the units his claim holds there; reused across selections.
+	struct BumpCandidate {
+		ClaimHolder holder;
+		uint32_t	quantity = 0;
+	};
+	std::vector<BumpCandidate> bumpCandidates;
 	/// The missing mood config has been reported, so it is reported once.
 	bool reportedNoEpisodeTuning = false;
 	/// Some work entry is a leg of a gathering (WorkChains::gatheringLeg), so a decision ranks the legs.

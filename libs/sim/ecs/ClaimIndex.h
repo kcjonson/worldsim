@@ -15,6 +15,7 @@
 #include "EntityID.h"
 #include "components/Task.h"
 
+#include <cassert>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -53,11 +54,19 @@ namespace ecs {
 		/// work, idle (gathering food included), and a record.
 		NeedMask needs = 0;
 		bool	suspended = false;
+		/// The holding task has reached its target (TaskState::Arrived), so its action there has begun or begins at once.
+		bool acting = false;
 	};
 
 	/// Rank order: lower tier first, then earlier claimSeq, then lower instance id (total and
 	/// deterministic). True when `a` ranks above `b`.
 	[[nodiscard]] bool outranks(const ClaimHolder& a, const ClaimHolder& b);
+
+	/// Whether a chain on the bumping rung at position `rung` may take what `holder` claims of a use or a source
+	/// (task-claims.md, Bumping): the holder's task is on a lower rung and has not reached its target, since work begun is
+	/// never broken off. Goods carried are claimed only as Inbound and InFlight, which no bumper reads, so they are never
+	/// bumped.
+	[[nodiscard]] inline bool bumpable(const ClaimHolder& holder, uint8_t rung) { return !holder.acting && holder.tier > rung; }
 
 	/// What a destination storage container offers one inbound item before it needs whole slots: the headroom in
 	/// that item's existing partial stacks, and its stack size (0 or UINT32_MAX: unbounded).
@@ -147,6 +156,14 @@ namespace ecs {
 		/// The highest-ranked other holder of slot `slotIndex` on `target`, if any. kAnySlot, the
 		/// target's one unnumbered slot, conflicts with every slot on the target, numbered or not.
 		[[nodiscard]] std::optional<ClaimHolder> slotHolder(ClaimTarget target, uint16_t slotIndex, ClaimExclusion exclude) const;
+
+		/// Every other task's claim of `claim`'s kind on its target (and item, for a source), with its holder: the claimants a
+		/// bumper reads. Use and SourceQuantity only.
+		template <typename Fn>
+		void forEachClaimant(const Claim& claim, ClaimExclusion exclude, Fn&& fn) const {
+			assert((claim.kind() == ClaimKind::Use || claim.kind() == ClaimKind::SourceQuantity) && "a bumper reads the claimants of a use or a source");
+			forEachUnder(keyFor(claim), exclude, [&](const Entry& entry) { fn(entry.claim, entry.holder); });
+		}
 
 		/// Every claim still in the index (retired ones left out), with its holder.
 		template <typename Fn>

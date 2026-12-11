@@ -828,11 +828,14 @@ namespace ecs {
 		if (acting == nullptr || acting->claims == 0 || ai == nullptr || !target.resolved()) {
 			return false;
 		}
-		const queries::ClaimReading reading = claimReading(actor, acting);
-		const bool					food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
-		const auto					taker = [&reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food); };
-		const Claim					claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
-		const ClaimTarget			on{.kind = claim.targetKind(), .key = claim.target()};
+		// The target its selection claimed on a rung that bumps is not taken from it by a lower rung's holder who has not
+		// begun: the selection bumped whoever held it then, and one who came after only holds it.
+		queries::ClaimReading reading = claimReading(actor, acting);
+		reading.bumps = assets::PriorityConfig::Get().bumps(reading.tier);
+		const bool	food = queries::isFood(assets::AssetRegistry::Get(), target.defNameId, target.item);
+		const auto	taker = [&reading, food](const ClaimHolder& holder) { return queries::takes(reading, holder, food); };
+		const Claim claim = claimOn(target, target.claimKind == assets::ClaimKind::SourceQuantity, 1);
+		const ClaimTarget on{.kind = claim.targetKind(), .key = claim.target()};
 		if (claim.kind() == ClaimKind::Use) {
 			return (acting->claims & bit(assets::ClaimKind::Use)) != 0 && ai->claimIndex().useHolderWhere(on, reading.self, taker).has_value();
 		}
@@ -841,21 +844,11 @@ namespace ecs {
 		}
 		// A pile or a storage container is taken when the takers' shares leave nothing of what it holds: for work, of what a
 		// storage container holds above the minimum its own rules keep.
-		std::optional<uint32_t> live;
-		const std::string&		item = assets::AssetRegistry::Get().getDefName(target.item);
-		if (target.kind == ChainTarget::Kind::StorageContainer) {
-			const auto* store = world->isAlive(target.entity) ? world->getComponent<Inventory>(target.entity) : nullptr;
-			const auto* config = actor.task.chain.entryKind == ChainEntryKind::Work ? world->getComponent<StorageConfiguration>(target.entity) : nullptr;
-			const auto* itemDef = assets::AssetRegistry::Get().getDefinitionById(target.item);
-			const uint32_t kept = config != nullptr && itemDef != nullptr ? config->getMinAmountFor(item, itemDef->category) : 0U;
-			const uint32_t held = store != nullptr ? store->getQuantity(item) : 0U;
-			live = store != nullptr ? std::optional<uint32_t>(held > kept ? held - kept : 0U) : std::nullopt;
-			// Work's source storage container with nothing above its minimum is no source, whoever holds it.
-			if (config != nullptr && live == 0U) {
-				return true;
-			}
-		} else if (const EntityID pile = m_loosePiles.find(*world, target.item, target.position); pile != kInvalidEntity) {
-			live = world->getComponent<ResourceStack>(pile)->quantity;
+		const bool					  work = actor.task.chain.entryKind == ChainEntryKind::Work;
+		const std::optional<uint32_t> live = takeableUnits(*world, m_loosePiles, assets::AssetRegistry::Get(), target, work);
+		// Work's source storage container with nothing above its minimum is no source, whoever holds it.
+		if (work && target.kind == ChainTarget::Kind::StorageContainer && live == 0U && world->getComponent<StorageConfiguration>(target.entity) != nullptr) {
+			return true;
 		}
 		const ClaimIndex::SourceShare share = ai->claimIndex().sourceClaimedWhere(on, target.item, reading.self, taker);
 		return live.has_value() && share.holder.has_value() && *live <= share.quantity;

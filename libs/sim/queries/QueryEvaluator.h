@@ -119,14 +119,17 @@ namespace queries {
 	/// creature (the candidate is passed over) or only holds it (`held` reads 1). Any other holder takes a candidate,
 	/// except food read for an option that serves a need: only an eater takes that, a holder serving one of the same
 	/// needs (ecs::ClaimHolder::needs) on a rung no lower than this creature's option, and anything else only holds it.
+	/// On a rung that bumps, a holder it may bump (ecs::bumpable) only holds a use or a source share.
 	struct ClaimReading {
 		/// The claim kinds the step names, as bits of assets::ClaimKind; none passes nothing over for claims.
 		uint8_t kinds = 0;
 		/// The needs this creature's option serves, a bit per slot of its need list; none reads every holder as taking.
 		ecs::NeedMask needs = 0;
 		/// This creature's option's rung, as a position in the loaded ladder (assets::DecisionRungs): the caller's to
-		/// give whenever its option serves a need.
+		/// give whenever its option serves a need or its rung bumps.
 		uint8_t tier = ecs::kUnrankedTier;
+		/// The rung `tier` names bumps (assets::PriorityConfig::bumps), and the claims are read for its selection.
+		bool bumps = false;
 		/// Units the step wants of any item, when it is not a meal.
 		uint32_t wanted = 1;
 		/// For a meal: the need points short of the need's seek level. The units wanted of an item are then

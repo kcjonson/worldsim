@@ -297,9 +297,11 @@ rules, in brief (full design in [Task Claims](../../../technical/task-claims.md)
 2. Only a colonist that knows a target can claim it; claims on anything a colonist knows about
    are visible to every colonist.
 3. Claims end with the task. There are no release calls and no timeout.
-4. Nobody takes over another colonist's claim (bumping is planned, not built). The one exception
-   is food: a hungry colonist may take food another colonist's work, idle gathering, or less urgent
-   hunger holds, and prefers food nobody holds.
+4. Nobody takes over another colonist's claim but by bumping: a colonist in a mood episode takes the
+   target of one on a lower rung who has not reached it, and that colonist's task ends
+   ([Task Claims, Bumping](../../../technical/task-claims.md#bumping)). The other exception is food: a
+   hungry colonist may take food another colonist's work, idle gathering, or less urgent hunger holds,
+   and prefers food nobody holds.
 5. Claims are checked against the world when the task runs. Finding the target gone or taken is
    normal re-planning.
 
@@ -410,7 +412,7 @@ When colonist discovers wolf → "Tame Wolf" task appears in registry (if coloni
 ## Related Documents
 
 - [Task Generation Architecture](../../../technical/task-generation-architecture.md): goal sources, polling, UI vs AI priority
-- [Task Claims](../../../technical/task-claims.md): claims on colonist tasks, the derived claim index (bumping planned)
+- [Task Claims](../../../technical/task-claims.md): claims on colonist tasks, the derived claim index, bumping
 - [Priority Config](./priority-config.md) — Priority formula and tunable weights
 - [Task Chains](./task-chains.md) — Multi-step tasks
 - [Work Priorities](./work-priorities.md) — Per-colonist work preferences
