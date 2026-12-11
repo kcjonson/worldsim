@@ -157,7 +157,6 @@ namespace worldview {
 						taperMm[segment] = std::llround(static_cast<double>(shape.taperMm[segment]) * heightFraction);
 					}
 				}
-				segmentTaperMm = taperMm;
 
 				loops = outlines.regions[region];
 				std::vector<std::vector<std::int64_t>> tapers = geometry::edgeTapersMm(shape.geometrySegments, shape.bands, loops, taperMm);
@@ -170,6 +169,17 @@ namespace worldview {
 						insetsMm[loop].push_back(heldInsetMm(loops[loop][edge], tapers[loop][edge], faceMinimum));
 					}
 				}
+				// An opening spans the cap as drawn: its wall's largest inset, the held one included.
+				segmentInsetMm = taperMm;
+				for (std::size_t loop = 0; loop < loops.size(); ++loop) {
+					for (std::size_t edge = 0; edge < loops[loop].size(); ++edge) {
+						if (loops[loop][edge].kind != geometry::RegionEdgeKind::Seam) {
+							std::int64_t& inset = segmentInsetMm[loops[loop][edge].index];
+							inset = std::max(inset, insetsMm[loop][edge]);
+						}
+					}
+				}
+				strokeMinimumMeters = static_cast<double>(build.config.walls.strokeMinimumPixels) / density;
 				prism = geometry::insetOutline(points, insetsMm);
 				if (!prism.simple) {
 					return false;
@@ -271,8 +281,6 @@ namespace worldview {
 				const double				  azimuth = static_cast<double>(build.config.lightAzimuthDegrees) * std::numbers::pi / 180.0;
 				const glm::dvec2			  toLight{std::sin(azimuth), -std::cos(azimuth)};
 				const Foundation::Color		  color = lighten(capColor, walls.highlightLighten);
-				const double				  nearFraction = static_cast<double>(walls.highlightInsetFraction - walls.highlightWidthFraction / 2.0F);
-				const double				  farFraction = static_cast<double>(walls.highlightInsetFraction + walls.highlightWidthFraction / 2.0F);
 
 				for (std::size_t loopIndex = 0; loopIndex < prism.loops.size(); ++loopIndex) {
 					const geometry::InsetLoop& loop = prism.loops[loopIndex];
@@ -319,8 +327,11 @@ namespace worldview {
 							const glm::dvec2 capEnd = toDouble(atStart ? loop.capFrom[edge] : loop.capTo[edge]);
 							return point + direction * glm::dot(capEnd - point, direction);
 						};
-						const double						nearOffset = nearFraction * width;
-						const double						farOffset = farFraction * width;
+						// No narrower than the stroke minimum, about the same centre (section 7.5).
+						const double bandWidth = std::max(static_cast<double>(walls.highlightWidthFraction) * width, strokeMinimumMeters * 1000.0);
+						const double centre = static_cast<double>(walls.highlightInsetFraction) * width;
+						const double nearOffset = std::max(centre - bandWidth / 2.0, 0.0);
+						const double farOffset = nearOffset + bandWidth;
 						const std::array<glm::dvec2, 4> band{end(nearOffset, previous, true), end(nearOffset, next, false), end(farOffset, next, false), end(farOffset, previous, true)};
 						geometry::Ring					bandRing;
 						for (const glm::dvec2 corner : band) {
@@ -358,7 +369,7 @@ namespace worldview {
 						continue;
 					}
 					const glm::dvec2 across = glm::dvec2{-(to - from).y, (to - from).x} / length;
-					const double	 half = static_cast<double>(notch.wallHalfMm - segmentTaperMm[segment]);
+					const double	 half = static_cast<double>(notch.wallHalfMm - segmentInsetMm[segment]);
 					const std::array<glm::dvec2, 4> corners{from - across * half, to - across * half, to + across * half, from + across * half};
 					std::array<Foundation::Vec2, 4> footprint{};
 					for (std::size_t corner = 0; corner < corners.size(); ++corner) {
@@ -390,7 +401,7 @@ namespace worldview {
 			void drawStrokes() {
 				const assets::ViewConfig& config = build.config;
 				for (const std::vector<glm::vec2>& ring : capRings) {
-					appendStroke(ring, config.outlineTopColor, config.outlineTopWidthMeters, out);
+					appendStroke(ring, config.outlineTopColor, strokeWidth(config.outlineTopWidthMeters), out);
 				}
 				const auto toMm = [](const std::vector<glm::vec2>& ring) {
 					geometry::Ring mm;
@@ -414,12 +425,14 @@ namespace worldview {
 					return metres;
 				};
 				for (const geometry::RegionPolygon& piece : geometry::unionOfFills(groups)) {
-					appendStroke(toMetres(piece.outer), config.outlineColor, config.outlineWidthMeters, out);
+					appendStroke(toMetres(piece.outer), config.outlineColor, strokeWidth(config.outlineWidthMeters), out);
 					for (const geometry::Ring& hole : piece.holes) {
-						appendStroke(toMetres(hole), config.outlineColor, config.outlineWidthMeters, out);
+						appendStroke(toMetres(hole), config.outlineColor, strokeWidth(config.outlineWidthMeters), out);
 					}
 				}
 			}
+
+			[[nodiscard]] float strokeWidth(float widthMeters) const { return std::max(widthMeters, static_cast<float>(strokeMinimumMeters)); }
 
 			const WallBuild&					build;
 			const geometry::WallRegionOutlines& outlines;
@@ -427,7 +440,8 @@ namespace worldview {
 			WorkMesh&							out;
 
 			double									 liftMeters = 0.0;
-			std::vector<std::int64_t>				 segmentTaperMm;
+			double									 strokeMinimumMeters = 0.0;
+			std::vector<std::int64_t>				 segmentInsetMm;
 			std::vector<std::vector<geometry::RegionEdge>> loops;
 			std::vector<std::vector<std::int64_t>>	 insetsMm;
 			geometry::InsetOutline					 prism;
@@ -527,9 +541,9 @@ namespace worldview {
 		}
 
 		/// Section 7.7: chunks cut at footprint vertex x values, each started before a span would take it past the budget.
-		std::vector<WallViewChunk> cutChunks(WorkMesh&& whole, const construction::WallGraphShape& shape) {
+		std::vector<WallViewChunk> cutChunks(WorkMesh&& whole, const construction::WallGraphShape& shape, std::uint32_t budget) {
 			constexpr float kUnbounded = std::numeric_limits<float>::infinity();
-			if (whole.positions.size() <= kWallChunkVertexBudget) {
+			if (whole.positions.size() <= budget) {
 				return {WallViewChunk{.mesh = toMesh(std::move(whole)), .minX = -kUnbounded, .maxX = kUnbounded}};
 			}
 			std::vector<float> cuts;
@@ -554,7 +568,7 @@ namespace worldview {
 			float					   chunkMin = -kUnbounded;
 			std::uint32_t			   held = 0;
 			for (std::size_t span = 0; span < spanVertices.size(); ++span) {
-				if (held > 0 && held + spanVertices[span] > kWallChunkVertexBudget) {
+				if (held > 0 && held + spanVertices[span] > budget) {
 					WorkMesh piece;
 					clipToRange(whole, chunkMin, cuts[span - 1], piece);
 					chunks.push_back({.mesh = toMesh(std::move(piece)), .minX = chunkMin, .maxX = cuts[span - 1]});
@@ -602,22 +616,33 @@ namespace worldview {
 			return build.regions[first].heightSteps < build.regions[second].heightSteps;
 		});
 
-		WorkMesh whole;
+		// Sections 5.3 and 7.7: a graph with any region that cannot be drawn is not drawn with height at all; the flat
+		// pass draws it as a rejected graph. Every region's problem is named.
+		const std::string graphName = "Wall graph from segment " + std::to_string(shape.segments.front());
+		std::vector<std::string> problems;
+		WorkMesh				 whole;
 		for (const std::size_t region : order) {
 			RegionDrawer drawer(build, outlines, region, whole);
 			if (!drawer.draw()) {
-				view.error = "Wall graph from segment " + std::to_string(shape.segments.front()) +
-							 " has a region whose cap insets away to a defect; it is not drawn with height";
+				problems.push_back("the region from segment " + std::to_string(shape.segments[build.regions[region].members.front()]) +
+								   " insets to a cap that is not simple");
 			}
 		}
-		view.chunks = cutChunks(std::move(whole), shape);
-		for (const WallViewChunk& chunk : view.chunks) {
-			view.vertexCount += static_cast<std::uint32_t>(chunk.mesh.vertices.size());
-			if (chunk.mesh.vertices.size() > std::numeric_limits<std::uint16_t>::max()) {
-				view.error = "Wall graph from segment " + std::to_string(shape.segments.front()) + " has a chunk of " +
-							 std::to_string(chunk.mesh.vertices.size()) + " vertices, past the 65535 limit; it is not drawn with height";
-				view.chunks.clear();
-				break;
+		if (problems.empty()) {
+			view.chunks = cutChunks(std::move(whole), shape, build.chunkVertexBudget);
+			for (const WallViewChunk& chunk : view.chunks) {
+				view.vertexCount += static_cast<std::uint32_t>(chunk.mesh.vertices.size());
+				if (chunk.mesh.vertices.size() > std::numeric_limits<std::uint16_t>::max()) {
+					problems.push_back("a chunk holds " + std::to_string(chunk.mesh.vertices.size()) + " vertices, past the 65535 limit");
+				}
+			}
+		}
+		if (!problems.empty()) {
+			view.chunks.clear();
+			view.vertexCount = 0;
+			view.error = graphName + " is drawn as a rejected graph:";
+			for (std::size_t index = 0; index < problems.size(); ++index) {
+				view.error += (index == 0 ? " " : "; ") + problems[index];
 			}
 		}
 		return view;

@@ -2,7 +2,8 @@
 
 // World-space geometry and state-derived styling for committed construction drawn flat in the committed pass:
 // foundation fills, parts pending removal, unbuilt walls (walls-with-height 7.6), the openings on them, and the
-// centrelines of wall graphs the band offsetter rejects. Built walls and the openings on them are drawn with height by
+// centrelines of wall graphs the band offsetter rejects or whose wall view cannot be built. Built walls and the
+// openings on them are drawn with height by
 // the wall views. Cached against ConstructionWorld::version() and the rendering config's revision, so refresh()
 // tessellates only when either moves; build progress, the one per-frame input, is read by the renderer from the cached
 // ECS entity handle.
@@ -18,6 +19,7 @@
 #include <array>
 #include <cstdint>
 #include <set>
+#include <span>
 #include <vector>
 
 namespace world_sim {
@@ -63,10 +65,13 @@ namespace world_sim {
 		ecs::EntityID				  entity = ecs::kInvalidEntity;
 	};
 
-	/// See file header. refresh() is a no-op while the world's version and the rendering revision are unchanged.
+	/// See file header. refresh() is a no-op while the world's version, the rendering revision, and the undrawable
+	/// segments are unchanged.
 	class CommittedGeometryCache {
 	  public:
-		void refresh(const construction::ConstructionWorld& world);
+		/// `undrawable` (ascending): every segment of a graph whose wall view could not be built; such a graph draws as a
+		/// rejected one.
+		void refresh(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable);
 
 		[[nodiscard]] const std::vector<FoundationGeom>& foundations() const { return foundations_; }
 		[[nodiscard]] const std::vector<RemovalGeom>&	 removals() const { return removals_; }
@@ -80,7 +85,7 @@ namespace world_sim {
 		}
 
 	  private:
-		void rebuild(const construction::ConstructionWorld& world);
+		void rebuild(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable);
 
 		std::vector<FoundationGeom>					 foundations_;
 		std::vector<RemovalGeom>					 removals_;
@@ -92,6 +97,7 @@ namespace world_sim {
 		std::set<std::vector<std::int64_t>> loggedRejectedGraphs_;
 		// Never matches a real version (they start at 0), so the first refresh builds.
 		std::uint64_t builtVersion_ = ~0ULL;
+		std::vector<construction::SegmentId> builtUndrawable_;
 		std::uint64_t builtRenderingRevision_ = ~0ULL;
 	};
 

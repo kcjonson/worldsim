@@ -1,6 +1,7 @@
 #include "world/rendering/WallViews.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/FaceTone.h>
 #include <assets/ViewConfig.h>
 #include <construction/ConstructionWorld.h>
 #include <core/Vec2i64.h>
@@ -9,12 +10,14 @@
 #include <test-support/RepoRoot.h>
 #include <test-support/TempFolder.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -81,6 +84,28 @@ namespace {
 			return false;
 		}
 
+		/// The x extent of the lone north-south wall's east face, the last view, drawn in its face tone.
+		float eastStripWidth() const {
+			const float				 tone = assets::faceTone({1.0F, 0.0F}, config);
+			const worldview::WallView* lone = views.views().back();
+			float					 minX = std::numeric_limits<float>::max();
+			float					 maxX = std::numeric_limits<float>::lowest();
+			for (const worldview::WallViewChunk& chunk : lone->chunks) {
+				for (std::size_t index = 0; index < chunk.mesh.vertices.size(); ++index) {
+					const Foundation::Color& color = chunk.mesh.colors[index];
+					if (std::abs(color.r - kWallRed * tone) < 1e-4F) {
+						minX = std::min(minX, chunk.mesh.vertices[index].x);
+						maxX = std::max(maxX, chunk.mesh.vertices[index].x);
+					}
+				}
+			}
+			return maxX - minX;
+		}
+
+		static constexpr float wallRed = 200.0F / 255.0F; // Wood's palette front, #C8915A
+
+		static constexpr float kWallRed = 200.0F / 255.0F; // the front of Wood's palette, #C8915A
+
 		construction::ConstructionWorld world;
 		assets::ViewConfig				config;
 		std::uint64_t					viewRevision = 1;
@@ -93,10 +118,13 @@ namespace {
 		const worldview::WallViewsReport first = views.report();
 		ASSERT_EQ(first.graphs.size(), 2U);
 		EXPECT_EQ(first.viewBuilds, 2U);
+		EXPECT_EQ(first.viewKeys, 2U);
 		for (int frame = 0; frame < 3; ++frame) {
 			sync();
 		}
+		// At rest a frame computes nothing: no key, no build (section 9).
 		EXPECT_EQ(views.report().viewBuilds, 2U);
+		EXPECT_EQ(views.report().viewKeys, 2U);
 	}
 
 	TEST_F(WallViewsTest, UnchangedGraphKeepsItsViewWhenAnotherChanges) {
@@ -113,6 +141,7 @@ namespace {
 	TEST_F(WallViewsTest, ConfigReloadRebuildsWithoutStaleViews) {
 		buildBase();
 		sync();
+		const float stripBefore = eastStripWidth();
 
 		config.walls.taperFraction = 0.35F;
 		++viewRevision;
@@ -134,6 +163,9 @@ namespace {
 			EXPECT_EQ(rendering, assets::ConstructionRegistry::Get().renderingRevision());
 		}
 		EXPECT_TRUE(drawsColor({1.0F, 0.0F, 0.0F, 1.0F}));
+		// The lone wall's east face, held at a pixel before, is its taper wide now: 0.35 of 0.2 m.
+		EXPECT_NEAR(stripBefore, 1.0F / 24.0F, 0.0005F);
+		EXPECT_NEAR(eastStripWidth(), 0.07F, 0.0005F);
 		EXPECT_FALSE(drawsColor({0x8F / 255.0F, 0xCC / 255.0F, 0xF2 / 255.0F, 1.0F}));
 	}
 

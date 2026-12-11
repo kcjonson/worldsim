@@ -69,17 +69,19 @@ namespace world_sim {
 
 	} // namespace
 
-	void CommittedGeometryCache::refresh(const construction::ConstructionWorld& world) {
+	void CommittedGeometryCache::refresh(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable) {
 		const std::uint64_t renderingRevision = ConstructionRegistry::Get().renderingRevision();
-		if (world.version() == builtVersion_ && renderingRevision == builtRenderingRevision_) {
+		if (world.version() == builtVersion_ && renderingRevision == builtRenderingRevision_ &&
+			std::equal(undrawable.begin(), undrawable.end(), builtUndrawable_.begin(), builtUndrawable_.end())) {
 			return;
 		}
-		rebuild(world);
+		builtUndrawable_.assign(undrawable.begin(), undrawable.end());
+		rebuild(world, undrawable);
 		builtVersion_ = world.version();
 		builtRenderingRevision_ = renderingRevision;
 	}
 
-	void CommittedGeometryCache::rebuild(const construction::ConstructionWorld& world) {
+	void CommittedGeometryCache::rebuild(const construction::ConstructionWorld& world, std::span<const construction::SegmentId> undrawable) {
 		foundations_.clear();
 		removals_.clear();
 		flatWalls_.clear();
@@ -132,7 +134,9 @@ namespace world_sim {
 		std::unordered_set<ec::SegmentId>	 drawnWithHeight;
 		std::set<std::vector<std::int64_t>> rejectedGraphs;
 		for (const ec::WallGraphShape& shape : ec::wallGraphShapes(world, 0.0)) {
-			if (!shape.accepted()) {
+			// A graph whose wall view could not be built is drawn as a rejected one; the wall views log why.
+			const bool unviewable = std::binary_search(undrawable.begin(), undrawable.end(), shape.segments.front());
+			if (!shape.accepted() || unviewable) {
 				std::vector<std::int64_t> signature;
 				signature.reserve(shape.segments.size() * 6);
 				for (std::size_t member = 0; member < shape.segments.size(); ++member) {
@@ -141,7 +145,7 @@ namespace world_sim {
 									 {static_cast<std::int64_t>(shape.segments[member]), segment.a.x, segment.a.y, segment.b.x, segment.b.y,
 									  segment.halfThicknessMm});
 				}
-				if (!loggedRejectedGraphs_.contains(signature)) {
+				if (!unviewable && !loggedRejectedGraphs_.contains(signature)) {
 					LOG_WARNING(
 						Game,
 						"Wall graph of %zu segment(s) rejected by the band offsetter (status %d), drawn as centerlines",

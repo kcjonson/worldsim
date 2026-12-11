@@ -120,6 +120,7 @@ namespace assets {
 		walls.taperFraction = attribute("walls", "taperFraction", 0.0F, false, 0.45F, "above 0 and at most 0.45");
 		walls.faceMinimumPixels = attribute("walls", "faceMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.capMinimumPixels = attribute("walls", "capMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
+		walls.strokeMinimumPixels = attribute("walls", "strokeMinimumPixels", 1.0F, true, 16.0F, "from 1 to 16");
 		walls.highlightWidthFraction = attribute("wallHighlight", "widthFraction", 0.0F, false, 1.0F, "above 0, with insetFraction + widthFraction / 2 at most 0.5");
 		walls.highlightInsetFraction = attribute("wallHighlight", "insetFraction", 0.0F, false, 0.5F, "above 0, with insetFraction + widthFraction / 2 at most 0.5");
 		if (!std::isnan(walls.highlightWidthFraction) && !std::isnan(walls.highlightInsetFraction) &&
@@ -141,7 +142,7 @@ namespace assets {
 			 "walls", "wallHighlight"},
 			"<WorldView>", source, out.problems
 		);
-		onlyAttributes(root.child("walls"), {"shortLift", "taperFraction", "faceMinimumPixels", "capMinimumPixels"}, "<walls>", source, out.problems);
+		onlyAttributes(root.child("walls"), {"shortLift", "taperFraction", "faceMinimumPixels", "capMinimumPixels", "strokeMinimumPixels"}, "<walls>", source, out.problems);
 		onlyAttributes(root.child("wallHighlight"), {"widthFraction", "insetFraction", "lighten"}, "<wallHighlight>", source, out.problems);
 		onlyAttributes(root.child("light"), {"azimuthDegrees"}, "<light>", source, out.problems);
 		onlyAttributes(faceTone, {"referenceAzimuthDegrees"}, "<faceTone>", source, out.problems);
@@ -211,6 +212,7 @@ namespace assets {
 		wall("walls taperFraction", &WallViewConfig::taperFraction);
 		wall("walls faceMinimumPixels", &WallViewConfig::faceMinimumPixels);
 		wall("walls capMinimumPixels", &WallViewConfig::capMinimumPixels);
+		wall("walls strokeMinimumPixels", &WallViewConfig::strokeMinimumPixels);
 		wall("wallHighlight widthFraction", &WallViewConfig::highlightWidthFraction);
 		wall("wallHighlight insetFraction", &WallViewConfig::highlightInsetFraction);
 		wall("wallHighlight lighten", &WallViewConfig::highlightLighten);

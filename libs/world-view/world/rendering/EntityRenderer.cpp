@@ -71,16 +71,19 @@ namespace worldview {
 		m_lastItemDrawCallCount = stats.itemDrawCalls;
 	}
 
-	void EntityRenderer::drawWallsFlat(const DrawWallsArgs& args) {
+	void EntityRenderer::syncWalls(const construction::ConstructionWorld& world, WallLook look) {
 		const assets::GameViewConfig& viewConfig = assets::GameViewConfig::Get();
 		walls.sync({
-			.world = args.world,
+			.world = world,
 			.config = viewConfig.config(),
 			.viewRevision = viewConfig.revision(),
 			.renderingRevision = assets::ConstructionRegistry::Get().renderingRevision(),
-			.look = args.look,
+			.look = look,
 		});
-		walls.draw({.camera = args.camera, .viewportWidth = args.viewportWidth, .viewportHeight = args.viewportHeight, .pixelsPerMeter = m_pixelsPerMeter});
+	}
+
+	void EntityRenderer::drawWalls(const ::world::WorldCamera& camera, int viewportWidth, int viewportHeight) {
+		walls.draw({.camera = camera, .viewportWidth = viewportWidth, .viewportHeight = viewportHeight, .pixelsPerMeter = m_pixelsPerMeter});
 	}
 
 	// A worker bake arrives with each placement of a chunk, the first and every reload: the baked

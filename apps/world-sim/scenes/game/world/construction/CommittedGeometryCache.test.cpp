@@ -63,7 +63,7 @@ namespace {
 		const SegmentId longLeg = wall({10000, 0}, {11000, 0}, FoundationState::Blueprint);
 		const SegmentId shortLeg = wall({11000, 0}, {11000, 50}, FoundationState::Blueprint);
 
-		cache.refresh(world);
+		cache.refresh(world, {});
 
 		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
 		EXPECT_EQ(geometryOf(longLeg), nullptr);
@@ -77,10 +77,34 @@ namespace {
 
 		// A built wall is drawn with height, not here; the blueprint beside it keeps its band and outline.
 		world.setSegmentState(first, FoundationState::Built);
-		cache.refresh(world);
+		cache.refresh(world, {});
 		EXPECT_EQ(geometryOf(first), nullptr);
 		ASSERT_NE(geometryOf(second), nullptr);
 		EXPECT_FALSE(geometryOf(second)->outline.empty());
+	}
+
+	TEST_F(CommittedGeometryCacheTest, GraphWithoutAViewDrawsAsRejected) {
+		// A built room whose wall view could not be built: it draws flat as a rejected graph, centrelines and its opening,
+		// and goes back to the views once they can draw it.
+		const SegmentId north = wall({0, 0}, {4000, 0}, FoundationState::Built);
+		const SegmentId east = wall({4000, 0}, {4000, 3000}, FoundationState::Built);
+		const construction::OpeningId door = world.addOpening(north, 0.5F, "Door", "Wood");
+		ASSERT_NE(door, construction::kInvalidOpening);
+		world.setOpeningState(door, FoundationState::Built);
+
+		cache.refresh(world, {});
+		EXPECT_TRUE(cache.fallbackCenterlines().empty());
+		EXPECT_TRUE(cache.openings().empty()) << "an opening on a built wall draws with the wall view";
+
+		const std::vector<SegmentId> undrawable{north, east};
+		cache.refresh(world, undrawable);
+		EXPECT_EQ(cache.fallbackCenterlines().size(), 2u);
+		EXPECT_EQ(cache.openings().size(), 1u);
+		EXPECT_TRUE(cache.flatWalls().empty());
+
+		cache.refresh(world, {});
+		EXPECT_TRUE(cache.fallbackCenterlines().empty());
+		EXPECT_TRUE(cache.openings().empty());
 	}
 
 } // namespace

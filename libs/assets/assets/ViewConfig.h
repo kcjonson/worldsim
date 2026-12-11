@@ -37,6 +37,8 @@ namespace assets {
 		/// Screen pixels: the narrowest a face draws, and the narrowest cap kept beside held faces.
 		float faceMinimumPixels = 0.0F;
 		float capMinimumPixels = 0.0F;
+		/// Screen pixels: the narrowest any wall stroke or highlight draws.
+		float strokeMinimumPixels = 0.0F;
 		/// Fractions of the cap's width: the highlight's width and how far its centre is in from the lit edge.
 		float highlightWidthFraction = 0.0F;
 		float highlightInsetFraction = 0.0F;

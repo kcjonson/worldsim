@@ -1,6 +1,7 @@
 #include "world/rendering/WallViews.h"
 
 #include <assets/ConstructionRegistry.h>
+#include <assets/DetailLevels.h>
 #include <graphics/Rect.h>
 #include <primitives/Primitives.h>
 #include <utils/Log.h>
@@ -40,9 +41,17 @@ namespace worldview {
 	} // namespace
 
 	void WallViews::sync(const WallViewsSync& input) {
-		const assets::ConstructionRegistry& registry = assets::ConstructionRegistry::Get();
+		const float heightMeters = assets::ConstructionRegistry::Get().constraints().wallHeightMeters;
+		const float nextLift = wallLiftFor(input.look, input.config);
 		look = input.look;
-		lift = wallLiftFor(input.look, input.config);
+		// Section 9: at rest nothing here runs.
+		if (input.world.version() == shapesVersion && input.viewRevision == shapesViewRevision && input.renderingRevision == keysRenderingRevision &&
+			nextLift == lift && heightMeters == keysHeightMeters) {
+			return;
+		}
+		lift = nextLift;
+		keysRenderingRevision = input.renderingRevision;
+		keysHeightMeters = heightMeters;
 
 		if (input.world.version() != shapesVersion || input.viewRevision != shapesViewRevision) {
 			std::vector<construction::WallGraphShape> shapes = construction::wallGraphShapes(input.world, input.config.walls.taperFraction);
@@ -60,11 +69,15 @@ namespace worldview {
 				if (found != previous.end()) {
 					next.push_back(std::move(graphs[found->second]));
 					previous.erase(found);
-					next.back().shape = std::move(shape);
 				} else {
-					Graph graph;
-					graph.shape = std::move(shape);
-					next.push_back(std::move(graph));
+					next.emplace_back();
+				}
+				Graph& graph = next.back();
+				graph.shape = std::move(shape);
+				// This slice draws a built wall at its full height and every other wall flat (section 14.4).
+				graph.steps.assign(graph.shape.segments.size(), 0);
+				for (std::size_t segment = 0; segment < graph.steps.size(); ++segment) {
+					graph.steps[segment] = graph.shape.built[segment] != 0U ? 1 : 0;
 				}
 			}
 			graphs = std::move(next); // a graph gone releases its meshes here
@@ -72,25 +85,29 @@ namespace worldview {
 			shapesViewRevision = input.viewRevision;
 		}
 
-		const auto heightMeters = registry.constraints().wallHeightMeters;
 		for (Graph& graph : graphs) {
-			// This slice draws a built wall at its full height and every other wall flat (section 14.4).
-			std::vector<std::uint16_t> steps(graph.shape.segments.size(), 0);
-			for (std::size_t segment = 0; segment < steps.size(); ++segment) {
-				steps[segment] = graph.shape.built[segment] != 0U ? 1 : 0;
-			}
+			++keyComputations;
 			std::uint64_t key = foundation::hashCombine(foundation::kFnvOffset, graph.shape.shapeHash);
-			key = foundation::hashBytes(steps.data(), steps.size() * sizeof(std::uint16_t), key);
+			key = foundation::hashBytes(graph.steps.data(), graph.steps.size() * sizeof(std::uint16_t), key);
 			key = hashFloat(key, lift);
 			key = hashFloat(key, heightMeters);
-			key = hashFloat(key, kReferenceWallLevelPixelsPerMeter);
+			key = hashFloat(key, assets::kReferencePixelsPerMeter);
 			key = foundation::hashCombine(key, input.viewRevision);
 			key = foundation::hashCombine(key, input.renderingRevision);
 			if (key != graph.viewKey) {
-				graph.regions = construction::wallRegions(graph.shape, steps);
+				graph.regions = construction::wallRegions(graph.shape, graph.steps);
 				buildView(graph, input, key);
 			}
 		}
+
+		std::vector<construction::SegmentId> segments;
+		for (const Graph& graph : graphs) {
+			if (!graph.view.error.empty()) {
+				segments.insert(segments.end(), graph.shape.segments.begin(), graph.shape.segments.end());
+			}
+		}
+		std::sort(segments.begin(), segments.end());
+		undrawable = std::move(segments);
 	}
 
 	void WallViews::buildView(Graph& graph, const WallViewsSync& input, std::uint64_t viewKey) {
@@ -102,7 +119,7 @@ namespace worldview {
 		build.regions = graph.regions;
 		build.config = input.config;
 		build.wallLift = lift;
-		build.pixelsPerMeter = kReferenceWallLevelPixelsPerMeter;
+		build.pixelsPerMeter = assets::kReferencePixelsPerMeter;
 		build.wallHeightMeters = registry.constraints().wallHeightMeters;
 		build.fullHeightSteps = 1;
 		build.openingStyle = rendering.opening;
@@ -128,6 +145,9 @@ namespace worldview {
 		graph.viewRevision = input.viewRevision;
 		graph.renderingRevision = input.renderingRevision;
 		graph.resident = false;
+		if (graph.view.chunks.empty()) {
+			graph.handles.clear(); // nothing replaces the old view's meshes, so they go now
+		}
 
 		const float reach = input.config.outlineHalfWidthMeters();
 		float		minX = std::numeric_limits<float>::max();
@@ -192,13 +212,14 @@ namespace worldview {
 		report.lift = lift;
 		report.chunksDrawn = chunksDrawn;
 		report.viewBuilds = builds;
+		report.viewKeys = keyComputations;
 		for (const Graph& graph : graphs) {
 			report.graphs.push_back({
 				.segments = graph.shape.segments.size(),
 				.chunks = graph.view.chunks.size(),
 				.strips = 0,
 				.regions = graph.regions.size(),
-				.level = kReferenceWallLevelPixelsPerMeter,
+				.level = assets::kReferencePixelsPerMeter,
 				.viewsResident = graph.resident ? std::size_t{1} : std::size_t{0},
 			});
 		}

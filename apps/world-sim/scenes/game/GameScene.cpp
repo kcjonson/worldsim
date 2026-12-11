@@ -699,7 +699,7 @@ namespace {
 			}));
 
 			// The wall views (walls-with-height 10.3): what each graph holds, and the builds and draws, so a test sees
-			// that an unchanged base rebuilds nothing.
+			// that an unchanged base rebuilds nothing and computes no key.
 			m_devRegistrations.push_back(owner->devServer().stateProvider("walls", [this]() {
 				const worldview::WallViewsReport report = m_entityRenderer->wallReport();
 				char							 lift[32];
@@ -715,7 +715,8 @@ namespace {
 				}
 				return std::string("{\"view\":\"") + (report.look == worldview::WallLook::ShortWalls ? "short" : "full") + "\",\"lift\":" + lift +
 					   ",\"graphs\":[" + graphs + "],\"stripsDrawn\":" + std::to_string(report.stripsDrawn) +
-					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) + "}";
+					   ",\"chunksDrawn\":" + std::to_string(report.chunksDrawn) + ",\"viewBuilds\":" + std::to_string(report.viewBuilds) +
+					   ",\"viewKeys\":" + std::to_string(report.viewKeys) + "}";
 			}));
 
 			// Rooms overlay: scene-owned world-space layer that tints/outlines/labels
@@ -1151,9 +1152,11 @@ namespace {
 			// Flat construction (foundations, unbuilt walls and their openings) is the ground sub-layer of the
 			// world-depth-sorting layer model, flushed before the built walls: drawInstanced draws at once while
 			// batched primitives wait for a flush, so drawing the walls first would put them under the floors.
-			m_drawingSystem->renderCommitted(w, h);
+			// The wall views sync first: a graph whose view cannot be built draws flat, as a rejected graph.
+			m_entityRenderer->syncWalls(m_drawingSystem->world(), m_wallLook);
+			m_drawingSystem->renderCommitted(w, h, m_entityRenderer->wallsDrawnFlat());
 			Renderer::Primitives::flush();
-			m_entityRenderer->drawWallsFlat({.world = m_drawingSystem->world(), .look = m_wallLook, .camera = *m_camera, .viewportWidth = w, .viewportHeight = h});
+			m_entityRenderer->drawWalls(*m_camera, w, h);
 
 			// Time entity rendering (includes dynamic ECS entities)
 			auto		entityStart = Clock::now();

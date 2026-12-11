@@ -36,7 +36,10 @@ namespace {
 			assets::ConstructionRegistry::Get().clear();
 			ASSERT_TRUE(assets::ConstructionRegistry::Get().load((shippedConfig() / "construction").string()));
 		}
-		void TearDown() override { assets::ConstructionRegistry::Get().clear(); }
+		void TearDown() override {
+			assets::ConstructionRegistry::Get().clear();
+			EXPECT_TRUE(assets::GameViewConfig::Get().loadFromFile(shippedConfig(), "rendering/view.xml"));
+		}
 
 		/// The shipped rendering.xml with its glass colour replaced, as the copy the reload reads.
 		void writeRendering(const std::string& glassColor) {
@@ -69,6 +72,19 @@ namespace {
 		EXPECT_NE(refused.refusal.find("construction/rendering.xml kept its running config"), std::string::npos) << refused.refusal;
 		EXPECT_EQ(assets::ConstructionRegistry::Get().renderingRevision(), revision + 1);
 		EXPECT_FLOAT_EQ(assets::ConstructionRegistry::Get().rendering().opening.glassColor.r, 1.0F);
+
+		// A good view.xml beside a bad rendering.xml: the first is taken, the second refused, and the answer says both.
+		std::string view = readFile(temporary.path() / "rendering" / "view.xml");
+		const std::string taper = "taperFraction=\"0.2\"";
+		const std::size_t at = view.find(taper);
+		ASSERT_NE(at, std::string::npos);
+		view.replace(at, taper.size(), "taperFraction=\"0.3\"");
+		std::ofstream(temporary.path() / "rendering" / "view.xml") << view;
+		const world_sim::ViewConfigAnswer mixed = world_sim::reloadViewConfigs(temporary.path());
+		EXPECT_NE(mixed.refusal.find("view.xml was taken, changing 1 key(s)"), std::string::npos) << mixed.refusal;
+		EXPECT_NE(mixed.refusal.find("construction/rendering.xml kept its running config"), std::string::npos) << mixed.refusal;
+		EXPECT_FLOAT_EQ(assets::GameViewConfig::Get().config().walls.taperFraction, 0.3F);
+		EXPECT_EQ(assets::ConstructionRegistry::Get().renderingRevision(), revision + 1);
 	}
 
 } // namespace

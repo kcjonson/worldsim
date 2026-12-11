@@ -2559,14 +2559,14 @@ namespace world_sim {
 		return 0.0F;
 	}
 
-	void DrawingSystem::renderCommitted(int viewportW, int viewportH) {
+	void DrawingSystem::renderCommitted(int viewportW, int viewportH, std::span<const construction::SegmentId> drawnFlat) {
 		if (camera_ == nullptr) {
 			return;
 		}
 
 		// Geometry + state-derived styling come from the version-keyed cache;
 		// only build progress (ECS blueprint workDone/workTotal) is read per frame.
-		committedCache_.refresh(constructionWorld_);
+		committedCache_.refresh(constructionWorld_, drawnFlat);
 
 		// Cull to the viewport. The margin covers outline widths and the band
 		// half-thickness so edge geometry doesn't pop at the screen border.

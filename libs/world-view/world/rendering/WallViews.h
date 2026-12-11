@@ -20,9 +20,6 @@
 
 namespace worldview {
 
-	/// The density the one wall level of this slice is built for: the reference level (section 7.5).
-	inline constexpr float kReferenceWallLevelPixelsPerMeter = 24.0F;
-
 	struct WallViewsSync {
 		const construction::ConstructionWorld& world;
 		const assets::ViewConfig&			   config;
@@ -55,6 +52,8 @@ namespace worldview {
 		std::uint32_t				 stripsDrawn = 0;
 		std::uint32_t				 chunksDrawn = 0;
 		std::uint64_t				 viewBuilds = 0;
+		/// View keys computed since the game started: still at rest, as viewBuilds is.
+		std::uint64_t viewKeys = 0;
 	};
 
 	class WallViews {
@@ -81,9 +80,14 @@ namespace worldview {
 		/// Each graph's view key revisions, (view config, rendering), for tests.
 		[[nodiscard]] std::vector<std::pair<std::uint64_t, std::uint64_t>> viewRevisions() const;
 
+		/// Every segment of a graph whose view could not be built, ascending: the flat pass draws those graphs as
+		/// rejected (sections 5.3, 7.6, 7.7).
+		[[nodiscard]] const std::vector<construction::SegmentId>& undrawableSegments() const { return undrawable; }
+
 	  private:
 		struct Graph {
 			construction::WallGraphShape		  shape;
+			std::vector<std::uint16_t>		  steps; // per segment
 			std::vector<construction::WallRegion> regions;
 			std::uint64_t						  viewKey = 0;
 			std::uint64_t						  viewRevision = 0;
@@ -104,6 +108,10 @@ namespace worldview {
 		std::uint64_t	   shapesVersion = ~0ULL;
 		std::uint64_t	   shapesViewRevision = ~0ULL;
 		std::uint64_t	   builds = 0;
+		std::uint64_t	   keyComputations = 0;
+		std::uint64_t	   keysRenderingRevision = ~0ULL;
+		float			   keysHeightMeters = 0.0F;
+		std::vector<construction::SegmentId> undrawable;
 		WallLook		   look = WallLook::ShortWalls;
 		float			   lift = 0.0F;
 		std::uint32_t	   chunksDrawn = 0;

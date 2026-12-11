@@ -31,6 +31,9 @@ namespace worldview {
 		Foundation::Color color; // its material's
 	};
 
+	/// A chunk starts before a span would take it past this many vertices (section 7.7).
+	inline constexpr std::uint32_t kWallChunkVertexBudget = 49152;
+
 	/// Everything a view build reads, as a snapshot.
 	struct WallBuild {
 		construction::WallGraphShape		  shape;
@@ -48,6 +51,8 @@ namespace worldview {
 		/// Per notch of the shape.
 		std::vector<WallOpeningLook> openings;
 		assets::OpeningStyle		 openingStyle;
+		/// A chunk starts before a span would take it past this many vertices (kWallChunkVertexBudget; tests lower it).
+		std::uint32_t chunkVertexBudget = kWallChunkVertexBudget;
 	};
 
 	/// One chunk: a run of the graph's x range, its triangles in metres from the graph's origin.
@@ -60,12 +65,11 @@ namespace worldview {
 	struct WallView {
 		std::vector<WallViewChunk> chunks;
 		std::uint32_t			   vertexCount = 0;
-		/// Why there is no view, as the one log line naming the graph; empty when built.
+		/// Why the graph has no view and is drawn as a rejected graph, every region's problem named in the one log line;
+		/// empty when built.
 		std::string error;
 	};
 
-	/// A chunk starts before a span would take it past this many vertices (section 7.7).
-	inline constexpr std::uint32_t kWallChunkVertexBudget = 49152;
 
 	/// Builds the view. Regions at step 0 draw nothing here: they are flat, drawn with the committed pass.
 	[[nodiscard]] WallView buildWallView(const WallBuild& build);
